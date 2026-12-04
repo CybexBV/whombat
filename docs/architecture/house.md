@@ -133,14 +133,18 @@ never enters Postgres.
     (`UDP 5353`, `224.0.0.251`) and SSDP M-SEARCH (the listener block's first port, `239.255.255.250`) discovery
     joined on every home-network IPv4 interface; runs config migrations (`migrateConfig`), per-instance restart
     backoff, actions, camera stills and live pushes (`devices_changed`, `state_changed`, `health_changed`, `event`).
-    An instance's timer that throws restarts only that instance; devices, readings and found things that don't fit
-    the contract are cut or left out one by one; `start()` gets 60 s, a still 10 s, a search its `timeoutMs`. An
-    action gets `notAfter` and a signal aborted then or when its instance stops, and is `not_confirmed` if still busy
-    1 s later. `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
+    An instance's timer that throws restarts only that instance (a `stop()` that throws doesn't keep it down, and a
+    removed instance never starts again); devices, readings and found things that don't fit the contract are cut or
+    left out one by one, and readings of devices the instance doesn't list are dropped; `start()` gets 60 s, a still 10 s, a search its `timeoutMs`. An
+    action gets `notAfter` (at most 20 s ahead) and a signal aborted then or when its instance stops, and is `not_confirmed` if still busy
+    1 s later, if it throws or if its answer doesn't fit (only the integration answers `failed`, when it knows nothing
+    was sent). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
+    `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
   - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
     go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a turn
-    past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause and
-    15 minutes after their last turn, setup files arrive in pieces (one file held at a time, sha256 checked), and a
+    past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
+    and by themselves an hour after their last turn or file piece (the server ends them sooner); staging an earlier run
+    left is cleared at start; setup files arrive in pieces (one file held at a time, sha256 checked), and a
     setup that finishes with an existing instance's `uniqueKey` asks to set it up again (repair: new config, same id,
     devices, data folder and stored keys).
   - `socket/server.ts`: answers signed-in requests side by side and never waits for an instance to start; stops
@@ -157,15 +161,23 @@ never enters Postgres.
     with exponential backoff, reports a socket outage once across its native sources in `sourcesNotAnswering` with a
     stable `downSince` and stale readings (a paused house service keeps one paused-since time), maps devices and
     capabilities via `encodeNativeCapabilityId` / `nativeRoomAreaId`, and resolves climate targets via
-    `resolveClimateTarget` into the source's unit before `act`. It waits for an action's answer until `notAfter` + 2 s;
-    a request written and then cut off by a dropped connection is `not_confirmed`, one never sent `not_answering`.
+    `resolveClimateTarget` into the source's unit before `act`. A device's door words count in the name its
+    integration reported: the mapping puts them into its capabilities' metadata (`doorKind`, or `deviceClass: door` on
+    an `opening` contact), so the owner renaming it changes nothing. It waits for an action's answer until
+    `notAfter` + 2 s; a request written and then cut off, or answered with something it can't read, is
+    `not_confirmed`, one never sent `not_answering`.
   - `api.house` adds `house.native.found`, `house.native.setupBegin`, `house.native.setupContinue` (secret op),
     `house.native.setupCancel`, `house.native.instances` (with each instance's down `reason`),
     `house.native.instanceRemove` and `house.native.deviceRemove` (both destructive, never resent).
     `house.native.deviceRemove` asks the house service first and removes the device from the house only after
-    `unpaired` or `forgotten`; `house.devices.set`'s `remove` only hides a device.
-  - A setup belongs to the session that began it: closing that session, or 15 minutes without a turn, cancels it in the
-    house service (a housekeeping round each minute). Each turn waits as long as its step lets the person take.
+    `unpaired` or `forgotten`; a removal cut off or unanswered is `not_confirmed` and keeps the device.
+    `house.devices.set`'s `remove` only hides a device. While a restored box waits in quarantine, `house.native.found`
+    and `house.native.setupBegin` answer `paused_for_restore` at once.
+  - A setup runs from the session of its owner's last turn: 2 minutes after that session ends (unless the owner carries
+    on from a new one), or after 15 minutes without a turn while no file piece arrives for it, it is cancelled in the
+    house service (a housekeeping round every 30 s). Each turn waits as long as its step lets the person take; the
+    session client (`packages/client/src/session/house-setup-wait.ts`) remembers each setup's step and waits its limit
+    and a minute, never less than its usual 10 minutes.
     Setup files up to 32 KiB travel inline in `house.native.setupContinue`; larger files (up to 64 MiB) use the chunked
     resumable session upload target `{ type: 'house-setup-file', burrow, setupId, name }` (`managed/resources.ts`), one
     at a time per box, sent on to the house service in 1 MiB pieces read from the partial file, returning
@@ -177,7 +189,8 @@ never enters Postgres.
     `/var/lib/whombat/house-native`; stood in under `$WHOMBAT_HOME/house-native` in development) means the house
     service is wanted. Opening Add a source or beginning a setup turns it on and waits up to 20 s for the socket (else
     `house_service_starting`); every start and sync turns it on while any house has a native source and never off; it
-    goes off only when an instance removal leaves the house service with no instance and no house with a native source.
+    goes off only when an instance removal leaves the house service with no instance, no setup open and no house with a
+    native source.
   - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0083_house_service` from `runtime_releases` and
     refuses `house.native.setupBegin`, `house.native.setupContinue`, `house-setup-file` uploads, and native source
     attachment with `release_gate_closed` while the rollback target predates it.
@@ -185,7 +198,8 @@ never enters Postgres.
     an idempotent `export` per `requestId`, reporting a `backup` blocker (`house-export`) while in flight and writing
     a new folder `<exportId>/` in `WHOMBAT_HOUSE_BACKUP` (`house.db` from `VACUUM INTO` with `paused = 'restore'` on the
     copy only, `house.key`, `data.tar` when instances keep files), then swaps `manifest.json` in to name it (with its
-    sums, `writtenAt` and the drain's `requestId` as `checkpointId`) and only then deletes older folders. Restored
+    sums, read in 1 MiB pieces, `writtenAt` and the drain's `requestId` as `checkpointId`) and only then deletes older
+    folders. Restored
     house services start paused and control nothing (and begin no setup) until the server's
     `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
 

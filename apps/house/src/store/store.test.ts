@@ -24,7 +24,7 @@ import {
   STORE_MIGRATIONS,
 } from './migrations.js';
 import { loadSealingKey, parseSealingKey, sealJson, unsealJson } from './seal.js';
-import { HouseStore } from './store.js';
+import { HouseStore, sha256OfFileInPieces } from './store.js';
 
 const tempDirs: string[] = [];
 
@@ -506,5 +506,19 @@ describe('HouseStore (node:sqlite)', () => {
       watch.mockRestore();
     }
     store.close();
+  });
+});
+
+describe('export hash', () => {
+  it('hashes a file in pieces to the same sum as the whole file', () => {
+    const dir = makeDir();
+    const sum = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+    // Empty, one piece exactly, and pieces with a short last one.
+    for (const size of [0, 4096, 3 * 4096 + 17]) {
+      const bytes = randomBytes(size);
+      const path = join(dir, `db-${size}`);
+      writeFileSync(path, bytes);
+      expect(sha256OfFileInPieces(path, 4096)).toBe(sum(bytes));
+    }
   });
 });

@@ -1,6 +1,6 @@
 // Setups end on time, end with a pause, end by themselves, take files in pieces and never act after a cancel.
 import { createHash, randomBytes } from 'node:crypto';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
@@ -180,6 +180,29 @@ describe('setup turns', () => {
     await plain.host.start();
     const turn = await begin(plain.host);
     expect(turn).not.toHaveProperty('words');
+  });
+});
+
+describe('setup staging', () => {
+  it('clears what setups of an earlier run left behind when the host starts', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'house-staging-'));
+    const left = join(dir, '.setup-staging', 'hst_left');
+    mkdirSync(left, { recursive: true });
+    writeFileSync(join(left, 'stick.bin'), 'half a pairing');
+    const store = new HouseStore({ stateDir: dir, sealingKey: randomBytes(32) });
+    const host = new HouseHost({
+      store,
+      integrations: [],
+      backupDir: null,
+      localAddress: null,
+      log: { info() {}, warn() {}, error() {} },
+    });
+    cleanups.push(async () => {
+      await host.stop();
+      store.close();
+      rmSync(dir, { recursive: true, force: true });
+    });
+    expect(existsSync(join(dir, '.setup-staging'))).toBe(false);
   });
 });
 

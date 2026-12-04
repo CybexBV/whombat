@@ -2,6 +2,7 @@
 // health, discovery, setup sessions, actions, stills, restore/quarantine pausing, and backup export.
 import { performance } from 'node:perf_hooks';
 import {
+  HOUSE_SERVICE_ACT_MS,
   type HouseActionCommand,
   type HouseCapabilityKind,
   type HouseCapabilityState,
@@ -63,12 +64,15 @@ import { HouseSetups } from './setups.js';
 
 export { HouseHostError, type HouseLogger };
 
-function rejectWhenAborted(signal: AbortSignal): Promise<never> {
-  return new Promise<never>((_, reject) => {
-    const fail = () => reject(new DeadlinePassedError('the instance stopped'));
-    if (signal.aborted) fail();
-    else signal.addEventListener('abort', fail, { once: true });
+/** Rejects once `signal` aborts; `dispose` takes its listener off again, so a long-lived signal doesn't collect them. */
+function rejectWhenAborted(signal: AbortSignal): { promise: Promise<never>; dispose: () => void } {
+  let fail = () => {};
+  const promise = new Promise<never>((_, reject) => {
+    fail = () => reject(new DeadlinePassedError('the instance stopped'));
   });
+  if (signal.aborted) fail();
+  else signal.addEventListener('abort', fail, { once: true });
+  return { promise, dispose: () => signal.removeEventListener('abort', fail) };
 }
 
 const DEFAULT_DISCOVER_TIMEOUT_MS = 5_000;
@@ -87,6 +91,11 @@ const ACT_LATE_MS = 1_000;
 const STILL_TIMEOUT_MS = 10_000;
 /** A still picture larger than this (well under the socket's line cap once in base64) is left out. */
 const STILL_MAX_BYTES = 8 * 1024 * 1024;
+const NOT_CONFIRMED: HouseServiceActResult = {
+  outcome: 'not_confirmed',
+  errorCode: 'not_confirmed',
+  detail: null,
+};
 
 /**
  * Integrations whose controller binds a single box-wide fixed port (Matter binds UDP 5541) and therefore allow at
@@ -433,8 +442,13 @@ export class HouseHost {
     return this.#paused;
   }
 
+  /** Whether `rt` is still this host's runtime for its instance (a removed one must never run again). */
+  #isCurrent(rt: InstanceRuntime): boolean {
+    return this.#runtimes.get(rt.stored.id) === rt;
+  }
+
   async #startRuntime(rt: InstanceRuntime): Promise<void> {
-    if (this.#closed || this.#paused || !rt.stored.enabled) return;
+    if (this.#closed || this.#paused || !rt.stored.enabled || !this.#isCurrent(rt)) return;
     if (rt.retryTimer) {
       clearTimeout(rt.retryTimer);
       rt.retryTimer = null;
@@ -481,7 +495,14 @@ export class HouseHost {
       const instance = await this.#startWithin(
         Promise.resolve().then(() => def.start(ctx, rawConfig, events)),
       );
-      if (rt.generation !== gen || this.#closed || this.#paused || !rt.stored.enabled) {
+      // Stopped, paused or removed while it started: this instance must not run.
+      if (
+        rt.generation !== gen ||
+        this.#closed ||
+        this.#paused ||
+        !rt.stored.enabled ||
+        !this.#isCurrent(rt)
+      ) {
         controller.abort();
         await stopInstanceWithTimeout(instance, STOP_INSTANCE_TIMEOUT_MS);
         return;
@@ -491,7 +512,7 @@ export class HouseHost {
       this.#readInitialDevices(rt, instance);
       if (!health.reported) this.#setRuntimeHealth(rt, true);
     } catch (err) {
-      if (rt.generation !== gen || this.#closed) return;
+      if (rt.generation !== gen || this.#closed || !this.#isCurrent(rt)) return;
       controller?.abort();
       rt.controller = null;
       rt.instance = null;
@@ -620,7 +641,7 @@ export class HouseHost {
   }
 
   #scheduleRetry(rt: InstanceRuntime, expectedGen: number, delayMs?: number): void {
-    if (this.#closed || this.#paused || !rt.stored.enabled) return;
+    if (this.#closed || this.#paused || !rt.stored.enabled || !this.#isCurrent(rt)) return;
     if (rt.retryTimer) clearTimeout(rt.retryTimer);
     rt.retryBackoffMs =
       rt.retryBackoffMs === null ? this.#retryFirstMs : Math.min(this.#retryMaxMs, rt.retryBackoffMs * 2);
@@ -694,6 +715,11 @@ export class HouseHost {
       });
       return;
     }
+    // A reading for a device or capability the instance doesn't list has nowhere to go: it isn't kept or written.
+    const listed = rt.devices.some(
+      (d) => d.key === deviceKey && d.capabilities.some((c) => c.key === capabilityKey),
+    );
+    if (!listed) return;
     const stamped: HouseCapabilityState = {
       ...state,
       lastChanged: state.lastChanged ?? new Date(this.#now()).toISOString(),
@@ -914,12 +940,21 @@ export class HouseHost {
     return { found };
   }
 
-  beginSetup(params: {
-    integration: HouseIntegrationId;
-    found: HouseNativeFound | null;
-    host: string | null;
-  }): Promise<HouseSetupTurn> {
-    return this.#setups.begin(params);
+  /** Begins a setup for `owner` (the socket peer asking): it ends when that peer goes. */
+  beginSetup(
+    params: {
+      integration: HouseIntegrationId;
+      found: HouseNativeFound | null;
+      host: string | null;
+    },
+    owner: string | null = null,
+  ): Promise<HouseSetupTurn> {
+    return this.#setups.begin(params, owner);
+  }
+
+  /** The peer that began these setups went (the server stopped or restarted): nobody can finish them. */
+  endSetupsOf(owner: string): void {
+    this.#setups.endForOwner(owner);
   }
 
   continueSetup(params: { setupId: string; answer: HouseSetupAnswer }): Promise<HouseSetupTurn> {
@@ -946,8 +981,9 @@ export class HouseHost {
     const rt = this.#runtimes.get(instanceId);
     const stored = rt?.stored ?? this.store.getInstance(instanceId);
     if (rt) {
-      await this.#stopRuntime(rt, false);
+      // Out of the host first: a restart already under way (a fault, a repair) then finds it gone and doesn't start it.
       this.#runtimes.delete(instanceId);
+      await this.#stopRuntime(rt, false);
     }
 
     // Runs AFTER `instance.stop()` with `ctx.signal` aborted after 30 s, before forgetting sealed config.
@@ -1004,8 +1040,15 @@ export class HouseHost {
       throw new HouseHostError('paused', 'House service is paused.');
     }
     const rt = this.#runtimes.get(instanceId);
-    const removeFn = rt?.instance?.removeDevice;
-    if (!rt || !removeFn) {
+    if (!rt) {
+      return { removed: false, outcome: 'refused', detail: null };
+    }
+    // Asked again after an answer the server never got: the device is gone here already, so the house may let it go.
+    if (!rt.devices.some((d) => d.key === deviceKey)) {
+      return { removed: true, outcome: 'forgotten', detail: null };
+    }
+    const removeFn = rt.instance?.removeDevice;
+    if (!removeFn) {
       return { removed: false, outcome: 'refused', detail: null };
     }
     try {
@@ -1108,12 +1151,16 @@ export class HouseHost {
     if (!rt.stored.enabled || !instance || !rt.answering) {
       return { outcome: 'failed', errorCode: 'not_answering', detail: null };
     }
-    const leftMs = params.notAfter - this.#now();
+    // No action waits longer than the server ever allows one, whatever deadline it carries.
+    const now = this.#now();
+    const notAfter = Math.min(params.notAfter, now + HOUSE_SERVICE_ACT_MS);
+    const leftMs = notAfter - now;
     if (leftMs <= 0) {
       return { outcome: 'failed', errorCode: 'not_reached', detail: null };
     }
     // The instance stopping (a pause, a restart, a removal) ends the action too: it can't be confirmed any more.
     const stopped = rt.controller?.signal ?? null;
+    const stoppedWait = stopped ? rejectWhenAborted(stopped) : null;
     try {
       const res = await runWithAbortDeadline(
         (deadline) => {
@@ -1123,10 +1170,10 @@ export class HouseHost {
             capabilityKey: params.capabilityKey,
             kind: params.kind,
             action: params.action,
-            notAfter: params.notAfter,
+            notAfter,
             signal,
           });
-          return stopped ? Promise.race([work, rejectWhenAborted(stopped)]) : work;
+          return stoppedWait ? Promise.race([work, stoppedWait.promise]) : work;
         },
         leftMs,
         this.#actLateMs,
@@ -1142,21 +1189,25 @@ export class HouseHost {
         instanceId: params.instanceId,
         deviceKey: params.deviceKey,
       });
-      return { outcome: 'failed', errorCode: 'failed', detail: null };
+      return NOT_CONFIRMED;
     } catch (err) {
+      // Once the integration was called, the command may have reached the device (a request cut off by the signal
+      // throws, a gate may still open): only the integration knows nothing was sent, and it says so with `failed`.
       if (err instanceof DeadlinePassedError) {
         this.#log.warn('integration action passed its deadline', {
           instanceId: params.instanceId,
           deviceKey: params.deviceKey,
         });
-        return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null };
+      } else {
+        this.#log.warn('integration act threw', {
+          instanceId: params.instanceId,
+          deviceKey: params.deviceKey,
+          err: errorText(err),
+        });
       }
-      this.#log.warn('integration act threw', {
-        instanceId: params.instanceId,
-        deviceKey: params.deviceKey,
-        err: errorText(err),
-      });
-      return { outcome: 'failed', errorCode: 'failed', detail: null };
+      return NOT_CONFIRMED;
+    } finally {
+      stoppedWait?.dispose();
     }
   }
 

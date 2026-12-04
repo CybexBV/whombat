@@ -11,7 +11,7 @@ import {
   mkdirSync,
   openSync,
   readdirSync,
-  readFileSync,
+  readSync,
   renameSync,
   rmSync,
   writeSync,
@@ -58,6 +58,27 @@ const META_EXPORTED_AT = 'exported_at';
 
 function sha256Hex(data: Buffer | string): string {
   return createHash('sha256').update(data).digest('hex');
+}
+
+const HASH_PIECE_BYTES = 1024 * 1024;
+
+/** A file's sha256 read in pieces, so a large database never sits in memory whole. */
+export function sha256OfFileInPieces(path: string, pieceBytes = HASH_PIECE_BYTES): string {
+  const hash = createHash('sha256');
+  const piece = Buffer.allocUnsafe(pieceBytes);
+  const fd = openSync(path, fsConstants.O_RDONLY | fsConstants.O_NOFOLLOW);
+  try {
+    for (
+      let n = readSync(fd, piece, 0, pieceBytes, null);
+      n > 0;
+      n = readSync(fd, piece, 0, pieceBytes, null)
+    ) {
+      hash.update(piece.subarray(0, n));
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest('hex');
 }
 
 function writeFileFsync(path: string, data: Buffer | string, mode: number): void {
@@ -747,7 +768,7 @@ export class HouseStore {
 
       chmodSync(exportDb, 0o600);
       fsyncFile(exportDb);
-      const dbSha256 = sha256Hex(readFileSync(exportDb));
+      const dbSha256 = sha256OfFileInPieces(exportDb);
 
       writeFileFsync(exportKey, this.#sealingKey, 0o600);
       const keySha256 = sha256Hex(this.#sealingKey);

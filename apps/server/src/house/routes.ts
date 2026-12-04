@@ -254,8 +254,8 @@ export const houseRoutes: RouteDef[] = [
     return beginHouseNativeSetup(services, access, body, protocolMinor, sessionKey);
   }),
 
-  route(api.house['native.setupContinue'], async ({ services, access, body, protocolMinor }) => {
-    return continueHouseNativeSetup(services, access, body.setupId, body.answer, protocolMinor);
+  route(api.house['native.setupContinue'], async ({ services, access, body, protocolMinor, sessionKey }) => {
+    return continueHouseNativeSetup(services, access, body.setupId, body.answer, protocolMinor, sessionKey);
   }),
 
   route(api.house['native.setupCancel'], async ({ services, access, body, protocolMinor }) => {

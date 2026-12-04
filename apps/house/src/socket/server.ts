@@ -30,6 +30,8 @@ const MAX_UNREAD_BYTES = 64 * 1024 * 1024;
 const REFUSED_CLOSE_MS = 1_000;
 
 interface PeerState {
+  /** Names the peer to the setups it begins. */
+  key: string;
   socket: Socket;
   authenticated: boolean;
   /** Refused or too far behind: nothing more is read from it. */
@@ -49,6 +51,7 @@ export class HouseSocketServer {
   readonly #log?: HouseLogger;
   readonly #maxUnreadBytes: number;
   readonly #peers = new Set<PeerState>();
+  #peerSeq = 0;
   #server: Server | null = null;
   #socketPath: string | null = null;
   #offPush: (() => void) | null = null;
@@ -101,6 +104,7 @@ export class HouseSocketServer {
 
   #onConnection(socket: Socket): void {
     const peer: PeerState = {
+      key: `peer:${++this.#peerSeq}`,
       socket,
       authenticated: false,
       closing: false,
@@ -112,7 +116,9 @@ export class HouseSocketServer {
     };
     this.#peers.add(peer);
     const cleanup = () => {
-      this.#peers.delete(peer);
+      if (!this.#peers.delete(peer)) return;
+      // The server went (stopped, restarted): the setups it began have nobody to finish them, close their windows.
+      if (peer.authenticated) this.#host.endSetupsOf(peer.key);
     };
     socket.on('close', cleanup);
     socket.on('error', cleanup);
@@ -250,7 +256,7 @@ export class HouseSocketServer {
     }
 
     try {
-      const result = await this.#dispatch(req);
+      const result = await this.#dispatch(req, peer);
       this.#sendOk(peer, req.id, result);
     } catch (err) {
       if (err instanceof HouseHostError) {
@@ -293,7 +299,7 @@ export class HouseSocketServer {
     });
   }
 
-  async #dispatch(req: HouseServiceRequest): Promise<unknown> {
+  async #dispatch(req: HouseServiceRequest, peer: PeerState): Promise<unknown> {
     switch (req.method) {
       case 'hello':
         return this.#hello(req.params, req.v);
@@ -302,7 +308,7 @@ export class HouseSocketServer {
       case 'discover':
         return this.#host.discover(req.params);
       case 'setup.begin':
-        return this.#host.beginSetup(req.params);
+        return this.#host.beginSetup(req.params, peer.key);
       case 'setup.continue':
         return this.#host.continueSetup(req.params);
       case 'setup.cancel':

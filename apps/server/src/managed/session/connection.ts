@@ -35,7 +35,7 @@ import { and, eq, inArray, or } from 'drizzle-orm';
 import { eventFor } from '../../automations/older-apps';
 import { principals } from '../../db/schema/index';
 import { hostsEventFor } from '../../hosts/older-apps';
-import { cancelSessionHouseSetups } from '../../house/native-setup';
+import { houseSetupSessionEnded } from '../../house/native-setup';
 import { houseServiceFor } from '../../house/service';
 import { presenceFor } from '../../realtime/presence-tracker';
 import type { SessionScope } from '../claim';
@@ -564,8 +564,9 @@ export class SessionConnection {
     if (this.scope.presenceKey) {
       presenceFor(this.runtime.services).disconnectAll(this.scope.presenceKey);
       houseServiceFor(this.runtime.services).clearSession(this.scope.presenceKey);
-      // A native House setup the person left open closes with their session (a pairing window, a stick's port).
-      cancelSessionHouseSetups(this.runtime.services, this.scope.presenceKey);
+      // A native House setup the person left open closes soon after their session (a pairing window, a stick's port),
+      // unless they carry on from a new one.
+      houseSetupSessionEnded(this.runtime.services, this.scope.presenceKey);
     }
     await this.sendChain.catch(() => {});
     await this.channel.close().catch(() => this.channel.abort());

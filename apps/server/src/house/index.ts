@@ -354,8 +354,9 @@ export function startHouseService(services: Services): void {
     await syncAllNativeSources(services);
   });
 
-  // Native setups the person left: cancelled in the house service after 15 minutes, and their upload leftovers removed.
-  services.housekeeping.add('house native setups', 60_000, async () => {
+  // Native setups the person left (15 minutes without a turn, 2 minutes after their session ended): cancelled in the
+  // house service, and their upload leftovers removed.
+  services.housekeeping.add('house native setups', 30_000, async () => {
     sweepExpiredHouseSetups(services);
     await sweepHouseSetupUploads(services);
   });

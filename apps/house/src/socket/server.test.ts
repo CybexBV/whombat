@@ -221,6 +221,49 @@ describe('HouseSocketServer', () => {
     ).toMatchObject({ ok: false, error: { code: 'setup_not_found' } });
   });
 
+  it('ends the setups a peer began when that peer goes', async () => {
+    const signals: AbortSignal[] = [];
+    const knx = defineIntegration<{ host: string }>({
+      id: 'knx',
+      configVersion: 1,
+      sharing: 'shared',
+      network: { homePorts: [3671] },
+      configSchema: z.object({ host: z.string() }),
+      textKeys: [],
+      async beginSetup(ctx) {
+        signals.push(ctx.signal);
+        return {
+          kind: 'step',
+          step: { kind: 'pairing_window', stepKey: 'knx.press', seconds: 30 },
+          state: null,
+        };
+      },
+      async continueSetup() {
+        return { kind: 'error', errorCode: 'failed', detail: null, step: null, state: null };
+      },
+      start: async () => working(),
+    });
+    const { socketPath } = await serve([knx], []);
+    const server = await connect(socketPath);
+    await server.send('h', 'hello', { token: TOKEN, quarantined: false });
+    const begun = await server.send('b', 'setup.begin', {
+      integration: 'knx',
+      found: null,
+      host: '192.0.2.40',
+    });
+    expect(begun).toMatchObject({ ok: true, result: { kind: 'step' } });
+    const setupId = (begun.result as { setupId: string }).setupId;
+
+    // The server restarts: the setup it began closes its window, and the new server can't pick it up.
+    server.socket.destroy();
+    await vi.waitFor(() => expect(signals[0]?.aborted).toBe(true));
+    const restarted = await connect(socketPath);
+    await restarted.send('h', 'hello', { token: TOKEN, quarantined: false });
+    expect(
+      await restarted.send('c', 'setup.continue', { setupId, answer: { kind: 'pairing_open' } }),
+    ).toMatchObject({ ok: false, error: { code: 'setup_not_found' } });
+  });
+
   it('reads a long line once, not once per chunk, and refuses one past the limit', async () => {
     const { socketPath } = await serve([], []);
     const client = await connect(socketPath);
