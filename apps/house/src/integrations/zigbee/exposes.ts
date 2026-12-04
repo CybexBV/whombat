@@ -616,13 +616,7 @@ export function mapZigbeeDevice(input: {
   for (const expose of input.exposes) {
     const binding = mapSingleExpose(expose, description, usedKeys);
     if (binding) {
-      const haUniqueIds = buildZhaHaUniqueIds(
-        expose,
-        binding,
-        zhaIeee,
-        input.endpointIds,
-        input.endpoints,
-      );
+      const haUniqueIds = buildZhaHaUniqueIds(expose, binding, zhaIeee, input.endpointIds, input.endpoints);
       if (haUniqueIds) binding.capability.haUniqueIds = haUniqueIds;
       bindingsList.push(binding);
     }

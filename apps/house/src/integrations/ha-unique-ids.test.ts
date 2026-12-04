@@ -284,15 +284,28 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     expect(capByKey(ht.device, 'battery:0').haUniqueIds).toEqual(['C8032AB12345-device-battery']);
 
     // Gen1 sleepy skeletons for Flood and Button 1 use sensor_0-extTemp, device-1, and device-battery.
-    const floodSkel = sleepyGen1Skeleton({ ...htCfg, mac: 'D8032AB12345', model: 'SHWT-1', name: 'Sink Flood' });
-    const btnSkel = sleepyGen1Skeleton({ ...htCfg, mac: 'E8032AB12345', model: 'SHBTN-1', name: 'Hall Button' });
+    const floodSkel = sleepyGen1Skeleton({
+      ...htCfg,
+      mac: 'D8032AB12345',
+      model: 'SHWT-1',
+      name: 'Sink Flood',
+    });
+    const btnSkel = sleepyGen1Skeleton({
+      ...htCfg,
+      mac: 'E8032AB12345',
+      model: 'SHBTN-1',
+      name: 'Hall Button',
+    });
     assertSanitizesCleanly([floodSkel, btnSkel]);
     expect(capByKey(floodSkel, 'temperature:0').haUniqueIds).toEqual([
       'D8032AB12345-sensor_0-extTemp',
       'D8032AB12345-sensor_0-temp',
     ]);
     expect(capByKey(floodSkel, 'battery:0').haUniqueIds).toEqual(['D8032AB12345-device-battery']);
-    expect(capByKey(btnSkel, 'input:0').haUniqueIds).toEqual(['E8032AB12345-device-1', 'E8032AB12345-input_0-1']);
+    expect(capByKey(btnSkel, 'input:0').haUniqueIds).toEqual([
+      'E8032AB12345-device-1',
+      'E8032AB12345-input_0-1',
+    ]);
     expect(capByKey(btnSkel, 'battery:0').haUniqueIds).toEqual(['E8032AB12345-device-battery']);
   });
 
@@ -668,8 +681,12 @@ describe('Home Assistant unique_id proof fields per integration', () => {
       '00:17:88:01:02:03:04:05-2-1030',
       '00:17:88:01:02:03:04:05-2-1280',
     ]);
-    expect(capByKey(withClusters.device, 'temperature').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1026']);
-    expect(capByKey(withClusters.device, 'illuminance').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1024']);
+    expect(capByKey(withClusters.device, 'temperature').haUniqueIds).toEqual([
+      '00:17:88:01:02:03:04:05-2-1026',
+    ]);
+    expect(capByKey(withClusters.device, 'illuminance').haUniqueIds).toEqual([
+      '00:17:88:01:02:03:04:05-2-1024',
+    ]);
     expect(capByKey(withClusters.device, 'battery').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1']);
     // Both endpoints advertise Basic (0), so LQI stays unset rather than guessing.
     expect(capByKey(withClusters.device, 'linkquality').haUniqueIds).toBeUndefined();
@@ -689,8 +706,12 @@ describe('Home Assistant unique_id proof fields per integration', () => {
       '00:17:88:01:02:03:04:05-2-1030',
       '00:17:88:01:02:03:04:05-2-1280',
     ]);
-    expect(capByKey(fromDefault.device, 'temperature').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1026']);
-    expect(capByKey(fromDefault.device, 'illuminance').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1024']);
+    expect(capByKey(fromDefault.device, 'temperature').haUniqueIds).toEqual([
+      '00:17:88:01:02:03:04:05-2-1026',
+    ]);
+    expect(capByKey(fromDefault.device, 'illuminance').haUniqueIds).toEqual([
+      '00:17:88:01:02:03:04:05-2-1024',
+    ]);
     expect(capByKey(fromDefault.device, 'battery').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1']);
     expect(capByKey(fromDefault.device, 'linkquality').haUniqueIds).toBeUndefined();
 
