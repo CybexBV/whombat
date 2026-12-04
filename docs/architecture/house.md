@@ -477,7 +477,7 @@ form:
   and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight watch ends unsent
   while the session is open and the wanted room differs from what the server was told, and every session ready (new or
   resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
-- The owner's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
+- House's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
   topic only while a House screen is open and re-read on opening. `packages/client/src/house/sheet.ts` decides for
   both what a room sheet shows (lights, blinds and windows, temperature, controls, then each reading device under its
   own name), how a reading reads, and what “Add to For you” offers (paged from `house.devices`, searched once the
@@ -500,6 +500,28 @@ form:
   it is used. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
   the turn's own English `words`, then a plain line; never a raw key. A box below `HOUSE_NATIVE_MINOR` keeps the connections list.
   `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
+- A member sees House in their own app once `house.status` says the owner shares it (remembered per box): a sidebar
+  row after Chat on the web (`BurrowShell`), a tab after Chat on the phone (`MEMBER_HOUSE_TABS` in `memberApp.ts`).
+  The page is the owner's page as the box projects it for them, with their own row heading For you and no House
+  settings; a `not_found` reads as the owner not sharing House. Their “Add to For you” lists only what their overview
+  holds (rooms, doors, Technical), because `house.devices` stays the owner's.
+- House settings' People (`HouseMembersScreens.tsx` in both apps) lists each member with their rights and opens an
+  editor that sends `house.permissions.set`: the five rights (turning See off clears the rest) and the eight tiles
+  their For you starts with, picked from the house's rooms, doors and Technical. The member's access to the assistant
+  shows beside it and opens Settings → People. `packages/client/src/house/members.ts` holds the shared drafts and
+  words; `fixturesHousehold.ts` adds made-up members, the inventory and a member viewer to the fixture world.
+- What Home Assistant has (`HouseInventoryScreens.tsx`) opens from the Home Assistant source's row in House settings
+  and walks a stack inside the sheet: the sections, one integration, one device or entity with what uses it
+  (`house.inventory.related`), and the admin token page. Every `house.inventory.decide` is asked first in a dialog
+  (web) or in place (phone); a lost answer is sent again only when the person presses it. The token field keeps
+  nothing once its page closes. Words and helpers are `@whombat/client/house-inventory`.
+- Apple Home (`HouseAppleHomeScreens.tsx`) has its row in House settings before This house: on/off, the bridge's
+  status, the setup code and QR, what Apple Home shows, the doors' default, “Start with what Home Assistant showed”,
+  and Reset pairing behind a confirm. The picks are a draft saved at once with Save; picking past 149 devices blocks
+  saving with its words. A door may also act only by its own switch, offered only for a door Apple Home can move,
+  with the warning shown beside it. `useHouseAppleHome` strips the setup code before the query cache sees it;
+  `useHouseAppleHomeCode` reads it again on Show code into the screen's own state, and a reset hands its new code to
+  the screen, never to the mutation's kept result. Helpers and hooks are `packages/client/src/house/appleHome*.ts`.
 
 ## Alarm mode
 
