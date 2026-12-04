@@ -44,7 +44,7 @@ function SetupSwitchRow({
   first,
   onToggle,
 }: {
-  mark?: BrandMarkName | undefined;
+  mark?: BrandMarkName | null | undefined;
   title: string;
   sub?: string | undefined;
   checked: boolean;
@@ -243,6 +243,7 @@ export function HouseSetupScreen() {
 
   const nativeSourceLine = (src: HousePreviewNativeSource): string => {
     if (!src.answering) return t('house.setup.nativeSourceNotAnswering');
+    if (src.roomCount === 1 && src.deviceCount === 1) return t('house.setup.nativeSourceOneRoomOneDevice');
     if (src.roomCount === 1) return t('house.setup.nativeSourceOneRoom', { devices: src.deviceCount });
     if (src.roomCount > 1) {
       return t('house.setup.nativeSourceLine', { rooms: src.roomCount, devices: src.deviceCount });

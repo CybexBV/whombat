@@ -20,7 +20,7 @@ import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automatio
 import { houseHistoryAvailable } from '@whombat/client/house-history';
 import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import { houseInventoryAvailable, houseInventoryWords } from '@whombat/client/house-inventory';
-import { houseMovingWords, type HouseTakeoverOffer } from '@whombat/client/house-moving';
+import { type HouseTakeoverOffer, houseMovingWords } from '@whombat/client/house-moving';
 import {
   type HouseMovePreviewQuery,
   useHouseMoveMatches,

@@ -119,9 +119,7 @@ describe('house take-over offers', () => {
           status: 'matched',
         }),
       ],
-      found: [
-        found({ integration: 'hue', key: 'hue-2', name: 'Second Hue Bridge', alreadySetUp: false }),
-      ],
+      found: [found({ integration: 'hue', key: 'hue-2', name: 'Second Hue Bridge', alreadySetUp: false })],
       instances: [
         inst({ id: 'hin_hue', integration: 'hue', sourceId: 'hsr_hue', answering: true }),
         inst({ id: 'hin_shelly', integration: 'shelly', sourceId: 'hsr_shelly', answering: false }),

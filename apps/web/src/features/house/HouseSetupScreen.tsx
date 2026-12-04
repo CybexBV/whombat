@@ -191,6 +191,7 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
 
   const nativeSourceLine = (src: HousePreviewNativeSource): string => {
     if (!src.answering) return t('house.setup.nativeSourceNotAnswering');
+    if (src.roomCount === 1 && src.deviceCount === 1) return t('house.setup.nativeSourceOneRoomOneDevice');
     if (src.roomCount === 1) return t('house.setup.nativeSourceOneRoom', { devices: src.deviceCount });
     if (src.roomCount > 1) {
       return t('house.setup.nativeSourceLine', { rooms: src.roomCount, devices: src.deviceCount });
@@ -320,7 +321,10 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
                   ) : foundThings.length > 0 ? (
                     <div className={styles.rlist}>
                       {foundThings.map((thing) => (
-                        <div key={`${thing.integration}:${thing.key}`} className={cx(styles.ctl, styles.ctlPad)}>
+                        <div
+                          key={`${thing.integration}:${thing.key}`}
+                          className={cx(styles.ctl, styles.ctlPad)}
+                        >
                           <span className={styles.nativeMark}>
                             <BrandMark mark={integrationMark(thing.integration)} size={22} />
                           </span>
@@ -436,11 +440,14 @@ export function HouseSetupScreen({ burrow }: HouseSetupScreenProps) {
                     const checked = effectiveSelected.has(src.connectionId);
                     const sub = sourceLine(src);
                     const label = t('house.setup.importFrom', { name: src.name });
+                    const mark = houseEngineMark(src.engine);
                     return (
                       <div key={src.connectionId} className={cx(styles.ctl, styles.ctlPad)}>
-                        <span className={styles.nativeMark}>
-                          <BrandMark mark={houseEngineMark(src.engine)} size={22} />
-                        </span>
+                        {mark ? (
+                          <span className={styles.nativeMark}>
+                            <BrandMark mark={mark} size={22} />
+                          </span>
+                        ) : null}
                         <div className={styles.ctlTx}>
                           <b>{label}</b>
                           {sub ? <small>{sub}</small> : null}

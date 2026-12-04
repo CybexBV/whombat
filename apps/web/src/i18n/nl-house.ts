@@ -204,20 +204,24 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.setup.foundTitle': 'Gevonden op je netwerk',
   'house.setup.foundLooking': 'Zoeken op je thuisnetwerk…',
   'house.setup.foundStarting': 'Smart home-dienst starten…',
-  'house.setup.foundNone': 'Nog niets gevonden op je netwerk. Je kunt hieronder wel zelf een integratie instellen.',
+  'house.setup.foundNone':
+    'Nog niets gevonden op je netwerk. Je kunt hieronder wel zelf een integratie instellen.',
   'house.setup.setUpButton': 'Instellen',
   'house.setup.moreIntegrations': 'Andere integratie instellen',
   'house.setup.hideIntegrations': 'Andere integraties verbergen',
   'house.setup.nativeSourceLine': '{rooms} kamers · {devices} apparaten',
   'house.setup.nativeSourceOneRoom': '1 kamer · {devices} apparaten',
+  'house.setup.nativeSourceOneRoomOneDevice': '1 kamer · 1 apparaat',
   'house.setup.nativeSourceNoRooms': '{devices} apparaten',
   'house.setup.nativeSourceOneDevice': '1 apparaat',
   'house.setup.nativeSourceNotAnswering': 'Antwoordt nu niet',
-  'house.setup.nativeRoomsHint': 'Uit je hubs en eventuele imports die je aanzet. Je past ze altijd aan in Huisinstellingen.',
+  'house.setup.nativeRoomsHint':
+    'Uit je hubs en eventuele imports die je aanzet. Je past ze altijd aan in Huisinstellingen.',
   'house.setup.importTitle': 'Importeren uit andere verbindingen',
   'house.setup.importHint': 'Optioneel. Laat uit als je wilt dat Whombat direct met je hubs praat.',
   'house.setup.importFrom': 'Importeren uit {name}',
-  'house.setup.nativeEmpty': 'Stel hierboven een hub in, zet hieronder een optionele import aan, of start met een leeg huis.',
+  'house.setup.nativeEmpty':
+    'Stel hierboven een hub in, zet hieronder een optionele import aan, of start met een leeg huis.',
   'house.setup.sheetTitle': '{name} instellen',
   'house.setup.sheetDone': 'Klaar',
   // Connection page & Settings entries

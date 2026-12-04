@@ -1,5 +1,5 @@
-import { createElement } from 'react';
 import type { HouseTakeoverOffer } from '@whombat/client/house-moving';
+import { createElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../../test/render';
 
@@ -18,7 +18,9 @@ vi.mock('../../managed/expoFiles', () => ({
 }));
 
 vi.mock('@react-navigation/native', () => ({
-  StackActions: { popTo: (name: string, params?: unknown) => ({ type: 'POP_TO', payload: { name, params } }) },
+  StackActions: {
+    popTo: (name: string, params?: unknown) => ({ type: 'POP_TO', payload: { name, params } }),
+  },
   useRoute: () => ({ params: { back: 'Settings' } }),
 }));
 
@@ -83,18 +85,18 @@ describe('Native-first House setup on the phone', () => {
 
     // Run inline Hue Bridge setup right from HouseSetupScreen.
     const setUpHue = screen.buttons().find((b) => b.label === 'Set up: Hue Bridge');
-    expect(setUpHue).toBeDefined();
-    await setUpHue!.press();
+    if (!setUpHue) throw new Error('expected Set up: Hue Bridge button');
+    await setUpHue.press();
     await screen.settle();
 
     const continueHost = screen.buttons().find((b) => b.label === 'Continue');
-    expect(continueHost).toBeDefined();
-    await continueHost!.press();
+    if (!continueHost) throw new Error('expected Continue button on host step');
+    await continueHost.press();
     await screen.settle();
 
     const continueLink = screen.buttons().find((b) => b.label === 'Continue');
-    expect(continueLink).toBeDefined();
-    await continueLink!.press();
+    if (!continueLink) throw new Error('expected Continue button on link step');
+    await continueLink.press();
     await screen.settle();
     await screen.settle();
 
@@ -105,8 +107,8 @@ describe('Native-first House setup on the phone', () => {
 
     // Submit House setup with only nativeInstanceIds and zero catalog connections.
     const submit = screen.buttons().find((b) => b.label === 'Set up House');
-    expect(submit).toBeDefined();
-    await submit!.press();
+    if (!submit) throw new Error('expected Set up House button');
+    await submit.press();
     await screen.settle();
 
     expect(setupBody).toMatchObject({
@@ -149,10 +151,10 @@ describe('Let Whombat take over card and guided flow on the phone', () => {
 
     const takeOverBtn = ownerScreen.buttons().find((b) => b.label === 'Take over: Hue Bridge');
     const reviewBtn = ownerScreen.buttons().find((b) => b.label === 'Review and move: Hue Bridge');
-    expect(takeOverBtn).toBeDefined();
+    if (!takeOverBtn) throw new Error('expected Take over: Hue Bridge button');
     expect(reviewBtn).toBeDefined();
 
-    await takeOverBtn!.press();
+    await takeOverBtn.press();
     expect(picked).toHaveLength(1);
     expect(picked[0]).toMatchObject({ mode: 'setup_and_move', integration: 'hue' });
 
@@ -208,9 +210,13 @@ describe('Let Whombat take over card and guided flow on the phone', () => {
 
     expect(screen.texts()).toContain('Step 1 of 2 · Connect Hue Bridge');
 
-    await screen.buttons().find((b) => b.label === 'Continue')!.press();
+    const continueStep1 = screen.buttons().find((b) => b.label === 'Continue');
+    if (!continueStep1) throw new Error('expected Continue on step 1');
+    await continueStep1.press();
     await screen.settle();
-    await screen.buttons().find((b) => b.label === 'Continue')!.press();
+    const continueStep2 = screen.buttons().find((b) => b.label === 'Continue');
+    if (!continueStep2) throw new Error('expected Continue on link step');
+    await continueStep2.press();
     await screen.settle();
     await screen.settle();
 
@@ -218,17 +224,19 @@ describe('Let Whombat take over card and guided flow on the phone', () => {
     expect(screen.texts()).toContain('Zolder lamp');
 
     const readyBtn = screen.buttons().find((b) => b.label === 'Get it ready');
-    expect(readyBtn).toBeDefined();
-    await readyBtn!.press();
+    if (!readyBtn) throw new Error('expected Get it ready button');
+    await readyBtn.press();
     await screen.settle();
     expect(prepared).toHaveLength(1);
   });
 
   it('renders the take-over card in Dutch on the phone', async () => {
-    const screen = await renderOnPhone(
-      <HouseTakeoverCard burrow={BURROW} onTakeOver={() => undefined} />,
-      { house: 'seeded', houseNative: 'seeded', houseMoving: 'seeded', locale: 'nl' },
-    );
+    const screen = await renderOnPhone(<HouseTakeoverCard burrow={BURROW} onTakeOver={() => undefined} />, {
+      house: 'seeded',
+      houseNative: 'seeded',
+      houseMoving: 'seeded',
+      locale: 'nl',
+    });
     unmount = screen.unmount;
     await screen.settle();
     await screen.settle();

@@ -414,7 +414,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       },
       flowTitle: 'Let Whombat take over {name}',
       step1Title: 'Step 1 of 2 · Connect {name}',
-      step1Lead: 'Connect {name} to Whombat first. Home Assistant keeps running alongside it and nothing moves yet.',
+      step1Lead:
+        'Connect {name} to Whombat first. Home Assistant keeps running alongside it and nothing moves yet.',
       step2Title: 'Step 2 of 2 · Move matched devices',
       connecting: 'Adding {name} to House…',
       noMatchesTitle: 'Connected to Whombat',
@@ -845,7 +846,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       },
       flowTitle: 'Laat Whombat {name} overnemen',
       step1Title: 'Stap 1 van 2 · {name} verbinden',
-      step1Lead: 'Verbind {name} eerst met Whombat. Home Assistant blijft ernaast draaien en er verhuist nog niets.',
+      step1Lead:
+        'Verbind {name} eerst met Whombat. Home Assistant blijft ernaast draaien en er verhuist nog niets.',
       step2Title: 'Stap 2 van 2 · Gekoppelde apparaten verhuizen',
       connecting: '{name} toevoegen aan Huis…',
       noMatchesTitle: 'Verbonden met Whombat',

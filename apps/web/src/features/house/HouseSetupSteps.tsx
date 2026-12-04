@@ -56,12 +56,7 @@ export function HouseSetupFlow({
   /** False during initial House setup before a house exists, so finishing does not call `house.settings`. */
   addToHouse?: boolean;
   /** Called once when the setup reaches `done`. */
-  onDone?: (result: {
-    instanceId: string;
-    title: string;
-    inHouse: boolean;
-    sourceId: string | null;
-  }) => void;
+  onDone?: (result: { instanceId: string; title: string; inHouse: boolean; sourceId: string | null }) => void;
 }) {
   const { tag } = useWebI18n();
   const locale = tag ?? 'en';

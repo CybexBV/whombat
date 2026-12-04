@@ -209,10 +209,12 @@ export const EN_HOUSE = {
   'house.setup.hideIntegrations': 'Hide other integrations',
   'house.setup.nativeSourceLine': '{rooms} rooms · {devices} devices',
   'house.setup.nativeSourceOneRoom': '1 room · {devices} devices',
+  'house.setup.nativeSourceOneRoomOneDevice': '1 room · 1 device',
   'house.setup.nativeSourceNoRooms': '{devices} devices',
   'house.setup.nativeSourceOneDevice': '1 device',
   'house.setup.nativeSourceNotAnswering': 'Not answering right now',
-  'house.setup.nativeRoomsHint': 'From your hubs and any imports you turn on. Change them any time in House settings.',
+  'house.setup.nativeRoomsHint':
+    'From your hubs and any imports you turn on. Change them any time in House settings.',
   'house.setup.importTitle': 'Import from other connections',
   'house.setup.importHint': 'Optional. Leave off if you want Whombat to talk to your hubs directly.',
   'house.setup.importFrom': 'Import from {name}',

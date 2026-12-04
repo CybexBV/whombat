@@ -6,9 +6,9 @@
 import { BrandMark } from '@whombat/brand/react';
 import { formatHouseError, houseRefusal } from '@whombat/client/house';
 import {
+  type HouseTakeoverOffer,
   hasSharedHaDevices,
   houseMovingWords,
-  type HouseTakeoverOffer,
   houseTakeoverOffers,
 } from '@whombat/client/house-moving';
 import {
@@ -233,11 +233,7 @@ export function HouseTakeoverFlow({
             <b>{offer.title}</b>
             <p>{stage.error}</p>
             <div className={styles.rowEnd}>
-              <button
-                type="button"
-                className={cx(styles.btn, styles.btnSm)}
-                onClick={onClose}
-              >
+              <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={onClose}>
                 {w.close}
               </button>
               <button

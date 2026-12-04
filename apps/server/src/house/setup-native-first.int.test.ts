@@ -27,13 +27,12 @@ import {
   HouseServiceRequest as HouseServiceRequestSchema,
   type HouseSetupResponse,
   type HouseSetupTurn,
-  newId,
 } from '@whombat/core';
 import { HOUSE_HEATING_MOVES_MINOR, HOUSE_SETUP_FIRST_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { houseCapabilities, houseDevices, houseSources, houses } from '../db/schema/index';
-import { type TestIdentity, type TestSessionClient } from '../managed/testing';
+import type { TestIdentity, TestSessionClient } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
@@ -77,7 +76,13 @@ const HUE_DEVICES: HouseServiceDeviceWithStates[] = [
       },
     ],
     states: {
-      light: { available: true, stale: false, on: true, brightness: 75, lastChanged: '2026-12-04T10:00:00.000Z' },
+      light: {
+        available: true,
+        stale: false,
+        on: true,
+        brightness: 75,
+        lastChanged: '2026-12-04T10:00:00.000Z',
+      },
     },
   },
   {
@@ -97,7 +102,13 @@ const HUE_DEVICES: HouseServiceDeviceWithStates[] = [
       },
     ],
     states: {
-      light: { available: true, stale: false, on: false, brightness: 0, lastChanged: '2026-12-04T10:00:00.000Z' },
+      light: {
+        available: true,
+        stale: false,
+        on: false,
+        brightness: 0,
+        lastChanged: '2026-12-04T10:00:00.000Z',
+      },
     },
   },
 ];
@@ -195,7 +206,9 @@ class FakeHueHouseSocket {
   }
 
   private integrationsInfo() {
-    return [{ id: 'hue' as const, sharing: 'shared' as const, textKeys: ['hue.press_link'], canDiscover: true }];
+    return [
+      { id: 'hue' as const, sharing: 'shared' as const, textKeys: ['hue.press_link'], canDiscover: true },
+    ];
   }
 
   private instanceSummaries(): HouseServiceInstanceInfo[] {
@@ -370,9 +383,7 @@ afterAll(async () => {
 describe('Native-first House setup and guided Home Assistant take-over', () => {
   it('builds a house from a found Hue bridge alone with Hue rooms and no Home Assistant', async () => {
     // 1. Discover the Hue bridge on the network and set it up through the native setup steps.
-    const found = okOut<HouseNativeFoundResponse>(
-      await owner.request('house.native.found', { params: B }),
-    );
+    const found = okOut<HouseNativeFoundResponse>(await owner.request('house.native.found', { params: B }));
     expect(found.found).toHaveLength(1);
     expect(found.found[0]).toMatchObject({ integration: 'hue', key: 'hue-bridge-s10', alreadySetUp: false });
 
@@ -411,7 +422,9 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
     expect(preview.rooms.every((r) => r.nativeInstanceId === hueInstId)).toBe(true);
 
     const olderClient = await m.client(mara, { minor: HOUSE_SETUP_FIRST_MINOR - 1 });
-    const olderPreview = okOut<HousePreviewResponse>(await olderClient.request('house.preview', { params: B }));
+    const olderPreview = okOut<HousePreviewResponse>(
+      await olderClient.request('house.preview', { params: B }),
+    );
     expect(olderPreview.nativeSources).toBeUndefined();
     expect(olderPreview.rooms).toEqual([]);
 
@@ -453,7 +466,13 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       complete: true,
       groups: [{ externalFloorId: 'ground', name: 'Begane grond', position: 0 }],
       rooms: [
-        { externalAreaId: 'woonkamer', externalFloorId: 'ground', name: 'Woonkamer', icon: null, position: 0 },
+        {
+          externalAreaId: 'woonkamer',
+          externalFloorId: 'ground',
+          name: 'Woonkamer',
+          icon: null,
+          position: 0,
+        },
         { externalAreaId: 'keuken', externalFloorId: 'ground', name: 'Keuken', icon: null, position: 1 },
         { externalAreaId: 'zolder', externalFloorId: null, name: 'Zolder', icon: null, position: 2 },
       ],
@@ -545,7 +564,13 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       downSince: null,
     }));
     const haState = vi.spyOn(svc.ha, 'stateOf').mockReturnValue({
-      state: { available: true, stale: false, on: true, brightness: 75, lastChanged: '2026-12-04T10:00:00.000Z' },
+      state: {
+        available: true,
+        stale: false,
+        on: true,
+        brightness: 75,
+        lastChanged: '2026-12-04T10:00:00.000Z',
+      },
       contextId: null,
     });
 
@@ -585,28 +610,28 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       const livingDev = haDevs.find((d) => d.name === 'Reading lamp');
       const kitchenDev = haDevs.find((d) => d.name === 'Kitchen pendant');
       const atticDev = haDevs.find((d) => d.name === 'Attic lamp');
-      expect(livingDev && kitchenDev && atticDev).toBeTruthy();
+      if (!livingDev || !kitchenDev || !atticDev) throw new Error('expected all three HA devices');
       await db
         .update(houseDevices)
         .set({
           haIdentifiers: [['hue', 'living-1']],
           haConnections: [['zigbee', '00:17:88:01:00:cc:00:01']],
         })
-        .where(eq(houseDevices.id, livingDev!.id));
+        .where(eq(houseDevices.id, livingDev.id));
       await db
         .update(houseDevices)
         .set({
           haIdentifiers: [['hue', 'kitchen-1']],
           haConnections: [['zigbee', '00:17:88:01:00:cc:00:02']],
         })
-        .where(eq(houseDevices.id, kitchenDev!.id));
+        .where(eq(houseDevices.id, kitchenDev.id));
       await db
         .update(houseDevices)
         .set({
           haIdentifiers: [['hue', 'attic-unmatched']],
           haConnections: [['zigbee', '00:17:88:01:00:cc:00:99']],
         })
-        .where(eq(houseDevices.id, atticDev!.id));
+        .where(eq(houseDevices.id, atticDev.id));
 
       // 3. Before Hue is set up, `house.move.matches` reveals 3 Hue devices on HA, and `house.native.found`
       //    finds the Hue bridge on the network — everything the Take-over card needs.
@@ -614,11 +639,9 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
         await owner.request('house.move.matches', { params: B }),
       );
       expect(matchesBefore.matches.filter((entry) => entry.haIntegrationDomain === 'hue')).toHaveLength(3);
-      expect(matchesBefore.matches.every((entry) => !entry.matched)).toBe(true);
+      expect(matchesBefore.matches.every((entry) => entry.status === 'unmatched')).toBe(true);
 
-      const found = okOut<HouseNativeFoundResponse>(
-        await owner.request('house.native.found', { params: B }),
-      );
+      const found = okOut<HouseNativeFoundResponse>(await owner.request('house.native.found', { params: B }));
       expect(found.found[0]).toMatchObject({ integration: 'hue', alreadySetUp: false });
 
       // 4. Take-over Step 1: set up the found Hue bridge and attach it to House.
@@ -673,10 +696,13 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       expect(movePreview.scope).toBe('matched');
       expect(movePreview.sharing).toBe('shared');
       expect(movePreview.blocks).toEqual([]);
-      expect(movePreview.devices.map((d) => d.deviceName).sort()).toEqual(['Kitchen pendant', 'Reading lamp']);
+      expect(movePreview.devices.map((d) => d.deviceName).sort()).toEqual([
+        'Kitchen pendant',
+        'Reading lamp',
+      ]);
       expect(movePreview.stayingDevices).toEqual([
         expect.objectContaining({
-          deviceId: atticDev!.id,
+          deviceId: atticDev.id,
           deviceName: 'Attic lamp',
           reason: 'unmatched',
         }),
@@ -718,20 +744,23 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
 
       // 7. Verify matched devices now run on Whombat's native Hue source while Attic lamp and HA stay side by side.
       const afterDevs = await db.select().from(houseDevices).where(eq(houseDevices.houseId, setup.houseId));
-      const livingAfter = afterDevs.find((d) => d.id === livingDev!.id);
-      const kitchenAfter = afterDevs.find((d) => d.id === kitchenDev!.id);
-      const atticAfter = afterDevs.find((d) => d.id === atticDev!.id);
+      const livingAfter = afterDevs.find((d) => d.id === livingDev.id);
+      const kitchenAfter = afterDevs.find((d) => d.id === kitchenDev.id);
+      const atticAfter = afterDevs.find((d) => d.id === atticDev.id);
       expect(livingAfter?.sourceId).toBe(hueSourceId);
       expect(kitchenAfter?.sourceId).toBe(hueSourceId);
       expect(atticAfter?.sourceId).toBe(haSourceId);
 
-      const afterSources = await db.select().from(houseSources).where(eq(houseSources.houseId, setup.houseId));
+      const afterSources = await db
+        .select()
+        .from(houseSources)
+        .where(eq(houseSources.houseId, setup.houseId));
       expect(afterSources.map((s) => s.engine).sort()).toEqual(['homeassistant', 'native']);
 
       const afterCaps = await db
         .select()
         .from(houseCapabilities)
-        .where(eq(houseCapabilities.deviceId, livingDev!.id));
+        .where(eq(houseCapabilities.deviceId, livingDev.id));
       expect(afterCaps[0]?.sourceId).toBe(hueSourceId);
       const [houseRow] = await db.select().from(houses).where(eq(houses.id, setup.houseId));
       expect(houseRow?.name).toBe('Thuis');

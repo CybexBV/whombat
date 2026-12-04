@@ -64,7 +64,7 @@ export async function renderOnPhone(
     return options.reply ? options.reply(url, answer) : answer;
   };
   const client = demoClient(fetch);
-  await client.session?.connect({});
+  await client.session?.connect();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const wrap = (inner: ReactNode) => (
     <I18nProvider locale={options.locale ?? 'en'}>

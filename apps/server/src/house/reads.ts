@@ -763,7 +763,14 @@ export async function previewHouseSetup(
         for (const inst of status.instances) {
           if (!inst.enabled) continue;
           const discovery = status.paused
-            ? { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' as const }
+            ? {
+                complete: false,
+                groups: [],
+                rooms: [],
+                devices: [],
+                people: [],
+                temperatureUnit: 'C' as const,
+              }
             : await svc.native.discoverInstance(inst.id);
           nativeSources.push({
             instanceId: inst.id,
@@ -779,7 +786,11 @@ export async function previewHouseSetup(
             const floorKey = `native:${inst.id}:${floor.externalFloorId}`;
             if (seenFloors.has(floorKey)) continue;
             seenFloors.add(floorKey);
-            groups.push({ nativeInstanceId: inst.id, externalFloorId: floor.externalFloorId, name: floor.name });
+            groups.push({
+              nativeInstanceId: inst.id,
+              externalFloorId: floor.externalFloorId,
+              name: floor.name,
+            });
           }
           for (const room of discovery.rooms) {
             if (rooms.length >= PREVIEW_ROOMS_MAX) break;

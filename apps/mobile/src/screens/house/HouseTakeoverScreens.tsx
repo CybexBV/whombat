@@ -5,9 +5,9 @@
  */
 import { formatHouseError, houseRefusal } from '@whombat/client/house';
 import {
+  type HouseTakeoverOffer,
   hasSharedHaDevices,
   houseMovingWords,
-  type HouseTakeoverOffer,
   houseTakeoverOffers,
 } from '@whombat/client/house-moving';
 import {

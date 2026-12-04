@@ -665,8 +665,7 @@ export function createHouseNativeFixtureWorld(
   const waitMs = options.waitMs ?? 1500;
   let starting = kind === 'starting' ? (options.startingAnswers ?? 3) : 0;
   // `starting` is a fresh box: nothing set up yet.
-  let instances =
-    kind === 'seeded' && options.initialInstances !== 'none' ? seededInstances() : [];
+  let instances = kind === 'seeded' && options.initialInstances !== 'none' ? seededInstances() : [];
   const found = kind === 'off' ? [] : seededFound();
   const setups = new Map<string, FixtureSetup>();
   let seq = 0;
@@ -955,7 +954,9 @@ export function createHouseNativeFixtureWorld(
       const nativeRooms: HousePreviewRoom[] = [];
       for (const inst of instances) {
         if (!inst.enabled) continue;
-        const roomIds = [...new Set(inst.devices.map((d) => d.roomId).filter((r): r is string => Boolean(r)))];
+        const roomIds = [
+          ...new Set(inst.devices.map((d) => d.roomId).filter((r): r is string => Boolean(r))),
+        ];
         previewNativeSources.push({
           instanceId: inst.id,
           integration: inst.integration,

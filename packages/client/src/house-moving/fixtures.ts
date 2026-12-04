@@ -1108,7 +1108,8 @@ export function createHouseMovingFixtureWorld(
           nativeMap[src.id] = {
             sourceId: src.id,
             integration: src.nativeIntegration,
-            sharing: src.nativeIntegration === 'nibe' || src.nativeIntegration === 'zwave' ? 'takeover' : 'shared',
+            sharing:
+              src.nativeIntegration === 'nibe' || src.nativeIntegration === 'zwave' ? 'takeover' : 'shared',
             answering: src.answering,
           };
           // Pair unmatched HA devices of the same integration with the newly connected hub so take-over previews them.

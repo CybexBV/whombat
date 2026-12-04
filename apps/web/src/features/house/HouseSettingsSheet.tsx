@@ -23,7 +23,7 @@ import {
   houseInventoryWords,
 } from '@whombat/client/house-inventory';
 import { useHouseInventory } from '@whombat/client/house-inventory/react';
-import { houseMovingWords, type HouseTakeoverOffer } from '@whombat/client/house-moving';
+import { type HouseTakeoverOffer, houseMovingWords } from '@whombat/client/house-moving';
 import {
   type HouseMovePreviewQuery,
   useHouseMoveMatches,
