@@ -155,6 +155,8 @@ export function HouseSettingsSheet({
   const [memberId, setMemberId] = useState<string | null>(null);
   const [inventorySource, setInventorySource] = useState<string | null>(null);
   const inventoryBack: InventoryBack = useRef(null);
+  // The page Back goes to inside the inventory or Apple Home, when it doesn't leave them.
+  const [innerBackTo, setInnerBackTo] = useState<string | null>(null);
   const protocol = useSessionProtocol();
   const inventory = houseInventoryAvailable({ protocol, owner: true });
   const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
@@ -417,11 +419,13 @@ export function HouseSettingsSheet({
   const title = nativeTop ? nativeTitle(nativeTop) : subTitle(sub);
   // Back names the page it goes to.
   const backToTitle =
-    native.length > 1
-      ? nativeTitle(native[native.length - 2] as NativeView)
-      : nativeTop
-        ? subTitle(sub)
-        : subTitle(houseLaterParent(sub));
+    !nativeTop && (sub === 'inventory' || sub === 'appleHome') && innerBackTo
+      ? innerBackTo
+      : native.length > 1
+        ? nativeTitle(native[native.length - 2] as NativeView)
+        : nativeTop
+          ? subTitle(sub)
+          : subTitle(houseLaterParent(sub));
 
   const goBack = () => {
     setErrorMsg(null);
@@ -1075,6 +1079,7 @@ export function HouseSettingsSheet({
               burrow={burrow}
               rooms={settings.rooms}
               backRef={appleHomeBack}
+              onBackTo={setInnerBackTo}
               onToast={onToast}
             />
           ) : null}
@@ -1096,6 +1101,7 @@ export function HouseSettingsSheet({
               burrow={burrow}
               sourceId={inventorySource}
               backRef={inventoryBack}
+              onBackTo={setInnerBackTo}
               onToast={onToast}
               onPage={toTop}
             />

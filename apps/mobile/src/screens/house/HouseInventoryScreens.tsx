@@ -187,12 +187,15 @@ export function HouseInventoryPage({
   burrow,
   sourceId,
   backRef,
+  onBackTo,
   onToast,
   onPage,
 }: {
   burrow: string;
   sourceId: string;
   backRef: InventoryBack;
+  /** The page Back goes to while it stays in the inventory; null when Back leaves it. */
+  onBackTo?: (page: string | null) => void;
   onToast: (message: string) => void;
   /** A new page in the stack starts at its top. */
   onPage?: () => void;
@@ -229,6 +232,26 @@ export function HouseInventoryPage({
     },
     [backRef],
   );
+
+  // Back names the page it goes to, also for VoiceOver on a page deep inside.
+  const pageTitle = (view: InvView): string => {
+    switch (view.kind) {
+      case 'list':
+        return w.title;
+      case 'integration':
+        return view.integration.title;
+      case 'device':
+        return view.device.name;
+      case 'section':
+        return w.sections[view.section];
+      case 'token':
+        return w.admin.formTitle;
+    }
+  };
+  const below = stack[stack.length - 2];
+  const backTo = decide ? pageTitle(top) : below ? pageTitle(below) : null;
+  useEffect(() => onBackTo?.(backTo), [onBackTo, backTo]);
+  useEffect(() => () => onBackTo?.(null), [onBackTo]);
 
   const refusalWords = (err: unknown) => {
     const code = houseInventoryRefusal(err) ?? houseRefusal(err)?.code;

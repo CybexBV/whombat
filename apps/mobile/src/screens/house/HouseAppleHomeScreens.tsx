@@ -90,11 +90,14 @@ export function HouseAppleHomePage({
   burrow,
   rooms,
   backRef,
+  onBackTo,
   onToast,
 }: {
   burrow: string;
   rooms: readonly { id: string; name: string }[];
   backRef: AppleHomeBack;
+  /** The page Back goes to while it stays here (its question open); null when Back leaves. */
+  onBackTo?: (page: string | null) => void;
   onToast: (message: string) => void;
 }) {
   const locale = useLocale();
@@ -126,6 +129,10 @@ export function HouseAppleHomePage({
     },
     [backRef],
   );
+  // With the question open, Back closes it and stays on this page.
+  const backTo = asking ? w.title : null;
+  useEffect(() => onBackTo?.(backTo), [onBackTo, backTo]);
+  useEffect(() => () => onBackTo?.(null), [onBackTo]);
 
   const hint = (text: string) => (
     <Text size={12.5} color={theme.colors.mut}>
