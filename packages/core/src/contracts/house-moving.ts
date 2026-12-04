@@ -23,7 +23,10 @@ export const HouseMovePrepareBody = z
     haSourceId: HouseSourceId.optional(),
     nativeSourceId: HouseSourceId,
     deviceId: HouseDeviceId.optional(),
-    /** Explicit owner confirmation for a coil-matched single-pump Nibe device pair. */
+    /** Explicit owner confirmation naming the matched Home Assistant device and native device key. */
+    confirmedHaDeviceId: HouseDeviceId.optional(),
+    confirmedNativeDeviceKey: z.string().min(1).max(200).optional(),
+    /** Deprecated bare flag kept optional for wire compatibility; never sufficient on its own. */
     confirmedDeviceMatch: z.boolean().optional(),
     /** Gateway target address before handover (usually Home Assistant), kept for rollback guidance. */
     gatewayPreviousTarget: z.string().trim().min(1).max(255).optional(),
@@ -70,6 +73,8 @@ export const houseMoveEndpoints = {
       haSourceId: HouseSourceId.optional(),
       nativeSourceId: HouseSourceId,
       deviceId: HouseDeviceId.optional(),
+      confirmedHaDeviceId: HouseDeviceId.optional(),
+      confirmedNativeDeviceKey: z.string().min(1).max(200).optional(),
       confirmedDeviceMatch: QueryBool.optional(),
       gatewayPreviousTarget: z.string().trim().min(1).max(255).optional(),
     }),

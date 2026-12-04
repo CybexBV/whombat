@@ -193,8 +193,8 @@ const WORDS: Readonly<Record<string, readonly [en: string, nl: string]>> = {
     'Metingen ook doorsturen naar Home Assistant (optioneel)',
   ],
   'nibe.point_gateway.relay_host_hint': [
-    'Home Assistant’s IP address or hostname to run side by side. Forwarded traffic is read-only for Home Assistant; Whombat alone writes.',
-    'IP-adres of hostnaam van Home Assistant om samen te draaien. Doorgestuurd verkeer is alleen-lezen voor Home Assistant; alleen Whombat schrijft.',
+    'Home Assistant’s IPv4 address to run side by side. Change the Nibe integration’s gateway address in Home Assistant to this Whombat box’s address, and leave only Whombat in NibeGW’s allowed sources. Forwarded traffic is read-only for Home Assistant; Whombat alone writes.',
+    'IPv4-adres van Home Assistant om samen te draaien. Zet het gateway-adres van de Nibe-integratie in Home Assistant op het adres van deze Whombat, en laat alleen Whombat bij de toegestane bronnen van NibeGW staan. Doorgestuurd verkeer is alleen-lezen voor Home Assistant; alleen Whombat schrijft.',
   ],
   'nibe.point_gateway.relay_port': [
     'Home Assistant UDP port (optional)',

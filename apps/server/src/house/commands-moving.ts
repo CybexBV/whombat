@@ -1065,6 +1065,8 @@ export const houseMoveRollback = defineCommand({
     moveId: HouseMoveId,
     /** The moved devices Home Assistant answers for now, as the server read it: a take-over move needs them all. */
     haAnsweringDeviceIds: z.array(HouseDeviceId).max(MOVE_MAX_DEVICES).optional(),
+    /** True for a NibeGW take-over move when the relay is still on or Whombat is still receiving gateway frames. */
+    nibeGatewayStillOnWhombat: z.boolean().optional(),
   }),
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);
@@ -1081,9 +1083,27 @@ export const houseMoveRollback = defineCommand({
       });
 
     // A take-over integration's network runs on Whombat alone once switched: moving back while Home Assistant doesn't
-    // answer for the devices again would leave them with nobody running them.
+    // answer for the devices again would leave them with nobody running them. For NibeGW, refuse while the relay is
+    // still on or Whombat still receives gateway frames (otherwise Home Assistant looks live only via the relay).
     const switched = move.state === 'switched' || move.state === 'checked';
     if (switched && move.sharing === 'takeover') {
+      if (input.nibeGatewayStillOnWhombat) {
+        const handover = move.plan.find((p) => p.handover?.kind === 'nibegw')?.handover ?? null;
+        const previousTarget = handover?.previousTarget ?? null;
+        const first = move.plan[0];
+        throw moveError(
+          'conflict',
+          'ha_not_answering_for_device',
+          previousTarget
+            ? `Point NibeGW back to ${previousTarget} first and turn off the relay.`
+            : 'Point NibeGW back to Home Assistant first and turn off the relay.',
+          {
+            ...(first ? { deviceId: first.deviceId, deviceName: first.deviceName } : {}),
+            nibeGatewayStillOnWhombat: true,
+            ...(previousTarget ? { previousTarget } : {}),
+          },
+        );
+      }
       const answering = new Set(input.haAnsweringDeviceIds ?? []);
       const silent = move.plan.find((p) => !answering.has(p.deviceId));
       if (silent)

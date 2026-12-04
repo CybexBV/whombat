@@ -66,22 +66,50 @@ export function createKnxIntegration(transport: KnxTransportFactory = nodeKnxTra
         throw new Error(`Unsupported KNX configuration patch: ${patch.kind}`);
       }
       const byKey = new Map(patch.overrides.map((o) => [o.capabilityKey, o]));
-      return {
-        ...config,
-        devices: config.devices.map((dev) => ({
-          ...dev,
-          capabilities: dev.capabilities.map((cap) => {
-            const ov = byKey.get(cap.key);
-            if (!ov || cap.kind !== 'climate' || !cap.addresses.setpointShiftGa) return cap;
-            return {
-              ...cap,
-              setpointShiftStep: ov.step,
-              ...(ov.min !== undefined ? { setpointShiftMin: ov.min } : {}),
-              ...(ov.max !== undefined ? { setpointShiftMax: ov.max } : {}),
-            };
-          }),
-        })),
-      };
+      const appliedKeys = new Set<string>();
+      const nextDevices = config.devices.map((dev) => ({
+        ...dev,
+        capabilities: dev.capabilities.map((cap) => {
+          const ov = byKey.get(cap.key);
+          if (!ov) return cap;
+          if (cap.kind !== 'climate') {
+            throw new Error(`Capability ${cap.key} is not a KNX climate thermostat.`);
+          }
+          if (ov.mode === 'shift' && !cap.addresses.setpointShiftGa) {
+            throw new Error(`Climate ${cap.key} has no setpoint shift group address.`);
+          }
+          if (ov.mode === 'setpoint' && !cap.addresses.setpointGa) {
+            throw new Error(`Climate ${cap.key} has no direct setpoint group address.`);
+          }
+          if (
+            (ov.step !== undefined || ov.min !== undefined || ov.max !== undefined) &&
+            !cap.addresses.setpointShiftGa
+          ) {
+            throw new Error(`Climate ${cap.key} does not use a setpoint shift address.`);
+          }
+          const nextMin = ov.minTemp ?? cap.min ?? undefined;
+          const nextMax = ov.maxTemp ?? cap.max ?? undefined;
+          if (nextMin !== undefined && nextMax !== undefined && nextMin > nextMax) {
+            throw new Error(`Climate ${cap.key} minTemp (${nextMin}) exceeds maxTemp (${nextMax}).`);
+          }
+          appliedKeys.add(cap.key);
+          return {
+            ...cap,
+            ...(ov.mode !== undefined ? { setpointWriteMode: ov.mode } : {}),
+            ...(ov.step !== undefined ? { setpointShiftStep: ov.step } : {}),
+            ...(ov.min !== undefined ? { setpointShiftMin: ov.min } : {}),
+            ...(ov.max !== undefined ? { setpointShiftMax: ov.max } : {}),
+            ...(ov.minTemp !== undefined ? { min: ov.minTemp } : {}),
+            ...(ov.maxTemp !== undefined ? { max: ov.maxTemp } : {}),
+          };
+        }),
+      }));
+      for (const key of byKey.keys()) {
+        if (!appliedKeys.has(key)) {
+          throw new Error(`Unknown KNX climate capability: ${key}`);
+        }
+      }
+      return { ...config, devices: nextDevices };
     },
     textKeys: KNX_TEXT_KEYS,
   });

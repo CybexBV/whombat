@@ -251,13 +251,7 @@ export async function startKnxInstance(
     for (const { deviceKey, cap } of targets) {
       const pairKey = `${deviceKey}\0${cap.key}`;
       const prev = states.get(pairKey) ?? null;
-      const applied = applyTelegramToCapability(
-        cap,
-        prev,
-        telegram,
-        timestampIso,
-        climateShifts.get(pairKey) ?? null,
-      );
+      const applied = applyTelegramToCapability(cap, prev, telegram, timestampIso);
       if (!applied) continue;
       if (applied.climateShift) climateShifts.set(pairKey, applied.climateShift);
       states.set(pairKey, applied.state);

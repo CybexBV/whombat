@@ -51,6 +51,7 @@ import type {
   HouseHaAutomationHandoff,
   HouseIntegrationId,
   HouseMoveEntities,
+  HouseMoveGatewayHandover,
   HouseMoveStayingDevice,
   HouseMoveStayingDeviceReason,
   HouseSourceSummary,
@@ -567,11 +568,26 @@ function MovingEntities({
 }
 
 const STAYING_DEVICE_ORDER: readonly HouseMoveStayingDeviceReason[] = [
+  'needs_attention',
   'unmatched',
   'ambiguous',
   'moving',
   'other_source',
 ];
+
+function handoverRelayText(
+  h: Pick<HouseMoveGatewayHandover, 'relayTarget' | 'boxAddress'>,
+  w: ReturnType<typeof houseMovingWords>,
+): string {
+  if (h.relayTarget) {
+    return h.boxAddress
+      ? interpolate(w.preview.handover.relayActive, { target: h.relayTarget, address: h.boxAddress })
+      : interpolate(w.preview.handover.relayActiveNoAddress, { target: h.relayTarget });
+  }
+  return h.boxAddress
+    ? interpolate(w.preview.handover.relayNote, { address: h.boxAddress })
+    : w.preview.handover.relayNoteNoAddress;
+}
 
 function StayingDevices({
   devices,
@@ -618,19 +634,31 @@ export function HouseMovePreviewPage({
 }) {
   const locale = useLocale();
   const w = houseMovingWords(locale);
-  const [confirmedMatch, setConfirmedMatch] = useState(Boolean(query.confirmedDeviceMatch));
+  const initialConfirm =
+    query.confirmedHaDeviceId && query.confirmedNativeDeviceKey
+      ? { haDeviceId: query.confirmedHaDeviceId, nativeDeviceKey: query.confirmedNativeDeviceKey }
+      : null;
+  const [confirmedPair, setConfirmedPair] = useState<{
+    haDeviceId: string;
+    nativeDeviceKey: string;
+  } | null>(initialConfirm);
   const [previousTarget, setPreviousTarget] = useState(query.gatewayPreviousTarget ?? '');
   const targetKey = `${query.scope}:${query.nativeSourceId}:${query.deviceId ?? ''}`;
   const lastTargetKey = useRef(targetKey);
   if (lastTargetKey.current !== targetKey) {
     lastTargetKey.current = targetKey;
-    setConfirmedMatch(Boolean(query.confirmedDeviceMatch));
+    setConfirmedPair(initialConfirm);
     setPreviousTarget(query.gatewayPreviousTarget ?? '');
   }
 
   const effectiveQuery: HouseMovePreviewQuery = {
     ...query,
-    ...(confirmedMatch ? { confirmedDeviceMatch: true } : {}),
+    ...(confirmedPair
+      ? {
+          confirmedHaDeviceId: confirmedPair.haDeviceId,
+          confirmedNativeDeviceKey: confirmedPair.nativeDeviceKey,
+        }
+      : {}),
   };
   const preview = useHouseMovePreview(burrow, effectiveQuery, {
     placeholderData: (prev) => prev,
@@ -681,7 +709,12 @@ export function HouseMovePreviewPage({
         nativeSourceId: p.nativeSourceId,
         haSourceId: p.haSourceId,
         ...(p.scope === 'device' && only ? { deviceId: only.deviceId } : {}),
-        ...(confirmedMatch ? { confirmedDeviceMatch: true } : {}),
+        ...(confirmedPair
+          ? {
+              confirmedHaDeviceId: confirmedPair.haDeviceId,
+              confirmedNativeDeviceKey: confirmedPair.nativeDeviceKey,
+            }
+          : {}),
         ...(previousTarget.trim() ? { gatewayPreviousTarget: previousTarget.trim() } : {}),
       });
       onPrepared(res.move.id);
@@ -753,11 +786,7 @@ export function HouseMovePreviewPage({
               {w.preview.handover.checkConnection}
             </button>
           </div>
-          <p>
-            {p.handover.relayTarget
-              ? interpolate(w.preview.handover.relayActive, { target: p.handover.relayTarget })
-              : w.preview.handover.relayNote}
-          </p>
+          <p>{handoverRelayText(p.handover, w)}</p>
         </div>
       ) : null}
 
@@ -774,8 +803,21 @@ export function HouseMovePreviewPage({
           <label className={styles.moveCheckLabel}>
             <input
               type="checkbox"
-              checked={confirmedMatch}
-              onChange={(e) => setConfirmedMatch(e.target.checked)}
+              checked={Boolean(
+                confirmedPair &&
+                  confirmedPair.haDeviceId === p.ownerConfirm.deviceId &&
+                  confirmedPair.nativeDeviceKey === p.ownerConfirm.nativeDeviceKey,
+              )}
+              onChange={(e) =>
+                setConfirmedPair(
+                  e.target.checked && p.ownerConfirm
+                    ? {
+                        haDeviceId: p.ownerConfirm.deviceId,
+                        nativeDeviceKey: p.ownerConfirm.nativeDeviceKey,
+                      }
+                    : null,
+                )
+              }
             />
             <span>
               {interpolate(w.preview.ownerConfirm.checkbox, {
@@ -1085,11 +1127,7 @@ export function HouseMovePage({
           {move.handover.previousTarget ? (
             <p>{interpolate(w.preview.handover.rollbackNote, { target: move.handover.previousTarget })}</p>
           ) : null}
-          <p>
-            {move.handover.relayTarget
-              ? interpolate(w.preview.handover.relayActive, { target: move.handover.relayTarget })
-              : w.preview.handover.relayNote}
-          </p>
+          <p>{handoverRelayText(move.handover, w)}</p>
         </div>
       ) : null}
 

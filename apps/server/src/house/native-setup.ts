@@ -32,6 +32,7 @@ import {
   type HouseSetupStep,
   type HouseSetupTurn,
   houseServerSetupTurnWaitMs,
+  isStrictIpv4,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
@@ -340,6 +341,7 @@ function formatNativeInstanceSummary(
     ...(includeHeatingMoves && inst.protocol ? { protocol: inst.protocol } : {}),
     ...(includeHeatingMoves && inst.gatewayHost ? { gatewayHost: inst.gatewayHost } : {}),
     ...(includeHeatingMoves && inst.relay !== undefined ? { relay: inst.relay } : {}),
+    ...(includeHeatingMoves && inst.relayStatus !== undefined ? { relayStatus: inst.relayStatus } : {}),
   };
 }
 
@@ -393,6 +395,7 @@ export async function readHouseNativeInstances(
       instances: st.instances.map((inst) =>
         formatNativeInstanceSummary(inst, sourceByInstance.get(inst.id) ?? null, includeHeatingMoves),
       ),
+      ...(includeHeatingMoves && svc.native.localAddress ? { localAddress: svc.native.localAddress } : {}),
     };
   } catch (err) {
     if (err instanceof HouseServiceRpcError && err.code === 'house_service_unavailable') return notRunning;
@@ -417,6 +420,14 @@ export async function configureHouseNativeInstance(
   const svc = houseServiceFor(services);
   if (!svc.native.isConfigured) throw unavailable('The house service is not configured on this Whombat.');
   if (services.maintenance.quarantined) throw pausedForRestore();
+
+  if (body.patch.kind === 'nibe_relay' && body.patch.relay) {
+    if (!isStrictIpv4(body.patch.relay.targetHost)) {
+      throw new ApiError('bad_request', 'Relay target must be an IPv4 address.', {
+        details: { code: 'invalid_relay_target' },
+      });
+    }
+  }
 
   let instance: HouseServiceInstanceInfo;
   try {

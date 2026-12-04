@@ -477,18 +477,173 @@ describe('NibeGwClient security, cooldown and socket binding', () => {
     expect(writeSock.closed).toBe(true);
   });
 
-  it('refuses a relay target that resolves to the same IP as the NibeGW gateway (loop guard)', async () => {
+  it('isolates relay faults (non-IPv4, gateway loop, port 10000 bind failure, send failure) without taking NibeGW down', async () => {
     const ctx = fakeContext();
-    await expect(
-      NibeGwClient.open({
-        host: '10.100.0.20',
-        listenPort: 9999,
-        readPort: 9999,
-        writePort: 10000,
-        relay: { targetHost: '10.100.0.20', targetPort: 9999, readOnly: true },
-        ctx,
-        socketFactory: () => makeFakeUdpSocket().socket,
-      }),
-    ).rejects.toMatchObject({ reason: 'invalid_relay' });
+    const listenSock1 = makeFakeUdpSocket();
+    const clientBadHost = await NibeGwClient.open({
+      host: '10.100.0.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      relay: { targetHost: 'ha.local', targetPort: 9999, readOnly: true },
+      ctx,
+      socketFactory: () => listenSock1.socket,
+    });
+    expect(clientBadHost.relayStatus).toMatchObject({ state: 'fault', faultCode: 'invalid_target' });
+    // Whombat's own read still works normally despite the bad relay address.
+    const readP1 = clientBadHost.readRegister(40004, 2_000);
+    await Promise.resolve();
+    listenSock1.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0x44, 0x9c, 0x78, 0x00, 0x00, 0x00]),
+      ),
+      '10.100.0.20',
+    );
+    expect(await readP1).toBe(120);
+    await clientBadHost.close();
+
+    // Relay target equal to gateway IP also records a relay fault while keeping the gateway client open.
+    const listenSockLoop = makeFakeUdpSocket();
+    const clientLoop = await NibeGwClient.open({
+      host: '10.100.0.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      relay: { targetHost: '10.100.0.20', targetPort: 9999, readOnly: true },
+      ctx,
+      socketFactory: () => listenSockLoop.socket,
+    });
+    expect(clientLoop.relayStatus).toMatchObject({ state: 'fault', faultCode: 'invalid_target' });
+    await clientLoop.close();
+
+    // Relay write port 10000 bind failure (EADDRINUSE) leaves the main gateway client open and working.
+    const listenSockBind = makeFakeUdpSocket();
+    let sockCalls = 0;
+    const clientBindFault = await NibeGwClient.open({
+      host: '10.100.0.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      relay: { targetHost: '10.100.0.50', targetPort: 9999, readOnly: true },
+      ctx,
+      socketFactory: () => {
+        sockCalls++;
+        if (sockCalls === 1) return listenSockBind.socket;
+        return {
+          ...makeFakeUdpSocket().socket,
+          async bind() {
+            throw new Error('bind EADDRINUSE 0.0.0.0:10000');
+          },
+        };
+      },
+    });
+    expect(clientBindFault.relayStatus).toMatchObject({
+      state: 'fault',
+      faultCode: 'bind_failed',
+      detail: expect.stringContaining('EADDRINUSE'),
+    });
+    const writeP = clientBindFault.writeRegister(47011, 1, 's8', 2_000);
+    await Promise.resolve();
+    listenSockBind.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '10.100.0.20',
+    );
+    expect(await writeP).toEqual({ accepted: true, code: 1 });
+    await clientBindFault.close();
+
+    // Relay send failure surfaces a fault on the relay without affecting Whombat's own frames.
+    const listenSockSend = makeFakeUdpSocket();
+    const writeSockSend = makeFakeUdpSocket();
+    const baseSend = listenSockSend.socket.send;
+    listenSockSend.socket.send = async (data, port, host) => {
+      if (host === '10.100.0.50') throw new Error('ENETUNREACH');
+      return baseSend(data, port, host);
+    };
+    let sIdx = 0;
+    const clientSendFault = await NibeGwClient.open({
+      host: '10.100.0.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      relay: { targetHost: '10.100.0.50', targetPort: 9999, readOnly: true },
+      ctx,
+      socketFactory: () => (sIdx++ === 0 ? listenSockSend.socket : writeSockSend.socket),
+    });
+    expect(clientSendFault.relayStatus).toEqual({ state: 'active' });
+    listenSockSend.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, Uint8Array.from([0x44, 0x9c, 0x20, 0x00])),
+      '10.100.0.20',
+    );
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(clientSendFault.relayStatus).toMatchObject({ state: 'fault', faultCode: 'send_failed' });
+    await clientSendFault.close();
+  });
+
+  it('detects unsolicited 0x6A/0x6C while relay is on and never confirms Whombat pending writes from them', async () => {
+    const ctx = fakeContext();
+    const listenSock = makeFakeUdpSocket();
+    const writeSock = makeFakeUdpSocket();
+    const reasons: string[] = [];
+    let sIdx = 0;
+    const client = await NibeGwClient.open({
+      host: '10.100.0.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      relay: { targetHost: '10.100.0.50', targetPort: 9999, readOnly: true },
+      ctx,
+      socketFactory: () => (sIdx++ === 0 ? listenSock.socket : writeSock.socket),
+      onExternalController: (r) => reasons.push(r),
+    });
+
+    const flush = async () => {
+      for (let i = 0; i < 4; i++) await Promise.resolve();
+    };
+
+    // 1. While Whombat has a pending write, an unsolicited 0x6A arrives (another controller talking directly to NibeGW).
+    const writeP1 = client.writeRegister(47011, 2, 's8', 2_000);
+    await flush();
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0x44, 0x9c, 0x78, 0x00, 0x00, 0x00]),
+      ),
+      '10.100.0.20',
+    );
+    expect(reasons).toEqual(['unsolicited_read_reply']);
+    expect(client.relayStatus).toEqual({ state: 'external_controller' });
+
+    // A bare 0x6C arriving now MUST NOT confirm Whombat's tainted write.
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '10.100.0.20',
+    );
+    await expect(writeP1).rejects.toMatchObject({ reason: 'unconfirmed' });
+
+    // 2. An unsolicited 0x6C when Whombat has no pending write (after cooldown) also flags external_controller.
+    ctx.advance(130_000);
+    expect(client.relayStatus).toEqual({ state: 'active' });
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '10.100.0.20',
+    );
+    expect(reasons).toEqual(['unsolicited_read_reply', 'unsolicited_write_reply']);
+    expect(client.relayStatus).toEqual({ state: 'external_controller' });
+
+    // A subsequent write while external_controller is active cannot be confirmed by bare 0x6C either.
+    ctx.advance(6_000); // past write cooldown, still within external controller window
+    const writeP2 = client.writeRegister(47011, 3, 's8', 2_000);
+    await flush();
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '10.100.0.20',
+    );
+    await expect(writeP2).rejects.toMatchObject({ reason: 'unconfirmed' });
+
+    await client.close();
   });
 });

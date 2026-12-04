@@ -350,6 +350,28 @@ describe('house moving words', () => {
     expect(
       houseMoveRefusalText(conflict('automation_cannot_rewrite', { refusalCode: 'names_native_copy' })),
     ).toContain(houseMoveRewriteText('names_native_copy', 'en'));
+    // NibeGW rollback refusal reuses the existing “point NibeGW back to {target}” words.
+    expect(
+      houseMoveRefusalText(
+        conflict('ha_not_answering_for_device', {
+          nibeGatewayStillOnWhombat: true,
+          previousTarget: '10.100.0.10',
+        }),
+        'en',
+      ),
+    ).toContain('10.100.0.10');
+    expect(
+      houseMoveRefusalText(
+        conflict('ha_not_answering_for_device', {
+          nibeGatewayStillOnWhombat: true,
+          previousTarget: null,
+        }),
+        'nl',
+      ),
+    ).toBe(houseMovingWords('nl').move.moveBackGatewayUnknown);
+    for (const locale of ['en', 'nl']) {
+      expect(houseMovingWords(locale).preview.stayingDeviceReason.needs_attention).toBeTruthy();
+    }
     expect(houseMoveOutcomeUnknown(new OutcomeUnknownError('house.move.switch', 'req_1'))).toBe(true);
     expect(houseMoveOutcomeUnknown(conflict('move_invalid_state'))).toBe(false);
     expect(houseMoveOutcomeUnknown(conflict('a_code_this_build_does_not_know'))).toBe(false);

@@ -73,24 +73,63 @@ export const HouseNativeDeviceIdentifiers = z.object({
 });
 export type HouseNativeDeviceIdentifiers = z.infer<typeof HouseNativeDeviceIdentifiers>;
 
+const STRICT_IPV4_RE = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+
+/** True when `value` is a dotted-quad IPv4 literal (no DNS hostnames, no leading zeros, no IPv6). */
+export function isStrictIpv4(value: string): boolean {
+  return STRICT_IPV4_RE.test(value.trim());
+}
+
 /**
- * Read-only side-by-side relay target for a NibeGW UDP gateway (usually Home Assistant's address).
+ * Read-only side-by-side relay target for a NibeGW UDP gateway (usually Home Assistant's IPv4 address).
  * Home Assistant receives heat-pump frames and read replies; Whombat alone sends writes.
  */
 export const HouseNibeRelaySetting = z.object({
-  targetHost: z.string().trim().min(1).max(255),
+  targetHost: z
+    .string()
+    .trim()
+    .min(7)
+    .max(15)
+    .refine(isStrictIpv4, { message: 'Relay target must be an IPv4 address.' }),
   targetPort: z.number().int().min(1).max(65535).default(9999),
   /** Always true: two writers on NibeGW's stateless `0x6C` write replies would collide. */
   readOnly: z.literal(true).default(true),
 });
 export type HouseNibeRelaySetting = z.infer<typeof HouseNibeRelaySetting>;
 
-/** Setpoint shift parameters applied to a native KNX climate capability (e.g. carried over from Home Assistant). */
+export const HOUSE_NIBE_RELAY_STATES = ['active', 'fault', 'external_controller'] as const;
+export const HouseNibeRelayState = z.enum(HOUSE_NIBE_RELAY_STATES);
+export type HouseNibeRelayState = z.infer<typeof HouseNibeRelayState>;
+
+export const HOUSE_NIBE_RELAY_FAULT_CODES = ['invalid_target', 'bind_failed', 'send_failed'] as const;
+export const HouseNibeRelayFaultCode = z.enum(HOUSE_NIBE_RELAY_FAULT_CODES);
+export type HouseNibeRelayFaultCode = z.infer<typeof HouseNibeRelayFaultCode>;
+
+/** Live runtime status of the NibeGW read-only relay, kept separate from Whombat's own pump control. */
+export const HouseNibeRelayStatus = z.object({
+  state: HouseNibeRelayState,
+  faultCode: HouseNibeRelayFaultCode.nullable().optional(),
+  /** Short technical detail (e.g. OS socket error like EADDRINUSE), shown under More detail. */
+  detail: z.string().max(200).nullable().optional(),
+});
+export type HouseNibeRelayStatus = z.infer<typeof HouseNibeRelayStatus>;
+
+/**
+ * Thermostat control parameters applied to a native KNX climate capability (carried over from Home Assistant
+ * during a move so Whombat keeps the exact write mode, shift step, and temperature limits HA used).
+ */
 export const HouseKnxSetpointShiftOverride = z.object({
   capabilityKey: z.string().min(1).max(200),
-  step: z.number().positive().max(5),
+  /** Which write mode Home Assistant's matched unique_id used (`_None` -> `'setpoint'`, `_<shift>` -> `'shift'`). */
+  mode: z.enum(['setpoint', 'shift']).optional(),
+  /** DPT 6.010 shift step in Kelvin per count (only from HA `setpoint_shift_step`, never display `temperature_step`). */
+  step: z.number().positive().max(5).optional(),
   min: z.number().min(-30).max(0).optional(),
   max: z.number().min(0).max(30).optional(),
+  /** Absolute target temperature lower bound from HA `min_temp`. */
+  minTemp: z.number().min(-20).max(60).optional(),
+  /** Absolute target temperature upper bound from HA `max_temp`. */
+  maxTemp: z.number().min(-20).max(60).optional(),
 });
 export type HouseKnxSetpointShiftOverride = z.infer<typeof HouseKnxSetpointShiftOverride>;
 

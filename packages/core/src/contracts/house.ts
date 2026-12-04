@@ -73,6 +73,7 @@ import {
   HouseNativeFound,
   HouseNativeInstancePatch,
   HouseNibeRelaySetting,
+  HouseNibeRelayStatus,
   HouseSetupAnswer,
   HouseSetupTurn,
   HouseTextKey,
@@ -773,6 +774,8 @@ export const HouseNativeInstanceSummary = z.object({
   gatewayHost: z.string().min(1).max(255).nullable().optional(),
   /** Active read-only side-by-side relay target on NibeGW; omitted below `HOUSE_HEATING_MOVES_MINOR`. */
   relay: HouseNibeRelaySetting.nullable().optional(),
+  /** Live runtime status of the NibeGW relay (active, fault, or external controller); omitted below `HOUSE_HEATING_MOVES_MINOR`. */
+  relayStatus: HouseNibeRelayStatus.nullable().optional(),
 });
 export type HouseNativeInstanceSummary = z.infer<typeof HouseNativeInstanceSummary>;
 
@@ -818,6 +821,8 @@ export const HouseNativeInstancesResponse = z.object({
   storeFloor: z.number().int().min(1).nullable(),
   integrations: z.array(HouseNativeIntegrationSummary),
   instances: z.array(HouseNativeInstanceSummary),
+  /** Box's own LAN IPv4 address when known, for instructions like pointing Home Assistant's Nibe integration here. */
+  localAddress: z.string().max(255).nullable().optional(),
 });
 export type HouseNativeInstancesResponse = z.infer<typeof HouseNativeInstancesResponse>;
 

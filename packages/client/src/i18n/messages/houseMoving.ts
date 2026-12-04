@@ -114,6 +114,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         ambiguous: 'More than one match, so Whombat won’t guess.',
         moving: 'Already being moved.',
         other_source: 'Matched to another hub in Whombat.',
+        needs_attention: 'Needs a look on its own before moving.',
       },
       ownerConfirm: {
         title: 'Confirm it’s the same heat pump',
@@ -144,9 +145,13 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         liveReadWaiting: 'Waiting for a live reading from NibeGW.',
         checkConnection: 'Check connection',
         relayActive:
-          'Side-by-side relay active to {target} (read-only for Home Assistant; Whombat alone writes).',
+          'Side-by-side relay active to {target}. Change Home Assistant’s Nibe integration gateway address to {address} and leave only Whombat in NibeGW’s allowed sources so Whombat alone writes.',
+        relayActiveNoAddress:
+          'Side-by-side relay active to {target}. Change Home Assistant’s Nibe integration gateway address to this Whombat box’s address and leave only Whombat in NibeGW’s allowed sources so Whombat alone writes.',
         relayNote:
-          'Want Home Assistant to keep reading alongside Whombat? Turn on the read-only relay on Nibe’s integration page. Whombat alone writes.',
+          'Want Home Assistant to keep reading alongside Whombat? Turn on the relay on Nibe’s integration page, change Home Assistant’s Nibe integration gateway address to {address}, and leave only Whombat in NibeGW’s allowed sources.',
+        relayNoteNoAddress:
+          'Want Home Assistant to keep reading alongside Whombat? Turn on the relay on Nibe’s integration page, change Home Assistant’s Nibe integration gateway address to this Whombat box’s address, and leave only Whombat in NibeGW’s allowed sources.',
       },
       proofs: {
         mac: 'its network address',
@@ -354,7 +359,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       manual_turn_off_required: 'Switch it off in Home Assistant yourself, then tell Whombat.',
       no_devices_to_move: 'There’s nothing here to move.',
       owner_confirmation_required: 'Confirm this is the same device before moving it.',
-      invalid_relay_target: 'Enter a valid Home Assistant address on your network, not the gateway itself.',
+      invalid_relay_target:
+        'Enter a valid IPv4 address for Home Assistant on your network, not the gateway itself.',
     },
     next: {
       move_plan_stale: 'Cancel this move, then get it ready again.',
@@ -533,6 +539,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         ambiguous: 'Meer dan één match, dus Whombat gokt niet.',
         moving: 'Wordt al verhuisd.',
         other_source: 'Gekoppeld aan een andere hub in Whombat.',
+        needs_attention: 'Vraagt eerst even aandacht voordat het mee kan.',
       },
       ownerConfirm: {
         title: 'Bevestig dat dit dezelfde warmtepomp is',
@@ -563,9 +570,13 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         liveReadWaiting: 'Wachten op een live meting van NibeGW.',
         checkConnection: 'Verbinding controleren',
         relayActive:
-          'Relay actief naar {target} (alleen-lezen voor Home Assistant; alleen Whombat schrijft).',
+          'Relay actief naar {target}. Zet het gateway-adres van de Nibe-integratie in Home Assistant op {address} en laat alleen Whombat bij de toegestane bronnen van NibeGW staan, zodat alleen Whombat schrijft.',
+        relayActiveNoAddress:
+          'Relay actief naar {target}. Zet het gateway-adres van de Nibe-integratie in Home Assistant op het adres van deze Whombat en laat alleen Whombat bij de toegestane bronnen van NibeGW staan, zodat alleen Whombat schrijft.',
         relayNote:
-          'Wil je dat Home Assistant blijft meelezen naast Whombat? Zet de alleen-lezen relay aan op de Nibe-integratiepagina. Alleen Whombat schrijft.',
+          'Wil je dat Home Assistant blijft meelezen naast Whombat? Zet de relay aan op de Nibe-integratiepagina, zet het gateway-adres van de Nibe-integratie in Home Assistant op {address} en laat alleen Whombat bij de toegestane bronnen van NibeGW staan.',
+        relayNoteNoAddress:
+          'Wil je dat Home Assistant blijft meelezen naast Whombat? Zet de relay aan op de Nibe-integratiepagina, zet het gateway-adres van de Nibe-integratie in Home Assistant op het adres van deze Whombat en laat alleen Whombat bij de toegestane bronnen van NibeGW staan.',
       },
       proofs: {
         mac: 'het netwerkadres',
@@ -782,7 +793,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       no_devices_to_move: 'Hier valt niets te verhuizen.',
       owner_confirmation_required: 'Bevestig eerst dat dit hetzelfde apparaat is voordat je het verhuist.',
       invalid_relay_target:
-        'Vul een geldig adres van Home Assistant op je netwerk in, niet dat van de gateway zelf.',
+        'Vul een geldig IPv4-adres van Home Assistant op je netwerk in, niet dat van de gateway zelf.',
     },
     next: {
       move_plan_stale: 'Annuleer deze verhuizing en zet hem dan opnieuw klaar.',

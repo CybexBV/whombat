@@ -30,6 +30,7 @@ import {
   HouseNativeFound,
   HouseNativeInstancePatch,
   HouseNibeRelaySetting,
+  HouseNibeRelayStatus,
   HouseSetupAnswer,
   HouseSetupTurn,
   HouseTextKey,
@@ -259,6 +260,8 @@ export const HouseServiceInstanceInfo = z.object({
   gatewayHost: z.string().min(1).max(255).nullable().optional(),
   /** Read-only side-by-side relay target when active on a NibeGW instance. */
   relay: HouseNibeRelaySetting.nullable().optional(),
+  /** Live runtime status of the NibeGW read-only relay (active, fault, or external controller detected). */
+  relayStatus: HouseNibeRelayStatus.nullable().optional(),
 });
 export type HouseServiceInstanceInfo = z.infer<typeof HouseServiceInstanceInfo>;
 

@@ -2404,4 +2404,231 @@ describe('KNX integration end-to-end', () => {
 
     await inst.stop();
   });
+
+  it('computes base = target - shift only on write so target-before-shift and post-write reports never drift', async () => {
+    const ctx = fakeContext();
+    const net = new FakeKnxNetwork(() => ctx.now());
+    const gw = net.addGateway({
+      host: '192.0.2.10',
+      port: 3671,
+      name: 'KNX/IP Gateway',
+      individualAddress: '1.1.254',
+      serialHex: '001122334455',
+      mac: [0x00, 0x11, 0x22, 0x33, 0x44, 0x55],
+      supportedFamilies: [
+        [ServiceFamily.CORE, 1],
+        [ServiceFamily.TUNNELLING, 1],
+      ],
+    });
+    const knx = createKnxIntegration(net.transport());
+    const config: KnxConfig = {
+      mode: 'tunnel_udp',
+      host: gw.host,
+      port: KNX_DEFAULT_PORT,
+      multicastAddress: KNX_MULTICAST_ADDRESS,
+      serialNumber: '001122334455',
+      individualAddress: gw.individualAddress,
+      clientAddress: DEFAULT_KNX_CLIENT_ADDRESS,
+      name: 'Order House',
+      devices: [
+        {
+          key: 'ga:3/1/6',
+          name: 'Living thermostat',
+          suggestedRoom: 'Living room',
+          capabilities: [
+            {
+              key: 'climate:3/1/6',
+              kind: 'climate',
+              name: 'Living thermostat',
+              readOnly: false,
+              deviceClass: null,
+              unit: '°C',
+              matter: true,
+              min: 15,
+              max: 26,
+              step: 0.5,
+              setpointWriteMode: 'shift',
+              setpointShiftStep: 0.5,
+              setpointShiftMin: -6,
+              setpointShiftMax: 6,
+              addresses: {
+                temperatureGa: { ga: '3/1/1', dpt: '9.001' },
+                setpointStatusGa: { ga: '3/1/3', dpt: '9.001' },
+                setpointShiftGa: { ga: '3/1/6', dpt: '6.010' },
+                setpointShiftStatusGa: { ga: '3/1/7', dpt: '6.010' },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const rec = recordEvents();
+    const inst = await knx.start(ctx, config, rec);
+
+    // 1. Shift arrives first without target -> must NOT fabricate targetTemp.
+    net.pushBusTelegram(gw, '3/1/7', '6.010', 2); // +1.0K
+    expect(inst.stateOf('ga:3/1/6', 'climate:3/1/6')?.targetTemp).toBeUndefined();
+
+    // 2. Target arrives (21.0°C) -> base is 20.0°C (21.0 - 1.0).
+    net.pushBusTelegram(gw, '3/1/3', '9.001', 21.0);
+    expect(inst.stateOf('ga:3/1/6', 'climate:3/1/6')?.targetTemp).toBe(21.0);
+
+    // 3. External change: actuator reports NEW target 22.0°C FIRST, then NEW shift +4 (+2.0K) second.
+    //    Base temperature must stay 20.0°C (not drift to 21.0°C -> target 23.0°C).
+    net.pushBusTelegram(gw, '3/1/3', '9.001', 22.0);
+    net.pushBusTelegram(gw, '3/1/7', '6.010', 4);
+    expect(inst.stateOf('ga:3/1/6', 'climate:3/1/6')?.targetTemp).toBe(22.0);
+
+    // Next write to 21.5°C must compute base = 22.0 - 2.0 = 20.0 -> delta +1.5K -> +3 counts.
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/1/6',
+          capabilityKey: 'climate:3/1/6',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 21.5 },
+        }),
+      ),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '3/1/6', payload: new Uint8Array([0x03]) });
+
+    // 4. After Whombat's own write: actuator reports new target 21.5°C BEFORE the shift status response returns +3.
+    net.pushBusTelegram(gw, '3/1/3', '9.001', 21.5);
+    net.pushBusTelegram(gw, '3/1/7', '6.010', 3, { apci: ApciType.GROUP_VALUE_RESPONSE });
+    expect(inst.stateOf('ga:3/1/6', 'climate:3/1/6')?.targetTemp).toBe(21.5);
+
+    // Writing 20.0°C now must compute base = 21.5 - 1.5 = 20.0 -> delta 0K -> 0 counts (zero drift).
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/1/6',
+          capabilityKey: 'climate:3/1/6',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 20.0 },
+        }),
+      ),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '3/1/6', payload: new Uint8Array([0x00]) });
+
+    // 5. Absolute min/max temp bounds carried over from HA reject out-of-range shift writes even inside shift bounds.
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/1/6',
+          capabilityKey: 'climate:3/1/6',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 14.5 },
+        }),
+      ),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
+
+    await inst.stop();
+  });
+
+  it('honors setpointWriteMode setpoint vs shift and rejects invalid configureConfig overrides', async () => {
+    const ctx = fakeContext();
+    const net = new FakeKnxNetwork(() => ctx.now());
+    const gw = net.addGateway({
+      host: '192.0.2.10',
+      port: 3671,
+      name: 'KNX/IP Gateway',
+      individualAddress: '1.1.254',
+      serialHex: '001122334455',
+      mac: [0x00, 0x11, 0x22, 0x33, 0x44, 0x55],
+      supportedFamilies: [
+        [ServiceFamily.CORE, 1],
+        [ServiceFamily.TUNNELLING, 1],
+      ],
+    });
+    const knx = createKnxIntegration(net.transport());
+    const baseConfig: KnxConfig = {
+      mode: 'tunnel_udp',
+      host: gw.host,
+      port: KNX_DEFAULT_PORT,
+      multicastAddress: KNX_MULTICAST_ADDRESS,
+      serialNumber: '001122334455',
+      individualAddress: gw.individualAddress,
+      clientAddress: DEFAULT_KNX_CLIENT_ADDRESS,
+      name: 'Dual Climate House',
+      devices: [
+        {
+          key: 'ga:3/3/2',
+          name: 'Dual thermostat',
+          suggestedRoom: 'Hall',
+          capabilities: [
+            {
+              key: 'climate:3/3/2',
+              kind: 'climate',
+              name: 'Dual thermostat',
+              readOnly: false,
+              deviceClass: null,
+              unit: '°C',
+              matter: true,
+              min: 5,
+              max: 35,
+              step: 0.5,
+              setpointShiftStep: 0.1,
+              setpointShiftMin: -6,
+              setpointShiftMax: 6,
+              addresses: {
+                temperatureGa: { ga: '3/3/1', dpt: '9.001' },
+                setpointGa: { ga: '3/3/2', dpt: '9.001' },
+                setpointStatusGa: { ga: '3/3/3', dpt: '9.001' },
+                setpointShiftGa: { ga: '3/3/6', dpt: '6.010' },
+                setpointShiftStatusGa: { ga: '3/3/7', dpt: '6.010' },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    // Apply setpoint mode (_None matched in HA) + HA min_temp/max_temp bounds.
+    const setpointConfig = knx.configureConfig?.(baseConfig, {
+      kind: 'knx_setpoint_shifts',
+      overrides: [{ capabilityKey: 'climate:3/3/2', mode: 'setpoint', minTemp: 16, maxTemp: 24 }],
+    }) as KnxConfig;
+
+    const inst = await knx.start(ctx, setpointConfig, recordEvents());
+    net.pushBusTelegram(gw, '3/3/3', '9.001', 20.0);
+    net.pushBusTelegram(gw, '3/3/7', '6.010', 0);
+
+    // Must write absolute setpoint to 3/3/2 (not shift to 3/3/6).
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/3/2',
+          capabilityKey: 'climate:3/3/2',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 21.5 },
+        }),
+      ),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({
+      ga: '3/3/2',
+      payload: encodeDpt('9.001', 21.5).payload,
+    });
+
+    // HA max_temp bound (24°C) rejects 25°C.
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/3/2',
+          capabilityKey: 'climate:3/3/2',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 25.0 },
+        }),
+      ),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
+    await inst.stop();
+
+    // Unknown capability key fails configureConfig loudly.
+    expect(() =>
+      knx.configureConfig?.(baseConfig, {
+        kind: 'knx_setpoint_shifts',
+        overrides: [{ capabilityKey: 'climate:9/9/9', mode: 'shift', step: 0.5 }],
+      }),
+    ).toThrow(/Unknown KNX climate capability/);
+  });
 });

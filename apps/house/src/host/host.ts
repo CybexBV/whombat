@@ -963,6 +963,7 @@ export class HouseHost {
   #instanceInfo(rt: InstanceRuntime): HouseServiceInstanceInfo {
     const answering = rt.stored.enabled && !this.#paused && rt.answering;
     const reason = answering || !rt.stored.enabled || this.#paused ? null : rt.downReason;
+    const liveMeta = rt.instance?.statusMeta?.();
     return {
       id: rt.stored.id,
       integration: rt.stored.integration,
@@ -976,6 +977,7 @@ export class HouseHost {
       ...(rt.meta.protocol !== undefined ? { protocol: rt.meta.protocol } : {}),
       ...(rt.meta.gatewayHost !== undefined ? { gatewayHost: rt.meta.gatewayHost } : {}),
       ...(rt.meta.relay !== undefined ? { relay: rt.meta.relay } : {}),
+      ...(liveMeta?.relayStatus !== undefined ? { relayStatus: liveMeta.relayStatus } : {}),
     };
   }
 

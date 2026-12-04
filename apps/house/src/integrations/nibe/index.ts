@@ -1,4 +1,5 @@
 // Native Nibe heat pump integration: NibeGW over UDP (F-series) and Modbus TCP (S-series and SMO S40).
+import { isStrictIpv4 } from '@whombat/core';
 import { defineIntegration, type IntegrationDefinition } from '../integration.js';
 import { type NibeRuntimeDeps, startNibeInstance } from './instance.js';
 import {
@@ -71,13 +72,8 @@ export function createNibeIntegration(deps: NibeIntegrationDeps = {}): Integrati
         return { ...config, relay: null };
       }
       const targetHost = patch.relay.targetHost.trim();
-      if (
-        !targetHost ||
-        targetHost.length > 255 ||
-        !/^[a-zA-Z0-9._:-]+$/.test(targetHost) ||
-        targetHost.toLowerCase() === config.host.toLowerCase()
-      ) {
-        throw new Error('Relay target must be a valid local host different from the NibeGW gateway.');
+      if (!isStrictIpv4(targetHost) || targetHost === config.host.trim()) {
+        throw new Error('Relay target must be an IPv4 address different from the NibeGW gateway.');
       }
       return {
         ...config,

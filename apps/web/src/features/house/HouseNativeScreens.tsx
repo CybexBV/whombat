@@ -33,7 +33,7 @@ import {
   useHouseNativeInstanceRemove,
   useHouseNativeInstances,
 } from '@whombat/client/house-native/react';
-import type { HouseIntegrationId, HouseSettingsResponse } from '@whombat/core';
+import { type HouseIntegrationId, type HouseSettingsResponse, isStrictIpv4 } from '@whombat/core';
 import type { HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { type MutableRefObject, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -257,6 +257,7 @@ export function HouseNativeInstancePage({
   const w = houseNativeWords(locale);
   const instances = useHouseNativeInstances(burrow);
   const inst = instances.data?.instances.find((i) => i.id === instanceId) ?? null;
+  const localAddress = instances.data?.localAddress ?? null;
   const summary = instances.data?.integrations.find((s) => s.id === inst?.integration) ?? null;
   const found = useHouseNativeFound(burrow, { enabled: Boolean(inst) });
   const devices = useHouseNativeDevices(burrow, inst?.sourceId ?? null);
@@ -445,14 +446,46 @@ export function HouseNativeInstancePage({
         <>
           <h3>{w.instance.relayTitle}</h3>
           <div className={styles.moveCard}>
-            <span className={styles.nativeHealth} data-health={inst.relay ? 'answering' : 'off'}>
+            <span
+              className={styles.nativeHealth}
+              data-health={
+                inst.relayStatus?.state === 'fault' || inst.relayStatus?.state === 'external_controller'
+                  ? 'not_answering'
+                  : inst.relay
+                    ? 'answering'
+                    : 'off'
+              }
+            >
               {inst.relay
                 ? interpolate(w.instance.relayActive, {
                     target: `${inst.relay.targetHost}:${inst.relay.targetPort}`,
                   })
                 : w.instance.relayOff}
             </span>
-            <p>{w.instance.relayLead}</p>
+            <p>
+              {localAddress
+                ? interpolate(w.instance.relayLead, { address: localAddress })
+                : w.instance.relayLeadNoAddress}
+            </p>
+            {inst.relayStatus?.state === 'external_controller' ? (
+              <div className={styles.nativeProblemBox} role="alert">
+                <p className={styles.nativeProblem}>
+                  {localAddress
+                    ? interpolate(w.instance.relayExternalController, { address: localAddress })
+                    : w.instance.relayExternalControllerNoAddress}
+                </p>
+              </div>
+            ) : null}
+            {inst.relayStatus?.state === 'fault' ? (
+              <div className={styles.nativeProblemBox} role="alert">
+                <p className={styles.nativeProblem}>
+                  {inst.relayStatus.faultCode
+                    ? w.instance.relayFault[inst.relayStatus.faultCode]
+                    : w.instance.relayFault.unknown}
+                </p>
+                {inst.relayStatus.detail ? <p className={styles.hint}>{inst.relayStatus.detail}</p> : null}
+              </div>
+            ) : null}
             <div className={styles.relayGrid}>
               <label className={styles.fieldLabel}>
                 {w.instance.relayHostLabel}
@@ -523,6 +556,11 @@ export function HouseNativeInstancePage({
                 onClick={async () => {
                   setRelayError(null);
                   setRelayNote(null);
+                  const host = relayHost.trim();
+                  if (!isStrictIpv4(host)) {
+                    setRelayError(w.instance.relayBadHost);
+                    return;
+                  }
                   const portNum = Number(relayPort.trim() || '9999');
                   if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
                     setRelayError(w.instance.relayBadPort);
@@ -533,7 +571,7 @@ export function HouseNativeInstancePage({
                       instanceId: inst.id,
                       patch: {
                         kind: 'nibe_relay',
-                        relay: { targetHost: relayHost.trim(), targetPort: portNum, readOnly: true },
+                        relay: { targetHost: host, targetPort: portNum, readOnly: true },
                       },
                     });
                     setRelayNote(w.instance.relaySaved);

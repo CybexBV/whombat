@@ -28,6 +28,8 @@ import {
   type HouseMoveStayingDevice,
   type HouseMoveStayingDeviceReason,
   integrationMoveScope,
+  knxClimateControlModeFromHa,
+  knxHaUniqueIdShape,
   matchDeviceCapabilities,
 } from '@whombat/core';
 import { and, desc, eq, inArray } from 'drizzle-orm';
@@ -60,6 +62,7 @@ import {
 } from './commands-moving';
 import { registerHouseHaReplacementListener } from './ha-automations-hook';
 import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
+import { readHaKnxUiEntityConfigs } from './ha-inventory';
 import { entityCapabilityMatch, entityPreview, movedNativeBlocks, movedNativeHolders } from './move-entities';
 import { houseMoveGatesFor } from './move-gates';
 import { importMovedDevicesHistory } from './move-history';
@@ -68,6 +71,7 @@ import {
   collectDependantsForMove,
   collectMatchesForHouse,
   loadHouseId,
+  projectBlocksForProtocol,
   projectMatchItemForProtocol,
   projectMoveRecordForProtocol,
   projectPreviewForProtocol,
@@ -117,6 +121,8 @@ export async function readHouseMovePreview(
     haSourceId?: string;
     nativeSourceId: string;
     deviceId?: string;
+    confirmedHaDeviceId?: string;
+    confirmedNativeDeviceKey?: string;
     confirmedDeviceMatch?: boolean;
     gatewayPreviousTarget?: string;
   },
@@ -337,9 +343,10 @@ export async function readHouseMovePreview(
             ...(c.registerAddress !== undefined ? { registerAddress: c.registerAddress } : {}),
           })),
         );
+    const deviceBlocks: HouseMoveBlock[] = [];
     const [unclear] = capMatch.ambiguous;
     if (unclear)
-      blocks.push({
+      deviceBlocks.push({
         code: 'ambiguous_capability_match',
         deviceId: devRow.id,
         deviceName: devRow.name,
@@ -354,7 +361,9 @@ export async function readHouseMovePreview(
         if (coil !== null && coil !== undefined) coilSet.add(coil);
       }
       const sortedCoils = [...coilSet].sort((a, b) => a - b);
-      const confirmed = query.confirmedDeviceMatch === true;
+      // Owner confirmation must explicitly name the Home Assistant device id and native device key.
+      const confirmed =
+        query.confirmedHaDeviceId === devRow.id && query.confirmedNativeDeviceKey === natDev.key;
       ownerConfirm = {
         deviceId: devRow.id,
         deviceName: devRow.name,
@@ -391,18 +400,26 @@ export async function readHouseMovePreview(
       );
     });
     if (loosened)
-      blocks.push({ code: 'move_would_loosen_access', deviceId: devRow.id, deviceName: devRow.name });
+      deviceBlocks.push({ code: 'move_would_loosen_access', deviceId: devRow.id, deviceName: devRow.name });
 
     const exposedToAppleHome = snapshot
       ? appleHomeBridgesForEntities(snapshot, haEntityIds).length > 0
       : false;
     if (exposedToAppleHome && !gates.appleHomeBridgeReady) {
-      blocks.push({
+      deviceBlocks.push({
         code: 'apple_home_bridge_required',
         deviceId: devRow.id,
         deviceName: devRow.name,
       });
     }
+
+    // In Move all matched, one device's own problem puts only that device into stayingDevices (`needs_attention`)
+    // instead of blocking the rest of the batch.
+    if (effectiveScope === 'matched' && deviceBlocks.length > 0) {
+      stayingDevices.push({ deviceId: devRow.id, deviceName: devRow.name, reason: 'needs_attention' });
+      continue;
+    }
+    blocks.push(...deviceBlocks);
 
     devicePlans.push({
       deviceId: devRow.id,
@@ -437,7 +454,7 @@ export async function readHouseMovePreview(
   if (byEntity) blocks.push(...byEntity.blocks);
   blocks.push(...movedNativeBlocks(devicePlans, await movedNativeHolders(services.db, nativeSource.id)));
 
-  const { dependants, blocks: depBlocks } = await collectDependantsForMove(services, {
+  let depResult = await collectDependantsForMove(services, {
     burrowId: access.burrow.id,
     houseId: house.id,
     houseClimateLimits: house.climateLimits,
@@ -451,7 +468,52 @@ export async function readHouseMovePreview(
     snapshot,
     reuseRelated: options.reuseRelated ?? false,
   });
+  if (effectiveScope === 'matched' && depResult.blocks.length > 0) {
+    const blockedIds = new Set<string>();
+    for (const b of depResult.blocks) {
+      if (b.deviceId) blockedIds.add(b.deviceId);
+    }
+    if (blockedIds.size > 0) {
+      const keptPlans: HouseMoveDevicePlan[] = [];
+      for (const plan of devicePlans) {
+        if (blockedIds.has(plan.deviceId)) {
+          stayingDevices.push({
+            deviceId: plan.deviceId,
+            deviceName: plan.deviceName,
+            reason: 'needs_attention',
+          });
+        } else {
+          keptPlans.push(plan);
+        }
+      }
+      devicePlans.length = 0;
+      devicePlans.push(...keptPlans);
+      depResult = await collectDependantsForMove(services, {
+        burrowId: access.burrow.id,
+        houseId: house.id,
+        houseClimateLimits: house.climateLimits,
+        houseTempUnit: house.temperatureUnit,
+        haSource,
+        nativeSource,
+        devicePlans,
+        deviceRowsById: haDevById,
+        capsByDeviceId,
+        nativeDevicesByKey,
+        snapshot,
+        reuseRelated: true,
+      });
+    }
+  }
+  const { dependants, blocks: depBlocks } = depResult;
   blocks.push(...depBlocks);
+  if (effectiveScope === 'matched') {
+    stayingDevices.sort(
+      (a, b) => a.deviceName.localeCompare(b.deviceName) || a.deviceId.localeCompare(b.deviceId),
+    );
+    if (devicePlans.length === 0 && !blocks.some((b) => b.code === 'no_devices_to_move')) {
+      blocks.push({ code: 'no_devices_to_move' });
+    }
+  }
 
   // NibeGW guided handover: note the gateway's previous target for rollback, tell the owner where to point NibeGW,
   // and require a verified live read before switching.
@@ -628,10 +690,11 @@ export async function prepareHouseMove(
   }
   const preview = await readHouseMovePreview(services, access, body, undefined, { reuseRelated: true });
   if (!preview.canProceed) {
-    const first = preview.blocks[0];
+    const projectedBlocks = projectBlocksForProtocol(preview.blocks, protocolMinor);
+    const first = projectedBlocks[0];
     const code = first?.code ?? 'move_invalid_state';
     throw new ApiError('conflict', 'This move cannot start yet.', {
-      details: { code, blocks: preview.blocks },
+      details: { code, blocks: projectedBlocks },
     });
   }
 
@@ -683,10 +746,11 @@ export async function switchHouseMove(
     .where(eq(houseSources.id, move.nativeSourceId));
   const wanted = new Set(move.plan.map((p) => p.nativeDeviceKey));
   const svc = houseServiceFor(services);
-  // If a KNX move carries explicit setpoint shift step/bounds from Home Assistant's UI config or entity meta,
-  // copy them onto the native KNX instance before switching so live step sizes match.
-  if (move.nativeIntegration === 'knx' && nativeSource?.nativeInstanceId && svc.native.connected) {
-    const [invRow, haCapRows] = await Promise.all([
+  // If a KNX move includes thermostats, carry over which HA id shape matched (`_None` -> setpoint vs `_<shift>` ->
+  // shift), HA's shift step/bounds (never display `temperature_step` / `target_temp_step`), and HA's `min_temp`/`max_temp`.
+  // Fail closed: if applying these settings fails, refuse the switch so Whombat never writes with the wrong mode or step.
+  if (move.nativeIntegration === 'knx' && move.state === 'prepared') {
+    const [invRow, haCapRows, haSrcRow] = await Promise.all([
       services.db
         .select({ snapshot: houseInventories.snapshot })
         .from(houseInventories)
@@ -697,32 +761,96 @@ export async function switchHouseMove(
         .where(
           and(eq(houseCapabilities.houseId, house.id), inArray(houseCapabilities.deviceId, move.deviceIds)),
         ),
+      services.db.select().from(houseSources).where(eq(houseSources.id, move.haSourceId)),
     ]);
-    const uiConfigs = invRow[0]?.snapshot?.knxUiEntities ?? {};
+    const uiConfigs = { ...(invRow[0]?.snapshot?.knxUiEntities ?? {}) };
     const capById = new Map(haCapRows.map((c) => [c.id, c]));
+    const missingUiEntityIds: string[] = [];
+    for (const plan of move.plan) {
+      for (const pair of plan.matchedCapabilities) {
+        if (pair.kind !== 'climate') continue;
+        const haCap = capById.get(pair.haCapabilityId);
+        if (
+          haCap?.entityId &&
+          !uiConfigs[haCap.entityId] &&
+          knxHaUniqueIdShape(haCap.meta.haUniqueId).kind === 'made_in_ha_ui'
+        ) {
+          missingUiEntityIds.push(haCap.entityId);
+        }
+      }
+    }
+    if (missingUiEntityIds.length > 0 && haSrcRow[0]?.connectionId) {
+      const [connRow] = await services.db
+        .select()
+        .from(catalogConnections)
+        .where(eq(catalogConnections.id, haSrcRow[0].connectionId));
+      if (connRow?.catalogId === 'homeassistant' && connRow.status === 'active') {
+        const heldTok = await resolveHeldTokenForSource(
+          services,
+          access.burrow.id,
+          house.id,
+          move.haSourceId,
+        );
+        const liveConfigs = await readHaKnxUiEntityConfigs(services, connRow, {
+          adminToken: heldTok.token,
+          entityIds: missingUiEntityIds,
+        });
+        Object.assign(uiConfigs, liveConfigs);
+      }
+    }
+
     const overrides: HouseKnxSetpointShiftOverride[] = [];
     for (const plan of move.plan) {
       for (const pair of plan.matchedCapabilities) {
         if (pair.kind !== 'climate') continue;
         const haCap = capById.get(pair.haCapabilityId);
         const uiCfg = haCap?.entityId ? uiConfigs[haCap.entityId] : undefined;
-        const step = uiCfg?.temperatureStep ?? haCap?.meta.step ?? undefined;
-        const min = uiCfg?.setpointShiftMin ?? undefined;
-        const max = uiCfg?.setpointShiftMax ?? undefined;
-        if (step !== undefined && step > 0) {
+        const mode = knxClimateControlModeFromHa(haCap?.meta.haUniqueId, uiCfg);
+        // Only HA's `setpoint_shift_step` sets the shift step; never substitute display `temperature_step` / `target_temp_step`.
+        const step =
+          mode === 'shift' && uiCfg?.setpointShiftStep != null ? uiCfg.setpointShiftStep : undefined;
+        const min = mode === 'shift' && uiCfg?.setpointShiftMin != null ? uiCfg.setpointShiftMin : undefined;
+        const max = mode === 'shift' && uiCfg?.setpointShiftMax != null ? uiCfg.setpointShiftMax : undefined;
+        const minTemp = uiCfg?.minTemp ?? haCap?.meta.min ?? undefined;
+        const maxTemp = uiCfg?.maxTemp ?? haCap?.meta.max ?? undefined;
+        if (
+          mode !== null ||
+          step !== undefined ||
+          min !== undefined ||
+          max !== undefined ||
+          minTemp !== undefined ||
+          maxTemp !== undefined
+        ) {
           overrides.push({
             capabilityKey: pair.nativeCapabilityKey,
-            step,
+            ...(mode !== null ? { mode } : {}),
+            ...(step !== undefined ? { step } : {}),
             ...(min !== undefined ? { min } : {}),
             ...(max !== undefined ? { max } : {}),
+            ...(minTemp !== undefined ? { minTemp } : {}),
+            ...(maxTemp !== undefined ? { maxTemp } : {}),
           });
         }
       }
     }
     if (overrides.length > 0) {
-      await svc.native
-        .configureInstance(nativeSource.nativeInstanceId, { kind: 'knx_setpoint_shifts', overrides })
-        .catch(() => undefined);
+      if (!nativeSource?.nativeInstanceId || !svc.native.connected) {
+        throw new ApiError('conflict', 'The native integration isn’t answering now: try again in a moment.', {
+          details: { code: 'native_source_not_answering' },
+        });
+      }
+      try {
+        await svc.native.configureInstance(nativeSource.nativeInstanceId, {
+          kind: 'knx_setpoint_shifts',
+          overrides,
+        });
+      } catch {
+        throw new ApiError(
+          'conflict',
+          'Could not apply KNX thermostat settings before switching: try again in a moment.',
+          { details: { code: 'native_source_not_answering' } },
+        );
+      }
     }
   }
 
@@ -900,16 +1028,49 @@ export async function rollbackHouseMove(
   await requireHouseOwner(services.db, access);
 
   // A take-over move goes back only once Home Assistant answers for its devices again: read it now.
+  // For NibeGW, also refuse Move back while the read-only relay is still on or Whombat is still receiving gateway frames.
   const house = await loadHouseId(services, access.burrow.id);
   const [move] = await services.db
     .select()
     .from(houseMoves)
     .where(and(eq(houseMoves.id, moveId), eq(houseMoves.houseId, house.id)));
-  const haAnsweringDeviceIds = move ? await haAnsweringDeviceIdsFor(services, move) : null;
+  let nibeGatewayStillOnWhombat = false;
+  if (
+    move &&
+    move.nativeIntegration === 'nibe' &&
+    move.sharing === 'takeover' &&
+    (move.state === 'switched' || move.state === 'checked')
+  ) {
+    const [nativeSource] = await services.db
+      .select()
+      .from(houseSources)
+      .where(eq(houseSources.id, move.nativeSourceId));
+    const svc = houseServiceFor(services);
+    const nativeStatus =
+      nativeSource?.nativeInstanceId && svc.native.connected
+        ? await svc.native.status().catch(() => null)
+        : null;
+    const instInfo = nativeStatus?.instances.find((i) => i.id === nativeSource?.nativeInstanceId);
+    const isNibeGw = move.plan.some((p) => p.handover?.kind === 'nibegw') || instInfo?.protocol === 'nibegw';
+    if (isNibeGw) {
+      const relayOn = Boolean(instInfo?.relay);
+      const healthAnswering = svc.native.health(move.nativeSourceId)?.answering === true;
+      const statusAnswering = instInfo?.answering === true;
+      if (relayOn || healthAnswering || statusAnswering) {
+        nibeGatewayStillOnWhombat = true;
+      }
+    }
+  }
+  const haAnsweringDeviceIds =
+    move && !nibeGatewayStillOnWhombat ? await haAnsweringDeviceIdsFor(services, move) : null;
   const rolledBack = ok(
     await services.pipeline.commit(
       houseMoveRollback,
-      { moveId, ...(haAnsweringDeviceIds ? { haAnsweringDeviceIds } : {}) },
+      {
+        moveId,
+        ...(haAnsweringDeviceIds ? { haAnsweringDeviceIds } : {}),
+        ...(nibeGatewayStillOnWhombat ? { nibeGatewayStillOnWhombat: true } : {}),
+      },
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );

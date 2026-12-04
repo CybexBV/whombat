@@ -288,6 +288,7 @@ export const HOUSE_MOVE_STAYING_DEVICE_REASONS = [
   'ambiguous',
   'moving',
   'other_source',
+  'needs_attention',
 ] as const;
 export const HouseMoveStayingDeviceReason = z.enum(HOUSE_MOVE_STAYING_DEVICE_REASONS);
 export type HouseMoveStayingDeviceReason = z.infer<typeof HouseMoveStayingDeviceReason>;

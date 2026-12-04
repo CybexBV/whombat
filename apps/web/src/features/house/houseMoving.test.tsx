@@ -408,7 +408,8 @@ describe('moving devices off Home Assistant in House settings', () => {
     await user.click(await within(sheet).findByRole('button', { name: 'Move all: Nibe' }));
     await within(sheet).findByRole('heading', { name: 'Move Nibe to Whombat' });
     expect(within(sheet).getByText('NibeGW handover')).toBeTruthy();
-    expect(within(sheet).getByText(/192\.0\.2\.5/)).toBeTruthy();
+    expect(within(sheet).getAllByText(/192\.0\.2\.5/).length).toBeGreaterThanOrEqual(2);
+    expect(within(sheet).getByText(/allowed sources/i)).toBeTruthy();
     expect(within(sheet).getByText(/40004/)).toBeTruthy();
 
     // Blocked until owner confirms the heat pump match.
@@ -439,15 +440,60 @@ describe('moving devices off Home Assistant in House settings', () => {
       within(nibe.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
     );
     await within(sheet).findByText('Run side by side with Home Assistant');
-    expect(within(sheet).getByText(/Whombat alone writes/)).toBeTruthy();
+    expect(within(sheet).getByText(/192\.0\.2\.5/)).toBeTruthy();
+    expect(within(sheet).getByText(/allowed sources/i)).toBeTruthy();
 
+    // Non-IPv4 hostnames are rejected with an IPv4 error before calling the server.
     const hostInput = within(sheet).getByLabelText('Home Assistant address');
+    await user.type(hostInput, 'homeassistant.local');
+    await user.click(within(sheet).getByRole('button', { name: 'Save relay' }));
+    await within(sheet).findByText(/IPv4/);
+
+    await user.clear(hostInput);
     await user.type(hostInput, '10.100.0.10');
     await user.click(within(sheet).getByRole('button', { name: 'Save relay' }));
     await within(sheet).findByText(/10\.100\.0\.10:9999/);
 
     await user.click(within(sheet).getByRole('button', { name: 'Turn off relay' }));
     await within(sheet).findByText(/NibeGW talks to Whombat alone/);
+  });
+
+  it('surfaces external controller and fault alerts on the NibeGW relay card', async () => {
+    const user = userEvent.setup();
+    let injectedStatus:
+      | { state: 'external_controller' }
+      | { state: 'fault'; faultCode: 'bind_failed'; detail: string } = { state: 'external_controller' };
+    const { services: s } = servicesAnswering({
+      'house.native.instances': async (pass) => {
+        const res = await pass();
+        if (res.status === 200 && res.body && typeof res.body === 'object') {
+          const data = structuredClone(res.body) as {
+            instances: { integration: string; relay?: unknown; relayStatus?: unknown }[];
+          };
+          for (const inst of data.instances) {
+            if (inst.integration === 'nibe') {
+              inst.relay = { targetHost: '10.100.0.10', targetPort: 9999, readOnly: true };
+              inst.relayStatus = injectedStatus;
+            }
+          }
+          return { ...res, body: data };
+        }
+        return res;
+      },
+    });
+
+    const sheet = await openSettings(user, 'seeded', s);
+    const nibe = await within(sheet).findByText('Nibe F1145');
+    await user.click(
+      within(nibe.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
+    );
+    await within(sheet).findByText(/Another controller is talking to the gateway/);
+    expect(within(sheet).getByText('Answering')).toBeTruthy();
+
+    injectedStatus = { state: 'fault', faultCode: 'bind_failed', detail: 'EADDRINUSE' };
+    await s.queryClient.invalidateQueries();
+    await within(sheet).findByText(/UDP port 10000/);
+    expect(within(sheet).getByText('EADDRINUSE')).toBeTruthy();
   });
 });
 

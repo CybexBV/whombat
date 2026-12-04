@@ -276,9 +276,14 @@ export function houseMoveRefusalText(err: unknown, locale?: string | null): stri
   }
   const code = houseMoveRefusal(err);
   if (!code) return formatHouseError(null, locale);
+  const details = refusalDetails(err);
+  if (code === 'ha_not_answering_for_device' && details.nibeGatewayStillOnWhombat === true) {
+    const target = typeof details.previousTarget === 'string' ? details.previousTarget.trim() : '';
+    return target ? interpolate(w.move.moveBackGateway, { target }) : w.move.moveBackGatewayUnknown;
+  }
   const own = Object.hasOwn(w.errors, code) ? w.errors[code as keyof Words['errors']] : null;
   const text = own ?? formatHouseError(code, locale);
-  const refusal = refusalDetails(err).refusalCode;
+  const refusal = details.refusalCode;
   const reason =
     typeof refusal === 'string' && Object.hasOwn(w.rewrite, refusal)
       ? w.rewrite[refusal as HouseMoveAutomationRefusalCode]
