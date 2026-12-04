@@ -2,12 +2,7 @@
  * What a moved capability keeps of House's strictness, when a move would open a device up to members, and when a saved
  * plan is out of date (docs/decisions/house-moving.md).
  */
-import {
-  classifyCapability,
-  type HouseCapabilityId,
-  type HouseCapabilityMeta,
-  matchDeviceCapabilities,
-} from '@whombat/core';
+import { type HouseCapabilityId, type HouseCapabilityMeta, matchDeviceCapabilities } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { devicesAnsweringInHa, keepMovedStrictness, movedCapability, planStaleReason } from './move-plan';
 
@@ -43,7 +38,7 @@ const move = (
   });
 
 describe('a capability that moves', () => {
-  it('keeps an unmarked relay the owner’s, even when the native integration calls it an outlet', () => {
+  it('keeps an unmarked relay everyday as it moves, and isn’t looser for it', () => {
     const relay = {
       kind: 'switch' as const,
       name: 'Relay',
@@ -51,20 +46,9 @@ describe('a capability that moves', () => {
       meta: meta({ haDomain: 'switch' }),
     };
     const moved = move(relay, { name: 'Switch 0', meta: meta({ deviceClass: 'outlet' }) });
-    expect(moved.meta.needsClass).toBe(true);
-    expect(moved.classified).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: true });
+    expect(moved.meta.needsClass).toBeUndefined();
+    expect(moved.classified).toMatchObject({ seenWith: 'see', actedWith: 'use', doorKind: null });
     expect(moved.looser).toBe(false);
-    // Once the owner marks the device everyday, it is theirs to open up.
-    const marked = classifyCapability({
-      kind: 'switch',
-      engine: 'native',
-      placement: 'room',
-      deviceClass: 'everyday',
-      ownerSetClass: true,
-      entityDeviceClass: 'outlet',
-      needsClass: moved.meta.needsClass,
-    });
-    expect(marked.actedWith).toBe('use');
   });
 
   it('keeps a gate a door when only Home Assistant’s entity id said so', () => {
@@ -112,9 +96,8 @@ describe('a capability that moves', () => {
   });
 
   it('keeps what was carried when its native source reads it again', () => {
-    const stored = meta({ deviceClass: 'outlet', needsClass: true, doorKind: 'pulse' });
+    const stored = meta({ deviceClass: 'outlet', doorKind: 'pulse' });
     expect(keepMovedStrictness(stored, meta({ deviceClass: 'outlet' }))).toMatchObject({
-      needsClass: true,
       doorKind: 'pulse',
     });
     expect(keepMovedStrictness(stored, meta({ doorKind: 'lock' })).doorKind).toBe('lock');

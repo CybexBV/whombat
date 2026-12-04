@@ -463,14 +463,34 @@ describe('house automation allowlist (safety limits)', () => {
     deviceClass: 'everyday',
     actedWith: 'use',
   });
+  // A switch nobody marked, as House classifies it now: everyday.
   const unmarkedSwitch = makeCap({
     deviceId: 'hdv_sw_unmarked',
     capabilityId: 'hcp_sw_unmarked',
+    deviceName: 'Pond pump',
+    capabilityName: 'Pond pump',
+    kind: 'switch',
+  });
+  // A switch the owner keeps to themselves.
+  const ownersSwitch = makeCap({
+    deviceId: 'hdv_sw_owner',
+    capabilityId: 'hcp_sw_owner',
+    deviceName: 'Server rack',
+    capabilityName: 'Server rack',
     kind: 'switch',
     deviceClass: 'owner',
+    ownerSetClass: true,
     actedWith: 'owner',
     seenWith: 'owner',
-    meta: baseMeta({ needsClass: true }),
+  });
+  // A switch that is one of a device's settings stays the owner's.
+  const settingSwitch = makeCap({
+    deviceId: 'hdv_sw_setting',
+    capabilityId: 'hcp_sw_setting',
+    deviceName: 'Camera',
+    capabilityName: 'Status light',
+    kind: 'switch',
+    meta: baseMeta({ entityCategory: 'config' }),
   });
   const doorWordSwitch = makeCap({
     deviceId: 'hdv_poort_sw',
@@ -489,14 +509,13 @@ describe('house automation allowlist (safety limits)', () => {
     kind: 'cover',
     meta: baseMeta({ deviceClass: 'blind', supportsPosition: true, supportsStop: true }),
   });
+  // A cover nobody marked and without a class, as House classifies it now: everyday.
   const unmarkedCover = makeCap({
     deviceId: 'hdv_cov_unmarked',
     capabilityId: 'hcp_cov_unmarked',
+    deviceName: 'Skylight',
+    capabilityName: 'Skylight',
     kind: 'cover',
-    deviceClass: 'owner',
-    actedWith: 'owner',
-    seenWith: 'owner',
-    meta: baseMeta({ needsClass: true }),
   });
   const garageCover = makeCap({
     deviceId: 'hdv_garage',
@@ -669,6 +688,8 @@ describe('house automation allowlist (safety limits)', () => {
       outletSwitch,
       everydaySwitch,
       unmarkedSwitch,
+      ownersSwitch,
+      settingSwitch,
       doorWordSwitch,
       blindCover,
       unmarkedCover,
@@ -890,19 +911,13 @@ describe('house automation allowlist (safety limits)', () => {
     ).toEqual({ allowed: false, code: 'watering_duration_exceeds_limit' });
   });
 
-  it('refuses buttons, unmarked switches/covers, technical/read-only targets, HA scenes/scripts, bad climate/scenes/helpers', () => {
-    expect(
-      checkCapabilityActionAllowed(
-        { deviceId: 'hdv_btn', capabilityId: 'hcp_btn', command: { kind: 'press' } },
-        saveCtx,
-      ),
-    ).toEqual({ allowed: false, code: 'button_not_allowed' });
+  it('switches and moves unmarked switches and covers, which are everyday', () => {
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_sw_unmarked', capabilityId: 'hcp_sw_unmarked', command: { kind: 'turn_on' } },
         saveCtx,
       ),
-    ).toEqual({ allowed: false, code: 'switch_unmarked' });
+    ).toEqual({ allowed: true });
     expect(
       checkCapabilityActionAllowed(
         {
@@ -912,7 +927,29 @@ describe('house automation allowlist (safety limits)', () => {
         },
         saveCtx,
       ),
-    ).toEqual({ allowed: false, code: 'cover_unmarked' });
+    ).toEqual({ allowed: true });
+  });
+
+  it('refuses buttons, owner-kept switches, settings, technical/read-only targets, HA scenes/scripts, bad climate/scenes/helpers', () => {
+    expect(
+      checkCapabilityActionAllowed(
+        { deviceId: 'hdv_btn', capabilityId: 'hcp_btn', command: { kind: 'press' } },
+        saveCtx,
+      ),
+    ).toEqual({ allowed: false, code: 'button_not_allowed' });
+    expect(
+      checkCapabilityActionAllowed(
+        { deviceId: 'hdv_sw_owner', capabilityId: 'hcp_sw_owner', command: { kind: 'turn_on' } },
+        saveCtx,
+      ),
+    ).toEqual({ allowed: false, code: 'owner_only_capability' });
+    // Even if a stale classification let members use it, a setting stays the owner's for automations.
+    expect(
+      checkCapabilityActionAllowed(
+        { deviceId: 'hdv_sw_setting', capabilityId: 'hcp_sw_setting', command: { kind: 'turn_on' } },
+        saveCtx,
+      ),
+    ).toEqual({ allowed: false, code: 'owner_only_capability' });
     expect(
       checkCapabilityActionAllowed(
         { deviceId: 'hdv_tech', capabilityId: 'hcp_tech', command: { kind: 'turn_on' } },

@@ -118,7 +118,6 @@ export async function loadHaTranslationContext(
         ...cap.meta,
         doorKind: classification.doorKind,
         ...(classification.isContact ? { isContact: true } : {}),
-        ...(classification.needsClass ? { needsClass: true } : {}),
       },
       deviceClimateLimits: withUnit(dev.climateLimits, house.temperatureUnit),
       sourceTempUnit,

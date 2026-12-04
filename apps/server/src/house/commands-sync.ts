@@ -687,8 +687,8 @@ export const houseSyncSource = defineCommand({
             claimedCapExts.has(cap.externalId));
         const nextCapExtId = capExtCollision ? match.externalId : cap.externalId;
         const nextCapAmbiguous = cap.ambiguous || capExtCollision;
-        // A capability moved off Home Assistant keeps the strictness House gave it there (a door stays a door, an
-        // unmarked switch the owner's) whatever its native source says on a later read.
+        // A capability moved off Home Assistant keeps the strictness House gave it there (a door stays a door)
+        // whatever its native source says on a later read.
         const capMeta = match.originHaEntityId ? keepMovedStrictness(match.meta, cap.meta) : cap.meta;
         const metaChanged = canonicalJson(match.meta) !== canonicalJson(capMeta);
         if (

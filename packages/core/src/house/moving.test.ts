@@ -602,7 +602,7 @@ describe('rewriteOlderAutomation', () => {
     });
     expect(scene).toMatchObject({ relevant: true, canRewrite: false, refusalCode: 'ha_scene_or_script' });
 
-    // 3. Unmarked switch disallowed by house automation allowlist
+    // 3. A switch the owner keeps to themselves, disallowed by the house automation allowlist
     const unmarkedSwitch = rewriteOlderAutomation({
       definition: {
         version: 1,
@@ -634,7 +634,11 @@ describe('rewriteOlderAutomation', () => {
             capabilityInfo: capInfo({
               kind: 'switch',
               entityId: 'switch.unknown_relay',
-              meta: { deviceClass: null, unit: null, min: null, max: null, step: null, needsClass: true },
+              deviceClass: 'owner',
+              ownerSetClass: true,
+              seenWith: 'owner',
+              actedWith: 'owner',
+              meta: { deviceClass: null, unit: null, min: null, max: null, step: null },
             }),
           },
         ],
@@ -644,7 +648,7 @@ describe('rewriteOlderAutomation', () => {
       relevant: true,
       canRewrite: false,
       refusalCode: 'action_not_allowed',
-      allowlistCode: 'switch_unmarked',
+      allowlistCode: 'owner_only_capability',
     });
 
     // 4. Unsupported trigger state on light

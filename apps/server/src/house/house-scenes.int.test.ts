@@ -1175,11 +1175,30 @@ describe('Whombat House scenes & Dusty house tools (Postgres)', () => {
         details: { code: 'invalid_scene_action' },
       });
 
-      // Refuses unclassified switch in a scene.
+      // A switch nobody marked is everyday, so it may join a scene.
+      const boilerOk = await client.request('house.scene.set', {
+        params: B,
+        body: {
+          name: 'Boiler off',
+          roomId: livingRoomId,
+          actions: [{ deviceId: boilerDevId, capabilityId: boilerCapId, action: { kind: 'turn_off' } }],
+        },
+      });
+      const boilerSceneId = resultOf<HouseSceneSetResponse>(boilerOk).scene.id;
+      expect(
+        await client.request('house.scene.remove', { params: B, body: { sceneId: boilerSceneId } }),
+      ).toMatchObject({ t: 'result', output: { removed: true, sceneId: boilerSceneId } });
+
+      // Refuses a switch the owner marked Only me.
+      await m.t.services.pipeline.commit(
+        houseDevicesSet,
+        { deviceId: boilerDevId, deviceClass: 'owner' },
+        { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+      );
       const boilerBad = await client.request('house.scene.set', {
         params: B,
         body: {
-          name: 'Bad unclassified switch',
+          name: 'Bad owner-only switch',
           roomId: livingRoomId,
           actions: [{ deviceId: boilerDevId, capabilityId: boilerCapId, action: { kind: 'turn_off' } }],
         },

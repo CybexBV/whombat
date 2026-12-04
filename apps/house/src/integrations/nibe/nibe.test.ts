@@ -931,7 +931,6 @@ describe('NibeGW live instance (push, active poll, word order, keepalive, owner 
       expect(cls.seenWith).toBe('owner');
       expect(cls.actedWith).toBe('owner');
       expect(cls.doorKind).toBeNull();
-      expect(cls.needsClass).toBe(false);
     }
 
     await instance.stop();

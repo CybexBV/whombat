@@ -108,13 +108,16 @@ const CAPS: HouseAutomationCapabilityInfo[] = [
   }),
   cap('kitchen_remote', 'event.kitchen_remote', { kind: 'button', actedWith: 'none', readOnly: true }),
   cap('coffee_maker', 'switch.coffee_maker', { kind: 'switch', meta: meta({ deviceClass: 'outlet' }) }),
+  // A switch the owner keeps to themselves.
   cap('mystery_switch', 'switch.mystery', {
     kind: 'switch',
     seenWith: 'owner',
     actedWith: 'owner',
     deviceClass: 'owner',
-    meta: meta({ needsClass: true }),
+    ownerSetClass: true,
   }),
+  // A switch nobody marked: everyday.
+  cap('pond_pump', 'switch.pond_pump', { kind: 'switch' }),
   cap('hall_siren', 'siren.hall_siren', {
     kind: 'switch',
     seenWith: 'owner',
@@ -989,7 +992,7 @@ describe('the safety allowlist', () => {
     ).toBe('can_move');
   });
 
-  it('refuses unmarked switches, climate mode changes and sirens outside an alarm', () => {
+  it('refuses switches the owner keeps, climate mode changes and sirens outside an alarm', () => {
     expect(refusal({ service: 'switch.turn_on', entity_id: 'switch.mystery' })).toBeDefined();
     expect(
       refusal({ service: 'climate.set_hvac_mode', entity_id: 'climate.bedroom', data: { hvac_mode: 'off' } }),
@@ -1003,10 +1006,19 @@ describe('the safety allowlist', () => {
       action: { service: 'switch.turn_on', entity_id: 'switch.mystery' },
     });
     expect(tr.reasons.find((r) => r.code === 'allowlist_refused')).toMatchObject({
-      allowlistCode: 'switch_unmarked',
+      allowlistCode: 'owner_only_capability',
       deviceId: 'hdv_mystery_switch',
       entityId: 'switch.mystery',
     });
+  });
+
+  it('brings over an automation that switches a switch nobody marked', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: { service: 'switch.turn_on', entity_id: 'switch.pond_pump' },
+    });
+    expect(tr.reasons.map((r) => r.code)).not.toContain('allowlist_refused');
+    expect(tr.program).not.toBeNull();
   });
 
   it('keeps an automation calling a script that unlocks in Home Assistant', () => {

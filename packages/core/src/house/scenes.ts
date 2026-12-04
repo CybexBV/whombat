@@ -96,17 +96,16 @@ export function roomIdForAllOffSceneId(
   return null;
 }
 
-/** True when a capability may be controlled by a Whombat scene (never doors, HA scenes/scripts, or unclassified switches). */
+/** True when a capability may be controlled by a Whombat scene (never doors, HA scenes/scripts, or the owner's controls). */
 export function isCapabilityAllowedInScene(
   cap: Pick<HouseCapability, 'kind' | 'readOnly' | 'actedWith' | 'meta'>,
 ): boolean {
   if (cap.readOnly) return false;
   if (cap.meta.doorKind != null || cap.actedWith === 'doors') return false;
-  if (cap.meta.needsClass) return false;
   const haDomain = cap.meta.haDomain?.toLowerCase();
   if (haDomain === 'scene' || haDomain === 'script') return false;
   if (!HOUSE_SCENE_CAPABILITY_KINDS.has(cap.kind)) return false;
-  // Switches and covers must be explicitly everyday (outlet / owner-marked everyday / everyday blind); never door or owner-only.
+  // Switches and covers must be everyday (`houseClassOf`); never a door or the owner's.
   if ((cap.kind === 'switch' || cap.kind === 'cover') && cap.actedWith !== 'use') {
     return false;
   }

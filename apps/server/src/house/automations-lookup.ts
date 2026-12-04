@@ -173,13 +173,13 @@ export async function loadHouseAutomationCatalog(
       roomName,
       readOnly: cap.readOnly || src.readOnly || viaLookOnly,
       needsCode: cap.meta.needsCode,
+      entityCategory: cap.meta.entityCategory,
     });
 
     const meta = {
       ...cap.meta,
       doorKind: classification.doorKind,
       isContact: classification.isContact,
-      needsClass: classification.needsClass,
       pairedContactId: cap.pairedContactId ?? cap.meta.pairedContactId ?? null,
     };
 

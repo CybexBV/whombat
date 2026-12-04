@@ -241,17 +241,21 @@ export async function loadHouseSnapshot(
         roomName,
         readOnly: cap.readOnly || src.readOnly,
         needsCode: cap.meta.needsCode,
-        needsClass: cap.meta.needsClass,
         entityCategory: cap.meta.entityCategory,
       });
 
       // Home Assistant's unique id and integration only pair entities when a device moves; the apps never need them.
-      const { haUniqueId: _haUniqueId, haPlatform: _haPlatform, ...sentMeta } = cap.meta;
+      // A mark a moved control once waited for no longer counts: nothing waits for the owner's word now.
+      const {
+        haUniqueId: _haUniqueId,
+        haPlatform: _haPlatform,
+        needsClass: _needsClass,
+        ...sentMeta
+      } = cap.meta;
       const meta = {
         ...sentMeta,
         doorKind: classification.doorKind,
         isContact: classification.isContact,
-        needsClass: classification.needsClass,
         pairedContactId: cap.pairedContactId ?? cap.meta.pairedContactId ?? null,
         ...(cap.coldWatch ? { coldWatch: cap.coldWatch } : {}),
       };

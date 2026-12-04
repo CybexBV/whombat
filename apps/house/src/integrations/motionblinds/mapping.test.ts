@@ -100,7 +100,7 @@ describe('motionblinds mapping', () => {
     expect(classified.doorKind).toBeNull();
   });
 
-  it('keeps unread and unknown blind types at deviceClass null (owner-only), treats unread as possible gate, and always classifies 22000005 as garage door', () => {
+  it('keeps unread and unknown blind types at deviceClass null, makes an unread one a door as a possible gate, and always classifies 22000005 as garage door', () => {
     const unread = createBlindRecord('02005e0000100007', MOTION_DEVICE_TYPE.BlindRf);
     const unreadCap = must(toNativeDevice(unread).capabilities[0]);
     expect(unreadCap.meta.deviceClass).toBeNull();
@@ -113,16 +113,19 @@ describe('motionblinds mapping', () => {
       deviceClass: 'everyday',
       ownerSetClass: false,
       entityDeviceClass: unreadCap.meta.deviceClass,
+      doorKind: unreadCap.meta.doorKind,
       name: 'Back alley',
     });
-    expect(unreadClass.seenWith).toBe('owner');
-    expect(unreadClass.actedWith).toBe('owner');
-    expect(unreadClass.needsClass).toBe(true);
+    expect(unreadCap.meta.doorKind).toBe('cover');
+    expect(unreadClass.seenWith).toBe('doors');
+    expect(unreadClass.actedWith).toBe('doors');
+    expect(unreadClass.doorKind).toBe('cover');
 
-    // Unrecognized numeric type also keeps deviceClass null.
+    // Unrecognized numeric type also keeps deviceClass null, and isn't taken for a gate.
     const unknown = createBlindRecord('02005e0000100008', MOTION_DEVICE_TYPE.BlindRf);
     applyBlindData(unknown, { type: 99, currentPosition: 50, wirelessMode: 1 }, NOW);
     expect(must(toNativeDevice(unknown).capabilities[0]).meta.deviceClass).toBeNull();
+    expect(must(toNativeDevice(unknown).capabilities[0]).meta.doorKind).toBeUndefined();
 
     // Direct Wi-Fi garage gate (22000005) is always deviceClass 'garage' (door) regardless of blindType.
     for (const blindType of [null, BLIND_TYPE.RollerBlind, BLIND_TYPE.RollerGate]) {

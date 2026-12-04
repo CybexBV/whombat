@@ -124,8 +124,8 @@ export function createBlindRecord(rawMac: string, deviceType: string): BlindReco
 /**
  * Maps a Motion Blinds `BlindType` and `deviceType` to Whombat's cover `deviceClass`.
  * Direct Wi-Fi garage gates (`22000005`) are always `garage` regardless of `blindType`.
- * Returns `null` when the blind's `type` has not been read yet or is unrecognized so the server keeps it owner-only
- * instead of exposing an unread roller gate as an everyday blind.
+ * Returns `null` when the blind's `type` has not been read yet or is unrecognized; `toNativeDevice` reports an unread
+ * one as a door until its type is read, so an unread roller gate never starts as an everyday blind.
  */
 export function blindDeviceClass(blindType: number | null, deviceType = ''): string | null {
   if (deviceType.trim() === MOTION_DEVICE_TYPE.WifiGarageGate) {
@@ -635,6 +635,9 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
   const model = blindModelName(record.blindType, record.deviceType);
   const capabilities: NativeCapability[] = [];
   const dc = blindDeviceClass(record.blindType, record.deviceType);
+  // A cover nobody marked is everyday, but one whose type isn't read yet might be a roller gate: a door until it's read.
+  const mightBeAGate = dc === null && isGateBlind(record);
+  const gateDoor = mightBeAGate ? { doorKind: 'cover' as const } : {};
   // Home Assistant 2026.12.0 (`homeassistant/components/motion_blinds/cover.py` and `sensor.py`) builds
   // unique_ids from the blind's reported MAC: `{mac}`, `{mac}-Top`, `{mac}-Bottom`, `{mac}-battery`,
   // `{mac}-Top-battery`, `{mac}-Bottom-battery`, and `{mac}-RSSI`.
@@ -649,6 +652,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
         readOnly: false,
         meta: {
           deviceClass: dc,
+          ...gateDoor,
           nameKey: 'top',
           supportsPosition: blindSupportsPosition(record, 'top'),
           supportsTilt: false,
@@ -666,6 +670,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
         readOnly: false,
         meta: {
           deviceClass: dc,
+          ...gateDoor,
           nameKey: 'bottom',
           supportsPosition: blindSupportsPosition(record, 'bottom'),
           supportsTilt: false,
@@ -685,6 +690,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
       readOnly: false,
       meta: {
         deviceClass: dc,
+        ...gateDoor,
         nameKey: coverNameKey(dc),
         supportsPosition: blindSupportsPosition(record, 'single'),
         supportsTilt: blindSupportsTilt(record),

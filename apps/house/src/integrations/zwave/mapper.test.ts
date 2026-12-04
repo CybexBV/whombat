@@ -775,7 +775,6 @@ describe('zwave Command Class mapper', () => {
       });
       expect(cls.seenWith).toBe('owner');
       expect(cls.actedWith).toBe('owner');
-      expect(cls.needsClass).toBe(false);
     }
   });
 });

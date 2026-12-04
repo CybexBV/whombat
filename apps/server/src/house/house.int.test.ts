@@ -723,8 +723,8 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const before = await okResult<HouseStatusResponse>(owner, 'house.status', { params: B });
     expect(before.exists).toBe(false);
 
-    // Setup preview reads available sources, floors/areas, and switches needing a word before creating the house,
-    // detaching temporary engine state and hiding itself from sessions below HOUSE_SETUP_PREVIEW_MINOR.
+    // Setup preview reads available sources and floors/areas before creating the house, asking about no switch (each
+    // starts everyday), detaching temporary engine state and hiding itself from sessions below HOUSE_SETUP_PREVIEW_MINOR.
     const minor42 = await m.client(mara, { minor: HOUSE_MINOR });
     const previewOld = await minor42.request('house.preview', { params: B });
     expect(previewOld.t).toBe('error');
@@ -736,7 +736,7 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     }>(owner, 'house.preview', { params: B });
     expect(preview.sources.map((s) => s.engine).sort()).toEqual(['homeassistant', 'victron']);
     expect(preview.rooms.map((r) => r.name)).toEqual(expect.arrayContaining(['Keuken', 'Woonkamer', 'Hal']));
-    expect(preview.needsWord.some((n) => n.what === 'switch')).toBe(true);
+    expect(preview.needsWord).toEqual([]);
     const svcBefore = await import('./service').then((mod) => mod.houseServiceFor(m.t.services));
     expect(svcBefore.ha.sourcesByConnectionId(haConnId)).toEqual([]);
 
@@ -1596,11 +1596,16 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(settings.temperatureUnit).toBe('C');
     expect(settings.peopleMapping.some((p) => p.haUserId === 'ha_u_sam')).toBe(true);
 
+    // The switches, buttons and covers to fine-tune: an unmarked one is in it as everyday, and nothing waits.
     const toMark = await okResult<HouseDevicesPageResponse>(owner, 'house.devices', {
       params: B,
       query: { filter: 'to_mark', limit: 10 },
     });
-    expect(toMark.devices.some((d) => d.id === coffeeDeviceId)).toBe(true);
+    expect(toMark.devices.find((d) => d.id === coffeeDeviceId)).toMatchObject({
+      deviceClass: 'everyday',
+      needsClass: false,
+    });
+    expect(settings.counts.toMark).toBe(0);
 
     // Doors and gates, and Technical, as House settings lists them: what shows there, and what could.
     const list = async (filter: string) =>
@@ -1615,10 +1620,11 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const doors = await list('doors');
     expect(doors.find((d) => d.id === lockDeviceId)).toMatchObject({ door: true, doorChoice: false });
     expect(doors.some((d) => d.id === coffeeDeviceId)).toBe(false);
-    // Marking never widens: a switch still waiting for the owner's word, or kept to them, isn't offered as a door.
+    // An unmarked switch is everyday, so the owner may make it a door. Marking never widens: one kept to the owner
+    // isn't offered as a door.
     const markCoffee = (deviceClass: 'everyday' | 'door' | 'owner') =>
       okResult(owner, 'house.devices.set', { params: B, body: { deviceId: coffeeDeviceId, deviceClass } });
-    expect((await list('door_choices')).some((d) => d.id === coffeeDeviceId)).toBe(false);
+    expect((await list('door_choices')).find((d) => d.id === coffeeDeviceId)?.doorChoice).toBe(true);
     await markCoffee('owner');
     expect((await list('door_choices')).some((d) => d.id === coffeeDeviceId)).toBe(false);
     await markCoffee('everyday');

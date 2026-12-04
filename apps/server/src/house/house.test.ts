@@ -440,11 +440,11 @@ describe('Home Assistant registry mapping (real 2026.11 payload shapes)', () => 
       }),
     ).toEqual([]);
 
-    // Unmarked switch in Keuken starts as owner and flags needsClass.
+    // Unmarked switch in Keuken starts as everyday.
     const coffeeDev = discovery.devices.find((d) =>
       d.capabilities.some((c) => c.externalId === 'reg_koffie'),
     );
-    expect(coffeeDev && initialClassForDevice(coffeeDev, 'room', 'Keuken', 'homeassistant')).toBe('owner');
+    expect(coffeeDev && initialClassForDevice(coffeeDev, 'room', 'Keuken', 'homeassistant')).toBe('everyday');
     const coffeeCap = coffeeDev?.capabilities[0];
     expect(
       coffeeCap &&
@@ -460,8 +460,8 @@ describe('Home Assistant registry mapping (real 2026.11 payload shapes)', () => 
           entityId: coffeeCap.entityId,
           roomName: 'Keuken',
           readOnly: coffeeCap.readOnly,
-        }).needsClass,
-    ).toBe(true);
+        }),
+    ).toMatchObject({ seenWith: 'see', actedWith: 'use' });
 
     // Outlet switch in Keuken starts as everyday (device_class came from get_entries).
     const toasterDev = discovery.devices.find((d) =>

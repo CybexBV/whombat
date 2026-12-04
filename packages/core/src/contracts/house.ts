@@ -276,6 +276,7 @@ export type HouseInsideSensorOption = z.infer<typeof HouseInsideSensorOption>;
 
 export const HouseSettingsCounts = z.object({
   toPlace: Count,
+  /** Always 0: nothing waits for the owner's word, as every switch, button and cover starts everyday. */
   toMark: Count,
   gone: Count,
   total: Count,
@@ -347,7 +348,8 @@ export const HouseSettingsResponse = z.object({
 export type HouseSettingsResponse = z.infer<typeof HouseSettingsResponse>;
 
 /**
- * Which devices `house.devices` lists: all of them, those to place, to mark or gone; those that show under Doors and
+ * Which devices `house.devices` lists: all of them, those to place, gone, or with switches, buttons or covers the
+ * owner may fine-tune (`to_mark`: everyday, a door or only them, nothing waiting); those that show under Doors and
  * gates (`doors`) and those the owner may mark as one (`door_choices`); those in Technical (`technical`, in the
  * order House shows them) and those the owner may put there (`technical_choices`: not doors and gates, which have
  * their own part).
@@ -378,8 +380,10 @@ export const HouseSettingsDeviceItem = z.object({
   nameNumber: HouseNameNumber.nullable().optional(),
   placement: HouseDevicePlacement,
   roomId: HouseRoomId.nullable(),
+  /** The class it works as: the owner's choice when `ownerSetClass`, else everyday or a door by itself. */
   deviceClass: HouseDeviceClass,
   ownerSetClass: z.boolean(),
+  /** Always false: nothing waits for the owner's word. */
   needsClass: z.boolean(),
   hidden: z.boolean(),
   available: z.boolean(),
@@ -474,6 +478,7 @@ export const HousePreviewResponse = z.object({
   sources: z.array(HousePreviewSource),
   groups: z.array(HousePreviewGroup),
   rooms: z.array(HousePreviewRoom),
+  /** Always empty: setup asks about no switch, button or cover, which all start everyday or as a door. */
   needsWord: z.array(HousePreviewNeedsWord),
 });
 export type HousePreviewResponse = z.infer<typeof HousePreviewResponse>;
