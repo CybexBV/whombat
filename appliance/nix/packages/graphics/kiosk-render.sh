@@ -6,6 +6,8 @@
 #                 the chip has drawn the screen for a minute in that start of the unit (INVOCATION_ID): keep using it
 #   fail <key> <invocation> <why>
 #                 whombat-kiosk-gpu-watch saw that start's chip hang, or Chromium stop drawing with it: one failure
+#                 (exits 0 only when it counted it)
+#   override      print the override (software, gpu or nothing)
 #   abandon       the launcher gave up on a choice that took too long: that start's chip failed
 #   stopping      from ExecStop=: a stop someone asked for (the main process is still there), not a failure; it names
 #                 the start it belongs to
@@ -186,12 +188,13 @@ choose() {
 
   # NVIDIA: its own OpenGL driver isn't in the image (Chromium refuses it); zink draws OpenGL through NVK (Turing and
   # newer), and on older cards the probe fails. The probe's output goes to files, so a child it leaves behind can't
-  # hold this up, and a probe that ignores the time limit is killed.
+  # hold this up, and a probe that ignores the time limit is killed. In the choice's process group (--foreground), so
+  # the launcher's TERM at a stop reaches it too.
   if [ "$drv" = nouveau ]; then
     export MESA_LOADER_DRIVER_OVERRIDE=zink VK_DRIVER_FILES="$drivers/share/vulkan/icd.d/nouveau_icd.x86_64.json"
   fi
   local ok=1
-  MESA_SHADER_CACHE_DISABLE=1 timeout -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" \
+  MESA_SHADER_CACHE_DISABLE=1 timeout --foreground -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" \
     2>"$state/probe.err" 9>&- || ok=""
   if ! flock -w 5 9; then
     # Something else holds the lock: leave no trace of this try, so the next start tries the chip again.
@@ -257,7 +260,7 @@ case ${1:-} in
     [ "$1" = choose ] && wait=10
     if ! flock -w "$wait" 9; then
       [ "$1" = choose ] && software "(another choice is still running)"
-      exit 0
+      exit 4
     fi
     ;;
 esac
@@ -272,14 +275,16 @@ case ${1:-} in
     setFile current "$ckey $cinv ok"
     ;;
   fail)
-    # The watcher restarts the kiosk next; the start is over, so that stop counts nothing again.
+    # The watcher restarts the kiosk next; the start is over first (on the disk), so neither that stop nor a TERM in
+    # the middle of this counts the same failure twice.
     readCurrent
-    [ -n "${2:-}" ] && [ "$ckey $cinv" = "${2:-} ${3:-}" ] || exit 0
-    countFailure "$2"
+    [ -n "${2:-}" ] && [ "$ckey $cinv" = "${2:-} ${3:-}" ] || exit 3
     rm -f "$state/current"
     sync "$state"
+    countFailure "$2"
     echo "whombat-kiosk: ${4:-the graphics chip failed}; it is now: $(verdict "$2")" >&2
     ;;
+  override) override ;;
   abandon)
     readCurrent
     [ -n "$ckey" ] && [ "$cinv" = "$invocation" ] && [ "$cok" != ok ] || exit 0
@@ -317,7 +322,7 @@ case ${1:-} in
     echo "whombat-kiosk: the kiosk stopped on the graphics chip (${SERVICE_RESULT:-?}); it is now: $(verdict "$key")" >&2
     ;;
   *)
-    echo "usage: whombat-kiosk-render choose | ok <key> <invocation> | fail <key> <invocation> <why> | abandon | stopping | stopped" >&2
+    echo "usage: whombat-kiosk-render choose | ok <key> <invocation> | fail <key> <invocation> <why> | override | abandon | stopping | stopped" >&2
     exit 2
     ;;
 esac

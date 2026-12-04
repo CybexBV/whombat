@@ -801,7 +801,7 @@ in
           def watch_chip():
               inv = sh(machine, "systemctl show -P InvocationID whombat-kiosk")
               on_chip()
-              machine.succeed(f"echo 'gpu 0000:00:0f.0 k1 {inv}' > /run/whombat-kiosk/render")
+              machine.succeed(f"echo 'gpu 0000:00:0f.0 k1 {inv} amdgpu' > /run/whombat-kiosk/render")
               machine.succeed("systemctl start whombat-kiosk-gpu-watch")
               machine.wait_until_succeeds("journalctl -u whombat-kiosk-gpu-watch --no-pager | grep -q 'watching the graphics chip 0000:00:0f.0'", timeout=30)
               return inv

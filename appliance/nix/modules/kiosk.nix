@@ -818,7 +818,8 @@ let
           echo "whombat-kiosk: drawing with the graphics chip ($drv on $card: $renderer)" >&2
           # For the watcher: the chip's device as the kernel's messages name it, and this start.
           device=$(readlink -f "/sys/class/drm/$card/device")
-          printf 'gpu %s %s %s\n' "''${device##*/}" "$key" "''${INVOCATION_ID:-none}" >"$RUNTIME_DIRECTORY/render"
+          printf 'gpu %s %s %s %s\n' "''${device##*/}" "$key" "''${INVOCATION_ID:-none}" "$drv" >"$RUNTIME_DIRECTORY/render.new"
+          mv "$RUNTIME_DIRECTORY/render.new" "$RUNTIME_DIRECTORY/render"
         else
           render=software
           echo "whombat-kiosk: drawing in software ''${choice#software }" >&2
@@ -1255,7 +1256,8 @@ in
         Restart = "no";
         NoNewPrivileges = true;
         ProtectSystem = "strict";
-        ReadWritePaths = [ "-/var/lib/whombat-kiosk" ];
+        # The kiosk's StateDirectory=, there once it started (Type=exec: after its directories are set up).
+        ReadWritePaths = [ "/var/lib/whombat-kiosk" ];
         ProtectHome = true;
         PrivateTmp = true;
         PrivateNetwork = true;
@@ -1318,6 +1320,8 @@ in
       };
       serviceConfig = {
         ExecStart = "${launcher}/bin/whombat-kiosk";
+        # Started once the launcher runs, its directories made: the chip's watcher comes after that (NX-531).
+        Type = "exec";
         User = "whombat-kiosk";
         Group = "whombat-kiosk";
         PAMName = "whombat-kiosk";

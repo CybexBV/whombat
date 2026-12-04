@@ -758,7 +758,7 @@
           # The graphics drivers and the probe load (NX-531).
           graphics-load = pkgs.callPackage ./nix/checks/graphics-load.nix { };
           kiosk-render = pkgs.callPackage ./nix/checks/kiosk-render.nix {
-            inherit (self.nixosConfigurations.appliance-x86_64.config.whombat.kiosk) renderTool;
+            inherit (self.nixosConfigurations.appliance-x86_64.config.whombat.kiosk) renderTool gpuWatch;
           };
           presence-config =
             let
@@ -1280,6 +1280,7 @@
               # The chip's watcher lives and ends with each start of the kiosk.
               && c.systemd.services.whombat-kiosk-gpu-watch.bindsTo == [ "whombat-kiosk.service" ]
               && c.systemd.services.whombat-kiosk-gpu-watch.wantedBy == [ "whombat-kiosk.service" ]
+              && k.serviceConfig.Type == "exec"
               && !(ic.systemd.services ? whombat-kiosk-gpu-watch)
               && c.whombat.kiosk.transform == "auto"
               && policy.HardwareAccelerationModeEnabled
