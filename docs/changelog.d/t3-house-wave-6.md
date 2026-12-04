@@ -11,3 +11,5 @@
 - A house automation that can turn the alarm off says so in a warning you can't miss.
 - Technical in House settings no longer offers doors and gates, and What Home Assistant has shows each maker's logo.
 - With a screen reader, House's buttons say which row or device they act on, and Back says which page it goes to.
+- More Home Assistant automations can move to House: ones with whole-number checks, checks for an alarm armed in any
+  mode or none of a list of sensors on, Motion Blinds with tilt, and Android TV apps launched by package name.

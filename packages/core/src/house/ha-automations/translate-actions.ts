@@ -5,6 +5,7 @@
  */
 import type { HouseActionCommand } from '../../domain/house.js';
 import type { HouseHaItemKind } from '../../domain/house-ha-automations.js';
+import { isAllowedMediaSource } from '../automations/allowlist.js';
 import type {
   HouseAutomationAction,
   HouseAutomationCapabilityInfo,
@@ -51,7 +52,7 @@ const SERVICE_DATA_KEYS: Readonly<Record<string, readonly string[]>> = {
   'light.toggle': ['transition'],
   'cover.set_cover_position': ['position'],
   'cover.set_cover_tilt_position': ['tilt_position'],
-  'motion_blinds.set_absolute_position': ['absolute_position'],
+  'motion_blinds.set_absolute_position': ['absolute_position', 'tilt_position'],
   'media_player.select_source': ['source'],
   'media_player.volume_set': ['volume_level'],
   'media_player.volume_mute': ['is_volume_muted'],
@@ -581,7 +582,7 @@ function translateCapabilityService(
             detail: 'source',
           });
           specificRefusal = true;
-        } else if (!cap.meta.mediaSources?.includes(source)) {
+        } else if (!isAllowedMediaSource(cap, source)) {
           c.reasons.push({
             code: 'unsupported_media_source',
             service: fullService,
@@ -597,9 +598,9 @@ function translateCapabilityService(
     } else if (domain === 'motion_blinds') {
       if (service === 'set_absolute_position') {
         const pos = finiteNum(data.absolute_position);
-        if (pos !== null && pos >= 0 && pos <= 100) {
-          command = { kind: 'set_cover', position: Math.round(pos) };
-        } else {
+        const hasTilt = data.tilt_position !== undefined && data.tilt_position !== null;
+        const tilt = hasTilt ? finiteNum(data.tilt_position) : null;
+        if (pos === null || pos < 0 || pos > 100) {
           c.reasons.push({
             code: 'unsupported_service_option',
             service: fullService,
@@ -608,6 +609,21 @@ function translateCapabilityService(
             detail: 'absolute_position',
           });
           specificRefusal = true;
+        } else if (hasTilt && (tilt === null || tilt < 0 || tilt > 100)) {
+          c.reasons.push({
+            code: 'unsupported_service_option',
+            service: fullService,
+            entityId: eid,
+            targetName: cap.deviceName,
+            detail: 'tilt_position',
+          });
+          specificRefusal = true;
+        } else {
+          command = {
+            kind: 'set_cover',
+            position: Math.trunc(pos),
+            ...(tilt !== null ? { tilt: Math.trunc(tilt) } : {}),
+          };
         }
       }
     } else if (domain === 'cover' || (domain === 'homeassistant' && cap.kind === 'cover')) {
@@ -629,12 +645,12 @@ function translateCapabilityService(
       } else if (service === 'set_cover_position') {
         const pos = finiteNum(data.position);
         if (pos !== null && pos >= 0 && pos <= 100) {
-          command = { kind: 'set_cover', position: Math.round(pos) };
+          command = { kind: 'set_cover', position: Math.trunc(pos) };
         }
       } else if (service === 'set_cover_tilt_position') {
         const tilt = finiteNum(data.tilt_position);
         if (tilt !== null && tilt >= 0 && tilt <= 100) {
-          command = { kind: 'set_cover', tilt: Math.round(tilt) };
+          command = { kind: 'set_cover', tilt: Math.trunc(tilt) };
         }
       } else if (service === 'open_cover_tilt') {
         command = { kind: 'set_cover', tilt: 100 };

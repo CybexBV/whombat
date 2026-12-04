@@ -16,6 +16,7 @@ import {
   type HouseDoorKind,
   type HouseRgb,
   type HouseTempUnit,
+  isHaBridgeMediaAppId,
   mixRgbWhite,
   namesADoor,
   resolveClimateTarget,
@@ -276,6 +277,10 @@ export interface PlanHouseCallInput {
   targetTemperatureUnit?: HouseTempUnit;
   /** Home Assistant's entity category: a setting (`config`, `diagnostic`) is never a door control. */
   entityCategory?: string | null;
+  /** Home Assistant's registry platform (integration domain, e.g. `androidtv` or `motion_blinds`), when known. */
+  haPlatform?: string | null;
+  /** Stored media source list fallback when the live state currently omits `source_list` (e.g. standby). */
+  mediaSources?: readonly string[] | null;
   /** Source temperature unit (`C` or `F`) used by the entity and for thermostat defaults when HA omits them. */
   temperatureUnit?: HouseTempUnit;
 }
@@ -535,9 +540,25 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     case 'set_cover': {
       if (domain !== 'cover') throw houseBadRequest('unsupported', `${name} is not a cover.`);
       const features = num(attrs.supported_features) ?? 0;
+      if (
+        action.position !== undefined &&
+        action.tilt !== undefined &&
+        input.haPlatform?.trim().toLowerCase() === 'motion_blinds'
+      ) {
+        const pos = Math.trunc(Math.min(100, Math.max(0, action.position)));
+        const tilt = Math.trunc(Math.min(100, Math.max(0, action.tilt)));
+        return {
+          domain: 'motion_blinds',
+          service: 'set_absolute_position',
+          data: { ...baseData, absolute_position: pos, tilt_position: tilt },
+          message: `Set ${name} to ${pos}% (tilt ${tilt}%).`,
+          title: `Set ${name} to ${pos}%`,
+          everyday: true,
+        };
+      }
       if (action.position !== undefined) {
         if (!(features & 4)) throw houseBadRequest('unsupported', `${name} can’t set a position.`);
-        const pos = Math.round(Math.min(100, Math.max(0, action.position)));
+        const pos = Math.trunc(Math.min(100, Math.max(0, action.position)));
         return {
           domain: 'cover',
           service: 'set_cover_position',
@@ -549,7 +570,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       }
       if (action.tilt !== undefined) {
         if (!(features & 128)) throw houseBadRequest('unsupported', `${name} can’t set a tilt.`);
-        const tilt = Math.round(Math.min(100, Math.max(0, action.tilt)));
+        const tilt = Math.trunc(Math.min(100, Math.max(0, action.tilt)));
         return {
           domain: 'cover',
           service: 'set_cover_tilt_position',
@@ -716,8 +737,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         if (!(features & 2048)) throw houseBadRequest('unsupported', `${name} can’t switch input.`);
         const sourceList = Array.isArray(attrs.source_list)
           ? attrs.source_list.filter((s): s is string => typeof s === 'string')
-          : null;
-        if (sourceList && !sourceList.includes(action.source)) {
+          : (input.mediaSources ?? null);
+        const listed = sourceList?.includes(action.source) ?? false;
+        if (sourceList && !listed && !isHaBridgeMediaAppId(input.haPlatform, action.source)) {
           throw houseBadRequest('unsupported', `${name} doesn’t have source “${action.source}”.`);
         }
         return {

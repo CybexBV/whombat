@@ -1266,6 +1266,8 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         targetTemperatureUnit: houseUnit,
         temperatureUnit: sourceUnit,
         entityCategory: req.capabilityMeta?.entityCategory,
+        haPlatform: req.capabilityMeta?.haPlatform,
+        mediaSources: req.capabilityMeta?.mediaSources,
       });
 
       const res = await haLivePoolFor(this.services).callService(

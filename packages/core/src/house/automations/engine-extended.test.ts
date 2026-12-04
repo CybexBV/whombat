@@ -308,6 +308,60 @@ describe('media actions and allowlist', () => {
       allowed: false,
       code: 'command_not_allowed',
     });
+
+    const androidTv = makeCap({
+      deviceId: 'hdv_atv',
+      capabilityId: 'hcp_atv',
+      kind: 'media',
+      engine: 'homeassistant',
+      meta: {
+        deviceClass: null,
+        unit: null,
+        min: null,
+        max: null,
+        step: null,
+        mediaSources: ['Example App'],
+        haPlatform: 'androidtv',
+      },
+    });
+    const nativeTv = makeCap({
+      deviceId: 'hdv_nat',
+      capabilityId: 'hcp_nat',
+      kind: 'media',
+      engine: 'native',
+      meta: {
+        deviceClass: null,
+        unit: null,
+        min: null,
+        max: null,
+        step: null,
+        mediaSources: ['Example App'],
+        haPlatform: 'androidtv',
+      },
+    });
+    const atvLookup = {
+      getCapability: (d: string, c: string) =>
+        d === 'hdv_atv' && c === 'hcp_atv'
+          ? androidTv
+          : d === 'hdv_nat' && c === 'hcp_nat'
+            ? nativeTv
+            : undefined,
+    };
+    const appProgram = (deviceId: string, capabilityId: string, source: string) =>
+      HouseAutomationProgram.parse({
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        steps: [{ kind: 'capability', deviceId, capabilityId, command: { kind: 'set_media', source } }],
+      });
+    expect(
+      checkHouseAutomationAllowed(appProgram('hdv_atv', 'hcp_atv', 'com.example.app'), atvLookup),
+    ).toEqual({ allowed: true });
+    expect(
+      checkHouseAutomationAllowed(appProgram('hdv_atv', 'hcp_atv', 'Unknown App'), atvLookup),
+    ).toMatchObject({ allowed: false, code: 'command_not_allowed' });
+    expect(
+      checkHouseAutomationAllowed(appProgram('hdv_nat', 'hcp_nat', 'com.example.app'), atvLookup),
+    ).toMatchObject({ allowed: false, code: 'command_not_allowed' });
   });
 
   it('runs set_media commands through the engine', async () => {

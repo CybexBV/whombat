@@ -24,11 +24,11 @@ import {
   lookupHelper,
   mapNumericAttribute,
   mapStateAttribute,
-  numericTemplateMatches,
   parseEntityIdList,
   parseHoldSeconds,
   parseStringOrList,
   resolveDeviceEntity,
+  resolveNumericTemplateBound,
   type TriggerConditionCollector,
 } from './translate-common.js';
 
@@ -409,7 +409,7 @@ function translateSimpleTemplateAsTrigger(
   forSeconds: number | undefined,
   c: TriggerConditionCollector,
 ): HouseAutomationTrigger[] {
-  if (expr.kind === 'state_eq' && !expr.negated) {
+  if (expr.kind === 'state_eq' && !expr.negated && !expr.conditionOnly) {
     return translateStateTriggerForEntity(
       expr.entityId,
       {
@@ -421,20 +421,12 @@ function translateSimpleTemplateAsTrigger(
     );
   }
   if (expr.kind === 'numeric_cmp') {
-    if (!numericTemplateMatches(expr, c)) return [];
-    const isAbove = expr.op === '>' || expr.op === '>=';
-    if (expr.op === '>=' || expr.op === '<=') {
-      c.changes.push({
-        code: 'comparison_boundary_strict',
-        entityId: expr.entityId,
-        from: expr.op,
-        to: isAbove ? '>' : '<',
-      });
-    }
+    const bound = resolveNumericTemplateBound(expr, c);
+    if (!bound) return [];
     return translateNumericTriggerForEntity(
       expr.entityId,
       {
-        ...(isAbove ? { above: expr.threshold } : { below: expr.threshold }),
+        ...(bound.side === 'above' ? { above: bound.threshold } : { below: bound.threshold }),
         ...(expr.attribute ? { attribute: expr.attribute } : {}),
       },
       forSeconds,

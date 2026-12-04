@@ -7,6 +7,15 @@
  * returns `{ ok: false }` so the automation stays in Home Assistant.
  */
 
+/** Every Home Assistant `alarm_control_panel` state that starts with `armed_`. */
+export const HA_ALARM_ARMED_STATES = [
+  'armed_away',
+  'armed_home',
+  'armed_night',
+  'armed_vacation',
+  'armed_custom_bypass',
+] as const;
+
 export type SimpleTemplateExpr =
   | {
       kind: 'state_eq';
@@ -14,6 +23,15 @@ export type SimpleTemplateExpr =
       attribute?: string;
       values: string[];
       negated: boolean;
+      /** True for forms (such as `startswith('armed_')`) that translate as a condition but not a state trigger. */
+      conditionOnly?: true;
+    }
+  | {
+      kind: 'entity_list_state';
+      entityIds: string[];
+      value: string;
+      wantNone: boolean;
+      expanded: boolean;
     }
   | {
       kind: 'numeric_cmp';
@@ -230,14 +248,21 @@ function parseAccessor(raw: string): ParsedAccessor | null {
   let castDefault: number | undefined;
   for (let i = 1; i < pipeParts.length; i++) {
     const f = pipeParts[i] ?? '';
-    const num = /^(float|int)(?:\(\s*([+-]?\d+(?:\.\d+)?)\s*\))?$/i.exec(f);
+    const num = /^(float|int)(?:\(\s*(?:default\s*=\s*)?([+-]?\d+(?:\.\d+)?)\s*\))?$/i.exec(f);
     if (num) {
       const kind = (num[1] ?? '').toLowerCase() as 'float' | 'int';
-      if (kind === 'int' || cast === 'int') {
+      const nextDefault = num[2] !== undefined ? Number(num[2]) : undefined;
+      if (cast === 'none') {
+        cast = kind;
+        castDefault = nextDefault;
+      } else if (kind === 'int') {
+        const truncPrev = castDefault !== undefined ? Math.trunc(castDefault) : undefined;
+        // On `nan`/`inf`, an earlier `float` succeeds and a later `int(D2)` falls back to `D2`.
+        if (cast === 'float' && nextDefault !== undefined && nextDefault !== truncPrev) {
+          return null;
+        }
         cast = 'int';
-      } else if (cast === 'none') {
-        cast = 'float';
-        castDefault = num[2] !== undefined ? Number(num[2]) : undefined;
+        castDefault = truncPrev;
       }
     } else if (/^string$/i.test(f)) {
       cast = 'none';
@@ -268,6 +293,124 @@ function parseAccessor(raw: string): ParsedAccessor | null {
   return null;
 }
 
+function parseLiteralEntityList(raw: string, expanded: boolean): string[] | null {
+  const s = raw.trim();
+  if (!s.startsWith('[') || !s.endsWith(']')) return null;
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return null;
+  const parts = inner.split(',');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const trimmed = (parts[i] ?? '').trim();
+    if (!trimmed) {
+      // Allow a single trailing comma, never an empty slot in the middle.
+      if (i === parts.length - 1) continue;
+      return null;
+    }
+    const val = unquote(trimmed)?.toLowerCase();
+    if (!val || !ENTITY_RE.test(val) || val.startsWith('group.') || (expanded && val.startsWith('zone.'))) {
+      return null;
+    }
+    if (!seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+  }
+  return out.length > 0 && out.length <= 32 ? out : null;
+}
+
+/** Splits `expr` on top-level `|` outside quotes and parentheses/brackets. */
+function splitTopLevelPipe(expr: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let inQuote: string | null = null;
+  let start = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (inQuote) {
+      if (ch === inQuote) inQuote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      inQuote = ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[') {
+      depth++;
+      continue;
+    }
+    if (ch === ')' || ch === ']') {
+      depth--;
+      continue;
+    }
+    if (depth === 0 && ch === '|') {
+      parts.push(expr.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(expr.slice(start).trim());
+  return parts;
+}
+
+/**
+ * Matches only literal entity-list state-count checks:
+ * - `expand([...entity ids...]) | selectattr('state', 'eq', 'on') | list | count == 0` (and `!= 0` / `> 0`)
+ * - `[...entity ids...] | select('is_state', 'on') | list | count == 0` (and `!= 0` / `> 0`)
+ * Rejects `expand` of a group, an area, or any non-literal list, and any threshold other than 0.
+ */
+function parseEntityListStateCount(s: string, negated: boolean): SimpleTemplateExpr | null {
+  let rawPipeline: string;
+  let zeroMatch: boolean;
+
+  const trailing = /^([\s\S]+?)\s*(?<![<>!=])(==|!=|>)\s*0$/.exec(s);
+  const leading = !trailing ? /^0\s*(==|!=|<(?!=))\s*([\s\S]+)$/.exec(s) : null;
+  if (trailing) {
+    rawPipeline = (trailing[1] ?? '').trim();
+    zeroMatch = trailing[2] === '==';
+  } else if (leading) {
+    rawPipeline = (leading[2] ?? '').trim();
+    zeroMatch = leading[1] === '==';
+  } else {
+    return null;
+  }
+
+  const pipeParts = splitTopLevelPipe(stripBalancedParens(rawPipeline));
+  if (pipeParts.length !== 4) return null;
+  const [sourcePart, filterPart, listPart, countPart] = pipeParts as [string, string, string, string];
+  if (!/^list$/i.test(listPart) || !/^(?:count|length)$/i.test(countPart)) return null;
+
+  const wantNone = negated ? !zeroMatch : zeroMatch;
+
+  const expandMatch = /^expand\(\s*(\[[\s\S]*\])\s*\)$/.exec(sourcePart);
+  if (expandMatch) {
+    const entityIds = parseLiteralEntityList(expandMatch[1] ?? '', true);
+    if (!entityIds) return null;
+    const sel = /^selectattr\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(
+      filterPart,
+    );
+    if (!sel) return null;
+    const attr = unquote(sel[1] ?? '');
+    const testOp = unquote(sel[2] ?? '');
+    const value = unquote(sel[3] ?? '');
+    if (attr !== 'state' || (testOp !== 'eq' && testOp !== 'equalto' && testOp !== '==')) return null;
+    if (value === null || value.length === 0) return null;
+    return { kind: 'entity_list_state', entityIds, value, wantNone, expanded: true };
+  }
+
+  const entityIds = parseLiteralEntityList(sourcePart, false);
+  if (entityIds) {
+    const sel = /^select\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(filterPart);
+    if (!sel) return null;
+    const testName = unquote(sel[1] ?? '');
+    const value = unquote(sel[2] ?? '');
+    if (testName !== 'is_state' || value === null || value.length === 0) return null;
+    return { kind: 'entity_list_state', entityIds, value, wantNone, expanded: false };
+  }
+
+  return null;
+}
+
 function parseAtomic(raw: string): SimpleTemplateExpr | null {
   let s = stripBalancedParens(raw);
   let negated = false;
@@ -275,6 +418,26 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
     negated = true;
     s = stripBalancedParens(s.replace(/^not\s+/i, ''));
   }
+
+  // `states('alarm_control_panel.x').startswith('armed_')` (and its `not` twin)
+  const startswithMatch = /^states\(\s*(['"][^'"]+['"])\s*\)\.startswith\(\s*(['"][^'"]+['"])\s*\)$/.exec(s);
+  if (startswithMatch) {
+    const eid = unquote(startswithMatch[1] ?? '')?.toLowerCase();
+    const prefix = unquote(startswithMatch[2] ?? '');
+    if (!eid || !ENTITY_RE.test(eid) || !eid.startsWith('alarm_control_panel.') || prefix !== 'armed_') {
+      return null;
+    }
+    return {
+      kind: 'state_eq',
+      entityId: eid,
+      values: [...HA_ALARM_ARMED_STATES],
+      negated,
+      conditionOnly: true,
+    };
+  }
+
+  const listCount = parseEntityListStateCount(s, negated);
+  if (listCount) return listCount;
 
   // `is_state('entity.id', 'on')` or `is_state('entity.id', ['a', 'b'])`
   const isStateMatch = /^is_state\(\s*(['"][^'"]+['"])\s*,\s*(.+)\s*\)$/.exec(s);

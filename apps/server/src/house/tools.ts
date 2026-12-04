@@ -688,6 +688,8 @@ async function precheckApprovalTarget(
           ? (params.action.unit ?? checked.house.temperatureUnit)
           : checked.house.temperatureUnit,
       temperatureUnit: checked.capabilityUnit,
+      haPlatform: checked.cap.meta.haPlatform,
+      mediaSources: checked.cap.meta.mediaSources,
     });
   }
 
