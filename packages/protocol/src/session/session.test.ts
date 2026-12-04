@@ -80,6 +80,7 @@ import {
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
+  HOUSE_WALL_SCREENS_MINOR,
   HOUSE_WIRING_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
@@ -168,7 +169,8 @@ describe('version negotiation', () => {
     expect(HOUSE_ALARM_MOVE_MINOR).toBeGreaterThan(HOUSE_PROTECT_MINOR);
     expect(HOUSE_PROTECT_MINOR).toBeGreaterThan(HOUSE_HEATING_MOVES_MINOR);
     expect(HOUSE_HEATING_MOVES_MINOR).toBeGreaterThan(HOUSE_ENERGY_PICKS_MINOR);
-    expect(HOUSE_ENERGY_PICKS_MINOR).toBeGreaterThan(HOUSE_WIRING_MINOR);
+    expect(HOUSE_ENERGY_PICKS_MINOR).toBeGreaterThan(HOUSE_WALL_SCREENS_MINOR);
+    expect(HOUSE_WALL_SCREENS_MINOR).toBeGreaterThan(HOUSE_WIRING_MINOR);
     expect(HOUSE_WIRING_MINOR).toBeGreaterThan(FINANCE_ICP_MINOR);
     expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_VAT_FILED_MINOR).toBe(72);
@@ -381,6 +383,7 @@ describe('operation allowlist', () => {
       .map((s) => s.op);
     expect(screenOnly.sort()).toEqual([
       'screen.house.act',
+      'screen.house.door',
       'screen.house.image',
       'screen.house.state',
       'screen.image',

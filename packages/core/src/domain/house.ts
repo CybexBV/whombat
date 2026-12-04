@@ -4,7 +4,6 @@
  */
 import { z } from 'zod';
 import {
-  BurrowId,
   ConnectionId,
   HouseActionId,
   HouseCapabilityId,
@@ -14,14 +13,11 @@ import {
   HouseMoveId,
   HousePersonMapId,
   HouseRoomId,
-  HouseRoomScreenId,
   HouseSceneId,
   HouseSourceId,
   PrincipalId,
 } from '../ids.js';
 import { Cursor, Timestamp } from './common.js';
-import { DeskScreenSize } from './desk-screens.js';
-import { displayLine } from './display-text.js';
 import { HouseNameKey } from './house-names.js';
 import { HouseIntegrationId, HouseIntegrationSharing, HouseMoveIntegrationId } from './house-native.js';
 
@@ -1390,93 +1386,3 @@ export const HouseSnapshot = z.object({
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseSnapshot = z.infer<typeof HouseSnapshot>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Room screens
-// ---------------------------------------------------------------------------------------------------------------
-
-export const HOUSE_ROOM_SCREENS_MAX = 16;
-
-const RoomScreenImageRef = z
-  .string()
-  .min(16)
-  .max(600)
-  .regex(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);
-
-/** Owner-facing summary of an enrolled room screen. */
-export const HouseRoomScreen = z.object({
-  id: HouseRoomScreenId,
-  houseId: HouseId,
-  roomId: HouseRoomId.nullable(),
-  roomName: z.string().max(80).nullable(),
-  name: displayLine(40),
-  device: displayLine(80).nullable(),
-  cameraDeviceId: HouseDeviceId.nullable(),
-  cameraName: z.string().max(120).nullable(),
-  size: DeskScreenSize.nullable(),
-  online: z.boolean(),
-  lastSeenAt: Timestamp.nullable(),
-  createdAt: Timestamp,
-});
-export type HouseRoomScreen = z.infer<typeof HouseRoomScreen>;
-
-/** Camera option the owner may attach as an optional still on a room screen. */
-export const HouseRoomScreenCameraOption = z.object({
-  deviceId: HouseDeviceId,
-  name: z.string().min(1).max(120),
-  roomId: HouseRoomId.nullable(),
-  roomName: z.string().max(80).nullable(),
-});
-export type HouseRoomScreenCameraOption = z.infer<typeof HouseRoomScreenCameraOption>;
-
-/** Optional camera still explicitly assigned to a room screen by the owner. */
-export const HouseRoomScreenCamera = z.object({
-  deviceId: HouseDeviceId,
-  name: z.string().min(1).max(120),
-  imageRef: RoomScreenImageRef.nullable(),
-  available: z.boolean(),
-});
-export type HouseRoomScreenCamera = z.infer<typeof HouseRoomScreenCamera>;
-
-/** A safe scene shown on a room screen: every action in the scene is allowed on that room screen. */
-export const HouseRoomScreenScene = z.object({
-  id: HouseSceneId,
-  name: z.string().min(1).max(120),
-  roomId: HouseRoomId,
-  actionCount: z.number().int().min(1),
-});
-export type HouseRoomScreenScene = z.infer<typeof HouseRoomScreenScene>;
-
-/** Room-scoped read-only state returned to a room screen (`screen.house.state`). */
-export const HouseRoomScreenState = z.object({
-  screen: z.object({
-    id: HouseRoomScreenId,
-    name: displayLine(40),
-    roomId: HouseRoomId.nullable(),
-    roomName: z.string().max(80).nullable(),
-  }),
-  burrowId: BurrowId,
-  houseId: HouseId,
-  houseName: z.string().min(1).max(80),
-  serverStartId: HouseServerStartId,
-  revision: z.number().int().min(1),
-  liveVersion: HouseLiveVersion,
-  now: Timestamp,
-  timeZone: z.string().min(1).max(64),
-  room: HouseRoomSummary.nullable(),
-  devices: z.array(ProjectedHouseDevice),
-  scenes: z.array(HouseRoomScreenScene),
-  weather: HouseSummaryLine.shape.outsideWeather,
-  camera: HouseRoomScreenCamera.nullable(),
-  sourcesNotAnswering: z.array(HouseSourceNotAnswering),
-});
-export type HouseRoomScreenState = z.infer<typeof HouseRoomScreenState>;
-
-/** Outcome of `screen.house.act` for either a single room capability or a safe room scene. */
-export const HouseRoomScreenActResult = z.object({
-  outcome: HouseActionOutcome,
-  actionIds: z.array(HouseActionId).min(1),
-  errorCode: HouseActionErrorCode.nullable().optional(),
-  detail: z.string().max(300).nullable().optional(),
-});
-export type HouseRoomScreenActResult = z.infer<typeof HouseRoomScreenActResult>;

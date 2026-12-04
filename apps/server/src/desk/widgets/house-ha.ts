@@ -751,10 +751,13 @@ export function buildHouseHaControlsPanel(
   };
 }
 
-/** Builds the Home Assistant `home-now` panel from House's live lights, doors, locks and alarms visible to `viewer`. */
+/**
+ * Builds the `home-now` panel from House's live lights, doors, locks and alarms visible to `viewer`: of one source (a
+ * Home Assistant connection's page), or of every source when `sourceId` is null (House's own widgets).
+ */
 export function buildHouseHaHomeNowPanel(
   snapshot: HouseSnapshot,
-  sourceId: string,
+  sourceId: string | null,
   now: Date,
   timeZone: string,
   viewer: HouseViewer,
@@ -769,7 +772,8 @@ export function buildHouseHaHomeNowPanel(
   const alarms: Array<{ id: string; name: string; state: string }> = [];
 
   for (const dev of snapshot.devices) {
-    if (dev.source.sourceId !== sourceId || !canSeeDeviceOnHaDesk(viewer, dev)) continue;
+    if ((sourceId !== null && dev.source.sourceId !== sourceId) || !canSeeDeviceOnHaDesk(viewer, dev))
+      continue;
     for (const cap of dev.capabilities) {
       if (!cap.available || !viewerCanSeeCapability(viewer, cap)) continue;
       const since = cap.state.lastChanged ? new Date(cap.state.lastChanged) : null;
@@ -883,10 +887,10 @@ export function buildHouseHaHomeNowPanel(
   };
 }
 
-/** Builds the Home Assistant `rooms` panel from House's rooms, names, temperature unit and sensors visible to `viewer`. */
+/** Builds the `rooms` panel from House's rooms, names, temperature unit and sensors visible to `viewer` (null: every source). */
 export function buildHouseHaRoomsPanel(
   snapshot: HouseSnapshot,
-  sourceId: string,
+  sourceId: string | null,
   viewer: HouseViewer,
 ): ThingPagePanel | null {
   if (!viewerHasHouse(viewer)) return null;
@@ -896,7 +900,7 @@ export function buildHouseHaRoomsPanel(
 
   for (const dev of snapshot.devices) {
     if (
-      dev.source.sourceId !== sourceId ||
+      (sourceId !== null && dev.source.sourceId !== sourceId) ||
       dev.placement !== 'room' ||
       !dev.roomId ||
       !canSeeDeviceOnHaDesk(viewer, dev)
@@ -973,26 +977,28 @@ export function buildHouseHaRoomsPanel(
   };
 }
 
-/** Builds the Home Assistant `cameras` gallery panel from House's visible non-Technical camera devices on `sourceId`. */
+/**
+ * Builds the `cameras` gallery panel from House's visible non-Technical camera devices on `sourceId` (null: every
+ * source); `cameraImage` signs each camera's picture the way its page serves it.
+ */
 export function buildHouseHaCamerasPanel(
   snapshot: HouseSnapshot,
-  sourceId: string,
+  sourceId: string | null,
   viewer: HouseViewer,
-  cameraImage?: (entityId: string, alt: string) => ThingImage | undefined,
+  cameraImage?: (cap: HouseCapability, alt: string) => ThingImage | undefined,
 ): ThingPagePanel | null {
   if (!cameraImage) return null;
   if (viewer.role !== 'owner' && !viewer.permissions.cameras) return null;
   const items: ThingGalleryItem[] = [];
   for (const dev of snapshot.devices) {
-    if (dev.source.sourceId !== sourceId || !canSeeDeviceOnHaDesk(viewer, dev)) continue;
-    const cap = dev.capabilities.find(
-      (c) => c.kind === 'camera' && Boolean(c.source.entityId) && viewerCanSeeCapability(viewer, c),
-    );
-    if (!cap?.source.entityId) continue;
-    const image = cameraImage(cap.source.entityId, dev.name);
+    if ((sourceId !== null && dev.source.sourceId !== sourceId) || !canSeeDeviceOnHaDesk(viewer, dev))
+      continue;
+    const cap = dev.capabilities.find((c) => c.kind === 'camera' && viewerCanSeeCapability(viewer, c));
+    if (!cap) continue;
+    const image = cameraImage(cap, dev.name);
     if (!image) continue;
     items.push({
-      id: clip(cap.source.entityId, 200),
+      id: clip(cap.source.entityId ?? cap.id, 200),
       title: clip(dev.name, 160),
       image,
       ...(!dev.available || !cap.available ? { muted: true, note: 'Not answering' } : {}),
@@ -1037,7 +1043,15 @@ export function applyHouseToHaPage(
     existingPeopleItems,
   );
   const rooms = buildHouseHaRoomsPanel(snapshot, sourceId, ctx.viewer);
-  const cameras = buildHouseHaCamerasPanel(snapshot, sourceId, ctx.viewer, ctx.cameraImage);
+  const haCameraImage = ctx.cameraImage;
+  const cameras = buildHouseHaCamerasPanel(
+    snapshot,
+    sourceId,
+    ctx.viewer,
+    haCameraImage
+      ? (cap, alt) => (cap.source.entityId ? haCameraImage(cap.source.entityId, alt) : undefined)
+      : undefined,
+  );
 
   const replacements = new Map<string, ThingPagePanel | null>([
     ['controls', controls],

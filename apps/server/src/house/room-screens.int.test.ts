@@ -4,7 +4,9 @@
  * - always-showing room-scoped `screen.house.state` (ignoring `desk_screens.locked_view` and never unlocking);
  * - strict allowlist and read-only scoped `house:<burrowId>` subscription isolation;
  * - signed `screen.house.act` for lights, everyday blinds, and safe inspectable scenes (and refusal of doors/other rooms/unsafe scenes);
- * - optional owner-picked camera still (`screen.house.image`);
+ * - optional owner-picked camera still from any engine (`screen.house.image`, a UniFi Protect still among them);
+ * - owner-picked doors without a PIN (`screen.house.door`, asked first to open or unlock), whole-house scenes and one
+ *   owner-picked calendar (time and title only);
  * - rename, room move, deleted-room unassigned state, backup credential exclusion, and immediate revocation on removal.
  */
 
@@ -13,6 +15,7 @@ import { createServer } from 'node:http';
 import {
   fingerprintOf,
   generateKeypair,
+  googleScopesFor,
   Handle,
   type HouseRoomDetail,
   type HouseRoomScreen,
@@ -22,21 +25,29 @@ import {
   newId,
   verifyEvent,
 } from '@whombat/core';
-import { HOUSE_ROOM_SCREENS_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
+import {
+  HOUSE_ROOM_SCREENS_MINOR,
+  HOUSE_WALL_SCREENS_MINOR,
+  SESSION_PROTOCOL,
+} from '@whombat/protocol/session';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { rowToSignedEvent } from '../audit/events';
 import { readBackupBody } from '../backups/body';
 import { makeBackupFile } from '../backups/make';
+import { storeGoogleConnection } from '../connectors/store';
+import type { FakeGoogleWorkspace } from '../connectors/workspace-fake';
 import {
   accounts,
   applianceEndpoints,
   applianceState,
   burrows,
+  commandReceipts,
   deskScreens,
   events,
   houseActions,
+  houseCapabilities,
   housePermissions,
   houseRoomScreens,
   houseScenes,
@@ -48,11 +59,14 @@ import { testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
-import { useImageFetcherForTests } from '../things/images';
+import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../test/personal';
+import { readImageRef, useImageFetcherForTests } from '../things/images';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
+import type { ProtectSnapshot } from '../things/kinds/home/protect';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity } from './ha-mapper';
 import { bindHouseService, closeHouseService } from './index';
+import { houseRoomScreenDoor } from './room-screen-door';
 import {
   houseRoomScreenAct,
   houseRoomScreenRemove,
@@ -112,6 +126,7 @@ async function startMockHa(): Promise<MockHa> {
     { id: 'dev_blight', name: 'Bedroom lamp', area_id: 'bedroom' },
     { id: 'dev_cam_front', name: 'Front door camera', area_id: 'hall' },
     { id: 'dev_cam_garden', name: 'Garden camera', area_id: 'hall' },
+    { id: 'dev_hgate', name: 'Driveway gate', area_id: 'hall' },
   ];
   const entities: RawHaEntity[] = [
     {
@@ -205,6 +220,15 @@ async function startMockHa(): Promise<MockHa> {
       unique_id: 'u_cam_garden',
     },
     {
+      id: 'ent_hgate',
+      entity_id: 'cover.driveway_gate',
+      device_id: 'dev_hgate',
+      area_id: null,
+      name: 'Driveway gate',
+      platform: 'zwave',
+      unique_id: 'u_hgate',
+    },
+    {
       id: 'ent_weather',
       entity_id: 'weather.home',
       device_id: null,
@@ -229,6 +253,11 @@ async function startMockHa(): Promise<MockHa> {
       id: 'ent_ktemp',
       entity_id: 'sensor.kitchen_temp',
       original_device_class: 'temperature',
+    },
+    'cover.driveway_gate': {
+      id: 'ent_hgate',
+      entity_id: 'cover.driveway_gate',
+      original_device_class: 'gate',
     },
   };
 
@@ -298,6 +327,12 @@ async function startMockHa(): Promise<MockHa> {
       a: { friendly_name: 'Garden' },
       lc: 1764770000,
       c: { id: 'ha_ctx_init_cam2' },
+    },
+    'cover.driveway_gate': {
+      s: 'closed',
+      a: { friendly_name: 'Driveway gate', device_class: 'gate', supported_features: 3 },
+      lc: 1764770000,
+      c: { id: 'ha_ctx_init_gate' },
     },
     'weather.home': {
       s: 'partlycloudy',
@@ -577,6 +612,27 @@ let cozySceneId: string;
 let crossRoomSceneId: string;
 let unsafeSwitchSceneId: string;
 let opaqueSceneId: string;
+let protectConnId: string;
+let hallRoomId: string;
+let gateDevId: string;
+let gateCapId: string;
+let porchCamDevId: string;
+const protectStillCalls: string[] = [];
+
+/** A UniFi Protect with one camera, so a room screen can show a still from an engine other than Home Assistant. */
+function fakeProtectSnapshot(now: Date): ProtectSnapshot {
+  return {
+    readAt: now,
+    version: '4.1.0',
+    nvrName: 'Protect NVR',
+    nvrUnread: false,
+    arm: null,
+    profiles: 0,
+    cameras: [{ id: 'cam_porch', name: 'Porch camera', state: 'CONNECTED', doorbell: false }],
+    sensors: [],
+    lights: [],
+  };
+}
 
 beforeAll(async () => {
   mockHa = await startMockHa();
@@ -621,7 +677,19 @@ beforeAll(async () => {
     }
     return null;
   });
-  const svc = new HouseService(m.t.services, { debounceMs: 10, frameThrottleMs: 10 });
+  const svc = new HouseService(m.t.services, {
+    debounceMs: 10,
+    frameThrottleMs: 10,
+    haStillFetcher: async (_services, _row, entityId) => ({
+      bytes: entityId === 'camera.garden' ? LARGE_PNG : TINY_PNG,
+      contentType: 'image/png',
+    }),
+    protectReader: async (_services, _row, now) => fakeProtectSnapshot(now),
+    protectStillFetcher: async (_services, _row, cameraId) => {
+      protectStillCalls.push(cameraId);
+      return { bytes: TINY_PNG, contentType: 'image/png' };
+    },
+  });
   setHouseServiceForTest(m.t.services, svc);
   bindHouseService(m.t.services);
 
@@ -653,10 +721,18 @@ beforeAll(async () => {
     secret: 'ha-room-screen-token',
   });
 
+  protectConnId = await insertConnection(m.t.services, {
+    catalogId: 'unifi_protect',
+    burrowId: TEST_BURROW_ID,
+    label: 'UniFi Protect',
+    fields: { url: 'https://10.100.0.25' },
+    secret: 'fake-protect-key',
+  });
+
   const owner = await m.client(ownerId);
   const setupRes = await owner.request('house.setup', {
     params: B,
-    body: { name: 'Maple House', connectionIds: [haConnId] },
+    body: { name: 'Maple House', connectionIds: [haConnId, protectConnId] },
   });
   const setup = ok<HouseSetupResponse>(setupRes);
   houseId = setup.houseId;
@@ -668,9 +744,16 @@ beforeAll(async () => {
     setup.rooms.find((r) => r.name === 'Bedroom'),
     'Bedroom room',
   ).id;
+  hallRoomId = must(
+    setup.rooms.find((r) => r.name === 'Hall'),
+    'Hall room',
+  ).id;
 
   // Wait for HA live socket to seed initial states.
-  const firstSourceId = must(setup.sources[0], 'HA source').id;
+  const firstSourceId = must(
+    setup.sources.find((src) => src.connectionId === haConnId),
+    'HA source',
+  ).id;
   await waitFor(() => svc.ha.rawStateOf(firstSourceId, 'light.kitchen_ceiling'));
 
   const devsRes = await owner.request('house.devices', {
@@ -691,6 +774,8 @@ beforeAll(async () => {
   bedroomLightDevId = findDev('Bedroom lamp');
   frontCamDevId = findDev('Front door camera');
   gardenCamDevId = findDev('Garden camera');
+  gateDevId = findDev('Driveway gate');
+  porchCamDevId = findDev('Porch camera');
 
   const capOf = async (deviceId: string) => {
     const d = await owner.request('house.device', {
@@ -707,6 +792,7 @@ beforeAll(async () => {
   kitchenGarageCapId = await capOf(kitchenGarageDevId);
   kitchenSwitchCapId = await capOf(kitchenSwitchDevId);
   bedroomLightCapId = await capOf(bedroomLightDevId);
+  gateCapId = await capOf(gateDevId);
 
   const cozySceneRes = await owner.request('house.scene.set', {
     params: B,
@@ -836,7 +922,9 @@ describe('Whombat House room screens (integration)', () => {
     );
     expect(listOut.screens.map((s) => s.id)).toEqual([screen.id]);
     expect(listOut.canAdd).toBe(true);
-    expect(listOut.cameras.map((c) => c.deviceId).sort()).toEqual([frontCamDevId, gardenCamDevId].sort());
+    expect(listOut.cameras.map((c) => c.deviceId).sort()).toEqual(
+      [frontCamDevId, gardenCamDevId, porchCamDevId].sort(),
+    );
 
     const epListRes = await owner.request('endpoints.list', {});
     const epPeerIds = ok<{ endpoints: Array<{ peerId: string }> }>(epListRes).endpoints.map((e) => e.peerId);
@@ -1501,6 +1589,419 @@ describe('Whombat House room screens (integration)', () => {
         await remover.close();
       }
     }
+  });
+
+  it('puts a Protect still, picked doors without a PIN, whole-house scenes and a picked calendar on a room screen, and a removed screen can do none of it', async () => {
+    const owner = await m.client(ownerId);
+    const now = m.t.services.clock();
+    const at = (hours: number) => new Date(now.getTime() + hours * 3_600_000).toISOString();
+
+    // The owner's Google account: a Family calendar with two events soon and one next week, and a private event in
+    // the main calendar that must never reach the screen.
+    const google = await storeGoogleConnection(m.t.services, {
+      accountId: must(ownerId.accountId, 'owner account'),
+      requested: ['calendar'],
+      tokens: {
+        accessToken: FAKE_ACCESS_TOKEN,
+        refreshToken: FAKE_REFRESH_TOKEN,
+        expiresAt: new Date(now.getTime() + 3_600_000),
+        scopes: googleScopesFor(['calendar']),
+      },
+      user: { sub: 'sub-wall-screens', email: 'sam@example.com', name: 'Sam' },
+    });
+    const fakeGoogle = m.t.services.google.workspace as FakeGoogleWorkspace;
+    const calendarState = fakeGoogle.stateFor(FAKE_ACCESS_TOKEN);
+    const template = must(calendarState.events[0], 'seeded event');
+    const event = (id: string, calendarId: string, summary: string, from: number, to: number) => ({
+      ...template,
+      id,
+      calendarId,
+      summary,
+      description: 'Bring the blue folder',
+      location: '1 Example Street',
+      start: at(from),
+      end: at(to),
+      allDay: false,
+      guests: [],
+    });
+    calendarState.calendarNames = { ...calendarState.calendarNames, family: 'Family' };
+    calendarState.events.push(
+      event('evt_wall_swim', 'family', 'Swimming lesson', 0.5, 1.5),
+      event('evt_wall_piano', 'family', 'Piano', 2, 3),
+      event('evt_wall_later', 'family', 'Holiday', 100, 101),
+      event('evt_wall_private', 'primary', 'Doctor', 1, 2),
+    );
+
+    // 1. A screen in the hall with the Protect camera's still.
+    const { tabletId, screen } = await enrollRoomScreen(owner, 'tablet-wall-hall', {
+      name: 'Hall wall screen',
+      roomId: hallRoomId,
+      cameraDeviceId: porchCamDevId,
+    });
+    const [screenRow] = await m.t.services.db
+      .select()
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.id, screen.id));
+    const screenPrincipalId = must(screenRow, 'hall screen row').principalId;
+    const wall = await m.client(tabletId);
+
+    const firstState = ok<HouseRoomScreenState>(await wall.request('screen.house.state', {}));
+    expect(firstState.camera?.deviceId).toBe(porchCamDevId);
+    expect(firstState.doors).toEqual([]);
+    expect(firstState.pickedScenes).toEqual([]);
+    expect(firstState.calendar).toBeNull();
+    const still = ok<{ type: string; data: string }>(
+      await wall.request('screen.house.image', {
+        deviceId: porchCamDevId,
+        ref: must(firstState.camera?.imageRef, 'Protect still ref'),
+      }),
+    );
+    expect(still.type).toBe('image/png');
+    expect(protectStillCalls).toContain('cam_porch');
+
+    // 2. What the owner may pick: doors and gates from any room, scenes of lights and blinds only.
+    const options = ok<{
+      doors: Array<{ deviceId: string }>;
+      scenes: Array<{ sceneId: string }>;
+    }>(await owner.request('house.roomScreens.list', {}));
+    expect(options.doors.map((d) => d.deviceId)).toEqual(
+      expect.arrayContaining([gateDevId, kitchenLockDevId, kitchenGarageDevId]),
+    );
+    expect(options.doors.map((d) => d.deviceId)).not.toContain(kitchenLightDevId);
+    expect(options.scenes.map((sc) => sc.sceneId)).toEqual(
+      expect.arrayContaining([crossRoomSceneId, cozySceneId]),
+    );
+    expect(options.scenes.map((sc) => sc.sceneId)).not.toContain(unsafeSwitchSceneId);
+
+    const calendars = ok<{
+      accounts: Array<{
+        connectionId: string;
+        calendars: Array<{ id: string; name: string }>;
+        problem: boolean;
+      }>;
+    }>(await owner.request('house.roomScreens.calendars', {}));
+    const account = must(
+      calendars.accounts.find((a) => a.connectionId === google.id),
+      'Google account in the calendar list',
+    );
+    expect(account.problem).toBe(false);
+    expect(account.calendars.map((cal) => cal.id)).toEqual(expect.arrayContaining(['primary', 'family']));
+
+    // Not a door, a door in Technical, a scene with a switch, a calendar of nobody's: each refused.
+    const notADoor = await owner.request('house.roomScreens.update', {
+      screenId: screen.id,
+      doorDeviceIds: [kitchenLightDevId],
+    });
+    expect(notADoor).toMatchObject({ t: 'error', details: { code: 'door_invalid' } });
+    expect(
+      await owner.request('house.devices.set', {
+        params: B,
+        body: { deviceId: kitchenLockDevId, placement: 'technical' },
+      }),
+    ).toMatchObject({ t: 'result' });
+    const technicalDoor = await owner.request('house.roomScreens.update', {
+      screenId: screen.id,
+      doorDeviceIds: [kitchenLockDevId],
+    });
+    expect(technicalDoor).toMatchObject({ t: 'error', details: { code: 'door_invalid' } });
+    expect(
+      await owner.request('house.devices.set', {
+        params: B,
+        body: { deviceId: kitchenLockDevId, placement: 'room', roomId: kitchenRoomId },
+      }),
+    ).toMatchObject({ t: 'result' });
+    const unsafeScene = await owner.request('house.roomScreens.update', {
+      screenId: screen.id,
+      sceneIds: [unsafeSwitchSceneId],
+    });
+    expect(unsafeScene).toMatchObject({ t: 'error', details: { code: 'scene_invalid' } });
+    const strangerCalendar = await owner.request('house.roomScreens.update', {
+      screenId: screen.id,
+      calendar: { connectionId: 'con_not_the_owners', calendarId: 'family' },
+    });
+    expect(strangerCalendar).toMatchObject({ t: 'error', details: { code: 'calendar_invalid' } });
+
+    // 3. The owner picks the gate, the whole-house scene and the Family calendar.
+    const picked = ok<HouseRoomScreen>(
+      await owner.request('house.roomScreens.update', {
+        screenId: screen.id,
+        doorDeviceIds: [gateDevId],
+        sceneIds: [crossRoomSceneId],
+        calendar: { connectionId: google.id, calendarId: 'family' },
+      }),
+    );
+    expect(picked).toMatchObject({
+      doorDeviceIds: [gateDevId],
+      sceneIds: [crossRoomSceneId],
+      calendar: { connectionId: google.id, calendarId: 'family', name: 'Family' },
+    });
+
+    const state = ok<HouseRoomScreenState>(await wall.request('screen.house.state', {}));
+    expect(state.doors.map((d) => d.deviceId)).toEqual([gateDevId]);
+    const gateDoor = must(state.doors[0], 'gate on the screen');
+    expect(gateDoor.capabilityId).toBe(gateCapId);
+    expect(gateDoor.actions.map((a) => a.kind)).toEqual(expect.arrayContaining(['open', 'close']));
+    expect(state.pickedScenes.map((sc) => sc.id)).toEqual([crossRoomSceneId]);
+    // Only the Family calendar's events of today and tomorrow, time and title only.
+    expect(state.calendar?.name).toBe('Family');
+    expect(state.calendar?.problem).toBeNull();
+    expect(state.calendar?.events.map((e) => e.title)).toEqual(['Swimming lesson', 'Piano']);
+    for (const e of state.calendar?.events ?? []) {
+      expect(Object.keys(e).sort()).toEqual(['allDay', 'end', 'start', 'title']);
+    }
+    expect(JSON.stringify(state)).not.toContain('Doctor');
+    expect(JSON.stringify(state)).not.toContain('Example Street');
+    expect(JSON.stringify(state)).not.toContain('blue folder');
+
+    // 4. The gate: opening asks first, then opens without a PIN, recorded with the screen as who did it.
+    const unconfirmed = await wall.request('screen.house.door', {
+      deviceId: gateDevId,
+      capabilityId: gateCapId,
+      command: 'open',
+    });
+    expect(unconfirmed).toMatchObject({ t: 'error', details: { code: 'confirm_first' } });
+
+    const callsBefore = mockHa.calls.length;
+    const openRequestId = 'req_wall_gate_open_1';
+    const opened = ok<HouseRoomScreenActResult>(
+      await wall.request(
+        'screen.house.door',
+        { deviceId: gateDevId, capabilityId: gateCapId, command: 'open', confirmed: true },
+        { id: openRequestId },
+      ),
+    );
+    expect(opened.outcome).toBe('done');
+    expect(mockHa.calls.slice(callsBefore)).toEqual([
+      {
+        domain: 'cover',
+        service: 'open_cover',
+        data: expect.objectContaining({ entity_id: 'cover.driveway_gate' }),
+      },
+    ]);
+    const [doorAction] = await m.t.services.db
+      .select()
+      .from(houseActions)
+      .where(eq(houseActions.id, must(opened.actionIds[0], 'door action id')));
+    expect(doorAction).toMatchObject({ op: 'house.door', actorId: screenPrincipalId, state: 'done' });
+    // Its receipt answers a resend of the same request without opening the gate again.
+    const resent = ok<HouseRoomScreenActResult>(
+      await wall.request(
+        'screen.house.door',
+        { deviceId: gateDevId, capabilityId: gateCapId, command: 'open', confirmed: true },
+        { id: openRequestId },
+      ),
+    );
+    expect(resent).toEqual(opened);
+    expect(mockHa.calls.length).toBe(callsBefore + 1);
+    const [receipt] = await m.t.services.db
+      .select()
+      .from(commandReceipts)
+      .where(and(eq(commandReceipts.op, 'screen.house.door'), eq(commandReceipts.requestId, openRequestId)));
+    expect(receipt?.state).toBe('completed');
+
+    // Closing needs no question; a door that isn't picked, or a command it doesn't have, is refused.
+    const closed = ok<HouseRoomScreenActResult>(
+      await wall.request('screen.house.door', {
+        deviceId: gateDevId,
+        capabilityId: gateCapId,
+        command: 'close',
+      }),
+    );
+    expect(closed.outcome).toBe('done');
+    const notPicked = await wall.request('screen.house.door', {
+      deviceId: kitchenGarageDevId,
+      capabilityId: kitchenGarageCapId,
+      command: 'open',
+      confirmed: true,
+    });
+    expect(notPicked).toMatchObject({ t: 'error', code: 'forbidden' });
+    const lockOnGate = await wall.request('screen.house.door', {
+      deviceId: gateDevId,
+      capabilityId: gateCapId,
+      command: 'unlock',
+      confirmed: true,
+    });
+    expect(lockOnGate).toMatchObject({ t: 'error', code: 'forbidden' });
+    // The owner's door op stays out of reach.
+    expect(await wall.request('house.door', {})).toMatchObject({ t: 'error', code: 'unknown_op' });
+
+    // 5. The whole-house scene runs from the hall, though its lights are in the kitchen and bedroom.
+    const ranScene = ok<HouseRoomScreenActResult>(
+      await wall.request('screen.house.act', { kind: 'scene', sceneId: crossRoomSceneId }),
+    );
+    expect(ranScene.outcome).toBe('done');
+    expect(ranScene.actionIds).toHaveLength(2);
+
+    // 6. Taking the gate off the screen ends it at once.
+    await owner.request('house.roomScreens.update', { screenId: screen.id, doorDeviceIds: [] });
+    const unpicked = await wall.request('screen.house.door', {
+      deviceId: gateDevId,
+      capabilityId: gateCapId,
+      command: 'close',
+    });
+    expect(unpicked).toMatchObject({ t: 'error', code: 'forbidden' });
+    await owner.request('house.roomScreens.update', { screenId: screen.id, doorDeviceIds: [gateDevId] });
+
+    // 7. A removed screen can do none of it.
+    expect(await owner.request('house.roomScreens.remove', { screenId: screen.id })).toMatchObject({
+      t: 'result',
+      output: { ok: true },
+    });
+    await waitFor(() => wall.received.find((msg) => (msg as { t?: string }).t === 'revoked'));
+    await expect(
+      m.t.services.pipeline.commit(
+        houseRoomScreenDoor,
+        { deviceId: gateDevId, capabilityId: gateCapId, command: 'close' },
+        { burrowId: TEST_BURROW_ID, actorId: screenPrincipalId },
+      ),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(
+      m.t.services.pipeline.commit(
+        houseRoomScreenAct,
+        { kind: 'scene', sceneId: crossRoomSceneId },
+        { burrowId: TEST_BURROW_ID, actorId: screenPrincipalId },
+      ),
+    ).rejects.toMatchObject({ code: 'forbidden' });
+    await expect(m.client(tabletId)).rejects.toThrow();
+
+    await wall.close();
+    await owner.close();
+  });
+
+  it('gives apps from before the owner’s picks none of them, and lets them neither set nor work them', async () => {
+    const owner = await m.client(ownerId);
+    const older = HOUSE_WALL_SCREENS_MINOR - 1;
+    const oldOwner = await m.client(ownerId, { minor: older });
+    const { tabletId, screen } = await enrollRoomScreen(owner, 'tablet-older-kitchen', {
+      name: 'Older kitchen screen',
+      roomId: kitchenRoomId,
+    });
+    ok<HouseRoomScreen>(
+      await owner.request('house.roomScreens.update', {
+        screenId: screen.id,
+        doorDeviceIds: [gateDevId],
+        sceneIds: [crossRoomSceneId],
+      }),
+    );
+
+    // The owner's older app: no calendars to pick and no picks to set, though it still renames the screen.
+    expect(await oldOwner.request('house.roomScreens.calendars', {})).toMatchObject({
+      t: 'error',
+      details: { code: 'screen_update_required' },
+    });
+    expect(
+      await oldOwner.request('house.roomScreens.update', { screenId: screen.id, doorDeviceIds: [] }),
+    ).toMatchObject({ t: 'error', details: { code: 'screen_update_required' } });
+    expect(
+      await oldOwner.request('house.roomScreens.update', { screenId: screen.id, name: 'Kitchen wall' }),
+    ).toMatchObject({ t: 'result' });
+    const [kept] = await m.t.services.db
+      .select()
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.id, screen.id));
+    expect(kept?.picks).toMatchObject({ doors: [gateDevId], scenes: [crossRoomSceneId] });
+
+    // The screen's older app: its room only, and none of the picks work from it.
+    const oldWall = await m.client(tabletId, { minor: older });
+    const state = ok<Partial<HouseRoomScreenState>>(await oldWall.request('screen.house.state', {}));
+    expect(state.doors ?? []).toEqual([]);
+    expect(state.pickedScenes ?? []).toEqual([]);
+    expect(state.calendar ?? null).toBeNull();
+    expect(state.scenes?.map((sc) => sc.id)).toContain(cozySceneId);
+    expect(state.scenes?.map((sc) => sc.id)).not.toContain(crossRoomSceneId);
+    expect(
+      await oldWall.request('screen.house.door', {
+        deviceId: gateDevId,
+        capabilityId: gateCapId,
+        command: 'close',
+      }),
+    ).toMatchObject({ t: 'error', details: { code: 'screen_update_required' } });
+    expect(
+      await oldWall.request('screen.house.act', { kind: 'scene', sceneId: crossRoomSceneId }),
+    ).toMatchObject({ t: 'error', code: 'forbidden' });
+    expect(await oldWall.request('screen.house.act', { kind: 'scene', sceneId: cozySceneId })).toMatchObject({
+      t: 'result',
+    });
+
+    // Its live frames carry no doors, though the gate is on the screen.
+    oldWall.send({ t: 'subscribe', sub: 'older', topics: [`house:${TEST_BURROW_ID}`] });
+    await oldWall.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 'older');
+    await waitFor(() => mockHa.watchedEntities().has('cover.kitchen_blind'));
+    const before = oldWall.received.length;
+    mockHa.pushState('cover.kitchen_blind', 'open', { current_position: 17 });
+    const frames = await waitFor(() => {
+      const got = oldWall.received.slice(before).flatMap((msg) => {
+        const e = (msg as { t?: string; event?: { type?: string } & Record<string, unknown> }).event;
+        return (msg as { t?: string }).t === 'event' && e?.type === 'house.update' ? [e] : [];
+      });
+      return got.some((e) => JSON.stringify(e.watchedRoom ?? null).includes('"position":17'))
+        ? got
+        : undefined;
+    });
+    expect(frames.every((e) => (e.doors ?? null) === null)).toBe(true);
+
+    expect(await owner.request('house.roomScreens.remove', { screenId: screen.id })).toMatchObject({
+      t: 'result',
+    });
+    await oldWall.close();
+    await oldOwner.close();
+    await owner.close();
+  });
+
+  it('shows the same camera of a doorbell with a package camera in its state and its picture', async () => {
+    const owner = await m.client(ownerId);
+    const [doorbell] = await m.t.services.db
+      .select()
+      .from(houseCapabilities)
+      .where(and(eq(houseCapabilities.deviceId, frontCamDevId), eq(houseCapabilities.kind, 'camera')));
+    const main = must(doorbell, 'doorbell camera');
+    // The package camera comes first by position and last by id: the screen shows the first by id everywhere.
+    const packageCamId = 'hcp_zzzzzzzzpackage';
+    expect(main.id < packageCamId).toBe(true);
+    await m.t.services.db.insert(houseCapabilities).values({
+      ...main,
+      id: packageCamId,
+      name: 'Package camera',
+      externalId: 'camera.front_door_package',
+      entityId: 'camera.front_door_package',
+      originHaEntityId: null,
+      position: main.position - 1,
+    });
+    try {
+      const { tabletId, screen } = await enrollRoomScreen(owner, 'tablet-doorbell', {
+        name: 'Doorbell screen',
+        roomId: hallRoomId,
+        cameraDeviceId: frontCamDevId,
+      });
+      const wall = await m.client(tabletId);
+      const state = ok<HouseRoomScreenState>(await wall.request('screen.house.state', {}));
+      const ref = must(state.camera?.imageRef, 'doorbell still ref');
+      expect(readImageRef(m.t.services.custody, ref, m.t.services.clock())?.c).toBe(main.id);
+      const still = ok<{ type: string }>(
+        await wall.request('screen.house.image', { deviceId: frontCamDevId, ref }),
+      );
+      expect(still.type).toBe('image/png');
+
+      // A camera waiting for the owner to place it again shows nothing.
+      await m.t.services.db
+        .update(houseCapabilities)
+        .set({ ambiguous: true })
+        .where(eq(houseCapabilities.id, main.id));
+      expect(await wall.request('screen.house.image', { deviceId: frontCamDevId, ref })).toMatchObject({
+        t: 'error',
+        code: 'not_found',
+      });
+      await m.t.services.db
+        .update(houseCapabilities)
+        .set({ ambiguous: false })
+        .where(eq(houseCapabilities.id, main.id));
+
+      await owner.request('house.roomScreens.remove', { screenId: screen.id });
+      await wall.close();
+    } finally {
+      await m.t.services.db.delete(houseCapabilities).where(eq(houseCapabilities.id, packageCamId));
+    }
+    await owner.close();
   });
 
   it('keeps an enrolled room screen unassigned when its room is deleted and revokes all room screens on house.remove', async () => {

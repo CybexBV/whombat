@@ -9,8 +9,10 @@ type HouseSessionOpName =
   | 'house.roomScreens.add'
   | 'house.roomScreens.update'
   | 'house.roomScreens.remove'
+  | 'house.roomScreens.calendars'
   | 'screen.house.state'
   | 'screen.house.act'
+  | 'screen.house.door'
   | 'screen.house.image';
 
 /**
@@ -52,8 +54,10 @@ export const HOUSE_SETTINGS = {
   'house.roomScreens.add': NONE,
   'house.roomScreens.update': NONE,
   'house.roomScreens.remove': NONE,
+  'house.roomScreens.calendars': NONE,
   'screen.house.state': NONE,
   'screen.house.act': NONE,
+  'screen.house.door': NONE,
   'screen.house.image': NONE,
   'house.native.found': NONE,
   'house.native.setupBegin': NONE,

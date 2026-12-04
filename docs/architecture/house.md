@@ -58,7 +58,8 @@ state and people's coordinates never enter Postgres.
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
   from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`; light white
   levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`;
-  standalone scene/script/helper adoption and scene lock splitting from 75, `HOUSE_WIRING_MINOR`; Whombat-owned energy
+  standalone scene/script/helper adoption and scene lock splitting from 75, `HOUSE_WIRING_MINOR`; a room screen's picked doors, whole-house
+  scenes and calendar, and House's own desk widgets from 76, `HOUSE_WALL_SCREENS_MINOR`; Whombat-owned energy
   meter picks from 77, `HOUSE_ENERGY_PICKS_MINOR`; Move all matched, Nibe coil matching, NibeGW handover and
   `house.native.configure` from 78, `HOUSE_HEATING_MOVES_MINOR`; UniFi Protect moves and `smart_detection` from 79,
   `HOUSE_PROTECT_MINOR`; the alarm's trial run and moved Home Assistant alarm panels from 80,
@@ -177,16 +178,19 @@ state and people's coordinates never enter Postgres.
     compact diffed live updates (throttle measured from update start, trailing updates rescheduled on subscription reset
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `settings-lists.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
-    `commands-assistant.ts`, `room-screens.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
+    `commands-assistant.ts`, `room-screens.ts` (with `room-screen-access.ts`, `room-screen-world.ts`,
+    `room-screen-calendar.ts`, `room-screen-camera.ts` and `room-screen-door.ts`), `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
     `presence.ts`, `alerts.ts`, `stills.ts`, `apple-home.ts`, `apple-home-feeder.ts`, `apple-home-principal.ts`,
     `history-recorder.ts`, `history-sql.ts`, `history-reads.ts`, `history-import.ts`, the automations' own
     `automations-service.ts`, `automations-commands.ts`, `automations-lookup.ts`, `automations-state.ts`,
     `automations-watch.ts`, `automations-agent.ts` and `automations-notify.ts`, and `index.ts`.
-- Desk widget bridge: `apps/server/src/desk/widgets/house-ha.ts` (wired through `desk/widgets/things.ts` and
-  `things/kinds/home/ha-controls.ts`) overlays Home Assistant desk widgets (`controls`, `home-now`, `rooms`, `cameras`,
-  and `forecast`'s current reading) from House's live snapshot and routes Home Assistant control actions (`ha-switch`,
-  `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`) through `house.act` / `house.door` whenever the connection
-  is an enabled House source.
+- Desk widgets: `apps/server/src/desk/widgets/house.ts` makes the house a thing of its own on the screens
+  (`house:home`) with *Home now*, *Favourites*, *Rooms* and *Cameras* read from House over every engine;
+  `apps/server/src/desk/widgets/house-ha.ts` (wired through `desk/widgets/things.ts` and
+  `things/kinds/home/ha-controls.ts`) builds those panels and overlays Home Assistant desk widgets (`controls`,
+  `home-now`, `rooms`, `cameras`, and `forecast`'s current reading) from House's live snapshot and routes Home Assistant
+  control actions (`ha-switch`, `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`) through `house.act` /
+  `house.door` whenever the connection is an enabled House source.
 - Screen and client data layer: `packages/screen/src/room-screen.ts` (dependency-free TypeScript mirror of room-screen
   shapes, `applyRoomScreenLiveUpdate`, `roomScreenWidgets`, and fixtures) and `packages/client/src/session/room-screen.ts`
   (`RoomScreenController` plus `sessionOps` wrappers for `house.roomScreens.*` and `screen.house.*`).
@@ -204,7 +208,8 @@ state and people's coordinates never enter Postgres.
   `scene_id`), `house_inventories` (last read snapshot and sealed short-lived Home Assistant admin token),
   `house_inventory_decisions` (owner decisions per inventory part), `house_presence`, `house_presence_keys` (from
   `0112_house_presence_keys`), `house_alert_events`,
-  `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`), `principals.revoked_at`,
+  `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`, and from
+  `0104_house_wall_screens` the owner's `picks`), `principals.revoked_at`,
   `house_alarms` (one alarm mode per house: settings, state, deadlines and siren deadlines), from
   `0091_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
   and `house_ha_automation_imports` (see “Home Assistant automations” below), and from `0092_house_moving`
@@ -852,7 +857,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   resolves friendly names from the stored inventory, and merges dependent Whombat automations (`home_state` triggers
   and `run_action` steps) and exposing Apple Home bridges.
 
-## Room screens and Home Assistant desk widgets
+## Room screens and House on the desk screens
 
 - **Room screens**: a room screen enrolls through the 6-letter display flow (`enroll.display.request`, which records the
   requesting app's `protocolMinor`, and `enroll.display.status`) and `house.roomScreens.add` (refusing apps below
@@ -861,15 +866,53 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   reports `'room'` vs `'desk'`; a `display` endpoint with neither row fails closed, as does an older release after
   rollback). Each screen gets its own `system: 'room_screen'` signing principal (with both `name` and `shortName` synced
   to the screen name) bound to a room and optional camera. Room-screen sessions resolve only
-  `screen.house.{state,act,image}` (with export-stream fallback via `too_large` / `use_export_stream` for large camera
-  stills), ignore `desk_screens.locked_view`, cannot unlock or lock desk screens, and subscribe only to a read-only,
-  room-scoped `house:<burrowId>` stream whose room watch is managed automatically by the server. Only lights, everyday
-  non-door blinds, and step-verified safe scenes from `house_scenes` in that room are shown or actionable; light causes
-  are scrubbed on the screen while actions commit intent as the screen's own principal (so people see the screen in "Why
-  it's on") and settle via `smart_home` (so removing a screen mid-tap never leaves `house_actions` stuck in `pending`).
-  People, presence and house alerts never reach a room screen. Removing a screen, revoking its endpoint, or removing the
-  house atomically sets `principals.revoked_at` (blocked in `Pipeline.commit` and `Session.append`), revokes the
-  endpoint, and drops the session. Room-screen credentials and keys never enter backup files.
+  `screen.house.{state,act,door,image}` (with export-stream fallback via `too_large` / `use_export_stream` for large
+  camera stills), ignore `desk_screens.locked_view`, need no PIN, cannot unlock or lock desk screens, and subscribe only
+  to a read-only, room-scoped `house:<burrowId>` stream whose room watch is managed automatically by the server. Of the
+  room itself only lights, everyday non-door blinds, and step-verified safe scenes from `house_scenes` are shown or
+  actionable; light causes are scrubbed on the screen while actions commit intent as the screen's own principal (so
+  people see the screen in "Why it's on") and settle via `smart_home` (so removing a screen mid-tap never leaves
+  `house_actions` stuck in `pending`). People, presence and house alerts never reach a room screen. Removing a screen,
+  revoking its endpoint, or removing the house atomically sets `principals.revoked_at` (blocked in `Pipeline.commit` and
+  `Session.append`), revokes the endpoint, and drops the session. Room-screen credentials and keys never enter backup
+  files.
+- **What the owner puts on a room screen** (`house_room_screens.picks`, set on the change page of House settings on web
+  and phone from `HOUSE_WALL_SCREENS_MINOR`; `house.roomScreens.list` offers `doors` and `scenes`,
+  `house.roomScreens.calendars` the owner's calendars). The server holds an app below that minor to the room alone
+  (`protocolKnowsWallScreens`): its screen's state and live frames carry no doors, picked scenes or calendar (nor is the
+  calendar read), and its `screen.house.door`, `house.roomScreens.calendars` and pick fields in `house.roomScreens.update`
+  are refused with `screen_update_required`; its `screen.house.act` runs only its room's own scenes (`ownRoomOnly`):
+  - *Doors, gates and locks* from any room (up to 12) that a member with `see` and `doors` could see: placed, not
+    Technical, not owner-only, never an alarm (`projectRoomScreenDoors`, `roomScreenDoorActionAllowed` in
+    `packages/core/src/house/room-screen.ts`). `screen.house.door` (DESTRUCTIVE_NEVER, mutating, so command receipts
+    apply) checks the pick and the command against the live snapshot, then commits `houseRoomScreenDoor` as the screen's
+    signer, which emits `house.room_screen_door` and runs `prepareAndRunHouseAction` with op `house.door`: the door
+    path's own checks with the screen as actor (`roomScreenDoorAccessFor` reads the picks, the signer and the key again
+    inside the commit), a 15-second `notAfter`, and settlement as the smart home. Open and unlock need `confirmed`
+    (the screen's own confirm); a lock that needs a code shows without commands. Live frames carry the picked doors
+    (`doors`, null when none are picked).
+  - *Whole-house scenes* (up to 8): stored scenes whose every step is a light or an everyday blind in a placed room
+    (`isSafeWholeHouseScene`), checked again on every read and run; a picked scene of the screen's own room shows once.
+  - *One calendar* of the owner's (`room-screen-calendar.ts`): checked against the owner's account when picked, read
+    with the owner's token through `accountCalendar` (kept five minutes), the next events today and tomorrow in the
+    house's time zone, at most six, time and title only (`screenCalendarEvents`: an all-day event that ended yesterday is
+    left out, and events go in the order they happen, an all-day one at its day's start). `RoomScreenController` reads
+    the state again every five minutes while a calendar shows.
+  - *The camera* comes from any engine (`room-screen-camera.ts`): `screen.house.state` signs a ref for the camera
+    capability (`HOUSE_STILL_REF_PATH`), and `screen.house.image` checks it, refuses a camera that is ambiguous or
+    missing, and reads the still through `readCameraStill`. A device with more than one camera (a doorbell and its
+    package camera) shows its first camera by id on both sides (`screenCameraOf`).
+  The room screen page (`apps/web/src/features/screens/screenMode/RoomScreen.tsx`) follows the device's light or dark
+  setting and draws the doors (with a confirm for open and unlock), the scenes, and the calendar beside the camera.
+- **House's own desk widgets**: the house is one thing on the screens (`house:home`, `desk/widgets/house.ts`), listed in
+  *Add a widget* for anyone with a part of the house. Its page is made from the live snapshot over every engine with the
+  person's House rights: a `figures` row (lights on, doors open; never an alarm), *Home now*, *Favourites* (the person's For you,
+  `forYouRefsOf`), *Rooms* and *Cameras*, read-only. Home now and Cameras are private on a locked screen, and so is a
+  favourite that is a door. A camera's picture is a ref signed for its capability, served through `thingPicture` after
+  `houseCameraImageFor` checks the person's House rights. Its badge warns only of sources behind what the person sees,
+  and what the screens keep of a page (`things.ts`: its name, its panels, *Add a widget*'s group) is kept per person. An
+  app below `HOUSE_WALL_SCREENS_MINOR` gets layouts, *Add a
+  widget* and grids without `house:` widgets and keeps them when it saves (`desk/widgets/older-apps.ts`).
 - **Home Assistant desk widgets**: when a Home Assistant connection is an enabled House source, `desk/widgets/things.ts`
   decorates its `ThingPage` via `decorateHaThingPageFromHouse` using the viewer's House permissions
   (`houseViewerForPrincipal`, `viewerCanSeeCapability`, `viewerCanActCapability`) so `controls`, `home-now`, `rooms`,

@@ -33,6 +33,7 @@ import {
   protocolKnowsHouse,
   protocolKnowsHouseFor,
   protocolKnowsHouseMembers,
+  protocolKnowsWallScreens,
   type RoomScreenSubscriptionInfo,
 } from '../house/index';
 import { configuredAccountLocale } from '../i18n/locale';
@@ -447,8 +448,12 @@ export class SessionEventLog {
           return;
         }
         const subKey = this.houseSubKey(sub);
+        // A screen's app from before the owner's picks gets its room only, without the doors put on it.
+        const screen = protocolKnowsWallScreens(sub.subscriber.protocolMinor)
+          ? sub.roomScreen
+          : { ...sub.roomScreen, doorDeviceIds: [] };
         const prepared = await houseSvc.prepareRoomScreenLiveFrame(
-          sub.roomScreen,
+          screen,
           { sessionKey: sub.subscriber.sessionKey, subKey },
           row.event,
         );

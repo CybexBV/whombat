@@ -1,11 +1,15 @@
 /**
  * Room screens in the fixture worlds (`@whombat/client/house-room-screens/fake`): the owner's `house.roomScreens.*`
- * on the made-up house (a Keuken screen with the driveway still, as the House reference shows it), and a room
- * screen's own `screen.house.*` on the made-up kitchen. In-memory and made-up only.
+ * on the made-up house (a Keuken screen with the driveway still, as the House reference shows it, and the doors,
+ * whole-house scenes and calendars an owner may put on one), and a room screen's own `screen.house.*` on the made-up
+ * kitchen. In-memory and made-up only.
  */
 import type {
   HouseRoomScreen,
+  HouseRoomScreenCalendarAccount,
   HouseRoomScreenCameraOption,
+  HouseRoomScreenDoorOption,
+  HouseRoomScreenSceneOption,
   HouseRoomScreenState,
   ProjectedHouseCapability,
 } from '@whombat/core';
@@ -36,8 +40,28 @@ export interface HouseRoomScreensFakeOptions {
   /** The house's rooms as they are now (a room screen follows a room's name, and loses a deleted room). */
   rooms: () => readonly { id: string; name: string }[];
   cameras: readonly HouseRoomScreenCameraOption[];
+  /** The doors, gates and locks the owner may put on a screen. */
+  doors?: readonly HouseRoomScreenDoorOption[];
+  /** The whole-house scenes the owner may put on a screen. */
+  scenes?: readonly HouseRoomScreenSceneOption[];
+  /** The owner's accounts with a calendar. */
+  calendars?: readonly HouseRoomScreenCalendarAccount[];
   now?: () => string;
 }
+
+/** A made-up account with a calendar, as an owner's Google account lists them. */
+export const FAKE_ROOM_SCREEN_CALENDARS: HouseRoomScreenCalendarAccount[] = [
+  {
+    connectionId: 'con_fixture_google',
+    provider: 'google',
+    email: 'sam@example.com',
+    calendars: [
+      { id: 'primary', name: 'sam@example.com', primary: true },
+      { id: 'family', name: 'Family', primary: false },
+    ],
+    problem: false,
+  },
+];
 
 /** The owner's room screens on the made-up house. */
 export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions) {
@@ -59,6 +83,9 @@ export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions)
             device: 'iPad · Safari',
             cameraDeviceId: driveway?.deviceId ?? null,
             cameraName: driveway?.name ?? null,
+            doorDeviceIds: [],
+            sceneIds: [],
+            calendar: null,
             size: { width: 1180, height: 820 },
             online: true,
             lastSeenAt: now(),
@@ -88,6 +115,21 @@ export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions)
     id === undefined ||
     id === null ||
     (typeof id === 'string' && options.cameras.some((c) => c.deviceId === id));
+  const idsOk = (ids: unknown, known: readonly string[]) =>
+    ids === undefined ||
+    (Array.isArray(ids) && ids.every((id) => typeof id === 'string' && known.includes(id)));
+  const doorIds = (options.doors ?? []).map((d) => d.deviceId);
+  const sceneIds = (options.scenes ?? []).map((sc) => sc.sceneId);
+  /** The calendar as the owner's account names it, or undefined when it isn't one of theirs. */
+  const calendarPick = (pick: unknown): HouseRoomScreen['calendar'] | undefined => {
+    if (pick === null) return null;
+    const p = (pick ?? {}) as { connectionId?: unknown; calendarId?: unknown };
+    const account = (options.calendars ?? []).find((a) => a.connectionId === p.connectionId);
+    const cal = account?.calendars.find((c) => c.id === p.calendarId);
+    return account && cal
+      ? { connectionId: account.connectionId, calendarId: cal.id, name: cal.name }
+      : undefined;
+  };
 
   function call(op: string, input: unknown): Answer | null {
     const body = (input ?? {}) as Record<string, unknown>;
@@ -97,7 +139,11 @@ export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions)
           screens: screens.map(current),
           canAdd: screens.length < 16,
           cameras: options.cameras,
+          doors: options.doors ?? [],
+          scenes: options.scenes ?? [],
         });
+      case 'house.roomScreens.calendars':
+        return ok({ accounts: options.calendars ?? [] });
       case 'house.roomScreens.add': {
         if (wrongTries >= 5) {
           return refuse(429, 'wrong_code', 'Too many wrong letters. Try again in 10 min.', { triesLeft: 0 });
@@ -119,6 +165,9 @@ export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions)
           device: 'Android tablet · Chrome',
           cameraDeviceId: (body.cameraDeviceId as string | null | undefined) ?? null,
           cameraName: null,
+          doorDeviceIds: [],
+          sceneIds: [],
+          calendar: null,
           size: null,
           online: true,
           lastSeenAt: now(),
@@ -134,6 +183,10 @@ export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions)
         if (body.roomId !== undefined && !roomOk(body.roomId))
           return refuse(400, 'invalid_target', 'Pick a room.');
         if (!cameraOk(body.cameraDeviceId)) return refuse(400, 'camera_invalid', 'Pick another camera.');
+        if (!idsOk(body.doorDeviceIds, doorIds)) return refuse(400, 'door_invalid', 'Pick another door.');
+        if (!idsOk(body.sceneIds, sceneIds)) return refuse(400, 'scene_invalid', 'Pick another scene.');
+        const calendar = body.calendar === undefined ? found.calendar : calendarPick(body.calendar);
+        if (calendar === undefined) return refuse(400, 'calendar_invalid', 'Pick another calendar.');
         const next: HouseRoomScreen = {
           ...found,
           ...(typeof body.name === 'string' ? { name: body.name } : {}),
@@ -141,6 +194,9 @@ export function createHouseRoomScreensFake(options: HouseRoomScreensFakeOptions)
           ...(body.cameraDeviceId !== undefined
             ? { cameraDeviceId: body.cameraDeviceId as string | null }
             : {}),
+          ...(Array.isArray(body.doorDeviceIds) ? { doorDeviceIds: body.doorDeviceIds as string[] } : {}),
+          ...(Array.isArray(body.sceneIds) ? { sceneIds: body.sceneIds as string[] } : {}),
+          calendar,
         };
         screens[at] = next;
         return ok(current(next));
@@ -165,9 +221,34 @@ export const FAKE_ROOM_SCREEN_STILL = {
   data: 'iVBORw0KGgoAAAANSUhEUgAAAGAAAAA2CAIAAAC3LQuFAAABw0lEQVR42u3Q6UobcRjF4XM5dYvZV412sUWRVpsYk0xmMsmYxSyIooilKC4VW7EVreJC6636QciHQF7GzMx/kpkXngs454eP+SNGwCfpmBEwL58wAhaUH4yARfWUEfC5fMYI+KL9ZAQsV34xAlK1c0ZAun7BCMg0fjMCsq0/jIBc+5IRIG1cMQLkzWtGgLL1lxGgbt8wAko7t4wAbfeOEVDZu2cEVL89MALq3x8ZAY39f4yA5sF/RkD78IkRkJiZs51Wa/di+zbEkx9sVK629LBxIQa/jr2NEJt+L16p0uyP+KmITr0TTF1rGCF4LYarjvhGiCTeilHU1s0lZjbC8VkBlHLdCgKWY0jTCMuEUGzGOnKpJoZ1FxCMJi1SUKsiWfQCDkhjaSYEItPmkooVe5l7B/7wlFnyytrgMOsUHFnHxEbwhRLG5WRtMBm/Bm8wbkS2UB58Rg7C8XUMNsJkINaHVak0jPp4Co8/+lqZvDq8XnsWrqrTRyNM+CI6reSKTqLzNca9YT3SWcV59ByHO9Poz4SxyRAhtSq7AVEAo55gL18zBffoFQGchs6EkYlAl+UVyc26auDNuL9jKZ1nLzpNngEVaxVjNXc/8QAAAABJRU5ErkJggg==',
 };
 
+const DAY_MS = 86_400_000;
+
+/**
+ * The made-up calendar moved to the days around `now`, keeping each event's time of day, so the screen shows it under
+ * Today and Tomorrow whatever day the fixture runs on.
+ */
+function calendarAround(
+  calendar: HouseRoomScreenState['calendar'],
+  madeAt: string,
+  now: Date,
+): HouseRoomScreenState['calendar'] {
+  if (!calendar) return null;
+  const utcDay = (d: Date) => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+  const shift = Math.round((utcDay(now) - utcDay(new Date(madeAt))) / DAY_MS) * DAY_MS;
+  const move = (at: string) =>
+    at.length === 10
+      ? new Date(Date.parse(`${at}T00:00:00.000Z`) + shift).toISOString().slice(0, 10)
+      : new Date(Date.parse(at) + shift).toISOString();
+  return {
+    ...calendar,
+    events: calendar.events.map((e) => ({ ...e, start: move(e.start), end: move(e.end) })),
+  };
+}
+
 /**
  * A room screen's own side on the made-up kitchen: `screen.house.state`, `screen.house.act` (lights and blinds
- * change, a scene runs) and `screen.house.image`. `unassigned` plays a screen whose room was deleted.
+ * change, a scene runs), `screen.house.door` (a gate opens, a lock unlocks, asked first as the box asks) and
+ * `screen.house.image`. `unassigned` plays a screen whose room was deleted.
  */
 export function createRoomScreenDeviceFake(
   options: { unassigned?: boolean; state?: HouseRoomScreenState } = {},
@@ -185,6 +266,36 @@ export function createRoomScreenDeviceFake(
   }
   let actions = 0;
 
+  const doorCommand = (body: Record<string, unknown>): Answer => {
+    const door = state.doors.find(
+      (d) => d.deviceId === body.deviceId && d.capabilityId === body.capabilityId,
+    );
+    const command = String(body.command ?? '');
+    if (!door?.actions.some((a) => a.kind === command)) {
+      return refuse(403, 'not_allowed', 'That door isn’t on this screen.');
+    }
+    if ((command === 'open' || command === 'unlock') && body.confirmed !== true) {
+      return refuse(400, 'confirm_first', 'Ask on the screen first.');
+    }
+    actions += 1;
+    const open = command === 'open' ? true : command === 'close' ? false : door.open;
+    const locked = command === 'lock' ? true : command === 'unlock' ? false : door.locked;
+    const doorActions =
+      door.doorKind === 'lock'
+        ? [
+            locked
+              ? { kind: 'unlock' as const, asksFirst: true }
+              : { kind: 'lock' as const, asksFirst: false },
+          ]
+        : door.actions;
+    state = {
+      ...state,
+      liveVersion: state.liveVersion + 1,
+      doors: state.doors.map((d) => (d === door ? { ...d, open, locked, actions: doorActions } : d)),
+    };
+    return ok({ outcome: 'done', actionIds: [`hac_fixture_screen_${actions}`] });
+  };
+
   const changeCap = (capId: string, change: (cap: ProjectedHouseCapability) => ProjectedHouseCapability) => {
     state = {
       ...state,
@@ -198,8 +309,16 @@ export function createRoomScreenDeviceFake(
 
   function call(op: string, input: unknown): Answer | null {
     const body = (input ?? {}) as Record<string, unknown>;
-    if (op === 'screen.house.state') return ok({ ...state, now: new Date().toISOString() });
+    if (op === 'screen.house.state') {
+      const now = new Date();
+      return ok({
+        ...state,
+        now: now.toISOString(),
+        calendar: calendarAround(state.calendar, state.now, now),
+      });
+    }
     if (op === 'screen.house.image') return ok(FAKE_ROOM_SCREEN_STILL);
+    if (op === 'screen.house.door') return doorCommand(body);
     if (op !== 'screen.house.act') return null;
     if (!state.room) return refuse(409, 'room_not_assigned', 'This room screen has no room.');
     actions += 1;

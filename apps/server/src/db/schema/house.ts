@@ -44,6 +44,7 @@ import type {
   HouseMoveState,
   HouseNameKey,
   HousePresenceReportState,
+  HouseRoomScreenPicks,
   HouseSceneAction,
   HouseSpot,
   HouseTempUnit,
@@ -516,6 +517,11 @@ export const houseRoomScreens = pgTable(
     name: text('name').notNull(),
     device: text('device'),
     cameraDeviceId: text('camera_device_id').references(() => houseDevices.id, { onDelete: 'set null' }),
+    /** The doors, whole-house scenes and calendar the owner put on the screen; ids that went are skipped on read. */
+    picks: jsonb('picks')
+      .$type<HouseRoomScreenPicks>()
+      .notNull()
+      .default({ doors: [], scenes: [], calendar: null }),
     size: jsonb('size').$type<DeskScreenSize | null>(),
     lastSeenAt: ts('last_seen_at'),
     createdAt: ts('created_at').notNull(),

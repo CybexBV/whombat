@@ -400,6 +400,28 @@ const house = {
     guards: haGuards,
     privateSource: haPrivateSource,
   },
+  // House's own widgets (`house:home`): the house from every source. Home now and the cameras stay off a locked screen;
+  // a favourite that is a door or a lock says so itself.
+  house: {
+    panels: [
+      {
+        panel: 'home-now',
+        name: 'Home now',
+        line: 'The lights, doors and windows, locks and the alarm',
+        head: metaHead,
+        private: true,
+      },
+      { panel: 'favourites', name: 'Favourites', line: 'Your favourites in House, as they are now' },
+      { panel: 'rooms', line: 'Temperature and humidity in each room', head: metaHead },
+      {
+        panel: 'cameras',
+        name: 'Cameras',
+        line: 'Every camera’s latest picture',
+        mosaic: true,
+        private: true,
+      },
+    ],
+  },
   unifi_protect: {
     panels: [
       {

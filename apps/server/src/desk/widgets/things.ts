@@ -48,6 +48,7 @@ import { displayName } from '../../things/part-of';
 import type { PageRange } from '../../things/series';
 import { calmMark } from '../calm';
 import { deskFleet } from '../glance';
+import { houseDeskPage, houseDeskThing, isHouseRef } from './house';
 import { decorateHaThingPageFromHouse } from './house-ha';
 import { kindHints } from './thing-kinds';
 import {
@@ -118,7 +119,7 @@ export interface ThingWidgetsDeps {
 
 /** The things of Home with a page (`things.page` finds them): connections the agent uses and switched-on devices. */
 async function homeThings(services: Services, ctx: WidgetCtx): Promise<ThingEntry[]> {
-  const [rows, devices] = await Promise.all([
+  const [rows, devices, house] = await Promise.all([
     services.db
       .select({
         id: catalogConnections.id,
@@ -135,8 +136,11 @@ async function homeThings(services: Services, ctx: WidgetCtx): Promise<ThingEntr
       now: ctx.now,
       services,
     }).catch(() => []),
+    houseDeskThing(services, ctx),
   ]);
   return [
+    // The house first: its widgets read House, whatever its devices speak.
+    ...(house ? [house] : []),
     ...rows
       .filter((r) => r.catalogId !== DEVICE_CATALOG_ID && homeShowsConnection(r.catalogId))
       .map((r) => ({ ref: thingId('connection', r.id), name: displayName(r), catalogId: r.catalogId })),
@@ -154,6 +158,7 @@ export function runtimeDeps(services: Services): ThingWidgetsDeps {
     // In English: the views below read its words, and the screen says the finished view in the person's language.
     // When a Home Assistant connection is an enabled House source, House supplies its live state, names and rooms.
     async page(ctx, thing, range) {
+      if (isHouseRef(thing)) return houseDeskPage(services, ctx);
       const page = await thingPageInEnglish(services, ctx.viewer, thing, ctx.timeZone, range);
       return decorateHaThingPageFromHouse(services, ctx, thing, page);
     },
@@ -241,7 +246,9 @@ interface SeenPanel {
 }
 
 const isThingRef = (ref: string | undefined): ref is DeskWidgetRef =>
-  !!ref && DESK_WIDGET_REF_RE.test(ref) && (ref.startsWith('connection:') || ref.startsWith('device:'));
+  !!ref &&
+  DESK_WIDGET_REF_RE.test(ref) &&
+  (ref.startsWith('connection:') || ref.startsWith('device:') || isHouseRef(ref));
 
 /** The page range a widget's `range` asks for; the page gives its default for one it doesn't offer. */
 function rangeOf(spec: DeskWidgetSpec): PageRange {
@@ -262,6 +269,10 @@ export function createThingWidgets(
   const names = new Memory<string>();
   const gate = limiter(GROUPS_READS_AT_ONCE);
   const localeKey = (ctx: WidgetCtx) => ctx.locale ?? 'en';
+  // Per person, as the pages are: what a page offers and shows follows the reader's rights (a member without
+  // cameras gets a house without them), so one person's reading must never answer another's.
+  const scopeOf = (ctx: WidgetCtx, thing: string) =>
+    `${ctx.viewer.burrowId}|${ctx.viewer.principal.id}|${thing}`;
   onLocaleChange(services, () => {
     offered.clear();
     reading.clear();
@@ -270,7 +281,7 @@ export function createThingWidgets(
 
   /** Remembers what a page showed: its name, its panels' views, what it offers *Add a widget*. */
   function learn(ctx: WidgetCtx, thing: DeskWidgetRef, page: ThingPage, at: number): DeskCatalogGroup {
-    const scope = `${ctx.viewer.burrowId}|${thing}`;
+    const scope = scopeOf(ctx, thing);
     const langScope = `${scope}|${localeKey(ctx)}`;
     names.set(scope, page.name);
     const hints = kindHints(page.catalogId);
@@ -310,7 +321,7 @@ export function createThingWidgets(
 
   /** A group of *Add a widget* from what is kept, else the page read within `ms` (then its figures and `partial`). */
   async function groupOf(ctx: WidgetCtx, t: ThingEntry, ms: number): Promise<DeskCatalogGroup | null> {
-    const langScope = `${ctx.viewer.burrowId}|${t.ref}|${localeKey(ctx)}`;
+    const langScope = `${scopeOf(ctx, t.ref)}|${localeKey(ctx)}`;
     const kept = offered.get(langScope);
     if (kept && deps.clock() - kept.at <= PANELS_KEEP_MS) return kept.group;
     // The wait counts from the ask: a read still waiting for its turn is as slow as one under way.
@@ -350,7 +361,7 @@ export function createThingWidgets(
       const one = (await deps.things(ctx)).find((t) => t.ref === thing);
       if (!one) return [];
       // Asked alone: read it now, whatever is kept.
-      offered.delete(`${ctx.viewer.burrowId}|${thing}|${localeKey(ctx)}`);
+      offered.delete(`${scopeOf(ctx, thing)}|${localeKey(ctx)}`);
       const group = await groupOf(ctx, one, PAGE_DEADLINE_MS);
       return group ? [group] : [];
     }
@@ -427,7 +438,7 @@ export function createThingWidgets(
     answered: { page: ThingPage | null; gone?: boolean },
     down: { text: string; detail?: string } | null,
   ): Resolved {
-    const scope = `${ctx.viewer.burrowId}|${thing}`;
+    const scope = scopeOf(ctx, thing);
     const page = answered.page;
     const name = page?.name ?? names.get(scope) ?? '';
     const panelId = spec.type === 'panel' ? (spec.opts?.panel ?? '') : HEAD_FIGURES;

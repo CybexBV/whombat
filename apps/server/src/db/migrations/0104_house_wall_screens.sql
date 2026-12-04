@@ -1,0 +1,1 @@
+ALTER TABLE "house_room_screens" ADD COLUMN "picks" jsonb DEFAULT '{"doors":[],"scenes":[],"calendar":null}'::jsonb NOT NULL;

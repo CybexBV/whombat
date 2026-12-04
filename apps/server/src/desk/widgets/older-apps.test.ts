@@ -5,7 +5,7 @@ import {
   type DeskWidget,
   deskLayoutProblem,
 } from '@whombat/core';
-import { SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
+import { HOUSE_WALL_SCREENS_MINOR, SOFTWARE_PAGE_MINOR, WEATHER_NEWS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { catalogFor, gridFor, layoutFor, screenDetailFor, viewsFor, withHiddenWidgets } from './older-apps';
 
@@ -50,7 +50,8 @@ describe('an app from before the weather and the news', () => {
     expect(old.pages[1]?.layouts['8x5']).toEqual([]);
     expect(deskLayoutProblem(old)).toBeNull();
     expect(layoutFor(stored, WEATHER_NEWS_MINOR)).toEqual(stored);
-    expect(layoutFor(stored, SOFTWARE_PAGE_MINOR)).toBe(stored);
+    expect(layoutFor(stored, SOFTWARE_PAGE_MINOR)).toEqual(stored);
+    expect(layoutFor(stored, HOUSE_WALL_SCREENS_MINOR)).toBe(stored);
     expect(layoutFor(stored, undefined)).toBe(stored);
     const detail = { layout: stored } as Parameters<typeof screenDetailFor>[0];
     expect(screenDetailFor(detail, OLD).layout).toEqual(old);
@@ -101,7 +102,8 @@ describe('an app from before the weather and the news', () => {
   it('keeps what a newer app saves as it is', () => {
     const saved = layoutFor(stored, OLD);
     expect(withHiddenWidgets(saved, stored, WEATHER_NEWS_MINOR)).toEqual(saved);
-    expect(withHiddenWidgets(saved, stored, SOFTWARE_PAGE_MINOR)).toBe(saved);
+    expect(withHiddenWidgets(saved, stored, SOFTWARE_PAGE_MINOR)).toEqual(saved);
+    expect(withHiddenWidgets(saved, stored, HOUSE_WALL_SCREENS_MINOR)).toBe(saved);
   });
 
   it('reads no weather view, no weather or news in Add a widget, and a grid without them', () => {
@@ -159,7 +161,7 @@ describe('an app from before the Software page', () => {
     // Weather and news are known to it.
     expect(old.pages[0]?.layouts['8x5']?.map((x) => x.id)).toEqual(['w_clock', 'w_weather', 'w_news']);
     expect(withHiddenWidgets(old, withSoftware, OLDER)).toEqual(withSoftware);
-    expect(layoutFor(withSoftware, SOFTWARE_PAGE_MINOR)).toBe(withSoftware);
+    expect(layoutFor(withSoftware, SOFTWARE_PAGE_MINOR)).toEqual(withSoftware);
   });
 
   it('reads no flows view, no Software in Add a widget, and a grid without it', () => {
@@ -183,5 +185,49 @@ describe('an app from before the Software page', () => {
     expect(catalogFor(groups, SOFTWARE_PAGE_MINOR)[0]?.items).toHaveLength(2);
     const grid = { layout: withSoftware, views } as unknown as DeskGrid;
     expect(gridFor(grid, OLDER).views.map((v) => v.id)).toEqual(['w_weather']);
+  });
+});
+
+describe('an app from before House’s own widgets', () => {
+  const BEFORE = HOUSE_WALL_SCREENS_MINOR - 1;
+  const house = (id: string, panel: string, x: number): DeskWidget => ({
+    ...w(id, 'panel', x, 0),
+    ref: 'house:home',
+    opts: { panel },
+  });
+  const withHouse: DeskLayout = {
+    pages: [
+      {
+        id: 'p_home',
+        name: 'Home',
+        layouts: {
+          '8x5': [w('w_clock', 'clock', 0, 0), house('w_rooms', 'rooms', 2), house('w_cams', 'cameras', 4)],
+        },
+        last: '8x5',
+      },
+    ],
+    turn: 'touch',
+    size: 'normal',
+  };
+
+  it('reads layouts and Add a widget without them, and gets them back where they were when it saves', () => {
+    const old = layoutFor(withHouse, BEFORE);
+    expect(old.pages[0]?.layouts['8x5']?.map((x) => x.id)).toEqual(['w_clock']);
+    expect(layoutFor(withHouse, HOUSE_WALL_SCREENS_MINOR)).toBe(withHouse);
+    expect(withHiddenWidgets(old, withHouse, BEFORE).pages[0]?.layouts['8x5']?.map((x) => x.id)).toEqual([
+      'w_clock',
+      'w_rooms',
+      'w_cams',
+    ]);
+
+    const groups: DeskCatalogGroup[] = [
+      { key: 'house:home', label: 'Thuis', thing: 'house:home', items: [] },
+      { key: 'connection:con_plex', label: 'Plex', thing: 'connection:con_plex', items: [] },
+    ];
+    expect(catalogFor(groups, BEFORE).map((g) => g.key)).toEqual(['connection:con_plex']);
+    expect(catalogFor(groups, HOUSE_WALL_SCREENS_MINOR).map((g) => g.key)).toEqual([
+      'house:home',
+      'connection:con_plex',
+    ]);
   });
 });

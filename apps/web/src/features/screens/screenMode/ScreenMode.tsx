@@ -96,7 +96,7 @@ function LiveRoomScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: 
     setRoom(opened);
     return () => opened?.close();
   }, [deps]);
-  if (!room) return <div data-theme="dark" className={m.screenPage} data-screen-mode="room" />;
+  if (!room) return <div className={m.screenPage} data-screen-mode="room" />;
   return (
     <RoomScreenView
       controller={room.controller}

@@ -668,4 +668,30 @@ export const PHRASES = splitPairs({
     'This system is under external control (ESS mode 3): something else sets its ESS, so Whombat leaves it alone.',
     'Dit systeem staat onder externe besturing (ESS-modus 3): iets anders stelt de ESS in, dus Whombat laat die met rust.',
   ],
+
+  // House's own widgets on a screen: the house from every source, read-only.
+  'phrase.homeNow': ['Home now', 'Nu thuis'],
+  'phrase.favourites': ['Favourites', 'Favorieten'],
+  'phrase.lightsOn': ['Lights on', 'Lampen aan'],
+  'phrase.lightsOff': ['Lights off', 'Lampen uit'],
+  'phrase.lightsOnCount': [
+    { one: '{count} light on', other: '{count} lights on' },
+    { one: '{count} lamp aan', other: '{count} lampen aan' },
+  ],
+  'phrase.wholeHouse': ['Whole house', 'Hele huis'],
+  'phrase.technical': ['Technical', 'Techniek'],
+  'phrase.notEverythingAnswering': ['Not everything is answering', 'Niet alles reageert'],
+  'phrase.houseHomeNowLine': [
+    'The lights, doors and windows, locks and the alarm',
+    'De lampen, deuren en ramen, sloten en het alarm',
+  ],
+  'phrase.houseFavouritesLine': [
+    'Your favourites in House, as they are now',
+    'Je favorieten in House, zoals ze nu zijn',
+  ],
+  'phrase.houseRoomsLine': [
+    'Temperature and humidity in each room',
+    'Temperatuur en luchtvochtigheid per kamer',
+  ],
+  'phrase.houseCamerasLine': ['Every camera’s latest picture', 'Het laatste beeld van elke camera'],
 });

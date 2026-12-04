@@ -34,6 +34,13 @@ export const HOUSE_ALARM_MOVE_MINOR = 80;
 export const HOUSE_PHONE_PRESENCE_MINOR = 81;
 
 /**
+ * Session protocol minor (major 5) of room screens that show the owner's doors, whole-house scenes and calendar and open
+ * a picked door without a PIN, camera stills from any House engine, and House's own desk widgets (`house:` refs, which
+ * a box leaves out of an older app's screens). Whombat house-wall-screens.md.
+ */
+export const HOUSE_WALL_SCREENS_MINOR = 76;
+
+/**
  * This package's session protocol version: major 5 since contracts 4.0 (Whombat report-trackers.md): one tracker's
  * operations, kinds and tools became every report tracker's (`tracker.item`, `tracker.update`, `tracker.decide`, the
  * `tracker` trigger and steps, `tracker_item` and `tracker_read`), and the feedback's connected-system source went
@@ -201,6 +208,9 @@ export const HOUSE_PHONE_PRESENCE_MINOR = 81;
  * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
  * minor 75 is Whombat House wiring (`HOUSE_WIRING_MINOR`: lock actions moved out of imported Home Assistant scenes into
  * automation steps, `scene_locks_to_steps` and `scene_locks_not_allowed`);
+ * minor 76 (`HOUSE_WALL_SCREENS_MINOR`) is room screens with the owner's doors, whole-house scenes and calendar, a
+ * door opened from the screen without a PIN (`screen.house.door`), camera stills from any House engine, and House's
+ * own desk widgets (`house:` refs);
  * minor 77 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
  * `house.energy.candidates`, `house.energy.picks.set`; owner only);
  * minor 78 (`HOUSE_HEATING_MOVES_MINOR`) adds Move all matched (`scope: 'matched'`, `stayingDevices`), Nibe coil

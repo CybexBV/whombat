@@ -244,6 +244,8 @@ them. How the split was made: `docs.md`.
 - `house-members.md` — House for members: their permissions, what they see, live changes, and House in backup files.
 - `house-presence-alerts.md` — who is home without sharing a location, house alerts and their pushes, camera stills.
 - `house-room-screens.md` — room screens on a wall for one room, and Home Assistant desk widgets that read House.
+- `house-wall-screens.md` — what the owner puts on a room screen (doors without a PIN, whole-house scenes, a calendar, a
+  camera from any engine), and House's own desk widgets without Home Assistant.
 - `house-scenes.md` — Whombat scenes, each room's All off, and Dusty's house tools: who may run what, and when Dusty asks.
 - `house-service.md` — the house service program: its store, sealed configs, the host that runs integration instances,
   its socket, and the server's native engine and owner-only setup.

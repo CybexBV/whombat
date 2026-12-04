@@ -178,6 +178,8 @@ function councilSetupsFromEnv(): Omit<CouncilSetupFixtureOptions, 'now'> {
 export interface FixtureServer {
   fetch: FetchFn;
   realtime: Realtime;
+  /** The house's own session ops that have no REST call (room screens); null for any other op. */
+  session: (op: string, input: unknown) => { status: number; body: unknown } | null;
 }
 
 /** Approval #12 at the mobile mock's moment: checks green on 7be20f, Waffle approved, a person pending. */
@@ -775,5 +777,5 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
     return json(restamp(swapApproval(data, approval), stamps), res.status);
   }
 
-  return { fetch: handle, realtime };
+  return { fetch: handle, realtime, session: (op, input) => houseBase.session(op, input) };
 }
