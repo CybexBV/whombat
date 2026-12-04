@@ -801,8 +801,8 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     vatScheme: z.enum(['kor', 'exempt']),
     why: z.enum(['booked_with_vat', 'unknown_invoice']),
   }),
-  // A purchase drafted at the full amount (VAT as cost) on a standard VAT day, made before the scheme's dates last
-  // changed (left out below FINANCE_VAT_SCHEME_MINOR).
+  // A purchase at the full amount (VAT as cost) on a standard VAT day, its VAT set for a KOR or exempt day (left out
+  // below FINANCE_VAT_SCHEME_MINOR).
   z.object({ code: z.literal('vat_gross_in_returns') }),
   // A purchase credit note whose VAT differs from how the invoice it credits is booked now, on any day (left out below
   // FINANCE_VAT_SCHEME_MINOR).

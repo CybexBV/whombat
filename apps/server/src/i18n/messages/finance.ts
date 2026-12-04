@@ -229,8 +229,8 @@ export const FINANCE = splitPairs({
     'EU-goederen in een KOR- of vrijgestelde periode: een incidentele aangifte geldt boven € 10.000 per jaar, of altijd als je ervoor koos er btw over te betalen, en altijd voor nieuwe vervoermiddelen of accijnsgoederen.',
   ],
   'finance.card.look.vat_gross_in_returns': [
-    'This draft puts the VAT in the cost and was made before the VAT scheme’s dates changed: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
-    'Dit concept zet de btw in de kosten en is gemaakt voordat de data van de btw-regeling veranderden: splits de btw alleen af als dit bedrijf hem mag aftrekken, of verbeter de data in Instellingen.',
+    'This draft puts the VAT in the cost as for a KOR or exempt day, but its day now has VAT returns: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
+    'Dit concept zet de btw in de kosten zoals op een dag met KOR of vrijstelling, maar die dag valt nu onder btw-aangifte: splits de btw alleen af als dit bedrijf hem mag aftrekken, of verbeter de data in Instellingen.',
   ],
   'finance.card.look.vat_credit_note_booked_with_vat': [
     'This credit note credits an invoice that was booked with VAT: check how its VAT should be booked.',

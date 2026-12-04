@@ -41,6 +41,8 @@ export type DossierRow = typeof financeDossiers.$inferSelect;
 /** Dossiers per command: each takes a few reads and two writes, so a chunk stays well under a second. */
 const CHUNK = 50;
 
+const PURCHASE_KINDS: ReadonlySet<string> = new Set(['purchase_invoice', 'receipt', 'purchase_credit_note']);
+
 /** Which of a dossier's documents a booking line points to as its evidence. */
 const EVIDENCE_ORDER = ['original', 'ubl', 'pdf', 'copy', 'attachment'] as const;
 
@@ -128,6 +130,10 @@ export async function buildDossierDraft(
       dossierId: dossier.id,
       counterpartyId: built.counterpartyId,
       invoiceNumber: built.invoiceNumber,
+      // A purchase's VAT is drafted by the scheme of its document's day: a later change of that day's scheme, or a
+      // move of the draft to a day of another, leaves a draft that no longer fits.
+      vatSetUnder:
+        issueDay && PURCHASE_KINDS.has(dossier.kind) ? { scheme: schemeOnIssue, day: issueDay } : null,
     },
   };
 }

@@ -454,6 +454,12 @@ export const financeAcceptedTwinPairs = pgTable(
 // Booking proposals, postings and the journal
 // ---------------------------------------------------------------------------------------------------------------
 
+/** The VAT scheme of a draft's day when its VAT was set (null while VAT filing wasn't confirmed), and that day. */
+export interface VatSetUnder {
+  scheme: VatScheme | null;
+  day: string;
+}
+
 export const financeProposals = pgTable(
   'finance_proposals',
   {
@@ -479,6 +485,11 @@ export const financeProposals = pgTable(
     edited: boolean('edited').notNull().default(false),
     /** Who last set the draft's lines: Finance's signer for what Finance builds, the maker for a hand-made draft. */
     linesBy: text('lines_by').$type<'person' | 'assistant' | 'rule' | 'import'>(),
+    /**
+     * The VAT scheme and day a document draft's VAT was set under: when Finance drafted it, or when a save changed the
+     * VAT of its lines. Null on other drafts and older ones.
+     */
+    vatSetUnder: jsonb('vat_set_under').$type<VatSetUnder>(),
     /** The proposal exactly as approved: what was posted, whatever changes later. */
     approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
     approvedAt: ts('approved_at'),

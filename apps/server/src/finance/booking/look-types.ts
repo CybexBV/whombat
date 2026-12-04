@@ -40,8 +40,8 @@ export type LookDraft = Pick<
   | 'edited'
   | 'linesBy'
 > &
-  /** When the draft was made or last changed: a gross draft made before the scheme's dates changed waits for a look. */
-  Partial<Pick<ProposalRow, 'updatedAt'>>;
+  /** The scheme its VAT was set under: a full-amount draft set for a KOR or exempt day waits on a standard day. */
+  Partial<Pick<ProposalRow, 'vatSetUnder'>>;
 
 export interface LookBankLine {
   id: string;
@@ -146,8 +146,6 @@ export interface LookAdminVatFacts {
   vatSchemes?: readonly VatSchemePeriod[] | undefined;
   /** The books' first day: days before it belong to no return of these books. */
   startDate?: string | undefined;
-  /** When the scheme of some day last changed (`VatSchemeDetails.changedAt`). */
-  vatSchemesChangedAt?: Date | null | undefined;
 }
 
 /**

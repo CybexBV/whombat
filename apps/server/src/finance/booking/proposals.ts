@@ -54,10 +54,11 @@ import {
   creditedInvoiceBookings,
   loadAdminVatSchemes,
   loadVatSchemes,
+  vatSetUnderOn,
 } from '../vat-schemes';
 import { type ProposalRow, readsFinanceGuards, readsFinanceVatScheme, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
-import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
+import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal, vatOfLinesChanged } from './drafts';
 import {
   evaluateDraftLook,
   type LookSnapshot,
@@ -406,6 +407,7 @@ export async function createProposal(
       bankLineId: line?.id ?? null,
       counterpartyId: input.counterpartyId,
       invoiceNumber: input.invoiceNumber,
+      vatSetUnder: dossier ? await vatSetUnderOn(tx, admin.id, input.entryDate) : null,
     },
     ctx.now,
   );
@@ -515,6 +517,12 @@ export async function updateProposal(
     },
     madeBy,
   );
+  // Only a change of the lines' VAT is a choice about it: a document draft moved to another day, or given other words
+  // or another account, keeps the scheme its VAT was set under, and live `look` compares that with its day's.
+  const vatSetUnder =
+    row.dossierId !== null && vatOfLinesChanged(row.lines, nextLines)
+      ? await vatSetUnderOn(tx, row.adminId, nextEntryDate)
+      : undefined;
   const [updated] = await tx
     .update(financeProposals)
     .set({
@@ -526,6 +534,7 @@ export async function updateProposal(
       madeBy,
       edited: authorship.edited,
       linesBy: authorship.linesBy,
+      ...(vatSetUnder ? { vatSetUnder } : {}),
       version: row.version + 1,
       updatedAt: ctx.now,
     })

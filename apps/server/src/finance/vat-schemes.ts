@@ -49,12 +49,14 @@ import type { Db, Tx } from '../db/client';
 import {
   financeAccounts,
   financeAdminChanges,
+  financeAdministrations,
   financeDossiers,
   financeEntries,
   financeLines,
   financePostings,
   financeProposals,
   financeVatSchemes,
+  type VatSetUnder,
 } from '../db/schema/index';
 import { badRequest } from '../lib/errors';
 import { creditedInvoiceCandidates } from './booking/facts';
@@ -73,15 +75,27 @@ const VALID_FILINGS = new Set<string>(['returns', 'mixed', 'unity', 'kor', 'exem
 const asFiling = (v: unknown): VatFiling | null =>
   typeof v === 'string' && VALID_FILINGS.has(v) ? (v as VatFiling) : null;
 
-/** A business's dated VAT scheme periods, and when they last changed. */
-export interface VatSchemeDetails {
-  periods: VatSchemePeriod[];
-  /**
-   * When the scheme of some day last changed (a saved period list, or a `vatFiling` change between schemes): a draft
-   * made before it was made under other dates. Null when it never changed.
-   */
-  changedAt: Date | null;
-}
+/**
+ * Whether a purchase document stood posted in the business's books at `finance_admin_changes.at`: posted before it and
+ * not reversed by then. A later reversal doesn't change what the books held when a first KOR answer was saved. Named in
+ * full, as a query of that one table writes its columns without the table's name.
+ */
+const purchasePostedAtChange = sql<boolean>`exists (
+  select 1 from finance_entries e
+  left join finance_postings po on po.id = e.posting_id
+  left join finance_proposals pr on pr.id = po.proposal_id
+  left join finance_dossiers d on d.id = pr.dossier_id
+  where e.admin_id = finance_admin_changes.admin_id
+    and e.reverses_entry_id is null
+    and e.at < finance_admin_changes.at
+    and not exists (
+      select 1 from finance_entries rev where rev.reverses_entry_id = e.id and rev.at <= finance_admin_changes.at
+    )
+    and (
+      d.kind in ('purchase_invoice', 'purchase_credit_note', 'receipt')
+      or (pr.dossier_id is null and e.kind = 'purchase')
+    )
+)`;
 
 /**
  * Batch-loads dated VAT scheme periods for `admins`, reconstructing from `vat_filing` + `finance_admin_changes` when
@@ -91,37 +105,7 @@ export async function loadVatSchemes(
   db: Reader,
   admins: readonly VatSchemeAdminRef[],
 ): Promise<Map<string, VatSchemePeriod[]>> {
-  const details = await loadVatSchemeDetails(db, admins);
-  return new Map([...details].map(([id, d]) => [id, d.periods]));
-}
-
-/**
- * Whether a purchase document stood posted in the business's books at `finance_admin_changes.at`: posted before it and
- * not reversed by then. A later reversal doesn't change what the books held when a first KOR answer was saved.
- */
-const purchasePostedAtChange = sql<boolean>`exists (
-  select 1 from finance_entries e
-  left join finance_postings po on po.id = e.posting_id
-  left join finance_proposals pr on pr.id = po.proposal_id
-  left join finance_dossiers d on d.id = pr.dossier_id
-  where e.admin_id = ${financeAdminChanges.adminId}
-    and e.reverses_entry_id is null
-    and e.at < ${financeAdminChanges.at}
-    and not exists (
-      select 1 from finance_entries rev where rev.reverses_entry_id = e.id and rev.at <= ${financeAdminChanges.at}
-    )
-    and (
-      d.kind in ('purchase_invoice', 'purchase_credit_note', 'receipt')
-      or (pr.dossier_id is null and e.kind = 'purchase')
-    )
-)`;
-
-/** `loadVatSchemes` with when each business's scheme last changed (`VatSchemeDetails`). */
-export async function loadVatSchemeDetails(
-  db: Reader,
-  admins: readonly VatSchemeAdminRef[],
-): Promise<Map<string, VatSchemeDetails>> {
-  const out = new Map<string, VatSchemeDetails>();
+  const out = new Map<string, VatSchemePeriod[]>();
   if (admins.length === 0) return out;
   const adminIds = [...new Set(admins.map((a) => a.id))];
 
@@ -139,12 +123,11 @@ export async function loadVatSchemeDetails(
       .orderBy(asc(financeVatSchemes.adminId), asc(financeVatSchemes.startsOn)),
     db
       .select({
+        id: financeAdminChanges.id,
         adminId: financeAdminChanges.adminId,
         effectiveFrom: financeAdminChanges.effectiveFrom,
         changed: financeAdminChanges.changed,
         at: financeAdminChanges.at,
-        // Only a first KOR or exempt answer asks it, and only of administrations whose periods are rebuilt.
-        purchasePosted: sql<boolean>`case when ${financeAdminChanges.changed} ? 'vatFiling' then ${purchasePostedAtChange} else false end`,
       })
       .from(financeAdminChanges)
       .where(
@@ -169,68 +152,76 @@ export async function loadVatSchemeDetails(
     changesByAdmin.set(c.adminId, list);
   }
 
+  // The `vatFiling` changes each business's periods are made from: all of them while none are stored, else only those
+  // an older runtime saved after the stored periods.
+  const replayed = new Map<string, typeof changeRows>();
+  for (const admin of admins) {
+    const stored = rowsByAdmin.get(admin.id) ?? [];
+    const filingChanges = (changesByAdmin.get(admin.id) ?? []).filter(
+      (ch) => 'vatFiling' in (ch.changed as object),
+    );
+    if (stored.length === 0) {
+      replayed.set(admin.id, filingChanges);
+      continue;
+    }
+    const latestSchemeAt = stored.reduce(
+      (max, r) => (r.updatedAt > max ? r.updatedAt : max),
+      stored[0]?.updatedAt as Date,
+    );
+    replayed.set(
+      admin.id,
+      filingChanges.filter((ch) => !('vatSchemes' in (ch.changed as object)) && ch.at > latestSchemeAt),
+    );
+  }
+
+  // Only a first KOR or exempt answer that is replayed asks whether a purchase was posted before it: never on a read of
+  // a business whose periods are stored and current.
+  const asked = [...replayed.values()].flat().filter((ch) => {
+    const to = asFiling((ch.changed as Record<string, { to?: unknown }>).vatFiling?.to);
+    return isNoVatScheme(vatSchemeOfFiling(to));
+  });
+  const postedBefore = new Set(
+    asked.length === 0
+      ? []
+      : (
+          await db
+            .select({ id: financeAdminChanges.id, posted: purchasePostedAtChange })
+            .from(financeAdminChanges)
+            .where(
+              inArray(
+                financeAdminChanges.id,
+                asked.map((ch) => ch.id),
+              ),
+            )
+        ).flatMap((r) => (r.posted ? [r.id] : [])),
+  );
+
   const recordsOf = (rows: typeof changeRows, startDate: string): VatFilingChangeRecord[] =>
-    rows.flatMap((ch) => {
+    rows.map((ch) => {
       const diff = ch.changed as Record<string, { from?: unknown; to?: unknown }>;
-      if (!('vatFiling' in diff)) return [];
-      return [
-        {
-          effectiveFrom: ch.effectiveFrom ?? startDate,
-          oldFiling: asFiling(diff.vatFiling?.from),
-          newFiling: asFiling(diff.vatFiling?.to),
-          purchasePostedBefore: Boolean(ch.purchasePosted),
-        },
-      ];
+      return {
+        effectiveFrom: ch.effectiveFrom ?? startDate,
+        oldFiling: asFiling(diff.vatFiling?.from),
+        newFiling: asFiling(diff.vatFiling?.to),
+        purchasePostedBefore: postedBefore.has(ch.id),
+      };
     });
-  // A saved period list, or a change of `vatFiling` from one scheme to another, changes the scheme of some day.
-  const changedAtOf = (rows: typeof changeRows): Date | null =>
-    rows.reduce<Date | null>((latest, ch) => {
-      const diff = ch.changed as Record<string, { from?: unknown; to?: unknown }>;
-      const moves =
-        'vatSchemes' in diff ||
-        ('vatFiling' in diff &&
-          vatSchemeOfFiling(asFiling(diff.vatFiling?.from)) !==
-            vatSchemeOfFiling(asFiling(diff.vatFiling?.to)));
-      return moves && (latest === null || ch.at > latest) ? ch.at : latest;
-    }, null);
 
   for (const admin of admins) {
     const stored = rowsByAdmin.get(admin.id) ?? [];
-    const rawChanges = changesByAdmin.get(admin.id) ?? [];
-    const filingChanges = rawChanges.filter((ch) => 'vatFiling' in (ch.changed as object));
-    const currentFiling = asFiling(admin.vatFiling);
-    const changedAt = changedAtOf(rawChanges);
-
+    const records = recordsOf(replayed.get(admin.id) ?? [], admin.startDate);
     if (stored.length > 0) {
       const periods: VatSchemePeriod[] = stored.map((r) => ({
         startsOn: r.startsOn,
         endsOn: r.endsOn,
         scheme: r.scheme,
       }));
-      const latestSchemeAt = stored.reduce(
-        (max, r) => (r.updatedAt > max ? r.updatedAt : max),
-        stored[0]?.updatedAt as Date,
-      );
       // Reconcile any `vatFiling`-only edits made after a rollback to an older runtime that didn't touch
       // `finance_vat_schemes`.
-      const later = filingChanges.filter(
-        (ch) => !('vatSchemes' in (ch.changed as object)) && ch.at > latestSchemeAt,
-      );
-      out.set(admin.id, {
-        periods: applyVatFilingRecords(periods, admin.startDate, recordsOf(later, admin.startDate)),
-        changedAt,
-      });
+      out.set(admin.id, applyVatFilingRecords(periods, admin.startDate, records));
       continue;
     }
-
-    out.set(admin.id, {
-      periods: reconstructVatSchemesFromChanges(
-        admin.startDate,
-        currentFiling,
-        recordsOf(filingChanges, admin.startDate),
-      ),
-      changedAt,
-    });
+    out.set(admin.id, reconstructVatSchemesFromChanges(admin.startDate, asFiling(admin.vatFiling), records));
   }
 
   return out;
@@ -239,6 +230,21 @@ export async function loadVatSchemeDetails(
 /** Convenience wrapper for loading one administration's dated VAT scheme periods. */
 export async function loadAdminVatSchemes(db: Reader, admin: VatSchemeAdminRef): Promise<VatSchemePeriod[]> {
   return (await loadVatSchemes(db, [admin])).get(admin.id) ?? [];
+}
+
+/** The scheme `day` has in a business's books now, for a draft whose VAT is set on that day. */
+export async function vatSetUnderOn(db: Reader, adminId: string, day: FinanceDate): Promise<VatSetUnder> {
+  const [admin] = await db
+    .select({
+      id: financeAdministrations.id,
+      startDate: financeAdministrations.startDate,
+      vatFiling: financeAdministrations.vatFiling,
+    })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.id, adminId));
+  if (!admin) return { scheme: null, day };
+  const schemes = await loadAdminVatSchemes(db, admin);
+  return { scheme: vatSchemeOn(schemes, day, asFiling(admin.vatFiling)), day };
 }
 
 /** Replaces all stored `finance_vat_schemes` rows for `adminId` inside the caller's transaction. */
@@ -675,9 +681,10 @@ export function evaluateVatSchemeLook(
         dossierKind === 'purchase_credit_note' && creditedBooking !== null && creditedBooking !== 'unknown';
       if (misfit) {
         notes.push({ code: 'vat_credit_note_booking', why: misfit });
-      } else if (!followsInvoice && gross && madeBefore(draft, adminVat.vatSchemesChangedAt)) {
-        // Made while this day was under KOR or exempt: it would lose the input VAT this business may deduct now. One
-        // made or edited since is the owner's choice (foreign VAT, food and drink), which is cost on any day.
+      } else if (!followsInvoice && gross && isNoVatScheme(draft.vatSetUnder?.scheme)) {
+        // Its VAT went into the cost for a KOR or exempt day, and its day is standard now (the dates changed, or the
+        // draft was moved): it would lose input VAT this business may deduct. VAT the owner put in the cost on a
+        // standard day (foreign VAT, food and drink) is theirs, and cost on any day.
         notes.push({ code: 'vat_gross_in_returns' });
       }
     }
@@ -702,12 +709,6 @@ export function evaluateVatSchemeLook(
   }
 
   return { notes, readyNotes };
-}
-
-/** Whether a draft was made or last changed before `changedAt` (one with no time known counts as earlier). */
-function madeBefore(draft: Pick<LookDraft, 'updatedAt'>, changedAt: Date | null | undefined): boolean {
-  if (!changedAt) return false;
-  return !draft.updatedAt || draft.updatedAt < changedAt;
 }
 
 /** The VAT a dossier's document shows, for `look`'s check of a gross draft on a standard day. */

@@ -33,7 +33,7 @@ export const EN_FINANCE_VAT_SCHEME = {
   'fin.look.vat_eu_goods_threshold':
     'EU goods in a KOR or exempt period: above €10,000 a year, or always if you chose to be taxed on them or they are a new means of transport or excise goods, you file an incidental VAT return without input VAT; otherwise book the invoice gross with no VAT.',
   'fin.look.vat_gross_in_returns':
-    'This draft puts the VAT in the cost and was made before the VAT scheme’s dates changed: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
+    'This draft puts the VAT in the cost as for a KOR or exempt day, but its day now has VAT returns: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
   'fin.look.vat_credit_note_booking.booked_with_vat':
     'The invoice this credit note credits was booked with split VAT: book this credit note’s VAT the same way.',
   'fin.look.vat_credit_note_booking.booked_without_vat':

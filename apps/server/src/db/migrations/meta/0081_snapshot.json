@@ -17350,6 +17350,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "vat_set_under": {
+          "name": "vat_set_under",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "approved_snapshot": {
           "name": "approved_snapshot",
           "type": "jsonb",

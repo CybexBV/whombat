@@ -13,4 +13,5 @@ CREATE TABLE "finance_vat_schemes" (
 --> statement-breakpoint
 ALTER TABLE "finance_vat_schemes" ADD CONSTRAINT "finance_vat_schemes_burrow_id_burrows_id_fk" FOREIGN KEY ("burrow_id") REFERENCES "public"."burrows"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "finance_vat_schemes" ADD CONSTRAINT "finance_vat_schemes_admin_id_finance_administrations_id_fk" FOREIGN KEY ("admin_id") REFERENCES "public"."finance_administrations"("id") ON DELETE no action ON UPDATE no action;--> statement-breakpoint
-CREATE INDEX "finance_vat_schemes_burrow_idx" ON "finance_vat_schemes" USING btree ("burrow_id","admin_id");
+CREATE INDEX "finance_vat_schemes_burrow_idx" ON "finance_vat_schemes" USING btree ("burrow_id","admin_id");--> statement-breakpoint
+ALTER TABLE "finance_proposals" ADD COLUMN "vat_set_under" jsonb;

@@ -7,7 +7,7 @@
 import { type DraftOrigin, newId, type ProposalKind, type ProposalLine } from '@whombat/core';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financeAccounts, financeProposals } from '../../db/schema/index';
+import { financeAccounts, financeProposals, type VatSetUnder } from '../../db/schema/index';
 import type { ProposalRow } from '../views';
 
 export interface DraftProposalInput {
@@ -29,6 +29,8 @@ export interface DraftProposalInput {
   bankLineId?: string | null;
   counterpartyId?: string | null;
   invoiceNumber?: string | null;
+  /** The scheme and day a document draft's VAT was set under (`buildDossierDraft`); null on other drafts. */
+  vatSetUnder?: VatSetUnder | null;
 }
 
 export type DraftAuthorship = Pick<ProposalRow, 'origin' | 'edited' | 'linesBy' | 'madeBy'>;
@@ -97,6 +99,21 @@ function sameProposalLine(a: ProposalLine, b: ProposalLine): boolean {
 /** Whether two stored line lists book the exact same lines. */
 export function sameProposalLines(a: readonly ProposalLine[], b: readonly ProposalLine[]): boolean {
   return a.length === b.length && a.every((line, i) => sameProposalLine(line, b[i] as ProposalLine));
+}
+
+/** The VAT the lines carry, in any order: each coded line's code, rate and base. */
+const vatOfLines = (lines: readonly ProposalLine[]): string =>
+  lines
+    .flatMap((l) => (l.vatCode === null ? [] : [`${l.vatCode}|${l.vatRate ?? ''}|${l.vatBase ?? ''}`]))
+    .sort()
+    .join('\n');
+
+/**
+ * Whether a save changed the VAT of a draft's lines (a code, rate or base, or a VAT line added or taken out): the
+ * owner's own choice about its VAT. Moving its day, its words or its account is not.
+ */
+export function vatOfLinesChanged(before: readonly ProposalLine[], after: readonly ProposalLine[]): boolean {
+  return vatOfLines(before) !== vatOfLines(after);
 }
 
 /**
@@ -223,6 +240,7 @@ async function insertDraft(tx: Tx, input: DraftProposalInput, now: Date): Promis
       origin: input.origin ?? null,
       edited: false,
       linesBy: initialLinesBy(input),
+      vatSetUnder: input.vatSetUnder ?? null,
       createdAt: now,
       updatedAt: now,
     })

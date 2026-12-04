@@ -148,6 +148,16 @@ describe('corrected scheme dates', () => {
     expect(await lookOf(adminId, kept.id)).toContainEqual({ code: 'vat_gross_in_returns' });
     expect((await lookOf(adminId, kept.id, FINANCE_VAT_SCHEME_MINOR - 1)).every(knownAt42)).toBe(true);
 
+    // New words are no choice about its VAT: it stays held.
+    const renamed = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: kept.id,
+      expectedVersion: kept.version,
+      description: 'Bureaustoelen kantoor',
+    });
+    if (renamed.status !== 'ok') throw new Error('description not saved');
+    expect(await lookOf(adminId, kept.id)).toContainEqual({ code: 'vat_gross_in_returns' });
+    kept.version = renamed.result.version;
+
     // *Book all* skips it under its lock; an older app's refusal names only reasons it knows.
     const bookAll = (minor: number) =>
       apiCall(
@@ -579,6 +589,57 @@ describe('what a scheme change leaves behind', () => {
     const kept = await pendingDraftOf(dossier);
     if (!kept) throw new Error('draft gone');
     expect(await lookOf(adminId, kept.id)).toEqual([]);
+
+    // A KOR spell in March, closed, changes no day of May's: the hotel stays as the owner booked it.
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: {
+        expectedVersion: await versionOf(adminId),
+        changes: {
+          vatSchemes: [
+            { startsOn: '2026-01-01', endsOn: '2026-02-28', scheme: 'standard' },
+            { startsOn: '2026-03-01', endsOn: '2026-03-31', scheme: 'kor' },
+            { startsOn: '2026-04-01', endsOn: null, scheme: 'standard' },
+          ],
+        },
+      },
+    });
+    expect(await lookOf(adminId, kept.id)).toEqual([]);
+  });
+
+  it('holds a full-amount draft of a KOR day moved to a standard day, and keeps it held when its words change', async () => {
+    const adminId = await korBusiness('MovedOutOfKor', {
+      vatFiling: 'returns',
+      vatSchemes: [
+        { startsOn: '2026-01-01', endsOn: '2026-06-30', scheme: 'kor' },
+        { startsOn: '2026-07-01', endsOn: null, scheme: 'standard' },
+      ],
+    });
+    const supplier = await party(adminId, 'Voorbeeld Drukwerk B.V.');
+    const dossier = await invoiceOf(adminId, supplier, 'mo-1', '2026-06-30');
+    const draft = await draftForDossier(dossier);
+    expect(books(draft.lines, 'none')).toBe(true);
+    expect(draft.lines.some((l) => l.debit === 12_100)).toBe(true);
+
+    // The owner corrects only its day, to one with VAT returns: the €21 it could deduct is still in the cost.
+    const moved = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: draft.id,
+      expectedVersion: draft.version,
+      entryDate: '2026-07-02',
+    });
+    expect(moved.status).toBe('ok');
+    const held = await pendingDraftOf(dossier);
+    if (!held) throw new Error('draft gone');
+    expect(await lookOf(adminId, held.id)).toContainEqual({ code: 'vat_gross_in_returns' });
+    expect(await bookAllRefusal(held)).toMatchObject({
+      code: 'needs_look',
+      reasons: [{ code: 'vat_gross_in_returns' }],
+    });
+
+    expect((await editDescription(held, 'Drukwerk juli')).status).toBe('ok');
+    const renamed = await pendingDraftOf(dossier);
+    if (!renamed) throw new Error('draft gone');
+    expect(await lookOf(adminId, renamed.id)).toContainEqual({ code: 'vat_gross_in_returns' });
   });
 
   it('holds a credit note whose VAT differs from how its invoice is booked now, and skips one made again', async () => {
