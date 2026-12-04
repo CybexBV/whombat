@@ -1,10 +1,17 @@
 /**
  * House settings' Doors and gates and Technical: which devices show in those parts of the House page, changed one
- * device at a time with `house.devices.set`. Doors and gates lists what shows there, a switch each (a lock or the alarm
- * always shows), then the switches, buttons and covers the owner may mark as a door. Technical lists its devices in
- * the page's order, each to take out (it then waits to be placed), then the devices that may go in.
+ * device at a time with `house.devices.set`. Doors and gates lists what shows there: a door found by its name, or one
+ * the owner marked, has a switch, and switching it off asks first; a door known by what it is always shows, and one
+ * the owner keeps to themselves stays theirs. Then the switches, buttons and covers the owner may mark as a door.
+ * Technical lists its devices in the page's order, each to move or take out (it then waits to be placed), then the
+ * devices that may go in.
  */
-import { formatHouseName, houseMoveInList } from '@whombat/client/house';
+import {
+  formatHouseName,
+  houseDoorRowMark,
+  houseMoveInList,
+  houseSettingsRowLine,
+} from '@whombat/client/house';
 import { useHouseDevicesPages, type useHouseDevicesSet } from '@whombat/client/house/react';
 import { houseTechnicalGroupName } from '@whombat/core';
 import type {
@@ -13,12 +20,23 @@ import type {
   HouseSettingsResponse,
 } from '@whombat/core/contracts';
 import { ChevronDown, ChevronUp } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
+import { useDialogFocus } from './useDialogFocus';
 
 type DeviceUpdate = Parameters<ReturnType<typeof useHouseDevicesSet>['mutateAsync']>[0];
+
+/** What both lists get from the sheet. */
+interface ListProps {
+  burrow: string;
+  settings: HouseSettingsResponse;
+  busy: boolean;
+  /** Saves one change; false when it was refused (the sheet says why). `quiet` leaves the “Saved” toast out. */
+  onUpdate: (input: DeviceUpdate, options?: { quiet?: boolean }) => Promise<boolean>;
+  onToast: (text: string) => void;
+}
 
 /** Where a row sits in its list: its place, the rows loaded, and whether that is the whole list. */
 interface RowPlace {
@@ -44,15 +62,19 @@ export function useShownCount(): (n: number) => string {
         : t('house.settings.shownCount', { count: n });
 }
 
-/** Where a device is: its room, Technical, or not in a room yet. */
-function useWhereOf(settings: HouseSettingsResponse): (dev: HouseSettingsDeviceItem) => string {
+/** A row's second line: where the device is, then why a door has no switch when `mark` says so. */
+function useRowLine(
+  settings: HouseSettingsResponse,
+): (dev: HouseSettingsDeviceItem, mark?: ReturnType<typeof houseDoorRowMark>) => string {
   const { t } = useWebI18n();
   const technical = useTechnicalName(settings.groups);
-  return (dev) =>
-    dev.placement === 'technical'
-      ? technical
-      : ((dev.roomId ? settings.rooms.find((r) => r.id === dev.roomId)?.name : null) ??
-        t('house.settings.notInRoom'));
+  const words = {
+    technical,
+    notInRoom: t('house.settings.notInRoom'),
+    always: t('house.settings.doorAlways'),
+    onlyYou: t('house.settings.doorOnlyYou'),
+  };
+  return (dev, mark) => houseSettingsRowLine(dev, { rooms: settings.rooms, words, mark });
 }
 
 /** One paged list of devices with its rows, a line when it is empty, and Show more. */
@@ -103,7 +125,7 @@ function DeviceRow({ name, line, end }: { name: string; line: string; end?: Reac
     <div className={styles.ctl}>
       <div className={styles.ctlTx}>
         <b>{name}</b>
-        <small>{line}</small>
+        {line ? <small>{line}</small> : null}
       </div>
       {end ? <div className={styles.ctlEnd}>{end}</div> : null}
     </div>
@@ -111,21 +133,14 @@ function DeviceRow({ name, line, end }: { name: string; line: string; end?: Reac
 }
 
 /** Doors and gates: what shows there, and what else the owner may mark as a door. */
-export function DoorsSubView({
-  burrow,
-  settings,
-  busy,
-  onUpdate,
-}: {
-  burrow: string;
-  settings: HouseSettingsResponse;
-  busy: boolean;
-  /** Saves one change; false when it was refused (the sheet says why). */
-  onUpdate: (input: DeviceUpdate) => Promise<boolean>;
-}) {
+export function DoorsSubView({ burrow, settings, busy, onUpdate }: ListProps) {
   const { t } = useWebI18n();
-  const whereOf = useWhereOf(settings);
+  const rowLine = useRowLine(settings);
   const [q, setQ] = useState('');
+  // Taking a door out lets everyone who uses lights open it without a question, so the owner says yes to that first.
+  const [asking, setAsking] = useState<{ id: string; name: string } | null>(null);
+  const askRef = useRef<HTMLDivElement>(null);
+  useDialogFocus(asking !== null, askRef);
   // Marked everyday it leaves Doors and gates; marked a door it joins them. “Only you” would keep a door a door.
   const doorSwitch = (dev: HouseSettingsDeviceItem, name: string, on: boolean) => (
     <button
@@ -135,7 +150,9 @@ export function DoorsSubView({
       aria-label={t('house.settings.doorSwitch', { name })}
       className={styles.sw}
       disabled={busy}
-      onClick={() => void onUpdate({ deviceId: dev.id, deviceClass: on ? 'everyday' : 'door' })}
+      onClick={() =>
+        on ? setAsking({ id: dev.id, name }) : void onUpdate({ deviceId: dev.id, deviceClass: 'door' })
+      }
     />
   );
   return (
@@ -146,14 +163,17 @@ export function DoorsSubView({
         burrow={burrow}
         filter="doors"
         empty={t('house.settings.shownNone')}
-        row={(dev, name) => (
-          <DeviceRow
-            key={dev.id}
-            name={name}
-            line={dev.doorChoice ? whereOf(dev) : `${whereOf(dev)} · ${t('house.settings.doorAlways')}`}
-            end={dev.doorChoice ? doorSwitch(dev, name, true) : null}
-          />
-        )}
+        row={(dev, name) => {
+          const mark = houseDoorRowMark(dev);
+          return (
+            <DeviceRow
+              key={dev.id}
+              name={name}
+              line={rowLine(dev, mark)}
+              end={mark === 'switch' ? doorSwitch(dev, name, true) : null}
+            />
+          );
+        }}
       />
       <h3>{t('house.settings.addDoor')}</h3>
       <input
@@ -170,43 +190,85 @@ export function DoorsSubView({
         q={q}
         empty={t('house.settings.nothingToAdd')}
         row={(dev, name) => (
-          <DeviceRow key={dev.id} name={name} line={whereOf(dev)} end={doorSwitch(dev, name, false)} />
+          <DeviceRow key={dev.id} name={name} line={rowLine(dev)} end={doorSwitch(dev, name, false)} />
         )}
       />
+      {asking ? (
+        <>
+          <div
+            className={cx(styles.scrim, styles.scrimTop)}
+            onClick={() => setAsking(null)}
+            aria-hidden="true"
+          />
+          <div
+            ref={askRef}
+            tabIndex={-1}
+            className={styles.dialog}
+            role="alertdialog"
+            aria-modal="true"
+            aria-label={t('house.settings.takeOutDoorTitle', { name: asking.name })}
+          >
+            <h2>{t('house.settings.takeOutDoorTitle', { name: asking.name })}</h2>
+            <p>{t('house.settings.takeOutDoorBody')}</p>
+            <div className={cx(styles.rowEnd, styles.fieldRow)}>
+              <button type="button" className={styles.btn} onClick={() => setAsking(null)}>
+                {t('common.cancel')}
+              </button>
+              <button
+                type="button"
+                className={cx(styles.btn, styles.btnDanger)}
+                disabled={busy}
+                onClick={() => {
+                  const { id } = asking;
+                  setAsking(null);
+                  void onUpdate({ deviceId: id, deviceClass: 'everyday' });
+                }}
+              >
+                {t('house.settings.takeOutDoorConfirm')}
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
     </>
   );
 }
 
 /** Technical: its devices in the page's order, and the devices the owner may put there. */
-export function TechnicalSubView({
-  burrow,
-  settings,
-  busy,
-  onUpdate,
-}: {
-  burrow: string;
-  settings: HouseSettingsResponse;
-  busy: boolean;
-  /** Saves one change; false when it was refused (the sheet says why). */
-  onUpdate: (input: DeviceUpdate) => Promise<boolean>;
-}) {
+export function TechnicalSubView({ burrow, settings, busy, onUpdate, onToast }: ListProps) {
   const { t } = useWebI18n();
   const technical = useTechnicalName(settings.groups);
-  const whereOf = useWhereOf(settings);
+  const rowLine = useRowLine(settings);
   const [q, setQ] = useState('');
+  // One move can take several saves; nothing else may start until they are all done.
+  const [moving, setMoving] = useState(false);
+  const locked = busy || moving;
   const sourceOf = (dev: HouseSettingsDeviceItem) =>
-    settings.sources.find((s) => s.id === dev.sourceId)?.name ?? whereOf(dev);
+    settings.sources.find((s) => s.id === dev.sourceId)?.name ?? rowLine(dev);
   // A move saves the new place of every device it shifts, one after another, as House orders Technical by them.
-  const move = async (devices: readonly HouseSettingsDeviceItem[], id: string, step: -1 | 1) => {
-    for (const change of houseMoveInList(devices, id, step)) if (!(await onUpdate(change))) return;
+  const move = async (
+    devices: readonly HouseSettingsDeviceItem[],
+    id: string,
+    name: string,
+    step: -1 | 1,
+  ) => {
+    setMoving(true);
+    try {
+      for (const change of houseMoveInList(devices, id, step)) {
+        if (!(await onUpdate(change, { quiet: true }))) return;
+      }
+      onToast(t(step < 0 ? 'house.settings.movedUp' : 'house.settings.movedDown', { name }));
+    } finally {
+      setMoving(false);
+    }
   };
   const moveButton = (dev: HouseSettingsDeviceItem, name: string, at: RowPlace, step: -1 | 1) => (
     <button
       type="button"
       className={cx(styles.btn, styles.btnSm, styles.btnSq)}
-      disabled={busy || (step < 0 ? at.index === 0 : at.index === at.devices.length - 1)}
+      disabled={locked || (step < 0 ? at.index === 0 : at.index === at.devices.length - 1)}
       aria-label={t(step < 0 ? 'house.settings.moveUp' : 'house.settings.moveDown', { name })}
-      onClick={() => void move(at.devices, dev.id, step)}
+      onClick={() => void move(at.devices, dev.id, name, step)}
     >
       {step < 0 ? <ChevronUp size={16} strokeWidth={1.8} /> : <ChevronDown size={16} strokeWidth={1.8} />}
     </button>
@@ -237,7 +299,7 @@ export function TechnicalSubView({
                 <button
                   type="button"
                   className={cx(styles.btn, styles.btnSm)}
-                  disabled={busy}
+                  disabled={locked}
                   aria-label={`${t('house.settings.takeOut')}: ${name}`}
                   onClick={() => void onUpdate({ deviceId: dev.id, placement: 'unplaced', roomId: null })}
                 >
@@ -267,12 +329,13 @@ export function TechnicalSubView({
           <DeviceRow
             key={dev.id}
             name={name}
-            line={whereOf(dev)}
+            line={rowLine(dev)}
             end={
+              // The server puts it last in Technical.
               <button
                 type="button"
                 className={cx(styles.btn, styles.btnSm)}
-                disabled={busy}
+                disabled={locked}
                 aria-label={`${t('house.settings.add')}: ${name}`}
                 onClick={() => void onUpdate({ deviceId: dev.id, placement: 'technical', roomId: null })}
               >

@@ -160,18 +160,43 @@ describe('Whombat House on the web', () => {
 
   it('lets the owner change what shows under Doors and gates and in Technical from House settings', async () => {
     const user = userEvent.setup();
-    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    const baseFetch = createWebFixtureFetch({ house: 'seeded' });
+    const sent: Record<string, unknown>[] = [];
+    const recording: typeof globalThis.fetch = async (input, init) => {
+      const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
+      const req = new Request(url, init);
+      if (req.method === 'POST' && url.pathname.endsWith('/house/devices/set')) {
+        sent.push((await req.clone().json()) as Record<string, unknown>);
+      }
+      return baseFetch(req, init);
+    };
+    renderApp('/house', mockedServices(recording));
     await screen.findByRole('heading', { name: 'House', level: 1 });
     await user.click(screen.getByRole('button', { name: 'House settings' }));
     const sheet = await screen.findByRole('dialog', { name: 'House settings' });
 
-    // Doors and gates: a gate's relay can be taken out and put back; a lock always shows.
+    // Doors and gates: a gate's relay found by its name can be taken out, after a question; a lock and a garage
+    // cover always show.
     await user.click(await within(sheet).findByRole('button', { name: 'Change: Doors and gates' }));
     const poort = await within(sheet).findByRole('switch', { name: 'Poort under Doors and gates' });
     expect(poort.getAttribute('aria-checked')).toBe('true');
-    expect(within(sheet).getByText('Voordeur')).toBeTruthy();
-    expect(within(sheet).queryByRole('switch', { name: 'Voordeur under Doors and gates' })).toBeNull();
+    for (const real of ['Voordeur', 'Garagedeur']) {
+      expect(within(sheet).getByText(real)).toBeTruthy();
+      expect(within(sheet).queryByRole('switch', { name: `${real} under Doors and gates` })).toBeNull();
+    }
+    expect(within(sheet).getAllByText(/Always shown/).length).toBeGreaterThanOrEqual(3);
+
+    // Switching it off asks first and sends nothing until the owner says yes.
     await user.click(poort);
+    const question = await screen.findByRole('alertdialog', { name: 'Take Poort out of Doors and gates?' });
+    expect(within(question).getByText(/room screens and automations/)).toBeTruthy();
+    await user.click(within(question).getByRole('button', { name: 'Cancel' }));
+    expect(sent).toEqual([]);
+    expect(poort.getAttribute('aria-checked')).toBe('true');
+    await user.click(poort);
+    await user.click(
+      within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Take it out' }),
+    );
     await waitFor(() =>
       expect(
         within(sheet)
@@ -179,6 +204,8 @@ describe('Whombat House on the web', () => {
           .getAttribute('aria-checked'),
       ).toBe('false'),
     );
+    expect(sent).toEqual([expect.objectContaining({ deviceClass: 'everyday' })]);
+    // Putting it back narrows who may open it, so it needs no question.
     await user.click(within(sheet).getByRole('switch', { name: 'Poort under Doors and gates' }));
     await waitFor(() =>
       expect(
@@ -187,6 +214,7 @@ describe('Whombat House on the web', () => {
           .getAttribute('aria-checked'),
       ).toBe('true'),
     );
+    expect(screen.queryByRole('alertdialog')).toBeNull();
 
     // Technical, under the house's own name for it: take a device out, and put it back.
     await user.click(within(sheet).getByRole('button', { name: 'Back' }));
@@ -195,7 +223,7 @@ describe('Whombat House on the web', () => {
     await user.click(await within(sheet).findByRole('button', { name: 'Add: Warmtepomp' }));
     expect(await within(sheet).findByRole('button', { name: 'Take out: Warmtepomp' })).toBeTruthy();
 
-    // And change its order: the first can't go up, and moving it down puts it after the next one.
+    // And change its order: the first can't go up, and moving it down puts it after the next one, with one toast.
     const order = () =>
       within(sheet)
         .getAllByRole('button', { name: /^Take out: / })
@@ -206,6 +234,7 @@ describe('Whombat House on the web', () => {
     ).toBe(true);
     await user.click(within(sheet).getByRole('button', { name: 'Move Warmtepomp down' }));
     await waitFor(() => expect(order().slice(0, 2)).toEqual(['Vloerverwarming', 'Warmtepomp']));
+    expect(await screen.findByText('Warmtepomp moved down')).toBeTruthy();
   });
 
   it('never offers Set up House when a member opens /house', async () => {

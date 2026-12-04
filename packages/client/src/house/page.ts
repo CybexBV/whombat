@@ -300,3 +300,42 @@ export function houseMoveInList(
   if (moved) order.splice(to, 0, moved);
   return order.flatMap((d, i) => (d.position === i ? [] : [{ deviceId: d.id, position: i }]));
 }
+
+/**
+ * What a row in House settings' Doors and gates offers: a switch the owner may turn (a door found by its name, or one
+ * they marked), or why it has none: a door known by what it is always shows, and one the owner keeps to themselves
+ * stays theirs.
+ */
+export type HouseDoorRowMark = 'switch' | 'always' | 'only_you';
+
+export function houseDoorRowMark(dev: {
+  doorChoice?: boolean | undefined;
+  deviceClass: string;
+  ownerSetClass: boolean;
+}): HouseDoorRowMark {
+  if (dev.doorChoice) return 'switch';
+  return dev.ownerSetClass && dev.deviceClass === 'owner' ? 'only_you' : 'always';
+}
+
+/**
+ * The second line of a device's row in House settings' lists: where it is (its room, Technical, or not in a room yet;
+ * nothing for Whombat's own alarm, which belongs to no room), then why a door has no switch when `mark` says so.
+ */
+export function houseSettingsRowLine(
+  dev: { placement: string; roomId: string | null },
+  input: {
+    rooms: readonly { id: string; name: string }[];
+    words: { technical: string; notInRoom: string; always: string; onlyYou: string };
+    mark?: HouseDoorRowMark;
+  },
+): string {
+  const where =
+    dev.placement === 'technical'
+      ? input.words.technical
+      : dev.placement === 'unplaced'
+        ? input.words.notInRoom
+        : (input.rooms.find((r) => r.id === dev.roomId)?.name ?? null);
+  const why =
+    input.mark === 'always' ? input.words.always : input.mark === 'only_you' ? input.words.onlyYou : null;
+  return [where, why].filter((part): part is string => Boolean(part)).join(' · ');
+}

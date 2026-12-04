@@ -597,17 +597,18 @@ export function HouseSettingsSheet({
                   burrow={burrow}
                   settings={settings}
                   busy={devicesSet.isPending}
-                  onUpdate={async (body) => {
+                  onUpdate={async (body, options) => {
                     setErrorMsg(null);
                     try {
                       await devicesSet.mutateAsync(body);
-                      onToast(t('house.settings.saved'));
+                      if (!options?.quiet) onToast(t('house.settings.saved'));
                       return true;
                     } catch (err) {
                       handleSaveError(err);
                       return false;
                     }
                   }}
+                  onToast={onToast}
                 />
               );
             })()

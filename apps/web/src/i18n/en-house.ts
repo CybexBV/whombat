@@ -141,8 +141,12 @@ export const EN_HOUSE = {
   'house.settings.shownCount': '{count} devices',
   'house.settings.shownOne': '1 device',
   'house.settings.shownNone': 'None yet',
-  'house.settings.doorsHint':
-    'Only people you let open doors see these. Switch one off and it becomes an everyday control.',
+  'house.settings.doorsHint': 'Only people you let open doors see these.',
+  'house.settings.doorOnlyYou': 'Only you',
+  'house.settings.takeOutDoorTitle': 'Take {name} out of Doors and gates?',
+  'house.settings.takeOutDoorBody':
+    'Everyone who can use lights and switches can then open it, without being asked first, and so can room screens and automations.',
+  'house.settings.takeOutDoorConfirm': 'Take it out',
   'house.settings.doorSwitch': '{name} under Doors and gates',
   'house.settings.doorAlways': 'Always shown',
   'house.settings.notInRoom': 'Not in a room',
@@ -155,6 +159,8 @@ export const EN_HOUSE = {
   'house.settings.takeOutHint': 'A device you take out waits under devices to place.',
   'house.settings.moveUp': 'Move {name} up',
   'house.settings.moveDown': 'Move {name} down',
+  'house.settings.movedUp': '{name} moved up',
+  'house.settings.movedDown': '{name} moved down',
   'house.settings.addTechnical': 'Add a device',
   // Setup page (#setup-1)
   'house.setup.title': 'Set up House',

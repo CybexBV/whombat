@@ -141,8 +141,12 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.settings.shownCount': '{count} apparaten',
   'house.settings.shownOne': '1 apparaat',
   'house.settings.shownNone': 'Nog geen',
-  'house.settings.doorsHint':
-    'Alleen wie van jou deuren mag openen, ziet deze. Zet je er een uit, dan wordt het gewone bediening.',
+  'house.settings.doorsHint': 'Alleen wie van jou deuren mag openen, ziet deze.',
+  'house.settings.doorOnlyYou': 'Alleen jij',
+  'house.settings.takeOutDoorTitle': '{name} uit Deuren en poorten halen?',
+  'house.settings.takeOutDoorBody':
+    'Iedereen die lampen en schakelaars mag bedienen, kan hem dan openen zonder eerst te hoeven bevestigen, en kamerschermen en automatiseringen ook.',
+  'house.settings.takeOutDoorConfirm': 'Eruit halen',
   'house.settings.doorSwitch': '{name} onder Deuren en poorten',
   'house.settings.doorAlways': 'Altijd zichtbaar',
   'house.settings.notInRoom': 'Niet in een kamer',
@@ -151,10 +155,12 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.settings.nothingToAdd': 'Niets toe te voegen',
   'house.settings.technicalHint':
     'Eén regel onderaan Huis, voor jou en wie je het laat zien. Alleen jij kunt ze bedienen.',
-  'house.settings.takeOut': 'Haal eruit',
+  'house.settings.takeOut': 'Eruit halen',
   'house.settings.takeOutHint': 'Wat je eruit haalt, wacht onder apparaten om te plaatsen.',
   'house.settings.moveUp': '{name} omhoog',
   'house.settings.moveDown': '{name} omlaag',
+  'house.settings.movedUp': '{name} staat een plek hoger',
+  'house.settings.movedDown': '{name} staat een plek lager',
   'house.settings.addTechnical': 'Apparaat toevoegen',
   // Setup page
   'house.setup.title': 'Huis instellen',
