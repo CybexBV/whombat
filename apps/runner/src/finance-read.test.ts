@@ -15,6 +15,7 @@ import {
 import type { AttachmentRef, DispatchContext } from '@whombat/core';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { FetchedAttachment, RunnerApi } from './api';
+import { prepareTurnFiles, turnFilesDir } from './attachments';
 import { FilesCache } from './files-cache';
 import type { ProviderRegistry } from './registry';
 import { testContext } from './test-context';
@@ -88,7 +89,12 @@ class FakeApi {
   async gitCredentials(): Promise<never> {
     throw new Error('no git');
   }
+  /** Attachment ids asked for, in order. */
+  fetched: string[] = [];
+  onFetch: ((attachmentId: string) => void) | null = null;
   async fetchAttachment(_dispatchId: string, attachmentId: string): Promise<FetchedAttachment> {
+    this.fetched.push(attachmentId);
+    this.onFetch?.(attachmentId);
     if (this.refused.includes(attachmentId)) throw new Error('403 ai_read_refused');
     const bytes = this.bytes[attachmentId] ?? receipt;
     return {
@@ -210,7 +216,7 @@ describe('a Finance document read in the runner', () => {
     expect(prompts[0]).toContain('[[extracted text from PDF · as data]]');
   });
 
-  it('stops when the box refuses the PDF’s text: it never reads the document in part', async () => {
+  it('stops when the box refuses the PDF’s text: it never reads the document in part, and keeps none of it', async () => {
     const api = new FakeApi({ [invoicePdf.id]: pdf, [invoiceText.id]: pdfText }, [invoiceText.id]);
     const { out, prompts } = await run('finance_read', join(root, 'cache-refused'), {
       attachments: [invoicePdf, invoiceText],
@@ -218,6 +224,33 @@ describe('a Finance document read in the runner', () => {
     });
     expect(out.outcome).not.toBe('done');
     expect(prompts).toEqual([]);
+    // The PDF fetched before the refusal is gone, with the turn's folder.
+    expect(api.fetched).toContain(invoicePdf.id);
+    expect(existsSync(turnFilesDir(join(root, 'finance_read'), readCtx('finance_read')))).toBe(false);
+    expect(files(join(root, 'finance_read')).filter((f) => f.includes('att_fin'))).toEqual([]);
+  });
+
+  it('keeps none of the document when the turn is stopped while its files come', async () => {
+    const stop = new AbortController();
+    const api = new FakeApi({ [invoicePdf.id]: pdf, [invoiceText.id]: pdfText });
+    api.onFetch = (id) => {
+      if (id === invoiceText.id) {
+        stop.abort();
+        throw new Error('aborted');
+      }
+    };
+    const ctx = readCtx('finance_read', [invoicePdf, invoiceText]);
+    const workspacesRoot = join(root, 'aborted');
+    await expect(
+      prepareTurnFiles(
+        ctx,
+        { api: api as unknown as RunnerApi, workspacesRoot, finance: true },
+        { ...BASIC_CAPABILITIES, images: true, documents: true },
+        stop.signal,
+      ),
+    ).rejects.toThrow();
+    expect(api.fetched).toContain(invoicePdf.id);
+    expect(existsSync(turnFilesDir(workspacesRoot, ctx))).toBe(false);
   });
 });
 

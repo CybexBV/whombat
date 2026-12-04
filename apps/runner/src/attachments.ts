@@ -194,51 +194,57 @@ export async function prepareTurnFiles(
   if (deps.finance && wanted.length && !fetchAttachment)
     throw new Error('this runner can’t fetch attachments');
   if (wanted.length && fetchAttachment) {
-    await rm(dir, { recursive: true, force: true });
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    let excerptBudget = ATTACHMENT_LIMITS.excerptTotalBytes;
-    for (const p of wanted) {
-      const path = join(dir, `${safe(p.ref.id)}.${EXT[p.ref.contentType] ?? 'txt'}`);
-      try {
-        const cache = deps.filesCache;
-        if (cache) {
-          // Linked (else copied) from the cache, which fetched and checked it once (TE-09).
-          const held = await cache.get(p.ref, (tmp) => fetchTo({ fetchAttachment }, ctx, p, tmp, signal));
-          try {
-            await link(held.path, path).catch(() => copyFile(held.path, path, constants.COPYFILE_EXCL));
-          } finally {
-            held.release();
-          }
-        } else await fetchTo({ fetchAttachment }, ctx, p, path, signal);
-      } catch (err) {
-        await rm(path, { force: true });
-        if (signal?.aborted || deps.finance) throw err;
-        deps.log?.('warn', `attachment ${p.ref.id} could not be fetched: ${String(err)}`, {
-          dispatchId: ctx.dispatch.id,
-        });
-        continue;
-      }
-      if (deps.finance && p.delivery.mode === 'text') {
-        texts.push((await excerptOf(path, p.ref.size, p.ref.size)).text);
-        continue;
-      }
-      attachments.push({
-        id: p.ref.id,
-        name: p.ref.name,
-        mediaType: p.ref.contentType,
-        size: p.ref.size,
-        kind: p.ref.kind,
-        path,
-      });
-      if (p.delivery.mode === 'text' && excerptBudget > 0) {
-        const excerpt = await excerptOf(
+    try {
+      await rm(dir, { recursive: true, force: true });
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      let excerptBudget = ATTACHMENT_LIMITS.excerptTotalBytes;
+      for (const p of wanted) {
+        const path = join(dir, `${safe(p.ref.id)}.${EXT[p.ref.contentType] ?? 'txt'}`);
+        try {
+          const cache = deps.filesCache;
+          if (cache) {
+            // Linked (else copied) from the cache, which fetched and checked it once (TE-09).
+            const held = await cache.get(p.ref, (tmp) => fetchTo({ fetchAttachment }, ctx, p, tmp, signal));
+            try {
+              await link(held.path, path).catch(() => copyFile(held.path, path, constants.COPYFILE_EXCL));
+            } finally {
+              held.release();
+            }
+          } else await fetchTo({ fetchAttachment }, ctx, p, path, signal);
+        } catch (err) {
+          await rm(path, { force: true });
+          if (signal?.aborted || deps.finance) throw err;
+          deps.log?.('warn', `attachment ${p.ref.id} could not be fetched: ${String(err)}`, {
+            dispatchId: ctx.dispatch.id,
+          });
+          continue;
+        }
+        if (deps.finance && p.delivery.mode === 'text') {
+          texts.push((await excerptOf(path, p.ref.size, p.ref.size)).text);
+          continue;
+        }
+        attachments.push({
+          id: p.ref.id,
+          name: p.ref.name,
+          mediaType: p.ref.contentType,
+          size: p.ref.size,
+          kind: p.ref.kind,
           path,
-          Math.min(ATTACHMENT_LIMITS.excerptBytes, excerptBudget),
-          p.ref.size,
-        );
-        excerptBudget -= Buffer.byteLength(excerpt.text);
-        excerpts.set(p.ref.id, excerpt);
+        });
+        if (p.delivery.mode === 'text' && excerptBudget > 0) {
+          const excerpt = await excerptOf(
+            path,
+            Math.min(ATTACHMENT_LIMITS.excerptBytes, excerptBudget),
+            p.ref.size,
+          );
+          excerptBudget -= Buffer.byteLength(excerpt.text);
+          excerpts.set(p.ref.id, excerpt);
+        }
       }
+    } catch (err) {
+      // The caller never holds this folder when the setup stops (a refused file, an abort): what was fetched goes now.
+      await release().catch(() => {});
+      throw err;
     }
   }
   const shown = deps.finance ? planned.filter((p) => p.delivery.mode !== 'text') : planned;
