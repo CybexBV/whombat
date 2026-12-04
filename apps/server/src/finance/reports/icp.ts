@@ -74,9 +74,9 @@ export async function readIcpReport(
 
   const firstTargetQuarter: QuarterKey = kind === 'year' ? `${year}-Q1` : quarterOfPeriod(period);
   const lookbackFrom = periodRange(previousQuartersOf(firstTargetQuarter)[0] as QuarterKey).from;
-  const lateTo = periodRange(addMonths(to.slice(0, 7) as PeriodKey, LATE_INVOICE_MONTHS)).to;
+  // The months after the year too: a supply of the year invoiced later counts in it, for the listing and the permit.
+  const queryTo = periodRange(addMonths(yearEnd.slice(0, 7) as PeriodKey, LATE_INVOICE_MONTHS)).to;
   const queryFrom = lookbackFrom < yearStart ? lookbackFrom : yearStart;
-  const queryTo = lateTo > yearEnd ? lateTo : yearEnd;
 
   const [{ report: vat }, allLines, schemes, changes] = await Promise.all([
     vatReturnWhole(tx, admin, period, protocolMinor),
@@ -103,12 +103,12 @@ export async function readIcpReport(
     const lineYear = Number(line.entryDate.slice(0, 4));
     if (line.vatCode !== null && line.vatCode !== 'review' && line.vatCode !== 'nl_private_use') {
       add(turnoverByYear, lineYear, line.amount);
-      if (line.vatCode === 'eu_goods' || line.vatCode === 'eu_services')
-        add(euSuppliesByYear, lineYear, line.amount);
     }
     if (line.vatCode !== 'eu_goods' && line.vatCode !== 'eu_services') return null;
     const supplyKind = line.vatCode === 'eu_goods' ? ('goods' as const) : ('services' as const);
     const at = icpSupplyDay({ kind: supplyKind, invoiceDate: line.invoiceDate, supplyDate: line.supplyDate });
+    // The permit's €15,000 counts a supply in the year the listing puts it in (a December service invoiced in January).
+    add(euSuppliesByYear, Number(at.day.slice(0, 4)), line.amount);
     if (supplyKind === 'goods') {
       // A correction counts against the filing it amends for the cadence, not the quarter it was booked in.
       const month = icpGoodsCadenceDay(line).slice(0, 7) as PeriodKey;

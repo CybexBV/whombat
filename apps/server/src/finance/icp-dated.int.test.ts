@@ -302,6 +302,39 @@ describe('the ICP cadence', () => {
     expect(await packageFiles(adminId, '2026')).toEqual(['icp/icp-2026-Q1.csv', 'icp/icp-2026-Q3.csv']);
   });
 
+  it('counts a December service invoiced in January towards December’s year for the permit’s €15,000', async () => {
+    const adminId = await business('IcpPermitSupplyYearBiz', {
+      vatPeriod: 'year',
+      icpPeriod: 'year',
+      icpYearlyPermit: true,
+      icpYearlyPermitDue: '2026-03-31',
+    });
+    const party = await seedParty(adminId, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+    const services = (amount: number) => untaxedSale(amount, 'eu_services', party);
+    await postSale(adminId, '2025-06-10', services(1_400_000), party);
+    // €2,000 of work on 29 December, invoiced and booked on 2 January: the 2025 listing holds €16,000.
+    const late = await seedDossier({
+      adminId,
+      kind: 'sales_invoice',
+      counterpartyId: party,
+      issueDate: '2026-01-02',
+      supplyDate: '2025-12-29',
+      invoiceNumber: 'V-2026-001',
+      net: 200_000,
+      vat: 0,
+      vatRate: null,
+      buyerName: 'Beispiel GmbH',
+      buyerVatId: 'DE123456789',
+    });
+    await postSale(adminId, '2026-01-02', services(200_000), party, late);
+
+    const year = await icpOf(adminId, '2025');
+    expect(year.box3b.icpTotalBase).toBe(1_600_000);
+    expect(year.cadence.yearlyPermit).toMatchObject({ euSuppliesOk: false, eligible: false });
+    expect((await icpOf(adminId, '2025-Q2')).cadence.yearlyPermit.eligible).toBe(false);
+    expect(await packageFiles(adminId, '2025')).toEqual(['icp/icp-2025-Q2.csv', 'icp/icp-2025-Q4.csv']);
+  });
+
   it('finds the permit’s date entered in January for the year before', async () => {
     const adminId = await business('IcpPermitDateLateBiz', {
       vatPeriod: 'year',

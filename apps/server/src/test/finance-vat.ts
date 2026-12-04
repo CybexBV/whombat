@@ -195,6 +195,8 @@ export function financeVatKit(t: TestServer) {
     counterpartyId?: string | null;
     kind?: 'purchase_invoice' | 'purchase_credit_note' | 'sales_invoice' | 'sales_credit_note' | 'receipt';
     issueDate: string;
+    /** When the goods or services were supplied, when the document says so. */
+    supplyDate?: string | null;
     invoiceNumber: string;
     creditedInvoiceNumber?: string | null;
     net: number;
@@ -219,6 +221,7 @@ export function financeVatKit(t: TestServer) {
       documentType: isCredit ? 'credit_note' : 'invoice',
       currency: 'EUR',
       issueDate: opts.issueDate,
+      ...(opts.supplyDate ? { supplyDate: opts.supplyDate } : {}),
       invoiceNumber: opts.invoiceNumber,
       creditedInvoiceNumber: opts.creditedInvoiceNumber ?? null,
       supplier: {
