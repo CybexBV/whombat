@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance takes your till receipts: add a photo to a bank payment or from your phone, type what it says, and Whombat
+  books it with the right VAT; when the bank shows no payment, it asks whether you paid with your own money or cash.
 - Finance handles KOR and VAT-exempt businesses: give the dates in Settings and their purchases are booked at the
   full amount.
 - House shows a Home Assistant light at its dimmest as on, and dimming a light very low no longer switches it off.
