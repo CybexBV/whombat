@@ -40,7 +40,7 @@ import { Button } from '../../ui/primitives';
 import { HouseSectionLabel } from './HouseIcons';
 import { IntegrationMarkTile, MoreDetail } from './HouseNativeSetup';
 
-function Row({
+export function Row({
   mark,
   title,
   line,
@@ -248,7 +248,7 @@ export function HouseNativeAddSource({
 }
 
 /** A question asked in place, before something is removed. */
-function AskBox({
+export function AskBox({
   title,
   body,
   busyLine,
@@ -305,12 +305,15 @@ export function HouseNativeInstancePage({
   rooms,
   onSetUp,
   onRemoved,
+  fromHa,
 }: {
   burrow: string;
   instanceId: string;
   rooms: HouseSettingsResponse['rooms'];
   onSetUp: (begin: BeginHouseSetup) => void;
   onRemoved: (message: string) => void;
+  /** Its devices that still go through Home Assistant, shown under its own devices once it is in the house. */
+  fromHa?: (source: { sourceId: string; integration: HouseIntegrationId }) => ReactNode;
 }) {
   const { rawLocale } = useI18n();
   const locale = rawLocale ?? 'en';
@@ -498,6 +501,7 @@ export function HouseNativeInstancePage({
           />
         ) : null}
       </View>
+      {inst.sourceId && fromHa ? fromHa({ sourceId: inst.sourceId, integration: inst.integration }) : null}
 
       <View style={{ gap: 6 }}>
         <HouseSectionLabel>{w.instance.manage}</HouseSectionLabel>

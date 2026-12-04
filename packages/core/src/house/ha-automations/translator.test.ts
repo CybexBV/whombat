@@ -989,6 +989,18 @@ describe('the safety allowlist', () => {
     expect(refusal({ service: 'siren.turn_on', entity_id: 'siren.hall_siren' })).toBeDefined();
   });
 
+  it('names the House device a refusal is about, so the owner can mark it where the reason shows', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: { service: 'switch.turn_on', entity_id: 'switch.mystery' },
+    });
+    expect(tr.reasons.find((r) => r.code === 'allowlist_refused')).toMatchObject({
+      allowlistCode: 'switch_unmarked',
+      deviceId: 'hdv_mystery_switch',
+      entityId: 'switch.mystery',
+    });
+  });
+
   it('keeps an automation calling a script that unlocks in Home Assistant', () => {
     const { tr, bundle } = one({ trigger: MOTION_TRIGGER, action: { service: 'script.let_guest_in' } });
     expect(bundle.scriptByEntityId.get('script.let_guest_in')?.reasons[0]).toMatchObject({

@@ -14,10 +14,17 @@ import {
   useHouseRoomsSet,
   useHouseSettings,
 } from '@whombat/client/house/react';
+import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
+import { houseMovingWords } from '@whombat/client/house-moving';
+import {
+  type HouseMovePreviewQuery,
+  useHouseMoveMatches,
+  useHouseMovingSupported,
+} from '@whombat/client/house-moving/react';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
 import { useBootstrap } from '@whombat/client/react';
-import type { HouseDeviceClass, HouseTempUnit } from '@whombat/core';
+import type { HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
 import { useCallback, useEffect, useState } from 'react';
 import { ScrollView, Switch, TextInput, View } from 'react-native';
@@ -29,12 +36,34 @@ import { ChevronLeft } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { HouseSectionLabel } from './HouseIcons';
+import {
+  HouseMoveFromHaSection,
+  HouseMovePage,
+  HouseMovePreviewPage,
+  HouseMoveSourcePage,
+  HouseMovingSection,
+} from './HouseMovingScreens';
 import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseNativeSetup';
+import { HouseMarkButtons, HousePlaceButtons } from './HousePlaceMark';
 
-/** A page of the house's own integrations, on top of the sub-view it was opened from. */
-type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
+/** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
+type NativeView =
+  | { kind: 'setup'; begin: BeginHouseSetup }
+  | { kind: 'instance'; instanceId: string }
+  | { kind: 'moveSource'; haSourceId: string }
+  | { kind: 'movePreview'; query: HouseMovePreviewQuery }
+  | { kind: 'move'; moveId: string }
+  | { kind: 'haAutomations'; sourceId: string | null }
+  | { kind: 'haAutomation'; target: HouseHaAutomationTarget };
+
+/** A page House settings can open on, such as a move the House screen asks about. */
+export type HouseSettingsPage = Extract<
+  NativeView,
+  { kind: 'move' | 'moveSource' | 'haAutomations' | 'haAutomation' }
+>;
 
 type SettingsSubView =
   | 'main'
@@ -54,6 +83,8 @@ export interface HouseSettingsSheetProps {
   onClose: () => void;
   onRemoved: () => void;
   onToast: (message: string) => void;
+  /** Opens on this page; Back goes to the settings themselves. */
+  initialPage?: HouseSettingsPage | null;
 }
 
 export function HouseSettingsSheet({
@@ -62,6 +93,7 @@ export function HouseSettingsSheet({
   onClose,
   onRemoved,
   onToast,
+  initialPage,
 }: HouseSettingsSheetProps) {
   const { rawLocale } = useI18n();
   const locale = rawLocale ?? 'en';
@@ -94,6 +126,20 @@ export function HouseSettingsSheet({
   );
   const nativeInstances = useHouseNativeInstances(burrow, { enabled: visible });
   const nw = houseNativeWords(locale);
+  const movingWords = houseMovingWords(locale);
+  // A move's preview gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
+  const openMove = useCallback(
+    (moveId: string) =>
+      setNative((stack) => {
+        const rest = stack[stack.length - 1]?.kind === 'movePreview' ? stack.slice(0, -1) : stack;
+        return [...rest, { kind: 'move', moveId }];
+      }),
+    [],
+  );
+  const movingOk = useHouseMovingSupported();
+  const hasHa = Boolean(settingsQuery.data?.sources.some((s) => s.engine === 'homeassistant'));
+  // Moving shows only where the box answers it, so a box without it looks as it did.
+  const moveMatches = useHouseMoveMatches(visible && movingOk && hasHa ? burrow : null);
 
   useEffect(() => {
     if (!visible) {
@@ -102,8 +148,10 @@ export function HouseSettingsSheet({
       setSub('main');
       setRemoveTyped('');
       setErrorMsg(null);
+    } else if (initialPage) {
+      setNative([initialPage]);
     }
-  }, [visible]);
+  }, [visible, initialPage]);
 
   const settings = settingsQuery.data;
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
@@ -289,6 +337,60 @@ export function HouseSettingsSheet({
               onToast(message);
               popNative();
             }}
+            fromHa={({ sourceId, integration }) =>
+              hasHa ? (
+                <HouseMoveFromHaSection
+                  burrow={burrow}
+                  nativeSourceId={sourceId}
+                  integration={integration}
+                  onPreview={(query) => pushNative({ kind: 'movePreview', query })}
+                  onOpenMove={openMove}
+                />
+              ) : null
+            }
+          />
+        ) : null}
+        {settings && nativeTop?.kind === 'moveSource' ? (
+          <HouseMoveSourcePage
+            key={nativeTop.haSourceId}
+            burrow={burrow}
+            haSourceId={nativeTop.haSourceId}
+            sourceName={settings.sources.find((s) => s.id === nativeTop.haSourceId)?.name ?? null}
+            onPreview={(query) => pushNative({ kind: 'movePreview', query })}
+            onOpenMove={openMove}
+            onOpenAutomations={() => pushNative({ kind: 'haAutomations', sourceId: nativeTop.haSourceId })}
+          />
+        ) : null}
+        {settings && nativeTop?.kind === 'movePreview' ? (
+          <HouseMovePreviewPage
+            key={native.length}
+            burrow={burrow}
+            query={nativeTop.query}
+            onPrepared={openMove}
+            onOpenMove={openMove}
+          />
+        ) : null}
+        {settings && nativeTop?.kind === 'move' ? (
+          <HouseMovePage
+            key={nativeTop.moveId}
+            burrow={burrow}
+            moveId={nativeTop.moveId}
+            onOpenHaAutomation={(target) => pushNative({ kind: 'haAutomation', target })}
+          />
+        ) : null}
+        {settings && nativeTop?.kind === 'haAutomations' ? (
+          <HouseHaAutomationsPage
+            burrow={burrow}
+            sourceId={nativeTop.sourceId}
+            onOpen={(target) => pushNative({ kind: 'haAutomation', target })}
+          />
+        ) : null}
+        {settings && nativeTop?.kind === 'haAutomation' ? (
+          <HouseHaAutomationPage
+            key={`${nativeTop.target.kind}:${nativeTop.target.haEntityId}`}
+            burrow={burrow}
+            target={nativeTop.target}
+            rooms={settings.rooms}
           />
         ) : null}
 
@@ -320,13 +422,20 @@ export function HouseSettingsSheet({
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
+                        // With Move to Whombat beside the connection, the buttons go under the name.
+                        flexWrap: src.engine === 'homeassistant' && moveMatches.isSuccess ? 'wrap' : 'nowrap',
                         gap: 12,
                         paddingVertical: 10,
                         borderTopWidth: idx === 0 ? 0 : 1,
                         borderTopColor: theme.colors.line,
                       }}
                     >
-                      <View style={{ flex: 1, minWidth: 0 }}>
+                      <View
+                        style={{
+                          flex: 1,
+                          minWidth: src.engine === 'homeassistant' && moveMatches.isSuccess ? 180 : 0,
+                        }}
+                      >
                         <Text size={15} weight={600}>
                           {src.name}
                         </Text>
@@ -341,22 +450,33 @@ export function HouseSettingsSheet({
                           onPress={() => openInstance(src.nativeInstanceId as string)}
                         />
                       ) : null}
-                      {src.connectionId ? (
-                        <Button
-                          label={t('house.settings.sourceOpenConnection')}
-                          variant="secondary"
-                          onPress={() => {
-                            const connId = src.connectionId;
-                            onClose();
-                            if (connId) {
-                              navigation.navigate('Thing', {
-                                thingId: `connection:${connId}`,
-                                title: src.name,
-                                back: t('house.place'),
-                              });
-                            }
-                          }}
-                        />
+                      {src.connectionId || (src.engine === 'homeassistant' && moveMatches.isSuccess) ? (
+                        <View style={{ flexDirection: 'row', gap: 8, marginLeft: 'auto' }}>
+                          {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
+                            <Button
+                              label={movingWords.source.title}
+                              variant="secondary"
+                              onPress={() => pushNative({ kind: 'moveSource', haSourceId: src.id })}
+                            />
+                          ) : null}
+                          {src.connectionId ? (
+                            <Button
+                              label={t('house.settings.sourceOpenConnection')}
+                              variant="secondary"
+                              onPress={() => {
+                                const connId = src.connectionId;
+                                onClose();
+                                if (connId) {
+                                  navigation.navigate('Thing', {
+                                    thingId: `connection:${connId}`,
+                                    title: src.name,
+                                    back: t('house.place'),
+                                  });
+                                }
+                              }}
+                            />
+                          ) : null}
+                        </View>
                       ) : null}
                     </View>
                   );
@@ -381,6 +501,13 @@ export function HouseSettingsSheet({
                 />
               </View>
             </View>
+
+            <HouseMovingSection
+              burrow={burrow}
+              sources={settings.sources}
+              onOpenSource={(haSourceId) => pushNative({ kind: 'moveSource', haSourceId })}
+              onOpenAutomations={(sourceId) => pushNative({ kind: 'haAutomations', sourceId })}
+            />
 
             <View style={{ gap: 6 }}>
               <HouseSectionLabel>{t('house.settings.roomsAndDevices')}</HouseSectionLabel>
@@ -895,12 +1022,6 @@ function MobileDeviceDrawer({
   const theme = useTheme();
   const pages = useHouseDevicesPages(burrow, filter);
 
-  const classes: readonly [HouseDeviceClass, string][] = [
-    ['everyday', t('house.setup.classEveryday')],
-    ['door', t('house.setup.classDoor')],
-    ['owner', t('house.setup.classOwner')],
-  ];
-
   return (
     <View style={{ gap: 12 }}>
       {pages.isLoading ? (
@@ -948,37 +1069,19 @@ function MobileDeviceDrawer({
                 </View>
 
                 {filter === 'to_place' ? (
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                    {rooms.slice(0, 6).map((r) => (
-                      <Button
-                        key={r.id}
-                        label={r.name}
-                        variant={dev.roomId === r.id ? 'primary' : 'secondary'}
-                        disabled={busy}
-                        onPress={() => void onUpdate({ deviceId: dev.id, placement: 'room', roomId: r.id })}
-                      />
-                    ))}
-                    <Button
-                      label={t('house.settings.technicalPlacement')}
-                      variant={dev.placement === 'technical' ? 'primary' : 'secondary'}
-                      disabled={busy}
-                      onPress={() =>
-                        void onUpdate({ deviceId: dev.id, placement: 'technical', roomId: null })
-                      }
-                    />
-                  </View>
+                  <HousePlaceButtons
+                    rooms={rooms}
+                    roomId={dev.roomId}
+                    technicalNow={dev.placement === 'technical'}
+                    busy={busy}
+                    onPlace={(place) => void onUpdate({ deviceId: dev.id, ...place })}
+                  />
                 ) : filter === 'to_mark' ? (
-                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-                    {classes.map(([cls, label]) => (
-                      <Button
-                        key={cls}
-                        label={label}
-                        variant={dev.ownerSetClass && dev.deviceClass === cls ? 'primary' : 'secondary'}
-                        disabled={busy}
-                        onPress={() => void onUpdate({ deviceId: dev.id, deviceClass: cls })}
-                      />
-                    ))}
-                  </View>
+                  <HouseMarkButtons
+                    current={dev.ownerSetClass ? dev.deviceClass : null}
+                    busy={busy}
+                    onMark={(cls) => void onUpdate({ deviceId: dev.id, deviceClass: cls })}
+                  />
                 ) : (
                   <Button
                     label={t('house.settings.remove')}

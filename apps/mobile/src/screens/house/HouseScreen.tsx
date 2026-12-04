@@ -38,6 +38,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
+import { useIsOwner } from '../../data/role';
 import { showToast } from '../../data/toast';
 import { useAgentWords } from '../../data/useAgent';
 import { useI18n, useMobileT } from '../../i18n';
@@ -53,9 +54,10 @@ import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { deviceIconComponent, doorIconComponent, HouseSectionLabel, roomIconComponent } from './HouseIcons';
+import { HouseMovingNeedsWord } from './HouseMovingScreens';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
-import { HouseSettingsSheet } from './HouseSettingsSheet';
+import { type HouseSettingsPage, HouseSettingsSheet } from './HouseSettingsSheet';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
 import { HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
@@ -63,7 +65,7 @@ type OpenSheet =
   | { kind: 'room'; roomId: string; groupName?: string }
   | { kind: 'tech' }
   | { kind: 'pick' }
-  | { kind: 'settings' }
+  | { kind: 'settings'; page?: HouseSettingsPage }
   | null;
 
 interface DoorConfirmState {
@@ -110,6 +112,8 @@ export function HouseScreen() {
   const assistantName = useAgentWords().Name;
 
   const overviewQuery = useHouseOverview({ params: { burrow: slug } });
+  // Only the owner moves devices off Home Assistant, so only the owner is asked about it.
+  const owner = useIsOwner();
   const { data: bootstrap } = useBootstrap({ params: { burrow: slug } });
   const agent = bootstrap?.principals.find((p) => p.kind === 'agent');
   const focused = useIsFocused();
@@ -349,6 +353,15 @@ export function HouseScreen() {
             />
           </View>
         ) : null}
+
+        {/* What a move off Home Assistant waits for; the owner's only (the ops refuse anyone else). */}
+        <HouseMovingNeedsWord
+          burrow={owner ? slug : null}
+          onOpenMove={(moveId) => setSheet({ kind: 'settings', page: { kind: 'move', moveId } })}
+          onOpenAutomations={() =>
+            setSheet({ kind: 'settings', page: { kind: 'haAutomations', sourceId: null } })
+          }
+        />
 
         {/* For you (2-column grid matching #samphone-1) */}
         <View style={{ gap: 10 }}>
@@ -1048,6 +1061,7 @@ export function HouseScreen() {
       <HouseSettingsSheet
         burrow={slug}
         visible={sheet?.kind === 'settings'}
+        initialPage={sheet?.kind === 'settings' ? (sheet.page ?? null) : null}
         onClose={() => setSheet(null)}
         onRemoved={() => {
           setSheet(null);

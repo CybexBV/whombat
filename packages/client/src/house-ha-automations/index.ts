@@ -6,18 +6,19 @@
  * React hooks live in `@whombat/client/house-ha-automations/react`.
  */
 import type { QueryClient } from '@tanstack/query-core';
-import type {
-  HouseAllowlistRefusalCode,
-  HouseErrorCode,
-  HouseHaChange,
-  HouseHaHelperCurrent,
-  HouseHaPlainSummary,
-  HouseHaProposalStatus,
-  HouseHaReason,
-  HouseHaSummaryCondition,
-  HouseHaSummaryStep,
-  HouseHaSummaryTrigger,
-  HouseHaSwitchOffOutcome,
+import {
+  cronWords,
+  type HouseAllowlistRefusalCode,
+  type HouseErrorCode,
+  type HouseHaChange,
+  type HouseHaHelperCurrent,
+  type HouseHaPlainSummary,
+  type HouseHaProposalStatus,
+  type HouseHaReason,
+  type HouseHaSummaryCondition,
+  type HouseHaSummaryStep,
+  type HouseHaSummaryTrigger,
+  type HouseHaSwitchOffOutcome,
 } from '@whombat/core';
 import { interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
@@ -106,7 +107,7 @@ function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
     case 'schedule':
       return t.scheduleKind === 'interval' && t.everyMinutes
         ? s.every(t.everyMinutes)
-        : interpolate(s.cron, { expr: t.expr ?? '' });
+        : (cronWords(t.expr ?? '', lang) ?? s.cron);
     case 'event':
       return t.eventKind
         ? interpolate(s.eventKind, { target: t.targetName, event: t.eventKind })
@@ -397,4 +398,30 @@ export function houseHaAutomationsText(locale?: string | null) {
       };
     },
   };
+}
+
+/** The proposal's groups in the order the list shows them. */
+export const HOUSE_HA_GROUP_ORDER: readonly HouseHaProposalStatus[] = [
+  'can_move',
+  'can_move_with_changes',
+  'stays_in_ha',
+];
+
+/**
+ * What the owner can do right where a reason shows, when an automation stays only because of how a device is set up:
+ * mark an unmarked switch or cover (`mark`), or place an unplaced device or mark one that is only for the owner
+ * (`place_or_mark`). Null for every other reason, and for a reason that doesn't name its House device.
+ */
+export function houseHaFix(
+  reason: Pick<HouseHaReason, 'code' | 'allowlistCode' | 'deviceId' | 'targetName'>,
+): { deviceId: string; name: string; kind: 'mark' | 'place_or_mark' } | null {
+  if (reason.code !== 'allowlist_refused' || !reason.deviceId) return null;
+  const name = reason.targetName ?? '';
+  if (reason.allowlistCode === 'switch_unmarked' || reason.allowlistCode === 'cover_unmarked') {
+    return { deviceId: reason.deviceId, name, kind: 'mark' };
+  }
+  if (reason.allowlistCode === 'owner_only_capability') {
+    return { deviceId: reason.deviceId, name, kind: 'place_or_mark' };
+  }
+  return null;
 }

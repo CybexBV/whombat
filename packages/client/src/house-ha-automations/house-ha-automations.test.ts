@@ -2,7 +2,12 @@ import { HOUSE_ALLOWLIST_REFUSAL_CODES, HOUSE_HA_CHANGE_CODES, HOUSE_HA_REASON_C
 import { HOUSE_HA_AUTOMATIONS_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
-import { houseHaAutomationsAvailable, houseHaAutomationsRefusal, houseHaAutomationsText } from './index';
+import {
+  houseHaAutomationsAvailable,
+  houseHaAutomationsRefusal,
+  houseHaAutomationsText,
+  houseHaFix,
+} from './index';
 
 const SUMMARY = {
   triggers: [
@@ -189,5 +194,39 @@ describe('house Home Assistant automations in the apps', () => {
       expect(text.steps[7]).not.toBe(text.steps[0]);
       for (const line of text.steps) expect(line).not.toMatch(/\{\w+\}/);
     }
+  });
+
+  it('says when a schedule runs in words, never as its cron expression', () => {
+    const schedule = (expr: string) => ({
+      ...SUMMARY,
+      triggers: [{ kind: 'schedule' as const, scheduleKind: 'cron' as const, expr }],
+    });
+    const [weekdays] = houseHaAutomationsText('en').describeSummary(schedule('30 6 * * 1,2,3,4,5')).triggers;
+    expect(weekdays).toContain('weekday');
+    expect(weekdays).toContain('06:30');
+    const [nlDaily] = houseHaAutomationsText('nl').describeSummary(schedule('0 23 * * *')).triggers;
+    expect(nlDaily).toContain('23:00');
+    const [odd] = houseHaAutomationsText('en').describeSummary(schedule('*/10 6 * * *')).triggers;
+    const [nlOdd] = houseHaAutomationsText('nl').describeSummary(schedule('*/10 6 * * *')).triggers;
+    expect(odd).not.toContain('*/10');
+    expect(nlOdd).not.toContain('*/10');
+    expect(nlOdd).not.toBe(odd);
+  });
+});
+
+describe('placing what an automation needs', () => {
+  it('offers marking an unmarked switch, and placing or marking a device only the owner may use', () => {
+    const base = { code: 'allowlist_refused' as const, deviceId: 'hdv_pump', targetName: 'Pond pump' };
+    expect(houseHaFix({ ...base, allowlistCode: 'switch_unmarked' })).toEqual({
+      deviceId: 'hdv_pump',
+      name: 'Pond pump',
+      kind: 'mark',
+    });
+    expect(houseHaFix({ ...base, allowlistCode: 'cover_unmarked' })?.kind).toBe('mark');
+    expect(houseHaFix({ ...base, allowlistCode: 'owner_only_capability' })?.kind).toBe('place_or_mark');
+    // Never for a safety rule the owner can't change here, nor without the device.
+    expect(houseHaFix({ ...base, allowlistCode: 'door_not_allowed' })).toBeNull();
+    expect(houseHaFix({ code: 'allowlist_refused', allowlistCode: 'switch_unmarked' })).toBeNull();
+    expect(houseHaFix({ code: 'unmapped_device', deviceId: 'hdv_pump' })).toBeNull();
   });
 });

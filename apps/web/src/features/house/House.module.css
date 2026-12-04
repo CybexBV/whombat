@@ -1176,3 +1176,51 @@
 .nativeHealth[data-health="auth_revoked"]::before {
   background: var(--bad);
 }
+
+/* Moving devices off Home Assistant and bringing its automations over. */
+.moveSteps {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.moveNow {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.moveChips {
+  margin-top: 6px;
+}
+
+.moveLines {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.moveFilters {
+  margin-top: 12px;
+}
+
+.moveAsks {
+  display: grid;
+  gap: 8px;
+}
+
+.moveAsks .sh {
+  margin-bottom: 2px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+/* The Home Assistant source with Move to Whombat beside Connection: its buttons go under its name when it is narrow. */
+.moveSourceRow {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.moveSourceRow .ctlTx {
+  min-width: 180px;
+}

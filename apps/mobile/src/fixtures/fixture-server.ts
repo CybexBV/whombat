@@ -31,6 +31,10 @@
 import type { EventFrame, Realtime, RealtimeStatus, ResyncSignal } from '@whombat/client';
 import { createHouseFixtureWorld, type HouseFixtureKind } from '@whombat/client/house/fixtures';
 import {
+  createHouseMovingFixtureWorld,
+  type HouseMovingFixtureKind,
+} from '@whombat/client/house-moving/fixtures';
+import {
   createHouseNativeFixtureWorld,
   type HouseNativeFixtureKind,
 } from '@whombat/client/house-native/fixtures';
@@ -148,6 +152,8 @@ export interface FixtureServerOptions {
   house?: HouseFixtureKind;
   /** The house's own integrations (`seeded`, `starting` a fresh box, or `off`). */
   houseNative?: HouseNativeFixtureKind;
+  /** Moving devices off Home Assistant and its automations (`seeded` or `off`). */
+  houseMoving?: HouseMovingFixtureKind;
 }
 
 /** The prompts' world from `EXPO_PUBLIC_WHOMBAT_PROMPTS` (not_connected, unreachable, older). */
@@ -410,8 +416,16 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
     (envHouseNative === 'seeded' || envHouseNative === 'starting' || envHouseNative === 'off'
       ? envHouseNative
       : 'off');
+  const envHouseMoving = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE_MOVING;
+  const houseMovingKind: HouseMovingFixtureKind =
+    options.houseMoving ?? (envHouseMoving === 'seeded' || envHouseMoving === 'off' ? envHouseMoving : 'off');
   const houseBase = createHouseFixtureWorld({ kind: houseKind });
-  const houseWorld = createHouseNativeFixtureWorld({ kind: houseNativeKind }, (req) => houseBase.handle(req));
+  const houseNativeWorld = createHouseNativeFixtureWorld({ kind: houseNativeKind }, (req) =>
+    houseBase.handle(req),
+  );
+  const houseWorld = createHouseMovingFixtureWorld({ kind: houseMovingKind }, (req) =>
+    houseNativeWorld.handle(req),
+  );
   const work = createWorkFixtures({ now });
 
   const parity = createParityFixtures();

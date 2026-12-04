@@ -9,12 +9,24 @@ import {
   type HouseFixtureKind,
 } from '@whombat/client/house/fixtures';
 import {
+  createHouseMovingFixtureWorld,
+  HOUSE_MOVING_FIXTURE_KEY,
+  type HouseMovingFixtureKind,
+} from '@whombat/client/house-moving/fixtures';
+import {
   createHouseNativeFixtureWorld,
   HOUSE_NATIVE_FIXTURE_KEY,
   type HouseNativeFixtureKind,
 } from '@whombat/client/house-native/fixtures';
 
-export { HOUSE_FIXTURE_KEY, HOUSE_NATIVE_FIXTURE_KEY, type HouseFixtureKind, type HouseNativeFixtureKind };
+export {
+  HOUSE_FIXTURE_KEY,
+  HOUSE_MOVING_FIXTURE_KEY,
+  HOUSE_NATIVE_FIXTURE_KEY,
+  type HouseFixtureKind,
+  type HouseMovingFixtureKind,
+  type HouseNativeFixtureKind,
+};
 
 const KINDS: readonly HouseFixtureKind[] = ['off', 'seeded', 'down', 'setup'];
 
@@ -59,19 +71,46 @@ export function houseNativeFixtureKind(option?: HouseNativeFixtureKind): HouseNa
   return 'off';
 }
 
+const MOVING_KINDS: readonly HouseMovingFixtureKind[] = ['off', 'seeded'];
+
+function isMovingKind(value: unknown): value is HouseMovingFixtureKind {
+  return typeof value === 'string' && (MOVING_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * Moving devices off Home Assistant and bringing its automations over (`@whombat/client/house-moving/fixtures`):
+ * explicit option, then `VITE_FIXTURE_HOUSE_MOVING`, then `localStorage['whombat:fixture-house-moving']`, else `'off'`.
+ */
+export function houseMovingFixtureKind(option?: HouseMovingFixtureKind): HouseMovingFixtureKind {
+  if (isMovingKind(option)) return option;
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_FIXTURE_HOUSE_MOVING;
+  if (isMovingKind(env)) return env;
+  try {
+    const stored = globalThis.localStorage?.getItem(HOUSE_MOVING_FIXTURE_KEY);
+    if (isMovingKind(stored)) return stored;
+  } catch {
+    // Ignore restricted storage environments.
+  }
+  return 'off';
+}
+
 export function createHouseFixtures(
   options: {
     kind?: HouseFixtureKind | undefined;
     native?: HouseNativeFixtureKind | undefined;
     nativeWaitMs?: number | undefined;
+    moving?: HouseMovingFixtureKind | undefined;
   } = {},
 ) {
   const house = createHouseFixtureWorld({ kind: houseFixtureKind(options.kind) });
-  return createHouseNativeFixtureWorld(
+  const native = createHouseNativeFixtureWorld(
     {
       kind: houseNativeFixtureKind(options.native),
       ...(options.nativeWaitMs !== undefined ? { waitMs: options.nativeWaitMs } : {}),
     },
     (req) => house.handle(req),
+  );
+  return createHouseMovingFixtureWorld({ kind: houseMovingFixtureKind(options.moving) }, (req) =>
+    native.handle(req),
   );
 }
