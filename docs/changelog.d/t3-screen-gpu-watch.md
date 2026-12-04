@@ -1,0 +1,1 @@
+- When Whombat's graphics chip hangs or Chromium stops using it, the screen restarts by itself and, if it happens again, draws without the chip.
