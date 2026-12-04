@@ -96,6 +96,31 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t('fin.look.vat_gross_in_returns');
     case 'vat_credit_note_scheme':
       return t(`fin.look.vat_credit_note_scheme.${reason.why}`);
+    case 'kor_threshold_crossed': {
+      const values = {
+        year: reason.effectiveFrom.slice(0, 4),
+        limit: formatCents(reason.limit, 'EUR', fmt),
+        before: formatCents(reason.turnoverBefore, 'EUR', fmt),
+        sale: formatCents(reason.saleAmount, 'EUR', fmt),
+        date: fmt?.day ? fmt.day(reason.effectiveFrom) : reason.effectiveFrom,
+        entry: reason.crossingEntryNumber ?? '',
+      };
+      const how = reason.taxed ? 'taxed' : 'untaxed';
+      if (reason.crossing === 'after') return t(`fin.look.kor_threshold_crossed.after_${how}`, values);
+      if (reason.crossing === 'later') {
+        return t(
+          reason.crossingEntryNumber
+            ? 'fin.look.kor_threshold_crossed.later'
+            : 'fin.look.kor_threshold_crossed.laterDraft',
+          values,
+        );
+      }
+      return t(`fin.look.kor_threshold_crossed.${how}`, values);
+    }
+    case 'kor_ended_no_vat':
+      return t('fin.look.kor_ended_no_vat', {
+        date: fmt?.day ? fmt.day(reason.endedOn) : reason.endedOn,
+      });
     case 'vat_credit_note_booking':
       return t(`fin.look.vat_credit_note_booking.${reason.why}`);
     case 'vat_before_returns':

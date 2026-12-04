@@ -6,10 +6,12 @@
 import { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
+import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
 import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
+import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
 
@@ -110,6 +112,18 @@ export const EN_FINANCE = {
   'fin.err.too_large': 'That file is too large.',
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',
+  'fin.err.arrival':
+    'Say when this invoice reached you first, on its page: its VAT goes in the return of that day.',
+  'fin.err.arrival_day':
+    'This invoice goes in the VAT return of the day it reached you, and its booking has another day. Say when it arrived on its page, or change the booking’s date yourself.',
+  'fin.err.vat_settlement_codes':
+    'Every line of a VAT settlement stays on “No VAT”, so no VAT return counts it again. Put that back, or reject the settlement.',
+  'fin.err.vat_settlement_amounts':
+    'A VAT settlement books each part on its own account by what the filed return needs: the VAT accounts, the VAT settlement account, the rounding and any difference, and nothing else. Put those back, or reject the settlement.',
+  'fin.err.vat_settlement_day':
+    'A VAT settlement is dated in its VAT period or after it, in a month that is still open. Pick another day.',
+  'fin.err.vat_settled_elsewhere':
+    'A settlement in your books already covers some of these days for another period. Reverse it first, or reject this settlement.',
   'fin.err.not_ready':
     'This can’t be ready yet: it needs a business and a supplier or customer, its open questions answered, and it can’t be a duplicate.',
   'fin.err.duplicate_number':
@@ -258,7 +272,7 @@ export const EN_FINANCE = {
   'fin.dos.why.seller_registration_id': 'Why: the KVK number it’s from, {value}, is {business}’s.',
   'fin.dos.why.seller_legal_name_and_address': 'Why: the name and address it’s from are {business}’s.',
   'fin.dos.why.buyer_address': 'Why: it’s sent to {business}’s address.',
-  'fin.dos.why.buyer_legal_name': 'Why: it’s billed to {business}’s full legal name.',
+  'fin.dos.why.buyer_legal_name': 'Why: it’s billed to {business}’s name.',
   'fin.dos.why.mail_source': 'Why: it came in through a mailbox that reads only for {business}.',
   'fin.dos.why.person': 'Why: you chose {business}.',
   'fin.dos.why.assistant': 'Why: {assistant} chose {business}.',
@@ -1058,6 +1072,7 @@ export const EN_FINANCE = {
   'fin.todo.paymentWaits': 'its payment on {day} waits for this',
   'fin.todo.cantBook': 'Can’t be booked yet: {problem}',
   'fin.todo.checkFails': 'A check doesn’t pass. Open it to see which.',
+  'fin.todo.arrival': 'Say when it arrived: its VAT goes in that day’s return.',
   'fin.todo.unread': 'Whombat couldn’t read it. Open it to fill it in.',
   'fin.todo.differs': '{period} differs from your accountant’s',
   'fin.todo.diffLine': '{what}: {difference}',
@@ -1226,7 +1241,7 @@ export const EN_FINANCE = {
   'fin.fig.vatNoReturns':
     'You told Whombat this business doesn’t file VAT returns, so its result can still change, and a return from before KOR or the exemption can still be due: see the note in Reports.',
   'fin.fig.vatKorLimit':
-    'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
+    'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Check the VAT report’s threshold counter and confirm ending KOR from the crossing sale.',
   'fin.fig.vatUnity': 'The fiscal unity files VAT for this business.',
   'fin.fig.vatCashNote': 'Counted by invoice date',
   'fin.fig.toPayNoDue': 'To pay so far',
@@ -1278,6 +1293,7 @@ export const EN_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
   ...EN_FINANCE_ANSWERS,
+  ...EN_FINANCE_ICP_KOR,
   ...EN_FINANCE_PACKAGE,
   ...EN_FINANCE_DEADLINES,
   ...EN_FINANCE_YEAR_END,
@@ -1286,4 +1302,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_LINK,
   ...EN_FINANCE_PAIRS,
   ...EN_FINANCE_AI_READING,
+  ...EN_FINANCE_VAT_FILING,
 } as const;

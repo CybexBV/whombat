@@ -21,9 +21,10 @@ import {
   type ProposalProblem,
   type RoutingRule,
   type VatFiling,
+  type VatPeriod,
   type VatSchemePeriod,
 } from '@whombat/core';
-import { isCostAnswer, vatFilingFromSchemes } from '@whombat/core/finance';
+import { isCostAnswer, korReasonBlocksBook, vatFilingFromSchemes } from '@whombat/core/finance';
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_AI_READING_MINOR,
@@ -34,11 +35,13 @@ import {
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_NAME_MATCH_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
@@ -124,6 +127,12 @@ export const readsFinanceCostAnswers = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads opt-in per-business AI reading fields and `'ai'` field evidence. */
 export const readsFinanceAiReading = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_AI_READING_MINOR;
+/** Whether a session at `minor` reads a VAT return marked filed, *Set aside*, a payment reference's reading and the VAT accountant items. */
+export const readsFinanceVatFiled = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_VAT_FILED_MINOR;
+/** Whether a session at `minor` reads ICP listing, EU-KOR / distance-sales settings, Overview threshold notes and `kor_threshold_crossed`. */
+export const readsFinanceIcp = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ICP_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -170,6 +179,17 @@ const STANDARD_DAY_VAT_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set(
 
 const VAT_SCHEME_READY_NOTES: ReadonlySet<DraftReadyNote['code']> = new Set(['incidental_vat_return']);
 
+/**
+ * The KOR day's own sale notes a KOR crossing takes the place of: from the crossing sale on KOR ends, so “under KOR,
+ * don't charge VAT” no longer holds. A sale before a later crossing (`later`) is still under KOR and keeps them.
+ */
+function withoutNotesTheCrossingReplaces(reasons: readonly DraftLookReason[]): DraftLookReason[] {
+  const crossing = reasons.some((r) => r.code === 'kor_threshold_crossed' && r.crossing !== 'later');
+  return crossing
+    ? reasons.filter((r) => r.code !== 'vat_sale_in_no_returns' && r.code !== 'vat_no_returns')
+    : [...reasons];
+}
+
 /** Filters `DraftLookReason` items down to what a caller's session minor knows. */
 export function filterLookReasonsForMinor(
   reasons: readonly DraftLookReason[],
@@ -181,6 +201,7 @@ export function filterLookReasonsForMinor(
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
   const knowsEcb = readsEcbRates(protocolMinor);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
+  const knowsIcp = readsFinanceIcp(protocolMinor);
   const knowsReceipts = readsFinanceReceipts(protocolMinor);
   const knowsPairs = readsFinanceRematch(protocolMinor);
   if (
@@ -190,10 +211,11 @@ export function filterLookReasonsForMinor(
     knowsAnswers &&
     knowsEcb &&
     knowsVatScheme &&
+    knowsIcp &&
     knowsReceipts &&
     knowsPairs
   )
-    return [...reasons];
+    return withoutNotesTheCrossingReplaces(reasons);
   const out: DraftLookReason[] = [];
   let hasVatNoReturns = false;
   let hasDraftOutdated = false;
@@ -214,6 +236,18 @@ export function filterLookReasonsForMinor(
     if (!knowsNumberless && r.code === 'pending_twin') continue;
     if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
+    // Older apps know no words for the KOR's end. A sale held for VAT (untaxed from the crossing on, or after KOR
+    // ended) shows as `draft_outdated`, a reason every app knows and refuses to book. Any other crossing reason is left
+    // out: the KOR day's own note stays beside it, `vat_sale_in_no_returns` only when the draft charges Dutch VAT.
+    if (
+      !knowsIcp &&
+      (r.code === 'kor_ended_no_vat' || (r.code === 'kor_threshold_crossed' && korReasonBlocksBook(r)))
+    ) {
+      if (!hasDraftOutdated) out.push({ code: 'draft_outdated' });
+      hasDraftOutdated = true;
+      continue;
+    }
+    if (!knowsIcp && r.code === 'kor_threshold_crossed') continue;
     if (!knowsEcb && r.code === 'invoice_not_booked') continue;
     if (!knowsPairs && r.code === 'same_purchase') continue;
     if (!knowsVatScheme && VAT_SCHEME_LOOK_REASONS.has(r.code)) {
@@ -308,6 +342,17 @@ export function toFinanceAdministration(
     ...(readsFinanceAiReading(protocolMinor)
       ? { aiReading: row.aiReading ?? DEFAULT_FINANCE_AI_READING }
       : {}),
+    ...(readsFinanceIcp(protocolMinor)
+      ? {
+          icpPeriod: (row.icpPeriod as VatPeriod | null) ?? null,
+          icpYearlyPermit: row.icpYearlyPermit ?? false,
+          icpYearlyPermitDue: row.icpYearlyPermitDue ?? null,
+          euKor: row.euKor ?? false,
+          euKorCountries: row.euKorCountries ?? [],
+          distanceSalesForeignVat: row.distanceSalesForeignVat ?? false,
+          distanceSalesOptedForeign: row.distanceSalesOptedForeign ?? false,
+        }
+      : {}),
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -322,6 +367,7 @@ export function toFinanceAccount(row: AccountRow): FinanceAccount {
     name: row.name,
     type: row.type,
     rgsCode: row.rgsCode,
+    revenueKind: row.revenueKind,
     defaultVatCode: row.defaultVatCode,
     role: row.role as AccountRole | null,
     activeFrom: row.activeFrom,

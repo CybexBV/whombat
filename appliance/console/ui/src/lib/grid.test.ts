@@ -18,6 +18,7 @@ import {
   DESK_FLOW_STATES,
   DESK_FLOW_THREAD_ID_RE,
   DESK_FLOW_THREADS_MAX,
+  DESK_FLOW_TO,
   DESK_GRID_MAX,
   DESK_OUTPUT_KEY_RE,
   DESK_OUTPUTS_MAX,
@@ -939,6 +940,7 @@ describe('the copies of the contract', () => {
     expect([...DESK_FLOW_ELDERS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_ELDERS'));
     expect([...DESK_FLOW_POSES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_POSES'));
     expect([...DESK_FLOW_SOURCES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_SOURCES'));
+    expect([...DESK_FLOW_TO]).toEqual(constList(deskScreensSource, 'DESK_FLOW_TO'));
     expect(DESK_FLOW_THREADS_MAX).toBe(constant(deskScreensSource, 'DESK_FLOW_THREADS_MAX'));
     expect(DESK_FLOW_MINUTES).toBe(constant(deskScreensSource, 'DESK_FLOW_MINUTES'));
     expect(deskScreensSource).toContain(`id: z.string().regex(${String(DESK_FLOW_THREAD_ID_RE)})`);

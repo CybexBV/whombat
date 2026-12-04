@@ -3,7 +3,8 @@
  * one bar of what waits in To do (by the effort it asks, with Start), then a card per business with its figures from
  * its own books (in the bank, the result this year, the VAT of this period, owed both ways; each opening the page
  * behind it), then where documents come in from, and last the quiet line that these books sit next to the
- * accountant's. An older box (session minor below 32) has no figures: each business's card lists what waits in it.
+ * accountant's. Under the tiles, on a newer box, what to keep aside for tax (`SetAside`). An older box (session minor
+ * below 32) has no figures: each business's card lists what waits in it.
  */
 import { Link } from '@tanstack/react-router';
 import { financeSettingsHref } from '@whombat/client/finance';
@@ -15,6 +16,7 @@ import type {
   FinanceBusinessFigures,
   FinanceStatus,
   FinanceTodoCounts,
+  OverviewThresholdNote,
 } from '@whombat/core';
 import {
   isNoVatReturns,
@@ -22,6 +24,7 @@ import {
   isWeekendDate,
   periodRange,
   rangeIncludesKor,
+  vatPeriodOf,
   vatSchemeOn,
   vatSchemeRefDay,
 } from '@whombat/core/finance';
@@ -36,6 +39,7 @@ import stripCss from './BusinessStrip.module.css';
 import { deadlinePeriodLabel, type FinanceFormat } from './format';
 import { waitingRows } from './model';
 import { businessesWords, Chevron, Dot, fin, readingWords, TabLink, today } from './parts';
+import { SetAside } from './SetAside';
 import { type FinanceSearch, STAGING } from './search';
 
 export function Overview({
@@ -73,6 +77,7 @@ export function Overview({
           figures ? (
             <FiguresCard
               key={s.id}
+              burrow={burrow}
               summary={s}
               admin={byId.get(s.id)}
               figures={figuresOf.get(s.id)}
@@ -183,11 +188,13 @@ function whole(cents: number, currency: string, fmt: FinanceFormat): string {
 
 /** A business's figures: four tiles, each opening the page behind it, and its closed month and who files. */
 function FiguresCard({
+  burrow,
   summary,
   admin,
   figures,
   fmt,
 }: {
+  burrow: string;
   summary: FinanceAdministrationSummary;
   admin: FinanceAdministration | undefined;
   figures: FinanceBusinessFigures | undefined;
@@ -347,6 +354,15 @@ function FiguresCard({
       ) : (
         <div className={fin.tiles} aria-busy="true" />
       )}
+      {figures?.setAside && admin ? (
+        <SetAside
+          burrow={burrow}
+          admin={admin}
+          aside={figures.setAside}
+          currency={figures.currency}
+          fmt={fmt}
+        />
+      ) : null}
       {figures && !figures.vat && admin && isNoVatReturns(admin.vatFiling) ? (
         <div className={fin.foot} data-overview-vat-note={admin.vatFiling}>
           <p className={stripCss.hint}>
@@ -357,6 +373,22 @@ function FiguresCard({
       ) : figures?.vat && (figures.vat.scheme === 'kor' || (!!figures.vat.scheme && korInPeriod)) ? (
         <div className={fin.foot} data-overview-vat-note="kor">
           <p className={stripCss.hint}>{t('fin.fig.vatKorLimit')}</p>
+        </div>
+      ) : null}
+      {figures?.thresholds && figures.thresholds.length > 0 ? (
+        <div className={fin.foot} data-overview-thresholds={figures.thresholds.length}>
+          <div className={fin.tx}>
+            {figures.thresholds.map((note) => (
+              <ThresholdNoteLine
+                key={`${note.kind}-${note.year ?? note.quarter ?? ''}`}
+                adminId={summary.id}
+                vatPeriod={figures.vat?.period ?? vatPeriodOf(today(), 'quarter')}
+                currency={figures.currency}
+                note={note}
+                fmt={fmt}
+              />
+            ))}
+          </div>
         </div>
       ) : null}
       {deadlinesOn && figures && figures.nextDeadline !== undefined ? (
@@ -590,6 +622,63 @@ function ComingIn({
         </div>
       </div>
     </section>
+  );
+}
+
+function ThresholdNoteLine({
+  adminId,
+  vatPeriod,
+  currency,
+  note,
+  fmt,
+}: {
+  adminId: string;
+  /** Today's VAT period: the limits are read for the year it is in. */
+  vatPeriod: string;
+  currency: string;
+  note: OverviewThresholdNote;
+  fmt: FinanceFormat;
+}) {
+  const { t } = fmt;
+  const amount = fmt.money(note.amount, currency);
+  const limit = fmt.money(note.limit, currency);
+  const quarter = note.exceededQuarter ?? note.quarter;
+  // A yearly limit's note set off by last year, not this year's turnover, says so.
+  const byLastYear = note.kind !== 'icp_goods' && note.previousYearExceeded && note.amount <= note.limit;
+  const text = byLastYear
+    ? t(`fin.ov.thr.${note.kind}.prevExceeded` as never, { limit, year: note.year ?? '' })
+    : note.kind === 'icp_goods' && note.exceededQuarter
+      ? t('fin.ov.thr.icp_goods.earlier', { limit, quarter: fmt.period(note.exceededQuarter) })
+      : t(`fin.ov.thr.${note.kind}.${note.status}` as never, {
+          amount,
+          limit,
+          year: note.year ?? '',
+          quarter: quarter ? fmt.period(quarter) : '',
+        });
+  const toIcp = note.kind === 'icp_goods';
+  return (
+    <p
+      className={cx(stripCss.hint, fin.stateLine)}
+      data-overview-threshold={note.kind}
+      data-threshold-status={note.status}
+    >
+      <Dot tone="warn" />
+      <span>
+        {text}{' '}
+        <TabLink
+          tab="reports"
+          search={{
+            admin: adminId,
+            report: toIcp ? 'icp' : 'vat',
+            // Today's period: the ICP quarter the note is about, else the VAT period that holds today.
+            period: toIcp && note.quarter ? note.quarter : vatPeriod,
+          }}
+          className={fin.linkish}
+        >
+          {t(toIcp ? 'fin.ov.thr.openIcp' : 'fin.ov.thr.openVat')}
+        </TabLink>
+      </span>
+    </p>
   );
 }
 

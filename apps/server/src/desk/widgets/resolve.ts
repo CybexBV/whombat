@@ -555,7 +555,8 @@ export function trimView(
 
 /**
  * A screen view's machine fields: what kind it is, its shape and the server it names stay as they are; so do the
- * Software page's makers, elders and poses, and the names of the work (models, branches, versions, projects).
+ * Software page's makers, elders and poses, where the makers' output goes (`to`: programs by their names), and the
+ * names of the work (models, branches, versions, projects).
  */
 const DESK_VIEW_KEEP = keepFields(
   'shape',
@@ -577,6 +578,7 @@ const DESK_VIEW_KEEP = keepFields(
   'models',
   'project',
   'queue',
+  'to',
 );
 
 /** A picture as `viewPictures` keeps it: what it belongs to and its signed ref. */

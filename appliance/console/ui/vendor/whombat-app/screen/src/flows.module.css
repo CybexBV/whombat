@@ -1,7 +1,8 @@
 /*
  * The Software page (Whombat software-page.md), in its stage's own pixels: the mockup's sizes, colours only through the
  * tokens (the makers' `--maker-*`, the council room's `--room-*`, `--wood*`, `--plaque*`). No shadows: the box draws in
- * software. Only the live links' dashes and a thinking elder's dots move.
+ * software. Only the live streams' dots, a thinking elder's dots and a live station's light move. `--flow` is the
+ * colour of the maker whose tokens a card or stream carries.
  */
 
 .page {
@@ -73,6 +74,10 @@
   color: var(--warn-text);
 }
 
+.label em.liveText {
+  color: var(--ok);
+}
+
 .okText {
   color: var(--ok);
 }
@@ -95,6 +100,15 @@
   width: 212px;
   height: 140px;
   padding: 14px 16px;
+}
+
+/* At a glance: a maker whose tokens flow now is edged in its colour; one with nothing going is dimmed. */
+.model[data-live] {
+  border-color: color-mix(in srgb, var(--flow) 60%, var(--line));
+}
+
+.model[data-idle] {
+  opacity: 0.5;
 }
 
 .modelHead {
@@ -237,6 +251,12 @@
   background: var(--brand);
 }
 
+/* A thread its maker's tokens flow into now: edged and tinted in the maker's colour. */
+.row[data-fed] {
+  border-color: color-mix(in srgb, var(--flow) 50%, var(--line));
+  background: color-mix(in srgb, var(--flow) 7%, var(--sf));
+}
+
 .row[data-state="waiting"] {
   border-color: color-mix(in srgb, var(--warn) 40%, transparent);
 }
@@ -321,6 +341,63 @@
   color: var(--mut);
   font-weight: 500;
   font-style: italic;
+}
+
+/* Elsewhere: where the makers' tokens go besides the threads and the council */
+.elsewhere {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 22px;
+  overflow: hidden;
+  color: var(--ink2);
+  font: 400 12px var(--font-mono);
+  white-space: nowrap;
+}
+
+.elsewhereName {
+  flex: none;
+  color: var(--mut);
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sink {
+  display: inline-flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 20px;
+  padding: 0 8px 0 6px;
+  border-left: 3px solid var(--flow);
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--flow) 9%, transparent);
+}
+
+.sinkName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink);
+  text-overflow: ellipsis;
+}
+
+.sink b {
+  flex: none;
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.sinkUnit {
+  flex: none;
+  color: var(--mut);
+  font-size: 10px;
+}
+
+.sinkMore {
+  flex: none;
+  color: var(--mut);
 }
 
 .foot {
@@ -532,9 +609,36 @@
 }
 
 .stationName {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   font-size: 16px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+/* At a glance: a station where something runs is edged in green with a blinking light; a quiet one is dimmed. */
+.station[data-state="live"] {
+  border-color: color-mix(in srgb, var(--ok) 55%, var(--line));
+}
+
+.station[data-state="idle"],
+.apps:not([data-state="idle"]) .app[data-state="idle"] {
+  opacity: 0.5;
+}
+
+.light {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+  animation: station-light 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes station-light {
+  to {
+    opacity: 0.25;
+  }
 }
 
 .stationRight {
@@ -858,12 +962,28 @@
   stroke-width: 2;
 }
 
+.stop[data-state="live"] {
+  fill: var(--ok);
+  stroke: var(--ok);
+}
+
+.stop[data-state="idle"] {
+  stroke: var(--line2);
+}
+
+.glow,
 .casing,
 .line,
 .dash {
   fill: none;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+/* A soft band in the maker's colour under each stream: where the tokens run reads from across the room. */
+.glow {
+  stroke: var(--flow);
+  stroke-opacity: 0.14;
 }
 
 /* In the page's colour under each line, only between the cards: where a line crosses a lane, it bridges it. */
@@ -873,12 +993,22 @@
 }
 
 .line {
+  stroke: color-mix(in srgb, var(--flow) 45%, var(--bg));
   stroke-width: 2;
 }
 
+/* The tokens: round dots on the stream, moving towards where they go. */
 .dash {
+  stroke: var(--flow);
   stroke-width: 2.4;
   animation: flow-dash var(--dur, 0.4s) linear infinite;
+}
+
+/* Where a stream leaves its maker and where it arrives. */
+.port {
+  fill: var(--flow);
+  stroke: var(--bg);
+  stroke-width: 1.5;
 }
 
 @keyframes flow-dash {
@@ -897,10 +1027,15 @@
   .thought [data-dot] {
     animation-timing-function: steps(4, end);
   }
+
+  .light {
+    animation-timing-function: steps(2, end);
+  }
 }
 
 /* Settings' previews stand still. */
 .still .dash,
-.still .thought [data-dot] {
+.still .thought [data-dot],
+.still .light {
   animation: none;
 }

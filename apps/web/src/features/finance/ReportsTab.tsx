@@ -15,8 +15,10 @@ import {
   useFinanceCsv,
   useFinanceDeadlines,
   useFinanceDocument,
+  useFinanceIcpReport,
   useFinancePeriodPackage,
   useFinanceTrialBalance,
+  useFinanceVatFiling,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
@@ -27,13 +29,22 @@ import type {
   VatRubric,
 } from '@whombat/core';
 import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contracts';
-import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whombat/core/finance';
+import {
+  fiscalYearOf,
+  fiscalYearRange,
+  periodRange,
+  previousQuartersOf,
+  quarterOfDay,
+  rubricColumns,
+} from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
 import {
   FINANCE_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
@@ -47,6 +58,7 @@ import { AccountantReport } from './AccountantReport';
 import ans from './BankAnswerModal.module.css';
 import pg from './FinancePages.module.css';
 import { exactTotal, type FinanceFormat, useFinanceFormat } from './format';
+import { IcpReport } from './IcpReport';
 import { JournalTab } from './JournalTab';
 import { Ledger } from './Ledger';
 import {
@@ -55,8 +67,10 @@ import {
   daysLate,
   fiscalYearsSince,
   lastFinishedPeriod,
+  latestFinishedFiling,
   periodsSince,
   vatReportPeriods,
+  withPeriods,
 } from './model';
 import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
@@ -118,9 +132,12 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const plCsv = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const packageOn = protocolAtLeast(protocol, FINANCE_PERIOD_PACKAGE_MINOR);
-  const reports = answersOn ? FINANCE_REPORTS : FINANCE_REPORTS.filter((r) => r !== 'accountant');
+  const icpOn = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
+  const reports = FINANCE_REPORTS.filter((r) => (r !== 'accountant' || answersOn) && (r !== 'icp' || icpOn));
   const report: FinanceReport =
-    search.report && (answersOn || search.report !== 'accountant') ? search.report : 'profit_loss';
+    search.report && (answersOn || search.report !== 'accountant') && (icpOn || search.report !== 'icp')
+      ? search.report
+      : 'profit_loss';
   const csv = useFinanceCsv(burrow);
   const downloadPackage = useFinancePeriodPackage(burrow);
   const [menu, setMenu] = useState(false);
@@ -139,15 +156,66 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const returns = useFinanceDeadlines(
     returnsOn && admin ? { params: { burrow }, query: { administrationId: admin.id } } : null,
   );
-  if (!admin) return <div className={fin.body} />;
-  const dated = returns.data?.businesses.find((b) => b.administrationId === admin.id);
+  // Without a choice, the Opgaaf ICP opens on the newest filing that is over as the box schedules it (€50,000 of goods
+  // in a quarter makes a quarterly filer file per month): this quarter's filings, else the quarter before's.
+  const icpDay = today();
+  const icpAsk = report === 'icp' && admin && !search.period ? admin : null;
+  const icpQuarter = quarterOfDay(icpDay);
+  const icpNow = useFinanceIcpReport(
+    icpAsk ? { params: { burrow }, query: { administrationId: icpAsk.id, period: icpQuarter } } : null,
+  );
+  const nowFiled =
+    icpAsk && icpNow.data
+      ? latestFinishedFiling(icpNow.data.cadence.filings, icpDay, icpAsk.startDate)
+      : null;
+  const askBefore = icpAsk && icpNow.data && nowFiled === null ? icpAsk : null;
+  const icpBefore = useFinanceIcpReport(
+    askBefore
+      ? {
+          params: { burrow },
+          query: { administrationId: askBefore.id, period: previousQuartersOf(icpQuarter, 1)[0] as string },
+        }
+      : null,
+  );
+  const icpScheduled =
+    nowFiled ??
+    (askBefore && icpBefore.data
+      ? latestFinishedFiling(icpBefore.data.cadence.filings, icpDay, askBefore.startDate)
+      : null);
+  const waitingForIcp =
+    !!icpAsk && ((!icpNow.data && !icpNow.error) || (!!askBefore && !icpBefore.data && !icpBefore.error));
+  const dated = admin ? returns.data?.businesses.find((b) => b.administrationId === admin.id) : undefined;
   // The box's day for the VAT report: a device still on the day before never opens on a return the box has closed.
   const day = report === 'vat' && returns.data ? returns.data.today : today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
-  const periods =
-    report === 'vat'
+  const periods = !admin
+    ? []
+    : report === 'vat'
       ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, day, admin.startDate)
       : periodsSince(admin.vatPeriod, day, admin.startDate);
+  // The VAT return's picker also offers what the box names (minor 72): the periods filed, and those the cadence of their
+  // day gave, so a quarter filed before a switch to months stays in reach. Read with the VAT return panel's own view.
+  const vatPeriod = report === 'vat' ? (search.period ?? lastFinishedPeriod(periods, day) ?? null) : null;
+  const named = useFinanceVatFiling(
+    admin && vatPeriod && protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR)
+      ? { params: { burrow }, query: { administrationId: admin.id, period: vatPeriod } }
+      : null,
+  ).data?.periods;
+  if (!admin) return <div className={fin.body} />;
+  const vatChoices = report === 'vat' ? withPeriods(periods, named) : periods;
+  const icpCadence = admin.icpPeriod ?? 'quarter';
+  // The Opgaaf ICP opens on the last period of its own cadence that is over; quarters and months stay choosable.
+  const icpOwn = periodsSince(icpCadence, day, admin.startDate);
+  const icpPeriods =
+    report === 'icp'
+      ? [
+          ...new Set([
+            ...icpOwn,
+            ...periodsSince('quarter', day, admin.startDate),
+            ...periodsSince('month', day, admin.startDate),
+          ]),
+        ]
+      : periods;
   const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
   const quarters = admin.vatPeriod === 'year' ? periodsSince('quarter', day, admin.startDate) : [];
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
@@ -156,12 +224,19 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   // another report or business counts only when it is one of them, else the report opens on its own.
   const waitingForReturns = returnsOn && !returns.data && !returns.error;
   const carried =
-    search.period && report !== 'open' && !(report === 'vat' && dated && !periods.includes(search.period))
+    search.period && report !== 'open' && !(report === 'vat' && dated && !vatChoices.includes(search.period))
       ? search.period
       : undefined;
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
   // that is over, as the accountant last filed it.
-  const period = carried ?? (report === 'profit_loss' ? year : (lastFinishedPeriod(periods, day) ?? year));
+  const activePeriods = report === 'icp' ? icpPeriods : vatChoices;
+  const period =
+    carried ??
+    (report === 'profit_loss'
+      ? year
+      : report === 'icp'
+        ? (icpScheduled ?? lastFinishedPeriod(icpOwn, day) ?? year)
+        : (lastFinishedPeriod(periods, day) ?? year));
   const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
   // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {
@@ -171,12 +246,12 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   };
   // A year VAT period and a fiscal year can be the same key: each is offered once. Annual filers also get quarters
   // on day-range tabs so every filing cadence can open and package any quarter or year.
-  const choices = (byDays ? [...new Set([...periods, ...quarters, ...years])] : periods).map((p) => ({
+  const choices = (byDays ? [...new Set([...periods, ...quarters, ...years])] : activePeriods).map((p) => ({
     value: p,
     label: periodLabel(p),
   }));
   const csvName = CSV_NAMES[report];
-  const canCsv = !!csvName && (report !== 'profit_loss' || plCsv) && !waitingForReturns;
+  const canCsv = !!csvName && (report !== 'profit_loss' || plCsv) && !waitingForReturns && !waitingForIcp;
   const pkgPeriod = packagePeriodFor(period, report, day, admin);
   // The package names the days it covers, the year beside the first one when they're in different years.
   const packageDays = (p: PackagePeriodKey) => {
@@ -203,7 +278,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
         administrationId: admin.id,
         report: csvName,
         ...(byDays ? { from: range.from, to: range.to } : {}),
-        ...(report === 'vat' || report === 'compare' ? { period } : {}),
+        ...(report === 'vat' || report === 'compare' || report === 'icp' ? { period } : {}),
       });
       saveBlob(
         new Blob([text], { type: 'text/csv;charset=utf-8' }),
@@ -382,6 +457,10 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
         waitingForReturns ? null : (
           <VatReturn key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
         )
+      ) : report === 'icp' ? (
+        waitingForIcp ? null : (
+          <IcpReport key={`${admin.id}|${period}`} burrow={burrow} admin={admin} period={period} fmt={fmt} />
+        )
       ) : report === 'bookings' ? (
         <JournalTab
           burrow={burrow}
@@ -410,6 +489,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
 const CSV_NAMES: Record<FinanceReport, z.infer<typeof CsvReports> | null> = {
   profit_loss: 'profit_loss',
   vat: 'vat',
+  icp: 'icp',
   open: 'open_items',
   trial: 'trial_balance',
   bookings: null,

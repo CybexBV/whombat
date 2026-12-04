@@ -2,10 +2,16 @@
  * `finance.overview` (docs/architecture/finance.md, The overview): how each business is doing, from its own books, on
  * the box's day in the owner's time zone. Per business, in the administrations list's order: the money in the bank (each
  * bank account's latest statement, as the Bank tab shows it, or the books' balance of its account while no statement is
- * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today
- * and what is owed both ways. Reads only.
+ * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today,
+ * what is owed both ways and what to set aside for the tax office. Reads only.
  */
-import type { FinanceBusinessFigures, FinanceOwed, VatFiling, VatSchemePeriod } from '@whombat/core';
+import type {
+  FinanceBusinessFigures,
+  FinanceOwed,
+  OverviewThresholdNote,
+  VatFiling,
+  VatSchemePeriod,
+} from '@whombat/core';
 import {
   dateOf,
   isCalendarDate,
@@ -34,14 +40,18 @@ import {
 } from './deadlines';
 import { inSnapshot } from './ledger/snapshot';
 import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balances';
+import { overviewThresholdsForAdmins } from './reports/thresholds';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
+import { setAsideOf } from './vat-filing/set-aside';
 import { loadVatSchemes } from './vat-schemes';
 import {
   type AdministrationRow,
   readsFinanceAnswers,
   readsFinanceDeadlines,
   readsFinanceForms,
+  readsFinanceIcp,
+  readsFinanceVatFiled,
   readsFinanceVatScheme,
 } from './views';
 
@@ -118,6 +128,7 @@ async function figuresOf(
   today: string,
   open: readonly OpenItemRow[],
   schemes: readonly VatSchemePeriod[],
+  thresholds: readonly OverviewThresholdNote[] | undefined,
   loaded: Pick<LoadedBusiness, 'deadlines' | 'vatPeriodToday'> | undefined,
   receivableReservations: ReservationResult | null,
   protocolMinor?: number,
@@ -212,12 +223,14 @@ async function figuresOf(
         (i) => i.administrationId === admin.id && i.side === 'payable' && i.documentKind !== 'receipt',
       ),
     ),
+    ...(thresholds && thresholds.length > 0 ? { thresholds: [...thresholds] } : {}),
     ...(deadlinesOn
       ? {
           overdueSalesCount: overdueSalesFromOpenItems(receivableAfterPending, today).length,
           nextDeadline: pickNextDeadline(adminDeadlines, today),
         }
       : {}),
+    ...(readsFinanceVatFiled(protocolMinor) ? { setAside: await setAsideOf(db, admin, today) } : {}),
   };
 }
 
@@ -260,6 +273,9 @@ export async function financeOverview(
     loadBusinessDeadlines(db, burrowId, today, administrationId, { allowMissing: true }),
     loadVatSchemes(db, admins),
   ]);
+  const thresholdsByAdmin = readsFinanceIcp(protocolMinor)
+    ? await overviewThresholdsForAdmins(db, admins, schemesByAdmin, today)
+    : new Map<string, OverviewThresholdNote[]>();
   const businesses: FinanceBusinessFigures[] = [];
   for (const admin of admins) {
     businesses.push(
@@ -270,6 +286,7 @@ export async function financeOverview(
         today,
         open,
         schemesByAdmin.get(admin.id) ?? [],
+        thresholdsByAdmin.get(admin.id),
         loadedDeadlines.byAdmin.get(admin.id),
         receivableReservations,
         protocolMinor,

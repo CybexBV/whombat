@@ -6,7 +6,8 @@
  * and each answer (own money, the cash box, not a receipt, later) does what it says, fuel's VAT step going with an edit
  * that pays it another way; the accountant's list names the receipts to check, and an app before session minor 62 sees
  * none of it. A receipt follows the dated VAT scheme of its own day: on a KOR day it is drafted at its full amount, and
- * a change of the scheme makes its untouched draft again as typing it then would. Needs Postgres: the dossiers, drafts, journal, open items and statements' coverage are rows the commands
+ * a change of the scheme makes its untouched draft again as typing it then would, ending KOR at the sale that passes
+ * €20,000 too. Needs Postgres: the dossiers, drafts, journal, open items and statements' coverage are rows the commands
  * and To do read together under the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
@@ -25,6 +26,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { TEST_BURROW_ID } from '../../seed/test-world';
+import { salesKit, taxedSale, untaxedSale } from '../../test/finance-sales';
 import { useTestServer } from '../../test/harness';
 import { startFinance } from '../start';
 import { bookedEntryOf } from './items';
@@ -507,5 +509,39 @@ describe('a receipt on a KOR day', () => {
     expect(cost(kor.draft?.lines)).toMatchObject({ debit: 4840, vatCode: 'none' });
     expect(kor.dossier?.receipt).toMatchObject({ deductible: false });
     expect(kor.dossier?.fields.totalVat).toBe(0);
+  });
+
+  it('gives an untouched draft from the day KOR ends its VAT back when the owner ends KOR at the sale past €20,000', async () => {
+    // A business on the KOR from its first day; a sale on 10 March takes its turnover past €20,000.
+    await setup({ name: 'KorEindBon', iban: 'NL20INGB0001234567', statement: false });
+    await schemes([{ startsOn: '2026-01-01', endsOn: null, scheme: 'kor' }]);
+    const { draftSale, postSale } = salesKit(t, () => `k_${randomBytes(8).toString('hex')}`);
+    await postSale(w.adminId, '2026-02-01', untaxedSale(1_990_000));
+    await draftSale(w.adminId, '2026-03-10', taxedSale(50_000));
+    const before = await typeReceipt(typed({ date: '2026-03-05' }));
+    const after = await typeReceipt(typed({ date: '2026-03-20' }));
+    expect(after.dossier.receipt.deductible).toBe(false);
+
+    const [admin] = await db()
+      .select({ version: financeAdministrations.version })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, w.adminId));
+    const ended = await call('POST', `/administrations/${w.adminId}/kor-end`, {
+      expectedVersion: admin?.version,
+      crossingDay: '2026-03-10',
+    });
+    expect(ended.statusCode, ended.body).toBe(200);
+    expect(ended.json().redraftedDrafts).toBe(1);
+
+    // From the crossing day on its VAT is deducted, as typing it now would decide.
+    const standard = await now(after.dossier.id);
+    expect(standard.draft?.id).not.toBe(after.proposal.id);
+    expect(cost(standard.draft?.lines)).toMatchObject({ debit: 4000, vatCode: 'nl_high' });
+    expect(standard.draft?.vatSetUnder).toEqual({ scheme: 'standard', day: '2026-03-20' });
+    expect(standard.dossier?.receipt).toMatchObject({ deductible: true });
+    // The day before stays a KOR day: that receipt keeps its full amount.
+    const kor = await now(before.dossier.id);
+    expect(kor.draft?.id).toBe(before.proposal.id);
+    expect(cost(kor.draft?.lines)).toMatchObject({ debit: 4840, vatCode: 'none' });
   });
 });

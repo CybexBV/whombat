@@ -27,6 +27,7 @@ import {
   formatFiscalYearLabel,
   isDossierItemRef,
   minorToDecimal,
+  periodKind,
   periodRange,
   profitAndLoss,
   rangeIncludesKor,
@@ -38,13 +39,20 @@ import { financeAccounts, financeEntries, financeLines } from '../../db/schema/i
 import { badRequest, notFound } from '../../lib/errors';
 import { openItems } from '../booking/facts';
 import { financeError } from '../module';
+import { vatAccountantCsvRow } from '../vat-filing/csv';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import { type AdministrationRow, readsFinanceYearEnd } from '../views';
 import { accountantReport } from './accountant';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
+import { formatIcpCsv, readIcpReport } from './icp';
+import { formatEuKorCsv, readVatThresholdsReport } from './thresholds';
 import { vatReturnWhole } from './vat';
 import { yearEndCsvRows } from './year-end';
+
+/** Said wherever KOR applies, in words that need no screen an older app may lack. */
+const KOR_NOTE =
+  'KOR ends with the sale that takes this year’s turnover, as the tax office counts it, past €20,000. That sale and every later one need VAT.';
 
 export type FinanceCsvReport =
   | 'profit_loss'
@@ -54,7 +62,9 @@ export type FinanceCsvReport =
   | 'open_items'
   | 'vat'
   | 'comparison'
-  | 'accountant';
+  | 'accountant'
+  | 'icp'
+  | 'eu_kor';
 
 export interface CsvQuery {
   report: FinanceCsvReport;
@@ -319,19 +329,7 @@ export function formatAccountantCsv(
     ]);
   }
   if (rep.korTurnoverNote) {
-    noteRows.push([
-      'note',
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      null,
-      'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
-    ]);
+    noteRows.push(['note', null, null, null, null, null, null, null, null, null, KOR_NOTE]);
   }
   return toCsv([
     header,
@@ -392,18 +390,14 @@ export function vatFilingReportNote(
     );
     // Any KOR day in the period brings the turnover limit, also in a quarter that goes on wholly exempt.
     if (effectiveScheme === 'kor' || includesKor) {
-      parts.push(
-        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
-      );
+      parts.push(KOR_NOTE);
     }
   } else if (effectiveScheme === 'changed') {
     parts.push(
       'This period crosses a VAT scheme change: check the split between standard returns and KOR or exempt days with your accountant.',
     );
     if (includesKor) {
-      parts.push(
-        'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
-      );
+      parts.push(KOR_NOTE);
     }
   } else if (vatFiling === 'unity') {
     parts.push('The fiscal unity files VAT for this business.');
@@ -623,6 +617,25 @@ async function csvOf(
       return {
         csv: formatAccountantCsv(rep, exp, yearEnd),
         fileName: `finance-for-your-accountant-${range.from}_${range.to}.csv`,
+      };
+    }
+    case 'icp': {
+      const period = needPeriod();
+      const rep = await readIcpReport(db, administration, period);
+      return {
+        csv: formatIcpCsv(rep, exp),
+        fileName: `finance-icp-${period}.csv`,
+      };
+    }
+    case 'eu_kor': {
+      const period = needPeriod();
+      if (periodKind(period) !== 'quarter') {
+        throw badRequest('The EU-KOR turnover report covers one quarter (for example 2026-Q1).');
+      }
+      const rep = await readVatThresholdsReport(db, administration, { quarter: period, today });
+      return {
+        csv: formatEuKorCsv(rep, exp),
+        fileName: `finance-eu-kor-${period}.csv`,
       };
     }
   }
@@ -905,6 +918,11 @@ function accountantItemCsvRow(
         item.description,
         'Not booked, month closed: reopen the month to answer it.',
       ];
+    case 'vat_opening_balance':
+    case 'vat_settlement_difference':
+    case 'vat_correction':
+    case 'vat_late_document':
+      return vatAccountantCsvRow(item, money);
     case 'foreign_new_line':
       return [
         'unbooked foreign-currency line',

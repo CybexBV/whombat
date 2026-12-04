@@ -54,6 +54,7 @@ export function newDossierRow(
     problem: null,
     setAsideAt: null,
     privateAt: null,
+    arrivedOn: null,
     receipt: null,
     aiRead: null,
     createdAt: ctx.now,

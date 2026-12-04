@@ -5,7 +5,7 @@
  * journal, and every change goes through a command (`../commands/reports`).
  */
 import { api } from '@whombat/core';
-import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
+import { FINANCE_ICP_MINOR, FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
 import { burrowLocale } from '../../i18n/locale';
 import { ApiError } from '../../lib/errors';
 import { STREAM_DATA_CHUNK_BYTES } from '../../managed/session/streams';
@@ -30,10 +30,26 @@ import {
   toFinanceDifference,
 } from '../reports/comparison';
 import { financeCsv } from '../reports/csv';
+import { icpReport } from '../reports/icp';
+import { icpPackageSection } from '../reports/icp-package';
 import { packageFileName, packagePeriodBounds, streamPeriodPackage } from '../reports/package';
+import { vatThresholdsReport } from '../reports/thresholds';
 import { vatReport } from '../reports/vat';
+import { vatFilingPackageSection } from '../vat-filing/package';
+import { readsFinanceIcp } from '../views';
 
 const F = api.finance;
+
+/**
+ * The ICP listing and the thresholds (and their CSV) are read by apps from minor 73 on: an older app can't read what
+ * they answer, so it updates first. Without a session minor (the assistant, a test) it is today's.
+ */
+function refuseBeforeIcp(protocolMinor: number | undefined): void {
+  if (protocolMinor !== undefined && protocolMinor < FINANCE_ICP_MINOR)
+    throw new ApiError('unavailable', 'Update the Whombat app, then try again.', {
+      details: { code: 'update_app' },
+    });
+}
 
 export const financeReportRoutes: RouteDef[] = [
   financeRoute(F.reportsTrialBalance, async ({ access, services, query }) => {
@@ -55,6 +71,22 @@ export const financeReportRoutes: RouteDef[] = [
   financeRoute(F.reportsVat, async ({ access, services, query, protocolMinor }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     return vatReport(services.db, admin, query.period, query.cursor, protocolMinor);
+  }),
+
+  financeRoute(F.reportsIcp, async ({ access, services, query, protocolMinor }) => {
+    refuseBeforeIcp(protocolMinor);
+    const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
+    return icpReport(services.db, admin, query.period, protocolMinor);
+  }),
+
+  financeRoute(F.reportsThresholds, async ({ access, services, query, protocolMinor }) => {
+    refuseBeforeIcp(protocolMinor);
+    const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
+    return vatThresholdsReport(services.db, admin, {
+      ...(query.year !== undefined ? { year: query.year } : {}),
+      ...(query.quarter !== undefined ? { quarter: query.quarter } : {}),
+      today: dayIn(services.clock(), access.burrow.timeZone),
+    });
   }),
 
   financeRoute(F.reportsComparison, async (ctx) => {
@@ -98,6 +130,7 @@ export const financeReportRoutes: RouteDef[] = [
   financeRoute(F.referenceSetVat, async (ctx) => commitAs(ctx, financeSetReferenceVat, ctx.body)),
 
   financeRoute(F.exportsCsv, async ({ access, services, query, protocolMinor }) => {
+    if (query.report === 'icp' || query.report === 'eu_kor') refuseBeforeIcp(protocolMinor);
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     const { csv, fileName } = await financeCsv(
       services.db,
@@ -138,8 +171,17 @@ export const financeReportRoutes: RouteDef[] = [
           query.period,
           today,
           access.burrow.timeZone,
-          // Pieces the size of one session DATA frame, so none is split in two.
-          { now: services.clock(), signal, locale, pieceBytes: STREAM_DATA_CHUNK_BYTES },
+          // Pieces the size of one session DATA frame, so none is split in two; with the returns marked filed.
+          {
+            now: services.clock(),
+            signal,
+            locale,
+            pieceBytes: STREAM_DATA_CHUNK_BYTES,
+            extraSections: [
+              vatFilingPackageSection(locale),
+              ...(readsFinanceIcp(protocolMinor) ? [icpPackageSection] : []),
+            ],
+          },
         ),
       {
         onStart: (stop) => whenFinanceOff(services, burrowId, stop),

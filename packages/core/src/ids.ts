@@ -202,6 +202,10 @@ export const ID_PREFIXES = {
   houseHelper: 'hhp',
   houseSequence: 'hsq',
   houseDeadline: 'hdl',
+  /** A VAT return the owner or the accountant marked *Filed*: its figures as filed and the journal's cut-off. */
+  financeVatFiling: 'fvf',
+  /** A provisional tax assessment the owner entered, for *Set aside*. */
+  financeTaxAssessment: 'fta',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

@@ -29,8 +29,10 @@ import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
 import {
   FINANCE_AI_READING_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
@@ -44,7 +46,9 @@ import {
   receiptAiWaits,
   withAiShown,
 } from './aiReadingModel';
+import { DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
+import { EndKorDialog } from './EndKor';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, readyNoteText } from './lookWords';
@@ -70,6 +74,7 @@ import {
   Refusal,
   SourceMarker,
   StatusChip,
+  today,
 } from './parts';
 import { ReceiptModal } from './ReceiptModal';
 import type { FinanceSearch } from './search';
@@ -105,6 +110,7 @@ export function DossierScreen({
   const [sameAs, setSameAs] = useState(false);
   const [rejecting, setRejecting] = useState(false);
   const [more, setMore] = useState(false);
+  const [confirmKorEndDay, setConfirmKorEndDay] = useState<string | null>(null);
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
   const readAi = useFinanceChange(burrow, f.dossiersReadWithAi);
@@ -116,12 +122,20 @@ export function DossierScreen({
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const [typing, setTyping] = useState(false);
+  // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
+  const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
   const error = act.error ?? route.error ?? readAi.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
   const totals = proposal ? bookingTotals(proposal.lines) : null;
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
+  // A sale held at the KOR limit whose every sales line has its VAT treatment (VAT, reverse charge, 0%, exempt) can end
+  // KOR from the crossing day here; one with a line without VAT gets it first.
+  const korCrossingReason = lookReasons.find(
+    (r): r is Extract<typeof r, { code: 'kor_threshold_crossed' }> =>
+      r.code === 'kor_threshold_crossed' && r.taxed && r.crossing !== 'later',
+  );
   const readyNotes = proposal?.status === 'draft' ? (proposal.readyNotes ?? []) : [];
   const canApprove =
     !!proposal &&
@@ -356,6 +370,19 @@ export function DossierScreen({
                   </Link>
                 </>
               ) : null}
+              {korCrossingReason && admin && korCrossingReason.effectiveFrom <= today() ? (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className={fin.linkish}
+                    data-dossier-end-kor=""
+                    onClick={() => setConfirmKorEndDay(korCrossingReason.effectiveFrom)}
+                  >
+                    {t('fin.thr.kor.endBtn', { date: fmt.dayShort(korCrossingReason.effectiveFrom) })}
+                  </button>
+                </>
+              ) : null}
               {proposal && lookReasons.some((r) => r.code === 'vat_gross_in_returns') ? (
                 <>
                   {' '}
@@ -377,6 +404,15 @@ export function DossierScreen({
               ) : null}
             </span>
           </Notice>
+        ) : null}
+        {confirmKorEndDay && admin ? (
+          <EndKorDialog
+            burrow={burrow}
+            admin={admin}
+            day={confirmKorEndDay}
+            fmt={fmt}
+            onClose={() => setConfirmKorEndDay(null)}
+          />
         ) : null}
         {readyNotes.length > 0 ? (
           <Notice>
@@ -419,6 +455,20 @@ export function DossierScreen({
               onTypeReceipt={canType ? () => setTyping(true) : null}
             />
           )}
+          {arrivalOn &&
+          !dossier.setAside &&
+          dossier.administrationId &&
+          (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note') ? (
+            <DossierArrival
+              key={dossier.id}
+              burrow={burrow}
+              dossierId={dossier.id}
+              issueDate={dossier.fields.issueDate}
+              fiscalYearStartMonth={admin?.fiscalYearStartMonth ?? 1}
+              booked={dossier.status === 'booked'}
+              fmt={fmt}
+            />
+          ) : null}
           <section className={fin.card} data-finance-fields="">
             <div className={fin.ch}>
               <h3>{t('fin.dos.read')}</h3>
@@ -956,11 +1006,14 @@ function EditFields({
   const [dossier] = useState(given);
   const hasAi = hasAiFieldSuggestions(dossier);
   const save = useFinanceChange(burrow, f.dossiersUpdateFields);
+  // The day a sale was supplied dates it in the Opgaaf ICP; a box that knows it is asked for it.
+  const supplyOn = protocolAtLeast(useSessionProtocol(), FINANCE_ICP_MINOR);
   const fields = dossier.fields;
   // Amounts in the invoice's own currency, with its own decimals (none in yen), in the page's notation.
   const amount = (c: number | null) =>
     c === null ? '' : decimalText(c, fmt.locale, currencyExponent(fields.currency));
   const [kind, setKind] = useState<DossierKind>(dossier.kind);
+  const sale = kind === 'sales_invoice' || kind === 'sales_credit_note';
   // A typed receipt's amounts and currency are the receipt form's: here they stay as typed while it is a receipt.
   const typedAmounts = Boolean(dossier.receipt) && kind === 'receipt';
   const [form, setForm] = useState({
@@ -970,6 +1023,7 @@ function EditFields({
     buyer: fields.buyer.name ?? '',
     number: fields.invoiceNumber ?? '',
     date: fields.issueDate ?? '',
+    supply: fields.supplyDate ?? '',
     due: fields.dueDate ?? '',
     net: amount(fields.totalNet),
     vat: amount(fields.totalVat),
@@ -1018,6 +1072,10 @@ function EditFields({
       ...inCurrency,
       invoiceNumber: form.number.trim() || null,
       issueDate: form.date || null,
+      // Only a date the owner changed is sent: an untouched empty field leaves the fields as they were.
+      ...(supplyOn && sale && form.supply !== (fields.supplyDate ?? '')
+        ? { supplyDate: form.supply || null }
+        : {}),
       dueDate: form.due || null,
       supplier: {
         ...fields.supplier,
@@ -1118,6 +1176,7 @@ function EditFields({
           {input('buyer', t('fin.f.buyer'))}
           {input('number', t('fin.f.number'), { mono: true })}
           {input('date', t('fin.f.date'), { type: 'date' })}
+          {supplyOn && sale ? input('supply', t('fin.f.supplyDate'), { type: 'date' }) : null}
           {input('due', t('fin.f.due'), { type: 'date' })}
           <div className={fin.fld}>
             <label htmlFor="fin-edit-currency" className={fin.labelRow}>

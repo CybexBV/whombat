@@ -5,6 +5,24 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- A screen set to turn its pages when touched now stays on the page you chose, instead of going back to the first
+  page by itself.
+- The Software page shows where your AI tokens go: into each coding thread, the council, your Whombat and other
+  programs, with wider streams for more tokens. What's at work lights up and what's quiet dims, and the council's
+  elders stay on their bench, resting, when no council sits.
+- Finance makes your Opgaaf ICP: each supply in the period it was supplied, with its filing dates, corrections of
+  earlier filings apart, a check against your VAT return, and a CSV for your accountant’s period package.
+- Finance follows the KOR, EU-KOR and €10,000 limits as the tax office counts them, never books a sale without VAT once
+  you pass €20,000, and lets you end KOR from that sale in one step. In Settings → Accounts you can say what each
+  revenue account holds, so it counts the right sales.
+- Finance puts an invoice in your business when it names the business without “BV”, unless it was sent to another of
+  your businesses’ addresses.
+- Finance's VAT return can be marked filed once you or your accountant filed it: Whombat then drafts the settlement for
+  you to approve and shows when it's paid.
+- Finance's Overview shows what to keep aside for tax: the VAT you owe and your provisional assessments, less what you
+  paid.
+- A purchase invoice that reached you after its VAT quarter goes in the next return (one from December stays in its
+  own year), and To do asks you the day it arrived when Finance can't tell.
 - Finance can read receipt photos and scanned PDFs with AI when you turn it on per business in Settings → Finance:
   you pick the model and see where your documents go, only that one document is sent, and nothing it read counts until
   you confirm it. Add receipt on a bank line fills in the receipt for you while you type.

@@ -193,8 +193,10 @@ export function financeVatKit(t: TestServer) {
   async function seedDossier(opts: {
     adminId: string;
     counterpartyId?: string | null;
-    kind?: 'purchase_invoice' | 'purchase_credit_note' | 'sales_invoice' | 'receipt';
+    kind?: 'purchase_invoice' | 'purchase_credit_note' | 'sales_invoice' | 'sales_credit_note' | 'receipt';
     issueDate: string;
+    /** When the goods or services were supplied, when the document says so. */
+    supplyDate?: string | null;
     invoiceNumber: string;
     creditedInvoiceNumber?: string | null;
     net: number;
@@ -204,12 +206,13 @@ export function financeVatKit(t: TestServer) {
     supplierName?: string;
     supplierVatId?: string | null;
     buyerName?: string;
+    buyerVatId?: string | null;
     lineDescription?: string;
     relatedDossierId?: string | null;
   }) {
     const id = newId('financeDossier');
     const kind = opts.kind ?? 'purchase_invoice';
-    const isCredit = kind === 'purchase_credit_note';
+    const isCredit = kind === 'purchase_credit_note' || kind === 'sales_credit_note';
     const net = Math.abs(opts.net);
     const vat = Math.abs(opts.vat);
     const gross = net + vat;
@@ -218,6 +221,7 @@ export function financeVatKit(t: TestServer) {
       documentType: isCredit ? 'credit_note' : 'invoice',
       currency: 'EUR',
       issueDate: opts.issueDate,
+      ...(opts.supplyDate ? { supplyDate: opts.supplyDate } : {}),
       invoiceNumber: opts.invoiceNumber,
       creditedInvoiceNumber: opts.creditedInvoiceNumber ?? null,
       supplier: {
@@ -228,6 +232,7 @@ export function financeVatKit(t: TestServer) {
       buyer: {
         ...emptyInvoiceFields().buyer,
         name: opts.buyerName ?? 'Voorbeeld Klant B.V.',
+        vatId: opts.buyerVatId ?? null,
       },
       totalNet: net,
       totalVat: vat,

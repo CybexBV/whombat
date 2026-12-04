@@ -46,6 +46,7 @@ import {
   parseDecimalText,
   periodRange,
   proposalLine,
+  quarterOfDay,
   type ReverseChargeMissing,
   reverseChargeRelatedLines,
   vatPeriodOf,
@@ -219,6 +220,35 @@ export function lastFinishedPeriod(periods: readonly string[], day: string): str
   return periods.find((p) => periodRange(p).to < day) ?? periods[0];
 }
 
+/**
+ * `periods` with `more` added (the VAT periods the box names: those filed, and those the cadence of their day gave), each
+ * once, newest first; of two that start on one day, the longer first.
+ */
+export function withPeriods(periods: readonly string[], more: readonly string[] | undefined): string[] {
+  if (!more?.length) return [...periods];
+  return [...new Set([...periods, ...more])]
+    .map((p) => ({ p, ...periodRange(p) }))
+    .sort((a, b) => (a.from !== b.from ? (a.from < b.from ? 1 : -1) : a.to < b.to ? 1 : a.to > b.to ? -1 : 0))
+    .map((r) => r.p)
+    .slice(0, PERIOD_CHOICES_MAX);
+}
+
+/**
+ * The period of the newest ICP filing over by `day` since the books' first day (two months filed together open their
+ * quarter), or null when none of `filings` is.
+ */
+export function latestFinishedFiling(
+  filings: readonly { kind: string; from: string; to: string }[],
+  day: string,
+  since: string,
+): string | null {
+  const over = filings.filter((f) => f.to < day && f.to >= since).sort((a, b) => b.to.localeCompare(a.to))[0];
+  if (!over) return null;
+  if (over.kind === 'month') return over.from.slice(0, 7);
+  if (over.kind === 'year') return over.from.slice(0, 4);
+  return quarterOfDay(over.from);
+}
+
 /** The fiscal years to choose from, newest first: the one `day` is in back to the one the first day is in. */
 export function fiscalYearsSince(day: string, since: string, startMonth: number): string[] {
   const last = fiscalYearOf(day, startMonth);
@@ -303,6 +333,7 @@ export interface FieldRow {
     | 'fin.f.buyerVat'
     | 'fin.f.number'
     | 'fin.f.date'
+    | 'fin.f.supplyDate'
     | 'fin.f.due'
     | 'fin.f.what'
     | 'fin.f.net'
@@ -353,6 +384,7 @@ export function fieldRows(d: Pick<FinanceDossier, 'fields' | 'evidence'>): Field
   add('buyer.vatId', 'fin.f.buyerVat', text(f.buyer.vatId, true));
   add('invoiceNumber', 'fin.f.number', text(f.invoiceNumber, true));
   add('issueDate', 'fin.f.date', f.issueDate ? { kind: 'date', date: f.issueDate } : null);
+  add('supplyDate', 'fin.f.supplyDate', f.supplyDate ? { kind: 'date', date: f.supplyDate } : null);
   add('dueDate', 'fin.f.due', f.dueDate ? { kind: 'date', date: f.dueDate } : null);
   add('lines.0.description', 'fin.f.what', text(f.lines[0]?.description ?? null));
   add('totalNet', 'fin.f.net', cents(f.totalNet));
@@ -1123,9 +1155,16 @@ export type RefusalKey =
   | 'fin.err.own_account_line'
   | 'fin.err.own_account_line_answer'
   | 'fin.err.missing_transit_role'
+  | `fin.err.kor_end_refused.${KorEndRefusal}`
   | 'fin.err.vat_period_mismatch'
   | 'fin.err.obligation_not_applicable'
   | 'fin.err.invoice_not_booked'
+  | 'fin.err.arrival'
+  | 'fin.err.arrival_day'
+  | 'fin.err.vat_settlement_codes'
+  | 'fin.err.vat_settlement_amounts'
+  | 'fin.err.vat_settlement_day'
+  | 'fin.err.vat_settled_elsewhere'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
@@ -1147,7 +1186,17 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   // Why a rate the owner gave was refused.
   ...Object.fromEntries(FINANCE_FX_REFUSALS.map((r) => [r, `fin.err.${r}` as const])),
   ...Object.fromEntries(RECEIPT_REFUSALS.map((reason) => [reason, `fin.err.${reason}` as const])),
+  arrival: 'fin.err.arrival',
+  arrival_day: 'fin.err.arrival_day',
+  vat_settlement_codes: 'fin.err.vat_settlement_codes',
+  vat_settlement_amounts: 'fin.err.vat_settlement_amounts',
+  vat_settlement_day: 'fin.err.vat_settlement_day',
+  vat_settled_elsewhere: 'fin.err.vat_settled_elsewhere',
 };
+
+/** Why ending KOR from the crossing sale was refused (`kor_end_refused`'s `details.reason`). */
+const KOR_END_REFUSALS = ['not_kor', 'later_period', 'crossing_changed'] as const;
+type KorEndRefusal = (typeof KOR_END_REFUSALS)[number];
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */
 export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status' | 'reason'> | null): RefusalKey {
@@ -1159,6 +1208,12 @@ export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status' | 're
     return REASON_REFUSAL_KEYS[refusal.reason] as RefusalKey;
   }
   if (refusal.code === 'look_timeout') return 'fin.err.look_timeout';
+  if (
+    refusal.code === 'kor_end_refused' &&
+    (KOR_END_REFUSALS as readonly unknown[]).includes(refusal.reason)
+  ) {
+    return `fin.err.kor_end_refused.${refusal.reason as KorEndRefusal}`;
+  }
   if (refusal.code === 'proposal_problems' && refusal.reason === 'before_start')
     return 'fin.err.before_start';
   if (

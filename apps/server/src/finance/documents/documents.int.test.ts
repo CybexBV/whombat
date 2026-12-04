@@ -15,7 +15,7 @@ import { type JsonObject, type NeedsYouItem, newId } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_MINOR, FINANCE_TODO_MINOR } from '@whombat/protocol/session';
 import { and, eq, like, sql } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { addTestMember } from '../../channels/testing';
 import {
@@ -50,6 +50,7 @@ import { sweepFinanceUploads } from './leftovers';
 import { readWaitingDocuments } from './process';
 import { EXTRACTORS } from './read';
 import { readStoredAgain } from './read-again';
+import { routeWaitingAgainEverywhere } from './route-again';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -291,6 +292,37 @@ let tradingInvoiceId = '';
 let noteId = '';
 
 describe('invoices', () => {
+  it('reads a sales invoice’s supply date from its UBL file, and lets the owner change it before posting', async () => {
+    // The made-up invoice, sent by the holding instead of to it, with the day the goods were delivered.
+    const xml = Buffer.from(await readBytes('ubl-invoice.xml')).toString('utf8');
+    const block = (role: string) =>
+      (xml.match(new RegExp(`<cac:${role}>[\\s\\S]*</cac:${role}>`)) as RegExpMatchArray)[0];
+    const seller = block('AccountingSupplierParty');
+    const buyer = block('AccountingCustomerParty');
+    const sale = xml
+      .replace(seller, '@SELLER@')
+      .replace(buyer, '@BUYER@')
+      .replace('@SELLER@', buyer.replaceAll('AccountingCustomerParty', 'AccountingSupplierParty'))
+      .replace(
+        '@BUYER@',
+        `${seller.replaceAll('AccountingSupplierParty', 'AccountingCustomerParty')}
+  <cac:Delivery><cbc:ActualDeliveryDate>2026-11-28</cbc:ActualDeliveryDate></cac:Delivery>`,
+      )
+      .replace('<cbc:ID>INV-2026-0042</cbc:ID>', '<cbc:ID>V-2026-0099</cbc:ID>');
+    const dossier = await dossierOf(await upload('V-2026-0099.xml', Buffer.from(sale)));
+    expect(dossier).toMatchObject({ administrationId: holding, kind: 'sales_invoice' });
+    expect(dossier.fields.supplyDate).toBe('2026-11-28');
+    expect(dossier.evidence.supplyDate).toMatchObject({ source: 'ubl' });
+
+    const edited = await call('PATCH', `/dossiers/${dossier.id}/fields`, {
+      expectedVersion: dossier.version,
+      fields: { ...dossier.fields, supplyDate: '2026-11-27' },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    expect(edited.json().dossier.fields.supplyDate).toBe('2026-11-27');
+    expect(edited.json().dossier.evidence.supplyDate).toMatchObject({ source: 'person' });
+  });
+
   it('makes one dossier of an invoice’s PDF and its UBL file, drafted for its business from the UBL file', async () => {
     const ref = { connectionId: 'con_mailtest0001', messageId: 'msg-0001', adminIds: [holding, trading] };
     const pdf = await dossierOf(
@@ -804,6 +836,11 @@ describe('after a restart and for abandoned uploads', () => {
 });
 
 describe('an invoice an older reader read', () => {
+  afterEach(() => {
+    stop();
+    stop = startFinance(t.services);
+  });
+
   /** Sent to the owner's home: the business's full name above an address that isn't its own, no heading. */
   const sentHome = (number: string) =>
     minimalPdfPages([
@@ -821,7 +858,10 @@ describe('an invoice an older reader read', () => {
       ['Btw 21% over EUR 1.000,00 EUR 210,00', 'Totaal te betalen EUR 1.210,00'],
     ]);
 
-  /** Stores `bytes` as an older reader read them: the sentence under the address as whom it is for. */
+  /**
+   * Stores `bytes` as an older reader read them: the sentence under the address as whom it is for. Finance stays
+   * stopped, so its hourly rounds don't run beside the test's own call; it starts again after each test.
+   */
   async function readByOlderReader(name: string, bytes: Uint8Array): Promise<string> {
     stop();
     const documentId = await upload(name, bytes);
@@ -833,7 +873,7 @@ describe('an invoice an older reader read', () => {
         format: 'pdf',
         fields: { ...empty, documentType: 'invoice', buyer: { ...empty.buyer, name: 'u geleverd:' } },
         evidence: {},
-        pages: [],
+        pages: ['Acme Supplies B.V.\nVoorbeeld Holding B.V.\nThuisweg 3\nAan u geleverd:'],
         pageCount: 1,
         problem: null,
         extractor: 'pdf-text-4',
@@ -841,7 +881,6 @@ describe('an invoice an older reader read', () => {
       { burrowId: TEST_BURROW_ID, actorId: await financePrincipal.ensure(t.services, TEST_BURROW_ID) },
     );
     expect(stored.status).toBe('ok');
-    stop = startFinance(t.services);
     return documentId;
   }
 
@@ -880,7 +919,9 @@ describe('an invoice an older reader read', () => {
       administrationId: trading,
     });
     expect(routed.statusCode, routed.body).toBe(200);
+    stop = startFinance(t.services);
     const sameId = await upload('studio.pdf', invoicePdf({ number: 'HM-1003', buyer: ['Voorbeeld Studio'] }));
+    stop();
     const same = await dossierOf(sameId);
     expect(same).toMatchObject({ administrationId: null, status: 'needs_review' });
     await t.services.db
@@ -894,6 +935,39 @@ describe('an invoice an older reader read', () => {
     const kept = await dossierOf(placedId);
     expect(kept).toMatchObject({ administrationId: trading, routing: { rule: 'person' } });
     expect(kept.fields.buyer.name).toBe('u geleverd:');
+  });
+
+  it('is routed again by the hourly round when routing now places it, never on the assistant’s word', async () => {
+    // Fields that routing places now, though it didn't when the dossier was made: a company's name without its form.
+    const waitingId = await readByOlderReader('home-4.pdf', sentHome('HM-1004'));
+    const waiting = await dossierOf(waitingId);
+    await t.services.db
+      .update(financeDossiers)
+      .set({ fields: { ...waiting.fields, buyer: { ...waiting.fields.buyer, name: 'Example Trading' } } })
+      .where(eq(financeDossiers.id, waiting.id));
+    // The assistant fills in the same name on another one: that one stays for the owner to choose.
+    const askedId = await readByOlderReader('home-5.pdf', sentHome('HM-1005'));
+    const asked = await dossierOf(askedId);
+    const said = await t.services.pipeline.commit(
+      financeUpdateDossierFields,
+      {
+        dossierId: asked.id,
+        expectedVersion: asked.version,
+        fields: { ...asked.fields, buyer: { ...asked.fields.buyer, name: 'Example Trading' } },
+        sources: { 'buyer.name': { documentId: askedId, page: 1, text: 'Aan u geleverd:' } },
+      },
+      { burrowId: TEST_BURROW_ID, actorId: IDS.dusty, onBehalfOf: { principalId: IDS.mara } },
+    );
+    expect(said.status).toBe('ok');
+    expect(await dossierOf(askedId)).toMatchObject({ administrationId: null });
+
+    expect(await routeWaitingAgainEverywhere(t.services)).toBe(1);
+    expect(await dossierOf(waitingId)).toMatchObject({
+      administrationId: trading,
+      routing: { rule: 'buyer_legal_name' },
+    });
+    expect(await dossierOf(askedId)).toMatchObject({ administrationId: null, routing: { decision: 'ask' } });
+    expect(await routeWaitingAgainEverywhere(t.services)).toBe(0);
   });
 });
 

@@ -86,6 +86,8 @@ export const DESK_FLOW_STATES = ['idle', 'queued', 'running', 'waiting', 'passed
 export const DESK_FLOW_ELDERS = ['scholar', 'tinker', 'weaver', 'wanderer'] as const;
 export const DESK_FLOW_POSES = ['waiting', 'thinking', 'answered', 'agrees', 'doubts'] as const;
 export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
+/** Where a maker's output goes: the coding agents, Whombat itself, another program. */
+export const DESK_FLOW_TO = ['code', 'whombat', 'other'] as const;
 export const DESK_FLOW_THREADS_MAX = 6;
 export const DESK_FLOW_MINUTES = 60;
 const FLOW_WHO = [...DESK_FLOW_MAKERS, 'other'] as const;
@@ -352,11 +354,22 @@ function parseFlowMaker(v: unknown): DeskFlowMaker | null {
     const at = pct(x.pct);
     return label && at !== undefined ? defined({ label, pct: at, tone: tone(x.tone) }) : null;
   });
+  const to = Array.isArray(v.to)
+    ? some(v.to, 4, (x) => {
+        if (!isObj(x)) return null;
+        const where = oneOf(x.to, DESK_FLOW_TO);
+        const r = num(x.rate);
+        return where && r !== undefined && r >= 0 && r <= 1_000_000
+          ? defined({ to: where, name: text(x.name, 24), rate: r })
+          : null;
+      })
+    : undefined;
   return defined({
     id,
     name,
     models: text(v.models, 80),
     rate: rate !== undefined && rate >= 0 && rate <= 1_000_000 ? rate : undefined,
+    to,
     busy,
     minutes,
     limits: limits.length > 0 ? limits : undefined,

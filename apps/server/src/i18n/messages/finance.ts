@@ -52,6 +52,10 @@ export const FINANCE = splitPairs({
     { one: '1 payment is waiting for you', other: '{count} payments are waiting for you' },
     { one: 'Er wacht 1 betaling op je', other: 'Er wachten {count} betalingen op je' },
   ],
+  'finance.inbox.vat_threshold': [
+    { one: '1 VAT threshold needs your look', other: '{count} VAT thresholds need your look' },
+    { one: '1 btw-grens vraagt om je blik', other: '{count} btw-grenzen vragen om je blik' },
+  ],
   'finance.inbox.overdue_sales': [
     {
       one: '1 sales invoice is past its due date',
@@ -315,7 +319,7 @@ export const FINANCE = splitPairs({
   ],
   'finance.card.look.vat_eu_goods_threshold': [
     'EU goods in a KOR or exempt period: an incidental return applies above €10,000 a year, or always if you chose to be taxed on them, and always for new means of transport or excise goods.',
-    'EU-goederen in een KOR- of vrijgestelde periode: een incidentele aangifte geldt boven € 10.000 per jaar, of altijd als je ervoor koos er btw over te betalen, en altijd voor nieuwe vervoermiddelen of accijnsgoederen.',
+    'EU-goederen in een KOR- of vrijgestelde periode: een incidentele aangifte geldt boven €10.000 per jaar, of altijd als je ervoor koos er btw over te betalen, en altijd voor nieuwe vervoermiddelen of accijnsgoederen.',
   ],
   'finance.card.look.vat_gross_in_returns': [
     'This draft puts the VAT in the cost as for a KOR or exempt day, but its day now has VAT returns: split the VAT off only if this business can deduct it, or correct the dates in Settings.',
@@ -336,6 +340,30 @@ export const FINANCE = splitPairs({
   'finance.card.look.vat_credit_note_unknown': [
     'Whombat can’t tell how the credited invoice was booked: check whether this credit note should be gross or with VAT.',
     'Whombat kan niet zien hoe de gecrediteerde factuur is geboekt: check of deze creditnota bruto of met btw moet.',
+  ],
+  'finance.card.look.kor_threshold_crossed.taxed': [
+    'This sale takes this year’s KOR turnover past {limit}. End KOR from {date} first, then book it.',
+    'Met deze verkoop komt je omzet voor de KOR dit jaar boven {limit}. Stop eerst de KOR vanaf {date} en boek hem daarna.',
+  ],
+  'finance.card.look.kor_threshold_crossed.untaxed': [
+    'This sale takes this year’s KOR turnover past {limit}, so normal VAT rules apply. Set the VAT on each line first.',
+    'Met deze verkoop komt je omzet voor de KOR dit jaar boven {limit}, dus gelden de gewone btw-regels. Zet eerst op elke regel de btw.',
+  ],
+  'finance.card.look.kor_threshold_crossed.after_taxed': [
+    'KOR turnover passed {limit} on {date}. End KOR from that day first, then book this sale.',
+    'Je omzet voor de KOR kwam op {date} boven {limit}. Stop eerst de KOR vanaf die dag en boek deze verkoop daarna.',
+  ],
+  'finance.card.look.kor_threshold_crossed.after_untaxed': [
+    'KOR turnover passed {limit} on {date}, so normal VAT rules apply to this later sale. Set the VAT on each line first.',
+    'Je omzet voor de KOR kwam op {date} boven {limit}, dus voor deze latere verkoop gelden de gewone btw-regels. Zet eerst op elke regel de btw.',
+  ],
+  'finance.card.look.kor_threshold_crossed.later': [
+    'With this sale, booking {entry} on {date} takes KOR turnover past {limit}. Check the VAT on that sale.',
+    'Met deze verkoop komt je omzet voor de KOR met boeking {entry} op {date} boven {limit}. Kijk de btw op die verkoop na.',
+  ],
+  'finance.card.look.kor_ended_no_vat': [
+    'KOR no longer applies from {date}, so normal VAT rules apply to this sale. Set the VAT on each line first.',
+    'Vanaf {date} geldt de KOR niet meer, dus voor deze verkoop gelden de gewone btw-regels. Zet eerst op elke regel de btw.',
   ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',
@@ -555,6 +583,22 @@ export const FINANCE = splitPairs({
   'finance.card.field.fiscalYearStartMonth': ['Fiscal year starts in month', 'Boekjaar begint in maand'],
   'finance.card.field.startDate': ['Books start on', 'Boekhouding begint op'],
   'finance.card.field.vatPeriod': ['VAT return', 'Btw-aangifte'],
+  'finance.card.field.icpPeriod': ['ICP listing cadence', 'Tijdvak Opgaaf ICP'],
+  'finance.card.field.icpYearlyPermit': ['Yearly ICP permit', 'Vergunning jaaropgaaf ICP'],
+  'finance.card.field.icpYearlyPermitDue': ['Yearly ICP permit due date', 'Indiendatum jaaropgaaf ICP'],
+  'finance.card.field.euKor': ['EU-wide KOR (EU-KOR)', 'EU-KOR'],
+  'finance.card.field.euKorCountries': ['EU-KOR countries', 'EU-KOR-landen'],
+  'finance.card.field.distanceSalesForeignVat': [
+    'Charges the customer’s country’s VAT on goods sent in the EU',
+    'Rekent de btw van het land van de klant bij goederen naar de EU',
+  ],
+  'finance.card.field.distanceSalesOptedForeign': [
+    'Chose that below €10,000',
+    'Daarvoor gekozen onder €10.000',
+  ],
+  'finance.card.period.month': ['Monthly', 'Per maand'],
+  'finance.card.period.quarter': ['Quarterly', 'Per kwartaal'],
+  'finance.card.period.year': ['Yearly', 'Per jaar'],
   'finance.card.field.officialFiler': ['Who files', 'Wie aangifte doet'],
   'finance.card.field.officialFilerNote': ['Filing note', 'Notitie bij de aangifte'],
   'finance.card.field.empty': ['empty', 'leeg'],
@@ -574,6 +618,17 @@ export const FINANCE = splitPairs({
   'finance.card.accountField.role': ['Role', 'Rol'],
   'finance.card.accountField.defaultVatCode': ['VAT code', 'Btw-code'],
   'finance.card.accountField.rgsCode': ['RGS code', 'RGS-code'],
+  'finance.card.accountField.revenueKind': ['What it holds', 'Wat erop staat'],
+  'finance.card.revenueKind.none': ['Not said', 'Niet gezegd'],
+  'finance.card.revenueKind.goods': ['Goods', 'Goederen'],
+  'finance.card.revenueKind.services': ['Services', 'Diensten'],
+  'finance.card.revenueKind.digital_services': ['Digital services', 'Digitale diensten'],
+  'finance.card.revenueKind.rent': ['Rent of property', 'Verhuur van vastgoed'],
+  'finance.card.revenueKind.financial': [
+    'Financial or insurance services',
+    'Financiële of verzekeringsdiensten',
+  ],
+  'finance.card.revenueKind.not_sale': ['Not a sale (interest, grants)', 'Geen verkoop (rente, subsidies)'],
   'finance.card.accountField.activeFrom': ['Open from', 'Open vanaf'],
   'finance.card.accountField.activeUntil': ['Closed from', 'Gesloten vanaf'],
   'finance.card.kind.asset': ['Asset', 'Bezit'],
@@ -655,6 +710,14 @@ export const FINANCE = splitPairs({
     'Whombat couldn’t make a clean copy of this photo; it stays in Files.',
     'Whombat kon geen schone kopie van deze foto maken; hij blijft in Bestanden.',
   ],
+  'finance.package.icp.none': [
+    'No supplies to other EU countries in this period.',
+    'Geen leveringen aan andere EU-landen in deze periode.',
+  ],
+  'finance.package.icp.notEur': [
+    'The Dutch Opgaaf ICP and EU-KOR are in euros, and this business keeps its books in another currency.',
+    'De Opgaaf ICP en de EU-KOR zijn in euro’s, en dit bedrijf houdt zijn boeken bij in een andere valuta.',
+  ],
   'finance.package.omitted.vat_not_eur': [
     'The VAT return is in euros, and this business keeps its books in another currency.',
     'De btw-aangifte is in euro’s, en dit bedrijf houdt zijn boeken bij in een andere valuta.',
@@ -667,8 +730,8 @@ export const FINANCE = splitPairs({
     'These balances add up to more than Whombat can count exactly.',
     'Deze saldi lopen op tot meer dan Whombat precies kan tellen.',
   ],
-  'finance.package.section.vat_filing': [
-    'Room for the VAT returns as filed and paid, in a later version.',
-    'Ruimte voor de btw-aangiften zoals ingediend en betaald, in een latere versie.',
+  'finance.package.vatFilingNone': [
+    'No VAT return in these dates is marked filed in Whombat.',
+    'Geen btw-aangifte in deze periode staat in Whombat als ingediend.',
   ],
 });

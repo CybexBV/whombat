@@ -4,7 +4,7 @@
  * the caller can't see into none. On a chart save (or the assistant's accounts card), a save sending none keeps such a
  * stored role, while replacing it with another role or changing that account's type is refused.
  */
-import { AccountRole, type FinanceAccount, type FormKind } from '@whombat/core';
+import { AccountRole, type FinanceAccount, type FormKind, type RevenueKind } from '@whombat/core';
 import {
   FUTURE_NON_PURCHASE_ROLES,
   NON_PURCHASE_ACCOUNT_ROLES,
@@ -15,6 +15,7 @@ import {
 import {
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
+  FINANCE_ICP_MINOR,
   FINANCE_MINOR,
   FINANCE_RECEIPTS_MINOR,
 } from '@whombat/protocol/session';
@@ -89,14 +90,35 @@ export function maskAccountRole(
   return roleVisibleTo(role, protocolMinor, minors) ? role : null;
 }
 
-/** Masks an account's role after computing, right where it leaves the server. */
+/**
+ * Masks an account's role after computing, right where it leaves the server, and leaves out what a revenue account
+ * holds for an app that doesn't know it.
+ */
 export function maskAccount(
   account: FinanceAccount,
   protocolMinor?: number,
   minors: Readonly<Record<string, number | null>> = ACCOUNT_ROLE_MINOR,
 ): FinanceAccount {
   const role = maskAccountRole(account.role, protocolMinor, minors);
-  return role === account.role ? account : { ...account, role };
+  const hideKind =
+    protocolMinor !== undefined && protocolMinor < FINANCE_ICP_MINOR && 'revenueKind' in account;
+  if (role === account.role && !hideKind) return account;
+  const { revenueKind: _kind, ...rest } = account;
+  return { ...(hideKind ? rest : account), role };
+}
+
+/**
+ * What a revenue account holds once a save is applied: what is saved stays when the save doesn't say, as from an app
+ * below the minor that knows the choice.
+ */
+export function savedRevenueKind(
+  given: RevenueKind | null | undefined,
+  before: { revenueKind: RevenueKind | null } | undefined,
+  protocolMinor?: number,
+): RevenueKind | null {
+  if (given === undefined || (protocolMinor !== undefined && protocolMinor < FINANCE_ICP_MINOR))
+    return before?.revenueKind ?? null;
+  return given;
 }
 
 export interface ResolvedAccountSave<T> {

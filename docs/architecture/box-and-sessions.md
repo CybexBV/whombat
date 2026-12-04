@@ -254,8 +254,10 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   the box's own, each monitor the console reports through the desk socket's `size`, each tablet or
   computer enrolled as a screen, each a row of `screens` (`desk/screens.ts`) with its layout, pages and pop-ups, the
   calm glance being the default layout. A page may show only at set times (`DeskPage.show`, in the person's zone): the
-  screen (`@whombat/screen` `rotationNow`, the pager) turns only through the pages whose time it is, goes to a page when
-  its window opens and back to its home after a while; a screen elsewhere is told the zone with its state. The assistant
+  screen (`@whombat/screen` `rotationNow`, the pager) turns only through the pages whose time it is and goes to a page when
+  its window opens; turning when touched, it stays on the page someone chose. The host names each screen it draws
+  (`keep`: the box, a monitor, a screen's id), so a screen drawn anew comes back on the page it showed. A screen
+  elsewhere is told the zone with its state. The assistant
   makes a page with `desk.screen.addPage` (`desk/screen-pages.ts`: widgets *Add a widget* offers, placed as the editor
   would). When a UniFi Protect doorbell rings, its event follower tells the server at once
   (`things/kinds/home/doorbell.ts`) and each screen whose `doorbell` choice is `big` carries the doorbell's camera for a

@@ -72,6 +72,7 @@ import { redraftForVatSchemesOnce } from '../booking/vat-update-redraft';
 import { normalizeIban } from '../counterparties';
 import { dayIn } from '../dates';
 import { routeWaitingAgainAfter } from '../documents/route-again';
+import { defaultIcpKorColumns, HOME_REFRESH_ADMIN_FIELDS, resolveIcpKorSettings } from '../icp-settings';
 import { resumeImportsWhenOn } from '../imports/runner';
 import {
   financeCommand,
@@ -87,7 +88,9 @@ import {
   RECEIPT_ROLES,
   resolveAccountSave,
   roleVisibleTo,
+  savedRevenueKind,
 } from '../roles';
+import { storeSettledPeriods } from '../vat-filing/refresh';
 import {
   loadAdminVatSchemes,
   replaceVatSchemes,
@@ -103,7 +106,19 @@ import {
 import { refuseWhileYearEndSaved } from './year-end';
 
 /** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
-const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling']);
+const DATED_FIELDS = new Set([
+  'vatPeriod',
+  'vatId',
+  'vatTaxNumber',
+  'vatFiling',
+  'icpPeriod',
+  'icpYearlyPermit',
+  'icpYearlyPermitDue',
+  'euKor',
+  'euKorCountries',
+  'distanceSalesForeignVat',
+  'distanceSalesOptedForeign',
+]);
 
 const UNTOUCHED_LEGAL_FORMS = new Set(['', 'B.V.', 'Eenmanszaak']);
 
@@ -307,6 +322,7 @@ async function insertAccounts(
         name: a.name,
         type: a.type,
         rgsCode: a.rgsCode,
+        revenueKind: a.revenueKind ?? null,
         defaultVatCode: a.defaultVatCode,
         role: a.role,
         activeFrom: a.activeFrom,
@@ -445,6 +461,7 @@ export const financeCreateAdministration = financeCommand({
         id: newId('financeAdministration'),
         burrowId,
         ...facts,
+        ...defaultIcpKorColumns(facts),
         legalForm,
         formKind,
         vatFiling: resolvedSchemes.vatFiling,
@@ -518,7 +535,7 @@ export const financeUpdateAdministration = financeCommand({
     await checkVersion(tx, row, input.expectedVersion, input.protocolMinor);
     const existingSchemes = await loadAdminVatSchemes(tx, row);
     const { vatSchemes: inputVatSchemes, ...restChanges } = input.changes;
-    const nextChanges = { ...restChanges };
+    const nextChanges = { ...restChanges, ...resolveIcpKorSettings(row, restChanges) };
     // Free-text legalForm rule: untouched default or empty takes the confirmed form's words (cleared for Other).
     if (nextChanges.formKind !== undefined && nextChanges.formKind !== row.formKind) {
       const autoLegalForm = resolveLegalFormForKind(
@@ -586,7 +603,7 @@ export const financeUpdateAdministration = financeCommand({
       };
     }
     if (Object.keys(changed).length === 0) {
-      return { administration: row, vatSchemes: existingSchemes, freedAnswerDrafts: 0 };
+      return { administration: row, vatSchemes: existingSchemes, freedAnswerDrafts: 0, redraftedDrafts: 0 };
     }
     if (changed.name && (await nameTaken(tx, ctx.burrow.id, nextChanges.name as string, row.id)))
       throw financeError('name_taken', 'Another administration has that name.');
@@ -619,6 +636,8 @@ export const financeUpdateAdministration = financeCommand({
     }
     const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
     const from = schemeResolution.schemeEffectiveFrom ?? (dated ? (explicitFrom ?? nowDay) : null);
+    // Settlements booked by hand keep the VAT period they count for under the cadence that held so far.
+    if (changed.vatPeriod) await storeSettledPeriods(tx, ctx, row.id);
     const [updated] = await tx
       .update(financeAdministrations)
       .set({ ...nextChanges, version: row.version + 1, updatedAt: ctx.now })
@@ -630,7 +649,7 @@ export const financeUpdateAdministration = financeCommand({
       await replaceVatSchemes(tx, ctx.burrow.id, row.id, finalSchemes, ctx.now);
     }
     // Purchase drafts nobody changed follow the scheme of their day.
-    const redrafted =
+    const redraftedDrafts =
       schemesChanged || changed.vatFiling
         ? await redraftForSchemeChange(
             tx,
@@ -675,21 +694,15 @@ export const financeUpdateAdministration = financeCommand({
         version: updated.version,
         fields: Object.keys(changed).length,
         ...(freedAnswerDrafts > 0 ? { freedAnswerDrafts } : {}),
-        ...(redrafted > 0 ? { redraftedDrafts: redrafted } : {}),
+        ...(redraftedDrafts > 0 ? { redraftedDrafts } : {}),
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
     if (Object.keys(changed).some((f) => ROUTING_FIELDS.has(f))) routeWaitingAgainAfter(ctx);
-    if (
-      changed.startDate ||
-      changed.vatFiling ||
-      changed.vatPeriod ||
-      changed.formKind ||
-      changed.officialFiler
-    ) {
+    if (Object.keys(changed).some((f) => HOME_REFRESH_ADMIN_FIELDS.has(f))) {
       publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
-    return { administration: updated, vatSchemes: finalSchemes, freedAnswerDrafts };
+    return { administration: updated, vatSchemes: finalSchemes, freedAnswerDrafts, redraftedDrafts };
   },
 });
 
@@ -1036,6 +1049,7 @@ const ACCOUNT_FIELDS = [
   'name',
   'type',
   'rgsCode',
+  'revenueKind',
   'defaultVatCode',
   'role',
   'activeFrom',
@@ -1066,10 +1080,11 @@ export const financeUpsertAccounts = financeCommand({
     const byCode = new Map(existing.map((a) => [a.code, a]));
     // Before any diff or check: keep a stored role the saving app or this runtime doesn't know when the save sends
     // none, and refuse replacing that role or changing that account's type.
-    const accounts = input.accounts.map((a) => ({
-      raw: a,
-      ...resolveAccountSave(a, byCode.get(a.code), input.protocolMinor),
-    }));
+    const accounts = input.accounts.map((a) => {
+      const before = byCode.get(a.code);
+      const revenueKind = savedRevenueKind(a.revenueKind, before, input.protocolMinor);
+      return { raw: a, ...resolveAccountSave({ ...a, revenueKind }, before, input.protocolMinor) };
+    });
     // Check release gate, account type and legal form whenever a role is being given/changed or an account's type changes.
     // Renaming or closing an existing account that already holds an odd role is never refused.
     let rolesReady: boolean | null = null;

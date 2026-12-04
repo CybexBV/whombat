@@ -9,6 +9,7 @@ import { financeAdminChanges, financeAdministrations } from '../../db/schema/ind
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { addressFinderFor } from '../address';
+import { financeKorEnd } from '../commands/kor-end';
 import { financeClosePeriod, financeReopenPeriod } from '../commands/periods';
 import {
   financeApplyTemplate,
@@ -19,6 +20,7 @@ import {
   financeUpsertBankAccount,
 } from '../commands/settings';
 import { dayIn, monthRange } from '../dates';
+import { stripIcpHistoryFields } from '../icp-settings';
 import { financeRoute } from '../module';
 import { administrationOf, listAccounts, listBankAccounts, listPeriods } from '../reads';
 import { inSnapshot } from '../reports/balances';
@@ -87,6 +89,7 @@ export const financeSettingsRoutes: RouteDef[] = [
       changes: changes.flatMap((c): FinanceAdministrationChange[] => {
         const changed = { ...(c.changed as Record<string, { from: JsonValue; to: JsonValue }>) };
         if (!knowsSchemes) delete changed.vatSchemes;
+        stripIcpHistoryFields(changed, protocolMinor);
         if (Object.keys(changed).length === 0) return [];
         return [
           {
@@ -117,6 +120,18 @@ export const financeSettingsRoutes: RouteDef[] = [
     return {
       administration: toFinanceAdministration(out.administration, ctx.protocolMinor, out.vatSchemes),
       ...(readsFinanceForms(ctx.protocolMinor) ? { freedAnswerDrafts: out.freedAnswerDrafts } : {}),
+    };
+  }),
+
+  financeRoute(F.korEnd, async (ctx) => {
+    const out = await commitAs(ctx, financeKorEnd, {
+      administrationId: ctx.params.administrationId,
+      ...ctx.body,
+      ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
+    });
+    return {
+      administration: toFinanceAdministration(out.administration, ctx.protocolMinor, out.vatSchemes),
+      redraftedDrafts: out.redraftedDrafts,
     };
   }),
 

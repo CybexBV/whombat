@@ -1,23 +1,27 @@
 /**
  * The Software page (Whombat software-page.md): software work as live flows. The AI makers on the left with their output;
- * their lines run as metro lanes into the coding threads at work and into the council room, where the council card's
- * painted elders sit; the builds on the right on their way to Beta, Production and the phones; under it all, the tokens
- * per minute of the last hour by maker.
+ * their streams run as metro lanes into where the tokens go: the coding threads at work, the council room where the
+ * council card's painted elders sit (dozing on the bench while no council sits), and *Elsewhere* (Whombat itself, other
+ * programs); the builds on the right on their way to Beta, Production and the phones; under it all, the tokens per
+ * minute of the last hour by maker. What is at work is lit; what is idle is dimmed.
  *
  * Drawn once in a fixed stage of 1400 × 820 and scaled as one to the widget's box, centred, so every size from 6 × 4 to
- * 16 × 9 cells is the same page. Only live links are drawn, and only their dashes move: a CSS animation of the dash
- * offset, faster with the maker's output, stepped about four times a second where the screen asks for reduced motion
- * (the box draws in software). The elders' thought dots pulse while they think. Nothing else moves and no script runs
- * per frame.
+ * 16 × 9 cells is the same page. Only live streams are drawn, as wide as their tokens, and only their dots move: a CSS
+ * animation of the dash offset, faster with the tokens, stepped about four times a second where the screen asks for
+ * reduced motion (the box draws in software). The elders' thought dots pulse while they think, and a live station's
+ * light blinks. Nothing else moves and no script runs per frame.
  */
 import { type CSSProperties, type ReactNode, useId } from 'react';
 import f from './flows.module.css';
 import { screenFormatLocale } from './i18n/catalog';
-import { cx, Mark, useEnv, useScreenWords } from './parts';
+import { cx, Face, Mark, useEnv, useScreenWords } from './parts';
 import type {
+  DeskElderPose,
+  DeskFlowElder,
   DeskFlowJob,
   DeskFlowMaker,
   DeskFlowMakerId,
+  DeskFlowOutlet,
   DeskFlowSeat,
   DeskFlowShip,
   DeskFlowsView,
@@ -59,6 +63,10 @@ const ROWS_Y = 30;
 /** Five rows have the mockup's room; a sixth makes them all a little lower. */
 const ROWS_ROOM = 310;
 const FOOT_Y = 340;
+/** *Elsewhere*: the row under the threads for output that goes to Whombat and other programs; the threads give it room. */
+const SINK_H = 30;
+const SINK_Y = ROWS_Y + ROWS_ROOM - SINK_H - 6;
+const SINKS_SHOWN = 3;
 const COUNCIL_LABEL_Y = 366;
 const COUNCIL_Y = 386;
 const COUNCIL_H = 304;
@@ -98,8 +106,14 @@ const LANE: Record<DeskFlowMakerId, number> = { gemini: 230, openai: 244, claude
 const CHANNEL: Record<DeskFlowMakerId, number> = { claude: 422, openai: 430, gemini: 438 };
 /** Between the cards, where a line's casing in the page's colour makes a crossing a bridge. */
 const GAP = { x: X0 + 2, w: XT - X0 - 2 } as const;
-/** The dashes: 10 on, 14 off; the animation moves them one period. */
-const DASH = '10 14';
+/** The tokens: a dot every 24 px (round caps on empty dashes); the animation moves them one period. */
+const DASH = '0 24';
+
+/** A stream's width from its tokens a second: 2 px for a trickle, wider with the log of it, at most 6.5 px. */
+export function flowWidth(rate: number | undefined): number {
+  if (rate === undefined) return 2.4;
+  return Math.round(Math.min(6.5, 2 + 1.8 * Math.log10(1 + Math.max(0, rate))) * 10) / 10;
+}
 
 /** Along `y0` to the lane at `x`, along the lane to `y`, then on to `x1`; rounded where it turns. */
 export function turn(x0: number, y0: number, x: number, y: number, x1: number): string {
@@ -144,7 +158,54 @@ interface Link {
   key: string;
   who: DeskFlowMakerId;
   d: string;
+  /** Where it ends at an elder: an inlet is drawn there (a card's edge, tinted, is its own). */
+  end?: { x: number; y: number } | undefined;
+  width: number;
   pace: { seconds: number; calmSeconds: number };
+}
+
+/** The share of a maker's output that goes to the coding agents: all of it where Fusebox doesn't say. */
+function codeRate(m: DeskFlowMaker | undefined): number | undefined {
+  if (m?.rate === undefined) return undefined;
+  if (!m.to) return m.rate;
+  return m.to.filter((o) => o.to === 'code').reduce((sum, o) => sum + o.rate, 0);
+}
+
+/** A place on *Elsewhere*: one maker's output to Whombat or another program. */
+export interface Sink {
+  who: DeskFlowMakerId;
+  outlet: DeskFlowOutlet;
+}
+
+/**
+ * Where the makers' output goes outside the threads and the council, the most first: Whombat and other programs, and
+ * the coding agents' share of a maker none of whose threads or seats is at work here (another program's sessions).
+ */
+export function sinksOf(v: DeskFlowsView, fed: ReadonlySet<DeskFlowMakerId>): Sink[] {
+  return MAKERS.flatMap((who) => {
+    const m = v.makers.find((x) => x.id === who);
+    return (m?.to ?? [])
+      .filter((o) => o.rate >= 0.5 && (o.to !== 'code' || !fed.has(who)))
+      .map((outlet) => ({ who, outlet }));
+  }).sort((a, b) => b.outlet.rate - a.outlet.rate);
+}
+
+/** The elder a maker's seat has on the council card: ChatGPT the scholar, Claude the tinker, Gemini the weaver. */
+const ELDER_OF: Record<DeskFlowMakerId, DeskFlowElder> = {
+  openai: 'scholar',
+  claude: 'tinker',
+  gemini: 'weaver',
+};
+
+/** A seat as the page draws it: a council's, or one of the bench dozing while no council sits. */
+type BenchSeat = Omit<DeskFlowSeat, 'pose'> & { pose: DeskElderPose };
+
+/** No council at work: the makers' elders stay on the bench, resting, each under its maker's name. */
+export function restingBench(makers: readonly DeskFlowMaker[]): BenchSeat[] {
+  return (['gemini', 'openai', 'claude'] as const).map((who) => {
+    const name = makers.find((x) => x.id === who)?.name ?? MAKER_NAME[who];
+    return { name, model: name, who, elder: ELDER_OF[who], pose: 'resting' };
+  });
 }
 
 /* Numbers and times ---------------------------------------------------------------------------------------------- */
@@ -201,37 +262,85 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
   const down = new Set(v.down ?? []);
   const makers = new Map(v.makers.map((m) => [m.id, m]));
 
-  const many = v.threads.length > 5;
-  const pitch = many ? ROWS_ROOM / v.threads.length : 62;
-  const rowH = Math.floor(pitch - 6);
-  const seats = v.council ? seatOrder(v.council.seats) : [];
+  const seats: BenchSeat[] = v.council ? seatOrder(v.council.seats) : restingBench(v.makers);
 
-  // The live links: a thread its maker answers now, an elder that thinks. Each gets an even share of its maker's output.
-  const live: { key: string; who: DeskFlowMakerId; d: (y0: number) => string }[] = [];
+  // The live links: a thread its maker answers now, an elder that thinks. Each gets an even share of what its maker's
+  // output to the coding agents is.
+  const targets: {
+    key: string;
+    who: DeskFlowMakerId;
+    d: (y0: number) => string;
+    end?: { x: number; y: number };
+  }[] = [];
+  const fedBy = new Map<string, DeskFlowMakerId>();
+  const liveThreads = v.threads.flatMap((t) =>
+    t.who === 'other' || t.state === 'waiting' || !makers.has(t.who) ? [] : [{ t, who: t.who }],
+  );
+  const liveSeats = seats.flatMap((seat, i) =>
+    seat.who === 'other' || seat.pose !== 'thinking' || !makers.has(seat.who)
+      ? []
+      : [{ seat, i, who: seat.who }],
+  );
+  const fed = new Set<DeskFlowMakerId>([...liveThreads, ...liveSeats].map((x) => x.who));
+  const sinks = sinksOf(v, fed);
+  const room = ROWS_ROOM - (sinks.length ? SINK_H + 6 : 0);
+  const many = v.threads.length > 5 || (sinks.length > 0 && v.threads.length > 4);
+  const pitch = Math.min(62, room / Math.max(1, v.threads.length));
+  const rowH = Math.floor(pitch - 6);
   v.threads.forEach((t, i) => {
-    if (t.who === 'other' || t.state === 'waiting' || !makers.has(t.who)) return;
+    if (!liveThreads.some((x) => x.t === t) || t.who === 'other') return;
     const mid = Math.round(ROWS_Y + i * pitch + rowH / 2);
     const lane = LANE[t.who];
-    live.push({ key: `t-${t.id}`, who: t.who, d: (y0) => `${turn(X0, y0, lane, mid, XT)} L ${XIN} ${mid}` });
+    fedBy.set(t.id, t.who);
+    targets.push({
+      key: `t-${t.id}`,
+      who: t.who,
+      d: (y0) => `${turn(X0, y0, lane, mid, XT)} L ${XIN} ${mid}`,
+    });
   });
-  seats.forEach((seat, i) => {
-    if (seat.who === 'other' || seat.pose !== 'thinking' || !makers.has(seat.who)) return;
+  for (const { seat, i } of liveSeats) {
+    if (seat.who === 'other') continue;
     const y = CHANNEL[seat.who];
     const lane = LANE[seat.who];
     const p = seatPlace(i, seats.length);
-    live.push({
+    targets.push({
       key: `s-${i}`,
       who: seat.who,
       d: (y0) =>
         `${turn(X0, y0, lane, y, XT)} L ${p.x - 8} ${y} Q ${p.x} ${y} ${p.x} ${y + 8} L ${p.x} ${p.y}`,
+      end: { x: p.x, y: p.y },
     });
+  }
+  const links: Link[] = targets.map((l) => {
+    const share = targets.filter((x) => x.who === l.who).length;
+    const code = codeRate(makers.get(l.who));
+    const rate = code === undefined ? undefined : code / Math.max(1, share);
+    return {
+      key: l.key,
+      who: l.who,
+      d: l.d(MODEL_Y[l.who] + MODEL_H / 2),
+      end: l.end,
+      width: flowWidth(rate),
+      pace: dashPace(rate),
+    };
   });
-  const links: Link[] = live.map((l) => {
-    const maker = makers.get(l.who);
-    const share = live.filter((x) => x.who === l.who).length;
-    const rate = maker?.rate === undefined ? undefined : maker.rate / Math.max(1, share);
-    return { key: l.key, who: l.who, d: l.d(MODEL_Y[l.who] + MODEL_H / 2), pace: dashPace(rate) };
-  });
+  // One stream a maker to *Elsewhere*, as wide as all it sends there.
+  const sinkMid = SINK_Y + SINK_H / 2;
+  for (const who of MAKERS) {
+    const mine = sinks.filter((x) => x.who === who);
+    if (mine.length === 0) continue;
+    const rate = mine.reduce((sum, x) => sum + x.outlet.rate, 0);
+    links.push({
+      key: `e-${who}`,
+      who,
+      d: `${turn(X0, MODEL_Y[who] + MODEL_H / 2, LANE[who], sinkMid, XT)} L ${XIN} ${sinkMid}`,
+      width: flowWidth(rate),
+      pace: dashPace(rate),
+    });
+  }
+  const total = v.makers.reduce((sum, m) => sum + (m.rate ?? 0), 0);
+  const measured = v.makers.some((m) => m.rate !== undefined);
+  const running = shipRunning(v.ship);
 
   return (
     <div className={cx(f.page, env.editing && f.still)} data-flows="">
@@ -239,10 +348,19 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
         {/* The makers */}
         <div className={f.label} style={{ left: LEFT, top: 6 }}>
           {fw.models}
+          {measured && total >= 0.5 && <em>{` · ${whole(total, env.locale)} ${fw.perSecond}`}</em>}
         </div>
         {MAKERS.map((who) => {
           const m = makers.get(who);
-          return m ? <MakerCard key={who} m={m} words={fw} locale={env.locale} /> : null;
+          return m ? (
+            <MakerCard
+              key={who}
+              m={m}
+              words={fw}
+              locale={env.locale}
+              live={links.some((l) => l.who === who)}
+            />
+          ) : null;
         })}
         <Used makers={v.makers} words={fw} locale={env.locale} />
         {v.makers.length === 0 && (missing.has('models') || down.has('models')) && (
@@ -266,6 +384,7 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
             top={Math.round(ROWS_Y + i * pitch)}
             height={rowH}
             tight={many}
+            fed={fedBy.get(t.id)}
             locked={v.locked === true}
             words={words}
             now={now}
@@ -276,9 +395,15 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
           <Note
             text={missing.has('code') ? fw.missing.code : down.has('code') ? fw.down.code : fw.noThreads}
             down={!missing.has('code') && down.has('code')}
-            style={{ left: CODE_X, top: ROWS_Y, width: CODE_W, height: FOOT_Y - ROWS_Y - 12 }}
+            style={{
+              left: CODE_X,
+              top: ROWS_Y,
+              width: CODE_W,
+              height: (sinks.length ? SINK_Y - 6 : FOOT_Y - 12) - ROWS_Y,
+            }}
           />
         )}
+        {sinks.length > 0 && <Elsewhere sinks={sinks} words={fw} locale={env.locale} />}
         <div className={f.foot} style={{ left: CODE_X, top: FOOT_Y, width: CODE_W }}>
           <span className={cx(v.threads.length > 0 && down.has('code') && f.downText)}>
             {v.threads.length > 0 && down.has('code')
@@ -299,9 +424,15 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
         {/* The builds */}
         <div className={f.label} style={{ left: SHIP_LABEL_X, top: 6 }}>
           {fw.ship}
-          <em className={cx(down.has('builds') && f.downText)}>
+          <em
+            className={cx(down.has('builds') && f.downText, !down.has('builds') && running > 0 && f.liveText)}
+          >
             {' · '}
-            {down.has('builds') ? fw.down.builds : fw.shipLine}
+            {down.has('builds')
+              ? fw.down.builds
+              : running > 0
+                ? fillWords(fw.running, { n: running })
+                : fw.shipLine}
           </em>
         </div>
         {missing.has('builds') && !v.ship ? (
@@ -339,18 +470,29 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
           {MAKERS.map((who) => {
             const mine = links.filter((l) => l.who === who);
             if (mine.length === 0) return null;
+            const colour = MAKER_COLOUR[who];
+            const y0 = MODEL_Y[who] + MODEL_H / 2;
+            // The trunk out of the card is as wide as all the maker's streams together.
+            const trunk = flowWidth(makers.get(who)?.rate);
+            const trunkD = `M ${X0} ${y0} L ${LANE[who] - 6} ${y0}`;
             return (
-              <g key={who} data-maker={who}>
+              <g key={who} data-maker={who} style={{ '--flow': colour } as CSSProperties}>
+                <path d={trunkD} className={f.glow} style={{ strokeWidth: trunk + 6 }} />
                 {mine.map((l) => (
-                  <path key={`c-${l.key}`} d={l.d} className={f.casing} clipPath={`url(#${id}-gap)`} />
+                  <path key={`g-${l.key}`} d={l.d} className={f.glow} style={{ strokeWidth: l.width + 6 }} />
                 ))}
                 {mine.map((l) => (
                   <path
-                    key={`l-${l.key}`}
+                    key={`c-${l.key}`}
                     d={l.d}
-                    className={f.line}
-                    style={{ stroke: `color-mix(in srgb, ${MAKER_COLOUR[who]} 62%, var(--bg))` }}
+                    className={f.casing}
+                    style={{ strokeWidth: l.width + 5 }}
+                    clipPath={`url(#${id}-gap)`}
                   />
+                ))}
+                <path d={trunkD} className={f.line} style={{ strokeWidth: trunk }} />
+                {mine.map((l) => (
+                  <path key={`l-${l.key}`} d={l.d} className={f.line} style={{ strokeWidth: l.width }} />
                 ))}
                 {mine.map((l) => (
                   <path
@@ -360,13 +502,25 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
                     strokeDasharray={DASH}
                     style={
                       {
-                        stroke: MAKER_COLOUR[who],
+                        strokeWidth: l.width + 2,
                         '--dur': `${l.pace.seconds}s`,
                         '--dur-calm': `${l.pace.calmSeconds}s`,
                       } as CSSProperties
                     }
                   />
                 ))}
+                <circle cx={X0} cy={y0} r={trunk / 2 + 2.5} className={f.port} />
+                {mine.map((l) =>
+                  l.end ? (
+                    <circle
+                      key={`i-${l.key}`}
+                      cx={l.end.x}
+                      cy={l.end.y}
+                      r={l.width / 2 + 2}
+                      className={f.port}
+                    />
+                  ) : null,
+                )}
               </g>
             );
           })}
@@ -404,7 +558,18 @@ function MakerMark({ who, name, size }: { who: DeskFlowWho; name: string; size: 
   return <Mark mark={who === 'other' ? undefined : MAKER_MARK[who]} name={name} size={size} />;
 }
 
-function MakerCard({ m, words, locale }: { m: DeskFlowMaker; words: FlowWords; locale: string | undefined }) {
+function MakerCard({
+  m,
+  words,
+  locale,
+  live,
+}: {
+  m: DeskFlowMaker;
+  words: FlowWords;
+  locale: string | undefined;
+  /** Its output flows somewhere now. */
+  live: boolean;
+}) {
   const spark = m.minutes?.slice(-MINUTES) ?? [];
   const top = Math.max(1, ...spark);
   const points = spark
@@ -414,7 +579,13 @@ function MakerCard({ m, words, locale }: { m: DeskFlowMaker; words: FlowWords; l
     )
     .join(' ');
   return (
-    <div className={cx(f.card, f.model)} style={{ left: LEFT, top: MODEL_Y[m.id] }} data-maker={m.id}>
+    <div
+      className={cx(f.card, f.model)}
+      style={{ left: LEFT, top: MODEL_Y[m.id], '--flow': MAKER_COLOUR[m.id] } as CSSProperties}
+      data-maker={m.id}
+      data-live={live || undefined}
+      data-idle={(!live && !m.busy && (m.rate ?? 0) < 0.5) || undefined}
+    >
       <div className={f.modelHead}>
         <Mark mark={MAKER_MARK[m.id]} name={m.name} size={22} />
         <span className={f.modelName}>{m.name}</span>
@@ -476,6 +647,7 @@ function Row({
   top,
   height,
   tight,
+  fed,
   locked,
   words,
   now,
@@ -485,6 +657,8 @@ function Row({
   top: number;
   height: number;
   tight: boolean;
+  /** The maker whose tokens flow into it now. */
+  fed: DeskFlowMakerId | undefined;
   locked: boolean;
   words: Words;
   now: number;
@@ -500,7 +674,16 @@ function Row({
       className={cx(f.card, f.row, tight && f.tight)}
       data-state={t.state}
       data-thread={t.id}
-      style={{ left: CODE_X, top, width: CODE_W, height }}
+      data-fed={fed}
+      style={
+        {
+          left: CODE_X,
+          top,
+          width: CODE_W,
+          height,
+          ...(fed ? { '--flow': MAKER_COLOUR[fed] } : {}),
+        } as CSSProperties
+      }
     >
       <span className={f.dot} style={{ top: height / 2 - 4.5 }} />
       <div className={f.rowTop}>
@@ -526,6 +709,71 @@ function Row({
   );
 }
 
+/** *Elsewhere*: where the makers' output goes outside the threads and the council, each with its tokens a second. */
+function Elsewhere({
+  sinks,
+  words,
+  locale,
+}: {
+  sinks: Sink[];
+  words: FlowWords;
+  locale: string | undefined;
+}) {
+  const shown = sinks.slice(0, SINKS_SHOWN);
+  return (
+    <div
+      className={cx(f.card, f.elsewhere)}
+      style={{ left: CODE_X, top: SINK_Y, width: CODE_W, height: SINK_H }}
+    >
+      <span className={f.elsewhereName}>{words.elsewhere}</span>
+      {shown.map(({ who, outlet }, i) => {
+        const name = outlet.name ?? words.otherPrograms;
+        return (
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: two makers may send to one place
+            key={i}
+            className={f.sink}
+            data-to={outlet.to}
+            style={{ '--flow': MAKER_COLOUR[who] } as CSSProperties}
+          >
+            {outlet.to === 'whombat' ? (
+              <Face size={14} />
+            ) : (
+              <Mark mark={outlet.to === 'code' ? MAKER_MARK[who] : undefined} name={name} size={13} />
+            )}
+            <span className={f.sinkName}>{name}</span>
+            <b>{shortCount(outlet.rate, locale)}</b>
+            <span className={f.sinkUnit}>{words.perSecond}</span>
+          </span>
+        );
+      })}
+      {sinks.length > shown.length && <span className={f.sinkMore}>+{sinks.length - shown.length}</span>}
+    </div>
+  );
+}
+
+/** How many build steps run now: the tests, the land, CI, the candidate and the phone apps. */
+function shipRunning(ship: DeskFlowShip | undefined): number {
+  if (!ship) return 0;
+  const jobs = [
+    ...ship.tests,
+    ...ship.ci,
+    ...(ship.land.now ? [ship.land.now] : []),
+    ...(ship.release.candidate ? [ship.release.candidate] : []),
+    ...ship.apps.map((a) => a.job),
+  ];
+  return jobs.filter((j) => j.state === 'running').length;
+}
+
+/** How a station is: lit while something there runs, quiet (dimmed) while nothing does and nothing needs anyone. */
+function stationState(jobs: readonly (DeskFlowJob | undefined)[]): 'live' | 'idle' | undefined {
+  const there = jobs.filter((j): j is DeskFlowJob => !!j);
+  if (there.some((j) => j.state === 'running')) return 'live';
+  if (there.some((j) => j.state === 'failed' || j.state === 'waiting' || j.state === 'queued'))
+    return undefined;
+  return 'idle';
+}
+
 /** Three dots over a thinking elder's shoulder, as the council card draws them. */
 const THOUGHT = (
   <svg viewBox="0 0 34 30" aria-hidden="true">
@@ -537,7 +785,7 @@ const THOUGHT = (
   </svg>
 );
 
-function Council({ v, seats, words }: { v: DeskFlowsView; seats: DeskFlowSeat[]; words: FlowWords }) {
+function Council({ v, seats, words }: { v: DeskFlowsView; seats: BenchSeat[]; words: FlowWords }) {
   const env = useEnv();
   const c = v.council;
   const round = c?.round
@@ -566,7 +814,7 @@ function Council({ v, seats, words }: { v: DeskFlowsView; seats: DeskFlowSeat[];
         <span className={cx(f.topic, (!c || v.locked) && f.quietText)}>{c ? c.topic : words.noCouncil}</span>
         {round && <span className={f.round}>{round}</span>}
       </div>
-      <div className={cx(f.room, env.councilRoom && f.painted)} style={room}>
+      <div className={cx(f.room, env.councilRoom && f.painted)} style={room} data-resting={!c || undefined}>
         <div className={f.elders} aria-hidden="true">
           {seats.map((seat, i) => {
             const src = env.elderPicture?.(seat.elder, seat.pose);
@@ -592,7 +840,7 @@ function Council({ v, seats, words }: { v: DeskFlowsView; seats: DeskFlowSeat[];
               // biome-ignore lint/suspicious/noArrayIndexKey: a seat has no id of its own
               <li key={i} className={f.plaque} data-pose={seat.pose}>
                 <span className={f.plaqueName}>{seat.model}</span>
-                {maker && (
+                {maker && maker !== seat.model && (
                   <span className={f.plaqueMaker}>
                     <MakerMark who={seat.who} name={maker} size={11} />
                     {maker}
@@ -695,12 +943,15 @@ const busyFirst = (jobs: readonly DeskFlowJob[]) =>
 function Station({
   at,
   name,
+  state,
   right,
   children,
   className,
 }: {
   at: { y: number; h: number };
   name: string;
+  /** Lit while something runs there, dimmed while all is quiet. */
+  state: 'live' | 'idle' | undefined;
   right?: ReactNode;
   children?: ReactNode;
   className?: string | undefined;
@@ -709,9 +960,13 @@ function Station({
     <div
       className={cx(f.card, f.station, className)}
       style={{ left: SHIP_X, top: at.y, width: SHIP_W, height: at.h }}
+      data-state={state}
     >
       <div className={f.stationHead}>
-        <span className={f.stationName}>{name}</span>
+        <span className={f.stationName}>
+          {state === 'live' && <i className={f.light} />}
+          {name}
+        </span>
         {right ? <span className={f.stationRight}>{right}</span> : null}
       </div>
       {children}
@@ -749,6 +1004,7 @@ function Ship({
       <Station
         at={STATION.tests}
         name={fw.tests}
+        state={stationState(tests)}
         right={tests.length > 2 ? `+${tests.length - 2}` : undefined}
       >
         {tests.slice(0, 2).map(lane)}
@@ -756,6 +1012,7 @@ function Ship({
       <Station
         at={STATION.land}
         name={fw.land}
+        state={stationState([land.now])}
         right={
           land.now
             ? [land.now.what ?? land.now.label, land.now.step ?? fw.job[land.now.state]].join(' · ')
@@ -776,10 +1033,10 @@ function Ship({
           )}
         </div>
       </Station>
-      <Station at={STATION.ci} name={fw.ci}>
+      <Station at={STATION.ci} name={fw.ci} state={stationState(ci)}>
         {ci.slice(0, 2).map(lane)}
       </Station>
-      <Station at={STATION.release} name={fw.release} right={fw.releaseLine}>
+      <Station at={STATION.release} name={fw.release} state={stationState([cand])} right={fw.releaseLine}>
         <div className={f.release}>
           <div>
             <div className={f.relKey}>{fw.candidate}</div>
@@ -802,9 +1059,10 @@ function Ship({
       <div
         className={cx(f.card, f.station, f.apps)}
         style={{ left: SHIP_X, top: STATION.apps.y, width: SHIP_W, height: STATION.apps.h }}
+        data-state={stationState((ship?.apps ?? []).slice(0, 2).map((a) => a.job))}
       >
         {(ship?.apps ?? []).slice(0, 2).map((app) => (
-          <div key={app.platform} className={f.app}>
+          <div key={app.platform} className={f.app} data-state={stationState([app.job])}>
             <Mark
               mark={app.platform === 'android' ? 'android' : 'iphone'}
               name={fw.apps[app.platform]}
@@ -872,19 +1130,30 @@ function whenText(
 /** The track down the builds' side: a stop at each station and each phone app. */
 function Track({ ship }: { ship: DeskFlowShip | undefined }) {
   const apps = (ship?.apps ?? []).slice(0, 2);
-  const stops: [string, number][] = [
-    ['tests', STOPS.tests],
-    ['land', STOPS.land],
-    ['ci', STOPS.ci],
-    ['release', STOPS.release],
-    ...apps.map((a, i): [string, number] => [a.platform, STOPS.apps[i] ?? 0]),
+  const stops: [string, number, 'live' | 'idle' | undefined][] = [
+    ['tests', STOPS.tests, stationState(ship?.tests ?? [])],
+    ['land', STOPS.land, stationState([ship?.land.now])],
+    ['ci', STOPS.ci, stationState(ship?.ci ?? [])],
+    ['release', STOPS.release, stationState([ship?.release.candidate])],
+    ...apps.map((a, i): [string, number, 'live' | 'idle' | undefined] => [
+      a.platform,
+      STOPS.apps[i] ?? 0,
+      stationState([a.job]),
+    ]),
   ];
   const last = stops.at(-1)?.[1] ?? STOPS.release;
   return (
     <g data-track="">
       <path d={`M ${TRACK_X} ${STOPS.tests} L ${TRACK_X} ${last}`} className={f.track} />
-      {stops.map(([key, y]) => (
-        <circle key={key} cx={TRACK_X} cy={y} r={5} className={f.stop} />
+      {stops.map(([key, y, state]) => (
+        <circle
+          key={key}
+          cx={TRACK_X}
+          cy={y}
+          r={state === 'live' ? 6 : 5}
+          className={f.stop}
+          data-state={state}
+        />
       ))}
     </g>
   );
