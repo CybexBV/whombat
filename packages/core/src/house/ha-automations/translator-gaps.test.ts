@@ -560,8 +560,16 @@ describe('HA automation translator gaps F1–F7', () => {
     ]);
     // An overnight window reads as one “between”, not as one of two checks.
     expect(checks[4]).toEqual({ kind: 'time', after: '22:00', before: '06:00' });
-    // “Or” can only say how many checks it has: the summary carries no children for it.
-    expect(checks[5]).toEqual({ kind: 'logic', operator: 'any', count: 2 });
+    // “Or” carries its checks when every branch is a single check, as well as the count for older apps.
+    expect(checks[5]).toEqual({
+      kind: 'logic',
+      operator: 'any',
+      count: 2,
+      checks: [
+        { kind: 'state', targetName: 'Example hall (Hall)', values: ['on'] },
+        { kind: 'state', targetName: 'Example tree (Hall)', values: ['on'] },
+      ],
+    });
     expect(checks).toHaveLength(6);
   });
 

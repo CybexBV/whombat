@@ -52,6 +52,7 @@ import {
   HouseTileRef,
   ProjectedHouseScene,
 } from '../domain/house.js';
+import { HouseHaPlainSummary } from '../domain/house-ha-automations.js';
 import {
   HouseInventoryDecision,
   HouseInventoryItemKey,
@@ -834,6 +835,8 @@ export type HouseAutomationsHelperSetResponse = z.infer<typeof HouseAutomationsH
 
 export const HouseAutomationsSequencesResponse = z.object({
   sequences: z.array(HouseSequenceDefinition),
+  /** Plain-words step summaries keyed by sequence id (minor `HOUSE_IMPORT_LEFTOVERS_MINOR`+), naming real devices. */
+  summaries: z.record(z.string(), HouseHaPlainSummary).optional(),
 });
 export type HouseAutomationsSequencesResponse = z.infer<typeof HouseAutomationsSequencesResponse>;
 

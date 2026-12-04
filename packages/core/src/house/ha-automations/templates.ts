@@ -645,11 +645,78 @@ export type ParsedNotifyTemplatePart =
       attribute?: string;
       round?: number;
       asInt?: boolean;
+    }
+  | {
+      kind: 'trigger_device';
+      field: 'name' | 'room' | 'name_and_room';
     };
 
 export type ParseNotifyMessageTemplateResult =
   | { ok: true; parts: ParsedNotifyTemplatePart[] }
   | { ok: false };
+
+const TRIGGER_ENTITY_REF = /^trigger(?:\.(?:to_state|from_state))?\.entity_id$/;
+
+function isTriggerNameAtom(raw: string): boolean {
+  const s = stripBalancedParens(raw);
+  if (
+    s === 'trigger.to_state.name' ||
+    s === 'trigger.from_state.name' ||
+    s === 'trigger.to_state.attributes.friendly_name' ||
+    s === 'trigger.from_state.attributes.friendly_name'
+  ) {
+    return true;
+  }
+  const attrMatch = /^state_attr\(\s*([^,]+?)\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(s);
+  if (attrMatch) {
+    const ref = stripBalancedParens(attrMatch[1] ?? '');
+    const attr = unquote(attrMatch[2] ?? '');
+    if (TRIGGER_ENTITY_REF.test(ref) && attr === 'friendly_name') return true;
+  }
+  const devMatch = /^device_attr\(\s*([^,]+?)\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(s);
+  if (devMatch) {
+    const ref = stripBalancedParens(devMatch[1] ?? '');
+    const attr = unquote(devMatch[2] ?? '');
+    if (TRIGGER_ENTITY_REF.test(ref) && (attr === 'name' || attr === 'name_by_user')) return true;
+  }
+  return false;
+}
+
+function isTriggerRoomAtom(raw: string): boolean {
+  const s = stripBalancedParens(raw);
+  const areaMatch = /^area_name\(\s*([^)]+?)\s*\)$/.exec(s);
+  if (!areaMatch) return false;
+  return TRIGGER_ENTITY_REF.test(stripBalancedParens(areaMatch[1] ?? ''));
+}
+
+function parseNotifyTriggerDeviceExpr(
+  raw: string,
+): Extract<ParsedNotifyTemplatePart, { kind: 'trigger_device' }> | null {
+  const s = stripBalancedParens(raw);
+  if (!s) return null;
+  const pipeParts = splitTopLevelPipe(s);
+  const base = stripBalancedParens(pipeParts[0] ?? '');
+  for (let i = 1; i < pipeParts.length; i++) {
+    const f = (pipeParts[i] ?? '').trim();
+    if (!/^(?:string|trim)$/i.test(f)) return null;
+  }
+  const orParts = splitTopLevelKeyword(base, 'or');
+  if (orParts.length > 3) return null;
+  if (orParts.every((p) => isTriggerRoomAtom(p))) {
+    return { kind: 'trigger_device', field: 'room' };
+  }
+  const first = orParts[0] ?? '';
+  if (
+    isTriggerNameAtom(first) &&
+    orParts.slice(1).every((p) => {
+      const clean = stripBalancedParens(p);
+      return isTriggerNameAtom(clean) || TRIGGER_ENTITY_REF.test(clean);
+    })
+  ) {
+    return { kind: 'trigger_device', field: 'name' };
+  }
+  return null;
+}
 
 function parseNotifyReadingExpr(raw: string): Extract<ParsedNotifyTemplatePart, { kind: 'reading' }> | null {
   const s = stripBalancedParens(raw);
@@ -711,8 +778,9 @@ function parseNotifyReadingExpr(raw: string): Extract<ParsedNotifyTemplatePart, 
 }
 
 /**
- * Parses a notify message template containing plain `states('entity.id')` or `state_attr('entity.id', 'attr')`
- * expressions (optionally piped through `| float`, `| round(n)` or `| int`). Anything more expressive returns
+ * Parses a notify message template containing plain `states('entity.id')`, `state_attr('entity.id', 'attr')`
+ * expressions (optionally piped through `| float`, `| round(n)` or `| int`), or trigger-device name/area
+ * references (`trigger.to_state.name`, `area_name(trigger.entity_id)`, etc.). Anything more expressive returns
  * `{ ok: false }` so the automation stays in Home Assistant.
  */
 export function parseNotifyMessageTemplate(raw: string): ParseNotifyMessageTemplateResult {
@@ -737,11 +805,11 @@ export function parseNotifyMessageTemplate(raw: string): ParseNotifyMessageTempl
     if (close === -1) return { ok: false };
     const inner = raw.slice(open + 2, close);
     if (inner.includes('{{')) return { ok: false };
-    const reading = parseNotifyReadingExpr(inner);
-    if (!reading) return { ok: false };
+    const part = parseNotifyTriggerDeviceExpr(inner) ?? parseNotifyReadingExpr(inner);
+    if (!part) return { ok: false };
     readingCount += 1;
     if (readingCount > 8) return { ok: false };
-    parts.push(reading);
+    parts.push(part);
     cursor = close + 2;
   }
 

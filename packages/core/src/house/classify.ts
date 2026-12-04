@@ -128,6 +128,7 @@ export const MAPPED_HA_DOMAINS: ReadonlySet<string> = new Set([
   'camera',
   'media_player',
   'button',
+  'event',
 ]);
 
 /** Known Home Assistant domains that are always owner-only (in addition to any domain outside `MAPPED_HA_DOMAINS`). */

@@ -3,9 +3,11 @@
  * `HouseAutomationAction` steps. The lists of actions around them, with their branches, loops and waits, are
  * `translate-steps.ts`.
  */
+import { localParts } from '../../automations/schedule.js';
 import type { HouseActionCommand } from '../../domain/house.js';
 import type { HouseHaItemKind } from '../../domain/house-ha-automations.js';
 import { isAllowedMediaSource } from '../automations/allowlist.js';
+import { normalizeHelperDatetimeValue } from '../automations/helpers.js';
 import type {
   HouseAutomationAction,
   HouseAutomationCapabilityInfo,
@@ -60,9 +62,12 @@ const SERVICE_DATA_KEYS: Readonly<Record<string, readonly string[]>> = {
   'climate.set_hvac_mode': ['hvac_mode'],
   'siren.turn_on': ['duration'],
   'input_number.set_value': ['value'],
+  'counter.set_value': ['value'],
   'input_select.select_option': ['option'],
   'input_select.select_next': ['cycle'],
   'input_select.select_previous': ['cycle'],
+  'input_text.set_value': ['value'],
+  'input_datetime.set_datetime': ['date', 'time', 'datetime', 'timestamp'],
   'timer.start': ['duration'],
   'scene.turn_on': ['transition'],
 };
@@ -192,6 +197,11 @@ function translateNotifyMessageParts(
     if (part.kind === 'text') {
       parts.push({ kind: 'text', text: part.text });
       previewChunks.push(part.text);
+      continue;
+    }
+    if (part.kind === 'trigger_device') {
+      parts.push({ kind: 'trigger_device', field: part.field });
+      previewChunks.push(part.field === 'room' ? 'the room' : 'the device that started it');
       continue;
     }
     const eid = part.entityId;
@@ -401,6 +411,63 @@ function translateHelperService(
         const wantFirst = service === 'select_first';
         const firstIsOn = map.first.toLowerCase() === map.on.toLowerCase();
         op = wantFirst === firstIsOn ? { op: 'mode_on' } : { op: 'mode_off' };
+      }
+    } else if (domain === 'input_select' && h.definition.kind === 'select') {
+      if (service === 'select_option' && typeof data.option === 'string') {
+        const want = data.option.trim().toLowerCase();
+        const canonical = h.definition.options.find((o) => o.toLowerCase() === want);
+        if (canonical) op = { op: 'select_option', option: canonical };
+      } else if (service === 'select_next') {
+        op = { op: 'select_next', ...(data.cycle === false ? { cycle: false } : {}) };
+      } else if (service === 'select_previous') {
+        op = { op: 'select_previous', ...(data.cycle === false ? { cycle: false } : {}) };
+      } else if (service === 'select_first') {
+        op = { op: 'select_first' };
+      } else if (service === 'select_last') {
+        op = { op: 'select_last' };
+      }
+    } else if (domain === 'counter' && h.definition.kind === 'number') {
+      if (service === 'increment') op = { op: 'number_increment' };
+      else if (service === 'decrement') op = { op: 'number_decrement' };
+      else if (service === 'reset') op = { op: 'number_reset' };
+      else if (service === 'set_value') {
+        const val = finiteNum(data.value);
+        if (val !== null) op = { op: 'number_set', value: val };
+      }
+    } else if (domain === 'input_text' && h.definition.kind === 'text') {
+      if (service === 'set_value' && typeof data.value === 'string') {
+        if (data.value.length >= h.definition.minLength && data.value.length <= h.definition.maxLength) {
+          op = { op: 'text_set', value: data.value };
+        }
+      }
+    } else if (domain === 'input_datetime' && h.definition.kind === 'datetime') {
+      if (service === 'set_datetime') {
+        let rawVal: string | null = null;
+        if (typeof data.datetime === 'string' && data.datetime.trim()) {
+          rawVal = data.datetime.trim();
+        } else if (typeof data.date === 'string' && typeof data.time === 'string') {
+          rawVal = `${data.date.trim()} ${data.time.trim()}`;
+        } else if (typeof data.date === 'string' && data.date.trim()) {
+          rawVal = data.date.trim();
+        } else if (typeof data.time === 'string' && data.time.trim()) {
+          rawVal = data.time.trim();
+        } else if (data.timestamp !== undefined && data.timestamp !== null) {
+          const ts = finiteNum(data.timestamp);
+          if (ts !== null) {
+            const p = localParts(ts * 1000, c.index.ctx.timeZone);
+            const pad2 = (n: number) => String(n).padStart(2, '0');
+            const dateStr = `${String(p.year).padStart(4, '0')}-${pad2(p.month)}-${pad2(p.day)}`;
+            const timeStr = `${pad2(p.hour)}:${pad2(p.minute)}:${pad2(p.second)}`;
+            rawVal =
+              h.definition.mode === 'date'
+                ? dateStr
+                : h.definition.mode === 'time'
+                  ? timeStr
+                  : `${dateStr} ${timeStr}`;
+          }
+        }
+        const normalized = rawVal ? normalizeHelperDatetimeValue(h.definition.mode, rawVal) : null;
+        if (normalized) op = { op: 'datetime_set', value: normalized };
       }
     } else if (domain === 'timer' && h.definition.kind === 'timer') {
       if (service === 'start') {
@@ -1037,6 +1104,9 @@ export function translateServiceAction(
     domain === 'input_boolean' ||
     domain === 'input_number' ||
     domain === 'input_select' ||
+    domain === 'counter' ||
+    domain === 'input_text' ||
+    domain === 'input_datetime' ||
     domain === 'timer'
   ) {
     const eids = parseEntityIdList([asRecord(raw.target)?.entity_id, raw.entity_id, data.entity_id]);

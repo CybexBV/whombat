@@ -415,10 +415,13 @@ describe('Home Assistant triggers', () => {
     expect(tr.changes.map((c) => c.code)).toContain('time_seconds_rounded');
   });
 
-  it('keeps a time read from a helper in Home Assistant', () => {
+  it('keeps a dynamic sensor time in Home Assistant and maps an input_datetime helper time', () => {
     expect(
-      reasonCodes({ trigger: { platform: 'time', at: 'input_datetime.wake_up' }, action: LAMP_ON }),
+      reasonCodes({ trigger: { platform: 'time', at: 'sensor.next_alarm' }, action: LAMP_ON }),
     ).toContain('dynamic_time_trigger');
+    expect(
+      reasonCodes({ trigger: { platform: 'time', at: 'input_datetime.missing_wake_up' }, action: LAMP_ON }),
+    ).toContain('unmapped_entity');
   });
 
   it('turns a minute time_pattern into a cron schedule and refuses seconds', () => {
@@ -488,7 +491,7 @@ describe('Home Assistant triggers', () => {
     ).toContain('unsupported_event_trigger');
   });
 
-  it('keeps button presses in Home Assistant and reads a motion device trigger through its registry id', () => {
+  it('translates mapped button presses, keeps unmapped ones in Home Assistant, and reads a motion device trigger through its registry id', () => {
     const remote = one({
       trigger: {
         platform: 'device',
@@ -499,23 +502,39 @@ describe('Home Assistant triggers', () => {
       },
       action: LAMP_ON,
     }).tr;
-    expect(remote.status).toBe('stays_in_ha');
-    expect(remote.reasons.map((r) => r.code)).toEqual(['button_press_not_brought_over']);
-    for (const event_data of [
-      { device_id: 'dev_remote', subtype: 1, type: 'initial_press' },
-      { channel: 2 },
-    ]) {
-      expect(
-        reasonCodes({
-          trigger: {
-            platform: 'event',
-            event_type: 'channel' in event_data ? 'shelly.click' : 'hue_event',
-            event_data,
-          },
-          action: LAMP_ON,
-        }),
-      ).toEqual(['button_press_not_brought_over']);
-    }
+    expect(remote.status).toBe('can_move');
+    expect(remote.program?.triggers[0]).toMatchObject({
+      kind: 'event',
+      deviceId: 'hdv_kitchen_remote',
+      capabilityId: 'hcp_kitchen_remote',
+      eventKind: 'short_release',
+    });
+
+    const hueEv = one({
+      trigger: {
+        platform: 'event',
+        event_type: 'hue_event',
+        event_data: { device_id: 'dev_remote', subtype: 1, type: 'initial_press' },
+      },
+      action: LAMP_ON,
+    }).tr;
+    expect(hueEv.status).toBe('can_move');
+    expect(hueEv.program?.triggers[0]).toMatchObject({
+      kind: 'event',
+      deviceId: 'hdv_kitchen_remote',
+      eventKind: 'initial_press',
+    });
+
+    expect(
+      reasonCodes({
+        trigger: {
+          platform: 'event',
+          event_type: 'shelly.click',
+          event_data: { channel: 2 },
+        },
+        action: LAMP_ON,
+      }),
+    ).toEqual(['button_press_not_brought_over']);
 
     const motion = one({
       trigger: {
@@ -1086,10 +1105,15 @@ describe('scripts, scenes and helpers', () => {
     const timer = bundle.helperByEntityId.get('timer.hall_timer');
     expect(timer?.definition).toMatchObject({ kind: 'timer', defaultDurationSeconds: 300 });
 
-    expect(bundle.helperByEntityId.get('input_select.season')?.reasons[0]?.code).toBe(
-      'helper_select_multi_option',
-    );
-    expect(bundle.helperByEntityId.get('counter.visits')?.reasons[0]?.code).toBe('unsupported_helper_kind');
+    const season = bundle.helperByEntityId.get('input_select.season');
+    expect(season?.status).toBe('can_move_with_changes');
+    expect(season?.definition).toMatchObject({
+      kind: 'select',
+      options: ['Spring', 'Summer', 'Winter'],
+    });
+    const visits = bundle.helperByEntityId.get('counter.visits');
+    expect(visits?.status).toBe('can_move_with_changes');
+    expect(visits?.definition).toMatchObject({ kind: 'number', step: 1 });
   });
 });
 
@@ -1692,12 +1716,19 @@ describe('what a dry run on a real Home Assistant found', () => {
     expect(tr.changes).toContainEqual(expect.objectContaining({ code: 'ha_starts_it_off' }));
   });
 
-  it('calls a state trigger on a button’s event entity a button press', () => {
+  it('translates a mapped event.* button trigger and keeps an unmapped one as a button press', () => {
     const triggers = [{ trigger: 'state', entity_id: 'event.example_wall_button_1' }];
     expect(reasonCodes({ triggers, actions: [LAMP] })).toEqual(['button_press_not_brought_over']);
-    expect(
-      reasonCodes({ triggers: [{ trigger: 'state', entity_id: 'event.kitchen_remote' }], actions: [LAMP] }),
-    ).toEqual(['button_press_not_brought_over']);
+    const mapped = one({
+      triggers: [{ trigger: 'state', entity_id: 'event.kitchen_remote' }],
+      actions: [LAMP],
+    }).tr;
+    expect(mapped.status).toBe('can_move');
+    expect(mapped.program?.triggers[0]).toEqual({
+      kind: 'event',
+      deviceId: 'hdv_kitchen_remote',
+      capabilityId: 'hcp_kitchen_remote',
+    });
   });
 
   it('arms the alarm for the night', () => {

@@ -6,6 +6,7 @@
 import type {
   HouseHaPlainSummary,
   HouseHaSummaryCondition,
+  HouseHaSummaryConditionLeaf,
   HouseHaSummaryStep,
   HouseHaSummaryTrigger,
 } from '../../domain/house-ha-automations.js';
@@ -87,16 +88,75 @@ function summarizeTrigger(
     case 'helper': {
       const h = index.helperById.get(trigger.helperId);
       const helperName = h?.name ?? trigger.helperId;
-      if (trigger.change === 'mode')
-        return { kind: 'helper', ...idField, helperName, change: 'mode', to: trigger.to };
+      if (trigger.change === 'mode') {
+        return {
+          kind: 'helper',
+          ...idField,
+          helperName,
+          change: 'mode',
+          to: trigger.to,
+          ...(trigger.forSeconds ? { forSeconds: trigger.forSeconds } : {}),
+        };
+      }
+      if (trigger.change === 'schedule') {
+        return {
+          kind: 'helper',
+          ...idField,
+          helperName,
+          change: 'schedule',
+          to: trigger.to,
+          ...(trigger.forSeconds ? { forSeconds: trigger.forSeconds } : {}),
+        };
+      }
       if (trigger.change === 'numeric') {
         return {
           kind: 'helper',
           ...idField,
           helperName,
           change: 'numeric',
+          ...(trigger.equals !== undefined ? { equals: trigger.equals } : {}),
           ...(trigger.above !== undefined ? { above: trigger.above } : {}),
           ...(trigger.below !== undefined ? { below: trigger.below } : {}),
+          ...(trigger.forSeconds ? { forSeconds: trigger.forSeconds } : {}),
+        };
+      }
+      if (trigger.change === 'select') {
+        return {
+          kind: 'helper',
+          ...idField,
+          helperName,
+          change: 'select',
+          toText: trigger.to,
+          ...(trigger.forSeconds ? { forSeconds: trigger.forSeconds } : {}),
+        };
+      }
+      if (trigger.change === 'text') {
+        return {
+          kind: 'helper',
+          ...idField,
+          helperName,
+          change: 'text',
+          toText: trigger.to,
+          ...(trigger.forSeconds ? { forSeconds: trigger.forSeconds } : {}),
+        };
+      }
+      if (trigger.change === 'datetime') {
+        return {
+          kind: 'helper',
+          ...idField,
+          helperName,
+          change: 'datetime',
+          toText: trigger.to,
+          ...(trigger.forSeconds ? { forSeconds: trigger.forSeconds } : {}),
+        };
+      }
+      if (trigger.change === 'datetime_at') {
+        return {
+          kind: 'helper',
+          ...idField,
+          helperName,
+          change: 'datetime_at',
+          ...(trigger.days ? { days: trigger.days } : {}),
         };
       }
       return { kind: 'helper', ...idField, helperName, change: 'timer', event: trigger.event };
@@ -119,7 +179,12 @@ function negateCheck(check: HouseHaSummaryCondition): HouseHaSummaryCondition | 
     case 'trigger':
       return { ...check, negated: !check.negated };
     case 'time':
-      return check.months?.length && !check.after && !check.before && !check.days?.length
+      return check.months?.length &&
+        !check.after &&
+        !check.before &&
+        !check.afterHelperName &&
+        !check.beforeHelperName &&
+        !check.days?.length
         ? { ...check, negated: !check.negated }
         : null;
     case 'presence': {
@@ -134,7 +199,16 @@ function negateCheck(check: HouseHaSummaryCondition): HouseHaSummaryCondition | 
     case 'sun':
       return check.is ? { kind: 'sun', is: check.is === 'day' ? 'night' : 'day' } : null;
     case 'helper':
-      return check.check === 'mode' ? { ...check, is: check.is === false } : null;
+      if (check.check === 'mode' || check.check === 'schedule') {
+        return { ...check, is: check.is === false };
+      }
+      if (check.check === 'select' || check.check === 'text') {
+        return { ...check, negated: !check.negated };
+      }
+      if (check.check === 'datetime' && check.values?.length) {
+        return { ...check, negated: !check.negated };
+      }
+      return null;
     case 'wait_timed_out':
       return check.negated ? { kind: 'wait_timed_out' } : { kind: 'wait_timed_out', negated: true };
     case 'logic':
@@ -150,6 +224,7 @@ export function houseTimeWindow(conds: readonly HouseAutomationCondition[]): Hou
   if (conds.length !== 2) return null;
   const [a, b] = conds;
   if (a?.kind !== 'time' || b?.kind !== 'time') return null;
+  if (a.afterHelperId || a.beforeHelperId || b.afterHelperId || b.beforeHelperId) return null;
   const after = a.after && !a.before ? a : b.after && !b.before ? b : null;
   const before = a.before && !a.after ? a : b.before && !b.after ? b : null;
   if (!after?.after || !before?.before || after === before) return null;
@@ -192,14 +267,23 @@ function summarizeOne(cond: HouseAutomationCondition, index: HouseHaLookupIndex)
         match: cond.match,
         ...(cond.personId ? { personName: index.personById.get(cond.personId) ?? cond.personId } : {}),
       };
-    case 'time':
+    case 'time': {
+      const afterHelperName = cond.afterHelperId
+        ? (index.helperById.get(cond.afterHelperId)?.name ?? cond.afterHelperId)
+        : undefined;
+      const beforeHelperName = cond.beforeHelperId
+        ? (index.helperById.get(cond.beforeHelperId)?.name ?? cond.beforeHelperId)
+        : undefined;
       return {
         kind: 'time',
         ...(cond.after ? { after: cond.after } : {}),
         ...(cond.before ? { before: cond.before } : {}),
+        ...(afterHelperName ? { afterHelperName } : {}),
+        ...(beforeHelperName ? { beforeHelperName } : {}),
         ...(cond.days ? { days: cond.days } : {}),
         ...(cond.months ? { months: cond.months } : {}),
       };
+    }
     case 'sun': {
       if ('is' in cond) return { kind: 'sun', is: cond.is };
       return {
@@ -212,7 +296,34 @@ function summarizeOne(cond: HouseAutomationCondition, index: HouseHaLookupIndex)
       const h = index.helperById.get(cond.helperId);
       const helperName = h?.name ?? cond.helperId;
       if (cond.check === 'mode') return { kind: 'helper', helperName, check: 'mode', is: cond.is };
+      if (cond.check === 'schedule') return { kind: 'helper', helperName, check: 'schedule', is: cond.is };
       if (cond.check === 'timer') return { kind: 'helper', helperName, check: 'timer', status: cond.status };
+      if (cond.check === 'select' || cond.check === 'text') {
+        const isVals = cond.is !== undefined ? (Array.isArray(cond.is) ? cond.is : [cond.is]) : null;
+        const notVals =
+          cond.isNot !== undefined ? (Array.isArray(cond.isNot) ? cond.isNot : [cond.isNot]) : null;
+        return {
+          kind: 'helper',
+          helperName,
+          check: cond.check,
+          values: (isVals ?? notVals ?? []).slice(0, 16),
+          ...(isVals === null && notVals !== null ? { negated: true } : {}),
+        };
+      }
+      if (cond.check === 'datetime') {
+        if (cond.is !== undefined) {
+          return { kind: 'helper', helperName, check: 'datetime', values: [cond.is] };
+        }
+        if (cond.isNot !== undefined) {
+          return { kind: 'helper', helperName, check: 'datetime', values: [cond.isNot], negated: true };
+        }
+        return {
+          kind: 'helper',
+          helperName,
+          check: 'datetime',
+          ...(cond.relation ? { relation: cond.relation } : {}),
+        };
+      }
       return {
         kind: 'helper',
         helperName,
@@ -230,9 +341,23 @@ function summarizeOne(cond: HouseAutomationCondition, index: HouseHaLookupIndex)
       return { kind: 'logic', operator: 'all', count: cond.conditions.length };
     case 'any': {
       const window = houseTimeWindow(cond.conditions);
-      return window
-        ? summarizeOne(window, index)
-        : { kind: 'logic', operator: 'any', count: cond.conditions.length };
+      if (window) return summarizeOne(window, index);
+      const leafChecks: HouseHaSummaryConditionLeaf[] = [];
+      let allLeaves = true;
+      for (const child of cond.conditions) {
+        const sub = summarizeCondition(child, index);
+        if (sub.kind === 'logic') {
+          allLeaves = false;
+          break;
+        }
+        leafChecks.push(sub);
+      }
+      return {
+        kind: 'logic',
+        operator: 'any',
+        count: cond.conditions.length,
+        ...(allLeaves && leafChecks.length > 0 && leafChecks.length <= 16 ? { checks: leafChecks } : {}),
+      };
     }
     case 'not': {
       if (cond.condition.kind === 'wait_timed_out') return { kind: 'wait_timed_out', negated: true };

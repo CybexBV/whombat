@@ -11,12 +11,19 @@ import type {
   HouseNotifyReadingAttribute,
 } from './model.js';
 
+export interface NotifyTriggerDevice {
+  deviceName: string;
+  roomName?: string | null;
+}
+
 export interface NotifyReadingLookup {
   getCapabilityState(
     deviceId: string,
     capabilityId: string,
   ): { kind: HouseCapabilityKind; state: HouseCapabilityState } | undefined;
   getHelperState(helperId: HouseHelperId): HouseHelperState | undefined;
+  /** The device (and room) whose trigger started the run, when a device trigger started it. */
+  triggerDevice?: NotifyTriggerDevice | null;
 }
 
 const MAX_NOTIFY_MESSAGE_LEN = 500;
@@ -126,16 +133,33 @@ export function renderNotifyMessage(step: HouseNotifyAction, lookup: NotifyReadi
         raw = readCapabilityState(target.kind, target.state);
       }
       chunks.push(formatReading(raw, part));
-    } else {
+    } else if (part.kind === 'reading_helper') {
       const hs = lookup.getHelperState(part.helperId);
       if (!hs) {
         chunks.push('unknown');
-      } else if (hs.kind === 'mode') {
+      } else if (hs.kind === 'mode' || hs.kind === 'schedule') {
         chunks.push(hs.on ? 'on' : 'off');
       } else if (hs.kind === 'number') {
         chunks.push(formatReading(hs.value, part));
+      } else if (hs.kind === 'select') {
+        chunks.push(hs.option);
+      } else if (hs.kind === 'text') {
+        chunks.push(hs.value);
+      } else if (hs.kind === 'datetime') {
+        chunks.push(hs.value ?? 'unknown');
       } else {
         chunks.push(hs.status);
+      }
+    } else if (part.kind === 'trigger_device') {
+      const dev = lookup.triggerDevice;
+      if (!dev) {
+        chunks.push('unknown');
+      } else if (part.field === 'room') {
+        chunks.push(dev.roomName?.trim() || 'unknown');
+      } else if (part.field === 'name_and_room') {
+        chunks.push(dev.roomName?.trim() ? `${dev.deviceName} (${dev.roomName.trim()})` : dev.deviceName);
+      } else {
+        chunks.push(dev.deviceName);
       }
     }
   }

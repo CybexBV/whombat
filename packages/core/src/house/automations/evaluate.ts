@@ -4,9 +4,16 @@
  */
 import { localParts } from '../../automations/schedule.js';
 import type { HouseCapabilityKind, HouseCapabilityState } from '../../domain/house.js';
+import {
+  compareNowToDatetimeHelper,
+  evaluateScheduleHelper,
+  helperClockTimeHHMM,
+  helperDatetimeEquals,
+} from './helpers.js';
 import type {
   HouseAutomationCondition,
   HouseAutomationSpot,
+  HouseHelperDefinition,
   HouseHelperId,
   HouseHelperState,
   HouseNumericAttribute,
@@ -49,6 +56,8 @@ export function readCapabilityState(
         return state.mediaState ?? null;
       case 'direction':
         return state.direction ?? null;
+      case 'lastEventKind':
+        return state.lastEventKind ?? null;
       case 'value':
         if (state.value === null || state.value === undefined) return null;
         if (typeof state.value === 'boolean') return state.value ? 'on' : 'off';
@@ -250,6 +259,7 @@ export function evaluateTimeCondition(
   cond: HouseTimeCondition,
   nowMs: number,
   defaultTimeZone?: string | null,
+  getHelperState?: (helperId: HouseHelperId) => HouseHelperState | undefined,
 ): boolean {
   const tz = cond.timeZone ?? defaultTimeZone;
   if (!tz) return false;
@@ -258,8 +268,25 @@ export function evaluateTimeCondition(
   const nowMinutes = p.hour * 60 + p.minute;
   const todayWeekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
 
-  const afterMin = cond.after !== undefined ? parseClockMinutes(cond.after) : null;
-  const beforeMin = cond.before !== undefined ? parseClockMinutes(cond.before) : null;
+  let afterStr = cond.after;
+  if (afterStr === undefined && cond.afterHelperId !== undefined) {
+    const hs = getHelperState?.(cond.afterHelperId);
+    if (hs?.kind !== 'datetime') return false;
+    const hhmm = helperClockTimeHHMM(hs.value);
+    if (!hhmm) return false;
+    afterStr = hhmm;
+  }
+  let beforeStr = cond.before;
+  if (beforeStr === undefined && cond.beforeHelperId !== undefined) {
+    const hs = getHelperState?.(cond.beforeHelperId);
+    if (hs?.kind !== 'datetime') return false;
+    const hhmm = helperClockTimeHHMM(hs.value);
+    if (!hhmm) return false;
+    beforeStr = hhmm;
+  }
+
+  const afterMin = afterStr !== undefined ? parseClockMinutes(afterStr) : null;
+  const beforeMin = beforeStr !== undefined ? parseClockMinutes(beforeStr) : null;
 
   let effectiveWeekday = todayWeekday;
   let effectiveMonth = p.month;
@@ -304,6 +331,8 @@ export interface HouseConditionEvalContext {
     capabilityId: string,
   ): { kind: HouseCapabilityKind; state: HouseCapabilityState } | undefined;
   getHelperState(helperId: HouseHelperId): HouseHelperState | undefined;
+  /** Optional helper definition lookup (for live schedule and datetime mode evaluation). */
+  getHelperDefinition?(helperId: HouseHelperId): HouseHelperDefinition | undefined;
   /** How the run's latest `wait_for` ended: true when its time ran out, null before any (and outside a run). */
   waitTimedOut?: boolean | null;
   /** The `id` of the trigger that started this run, or null when unnamed / started by hand. */
@@ -371,11 +400,18 @@ export function evaluateHouseCondition(
       return false;
     }
     case 'time':
-      return evaluateTimeCondition(cond, ctx.nowMs, ctx.spot?.timeZone ?? null);
+      return evaluateTimeCondition(cond, ctx.nowMs, ctx.spot?.timeZone ?? null, ctx.getHelperState);
     case 'sun':
       return evaluateSunCondition(cond, ctx.nowMs, ctx.spot);
     case 'helper': {
       const hs = ctx.getHelperState(cond.helperId);
+      const def = ctx.getHelperDefinition?.(cond.helperId);
+      if (cond.check === 'schedule') {
+        if (def?.kind === 'schedule' && ctx.spot?.timeZone) {
+          return evaluateScheduleHelper(def, ctx.nowMs, ctx.spot.timeZone) === cond.is;
+        }
+        return hs?.kind === 'schedule' && hs.on === cond.is;
+      }
       if (!hs) return false;
       if (cond.check === 'mode') {
         return hs.kind === 'mode' && hs.on === cond.is;
@@ -385,6 +421,51 @@ export function evaluateHouseCondition(
         if (cond.equals !== undefined && hs.value !== cond.equals) return false;
         if (cond.above !== undefined && !(hs.value > cond.above)) return false;
         if (cond.below !== undefined && !(hs.value < cond.below)) return false;
+        return true;
+      }
+      if (cond.check === 'select') {
+        if (hs.kind !== 'select') return false;
+        const actual = hs.option.trim().toLowerCase();
+        if (cond.is !== undefined) {
+          const list = Array.isArray(cond.is) ? cond.is : [cond.is];
+          if (!list.some((v) => v.trim().toLowerCase() === actual)) return false;
+        }
+        if (cond.isNot !== undefined) {
+          const list = Array.isArray(cond.isNot) ? cond.isNot : [cond.isNot];
+          if (list.some((v) => v.trim().toLowerCase() === actual)) return false;
+        }
+        return true;
+      }
+      if (cond.check === 'text') {
+        if (hs.kind !== 'text') return false;
+        if (cond.is !== undefined) {
+          const list = Array.isArray(cond.is) ? cond.is : [cond.is];
+          if (!list.includes(hs.value)) return false;
+        }
+        if (cond.isNot !== undefined) {
+          const list = Array.isArray(cond.isNot) ? cond.isNot : [cond.isNot];
+          if (list.includes(hs.value)) return false;
+        }
+        return true;
+      }
+      if (cond.check === 'datetime') {
+        if (hs.kind !== 'datetime') return false;
+        if (cond.is !== undefined && !helperDatetimeEquals(hs.value, cond.is)) return false;
+        if (cond.isNot !== undefined && helperDatetimeEquals(hs.value, cond.isNot)) return false;
+        if (cond.relation !== undefined) {
+          if (!hs.value || !ctx.spot?.timeZone) return false;
+          const mode =
+            def?.kind === 'datetime'
+              ? def.mode
+              : /^\d{4}-\d{2}-\d{2}$/.test(hs.value)
+                ? 'date'
+                : /^\d{4}-\d{2}-\d{2}[ T]/.test(hs.value)
+                  ? 'datetime'
+                  : 'time';
+          const cmp = compareNowToDatetimeHelper(mode, hs.value, ctx.nowMs, ctx.spot.timeZone);
+          if (cmp === null) return false;
+          return cond.relation === 'after' ? cmp >= 0 : cmp < 0;
+        }
         return true;
       }
       return hs.kind === 'timer' && hs.status === cond.status;

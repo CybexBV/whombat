@@ -121,6 +121,7 @@ export function mapStateAttribute(
   if (a === 'hvac_mode') return { ok: true, attr: 'hvacMode' };
   if (a === 'hvac_action') return { ok: true, attr: 'hvacAction' };
   if (a === 'media_state') return { ok: true, attr: 'mediaState' };
+  if (a === 'event_type') return { ok: true, attr: 'lastEventKind' };
   return { ok: false, name: a };
 }
 

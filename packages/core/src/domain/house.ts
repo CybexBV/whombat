@@ -479,6 +479,8 @@ export const HouseCapabilityMeta = z.object({
   needsClass: z.boolean().optional(),
   /** Options for select-style owner settings. */
   options: z.array(z.string().max(120)).optional(),
+  /** Event kinds a button or event capability can report (e.g. `short_release`, `double_press`, `long_press`). */
+  eventTypes: z.array(z.string().min(1).max(64)).max(32).optional(),
   /**
    * Home Assistant's `unique_id` of a bridged entity: built by its integration from the device's own ids (a Shelly's
    * `…-switch:0`), so it tells two channels of one device apart when the device moves. Never sent to the apps.
@@ -580,6 +582,8 @@ export const HouseCapabilityState = z.object({
   muted: z.boolean().nullable().optional(),
   /** When a button capability was last pressed (structured timestamp, never raw text). */
   lastPressedAt: Timestamp.nullable().optional(),
+  /** The kind of button event last reported on this capability (e.g. `short_release`, `double_press`, `long_press`). */
+  lastEventKind: z.string().min(1).max(64).nullable().optional(),
   cause: HouseCause.nullable().optional(),
 });
 export type HouseCapabilityState = z.infer<typeof HouseCapabilityState>;

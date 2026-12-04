@@ -183,9 +183,20 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
  * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
- * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section.
+ * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
+ * `HOUSE_IMPORT_LEFTOVERS_MINOR` adds trigger-device alert parts (`trigger_device`), button event kinds
+ * (`lastEventKind`, `eventTypes`), additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
+ * dynamic `input_datetime` time bounds), sequence plain-words `summaries` on `house.automations.sequences`, and `or`
+ * group `checks` in `HouseHaSummaryCondition`.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 73 };
+/**
+ * Session protocol minor (major 5) extending house automations and Home Assistant migration with trigger-device alert
+ * parts, button event kinds, additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
+ * dynamic time-window helper bounds), plain-words sequence `summaries`, and expanded `or` group summary `checks`.
+ */
+export const HOUSE_IMPORT_LEFTOVERS_MINOR = 82;
+
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_IMPORT_LEFTOVERS_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

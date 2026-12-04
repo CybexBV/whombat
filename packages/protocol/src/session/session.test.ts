@@ -64,6 +64,7 @@ import {
   HOUSE_AUTOMATIONS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
+  HOUSE_IMPORT_LEFTOVERS_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBER_SCENES_MINOR,
   HOUSE_MEMBERS_MINOR,
@@ -155,7 +156,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ICP_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_IMPORT_LEFTOVERS_MINOR });
+    expect(HOUSE_IMPORT_LEFTOVERS_MINOR).toBeGreaterThan(FINANCE_ICP_MINOR);
     expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_VAT_FILED_MINOR).toBe(72);
     expect(FINANCE_AI_READING_MINOR).toBe(71);

@@ -85,6 +85,8 @@ export interface ActiveRun {
   triggeredByAlarm: boolean;
   /** The `id` of the trigger that started this run, or null when unnamed / started by hand. */
   triggerId: string | null;
+  /** The device capability whose trigger started this run, or null for time/presence/helper/manual runs. */
+  triggerDevice: { deviceId: string; capabilityId: string } | null;
   frames: RunFrame[];
   stepCounter: number;
   waitUntil: number | null;
@@ -308,13 +310,22 @@ export async function executeAutomationStep(
   }
 
   if (step.kind === 'notify') {
+    const triggerCap = run.triggerDevice
+      ? deps.capabilities.get(capKey(run.triggerDevice.deviceId, run.triggerDevice.capabilityId))
+      : undefined;
     const notice: HouseAutomationNotice = {
       automationId: run.automationId,
       sequenceId: run.sequenceId,
       runId: run.runId,
       occurredAt: now,
       ...(step.title !== undefined ? { title: step.title } : {}),
-      message: renderNotifyMessage(step, deps),
+      message: renderNotifyMessage(step, {
+        getCapabilityState: (d, c) => deps.getCapabilityState(d, c),
+        getHelperState: (h) => deps.getHelperState(h),
+        triggerDevice: triggerCap
+          ? { deviceName: triggerCap.deviceName, roomName: triggerCap.roomName ?? null }
+          : null,
+      }),
       ...(step.roomId !== undefined ? { roomId: step.roomId } : {}),
       severity: step.severity,
     };
