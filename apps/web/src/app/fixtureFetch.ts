@@ -1053,11 +1053,7 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
   {
     // Whombat House (`houseFixtures.ts`): Sam's made-up house matching house.html, off unless asked for.
     const inner = out;
-    const house = createHouseFixtures({
-      kind: options.house,
-      native: options.houseNative,
-      nativeWaitMs: options.houseNativeWaitMs,
-    });
+    const house = houseFixturesFor(options);
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);
       if (signedIn) {
@@ -1170,6 +1166,23 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
     };
   }
   return out;
+}
+
+/**
+ * The House world of these options, made once per options object so the REST side (`createWebFixtureFetch`) and the
+ * session's own ops (`fixtureWorld.ts`: room screens) share its rooms and screens.
+ */
+const houseWorlds = new WeakMap<WebFixtureOptions, ReturnType<typeof createHouseFixtures>>();
+export function houseFixturesFor(options: WebFixtureOptions) {
+  const known = houseWorlds.get(options);
+  if (known) return known;
+  const made = createHouseFixtures({
+    kind: options.house,
+    native: options.houseNative,
+    nativeWaitMs: options.houseNativeWaitMs,
+  });
+  houseWorlds.set(options, made);
+  return made;
 }
 
 /**

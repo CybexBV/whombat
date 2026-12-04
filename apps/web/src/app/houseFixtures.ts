@@ -67,11 +67,13 @@ export function createHouseFixtures(
   } = {},
 ) {
   const house = createHouseFixtureWorld({ kind: houseFixtureKind(options.kind) });
-  return createHouseNativeFixtureWorld(
+  const native = createHouseNativeFixtureWorld(
     {
       kind: houseNativeFixtureKind(options.native),
       ...(options.nativeWaitMs !== undefined ? { waitMs: options.nativeWaitMs } : {}),
     },
     (req) => house.handle(req),
   );
+  // REST through the house's own integrations; the session's own ops (room screens) straight to the house.
+  return { handle: native.handle, session: house.session };
 }

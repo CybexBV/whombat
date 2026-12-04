@@ -36,6 +36,7 @@ import type {
 } from '@whombat/core';
 import { houseTechnicalGroupName } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
+import { createHouseRoomScreensFake } from '../house-room-screens/fake';
 
 export type HouseFixtureKind = 'off' | 'seeded' | 'down' | 'setup';
 
@@ -797,6 +798,13 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
   const technical = buildInitialTechnical();
   const extraDevices = buildInitialExtraDevices();
   const peopleMapping = buildInitialPeople();
+  // Room screens (session ops): the reference's Keuken screen with the driveway still, following the rooms.
+  const roomScreens = createHouseRoomScreensFake({
+    seeded: kind === 'seeded' || kind === 'down',
+    houseId: HOUSE_ID,
+    rooms: () => rooms.map((r) => ({ id: r.id, name: r.name })),
+    cameras: [{ deviceId: 'hdv_cam_oprit', name: 'Driveway', roomId: 'hrm_buiten', roomName: 'Buiten' }],
+  });
   let forYouRefs: HouseTileRef[] = [
     { kind: 'room', roomId: 'hrm_ksam' },
     { kind: 'technical' },
@@ -1783,6 +1791,11 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
 
   return {
     handle,
+    /** The house's own session ops the REST world doesn't serve (room screens); null for any other op. */
+    session(op: string, input: unknown): { status: number; body: unknown } | null {
+      if (!exists) return null;
+      return roomScreens.call(op, input);
+    },
     setHaAnswering(next: boolean) {
       haAnswering = next;
       liveVersion += 1;

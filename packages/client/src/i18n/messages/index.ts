@@ -18,9 +18,11 @@ import { HOST_MANAGED_AREAS } from './hostManaged';
 import { HOST_OPTION_WORDS } from './hostOptions';
 import { HOUSE_WORDS } from './house';
 import { HOUSE_ALARM_WORDS } from './houseAlarm';
+import { HOUSE_CONTROLS_WORDS } from './houseControls';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from './houseHaAutomations';
 import { HOUSE_MOVING_WORDS } from './houseMoving';
 import { HOUSE_NATIVE_WORDS } from './houseNative';
+import { HOUSE_ROOM_SCREENS_WORDS } from './houseRoomScreens';
 import { HOUSE_SETUP_WORDS } from './houseSetup';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
 import { MEMBERS_WORDS } from './members';
@@ -57,8 +59,10 @@ const AREAS = [
   GITHUB_SIGNIN_WORDS,
   HOST_OPTION_WORDS,
   HOUSE_ALARM_WORDS,
+  HOUSE_CONTROLS_WORDS,
   HOUSE_WORDS,
   HOUSE_NATIVE_WORDS,
+  HOUSE_ROOM_SCREENS_WORDS,
   HOUSE_SETUP_WORDS,
   HOUSE_MOVING_WORDS,
   VAULT_ROW_WORDS,
