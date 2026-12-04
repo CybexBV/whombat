@@ -212,9 +212,23 @@ export async function bankStatementSpans(
 }
 
 /**
- * What the tax answers for the period moved on `vat_settlement`, net and debit positive: posted entries of *VAT*
- * answers whose period is this one, neither reversed nor a reversal. A payment of an additional assessment pays the
- * correction, not the return.
+ * The part of what additional assessments for a filed return paid that pays the return itself: what it still lacks (its
+ * 5g as filed, `due`, less what payments for the return paid), the rest going to its correction. The tax office sends
+ * one also when a filed return isn't paid, and it is paid with the assessment's own reference (belastingdienst.nl, “VAT
+ * (BTW): you pay late, or you do not pay or do not pay in full” and “Ik heb een naheffingsaanslag voor de btw ontvangen -
+ * wat nu?”, read 4 December 2026). Debit positive, as a payment moves `vat_settlement`; nothing without a 5g.
+ */
+export function assessmentPaysReturn(due: number | null, paidOnReturn: number, assessments: number): number {
+  if (due === null) return 0;
+  const lacking = due - paidOnReturn;
+  if (lacking === 0 || Math.sign(lacking) !== Math.sign(assessments)) return 0;
+  return Math.sign(lacking) * Math.min(Math.abs(lacking), Math.abs(assessments));
+}
+
+/**
+ * What the tax answers for the period moved on `vat_settlement` and paid on its live filing, net and debit positive:
+ * posted entries of *VAT* answers whose period is this one, neither reversed nor a reversal. A payment of an additional
+ * assessment pays what the return still lacks first (`assessmentPaysReturn`); the rest pays the correction.
  */
 export async function paidOnPeriod(
   db: Reader,
@@ -225,28 +239,39 @@ export async function paidOnPeriod(
   const out = new Map<PeriodKey, number>(periods.map((p) => [p, 0]));
   const settlementIds = chart.filter((a) => a.role === 'vat_settlement').map((a) => a.id);
   if (settlementIds.length === 0 || periods.length === 0) return out;
-  const rows = await db
-    .select({
-      debit: financeLines.debit,
-      credit: financeLines.credit,
-      vatPeriod: sql<string>`${financeProposals.origin}->>'vatPeriod'`,
-    })
-    .from(financeLines)
-    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-    .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
-    .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
-    .where(
-      and(
-        eq(financeEntries.adminId, adminId),
-        inArray(financeLines.accountId, settlementIds),
-        isNull(financeEntries.reversesEntryId),
-        sql`not ${REVERSED_SQL}`,
-        sql`${financeProposals.origin}->>'kind' = 'answer' and ${financeProposals.origin}->>'answer' = 'vat'`,
-        sql`${financeProposals.origin}->>'vatFor' is distinct from 'additional_assessment'`,
-        inArray(sql`${financeProposals.origin}->>'vatPeriod'`, [...periods]),
+  const [rows, filings] = await Promise.all([
+    db
+      .select({
+        debit: financeLines.debit,
+        credit: financeLines.credit,
+        vatPeriod: sql<string>`${financeProposals.origin}->>'vatPeriod'`,
+        assessment: sql<boolean>`coalesce(${financeProposals.origin}->>'vatFor' = 'additional_assessment', false)`,
+      })
+      .from(financeLines)
+      .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
+      .innerJoin(financePostings, eq(financePostings.id, financeEntries.postingId))
+      .innerJoin(financeProposals, eq(financeProposals.id, financePostings.proposalId))
+      .where(
+        and(
+          eq(financeEntries.adminId, adminId),
+          inArray(financeLines.accountId, settlementIds),
+          isNull(financeEntries.reversesEntryId),
+          sql`not ${REVERSED_SQL}`,
+          sql`${financeProposals.origin}->>'kind' = 'answer' and ${financeProposals.origin}->>'answer' = 'vat'`,
+          inArray(sql`${financeProposals.origin}->>'vatPeriod'`, [...periods]),
+        ),
       ),
-    );
-  for (const r of rows) out.set(r.vatPeriod, (out.get(r.vatPeriod) ?? 0) + r.debit - r.credit);
+    liveFilings(db, adminId),
+  ]);
+  const assessed = new Map<PeriodKey, number>();
+  for (const r of rows) {
+    const into = r.assessment ? assessed : out;
+    into.set(r.vatPeriod, (into.get(r.vatPeriod) ?? 0) + r.debit - r.credit);
+  }
+  for (const [period, value] of assessed) {
+    const paid = out.get(period) ?? 0;
+    out.set(period, paid + assessmentPaysReturn(filings.get(period)?.fiveG ?? null, paid, value));
+  }
   return out;
 }
 

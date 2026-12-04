@@ -435,6 +435,34 @@ describe('keep aside', () => {
     expect((await view(admin, '2025-Q1')).filing.paid).toBe(100_000);
   });
 
+  it('pays an unpaid return first with its additional assessment’s payment', async () => {
+    const where = await covered('Late Payer BV');
+    const { admin } = where;
+    await sale(admin, '2025-02-01', 100_000);
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    // Not paid by 30 April: in July the tax office's additional assessment for the return is paid.
+    await payVat(where, '2025-07-15', 100_000, '2025-Q1', `Betalingskenmerk ${q1Reference('5')}`);
+    expect((await view(admin, '2025-Q1')).filing).toMatchObject({
+      paid: 100_000,
+      payment: 'paid',
+      settled: true,
+    });
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
+
+  it('counts an additional assessment for a period not marked filed as its own VAT', async () => {
+    const where = await covered('Unfiled Assessed BV');
+    const { admin } = where;
+    await sale(admin, '2025-02-01', 100_000);
+    await handSettlement(admin, '2025-04-30', 100_000);
+    await payVat(where, '2025-04-28', 100_000, '2025-Q1', `Betalingskenmerk ${q1Reference('1')}`);
+    // July: a forgotten Q1 sale with €1,300 VAT; in September its additional assessment is paid.
+    await kit.at('2025-07-10T09:00:00Z', () => sale(admin, '2025-03-20', 130_000));
+    expect(await setAside(admin)).toMatchObject({ vat: 130_000, vatRefund: 0 });
+    await payVat(where, '2025-09-15', 130_000, '2025-Q1', `Betalingskenmerk ${q1Reference('5')}`);
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
+
   it('counts a payment the VAT answer named for its own period, before the return is filed', async () => {
     const where = await covered('Paid BV');
     await sale(where.admin, '2025-02-01', 21_000);

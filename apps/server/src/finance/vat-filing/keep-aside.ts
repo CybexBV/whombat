@@ -10,8 +10,10 @@
  *   the money is in;
  * - the balance from before the books: imported opening balances, the settlements counted for them and what was paid
  *   for a period before the books began.
- * A payment counts for a period when the *VAT* bank answer named it. Whatever else sits on `vat_settlement` (a payment
- * or refund booked by hand, without a period) pays what is owed, or takes off what is to get back, in total. Reads only.
+ * A payment counts for a period when the *VAT* bank answer named it; one with an additional assessment's reference pays
+ * what a filed return still lacks first and then its correction, and for a period not filed its own VAT. Whatever else
+ * sits on `vat_settlement` (a payment or refund booked by hand, without a period) pays what is owed, or takes off what
+ * is to get back, in total. Reads only.
  */
 import type { FinanceDate, PeriodKey } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
@@ -23,6 +25,7 @@ import { exactCents } from '../reports/balances';
 import type { AdministrationRow } from '../views';
 import { BEFORE_BOOKS, type SettlementEntry, standsOn, vatSettlements } from './attribution';
 import {
+  assessmentPaysReturn,
   type FilingAccount,
   filingChart,
   liveFilings,
@@ -89,10 +92,19 @@ export async function vatToKeepAside(
     for (const v of s.vat.values()) add(parts, part, -v);
     add(parts, part, -s.settlement);
   }
+  // A payment of an additional assessment pays what a filed return still lacks first, and the rest its correction;
+  // for a period not marked filed, or before the books, it pays the period's own VAT.
   let tagged = 0;
-  for (const [key, value] of paid) {
-    tagged += value;
-    add(parts, key.endsWith(':correction') ? key : partOf(key), value);
+  for (const [period, { onReturn, assessments }] of paid) {
+    tagged += onReturn + assessments;
+    const f = filed.get(period);
+    if (!f) {
+      add(parts, partOf(period), onReturn + assessments);
+      continue;
+    }
+    const pays = -assessmentPaysReturn(f.fiveG, -onReturn, -assessments);
+    add(parts, period, onReturn + pays);
+    add(parts, `${period}:correction`, assessments - pays);
   }
   add(parts, BEFORE_BOOKS, onSettlement.opening);
 
@@ -215,16 +227,15 @@ async function settlementAccount(
 
 /**
  * What the *VAT* bank answers moved on `vat_settlement` up to today, by the period they named, credit positive: posted
- * entries neither reversed nor a reversal. One that pays an additional assessment counts under the period's
- * correction (`<period>:correction`), the rest under the period.
+ * entries neither reversed nor a reversal, those that pay an additional assessment apart from those for the return.
  */
 async function taggedPayments(
   db: Reader,
   adminId: string,
   settlementIds: readonly string[],
   today: FinanceDate,
-): Promise<Map<string, number>> {
-  const out = new Map<string, number>();
+): Promise<Map<PeriodKey, { onReturn: number; assessments: number }>> {
+  const out = new Map<PeriodKey, { onReturn: number; assessments: number }>();
   if (settlementIds.length === 0) return out;
   const period = sql<string>`${financeProposals.origin}->>'vatPeriod'`;
   const assessment = sql<boolean>`coalesce(${financeProposals.origin}->>'vatFor' = 'additional_assessment', false)`;
@@ -250,7 +261,12 @@ async function taggedPayments(
       ),
     )
     .groupBy(sql`1`, sql`2`);
-  for (const r of rows) add(out, r.assessment ? `${r.period}:correction` : r.period, exactCents(r.sum));
+  for (const r of rows) {
+    const part = out.get(r.period) ?? { onReturn: 0, assessments: 0 };
+    if (r.assessment) part.assessments += exactCents(r.sum);
+    else part.onReturn += exactCents(r.sum);
+    out.set(r.period, part);
+  }
   return out;
 }
 
