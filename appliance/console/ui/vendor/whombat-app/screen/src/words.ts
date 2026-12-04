@@ -150,7 +150,6 @@ function screenCatalog(word: Word) {
       },
       /** Where the makers' output goes besides the threads and the council. */
       elsewhere: word('flows.elsewhere'),
-      otherPrograms: word('flows.otherPrograms'),
       running: word('flows.running'),
       ship: word('flows.ship'),
       shipLine: word('flows.shipLine'),
