@@ -255,6 +255,8 @@ them. How the split was made: `docs.md`.
   and how Home Assistant's come over.
 - `house-moving.md` — moving a device off Home Assistant onto the house's own integrations: matching, the steps, the
   rewritten automations, moving back, Home Assistant's automations, and KNX entities moved one by one.
+- `house-heating-moves.md` — Move all matched for shared hubs, KNX setpoint-shift thermostats and UI-created KNX
+  entities, Nibe coil-address matching, guided NibeGW handover, and the read-only side-by-side NibeGW relay.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
 - `house-history.md` — the history of House's readings and its energy figures: the tables, the recorder, reads, and
   Home Assistant's statistics brought along.
