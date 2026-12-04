@@ -17,7 +17,7 @@
 import { writeFile } from 'node:fs/promises';
 import type { FinanceAdministration, FinanceDossier, FinanceReceiptTyped } from '@whombat/core';
 import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
-import { and, desc, eq, inArray, ne } from 'drizzle-orm';
+import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import { addTestMember } from '../../channels/testing';
@@ -52,7 +52,10 @@ import { dossierForMinor } from '../documents/views';
 import { receiptTyping } from '../receipts/typing';
 import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
+import { FINANCE_AI_READ_MAX_MS } from './limits';
+import { scansKept } from './scan-cache';
 import { FinanceReadRefused, financeReadAttachment } from './turn';
+import { resumeWaitingAiReads, tidyFinanceAiReads } from './watch';
 
 const t = useTestServer({ seed: true, app: true, listen: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -763,6 +766,8 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       expect(got?.bytes.includes(Buffer.from(`drukkerij-page-${i + 1}`))).toBe(true);
     }
     expect(ctx.attachments[0]?.id).toBe(`att_fin_${read.id}_p1`);
+    // The pictures are kept while the read runs, and no longer.
+    expect(scansKept(read.id)).toBe(1);
 
     // The model misreads the IBAN and reports figures that don't add up.
     const misread = 'NL20INGB0001234567';
@@ -782,6 +787,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     });
     expect(res).toMatchObject({ isError: false, body: { stored: true } });
     await t.services.background.settle();
+    expect(scansKept(read.id)).toBe(0);
 
     const afterAi = await getDossier(dossier.id);
     expect(afterAi.aiRead?.totalsCheck).toBe('sums_mismatch');
@@ -865,9 +871,12 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const text = await financeReadAttachment(t.services, dispatch, textId);
     expect(text?.bytes.toString('utf8')).toContain('Factuur 2026-077');
 
-    // Switched off: the text is refused like the file's bytes.
+    expect(scansKept(read.id)).toBe(1);
+
+    // Switched off: the text is refused like the file's bytes, and the read's pictures are gone.
     await setAiReading(adminAId, { enabled: false, ...LOCAL });
     expect(await financeReadAttachment(t.services, dispatch, textId)).toBeNull();
+    expect(scansKept(read.id)).toBe(0);
     await setAiReading(adminAId, { enabled: true, ...LOCAL });
   });
 
@@ -936,6 +945,17 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const off = await setAiReading(adminAId, { enabled: false, ...LOCAL });
     expect(off.aiReading).toEqual({ enabled: false, ...LOCAL, where: LOCAL_ROUTE });
     await stopped(running);
+    // Ended like every read without a report: the event says which read and why, nothing of the document.
+    const [failedEvent] = await db()
+      .select()
+      .from(events)
+      .where(
+        and(
+          eq(events.type, 'finance.ai_read_failed'),
+          sql`${events.payload}->>'dossierId' = ${running.dossier.id}`,
+        ),
+      );
+    expect(failedEvent?.payload).toMatchObject({ dossierId: running.dossier.id, problem: 'stopped' });
     // Off without a pick keeps the saved one; another model picked while off is saved, and agreed to only by switching on.
     expect((await setAiReading(adminAId, { enabled: false, provider: null, model: null })).aiReading).toEqual(
       {
@@ -1109,7 +1129,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     await setAiReading(adminAId, { enabled: true, ...LOCAL });
   });
 
-  it('starts no read, and runs no waiting one, while the release the box would go back to doesn’t know them', async () => {
+  it('waits for the update while the release the box would go back to doesn’t know reads, and starts them after', async () => {
     const docId = await uploadFile({
       name: 'alpha-rollback.jpg',
       bytes: uniqueJpeg('alpha-rollback'),
@@ -1122,8 +1142,9 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const gate = t.services.newerAutomations;
     const ready = gate.financeAiReadingReady.bind(gate);
     gate.financeAiReadingReady = async () => false;
+    let next: FinanceDossier;
     try {
-      // The waiting read ends without running.
+      // The waiting read ends without running, and says it starts after the update.
       await onlyQueued(dispatch.id);
       expect(
         await t.services.runtime.claim({
@@ -1135,8 +1156,9 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       ).toBeNull();
       const [ended] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
       expect(ended?.state).toBe('failed');
-      // A new upload starts none.
-      const next = await dossierForDocument(
+      expect((await getDossier(dossier.id)).aiRead).toMatchObject({ status: 'failed', problem: 'not_yet' });
+      // A new upload starts none: it waits too.
+      next = await dossierForDocument(
         await uploadFile({
           name: 'alpha-rollback-2.jpg',
           bytes: uniqueJpeg('alpha-rollback-2'),
@@ -1144,9 +1166,58 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
           administrationId: adminAId,
         }),
       );
-      expect(next.aiRead?.status ?? 'none').not.toBe('reading');
+      expect(next.aiRead).toMatchObject({ status: 'failed', problem: 'not_yet' });
+      // The owner asking is told in its own words, and Settings says the same.
+      const asked = await call('POST', `/dossiers/${next.id}/ai-read`, { expectedVersion: next.version });
+      expect(asked.statusCode, asked.body).toBe(409);
+      expect(asked.json().error.details.code).toBe('ai_not_yet');
+      expect((await call('GET', '/ai-reading/models')).json().waitsForUpdate).toBe(true);
+      // Nothing starts while it waits.
+      expect(await resumeWaitingAiReads(t.services)).toEqual({ resumed: 0 });
     } finally {
       gate.financeAiReadingReady = ready;
     }
+
+    // After the update both start by themselves.
+    expect((await call('GET', '/ai-reading/models')).json().waitsForUpdate).toBeUndefined();
+    await tidyFinanceAiReads(t.services);
+    await t.services.background.settle();
+    expect((await getDossier(dossier.id)).aiRead?.status).toBe('reading');
+    expect((await getDossier(next.id)).aiRead?.status).toBe('reading');
+  });
+
+  it('ends a read that runs past its time: its turn is stopped where it is, and the read says why', async () => {
+    const docId = await uploadFile({
+      name: 'alpha-slow.jpg',
+      bytes: uniqueJpeg('alpha-slow'),
+      purpose: 'receipt',
+      administrationId: adminAId,
+    });
+    const dossier = await dossierForDocument(docId);
+    const { read, dispatch } = await readOf(dossier.id);
+    await onlyQueued(dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed?.dispatch.id).toBe(dispatch.id);
+    await db()
+      .update(financeAiReads)
+      .set({ startedAt: new Date(Date.now() - FINANCE_AI_READ_MAX_MS - 1000) })
+      .where(eq(financeAiReads.id, read.id));
+
+    expect((await tidyFinanceAiReads(t.services)).tidied).toBeGreaterThan(0);
+    const [stoppedTurn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(stoppedTurn?.state).toBe('cancelled');
+    expect((await getDossier(dossier.id)).aiRead).toMatchObject({ status: 'failed', problem: 'timed_out' });
+    const [event] = await db()
+      .select()
+      .from(events)
+      .where(
+        and(eq(events.type, 'finance.ai_read_failed'), sql`${events.payload}->>'aiReadId' = ${read.id}`),
+      );
+    expect(event?.payload).toMatchObject({ problem: 'timed_out' });
   });
 });

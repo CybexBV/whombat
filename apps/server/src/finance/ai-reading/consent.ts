@@ -3,7 +3,8 @@
  * starts, before each file of the document goes to the runner, and before what the model reported counts. A read holds
  * only while the dossier still belongs to the business it was started for, that business still has AI reading on with
  * the same model, the place a document goes is still the one the owner agreed to (`route`), the document is still on
- * the dossier and the owner didn't make it private. Changing any of those stops the business's reads (`stopAiReads`).
+ * the dossier and the owner didn't make it private. Changing any of those stops the business's reads (`stopAiReads`),
+ * and every read that ends without a report ends the same way (`endAiReads`).
  */
 import {
   type DossierStatus,
@@ -27,6 +28,7 @@ import { interruptActivity, publishDispatch } from '../../runtime/activity';
 import { meantForDossier } from '../documents/intake';
 import type { DossierRow } from '../documents/views';
 import { financeEnabled } from '../module';
+import { disposeReadScan } from './scan-cache';
 
 export type FinanceAiReadRow = typeof financeAiReads.$inferSelect;
 
@@ -153,9 +155,79 @@ export async function aiReadRefusal(
 }
 
 /**
- * Stops a business's or a dossier's Finance reads that are still going: their turns are cancelled (queued ones before
- * they start, running ones at their next beat), the reads fail with `problem`, and their dossiers say so. Nothing the
- * turns fetch or report afterwards is served or counts (`aiReadRefusal`). Returns the dossiers it touched.
+ * The one way a Finance read ends without a report — switched off, another model, moved, private, put aside, timed out,
+ * its turn ended, or refused at its start or at a file: its turn is cancelled if it is still queued or running (a model
+ * still working is stopped) unless the caller ends it itself (`turns: false`), the read fails with its problem, its
+ * dossier says so unless the caller writes the dossier itself (`dossiers: false`), the read's scan is forgotten, and a
+ * `finance.ai_read_failed` event says which read and why (never what was in the document). Returns the dossiers it
+ * touched.
+ */
+export async function endAiReads(
+  tx: Tx,
+  ctx: ApplyContext,
+  ends: readonly { read: FinanceAiReadRow; problem: FinanceAiReadProblem }[],
+  options: { dossiers?: boolean; turns?: boolean } = {},
+): Promise<string[]> {
+  if (ends.length === 0) return [];
+  const dispatchIds =
+    options.turns === false ? [] : ends.map((e) => e.read.dispatchId).filter((id): id is string => !!id);
+  if (dispatchIds.length > 0) {
+    const stopped = await tx
+      .update(dispatches)
+      .set({ state: 'cancelled', cancelReason: 'cancelled', error: 'stopped', finishedAt: ctx.now })
+      .where(
+        and(inArray(dispatches.id, dispatchIds), inArray(dispatches.state, ['queued', 'claimed', 'running'])),
+      )
+      .returning();
+    const live = stopped.filter((d) => d.claimedAt !== null).map((d) => d.id);
+    if (live.length > 0) await interruptActivity(tx, ctx, live, ctx.now);
+    for (const row of stopped) publishDispatch(ctx, row);
+    const services = ctx.services;
+    ctx.after(async () => {
+      for (const row of stopped) services.runtime.stopThinking(row);
+    });
+  }
+  for (const { read, problem } of ends) {
+    await tx
+      .update(financeAiReads)
+      .set({ state: 'failed', problem, finishedAt: ctx.now })
+      .where(eq(financeAiReads.id, read.id));
+    await ctx.emit({
+      type: 'finance.ai_read_failed',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { aiReadId: read.id, dossierId: read.dossierId, problem },
+    });
+  }
+  ctx.after(async () => {
+    for (const { read } of ends) disposeReadScan(read.id);
+  });
+  const dossierIds = [...new Set(ends.map((e) => e.read.dossierId))];
+  if (options.dossiers === false) return dossierIds;
+  for (const dossierId of dossierIds) {
+    const problem = ends.find((e) => e.read.dossierId === dossierId)?.problem ?? 'stopped';
+    const [d] = await tx
+      .select()
+      .from(financeDossiers)
+      .where(eq(financeDossiers.id, dossierId))
+      .for('update');
+    if (d?.aiRead?.status !== 'reading') continue;
+    await tx
+      .update(financeDossiers)
+      .set({
+        aiRead: { ...d.aiRead, status: 'failed', problem, finishedAt: ctx.now.toISOString() },
+        version: d.version + 1,
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeDossiers.id, d.id));
+  }
+  return dossierIds;
+}
+
+/**
+ * Stops a business's or a dossier's Finance reads that are still going (`endAiReads`): nothing the turns fetch or report
+ * afterwards is served or counts (`aiReadRefusal`). Returns the dossiers it touched.
  */
 export async function stopAiReads(
   tx: Tx,
@@ -179,51 +251,10 @@ export async function stopAiReads(
           : undefined,
       ),
     );
-  if (active.length === 0) return [];
-  const dispatchIds = active.map((a) => a.dispatchId).filter((id): id is string => !!id);
-  if (dispatchIds.length > 0) {
-    const stopped = await tx
-      .update(dispatches)
-      .set({ state: 'cancelled', cancelReason: 'cancelled', error: 'stopped', finishedAt: ctx.now })
-      .where(
-        and(inArray(dispatches.id, dispatchIds), inArray(dispatches.state, ['queued', 'claimed', 'running'])),
-      )
-      .returning();
-    const live = stopped.filter((d) => d.claimedAt !== null).map((d) => d.id);
-    if (live.length > 0) await interruptActivity(tx, ctx, live, ctx.now);
-    for (const row of stopped) publishDispatch(ctx, row);
-    const services = ctx.services;
-    ctx.after(async () => {
-      for (const row of stopped) services.runtime.stopThinking(row);
-    });
-  }
-  await tx
-    .update(financeAiReads)
-    .set({ state: 'failed', problem, finishedAt: ctx.now })
-    .where(
-      inArray(
-        financeAiReads.id,
-        active.map((a) => a.id),
-      ),
-    );
-  const dossierIds = [...new Set(active.map((a) => a.dossierId))];
-  // The caller writing the dossier itself says so on the row it writes.
-  if (options.dossiers === false) return dossierIds;
-  for (const dossierId of dossierIds) {
-    const [d] = await tx
-      .select()
-      .from(financeDossiers)
-      .where(eq(financeDossiers.id, dossierId))
-      .for('update');
-    if (d?.aiRead?.status !== 'reading') continue;
-    await tx
-      .update(financeDossiers)
-      .set({
-        aiRead: { ...d.aiRead, status: 'failed', problem, finishedAt: ctx.now.toISOString() },
-        version: d.version + 1,
-        updatedAt: ctx.now,
-      })
-      .where(eq(financeDossiers.id, d.id));
-  }
-  return dossierIds;
+  return endAiReads(
+    tx,
+    ctx,
+    active.map((read) => ({ read, problem })),
+    options,
+  );
 }

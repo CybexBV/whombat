@@ -294,12 +294,14 @@ export function receiptAiWaits(dossier: Pick<FinanceDossier, 'aiRead' | 'receipt
 
 /** Whether the Dossier review screen can offer a manual *Read with AI* button for this dossier. */
 export function canOfferReadWithAi(
-  dossier: Pick<FinanceDossier, 'status' | 'documents' | 'aiRead'>,
+  dossier: Pick<FinanceDossier, 'status' | 'documents' | 'aiRead' | 'receipt'>,
   admin: Pick<FinanceAdministration, 'aiReading'> | null | undefined,
 ): boolean {
   if (!admin?.aiReading?.enabled) return false;
   if (['booked', 'proposed', 'not_invoice', 'duplicate'].includes(dossier.status)) return false;
-  if (dossier.aiRead?.status === 'reading') return false;
+  // A typed receipt is the owner's own reading; a read waiting for the update starts by itself.
+  if (dossier.receipt) return false;
+  if (dossier.aiRead?.status === 'reading' || dossier.aiRead?.problem === 'not_yet') return false;
   const hasUbl = dossier.documents.some(
     (d) => d.role === 'ubl' || d.document.mediaType.toLowerCase().includes('xml'),
   );

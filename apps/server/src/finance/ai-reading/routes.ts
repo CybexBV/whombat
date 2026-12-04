@@ -20,7 +20,11 @@ const f = api.finance;
 
 export const financeAiReadingRoutes = [
   financeRoute(f.aiReadingModels, async ({ services, access }) => {
-    return listFinanceAiModels(services, access.burrow.id, access.principal);
+    const [listed, gateOpen] = await Promise.all([
+      listFinanceAiModels(services, access.burrow.id, access.principal),
+      services.newerAutomations.financeAiReadingReady(),
+    ]);
+    return { ...listed, ...(gateOpen ? {} : { waitsForUpdate: true }) };
   }),
 
   financeRoute(f.aiReadingSet, async (ctx) => {
@@ -73,10 +77,12 @@ export const financeAiReadingRoutes = [
       loadAgentRow(services.db, access.burrow.id),
       resolveAiModelInfo(services, access.burrow.id, setting.provider, setting.model),
     ]);
-    const ready = agent
-      ? (await providerReadiness(services, agent, setting.provider, access.principal)).ok &&
-        (await services.newerAutomations.financeAiReadingReady())
-      : false;
+    const [ready, gateOpen] = await Promise.all([
+      agent
+        ? providerReadiness(services, agent, setting.provider, access.principal).then((r) => r.ok)
+        : false,
+      services.newerAutomations.financeAiReadingReady(),
+    ]);
 
     const result = await commitAs(ctx, financeStartAiRead, {
       dossierId: params.dossierId,
@@ -88,6 +94,7 @@ export const financeAiReadingRoutes = [
       modelLabel: info.label,
       route: info.where,
       ready,
+      waitsForUpdate: !gateOpen,
       manual: true,
     });
     const view = await toFinanceDossier(services.db, result.dossier);

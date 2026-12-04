@@ -45,18 +45,20 @@ import { financeCommand, financeEnabled, financeError, publishFinanceChanged, st
 import { toFinanceAdministration } from '../views';
 import {
   aiReadRefusal,
+  endAiReads,
   type FinanceAiReadRow,
   governingAdminIdOf,
   readableDocumentOf,
   SKIP_STATUSES,
   stopAiReads,
 } from './consent';
+import { disposeReadScan } from './scan-cache';
+import { FINANCE_AI_READ_MAX_MS } from './limits';
 import { aiReadOfTurn } from './turn';
 
 export { governingAdminIdOf, readableDocumentOf };
 
-/** Longest a quiet Finance AI reading turn may run before housekeeping marks it timed out. */
-export const FINANCE_AI_READ_MAX_MS = 10 * 60_000;
+export { FINANCE_AI_READ_MAX_MS } from './limits';
 
 /** What a turn hears when it calls `finance_document_report` outside a `finance_read` turn. */
 export const NOT_A_FINANCE_READ =
@@ -68,6 +70,9 @@ export const FINANCE_READ_TOOL_REFUSED =
 
 /** What a `finance_read` turn hears when its read was stopped meanwhile: nothing it reports counts. */
 export const FINANCE_READ_STOPPED = 'This reading was stopped. Nothing you report counts; end the turn now.';
+
+/** What the owner hears asking for a read while the release the box would go back to doesn't know these reads. */
+export const AI_NOT_YET = 'AI reading starts after the next update.';
 
 /** What the owner hears when switching on a model Whombat can't reach where it is set up. */
 export const AI_MODEL_UNREACHABLE =
@@ -102,40 +107,18 @@ export function dossierNeedsAutoAiRead(row: DossierRow): boolean {
   return row.extractorVersion?.startsWith('pdf-') === true && missingCore;
 }
 
-/** Marks a read failed with `problem`, and its dossier when it still says it is reading. */
-async function failRead(
+/** Ends reads without a report (`endAiReads`), and tells the owner's apps of the dossiers it changed. */
+async function failReads(
   tx: Tx,
   ctx: ApplyContext,
-  read: FinanceAiReadRow,
-  problem: FinanceAiReadProblem,
+  ends: readonly { read: FinanceAiReadRow; problem: FinanceAiReadProblem }[],
   ownerId: string | null,
+  options: { turns?: boolean } = {},
 ): Promise<void> {
-  await tx
-    .update(financeAiReads)
-    .set({ state: 'failed', problem, finishedAt: ctx.now })
-    .where(eq(financeAiReads.id, read.id));
-  const [d] = await tx
-    .select()
-    .from(financeDossiers)
-    .where(eq(financeDossiers.id, read.dossierId))
-    .for('update');
-  if (d?.aiRead?.status !== 'reading') return;
-  await tx
-    .update(financeDossiers)
-    .set({
-      aiRead: { ...d.aiRead, status: 'failed', problem, finishedAt: ctx.now.toISOString() },
-      version: d.version + 1,
-      updatedAt: ctx.now,
-    })
-    .where(eq(financeDossiers.id, d.id));
-  if (ownerId) publishFinanceChanged(ctx, ownerId, d.adminId, ['dossiers']);
-  await ctx.emit({
-    type: 'finance.ai_read_failed',
-    kind: 'System',
-    text: null,
-    where: null,
-    payload: { aiReadId: read.id, dossierId: read.dossierId, problem },
-  });
+  await endAiReads(tx, ctx, ends, options);
+  if (!ownerId) return;
+  for (const adminId of new Set(ends.map((e) => e.read.adminId)))
+    publishFinanceChanged(ctx, ownerId, adminId, ['dossiers']);
 }
 
 export const financeSetAiReading = financeCommand({
@@ -225,11 +208,13 @@ export const financeStartAiRead = financeCommand({
     dossierId: FinanceDossierId,
     /** Required when triggered manually by the owner; omitted for automatic background triggers. */
     expectedVersion: z.number().int().min(1).optional(),
-    /**
-     * Whether the business's chosen provider is ready right now and the release the box would go back to knows these
-     * reads (checked outside the transaction).
-     */
+    /** Whether the business's chosen provider is ready right now (checked outside the transaction). */
     ready: z.boolean(),
+    /**
+     * Whether the release the box would go back to doesn't know these reads yet (checked outside the transaction): the
+     * owner's ask is refused with those words, and one Finance asks for itself waits until it does.
+     */
+    waitsForUpdate: z.boolean().default(false),
     modelLabel: z.string().max(160).nullable(),
     /** Where the model takes a document right now (`currentAiRoute`); null when it can't be reached. */
     route: FinanceAiModelWhere.nullable(),
@@ -291,11 +276,13 @@ export const financeStartAiRead = financeCommand({
       .where(and(eq(financeAiReads.dossierId, row.id), eq(financeAiReads.state, 'reading')))
       .limit(1);
     if (active) return { dossier: row, started: false, dispatchId: null };
+    if (input.waitsForUpdate && input.manual) throw financeError('ai_not_yet', AI_NOT_YET);
 
     // Only where the owner agreed a document goes: a model now somewhere else waits until they pick it again.
     const consented = setting.where ?? null;
-    const problem: FinanceAiReadProblem | null =
-      !consented || (input.route && !sameAiRoute(consented, input.route))
+    const problem: FinanceAiReadProblem | null = input.waitsForUpdate
+      ? 'not_yet'
+      : !consented || (input.route && !sameAiRoute(consented, input.route))
         ? 'route_changed'
         : !input.route || !input.ready
           ? 'provider_not_ready'
@@ -323,21 +310,25 @@ export const financeStartAiRead = financeCommand({
     const readId = newId('financeAiRead');
     const started = dispatchId !== null;
     const failed = problem ?? 'provider_not_ready';
-    await tx.insert(financeAiReads).values({
-      id: readId,
-      burrowId: ctx.burrow.id,
-      adminId: admin.id,
-      dossierId: row.id,
-      documentId: input.documentId,
-      dispatchId,
-      state: started ? 'reading' : 'failed',
-      provider: input.provider,
-      model: input.model,
-      route: consented,
-      problem: started ? null : failed,
-      startedAt: ctx.now,
-      finishedAt: started ? null : ctx.now,
-    });
+    // A read that can't start ends the way every read without a report does (`endAiReads`), once it is written.
+    const [readRow] = await tx
+      .insert(financeAiReads)
+      .values({
+        id: readId,
+        burrowId: ctx.burrow.id,
+        adminId: admin.id,
+        dossierId: row.id,
+        documentId: input.documentId,
+        dispatchId,
+        state: 'reading',
+        provider: input.provider,
+        model: input.model,
+        route: consented,
+        problem: null,
+        startedAt: ctx.now,
+        finishedAt: null,
+      })
+      .returning();
 
     const aiRead: FinanceAiReadState = {
       status: started ? 'reading' : 'failed',
@@ -361,6 +352,8 @@ export const financeStartAiRead = financeCommand({
       .set({ aiRead, version: row.version + 1, updatedAt: ctx.now })
       .where(eq(financeDossiers.id, row.id))
       .returning();
+    if (!started && readRow)
+      await endAiReads(tx, ctx, [{ read: readRow, problem: failed }], { dossiers: false });
 
     await ctx.emit({
       type: 'finance.ai_read_started',
@@ -409,7 +402,7 @@ export const financeApplyAiRead = defineCommand({
     // The owner's consent, as it is now: anything changed since the read started means nothing it says counts.
     const refusal = await aiReadRefusal(tx, readRow, input.route);
     if (refusal) {
-      await failRead(tx, ctx, readRow, refusal, owner.id);
+      await failReads(tx, ctx, [{ read: readRow, problem: refusal }], owner.id);
       return { stored: false };
     }
 
@@ -457,6 +450,8 @@ export const financeApplyAiRead = defineCommand({
         finishedAt: ctx.now,
       })
       .where(eq(financeAiReads.id, readRow.id));
+    // The read is over: the pictures found for it go.
+    ctx.after(async () => disposeReadScan(readRow.id));
 
     await ctx.emit({
       type: 'finance.ai_read_done',
@@ -489,8 +484,32 @@ export const financeStopAiRead = financeCommand({
   async apply(tx, ctx, input, { ownerId }): Promise<{ stopped: boolean }> {
     const read = await aiReadOfTurn(tx, ctx.burrow.id, input.dispatchId);
     if (read?.state !== 'reading') return { stopped: false };
-    await failRead(tx, ctx, read, input.problem, ownerId);
+    // The claim that refused the turn ends it itself.
+    await failReads(tx, ctx, [{ read, problem: input.problem }], ownerId, { turns: false });
     return { stopped: true };
+  },
+});
+
+/**
+ * A read that waited for the update (`not_yet`) and won't start now (the receipt was typed, the business switched off or
+ * the dossier moved): the dossier says it stopped instead of still waiting.
+ */
+export const financeForgetWaitingAiRead = financeCommand({
+  name: 'finance_forget_waiting_ai_read',
+  schema: z.object({ dossierId: FinanceDossierId }),
+  async apply(tx, ctx, input, { ownerId }): Promise<{ forgotten: boolean }> {
+    const [d] = await tx
+      .select()
+      .from(financeDossiers)
+      .where(and(eq(financeDossiers.id, input.dossierId), eq(financeDossiers.burrowId, ctx.burrow.id)))
+      .for('update');
+    if (d?.aiRead?.status !== 'failed' || d.aiRead.problem !== 'not_yet') return { forgotten: false };
+    await tx
+      .update(financeDossiers)
+      .set({ aiRead: { ...d.aiRead, problem: 'stopped' }, version: d.version + 1, updatedAt: ctx.now })
+      .where(eq(financeDossiers.id, d.id));
+    publishFinanceChanged(ctx, ownerId, d.adminId, ['dossiers']);
+    return { forgotten: true };
   },
 });
 
@@ -514,29 +533,23 @@ export const financeTidyAiReads = financeCommand({
       : [];
     const byDispatch = new Map(dispatchRows.map((d) => [d.id, d.state]));
 
-    let tidied = 0;
+    // A turn that ended without a report, or one still going past the time a read may take: ended, its turn stopped
+    // wherever it is (`endAiReads`).
+    const ends: { read: FinanceAiReadRow; problem: FinanceAiReadProblem }[] = [];
     for (const r of active) {
       const dState = r.dispatchId ? byDispatch.get(r.dispatchId) : undefined;
       const ended = dState === 'done' || dState === 'failed' || dState === 'cancelled';
-      const timedOut = r.startedAt <= cutoff;
-      if (!ended && !timedOut) continue;
-
-      if (r.dispatchId && dState === 'queued') {
-        await tx
-          .update(dispatches)
-          .set({ state: 'cancelled', finishedAt: ctx.now })
-          .where(and(eq(dispatches.id, r.dispatchId), eq(dispatches.state, 'queued')));
-      }
+      if (!ended && r.startedAt > cutoff) continue;
       const problem: FinanceAiReadProblem =
         dState === 'failed' || dState === 'cancelled'
-          ? ('model_failed' as const)
+          ? 'model_failed'
           : dState === 'done'
-            ? ('no_report' as const)
-            : ('timed_out' as const);
-      await failRead(tx, ctx, r, problem, ownerId);
-      tidied += 1;
+            ? 'no_report'
+            : 'timed_out';
+      ends.push({ read: r, problem });
     }
-    return { tidied };
+    await failReads(tx, ctx, ends, ownerId);
+    return { tidied: ends.length };
   },
 });
 
@@ -545,5 +558,6 @@ export const FINANCE_AI_READING_COMMANDS = [
   financeStartAiRead,
   financeApplyAiRead,
   financeStopAiRead,
+  financeForgetWaitingAiRead,
   financeTidyAiReads,
 ];

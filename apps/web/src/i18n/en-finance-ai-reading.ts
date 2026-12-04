@@ -66,6 +66,7 @@ export const EN_FINANCE_AI_READING = {
   'fin.ai.failed.route_changed':
     'Where {model} runs has changed, so this document wasn’t sent. Agree in Settings → Finance, or type the fields.',
   'fin.ai.failed.unsupported_file': 'This file can’t be given to an AI model. Type the fields yourself.',
+  'fin.ai.failed.not_yet': 'AI reading starts after the next update, and reads this document then.',
 
   // Refusals
   'fin.err.ai_route_changed': 'This model now sends documents somewhere else. Check where and agree again.',

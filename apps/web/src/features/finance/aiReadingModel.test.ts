@@ -257,5 +257,14 @@ describe('aiReadingModel', () => {
     expect(canOfferReadWithAi({ status: 'needs_review', documents: [photoDoc] }, onAdmin)).toBe(true);
     expect(canOfferReadWithAi({ status: 'needs_review', documents: [photoDoc] }, offAdmin)).toBe(false);
     expect(canOfferReadWithAi({ status: 'booked', documents: [photoDoc] }, onAdmin)).toBe(false);
+    // Not on a receipt the owner typed already.
+    const typed = {
+      shop: 'Tankstation Voorbeeld',
+      date: '2027-03-14',
+      total: 6050,
+    } as unknown as NonNullable<FinanceDossier['receipt']>;
+    expect(
+      canOfferReadWithAi({ status: 'needs_review', documents: [photoDoc], receipt: typed }, onAdmin),
+    ).toBe(false);
   });
 });

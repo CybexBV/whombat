@@ -77,6 +77,7 @@ export const NL_FINANCE_AI_READING = {
     'Waar {model} draait is veranderd, dus dit document is niet verstuurd. Geef akkoord bij Instellingen → Financiën, of vul de velden zelf in.',
   'fin.ai.failed.unsupported_file':
     'Dit bestand kan niet aan een AI-model worden gegeven. Vul de velden zelf in.',
+  'fin.ai.failed.not_yet': 'Lezen met AI begint na de volgende update en leest dit document dan.',
 
   // Weigeringen
   'fin.err.ai_route_changed':

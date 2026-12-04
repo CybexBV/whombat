@@ -44,7 +44,7 @@ import { financeArchive } from '../archive';
 import { aiReadRefusal, type FinanceAiReadRow } from './consent';
 import { cloudWhere, currentAiRoute, gatewayWhere, localWhere } from './models';
 import { readScan, SCAN_BUDGETS } from './scan-read';
-import type { ScanImage } from './scan-worker';
+import { heldScan, keptScan, type ReadScan } from './scan-cache';
 
 export type { FinanceAiReadRow };
 
@@ -116,38 +116,10 @@ const MODEL_IMAGE_TYPES: ReadonlySet<string> = new Set([
 
 /* One scan per read -------------------------------------------------------------------------------------------------- */
 
-interface ReadScan {
-  at: number;
-  images: ScanImage[];
-  /** Whether the PDF itself goes too. */
-  sendPdf: boolean;
-  coverage: { pages: number; of: number } | null;
-}
-
-/** How long a read's scan is kept: as long as the read may run. */
-const SCAN_KEPT_MS = 11 * 60_000;
-/** Reads whose scans are kept at once. */
-const SCANS_KEPT = 6;
-const scans = new Map<string, Promise<ReadScan>>();
-const settled = new Map<string, ReadScan>();
-
-function forgetOldScans(now: number): void {
-  for (const [id, scan] of settled)
-    if (now - scan.at > SCAN_KEPT_MS) {
-      settled.delete(id);
-      scans.delete(id);
-    }
-  while (scans.size > SCANS_KEPT) {
-    const oldest = scans.keys().next().value;
-    if (oldest === undefined) break;
-    scans.delete(oldest);
-    settled.delete(oldest);
-  }
-}
-
 /**
- * The pictures of a read's PDF, found once for the read however often the runner fetches them. `pdfFits`: whether the
- * PDF itself is small enough to give a model (`ATTACHMENT_LIMITS.documentBytes`); one too big goes as its pictures only.
+ * The pictures of a read's PDF, found once for the read however often the runner fetches them (kept while the read runs,
+ * `scan-cache.ts`). `pdfFits`: whether the PDF itself is small enough to give a model (`ATTACHMENT_LIMITS.documentBytes`);
+ * one too big goes as its pictures only.
  */
 function scanOf(
   readId: string,
@@ -155,45 +127,25 @@ function scanOf(
   hasText: boolean,
   pdfFits: boolean,
 ): Promise<ReadScan> {
-  forgetOldScans(Date.now());
-  const known = scans.get(readId);
-  if (known) return known;
-  const run = (async (): Promise<ReadScan> => {
+  return heldScan(readId, async (): Promise<ReadScan> => {
     const pdf = await bytes();
     const found = pdf ? await readScan(pdf) : null;
-    const scan: ReadScan = !found?.ok
-      ? { at: Date.now(), images: [], sendPdf: pdfFits, coverage: null }
-      : (() => {
-          const looked = Math.min(found.pages, SCAN_PAGES_LOOKED);
-          // Every page looked at has its picture: the pictures go alone; else (and for a PDF with text) the PDF too.
-          const wantsPdf =
-            hasText || found.images.length === 0 || found.covered < looked || found.pages === 0;
-          const sendPdf = wantsPdf && pdfFits;
-          const coverage =
-            !sendPdf && found.pages > found.covered
-              ? { pages: found.covered, of: Math.max(1, found.pages) }
-              : null;
-          return { at: Date.now(), images: found.images, sendPdf, coverage };
-        })();
-    settled.set(readId, scan);
-    return scan;
-  })();
-  scans.set(readId, run);
-  run.catch(() => scans.delete(readId));
-  return run;
+    if (!found?.ok) return { images: [], sendPdf: pdfFits, coverage: null, coverageUnknown: false };
+    const looked = Math.min(found.pages, SCAN_PAGES_LOOKED);
+    // Every page looked at has its picture: the pictures go alone; else (and for a PDF with text) the PDF too.
+    const wantsPdf = hasText || found.images.length === 0 || found.covered < looked || found.pages === 0;
+    const sendPdf = wantsPdf && pdfFits;
+    const coverage =
+      !sendPdf && found.pages > found.covered ? { pages: found.covered, of: Math.max(1, found.pages) } : null;
+    return { images: found.images, sendPdf, coverage, coverageUnknown: false };
+  });
 }
 
 const SCAN_PAGES_LOOKED = SCAN_BUDGETS.maxPages;
 
 /** How much of its document a read's model was shown, when that was only part of it (null: all, or not known). */
 export function readCoverage(readId: string): { pages: number; of: number } | null {
-  return settled.get(readId)?.coverage ?? null;
-}
-
-/** Forgets a read's scan (tests). */
-export function forgetReadScan(readId: string): void {
-  scans.delete(readId);
-  settled.delete(readId);
+  return keptScan(readId)?.coverage ?? null;
 }
 
 /* Context and files -------------------------------------------------------------------------------------------------- */
@@ -286,8 +238,7 @@ export async function financeReadContextOf(
   row: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'conversationId' | 'threadRootId'>,
   binding: FinanceReadBinding,
 ): Promise<{ financeRead: FinanceReadDispatchContext; attachments: AttachmentRef[] }> {
-  if (!(await services.newerAutomations.financeAiReadingReady()))
-    throw new FinanceReadRefused('provider_not_ready');
+  if (!(await services.newerAutomations.financeAiReadingReady())) throw new FinanceReadRefused('not_yet');
   const consent = await consentedRead(services, db, row, binding);
   if ('refused' in consent) throw new FinanceReadRefused(consent.refused);
   const readRow = consent.read;

@@ -6,7 +6,7 @@
  *   `reading`.
  */
 import type { FinanceAiReadProblem } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import {
   financeAdministrations,
   financeAiReads,
@@ -23,6 +23,7 @@ import { financeEnabled } from '../module';
 import { financePrincipal } from '../principal';
 import {
   dossierNeedsAutoAiRead,
+  financeForgetWaitingAiRead,
   financeStartAiRead,
   financeStopAiRead,
   financeTidyAiReads,
@@ -61,12 +62,12 @@ export async function maybeStartAiReadForDossier(
     loadAgentRow(services.db, burrowId),
     resolveAiModelInfo(services, burrowId, setting.provider, setting.model),
   ]);
-  // The release the box would go back to must know these reads, or one left waiting could run there as an ordinary turn.
-  const ready =
-    owner && agent
-      ? (await providerReadiness(services, agent, setting.provider, owner)).ok &&
-        (await services.newerAutomations.financeAiReadingReady())
-      : false;
+  // The release the box would go back to must know these reads, or one left waiting could run there as an ordinary turn:
+  // until it does, the read waits (`not_yet`) and starts once it does (`resumeWaitingAiReads`).
+  const [ready, gateOpen] = await Promise.all([
+    owner && agent ? providerReadiness(services, agent, setting.provider, owner).then((r) => r.ok) : false,
+    services.newerAutomations.financeAiReadingReady(),
+  ]);
 
   const actorId = await financePrincipal.ensure(services, burrowId);
   const res = await services.pipeline.commit(
@@ -80,6 +81,7 @@ export async function maybeStartAiReadForDossier(
       modelLabel: info.label,
       route: info.where,
       ready,
+      waitsForUpdate: !gateOpen,
       manual: false,
     },
     { burrowId, actorId },
@@ -94,8 +96,54 @@ export function listenForAiReadDossiers(): () => void {
   });
 }
 
+/**
+ * Reads Finance asked for while the release the box would go back to didn't know them yet (`not_yet`): started once it
+ * does. One that no longer needs a read (typed meanwhile, the business switched off, moved) is told as stopped, so the
+ * dossier never keeps saying it waits.
+ */
+export async function resumeWaitingAiReads(services: Services): Promise<{ resumed: number }> {
+  if (!(await services.newerAutomations.financeAiReadingReady())) return { resumed: 0 };
+  const waiting = await services.db
+    .select({ id: financeDossiers.id, burrowId: financeDossiers.burrowId })
+    .from(financeDossiers)
+    .innerJoin(financeModule, eq(financeModule.burrowId, financeDossiers.burrowId))
+    .where(
+      and(
+        eq(financeModule.enabled, true),
+        sql`${financeDossiers.aiRead}->>'status' = 'failed'`,
+        sql`${financeDossiers.aiRead}->>'problem' = 'not_yet'`,
+      ),
+    )
+    .limit(WAITING_READS_PER_PASS);
+  let resumed = 0;
+  for (const d of waiting) {
+    try {
+      const { started } = await maybeStartAiReadForDossier(services, d.burrowId, d.id);
+      if (started) resumed += 1;
+      else {
+        const actorId = await financePrincipal.ensure(services, d.burrowId);
+        await services.pipeline.commit(
+          financeForgetWaitingAiRead,
+          { dossierId: d.id },
+          { burrowId: d.burrowId, actorId },
+        );
+      }
+    } catch (err) {
+      services.log.warn(
+        { err: loggedError(err), dossierId: d.id },
+        'finance: a waiting AI read didn’t start',
+      );
+    }
+  }
+  return { resumed };
+}
+
+/** Waiting reads started per housekeeping pass, so a box with many starts them over a few passes. */
+const WAITING_READS_PER_PASS = 20;
+
 /** Housekeeping pass: marks timed-out or ended `reading` rows failed across burrows with Finance on. */
 export async function tidyFinanceAiReads(services: Services): Promise<{ tidied: number }> {
+  await resumeWaitingAiReads(services);
   const burrows = await services.db
     .selectDistinct({ burrowId: financeAiReads.burrowId })
     .from(financeAiReads)

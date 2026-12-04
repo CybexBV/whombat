@@ -125,6 +125,8 @@ export const FinanceAiReadProblem = z.enum([
   'stopped',
   'route_changed',
   'unsupported_file',
+  /** The release the box would go back to doesn't know these reads yet: it starts once that has changed. */
+  'not_yet',
 ]);
 export type FinanceAiReadProblem = z.infer<typeof FinanceAiReadProblem>;
 
