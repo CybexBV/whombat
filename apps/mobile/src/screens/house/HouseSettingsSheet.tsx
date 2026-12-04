@@ -44,6 +44,15 @@ import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomePage } from './
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseInventoryPage, type InventoryBack, InventorySourceRow } from './HouseInventoryScreens';
+import {
+  HouseLaterSettingsRows,
+  HouseLaterSettingsView,
+  type HouseLaterSub,
+  HouseSpotRow,
+  houseLaterParent,
+  houseLaterTitle,
+  isHouseLaterSub,
+} from './HouseLaterSettings';
 import { HouseMemberPage, HouseMemberRows } from './HouseMembersScreens';
 import {
   HouseMoveFromHaSection,
@@ -85,11 +94,14 @@ type SettingsSubView =
   | 'member'
   | 'inventory'
   | 'appleHome'
-  | 'remove';
+  | 'remove'
+  | HouseLaterSub;
 
 export interface HouseSettingsSheetProps {
   burrow: string;
   visible: boolean;
+  /** The page it opens on: the alarm card's gear opens Alarm. */
+  initialSub?: 'alarm' | undefined;
   onClose: () => void;
   onRemoved: () => void;
   onToast: (message: string) => void;
@@ -100,6 +112,7 @@ export interface HouseSettingsSheetProps {
 export function HouseSettingsSheet({
   burrow,
   visible,
+  initialSub,
   onClose,
   onRemoved,
   onToast,
@@ -173,10 +186,11 @@ export function HouseSettingsSheet({
       setInventorySource(null);
       setRemoveTyped('');
       setErrorMsg(null);
-    } else if (initialPage) {
-      setNative([initialPage]);
+    } else {
+      if (initialPage) setNative([initialPage]);
+      if (initialSub) setSub(initialSub);
     }
-  }, [visible, initialPage]);
+  }, [visible, initialPage, initialSub]);
 
   const settings = settingsQuery.data;
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
@@ -274,7 +288,7 @@ export function HouseSettingsSheet({
           if (!nativeTop && sub === 'inventory' && inventoryBack.current?.()) return;
           if (!nativeTop && sub === 'appleHome' && appleHomeBack.current?.()) return;
           if (nativeTop) popNative();
-          else setSub('main');
+          else setSub(houseLaterParent(sub));
         }}
         feedback="wash"
         ringRadius={10}
@@ -338,6 +352,8 @@ export function HouseSettingsSheet({
           backHeader(houseInventoryWords(locale).title)
         ) : sub === 'appleHome' ? (
           backHeader(houseAppleHomeWords(locale).title)
+        ) : isHouseLaterSub(sub) ? (
+          backHeader(houseLaterTitle(sub, locale))
         ) : (
           backHeader(t('house.settings.removeHouse'))
         )}
@@ -649,8 +665,11 @@ export function HouseSettingsSheet({
                     setSub('member');
                   }}
                 />
+                <HouseSpotRow settings={settings} onOpen={() => setSub('spot')} />
               </View>
             </View>
+
+            <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
 
             {appleHome ? (
               <AppleHomeSettingsRow
@@ -866,6 +885,22 @@ export function HouseSettingsSheet({
             backRef={inventoryBack}
             onToast={onToast}
             onPage={toTop}
+          />
+        ) : null}
+
+        {settings && !nativeTop && isHouseLaterSub(sub) ? (
+          <HouseLaterSettingsView
+            burrow={burrow}
+            sub={sub}
+            settings={settings}
+            roomsDraftBase={roomsDraftBase}
+            inputStyle={inputStyle}
+            setSub={(next) => {
+              setErrorMsg(null);
+              setSub(next);
+            }}
+            onToast={onToast}
+            onError={setErrorMsg}
           />
         ) : null}
 

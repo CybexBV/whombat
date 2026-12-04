@@ -12,6 +12,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
+import { HousePickScenes } from './HouseLater';
 
 const KIND_WORD = {
   room: 'house.kindRoom',
@@ -157,6 +158,16 @@ function HousePickSheetBody({
           ))}
         </View>
       )}
+
+      <HousePickScenes
+        burrow={burrow}
+        overview={overview}
+        locale={rawLocale ?? 'en'}
+        query={query}
+        full={full}
+        pinLabel={t('house.pick.pin')}
+        onPin={onPin}
+      />
 
       {devices.hasMore ? (
         <Button

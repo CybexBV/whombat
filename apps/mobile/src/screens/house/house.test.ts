@@ -229,6 +229,25 @@ describe('Whombat House on the phone', () => {
     expect(src).toContain('formatHouseTechnicalName(overview, locale)');
   });
 
+  it('serves the later house through the fixture server: scenes, people, the alarm and a camera still', async () => {
+    const server = createFixtureServer({
+      inner: async () => new Response(null, { status: 404 }),
+      now: () => new Date(),
+      house: 'later',
+    });
+    const base = 'http://fixtures.local/api/v1/burrows/thuis/house';
+    const overview = await (await server.fetch(`${base}/overview`)).json();
+    expect(overview.summary.needsLookCount).toBe(1);
+    expect(overview.people.map((p: { name: string }) => p.name)).toContain('Noor');
+    expect(overview.doors.some((d: { doorKind: string }) => d.doorKind === 'alarm')).toBe(true);
+    expect(overview.forYou.some((t: { kind: string }) => t.kind === 'scene')).toBe(true);
+
+    const scenes = await (await server.fetch(`${base}/scenes?includeBuiltIn=false`)).json();
+    expect(scenes.scenes.map((s: { id: string }) => s.id)).toEqual(['hsc_goedemorgen', 'hsc_goedenavond']);
+    const still = await server.fetch(`${base}/cameras/hcp_cam_oprit/image?size=640`);
+    expect(still.ok).toBe(true);
+  });
+
   it('uses only @whombat/tokens theme colors (zero hex literals) across mobile House screens', () => {
     const dir = new URL('.', import.meta.url);
     const files = readdirSync(dir).filter((f) => f.endsWith('.tsx'));

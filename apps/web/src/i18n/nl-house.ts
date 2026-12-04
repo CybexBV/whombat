@@ -12,7 +12,7 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.forYou': 'Voor jou',
   'house.forYouOwnRow': 'Je eigen rij',
   'house.forYouHint': 'Je eigen keuzes. Zet hier dingen vast of haal ze weg.',
-  'house.forYouEditHint': 'Maximaal acht tegels. Haal er een weg of voeg een kamer, lamp of deur toe.',
+  'house.forYouEditHint': 'Maximaal acht tegels. Haal er een weg of voeg een kamer, lamp, scène of deur toe.',
   'house.forYouChange': 'Aanpassen',
   'house.forYouDone': 'Klaar',
   'house.forYouAdd': 'Toevoegen',

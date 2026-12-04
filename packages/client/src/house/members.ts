@@ -33,7 +33,7 @@ export const HOUSE_PERMISSION_ORDER: readonly HousePermission[] = [
   'technical',
 ];
 
-/** Whether the box can set members' House permissions (session minor 45). */
+/** Whether the box can set members' House permissions (session minor 46). */
 export function houseMembersAvailable(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOUSE_MEMBERS_MINOR);
 }

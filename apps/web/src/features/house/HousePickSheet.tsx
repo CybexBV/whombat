@@ -10,6 +10,7 @@ import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 import { CloseGlyph } from './HouseIcons';
+import { HousePickScenes } from './HouseLater';
 import { useDialogFocus } from './useDialogFocus';
 
 export interface HousePickSheetProps {
@@ -119,6 +120,13 @@ export function HousePickSheet({ burrow, member = false, overview, onPin, onClos
               </div>
             ))
           )}
+          <HousePickScenes
+            burrow={burrow}
+            overview={overview}
+            query={query}
+            atLimit={atLimit}
+            onPin={onPin}
+          />
           {devices.hasMore ? (
             <div className={styles.fieldRow}>
               <button

@@ -164,9 +164,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * importing Home Assistant's long-term hourly statistics (`house.history`, `house.energy`, `house.history.import`,
  * `house.history.imports`); minor 60 wires house automations into Whombat's one Automations list
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
- * helpers, sequences, presence and house automation watch checks; owner only).
+ * helpers, sequences, presence and house automation watch checks; owner only); minor 61 lets members list and run the
+ * scenes they may use (`house.scenes`, `house.scene.run`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 60 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 61 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -396,6 +397,12 @@ export const HOUSE_HISTORY_MINOR = 59;
  * presence and house automation watch checks). Older apps below this minor do not receive house definitions.
  */
 export const HOUSE_AUTOMATIONS_MINOR = 60;
+
+/**
+ * Session protocol minor (major 5) at which members may list and run the scenes they may use (`house.scenes`,
+ * `house.scene.run`). Members never change or delete a scene; an older member app gets `not_found` from both.
+ */
+export const HOUSE_MEMBER_SCENES_MINOR = 61;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

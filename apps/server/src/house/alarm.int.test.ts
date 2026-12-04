@@ -637,6 +637,20 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
       expect(projectOverview(snapshot, noDoorsViewer, [])?.doors).toBeNull();
     }
 
+    // With their source switched off, the sensors and siren the alarm uses stay in the lists as not reporting, so the
+    // editor keeps them; a sensor it doesn't use isn't offered.
+    await m.t.services.db.update(houseSources).set({ enabled: false }).where(eq(houseSources.id, sourceId));
+    try {
+      const off = await okResult<HouseAlarmSettingsResponse>(owner, 'house.alarm.get', { params: B });
+      const offered = new Map(off.sensorOptions.map((o) => [o.capabilityId, o.available]));
+      expect(offered.get(frontDoorCapId)).toBe(false);
+      expect(offered.get(windowCapId)).toBe(false);
+      expect(offered.has(smokeCapId)).toBe(false);
+      expect(off.sirenOptions.find((o) => o.capabilityId === sirenCapId)?.available).toBe(false);
+    } finally {
+      await m.t.services.db.update(houseSources).set({ enabled: true }).where(eq(houseSources.id, sourceId));
+    }
+
     owner.close();
   });
 

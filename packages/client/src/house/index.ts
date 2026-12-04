@@ -18,6 +18,8 @@ export * from './appleHome';
 export * from './format';
 export * from './members';
 export * from './page';
+export * from './people';
+export * from './scenes';
 export * from './sheet';
 
 /** House's main page address on the web. */

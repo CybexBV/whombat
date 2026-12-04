@@ -41,6 +41,14 @@ import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomeSubView } from 
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
 import { HouseInventorySubView, type InventoryBack } from './HouseInventoryScreens';
+import {
+  HouseLaterSettingsRows,
+  HouseLaterSettingsView,
+  type HouseLaterSub,
+  HouseSpotRow,
+  houseLaterParent,
+  isHouseLaterSub,
+} from './HouseLaterSettings';
 import { HouseMemberRows, HouseMemberSubView } from './HouseMembersScreens';
 import {
   HouseMoveFromHaSection,
@@ -66,7 +74,8 @@ type SettingsSubView =
   | 'people'
   | 'member'
   | 'inventory'
-  | 'appleHome';
+  | 'appleHome'
+  | HouseLaterSub;
 
 /** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
 type NativeView =
@@ -86,6 +95,8 @@ export type HouseSettingsPage = Extract<
 
 export interface HouseSettingsSheetProps {
   burrow: string;
+  /** A page to open at once, like the alarm's settings from its card. */
+  initialSub?: 'alarm' | undefined;
   onClose: () => void;
   onRemoved: () => void;
   onToast: (message: string) => void;
@@ -95,6 +106,7 @@ export interface HouseSettingsSheetProps {
 
 export function HouseSettingsSheet({
   burrow,
+  initialSub,
   onClose,
   onRemoved,
   onToast,
@@ -109,7 +121,7 @@ export function HouseSettingsSheet({
   const removeHouse = useHouseRemove(burrow);
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
 
-  const [sub, setSub] = useState<SettingsSubView>('main');
+  const [sub, setSub] = useState<SettingsSubView>(initialSub ?? 'main');
   // The member whose House permissions are open, and the Home Assistant source whose inventory is open.
   const [memberId, setMemberId] = useState<string | null>(null);
   const [inventorySource, setInventorySource] = useState<string | null>(null);
@@ -176,7 +188,7 @@ export function HouseSettingsSheet({
         else if (native.length > 0) popNative();
         else if (sub === 'inventory' && inventoryBack.current?.()) return;
         else if (sub === 'appleHome' && appleHomeBack.current?.()) return;
-        else if (sub !== 'main') setSub('main');
+        else if (sub !== 'main') setSub(houseLaterParent(sub));
         else onClose();
       }
     };
@@ -290,7 +302,7 @@ export function HouseSettingsSheet({
                 if (nativeTop) popNative();
                 else if (sub === 'inventory' && inventoryBack.current?.()) return;
                 else if (sub === 'appleHome' && appleHomeBack.current?.()) return;
-                else setSub('main');
+                else setSub(houseLaterParent(sub));
               }}
               aria-label={t('common.back')}
             >
@@ -667,6 +679,10 @@ export function HouseSettingsSheet({
                 }}
               />
 
+              <HouseSpotRow settings={settings} onOpen={() => setSub('spot')} />
+
+              <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
+
               {appleHome ? (
                 <AppleHomeSettingsRow
                   burrow={burrow}
@@ -697,6 +713,16 @@ export function HouseSettingsSheet({
                 </div>
               </div>
             </>
+          ) : isHouseLaterSub(sub) ? (
+            <HouseLaterSettingsView
+              burrow={burrow}
+              sub={sub}
+              settings={settings}
+              roomsDraftBase={roomsDraftBase}
+              setSub={setSub}
+              onToast={onToast}
+              onError={setErrorMsg}
+            />
           ) : sub === 'addSource' ? (
             <HouseNativeAddSource
               burrow={burrow}

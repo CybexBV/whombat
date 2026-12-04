@@ -874,7 +874,10 @@
   border-radius: 12px;
   font-size: 14px;
   font-weight: 600;
-  white-space: nowrap;
+  /* One line when it fits; a long notice wraps inside the screen instead of running off it on a phone. */
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  text-align: center;
   box-shadow: var(--shadow-toast);
 }
 

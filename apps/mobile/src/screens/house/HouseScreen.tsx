@@ -13,13 +13,19 @@ import {
   formatHouseTechnicalNames,
   formatHouseTechnicalTileLines,
   formatHouseTemp,
+  houseAlarmArmNotice,
+  houseAlarmUrgent,
+  houseAlarmWords,
   houseDeviceTileLit,
   houseDoorButtons,
   houseMemberForYouHint,
   houseMemberNotShared,
   houseMembersWords,
+  houseNeedsLookLine,
   houseOwnerName,
   houseRefusal,
+  houseRoomAlertNote,
+  houseRoomLineWithAlert,
   houseTechnicalLineParts,
   houseTileRefKey,
   houseTileRefOf,
@@ -28,6 +34,7 @@ import {
   useHouseDoor,
   useHouseForYouSet,
   useHouseOverview,
+  useHouseSceneRunner,
   useHouseTapState,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
@@ -35,6 +42,7 @@ import { useBootstrap, useChannelPeople, useMyRole, useSubscription } from '@who
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
+  type HouseDoorSummary,
   type HouseTile,
   type HouseTileRef,
   topics,
@@ -58,6 +66,14 @@ import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
 import { hitSlopFor } from '../../ui/touchTarget';
 import { deviceIconComponent, doorIconComponent, HouseSectionLabel, roomIconComponent } from './HouseIcons';
+import {
+  HouseAlarmCard,
+  HouseAlarmTile,
+  HouseAlertList,
+  HouseMySharingSheet,
+  HousePeopleSection,
+  HouseSceneTile,
+} from './HouseLater';
 import { HouseMovingNeedsWord } from './HouseMovingScreens';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
@@ -69,7 +85,8 @@ type OpenSheet =
   | { kind: 'room'; roomId: string; groupName?: string }
   | { kind: 'tech' }
   | { kind: 'pick' }
-  | { kind: 'settings'; page?: HouseSettingsPage }
+  | { kind: 'settings'; page?: HouseSettingsPage; sub?: 'alarm' }
+  | { kind: 'mine' }
   | null;
 
 interface DoorConfirmState {
@@ -118,6 +135,7 @@ export function HouseScreen() {
   const myRole = useMyRole(slug);
   // A member's page is the owner's as the box projects it for them (what the owner lets them do), without settings.
   const isMember = myRole.known && myRole.role !== 'owner';
+  const isOwner = myRole.known && myRole.role === 'owner';
   const ownerName = houseOwnerName(useChannelPeople(isMember ? slug : null).data?.people);
   const mw = houseMembersWords(locale);
   const overviewQuery = useHouseOverview({ params: { burrow: slug } });
@@ -152,6 +170,7 @@ export function HouseScreen() {
   const toast = useCallback((msg: string) => {
     showToast(msg);
   }, []);
+  const scenes = useHouseSceneRunner(slug, locale, toast);
 
   const onRefresh = useCallback(async () => {
     setRefreshing(true);
@@ -223,7 +242,33 @@ export function HouseScreen() {
   const downSource = overview.sourcesNotAnswering[0] ?? null;
   const downWords = downSource ? formatHouseSourceNotAnswering(downSource, locale) : null;
   const haDown = Boolean(downSource);
+  const doors = overview.doors ?? [];
+  const urgentAlarms = doors.filter(houseAlarmUrgent);
+  const calmDoors = doors.filter((door) => !houseAlarmUrgent(door));
+  const alarmCard = (door: HouseDoorSummary) => (
+    <HouseAlarmCard
+      key={`${door.deviceId}:${door.capabilityId}`}
+      burrow={slug}
+      door={door}
+      locale={locale}
+      busy={taps.busy(`door:${door.capabilityId}`)}
+      canChangeSettings={isOwner && door.isWhombatAlarm === true}
+      onCommand={(command, asksFirst) =>
+        onDoorPress(door.deviceId, door.capabilityId, door.name, command, asksFirst)
+      }
+      onSettings={() => setSheet({ kind: 'settings', sub: 'alarm' })}
+    />
+  );
   const summaryParts = formatHouseSummaryParts(overview.summary, { compact: true, locale });
+  const needsLook = houseNeedsLookLine(overview.summary.needsLookCount, locale);
+  // Alerts say their times in the house's own time zone.
+  const timeZone = bootstrap?.burrow.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const roomSub = (
+    room: { temperature: number | null; lightsOn: number },
+    roomLine: string | null,
+    alertNote: string | null,
+    temperature: string | null,
+  ) => houseRoomLineWithAlert({ temperature, roomLine, lightsOn: room.lightsOn }, alertNote);
 
   const sendDoorCommand = async (target: DoorConfirmState) => {
     // Once per door until the box answers: a quick second tap never sends the command twice.
@@ -245,6 +290,13 @@ export function HouseScreen() {
       toast(formatHouseError(res.errorCode, locale));
       return;
     }
+    // Arming names what it left out and what isn't reporting; the alarm card shows the rest.
+    const armNotice = houseAlarmArmNotice(res.bypassedSensors, locale);
+    if (armNotice) {
+      toast(armNotice);
+      return;
+    }
+    if (!['open', 'close', 'lock', 'unlock'].includes(target.command)) return;
     const key =
       target.command === 'open'
         ? 'house.toast.opened'
@@ -315,8 +367,13 @@ export function HouseScreen() {
           style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}
         >
           <View style={{ flex: 1, minWidth: 0 }}>
-            {summaryParts.length > 0 ? (
+            {summaryParts.length > 0 || needsLook ? (
               <Text size={13.5} color={theme.colors.mut}>
+                {needsLook ? (
+                  <Text size={13.5} color={theme.colors.warnText}>
+                    {summaryParts.length > 0 ? `${needsLook} · ` : needsLook}
+                  </Text>
+                ) : null}
                 {summaryParts.join(' · ')}
               </Text>
             ) : null}
@@ -388,6 +445,13 @@ export function HouseScreen() {
           }
         />
 
+        {/* While it sounds or counts down, the alarm sits at the top where nobody can miss it. */}
+        {urgentAlarms.length > 0 ? (
+          <View style={{ gap: 8 }} accessibilityLabel={houseAlarmWords(locale).title}>
+            {urgentAlarms.map(alarmCard)}
+          </View>
+        ) : null}
+
         {/* For you (2-column grid matching #samphone-1) */}
         <View style={{ gap: 10 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -415,12 +479,13 @@ export function HouseScreen() {
                 if (tile.kind === 'room') {
                   const lit = tile.lightsOn > 0;
                   const RoomIcon = roomIconComponent(tile.icon);
-                  const roomLine = [
-                    tile.temperature != null ? formatHouseTemp(tile.temperature, tile.tempUnit) : null,
+                  const alertNote = houseRoomAlertNote(tile.alert ? [tile.alert] : null, locale);
+                  const roomLine = roomSub(
+                    tile,
                     formatHouseRoomLine(tile, locale),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
+                    alertNote,
+                    tile.temperature != null ? formatHouseTemp(tile.temperature, tile.tempUnit) : null,
+                  );
                   const inner = (
                     <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
                       <View
@@ -470,7 +535,9 @@ export function HouseScreen() {
                       <Text
                         size={13}
                         lh={1.35}
-                        color={lit ? theme.house.litInk : theme.colors.mut}
+                        color={
+                          alertNote ? theme.colors.warnText : lit ? theme.house.litInk : theme.colors.mut
+                        }
                         numberOfLines={2}
                       >
                         {roomLine}
@@ -511,6 +578,27 @@ export function HouseScreen() {
                         </Touchable>
                       )}
                     </View>
+                  );
+                }
+
+                if (tile.kind === 'scene') {
+                  return (
+                    <HouseSceneTile
+                      key={key}
+                      tile={tile}
+                      locale={locale}
+                      width={tileWidth}
+                      editing={editing}
+                      stale={haDown || !scenes.available}
+                      busy={scenes.busy(tile.sceneId)}
+                      onRun={() => void scenes.run(tile.sceneId, tile.name)}
+                      corner={
+                        <RemoveTileButton
+                          label={t('house.forYouRemove', { name: tile.name })}
+                          onPress={() => void removeForYouTile(tile)}
+                        />
+                      }
+                    />
                   );
                 }
 
@@ -596,6 +684,32 @@ export function HouseScreen() {
                         </Touchable>
                       )}
                     </View>
+                  );
+                }
+
+                if (tile.kind === 'door' && tile.doorKind === 'alarm') {
+                  const doorKey = `door:${tile.capabilityId}`;
+                  return (
+                    <HouseAlarmTile
+                      key={key}
+                      burrow={slug}
+                      tile={tile}
+                      doors={doors}
+                      locale={locale}
+                      width={tileWidth}
+                      editing={editing}
+                      busy={taps.busy(doorKey)}
+                      pending={taps.entries[doorKey]?.pending === true}
+                      removeButton={
+                        <RemoveTileButton
+                          label={t('house.forYouRemove', { name: tile.name })}
+                          onPress={() => void removeForYouTile(tile)}
+                        />
+                      }
+                      onCommand={(command, asksFirst) =>
+                        onDoorPress(tile.deviceId, tile.capabilityId, tile.name, command, asksFirst)
+                      }
+                    />
                   );
                 }
 
@@ -845,6 +959,24 @@ export function HouseScreen() {
           ) : null}
         </View>
 
+        <HouseAlertList
+          overview={overview}
+          locale={locale}
+          timeZone={timeZone}
+          onShow={(line) => {
+            if (line.roomId) {
+              setSheet({ kind: 'room', roomId: line.roomId, groupName: groupNameOfRoom(line.roomId) });
+            }
+          }}
+        />
+
+        <HousePeopleSection
+          people={overview.people}
+          meId={bootstrap?.me.id}
+          locale={locale}
+          onOpenMine={() => setSheet({ kind: 'mine' })}
+        />
+
         {/* Rooms by group (rlist cards matching #samphone-1) */}
         <View style={{ gap: 14 }}>
           <Text size={16.5} weight={700} accessibilityRole="header">
@@ -865,7 +997,9 @@ export function HouseScreen() {
                 {group.rooms.map((room, idx) => {
                   const lit = room.lightsOn > 0;
                   const RoomIcon = roomIconComponent(room.icon);
-                  const line = formatHouseRoomLine(room, locale);
+                  const alertNote = houseRoomAlertNote(room.alerts, locale);
+                  // The temperature sits at the row's end, so the line leaves it out.
+                  const line = roomSub(room, formatHouseRoomLine(room, locale), alertNote, null);
                   return (
                     <Touchable
                       key={room.id}
@@ -909,7 +1043,9 @@ export function HouseScreen() {
                         {line ? (
                           <Text
                             size={12.5}
-                            color={lit ? theme.house.litInk : theme.colors.mut}
+                            color={
+                              alertNote ? theme.colors.warnText : lit ? theme.house.litInk : theme.colors.mut
+                            }
                             numberOfLines={1}
                           >
                             {line}
@@ -930,13 +1066,14 @@ export function HouseScreen() {
         </View>
 
         {/* Doors and gates (one card per door matching #samphone-1) */}
-        {overview.doors && overview.doors.length > 0 ? (
+        {calmDoors.length > 0 ? (
           <View style={{ gap: 10 }}>
             <Text size={16.5} weight={700} accessibilityRole="header">
               {t('house.doors')}
             </Text>
             <View style={{ gap: 8 }}>
-              {overview.doors.map((door) => {
+              {calmDoors.map((door) => {
+                if (door.doorKind === 'alarm') return alarmCard(door);
                 const DoorIcon = doorIconComponent(door.doorKind, door.open);
                 const statusLabel = formatHouseDoorState(door, locale);
                 const openWarn = door.open === true || door.locked === false;
@@ -1090,10 +1227,18 @@ export function HouseScreen() {
         onClose={() => setSheet(null)}
       />
 
+      <HouseMySharingSheet
+        burrow={slug}
+        visible={sheet?.kind === 'mine'}
+        locale={locale}
+        onClose={() => setSheet(null)}
+      />
+
       <HouseSettingsSheet
         burrow={slug}
         visible={sheet?.kind === 'settings' && !isMember}
         initialPage={sheet?.kind === 'settings' ? (sheet.page ?? null) : null}
+        initialSub={sheet?.kind === 'settings' ? sheet.sub : undefined}
         onClose={() => setSheet(null)}
         onRemoved={() => {
           setSheet(null);

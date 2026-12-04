@@ -48,7 +48,8 @@ state and people's coordinates never enter Postgres.
   `HOUSE_SETUP_PREVIEW_MINOR`; the house service's own integrations from 53, `HOUSE_NATIVE_MINOR`; alarm mode from 55,
   `HOUSE_ALARM_MINOR`; Home Assistant automations from 56, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 57,
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
-  `HOUSE_HISTORY_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
+  `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
+  from 61, `HOUSE_MEMBER_SCENES_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
@@ -474,7 +475,9 @@ form:
   `includeBuiltIn`).
 - Scene visibility and execution are computed dynamically from every action in the scene: a member sees and runs a
   stored scene only when they may see and perform every action in it (including current device classes and member
-  climate limits). Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
+  climate limits). A member's session lists, runs and pins to For you the scenes they may run (`house.scenes`,
+  `house.scene.run`, `house.forYou.set`) from session minor 61; an older app gets no room scenes and no scene tiles, as
+  an owner's app below 48 doesn't. Changing or removing a scene stays the owner's. Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
   from scenes and All off. Built-in All off includes only the room's lights, fans, and media that the viewer may switch
   off. Home Assistant scenes and scripts stay owner-only.
 

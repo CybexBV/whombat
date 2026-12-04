@@ -1,5 +1,5 @@
 /**
- * React hooks for House settings → Apple Home (`house.appleHome*`, session minor 55, the owner's), web and phone.
+ * React hooks for House settings → Apple Home (`house.appleHome*`, session minor 58, the owner's), web and phone.
  *
  * The setup code lets any Apple device near the house pair with it, so no hook keeps it in the query cache: the page's
  * read is kept without it, and `useHouseAppleHomeCode` and `useHouseAppleHomeReset` hand it to the screen that asked,
