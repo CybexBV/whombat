@@ -813,12 +813,14 @@ export const HouseActionRecord = z.object({
 });
 export type HouseActionRecord = z.infer<typeof HouseActionRecord>;
 
-/** Open sensor bypassed when arming Whombat's alarm mode (rejoins automatically once closed). */
+/** Sensor left out when arming Whombat's alarm mode (rejoins automatically once it reports closed). */
 export const HouseActionBypassedSensor = z.object({
   deviceId: HouseDeviceId,
   capabilityId: HouseCapabilityId,
   name: z.string().min(1).max(120),
   roomName: z.string().max(80).nullable(),
+  /** `open` (also when absent) or `offline`: the sensor or its source wasn't reporting. */
+  reason: z.enum(['open', 'offline']).optional(),
 });
 export type HouseActionBypassedSensor = z.infer<typeof HouseActionBypassedSensor>;
 
@@ -829,7 +831,7 @@ export const HouseActionResult = z.object({
   errorCode: HouseActionErrorCode.nullable().optional(),
   /** Optional refusal text returned by the source itself (shown under More detail). */
   detail: z.string().max(300).nullable().optional(),
-  /** Present on `house.door` alarm arming when sensors were open and bypassed until they close. */
+  /** Present on `house.door` alarm arming when sensors were open or silent and left out until they close. */
   bypassedSensors: z.array(HouseActionBypassedSensor).max(128).optional(),
 });
 export type HouseActionResult = z.infer<typeof HouseActionResult>;

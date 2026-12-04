@@ -396,6 +396,18 @@ export class HouseAutomationEngine {
     await this.deadlines.shutOffAllSirens(reason, this.capabilities);
   }
 
+  /**
+   * A new cause while the alarm already sounds (a fire during a break-in alarm) is a firing of its own: the sirens'
+   * five minutes start again from it, also for a siren still sounding from the first one.
+   */
+  restartAlarmFiring(firingStartedAt: number): void {
+    if (!this.currentAlarmStatus().firing) return;
+    this.alarmFiringStartedAt = Math.min(firingStartedAt, this.clock.now());
+    if (this.started) {
+      this.trackSafeCall(() => this.host.onAlarmFiringChanged?.(this.alarmFiringStartedAt));
+    }
+  }
+
   /** Drops the deadlines of sirens that left the house with their source; nothing can switch them any more. */
   async forgetSirenDeadlines(sirens: readonly { deviceId: string; capabilityId: string }[]): Promise<void> {
     for (const s of sirens) {

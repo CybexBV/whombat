@@ -204,7 +204,13 @@ function makeConfig(overrides: Partial<HouseAlarmConfig> = {}): HouseAlarmConfig
     triggerDurationSeconds: 300,
     disarmAfterTrigger: false,
     sirens: [{ deviceId: SIREN_DEV, capabilityId: SIREN_CAP, durationSeconds: 300 }],
-    safetySensors: { smoke: true, carbonMonoxide: true, waterLeak: false, extraSensorIds: [] },
+    safetySensors: {
+      smoke: true,
+      carbonMonoxide: true,
+      waterLeak: false,
+      extraSensorIds: [],
+      excludedSensorIds: [],
+    },
     notifyPrincipalIds: null,
     ...overrides,
   };
@@ -384,6 +390,7 @@ describe('open sensor bypass at arming', () => {
         name: 'Kitchen window',
         roomId: KITCHEN_ROOM,
         roomName: 'Kitchen',
+        reason: 'open',
       },
     ]);
     expect(alarmRuntimeToCapabilityState(armRes.state).alarmBypassedNames).toEqual(['Kitchen window']);
@@ -595,7 +602,15 @@ describe('restart recovery in every state', () => {
 
 describe('readings around a restart', () => {
   const leakConfig = () =>
-    makeConfig({ safetySensors: { smoke: true, carbonMonoxide: true, waterLeak: true, extraSensorIds: [] } });
+    makeConfig({
+      safetySensors: {
+        smoke: true,
+        carbonMonoxide: true,
+        waterLeak: true,
+        extraSensorIds: [],
+        excludedSensorIds: [],
+      },
+    });
 
   function storedState(
     state: HouseAlarmRecoveryState['state'],
@@ -753,7 +768,13 @@ describe('24-hour safety sensors (smoke, CO, water leak)', () => {
     h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, closedState());
     h.machine.updateConfig(
       makeConfig({
-        safetySensors: { smoke: true, carbonMonoxide: true, waterLeak: true, extraSensorIds: [] },
+        safetySensors: {
+          smoke: true,
+          carbonMonoxide: true,
+          waterLeak: true,
+          extraSensorIds: [],
+          excludedSensorIds: [],
+        },
       }),
     );
     h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, openState());
@@ -1089,6 +1110,21 @@ describe('siren deadline integration with HouseAutomationEngine', () => {
     expect(calls).not.toContain('turn_on');
     expect(engine.snapshotDeadlines()).toEqual([]);
   });
+
+  it('gives a siren a fresh five minutes when a fire starts while it still sounds for a break-in', async () => {
+    const { sched, engine } = racingEngine({});
+    await engine.start({ deadlines: [] });
+    const breakIn = sched.nowMs;
+    engine.setAlarmStatus({ armed: true, firing: true, firingStartedAt: breakIn });
+    await engine.soundAlarmSiren({ deviceId: SIREN_DEV, capabilityId: SIREN_CAP, durationSeconds: 300 });
+    expect(engine.snapshotDeadlines()[0]?.deadlineAt).toBe(breakIn + 300_000);
+
+    sched.nowMs += 200_000;
+    const fire = sched.nowMs;
+    engine.restartAlarmFiring(fire);
+    await engine.soundAlarmSiren({ deviceId: SIREN_DEV, capabilityId: SIREN_CAP, durationSeconds: 300 });
+    expect(engine.snapshotDeadlines().map((d) => d.deadlineAt)).toEqual([fire + 300_000]);
+  });
 });
 
 describe('permissions, allowlist, and HA manual alarm mapping', () => {
@@ -1274,5 +1310,132 @@ describe('permissions, allowlist, and HA manual alarm mapping', () => {
     expect(mapped.notes).toContain('trigger_time_clamped');
     expect(mapped.notes).toContain('vacation_mode_mapped_to_away');
     expect(mapped.notes).toContain('sensors_and_sirens_need_selection');
+  });
+});
+
+describe('review round 2: safety during an alarm, exclusions, bookkeeping and silent sensors', () => {
+  const notReporting = (): HouseCapabilityState => ({ available: false, stale: true, lastChanged: null });
+
+  it('reports a fire that starts while the alarm sounds for a break-in, and sounds the sirens again', async () => {
+    const h = createHarness({ config: makeConfig({ triggerDurationSeconds: 3600 }) });
+    await h.machine.start();
+    h.machine.arm('armed_night', OWNER);
+    h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, openState());
+    expect(h.machine.getState().state).toBe('triggered');
+    expect(h.alerts.map((a) => a.trigger.sensorName)).toEqual(['Kitchen window']);
+
+    // The sirens' own five minutes have passed; then the smoke detector goes off.
+    await h.sched.advanceBy(6 * 60_000);
+    h.machine.onSensorStateChange(SMOKE_DEV, SMOKE_CAP, openState());
+    expect(h.machine.getState().state).toBe('triggered');
+    expect(h.alerts.map((a) => a.trigger.safetyKind)).toEqual([null, 'smoke']);
+    expect(h.sirenEvents.filter((e) => e.kind === 'sound')).toHaveLength(2);
+    expect(h.transitions.at(-1)).toMatchObject({
+      from: 'triggered',
+      to: 'triggered',
+      reason: 'safety_triggered',
+    });
+    expect(h.machine.getState().trigger?.capabilityId).toBe(SMOKE_CAP);
+
+    // When the alarm stops it goes back to night mode, and the smoke that is still there doesn't fire again.
+    await h.sched.advanceBy(60 * 60_000);
+    expect(h.machine.getState().state).toBe('armed_night');
+    h.machine.onSensorStateChange(SMOKE_DEV, SMOKE_CAP, openState());
+    expect(h.alerts).toHaveLength(2);
+  });
+
+  it('goes back to the mode being armed after a leak during the exit delay', async () => {
+    const h = createHarness({
+      config: makeConfig({
+        safetySensors: {
+          smoke: true,
+          carbonMonoxide: true,
+          waterLeak: true,
+          extraSensorIds: [],
+          excludedSensorIds: [],
+        },
+      }),
+    });
+    await h.machine.start();
+    h.machine.arm('armed_away', OWNER);
+    expect(h.machine.getState().state).toBe('arming');
+
+    h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, openState());
+    expect(h.machine.getState().state).toBe('triggered');
+    expect(h.alerts[0]?.trigger.safetyKind).toBe('water_leak');
+
+    await h.sched.advanceBy(300_000);
+    expect(h.machine.getState().state).toBe('armed_away');
+  });
+
+  it('never fires for a leak sensor the owner left out', async () => {
+    const h = createHarness({
+      config: makeConfig({
+        safetySensors: {
+          smoke: true,
+          carbonMonoxide: true,
+          waterLeak: true,
+          extraSensorIds: [],
+          excludedSensorIds: [LEAK_CAP],
+        },
+      }),
+    });
+    await h.machine.start();
+    h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, openState());
+    expect(h.machine.getState().state).toBe('disarmed');
+
+    h.machine.arm('armed_home', OWNER);
+    h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, closedState());
+    h.machine.onSensorStateChange(LEAK_DEV, LEAK_CAP, openState());
+    expect(h.machine.getState().state).toBe('armed_home');
+    expect(h.alerts).toEqual([]);
+    expect(h.machine.getState().activeSensorIds).not.toContain(LEAK_CAP);
+  });
+
+  it('saves nothing when a sensor of another mode comes and goes', async () => {
+    const h = createHarness();
+    await h.machine.start();
+    h.machine.arm('armed_home', OWNER);
+    const before = h.transitions.length;
+
+    // Hallway motion only guards "away": someone walking by at home is nothing to save.
+    for (let i = 0; i < 3; i++) {
+      h.machine.onSensorStateChange(HALL_MOTION_DEV, HALL_MOTION_CAP, openState());
+      h.machine.onSensorStateChange(HALL_MOTION_DEV, HALL_MOTION_CAP, closedState());
+    }
+    expect(h.transitions.length).toBe(before);
+    h.machine.onSensorStateChange(HALL_MOTION_DEV, HALL_MOTION_CAP, openState());
+    expect(h.machine.getState().activeSensorIds).not.toContain(HALL_MOTION_CAP);
+
+    // In "away" it counts.
+    h.machine.disarm(OWNER);
+    h.machine.onSensorStateChange(HALL_MOTION_DEV, HALL_MOTION_CAP, closedState());
+    h.machine.arm('armed_away', OWNER);
+    await h.sched.advanceBy(30_000);
+    h.machine.onSensorStateChange(HALL_MOTION_DEV, HALL_MOTION_CAP, openState());
+    expect(h.machine.getState().activeSensorIds).toContain(HALL_MOTION_CAP);
+  });
+
+  it('names sensors that are not reporting at arming, and lets them rejoin once they report closed', async () => {
+    const h = createHarness();
+    await h.machine.start();
+    h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, notReporting());
+    // Its source stopped answering: the last reading can't be trusted.
+    h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, { ...closedState(), stale: true });
+
+    const armed = h.machine.arm('armed_home', OWNER);
+    expect(armed.ok).toBe(true);
+    if (!armed.ok) return;
+    expect(armed.state.state).toBe('armed_home');
+    expect(armed.bypassedSensors.map((b) => [b.name, b.reason])).toEqual([
+      ['Front door', 'offline'],
+      ['Kitchen window', 'offline'],
+    ]);
+
+    // The window comes back closed and is watched again; opening it then fires (it is an instant sensor).
+    h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, closedState());
+    expect(h.machine.getState().bypassedSensors.map((b) => b.capabilityId)).toEqual([FRONT_DOOR_CAP]);
+    h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, openState());
+    expect(h.machine.getState().state).toBe('triggered');
   });
 });

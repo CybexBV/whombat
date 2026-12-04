@@ -36,6 +36,10 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
       one: '{names} was open and left out until it closes.',
       other: '{names} were open and left out until they close.',
     },
+    bypassedOffline: {
+      one: '{names} isn’t reporting and is left out until it reports closed.',
+      other: '{names} aren’t reporting and are left out until they report closed.',
+    },
     triggeredBy: {
       inRoom: 'Triggered by {sensor} in {room}.',
       plain: 'Triggered by {sensor}.',
@@ -61,6 +65,8 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
       safetySmoke: 'Smoke',
       safetyCo: 'Carbon monoxide',
       safetyWaterLeak: 'Water leak',
+      safetySensors: 'Sensors it uses',
+      safetySensorsHint: 'Found by their type. Switch one off if it isn’t one, like a rain sensor.',
     },
     save: 'Save',
     saving: 'Saving…',
@@ -109,6 +115,10 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
       one: '{names} stond open en telt pas mee zodra die dicht is.',
       other: '{names} stonden open en tellen pas mee zodra ze dicht zijn.',
     },
+    bypassedOffline: {
+      one: '{names} geeft geen signaal en telt pas mee zodra die weer dicht meldt.',
+      other: '{names} geven geen signaal en tellen pas mee zodra ze weer dicht melden.',
+    },
     triggeredBy: {
       inRoom: 'Afgegaan door {sensor} in {room}.',
       plain: 'Afgegaan door {sensor}.',
@@ -134,6 +144,8 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
       safetySmoke: 'Rook',
       safetyCo: 'Koolmonoxide',
       safetyWaterLeak: 'Waterlekkage',
+      safetySensors: 'Sensoren die meetellen',
+      safetySensorsHint: 'Gevonden op hun soort. Zet er een uit als het er geen is, zoals een regensensor.',
     },
     save: 'Opslaan',
     saving: 'Opslaan…',

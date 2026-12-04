@@ -76,6 +76,11 @@ export const HouseAlarmSafetyConfig = z
     waterLeak: z.boolean().default(false),
     /** Optional extra binary sensor capabilities treated as 24-hour safety triggers. */
     extraSensorIds: z.array(HouseCapabilityId).max(ALARM_MAX_EXTRA_SAFETY_SENSORS).default([]),
+    /**
+     * Sensors whose type makes them count as smoke, CO or leak sensors but that the owner left out: a rain sensor
+     * reports as `moisture` too.
+     */
+    excludedSensorIds: z.array(HouseCapabilityId).max(ALARM_MAX_SENSORS).default([]),
   })
   .strict();
 export type HouseAlarmSafetyConfig = z.infer<typeof HouseAlarmSafetyConfig>;
@@ -106,10 +111,15 @@ export const HouseAlarmConfig = z
       carbonMonoxide: false,
       waterLeak: false,
       extraSensorIds: [],
+      excludedSensorIds: [],
     }),
   })
   .strict();
 export type HouseAlarmConfig = z.infer<typeof HouseAlarmConfig>;
+
+/** Why a sensor was left out at arming: it was open, or it wasn't reporting (absent: open, as saved before). */
+export const HouseAlarmSkipReason = z.enum(['open', 'offline']);
+export type HouseAlarmSkipReason = z.infer<typeof HouseAlarmSkipReason>;
 
 export const HouseAlarmBypassedSensor = z
   .object({
@@ -118,6 +128,7 @@ export const HouseAlarmBypassedSensor = z
     name: z.string().min(1).max(120),
     roomId: HouseRoomId.nullable(),
     roomName: z.string().max(80).nullable(),
+    reason: HouseAlarmSkipReason.optional(),
   })
   .strict();
 export type HouseAlarmBypassedSensor = z.infer<typeof HouseAlarmBypassedSensor>;
@@ -158,7 +169,7 @@ export const HouseAlarmRuntimeState = z
     stateChangedAt: Timestamp,
     /** Stored expiry timestamp for `arming`, `pending`, or `triggered` (survives restart). */
     deadlineAt: Timestamp.nullable(),
-    /** Open sensors bypassed when arming; each rejoins monitoring as soon as it closes. */
+    /** Open or silent sensors left out when arming; each rejoins monitoring as soon as it reports closed. */
     bypassedSensors: z.array(HouseAlarmBypassedSensor).default([]),
     /** Sensors the alarm last saw active, saved so a restart doesn't fire one that is still active again. */
     activeSensorIds: z.array(HouseCapabilityId).max(256).default([]),
@@ -233,6 +244,11 @@ export function alarmStatusOf(state: HouseAlarmState): { armed: boolean; firing:
   if (state === 'triggered') return { armed: true, firing: true };
   if (isArmedMode(state) || state === 'pending') return { armed: true, firing: false };
   return { armed: false, firing: false };
+}
+
+/** True when a reading can be trusted now: the sensor is available and its source answering. */
+export function isSensorReporting(state: HouseCapabilityState | null | undefined): boolean {
+  return state?.available === true && state.stale !== true;
 }
 
 /** True when a binary capability is currently available and open/active/detected. */

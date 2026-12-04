@@ -8,7 +8,8 @@
  * resetting them to zero, and sends breakthrough alerts to people holding `alerts`.
  *
  * Saves for one house run one at a time in the order they were asked for, so a quick pair of changes (a window
- * closing and a door opening) can't land the older state last.
+ * closing and a door opening) can't land the older state last. A house whose alarm fails to load tries again by
+ * itself (waiting longer each time) and at its next reading; every house refresh reloads its sensors.
  */
 import {
   alarmRuntimeToCapabilityState,
@@ -26,6 +27,7 @@ import {
   type HouseAlarmRuntimeState,
   type HouseAlarmSensorInfo,
   type HouseAlarmStartReport,
+  type HouseAlarmTimerHandle,
   type HouseAlarmTimers,
   type HouseAlarmTransition,
   type HouseAutomationCapabilityInfo,
@@ -51,7 +53,7 @@ import {
 import type { Services } from '../services';
 import { assertHaWritable, houseActionErrorCodeOf } from '../things/kinds/home/ha-plan';
 import { houseAlarmPersistDeadlines, houseAlarmPersistState } from './alarm-commands';
-import { type HouseAlarmStillFetcher, sendAlarmFiredNotifications } from './alarm-notify';
+import { type HouseAlarmStillFollowUp, sendAlarmFiredNotifications } from './alarm-notify';
 import type { HouseEngine } from './engine';
 
 export type HouseAlarmSirenExecutor = (req: {
@@ -71,6 +73,8 @@ interface SensorMetaRow {
   kind: 'binary' | 'switch';
   meta: typeof houseCapabilities.$inferSelect.meta;
   info: HouseAlarmSensorInfo;
+  /** False when its source is switched off or the device left it: it can't report, so it counts as offline. */
+  reachable: boolean;
 }
 
 interface BurrowAlarmSlot {
@@ -92,6 +96,22 @@ export interface HouseAlarmSirenSilenced {
   name: string;
   outcome: HouseActionOutcome;
   errorCode: HouseActionErrorCode | null;
+}
+
+/** What a sensor reads like when nothing can be heard from it. */
+const NOT_REPORTING: HouseCapabilityState = { available: false, stale: true, lastChanged: null };
+
+/** First wait before an alarm that failed to load tries again; it doubles each time up to the longest. */
+const LOAD_RETRY_FIRST_MS = 5_000;
+const LOAD_RETRY_LONGEST_MS = 5 * 60_000;
+/** Wait before a fired-alarm alert that failed is sent once more. */
+const ALERT_RETRY_MS = 2_000;
+
+/** An error's kind for the log: its code or class, never its message, which can carry names or query data. */
+function errorKind(err: unknown): string {
+  if (!(err instanceof Error)) return typeof err;
+  const code = (err as { code?: unknown }).code;
+  return typeof code === 'string' ? `${err.name}:${code}` : err.name;
 }
 
 const DEFAULT_TIMERS: HouseAlarmTimers = {
@@ -132,9 +152,13 @@ export class HouseAlarmManager {
   readonly #saveChains = new Map<string, Promise<void>>();
   /** Per house: bumped when its runtime stops, so a start still loading doesn't come back to life after it. */
   readonly #generations = new Map<string, number>();
-  #stillFetcher: HouseAlarmStillFetcher | null = null;
+  /** Per house whose alarm failed to load: how often it tried, and the timer of its next try. */
+  readonly #retries = new Map<string, { attempt: number; timer: HouseAlarmTimerHandle | null }>();
+  #stillFollowUp: HouseAlarmStillFollowUp | null = null;
   #sirenExecutor: HouseAlarmSirenExecutor | null = null;
   #timers: HouseAlarmTimers;
+  readonly #sendAlert: typeof sendAlarmFiredNotifications;
+  readonly #alertRetryMs: number;
   #closed = false;
 
   constructor(
@@ -143,18 +167,23 @@ export class HouseAlarmManager {
       engineFor: (kind: string) => HouseEngine | null;
       onStateUpdated: (burrowId: string) => void;
       timers?: HouseAlarmTimers;
-      stillFetcher?: HouseAlarmStillFetcher | null;
+      stillFollowUp?: HouseAlarmStillFollowUp | null;
       sirenExecutor?: HouseAlarmSirenExecutor | null;
+      /** Tests: how fired-alarm alerts are sent, and the wait before one is sent again. */
+      sendAlert?: typeof sendAlarmFiredNotifications;
+      alertRetryMs?: number;
     },
   ) {
     this.#timers = deps.timers ?? DEFAULT_TIMERS;
-    this.#stillFetcher = deps.stillFetcher ?? null;
+    this.#stillFollowUp = deps.stillFollowUp ?? null;
     this.#sirenExecutor = deps.sirenExecutor ?? null;
+    this.#sendAlert = deps.sendAlert ?? sendAlarmFiredNotifications;
+    this.#alertRetryMs = deps.alertRetryMs ?? ALERT_RETRY_MS;
   }
 
-  /** Registers or clears the camera still fetcher hook (milestone 3 integration point). */
-  setStillFetcher(fetcher: HouseAlarmStillFetcher | null): void {
-    this.#stillFetcher = fetcher;
+  /** Registers or clears the hook that sends a camera still after a fired-alarm alert (the stills part fills it). */
+  setStillFollowUp(followUp: HouseAlarmStillFollowUp | null): void {
+    this.#stillFollowUp = followUp;
   }
 
   /** Tests only: overrides the siren command executor or timer scheduler. */
@@ -186,6 +215,7 @@ export class HouseAlarmManager {
     if (!row?.config.enabled) return [];
 
     const cfg = row.config;
+    const excluded = new Set<string>(cfg.safetySensors.excludedSensorIds);
     const wantedCapIds = new Set<string>([
       ...cfg.sensors.map((s) => s.capabilityId),
       ...cfg.sirens.map((s) => s.capabilityId),
@@ -208,7 +238,7 @@ export class HouseAlarmManager {
         out.push(c.entityId);
         continue;
       }
-      if (c.kind === 'binary') {
+      if (c.kind === 'binary' && !excluded.has(c.id)) {
         const safety = safetyKindForCapability({ kind: c.kind, deviceClass: c.meta.deviceClass });
         if (
           (safety === 'smoke' && cfg.safetySensors.smoke) ||
@@ -222,19 +252,38 @@ export class HouseAlarmManager {
     return out;
   }
 
-  /** Loads and starts (or restarts after crash) the alarm runtime for `burrowId`. */
+  /**
+   * Loads and starts (or restarts after crash) the alarm runtime for `burrowId`. One that fails to load tries again
+   * by itself, waiting longer each time, and at the house's next reading; null until it runs.
+   */
   async startBurrow(burrowId: string): Promise<HouseAlarmStartReport | null> {
     if (this.#closed) return null;
     const inflight = this.#loading.get(burrowId);
     if (inflight) return inflight;
-    const task = this.#startBurrowInner(burrowId).finally(() => {
-      if (this.#loading.get(burrowId) === task) this.#loading.delete(burrowId);
-    });
+    const task = this.#startBurrowInner(burrowId)
+      .then(
+        (report) => {
+          this.#clearRetry(burrowId);
+          return report;
+        },
+        (err: unknown) => {
+          this.#retryLater(burrowId, err);
+          return null;
+        },
+      )
+      .finally(() => {
+        if (this.#loading.get(burrowId) === task) this.#loading.delete(burrowId);
+      });
     this.#loading.set(burrowId, task);
     return task;
   }
 
-  /** Reloads alarm configuration & sensor metadata after `house.alarm.set` or device/room edits. */
+  /** True while the house's alarm failed to load and waits to try again. */
+  loadFailedFor(burrowId: string): boolean {
+    return this.#retries.has(burrowId);
+  }
+
+  /** Reloads alarm configuration & sensor metadata whenever the house refreshes (settings, syncs, device edits). */
   async reloadBurrow(burrowId: string): Promise<void> {
     if (this.#closed) return;
     const existing = this.#slots.get(burrowId);
@@ -250,6 +299,13 @@ export class HouseAlarmManager {
 
     const { sensorsByKey, sirensByKey, sensorEntries, engineCapEntries, capabilityIds } =
       await this.#loadWorldForHouse(row.houseId, row);
+    if (this.#slots.get(burrowId) !== existing) return;
+    // The alarm's own state comes from the running alarm, not the stored row: a save still on its way would read as
+    // the alarm having stopped, and the engine would switch sounding sirens off.
+    const liveAlarm = alarmRuntimeToCapabilityState(existing.machine.getState());
+    for (const entry of engineCapEntries) {
+      if (entry.info.capabilityId === row.capabilityId) entry.state = liveAlarm;
+    }
     existing.sensorsByKey = sensorsByKey;
     existing.sirensByKey = sirensByKey;
     existing.engine.syncCapabilities(engineCapEntries);
@@ -273,6 +329,7 @@ export class HouseAlarmManager {
 
   close(): void {
     this.#closed = true;
+    for (const burrowId of [...this.#retries.keys()]) this.#clearRetry(burrowId);
     for (const burrowId of [...this.#slots.keys()]) {
       this.stopBurrow(burrowId);
     }
@@ -286,11 +343,15 @@ export class HouseAlarmManager {
   ): Promise<void> {
     if (this.#closed) return;
     const slot = this.#slots.get(burrowId);
-    if (!slot) return;
+    if (!slot) {
+      // An alarm that failed to load tries again at its first reading; starting reads every sensor.
+      if (this.#retries.has(burrowId)) await this.startBurrow(burrowId);
+      return;
+    }
     const filter = changedEntityIds?.length ? new Set(changedEntityIds) : null;
 
     for (const row of slot.sensorsByKey.values()) {
-      if (row.sourceId !== sourceId) continue;
+      if (row.sourceId !== sourceId || !row.reachable) continue;
       if (filter && row.entityId && !filter.has(row.entityId)) continue;
       const engine = this.deps.engineFor(row.engine);
       const live = engine?.stateOf(row.sourceId, {
@@ -333,6 +394,7 @@ export class HouseAlarmManager {
     capabilityId: string,
     state: HouseCapabilityState,
   ): Promise<void> {
+    if (!this.#slots.has(burrowId) && this.#retries.has(burrowId)) await this.startBurrow(burrowId);
     const slot = this.#slots.get(burrowId);
     if (!slot) return;
     slot.machine.onSensorStateChange(deviceId, capabilityId, state);
@@ -394,6 +456,7 @@ export class HouseAlarmManager {
         capabilityId: s.capabilityId,
         name: s.name,
         roomName: s.roomName,
+        reason: s.reason ?? 'open',
       })),
     };
   }
@@ -595,6 +658,10 @@ export class HouseAlarmManager {
             ...alarmStatusOf(transition.to),
             ...(transition.to === 'triggered' ? { firingStartedAt: transition.at } : {}),
           });
+          // A fire or leak while the alarm already sounds is a firing of its own: the sirens get their time again.
+          if (transition.from === 'triggered' && transition.reason === 'safety_triggered') {
+            automationEngine.restartAlarmFiring(transition.at);
+          }
           automationEngine.onStateChange({
             deviceId: row.deviceId,
             capabilityId: row.capabilityId,
@@ -633,9 +700,7 @@ export class HouseAlarmManager {
             reason === 'expired' ? 'alarm_stopped' : 'alarm_disarmed',
           );
         },
-        onAlarmFired: async (alert: HouseAlarmFiredAlert) => {
-          await sendAlarmFiredNotifications(this.services, burrowId, alert, this.#stillFetcher);
-        },
+        onAlarmFired: (alert: HouseAlarmFiredAlert) => this.#sendAlertOnceMore(burrowId, row.houseId, alert),
       },
     });
 
@@ -676,17 +741,72 @@ export class HouseAlarmManager {
     return { ...report, state: machine.getState().state };
   }
 
-  /** Feeds every sensor's current reading into the alarm as a reading (judged as an edge, never absorbed). */
+  /**
+   * Feeds every sensor's current reading into the alarm as a reading (judged as an edge, never absorbed). A sensor
+   * whose bridge has nothing for it, or whose source is off, goes in as not reporting, so arming names it.
+   */
   #feedLiveSensors(slot: BurrowAlarmSlot): void {
     for (const row of slot.sensorsByKey.values()) {
-      const live = this.deps.engineFor(row.engine)?.stateOf(row.sourceId, {
-        externalId: row.externalId,
-        entityId: row.entityId,
-        kind: row.kind,
-        meta: row.meta,
-      });
-      if (live) slot.machine.onSensorStateChange(row.deviceId, row.capabilityId, live.state);
+      const engine = this.deps.engineFor(row.engine);
+      // Sensors of an engine the server doesn't run (native ones) hand in their readings themselves.
+      if (row.reachable && !engine) continue;
+      const live = row.reachable
+        ? engine?.stateOf(row.sourceId, {
+            externalId: row.externalId,
+            entityId: row.entityId,
+            kind: row.kind,
+            meta: row.meta,
+          })
+        : null;
+      slot.machine.onSensorStateChange(row.deviceId, row.capabilityId, live?.state ?? NOT_REPORTING);
     }
+  }
+
+  /**
+   * Sends the fired-alarm alert, and once more after a short wait when that failed. Failures are logged with what
+   * helps find the cause and nothing else: no names, rooms, recipients or message text.
+   */
+  async #sendAlertOnceMore(burrowId: string, houseId: string, alert: HouseAlarmFiredAlert): Promise<void> {
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await this.#sendAlert(this.services, burrowId, alert, this.#stillFollowUp);
+        return;
+      } catch (err) {
+        const last = attempt === 2 || this.#closed;
+        this.services.log.warn(
+          { houseId, attempt, err: errorKind(err) },
+          last ? 'house alarm alert not sent' : 'house alarm alert failed, sending it once more',
+        );
+        if (last) return;
+        await new Promise<void>((resolve) => {
+          this.#timers.setTimeout(resolve, this.#alertRetryMs);
+        });
+      }
+    }
+  }
+
+  /** Schedules the next try for an alarm that failed to load, each wait twice the last up to five minutes. */
+  #retryLater(burrowId: string, err: unknown): void {
+    if (this.#closed) return;
+    const prev = this.#retries.get(burrowId);
+    prev?.timer?.cancel();
+    const attempt = (prev?.attempt ?? 0) + 1;
+    const delayMs = Math.min(LOAD_RETRY_LONGEST_MS, LOAD_RETRY_FIRST_MS * 2 ** Math.min(attempt - 1, 16));
+    const entry: { attempt: number; timer: HouseAlarmTimerHandle | null } = { attempt, timer: null };
+    entry.timer = this.#timers.setTimeout(() => {
+      entry.timer = null;
+      void this.startBurrow(burrowId);
+    }, delayMs);
+    this.#retries.set(burrowId, entry);
+    this.services.log.warn(
+      { burrowId, attempt, retryInMs: delayMs, err: errorKind(err) },
+      'house alarm could not load, trying again',
+    );
+  }
+
+  #clearRetry(burrowId: string): void {
+    this.#retries.get(burrowId)?.timer?.cancel();
+    this.#retries.delete(burrowId);
   }
 
   /** Runs `save` after every save already asked for this house, whatever became of them. */
@@ -872,14 +992,17 @@ export class HouseAlarmManager {
       state: alarmState,
     });
 
+    // Hidden devices count: hiding is about screens, not safety. A sensor whose source is off or whose device left
+    // it is kept by name, so arming can say it isn't reporting.
     for (const cap of caps) {
       const dev = deviceById.get(cap.deviceId);
-      if (!dev || dev.hidden || dev.goneAt !== null) continue;
+      if (!dev) continue;
       const src = enabledSources.get(dev.sourceId);
-      if (!src) continue;
+      const reachable = src !== undefined && dev.goneAt === null;
+      if (!reachable && cap.kind !== 'binary') continue;
 
       const roomName = dev.roomId ? (roomById.get(dev.roomId)?.name ?? null) : null;
-      const eng = this.deps.engineFor(dev.engine);
+      const eng = reachable ? this.deps.engineFor(dev.engine) : null;
       const live = eng?.stateOf(dev.sourceId, {
         externalId: cap.externalId,
         entityId: cap.entityId,
@@ -909,9 +1032,11 @@ export class HouseAlarmManager {
           kind: 'binary',
           meta: cap.meta,
           info,
+          reachable,
         });
         sensorEntries.push({ info, state: live?.state ?? null });
       } else if (
+        src &&
         !cap.readOnly &&
         !src.readOnly &&
         isAlarmSirenCapability({ entityId: cap.entityId, meta: cap.meta })
@@ -935,6 +1060,7 @@ export class HouseAlarmManager {
           kind: 'switch',
           meta: cap.meta,
           info,
+          reachable,
         });
         engineCapEntries.push({
           info: {

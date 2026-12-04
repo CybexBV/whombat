@@ -317,9 +317,15 @@ export function startHouseService(services: Services): void {
   // Attach live bridges for any existing houses, recover alarm state/siren deadlines, and run startup sync.
   void (async () => {
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
+    // Each house on its own: one that fails doesn't keep the next one's bridges and alarm from starting. Refreshing
+    // starts the alarm too, and an alarm that fails to load tries again by itself.
     for (const h of existing) {
-      await svc.refreshBurrow(h.burrowId);
-      await svc.alarm.startBurrow(h.burrowId);
+      await svc.refreshBurrow(h.burrowId).catch((err: unknown) => {
+        services.log.warn(
+          { burrowId: h.burrowId, err: err instanceof Error ? err.name : typeof err },
+          'house startup attach failed for one house',
+        );
+      });
     }
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);

@@ -625,7 +625,6 @@ export const houseRoomsSet = defineCommand({
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
       }
-      if (detachedSources.length > 0) await svc.alarm.reloadBurrow(burrowId);
       await svc.refreshBurrow(burrowId);
       svc.emitReset(burrowId, nextRevision, houseId);
     });

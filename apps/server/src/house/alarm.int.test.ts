@@ -15,6 +15,7 @@ import {
   type HouseAlarmConfig,
   type HouseAlarmFiredAlert,
   type HouseAlarmSettingsResponse,
+  HouseAutomationEngine,
   type HouseCapabilityState,
   type HouseOverview,
   type HouseViewer,
@@ -48,9 +49,9 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { agentTokenFor } from '../test/tokens';
 import { houseAlarmSet } from './alarm-commands';
-import { sendAlarmFiredNotifications } from './alarm-notify';
+import { type HouseAlarmStillFollowUp, sendAlarmFiredNotifications } from './alarm-notify';
 import { HouseAlarmManager } from './alarm-runtime';
-import { houseRemove, houseRoomsSet } from './commands';
+import { houseDevicesSet, houseRemove, houseRoomsSet } from './commands';
 import { houseAct, houseDoor } from './commands-actions';
 import type { HouseEngine } from './engine';
 import { bindHouseService, closeHouseService } from './index';
@@ -459,13 +460,12 @@ beforeAll(async () => {
       return { outcome: 'done' };
     },
   });
-  svc.alarm.setStillFetcher(async (req) => {
+  svc.alarm.setStillFollowUp(async (req) => {
     stillRequests.push({
       roomId: req.roomId,
       cameraDeviceId: req.cameraDeviceId,
       cameraCapabilityId: req.cameraCapabilityId,
     });
-    return { mimeType: 'image/jpeg', bytes: new Uint8Array([0xff, 0xd8, 0xff]) };
   });
 });
 
@@ -519,7 +519,13 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
       disarmAfterTrigger: false,
       sirens: [{ deviceId: sirenDevId, capabilityId: sirenCapId, durationSeconds: 300 }],
       notifyPrincipalIds: null,
-      safetySensors: { smoke: true, carbonMonoxide: true, waterLeak: false, extraSensorIds: [] },
+      safetySensors: {
+        smoke: true,
+        carbonMonoxide: true,
+        waterLeak: false,
+        extraSensorIds: [],
+        excludedSensorIds: [],
+      },
     };
 
     // Rejects unknown sensor, non-siren capability, and recipient without alerts permission.
@@ -737,7 +743,7 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
     expect(rowTriggered?.state).toBe('triggered');
     expect(rowTriggered?.sirenDeadlines).toHaveLength(1);
 
-    // Camera still hook was called for Hallway's paired camera!
+    // The still follow-up was handed Hallway's paired camera.
     expect(stillRequests).toEqual([
       { roomId: hallwayRoomId, cameraDeviceId: cameraDevId, cameraCapabilityId: cameraCapId },
     ]);
@@ -1276,7 +1282,7 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
     }
   });
 
-  it('sends the fired-alarm push without waiting for a camera that never answers', async () => {
+  it('sends the fired-alarm push first and only hands the camera to the still follow-up, without waiting', async () => {
     const firedAt = m.t.services.clock().getTime();
     const alert: HouseAlarmFiredAlert = {
       houseId: houseId as HouseAlarmFiredAlert['houseId'],
@@ -1297,29 +1303,44 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
       notifyPrincipalIds: null,
     };
     const dedupKey = `house-alarm:${houseId}:${alert.trigger.triggeredAt}`;
+
+    // No follow-up hook: nothing is asked of the camera.
+    const plain = await sendAlarmFiredNotifications(m.t.services, TEST_BURROW_ID, alert);
+    expect(plain.stillFollowUp).toBe(false);
+
+    // A follow-up that never finishes: the send doesn't wait for it, and it gets what it needs to follow the alert.
+    let handed: Parameters<HouseAlarmStillFollowUp>[0] | null = null;
     let alreadyNotified: Promise<number> | null = null;
-    const result = await sendAlarmFiredNotifications(
-      m.t.services,
-      TEST_BURROW_ID,
-      alert,
-      () => {
-        // What the camera is asked after: the notification is there by then.
-        alreadyNotified = (async () =>
-          (
-            await m.t.services.db
-              .select({ id: notifications.id })
-              .from(notifications)
-              .where(and(eq(notifications.principalId, IDS.mara), eq(notifications.dedupKey, dedupKey)))
-          ).length)();
-        return new Promise(() => undefined);
-      },
-      { stillTimeoutMs: 50 },
-    );
+    const later = {
+      ...alert,
+      trigger: { ...alert.trigger, triggeredAt: new Date(firedAt + 1).toISOString() },
+    };
+    const laterKey = `house-alarm:${houseId}:${later.trigger.triggeredAt}`;
+    const result = await sendAlarmFiredNotifications(m.t.services, TEST_BURROW_ID, later, (req) => {
+      handed = req;
+      alreadyNotified = (async () =>
+        (
+          await m.t.services.db
+            .select({ id: notifications.id })
+            .from(notifications)
+            .where(and(eq(notifications.principalId, IDS.mara), eq(notifications.dedupKey, laterKey)))
+        ).length)();
+      return new Promise(() => undefined);
+    });
+    await new Promise((resolve) => setImmediate(resolve));
 
     expect(result.recipientIds).toContain(IDS.mara);
-    expect(result.stillFetched).toBe(false);
-    expect(alreadyNotified).not.toBeNull();
+    expect(result.stillFollowUp).toBe(true);
+    expect(handed).toMatchObject({
+      cameraDeviceId: cameraDevId,
+      cameraCapabilityId: cameraCapId,
+      roomId: hallwayRoomId,
+      dedupKey: laterKey,
+      group: `house-alarm:${houseId}`,
+    });
+    expect((handed as Parameters<HouseAlarmStillFollowUp>[0] | null)?.recipientIds).toContain(IDS.mara);
     expect(await alreadyNotified).toBe(1);
+    expect(dedupKey).not.toBe(laterKey);
   });
 
   it('switches sirens off before their source is removed, and forgets their deadlines', async () => {
@@ -1393,6 +1414,411 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
       ...c,
       sirens: [{ deviceId: sirenDevId, capabilityId: sirenCapId, durationSeconds: 300 }],
     }));
+  });
+
+  describe('review round 2', () => {
+    const NOT_REPORTING: HouseCapabilityState = { available: false, stale: true, lastChanged: null };
+
+    async function seedSensor(name: string, deviceClass: string, roomId: string, onSourceId: string) {
+      const now = m.t.services.clock();
+      const devId = newId('houseDevice');
+      const capId = newId('houseCapability');
+      await m.t.services.db.insert(houseDevices).values({
+        id: devId,
+        houseId,
+        sourceId: onSourceId,
+        engine: 'native',
+        externalId: `dev_${capId}`,
+        name,
+        placement: 'room',
+        roomId,
+        position: 9,
+        deviceClass: 'owner',
+        ownerSetClass: false,
+        hidden: false,
+        ambiguous: false,
+        createdAt: now,
+        updatedAt: now,
+      });
+      await m.t.services.db.insert(houseCapabilities).values({
+        id: capId,
+        houseId,
+        deviceId: devId,
+        sourceId: onSourceId,
+        externalId: `cap_${capId}`,
+        entityId: `binary_sensor.${capId}`,
+        kind: 'binary',
+        name,
+        readOnly: true,
+        meta: { deviceClass, unit: null, min: null, max: null, step: null, doorKind: null, needsCode: false },
+        createdAt: now,
+        updatedAt: now,
+      });
+      return { devId, capId };
+    }
+
+    async function alarmAlertsFor(principalId: string) {
+      const rows = await m.t.services.db
+        .select({ dedupKey: notifications.dedupKey })
+        .from(notifications)
+        .where(eq(notifications.principalId, principalId));
+      return rows.filter((r) => r.dedupKey?.startsWith(`house-alarm:${houseId}:`)).length;
+    }
+
+    it('takes a sensor a sync adds, a new name and room, and keeps watching a hidden one, without a restart', async () => {
+      const svc = houseServiceFor(m.t.services);
+      const attic = await seedSensor('Attic smoke detector', 'smoke', kitchenRoomId, sourceId);
+      // What a sync does once it wrote the new sensor.
+      await svc.refreshBurrow(TEST_BURROW_ID);
+      await svc.alarm.pushSensorState(TEST_BURROW_ID, attic.devId, attic.capId, reading(true));
+      expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.trigger).toMatchObject({
+        capabilityId: attic.capId,
+        sensorName: 'Attic smoke detector',
+        roomName: 'Kitchen',
+        safetyKind: 'smoke',
+      });
+      await svc.alarm.pushSensorState(TEST_BURROW_ID, attic.devId, attic.capId, reading(false));
+      await backToDisarmed();
+
+      // A sync renames the front door contact; the owner moves its device to the kitchen and hides it.
+      await m.t.services.db
+        .update(houseCapabilities)
+        .set({ name: 'Porch door contact' })
+        .where(eq(houseCapabilities.id, frontDoorCapId));
+      const edited = await m.t.services.pipeline.commit(
+        houseDevicesSet,
+        { deviceId: frontDoorDevId, roomId: kitchenRoomId, hidden: true },
+        asOwner,
+      );
+      expect(edited.status).toBe('ok');
+      try {
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, frontDoorDevId, frontDoorCapId, reading(false));
+        await m.t.services.pipeline.commit(houseDoor, doorAction('arm_home'), asOwner);
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, frontDoorDevId, frontDoorCapId, reading(true));
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('pending');
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.trigger).toMatchObject({
+          sensorName: 'Porch door contact',
+          roomName: 'Kitchen',
+        });
+      } finally {
+        await m.t.services.db
+          .update(houseCapabilities)
+          .set({ name: 'Front door contact' })
+          .where(eq(houseCapabilities.id, frontDoorCapId));
+        await m.t.services.pipeline.commit(
+          houseDevicesSet,
+          { deviceId: frontDoorDevId, roomId: hallwayRoomId, hidden: false },
+          asOwner,
+        );
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, frontDoorDevId, frontDoorCapId, reading(false));
+        await backToDisarmed();
+      }
+    });
+
+    it('reports a fire during a break-in alarm and sounds the sirens again after their five minutes', async () => {
+      const svc = houseServiceFor(m.t.services);
+      const alertsBefore = await alarmAlertsFor(IDS.mara);
+      sirenCalls.length = 0;
+      // The window reports closed (a sensor that hasn't reported since the alarm started is left out at arming).
+      await svc.alarm.pushSensorState(TEST_BURROW_ID, windowDevId, windowCapId, reading(false));
+      try {
+        await m.t.services.pipeline.commit(houseDoor, doorAction('arm_home'), asOwner);
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, windowDevId, windowCapId, reading(true));
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+        const switchedOn = () =>
+          sirenCalls.filter((c) => c.capabilityId === sirenCapId && c.command === 'turn_on');
+        expect(switchedOn()).toHaveLength(1);
+
+        // Six minutes on, the sirens' own five minutes are over; then the smoke detector goes off.
+        const later = m.t.services.clock().getTime() + 6 * 60_000;
+        const clock = vi.spyOn(m.t.services, 'clock').mockImplementation(() => new Date(later));
+        try {
+          await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+          await svc.alarm.flushBurrow(TEST_BURROW_ID);
+        } finally {
+          clock.mockRestore();
+        }
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.trigger?.safetyKind).toBe('smoke');
+        expect(switchedOn()).toHaveLength(2);
+        expect(await alarmAlertsFor(IDS.mara)).toBe(alertsBefore + 2);
+      } finally {
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, windowDevId, windowCapId, reading(false));
+        await backToDisarmed();
+      }
+    });
+
+    it('never fires for a moisture sensor the owner left out, and checks what is left out', async () => {
+      const svc = houseServiceFor(m.t.services);
+      const rain = await seedSensor('Garden rain sensor', 'moisture', hallwayRoomId, sourceId);
+      const sink = await seedSensor('Sink leak sensor', 'moisture', kitchenRoomId, sourceId);
+      const row = await alarmRow();
+      await expect(
+        m.t.services.pipeline.commit(
+          houseAlarmSet,
+          {
+            revision: row.revision,
+            config: {
+              ...row.config,
+              safetySensors: { ...row.config.safetySensors, excludedSensorIds: [sirenCapId] },
+            },
+          },
+          asOwner,
+        ),
+      ).rejects.toMatchObject({ extra: { details: { code: 'invalid_sensor' } } });
+
+      await saveConfig((c) => ({
+        ...c,
+        safetySensors: { ...c.safetySensors, waterLeak: true, excludedSensorIds: [rain.capId] },
+      }));
+      try {
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, rain.devId, rain.capId, reading(true));
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('disarmed');
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, sink.devId, sink.capId, reading(true));
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.trigger).toMatchObject({
+          capabilityId: sink.capId,
+          safetyKind: 'water_leak',
+        });
+      } finally {
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, sink.devId, sink.capId, reading(false));
+        await backToDisarmed();
+        await saveConfig((c) => ({
+          ...c,
+          safetySensors: { ...c.safetySensors, waterLeak: false, excludedSensorIds: [] },
+        }));
+      }
+    });
+
+    it('keeps the sirens on when the settings are saved while the triggered state is still being stored', async () => {
+      const svc = houseServiceFor(m.t.services);
+      const pipeline = m.t.services.pipeline;
+      const commit = pipeline.commit.bind(pipeline);
+      let held = false;
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const spy = vi.spyOn(pipeline, 'commit').mockImplementation((async (
+        ...args: Parameters<typeof commit>
+      ) => {
+        const isTriggeredSave =
+          commandName(args[0]) === 'house.alarm.persist_state' &&
+          (args[1] as { runtime: { state: string } }).runtime.state === 'triggered';
+        if (isTriggeredSave && !held) {
+          held = true;
+          await gate;
+        }
+        return commit(...args);
+      }) as typeof pipeline.commit);
+      // Tells when the settings' reload handed the engine the alarm's state.
+      const sync = HouseAutomationEngine.prototype.syncCapabilities;
+      let synced: () => void = () => undefined;
+      const syncedOnce = new Promise<void>((resolve) => {
+        synced = resolve;
+      });
+      const syncSpy = vi
+        .spyOn(HouseAutomationEngine.prototype, 'syncCapabilities')
+        .mockImplementation(function (this: HouseAutomationEngine, ...args: Parameters<typeof sync>) {
+          sync.apply(this, args);
+          synced();
+        });
+      sirenCalls.length = 0;
+      try {
+        const firing = svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+        await vi.waitFor(() => expect(held).toBe(true));
+        expect((await alarmRow()).state).not.toBe('triggered');
+        const saving = saveConfig((c) => ({ ...c, name: 'Home alarm' }));
+        await syncedOnce;
+        release();
+        await Promise.all([firing, saving]);
+        await svc.alarm.flushBurrow(TEST_BURROW_ID);
+      } finally {
+        release();
+        spy.mockRestore();
+        syncSpy.mockRestore();
+      }
+      expect(sirenCalls.filter((c) => c.command === 'turn_off')).toEqual([]);
+      expect(sirenCalls).toContainEqual({
+        deviceId: sirenDevId,
+        capabilityId: sirenCapId,
+        command: 'turn_on',
+      });
+      expect((await alarmRow()).sirenDeadlines.map((d) => d.capabilityId)).toEqual([sirenCapId]);
+
+      await backToDisarmed();
+      await saveConfig((c) => ({ ...c, name: 'House alarm' }));
+    });
+
+    it('names sensors that are not reporting when arming, also one on a source that is switched off', async () => {
+      const svc = houseServiceFor(m.t.services);
+      const now = m.t.services.clock();
+      const shedSourceId = newId('houseSource');
+      await m.t.services.db.insert(houseSources).values({
+        id: shedSourceId,
+        houseId,
+        burrowId: TEST_BURROW_ID,
+        engine: 'native',
+        connectionId: null,
+        name: 'Shed hub',
+        readOnly: false,
+        enabled: false,
+        temperatureUnit: 'C',
+        weatherEntityId: null,
+        discoveredAreas: [],
+        createdAt: now,
+        updatedAt: now,
+      });
+      const shed = await seedSensor('Shed door', 'door', hallwayRoomId, shedSourceId);
+      await saveConfig((c) => ({
+        ...c,
+        sensors: [
+          ...c.sensors,
+          { deviceId: shed.devId, capabilityId: shed.capId, modes: ['armed_home'], instant: false },
+        ],
+      }));
+      // The shed door last said closed, before its hub was switched off; that reading can't be trusted now.
+      await svc.alarm.pushSensorState(TEST_BURROW_ID, shed.devId, shed.capId, reading(false));
+      await svc.alarm.pushSensorState(TEST_BURROW_ID, windowDevId, windowCapId, NOT_REPORTING);
+      try {
+        const armed = await m.t.services.pipeline.commit(houseDoor, doorAction('arm_home'), asOwner);
+        expect(armed.status).toBe('ok');
+        if (armed.status !== 'ok') return;
+        expect(armed.result.bypassedSensors?.map((b) => [b.name, b.reason]).sort()).toEqual([
+          ['Kitchen window contact', 'offline'],
+          ['Shed door', 'offline'],
+        ]);
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_home');
+      } finally {
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, windowDevId, windowCapId, reading(false));
+        await backToDisarmed();
+        await saveConfig((c) => ({ ...c, sensors: c.sensors.filter((x) => x.capabilityId !== shed.capId) }));
+      }
+    });
+
+    it('sends a fired-alarm alert that failed once more, and logs it without names', async () => {
+      const svc = houseServiceFor(m.t.services);
+      svc.alarm.stopBurrow(TEST_BURROW_ID);
+      let failuresLeft = 1;
+      const sent: string[] = [];
+      const manager = new HouseAlarmManager(m.t.services, {
+        engineFor: () => null,
+        onStateUpdated: () => undefined,
+        sirenExecutor: async () => ({ outcome: 'done' }),
+        alertRetryMs: 5,
+        sendAlert: async (_services, _burrowId, alert) => {
+          if (failuresLeft > 0) {
+            failuresLeft--;
+            throw Object.assign(new Error(`could not insert for ${alert.trigger.sensorName}`), {
+              code: '57P01',
+            });
+          }
+          sent.push(alert.trigger.sensorName);
+          return { recipientIds: [], stillFollowUp: false };
+        },
+      });
+      const warn = vi.spyOn(m.t.services.log, 'warn');
+      const logged = (msg: string) => warn.mock.calls.filter((c) => c[1] === msg);
+      try {
+        await manager.startBurrow(TEST_BURROW_ID);
+        await manager.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+        await manager.flushBurrow(TEST_BURROW_ID);
+        expect(sent).toEqual(['Kitchen smoke']);
+        expect(logged('house alarm alert failed, sending it once more')).toHaveLength(1);
+        expect(JSON.stringify(logged('house alarm alert failed, sending it once more'))).not.toContain(
+          'Kitchen smoke',
+        );
+
+        // Failing twice: given up, and said so.
+        failuresLeft = 2;
+        await manager.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(false));
+        await manager.applyDoorCommand(TEST_BURROW_ID, 'disarm', {
+          kind: 'person',
+          principalId: IDS.mara,
+          name: null,
+        });
+        await manager.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+        await manager.flushBurrow(TEST_BURROW_ID);
+        expect(sent).toEqual(['Kitchen smoke']);
+        expect(logged('house alarm alert not sent')).toHaveLength(1);
+        expect(logged('house alarm alert not sent')[0]?.[0]).toMatchObject({
+          houseId,
+          attempt: 2,
+          err: 'Error:57P01',
+        });
+      } finally {
+        warn.mockRestore();
+        await manager.flushBurrow(TEST_BURROW_ID);
+        manager.close();
+        await m.t.services.db
+          .update(houseAlarms)
+          .set({
+            state: 'disarmed',
+            previousArmedMode: null,
+            deadlineAt: null,
+            sirenDeadlines: [],
+            activeSensorIds: [],
+          })
+          .where(eq(houseAlarms.burrowId, TEST_BURROW_ID));
+        await svc.alarm.startBurrow(TEST_BURROW_ID);
+      }
+    });
+
+    it('tries again by itself when the alarm fails to load, and at its first reading', async () => {
+      const svc = houseServiceFor(m.t.services);
+      svc.alarm.stopBurrow(TEST_BURROW_ID);
+      const scheduled: Array<{ ms: number; fn: () => void; cancelled: boolean }> = [];
+      let loadFails = true;
+      const manager = new HouseAlarmManager(m.t.services, {
+        engineFor: () => {
+          if (loadFails) throw new Error('bridge not ready');
+          return null;
+        },
+        onStateUpdated: () => undefined,
+        sirenExecutor: async () => ({ outcome: 'done' }),
+        sendAlert: async () => ({ recipientIds: [], stillFollowUp: false }),
+        timers: {
+          setTimeout: (fn, ms) => {
+            const entry = { ms, fn, cancelled: false };
+            scheduled.push(entry);
+            return {
+              cancel: () => {
+                entry.cancelled = true;
+              },
+            };
+          },
+        },
+      });
+      try {
+        expect(await manager.startBurrow(TEST_BURROW_ID)).toBeNull();
+        expect(manager.loadFailedFor(TEST_BURROW_ID)).toBe(true);
+        expect(scheduled.map((t) => t.ms)).toEqual([5_000]);
+
+        // The timer's try fails too: the next wait is longer.
+        scheduled[0]?.fn();
+        await vi.waitFor(() => expect(scheduled.map((t) => t.ms)).toEqual([5_000, 10_000]));
+
+        // The bridge is ready; the house's next reading starts the alarm and is judged by it.
+        loadFails = false;
+        await manager.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+        expect(manager.loadFailedFor(TEST_BURROW_ID)).toBe(false);
+        expect(scheduled[1]?.cancelled).toBe(true);
+        expect(manager.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+      } finally {
+        await manager.flushBurrow(TEST_BURROW_ID);
+        manager.close();
+        await m.t.services.db
+          .update(houseAlarms)
+          .set({
+            state: 'disarmed',
+            previousArmedMode: null,
+            deadlineAt: null,
+            sirenDeadlines: [],
+            activeSensorIds: [],
+          })
+          .where(eq(houseAlarms.burrowId, TEST_BURROW_ID));
+        await svc.alarm.startBurrow(TEST_BURROW_ID);
+        await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(false));
+      }
+    });
   });
 
   // Last: it removes the test house.

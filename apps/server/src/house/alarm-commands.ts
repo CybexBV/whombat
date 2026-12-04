@@ -136,11 +136,12 @@ export const houseAlarmSet = defineCommand({
       });
     }
 
-    // Validate configured sensors and extra 24-hour safety sensors exist and are binary capabilities.
+    // Validate configured sensors, extra 24-hour safety sensors and left-out ones exist and are binary capabilities.
     const sensorCapIds = [
       ...new Set([
         ...input.config.sensors.map((s) => s.capabilityId),
         ...input.config.safetySensors.extraSensorIds,
+        ...input.config.safetySensors.excludedSensorIds,
       ]),
     ];
     if (sensorCapIds.length > 0) {
@@ -162,7 +163,10 @@ export const houseAlarmSet = defineCommand({
           });
         }
       }
-      for (const extraId of input.config.safetySensors.extraSensorIds) {
+      for (const extraId of [
+        ...input.config.safetySensors.extraSensorIds,
+        ...input.config.safetySensors.excludedSensorIds,
+      ]) {
         const found = capById.get(extraId);
         if (found?.kind !== 'binary') {
           throw new ApiError('bad_request', 'Choose binary safety sensors that belong to this house.', {
@@ -344,7 +348,6 @@ export const houseAlarmSet = defineCommand({
     const structuralChange = enabledChanged || nameChanged;
     ctx.after(async () => {
       const svc = houseServiceFor(services);
-      await svc.alarm.reloadBurrow(burrowId);
       await svc.refreshBurrow(burrowId);
       if (structuralChange) svc.emitReset(burrowId, nextHouseRevision, houseId);
       else svc.scheduleUpdate(burrowId, { immediate: true });

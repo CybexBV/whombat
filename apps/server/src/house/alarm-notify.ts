@@ -4,9 +4,9 @@
  * Only entering `triggered` notifies anyone — arming, disarming, delays, and bypass updates are
  * quiet. Recipients are always re-checked against current `alerts` permission (owner + members in
  * `house_permissions` with `see && alerts`, intersected with `config.notifyPrincipalIds` when set).
- * A paired camera in the sensor's room is passed to the injectable `stillFetcher` hook for
- * milestone 3 camera stills: only after the push went out, and never waited for longer than
- * `ALARM_STILL_TIMEOUT_MS`, so a camera that doesn't answer can't hold up the alert or the alarm.
+ * A camera in the sensor's room is handed, after the push went out, to the `stillFollowUp` hook: the camera
+ * stills part fills it to send the still as a follow-up to the alert. Until then no still is fetched, since one
+ * nobody gets to see would only be a wait.
  */
 import { type HouseAlarmFiredAlert, normalizeHousePermissions } from '@whombat/core';
 import { formatLocaleOf, safeLocaleOrNull } from '@whombat/core/i18n';
@@ -18,22 +18,23 @@ import { thePerson } from '../domain/the-person';
 import { type ServerMessageKey, tServer } from '../i18n/catalog';
 import type { Services } from '../services';
 
-export interface HouseAlarmStill {
-  mimeType: string;
-  bytes: Uint8Array;
-}
-
 /**
- * Integration hook for milestone 3 camera stills: given a camera paired with the triggering
- * sensor's room, fetches a fresh JPEG/PNG snapshot (or null if unavailable).
+ * Hook for the camera stills part: the camera in the triggering sensor's room and the alert that just went out, so
+ * it can take a still and send it to the same people as a follow-up (same group, after the alert). It runs on its
+ * own: neither the alert nor the alarm waits for it.
  */
-export type HouseAlarmStillFetcher = (req: {
+export type HouseAlarmStillFollowUp = (req: {
   burrowId: string;
   houseId: string;
   roomId: string | null;
   cameraDeviceId: string;
   cameraCapabilityId: string;
-}) => Promise<HouseAlarmStill | null>;
+  recipientIds: readonly string[];
+  /** The alert's dedup key and group, which a follow-up joins. */
+  dedupKey: string;
+  group: string;
+  firedAt: number;
+}) => Promise<void>;
 
 function formatLocalClock(atMs: number, timeZone: string, locale: string | null): string {
   try {
@@ -99,37 +100,10 @@ export async function resolveAlarmAlertRecipients(
   return [...eligible].filter((id) => wanted.has(id));
 }
 
-/** How long a camera gets to hand over its still once the alarm's push went out. */
-export const ALARM_STILL_TIMEOUT_MS = 2_000;
-
-/** The still, or null when the camera gave none in time (or failed). */
-async function fetchStillWithin(
-  services: Services,
-  fetcher: HouseAlarmStillFetcher,
-  req: Parameters<HouseAlarmStillFetcher>[0],
-  timeoutMs: number,
-): Promise<HouseAlarmStill | null> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const timedOut = new Promise<null>((resolve) => {
-    timer = setTimeout(() => resolve(null), timeoutMs);
-    timer.unref?.();
-  });
-  try {
-    return await Promise.race([fetcher(req), timedOut]);
-  } catch (err) {
-    services.log.warn(
-      { houseId: req.houseId, err: err instanceof Error ? err.message : String(err) },
-      'house alarm camera still fetch failed',
-    );
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 export interface SendAlarmFiredResult {
   recipientIds: string[];
-  stillFetched: boolean;
+  /** True when a camera was handed to the still follow-up hook. */
+  stillFollowUp: boolean;
 }
 
 /** Sends short plain breakthrough alerts to everyone holding `alerts` when the house alarm fires. */
@@ -137,8 +111,7 @@ export async function sendAlarmFiredNotifications(
   services: Services,
   burrowId: string,
   alert: HouseAlarmFiredAlert,
-  stillFetcher?: HouseAlarmStillFetcher | null,
-  options: { stillTimeoutMs?: number } = {},
+  stillFollowUp?: HouseAlarmStillFollowUp | null,
 ): Promise<SendAlarmFiredResult> {
   const recipientIds = await resolveAlarmAlertRecipients(
     services,
@@ -146,13 +119,13 @@ export async function sendAlarmFiredNotifications(
     alert.houseId,
     alert.notifyPrincipalIds,
   );
-  if (recipientIds.length === 0) return { recipientIds: [], stillFetched: false };
+  if (recipientIds.length === 0) return { recipientIds: [], stillFollowUp: false };
 
   const [burrow] = await services.db
     .select({ slug: burrows.slug, timeZone: burrows.timeZone })
     .from(burrows)
     .where(eq(burrows.id, burrowId));
-  if (!burrow) return { recipientIds: [], stillFetched: false };
+  if (!burrow) return { recipientIds: [], stillFollowUp: false };
 
   const actorId = await smartHomePrincipal.ensure(services, burrowId);
   const recipientRows = await services.db
@@ -167,6 +140,8 @@ export async function sendAlarmFiredNotifications(
   const prefById = new Map(recipientRows.map((r) => [r.id, r.preferences]));
   const msgKey = alarmFiredMessageKey(alert);
   const createdAt = new Date(alert.firedAt);
+  const dedupKey = `house-alarm:${alert.houseId}:${alert.trigger.triggeredAt}`;
+  const group = `house-alarm:${alert.houseId}`;
 
   const drafts: NotificationDraft[] = recipientIds.map((principalId) => {
     const prefs = prefById.get(principalId) as { locale?: unknown; timeZone?: string } | null | undefined;
@@ -189,30 +164,34 @@ export async function sendAlarmFiredNotifications(
       text,
       link: { type: 'external', url: `/${burrow.slug}/house` },
       createdAt,
-      dedupKey: `house-alarm:${alert.houseId}:${alert.trigger.triggeredAt}`,
-      group: `house-alarm:${alert.houseId}`,
+      dedupKey,
+      group,
       breakThrough: true,
     };
   });
 
-  // The push goes out first; the still follows once the camera hands it over.
   await notify(services, drafts);
 
-  let stillFetched = false;
-  if (stillFetcher && alert.trigger.cameraDeviceId && alert.trigger.cameraCapabilityId) {
-    const still = await fetchStillWithin(
-      services,
-      stillFetcher,
-      {
-        burrowId,
-        houseId: alert.houseId,
-        roomId: alert.trigger.roomId,
-        cameraDeviceId: alert.trigger.cameraDeviceId,
-        cameraCapabilityId: alert.trigger.cameraCapabilityId,
-      },
-      options.stillTimeoutMs ?? ALARM_STILL_TIMEOUT_MS,
-    );
-    stillFetched = still !== null && still.bytes.byteLength > 0;
-  }
-  return { recipientIds, stillFetched };
+  const { cameraDeviceId, cameraCapabilityId } = alert.trigger;
+  if (!stillFollowUp || !cameraDeviceId || !cameraCapabilityId) return { recipientIds, stillFollowUp: false };
+  const followUp = {
+    burrowId,
+    houseId: alert.houseId,
+    roomId: alert.trigger.roomId,
+    cameraDeviceId,
+    cameraCapabilityId,
+    recipientIds,
+    dedupKey,
+    group,
+    firedAt: alert.firedAt,
+  };
+  void Promise.resolve()
+    .then(() => stillFollowUp(followUp))
+    .catch((err: unknown) => {
+      services.log.warn(
+        { houseId: alert.houseId, err: err instanceof Error ? err.name : typeof err },
+        'house alarm still follow-up failed',
+      );
+    });
+  return { recipientIds, stillFollowUp: true };
 }

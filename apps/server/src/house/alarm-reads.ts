@@ -81,9 +81,10 @@ export async function readHouseAlarmSettings(
   const sensorOptions: HouseAlarmSensorOption[] = [];
   const sirenOptions: HouseAlarmSirenOption[] = [];
 
+  // Hidden devices are offered too: hiding is about screens, and the alarm keeps watching them.
   for (const cap of capRows) {
     const dev = deviceById.get(cap.deviceId);
-    if (!dev || dev.hidden || dev.goneAt !== null) continue;
+    if (!dev || dev.goneAt !== null) continue;
     const src = enabledSources.get(dev.sourceId);
     if (!src) continue;
 

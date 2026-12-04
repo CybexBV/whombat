@@ -257,7 +257,7 @@ export class HouseService {
     }
   }
 
-  /** Attaches all active sources for a burrow and refreshes base + watched-room subscriptions. */
+  /** Attaches all active sources for a burrow, refreshes base + watched-room subscriptions and the alarm's sensors. */
   async refreshBurrow(burrowId: string): Promise<void> {
     if (this.#closed) return;
     const [house] = await this.services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
@@ -394,6 +394,15 @@ export class HouseService {
         if (wasDisconnected) this.#triggerSync(src.id);
       }
     }
+
+    // Whatever changed the house (a sync, a device edit, an exclusion, the alarm's settings) may have changed the
+    // alarm's sensors, their names and rooms: it takes them now, not at its next restart.
+    await this.alarm.reloadBurrow(burrowId).catch((err: unknown) => {
+      this.services.log.warn(
+        { burrowId, err: err instanceof Error ? err.name : typeof err },
+        'house alarm reload failed',
+      );
+    });
   }
 
   /** Detaches all HA/Victron runtime subscriptions for sources belonging to a removed house. */

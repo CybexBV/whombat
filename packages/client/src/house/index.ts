@@ -3,8 +3,10 @@
  * React Query hooks live in `@whombat/client/house/react`.
  */
 import type {
+  HouseActionBypassedSensor,
   HouseAlarmArmedMode,
   HouseAlarmConfig,
+  HouseAlarmSensorOption,
   HouseAlarmState,
   HouseDoorActionKind,
   HouseDoorSummary,
@@ -96,4 +98,49 @@ export function alarmErrorKey(err: unknown): string {
 /** Lists sensor capability ids currently enabled for a given armed mode. */
 export function alarmSensorIdsForMode(config: HouseAlarmConfig, mode: HouseAlarmArmedMode): string[] {
   return config.sensors.filter((s) => s.modes.includes(mode)).map((s) => s.capabilityId);
+}
+
+/** Splits the sensors left out at arming into open ones and ones not reporting, for their two notices. */
+export function alarmSkippedNames(bypassed: readonly HouseActionBypassedSensor[] | null | undefined): {
+  open: string[];
+  offline: string[];
+} {
+  const open: string[] = [];
+  const offline: string[] = [];
+  for (const s of bypassed ?? []) (s.reason === 'offline' ? offline : open).push(s.name);
+  return { open, offline };
+}
+
+/**
+ * The sensors a switched-on safety check uses, found by their type, each saying whether it counts: the owner can
+ * leave one out (a rain sensor reports as moisture too).
+ */
+export function alarmSafetySensorRows(
+  options: readonly HouseAlarmSensorOption[],
+  config: Pick<HouseAlarmConfig, 'safetySensors'>,
+): Array<{ option: HouseAlarmSensorOption; counts: boolean }> {
+  const { smoke, carbonMonoxide, waterLeak, excludedSensorIds } = config.safetySensors;
+  const on = { smoke, carbon_monoxide: carbonMonoxide, water_leak: waterLeak };
+  const excluded = new Set<string>(excludedSensorIds);
+  return options
+    .filter((o) => o.safetyKind !== null && on[o.safetyKind])
+    .map((option) => ({ option, counts: !excluded.has(option.capabilityId) }));
+}
+
+/** The settings with one safety sensor counted again or left out. */
+export function withSafetySensorCounted(
+  config: HouseAlarmConfig,
+  capabilityId: string,
+  counts: boolean,
+): HouseAlarmConfig {
+  const rest = config.safetySensors.excludedSensorIds.filter((id) => id !== capabilityId);
+  return {
+    ...config,
+    safetySensors: {
+      ...config.safetySensors,
+      excludedSensorIds: counts
+        ? rest
+        : [...rest, capabilityId as HouseAlarmConfig['sensors'][number]['capabilityId']],
+    },
+  };
 }

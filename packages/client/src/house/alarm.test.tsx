@@ -14,12 +14,15 @@ import {
   alarmActionKey,
   alarmErrorKey,
   alarmRemainingSeconds,
+  alarmSafetySensorRows,
   alarmSensorIdsForMode,
+  alarmSkippedNames,
   alarmStateKey,
   findAlarmDoor,
   houseAlarmSettingsAvailable,
   houseAlarmWords,
   isAlarmDisarmCommand,
+  withSafetySensorCounted,
 } from './index';
 import { useHouseAlarmCommand, useHouseAlarmSave, useHouseAlarmSettings } from './react';
 
@@ -52,7 +55,13 @@ function sampleSettings(): HouseAlarmSettingsResponse {
       entryDelaySeconds: { armed_home: 30, armed_away: 30, armed_night: 15 },
       triggerDurationSeconds: 300,
       disarmAfterTrigger: false,
-      safetySensors: { smoke: true, carbonMonoxide: true, waterLeak: true, extraSensorIds: [] },
+      safetySensors: {
+        smoke: true,
+        carbonMonoxide: true,
+        waterLeak: true,
+        extraSensorIds: [],
+        excludedSensorIds: [],
+      },
       notifyPrincipalIds: null,
     },
     runtime: {
@@ -199,6 +208,70 @@ async function openSession(client: ReturnType<typeof fakeClient>) {
     client.session.connect();
   });
 }
+
+describe('sensors left out at arming and safety sensors the owner leaves out', () => {
+  it('splits skipped sensors into open and not reporting, each with its words', () => {
+    const names = alarmSkippedNames([
+      { deviceId: SENSOR_DEV_ID, capabilityId: SENSOR_CAP_ID, name: 'Front door', roomName: null },
+      {
+        deviceId: SENSOR_DEV_ID,
+        capabilityId: SENSOR_CAP_ID,
+        name: 'Shed door',
+        roomName: null,
+        reason: 'offline',
+      },
+      {
+        deviceId: SENSOR_DEV_ID,
+        capabilityId: SENSOR_CAP_ID,
+        name: 'Back window',
+        roomName: null,
+        reason: 'open',
+      },
+    ]);
+    expect(names).toEqual({ open: ['Front door', 'Back window'], offline: ['Shed door'] });
+    expect(alarmSkippedNames(undefined)).toEqual({ open: [], offline: [] });
+    for (const locale of ['en', 'nl']) {
+      const words = houseAlarmWords(locale);
+      expect(words.bypassedOffline(1, { names: 'Shed door' })).toContain('Shed door');
+      expect(words.bypassedOffline(2, { names: 'Shed door, Back window' })).toContain('Back window');
+      expect(words.sections.safetySensors.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('lists the sensors a switched-on safety check uses and lets the owner leave one out', () => {
+    const settings = sampleSettings();
+    const leak = newId('houseCapability');
+    const smoke = newId('houseCapability');
+    const option = settings.sensorOptions[0];
+    if (!option) throw new Error('no sensor option');
+    const options = [
+      option,
+      {
+        ...option,
+        capabilityId: leak,
+        name: 'Garden rain sensor',
+        deviceClass: 'moisture',
+        safetyKind: 'water_leak' as const,
+      },
+      {
+        ...option,
+        capabilityId: smoke,
+        name: 'Hall smoke',
+        deviceClass: 'smoke',
+        safetyKind: 'smoke' as const,
+      },
+    ];
+    const config = { ...settings.config, safetySensors: { ...settings.config.safetySensors, smoke: false } };
+
+    const rows = alarmSafetySensorRows(options, config);
+    expect(rows.map((r) => [r.option.capabilityId, r.counts])).toEqual([[leak, true]]);
+
+    const leftOut = withSafetySensorCounted(config, leak, false);
+    expect(leftOut.safetySensors.excludedSensorIds).toEqual([leak]);
+    expect(alarmSafetySensorRows(options, leftOut).map((r) => r.counts)).toEqual([false]);
+    expect(withSafetySensorCounted(leftOut, leak, true).safetySensors.excludedSensorIds).toEqual([]);
+  });
+});
 
 describe('house alarm React hooks', () => {
   it('gates useHouseAlarmSettings on minor 52 and owner role', async () => {
