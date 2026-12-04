@@ -1,5 +1,6 @@
 // KNXnet/IP discovery, unicast interface probing, and live bus client (UDP tunnelling, TCP tunnelling,
 // and UDP multicast routing). Keeps strictly one tunnel connection per instance and reconnects with backoff.
+import { type ActionDeadline, tooLate } from '../deadline.js';
 import type { IntegrationContext } from '../integration.js';
 import {
   ApciType,
@@ -78,6 +79,11 @@ export interface KnxSendOptions {
   retry: boolean;
   /** When true, wait for L_Data.con on tunnels; false for GroupValue_Read where ACK is enough. */
   expectConfirm: boolean;
+  /**
+   * The action it belongs to: sent (and resent) only before its `notAfter` and while its signal is quiet. Otherwise
+   * it leaves the queue unsent (`not_reached`).
+   */
+  deadline?: ActionDeadline;
 }
 
 export type KnxSendOutcome =
@@ -525,11 +531,15 @@ interface PendingSend {
   resolve(res: KnxSendOutcome): void;
 }
 
+const LATE: KnxSendOutcome = { outcome: 'failed', reason: 'not_reached', detail: null };
+
 interface InFlightTunnelSend {
   seq: number;
   destinationAddress: string;
   apci: number;
   retry: boolean;
+  /** Its action's deadline: no resend after it. */
+  deadline: ActionDeadline | null;
   expectConfirm: boolean;
   attempts: number;
   sent: boolean;
@@ -602,11 +612,29 @@ export class KnxBusClient {
     if (this.stopped || !this.connected) {
       return Promise.resolve({ outcome: 'failed', reason: 'not_reached', detail: null });
     }
+    const deadline = opts.deadline;
+    if (deadline && tooLate(deadline, this.ctx.now())) return Promise.resolve(LATE);
     if (this.opts.mode === 'routing') {
       return this.sendRoutingTelegram(opts);
     }
     return new Promise((resolve) => {
-      this.sendQueue.push({ opts, resolve });
+      const pending: PendingSend = { opts, resolve };
+      if (deadline) {
+        // Given up while it waits behind other telegrams: it leaves the queue at once, unsent.
+        const onAbort = () => {
+          const at = this.sendQueue.indexOf(pending);
+          if (at >= 0) {
+            this.sendQueue.splice(at, 1);
+            resolve(LATE);
+          }
+        };
+        deadline.signal.addEventListener('abort', onAbort, { once: true });
+        pending.resolve = (res) => {
+          deadline.signal.removeEventListener('abort', onAbort);
+          resolve(res);
+        };
+      }
+      this.sendQueue.push(pending);
       this.drainTunnelQueue();
     });
   }
@@ -814,12 +842,15 @@ export class KnxBusClient {
     if (!this.udpSock || this.stopped || !this.connected) {
       return { outcome: 'failed', reason: 'not_reached', detail: null };
     }
-    const waitMs = this.routingBusyUntil - this.ctx.now();
+    const waitMs = Math.min(this.routingBusyUntil - this.ctx.now(), CONFIRM_TIMEOUT_MS);
     if (waitMs > 0) {
-      await waitWithAbort(this.ctx, Math.min(waitMs, CONFIRM_TIMEOUT_MS));
+      // The bus asked senders to hold back; a telegram that could only go after its action's deadline doesn't go.
+      if (opts.deadline && tooLate(opts.deadline, this.ctx.now() + waitMs)) return LATE;
+      await waitWithAbort(this.ctx, waitMs);
       if (this.stopped || !this.connected || !this.udpSock) {
         return { outcome: 'failed', reason: 'not_reached', detail: null };
       }
+      if (opts.deadline && tooLate(opts.deadline, this.ctx.now())) return LATE;
     }
     try {
       const cemiBytes = buildCemiGroupTelegram({
@@ -1115,6 +1146,12 @@ export class KnxBusClient {
   private drainTunnelQueue(): void {
     if (this.inFlight || this.sendQueue.length === 0 || !this.connected || this.channelId === null) return;
     const next = this.sendQueue.shift() as PendingSend;
+    if (next.opts.deadline && tooLate(next.opts.deadline, this.ctx.now())) {
+      // Its action's deadline passed while it waited for its turn: never sent.
+      next.resolve(LATE);
+      this.drainTunnelQueue();
+      return;
+    }
     const seq = this.sendSeq;
     let cemi: Uint8Array;
     try {
@@ -1141,6 +1178,7 @@ export class KnxBusClient {
       destinationAddress: next.opts.destinationAddress,
       apci: next.opts.apci,
       retry: next.opts.retry,
+      deadline: next.opts.deadline ?? null,
       expectConfirm: next.opts.expectConfirm,
       attempts: 0,
       sent: false,
@@ -1215,7 +1253,8 @@ export class KnxBusClient {
 
     flight.ackTimer = this.ctx.setTimeout(() => {
       if (this.inFlight !== flight || flight.acked) return;
-      if (flight.retry && flight.attempts < 2) {
+      const inTime = !flight.deadline || !tooLate(flight.deadline, this.ctx.now());
+      if (flight.retry && flight.attempts < 2 && inTime) {
         // KNXnet/IP 03_08_04: retransmit once with the same sequence counter for non-door commands.
         this.sendUdpTunnelFlight(flight);
       } else {

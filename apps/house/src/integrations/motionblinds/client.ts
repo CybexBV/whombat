@@ -246,6 +246,8 @@ interface QueuedTask {
   targetKey?: string;
   deadlineAt?: number;
   deadlineTimer?: { cancel(): void };
+  /** Takes the task's listener off its action's signal once it leaves the queue. */
+  release?: () => void;
   run: () => Promise<void>;
   reject: (err: Error) => void;
 }
@@ -357,6 +359,7 @@ export class MotionBlindsClient {
         if (item && item.kind === 'move' && item.targetKey === targetKey) {
           q.splice(i, 1);
           item.deadlineTimer?.cancel();
+          item.release?.();
           item.reject(new MotionCancelledError());
         }
       }
@@ -365,11 +368,14 @@ export class MotionBlindsClient {
 
   private enqueue<T>(
     priority: RequestPriority,
-    meta: { kind: TaskKind; targetKey?: string; queueDeadlineMs?: number },
+    meta: { kind: TaskKind; targetKey?: string; queueDeadlineMs?: number; signal?: AbortSignal },
     fn: () => Promise<T>,
   ): Promise<T> {
     if (this.closed || this.ctx.signal.aborted) {
       return Promise.reject(new MotionAbortError());
+    }
+    if (meta.signal?.aborted) {
+      return Promise.reject(new MotionQueueExpiredError());
     }
 
     // Stop safety: drop any unsent move queued for the same motor/rail so Stop can never be overtaken.
@@ -399,14 +405,23 @@ export class MotionBlindsClient {
         },
         reject,
       };
+      const expire = () => {
+        const idx = queue.indexOf(task);
+        if (idx !== -1) {
+          queue.splice(idx, 1);
+          task.deadlineTimer?.cancel();
+          task.release?.();
+          task.reject(new MotionQueueExpiredError());
+        }
+      };
       if (meta.queueDeadlineMs !== undefined) {
-        task.deadlineTimer = this.ctx.setTimeout(() => {
-          const idx = queue.indexOf(task);
-          if (idx !== -1) {
-            queue.splice(idx, 1);
-            task.reject(new MotionQueueExpiredError());
-          }
-        }, meta.queueDeadlineMs);
+        task.deadlineTimer = this.ctx.setTimeout(expire, meta.queueDeadlineMs);
+      }
+      // Its action given up while it waits: it leaves the queue at once, unsent.
+      const signal = meta.signal;
+      if (signal) {
+        signal.addEventListener('abort', expire, { once: true });
+        task.release = () => signal.removeEventListener('abort', expire);
       }
       queue.push(task);
       // Preempt any in-flight read immediately after queueing Stop so Stop runs next without waiting ~5 s.
@@ -428,6 +443,7 @@ export class MotionBlindsClient {
       if (!next) return;
       next.deadlineTimer?.cancel();
       next.deadlineTimer = undefined;
+      next.release?.();
       if (next.deadlineAt !== undefined && this.ctx.now() >= next.deadlineAt) {
         next.reject(new MotionQueueExpiredError());
         continue;
@@ -723,6 +739,8 @@ export class MotionBlindsClient {
       timeoutMs?: number;
       priority?: RequestPriority;
       queueDeadlineMs?: number;
+      /** The action's signal: the command leaves the queue unsent when it fires first. */
+      signal?: AbortSignal;
     } = {},
   ): Promise<WriteDeviceAck> {
     const attempts = Math.max(1, opts.attempts ?? 1);
@@ -738,7 +756,7 @@ export class MotionBlindsClient {
       try {
         return await this.enqueue(
           priority,
-          { kind: taskKind, targetKey, queueDeadlineMs: opts.queueDeadlineMs },
+          { kind: taskKind, targetKey, queueDeadlineMs: opts.queueDeadlineMs, signal: opts.signal },
           () =>
             this.exchangeSingle<WriteDeviceAck>(
               'WriteDevice',
@@ -780,6 +798,7 @@ export class MotionBlindsClient {
       while (q.length > 0) {
         const item = q.shift();
         item?.deadlineTimer?.cancel();
+        item?.release?.();
         item?.reject(new MotionAbortError());
       }
     }

@@ -1757,6 +1757,58 @@ describe('motionblinds running instance', () => {
     await inst.stop();
   });
 
+  it('drops a queued move unsent at its action’s deadline or when its signal fires', async () => {
+    const transport = new FakeUdpTransport();
+    const gw = buildSampleGateway('192.0.2.50', '02005e000010');
+    transport.addGateway(gw);
+    const integ = createMotionBlindsIntegration({
+      transport,
+      instance: { requestTimeoutMs: 2500, readRetryDelayMs: 50 },
+    });
+    const ctx = fakeContext();
+    const inst = await integ.start(ctx, makeConfig(), recordEvents());
+    const move = (deviceKey: string, extra: { notAfter?: number; signal?: AbortSignal } = {}) =>
+      inst.act(
+        actionRequest({
+          deviceKey,
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'door', command: 'open' },
+          ...extra,
+        }),
+      );
+    const writesTo = (mac: string) =>
+      transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice' && s.parsed?.mac === mac).length;
+    const notReached = { outcome: 'failed', errorCode: 'not_reached', detail: null };
+
+    // A blind whose reply never comes holds the gateway's queue for 2.5 s.
+    gw.dropWrites = true;
+    const blocking = move('02005e0000100001');
+    const late = move('02005e0000100006', { notAfter: ctx.now() + 1_000 });
+    const giveUp = new AbortController();
+    const abandoned = move('02005e0000100002', { signal: giveUp.signal });
+    await flushMicrotasks();
+    giveUp.abort();
+    expect(await abandoned).toEqual(notReached);
+    ctx.advance(1_000);
+    await flushMicrotasks();
+    expect(await late).toEqual(notReached);
+
+    // The queue frees up later; neither of them ever goes out.
+    gw.dropWrites = false;
+    ctx.advance(2_000);
+    await flushMicrotasks();
+    await blocking;
+    expect(writesTo('02005e0000100006')).toBe(0);
+    expect(writesTo('02005e0000100002')).toBe(0);
+
+    // Already too late when it arrives: nothing is sent.
+    expect(await move('02005e0000100006', { notAfter: ctx.now() })).toEqual(notReached);
+    expect(writesTo('02005e0000100006')).toBe(0);
+
+    await inst.stop();
+  });
+
   it('on down -> up health recovery, runs a fresh sync and never emits old cached states as stale: false beforehand', async () => {
     const transport = new FakeUdpTransport();
     const gw = buildSampleGateway('192.0.2.50', '02005e000010');

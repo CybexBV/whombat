@@ -4,7 +4,9 @@
 //   agent, and automatic HTTPS polling fallback when a device does not yet support WebSocket.
 // - API v1: HTTP polling every few seconds with exponential backoff when the device stops answering.
 // - Both versions: mDNS rediscovery by serial after repeated failures when a device gets a new DHCP address.
+
 import type { HouseCapabilityState } from '@whombat/core';
+import { notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -716,16 +718,28 @@ export async function startHomeWizardInstance(
   // ---------------------------------------------------------------------------
   // Actions
   // ---------------------------------------------------------------------------
-  const sendSocketPower = async (powerOn: boolean): Promise<NativeActionResult> => {
+  const sendSocketPower = async (powerOn: boolean, signal: AbortSignal): Promise<NativeActionResult> => {
     if (!powerOn && control?.switchLock === true) {
       return { outcome: 'failed', errorCode: 'refused', detail: 'Switch lock is enabled' };
     }
     try {
       if (currentConfig.apiVersion === 'v1') {
-        const res = await v1SetState(ctx, currentConfig.host, currentConfig.port, { power_on: powerOn });
+        const res = await v1SetState(
+          ctx,
+          currentConfig.host,
+          currentConfig.port,
+          { power_on: powerOn },
+          signal,
+        );
         control = { ...control, ...normalizeV1State(res), powerOn };
       } else {
-        const res = await v2SetSystem(ctx, httpsTransport(), v2Target(currentConfig), { power_on: powerOn });
+        const res = await v2SetSystem(
+          ctx,
+          httpsTransport(),
+          v2Target(currentConfig),
+          { power_on: powerOn },
+          signal,
+        );
         control = { ...control, ...normalizeV2System(res), powerOn };
       }
       emitSnapshot(false);
@@ -739,10 +753,16 @@ export async function startHomeWizardInstance(
     }
   };
 
-  const sendSwitchLock = async (locked: boolean): Promise<NativeActionResult> => {
+  const sendSwitchLock = async (locked: boolean, signal: AbortSignal): Promise<NativeActionResult> => {
     try {
       if (currentConfig.apiVersion === 'v1') {
-        const res = await v1SetState(ctx, currentConfig.host, currentConfig.port, { switch_lock: locked });
+        const res = await v1SetState(
+          ctx,
+          currentConfig.host,
+          currentConfig.port,
+          { switch_lock: locked },
+          signal,
+        );
         control = {
           ...control,
           ...normalizeV1State(res),
@@ -750,9 +770,13 @@ export async function startHomeWizardInstance(
           ...(locked ? { powerOn: true } : {}),
         };
       } else {
-        const res = await v2SetSystem(ctx, httpsTransport(), v2Target(currentConfig), {
-          switch_lock: locked,
-        });
+        const res = await v2SetSystem(
+          ctx,
+          httpsTransport(),
+          v2Target(currentConfig),
+          { switch_lock: locked },
+          signal,
+        );
         control = {
           ...control,
           ...normalizeV2System(res),
@@ -767,7 +791,7 @@ export async function startHomeWizardInstance(
     }
   };
 
-  const sendLedBrightness = async (pct: number): Promise<NativeActionResult> => {
+  const sendLedBrightness = async (pct: number, signal: AbortSignal): Promise<NativeActionResult> => {
     if (!Number.isFinite(pct) || pct < 0 || pct > 100) {
       return { outcome: 'failed', errorCode: 'out_of_range', detail: null };
     }
@@ -775,12 +799,22 @@ export async function startHomeWizardInstance(
     try {
       if (currentConfig.apiVersion === 'v1') {
         const raw255 = Math.round((clampedPct / 100) * 255);
-        const res = await v1SetState(ctx, currentConfig.host, currentConfig.port, { brightness: raw255 });
+        const res = await v1SetState(
+          ctx,
+          currentConfig.host,
+          currentConfig.port,
+          { brightness: raw255 },
+          signal,
+        );
         control = { ...control, ...normalizeV1State(res) };
       } else {
-        const res = await v2SetSystem(ctx, httpsTransport(), v2Target(currentConfig), {
-          status_led_brightness_pct: clampedPct,
-        });
+        const res = await v2SetSystem(
+          ctx,
+          httpsTransport(),
+          v2Target(currentConfig),
+          { status_led_brightness_pct: clampedPct },
+          signal,
+        );
         control = { ...control, ...normalizeV2System(res) };
       }
       emitSnapshot(false);
@@ -790,7 +824,7 @@ export async function startHomeWizardInstance(
     }
   };
 
-  const sendBatteryMode = async (mode: string): Promise<NativeActionResult> => {
+  const sendBatteryMode = async (mode: string, signal: AbortSignal): Promise<NativeActionResult> => {
     if (currentConfig.apiVersion !== 'v2' || !batteries) {
       return { outcome: 'failed', errorCode: 'unsupported', detail: null };
     }
@@ -800,7 +834,7 @@ export async function startHomeWizardInstance(
     }
     try {
       const patch = buildBatteryModePatch(mode, apiSemver, batteries);
-      const res = await v2SetBatteries(ctx, httpsTransport(), v2Target(currentConfig), patch);
+      const res = await v2SetBatteries(ctx, httpsTransport(), v2Target(currentConfig), patch, signal);
       batteries = normalizeV2Batteries(res) ?? { ...batteries, mode };
       emitSnapshot(false);
       return { outcome: 'done', errorCode: null, detail: null };
@@ -809,12 +843,12 @@ export async function startHomeWizardInstance(
     }
   };
 
-  const sendIdentify = async (): Promise<NativeActionResult> => {
+  const sendIdentify = async (signal: AbortSignal): Promise<NativeActionResult> => {
     try {
       if (currentConfig.apiVersion === 'v1') {
-        await v1Identify(ctx, currentConfig.host, currentConfig.port);
+        await v1Identify(ctx, currentConfig.host, currentConfig.port, signal);
       } else {
-        await v2Identify(ctx, httpsTransport(), v2Target(currentConfig));
+        await v2Identify(ctx, httpsTransport(), v2Target(currentConfig), signal);
       }
       lastIdentifyAt = new Date(ctx.now()).toISOString();
       emitSnapshot(false);
@@ -833,50 +867,54 @@ export async function startHomeWizardInstance(
     if (!cap) return { outcome: 'failed', errorCode: 'no_entity', detail: null };
     if (cap.readOnly) return { outcome: 'failed', errorCode: 'read_only', detail: null };
     if (req.deviceKey !== primaryKey) return { outcome: 'failed', errorCode: 'read_only', detail: null };
+    // Each send below starts at once: this is the last point before the request leaves. A request still waiting for
+    // a free connection when the host gives up ends with the action's signal, unsent.
+    if (tooLate(req, ctx.now())) return notSent();
+    const signal = req.signal;
 
     if (req.capabilityKey === 'switch') {
-      if (req.action.kind === 'turn_on') return sendSocketPower(true);
-      if (req.action.kind === 'turn_off') return sendSocketPower(false);
+      if (req.action.kind === 'turn_on') return sendSocketPower(true, signal);
+      if (req.action.kind === 'turn_off') return sendSocketPower(false, signal);
       if (req.action.kind === 'toggle') {
         if (control?.powerOn === undefined) {
           return { outcome: 'failed', errorCode: 'unknown_state', detail: null };
         }
-        return sendSocketPower(!control.powerOn);
+        return sendSocketPower(!control.powerOn, signal);
       }
       return { outcome: 'failed', errorCode: 'unsupported', detail: null };
     }
 
     if (req.capabilityKey === 'keep_on') {
-      if (req.action.kind === 'turn_on') return sendSwitchLock(true);
-      if (req.action.kind === 'turn_off') return sendSwitchLock(false);
+      if (req.action.kind === 'turn_on') return sendSwitchLock(true, signal);
+      if (req.action.kind === 'turn_off') return sendSwitchLock(false, signal);
       if (req.action.kind === 'toggle') {
         if (control?.switchLock === undefined) {
           return { outcome: 'failed', errorCode: 'unknown_state', detail: null };
         }
-        return sendSwitchLock(!control.switchLock);
+        return sendSwitchLock(!control.switchLock, signal);
       }
       return { outcome: 'failed', errorCode: 'unsupported', detail: null };
     }
 
     if (req.capabilityKey === 'led_brightness') {
       if (req.action.kind === 'set_value' && typeof req.action.value === 'number') {
-        return sendLedBrightness(req.action.value);
+        return sendLedBrightness(req.action.value, signal);
       }
       if (req.action.kind === 'set_brightness') {
-        return sendLedBrightness(req.action.brightness);
+        return sendLedBrightness(req.action.brightness, signal);
       }
       return { outcome: 'failed', errorCode: 'unsupported', detail: null };
     }
 
     if (req.capabilityKey === 'battery_mode') {
       if (req.action.kind === 'set_value' && typeof req.action.value === 'string') {
-        return sendBatteryMode(req.action.value);
+        return sendBatteryMode(req.action.value, signal);
       }
       return { outcome: 'failed', errorCode: 'unsupported', detail: null };
     }
 
     if (req.capabilityKey === 'identify') {
-      if (req.action.kind === 'press') return sendIdentify();
+      if (req.action.kind === 'press') return sendIdentify(signal);
       return { outcome: 'failed', errorCode: 'unsupported', detail: null };
     }
 

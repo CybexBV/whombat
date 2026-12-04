@@ -2,6 +2,7 @@
 import { createSocket } from 'node:dgram';
 import { lookup } from 'node:dns/promises';
 import { isIPv4 } from 'node:net';
+import { type ActionDeadline, ActionTooLateError, tooLate } from '../deadline.js';
 import type { IntegrationContext } from '../integration.js';
 import type { NibeValueSize } from './schema.js';
 import { encodeRawToUnsigned32 } from './value.js';
@@ -426,8 +427,10 @@ export class NibeGwClient {
     rawValue: number,
     size: NibeValueSize,
     timeoutMs: number,
+    /** The action it belongs to: not sent once its deadline passed (`ActionTooLateError`). */
+    deadline?: ActionDeadline,
   ): Promise<{ accepted: boolean; code: number }> {
-    return this.enqueue(() => this.sendWrite(registerId, rawValue, size, timeoutMs));
+    return this.enqueue(() => this.sendWrite(registerId, rawValue, size, timeoutMs, deadline));
   }
 
   async close(): Promise<void> {
@@ -495,14 +498,20 @@ export class NibeGwClient {
     rawValue: number,
     size: NibeValueSize,
     timeoutMs: number,
+    deadline?: ActionDeadline,
   ): Promise<{ accepted: boolean; code: number }> {
     if (this.closed) throw new NibeGwError('closed', 'NibeGW connection is closed.');
+    const now = this.opts.ctx.now();
 
-    // Wait out any cooldown from a previous timed-out write so a late 0x6C cannot confirm this write.
-    const remainingCooldown = this.writeCooldownUntil - this.opts.ctx.now();
+    // Wait out any cooldown from a previous timed-out write so a late 0x6C cannot confirm this write. A write that
+    // could only go after its action's deadline (its turn in the queue came late, or the cooldown runs past it) isn't
+    // sent at all.
+    const remainingCooldown = this.writeCooldownUntil - now;
+    if (deadline && tooLate(deadline, now + Math.max(0, remainingCooldown))) throw new ActionTooLateError();
     if (remainingCooldown > 0) {
       await this.waitCooldown(remainingCooldown);
       if (this.closed) throw new NibeGwError('closed', 'NibeGW connection is closed.');
+      if (deadline && tooLate(deadline, this.opts.ctx.now())) throw new ActionTooLateError();
     }
 
     const frame = encodeNibeGwWriteRequest(registerId, rawValue, size);

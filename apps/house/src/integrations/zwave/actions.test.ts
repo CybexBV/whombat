@@ -1047,3 +1047,154 @@ describe('zwave action safety and confirmation', () => {
     });
   });
 });
+
+describe('zwave action deadlines', () => {
+  const lockMapped = (status: 'alive' | 'dead') =>
+    mapZwaveNode({
+      id: 5,
+      status,
+      values: [
+        {
+          commandClass: ZWAVE_CC.DoorLock,
+          endpoint: 0,
+          property: 'currentMode',
+          value: ZWAVE_DOOR_LOCK_MODE.Secured,
+        },
+      ],
+    });
+  const capKey = 'node:5:cc98:ep0:currentMode';
+  const unlock = {
+    deviceKey: 'node:5',
+    capabilityKey: capKey,
+    kind: 'lock' as const,
+    action: { kind: 'door' as const, command: 'unlock' as const },
+  };
+
+  it('lets zwave-js drop a door command at the action’s deadline, and sends nothing once it passed', async () => {
+    const ctx = fakeContext();
+    const mapped = lockMapped('alive');
+    const binding = must(mapped.bindings.get(capKey), 'binding');
+    const lock = createFakeActionNode({
+      id: 5,
+      onSetValue: async () => undefined,
+      onSetDoorLock: async () => ({ status: 255 }),
+    });
+
+    const res = await executeZwaveAction({
+      ctx,
+      node: lock.node,
+      binding,
+      currentState: null,
+      req: actionRequest({ ...unlock, notAfter: ctx.now() + 4_000 }),
+    });
+    expect(res.outcome).toBe('done');
+    expect(lock.doorSent[0]?.options?.expire).toBe(4_000);
+
+    const late = await executeZwaveAction({
+      ctx,
+      node: lock.node,
+      binding,
+      currentState: null,
+      req: actionRequest({ ...unlock, notAfter: ctx.now() }),
+    });
+    expect(late).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(lock.doorSent).toHaveLength(1);
+  });
+
+  it('sends nothing to a lock marked dead when the deadline passes or the action is given up during its ping', async () => {
+    const ctx = fakeContext();
+    const mapped = lockMapped('dead');
+    const binding = must(mapped.bindings.get(capKey), 'binding');
+
+    let answerSlow: (answered: boolean) => void = () => {};
+    const slow = createFakeActionNode({
+      id: 5,
+      status: 'dead',
+      onSetValue: async () => undefined,
+      onSetDoorLock: async () => ({ status: 255 }),
+      onPing: () => new Promise<boolean>((resolve) => (answerSlow = resolve)),
+    });
+    const slowRes = executeZwaveAction({
+      ctx,
+      node: slow.node,
+      binding,
+      currentState: null,
+      req: actionRequest({ ...unlock, notAfter: ctx.now() + 5_000 }),
+    });
+    await new Promise((r) => setImmediate(r));
+    ctx.advance(6_000);
+    answerSlow(true);
+    expect(await slowRes).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(slow.doorSent).toHaveLength(0);
+
+    let answerAborted: (answered: boolean) => void = () => {};
+    const given = new AbortController();
+    const aborted = createFakeActionNode({
+      id: 5,
+      status: 'dead',
+      onSetValue: async () => undefined,
+      onSetDoorLock: async () => ({ status: 255 }),
+      onPing: () => new Promise<boolean>((resolve) => (answerAborted = resolve)),
+    });
+    const abortedRes = executeZwaveAction({
+      ctx,
+      node: aborted.node,
+      binding,
+      currentState: null,
+      req: actionRequest({ ...unlock, notAfter: ctx.now() + 9_000, signal: given.signal }),
+    });
+    await new Promise((r) => setImmediate(r));
+    given.abort();
+    answerAborted(true);
+    expect(await abortedRes).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    expect(aborted.doorSent).toHaveLength(0);
+  });
+
+  it('does not send the next step of an action given up while the first waited for its report', async () => {
+    const ctx = fakeContext();
+    const mapped = mapZwaveNode({
+      id: 8,
+      status: 'alive',
+      values: [
+        {
+          commandClass: ZWAVE_CC.WindowCovering,
+          endpoint: 0,
+          property: 'supportedParameters',
+          value: [13, 23],
+        },
+        {
+          commandClass: ZWAVE_CC.WindowCovering,
+          endpoint: 0,
+          property: 'currentValue',
+          propertyKey: 13,
+          value: 0,
+        },
+      ],
+    });
+    const wcKey = 'node:8:cc106:ep0:currentValue:13';
+    const binding = must(mapped.bindings.get(wcKey), 'binding');
+    const cover = createFakeActionNode({ id: 8, onSetValue: async () => undefined });
+    const given = new AbortController();
+
+    const res = executeZwaveAction({
+      ctx,
+      node: cover.node,
+      binding,
+      currentState: null,
+      confirmTimeoutMs: 1_000,
+      req: actionRequest({
+        deviceKey: 'node:8',
+        capabilityKey: wcKey,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 100, tilt: 50 },
+        signal: given.signal,
+      }),
+    });
+    await new Promise((r) => setImmediate(r));
+    given.abort();
+    ctx.advance(1_000);
+
+    expect(await res).toMatchObject({ outcome: 'not_confirmed' });
+    expect(cover.sent).toHaveLength(1);
+  });
+});
