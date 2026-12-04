@@ -1,7 +1,7 @@
 /*
  * The Software page (Whombat software-page.md), in its stage's own pixels. Colours only through the tokens: the makers'
  * `--maker-*`, the charts' `--chart1` (processor) and `--chart4` (memory), the council room's `--room-*`, `--wood*` and
- * `--plaque*`. No drop shadows: the box draws in software. What moves: the ribbons' pulses, a thinking elder's dots, a
+ * `--plaque*`. No drop shadows: the box draws in software. What moves: the ribbons' dots, a thinking elder's dots, a
  * live station's light and a fed thread's dot (in two steps), and a new event coming in once. `--flow` is the colour of
  * the maker whose tokens a card or ribbon carries.
  */
@@ -552,8 +552,8 @@
   pointer-events: none;
 }
 
-/* A ribbon: a maker's tokens on their way to a card. It grows out of its maker's card when it starts, eases to a new
-   width or place when its tokens change, and fades before it goes when they stop. */
+/* A ribbon: a maker's tokens on their way to a card, dots flowing on a faint line. It draws in when it starts, eases
+   to a new path when the cards move, and fades before it goes when its tokens stop. */
 .ribbon {
   animation: ribbon-in 0.7s ease-out;
   transition: opacity 0.9s ease;
@@ -563,34 +563,31 @@
   opacity: 0;
 }
 
-.casing,
-.body,
-.pulse {
+.track,
+.beads {
   fill: none;
-  stroke-linecap: butt;
-  transition:
-    stroke-width 0.8s ease,
-    d 0.8s ease;
+  transition: d 0.8s ease;
 }
 
-/* In the page's colour under each ribbon: where two cross, the upper one bridges the other. */
-.casing {
-  stroke: var(--bg);
-}
-
-/* The ribbon itself, quiet: its maker's colour softened into the page's, so the cards stay what the eye reads first. */
-.body {
-  stroke: color-mix(in srgb, var(--flow) 42%, var(--bg));
+/* The line: 1 px, its maker's colour softened into the page's, so the dots and the cards are what the eye reads. */
+.track {
+  stroke: color-mix(in srgb, var(--flow) 30%, var(--bg));
+  stroke-width: 1;
   stroke-dasharray: 1 1;
-  animation: ribbon-grow 0.9s ease-out;
+  animation: track-grow 0.9s ease-out;
 }
 
-/* Three light pulses on the ribbon, running towards its card at a pace that follows its tokens. */
-.pulse {
+/* A string of dots: a dash pattern of round dots `--gap` apart, all one size, moving on towards the card by one gap
+   each `animation-duration`. The second string is its maker's colour with a little of the page's ink. */
+.beads {
   stroke: var(--flow);
-  stroke-opacity: 0.85;
+  stroke-width: 4.5;
   stroke-linecap: round;
-  animation: ribbon-pulse var(--dur, 2s) linear infinite;
+  animation: beads-run 1s linear infinite;
+}
+
+.beads[data-shade] {
+  stroke: color-mix(in srgb, var(--flow), var(--ink) 35%);
 }
 
 @keyframes ribbon-in {
@@ -599,15 +596,19 @@
   }
 }
 
-@keyframes ribbon-grow {
+@keyframes track-grow {
   from {
     stroke-dashoffset: 1;
   }
 }
 
-@keyframes ribbon-pulse {
+@keyframes beads-run {
+  from {
+    stroke-dashoffset: 0;
+  }
+
   to {
-    stroke-dashoffset: -100;
+    stroke-dashoffset: calc(var(--gap, 40) * -1px);
   }
 }
 
@@ -646,21 +647,20 @@
 }
 
 /* Reduced motion (the box's kiosk asks for it: it draws in software). The flow is what this page shows, so it still
-   moves, but in steps about 20 times a second (`--steps`, set per ribbon), whatever the screen's refresh rate: run
-   smoothly there it cost twice as much, and more on a fast screen. A ribbon grows in and eases to a new width in
-   steps too; the elders' dots step a few times a second; the rest changes once and stays. */
+   moves, but in steps about 20 times a second (`--steps`, set per string of dots), whatever the screen's refresh
+   rate: run smoothly there it cost twice as much, and more on a fast screen. A ribbon draws in and moves to a new path
+   in steps too; the elders' dots step a few times a second; the rest changes once and stays. */
 @media (prefers-reduced-motion: reduce) {
-  .pulse {
+  .beads {
     animation-timing-function: steps(var(--steps, 10), end);
   }
 
-  .body {
+  .track {
     animation-timing-function: steps(18, end);
   }
 
-  .casing,
-  .body,
-  .pulse {
+  .track,
+  .beads {
     transition-timing-function: steps(16, end);
   }
 
@@ -669,13 +669,10 @@
   }
 }
 
-/* Settings' previews stand still. */
-[data-still] .pulse {
-  display: none;
-}
-
+/* Settings' previews stand still: each dot where it starts. */
 [data-still] .ribbon,
-[data-still] .body,
+[data-still] .track,
+[data-still] .beads,
 [data-still] .row .dot,
 [data-still] .news .newsText {
   animation: none;
