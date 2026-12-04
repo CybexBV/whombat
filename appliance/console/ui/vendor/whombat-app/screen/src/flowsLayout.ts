@@ -96,8 +96,6 @@ export const SWEEP_Y = LANES_Y + LANES_H - 12;
 const QUARTER = 0.5523;
 /** Ribbons side by side where they leave a card or reach one, this far apart. */
 export const STACK_GAP = 1.5;
-/** How often a dot moves on a screen that asks for reduced motion (the box's kiosk, drawing in software). */
-export const STEPS_A_SECOND = 20;
 /** How long an ended ribbon takes to fade before it goes. */
 export const LEAVE_MS = 900;
 
@@ -108,34 +106,17 @@ export function ribbonWidth(rate: number | undefined): number {
 }
 
 /**
- * How fast a ribbon's dots run, in the stage's pixels a second: faster as it is wider, so with the log of its tokens.
- * From the width, which moves in half pixels, so a small change of tokens doesn't change the pace.
+ * The dash that travels a ribbon: 12 of its length in 100, then a gap long enough that one dash leaves the card it
+ * reaches as the next leaves its maker's, all the way in `DASH_SECONDS` whatever the ribbon's length (the CSS
+ * animation's own time). Ribbons start their dashes at different moments (`phase`), so they don't move as one.
  */
-export function dotSpeed(width: number): number {
-  return Math.round(40 + 30 * (width - 1.5));
-}
+export const DASH_SECONDS = 1.8;
 
-/**
- * The dots on a ribbon: two strings of them on its line, the second a shade lighter and halfway between the first's
- * dots as the page starts. `gap` is how far apart each string's dots are, `seconds` how long the first takes to move
- * on by one gap, `shadeSeconds` the second's: a little faster, so it slips through the first, once in
- * `BEAD_DRIFT_SECONDS`, and the stream draws together and apart as it flows. Closer together and faster as more tokens
- * flow; every dot is one size.
- */
-export interface Beads {
-  gap: number;
-  seconds: number;
-  shadeSeconds: number;
-}
-
-/** How long the lighter string of dots takes to slip one gap further than the other. */
-export const BEAD_DRIFT_SECONDS = 12;
-
-export function beadsOf(width: number): Beads {
-  const gap = Math.round(2 * (30 - (12 * (width - 1.5)) / 3.5));
-  const speed = dotSpeed(width);
-  const time = (pace: number) => Math.round((gap / pace) * 1000) / 1000;
-  return { gap, seconds: time(speed), shadeSeconds: time(speed + gap / BEAD_DRIFT_SECONDS) };
+/** A share of a turn that looks random but is the same for a ribbon on every read, from its key. */
+export function dashPhase(key: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
+  return ((h >>> 0) % 1000) / 1000;
 }
 
 export const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -257,14 +238,17 @@ export function flowsOf(v: DeskFlowsView, seats: readonly { who: DeskFlowWho; po
 /** Where a ribbon arrives: a card's left edge at `y`, or the top of the council's card at `x`; `at` names the card. */
 export type Inlet = { at: string; side: 'left' | 'top'; x: number; y: number };
 
-/** A ribbon as drawn: its maker, its path, its width (its tokens), and the dots that flow along it. */
+/**
+ * A ribbon as drawn: its maker, its path, its width (its tokens: how much room it takes beside the others where they
+ * leave a card and where they join one), and where in its turn its travelling dash starts.
+ */
 export interface Ribbon {
   key: string;
   who: DeskFlowMakerId;
   at: string;
   d: string;
   width: number;
-  beads: Beads;
+  phase: number;
 }
 
 /**
@@ -345,7 +329,7 @@ export function ribbonsOf(
       at: p.end.at,
       d,
       width: p.width,
-      beads: beadsOf(p.width),
+      phase: dashPhase(p.key),
     };
   });
 }
