@@ -9,13 +9,12 @@
  *
  * Drawn once in a fixed stage of 1400 × 820 and scaled as one to the widget's box, centred, so every size from 6 × 4 to
  * 16 × 9 cells is the same page. A ribbon is a faint line on a Bézier path, side by side with the others where it
- * leaves its maker and where it joins its card, with dots flowing along it: two strings of them, all one size, the
- * second a shade lighter and a little faster, so it slips through the first and the stream draws together and apart
- * as it flows; closer together and faster as more tokens flow. Each string is one path's dash pattern of round dots,
- * moved by a CSS animation of its offset. A ribbon draws in, moves to a new place and fades out with CSS transitions.
- * Where the screen asks for reduced motion (the box's kiosk does: it draws in software) the dots move in steps, about
- * 20 a second. The elders' thought dots pulse while they think, a live station's light and a flowing thread's dot
- * blink in two steps. No script runs per frame.
+ * leaves its maker and where it joins its card, and a short dash in its maker's colour travels it from the maker's
+ * card to the card it reaches, all the way in 1.8 s, then the next (a CSS animation of the dash's offset); the
+ * ribbons' dashes set out at different moments. A ribbon draws in, moves to a new place and fades out with CSS
+ * transitions. Where the screen asks for reduced motion (the box's kiosk does: it draws in software) the dashes move
+ * in steps, about 20 a second. The elders' thought dots pulse while they think, a live station's light and a flowing
+ * thread's dot blink in two steps. No script runs per frame.
  */
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
 import { Council } from './FlowsCouncil';
@@ -32,6 +31,7 @@ import {
   CARD_PAD_T,
   CODE_W,
   CODE_X,
+  DASH_SECONDS,
   FLOWS_STAGE,
   type Flow,
   type FlowTo,
@@ -62,7 +62,6 @@ import {
   SHIP_X,
   SINK_H,
   SPARK_GAP,
-  STEPS_A_SECOND,
   seatOrder,
   seatX,
   tightCard,
@@ -242,9 +241,10 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
 }
 
 /**
- * The ribbons, each maker's in its colour: a faint line, and on it two strings of dots that run along it (a dash
- * pattern of round dots whose offset a CSS animation moves). A ribbon that starts draws its line out of its maker's
- * card; one that ends fades and then goes; a path that changes eases to the new one (CSS transitions on `d`).
+ * The ribbons, each maker's in its colour: a faint line, and on it a short dash that travels from the maker's card to
+ * the card it reaches and goes, as the next sets out (a CSS animation of the dash's offset). A ribbon that starts draws
+ * its line out of its maker's card; one that ends fades and then goes; a path that changes eases to the new one (CSS
+ * transitions on `d`).
  */
 function Ribbons({ ribbons }: { ribbons: readonly Ribbon[] }) {
   const shown = useLeaving(ribbons, LEAVE_MS);
@@ -257,14 +257,6 @@ function Ribbons({ ribbons }: { ribbons: readonly Ribbon[] }) {
           <g key={who} data-maker={who} style={{ '--flow': MAKER_COLOUR[who] } as CSSProperties}>
             {mine.map((r) => {
               const path = { d: `path("${r.d}")` } as CSSProperties;
-              const { gap, seconds, shadeSeconds } = r.beads;
-              const run = (s: number) =>
-                ({
-                  ...path,
-                  '--gap': gap,
-                  animationDuration: `${s}s`,
-                  '--steps': Math.max(2, Math.round(s * STEPS_A_SECOND)),
-                }) as CSSProperties;
               return (
                 <g
                   key={r.key}
@@ -274,15 +266,13 @@ function Ribbons({ ribbons }: { ribbons: readonly Ribbon[] }) {
                   data-leaving={r.leaving || undefined}
                 >
                   <path d={r.d} className={f.track} pathLength={1} style={path} />
-                  <path d={r.d} className={f.beads} strokeDasharray={`0 ${gap}`} style={run(seconds)} />
-                  {/* The lighter string starts halfway between the other's dots, where it stands when nothing moves. */}
+                  {/* Where its moment puts it, also where nothing moves; from there it runs on. */}
                   <path
                     d={r.d}
-                    className={f.beads}
-                    data-shade=""
-                    strokeDasharray={`0 ${gap}`}
-                    strokeDashoffset={-gap / 2}
-                    style={{ ...run(shadeSeconds), animationDelay: `${-shadeSeconds / 2}s` }}
+                    className={f.dash}
+                    pathLength={100}
+                    strokeDashoffset={Math.round(12 - 112 * r.phase)}
+                    style={{ ...path, animationDelay: `${-Math.round(r.phase * DASH_SECONDS * 100) / 100}s` }}
                   />
                 </g>
               );

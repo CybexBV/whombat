@@ -293,8 +293,8 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   with their processor and memory now and over the hour, and compares each read with the one before for the newest
   event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCouncil`, `FlowsShip` and
   `FlowsMachines`) draws a lane per maker with its threads, the builds on one track, the council card and the machines
-  under the lanes, and each running flow as dots flowing on a faint line from the maker's card to the card it feeds,
-  closer together and faster as more tokens flow, moved by CSS alone.
+  under the lanes, and each running flow as a faint line from the maker's card to the card it feeds with a short dash
+  travelling it, moved by CSS alone.
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
 checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.

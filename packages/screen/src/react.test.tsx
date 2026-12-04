@@ -560,18 +560,16 @@ describe('the Software page', () => {
     expect(ribbons(html, 'gemini').sort()).toEqual(['seat:2', row('th_house6')].sort());
     // The thread waiting for its person keeps its card, without a ribbon.
     expect(html).toContain('data-thread="th_installer"');
-    // Each ribbon a faint line with two strings of dots on it.
-    const streams = [...html.matchAll(/data-from="[^"]+" data-to="[^"]+">(.*?)<\/g>/g)];
-    expect(streams).toHaveLength(8);
-    for (const [, paths = ''] of streams) expect(paths.match(/stroke-dasharray="0 [0-9]+"/g)).toHaveLength(2);
-  });
-
-  it('steps each string of dots about 20 times a second where the screen asks for reduced motion', () => {
-    const html = page(FIXTURE_FLOWS_VIEW);
-    const strings = [...html.matchAll(/animation-duration:([0-9.]+)s;--steps:([0-9]+)/g)];
-    expect(strings).toHaveLength(16);
-    for (const [, seconds, steps] of strings)
-      expect(Number(steps)).toBe(Math.max(2, Math.round(Number(seconds) * 20)));
+    // Each ribbon a faint line with one dash travelling it, set out at its own moment.
+    const ribbonsDrawn = [...html.matchAll(/data-from="[^"]+" data-to="[^"]+">(.*?)<\/g>/g)];
+    expect(ribbonsDrawn).toHaveLength(8);
+    const delays = new Set<string>();
+    for (const [, paths = ''] of ribbonsDrawn) {
+      expect(paths.match(/<path /g)).toHaveLength(2);
+      expect(paths).toContain('pathLength="100"');
+      delays.add(paths.match(/animation-delay:(-?[0-9.]+)s/)?.[1] ?? '');
+    }
+    expect(delays.size).toBeGreaterThan(4);
   });
 
   it('gives work that doesn’t move no ribbon, and draws none at all when nothing flows', () => {
