@@ -471,6 +471,7 @@ export function HouseScreen() {
             </Text>
             <Button
               label={editing ? t('house.forYouDone') : t('house.forYouChange')}
+              accessibilityLabel={`${editing ? t('house.forYouDone') : t('house.forYouChange')}: ${t('house.forYou')}`}
               variant="secondary"
               onPress={() => setEditing((v) => !v)}
             />
@@ -826,6 +827,7 @@ export function HouseScreen() {
                         {!editing && primaryAction ? (
                           <Button
                             label={formatHouseDoorAction(primaryAction.kind, locale)}
+                            accessibilityLabel={`${formatHouseDoorAction(primaryAction.kind, locale)}: ${tile.name}`}
                             variant="secondary"
                             disabled={buttons.disabled || taps.busy(doorKey)}
                             busy={taps.entries[doorKey]?.pending === true}
@@ -1143,6 +1145,7 @@ export function HouseScreen() {
                           <Button
                             key={action.kind}
                             label={formatHouseDoorAction(action.kind, locale)}
+                            accessibilityLabel={`${formatHouseDoorAction(action.kind, locale)}: ${door.name}`}
                             variant="secondary"
                             disabled={buttons.disabled || taps.busy(doorKey)}
                             busy={taps.entries[doorKey]?.pending === true}

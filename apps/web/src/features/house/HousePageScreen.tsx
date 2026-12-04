@@ -392,7 +392,12 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                   })
                 : t('house.forYouOwnRow')}
             </span>
-            <button type="button" className={styles.shLink} onClick={() => setEditing((v) => !v)}>
+            <button
+              type="button"
+              className={styles.shLink}
+              aria-label={`${editing ? t('house.forYouDone') : t('house.forYouChange')}: ${t('house.forYou')}`}
+              onClick={() => setEditing((v) => !v)}
+            >
               {editing ? t('house.forYouDone') : t('house.forYouChange')}
             </button>
           </div>
@@ -567,6 +572,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={cx(styles.btn, styles.btnSm, styles.tileRun)}
                             disabled={buttons.disabled || doorBusy}
+                            aria-label={`${formatHouseDoorAction(primaryAction.kind, locale)}: ${tile.name}`}
                             onClick={() =>
                               onDoorPress(
                                 tile.deviceId,
@@ -655,6 +661,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={cx(styles.btn, styles.btnSm, styles.tileRun)}
                             disabled={taps.busy(tile.capabilityId)}
+                            aria-label={`${formatHouseDoorAction(quick.command, locale)}: ${tile.name}`}
                             onClick={() =>
                               void taps.runOnce(tile.capabilityId, quick.command, () =>
                                 act.mutateAsync({
@@ -800,6 +807,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                             type="button"
                             className={cx(styles.btn, styles.btnSm)}
                             disabled={buttons.disabled || doorBusy}
+                            aria-label={`${formatHouseDoorAction(action.kind, locale)}: ${door.name}`}
                             onClick={() =>
                               onDoorPress(
                                 door.deviceId,

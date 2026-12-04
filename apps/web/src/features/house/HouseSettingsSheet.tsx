@@ -603,6 +603,7 @@ export function HouseSettingsSheet({
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm)}
+                      aria-label={`${t('house.forYouChange')}: ${t('house.settings.roomsAndDevices')}`}
                       onClick={() => setSub('rooms')}
                     >
                       {t('house.forYouChange')}
@@ -734,6 +735,7 @@ export function HouseSettingsSheet({
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm)}
+                      aria-label={`${t('house.forYouChange')}: ${t('house.settings.insideTemp')}`}
                       onClick={() => setSub('insideTemp')}
                     >
                       {t('house.forYouChange')}
@@ -749,6 +751,7 @@ export function HouseSettingsSheet({
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm)}
+                      aria-label={`${t('house.forYouChange')}: ${t('house.settings.tempLimits')}`}
                       onClick={() => setSub('limits')}
                     >
                       {t('house.forYouChange')}

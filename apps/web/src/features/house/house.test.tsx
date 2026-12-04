@@ -76,7 +76,7 @@ describe('Whombat House on the web', () => {
     await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Keuken' })).toBeNull());
 
     // Doors: Open asks for confirmation before running
-    const openButtons = screen.getAllByRole('button', { name: 'Open' });
+    const openButtons = screen.getAllByRole('button', { name: /^Open: / });
     expect(openButtons.length).toBeGreaterThan(0);
     await user.click(openButtons[0] as HTMLElement);
     const confirm = await screen.findByRole('alertdialog');
@@ -88,7 +88,7 @@ describe('Whombat House on the web', () => {
     expect(document.activeElement).toBe(openButtons[0]);
 
     // Confirm opening the door
-    await user.click(screen.getAllByRole('button', { name: 'Open' })[0] as HTMLElement);
+    await user.click(screen.getAllByRole('button', { name: /^Open: / })[0] as HTMLElement);
     const confirm2 = await screen.findByRole('alertdialog');
     const confirmBtn = within(confirm2)
       .getAllByRole('button')
@@ -98,9 +98,9 @@ describe('Whombat House on the web', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
 
     // For you: Change mode shows Add and unpin buttons
-    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Change: For you' }));
     expect(screen.getByRole('button', { name: 'Add' })).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Done' }));
+    await user.click(screen.getByRole('button', { name: 'Done: For you' }));
 
     // Technical: the tile carries the house's own name for its heating group, and the row's line comes from the
     // house's own devices.
@@ -288,7 +288,7 @@ describe('Whombat House on the web', () => {
     expect(screen.getByText(/Solar 0\.4 kW/)).toBeTruthy();
     expect(screen.getByText(/zonnepanelen and thuisbatterij live from Victron/)).toBeTruthy();
     // The doors keep their buttons, switched off, while Home Assistant doesn't answer.
-    const openButtons = screen.getAllByRole('button', { name: 'Open' });
+    const openButtons = screen.getAllByRole('button', { name: /^Open: / });
     expect(openButtons.length).toBeGreaterThan(0);
     for (const button of openButtons) expect((button as HTMLButtonElement).disabled).toBe(true);
   });
@@ -340,7 +340,7 @@ describe('Whombat House on the web', () => {
     });
     renderApp('/house', mockedServices(bigHouse));
     await screen.findByRole('heading', { name: 'House', level: 1 });
-    await user.click(screen.getByRole('button', { name: 'Change' }));
+    await user.click(screen.getByRole('button', { name: 'Change: For you' }));
     await user.click(screen.getByRole('button', { name: 'Add' }));
     const pick = await screen.findByRole('dialog', { name: 'Add to For you' });
     await within(pick).findByText('Lamp 30');
@@ -645,7 +645,7 @@ describe('Whombat House on the web', () => {
     // No light switch for either: the thermostat has no quick action, the blind offers Close.
     expect(screen.queryByRole('button', { name: 'Raam', pressed: false })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Floor heating', pressed: false })).toBeNull();
-    const close = await screen.findByRole('button', { name: 'Close' });
+    const close = await screen.findByRole('button', { name: 'Close: Raam' });
     await user.click(close);
     await user.click(close);
     await waitFor(() => expect(acts).toHaveLength(1));
