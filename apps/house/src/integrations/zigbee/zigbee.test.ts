@@ -3439,7 +3439,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
     }
   });
 
-  it('never forms over another network at a network coordinator’s address, follows it by its mDNS name, and replaces a stick’s network only at the first start the person agreed to', async () => {
+  it('never forms over another network at a network coordinator’s address, follows it through mDNS only to its own stick, and replaces a stick’s network only at the first start the person agreed to', async () => {
     const settle = async () => {
       for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
     };
@@ -3462,12 +3462,16 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       existingNetwork: 'present',
       network: other,
     };
+    /** What the stick at an address holds, when it differs from `stick`; `silent` when nothing answers there. */
+    const sticksAt = new Map<string, Pick<ZigbeeProbeResult, 'existingNetwork' | 'network'> | 'silent'>();
     const probed: string[] = [];
     const controllers: FakeController[] = [];
     const deps = {
       probeTcp: async (host: string, port: number): Promise<ZigbeeProbeResult> => {
         probed.push(`${host}:${port}`);
-        return { reachable: true, ...stick };
+        const there = sticksAt.get(host) ?? stick;
+        if (there === 'silent') throw new ZigbeeProbeError('not_reached', `Could not reach ${host}:${port}.`);
+        return { reachable: true, ...there };
       },
       createController: (options: ZigbeeControllerOptions) => {
         const ctrl = new FakeController(options, [
@@ -3555,30 +3559,37 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       await replacing.stop();
     }
 
-    // 3. Set up from mDNS: the coordinator is found again by its key, then by its host name, and its new address is
-    // the one checked, connected to and stored.
-    controllers.length = 0;
-    probed.length = 0;
+    // 3. Set up from mDNS: what mDNS says is only a candidate. An address is used once its stick says it holds this
+    // network, and stored only then.
     stick = { existingNetwork: 'present', network: ours };
-    const announced = (host: string, address: string, txt: Record<string, string>) => ({
-      network: {
-        mdns: { '_slzb-06._tcp': [{ name: 'SLZB-06 Hall', host, addresses: [address], port: 6638, txt }] },
-      },
+    const service = (host: string, address: string, txt: Record<string, string> = {}) => ({
+      name: 'SLZB-06 Hall',
+      host,
+      addresses: [address],
+      port: 6638,
+      txt,
     });
+    const announcing = (...services: ReturnType<typeof service>[]) =>
+      makeTestContext({ network: { mdns: { '_slzb-06._tcp': services } } });
+    const startOnce = async (startCtx: FakeContext, startConfig: ZigbeeConfig) => {
+      const seen = watch();
+      probed.length = 0;
+      controllers.length = 0;
+      const started = await startZigbeeInstance(startCtx, startConfig, seen.events, deps);
+      await started.stop();
+      return { ...seen, path: controllers[0]?.options.transport.path ?? null };
+    };
+    const ownId = { mac: 'AA:BB:CC:00:11:22' };
     const viaMdns: ZigbeeConfig = {
       ...atAddress,
       transport: { kind: 'tcp', host: '192.0.2.40', port: 6638, mdnsKey: 'net:aa:bb:cc:00:11:22' },
     };
-    const moved = watch();
-    const movedAddress = await startZigbeeInstance(
-      makeTestContext(announced('slzb-06-hall.local.', '192.0.2.57', { mac: 'aa:bb:cc:00:11:22' })),
-      viaMdns,
-      moved.events,
-      deps,
-    );
-    await movedAddress.stop();
-    expect(probed).toEqual(['192.0.2.57:6638']);
-    expect(controllers[0]?.options.transport.path).toBe('tcp://192.0.2.57:6638');
+
+    // a. The stick moved: the stored address doesn't answer, and where its own mDNS id answers, it holds this network.
+    sticksAt.set('192.0.2.40', 'silent');
+    const moved = await startOnce(announcing(service('slzb-06-hall.local.', '192.0.2.57', ownId)), viaMdns);
+    expect(probed).toEqual(['192.0.2.40:6638', '192.0.2.57:6638']);
+    expect(moved.path).toBe('tcp://192.0.2.57:6638');
     const stored = must(moved.configs.at(-1), 'stored config').transport;
     if (stored.kind !== 'tcp') throw new Error('expected a network coordinator');
     expect(stored).toMatchObject({
@@ -3586,26 +3597,85 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       mdnsHost: 'slzb-06-hall.local',
       mdnsService: '_slzb-06._tcp',
     });
+    const afterMove: ZigbeeConfig = { ...viaMdns, transport: stored };
 
-    const renamed = watch();
-    const byName = await startZigbeeInstance(
-      makeTestContext(announced('SLZB-06-Hall.local', '192.0.2.58', {})),
-      { ...viaMdns, transport: stored },
-      renamed.events,
-      deps,
+    // b. Another coordinator took the host name and holds another network, while the stored address still holds this
+    // one: it starts at the stored address and keeps it.
+    sticksAt.clear();
+    sticksAt.set('192.0.2.41', { existingNetwork: 'present', network: other });
+    const nameTaken = await startOnce(
+      announcing(service('slzb-06-hall.local', '192.0.2.41'), service('slzb-06-hall-2.local', '192.0.2.57')),
+      afterMove,
     );
-    await byName.stop();
-    expect(probed.at(-1)).toBe('192.0.2.58:6638');
-    expect(renamed.configs.at(-1)?.transport).toMatchObject({ host: '192.0.2.58' });
+    expect(nameTaken.path).toBe('tcp://192.0.2.57:6638');
+    expect(nameTaken.configs).toEqual([]);
+    // …and when the stored address doesn't answer, it doesn't start at all, and nothing is stored.
+    sticksAt.set('192.0.2.57', 'silent');
+    const nothingSafe = await startOnce(announcing(service('slzb-06-hall.local', '192.0.2.41')), afterMove);
+    expect(nothingSafe.path).toBeNull();
+    expect(nothingSafe.configs).toEqual([]);
+    expect(nothingSafe.healths).toEqual([[false, 'unreachable']]);
 
-    // Nothing answers mDNS: the stored address is used.
-    const silent = await startZigbeeInstance(
-      makeTestContext(),
-      { ...viaMdns, transport: { ...stored, host: '192.0.2.58' } },
-      watch().events,
-      deps,
+    // c. The id in its own mDNS data counts before the host name.
+    const byOwnId = await startOnce(
+      announcing(
+        service('slzb-06-hall.local', '192.0.2.41'),
+        service('slzb-06-new.local', '192.0.2.58', ownId),
+      ),
+      afterMove,
     );
-    await silent.stop();
-    expect(probed.at(-1)).toBe('192.0.2.58:6638');
+    expect(byOwnId.path).toBe('tcp://192.0.2.58:6638');
+    expect(byOwnId.configs.at(-1)?.transport).toMatchObject({
+      host: '192.0.2.58',
+      mdnsHost: 'slzb-06-new.local',
+    });
+
+    // d. An empty stick, or the person's consent to replace a network, counts only at the stored address.
+    sticksAt.clear();
+    sticksAt.set('192.0.2.40', 'silent');
+    sticksAt.set('192.0.2.57', { existingNetwork: 'none' });
+    const emptyElsewhere = await startOnce(
+      announcing(service('slzb-06-hall.local', '192.0.2.57', ownId)),
+      viaMdns,
+    );
+    expect(emptyElsewhere.path).toBeNull();
+    sticksAt.set('192.0.2.57', { existingNetwork: 'present', network: other });
+    const consentElsewhere = await startOnce(announcing(service('slzb-06-hall.local', '192.0.2.57', ownId)), {
+      ...viaMdns,
+      replaceStickNetwork: true,
+    });
+    expect(consentElsewhere.path).toBeNull();
+    expect(consentElsewhere.configs).toEqual([]);
+    sticksAt.set('192.0.2.40', { existingNetwork: 'present', network: other });
+    const consentHere = await startOnce(announcing(service('slzb-06-hall.local', '192.0.2.57', ownId)), {
+      ...viaMdns,
+      replaceStickNetwork: true,
+    });
+    expect(consentHere.path).toBe('tcp://192.0.2.40:6638');
+    expect(consentHere.configs.at(-1)?.transport).toMatchObject({ host: '192.0.2.40' });
+    expect(consentHere.configs.at(-1)?.replaceStickNetwork).toBeUndefined();
+
+    // e. Nothing answers mDNS: the stored address is used.
+    sticksAt.clear();
+    const silent = await startOnce(makeTestContext(), afterMove);
+    expect(silent.path).toBe('tcp://192.0.2.57:6638');
+
+    // 4. A coordinator that doesn't answer at the first start: the instance runs, says so, and starts once it answers.
+    sticksAt.set('192.0.2.40', 'silent');
+    controllers.length = 0;
+    const quietCtx = makeTestContext();
+    const quiet = watch();
+    const waiting = await startZigbeeInstance(quietCtx, atAddress, quiet.events, deps);
+    try {
+      expect(controllers).toHaveLength(0);
+      expect(quiet.healths).toEqual([[false, 'unreachable']]);
+      sticksAt.delete('192.0.2.40');
+      quietCtx.advance(2000);
+      await settle();
+      expect(controllers).toHaveLength(1);
+      expect(quiet.healths.at(-1)).toEqual([true, undefined]);
+    } finally {
+      await waiting.stop();
+    }
   });
 });

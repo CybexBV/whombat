@@ -313,11 +313,22 @@ export function usbFoundKey(device: SerialDeviceInfo): string {
 
 /** Stable discovery key for an mDNS network coordinator. */
 export function mdnsFoundKey(service: MdnsService): string {
+  return (
+    mdnsOwnIdKey(service) ??
+    `net:${(service.name || `${service.host}:${service.port}`).toLowerCase()}`.slice(0, 200)
+  );
+}
+
+/**
+ * The discovery key made from the coordinator's own id in its mDNS data (`mac`, `serial` or `id`), or null when it
+ * announces none: unlike its name or host name, that id goes with the device itself.
+ */
+export function mdnsOwnIdKey(service: MdnsService): string | null {
   const txt = Object.fromEntries(
     Object.entries(service.txt ?? {}).map(([k, v]) => [k.toLowerCase(), v.trim()]),
   );
-  const stableId = txt.mac || txt.serial || txt.id || service.name || `${service.host}:${service.port}`;
-  return `net:${stableId.toLowerCase()}`.slice(0, 200);
+  const ownId = txt.mac || txt.serial || txt.id;
+  return ownId ? `net:${ownId.toLowerCase()}`.slice(0, 200) : null;
 }
 
 /** Picks an IPv4 address from mDNS addresses when available, falling back to first address or hostname. */
