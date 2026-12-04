@@ -56,6 +56,8 @@ export const HouseNativeDeviceIdentifiers = z.object({
   zwaveNode: z.string().min(1).max(120).nullable().optional(),
   /** Additional integration-specific unique ids matching Home Assistant's device registry identifiers. */
   uniqueIds: z.array(z.string().min(1).max(200)).max(32).optional(),
+  /** KNX group addresses (`1/2/3`) the device uses: what Home Assistant's YAML entity ids are built from. */
+  groupAddresses: z.array(z.string().min(5).max(16)).max(64).optional(),
   /** Optional transport/protocol variant when an integration supports both shared and takeover modes (e.g. `modbus` vs `nibegw` for Nibe). */
   protocol: z.string().min(1).max(40).nullable().optional(),
 });

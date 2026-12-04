@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import { dptMainType, isSupportedDpt, normalizeDpt } from './dpt.js';
 import type { EtsFunction, EtsGroupAddress, EtsProject } from './ets.js';
+import { knxGroupAddressesOf, knxHaUniqueIds } from './ha-ids.js';
 
 export {
   type AppliedTelegram,
@@ -1075,6 +1076,8 @@ export function toNativeDevices(devices: readonly KnxDeviceConfig[]): NativeDevi
     manufacturer: 'KNX',
     model: null,
     suggestedRoom: dev.suggestedRoom,
+    // The group addresses are what identifies a KNX device to Home Assistant's YAML entities, which mostly have none.
+    identifiers: { groupAddresses: knxGroupAddressesOf(dev).slice(0, 64) },
     capabilities: dev.capabilities.map(toNativeCapability),
   }));
 }
@@ -1108,12 +1111,14 @@ function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
     meta.hvacModes = [...cap.hvacModes];
   }
 
+  const haUniqueIds = knxHaUniqueIds(cap);
   return {
     key: cap.key,
     kind: cap.kind,
     name: cap.name,
     readOnly: cap.readOnly,
     meta,
+    ...(haUniqueIds.length > 0 ? { haUniqueIds } : {}),
   };
 }
 
