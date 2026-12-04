@@ -435,6 +435,34 @@ describe('exif-strip', () => {
     expect(Buffer.from(jpeg.decode(out).data)).toEqual(Buffer.from(jpeg.decode(original).data));
   });
 
+  it('drops a JPEG’s JFXX thumbnail with the EXIF inside it, keeping its JFIF header and image', async () => {
+    // A JFXX extension (APP0, code 0x10) holding a whole JPEG thumbnail that has GPS in its own EXIF.
+    const thumbnail = makeJpeg(2, 2, 'THUMB-GPS-52.0907N-5.1214E');
+    const jfxx = Buffer.concat([Buffer.from('JFXX\0', 'latin1'), Buffer.from([0x10]), thumbnail]);
+    const base = makeJpeg(8, 6);
+    // jpeg-js writes the JFIF header first; the JFXX segment follows it, where the standard puts it.
+    expect(base.readUInt16BE(2)).toBe(0xffe0);
+    expect(base.toString('latin1', 6, 11)).toBe('JFIF\0');
+    const jfifEnd = 4 + base.readUInt16BE(4);
+    const original = Buffer.concat([
+      base.subarray(0, jfifEnd),
+      u16(0xffe0),
+      u16(jfxx.length + 2),
+      jfxx,
+      base.subarray(jfifEnd),
+    ]);
+    expect(original.includes(Buffer.from('THUMB-GPS'))).toBe(true);
+    const result: ExifStripResult = { stripped: false };
+    const out = await collect(streamForPackage('image/jpeg', async () => tinyChunks(original, 6), result));
+
+    expect(result.stripped).toBe(true);
+    expect(out.includes(Buffer.from('THUMB-GPS'))).toBe(false);
+    expect(out.includes(Buffer.from('JFXX'))).toBe(false);
+    // What is left is the photo as it was without the thumbnail: its JFIF header, and an image that opens the same.
+    expect(out).toEqual(base);
+    expect(Buffer.from(jpeg.decode(out).data)).toEqual(Buffer.from(jpeg.decode(original).data));
+  });
+
   it('copies a JPEG’s scan data in bulk rather than byte by byte', async () => {
     const w = 400;
     const h = 300;
