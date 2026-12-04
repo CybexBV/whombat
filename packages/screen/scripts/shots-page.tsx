@@ -504,6 +504,12 @@ export const SHOTS: Record<string, () => ReactNode> = {
   'f-software': () => software(FIXTURE_FLOWS_VIEW),
   'f-software-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
   'f-software-quiet': () => software(FIXTURE_FLOWS_VIEW_QUIET),
+  /** Gemini and ChatGPT send no tokens while their thread and seats are at work: no stream runs to them. */
+  'f-software-idle': () =>
+    software({
+      ...FIXTURE_FLOWS_VIEW,
+      makers: FIXTURE_FLOWS_VIEW.makers.map((m) => (m.id === 'claude' ? m : { ...m, rate: 0, to: [] })),
+    }),
   'f-software-locked': () => software(FIXTURE_FLOWS_VIEW_LOCKED),
   'f-software-down': () => software(FIXTURE_FLOWS_VIEW_DOWN),
   'f-software-empty': () => software(FIXTURE_FLOWS_VIEW_EMPTY),

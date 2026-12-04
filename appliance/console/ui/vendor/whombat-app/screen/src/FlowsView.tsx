@@ -265,7 +265,12 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
   const seats: BenchSeat[] = v.council ? seatOrder(v.council.seats) : restingBench(v.makers);
 
   // The live links: a thread its maker answers now, an elder that thinks. Each gets an even share of what its maker's
-  // output to the coding agents is.
+  // output to the coding agents is, and none while that rounds to no tokens a second: a stream would claim a flow
+  // that isn't there. Where nothing measures it (no Fusebox), the calm line stays.
+  const flowing = (who: DeskFlowMakerId) => {
+    const code = codeRate(makers.get(who));
+    return code === undefined || code >= 0.5;
+  };
   const targets: {
     key: string;
     who: DeskFlowMakerId;
@@ -274,10 +279,12 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
   }[] = [];
   const fedBy = new Map<string, DeskFlowMakerId>();
   const liveThreads = v.threads.flatMap((t) =>
-    t.who === 'other' || t.state === 'waiting' || !makers.has(t.who) ? [] : [{ t, who: t.who }],
+    t.who === 'other' || t.state === 'waiting' || !makers.has(t.who) || !flowing(t.who)
+      ? []
+      : [{ t, who: t.who }],
   );
   const liveSeats = seats.flatMap((seat, i) =>
-    seat.who === 'other' || seat.pose !== 'thinking' || !makers.has(seat.who)
+    seat.who === 'other' || seat.pose !== 'thinking' || !makers.has(seat.who) || !flowing(seat.who)
       ? []
       : [{ seat, i, who: seat.who }],
   );
