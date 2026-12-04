@@ -676,7 +676,8 @@ function summarizeRoom(
   };
 }
 
-function buildDoorSummary(
+/** A door, gate, lock or alarm control as House's Doors and gates list shows it; null for anything else. */
+export function buildDoorSummary(
   device: ProjectedHouseDevice,
   cap: ProjectedHouseCapability,
   roomName: string | null,

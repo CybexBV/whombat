@@ -236,6 +236,8 @@ import { HostMetricsInput, HostMetricsOutput } from './host.js';
 import {
   HouseRoomScreensAddInput,
   HouseRoomScreensAddOutput,
+  HouseRoomScreensCalendarsInput,
+  HouseRoomScreensCalendarsOutput,
   HouseRoomScreensListInput,
   HouseRoomScreensListOutput,
   HouseRoomScreensRemoveInput,
@@ -246,6 +248,8 @@ import {
   isRoomScreenOp,
   ScreenHouseActInput,
   ScreenHouseActOutput,
+  ScreenHouseDoorInput,
+  ScreenHouseDoorOutput,
   ScreenHouseImageInput,
   ScreenHouseImageOutput,
   ScreenHouseStateInput,
@@ -768,8 +772,18 @@ const SESSION_SPECS = [
   ),
   session('house.roomScreens.update', HouseRoomScreensUpdateInput, HouseRoomScreensUpdateOutput, 'app'),
   session('house.roomScreens.remove', HouseRoomScreensRemoveInput, OkOutput, 'app'),
+  // The owner's calendars to put one on a room screen (`HOUSE_WALL_SCREENS_MINOR`): read with the owner's own token.
+  session(
+    'house.roomScreens.calendars',
+    HouseRoomScreensCalendarsInput,
+    HouseRoomScreensCalendarsOutput,
+    'app',
+    false,
+  ),
   session('screen.house.state', ScreenHouseStateInput, ScreenHouseStateOutput, 'screen', false),
   session('screen.house.act', ScreenHouseActInput, ScreenHouseActOutput, 'screen'),
+  // A door the owner put on a room screen (`HOUSE_WALL_SCREENS_MINOR`), checked as `house.door`.
+  session('screen.house.door', ScreenHouseDoorInput, ScreenHouseDoorOutput, 'screen'),
   session('screen.house.image', ScreenHouseImageInput, ScreenHouseImageOutput, 'screen', false),
   // Your passkey (4.20, session minor 25; Whombat one-passkey.md): one passkey under the own-address zone for every
   // Whombat of yours. `begin` is ephemeral; `record` asks control for the passkey's list and changes nothing here.

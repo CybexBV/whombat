@@ -1098,6 +1098,10 @@ const TABLE = {
   'screen.house.state': READ,
   'screen.house.act': RECEIPT,
   'screen.house.image': READ,
+  // A door from a room screen (`HOUSE_WALL_SCREENS_MINOR`) is never sent again by itself, as `house.door`; the
+  // owner's calendars are a read.
+  'screen.house.door': DESTRUCTIVE_NEVER,
+  'house.roomScreens.calendars': READ,
 
   // Whombat House native integrations (session minor `HOUSE_NATIVE_MINOR`): discovery and instance lists are reads;
   // setup turns act on live setup state (and setupContinue may carry secrets); removing an instance is destructive

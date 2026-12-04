@@ -10,11 +10,16 @@ import {
 import {
   isRoomScreenActableCapability,
   isRoomScreenActionAllowed,
+  isRoomScreenDoorDevice,
   isRoomScreenVisibleCapability,
   isSafeRoomScreenScene,
+  isSafeWholeHouseScene,
+  projectRoomScreenDoors,
   projectRoomScreenLiveSection,
+  projectRoomScreenPickedScenes,
   projectRoomScreenRoom,
   projectRoomScreenState,
+  roomScreenDoorActionAllowed,
 } from './room-screen.js';
 
 const NOW = '2026-12-03T18:00:00.000Z';
@@ -525,5 +530,162 @@ describe('room screen safety and projection', () => {
     expect(live.rooms.map((r) => r.id)).toEqual(['hrm_kitchen']);
     expect(live.watchedRoom?.devices.map((d) => d.id)).toEqual(['hdv_klight', 'hdv_kblind']);
     expect(live.sourcesNotAnswering.map((s) => s.sourceId)).toEqual(['hsr_ha1']);
+  });
+});
+
+describe('wall screen picks', () => {
+  const allLightsOff: HouseScene = {
+    id: 'hsc_all_off',
+    name: 'All lights off',
+    roomId: null,
+    seenWith: 'use',
+    actedWith: 'use',
+    actions: [
+      { deviceId: 'hdv_klight', capabilityId: 'hcp_klight', action: { kind: 'turn_off' } },
+      { deviceId: 'hdv_hlight', capabilityId: 'hcp_hlight', action: { kind: 'turn_off' } },
+    ],
+  };
+  const kitchenEvening: HouseScene = {
+    id: 'hsc_evening',
+    name: 'Kitchen evening',
+    roomId: 'hrm_kitchen',
+    seenWith: 'use',
+    actedWith: 'use',
+    actions: [{ deviceId: 'hdv_klight', capabilityId: 'hcp_klight', action: { kind: 'turn_off' } }],
+  };
+  const withSwitch: HouseScene = {
+    ...allLightsOff,
+    id: 'hsc_coffee',
+    name: 'Coffee',
+    actions: [{ deviceId: 'hdv_kswitch', capabilityId: 'hcp_kswitch', action: { kind: 'turn_on' } }],
+  };
+  const withGarage: HouseScene = {
+    ...allLightsOff,
+    id: 'hsc_garage',
+    name: 'Leave',
+    actions: [
+      { deviceId: 'hdv_gdoor', capabilityId: 'hcp_gdoor', action: { kind: 'set_cover', command: 'open' } },
+    ],
+  };
+
+  it('shows picked doors and gates from any room with door commands only, never one that needs a code', () => {
+    const snapshot = buildSnapshot();
+    const codeLock = makeDevice({
+      id: 'hdv_codelock',
+      name: 'Shed lock',
+      roomId: 'hrm_hall',
+      deviceClass: 'door',
+      capabilities: [
+        makeCap({
+          id: 'hcp_codelock',
+          deviceId: 'hdv_codelock',
+          kind: 'lock',
+          name: 'Shed lock',
+          seenWith: 'doors',
+          actedWith: 'doors',
+          meta: {
+            deviceClass: null,
+            unit: null,
+            min: null,
+            max: null,
+            step: null,
+            doorKind: 'lock',
+            needsCode: true,
+          },
+          state: { available: true, stale: false, lastChanged: NOW, lockState: 'locked' },
+        }),
+      ],
+    });
+    const world = { ...snapshot, devices: [...snapshot.devices, codeLock] };
+    const doors = projectRoomScreenDoors(world, ['hdv_gdoor', 'hdv_klock', 'hdv_codelock', 'hdv_klight']);
+    expect(doors.map((d) => d.deviceId)).toEqual(['hdv_gdoor', 'hdv_klock', 'hdv_codelock']);
+    expect(doors[1]?.actions.map((a) => a.kind)).toContain('unlock');
+    expect(
+      doors.flatMap((d) => d.actions.map((a) => a.kind)).every((k) => k !== 'arm' && k !== 'disarm'),
+    ).toBe(true);
+    expect(doors[2]?.actions).toEqual([]);
+    expect(doors[2]?.canAct).toBe(false);
+    expect(isRoomScreenDoorDevice(world, 'hdv_klock')).toBe(true);
+    expect(isRoomScreenDoorDevice(world, 'hdv_klight')).toBe(false);
+  });
+
+  it('never offers a door in Technical, an unplaced one or one the owner keeps to themselves', () => {
+    const snapshot = buildSnapshot();
+    const moved = snapshot.devices.map((d) =>
+      d.id === 'hdv_klock'
+        ? { ...d, placement: 'technical' as const }
+        : d.id === 'hdv_gdoor'
+          ? { ...d, placement: 'unplaced' as const, roomId: null }
+          : d,
+    );
+    const world = { ...snapshot, devices: moved };
+    expect(projectRoomScreenDoors(world, ['hdv_klock', 'hdv_gdoor', 'hdv_ocover'])).toEqual([]);
+  });
+
+  it('lets a screen send only door commands to a door it was given', () => {
+    const picked = ['hdv_gdoor'];
+    expect(
+      roomScreenDoorActionAllowed(picked, 'hdv_gdoor', 'cover', { kind: 'door', command: 'open' }, false),
+    ).toBe(true);
+    expect(
+      roomScreenDoorActionAllowed(picked, 'hdv_klock', 'lock', { kind: 'door', command: 'unlock' }, false),
+    ).toBe(false);
+    expect(
+      roomScreenDoorActionAllowed(picked, 'hdv_gdoor', 'cover', { kind: 'door', command: 'open' }, true),
+    ).toBe(false);
+    expect(
+      roomScreenDoorActionAllowed(picked, 'hdv_gdoor', 'alarm', { kind: 'door', command: 'open' }, false),
+    ).toBe(false);
+    expect(roomScreenDoorActionAllowed(picked, 'hdv_gdoor', 'cover', { kind: 'turn_on' }, false)).toBe(false);
+  });
+
+  it('allows whole-house scenes of lights and everyday blinds in any room, never a switch or a door', () => {
+    const snapshot = buildSnapshot();
+    expect(isSafeWholeHouseScene(allLightsOff, snapshot)).toBe(true);
+    expect(isSafeWholeHouseScene(withSwitch, snapshot)).toBe(false);
+    expect(isSafeWholeHouseScene(withGarage, snapshot)).toBe(false);
+    expect(isSafeWholeHouseScene({ ...allLightsOff, id: 'hsc_opaque', actions: undefined }, snapshot)).toBe(
+      false,
+    );
+    const world = { ...snapshot, scenes: [allLightsOff, withSwitch, kitchenEvening] };
+    expect(
+      projectRoomScreenPickedScenes(world, ['hsc_coffee', 'hsc_all_off']).map((sc) => [
+        sc.id,
+        sc.actionCount,
+      ]),
+    ).toEqual([['hsc_all_off', 2]]);
+  });
+
+  it('puts the picks in the screen state, a picked room scene once, and the picked doors in live frames', () => {
+    const snapshot = buildSnapshot([allLightsOff, kitchenEvening]);
+    const calendar = {
+      name: 'Family',
+      events: [
+        { start: '2026-12-03T19:00:00.000Z', end: '2026-12-03T20:00:00.000Z', allDay: false, title: 'Piano' },
+      ],
+      problem: null,
+    };
+    const state = projectRoomScreenState(snapshot, {
+      screenId: 'hrs_wall1',
+      screenName: 'Kitchen wall',
+      burrowId: 'bur_home',
+      roomId: 'hrm_kitchen',
+      now: NOW,
+      camera: null,
+      doorDeviceIds: ['hdv_gdoor'],
+      sceneIds: ['hsc_all_off', 'hsc_evening'],
+      calendar,
+    });
+    expect(HouseRoomScreenState.parse(state)).toBeTruthy();
+    expect(state.doors.map((d) => d.deviceId)).toEqual(['hdv_gdoor']);
+    expect(state.pickedScenes.map((sc) => sc.id)).toEqual(['hsc_all_off', 'hsc_evening']);
+    expect(state.scenes.map((sc) => sc.id)).not.toContain('hsc_evening');
+    expect(state.calendar).toEqual(calendar);
+    // A picked door shows among the doors, never among the room's lights and blinds.
+    expect(state.devices.map((d) => d.id)).not.toContain('hdv_gdoor');
+
+    const live = projectRoomScreenLiveSection(snapshot, 'hrm_kitchen', [], ['hdv_gdoor']);
+    expect(live.doors?.map((d) => d.deviceId)).toEqual(['hdv_gdoor']);
+    expect(projectRoomScreenLiveSection(snapshot, 'hrm_kitchen').doors).toBeNull();
   });
 });

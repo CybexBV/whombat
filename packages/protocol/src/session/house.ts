@@ -7,19 +7,30 @@
  *   rename / move room / pick optional camera, remove with immediate revocation).
  * - `screen.house.*` (minor 50): room-screen-only operations (`screen.house.state`, `screen.house.act`,
  *   `screen.house.image`), strictly isolated from personal desk screens and owner/member sessions.
+ * - From `HOUSE_WALL_SCREENS_MINOR`: the owner puts doors, whole-house scenes and one calendar on a room screen
+ *   (`house.roomScreens.update`, the list's options, `house.roomScreens.calendars`), the screen shows them and opens,
+ *   closes, locks and unlocks a picked door without a PIN (`screen.house.door`, `confirmed` for opening and
+ *   unlocking), and its camera still may come from any House engine.
  */
 import {
   DeskScreenCode,
   DeskScreenSize,
   displayLine,
+  HOUSE_ROOM_SCREEN_DOORS_MAX,
+  HOUSE_ROOM_SCREEN_SCENES_MAX,
   HOUSE_ROOM_SCREENS_MAX,
   HouseRoomScreen,
   HouseRoomScreenAction,
   HouseRoomScreenActResult,
+  HouseRoomScreenCalendarAccount,
   HouseRoomScreenCameraOption,
+  HouseRoomScreenDoorCommand,
+  HouseRoomScreenDoorOption,
+  HouseRoomScreenSceneOption,
   HouseRoomScreenState,
 } from '@whombat/core/domain';
 import {
+  ConnectionId,
   HouseCapabilityId,
   HouseDeviceId,
   HouseRoomId,
@@ -51,6 +62,16 @@ export const HouseRoomScreensListOutput = z.object({
   screens: z.array(HouseRoomScreen).max(HOUSE_ROOM_SCREENS_MAX),
   canAdd: z.boolean(),
   cameras: z.array(HouseRoomScreenCameraOption).max(100),
+  /** Doors, gates and locks the owner may put on a screen (an older box: none). */
+  doors: z
+    .array(HouseRoomScreenDoorOption)
+    .max(200)
+    .default(() => []),
+  /** Stored scenes the owner may put on a screen as whole-house scenes (an older box: none). */
+  scenes: z
+    .array(HouseRoomScreenSceneOption)
+    .max(100)
+    .default(() => []),
 });
 export type HouseRoomScreensListOutput = z.infer<typeof HouseRoomScreensListOutput>;
 
@@ -70,6 +91,15 @@ export const HouseRoomScreensUpdateInput = z.strictObject({
   name: ScreenName.optional(),
   roomId: HouseRoomId.optional(),
   cameraDeviceId: HouseDeviceId.nullable().optional(),
+  /** The doors, gates and locks it shows, from any room, in this order (a box from `HOUSE_WALL_SCREENS_MINOR`). */
+  doorDeviceIds: z.array(HouseDeviceId).max(HOUSE_ROOM_SCREEN_DOORS_MAX).optional(),
+  /** The whole-house scenes it shows, in this order (a box from `HOUSE_WALL_SCREENS_MINOR`). */
+  sceneIds: z.array(HouseSceneId).max(HOUSE_ROOM_SCREEN_SCENES_MAX).optional(),
+  /** One of the owner's calendars it shows, or null for none (a box from `HOUSE_WALL_SCREENS_MINOR`). */
+  calendar: z
+    .strictObject({ connectionId: ConnectionId, calendarId: z.string().min(1).max(1024) })
+    .nullable()
+    .optional(),
 });
 export type HouseRoomScreensUpdateInput = z.infer<typeof HouseRoomScreensUpdateInput>;
 
@@ -81,9 +111,23 @@ export const HouseRoomScreensRemoveInput = z.strictObject({
 });
 export type HouseRoomScreensRemoveInput = z.infer<typeof HouseRoomScreensRemoveInput>;
 
+/** The owner's accounts with a calendar and their calendars, to put one on a room screen (owner only). */
+export const HouseRoomScreensCalendarsInput = z.strictObject({});
+export type HouseRoomScreensCalendarsInput = z.infer<typeof HouseRoomScreensCalendarsInput>;
+
+export const HouseRoomScreensCalendarsOutput = z.object({
+  accounts: z.array(HouseRoomScreenCalendarAccount).max(20),
+});
+export type HouseRoomScreensCalendarsOutput = z.infer<typeof HouseRoomScreensCalendarsOutput>;
+
 /* Room screen operations (minor 50, `screen` channel, room-screen endpoints only) ------------------------------- */
 
-export const ROOM_SCREEN_OPS = ['screen.house.state', 'screen.house.act', 'screen.house.image'] as const;
+export const ROOM_SCREEN_OPS = [
+  'screen.house.state',
+  'screen.house.act',
+  'screen.house.door',
+  'screen.house.image',
+] as const;
 const ROOM_SCREEN_OP_SET: ReadonlySet<string> = new Set(ROOM_SCREEN_OPS);
 
 /** True when `op` belongs exclusively to a Whombat House room screen session. */
@@ -115,6 +159,21 @@ export type ScreenHouseActInput = z.infer<typeof ScreenHouseActInput>;
 
 export const ScreenHouseActOutput = HouseRoomScreenActResult;
 export type ScreenHouseActOutput = z.infer<typeof ScreenHouseActOutput>;
+
+/**
+ * A door, gate or lock the owner put on the screen (`HOUSE_WALL_SCREENS_MINOR`): never sent again by itself, as
+ * `house.door`. Opening and unlocking carry `confirmed`, which the screen sets only after asking on screen.
+ */
+export const ScreenHouseDoorInput = z.strictObject({
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  command: HouseRoomScreenDoorCommand,
+  confirmed: z.literal(true).optional(),
+});
+export type ScreenHouseDoorInput = z.infer<typeof ScreenHouseDoorInput>;
+
+export const ScreenHouseDoorOutput = HouseRoomScreenActResult;
+export type ScreenHouseDoorOutput = z.infer<typeof ScreenHouseDoorOutput>;
 
 export const ScreenHouseImageInput = z.strictObject({
   deviceId: HouseDeviceId,

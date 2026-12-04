@@ -8,14 +8,20 @@
  * - an optional camera still only when the owner explicitly chose one for that screen;
  * - outage notices only for sources behind the devices visible on that screen.
  *
- * Doors, locks, alarms, people/causes, other rooms, Technical, calendar, and Dusty are always excluded.
+ * Beyond its room, only what the owner put on it by hand: doors, gates and locks (never an alarm or a code lock's
+ * buttons), whole-house scenes of lights and everyday blinds, and one calendar. People, causes, Technical and Dusty are
+ * always excluded.
  */
 import {
+  HOUSE_ROOM_SCREEN_DOOR_COMMANDS,
   HOUSE_SCENE_ACTIONS_MAX,
   type HouseActionCommand,
   type HouseCapability,
   type HouseDevice,
+  type HouseDoorSummary,
+  type HouseRoomScreenCalendar,
   type HouseRoomScreenCamera,
+  type HouseRoomScreenPickedScene,
   type HouseRoomScreenScene,
   type HouseRoomScreenState,
   type HouseRoomSummary,
@@ -25,6 +31,7 @@ import {
   type HouseStatus,
   type HouseSummaryLine,
   type HouseTempUnit,
+  type HouseViewer,
   type HouseWatchedRoomUpdate,
   type ProjectedHouseCapability,
   type ProjectedHouseDevice,
@@ -36,6 +43,7 @@ import {
   houseDeviceClassOf,
   parseTempUnit,
 } from './classify.js';
+import { buildDoorSummary, projectDevice } from './project.js';
 
 const LIGHT_ACTION_KINDS: ReadonlySet<HouseActionCommand['kind']> = new Set([
   'toggle',
@@ -91,6 +99,133 @@ export function isRoomScreenActionAllowed(
   if (cap.kind === 'light') return LIGHT_ACTION_KINDS.has(action.kind);
   if (cap.kind === 'cover') return action.kind === 'set_cover';
   return false;
+}
+
+/**
+ * Whom a room screen is for its owner-picked doors: someone who may see House and its doors, and nothing more (no
+ * everyday controls, cameras, alerts or Technical). A door it can't see this way can't be put on a screen.
+ */
+export const ROOM_SCREEN_DOOR_VIEWER: HouseViewer = {
+  role: 'member',
+  permissions: { see: true, use: false, doors: true, cameras: false, alerts: false, technical: false },
+};
+
+/** What the owner's door and scene picks are judged on: the house's devices, its rooms' names and its scenes. */
+export interface RoomScreenPickWorld {
+  devices: readonly HouseDevice[];
+  rooms: readonly { id: string; name: string }[];
+  climateLimits: HouseSnapshot['climateLimits'];
+  temperatureUnit?: HouseTempUnit | undefined;
+  scenes?: readonly HouseScene[];
+}
+
+const ROOM_SCREEN_DOOR_KINDS: ReadonlySet<string> = new Set(['lock', 'cover', 'pulse']);
+const ROOM_SCREEN_DOOR_COMMAND_SET: ReadonlySet<string> = new Set(HOUSE_ROOM_SCREEN_DOOR_COMMANDS);
+
+/**
+ * The doors, gates and locks of `deviceIds` as a room screen shows them, in the owner's order: each as House's Doors
+ * and gates list shows it to someone who may see doors, with only the commands a room screen may send (lock, unlock,
+ * open, close, stop; none on a lock that needs a code, never an alarm). Devices that aren't such a door now are left out.
+ */
+export function projectRoomScreenDoors(
+  snapshot: RoomScreenPickWorld,
+  deviceIds: readonly string[],
+): HouseDoorSummary[] {
+  if (deviceIds.length === 0) return [];
+  const byId = new Map(snapshot.devices.map((d) => [d.id, d]));
+  const roomNames = new Map(snapshot.rooms.map((r) => [r.id, r.name]));
+  const allCapsById = new Map<string, HouseCapability>();
+  for (const d of snapshot.devices) for (const c of d.capabilities) allCapsById.set(c.id, c);
+  const out: HouseDoorSummary[] = [];
+  for (const id of new Set(deviceIds)) {
+    const raw = byId.get(id);
+    if (!raw) continue;
+    const projected = projectDevice(raw, ROOM_SCREEN_DOOR_VIEWER, {
+      houseLimits: snapshot.climateLimits,
+      houseTempUnit: snapshot.temperatureUnit ?? 'C',
+      allCapsById,
+      mode: 'all',
+    });
+    if (!projected) continue;
+    const roomName = raw.roomId ? (roomNames.get(raw.roomId) ?? null) : null;
+    for (const cap of projected.allCapabilities) {
+      const door = buildDoorSummary(projected.device, cap, roomName);
+      if (!door || !ROOM_SCREEN_DOOR_KINDS.has(door.doorKind)) continue;
+      const actions = door.needsCode
+        ? []
+        : door.actions.filter((a) => ROOM_SCREEN_DOOR_COMMAND_SET.has(a.kind));
+      out.push({ ...door, actions, canAct: door.canAct && actions.length > 0 });
+    }
+  }
+  return out;
+}
+
+/**
+ * Whether a room screen may send `action` to a capability whose door kind the server read inside the commit: a door
+ * command only, to a door, gate or lock the owner put on the screen, never an alarm, never a lock that needs a code.
+ */
+export function roomScreenDoorActionAllowed(
+  pickedDeviceIds: readonly string[],
+  deviceId: string,
+  doorKind: string | null,
+  action: HouseActionCommand,
+  needsCode: boolean,
+): boolean {
+  if (action.kind !== 'door' || needsCode) return false;
+  if (doorKind === null || !ROOM_SCREEN_DOOR_KINDS.has(doorKind)) return false;
+  if (!ROOM_SCREEN_DOOR_COMMAND_SET.has(action.command)) return false;
+  return pickedDeviceIds.includes(deviceId);
+}
+
+/** Whether a room screen may put `device` on its doors: it has a door, gate or lock a room screen can show. */
+export function isRoomScreenDoorDevice(snapshot: RoomScreenPickWorld, deviceId: string): boolean {
+  return projectRoomScreenDoors(snapshot, [deviceId]).length > 0;
+}
+
+/**
+ * True when the owner may put stored `scene` on a room screen as a whole-house scene: the same step-by-step check as
+ * a room's own scenes on the screen (lights and everyday blinds only, never a door), in any room the owner placed
+ * them.
+ */
+export function isSafeWholeHouseScene(
+  scene: HouseScene,
+  snapshot: Pick<RoomScreenPickWorld, 'devices'>,
+): boolean {
+  if ((scene.seenWith !== 'see' && scene.seenWith !== 'use') || scene.actedWith !== 'use') return false;
+  if (scene.alsoSeenWith?.some((gate) => gate !== 'see' && gate !== 'use')) return false;
+  const steps = scene.actions;
+  if (!steps || steps.length === 0 || steps.length > HOUSE_SCENE_ACTIONS_MAX) return false;
+  const deviceById = new Map(snapshot.devices.map((d) => [d.id, d]));
+  for (const step of steps) {
+    const dev = deviceById.get(step.deviceId);
+    if (dev?.placement !== 'room' || !dev.roomId) return false;
+    const cap = dev.capabilities.find((c) => c.id === step.capabilityId);
+    if (!cap) return false;
+    if (!isRoomScreenActableCapability(dev, cap)) return false;
+    if (!isRoomScreenActionAllowed(cap, step.action)) return false;
+  }
+  return true;
+}
+
+/** The whole-house scenes of `sceneIds` a room screen shows now, in the owner's order; unsafe ones left out. */
+export function projectRoomScreenPickedScenes(
+  snapshot: Pick<RoomScreenPickWorld, 'devices' | 'rooms' | 'scenes'>,
+  sceneIds: readonly string[],
+): HouseRoomScreenPickedScene[] {
+  const byId = new Map((snapshot.scenes ?? []).map((s) => [s.id, s]));
+  const roomNames = new Map(snapshot.rooms.map((r) => [r.id, r.name]));
+  const out: HouseRoomScreenPickedScene[] = [];
+  for (const id of new Set(sceneIds)) {
+    const scene = byId.get(id);
+    if (!scene || !isSafeWholeHouseScene(scene, snapshot)) continue;
+    out.push({
+      id: scene.id,
+      name: scene.name,
+      roomName: scene.roomId ? (roomNames.get(scene.roomId) ?? null) : null,
+      actionCount: scene.actions?.length ?? 0,
+    });
+  }
+  return out;
 }
 
 /**
@@ -257,6 +392,12 @@ export interface RoomScreenProjectionMeta {
   now: string;
   camera: HouseRoomScreenCamera | null;
   cameraSourceId?: string | null;
+  /** The doors, gates and locks the owner put on the screen. */
+  doorDeviceIds?: readonly string[];
+  /** The whole-house scenes the owner put on the screen. */
+  sceneIds?: readonly string[];
+  /** The owner's calendar the screen shows, as read now. */
+  calendar?: HouseRoomScreenCalendar | null;
 }
 
 export interface RoomScreenRoomProjection {
@@ -366,8 +507,15 @@ export function projectRoomScreenState(
   snapshot: HouseSnapshot,
   meta: RoomScreenProjectionMeta,
 ): HouseRoomScreenState {
-  const extraSources = meta.cameraSourceId ? [meta.cameraSourceId] : [];
+  const doors = projectRoomScreenDoors(snapshot, meta.doorDeviceIds ?? []);
+  const extraSources = [
+    ...(meta.cameraSourceId ? [meta.cameraSourceId] : []),
+    ...roomScreenDoorSourceIds(snapshot, doors),
+  ];
   const projected = projectRoomScreenRoom(snapshot, meta.roomId, extraSources);
+  // A scene of the room that the owner also picked shows once, with the picked ones.
+  const pickedScenes = projectRoomScreenPickedScenes(snapshot, meta.sceneIds ?? []);
+  const picked = new Set(pickedScenes.map((s) => s.id));
   return {
     screen: {
       id: meta.screenId,
@@ -385,31 +533,51 @@ export function projectRoomScreenState(
     timeZone: snapshot.timeZone ?? 'UTC',
     room: projected.room,
     devices: projected.devices,
-    scenes: projected.scenes,
+    scenes: projected.scenes.filter((s) => !picked.has(s.id)),
     weather: snapshot.outsideWeather,
     camera: meta.camera,
     sourcesNotAnswering: projected.sourcesNotAnswering,
+    doors,
+    pickedScenes,
+    calendar: meta.calendar ?? null,
   };
+}
+
+/** The sources behind the doors a room screen shows, so it hears when one isn't answering. */
+export function roomScreenDoorSourceIds(
+  snapshot: Pick<RoomScreenPickWorld, 'devices'>,
+  doors: readonly Pick<HouseDoorSummary, 'deviceId'>[],
+): string[] {
+  if (doors.length === 0) return [];
+  const ids = new Set(doors.map((d) => d.deviceId));
+  return [...new Set(snapshot.devices.filter((d) => ids.has(d.id)).map((d) => d.source.sourceId))];
 }
 
 /**
  * Projects a strictly room-scoped `house.update` payload for a room screen's read-only `house` subscription:
  * carries only this room's lights count, outside weather, this room's summary, changed allowed room devices,
- * and room-scoped outages. `doors` and `technical` are always `null`.
+ * the doors the owner put on the screen (`null` when none), and outages for what it shows. `technical` is always
+ * `null`.
  */
 export function projectRoomScreenLiveSection(
   snapshot: HouseSnapshot,
   roomId: string | null,
   extraSourceIds: readonly string[] = [],
+  doorDeviceIds: readonly string[] = [],
 ): {
   summary: HouseSummaryLine;
   rooms: HouseRoomSummary[];
   watchedRoom: HouseWatchedRoomUpdate | null;
-  doors: null;
+  doors: HouseDoorSummary[] | null;
   technical: null;
   sourcesNotAnswering: HouseSourceNotAnswering[];
 } {
-  const projected = projectRoomScreenRoom(snapshot, roomId, extraSourceIds);
+  // Only the doors the owner put on the screen; a screen without any hears none, as before.
+  const doors = doorDeviceIds.length > 0 ? projectRoomScreenDoors(snapshot, doorDeviceIds) : null;
+  const projected = projectRoomScreenRoom(snapshot, roomId, [
+    ...extraSourceIds,
+    ...roomScreenDoorSourceIds(snapshot, doors ?? []),
+  ]);
   const summary: HouseSummaryLine = {
     lightsOn: projected.room?.lightsOn ?? 0,
     lightsTotal: projected.room?.lightsTotal ?? 0,
@@ -428,7 +596,7 @@ export function projectRoomScreenLiveSection(
           sourcesNotAnswering: projected.sourcesNotAnswering,
         }
       : null,
-    doors: null,
+    doors,
     technical: null,
     sourcesNotAnswering: projected.sourcesNotAnswering,
   };

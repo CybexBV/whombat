@@ -1,5 +1,5 @@
 /**
- * Camera stills for Whombat House (`house.image`):
+ * Camera stills for Whombat House (`house.image`, a room screen's camera, House's own desk widgets):
  * - enforces `cameras` permission, capability/device visibility, and `HOUSE_PRESENCE_ALERTS_MINOR` BEFORE
  *   touching any cache or engine;
  * - reads a still from the capability's own engine (Home Assistant `camera_proxy`, UniFi Protect snapshot,
@@ -27,6 +27,11 @@ import { houseServiceFor } from './service';
 export const HOUSE_STILL_TTL_MS = 5_000;
 export const HOUSE_STILL_FAIL_TTL_MS = 3_000;
 export const HOUSE_STILL_CACHE_BYTES = 16 * 1024 * 1024;
+/**
+ * The path a signed picture ref names for a House camera's still (`imageRef` with the camera capability's id in place
+ * of a connection's): read through the camera's own engine, whatever it is.
+ */
+export const HOUSE_STILL_REF_PATH = '/house-still';
 
 interface StillCacheState {
   cache: PictureCache;
@@ -134,12 +139,31 @@ export async function readHouseCameraImage(
   });
   if (!viewerCanSeeCapability(viewer, classification)) throw notFound('Camera');
 
+  return readCameraStill(services, { houseId: house.id, cap, dev, src }, opts.size);
+}
+
+/**
+ * A camera capability's still from its own engine, sized and briefly cached, for a caller that checked first who may
+ * see it (a person's House permissions, or the camera the owner put on a room screen). `not_found` when the engine
+ * has no stills; `unavailable` when it didn't give one now.
+ */
+export async function readCameraStill(
+  services: Services,
+  rows: {
+    houseId: string;
+    cap: typeof houseCapabilities.$inferSelect;
+    dev: typeof houseDevices.$inferSelect;
+    src: typeof houseSources.$inferSelect;
+  },
+  size?: number,
+): Promise<HouseCameraImage> {
+  const { cap, dev, src } = rows;
   const svc = houseServiceFor(services);
   const engine = svc.engineFor(src.engine);
   if (!engine?.still) throw notFound('Camera');
 
-  const large = (opts.size ?? HOUSE_IMAGE_DEFAULT_SIDE) > HOUSE_IMAGE_DEFAULT_SIDE;
-  const cacheKey = `${house.id}|${cap.id}|${large ? 'l' : 's'}`;
+  const large = (size ?? HOUSE_IMAGE_DEFAULT_SIDE) > HOUSE_IMAGE_DEFAULT_SIDE;
+  const cacheKey = `${rows.houseId}|${cap.id}|${large ? 'l' : 's'}`;
   const state = stillCacheFor(services);
 
   const picture: Picture | null = await state.cache.through(

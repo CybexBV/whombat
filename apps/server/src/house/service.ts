@@ -1251,15 +1251,16 @@ export class HouseService {
 
   /**
    * Prepares a strictly room-scoped `house.update` frame for one room screen's read-only `house` subscription:
-   * carries only that room's lights, everyday non-door blinds, room temp/humidity, outside weather, and
-   * outages for sources visible on that screen. Doors, locks, alarms, other rooms, Technical, and causes are
-   * always omitted (`doors: null`, `technical: null`).
+   * carries only that room's lights, everyday non-door blinds, room temp/humidity, outside weather, the doors
+   * the owner put on that screen (null when none), and outages for sources visible on that screen. Other doors,
+   * alarms, other rooms, Technical, and causes are always omitted (`technical: null`).
    */
   async prepareRoomScreenLiveFrame(
     screen: {
       burrowId: string;
       roomId: string | null;
       cameraSourceId?: string | null;
+      doorDeviceIds?: readonly string[];
     },
     target?: HouseLiveFrameTarget,
     triggerEvent?: object,
@@ -1285,7 +1286,7 @@ export class HouseService {
     if (!snapshot || this.#closed) return null;
 
     const extraSources = screen.cameraSourceId ? [screen.cameraSourceId] : [];
-    const section = projectRoomScreenLiveSection(snapshot, roomId, extraSources);
+    const section = projectRoomScreenLiveSection(snapshot, roomId, extraSources, screen.doorDeviceIds ?? []);
     const liveVersion = snapshot.liveVersion ?? this.nextLiveVersion(burrowId);
     const serverStartId = snapshot.serverStartId ?? this.serverStartId;
 
@@ -1295,7 +1296,7 @@ export class HouseService {
         ? prevRaw
         : undefined;
 
-    const doorsHash = 'null';
+    const doorsHash = JSON.stringify(section.doors);
     const technicalHash = 'null';
     const sourcesHash = JSON.stringify(section.sourcesNotAnswering);
 
@@ -1341,7 +1342,7 @@ export class HouseService {
       summary: section.summary,
       rooms: section.rooms,
       ...(watchedRoom !== undefined ? { watchedRoom } : {}),
-      ...(includeDoors ? { doors: null } : {}),
+      ...(includeDoors ? { doors: section.doors } : {}),
       ...(includeTechnical ? { technical: null } : {}),
       ...(includeSources ? { sourcesNotAnswering: section.sourcesNotAnswering } : {}),
     };

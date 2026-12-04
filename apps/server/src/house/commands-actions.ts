@@ -31,6 +31,7 @@ import {
   newId,
   parseTempUnit,
   resolveClimateTarget,
+  roomScreenDoorActionAllowed,
   Timestamp,
   viewerCanActCapability,
   viewerCanSeeCapability,
@@ -61,6 +62,7 @@ import { loadPrincipalRow, shortName } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
 import { houseViewerForPrincipal } from './access';
 import { appleHomeAccessFor } from './apple-home-principal';
+import { roomScreenDoorAccessFor } from './room-screen-access';
 import { houseServiceFor } from './service';
 import { evaluateDeviceVisibility } from './visibility';
 
@@ -246,6 +248,9 @@ export async function validateHouseActionTarget(
   // Apple Home's signer acts only on the devices the owner showed there, and only while Apple Home is on.
   const appleHome = viewer ? null : await appleHomeAccessFor(db, params.burrowId, params.actorId);
   viewer ??= appleHome?.viewer ?? null;
+  // A room screen's signer acts only on the doors the owner put on that screen, while the screen is not removed.
+  const roomScreen = viewer ? null : await roomScreenDoorAccessFor(db, params.burrowId, params.actorId);
+  viewer ??= roomScreen?.viewer ?? null;
   if (!viewer) {
     if (phase === 'continuation') {
       throw taggedError('forbidden', 'not_allowed', 'You are no longer allowed to run that control.');
@@ -349,6 +354,19 @@ export async function validateHouseActionTarget(
   ) {
     throw taggedError('forbidden', 'not_allowed', 'Apple Home may not do that.');
   }
+  // The owner's picks as they are now: a door taken off the screen meanwhile stays as it is.
+  if (
+    roomScreen &&
+    !roomScreenDoorActionAllowed(
+      roomScreen.doorDeviceIds,
+      dev.id,
+      classification.doorKind,
+      params.action,
+      cap.meta.needsCode === true,
+    )
+  ) {
+    throw taggedError('forbidden', 'not_allowed', 'This screen may not do that.');
+  }
 
   const capabilityUnit = parseTempUnit(cap.meta.unit) ?? src.temperatureUnit;
   const climateStep = cap.meta.step ?? (capabilityUnit === 'F' ? 1 : 0.5);
@@ -411,6 +429,8 @@ export async function validateHouseActionTarget(
     houseLimits,
     effectiveLimits,
     capabilityUnit,
+    /** The actor is a room screen's signer: its actions settle as the smart home's, so removing it never strands one. */
+    roomScreen: roomScreen !== null,
   };
 }
 
@@ -463,7 +483,7 @@ export const houseSettleAction = defineCommand({
   },
 });
 
-async function prepareAndRunHouseAction(
+export async function prepareAndRunHouseAction(
   tx: Tx,
   ctx: ApplyContext,
   op: 'house.act' | 'house.door',
@@ -627,6 +647,7 @@ async function prepareAndRunHouseAction(
     action: input.action,
   });
   const { viewer, house, dev, cap, src, classification, deviceLimits, houseLimits, capabilityUnit } = checked;
+  const settleAsSmartHome = checked.roomScreen;
 
   const svc = houseServiceFor(ctx.services);
   const srcHealth = svc.sourceHealthFor(src.id, src.engine);
@@ -787,6 +808,7 @@ async function prepareAndRunHouseAction(
     result.detail = detail;
 
     try {
+      // A room screen's action settles as the smart home's signer: one removed meanwhile can't sign any more.
       const settled = await services.pipeline.commit(
         houseSettleAction,
         {
@@ -797,7 +819,9 @@ async function prepareAndRunHouseAction(
           detail,
           auditText: op === 'house.door' ? doorAuditTitle : null,
         },
-        { burrowId, actorId, onBehalfOf },
+        settleAsSmartHome
+          ? { burrowId, actorId: await smartHomePrincipal.ensure(services, burrowId) }
+          : { burrowId, actorId, onBehalfOf },
       );
       return settled.status === 'ok' ? settled.eventIds : [];
     } catch (err) {

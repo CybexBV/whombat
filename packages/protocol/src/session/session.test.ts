@@ -74,6 +74,7 @@ import {
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
+  HOUSE_WALL_SCREENS_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -155,7 +156,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ICP_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_WALL_SCREENS_MINOR });
+    expect(HOUSE_WALL_SCREENS_MINOR).toBe(76);
     expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_VAT_FILED_MINOR).toBe(72);
     expect(FINANCE_AI_READING_MINOR).toBe(71);
@@ -367,6 +369,7 @@ describe('operation allowlist', () => {
       .map((s) => s.op);
     expect(screenOnly.sort()).toEqual([
       'screen.house.act',
+      'screen.house.door',
       'screen.house.image',
       'screen.house.state',
       'screen.image',
