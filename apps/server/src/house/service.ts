@@ -36,7 +36,7 @@ import {
 } from '../db/schema/index';
 import type { Services } from '../services';
 import { protocolKnowsHousePresenceAlerts } from './access';
-import { HouseAlarmManager } from './alarm-runtime';
+import { type HouseAlarmChange, HouseAlarmManager } from './alarm-runtime';
 import { registerHouseAlertPushResolver } from './alerts';
 import { AppleHomeFeeder } from './apple-home-feeder';
 import { haSubscriptionsForSource, loadHouseSubscriptionContext } from './base-capabilities';
@@ -129,8 +129,8 @@ export interface HouseAutomationHooks {
   onConnected(): void;
   onPush(push: HouseServiceAutomationPush): void;
   onStateChanged(sourceId: string): void;
-  /** Whombat's own alarm changed state. */
-  onAlarmChanged?(burrowId: string): void;
+  /** Whombat's own alarm changed state: the state it changed to, and the automation that changed it, if one did. */
+  onAlarmChanged?(burrowId: string, change: HouseAlarmChange): void;
 }
 
 export class HouseService {
@@ -279,9 +279,9 @@ export class HouseService {
     });
     this.alarm = new HouseAlarmManager(services, {
       engineFor: (kind) => this.engineFor(kind),
-      onStateUpdated: (burrowId) => {
+      onStateUpdated: (burrowId, change) => {
         this.scheduleUpdate(burrowId, { immediate: true });
-        this.#automations?.onAlarmChanged?.(burrowId);
+        this.#automations?.onAlarmChanged?.(burrowId, change);
       },
     });
     this.protect = new ProtectHouseEngine(services, options.protectReader, options.protectStillFetcher);

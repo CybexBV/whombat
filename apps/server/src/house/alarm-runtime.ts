@@ -130,6 +130,13 @@ function capKey(deviceId: string, capabilityId: string): string {
   return `${deviceId}:${capabilityId}`;
 }
 
+/** One change of the alarm's state, as the house automations hear it. */
+export interface HouseAlarmChange {
+  state: HouseAlarmRuntimeState;
+  /** The automation that armed or disarmed it; null for a person, Dusty, a sensor or a timer. */
+  automationId: string | null;
+}
+
 /** The alarm's stored state as the machine reads it back. */
 export function alarmRuntimeOfRow(row: typeof houseAlarms.$inferSelect): HouseAlarmRuntimeState {
   return {
@@ -170,7 +177,8 @@ export class HouseAlarmManager {
     private readonly services: Services,
     private readonly deps: {
       engineFor: (kind: string) => HouseEngine | null;
-      onStateUpdated: (burrowId: string) => void;
+      /** After each change anyone sees: the state it changed to, and the automation that made it, if one did. */
+      onStateUpdated: (burrowId: string, change: HouseAlarmChange) => void;
       timers?: HouseAlarmTimers;
       stillFollowUp?: HouseAlarmStillFollowUp | null;
       sirenExecutor?: HouseAlarmSirenExecutor | null;
@@ -688,7 +696,12 @@ export class HouseAlarmManager {
           });
           await this.#persistTransition(burrowId, row.houseId, transition);
           // Only the saved active sensors changed: nothing anyone sees.
-          if (transition.reason !== 'active_sensors_changed') this.deps.onStateUpdated(burrowId);
+          if (transition.reason !== 'active_sensors_changed')
+            this.deps.onStateUpdated(burrowId, {
+              state: transition.state,
+              automationId:
+                transition.actor?.kind === 'automation' ? (transition.actor.automationId ?? null) : null,
+            });
         },
         onSoundSirens: async ({ sirens }) => {
           // Each siren on its own: one whose deadline can't be stored (or whose bridge is down) doesn't keep

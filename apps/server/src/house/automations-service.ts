@@ -52,6 +52,7 @@ import {
   houses,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import type { HouseAlarmChange } from './alarm-runtime';
 import {
   houseAutomationAllowedAgain,
   houseAutomationDeadlineAlert,
@@ -71,6 +72,7 @@ import {
   houseSpotOf,
   loadHouseAutomationCatalog,
   placeHouseProgram,
+  type ResolvedHouseCapability,
   refusedBySafetyRules,
 } from './automations-lookup';
 import { type HouseAutomationChange, onHouseAutomationsChanged } from './automations-notify';
@@ -132,8 +134,6 @@ interface ServerEngine {
   principals: Map<string, string>;
   /** Each automation's name, for the alarm's log when one arms or disarms it. */
   names: Map<string, string>;
-  /** The step acting on Whombat's own alarm right now: the change it makes is that automation's own. */
-  alarmActing: string | null;
   /** Its valves' and sirens' switch-off times, by id: one on a native device goes along with the action. */
   deadlines: Map<string, HouseAutomationDeadline>;
   started: boolean;
@@ -193,7 +193,7 @@ export class HouseAutomationsService {
       onConnected: () => this.#background('sync the house service', () => this.syncHouseService()),
       onPush: (push) => this.#background('house service push', () => this.handlePush(push)),
       onStateChanged: (sourceId) => this.#stateChanged(sourceId),
-      onAlarmChanged: (burrowId) => this.#alarmChanged(burrowId),
+      onAlarmChanged: (burrowId, change) => this.#alarmChanged(burrowId, change),
     });
     // Brought-over Home Assistant automations run here once turned on: turning one on adopts it into the Automations
     // list, so this engine runs it like any house automation. A change to one settles its burrow.
@@ -442,14 +442,18 @@ export class HouseAutomationsService {
       e.principals.set(r.automationId, r.principalId);
       e.names.set(r.automationId, r.name);
     }
+    // A running engine hears the own alarm's changes one by one (`#alarmChanged`); its newest state here would make
+    // the engine miss the change it is about to hear.
+    const fresh = (c: ResolvedHouseCapability) => c.liveState && !(e.started && c.ownAlarm);
     e.engine.syncCapabilities(
       [...catalog.capabilities.values()].map((c) => ({
         info: c.info,
-        ...(c.liveState ? { state: c.liveState } : {}),
+        ...(fresh(c) && c.liveState ? { state: c.liveState } : {}),
       })),
     );
     for (const c of catalog.capabilities.values())
-      if (c.liveState) e.seen.set(capKey(c.info.deviceId, c.info.capabilityId), JSON.stringify(c.liveState));
+      if (fresh(c) && c.liveState)
+        e.seen.set(capKey(c.info.deviceId, c.info.capabilityId), JSON.stringify(c.liveState));
     e.engine.syncScenes([...catalog.scenes.values()]);
     e.engine.syncSequences([...catalog.sequences.values()]);
     e.engine.syncHelpers([...catalog.helpers.values()].map((h) => h.definition));
@@ -484,7 +488,6 @@ export class HouseAutomationsService {
       seen: new Map(),
       principals: new Map(),
       names: new Map(),
-      alarmActing: null,
       deadlines: new Map(),
       started: false,
       engine: null as unknown as HouseAutomationEngine,
@@ -586,7 +589,6 @@ export class HouseAutomationsService {
     const command = req.command.kind === 'door' ? HouseAlarmCommand.safeParse(req.command.command) : null;
     if (!command?.success) return { outcome: 'failed', errorCode: 'unsupported' };
     const automationId = req.context.automationId;
-    e.alarmActing = req.context.contextId;
     try {
       const res = await houseServiceFor(this.services).alarm.applyDoorCommand(
         e.catalog.burrowId,
@@ -601,28 +603,30 @@ export class HouseAutomationsService {
       return { outcome: res.outcome, errorCode: res.errorCode };
     } catch {
       return { outcome: 'failed', errorCode: 'failed' };
-    } finally {
-      e.alarmActing = null;
     }
   }
 
-  /** Whombat's own alarm changed state: the server's engine sees it, as it sees a source's states. */
-  #alarmChanged(burrowId: string): void {
+  /**
+   * Whombat's own alarm changed state: the server's engine hears each change, with the state it changed to (a quick
+   * pending then triggered are two changes), and an automation that changed it isn't started by its own change.
+   */
+  #alarmChanged(burrowId: string, change: HouseAlarmChange): void {
     const e = this.#engines.get(burrowId);
-    if (!e?.started) return;
+    if (!e) return;
     const cap = [...e.catalog.capabilities.values()].find((c) => c.ownAlarm);
-    const runtime = houseServiceFor(this.services).alarm.runtimeStateFor(burrowId);
-    if (!cap || !runtime) return;
-    const state = alarmRuntimeToCapabilityState(runtime);
-    const key = capKey(cap.info.deviceId, cap.info.capabilityId);
-    const json = JSON.stringify(state);
-    if (e.seen.get(key) === json) return;
-    e.seen.set(key, json);
+    if (!cap) return;
+    const state = alarmRuntimeToCapabilityState(change.state);
+    e.seen.set(capKey(cap.info.deviceId, cap.info.capabilityId), JSON.stringify(state));
+    // Still starting: it only takes the state, so it starts from the alarm as it is.
+    if (!e.started) {
+      e.engine.upsertCapability(cap.info, state);
+      return;
+    }
     e.engine.onStateChange({
       deviceId: cap.info.deviceId,
       capabilityId: cap.info.capabilityId,
       state,
-      contextId: e.alarmActing,
+      originAutomationId: change.automationId,
     });
   }
 
