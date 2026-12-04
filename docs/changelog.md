@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- The Software page's lines are thin and gently curved, they move on your Whombat's own screen too, and the cards at
+  the bottom of the page are no longer cut off.
+- The Software page is redrawn: a line says what is going on and what just happened, each AI model has its own lane
+  with its threads, the council sits at its table under them, and the machines the work runs on show how busy their
+  processor and memory are.
 - Finance files an invoice billed to one of your businesses by its full legal name even when it carries a VAT or KvK
   number Finance doesn't know yet.
 - On your Whombat’s own screen the Software page’s token ribbons move too, and a thread waiting on a command or a

@@ -1495,6 +1495,49 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       },
     ],
   },
+  machines: [
+    {
+      id: 'srv_falcon',
+      name: 'the-falcon',
+      state: 'ok',
+      model: 'AMD Ryzen 9 7950X3D',
+      threads: 32,
+      cpu: 24,
+      memory: 37,
+      memoryUsedGb: 68.4,
+      memoryGb: 186.4,
+      tempC: 53,
+      upS: 19 * 86_400 + 4 * 3600,
+      cpuLine: fixtureSeries(5, 60, 4, 60, 18).map((v) => Math.round(v)),
+      memoryLine: fixtureSeries(9, 60, 30, 40, 34).map((v) => Math.round(v)),
+      work: [
+        { kind: 'code', state: 'running', n: 8, helpers: 11 },
+        { kind: 'tests', what: 't3/finance-receipts', step: 'VMs 1 of 5', state: 'running' },
+        { kind: 'land', what: 't3/finance-receipts', step: 'merging main', state: 'running' },
+      ],
+    },
+    {
+      id: 'srv_titan',
+      name: 'thetitan',
+      state: 'ok',
+      model: 'AMD EPYC 7713 64-Core',
+      threads: 64,
+      cpu: 48,
+      memory: 32,
+      memoryUsedGb: 82,
+      memoryGb: 256,
+      tempC: 61,
+      upS: 41 * 86_400 + 7 * 3600,
+      cpuLine: fixtureSeries(13, 60, 10, 80, 30).map((v) => Math.round(v)),
+      memoryLine: fixtureSeries(17, 60, 20, 45, 28).map((v) => Math.round(v)),
+      work: [
+        { kind: 'tests', what: 't3/house-wave-6', state: 'running' },
+        { kind: 'candidate', what: 'whombat-20261027.4', step: 'deploying control', state: 'running' },
+        { kind: 'app', platform: 'android', what: '3.235.0', step: 'signing', state: 'running' },
+      ],
+    },
+  ],
+  news: { kind: 'passed', at: ago(50), what: 't3/house-wave-5', where: 'thetitan' },
 };
 
 /** What an older runtime sends: no `inflow` and no `sinks`, so the screen shares each maker's `to` over its work. */
@@ -1523,6 +1566,11 @@ export const FIXTURE_FLOWS_VIEW_LOCKED: DeskFlowsView = {
   locked: true,
   threads: FIXTURE_FLOWS_VIEW.threads.map(({ project: _p, step: _s, ...t }) => ({ ...t, title: HIDDEN })),
   council: FIXTURE_FLOWS_VIEW.council && { ...FIXTURE_FLOWS_VIEW.council, topic: HIDDEN },
+  news: { kind: 'passed', at: ago(50), where: 'thetitan' },
+  machines: FIXTURE_FLOWS_VIEW.machines?.map((m) => ({
+    ...m,
+    work: m.work?.map(({ what: _w, step: _s, ...w }) => w),
+  })),
   ship: {
     ...shipToLock,
     tests: shipToLock.tests.map(lockedJob),
@@ -1588,6 +1636,36 @@ export const FIXTURE_FLOWS_VIEW_QUIET: DeskFlowsView = {
   done: 29,
   council: undefined,
   sinks: { whombat: [{ from: 'claude', rate: 19 }], elsewhere: [] },
+  news: { kind: 'done', at: ago(6 * 60), what: 'Hosts guide in plain English' },
+  machines: [
+    {
+      id: 'srv_falcon',
+      name: 'the-falcon',
+      state: 'ok',
+      model: 'AMD Ryzen 9 7950X3D',
+      threads: 32,
+      cpu: 7,
+      memory: 31,
+      memoryUsedGb: 57.2,
+      memoryGb: 186.4,
+      tempC: 44,
+      upS: 19 * 86_400 + 4 * 3600,
+      cpuLine: fixtureSeries(21, 60, 2, 20, 8).map((v) => Math.round(v)),
+      memoryLine: fixtureSeries(23, 60, 29, 33, 31).map((v) => Math.round(v)),
+      work: [
+        { kind: 'code', state: 'running', n: 4, helpers: 0 },
+        { kind: 'tests', what: 't3/house-everyday', state: 'running' },
+      ],
+    },
+    {
+      id: 'srv_titan',
+      name: 'thetitan',
+      state: 'off',
+      model: 'AMD EPYC 7713 64-Core',
+      threads: 64,
+      memoryGb: 256,
+    },
+  ],
   ship: {
     tests: [{ label: 'The Dragon', what: 't3/house-everyday', state: 'running', progress: 40, at: ago(50) }],
     land: { queue: [] },
@@ -1693,12 +1771,14 @@ export const FIXTURE_FLOWS_VIEW_EMPTY: DeskFlowsView = {
   makers: [],
   threads: [],
   missing: ['models', 'code', 'builds'],
+  machinesState: 'none',
 };
 
 /** Fusebox and the build feed connected but not answering just now: what they said last stays. */
 export const FIXTURE_FLOWS_VIEW_DOWN: DeskFlowsView = {
   ...FIXTURE_FLOWS_VIEW,
   down: ['models', 'builds'],
+  machinesState: 'down',
 };
 
 /** A screen whose one page is the Software page, the whole of it. */

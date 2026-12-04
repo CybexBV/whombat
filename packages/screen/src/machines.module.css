@@ -1,0 +1,323 @@
+/*
+ * The Software page's machines (FlowsMachines.tsx), in the stage's pixels: a card per machine with its processor
+ * and memory now (`--chart1`, `--chart4`), over the last hour, and what of the page runs there.
+ */
+
+/* The machines ---------------------------------------------------------------------------------------------------- */
+
+.machine {
+  display: flex;
+  flex-direction: column;
+  padding: 12px 14px 10px;
+  transition: border-color 0.8s ease;
+}
+
+.machine[data-busy] {
+  border-color: color-mix(in srgb, var(--chart1) 50%, var(--line));
+}
+
+.machine[data-state="warn"] {
+  border-color: color-mix(in srgb, var(--warn) 50%, var(--line));
+}
+
+.machine[data-state="bad"] {
+  border-color: color-mix(in srgb, var(--bad) 55%, var(--line));
+}
+
+.machine[data-state="off"] {
+  opacity: 0.55;
+}
+
+.machineHead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  height: 22px;
+}
+
+.machineMark {
+  display: inline-flex;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  color: var(--ink2);
+}
+
+.machineMark svg {
+  width: 20px;
+  height: 20px;
+}
+
+.machineHead b {
+  flex: none;
+  font-size: 17px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.machineModel {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mut);
+  font: 400 11px var(--font-mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.machineRight {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  margin-left: auto;
+  color: var(--mut);
+  font: 400 11px var(--font-mono);
+  white-space: nowrap;
+}
+
+.machineMid {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  height: 104px;
+  margin-top: 16px;
+}
+
+.gauge {
+  position: relative;
+  flex: none;
+  width: 84px;
+  height: 104px;
+}
+
+.gauge svg {
+  display: block;
+  width: 84px;
+  height: 84px;
+  transform: rotate(135deg);
+}
+
+.ringTrack,
+.ringValue {
+  fill: none;
+  stroke-width: 7;
+  stroke-linecap: round;
+}
+
+.ringTrack {
+  stroke: var(--line2);
+}
+
+.ringValue {
+  stroke: var(--chart1);
+  transition: stroke-dasharray 1s ease;
+}
+
+.gauge[data-gauge="memory"] .ringValue {
+  stroke: var(--chart4);
+}
+
+.gaugeIn {
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 84px;
+  height: 84px;
+  padding-top: 4px;
+}
+
+.gaugeIn b {
+  font: 600 22px / 1 var(--font-sans);
+}
+
+.gaugeIn small {
+  margin-left: 1px;
+  color: var(--mut);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.gaugeIn span {
+  margin-top: 3px;
+  color: var(--mut);
+  font: 400 10px var(--font-mono);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.gaugeSub {
+  position: absolute;
+  top: 86px;
+  left: -10px;
+  width: 104px;
+  overflow: hidden;
+  color: var(--mut);
+  font: 400 10px / 14px var(--font-mono);
+  text-align: center;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.hour {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  height: 100px;
+}
+
+.hour svg {
+  flex: 1;
+  width: 100%;
+  min-height: 0;
+  overflow: visible;
+}
+
+.hourGrid {
+  fill: none;
+  stroke: var(--line);
+  stroke-dasharray: 2 3;
+  vector-effect: non-scaling-stroke;
+}
+
+.cpuArea {
+  fill: var(--chart1);
+  fill-opacity: var(--chartWash, 0.16);
+}
+
+.cpuLine,
+.memLine {
+  fill: none;
+  stroke-width: 1.6;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.cpuLine {
+  stroke: var(--chart1);
+}
+
+.memLine {
+  stroke: var(--chart4);
+  stroke-dasharray: 4 2;
+}
+
+.hourAxis {
+  display: flex;
+  justify-content: space-between;
+  color: var(--mut);
+  font: 400 9.5px / 12px var(--font-mono);
+}
+
+.hourKey {
+  display: inline-flex;
+  gap: 10px;
+}
+
+.hourKey i {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-style: normal;
+}
+
+.hourKey i::before {
+  width: 10px;
+  height: 2px;
+  background: var(--chart1);
+  content: "";
+}
+
+.hourKey i[data-key="memory"]::before {
+  background: var(--chart4);
+}
+
+.workLabel {
+  margin-top: 16px;
+  color: var(--mut);
+  font: 500 10px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.work {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 5px;
+}
+
+.workNone {
+  color: var(--mut);
+  font: 400 11px / 20px var(--font-mono);
+}
+
+.workRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+  font-size: 12.5px;
+}
+
+.workRow i {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--mut);
+}
+
+.workRow[data-state="running"] i {
+  background: var(--ok);
+}
+
+.workRow[data-state="failed"] i {
+  background: var(--bad);
+}
+
+.workRow[data-state="waiting"] i,
+.workRow[data-state="queued"] i {
+  background: var(--warn);
+}
+
+.workRow[data-kind="code"] i {
+  background: var(--maker-claude);
+}
+
+.workRow b {
+  flex: none;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.workRow span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mut);
+  font: 400 10.5px var(--font-mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.workRow em {
+  flex: none;
+  color: var(--mut);
+  font: normal 400 10.5px var(--font-mono);
+}
+
+.workRow[data-state="failed"] em {
+  color: var(--bad);
+}
+
+/* Reduced motion (the box's kiosk asks for it: it draws in software): in steps. */
+@media (prefers-reduced-motion: reduce) {
+  .ringValue {
+    transition-timing-function: steps(10, end);
+  }
+}

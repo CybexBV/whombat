@@ -337,6 +337,62 @@ export interface DeskFlowShip {
   }[];
 }
 
+/** Something of the page's at work on a machine now: a build step there, or the threads its T3 Code runs. */
+export interface DeskFlowMachineWork {
+  kind: 'tests' | 'land' | 'ci' | 'candidate' | 'app' | 'code';
+  label?: string | undefined;
+  what?: string | undefined;
+  step?: string | undefined;
+  state: DeskFlowState;
+  platform?: 'android' | 'ios' | undefined;
+  n?: number | undefined;
+  helpers?: number | undefined;
+}
+
+/** A machine the software is made on: how busy it is now and over the last hour, and what of the page runs there. */
+export interface DeskFlowMachine {
+  id: string;
+  name: string;
+  mark?: string | undefined;
+  state: 'ok' | 'warn' | 'bad' | 'off';
+  model?: string | undefined;
+  threads?: number | undefined;
+  cpu?: number | undefined;
+  memory?: number | undefined;
+  memoryUsedGb?: number | undefined;
+  memoryGb?: number | undefined;
+  tempC?: number | undefined;
+  hot?: boolean | undefined;
+  upS?: number | undefined;
+  cpuLine?: number[] | undefined;
+  memoryLine?: number[] | undefined;
+  work?: DeskFlowMachineWork[] | undefined;
+}
+
+export type DeskFlowNewsKind =
+  | 'started'
+  | 'done'
+  | 'waits'
+  | 'council'
+  | 'round'
+  | 'councilDone'
+  | 'passed'
+  | 'failed'
+  | 'landed'
+  | 'beta'
+  | 'app';
+
+/** The newest thing that happened on the page; `what` is absent on a locked screen. */
+export interface DeskFlowNews {
+  kind: DeskFlowNewsKind;
+  at: string;
+  what?: string | undefined;
+  where?: string | undefined;
+  platform?: 'android' | 'ios' | undefined;
+  i?: number | undefined;
+  n?: number | undefined;
+}
+
 export interface DeskFlowsView extends DeskViewBase {
   kind: 'flows';
   makers: DeskFlowMaker[];
@@ -351,6 +407,11 @@ export interface DeskFlowsView extends DeskViewBase {
    * share each maker's `to` over its work.
    */
   sinks?: { whombat: DeskFlowInflow[]; elsewhere: DeskFlowInflow[] } | undefined;
+  /** The machines the software is made on; without them `machinesState` says why (none to show, or not read now). */
+  machines?: DeskFlowMachine[] | undefined;
+  machinesState?: 'none' | 'down' | undefined;
+  /** The newest thing that happened, for the line at the top. */
+  news?: DeskFlowNews | undefined;
   missing?: ('models' | 'code' | 'builds')[] | undefined;
   /** Connected, but it didn't answer just now. */
   down?: ('models' | 'code' | 'builds')[] | undefined;

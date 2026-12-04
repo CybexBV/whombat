@@ -1,29 +1,41 @@
 import { describe, expect, it } from 'vitest';
+import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER } from './fixtures';
 import {
+  councilPath,
   flowsOf,
-  gridStep,
+  lanesOf,
   pulseSpeed,
   ribbonPath,
   ribbonsOf,
   ribbonWidth,
   seatOrder,
-  shortCount,
-} from './FlowsView';
-import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER } from './fixtures';
-import type { DeskFlowSeat } from './types';
+} from './flowsLayout';
+import { newsText, nowSentence, shortCount } from './flowsText';
+import type { DeskFlowSeat, DeskFlowThread } from './types';
+import { screenWords } from './words';
 
 describe('the Software page’s ribbons', () => {
   it('run as a bezier that leaves its card level and joins the next level', () => {
     expect(ribbonPath(200, 100, 316, 60)).toBe('M 200 100 C 263.8 100 252.2 60 316 60');
   });
 
-  it('are wider and their pulses faster with more tokens, and calm where nothing measures them', () => {
-    expect(ribbonWidth(0)).toBe(2);
+  it('are wider and their pulses faster with more tokens, thin at most, and calm where nothing measures them', () => {
+    expect(ribbonWidth(0)).toBe(1.5);
     expect(ribbonWidth(10)).toBeLessThan(ribbonWidth(1000));
-    expect(ribbonWidth(1e9)).toBe(9);
-    expect(ribbonWidth(undefined)).toBe(2.5);
+    expect(ribbonWidth(1e9)).toBe(5);
+    expect(ribbonWidth(undefined)).toBe(1.5);
     expect(pulseSpeed(10)).toBeLessThan(pulseSpeed(1000));
     expect(pulseSpeed(undefined)).toBe(45);
+  });
+
+  it('curve down to the council in their maker’s channel and reach its card from above', () => {
+    const d = councilPath(200, 150, 214, 92, 540);
+    // Level out of the card, as Bézier curves without a corner.
+    expect(d.startsWith('M 200 150 C 207.7 150')).toBe(true);
+    expect(d).not.toMatch(/[QA]/);
+    // Down its channel until just above the lanes' end, then one sweep arriving straight down into the card.
+    expect(d).toContain('L 214 490 C 214');
+    expect(d.endsWith('92 510 92 540')).toBe(true);
   });
 
   it('sit side by side where they leave a maker and where they join a card', () => {
@@ -32,20 +44,43 @@ describe('the Software page’s ribbons', () => {
         { who: 'claude', to: 'row:a', rate: 100 },
         { who: 'claude', to: 'council', rate: 100 },
         { who: 'gemini', to: 'row:a', rate: 100 },
+        // Whombat's and Elsewhere's share one chip: one ribbon.
+        { who: 'claude', to: 'whombat', rate: 50 },
+        { who: 'claude', to: 'elsewhere', rate: 50 },
       ],
-      (to) => (to === 'council' ? 480 : to === 'row:a' ? 60 : undefined),
+      (who) => (who === 'claude' ? 120 : 400),
+      (flow) =>
+        flow.to === 'council'
+          ? { at: 'seat:0', side: 'top', x: 92, y: 540 }
+          : flow.to === 'row:a'
+            ? { at: 'row:a', side: 'left', x: 270, y: 60 }
+            : { at: 'sinks:claude', side: 'left', x: 270, y: 200 },
     );
     const at = (key: string) => {
       const d = r.find((x) => x.key === key)?.d ?? '';
       const n = d.split(' ').map(Number);
       return { from: n[2] ?? 0, to: n[n.length - 1] ?? 0 };
     };
-    // Out of Claude's card: to the row above, then the council below it; into the row: Claude's above Gemini's.
-    expect(at('claude|row:a').from).toBeLessThan(at('claude|council').from);
+    expect(r.map((x) => x.key).sort()).toEqual([
+      'claude|row:a',
+      'claude|seat:0',
+      'claude|sinks:claude',
+      'gemini|row:a',
+    ]);
+    // Out of Claude's card: to the row above, the chip below, then the council last; into the row: Claude's first.
+    expect(at('claude|row:a').from).toBeLessThan(at('claude|sinks:claude').from);
+    expect(at('claude|sinks:claude').from).toBeLessThan(at('claude|seat:0').from);
     expect(at('claude|row:a').to).toBeLessThan(at('gemini|row:a').to);
     expect(at('claude|row:a').to + at('gemini|row:a').to).toBeCloseTo(120, 0);
+    expect(r.find((x) => x.key === 'claude|sinks:claude')?.width).toBe(ribbonWidth(100));
     // A place the page doesn't draw has no ribbon.
-    expect(ribbonsOf([{ who: 'openai', to: 'elsewhere', rate: 5 }], () => undefined)).toEqual([]);
+    expect(
+      ribbonsOf(
+        [{ who: 'openai', to: 'elsewhere', rate: 5 }],
+        () => 100,
+        () => undefined,
+      ),
+    ).toEqual([]);
   });
 
   it('seat the elders by their makers’ lanes, keeping the council’s order within a maker', () => {
@@ -63,7 +98,7 @@ describe('the Software page’s ribbons', () => {
       seat('Fable', 'claude'),
     ];
     seats.push(seat('Neon', 'gemini'));
-    expect(seatOrder(seats).map((s) => s.name)).toEqual(['Neon', 'Sol', 'Opus', 'Fable', 'Other']);
+    expect(seatOrder(seats).map((s) => s.name)).toEqual(['Opus', 'Fable', 'Sol', 'Neon', 'Other']);
   });
 });
 
@@ -112,14 +147,76 @@ describe('where the tokens flow on the Software page', () => {
   });
 });
 
-describe('the Software page’s numbers', () => {
-  it('step the chart’s grid by 1, 2 or 5 times a power of ten', () => {
-    expect(gridStep(250_000)).toBe(100_000);
-    expect(gridStep(560_000)).toBe(200_000);
-    expect(gridStep(1_100_000)).toBe(500_000);
-    expect(gridStep(1)).toBe(1);
+describe('the Software page’s lanes', () => {
+  const thread = (id: string, who: DeskFlowThread['who']): DeskFlowThread => ({
+    id,
+    title: id,
+    who,
+    state: 'working',
   });
 
+  it('give each maker a lane, other models one after them, and a maker without threads its card', () => {
+    const lanes = lanesOf(
+      { makers: FIXTURE_FLOWS_VIEW.makers, threads: [thread('a', 'other'), thread('b', 'claude')] },
+      () => false,
+    );
+    expect(lanes.map((l) => [l.who, l.threads.length])).toEqual([
+      ['claude', 1],
+      ['openai', 0],
+      ['gemini', 0],
+      ['other', 1],
+    ]);
+    // Every lane fits, one under the other, the room left shared alike.
+    const last = lanes.at(-1);
+    expect(last && last.y + last.h).toBeLessThanOrEqual(70 + 432);
+    expect(lanes[1]?.y).toBe((lanes[0]?.y ?? 0) + (lanes[0]?.h ?? 0) + 8);
+  });
+
+  it('show a thread fewer in the fullest lane when they don’t all fit, after the quiet lanes got tighter', () => {
+    const many = Array.from({ length: 12 }, (_, i) => thread(`c${i}`, 'claude'));
+    const lanes = lanesOf(
+      { makers: FIXTURE_FLOWS_VIEW.makers, threads: [...many, thread('g', 'gemini')] },
+      () => true,
+    );
+    const claude = lanes.find((l) => l.who === 'claude');
+    expect(claude?.threads.length).toBeLessThan(12);
+    expect((claude?.threads.length ?? 0) + (claude?.hidden ?? 0)).toBe(12);
+    expect(lanes.find((l) => l.who === 'gemini')?.threads.length).toBe(1);
+    // The quiet lanes at their tightest (no hour, no week) leave Claude's room for four threads and its chip.
+    expect(claude?.threads.length).toBe(4);
+    const last = lanes.at(-1);
+    expect(last && last.y + last.h).toBeLessThanOrEqual(70 + 432);
+  });
+});
+
+describe('the Software page’s top line', () => {
+  const fw = screenWords('en').flows;
+
+  it('says what goes on now in one sentence', () => {
+    const say = nowSentence(FIXTURE_FLOWS_VIEW, fw);
+    // Its parts: the threads at work (with the ones not shown), the one waiting, the council's round, the landing.
+    for (const part of ['7', '1', 'round 2', 'finance-receipts']) expect(say).toContain(part);
+    expect(say).not.toContain('t3/');
+    expect(
+      nowSentence({ ...FIXTURE_FLOWS_VIEW, threads: [], more: 0, council: undefined, ship: undefined }, fw),
+    ).toBe(`${fw.say.quiet}.`);
+  });
+
+  it('names the newest event, and leaves out what it was about where the screen is locked', () => {
+    expect(newsText({ kind: 'passed', at: '', what: 't3/notes-watch', where: 'thetitan' }, fw)).toContain(
+      'notes-watch',
+    );
+    expect(newsText({ kind: 'passed', at: '', what: 't3/notes-watch', where: 'thetitan' }, fw)).toContain(
+      'thetitan',
+    );
+    expect(newsText({ kind: 'done', at: '' }, fw)).toBe(fw.news.doneHidden);
+    expect(
+      newsText({ kind: 'app', at: '', platform: 'ios', what: '3.242.0', where: 'TestFlight' }, fw),
+    ).toContain('TestFlight');
+  });
+});
+
+describe('the Software page’s numbers', () => {
   it('say counts short', () => {
     expect(shortCount(847)).toBe('847');
     expect(shortCount(1240)).toBe('1.2k');

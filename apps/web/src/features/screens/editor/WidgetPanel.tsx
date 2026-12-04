@@ -764,11 +764,18 @@ function ChosenPanel({
       ) : null}
       {widget.type === 'server' ? <ServerField catalog={catalog} widget={widget} ed={ed} /> : null}
       {widget.type === 'software' ? (
-        <BuildsField
-          burrow={burrow}
-          value={widget.opts.builds ?? ''}
-          onChange={(v) => setOpt('builds', v || null)}
-        />
+        <>
+          <BuildsField
+            burrow={burrow}
+            value={widget.opts.builds ?? ''}
+            onChange={(v) => setOpt('builds', v || null)}
+          />
+          <MachinesField
+            catalog={catalog}
+            value={widget.opts.machines ?? ''}
+            onChange={(v) => setOpt('machines', v || null)}
+          />
+        </>
       ) : null}
       {widget.type === 'panel' || widget.type === 'figures' ? (
         <ThingField catalog={catalog} widget={widget} ed={ed} />
@@ -1195,6 +1202,75 @@ function BuildsField({
       </select>
       <span className={e.fieldHint} id={`${id}-hint`}>
         {E.buildsHint}
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The Software page's machines: where its work runs, as it finds that itself, or one or two servers the person picks
+ * (`opts.machines`, their ids with a comma between).
+ */
+function MachinesField({
+  catalog,
+  value,
+  onChange,
+}: {
+  catalog: DeskCatalog | undefined;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const id = useId();
+  const servers = catalogServers(catalog).flatMap((x) =>
+    x.ref?.startsWith('server:') ? [{ id: x.ref.slice('server:'.length), name: x.name }] : [],
+  );
+  const [first = '', second = ''] = value
+    .split(',')
+    .map((x) => x.trim())
+    .filter(Boolean);
+  const options = (skip: string, keep: string) => [
+    ...(keep && !servers.some((x) => x.id === keep) ? [{ id: keep, name: keep }] : []),
+    ...servers.filter((x) => x.id !== skip),
+  ];
+  const set = (a: string, b: string) => onChange([a, b].filter(Boolean).join(','));
+  return (
+    <div className={e.field}>
+      <label className={e.fieldLabel} htmlFor={`${id}-machine`}>
+        {E.machines}
+      </label>
+      <select
+        id={`${id}-machine`}
+        className={e.select}
+        value={first}
+        aria-describedby={`${id}-hint`}
+        onChange={(ev) =>
+          set(ev.target.value, ev.target.value ? (second === ev.target.value ? '' : second) : '')
+        }
+      >
+        <option value="">{E.machinesAuto}</option>
+        {options(second, first).map((x) => (
+          <option key={x.id} value={x.id}>
+            {x.name}
+          </option>
+        ))}
+      </select>
+      {first ? (
+        <select
+          className={e.select}
+          value={second}
+          aria-label={E.machinesSecond}
+          onChange={(ev) => set(first, ev.target.value)}
+        >
+          <option value="">{E.machinesNone}</option>
+          {options(first, second).map((x) => (
+            <option key={x.id} value={x.id}>
+              {x.name}
+            </option>
+          ))}
+        </select>
+      ) : null}
+      <span className={e.fieldHint} id={`${id}-hint`}>
+        {E.machinesHint}
       </span>
     </div>
   );

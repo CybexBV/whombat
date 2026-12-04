@@ -11,8 +11,11 @@ import { constList, deskScreensSource, deskSocketSource, weatherSource } from '.
 import {
   DESK_ATTENTION_MAX,
   DESK_FLOW_ELDERS,
+  DESK_FLOW_MACHINE_POINTS,
+  DESK_FLOW_MACHINES_MAX,
   DESK_FLOW_MAKERS,
   DESK_FLOW_MINUTES,
+  DESK_FLOW_NEWS,
   DESK_FLOW_POSES,
   DESK_FLOW_SOURCES,
   DESK_FLOW_STATES,
@@ -661,6 +664,33 @@ describe('the screen of widgets as the page reads it', () => {
           { platform: 'ios', version: '3.235.0' },
         ],
       },
+      machines: [
+        {
+          id: 'the-falcon',
+          name: 'the-falcon',
+          state: 'ok',
+          model: 'AMD Ryzen 9 7950X3D',
+          threads: 32,
+          cpu: 24,
+          memory: 140,
+          memoryUsedGb: 68.4,
+          memoryGb: 186.4,
+          tempC: 53,
+          hot: 'no',
+          upS: 3600,
+          cpuLine: [10, 'busy', 20, 101],
+          memoryLine: [30],
+          work: [
+            { kind: 'code', state: 'running', n: 8, helpers: 11 },
+            { kind: 'deploy', state: 'running' },
+          ],
+        },
+        { id: 'thetitan', name: 'thetitan', state: 'asleep' },
+        // Past the two the page shows.
+        { id: 'pve-01', name: 'pve-01', state: 'ok' },
+      ],
+      machinesState: 'gone',
+      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/house', where: 'thetitan', i: 0 },
       missing: ['builds', 'builds', 'weather'],
       down: [],
     };
@@ -716,8 +746,29 @@ describe('the screen of widgets as the page reads it', () => {
           },
         ],
       },
+      machines: [
+        {
+          id: 'the-falcon',
+          name: 'the-falcon',
+          state: 'ok',
+          model: 'AMD Ryzen 9 7950X3D',
+          threads: 32,
+          cpu: 24,
+          memoryUsedGb: 68.4,
+          memoryGb: 186.4,
+          tempC: 53,
+          upS: 3600,
+          cpuLine: [10, 20],
+          memoryLine: [30],
+          work: [{ kind: 'code', state: 'running', n: 8, helpers: 11 }],
+        },
+      ],
+      news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/house', where: 'thetitan' },
       missing: ['builds'],
     });
+    // News without its time is none.
+    const late = parseView({ ...flows, news: { kind: 'landed', what: 't3/house' } });
+    expect(late?.kind === 'flows' && late.news).toBeUndefined();
     // A council without a seat the page can draw, and a ship that isn't one, go; the page still draws.
     const bare = parseView({
       ...flows,
@@ -954,6 +1005,9 @@ describe('the copies of the contract', () => {
     expect([...DESK_FLOW_TO]).toEqual(constList(deskScreensSource, 'DESK_FLOW_TO'));
     expect(DESK_FLOW_THREADS_MAX).toBe(constant(deskScreensSource, 'DESK_FLOW_THREADS_MAX'));
     expect(DESK_FLOW_MINUTES).toBe(constant(deskScreensSource, 'DESK_FLOW_MINUTES'));
+    expect(DESK_FLOW_MACHINES_MAX).toBe(constant(deskScreensSource, 'DESK_FLOW_MACHINES_MAX'));
+    expect(DESK_FLOW_MACHINE_POINTS).toBe(constant(deskScreensSource, 'DESK_FLOW_MACHINE_POINTS'));
+    expect([...DESK_FLOW_NEWS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_NEWS'));
     expect(deskScreensSource).toContain(`id: z.string().regex(${String(DESK_FLOW_THREAD_ID_RE)})`);
   });
 

@@ -205,7 +205,7 @@ export function widgetKey(viewer: string, spec: DeskWidgetSpec): string {
 
 /** The Software page's read: the viewer's, and the build feed its widget names. */
 const softwareKey = (viewer: string, opts: Readonly<Record<string, string>>) =>
-  `software\n${viewer}\n${opts.builds ?? ''}`;
+  `software\n${viewer}\n${opts.builds ?? ''}\n${opts.machines ?? ''}`;
 
 const idOf = (ref: string | undefined) => (ref ? ref.slice(ref.indexOf(':') + 1) : '');
 
@@ -555,8 +555,9 @@ export function trimView(
 
 /**
  * A screen view's machine fields: what kind it is, its shape and the server it names stay as they are; so do the
- * Software page's makers, elders and poses, where the makers' output goes (`to`: programs by their names), and the
- * names of the work (models, branches, versions, projects).
+ * Software page's makers, elders and poses, where the makers' output goes (`to`: programs by their names), the names
+ * of the work (models, branches, versions, projects), its machines (names, processors, what runs there) and its news,
+ * which the screen says in its own words.
  */
 const DESK_VIEW_KEEP = keepFields(
   'shape',
@@ -579,6 +580,8 @@ const DESK_VIEW_KEEP = keepFields(
   'project',
   'queue',
   'to',
+  'machines',
+  'news',
 );
 
 /** A picture as `viewPictures` keeps it: what it belongs to and its signed ref. */

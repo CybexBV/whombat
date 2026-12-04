@@ -118,7 +118,8 @@ export type DeskWidgetRef = z.infer<typeof DeskWidgetRef>;
  * A widget's own settings, small strings (DK-144): `panel` the panel's id, `range` a chart's (`1h`, `24h`, `7d`),
  * `lock` what it shows on a locked screen (`show`, `hide`), `limits` whether a widget of limits says what is used or
  * what is left (`used`, `left`; used unless chosen), `builds` the API connection a Software widget reads its build
- * feed from (a connection id). Unknown keys are kept and ignored.
+ * feed from (a connection id), `machines` the servers it shows (their ids, a comma between; without it, where the
+ * work runs). Unknown keys are kept and ignored.
  */
 export const DESK_WIDGET_OPTS_MAX = 8;
 export const DeskWidgetOpts = z
@@ -680,6 +681,85 @@ export type DeskFlowSinks = z.infer<typeof DeskFlowSinks>;
 /** What the Software page can't read now because nothing is connected for it. */
 export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
 
+/** The most machines the Software page shows, side by side under the work. */
+export const DESK_FLOW_MACHINES_MAX = 2;
+/** The points of a machine's line over the last hour. */
+export const DESK_FLOW_MACHINE_POINTS = 60;
+
+/**
+ * Something of the page's at work on a machine now: a build step that runs there (`tests`, `land`, `ci`, the release's
+ * `candidate`, a phone `app`'s build; `what` its branch or version, `label` its own name where it has one: “Nightly
+ * full suite”), or the coding threads its T3 Code runs (`code`: `n` threads, `helpers` their helpers).
+ */
+export const DeskFlowMachineWork = z.object({
+  kind: z.enum(['tests', 'land', 'ci', 'candidate', 'app', 'code']),
+  label: line(60).optional(),
+  what: line(120).optional(),
+  step: line(120).optional(),
+  state: DeskFlowState,
+  platform: z.enum(['android', 'ios']).optional(),
+  n: Count.optional(),
+  helpers: Count.optional(),
+});
+export type DeskFlowMachineWork = z.infer<typeof DeskFlowMachineWork>;
+
+/**
+ * A machine the software is made on, from the servers Whombat watches: its name and system's mark, how it is (as a
+ * server card), its processor (`model`, `threads`) and how busy it is now (`cpu`, `memory` in %, `memoryUsedGb` of
+ * `memoryGb`), its hottest sensor (`tempC`, `hot` at or over its limit), how long it's been up, its processor and memory
+ * over the last hour (oldest first), and what of the page is at work on it now (`work`, at most three).
+ */
+export const DeskFlowMachine = z.object({
+  id: line(64),
+  name: line(60),
+  mark: Mark.optional(),
+  state: z.enum(['ok', 'warn', 'bad', 'off']),
+  model: line(80).optional(),
+  threads: z.number().int().min(1).max(100_000).optional(),
+  cpu: Pct.optional(),
+  memory: Pct.optional(),
+  memoryUsedGb: z.number().min(0).max(1_000_000).optional(),
+  memoryGb: z.number().min(0).max(1_000_000).optional(),
+  tempC: z.number().min(-100).max(400).optional(),
+  hot: z.boolean().optional(),
+  upS: z.number().int().min(0).optional(),
+  cpuLine: z.array(Pct).max(DESK_FLOW_MACHINE_POINTS).optional(),
+  memoryLine: z.array(Pct).max(DESK_FLOW_MACHINE_POINTS).optional(),
+  work: z.array(DeskFlowMachineWork).max(3).optional(),
+});
+export type DeskFlowMachine = z.infer<typeof DeskFlowMachine>;
+
+/**
+ * The newest thing that happened on the page, for its line at the top, said by the screen in its words: a thread
+ * `started`, is `done` or `waits` for the person (`what` its title); the council sits (`council`), starts a `round`
+ * (`i` of `n`) or ends (`councilDone`; `what` its topic); a branch `passed` or `failed` its tests on a machine
+ * (`where`), or `landed`; a release is in Beta (`beta`, `what` its version); a phone `app` is out (`what` its version,
+ * `where` where it went). `what` is absent on a locked screen.
+ */
+export const DESK_FLOW_NEWS = [
+  'started',
+  'done',
+  'waits',
+  'council',
+  'round',
+  'councilDone',
+  'passed',
+  'failed',
+  'landed',
+  'beta',
+  'app',
+] as const;
+export const DeskFlowNews = z.object({
+  kind: z.enum(DESK_FLOW_NEWS),
+  at: Timestamp,
+  what: line(120).optional(),
+  where: line(60).optional(),
+  platform: z.enum(['android', 'ios']).optional(),
+  i: z.number().int().min(1).max(99).optional(),
+  n: z.number().int().min(1).max(99).optional(),
+});
+export type DeskFlowNews = z.infer<typeof DeskFlowNews>;
+
 /**
  * What a widget says, without its size (DK-142):
  * - `figures` one to four figures, a line under them, a small line over time (`spark`) or a bar (`progress`);
@@ -699,7 +779,9 @@ export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
  *   at work (`more` not shown, `done` finished today), the council at work, and the builds (`ship`, from a build feed).
  *   `missing` names what nothing is connected for, `down` what is connected and didn't answer just now. `sinks`, with
  *   the threads' and the council's `inflow`, says where the tokens flow now; a view without it (an older runtime) leaves
- *   the screen to share each maker's `to` over its work as before.
+ *   the screen to share each maker's `to` over its work as before. `machines` are the machines the software is made
+ *   on, with their load now and over the hour; without them `machinesState` says why (`none`: no server to show,
+ *   `down`: the servers couldn't be read just now). `news` is the newest thing that happened.
  *
  * A screen or an app that doesn't know a kind leaves its widget empty; the runtime sends `photo` and `board` only to
  * sessions at protocol minor 2 or later (DK-161), `weather` only to those at `WEATHER_NEWS_MINOR` or later, and `flows`
@@ -847,6 +929,9 @@ export const DeskWidgetView = z.discriminatedUnion('kind', [
     council: DeskFlowCouncil.optional(),
     ship: DeskFlowShip.optional(),
     sinks: DeskFlowSinks.optional(),
+    machines: z.array(DeskFlowMachine).max(DESK_FLOW_MACHINES_MAX).optional(),
+    machinesState: z.enum(['none', 'down']).optional(),
+    news: DeskFlowNews.optional(),
     missing: z.array(z.enum(DESK_FLOW_SOURCES)).max(DESK_FLOW_SOURCES.length).optional(),
     down: z.array(z.enum(DESK_FLOW_SOURCES)).max(DESK_FLOW_SOURCES.length).optional(),
   }),
