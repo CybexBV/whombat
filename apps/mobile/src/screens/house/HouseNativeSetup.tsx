@@ -33,8 +33,8 @@ import {
 import type { HouseIntegrationId, HouseSetupAnswer, HouseSetupStep, HouseSetupWords } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import * as DocumentPicker from 'expo-document-picker';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Clipboard, Switch, TextInput, View } from 'react-native';
+import { type Context, useEffect, useMemo, useRef, useState } from 'react';
+import { Clipboard, FlatList, ScrollView, Switch, TextInput, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { expoFileApi } from '../../managed/expoFiles';
 import { fileChunkSource } from '../../managed/files';
@@ -43,6 +43,7 @@ import { useTheme } from '../../theme/theme';
 import { BrandMark } from '../../ui/BrandMark';
 import { Button } from '../../ui/primitives';
 import { Touchable } from '../../ui/Touchable';
+import { type PickedFileKeeper, pickedFileKeeper } from './pickedFile';
 
 /** A picked file as the phone has it: a local copy the upload reads a piece at a time. */
 export interface PickedSetupFile {
@@ -134,7 +135,7 @@ export function HouseSetupFlow({
           onAnswer={(answer) => void setup.answer(answer)}
           onFile={(file) => {
             const source = fileChunkSource(expoFileApi, file, locale);
-            void setup.sendFile(source).finally(() => source.close());
+            return setup.sendFile(source).finally(() => source.close());
           }}
           onCancel={() => setup.cancel()}
         />
@@ -296,7 +297,8 @@ export interface HouseSetupStepCardProps {
   busy: { since: number; progress: number | null } | null;
   locale: string;
   onAnswer: (answer: HouseSetupAnswer) => void;
-  onFile: (file: PickedSetupFile) => void;
+  /** Sends the picked file; the card deletes its local copy once this ends. */
+  onFile: (file: PickedSetupFile) => Promise<unknown>;
   onCancel: () => void;
 }
 
@@ -311,6 +313,9 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
   const [tried, setTried] = useState(false);
   const [pin, setPin] = useState('');
   const [file, setFile] = useState<PickedSetupFile | null>(null);
+  const files = useRef<PickedFileKeeper | null>(null);
+  files.current ??= pickedFileKeeper((uri) => expoFileApi.remove(uri));
+  useEffect(() => () => files.current?.drop(), []);
   const [chosen, setChosen] = useState<ReadonlySet<string>>(
     () => new Set(step.kind === 'choose' ? step.choices.filter((c) => c.chosen).map((c) => c.key) : []),
   );
@@ -347,7 +352,11 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
         if (pinReady(step, pin)) onAnswer({ kind: 'pin', pin });
         return;
       case 'file':
-        if (file && !fileIssue) onFile(file);
+        if (file && !fileIssue) {
+          // The copy is deleted after the send, so a second try needs the file picked again.
+          const clear = () => setFile(null);
+          void files.current?.send(file.uri, () => onFile(file)).then(clear, clear);
+        }
         return;
       case 'choose':
         onAnswer({ kind: 'choose', keys: step.choices.filter((c) => chosen.has(c.key)).map((c) => c.key) });
@@ -527,7 +536,10 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
           progress={busy?.progress ?? null}
           disabled={Boolean(busy)}
           locale={locale}
-          onPick={setFile}
+          onPick={(picked) => {
+            if (picked) files.current?.pick(picked.uri);
+            setFile(picked);
+          }}
         />
       ) : null}
 
@@ -564,7 +576,14 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
           onPress={() => onAnswer({ kind: 'confirm', confirmed: false })}
         />
       ) : (
-        <Button label={w.cancel} variant="secondary" onPress={onCancel} />
+        <Button
+          label={w.cancel}
+          variant="secondary"
+          onPress={() => {
+            files.current?.drop();
+            onCancel();
+          }}
+        />
       )}
       <Text size={12} color={theme.colors.mut} style={{ textAlign: 'center' }}>
         {w.leaveCancels}
@@ -640,6 +659,11 @@ function SetupFilePicker({
   );
 }
 
+const CHOICE_ROW_HEIGHT = 48;
+const CHOICE_ROWS_SHOWN = 8;
+// React Native has the scroll context on ScrollView but leaves it out of its types.
+const OwnScroll = (ScrollView as unknown as { Context: Context<unknown> }).Context.Provider;
+
 function SetupChoices({
   step,
   chosen,
@@ -664,6 +688,8 @@ function SetupChoices({
         )
       : step.choices;
   }, [q, step.choices]);
+  // What the rows draw from besides their item, so the list redraws them when it changes.
+  const rows = useMemo(() => ({ chosen, disabled }), [chosen, disabled]);
   const set = (keys: Iterable<string>, on: boolean) => {
     const next = new Set(chosen);
     for (const k of keys) {
@@ -722,56 +748,66 @@ function SetupChoices({
           }
         />
       </View>
-      <View
-        style={{
-          borderWidth: 1,
-          borderColor: theme.colors.line,
-          borderRadius: 12,
-          backgroundColor: theme.colors.sf,
-          overflow: 'hidden',
-        }}
-      >
-        {shown.map((c, idx) => {
-          const on = chosen.has(c.key);
-          return (
-            <Touchable
-              key={c.key}
-              onPress={() => set([c.key], !on)}
-              disabled={disabled}
-              feedback="wash"
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: on, disabled }}
-              accessibilityLabel={c.name}
-              style={{
-                minHeight: 48,
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: 12,
-                paddingHorizontal: 14,
-                borderTopWidth: idx === 0 ? 0 : 1,
-                borderTopColor: theme.colors.line,
-              }}
-            >
-              <View
+      {/* A Zigbee or KNX network can offer some 2000 choices: the list scrolls in a box of its own and draws only the
+          rows in view. Inside the sheet's own scroll it needs the outer scroll's context taken away, else React
+          Native warns that a nested list can't window, which is true only for a list without its own height. */}
+      <OwnScroll value={null}>
+        <FlatList
+          data={shown}
+          keyExtractor={(c) => c.key}
+          extraData={rows}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          initialNumToRender={CHOICE_ROWS_SHOWN}
+          style={{
+            maxHeight: CHOICE_ROW_HEIGHT * (CHOICE_ROWS_SHOWN + 0.5),
+            flexGrow: 0,
+            borderWidth: shown.length > 0 ? 1 : 0,
+            borderColor: theme.colors.line,
+            borderRadius: 12,
+            backgroundColor: theme.colors.sf,
+          }}
+          renderItem={({ item: c, index: idx }) => {
+            const on = chosen.has(c.key);
+            return (
+              <Touchable
+                onPress={() => set([c.key], !on)}
+                disabled={disabled}
+                feedback="wash"
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: on, disabled }}
+                accessibilityLabel={c.name}
                 style={{
-                  width: 20,
-                  height: 20,
-                  borderRadius: 5,
-                  borderWidth: 1.5,
-                  borderColor: on ? theme.colors.btn : theme.colors.line2,
-                  backgroundColor: on ? theme.colors.btn : 'transparent',
+                  minHeight: CHOICE_ROW_HEIGHT,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 12,
+                  paddingHorizontal: 14,
+                  borderTopWidth: idx === 0 ? 0 : 1,
+                  borderTopColor: theme.colors.line,
                 }}
-              />
-              <Text size={14.5} style={{ flex: 1 }}>
-                {c.name}
-              </Text>
-              <Text size={12} mono color={theme.colors.mut}>
-                {c.key}
-              </Text>
-            </Touchable>
-          );
-        })}
-      </View>
+              >
+                <View
+                  style={{
+                    width: 20,
+                    height: 20,
+                    borderRadius: 5,
+                    borderWidth: 1.5,
+                    borderColor: on ? theme.colors.btn : theme.colors.line2,
+                    backgroundColor: on ? theme.colors.btn : 'transparent',
+                  }}
+                />
+                <Text size={14.5} style={{ flex: 1 }}>
+                  {c.name}
+                </Text>
+                <Text size={12} mono color={theme.colors.mut}>
+                  {c.key}
+                </Text>
+              </Touchable>
+            );
+          }}
+        />
+      </OwnScroll>
       {shown.length === 0 ? (
         <Text size={13} color={theme.colors.mut}>
           {w.noMatch}

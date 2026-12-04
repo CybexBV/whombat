@@ -10,6 +10,7 @@ import { appScreenUrlForPath, LINKING_SCREENS } from '../../navigation/routes';
 import { TAB_SYMBOLS } from '../../navigation/systemTabs';
 import { PAGE_ROUTES, pageOfRoute } from '../../settings/pages';
 import { houseLightLine } from './lightLine';
+import { pickedFileKeeper } from './pickedFile';
 import { HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
 describe('Whombat House on the phone', () => {
@@ -234,5 +235,56 @@ describe('Whombat House on the phone', () => {
       if (/#[0-9a-fA-F]{3,8}\b/.test(src)) offenders.push(file);
     }
     expect(offenders).toEqual([]);
+  });
+});
+
+describe('a file picked for a setup step', () => {
+  const keeper = () => {
+    const removed: string[] = [];
+    return { removed, files: pickedFileKeeper((uri) => removed.push(uri)) };
+  };
+
+  it('deletes the copy before when another file is picked, and keeps one picked twice', () => {
+    const { removed, files } = keeper();
+    files.pick('file:///cache/picker/a.zip');
+    files.pick('file:///cache/picker/a.zip');
+    expect(removed).toEqual([]);
+    files.pick('file:///cache/picker/b.zip');
+    expect(removed).toEqual(['file:///cache/picker/a.zip']);
+  });
+
+  it('deletes the sent copy when the send ends, also when it fails, and not while it reads', async () => {
+    const { removed, files } = keeper();
+    files.pick('file:///cache/picker/backup.json');
+    let finish: (ok: boolean) => void = () => {};
+    const sending = files.send(
+      'file:///cache/picker/backup.json',
+      () =>
+        new Promise<string>(
+          (resolve, reject) => (finish = (ok) => (ok ? resolve('sent') : reject(new Error('refused')))),
+        ),
+    );
+    // Leaving mid-send leaves the copy to the upload that still reads it.
+    files.drop();
+    expect(removed).toEqual([]);
+    finish(false);
+    await expect(sending).rejects.toThrow('refused');
+    expect(removed).toEqual(['file:///cache/picker/backup.json']);
+
+    files.pick('file:///cache/picker/again.json');
+    await expect(files.send('file:///cache/picker/again.json', async () => 'sent')).resolves.toBe('sent');
+    expect(removed).toEqual(['file:///cache/picker/backup.json', 'file:///cache/picker/again.json']);
+  });
+
+  it('deletes the held copy on Cancel or leaving, once, even when deleting fails', () => {
+    const removed: string[] = [];
+    const files = pickedFileKeeper((uri) => {
+      removed.push(uri);
+      throw new Error('already gone');
+    });
+    files.pick('file:///cache/picker/project.knxproj');
+    files.drop();
+    files.drop();
+    expect(removed).toEqual(['file:///cache/picker/project.knxproj']);
   });
 });
