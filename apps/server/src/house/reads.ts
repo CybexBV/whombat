@@ -371,41 +371,49 @@ export async function readHouseSettings(
   const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, access.burrow.id));
   if (!house) throw notFound('House');
 
-  const [sourceRows, groupRows, roomRows, deviceRows, capRows, peopleRows, connRows, memberRows, permRows, alarmRows] =
-    await Promise.all([
-      services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
-      services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
-      services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
-      services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
-      services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
-      services.db.select().from(housePeopleMap).where(eq(housePeopleMap.houseId, house.id)),
-      services.db
-        .select()
-        .from(catalogConnections)
-        .where(
-          and(eq(catalogConnections.burrowId, access.burrow.id), eq(catalogConnections.status, 'active')),
+  const [
+    sourceRows,
+    groupRows,
+    roomRows,
+    deviceRows,
+    capRows,
+    peopleRows,
+    connRows,
+    memberRows,
+    permRows,
+    alarmRows,
+  ] = await Promise.all([
+    services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
+    services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
+    services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
+    services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
+    services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+    services.db.select().from(housePeopleMap).where(eq(housePeopleMap.houseId, house.id)),
+    services.db
+      .select()
+      .from(catalogConnections)
+      .where(and(eq(catalogConnections.burrowId, access.burrow.id), eq(catalogConnections.status, 'active'))),
+    services.db
+      .select({
+        id: principals.id,
+        name: principals.name,
+        memberAccess: principals.memberAccess,
+        memberRole: principals.memberRole,
+      })
+      .from(principals)
+      .where(
+        and(
+          eq(principals.burrowId, access.burrow.id),
+          eq(principals.kind, 'person'),
+          isNull(principals.system),
+          isNotNull(principals.memberAccess),
+          isNull(principals.memberRemovedAt),
         ),
-      services.db
-        .select({
-          id: principals.id,
-          name: principals.name,
-          memberAccess: principals.memberAccess,
-          memberRole: principals.memberRole,
-        })
-        .from(principals)
-        .where(
-          and(
-            eq(principals.burrowId, access.burrow.id),
-            eq(principals.kind, 'person'),
-            isNull(principals.system),
-            isNotNull(principals.memberAccess),
-            isNull(principals.memberRemovedAt),
-          ),
-        )
-        .orderBy(asc(principals.createdAt), asc(principals.id)),
-      services.db.select().from(housePermissions).where(eq(housePermissions.houseId, house.id)),
-      services.db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
-    ]);
+      )
+      .orderBy(asc(principals.createdAt), asc(principals.id)),
+    services.db.select().from(housePermissions).where(eq(housePermissions.houseId, house.id)),
+    services.db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
+  ]);
 
   const svc = houseServiceFor(services);
   const deviceCountsBySource = new Map<string, number>();
