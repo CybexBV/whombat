@@ -8,6 +8,7 @@
 import type { QueryClient } from '@tanstack/query-core';
 import {
   cronWords,
+  HA_ALARM_ARMED_STATES,
   type HouseAllowlistRefusalCode,
   type HouseErrorCode,
   type HouseHaChange,
@@ -19,6 +20,9 @@ import {
   type HouseHaSummaryStep,
   type HouseHaSummaryTrigger,
   type HouseHaSwitchOffOutcome,
+  houseAlarmStates,
+  houseKnownStateWords,
+  houseStateKey,
 } from '@whombat/core';
 import { interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
@@ -86,6 +90,28 @@ function listText(w: Words, items: readonly string[], joiner: 'and' | 'or' = 'an
   return `${items.slice(0, -1).join(', ')} ${w.summary[joiner]} ${items.at(-1)}`;
 }
 
+/** Names in a short list: up to three, then how many more (“A, B, C and 2 more”). */
+function foldedNames(w: Words, names: readonly string[]): string {
+  if (names.length <= 3) return listText(w, names);
+  return interpolate(w.summary.andMore, { names: names.slice(0, 3).join(', '), count: names.length - 3 });
+}
+
+/** A state as words (on, open, armed away, a number); one Whombat doesn't know as Home Assistant has it, in quotes. */
+function stateText(lang: string, state: string): string {
+  return houseKnownStateWords(state, lang) ?? `“${state}”`;
+}
+
+/** Whether the states are exactly every armed mode of an alarm (“on, in any mode”). */
+function anyArmedMode(states: readonly string[]): boolean {
+  const set = new Set(states.map(houseStateKey));
+  return set.size === HA_ALARM_ARMED_STATES.length && HA_ALARM_ARMED_STATES.every((s) => set.has(s));
+}
+
+/** What a check needs beyond itself: each trigger's own words by its id, for “Started by …”. */
+interface CheckContext {
+  triggers: ReadonlyMap<string, string>;
+}
+
 function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
   const s = w.summary.trigger;
   const num = (n: number) => numberText(lang, n);
@@ -95,8 +121,12 @@ function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
       text = withDuration(
         w,
         t.from !== undefined
-          ? interpolate(s.stateFrom, { target: t.targetName, from: t.from, to: t.to })
-          : interpolate(s.state, { target: t.targetName, to: t.to }),
+          ? interpolate(s.stateFrom, {
+              target: t.targetName,
+              from: stateText(lang, t.from),
+              to: stateText(lang, t.to),
+            })
+          : interpolate(s.state, { target: t.targetName, to: stateText(lang, t.to) }),
         t.forSeconds,
       );
       break;
@@ -161,18 +191,25 @@ function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
       break;
     }
   }
-  return t.triggerId ? interpolate(s.named, { text, id: t.triggerId }) : text;
+  // Never its id: the person never named it. “Started by …” says the trigger's own words instead.
+  return text;
 }
 
-function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): string {
+function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition, ctx: CheckContext): string {
   const s = w.summary.condition;
   const num = (n: number) => numberText(lang, n);
   switch (c.kind) {
-    case 'state':
-      return interpolate(c.negated ? s.isNot : s.is, {
-        target: c.targetName,
-        values: c.values.join('” / “'),
-      });
+    case 'state': {
+      if (houseAlarmStates(c.values) && anyArmedMode(c.values)) {
+        return interpolate(c.negated ? s.alarmNotArmed : s.alarmArmed, { target: c.targetName });
+      }
+      const values = listText(
+        w,
+        c.values.map((v) => stateText(lang, v)),
+        'or',
+      );
+      return interpolate(c.negated ? s.isNot : s.is, { target: c.targetName, values });
+    }
     case 'numeric':
       if (c.above !== undefined && c.below !== undefined) {
         return interpolate(c.negated ? s.notBetween : s.between, {
@@ -215,9 +252,11 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): stri
       return c.negated && joined ? interpolate(s.notTime, { time: joined }) : joined;
     }
     case 'trigger': {
+      // The trigger's own words (“Front door becomes open”), never the id the person never named.
+      const named = [...new Set(c.ids.map((id) => ctx.triggers.get(id)))];
       const ids = listText(
         w,
-        c.ids.map((id) => `“${id}”`),
+        named.map((t) => (t ? `“${t}”` : s.someTrigger)),
         'or',
       );
       return interpolate(c.negated ? s.notTrigger : s.trigger, { ids });
@@ -249,15 +288,58 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): stri
   }
 }
 
-/** Checks that must all hold, as one phrase. */
-function checksText(w: Words, lang: string, checks: readonly HouseHaSummaryCondition[]): string {
-  return listText(
-    w,
-    checks.map((c) => conditionText(w, lang, c)),
-  );
+/**
+ * Checks that must all hold, each in words. Two or more devices next to each other that must each not be in the same
+ * state read as one “none of these” (“None of these is on: Smoke hall, Smoke attic”).
+ */
+function checkTexts(
+  w: Words,
+  lang: string,
+  checks: readonly HouseHaSummaryCondition[],
+  ctx: CheckContext,
+): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < checks.length; ) {
+    const c = checks[i] as HouseHaSummaryCondition;
+    const key = (x: HouseHaSummaryCondition | undefined) =>
+      x?.kind === 'state' && x.negated && !(houseAlarmStates(x.values) && anyArmedMode(x.values))
+        ? x.values.join('\u0000')
+        : null;
+    const k = key(c);
+    let j = i + 1;
+    while (k !== null && j < checks.length && key(checks[j]) === k) j++;
+    if (k !== null && c.kind === 'state' && j - i >= 2) {
+      const names = checks.slice(i, j).map((x) => (x.kind === 'state' ? x.targetName : ''));
+      out.push(
+        interpolate(w.summary.condition.noneOf, {
+          values: listText(
+            w,
+            c.values.map((v) => stateText(lang, v)),
+            'or',
+          ),
+          names: foldedNames(w, names),
+        }),
+      );
+    } else {
+      out.push(conditionText(w, lang, c, ctx));
+      j = i + 1;
+    }
+    i = j;
+  }
+  return out;
 }
 
-function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
+/** Checks that must all hold, as one phrase. */
+function checksText(
+  w: Words,
+  lang: string,
+  checks: readonly HouseHaSummaryCondition[],
+  ctx: CheckContext,
+): string {
+  return listText(w, checkTexts(w, lang, checks, ctx));
+}
+
+function stepText(w: Words, lang: string, step: HouseHaSummaryStep, ctx: CheckContext): string {
   const s = w.summary.step;
   const num = (n: number) => numberText(lang, n);
   switch (step.kind) {
@@ -353,10 +435,10 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
     case 'notify':
       return interpolate(s.notify, { message: step.message });
     case 'condition':
-      return interpolate(s.onlyGoOnIf, { checks: checksText(w, lang, step.conditions) });
+      return interpolate(s.onlyGoOnIf, { checks: checksText(w, lang, step.conditions, ctx) });
     case 'wait_for': {
       const what = step.condition
-        ? conditionText(w, lang, step.condition)
+        ? conditionText(w, lang, step.condition, ctx)
         : listText(
             w,
             step.triggers.map((t) => triggerText(w, lang, t)),
@@ -369,13 +451,13 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep): string {
     }
     case 'branch':
       return interpolate(step.first ? s.branchFirst : s.branchNext, {
-        checks: checksText(w, lang, step.conditions),
+        checks: checksText(w, lang, step.conditions, ctx),
       });
     case 'otherwise':
       return s.otherwise;
     case 'repeat':
-      if (step.while) return interpolate(s.repeatWhile, { checks: checksText(w, lang, step.while) });
-      if (step.until) return interpolate(s.repeatUntil, { checks: checksText(w, lang, step.until) });
+      if (step.while) return interpolate(s.repeatWhile, { checks: checksText(w, lang, step.while, ctx) });
+      if (step.until) return interpolate(s.repeatUntil, { checks: checksText(w, lang, step.until, ctx) });
       return s.repeatCount(step.count ?? 1);
   }
 }
@@ -464,10 +546,18 @@ export function houseHaAutomationsText(locale?: string | null) {
       return houseErrorWords(code, lang) ?? w.errors.failed;
     },
     describeSummary: (summary: HouseHaPlainSummary): HouseHaSummaryText => {
-      const stepLines = summary.steps.map((s) => ({ text: stepText(w, lang, s), depth: s.depth ?? 0 }));
+      const triggers = summary.triggers.map((t) => triggerText(w, lang, t));
+      const ctx: CheckContext = {
+        triggers: new Map(
+          summary.triggers.flatMap((t, i) =>
+            t.triggerId ? [[t.triggerId, triggers[i] ?? ''] as const] : [],
+          ),
+        ),
+      };
+      const stepLines = summary.steps.map((s) => ({ text: stepText(w, lang, s, ctx), depth: s.depth ?? 0 }));
       return {
-        triggers: summary.triggers.map((t) => triggerText(w, lang, t)),
-        conditions: summary.conditions.map((c) => conditionText(w, lang, c)),
+        triggers,
+        conditions: checkTexts(w, lang, summary.conditions, ctx),
         steps: stepLines.map((l) => l.text),
         stepLines,
         helperNow: summary.helperCurrent ? helperNowText(w, lang, summary.helperCurrent) : null,
