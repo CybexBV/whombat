@@ -1604,6 +1604,9 @@ function useTouch(props: WidgetViewProps): { label: string; onPress: () => void 
   return env.onBig ? { label, onPress: () => env.onBig?.(widget.id) } : null;
 }
 
+/** A widget that is a page of its own: its drawing has the whole box, edge to edge. */
+const WHOLE: CSSProperties = { border: 0, borderRadius: 0 };
+
 function WidgetViewInner(props: WidgetViewProps) {
   const { widget, view } = props;
   const touch = useTouch(props);
@@ -1619,12 +1622,12 @@ function WidgetViewInner(props: WidgetViewProps) {
     (view?.kind === 'photo' && !view.problem && (view.locked || view.items.length > 0));
   return (
     <div
-      className={cx(s.w, (bare || page) && s.bare, flush && s.flush, page && s.whole, props.className)}
+      className={cx(s.w, (bare || page) && s.bare, flush && s.flush, props.className)}
       data-tone={page ? undefined : (tone ?? undefined)}
       data-widget={widget.id}
       data-type={widget.type}
       data-view={view?.kind}
-      style={props.style ?? { position: 'absolute', inset: 0 }}
+      style={{ ...(props.style ?? { position: 'absolute', inset: 0 }), ...(page ? WHOLE : {}) }}
     >
       {touch && <button type="button" className={s.hit} aria-label={touch.label} onClick={touch.onPress} />}
       <Body {...props} />
