@@ -136,8 +136,17 @@ export function HouseCapabilityHistoryChart({
   return (
     <OneCard label={t('houseHistory.title')}>
       <View style={{ paddingHorizontal: 14, paddingBottom: 14, gap: 10 }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-          <Text size={16} weight={700} color={theme.colors.ink} numberOfLines={1} style={{ flexShrink: 1 }}>
+        {/* A long name keeps its words: the range picker goes under it when both don't fit on one line. */}
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 8,
+          }}
+        >
+          <Text size={16} weight={700} color={theme.colors.ink} style={{ flexShrink: 1 }}>
             {name}
           </Text>
           <View

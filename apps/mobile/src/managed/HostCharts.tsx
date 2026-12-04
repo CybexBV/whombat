@@ -57,6 +57,23 @@ function useSwatch(): (swatch: HostSwatch) => string {
   return (swatch) => swatchColor(theme, swatch);
 }
 
+/**
+ * Where a word under a chart goes: centred on its point, but never past the chart's sides, where it would be cut
+ * (“06:0”). A word that would stick out sits against that side instead.
+ */
+function wordPlace(
+  at: number,
+  label: string,
+  width: number,
+  anchor: 'start' | 'middle' | 'end',
+): { x: number; anchor: 'start' | 'middle' | 'end' } {
+  const w = label.length * AXIS_CHAR;
+  const from = anchor === 'start' ? at : anchor === 'end' ? at - w : at - w / 2;
+  if (from + w > width) return { x: width, anchor: 'end' };
+  if (from < 0) return { x: 0, anchor: 'start' };
+  return { x: at, anchor };
+}
+
 /** The room left of a chart for its side words: the longest one and a gap, at least `least`. */
 function gutter(words: readonly string[], least: number): number {
   return Math.max(least, Math.ceil(Math.max(0, ...words.map((w) => w.length)) * AXIS_CHAR + 8));
@@ -432,19 +449,27 @@ export function LineChart({
                 {tickLabel(v)}
               </SvgText>
             ))}
-            {words.map((t) => (
-              <SvgText
-                key={`x${t.index}`}
-                x={x(t.index)}
-                y={height - 5}
-                textAnchor={t.index === 0 ? 'start' : t.index === last ? 'end' : 'middle'}
-                fontFamily={AXIS_FONT}
-                fontSize={11}
-                fill={theme.colors.mut}
-              >
-                {t.label}
-              </SvgText>
-            ))}
+            {words.map((t) => {
+              const place = wordPlace(
+                x(t.index),
+                t.label,
+                width,
+                t.index === 0 ? 'start' : t.index === last ? 'end' : 'middle',
+              );
+              return (
+                <SvgText
+                  key={`x${t.index}`}
+                  x={place.x}
+                  y={height - 5}
+                  textAnchor={place.anchor}
+                  fontFamily={AXIS_FONT}
+                  fontSize={11}
+                  fill={theme.colors.mut}
+                >
+                  {t.label}
+                </SvgText>
+              );
+            })}
             {inside(mark) ? (
               <>
                 <Line
@@ -664,19 +689,27 @@ export function ColumnChart({
               ));
             })}
             {words
-              ? fitTicks(words, (i) => box.left + band * i + band / 2).map((t) => (
-                  <SvgText
-                    key={`w${t.index}`}
-                    x={box.left + band * t.index + band / 2}
-                    y={height - 5}
-                    textAnchor={t.index === 0 ? 'start' : t.index === n - 1 ? 'end' : 'middle'}
-                    fontFamily={AXIS_FONT}
-                    fontSize={11}
-                    fill={theme.colors.mut}
-                  >
-                    {t.label}
-                  </SvgText>
-                ))
+              ? fitTicks(words, (i) => box.left + band * i + band / 2).map((t) => {
+                  const place = wordPlace(
+                    box.left + band * t.index + band / 2,
+                    t.label,
+                    width,
+                    t.index === 0 ? 'start' : t.index === n - 1 ? 'end' : 'middle',
+                  );
+                  return (
+                    <SvgText
+                      key={`w${t.index}`}
+                      x={place.x}
+                      y={height - 5}
+                      textAnchor={place.anchor}
+                      fontFamily={AXIS_FONT}
+                      fontSize={11}
+                      fill={theme.colors.mut}
+                    >
+                      {t.label}
+                    </SvgText>
+                  );
+                })
               : null}
             {axis
               ? axis.map((word, i) =>
