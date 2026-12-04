@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- A Software page for your screens: watch your AI models, coding threads in T3 Code, the council and your builds flow
+  live, one page of its own.
 - Finance reads better whom an invoice is addressed to, also when it names your business without “B.V.” above its
   address, and no longer shows words like “aan u geleverd” as whom it was billed to.
 - An invoice that names one of your businesses in full goes there, also when it was sent to another of your businesses
