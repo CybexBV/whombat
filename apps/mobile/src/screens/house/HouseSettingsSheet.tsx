@@ -1140,7 +1140,7 @@ export function HouseSettingsSheet({
                 />
                 <Button
                   label={t('house.settings.removeConfirmButton')}
-                  variant="primary"
+                  variant="danger"
                   style={{ flex: 1 }}
                   disabled={removeTyped.trim() !== shownName || removeHouse.isPending}
                   busy={removeHouse.isPending}

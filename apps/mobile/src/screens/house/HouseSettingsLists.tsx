@@ -241,7 +241,7 @@ export function MobileDoorsEditor({ burrow, settings, busy, onUpdate }: EditorPr
           />
           <Button
             label={question.confirm}
-            variant="primary"
+            variant="danger"
             style={{ flex: 1 }}
             disabled={busy}
             onPress={() => {
