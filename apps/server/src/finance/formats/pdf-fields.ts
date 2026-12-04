@@ -8,7 +8,8 @@
  * "Factuuradres", "Supplier:"), the words first. Or when it is one of the owner's own businesses (`known`): its VAT id,
  * KvK number or name with a legal form anywhere in the text makes it the buyer once someone else is plainly the other
  * party (their VAT id, KvK number or company name), and the supplier when it stands by an IBAN or a KvK number, as an
- * issuer's footer does. Anything else is listed as unassigned and the field stays empty: a wrong buyer VAT id would
+ * issuer's footer does; its name without the legal form does so on a line of its own above a street and postcode, as an
+ * address block without a heading has it. Anything else is listed as unassigned and the field stays empty: a wrong buyer VAT id would
  * route the invoice to the wrong books. Once the buyer is known, the one other VAT id and KvK number are the supplier's
  * (an invoice has two parties), and its name the company name nearest them that isn't the buyer's.
  *
@@ -69,6 +70,8 @@ interface Line {
   text: string;
   /** Which party's block the line stands in, when a heading says so. */
   block: 'supplier' | 'buyer' | null;
+  /** On a heading's own line: whether it names the invoice address (`Factuuradres`) or only the party (`Klant:`). */
+  opens?: 'invoice_address' | 'party';
 }
 
 const PAGES_MAX = 50;
@@ -82,8 +85,15 @@ const KVK_LABEL =
 const ISSUER_CUE = /\b(iban|kvk|coc|chamber\s*of\s*commerce|bic|swift)\b/i;
 const BLOCK_LINES = 8;
 
+/**
+ * A buyer's heading: the invoice address's words, or a word for the party only as a heading of its own (`Aan:`,
+ * `Klant`), never inside a sentence or label (`Aan u geleverd:`, `Klant naam:`, `Customer ID:`).
+ */
 const BUYER_HEADING =
-  /^(factuur\s*aan|factuuradres|factureren\s*aan|gefactureerd\s*aan|aan|klant|afnemer|geadresseerde|bill(?:ed)?\s*to|billing\s*address|invoice\s*(?:to|address)|customer|sold\s*to)\b\s*:?/i;
+  /^(?:(?:factuur\s*aan|factuuradres|factureren\s*aan|gefactureerd\s*aan|bill(?:ed)?\s*to|billing\s*address|invoice\s*(?:to|address)|sold\s*to)\b|(?:aan|klant|afnemer|geadresseerde|customer)(?=\s*(?::|$)))\s*:?/i;
+/** The headings that name the invoice address: where an invoice has several buyer blocks, theirs is the buyer. */
+const INVOICE_ADDRESS_HEADING =
+  /^(factuur\s*aan|factuuradres|factureren\s*aan|gefactureerd\s*aan|bill(?:ed)?\s*to|billing\s*address|invoice\s*(?:to|address))\b/i;
 const SUPPLIER_HEADING = /^(van|leverancier|verkoper|afzender|from|supplier|seller|vendor)\b\s*:/i;
 /** A word right before a label (`uw btw-nummer`, `our VAT number`) or inside it (`btw-nummer afnemer`). */
 const BUYER_LEAD = /\b(uw|your|klant|customer|afnemer|buyer|client)(?:['’]s)?[\s:-]*$/i;
@@ -145,6 +155,12 @@ const TITLE_MAX = 60;
 /** How a receipt names itself, including a shop's thanks for a purchase paid already. */
 const RECEIPT_WORDS =
   /\b(kassabon|kwitantie|betaalbewijs|receipt|thanks\s+for\s+your\s+(?:purchase|payment|order)|bedankt\s+voor\s+(?:je|uw)\s+(?:aankoop|bestelling|betaling))\b/i;
+/**
+ * An invoice that doesn't write `factuur` as a word of its own: a kind of invoice (`Je verzamelfactuur`, `Maandfactuur`,
+ * never a pro forma), the word run into the next (`Kopie factuurDatum`), or an invoice's own label (`Factuurnummer:`).
+ */
+const INVOICE_WORDS = /\b(?!pro-?forma|forma)\p{L}+factuur\b|\b(?:factuurnummer|factuurnr|factuurdatum)\b/iu;
+const INVOICE_GLUED = /[Ff]actuur(?=\p{Lu})/u;
 /** A title that makes a document an invoice's annex (`Factuurbijlage OP1234`): its lines, never a second invoice. */
 const ANNEX_TITLE =
   /^(factuurbijlage|bijlage\s+bij\s+(?:de\s+)?factuur|factuurspecificatie|specificatie\s+bij\s+(?:de\s+)?factuur|invoice\s+(?:attachment|annex|appendix|specification)|(?:attachment|annex|appendix)\s+to\s+invoice)\b/i;
@@ -204,7 +220,9 @@ export function guessPdfFields(
       l.text.length <= TITLE_MAX &&
       /\b(creditnota|credit\s*note|creditfactuur|credit\s*invoice)\b(?!['’]s)/i.test(l.text),
   );
-  const invoiceLine = lines.find((l) => /\b(factuur|invoice)\b/i.test(l.text));
+  const invoiceLine =
+    lines.find((l) => /\b(factuur|invoice)\b/i.test(l.text)) ??
+    lines.find((l) => INVOICE_WORDS.test(l.text) || INVOICE_GLUED.test(l.text));
   const receiptLine = lines.find((l) => RECEIPT_WORDS.test(l.text));
   const annexLine = lines.slice(0, TITLE_LINES).find((l) => l.page === 1 && ANNEX_TITLE.test(l.text));
   const typed = annexLine ?? typeLine ?? invoiceLine ?? receiptLine;
@@ -429,14 +447,17 @@ function toLines(pages: readonly string[]): Line[] {
         block = null;
         return;
       }
+      let opens: Line['opens'];
       if (BUYER_HEADING.test(line)) {
         block = 'buyer';
         left = BLOCK_LINES;
+        opens = INVOICE_ADDRESS_HEADING.test(line) ? 'invoice_address' : 'party';
       } else if (SUPPLIER_HEADING.test(line)) {
         block = 'supplier';
         left = BLOCK_LINES;
+        opens = 'party';
       } else if (left-- <= 0) block = null;
-      out.push({ page: p + 1, index, text: line, block });
+      out.push({ page: p + 1, index, text: line, block, ...(opens ? { opens } : {}) });
     });
   });
   return out;
@@ -584,21 +605,28 @@ function parties(
   // Names and addresses from the blocks a heading opens. The name is the first line with a legal form before the street
   // (`KernelPanic BV` under the contact `John Pals`), else the first line.
   for (const owner of ['buyer', 'supplier'] as const) {
-    const block = lines.filter((l) => l.block === owner);
-    const heading = block[0];
+    // One block per heading; of several (a customer's name, then the invoice address), the invoice address's.
+    const all = lines.filter((l) => l.block === owner);
+    const headings = all.filter((l) => l.opens);
+    const heading = headings.find((l) => l.opens === 'invoice_address') ?? headings[0] ?? all[0];
     if (!heading) continue;
+    const from = all.indexOf(heading);
+    const until = all.findIndex((l, i) => i > from && l.opens);
+    const block = all.slice(from, until < 0 ? undefined : until);
     const pattern = owner === 'buyer' ? BUYER_HEADING : SUPPLIER_HEADING;
-    const inline = heading.text.replace(pattern, '').trim();
+    const inline = withoutLabel(heading.text.replace(pattern, '').trim());
     const postcodeIndex = block.findIndex((l) => /\b\d{4}\s?[A-Z]{2}\b/.test(l.text));
     const named = [
       ...(inline ? [{ text: inline, line: heading }] : []),
-      ...block.slice(1, postcodeIndex > 0 ? postcodeIndex - 1 : 4).map((line) => ({ text: line.text, line })),
+      ...block
+        .slice(1, postcodeIndex > 0 ? postcodeIndex - 1 : 4)
+        .map((line) => ({ text: withoutLabel(line.text), line })),
     ];
     const second = block[1];
     const first = inline
       ? { text: inline, line: heading }
       : second
-        ? { text: second.text, line: second }
+        ? { text: withoutLabel(second.text), line: second }
         : null;
     const chosen = named.find((n) => hasLegalForm(n.text)) ?? first;
     const nameLine = chosen?.line;
@@ -643,11 +671,25 @@ function parties(
   }
 }
 
+/**
+ * A name without the label before it (`Eindgebruiker: Voorbeeld B.V.`, `Reference: J. Jansen`): one to three words and
+ * a colon. A label with nothing after it (`Ship to:` beside `Bill to:`) is no name at all.
+ */
+function withoutLabel(text: string): string {
+  if (/^[^:]{1,30}:$/.test(text.trim())) return '';
+  const m = /^\p{L}[\p{L}.'’-]*(?:\s+\p{L}[\p{L}.'’-]*){0,2}\s*:\s*(\S.*)$/u.exec(text);
+  return m?.[1] && !hasLegalForm(text.slice(0, text.indexOf(':'))) ? m[1].trim() : text;
+}
+
 /** A line's text without spaces and dots, upper case, to find an identifier however it is spaced (`NL0000.99.998.B57`). */
 const squash = (text: string) => text.toUpperCase().replace(/[\s.]/g, '');
 
-/** Text of a column printed beside another on one line, up to the other column's first label (`Amsterdam Factuurnummer:`). */
-const ownColumn = (text: string) => text.replace(/\s+\S+:(?:\s.*)?$/, '').trim();
+/**
+ * Text of a column printed beside another on one line, up to the other column's first label (`Amsterdam Factuurnummer:`,
+ * `Amsterdam BTW nummer:`).
+ */
+const ownColumn = (text: string) =>
+  text.replace(/\s+(?:(?:btw|vat|kvk|k\.v\.k\.|iban|tax)\s+)?\S+:(?:\s.*)?$/i, '').trim();
 /** A street with its house number (`Voorbeeldstraat 12H`, `Dorpsweg 4-2`): no label, no identifier. */
 const STREET_LINE =
   /^[^\d:@]*[A-Za-zÀ-ÿ][^\d:@]*\s\d{1,5}(?:\s?[A-Za-z]{1,2})?(?:\s?[-/]\s?\d{1,4}[A-Za-z]?)?$/;
@@ -710,6 +752,17 @@ function ownParties(
       const found = legalNamesIn(line.text);
       if (found.length === 0 && joined) found.push(...legalNamesIn(joined));
       for (const name of found) names.push({ name, source, i });
+    });
+  // One of the owner's businesses on a line of its own above an address (the name, maybe a contact, the street, the
+  // postcode): the addressee, also when written without its legal form (`Voorbeeld Holding`).
+  for (const source of sources)
+    source.forEach((line, i) => {
+      const text = ownColumn(line.text);
+      if (!isOwnName(text) || hasLegalForm(text)) return;
+      const below = source.slice(i + 1, i + 4).filter((l) => l.page === line.page);
+      const postcode = below.findIndex((l) => POSTCODE_LINE.test(ownColumn(l.text)));
+      const street = postcode > 0 ? ownColumn((below[postcode - 1] as Line).text) : '';
+      if (STREET_LINE.test(street)) names.push({ name: text, source, i });
     });
   const others =
     unassigned.some(
