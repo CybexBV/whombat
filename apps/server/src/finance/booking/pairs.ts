@@ -319,12 +319,27 @@ export interface PairDocumentItem {
   side: 'receivable' | 'payable';
 }
 
-/** What a booked document's own posted booking (one that stands) carries: its payment's bank line, and its items. */
+/** What a booked document's own posted booking (one that stands) carries: its payment's bank line, and its own items. */
 interface OwnBooking {
   carriesLine: boolean;
-  /** The items its lines are on; `opened` when a line opens it (a payable credited, a receivable debited). */
-  items: { itemRef: string; side: 'receivable' | 'payable'; opened: boolean }[];
+  /**
+   * The items that are the document's own, by business, side and item, as `openItems` gives an item its document: one
+   * its lines open (a payable credited, a receivable debited), or one its lines are on that no other document's booking
+   * opens (a credit note, or an invoice for less than nothing, on an item of its own). A credit note booked on the
+   * invoice it corrects owns none.
+   */
+  items: { adminId: string; itemRef: string; side: 'receivable' | 'payable' }[];
 }
+
+/** A line that opens its item: a payable credited, a receivable debited. */
+const opensItem = sql`((${financeAccounts.role} = 'receivables' and ${financeLines.debit} > 0) or (${financeAccounts.role} = 'payables' and ${financeLines.credit} > 0))`;
+
+/** A posted draft whose entry stands: not reversed. */
+const postingStands = and(
+  eq(financeProposals.status, 'posted'),
+  isNotNull(financeProposals.entryId),
+  sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
+);
 
 async function ownBookingsOf(db: Reader, dossierIds: readonly string[]): Promise<Map<string, OwnBooking>> {
   const out = new Map<string, OwnBooking>();
@@ -336,14 +351,7 @@ async function ownBookingsOf(db: Reader, dossierIds: readonly string[]): Promise
       entryId: financeProposals.entryId,
     })
     .from(financeProposals)
-    .where(
-      and(
-        inArray(financeProposals.dossierId, [...dossierIds]),
-        eq(financeProposals.status, 'posted'),
-        isNotNull(financeProposals.entryId),
-        sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
-      ),
-    );
+    .where(and(inArray(financeProposals.dossierId, [...dossierIds]), postingStands));
   const dossierOfEntry = new Map<string, string>();
   for (const p of postings) {
     if (!p.dossierId || !p.entryId) continue;
@@ -356,10 +364,10 @@ async function ownBookingsOf(db: Reader, dossierIds: readonly string[]): Promise
   const lines = await db
     .select({
       entryId: financeLines.entryId,
+      adminId: financeLines.adminId,
       itemRef: sql<string>`${financeLines.itemRef}`,
       role: financeAccounts.role,
-      debit: financeLines.debit,
-      credit: financeLines.credit,
+      opens: sql<boolean>`${opensItem}`,
     })
     .from(financeLines)
     .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
@@ -370,26 +378,52 @@ async function ownBookingsOf(db: Reader, dossierIds: readonly string[]): Promise
         inArray(financeAccounts.role, ['receivables', 'payables']),
       ),
     );
+  const sideOf = (role: string | null) => (role === 'receivables' ? 'receivable' : 'payable');
+  const keyOf = (l: { adminId: string; itemRef: string; role: string | null }) =>
+    `${l.adminId}\0${sideOf(l.role)}\0${l.itemRef}`;
+  // For the lines that don't open their item: the other documents whose bookings do.
+  const others = lines.filter((l) => !l.opens);
+  const openers = new Map<string, Set<string>>();
+  if (others.length > 0) {
+    const rows = await db
+      .selectDistinct({
+        adminId: financeLines.adminId,
+        itemRef: sql<string>`${financeLines.itemRef}`,
+        role: financeAccounts.role,
+        dossierId: sql<string>`${financeProposals.dossierId}`,
+      })
+      .from(financeLines)
+      .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+      .innerJoin(financeProposals, eq(financeProposals.entryId, financeLines.entryId))
+      .where(
+        and(
+          inArray(financeLines.adminId, [...new Set(others.map((l) => l.adminId))]),
+          inArray(financeLines.itemRef, [...new Set(others.map((l) => l.itemRef))]),
+          isNotNull(financeProposals.dossierId),
+          postingStands,
+          opensItem,
+        ),
+      );
+    for (const r of rows) openers.set(keyOf(r), (openers.get(keyOf(r)) ?? new Set()).add(r.dossierId));
+  }
   for (const l of lines) {
-    const own = out.get(dossierOfEntry.get(l.entryId) as string);
+    const dossierId = dossierOfEntry.get(l.entryId) as string;
+    const own = out.get(dossierId);
     if (!own) continue;
-    const side = l.role === 'receivables' ? 'receivable' : 'payable';
-    own.items.push({
-      itemRef: l.itemRef,
-      side,
-      opened: side === 'receivable' ? l.debit > 0 : l.credit > 0,
-    });
+    const openedElsewhere = [...(openers.get(keyOf(l)) ?? [])].some((d) => d !== dossierId);
+    if (l.opens || !openedElsewhere)
+      own.items.push({ adminId: l.adminId, itemRef: l.itemRef, side: sideOf(l.role) });
   }
   return out;
 }
 
 /**
  * The booked documents among `docs` that have their payment, and the open item of each one that waits for it. A
- * booked document has its payment when its own booking carries a bank line, when its own item is settled (an item its
- * booking opened, no longer open), or when what pending drafts take leaves nothing owed on its own open item (the open
- * item it is the document of). One with no item of its own the books know (a receipt an earlier runtime booked without
- * one, a credit note booked on the invoice it corrects) has no payment the books show: it stays in the check. Reads only
- * the items these documents' bookings are on.
+ * booked document has its payment when its own booking carries a bank line, when its own item is settled (`OwnBooking`:
+ * one its booking opened, or a standalone credit note's, no longer open in its business), or when what pending drafts
+ * take leaves nothing owed on its own open item (the open item it is the document of). One with no item of its own the
+ * books know (a receipt an earlier runtime booked without one, a credit note booked on the invoice it corrects) has no
+ * payment the books show: it stays in the check. Reads only the items these documents' bookings are on.
  */
 export async function paidDocuments(
   db: Reader,
@@ -410,8 +444,9 @@ export async function paidDocuments(
           (i) => i.open !== 0,
         )
       : [];
-  const isOpen = (o: { itemRef: string; side: string }) =>
-    open.some((i) => i.itemRef === o.itemRef && i.side === o.side);
+  // Two businesses on one box may each book the same party's invoice of the same number: an item is its business's.
+  const isOpen = (o: { adminId: string; itemRef: string; side: string }) =>
+    open.some((i) => i.administrationId === o.adminId && i.itemRef === o.itemRef && i.side === o.side);
   for (const burrowId of new Set(booked.map((d) => d.burrowId))) {
     const mine = booked.filter((d) => d.burrowId === burrowId);
     const ownOpen = open.filter((i) => mine.some((d) => d.id === i.dossierId));
@@ -429,7 +464,7 @@ export async function paidDocuments(
       }
       const openItem = ownOpen.filter((i) => i.dossierId === doc.id);
       if (openItem.length === 0) {
-        if (booking?.items.some((i) => i.opened && !isOpen(i))) paid.add(doc.id);
+        if (booking?.items.some((i) => !isOpen(i))) paid.add(doc.id);
         continue;
       }
       for (const i of openItem) {

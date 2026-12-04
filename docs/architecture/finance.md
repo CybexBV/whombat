@@ -1259,10 +1259,13 @@ the same (the document's total, else its amount due, `documentGross`), in the di
 nothing pairs with money coming in) and in the same currency, and the line's day is from 14 days before the document's
 day to 60 days after it (C1's window). A booking that carries the document itself (`dossierId`) is that document's
 booking, never a pair with it, and a booked document that has its payment holds no new cost (`paidDocuments`): its own
-booking carries its bank line, its own item (one its booking opened) is settled, or the open item it is the document of
-has nothing left the payment's way after pending payment drafts. A booked document with no item of its own the books
-know (a receipt an earlier runtime booked without one, a credit note booked on the invoice it corrects) stays in the
-check; only the items these documents' bookings are on are read. The pair
+booking carries its bank line, its own item is settled in its own business (items keyed by business, side, party and
+number), or the open item it is the document of has nothing left the payment's way after pending payment drafts. Its
+own item is one its booking opens (a payable credited, a receivable debited), or one its booking is on that no other
+document's booking opens (a standalone credit note's, settled once its refund posts). A booked document with no item
+of its own the books know (a receipt an earlier runtime booked without one, a credit note booked on the invoice it
+corrects, also once that invoice is paid) stays in the check; only the items these documents' bookings are on are
+read. The pair
 holds when line and document are of the same party (core's `pairParties`): the line's IBAN among the party's; else,
 unless another counterparty is known to hold the line's IBAN, the line naming the document's number (5+ characters) or
 payment reference (6+) in full, whatever name it carries, as a payment provider (Mollie, Adyen, PayPal, Stripe)
@@ -2258,9 +2261,11 @@ a receipt holds), and the
 double check on costs: both sides held, each answer, a stale answer, an agent refused, *Same purchase* never freeing a
 later cost booking, a combined draft never held against its own document, two suppliers with one invoice number,
 *Same purchase* with less open than the payment or kept until the document is booked (not after a correction to
-another supplier or a larger total, superseding a parked answer, never on a line another receipt holds), a cost saved
-as a memorial, an invoice with only an amount due, *Different purchase* bound to the facts, a payment provider's
-payment, a paid document, a booked receipt without an item and a credit note booked on its invoice still checked, a
+another supplier or a larger total, superseding a parked answer,
+never on a line another receipt holds), a cost saved as a memorial, an invoice with only an amount due, *Different
+purchase* bound to the facts, a payment provider's payment, a paid document (a standalone credit note once refunded,
+an invoice paid in one business while another business's of the same party and number is open), a booked receipt
+without an item and a credit note booked on its invoice still checked, also once the invoice is paid, a
 line restored between the search and the lock, `ß` in a reference, the refusal an older app reads, and the
 accountant's held, amount-only and cost-answer rows (a split, part on a loan, a VAT correction after posting)
 (`rematch.test.ts` and core's `pairs.test.ts` check the pure rules, a refund invoice among them). `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
