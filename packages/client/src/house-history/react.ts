@@ -4,6 +4,7 @@
  */
 import {
   type InfiniteData,
+  keepPreviousData,
   skipToken,
   useInfiniteQuery,
   useMutation,
@@ -12,7 +13,11 @@ import {
 } from '@tanstack/react-query';
 import type {
   HouseCapabilityHistoryResponse,
+  HouseEnergyCandidatesFilter,
+  HouseEnergyCandidatesResponse,
   HouseEnergyPeriod,
+  HouseEnergyPicksResponse,
+  HouseEnergyPicksSetBody,
   HouseEnergyResponse,
   HouseHistoryImportJobView,
   HouseHistoryRange,
@@ -29,6 +34,9 @@ import { houseHistoryImportStatus, invalidateHouseHistory, readWholeHistoryRange
 
 const historyRead = api.house.history;
 const energyRead = api.house.energy;
+const energyPicksRead = api.house['energy.picks'];
+const energyCandidatesRead = api.house['energy.candidates'];
+const energyPicksSet = api.house['energy.picks.set'];
 const importStart = api.house['history.import'];
 const importsList = api.house['history.imports'];
 /** How often a running import is looked at again. */
@@ -207,4 +215,82 @@ export function useHouseHistoryImport(
     seen.current = state;
   }, [qc, state]);
   return { job, status: houseHistoryImportStatus(job, options.requestError) };
+}
+
+/** Reads the house's energy meter picks, current suggestions, and origin (owner only). */
+export function useHouseEnergyPicks(burrow: string | null | undefined, options?: { enabled?: boolean }) {
+  const { client } = useWhombat();
+  const queryKey = endpointKey(energyPicksRead, { params: { burrow: burrow ?? '' } });
+  const enabled = useScreenFocusEnabled(Boolean(burrow) && (options?.enabled ?? true), queryKey);
+  return useQuery<HouseEnergyPicksResponse, Error>({
+    queryKey,
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+    queryFn: burrow
+      ? async ({ signal }) => okOrThrow(await client.request(energyPicksRead, { params: { burrow }, signal }))
+      : skipToken,
+  });
+}
+
+/** Paged kWh meter candidates the owner may assign to energy roles, searchable on the box. */
+export function useHouseEnergyCandidates(
+  burrow: string | null | undefined,
+  filter: HouseEnergyCandidatesFilter,
+  q?: string,
+  options?: { enabled?: boolean },
+) {
+  const { client } = useWhombat();
+  const params = { burrow: burrow ?? '' };
+  const trimmed = q?.trim() || undefined;
+  const baseQuery = { filter, ...(trimmed ? { q: trimmed } : {}) };
+  const query = useInfiniteQuery<
+    HouseEnergyCandidatesResponse,
+    Error,
+    InfiniteData<HouseEnergyCandidatesResponse, string | undefined>,
+    readonly unknown[],
+    string | undefined
+  >({
+    queryKey: [...endpointKey(energyCandidatesRead, { params, query: baseQuery }), 'pages'],
+    enabled: Boolean(burrow) && (options?.enabled ?? true),
+    retry: false,
+    staleTime: 30_000,
+    placeholderData: keepPreviousData,
+    initialPageParam: undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    queryFn: async ({ pageParam, signal }) =>
+      okOrThrow(
+        await client.request(energyCandidatesRead, {
+          params,
+          query: { ...baseQuery, ...(pageParam ? { cursor: pageParam } : {}) },
+          signal,
+        }),
+      ),
+  });
+  const candidates = query.data ? query.data.pages.flatMap((p) => p.candidates) : [];
+  return {
+    candidates,
+    total: query.data?.pages[0]?.total ?? candidates.length,
+    isLoading: query.isLoading,
+    isFetching: query.isFetching,
+    error: query.error,
+    hasMore: query.hasNextPage,
+    more: () => {
+      if (!query.isFetching && query.hasNextPage) void query.fetchNextPage({ cancelRefetch: false });
+    },
+  };
+}
+
+/** Saves the owner's energy meter picks or resets them to suggestions (owner only). */
+export function useHouseEnergyPicksSet(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<HouseEnergyPicksResponse, Error, HouseEnergyPicksSetBody>({
+    mutationFn: async (body) => okOrThrow(await client.request(energyPicksSet, { params: { burrow }, body })),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.energy.picks') });
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.energy.candidates') });
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.energy') });
+    },
+  });
 }

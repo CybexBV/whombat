@@ -204,10 +204,12 @@ export function formatImportedAt(
   return new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', ...zone }).format(at);
 }
 
-/** Invalidates cached House capability history, energy, and HA statistics import queries. */
+/** Invalidates cached House capability history, energy, energy picks, and HA statistics import queries. */
 export function invalidateHouseHistory(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.history') });
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.energy') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.energy.picks') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.energy.candidates') });
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.history.imports') });
 }
 
@@ -801,3 +803,5 @@ export function buildEnergyChartModel(data: HouseEnergyResponse, locale = 'en-GB
     empty,
   };
 }
+
+export * from './energy-picks';

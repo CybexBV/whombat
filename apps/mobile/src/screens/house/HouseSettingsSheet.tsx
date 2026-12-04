@@ -17,7 +17,11 @@ import {
 } from '@whombat/client/house/react';
 import { houseHaAutomationsText } from '@whombat/client/house-ha-automations';
 import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
-import { houseHistoryAvailable } from '@whombat/client/house-history';
+import {
+  houseEnergyPicksAvailable,
+  houseEnergyPicksWords,
+  houseHistoryAvailable,
+} from '@whombat/client/house-history';
 import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import { houseInventoryAvailable, houseInventoryWords } from '@whombat/client/house-inventory';
 import { houseMovingWords } from '@whombat/client/house-moving';
@@ -44,6 +48,7 @@ import { Button } from '../../ui/primitives';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomePage } from './HouseAppleHomeScreens';
+import { EnergyPicksSettingsRow, HouseEnergyPicksPage } from './HouseEnergyPicksScreens';
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseInventoryPage, type InventoryBack, InventorySourceRow } from './HouseInventoryScreens';
@@ -115,6 +120,7 @@ type SettingsSubView =
   | 'member'
   | 'inventory'
   | 'haNeeds'
+  | 'energyPicks'
   | 'appleHome'
   | 'roomScreen'
   | 'remove'
@@ -164,6 +170,7 @@ export function HouseSettingsSheet({
   const inventory = houseInventoryAvailable({ protocol, owner: true });
   const switchOff = houseSwitchOffAvailable({ protocol, owner: true });
   const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
+  const energyPicks = houseEnergyPicksAvailable({ protocol, owner: true });
   const appleHomeBack: AppleHomeBack = useRef(null);
   const assistantName = useTheAgentHere()?.name ?? '';
   const [roomScreenPage, setRoomScreenPage] = useState<RoomScreenPage>({ kind: 'add' });
@@ -395,6 +402,8 @@ export function HouseSettingsSheet({
         return houseInventoryWords(locale).title;
       case 'haNeeds':
         return houseSwitchOffWords(locale).title;
+      case 'energyPicks':
+        return houseEnergyPicksWords(locale).title;
       case 'appleHome':
         return houseAppleHomeWords(locale).title;
       case 'roomScreen':
@@ -869,6 +878,16 @@ export function HouseSettingsSheet({
 
               <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
 
+              {energyPicks ? (
+                <EnergyPicksSettingsRow
+                  burrow={burrow}
+                  onOpen={() => {
+                    setErrorMsg(null);
+                    setSub('energyPicks');
+                  }}
+                />
+              ) : null}
+
               {appleHome ? (
                 <AppleHomeSettingsRow
                   burrow={burrow}
@@ -1101,6 +1120,10 @@ export function HouseSettingsSheet({
                 ) : null;
               })()
             : null}
+
+          {settings && !nativeTop && sub === 'energyPicks' ? (
+            <HouseEnergyPicksPage burrow={burrow} onToast={onToast} />
+          ) : null}
 
           {settings && !nativeTop && sub === 'appleHome' ? (
             <HouseAppleHomePage

@@ -25,6 +25,7 @@ import type {
   HouseDeviceClass,
   HouseDevicePlacement,
   HouseDiscoveredArea,
+  HouseEnergyPicksSetting,
   HouseEngineKind,
   HouseGroupKind,
   HouseHaAutomationHandoffStatus,
@@ -71,6 +72,8 @@ export const houses = pgTable('houses', {
   spot: jsonb('spot').$type<HouseSpot | null>(),
   /** Whether the owner turned Whombat's Apple Home bridge on, and what it shows; null: never set (off). */
   appleHome: jsonb('apple_home').$type<HouseAppleHomeSettings | null>(),
+  /** The house's energy meter picks keyed by capability id (seeded once from Home Assistant or saved by the owner). */
+  energyPicks: jsonb('energy_picks').$type<HouseEnergyPicksSetting | null>(),
   createdAt: ts('created_at').notNull(),
   updatedAt: ts('updated_at').notNull(),
 });

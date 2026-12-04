@@ -193,9 +193,13 @@ export const HOUSE_SWITCH_OFF_MINOR = 74;
  * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
  * minor `HOUSE_SWITCH_OFF_MINOR` is House without Home Assistant: what still needs it (`house.ha.needs`), pausing it
  * (`house.ha.pause`), removing it safely (`house.ha.remove`), a source's `paused` and `retired`, and the inventory's
- * device left partly in Home Assistant by a move.
+ * device left partly in Home Assistant by a move;
+ * minor 77 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
+ * `house.energy.candidates`, `house.energy.picks.set`; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_SWITCH_OFF_MINOR };
+export const HOUSE_ENERGY_PICKS_MINOR = 77;
+
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_ENERGY_PICKS_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

@@ -52,6 +52,7 @@ import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { requireHouseOwner } from './access';
 import { houseAutomationsAfterCommit } from './automations-notify';
+import { seedHouseEnergyPicksTx } from './energy-picks';
 import { runningReplacementOf } from './ha-automations-follow';
 import { movedNativeBlocks, movedNativeHolders } from './move-entities';
 import {
@@ -823,6 +824,10 @@ export const houseMoveSwitch = defineCommand({
       hidden.push(hiddenRow(null, dev.externalId));
     }
     if (hidden.length) await tx.insert(houseBridgeHidden).values(hidden);
+
+    if (house.energyPicks === null && haSrc.energyPrefs !== null) {
+      await seedHouseEnergyPicksTx(tx, house.id, ctx.now);
+    }
 
     for (const r of rewrites) {
       const written = await writeAutomationDefinition(tx, ctx, {

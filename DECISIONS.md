@@ -203,6 +203,7 @@ decision gets a row in the section it belongs to.
 | HOU-760…HOU-765 | One check says what still needs Home Assistant per entity, Whombat's own uses included, counted from the saved read; the list and removal share it. (`house-switch-off.md`) |
 | HOU-766…HOU-768 | Pausing Home Assistant stops House, older automations and screens with it, raises no outage, and saves a read first; resuming undoes it. (`house-switch-off.md`) |
 | HOU-769…HOU-772 | Removal checks again in its commit and names what blocks it, Connections too; unmoved devices are kept with their history. (`house-switch-off.md`) |
+| HOU-810…HOU-816 | Whombat owns energy meter picks in `houses.energy_picks`, seeded once from Home Assistant, kept across moves and pauses, with an owner picker. (`house-energy-picks.md`) |
 
 ## Conversations and behaviour
 

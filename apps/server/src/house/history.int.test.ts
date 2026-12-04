@@ -1526,7 +1526,7 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     }
   });
 
-  it('reads Home Assistant’s own energy setup, and guesses from the names only without one', async () => {
+  it('seeds Whombat’s energy picks once from Home Assistant’s energy setup, keeps them when cleared, and guesses after reset', async () => {
     const owner = await m.client(mara);
     const dayD = () =>
       okResult<HouseEnergyResponse>(owner, 'house.energy', {
@@ -1558,9 +1558,17 @@ describe('House history, energy and the Home Assistant statistics import', () =>
       expect(withPrefs.totals.gridOutKwh).toBeNull();
       // It names no devices, so the washer is still found by its name.
       expect(withPrefs.devices.find((d) => d.deviceId === devices.Wasmachine)?.energyKwh).toBeCloseTo(0.2, 6);
+
+      // Clearing Home Assistant's energy setup keeps Whombat's seeded picks until the owner resets them.
+      fakeHa.setEnergyPrefs(null);
+      await syncHouseSource(m.t.services, haSourceId);
+      expect(await storedPrefs()).toBeNull();
+      const keptAfterClear = await dayD();
+      expect(keptAfterClear.totals.gridOutKwh).toBeNull();
     } finally {
       fakeHa.setEnergyPrefs(null);
       await syncHouseSource(m.t.services, haSourceId);
+      await okResult(owner, 'house.energy.picks.set', { params: B, body: { reset: true } });
     }
     expect(await storedPrefs()).toBeNull();
     expectDayD(await dayD(), true);

@@ -62,6 +62,7 @@ import {
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_AUTOMATIONS_EXTENDED_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
+  HOUSE_ENERGY_PICKS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
@@ -156,7 +157,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_SWITCH_OFF_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_ENERGY_PICKS_MINOR });
+    expect(HOUSE_ENERGY_PICKS_MINOR).toBeGreaterThan(HOUSE_SWITCH_OFF_MINOR);
     expect(HOUSE_SWITCH_OFF_MINOR).toBe(74);
     expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_VAT_FILED_MINOR).toBe(72);

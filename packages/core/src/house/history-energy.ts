@@ -11,6 +11,8 @@ import type {
   HouseEnergyBucketResolution,
   HouseEnergyDeviceConsumption,
   HouseEnergyPeriod,
+  HouseEnergyPicks,
+  HouseEnergyPicksSetting,
   HouseEnergyResponse,
   HouseEnergyRole,
   HouseEnergyTotals,
@@ -254,6 +256,10 @@ export interface EnergyCapabilityCandidate {
   capPhase?: HousePhase | null;
   externalId: string;
   entityId: string | null;
+  /** Originating Home Assistant source id when moved onto a native engine. */
+  originHaSourceId?: string | null;
+  /** Originating Home Assistant entity id when moved onto a native engine. */
+  originHaEntityId?: string | null;
   deviceClass: string | null;
   statKind: HouseHistoryStatKind;
   canonicalUnit: string;
@@ -482,39 +488,121 @@ function dedupeGuessed(list: ClassifiedEnergyCapability[]): ClassifiedEnergyCapa
 }
 
 /**
- * The energy counters that make up the house's figures, each with its role. A Home Assistant source with an energy
- * setup of its own (`prefsBySource`) is read as Home Assistant reads it: its grid, solar and battery counters and its
- * listed devices exactly, nothing guessed beside them (a device it lists for a flow is never also a consumer; devices
- * are guessed only when it lists none). Every other source is guessed from names, so that one physical meter never
- * counts twice: an overall counter over its phases or tariffs, a lifetime counter over a daily one.
+ * The energy counters that make up the house's figures, each with its role.
+ *
+ * Precedence:
+ * 1. Whombat's own house picks (`energyPicks`, keyed by capability id):
+ *    - Owner-saved picks (`origin: 'owner'`) apply exactly as saved for every role.
+ *    - Home Assistant seeded picks (`origin: 'ha_seed'`) keep their picked meters across moves and Home Assistant
+ *      pauses, and keep devices that have a picked meter exact (so a moved native P1's extra total counter is not
+ *      counted twice). For devices without a picked meter: meters on other sources (Victron, native, another Home
+ *      Assistant without an energy setup) still guess every role with duplicate removal; meters on (or moved off)
+ *      a Home Assistant source with an energy setup only guess device meters when neither that setup nor the seeded
+ *      picks listed any devices.
+ * 2. Home Assistant's energy setup (`prefsBySource`, keyed by source and entity id): flow counters and listed devices
+ *    apply exactly, guessing non-flow devices only when it lists none.
+ * 3. Name-based guesses with duplicate-meter deduplication (overall over phase/tariff, lifetime over daily).
  */
 export function selectEnergyCapabilities(
   candidates: readonly EnergyCapabilityCandidate[],
   prefsBySource?: ReadonlyMap<string, HouseHaEnergyPrefs>,
+  energyPicks?: HouseEnergyPicksSetting | HouseEnergyPicks | null,
 ): ClassifiedEnergyCapability[] {
+  const kwhTotals = candidates.filter((c) => c.statKind === 'total' && c.canonicalUnit === 'kWh');
+
+  if (energyPicks) {
+    const setting: HouseEnergyPicksSetting =
+      'picks' in energyPicks ? energyPicks : { picks: energyPicks, origin: 'owner' };
+    const pickedRoles = new Map<string, HouseEnergyRole>();
+    for (const id of setting.picks.devices) pickedRoles.set(id, 'device');
+    for (const id of setting.picks.batteryIn) pickedRoles.set(id, 'battery_in');
+    for (const id of setting.picks.batteryOut) pickedRoles.set(id, 'battery_out');
+    for (const id of setting.picks.solar) pickedRoles.set(id, 'solar');
+    for (const id of setting.picks.gridOut) pickedRoles.set(id, 'grid_out');
+    for (const id of setting.picks.gridIn) pickedRoles.set(id, 'grid_in');
+
+    const pickedDevices = new Set<string>();
+    for (const c of kwhTotals) {
+      if (pickedRoles.has(c.capabilityId)) pickedDevices.add(c.deviceId);
+    }
+
+    const haSetupSourceOf = (c: EnergyCapabilityCandidate): string | null => {
+      if (prefsBySource?.has(c.sourceId)) return c.sourceId;
+      if (c.originHaSourceId && prefsBySource?.has(c.originHaSourceId)) return c.originHaSourceId;
+      return null;
+    };
+
+    const explicit: ClassifiedEnergyCapability[] = [];
+    const byDeviceRole = new Map<string, ClassifiedEnergyCapability[]>();
+    for (const c of kwhTotals) {
+      const picked = pickedRoles.get(c.capabilityId);
+      if (picked) {
+        explicit.push({ ...c, role: picked });
+        continue;
+      }
+      if (setting.origin !== 'ha_seed') continue;
+      // Devices that already have a picked meter stay exact so an unpicked sibling counter (such as a moved
+      // P1 meter's overall total beside its picked tariff counters) is never double-counted.
+      if (pickedDevices.has(c.deviceId)) continue;
+
+      const haSetupSrc = haSetupSourceOf(c);
+      let guessed: HouseEnergyRole | null;
+      if (haSetupSrc) {
+        // On (or moved off) a Home Assistant source with an energy setup, HA's setup owns its flow meters;
+        // only guess device meters when neither HA's setup nor the seeded picks listed any devices.
+        const listsDevices = (prefsBySource?.get(haSetupSrc)?.devices.length ?? 0) > 0;
+        if (listsDevices || setting.picks.devices.length > 0) continue;
+        guessed = classifyEnergyCapability(c) === 'device' ? 'device' : null;
+      } else {
+        // Meters on other sources (Victron, native, or a second Home Assistant without an energy setup)
+        // keep name-based guessing for every role with the same duplicate-meter deduplication.
+        guessed = classifyEnergyCapability(c);
+      }
+      if (!guessed) continue;
+      const key = `${c.deviceId}:${guessed}`;
+      const list = byDeviceRole.get(key) ?? [];
+      list.push({ ...c, role: guessed });
+      byDeviceRole.set(key, list);
+    }
+
+    const selected = [...explicit];
+    for (const list of byDeviceRole.values()) selected.push(...dedupeGuessed(list));
+    return selected;
+  }
+
   const rolesBySource = new Map<string, Map<string, HouseEnergyRole>>();
   for (const [sourceId, prefs] of prefsBySource ?? [])
     rolesBySource.set(sourceId, rolesFromHaEnergyPrefs(prefs));
 
-  const kwhTotals = candidates.filter((c) => c.statKind === 'total' && c.canonicalUnit === 'kWh');
+  const haLookupFor = (c: EnergyCapabilityCandidate): { sourceId: string; entityId: string } | null => {
+    if (c.entityId && rolesBySource.has(c.sourceId)) return { sourceId: c.sourceId, entityId: c.entityId };
+    if (c.originHaEntityId && c.originHaSourceId && rolesBySource.has(c.originHaSourceId)) {
+      return { sourceId: c.originHaSourceId, entityId: c.originHaEntityId };
+    }
+    return null;
+  };
+
   const flowDevices = new Set<string>();
   for (const c of kwhTotals) {
-    const role = c.entityId ? rolesBySource.get(c.sourceId)?.get(c.entityId) : undefined;
+    const ref = haLookupFor(c);
+    const role = ref ? rolesBySource.get(ref.sourceId)?.get(ref.entityId) : undefined;
     if (role && role !== 'device') flowDevices.add(c.deviceId);
   }
 
   const explicit: ClassifiedEnergyCapability[] = [];
   const byDeviceRole = new Map<string, ClassifiedEnergyCapability[]>();
   for (const c of kwhTotals) {
-    const roles = rolesBySource.get(c.sourceId);
+    const ref = haLookupFor(c);
+    const roles = ref ? rolesBySource.get(ref.sourceId) : rolesBySource.get(c.sourceId);
     let role: HouseEnergyRole | null;
     if (roles) {
-      const named = c.entityId ? roles.get(c.entityId) : undefined;
+      const named = ref ? roles.get(ref.entityId) : undefined;
       if (named) {
         explicit.push({ ...c, role: named });
         continue;
       }
-      const listsDevices = prefsBySource?.get(c.sourceId)?.devices.length ?? 0;
+      const prefSourceId = ref?.sourceId ?? c.sourceId;
+      const listsDevices = prefsBySource?.get(prefSourceId)?.devices.length ?? 0;
       const guessed = classifyEnergyCapability(c);
       role = guessed === 'device' && listsDevices === 0 && !flowDevices.has(c.deviceId) ? 'device' : null;
     } else {

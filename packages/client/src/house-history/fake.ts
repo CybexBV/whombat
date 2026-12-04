@@ -353,3 +353,5 @@ export function createHouseHistoryFake(options: HouseHistoryFakeOptions) {
 
   return { handle, seedImport };
 }
+
+export * from './fixturesEnergyPicks';

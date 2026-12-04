@@ -633,6 +633,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House without Home Assistant (docs/decisions/house-switch-off.md): two nullable timestamps on house_sources, paused_at (the owner paused that Home Assistant; the row is also switched off with enabled false) and retired_at (Home Assistant was removed and this row keeps the devices that never moved, with their history, never enabled and with no connection). The release before it reads and writes past them: it sees a paused source as one switched off and a kept one as a switched-off Home Assistant source without a connection, and the rows it inserts leave both null. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0105_house_energy_picks": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House energy meter picks (docs/decisions/house-energy-picks.md): nullable houses.energy_picks holding the owner's or seeded energy meter capability picks per role. The release before it never reads or writes it and its inserts leave it null. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

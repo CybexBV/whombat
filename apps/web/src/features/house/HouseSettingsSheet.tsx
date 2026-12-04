@@ -15,7 +15,7 @@ import {
   useHouseSettings,
 } from '@whombat/client/house/react';
 import type { HouseHaAutomationTarget } from '@whombat/client/house-ha-automations/react';
-import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { houseEnergyPicksAvailable, houseHistoryAvailable } from '@whombat/client/house-history';
 import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import {
   formatInventoryRowLine,
@@ -40,6 +40,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
 import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomeSubView } from './HouseAppleHomeScreens';
+import { EnergyPicksSettingsRow, HouseEnergyPicksSubView } from './HouseEnergyPicksScreens';
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
 import { HouseInventorySubView, type InventoryBack } from './HouseInventoryScreens';
@@ -91,6 +92,7 @@ type SettingsSubView =
   | 'member'
   | 'inventory'
   | 'haNeeds'
+  | 'energyPicks'
   | 'appleHome'
   | 'roomScreen'
   | HouseLaterSub;
@@ -149,6 +151,7 @@ export function HouseSettingsSheet({
   const inventory = houseInventoryAvailable({ protocol, owner: true });
   const switchOff = houseSwitchOffAvailable({ protocol, owner: true });
   const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
+  const energyPicks = houseEnergyPicksAvailable({ protocol, owner: true });
   // What the open Apple Home page does with Back and Escape first (close its question).
   const appleHomeBack: AppleHomeBack = useRef(null);
   const assistantName = useTheAgent(burrow).words.name;
@@ -812,6 +815,16 @@ export function HouseSettingsSheet({
 
                 <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
 
+                {energyPicks ? (
+                  <EnergyPicksSettingsRow
+                    burrow={burrow}
+                    onOpen={() => {
+                      setErrorMsg(null);
+                      setSub('energyPicks');
+                    }}
+                  />
+                ) : null}
+
                 {appleHome ? (
                   <AppleHomeSettingsRow
                     burrow={burrow}
@@ -985,6 +998,8 @@ export function HouseSettingsSheet({
                   />
                 ) : null;
               })()
+            ) : sub === 'energyPicks' ? (
+              <HouseEnergyPicksSubView burrow={burrow} onToast={onToast} />
             ) : sub === 'appleHome' ? (
               <HouseAppleHomeSubView
                 burrow={burrow}

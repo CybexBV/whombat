@@ -50,6 +50,8 @@ export const HOUSE_READS = [
   'house.presence',
   'house.history',
   'house.energy',
+  'house.energy.picks',
+  'house.energy.candidates',
   'house.history.imports',
 ] as const;
 

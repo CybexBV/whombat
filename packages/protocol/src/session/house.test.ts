@@ -25,6 +25,7 @@ import {
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
+  HOUSE_ENERGY_PICKS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
@@ -149,6 +150,11 @@ const HOUSE_APPLE_HOME_API_OPS = [
 
 const HOUSE_HISTORY_MEMBER_OPS = ['house.history', 'house.energy'] as const;
 const HOUSE_HISTORY_OWNER_OPS = ['house.history.import', 'house.history.imports'] as const;
+const HOUSE_ENERGY_PICKS_OWNER_OPS = [
+  'house.energy.picks',
+  'house.energy.candidates',
+  'house.energy.picks.set',
+] as const;
 
 const HOUSE_AUTOMATION_API_OPS = [
   'house.automations.helpers',
@@ -564,6 +570,23 @@ describe('Whombat House room screens protocol surface (minor 50)', () => {
     expect(OPERATION_SAFETY['house.energy']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['house.history.import']).toEqual({ destructive: false, retry: 'receipt' });
     expect(OPERATION_SAFETY['house.history.imports']).toEqual({ destructive: false, retry: 'safe' });
+  });
+
+  it('registers House energy meter picks ops at HOUSE_ENERGY_PICKS_MINOR as owner-only', () => {
+    expect(HOUSE_ENERGY_PICKS_MINOR).toBeGreaterThan(HOUSE_HISTORY_MINOR);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_ENERGY_PICKS_MINOR);
+
+    const allowlist = createOperationAllowlist();
+    for (const op of HOUSE_ENERGY_PICKS_OWNER_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+      expect(assistantSetting(op), op).toEqual({ access: 'none' });
+      expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
+    }
+
+    expect(OPERATION_SAFETY['house.energy.picks']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.energy.candidates']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.energy.picks.set']).toEqual({ destructive: false, retry: 'receipt' });
   });
 
   it('registers house automation supporting ops (HOUSE_AUTOMATIONS_MINOR) as owner-only with receipt/read safety', () => {
