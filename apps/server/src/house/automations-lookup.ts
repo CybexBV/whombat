@@ -29,10 +29,11 @@ import {
   type HouseServiceCapabilityMapping,
   type HouseTempUnit,
 } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   burrows,
+  catalogConnections,
   houseAlarms,
   houseAutomationState,
   houseCapabilities,
@@ -58,6 +59,8 @@ export interface ResolvedHouseCapability {
   liveState: HouseCapabilityState | null;
   /** Whombat's own alarm: the server's alarm runs what an automation asks of it, not a source's engine. */
   ownAlarm?: true;
+  /** Read-only only because its connection is set to Look only: the owner can change that in Settings. */
+  lookOnly?: true;
 }
 
 export interface HouseAutomationCatalog {
@@ -93,7 +96,8 @@ export async function houseSpotOf(db: Db | Tx, burrowId: string): Promise<HouseA
   return place ? { lat: place.lat, lon: place.lon, timeZone: b.timeZone } : null;
 }
 
-function capKey(deviceId: string, capabilityId: string): string {
+/** The key of a capability in `HouseAutomationCatalog.capabilities`. */
+export function capKey(deviceId: string, capabilityId: string): string {
   return `${deviceId}\0${capabilityId}`;
 }
 
@@ -118,6 +122,20 @@ export async function loadHouseAutomationCatalog(
       db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
     ]);
 
+  // A connection set to Look only changes nothing: its devices are only read, so no automation counts on acting there.
+  const connectionIds = sources.flatMap((s) => (s.connectionId ? [s.connectionId] : []));
+  const lookOnly = new Set(
+    connectionIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ id: catalogConnections.id, access: catalogConnections.access })
+            .from(catalogConnections)
+            .where(inArray(catalogConnections.id, connectionIds))
+        )
+          .filter((c) => c.access === 'read')
+          .map((c) => c.id),
+  );
   const svc = houseServiceFor(services);
   const sourceById = new Map(sources.map((s) => [s.id, s]));
   const roomById = new Map(roomRows.map((r) => [r.id, r]));
@@ -140,6 +158,7 @@ export async function loadHouseAutomationCatalog(
       meta: cap.meta,
     });
 
+    const viaLookOnly = src.connectionId !== null && lookOnly.has(src.connectionId);
     const classification = classifyCapability({
       kind: cap.kind,
       engine: dev.engine,
@@ -152,7 +171,7 @@ export async function loadHouseAutomationCatalog(
       name: cap.name,
       entityId: cap.entityId,
       roomName,
-      readOnly: cap.readOnly || src.readOnly,
+      readOnly: cap.readOnly || src.readOnly || viaLookOnly,
       needsCode: cap.meta.needsCode,
     });
 
@@ -212,6 +231,7 @@ export async function loadHouseAutomationCatalog(
       externalId: cap.externalId,
       entityId: cap.entityId,
       liveState: live?.state ?? null,
+      ...(viaLookOnly && !cap.readOnly && !src.readOnly ? { lookOnly: true as const } : {}),
     };
     capabilities.set(capKey(dev.id, cap.id), resolved);
 
