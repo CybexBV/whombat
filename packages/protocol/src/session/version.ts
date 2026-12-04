@@ -166,11 +166,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
  * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is dated VAT schemes
  * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting;
- * minor 49 is a VAT return marked filed, its settlement and payment, and *Set aside* (`finance.vatFiling`,
+ * minor 62 is a VAT return marked filed, its settlement and payment, and *Set aside* (`finance.vatFiling`,
  * `finance.vatFile`, `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`,
  * `finance.dossierArrival`, `finance.dossierArrivalSet`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 61 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 62 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -418,7 +418,7 @@ export const FINANCE_VAT_SCHEME_MINOR = 61;
  * `finance.dossierArrivalSet`). Below it the new fields and items are left out and the web hides *Filed*, *Set aside*
  * and the arrival question.
  */
-export const FINANCE_VAT_FILED_MINOR = 49;
+export const FINANCE_VAT_FILED_MINOR = 62;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

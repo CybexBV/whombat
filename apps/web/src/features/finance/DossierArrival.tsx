@@ -3,7 +3,7 @@
  * (docs/architecture/finance.md, “VAT return: filed, settled, paid”). When only the day Whombat stored it says when it
  * came in, and that was after its VAT period ended, the page asks, with that day filled in: until the owner says it,
  * its draft waits (To do says so). Once known, it says the day and where it goes in the books (on its invoice date when
- * it arrived in the next fiscal year), and the owner can change it while it isn't booked. A box at session minor 49.
+ * it arrived in the next fiscal year), and the owner can change it while it isn't booked. A box at session minor 62.
  */
 import { useFinanceChange, useFinanceDossierArrival } from '@whombat/client/finance/react';
 import { api } from '@whombat/core/contracts';

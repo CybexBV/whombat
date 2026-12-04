@@ -4,7 +4,7 @@
  * lines to decide), what to check yourself and what waits for the accountant, and the settlement Whombat will draft.
  * After: who filed it and when, the settlement's draft or booking, whether it is paid, and a correction when the books
  * changed since; a filed return stays in view after the business's VAT settings change. Whombat files nothing:
- * *Filed* records that the owner or the accountant did. A box at session minor 49.
+ * *Filed* records that the owner or the accountant did. A box at session minor 62.
  */
 import { useFinanceChange, useFinanceVatFiling } from '@whombat/client/finance/react';
 import type {
