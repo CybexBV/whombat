@@ -300,6 +300,27 @@ const WORDS: Readonly<Record<string, readonly [en: string, nl: string]>> = {
     'Starting a new network will erase the network on this stick and unpair its devices.',
     'Een nieuw netwerk starten wist het netwerk op deze stick en ontkoppelt de apparaten.',
   ],
+  'zigbee.confirm_erase_unchecked': [
+    'Whombat couldn’t check whether this stick holds a Zigbee network',
+    'Whombat kon niet nagaan of er al een Zigbee-netwerk op deze stick staat',
+  ],
+  'zigbee.confirm_replace_network': [
+    'This stick holds a different Zigbee network than your back-up, or Whombat couldn’t check it',
+    'Op deze stick staat een ander Zigbee-netwerk dan in je back-up, of Whombat kon het niet nagaan',
+  ],
+  'zigbee.confirm_replace_network.action': ['What would you like to do?', 'Wat wil je doen?'],
+  'zigbee.confirm_replace_network.action.replace_with_backup': [
+    'Erase the network on this stick and restore my back-up',
+    'Het netwerk op deze stick wissen en mijn back-up terugzetten',
+  ],
+  'zigbee.confirm_replace_network.action.stop': [
+    'Stop and leave the stick as it is',
+    'Stoppen en de stick laten zoals hij is',
+  ],
+  'zigbee.confirm_replace_network.action_hint': [
+    'Restoring your back-up erases the network on this stick and unpairs its devices.',
+    'Je back-up terugzetten wist het netwerk op deze stick en ontkoppelt de apparaten.',
+  ],
   'zigbee.coordinator_address': ['Connect your Zigbee coordinator', 'Verbind je Zigbee-coördinator'],
   'zigbee.coordinator_address.host': ['Address', 'Adres'],
   'zigbee.coordinator_address.host_hint': [
@@ -318,6 +339,19 @@ const WORDS: Readonly<Record<string, readonly [en: string, nl: string]>> = {
   'zigbee.pairing_window': [
     'Put your Zigbee device in pairing mode while Whombat listens for up to 3 minutes.',
     'Zet je Zigbee-apparaat in koppelstand terwijl Whombat maximaal 3 minuten luistert.',
+  ],
+  'zigbee.update_firmware': [
+    'This stick’s firmware is too old for Whombat. Update it to EmberZNet 7.4 or newer, then try again.',
+    'De firmware van deze stick is te oud voor Whombat. Werk hem bij naar EmberZNet 7.4 of nieuwer en probeer het daarna opnieuw.',
+  ],
+  'zwave.field.confirm_new_network': ['What do you want to do?', 'Wat wil je doen?'],
+  'zwave.field.confirm_new_network.move': [
+    'Move the network from Home Assistant',
+    'Het netwerk overzetten van Home Assistant',
+  ],
+  'zwave.field.confirm_new_network.new_network': [
+    'Start a new network anyway',
+    'Toch een nieuw netwerk starten',
   ],
   'zwave.field.device_action': ['What do you want to do?', 'Wat wil je doen?'],
   'zwave.field.device_action.exclude': ['Remove a Z-Wave device', 'Een Z-Wave-apparaat verwijderen'],
@@ -349,10 +383,18 @@ const WORDS: Readonly<Record<string, readonly [en: string, nl: string]>> = {
     'Enter host:port for a network Z-Wave bridge, for example 192.0.2.50:3333.',
     'Vul host:poort in voor een Z-Wave-netwerkbridge, bijvoorbeeld 192.0.2.50:3333.',
   ],
+  'zwave.step.confirm_new_network': [
+    'This stick already has devices. With new keys they stay in the list, but the secure ones, such as locks, stop answering. Move the network instead?',
+    'Op deze stick staan al apparaten. Met nieuwe sleutels blijven ze in de lijst staan, maar de beveiligde, zoals sloten, reageren niet meer. Wil je het netwerk liever overzetten?',
+  ],
   'zwave.step.connect': ['Connect your Z-Wave stick', 'Verbind je Z-Wave-stick'],
   'zwave.step.device_action': [
     'Add or remove a Z-Wave device',
     'Een Z-Wave-apparaat toevoegen of verwijderen',
+  ],
+  'zwave.step.device_reset': [
+    'The device was reset and can be added now.',
+    'Het apparaat is gereset. Je kunt het nu toevoegen.',
   ],
   'zwave.step.exclude_window': [
     'Put the Z-Wave device into removal mode',
@@ -361,6 +403,10 @@ const WORDS: Readonly<Record<string, readonly [en: string, nl: string]>> = {
   'zwave.step.include_window': [
     'Put your Z-Wave device into pairing mode',
     'Zet je Z-Wave-apparaat in koppelstand',
+  ],
+  'zwave.step.joined_without_security': [
+    'The device joined without security. Remove it, then add it again.',
+    'Het apparaat is zonder beveiliging gekoppeld. Verwijder het en voeg het daarna opnieuw toe.',
   ],
   'zwave.step.keys': ['Enter your existing Z-Wave keys', 'Vul je bestaande Z-Wave-sleutels in'],
   'zwave.step.mode': ['Set up Z-Wave', 'Z-Wave instellen'],

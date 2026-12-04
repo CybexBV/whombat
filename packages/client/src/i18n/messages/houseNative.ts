@@ -86,6 +86,8 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       leaveCancels: 'Leaving stops this setup.',
       fileBusy: 'Another file is on its way to Whombat. Try again when it’s done.',
       serviceDown: 'Whombat isn’t ready for this just now. Try again in a moment.',
+      pausedForRestore:
+        'Your Whombat was just restored from a backup. Adding smart home devices waits until it’s ready.',
     },
     error: {
       not_reached: 'Whombat couldn’t reach it. Check the address and that it’s switched on.',
@@ -220,6 +222,8 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       leaveCancels: 'Als je weggaat, stopt dit instellen.',
       fileBusy: 'Er is al een ander bestand onderweg naar Whombat. Probeer het opnieuw als dat klaar is.',
       serviceDown: 'Whombat is hier nu nog niet klaar voor. Probeer het zo opnieuw.',
+      pausedForRestore:
+        'Je Whombat is net teruggezet vanuit een back-up. Slimme apparaten toevoegen kan pas als die klaar is.',
     },
     error: {
       not_reached: 'Whombat kon het niet bereiken. Controleer het adres en of het aanstaat.',

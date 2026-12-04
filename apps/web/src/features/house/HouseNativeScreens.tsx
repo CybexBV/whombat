@@ -6,6 +6,7 @@
 import { BrandMark } from '@whombat/brand/react';
 import { formatHouseName, formatHouseTime } from '@whombat/client/house';
 import {
+  addSourceFailureText,
   againSetup,
   canSetUpAgain,
   deviceRemoveAsk,
@@ -116,7 +117,7 @@ export function HouseNativeAddSource({
         </p>
       ) : found.isError ? (
         <div className={styles.fieldRow}>
-          <p className={styles.errorNote}>{w.addSource.startFailed}</p>
+          <p className={styles.errorNote}>{addSourceFailureText(found.error, locale)}</p>
           <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={() => void found.refetch()}>
             {w.setup.tryAgain}
           </button>

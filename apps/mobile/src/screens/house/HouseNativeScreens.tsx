@@ -5,6 +5,7 @@
  */
 import { formatHouseName, formatHouseTime } from '@whombat/client/house';
 import {
+  addSourceFailureText,
   againSetup,
   canSetUpAgain,
   deviceRemoveAsk,
@@ -136,7 +137,7 @@ export function HouseNativeAddSource({
         ) : found.isError ? (
           <View style={{ gap: 8 }}>
             <Text size={14} color={theme.colors.bad}>
-              {w.addSource.startFailed}
+              {addSourceFailureText(found.error, locale)}
             </Text>
             <Button label={w.setup.tryAgain} variant="secondary" onPress={() => void found.refetch()} />
           </View>

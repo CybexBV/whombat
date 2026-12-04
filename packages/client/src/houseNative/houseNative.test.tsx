@@ -17,6 +17,7 @@ import { WhombatClientProvider } from '../react/context';
 import { fakeClient } from '../test/session';
 import { createHouseNativeFixtureWorld, type HouseNativeFixtureKind } from './fixtures';
 import {
+  addSourceFailureText,
   againSetup,
   canSetUpAgain,
   deviceRemoveAsk,
@@ -116,6 +117,63 @@ describe('words for what the integrations send', () => {
     };
     for (const s of fixtureSteps()) collect(s);
     for (const key of sent) expect(houseSetupText(key, 'en'), key).not.toBeNull();
+  });
+
+  it('has words for the Zigbee and Z-Wave keys about replacing a network, firmware and a device’s security', () => {
+    const keys = [
+      'zigbee.confirm_erase_unchecked',
+      'zigbee.confirm_replace_network',
+      'zigbee.confirm_replace_network.action',
+      'zigbee.confirm_replace_network.action_hint',
+      'zigbee.confirm_replace_network.action.replace_with_backup',
+      'zigbee.confirm_replace_network.action.stop',
+      'zigbee.update_firmware',
+      'zwave.step.confirm_new_network',
+      'zwave.field.confirm_new_network',
+      'zwave.field.confirm_new_network.move',
+      'zwave.field.confirm_new_network.new_network',
+      'zwave.step.device_reset',
+      'zwave.step.joined_without_security',
+    ];
+    for (const key of keys) {
+      const en = houseSetupText(key, 'en');
+      const nl = houseSetupText(key, 'nl');
+      expect(en, key).toBeTruthy();
+      expect(nl, key).toBeTruthy();
+    }
+    expect(houseSetupText('zigbee.update_firmware', 'nl')).not.toBe(
+      houseSetupText('zigbee.update_firmware', 'en'),
+    );
+    // A select's options read from `${labelKey}.${value}`.
+    const action = field({
+      key: 'action',
+      kind: 'select',
+      labelKey: 'zwave.field.confirm_new_network',
+      options: ['move', 'new_network'],
+    });
+    expect(optionLabel(action, 'new_network', 'en')).not.toBe('new_network');
+  });
+
+  it('says a restored box waits, wherever the box refuses for it', () => {
+    const paused = new ApiError(
+      409,
+      'conflict',
+      'x',
+      null,
+      'house.native.found',
+      {},
+      { code: 'paused_for_restore' },
+    );
+    for (const locale of ['en', 'nl']) {
+      const line = addSourceFailureText(paused, locale);
+      expect(line).not.toBe(addSourceFailureText(new Error('x'), locale));
+      expect(houseNativeFailureText(paused, locale)).toBe(line);
+      expect(
+        setupProblemLines({ code: 'failed', detail: null, refusal: 'paused_for_restore' }, locale).text,
+      ).toBe(line);
+    }
+    expect(addSourceFailureText(paused, 'en')).toMatch(/backup/);
+    expect(addSourceFailureText(paused, 'nl')).toMatch(/back-up/);
   });
 
   it('phrases a step’s problem: its own words, the integration’s advice, a refused request', () => {

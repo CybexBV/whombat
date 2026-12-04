@@ -502,15 +502,7 @@ export function setupProblemLines(
   locale?: string | null,
   words?: HouseSetupWords | null,
 ): SetupProblemLines {
-  const w = houseNativeWords(locale);
-  const text =
-    problem.refusal === 'upload_busy'
-      ? w.setup.fileBusy
-      : problem.refusal === 'house_service_unavailable' || problem.refusal === 'house_service_starting'
-        ? w.setup.serviceDown
-        : problem.refusal === 'release_gate_closed'
-          ? w.addSource.gateClosed
-          : setupErrorText(problem.code, locale);
+  const text = refusalLine(problem.refusal, locale) ?? setupErrorText(problem.code, locale);
   const detail = problem.detail?.trim() || null;
   return { text, hint: houseSetupText(problem.hintKey, locale, words), detail };
 }
@@ -546,12 +538,37 @@ export function againSetup(
   return { integration: instance.integration, found: match, instanceId: instance.id };
 }
 
+/**
+ * The line for a refusal code the box gives every native call, or null for one without its own words. The house
+ * service's own `busy` (a turn already under way) reaches the apps as `house_service_unavailable`.
+ */
+function refusalLine(code: string | null | undefined, locale?: string | null): string | null {
+  const w = houseNativeWords(locale);
+  switch (code) {
+    case 'house_service_unavailable':
+    case 'house_service_starting':
+      return w.setup.serviceDown;
+    case 'paused_for_restore':
+      return w.setup.pausedForRestore;
+    case 'release_gate_closed':
+      return w.addSource.gateClosed;
+    case 'upload_busy':
+      return w.setup.fileBusy;
+    default:
+      return null;
+  }
+}
+
 /** A refused request in the person's words (the box's own message is English and for the logs). */
 export function houseNativeFailureText(err: unknown, locale?: string | null): string {
-  const w = houseNativeWords(locale);
+  return refusalLine(houseRefusal(err)?.code, locale) ?? houseNativeWords(locale).setup.failed;
+}
+
+/** Why Add a source couldn't look: a restored box that waits, else a plain “try again”. */
+export function addSourceFailureText(err: unknown, locale?: string | null): string {
   const code = houseRefusal(err)?.code;
-  if (code === 'house_service_unavailable' || code === 'house_service_starting') return w.setup.serviceDown;
+  const w = houseNativeWords(locale);
+  if (code === 'paused_for_restore') return w.setup.pausedForRestore;
   if (code === 'release_gate_closed') return w.addSource.gateClosed;
-  if (code === 'upload_busy') return w.setup.fileBusy;
-  return w.setup.failed;
+  return w.addSource.startFailed;
 }
