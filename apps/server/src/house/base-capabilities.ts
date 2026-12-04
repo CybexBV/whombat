@@ -1,7 +1,12 @@
 /**
  * Which Home Assistant capabilities House keeps a live subscription on from the start, before anyone opens a room.
  */
-import { classifyCapability, houseThingId } from '@whombat/core';
+import {
+  capabilityKeepsHistory,
+  classifyCapability,
+  classifyCapabilityStatKind,
+  houseThingId,
+} from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import {
   houseCapabilities,
@@ -184,22 +189,25 @@ export async function loadHouseSubscriptionContext(
 /**
  * One Home Assistant source's subscriptions: the base entities House keeps live from the start (lights, room summary
  * temperatures and humidity, doors and contacts with the paired contacts of pulse doors, Technical, inside sensors,
- * For you devices, scene parts, safety sensors, Apple Home's picks) and each watched room's entities.
+ * For you devices, scene parts, safety sensors, Apple Home's picks, readings that keep history) and each watched room's
+ * entities. `historyOnly` names the entities followed only to keep their history: no screen shows them live.
  */
 export function haSubscriptionsForSource(
   ctx: HouseSubscriptionContext,
-  src: Pick<typeof houseSources.$inferSelect, 'id' | 'readOnly'>,
+  src: Pick<typeof houseSources.$inferSelect, 'id' | 'readOnly' | 'temperatureUnit'>,
   watchedRoomIds: ReadonlySet<string>,
-): { baseEntities: string[]; roomEntities: Map<string, string[]> } {
+): { baseEntities: string[]; roomEntities: Map<string, string[]>; historyOnly: Set<string> } {
   const baseEntities: string[] = [];
   const roomEntities = new Map<string, string[]>();
+  const historyOnly = new Set<string>();
+  const liveEntities = new Set<string>();
   for (const cap of ctx.caps) {
     if (cap.sourceId !== src.id || !cap.entityId) continue;
     const dev = ctx.deviceById.get(cap.deviceId);
     if (!dev || dev.hidden || dev.goneAt) continue;
 
     const roomName = dev.roomId ? (ctx.roomNameById.get(dev.roomId) ?? null) : null;
-    if (
+    const shownLive =
       ctx.appleHomeDeviceIds.has(dev.id) ||
       isBaseHouseCapability({
         cap,
@@ -212,16 +220,26 @@ export function haSubscriptionsForSource(
         pairedContactIds: ctx.pairedContactIds,
         watchBattery: ctx.watchBattery,
         watchWarning: ctx.watchWarning,
-      })
-    ) {
-      baseEntities.push(cap.entityId);
-    }
+      });
+    // A reading that keeps history is followed also when nobody has its room open.
+    const keepsHistory =
+      (cap.kind === 'sensor' || cap.kind === 'energy') &&
+      capabilityKeepsHistory({ kind: cap.kind, meta: cap.meta, engine: 'homeassistant' }) &&
+      classifyCapabilityStatKind({ kind: cap.kind, meta: cap.meta, sourceTempUnit: src.temperatureUnit }) !==
+        null;
+    const inWatchedRoom = dev.placement === 'room' && dev.roomId != null && watchedRoomIds.has(dev.roomId);
 
-    if (dev.placement === 'room' && dev.roomId && watchedRoomIds.has(dev.roomId)) {
+    if (shownLive || keepsHistory) baseEntities.push(cap.entityId);
+    if (shownLive || inWatchedRoom) liveEntities.add(cap.entityId);
+    else if (keepsHistory) historyOnly.add(cap.entityId);
+
+    if (inWatchedRoom && dev.roomId) {
       const list = roomEntities.get(dev.roomId) ?? [];
       list.push(cap.entityId);
       roomEntities.set(dev.roomId, list);
     }
   }
-  return { baseEntities, roomEntities };
+  // An entity two capabilities share is history-only only when neither is shown.
+  for (const eid of liveEntities) historyOnly.delete(eid);
+  return { baseEntities, roomEntities, historyOnly };
 }

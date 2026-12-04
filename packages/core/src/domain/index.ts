@@ -64,6 +64,7 @@ export * from './hosts-screen.js';
 export * from './hosts-settings.js';
 export * from './house.js';
 export * from './house-ha-automations.js';
+export * from './house-history.js';
 export * from './house-inventory.js';
 export * from './house-moving.js';
 export * from './house-names.js';

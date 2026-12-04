@@ -18,6 +18,7 @@ import {
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
+  HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
@@ -135,6 +136,24 @@ export function protocolKnowsHouseMoving(protocolMinor?: number): boolean {
 /** True when the asking app knows Whombat's Apple Home bridge (`HOUSE_APPLE_HOME_MINOR`). */
 export function protocolKnowsAppleHome(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_APPLE_HOME_MINOR;
+}
+
+/** True when the asking app knows House history and energy (`HOUSE_HISTORY_MINOR`). */
+export function protocolKnowsHouseHistory(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_HISTORY_MINOR;
+}
+
+/**
+ * The viewer of House history and energy reads: House's own (`houseViewerFor`), so history never shows anyone more
+ * than House does, and members see it when House's members part lets them see House. Null below `HOUSE_HISTORY_MINOR`.
+ */
+export async function houseHistoryViewerFor(
+  db: Db | Tx,
+  access: HouseAccessSubject,
+  protocolMinor?: number,
+): Promise<HouseViewer | null> {
+  if (!protocolKnowsHouseHistory(protocolMinor)) return null;
+  return houseViewerFor(db, access);
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

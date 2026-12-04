@@ -47,7 +47,8 @@ state and people's coordinates never enter Postgres.
   `HOUSE_ROOM_SCREENS_MINOR`; setup preview, setup `deviceClasses` and Beaufort wind `windBft` from session minor 50,
   `HOUSE_SETUP_PREVIEW_MINOR`; the house service's own integrations from 51, `HOUSE_NATIVE_MINOR`; alarm mode from 52,
   `HOUSE_ALARM_MINOR`; Home Assistant automations from 53, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 54,
-  `HOUSE_MOVING_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
+  `HOUSE_MOVING_MINOR`; Apple Home from 55, `HOUSE_APPLE_HOME_MINOR`; history and energy from 56,
+  `HOUSE_HISTORY_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 47+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
@@ -150,7 +151,7 @@ state and people's coordinates never enter Postgres.
   - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
     `commands-assistant.ts`, `room-screens.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
     `presence.ts`, `alerts.ts`, `stills.ts`, `apple-home.ts`, `apple-home-feeder.ts`, `apple-home-principal.ts`,
-    `index.ts`.
+    `history-recorder.ts`, `history-sql.ts`, `history-reads.ts`, `history-import.ts`, `index.ts`.
 - Desk widget bridge: `apps/server/src/desk/widgets/house-ha.ts` (wired through `desk/widgets/things.ts` and
   `things/kinds/home/ha-controls.ts`) overlays Home Assistant desk widgets (`controls`, `home-now`, `rooms`, `cameras`,
   and `forecast`'s current reading) from House's live snapshot and routes Home Assistant control actions (`ha-switch`,
@@ -162,8 +163,9 @@ state and people's coordinates never enter Postgres.
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house`,
   `0082_house_inventory`, `0083_house_scenes`, `0084_house_presence_alerts`, `0085_house_room_screens`,
   `0086_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
-  `house_sources.native_integration`), `0087_house_alarm`, `0088_house_ha_automations`, `0089_house_moving` and `0090_house_apple_home`:
-  `houses` (including `spot` and, from `0090_house_apple_home`, `apple_home`), `house_sources` (including `excluded_entities` with timestamps), `house_groups`,
+  `house_sources.native_integration`), `0087_house_alarm`, `0088_house_ha_automations`, `0089_house_moving`, `0090_house_apple_home` and
+  `0091_house_history`: `houses` (including `spot` and, from `0090_house_apple_home`, `apple_home`), `house_sources`
+  (including `excluded_entities` with timestamps and, from `0091_house_history`, `energy_prefs`), `house_groups`,
   `house_rooms`, `house_devices` (including `name_number`, and from `0089_house_moving` the Home Assistant registry ids
   `ha_identifiers`, `ha_connections`, `ha_serial_number` and a moved device's `origin_ha_*` columns),
   `house_capabilities` (including `phase`, `cold_watch` and a moved capability's `origin_ha_entity_id`),
@@ -174,7 +176,9 @@ state and people's coordinates never enter Postgres.
   `house_alarms` (one alarm mode per house: settings, state, deadlines and siren deadlines), from
   `0088_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
   and `house_ha_automation_imports` (see “Home Assistant automations” below), and from `0089_house_moving`
-  `house_moves`, `house_bridge_hidden` and `house_ha_automation_handoffs` (see “Moving a device off Home Assistant”).
+  `house_moves`, `house_bridge_hidden` and `house_ha_automation_handoffs` (see “Moving a device off Home Assistant”),
+  and from `0091_house_history` (`apps/server/src/db/schema/house-history.ts`) the history tables (see “History and
+  energy”).
 - Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
   esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
   server by `pnpm dev` (`scripts/dev.ts`) under `$WHOMBAT_HOME/house`.
@@ -847,3 +851,78 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
 - **Access**: every `house.move.*` op is the owner's, at session minor 54 (`HOUSE_MOVING_MINOR`), never an MCP tool;
   `switch`, `confirm` and `rollback` are never resent. The apps use
   `@whombat/client/house-moving` and its React hooks.
+
+## History and energy
+
+The house's history of its readings, its energy figures and the import of Home Assistant's long-term statistics live in
+`packages/core/src/domain/house-history.ts`, `packages/core/src/house/history-units.ts`,
+`packages/core/src/house/history-rollup.ts`, `packages/core/src/house/history-energy.ts`,
+`apps/server/src/house/history-recorder.ts`, `apps/server/src/house/history-sql.ts`,
+`apps/server/src/house/history-reads.ts`, `apps/server/src/house/history-import.ts`, and
+`@whombat/client/house-history` (React hooks in `@whombat/client/house-history/react`); the apps' parts are
+`apps/web/src/features/house/` and `apps/mobile/src/screens/house/` (`HouseCapabilityHistoryChart`,
+`HouseEnergySection`). Decisions are recorded in [house-history.md](../decisions/house-history.md).
+
+- **Tables (migration `0091_house_history`)**: `house_history_hourly` (kept for good, with `origin`
+  `whombat` or `ha_import`), `house_history_short` (5-minute rows, deleted after ten days by the daily
+  `house prune history` housekeeping, in batches), `house_history_imports` (import jobs with one checkpoint per sensor
+  in `mappings`, the move's time and when a job may run again) and `house_history_forget` (removed capabilities whose
+  history is still to be deleted). Measurements store `mean`, `min`, `max`; totals `sum`, `state` and the bucket's
+  non-negative `change`; every row its `samples` and `covered_ms`. The history tables are keyed by capability and
+  bucket, with no house id and no foreign keys: an `AFTER DELETE` trigger on `house_capabilities` marks a removed
+  capability, and the hourly `house forget removed history` housekeeping deletes the marked capabilities' rows in
+  batches of 5,000 rows taken across all of them, outside the pipeline's lock.
+- **Recording**: `HouseHistoryRecorder` (one per server, started with House, idle in read-only mode) takes readings
+  from every engine: the Home Assistant bridge's `onStateChanged` with the changed entity ids, Victron after each poll,
+  the native engine with the changed capabilities, and `HouseService.notifyEngineStateChanged` for any other engine. It
+  keeps each source's capabilities cached (dropped after a sync or house change) and records only what keeps history
+  (`capabilityKeepsHistory`: from Home Assistant a reading with a `state_class` or a thermostat's temperature, never a
+  diagnostic or configuration reading, never a hidden device), a `sensor`, `energy` or `climate` reading with a number
+  and a known unit, in the unit family's canonical unit (`classifyCapabilityStatKind`,
+  `extractNumericCapabilityReading`). `HouseHistoryAccumulator` weights a measurement by how long it held (at most an
+  hour after the last reading) and tracks counters by their highest reading (a dip under 10% is noise, a deeper drop a
+  reset). Every minute the heartbeat reads each recorded capability again (a reading gone unavailable ends its value),
+  carries steady values to the current 5-minute bucket and writes the dirty buckets in one `pipeline.transactAccount`
+  batch; it also writes at 2,000 buckets and on close. In the same write Postgres makes the row of each hour that is
+  over from its 5-minute rows (`rollUpHoursStatement`); at start `recoverUnwrittenHours` makes the ones a stop left. A
+  write the database refused waits for the next minute. Upserts merge by covered time; Whombat's hour replaces an
+  imported one. At its first reading of a source the recorder reads each counter's newest stored state and sum back
+  (`counterBaselinesStatement`: one row per counter from the end of its key index). The Home Assistant bridge's base
+  subscription includes every reading that keeps history; a change of only such history-only entities is recorded
+  without a live update, unless a room someone has open shows one of them (`HaBridge.inWatchedRoom`).
+- **Reading (`HOUSE_HISTORY_MINOR`, session minor 56)**: both reads take hourly rows with the hours not written yet
+  made from their 5-minute rows (`hourlyWithLiveRows`), so they reach now. `house.history` returns one capability's
+  points for a preset or custom range (5-minute, hourly, or daily rolled up by Postgres per local day; `auto` picks by
+  span and what exists), converted to the house's temperature unit, paged by the last point's start and trimmed to
+  48 KiB, with a summary Postgres computes over the whole range. `house.energy` takes the roles of `kWh` totals from
+  Home Assistant's own energy setup (`energy/get_prefs`, read with each registry sync into
+  `house_sources.energy_prefs`) and otherwise from names (`selectEnergyCapabilities`: grid in and out, solar, battery
+  in and out, device use; an overall counter over phase and tariff counters, a lifetime counter over a daily one, an
+  inverter never a device; Victron flow power times the time it covered when there is no counter), lets Postgres add
+  up the hourly `change` per local hour, day or month of the house's time zone (`buildEnergyPeriodSpec`,
+  `energyGroupFormat`), and returns totals, home use, self-sufficiency, buckets and paged devices
+  (`aggregateHouseEnergy`). Both use House's own resolver (`houseViewerFor`): the owner sees everything, a member what their House
+  permissions show, and anything hidden answers `not_found`. `house.history.import` and `house.history.imports` (paged under 48 KiB) are owner
+  only and not member ops.
+- **Importing Home Assistant's statistics**: `importHaStatistics(services, deviceId, haEntityIds?, options)` (the
+  owner's `house.history.import`, and `onHouseDeviceMoved` / `HouseService.onDeviceMoved` for a device moved off Home
+  Assistant, with the move's entity → capability pairs and its time) matches the device's capabilities to Home
+  Assistant entities (an unpaired entity only to the one capability that fits) and commits a job through
+  `house.history.import_enqueue`. A worker per Home Assistant source runs its jobs one at a time on a short-lived
+  32 MiB read socket: `recorder/list_statistic_ids`, then hourly `recorder/statistics_during_period` pages of 30 days
+  walking back from the current hour (or the move's hour), each with the hour before for a counter's previous sum and
+  a short pause after it, asking for Whombat's units where Home Assistant knows the unit class
+  (`haStatisticsReplyUnit`), converted (`normalizeHaStatisticRows`) and written with the page's checkpoint in one
+  transaction, skipping hours Whombat recorded itself. An empty page ends a sensor after one monthly read of what lies
+  before it. For a moved device the job then waits (`not_before`) until Home Assistant has written the move's hour and
+  adds the part before the move to Whombat's own hour. Home Assistant away retries with backoff up to five runs;
+  refusals end the job with a code (`source_unavailable`, `source_refused`, `access_denied`, retried once with the
+  inventory's admin token) and per-sensor errors; asking again for the same sensors and move reopens a failed job or answers with
+  the waiting one, while other sensors or another move get a job of their own; jobs left waiting or running carry on
+  at start (`resumePendingHistoryImports`).
+- **Apps**: `@whombat/client/house-history` holds the shared chart models, formatting, `houseHistoryImportStatus` and
+  the hooks (`useHouseCapabilityHistory`, which reads every page of a range so the card ends at now;
+  `useHouseEnergyInfinite`; `useHouseHistoryImport`, which follows a running import every three seconds and reads
+  history again when it ends). The energy chart stacks what the home used by where it came from: grid in, the sun's
+  energy used at home (solar less grid out and battery in), battery out. The history card and the Energy section are
+  ready for device detail and Technical on web (`TimeChart`) and phone (`LineChart`, `ColumnChart`, `Meter`).

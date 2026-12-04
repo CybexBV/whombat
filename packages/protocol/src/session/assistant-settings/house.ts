@@ -83,4 +83,8 @@ export const HOUSE_SETTINGS = {
   'house.appleHome.fromHa': NONE,
   'house.appleHome.unpair': NONE,
   'house.appleHome.reset': NONE,
+  'house.history': NONE,
+  'house.energy': NONE,
+  'house.history.import': NONE,
+  'house.history.imports': NONE,
 } as const satisfies Record<HouseApiOpName | HouseSessionOpName, AssistantSetting>;
