@@ -168,14 +168,16 @@ export interface TaxReferencePick {
 
 /**
  * Reads a payment reference to pre-pick the tax and its period (deterministic: the tax office's own layout, never a
- * guess from the amount or the words). VAT puts *VAT* first with its period; payroll tax *Payroll* with its period;
+ * guess from the amount or the words). `cadence` says which VAT periods are the business's own: a cadence, or a test
+ * of the period itself (the cadence each of its days had, a return marked filed), so a quarter filed before a switch to
+ * months still reads. VAT puts *VAT* first with its period; payroll tax *Payroll* with its period;
  * corporate tax *Corporate tax (VPB)* with its year; the owner's own income tax or Zvw paid by a BV *Current account
  * with you*. Null when the reference doesn't read.
  */
 export function taxReferencePick(
   reference: string | null | undefined,
   day: FinanceDate,
-  cadence: VatPeriod,
+  cadence: VatPeriod | ((period: PeriodKey) => boolean),
   formKind: 'bv' | 'eenmanszaak' | 'other' | null,
 ): TaxReferencePick | null {
   const reading = readTaxPaymentReference(reference);
@@ -188,7 +190,10 @@ export function taxReferencePick(
         ...none,
         tax: 'vat',
         first: 'vat',
-        vatPeriod: period && isVatPeriodOf(period, cadence) ? period : null,
+        vatPeriod:
+          period && (typeof cadence === 'function' ? cadence(period) : isVatPeriodOf(period, cadence))
+            ? period
+            : null,
       };
     }
     case 'payroll_tax':
@@ -448,25 +453,29 @@ export function lateInvoiceDay(arrivedOn: FinanceDate, closedMonths: ReadonlySet
 export interface VatCadenceChange {
   /** The day it counts from. */
   effectiveFrom: FinanceDate;
+  /** The settings' version it made: the order the changes were saved in. */
+  version: number;
   from: VatPeriod;
   to: VatPeriod;
 }
 
 /**
- * The VAT cadence a business had on `day`: today's, taken back through each recorded change that counts from a later
- * day (newest first), so a period keeps the cadence it was filed under after the business changes it.
+ * The VAT cadence a business had on `day`, from its recorded changes in the order they were saved: each counts from
+ * its own day, and when one was dated back before a change saved earlier, the change saved last wins from its day on.
+ * Before the first day of any of them it had the cadence its first saved change started from; with none, today's. So a
+ * period keeps the cadence it was filed under after the business changes it, and a change made and undone on one day
+ * changes nothing before it.
  */
 export function vatCadenceOn(
   day: FinanceDate,
   current: VatPeriod,
   changes: readonly VatCadenceChange[],
 ): VatPeriod {
-  let cadence = current;
-  const newestFirst = [...changes].sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1));
-  for (const change of newestFirst) {
-    if (change.effectiveFrom <= day) break;
-    cadence = change.from;
-  }
+  const saved = [...changes].sort((a, b) => a.version - b.version);
+  const first = saved[0];
+  if (!first) return current;
+  let cadence = first.from;
+  for (const change of saved) if (change.effectiveFrom <= day) cadence = change.to;
   return cadence;
 }
 

@@ -297,9 +297,37 @@ describe('a purchase invoice that arrives after its period', () => {
 
 describe('the VAT cadence a day had', () => {
   it('takes today’s cadence back through the changes that count from later days', () => {
-    const changes = [{ effectiveFrom: '2025-04-01', from: 'quarter' as const, to: 'month' as const }];
+    const changes = [
+      { effectiveFrom: '2025-04-01', version: 2, from: 'quarter' as const, to: 'month' as const },
+    ];
     expect(vatCadenceOn('2025-01-15', 'month', changes)).toBe('quarter');
     expect(vatCadenceOn('2025-04-01', 'month', changes)).toBe('month');
     expect(vatCadenceOn('2025-01-15', 'month', [])).toBe('month');
+  });
+
+  it('reads changes in the order they were saved: one undone the same day, and one dated back', () => {
+    // Months by mistake on 1 April and back to quarters that day: the quarters before stay quarters, whatever order the
+    // rows come in.
+    const undone = [
+      { effectiveFrom: '2025-04-01', version: 3, from: 'month' as const, to: 'quarter' as const },
+      { effectiveFrom: '2025-04-01', version: 2, from: 'quarter' as const, to: 'month' as const },
+    ];
+    expect(vatCadenceOn('2025-01-15', 'quarter', undone)).toBe('quarter');
+    expect(vatCadenceOn('2025-01-15', 'quarter', [...undone].reverse())).toBe('quarter');
+    expect(vatCadenceOn('2025-04-15', 'quarter', undone)).toBe('quarter');
+    // Months from 1 July, then a year dated back to 1 April: the change saved last holds from its own day on.
+    const backdated = [
+      { effectiveFrom: '2025-07-01', version: 2, from: 'quarter' as const, to: 'month' as const },
+      { effectiveFrom: '2025-04-01', version: 3, from: 'month' as const, to: 'year' as const },
+    ];
+    expect(vatCadenceOn('2025-05-01', 'year', backdated)).toBe('year');
+    expect(vatCadenceOn('2025-08-01', 'year', backdated)).toBe('year');
+    expect(vatCadenceOn('2025-02-01', 'year', backdated)).toBe('quarter');
+  });
+
+  it('reads a reference to a quarter filed before a switch to months', () => {
+    const q1 = ref('123456781500210');
+    expect(taxReferencePick(q1, '2025-04-20', 'month', 'bv')?.vatPeriod).toBeNull();
+    expect(taxReferencePick(q1, '2025-04-20', (p) => p === '2025-Q1', 'bv')?.vatPeriod).toBe('2025-Q1');
   });
 });
