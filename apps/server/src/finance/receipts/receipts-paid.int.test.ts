@@ -372,25 +372,8 @@ describe('the cash box', () => {
 
 describe('own money by the business’s form', () => {
   it('drafts an eenmanszaak’s own money against its private deposits', async () => {
+    // The eenmanszaak's chart holds its private deposits (`0570 Privé-stortingen`).
     await setup({ name: 'EenCo', formKind: 'eenmanszaak', iban: 'NL20INGB0001234567' });
-    // The eenmanszaak release brings the role; until then it is stubbed on an account of its own.
-    await db()
-      .insert(financeAccounts)
-      .values({
-        id: newId('financeAccount'),
-        burrowId: TEST_BURROW_ID,
-        adminId: w.adminId,
-        code: '0610',
-        name: 'Privéstortingen',
-        type: 'equity',
-        rgsCode: null,
-        defaultVatCode: null,
-        role: 'private_deposits',
-        activeFrom: null,
-        activeUntil: null,
-        createdAt: new Date(),
-        updatedAt: new Date(),
-      });
     const receipt = await book({ shop: 'Gereedschap Voorbeeld', date: '2026-03-02', total: 2904 });
     const ask = await askOf(receipt);
     expect(ask?.ownMoney).toMatchObject({ role: 'private_deposits' });
@@ -400,8 +383,8 @@ describe('own money by the business’s form', () => {
       .select()
       .from(financeAccounts)
       .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'private_deposits')));
-    expect(deposits.map((d) => d.code)).toEqual(['0610']);
-    expect(res.json().proposal.lines.map((l: { accountCode: string }) => l.accountCode)).toContain('0610');
+    expect(deposits.map((d) => d.code)).toEqual(['0570']);
+    expect(res.json().proposal.lines.map((l: { accountCode: string }) => l.accountCode)).toContain('0570');
   });
 
   it('asks the form first while it isn’t confirmed, and sends “other” to the accountant', async () => {
