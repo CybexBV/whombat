@@ -280,7 +280,14 @@ describe('To do', () => {
 
   it('clears the same-supplier offer when the business or filter search params change', async () => {
     const user = userEvent.setup();
-    const offer = { counterpartyId: 'fcp_fxprint', name: 'Example Print B.V.', waiting: 6 };
+    const offer = {
+      counterpartyId: 'fcp_fxprint',
+      name: 'Example Print B.V.',
+      side: 'bought',
+      answer: { to: 'business', administrationId: HOLD },
+      dossierIds: Array.from({ length: 6 }, (_, i) => `fds_fxsame${i}`),
+      waiting: 6,
+    };
     const { fetch } = recordingWorld({ finance: 'seeded' }, async (call, res) => {
       if (call.method === 'POST' && call.path.endsWith('/route')) {
         return jsonAnswer({ ...(await res.json()), sameSupplier: offer });
