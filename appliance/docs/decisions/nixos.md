@@ -6889,10 +6889,10 @@ without drivers.
   too); a lock (not held while the probe runs or udev is awaited) keeps them in turn, a stop while the chip is chosen
   ends the choice and its probe (the launcher passes the signal on), a choice whose start was stopped meanwhile changes
   nothing, and one whose probe answer can't have the lock leaves no trace.
-  **The watcher** (`whombat-kiosk-gpu-watch`, root, bound to the kiosk, so nothing of it outlives it; the kiosk is
-  `Type=exec`, so its state directory is there first; it follows an automatic restart itself, as systemd makes those
-  directly and passes them on to nothing bound to the kiosk, and an ExecStartPost= on the kiosk's tty would hang it up)
-  watches each start that draws with the chip: it marks the minute once Chromium's GPU process has had the driver mapped
+  **The watcher** (`whombat-kiosk-gpu-watch`, root, bound to each start on the chip, so nothing of it outlives the
+  start; the kiosk is `Type=exec`, so its state directory is there first; an automatic restart, which systemd makes
+  directly and so doesn't pass on to what is bound to the kiosk, starts the next one from the kiosk's ExecStartPost=,
+  and the last one ends once it sees a new start) marks the minute once Chromium's GPU process has had the driver mapped
   for 45 s, and fails the start when the kernel's log since that start says its chip (its device, such as 0000:c4:00.0)
   was reset as a whole (amdgpu, radeon, i915, xe) or hung on one of the kiosk's own jobs (i915's and xe's hang lines
   name the process; speech's hangs on the same chip aren't the screen's; on NVIDIA every job timeout and channel fault,

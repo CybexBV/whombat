@@ -1,6 +1,5 @@
 # whombat-kiosk-gpu-watch: while a start of the kiosk draws with the graphics chip, whether the chip keeps working
-# (NX-531). It runs as root beside whombat-kiosk.service (bound to it, so it ends with the kiosk; an automatic restart
-# of the kiosk, which systemd passes on to nothing, it follows itself) and:
+# (NX-531). It runs as root beside whombat-kiosk.service (bound to it, so it ends with that start) and:
 #
 # - marks the start "ok" once Chromium's GPU process has drawn with the chip (the driver mapped) for 45 s;
 # - fails the start when the kernel says the chip hung or was reset, or when Chromium stops drawing with the chip (its
@@ -12,7 +11,7 @@
 # and that is no failure.
 #
 # The launcher writes its choice to <run>/render: "gpu <device> <key> <invocation> <driver>" (the device as the
-# kernel names it in its messages, such as 0000:c4:00.0) or "software - - <invocation>".
+# kernel names it in its messages, such as 0000:c4:00.0) or "software".
 #
 # `whombat-kiosk-gpu-watch --hung <device> <driver> <line>` only says whether a kernel line is a hang of that chip
 # (checks.kiosk-render tries it with each driver's words).
@@ -101,42 +100,30 @@ gpuAge() {
 
 inv=$(invocation)
 [ -n "$inv" ] || exit 0
-
-# Done with this start: wait for the kiosk's next one (an automatic restart) and watch that from the beginning.
-kernelPid=""
-nextStart() {
-  while [ "$(invocation)" = "$inv" ]; do sleep 5; done
-  [ -z "$kernelPid" ] || kill "$kernelPid" 2>/dev/null || true
-  echo "the kiosk started again"
-  exec "$0"
-}
-
 what="" device="" key="" rinv="" drv=""
-# Before the choice: the token, the active VT, the probe (the launcher's own limits). A choice of an earlier start
-# isn't this one's.
-until [ "$rinv" = "$inv" ]; do
-  [ "$(invocation)" = "$inv" ] || exec "$0"
+until [ -r "$run/render" ]; do
+  # Before the choice: the token, the active VT, the probe (the launcher's own limits).
+  [ "$(invocation)" = "$inv" ] || exit 0
   sleep 1
-  what="" device="" key="" rinv="" drv=""
-  if [ -r "$run/render" ]; then read -r what device key rinv drv <"$run/render" || true; fi
 done
-if [ "$what" != gpu ] || [ -z "$device" ] || [ -z "$key" ]; then nextStart; fi
+read -r what device key rinv drv <"$run/render" || true
+if [ "$what" != gpu ] || [ "$rinv" != "$inv" ] || [ -z "$device" ] || [ -z "$key" ]; then exit 0; fi
 forced=$(asKiosk override || true)
 echo "watching the graphics chip $device for this start of the kiosk"
 
 fail() {
   echo "whombat-kiosk: $1"
   # Only a failure this start recorded restarts it (not a stale start's, nor one that lost the lock).
-  asKiosk fail "$key" "$inv" "$1" || nextStart
+  asKiosk fail "$key" "$inv" "$1" || exit 0
   if [ "$forced" = gpu ]; then
     echo "whombat.kiosk.render=gpu keeps the chip on: no restart"
-    nextStart
+    exit 0
   fi
   # As the display's restart does: not counted against the kiosk's start limit (the text console isn't for this). A
   # stop already under way wins (try-restart, and a queued stop fails this job).
   systemctl reset-failed "$unit" || true
   systemctl --no-block --job-mode=fail try-restart "$unit" || true
-  nextStart
+  exit 0
 }
 
 # The kernel's log from this start of the kiosk on (cage may have started before this watcher), through a descriptor
@@ -147,7 +134,6 @@ case $since in "" | *[!0-9]*) since=$(($(date +%s) - 60)) ;; esac
 klog=""
 openKernel() {
   coproc KERNEL { exec journalctl -k -f -o short-unix --since "@$since"; }
-  kernelPid=$KERNEL_PID
   exec {klog}<&"${KERNEL[0]}"
 }
 openKernel
@@ -156,7 +142,9 @@ ok="" without=0 noDraw=0
 last=$(uptimeS)
 next=$last
 while :; do
-  [ "$(invocation)" = "$inv" ] || nextStart
+  # An automatic restart of the kiosk (RestartMode=direct) doesn't stop this watcher; its ExecStartPost= starts the
+  # next one, and this one ends.
+  [ "$(invocation)" = "$inv" ] || exit 0
   if IFS= read -r -t 10 line <&"$klog"; then
     ts=${line%% *}
     ts=${ts%.*}
