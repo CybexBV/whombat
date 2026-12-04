@@ -69,7 +69,7 @@
         "tools/**/*.{ts,tsx}"
       ],
       "unless": ["**/*.int.test.ts", "**/*.md"],
-      "run": "pnpm exec vitest related --run --passWithNoTests {files}"
+      "run": "node scripts/ci/vitest-dependents.mjs {files}"
     },
     {
       "name": "server-int",
@@ -137,7 +137,8 @@
       "inFull": true,
       "when": ["appliance/**/*.go"],
       "unless": ["appliance/nix/packages/standins/**"],
-      "run": "out=$(gofmt -l {files}); [ -z \"$out\" ] || { echo \"gofmt needed:\"; echo \"$out\"; exit 1; }"
+      "run": "out=$(gofmt -l {files}); [ -z \"$out\" ] || { echo \"gofmt needed:\"; echo \"$out\"; exit 1; }",
+      "retry": false
     },
     {
       "name": "appliance-go-test",
@@ -231,13 +232,15 @@
       "name": "hosts-gofmt",
       "inFull": true,
       "when": ["hosts/**/*.go"],
-      "run": "out=$(gofmt -l {files}); [ -z \"$out\" ] || { echo \"gofmt needed:\"; echo \"$out\"; exit 1; }"
+      "run": "out=$(gofmt -l {files}); [ -z \"$out\" ] || { echo \"gofmt needed:\"; echo \"$out\"; exit 1; }",
+      "retry": false
     },
     {
       "name": "hosts-vet",
       "inFull": true,
       "when": ["hosts/**/*.go"],
-      "run": "scripts/ci/in-folder.sh hosts go vet -- {dirs}"
+      "run": "scripts/ci/in-folder.sh hosts go vet -- {dirs}",
+      "retry": false
     },
     {
       "name": "hosts-agent-windows",
@@ -250,7 +253,8 @@
         "hosts/go.mod",
         "hosts/go.sum"
       ],
-      "run": "cd hosts && make agent-windows-check GO=go"
+      "run": "cd hosts && make agent-windows-check GO=go",
+      "retry": false
     },
     {
       "name": "hosts-go-test",
