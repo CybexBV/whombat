@@ -64,6 +64,7 @@ import {
   MessageSquare,
   Power,
   Reply,
+  ShieldAlert,
   Zap,
 } from '../ui/icons';
 import { Button, ErrorState, SectionLabel, SkeletonRows } from '../ui/primitives';
@@ -710,6 +711,7 @@ function Flow({ items, agentId }: { items: readonly AutomationFlowItem[]; agentI
                   {d}
                 </Text>
               ))}
+              {when && item.warning ? <FlowWarning text={item.warning} /> : null}
               {!when && item.marks.length ? (
                 <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
                   {item.marks.map((m) => {
@@ -742,6 +744,39 @@ function Flow({ items, agentId }: { items: readonly AutomationFlowItem[]; agentI
           </View>
         );
       })}
+    </View>
+  );
+}
+
+/** What the page wants seen before anything else it says (it can switch the alarm off): in the warning colour. */
+function FlowWarning({ text }: { text: string }) {
+  const theme = useTheme();
+  const c = tagColors(theme.colors, 'warn');
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: 8,
+        marginTop: 6,
+        paddingHorizontal: 10,
+        paddingVertical: 7,
+        borderRadius: 10,
+        borderWidth: 1,
+        borderColor: c.border,
+        backgroundColor: c.background,
+      }}
+    >
+      <View
+        style={{ marginTop: 1 }}
+        accessibilityElementsHidden
+        importantForAccessibility="no-hide-descendants"
+      >
+        <ShieldAlert size={16} color={theme.colors.warnText} strokeWidth={1.9} />
+      </View>
+      <Text size={13.5} weight={500} lh={1.4} color={theme.colors.warnText} style={{ flex: 1 }}>
+        {text}
+      </Text>
     </View>
   );
 }

@@ -18,6 +18,7 @@ import {
   checkHouseSequenceAllowed,
   type HouseAllowlistCheckContext,
 } from '../automations/allowlist.js';
+import { referencedTriggerIds, stripUnusedTriggerIds } from '../automations/extended.js';
 import {
   DEFAULT_MAX_RUNS_PER_HOUR,
   type HouseAutomationCapabilityInfo,
@@ -381,12 +382,15 @@ export function translateHaAutomation(
   };
 
   const { mode, sourceMode } = translateMode(cfg.mode, collector.changes);
-  const triggers = translateHaTriggers(rawTriggers, collector);
+  const rawTranslatedTriggers = translateHaTriggers(rawTriggers, collector, { includeDefaultIds: true });
   const conditions: HouseAutomationCondition[] = translateHaConditions(rawConditions, collector);
   const steps = translateHaActions(rawActions, collector, {
     allowConditionLift: true,
     liftedConditions: conditions,
   });
+  // Keep a trigger's id only when some condition references it; dropping unused ids keeps plan cards clean
+  // and keeps automations without trigger checks readable by older apps.
+  const triggers = stripUnusedTriggerIds(rawTranslatedTriggers, referencedTriggerIds({ conditions, steps }));
   settleStartedScripts(steps, collector);
   noteScriptsWaitingForGood(steps, collector);
   noteHelperCopies(collector);

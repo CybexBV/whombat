@@ -10,7 +10,11 @@ import { and, eq, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
 import type { Tx } from '../db/client';
 import { houseHaAutomationImports } from '../db/schema/index';
-import { notifyHouseHaAutomationRuntime, notifyHouseHaReplacement } from './ha-automations-hook';
+import {
+  followHouseHaOriginalsAgain,
+  notifyHouseHaAutomationRuntime,
+  notifyHouseHaReplacement,
+} from './ha-automations-hook';
 
 /**
  * A house automation was switched on or off: when it was brought over from Home Assistant, its record says so too,
@@ -120,6 +124,7 @@ export async function forgetBroughtOverItem(ctx: ApplyContext, whombatId: string
   const burrowId = ctx.burrow.id;
   ctx.after(async () => {
     await notifyHouseHaAutomationRuntime(services, { burrowId, houseId: row.houseId, whombatIds: [row.id] });
+    await followHouseHaOriginalsAgain(services, burrowId);
   });
 }
 

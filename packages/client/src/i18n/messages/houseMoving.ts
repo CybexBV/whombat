@@ -3,7 +3,8 @@ import { treeCatalogs } from '../tree';
 /**
  * Moving devices off Home Assistant (`../../house-moving`): House settings' “Moving from Home Assistant” section, the
  * Home Assistant source's page, a move's preview and its steps, what stops a move and what the owner can do about it,
- * Home Assistant's own automations during a move, and every refusal of a move op (`houseMoveRefusal` gives the code).
+ * Home Assistant's own automations during a move, every refusal of a move op (`houseMoveRefusal` gives the code), and,
+ * for an integration whose parts move one by one (KNX), how many move and why the others stay (`houseMoveStayingGroups`).
  */
 export const HOUSE_MOVING_WORDS = treeCatalogs(
   'houseMoving',
@@ -77,6 +78,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       forYou: { one: 'It stays on {count} For you page.', other: 'It stays on {count} For you pages.' },
       screens: 'It stays on these room screens: {names}',
       noAccess: 'Home Assistant didn’t let Whombat see what else uses it.',
+      storedList:
+        'Home Assistant took too long to answer, so this list is what Whombat read from it earlier.',
       prepare: 'Get it ready',
       prepareLine: 'Nothing changes yet. You switch on the next step.',
       preparing: 'Getting it ready…',
@@ -112,6 +115,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         current: 'Next',
         waiting: 'Later',
         undone: 'Undone',
+        cancelled: 'Cancelled',
       },
       switchNow: 'Switch to Whombat',
       switching: 'Switching…',
@@ -120,7 +124,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       confirmNow: 'It works',
       confirming: 'Saving…',
       checkedAt: 'Checked {time}',
-      answers: 'Answers · {live} of {total} parts',
+      answers: 'Answers',
+      answersPartly: 'Partly answers · {live} of {total} controls',
       silent: 'Doesn’t answer',
       notAnswering: '{integration} didn’t answer.',
       allAnswer: 'Everything answers. Try it once yourself, then say it works.',
@@ -150,6 +155,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         checked: 'Checked · say it works',
         confirmed: 'Moved',
         rolled_back: 'Moved back',
+        cancelled: 'Cancelled',
       },
       updated: {
         one: '{count} Whombat automation now uses it directly.',
@@ -289,6 +295,28 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       until_confirmed: 'You can move it back until you say it works.',
       needs_home_assistant: 'To move it back later, Home Assistant has to run this integration again first.',
     },
+    entities: {
+      moving: {
+        one: '1 of {total} parts moves to Whombat.',
+        other: '{count} of {total} parts move to Whombat.',
+      },
+      staying: {
+        one: '1 stays in Home Assistant and works only while Home Assistant runs {integration}',
+        other: '{count} stay in Home Assistant and work only while Home Assistant runs {integration}',
+      },
+      why: {
+        made_in_ha_ui: 'Made in Home Assistant’s screens, so Whombat can’t see which addresses they use.',
+        own_unique_id: 'Given an id of your own in Home Assistant, so Whombat can’t match them.',
+        not_in_project: 'Not in the project file you gave Whombat.',
+        read_differently: 'Whombat reads their address as another kind of part.',
+        ha_connection: 'Home Assistant’s own readings about its connection.',
+        with_its_device: 'Part of a device whose other parts stay, so the whole device stays.',
+        setpoint_shift: 'Sets its temperature with a setpoint shift, which Whombat can’t do yet.',
+        setpoint_differs:
+          'Home Assistant reads or sets its temperature on other addresses than Whombat does.',
+        unclear: 'Whombat can’t tell which part in the project file it is.',
+      },
+    },
   },
   {
     section: {
@@ -363,6 +391,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       },
       screens: 'Het blijft op deze kamerschermen: {names}',
       noAccess: 'Home Assistant liet Whombat niet zien wat het verder nog gebruikt.',
+      storedList: 'Home Assistant deed er te lang over, dus deze lijst is wat Whombat er eerder uit las.',
       prepare: 'Klaarzetten',
       prepareLine: 'Er verandert nog niets. Je schakelt pas bij de volgende stap om.',
       preparing: 'Klaarzetten…',
@@ -398,6 +427,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         current: 'Nu',
         waiting: 'Straks',
         undone: 'Teruggedraaid',
+        cancelled: 'Geannuleerd',
       },
       switchNow: 'Omschakelen naar Whombat',
       switching: 'Omschakelen…',
@@ -406,7 +436,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       confirmNow: 'Het werkt',
       confirming: 'Opslaan…',
       checkedAt: 'Gecontroleerd {time}',
-      answers: 'Antwoordt · {live} van {total} onderdelen',
+      answers: 'Antwoordt',
+      answersPartly: 'Antwoordt deels · {live} van {total} bedieningen',
       silent: 'Antwoordt niet',
       notAnswering: '{integration} antwoordde niet.',
       allAnswer: 'Alles antwoordt. Probeer het zelf één keer, en zeg dan dat het werkt.',
@@ -436,6 +467,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         checked: 'Gecontroleerd · zeg of het werkt',
         confirmed: 'Verhuisd',
         rolled_back: 'Teruggezet',
+        cancelled: 'Geannuleerd',
       },
       updated: {
         one: '{count} Whombat-automatisering gebruikt het nu direct.',
@@ -581,6 +613,30 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       until_confirmed: 'Je kunt hem terugzetten tot je zegt dat het werkt.',
       needs_home_assistant:
         'Om hem later terug te zetten, moet Home Assistant deze integratie eerst weer draaien.',
+    },
+    entities: {
+      moving: {
+        one: '1 van {total} onderdelen gaat naar Whombat.',
+        other: '{count} van {total} onderdelen gaan naar Whombat.',
+      },
+      staying: {
+        one: '1 blijft in Home Assistant en werkt alleen zolang Home Assistant {integration} draait',
+        other:
+          '{count} blijven in Home Assistant en werken alleen zolang Home Assistant {integration} draait',
+      },
+      why: {
+        made_in_ha_ui:
+          'Gemaakt in de schermen van Home Assistant, dus Whombat ziet niet welke adressen ze gebruiken.',
+        own_unique_id: 'Je gaf ze in Home Assistant een eigen id, dus Whombat kan ze niet koppelen.',
+        not_in_project: 'Staan niet in het projectbestand dat je Whombat gaf.',
+        read_differently: 'Whombat leest hun adres als een ander soort onderdeel.',
+        ha_connection: 'De eigen metingen van Home Assistant over zijn verbinding.',
+        with_its_device:
+          'Hoort bij een apparaat waarvan andere onderdelen blijven, dus het hele apparaat blijft.',
+        setpoint_shift: 'Zet de temperatuur met een setpointverschuiving, en dat kan Whombat nog niet.',
+        setpoint_differs: 'Home Assistant leest of zet de temperatuur op andere adressen dan Whombat.',
+        unclear: 'Whombat kan niet zien welk onderdeel uit het projectbestand het is.',
+      },
     },
   },
 );

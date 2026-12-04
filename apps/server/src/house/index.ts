@@ -16,6 +16,8 @@ import {
   houseSetExcludedEntities,
   houseSyncSource,
 } from './commands';
+import { setHouseHaOriginalsFollower } from './ha-automations-hook';
+import { closeHaOriginalsWatch, haOriginalsWatchFor } from './ha-automations-originals-watch';
 import type { ExcludedEntityRecord } from './ha-bridge';
 import { closeHistoryImportWorkers, resumePendingHistoryImports } from './history-import';
 import {
@@ -331,6 +333,13 @@ export function bindHouseService(services: Services): void {
     },
     loadSnapshot: loadHouseSnapshot,
   });
+  // Home Assistant's own copies of brought-over automations, followed live: what the bridge sees goes to the watch,
+  // and an import or removal follows the new set at once.
+  const originals = haOriginalsWatchFor(services);
+  setHouseHaOriginalsFollower(services, {
+    seen: (sourceId, seen) => originals.seen(sourceId, seen),
+    followAgain: (burrowId) => svc.refreshBurrow(burrowId),
+  });
 }
 
 /**
@@ -488,6 +497,8 @@ export function closeHouseService(services: Services): void {
   }
   stopReplacementListeners.get(services)?.();
   stopReplacementListeners.delete(services);
+  setHouseHaOriginalsFollower(services, null);
+  closeHaOriginalsWatch(services);
   registerHouseAppleHomeHaReader(services, null);
   houseTriggersFor(services).close();
   closeHistoryImportWorkers(services);

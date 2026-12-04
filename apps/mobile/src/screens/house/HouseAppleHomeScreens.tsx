@@ -46,6 +46,7 @@ import { QrCode } from '../../ui/QrCode';
 import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseRow } from './HouseMembersScreens';
+import { useHeaderSave, useUnsavedChanges } from './settingsGuard';
 
 /** What the settings sheet's Back asks Apple Home first: true when it closed its own question. */
 export type AppleHomeBack = MutableRefObject<(() => boolean) | null>;
@@ -76,7 +77,7 @@ export function AppleHomeSettingsRow({ burrow, onOpen }: { burrow: string; onOpe
       >
         <Button
           label={action}
-          accessibilityLabel={`${action} ${w.title}`}
+          accessibilityLabel={`${action}: ${w.title}`}
           variant="secondary"
           onPress={onOpen}
         />
@@ -89,11 +90,14 @@ export function HouseAppleHomePage({
   burrow,
   rooms,
   backRef,
+  onBackTo,
   onToast,
 }: {
   burrow: string;
   rooms: readonly { id: string; name: string }[];
   backRef: AppleHomeBack;
+  /** The page Back goes to while it stays here (its question open); null when Back leaves. */
+  onBackTo?: (page: string | null) => void;
   onToast: (message: string) => void;
 }) {
   const locale = useLocale();
@@ -125,11 +129,41 @@ export function HouseAppleHomePage({
     },
     [backRef],
   );
+  // With the question open, Back closes it and stays on this page.
+  const backTo = asking ? w.title : null;
+  useEffect(() => onBackTo?.(backTo), [onBackTo, backTo]);
+  useEffect(() => () => onBackTo?.(null), [onBackTo]);
 
   const hint = (text: string) => (
     <Text size={12.5} color={theme.colors.mut}>
       {text}
     </Text>
+  );
+
+  const changed = Boolean(page && draft !== null && !sameAppleHomePicks(draft, page.picks));
+  const over = page ? appleHomeOverLimit(draft ?? page.picks, page.maxBridged) : 0;
+  const save = async () => {
+    if (!page) return;
+    setError(null);
+    try {
+      await set.mutateAsync({ picks: draft ?? page.picks });
+      setDraft(null);
+      onToast(w.picks.saved);
+    } catch (err) {
+      setError(refusalWords(err, locale));
+    }
+  };
+  useUnsavedChanges(changed);
+  // A long page: Save sits in the header, in reach wherever the person is on it.
+  useHeaderSave(
+    page?.available
+      ? {
+          label: w.picks.save,
+          busy: set.isPending,
+          disabled: !changed || over > 0 || set.isPending,
+          onPress: () => void save(),
+        }
+      : null,
   );
 
   if (pageQuery.isLoading) return hint(t('house.loading'));
@@ -143,9 +177,7 @@ export function HouseAppleHomePage({
   if (!page.available) return hint(w.unavailable);
 
   const picks = draft ?? page.picks;
-  const changed = draft !== null && !sameAppleHomePicks(draft, page.picks);
   const count = appleHomePickCount(picks);
-  const over = appleHomeOverLimit(picks, page.maxBridged);
   const status = formatAppleHomeStatus(page.bridge, locale);
   const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name ?? null;
   const edit = (next: (p: HouseAppleHomePicks) => HouseAppleHomePicks) => setDraft(next(picks));
@@ -163,17 +195,6 @@ export function HouseAppleHomePage({
       setError(refusalWords(err, locale));
     }
   };
-  const save = async () => {
-    setError(null);
-    try {
-      await set.mutateAsync({ picks });
-      setDraft(null);
-      onToast(w.picks.saved);
-    } catch (err) {
-      setError(refusalWords(err, locale));
-    }
-  };
-
   return (
     <View style={{ gap: 16 }}>
       {error ? (
@@ -300,6 +321,32 @@ export function HouseAppleHomePage({
             const line = [roomName(d.roomId), formatAppleHomeDeviceKind(d, locale)]
               .filter(Boolean)
               .join(' · ');
+            const everydaySwitch = d.everyday ? (
+              <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Switch
+                  value={everyday}
+                  accessibilityLabel={interpolate(w.picks.everydayLabel, { name: d.name })}
+                  onValueChange={(on) => edit((p) => setAppleHomeEveryday(p, d.id, on))}
+                  accessibilityRole="switch"
+                  {...switchColors(theme, everyday)}
+                  // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                  style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                />
+              </View>
+            ) : null;
+            const doorSwitch = d.door ? (
+              <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Switch
+                  value={door}
+                  accessibilityLabel={interpolate(w.picks.doorLabel, { name: d.name })}
+                  onValueChange={(on) => edit((p) => setAppleHomeDoor(p, d.id, on))}
+                  accessibilityRole="switch"
+                  {...switchColors(theme, door)}
+                  // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                  style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                />
+              </View>
+            ) : null;
             return (
               <View key={d.id}>
                 <HouseRow
@@ -307,35 +354,32 @@ export function HouseAppleHomePage({
                   sub={door && !appleHomeDoorCanAct(d) ? `${line} · ${w.doors.onlyShown}` : line}
                   first={idx === 0}
                 >
-                  {d.everyday && both ? <SwitchWord>{w.picks.everyday}</SwitchWord> : null}
-                  {d.everyday ? (
-                    <View style={{ minHeight: 44, justifyContent: 'center' }}>
-                      <Switch
-                        value={everyday}
-                        accessibilityLabel={interpolate(w.picks.everydayLabel, { name: d.name })}
-                        onValueChange={(on) => edit((p) => setAppleHomeEveryday(p, d.id, on))}
-                        accessibilityRole="switch"
-                        {...switchColors(theme, everyday)}
-                        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
-                        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
-                      />
-                    </View>
-                  ) : null}
-                  {d.door && both ? <SwitchWord>{w.picks.door}</SwitchWord> : null}
-                  {d.door ? (
-                    <View style={{ minHeight: 44, justifyContent: 'center' }}>
-                      <Switch
-                        value={door}
-                        accessibilityLabel={interpolate(w.picks.doorLabel, { name: d.name })}
-                        onValueChange={(on) => edit((p) => setAppleHomeDoor(p, d.id, on))}
-                        accessibilityRole="switch"
-                        {...switchColors(theme, door)}
-                        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
-                        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
-                      />
-                    </View>
-                  ) : null}
+                  {both ? null : (everydaySwitch ?? doorSwitch)}
                 </HouseRow>
+                {both ? (
+                  // Two switches with their words take a line of their own under the name, so the name keeps the
+                  // row's width at any text size.
+                  <View
+                    style={{
+                      flexDirection: 'row',
+                      flexWrap: 'wrap',
+                      justifyContent: 'flex-end',
+                      alignItems: 'center',
+                      columnGap: 18,
+                      marginTop: -6,
+                      paddingBottom: 4,
+                    }}
+                  >
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <SwitchWord>{w.picks.everyday}</SwitchWord>
+                      {everydaySwitch}
+                    </View>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <SwitchWord>{w.picks.door}</SwitchWord>
+                      {doorSwitch}
+                    </View>
+                  </View>
+                ) : null}
                 {door && appleHomeDoorCanAct(d) ? (
                   <View style={{ paddingLeft: 16 }}>
                     <HouseRow title={w.doors.allow} sub={w.doors.allowWarn} first>
@@ -382,14 +426,6 @@ export function HouseAppleHomePage({
         </View>
         {hint(w.doors[picks.doors.actionPolicy].hint)}
       </View>
-
-      <Button
-        label={w.picks.save}
-        variant="primary"
-        busy={set.isPending}
-        disabled={!changed || over > 0}
-        onPress={() => void save()}
-      />
 
       <View style={{ gap: 6 }}>
         <HouseSectionLabel>{w.reset.title}</HouseSectionLabel>

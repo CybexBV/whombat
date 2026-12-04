@@ -130,6 +130,13 @@ describe('House page rows', () => {
     expect(
       formatHouseTechnicalTileLines({ statuses: [], gridPowerW: 1200 }, 'en', { gridAnswering: false }),
     ).toEqual([]);
+    // A narrow tile that holds three lines gives each reading its own rather than cutting a pair.
+    const narrow = formatHouseTechnicalTileLines(
+      { statuses: tile.statuses.slice(0, 2), gridPowerW: 1200 },
+      'en',
+      { lineChars: 22, maxLines: 3 },
+    );
+    expect(narrow).toEqual(['Solar 0.4 kW', 'Battery 78%', 'Grid 1.2 kW']);
   });
 
   it('draws and acts on a pinned blind or thermostat as what it is, not as a light', () => {

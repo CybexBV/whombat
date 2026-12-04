@@ -164,14 +164,17 @@ const TILE_LINE_CHARS = 26;
 
 /**
  * The Technical tile's lines: each Technical status and the grid's power, one to a line, or two to a line when there
- * are more than two and they are short, never more than two lines, so a line never runs past the tile. What doesn't
- * fit is in the Technical sheet.
+ * are more than fit and they are short, never more than `maxLines` (two unless the tile says), so a line never runs
+ * past the tile. `lineChars`: how many characters a line holds, when the tile measured it (a phone's narrow tile).
+ * What doesn't fit is in the Technical sheet.
  */
 export function formatHouseTechnicalTileLines(
   tile: Pick<Extract<HouseTile, { kind: 'technical' }>, 'statuses' | 'gridPowerW'>,
   locale?: string | null,
-  opts?: { gridAnswering?: boolean },
+  opts?: { gridAnswering?: boolean; lineChars?: number; maxLines?: number },
 ): string[] {
+  const lineChars = opts?.lineChars ?? TILE_LINE_CHARS;
+  const maxLines = Math.max(1, opts?.maxLines ?? 2);
   const parts: string[] = [];
   for (const s of tile.statuses ?? []) {
     const label = formatHouseName(s.name, s.nameKey, s.nameNumber, null, locale);
@@ -185,13 +188,13 @@ export function formatHouseTechnicalTileLines(
     const grid = formatHouseName('Grid', 'grid', null, null, locale);
     parts.push(`${grid} ${formatHousePower(tile.gridPowerW, { kwOnly: true, locale })}`);
   }
-  if (parts.length <= 2) return parts;
+  if (parts.length <= maxLines) return parts;
   const lines: string[] = [];
   let i = 0;
-  while (lines.length < 2 && i < parts.length) {
+  while (lines.length < maxLines && i < parts.length) {
     const a = parts[i] ?? '';
     const b = parts[i + 1];
-    if (b !== undefined && a.length + 3 + b.length <= TILE_LINE_CHARS) {
+    if (b !== undefined && a.length + 3 + b.length <= lineChars) {
       lines.push(`${a} · ${b}`);
       i += 2;
     } else {

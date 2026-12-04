@@ -17,11 +17,17 @@ import {
 import {
   AUTOMATIONS_WITHOUT_AI_MINOR,
   decodeTolerant,
+  HOUSE_AUTOMATIONS_EXTENDED_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
   HOUSE_MOVING_MINOR,
 } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { assertSceneEditableByMinor } from '../house/commands-scenes';
+import {
+  downgradeHaProposalDetailForMinor,
+  downgradeHaProposalItemForMinor,
+} from '../house/ha-automations-reads';
 import {
   answerFor,
   eventFor,
@@ -659,5 +665,295 @@ describe('house automations, for an app below HOUSE_AUTOMATIONS_MINOR', () => {
       expect(get(hall, minor)).toEqual(hall);
       expect(runFor(evening, minor)).toEqual(evening);
     }
+  });
+});
+
+describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDED_MINOR', () => {
+  const plainLamp = AutomationDefinition.parse({
+    version: 1,
+    conversationId: 'cnv_chat',
+    triggers: [],
+    steps: [],
+    house: {
+      revision: 1,
+      triggers: [{ kind: 'sun', event: 'sunset' }],
+      steps: [
+        { kind: 'capability', deviceId: 'hdv_hall', capabilityId: 'hcp_hall', command: { kind: 'turn_on' } },
+      ],
+    },
+  });
+  const extendedSamples = [
+    {
+      label: 'trigger id',
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset', id: 'dusk' }],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            command: { kind: 'turn_on' },
+          },
+        ],
+      },
+    },
+    {
+      label: 'trigger condition',
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        conditions: [{ kind: 'trigger', ids: ['dusk'] }],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            command: { kind: 'turn_on' },
+          },
+        ],
+      },
+    },
+    {
+      label: 'months condition',
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        conditions: [{ kind: 'time', months: [11, 12] }],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            command: { kind: 'turn_on' },
+          },
+        ],
+      },
+    },
+    {
+      label: 'notify with reading parts',
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        steps: [
+          {
+            kind: 'notify',
+            message: 'Temp is [Temp]',
+            parts: [
+              { kind: 'text', text: 'Temp is ' },
+              { kind: 'reading', deviceId: 'hdv_temp', capabilityId: 'hcp_temp', label: 'Temp' },
+            ],
+          },
+        ],
+      },
+    },
+    {
+      label: 'light white channel',
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_strip',
+            capabilityId: 'hcp_strip',
+            command: { kind: 'turn_on', rgb: [255, 80, 0], white: 180 },
+          },
+        ],
+      },
+    },
+    {
+      label: 'media source',
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_amp',
+            capabilityId: 'hcp_amp',
+            command: { kind: 'set_media', source: 'TV' },
+          },
+        ],
+      },
+    },
+  ] as const;
+
+  const makeHouseAuto = (def: AutomationDefinition): Automation => ({
+    ...automation,
+    definition: def,
+    draft: def,
+    glance: automation.glance ? { ...automation.glance, source: 'house' } : null,
+    house: {
+      owner: 'house',
+      targetRunner: 'house',
+      placementReasons: [],
+      state: 'running_in_house',
+      revision: 1,
+      houseAckRevision: 1,
+      pendingSince: null,
+    },
+  });
+
+  const olderHouseApp = HOUSE_AUTOMATIONS_EXTENDED_MINOR - 1;
+  const get = (a: Automation, minor: number | undefined) =>
+    (answerFor('automations.get', { automation: a }, minor) as { automation: Automation }).automation;
+
+  it('hides extended definitions from minor 60–61 apps while keeping house metadata, glance, and plain minor-60 programs intact', () => {
+    const plainAuto = makeHouseAuto(plainLamp);
+    expect(get(plainAuto, olderHouseApp)).toEqual(plainAuto);
+
+    for (const sample of extendedSamples) {
+      const def = AutomationDefinition.parse({
+        version: 1,
+        conversationId: 'cnv_chat',
+        triggers: [],
+        steps: [],
+        house: sample.house,
+      });
+      const auto = makeHouseAuto(def);
+      const got = get(auto, olderHouseApp);
+      expect(got.definition, sample.label).toBeNull();
+      expect(got.draft, sample.label).toBeNull();
+      expect(got.house, sample.label).toEqual(auto.house);
+      expect(got.glance?.source, sample.label).toBe('house');
+
+      const ev = eventFor({ type: 'automation.updated', automation: auto }, olderHouseApp) as {
+        automation: Automation;
+      };
+      expect(ev.automation.definition, sample.label).toBeNull();
+      expect(() => answerFor('automations.export', { definition: def }, olderHouseApp)).toThrow(
+        /Update the app/,
+      );
+
+      for (const current of [HOUSE_AUTOMATIONS_EXTENDED_MINOR, undefined]) {
+        expect(get(auto, current), sample.label).toEqual(auto);
+        expect(answerFor('automations.export', { definition: def }, current)).toEqual({ definition: def });
+      }
+    }
+  });
+
+  it('downgrades HA proposal reasons, summaries, and extended programs for minor 56–61 apps', () => {
+    const extDef = AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_chat',
+      triggers: [],
+      steps: [],
+      house: extendedSamples[0].house,
+    });
+    const detail = {
+      kind: 'automation' as const,
+      haEntityId: 'automation.example_extended',
+      haSourceId: 'example_extended',
+      name: 'Example extended',
+      haEnabled: true,
+      status: 'stays_in_ha' as const,
+      changeCount: 0,
+      reasonCount: 2,
+      topReasonCode: 'media_play_media_not_brought_over' as const,
+      topAllowlistCode: null,
+      summary: {
+        triggers: [{ kind: 'sun' as const, event: 'sunset' as const, offsetMinutes: 0, triggerId: 'dusk' }],
+        conditions: [
+          { kind: 'trigger' as const, ids: ['dusk'] },
+          { kind: 'time' as const, months: [10, 11], negated: true },
+          { kind: 'time' as const, after: '22:00', before: '06:00', negated: true },
+          { kind: 'time' as const, after: '18:00', before: '23:00', months: [10, 11] },
+          { kind: 'time' as const, after: '18:00', before: '23:00' },
+        ],
+        steps: [
+          {
+            kind: 'capability' as const,
+            targetName: 'Strip',
+            command: {
+              kind: 'set_color' as const,
+              rgb: [10, 20, 30] as [number, number, number],
+              white: 120,
+            },
+          },
+          {
+            kind: 'capability' as const,
+            targetName: 'Receiver',
+            command: { kind: 'set_media' as const, source: 'TV' },
+          },
+        ],
+      },
+      dependencies: [],
+      imported: null,
+      configReadable: true,
+      sourceMode: 'single',
+      changes: [],
+      reasons: [
+        { code: 'media_play_media_not_brought_over' as const },
+        { code: 'unsupported_media_source' as const },
+      ],
+      program: extDef.house ?? null,
+      sequence: null,
+      helper: null,
+      scene: null,
+    };
+
+    const rowOld = downgradeHaProposalItemForMinor(detail, olderHouseApp);
+    expect(rowOld.topReasonCode).toBe('unsupported_service');
+    expect(rowOld.summary.triggers[0]?.triggerId).toBeUndefined();
+    expect(rowOld.summary.conditions).toEqual([
+      { kind: 'logic', operator: 'all', count: 1 },
+      { kind: 'logic', operator: 'not', count: 1 },
+      { kind: 'logic', operator: 'not', count: 1 },
+      { kind: 'logic', operator: 'all', count: 1 },
+      { kind: 'time', after: '18:00', before: '23:00' },
+    ]);
+    expect(rowOld.summary.steps[0]?.kind === 'capability' ? rowOld.summary.steps[0].command : null).toEqual({
+      kind: 'set_color',
+      rgb: [10, 20, 30],
+    });
+    expect(rowOld.summary.steps[1]?.kind === 'capability' ? rowOld.summary.steps[1].command : null).toEqual({
+      kind: 'set_value',
+      value: 'TV',
+    });
+
+    const detailOld = downgradeHaProposalDetailForMinor(detail, olderHouseApp);
+    expect(detailOld.reasons.map((r) => r.code)).toEqual([
+      'unsupported_service',
+      'unsupported_service_option',
+    ]);
+    expect(detailOld.program).toBeNull();
+
+    // Minor 69 and outside-session get the full detail untouched.
+    expect(downgradeHaProposalDetailForMinor(detail, HOUSE_AUTOMATIONS_EXTENDED_MINOR)).toEqual(detail);
+    expect(downgradeHaProposalDetailForMinor(detail, undefined)).toEqual(detail);
+  });
+
+  it('refuses older apps below minor 69 from overwriting a scene that holds a white level', () => {
+    const withWhite = [
+      {
+        deviceId: 'hdv_strip',
+        capabilityId: 'hcp_strip',
+        action: { kind: 'turn_on' as const, rgb: [255, 80, 0] as [number, number, number], white: 180 },
+      },
+    ];
+    const withoutWhite = [
+      {
+        deviceId: 'hdv_strip',
+        capabilityId: 'hcp_strip',
+        action: { kind: 'turn_on' as const, rgb: [255, 80, 0] as [number, number, number] },
+      },
+    ];
+
+    let caught: unknown;
+    try {
+      assertSceneEditableByMinor(withWhite, olderHouseApp);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject({
+      code: 'unavailable',
+      extra: { details: { code: 'update_app' } },
+    });
+
+    // Older apps may still edit scenes without a white level, and minor 69 / outside-session may edit any scene.
+    expect(() => assertSceneEditableByMinor(withoutWhite, olderHouseApp)).not.toThrow();
+    expect(() => assertSceneEditableByMinor(withWhite, HOUSE_AUTOMATIONS_EXTENDED_MINOR)).not.toThrow();
+    expect(() => assertSceneEditableByMinor(withWhite, undefined)).not.toThrow();
   });
 });

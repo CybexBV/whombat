@@ -58,6 +58,7 @@ import {
   HOUSE_ALARM_AUTOMATIONS_MINOR,
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
+  HOUSE_AUTOMATIONS_EXTENDED_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
@@ -152,7 +153,8 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_AI_READING_MINOR });
-    expect(FINANCE_AI_READING_MINOR).toBe(69);
+    expect(FINANCE_AI_READING_MINOR).toBe(70);
+    expect(HOUSE_AUTOMATIONS_EXTENDED_MINOR).toBe(69);
     expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
     expect(FINANCE_REMATCH_MINOR).toBe(67);
     expect(FINANCE_NAME_MATCH_MINOR).toBe(66);

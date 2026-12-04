@@ -297,9 +297,11 @@ function buildCapabilityMeta(input: {
       colorModes.some((m) => m !== 'onoff' && m !== 'unknown') || num(a.brightness) !== null;
     const supportsColorTemp = colorModes.includes('color_temp') || num(a.color_temp_kelvin) !== null;
     const supportsColor = colorModes.some((m) => ['rgb', 'rgbw', 'rgbww', 'hs', 'xy'].includes(m));
+    const supportsWhite = colorModes.some((m) => m === 'rgbw' || m === 'rgbww');
     meta.supportsBrightness = supportsBrightness;
     meta.supportsColorTemp = supportsColorTemp;
     meta.supportsColor = supportsColor;
+    if (supportsWhite) meta.supportsWhite = true;
     const minK =
       num(a.min_color_temp_kelvin) ??
       num(caps.min_color_temp_kelvin) ??
@@ -326,6 +328,21 @@ function buildCapabilityMeta(input: {
         : null;
     if (modesRaw) {
       meta.hvacModes = modesRaw.filter((m): m is string => typeof m === 'string');
+    }
+  }
+
+  if (input.kind === 'media') {
+    const rawSources = Array.isArray(a.source_list)
+      ? a.source_list
+      : Array.isArray(caps.source_list)
+        ? caps.source_list
+        : null;
+    if (rawSources) {
+      const sources = rawSources
+        .filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        .map((s) => s.trim().slice(0, 120))
+        .slice(0, 64);
+      if (sources.length > 0) meta.mediaSources = sources;
     }
   }
 
@@ -518,6 +535,9 @@ export function mapHaRegistries(input: {
     });
     const uniqueId = str(raw.unique_id);
     if (uniqueId) meta.haUniqueId = uniqueId.slice(0, 255);
+    // Which integration made the entity: a KNX entity without a device moves by its unique id, and only a KNX one.
+    const platform = str(raw.platform);
+    if (platform) meta.haPlatform = platform.toLowerCase().slice(0, 64);
 
     const isReading = kind === 'sensor' || kind === 'binary' || kind === 'energy' || kind === 'camera';
 
@@ -751,7 +771,33 @@ export function haStateToCapabilityState(
       num(a.color_temp_kelvin) ??
       (num(a.color_temp) ? Math.round(1_000_000 / (num(a.color_temp) as number)) : null);
     if (k !== null && k > 0) state.colorTempK = Math.round(k);
-    if (Array.isArray(a.rgb_color) && a.rgb_color.length === 3) {
+    if (Array.isArray(a.rgbw_color) && a.rgbw_color.length === 4) {
+      const [r, g, b, w] = a.rgbw_color;
+      if (typeof r === 'number' && typeof g === 'number' && typeof b === 'number' && typeof w === 'number') {
+        state.rgb = [
+          Math.min(255, Math.max(0, Math.round(r))),
+          Math.min(255, Math.max(0, Math.round(g))),
+          Math.min(255, Math.max(0, Math.round(b))),
+        ] as HouseRgb;
+        state.white = Math.min(255, Math.max(0, Math.round(w)));
+      }
+    } else if (Array.isArray(a.rgbww_color) && a.rgbww_color.length === 5) {
+      const [r, g, b, cw, ww] = a.rgbww_color;
+      if (
+        typeof r === 'number' &&
+        typeof g === 'number' &&
+        typeof b === 'number' &&
+        typeof cw === 'number' &&
+        typeof ww === 'number'
+      ) {
+        state.rgb = [
+          Math.min(255, Math.max(0, Math.round(r))),
+          Math.min(255, Math.max(0, Math.round(g))),
+          Math.min(255, Math.max(0, Math.round(b))),
+        ] as HouseRgb;
+        state.white = Math.min(255, Math.max(0, Math.round(Math.max(cw, ww))));
+      }
+    } else if (Array.isArray(a.rgb_color) && a.rgb_color.length === 3) {
       const [r, g, b] = a.rgb_color;
       if (typeof r === 'number' && typeof g === 'number' && typeof b === 'number') {
         state.rgb = [
@@ -836,6 +882,8 @@ export function haStateToCapabilityState(
     if (title) state.mediaTitle = title.slice(0, 160);
     const artist = str(a.media_artist);
     if (artist) state.mediaArtist = artist.slice(0, 160);
+    const source = str(a.source);
+    if (source) state.mediaSource = source.slice(0, 120);
     const volumeLevel = num(a.volume_level);
     if (volumeLevel !== null) {
       state.volume = Math.round(Math.min(100, Math.max(0, volumeLevel * 100)));

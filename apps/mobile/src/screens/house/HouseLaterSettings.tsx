@@ -70,7 +70,7 @@ import type {
   HouseSpot,
 } from '@whombat/core';
 import { type ReactNode, useState } from 'react';
-import { ScrollView, Switch, TextInput, View } from 'react-native';
+import { Platform, ScrollView, Switch, TextInput, View } from 'react-native';
 import { useViewContext } from '../../data/BurrowProvider';
 import { quietNote } from '../../data/quiet';
 import { showToast } from '../../data/toast';
@@ -85,6 +85,7 @@ import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { WhatWhombatWatches } from '../thing/WhatWhombatWatches';
 import { HouseSectionLabel } from './HouseIcons';
+import { sameDraft, useHeaderSave, useUnsavedChanges } from './settingsGuard';
 
 /** The House settings pages this file draws. */
 export type HouseLaterSub = 'alarm' | 'scenes' | 'sceneEdit' | 'spot' | 'alerts' | 'cold';
@@ -175,13 +176,16 @@ function Row({
 function OnOff({ on, label, onChange }: { on: boolean; label: string; onChange: () => void }) {
   const theme = useTheme();
   return (
-    <Switch
-      style={{ minHeight: 44 }}
-      value={on}
-      accessibilityLabel={label}
-      onValueChange={onChange}
-      {...switchColors(theme, on)}
-    />
+    <View style={{ minHeight: 44, justifyContent: 'center' }}>
+      <Switch
+        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+        value={on}
+        accessibilityLabel={label}
+        onValueChange={onChange}
+        {...switchColors(theme, on)}
+      />
+    </View>
   );
 }
 
@@ -366,8 +370,8 @@ export function HouseLaterSettingsRows({
   const aw = houseAlarmWords(locale);
   const pw = housePeopleWords(locale);
   const config = alarm.data?.config;
-  const change = (sub: HouseLaterSub) => (
-    <Button label={sw.settings.change} variant="secondary" onPress={() => onOpen(sub)} />
+  const change = (sub: HouseLaterSub, row: string) => (
+    <ChangeButton word={sw.settings.change} row={row} onPress={() => onOpen(sub)} />
   );
   return (
     <>
@@ -378,7 +382,7 @@ export function HouseLaterSettingsRows({
             first
             title={scenes.total > 0 ? sw.settings.count(scenes.total) : sw.settings.none}
             line={sw.settings.line}
-            action={change('scenes')}
+            action={change('scenes', sw.settings.row)}
           />
         </View>
       ) : null}
@@ -389,18 +393,28 @@ export function HouseLaterSettingsRows({
             first
             title={aw.row.title}
             line={config?.enabled ? aw.row.on(config.sensors.length) : aw.row.off}
-            action={<Button label={aw.row.change} variant="secondary" onPress={() => onOpen('alarm')} />}
+            action={<ChangeButton word={aw.row.change} row={aw.row.title} onPress={() => onOpen('alarm')} />}
           />
         </View>
       ) : null}
       {settings.houseThingId ? (
         <View style={{ gap: 6 }}>
           <HouseSectionLabel>{pw.alerts.section}</HouseSectionLabel>
-          <Row first title={pw.alerts.row} line={pw.alerts.rowLine} action={change('alerts')} />
+          <Row
+            first
+            title={pw.alerts.row}
+            line={pw.alerts.rowLine}
+            action={change('alerts', pw.alerts.row)}
+          />
         </View>
       ) : null}
     </>
   );
+}
+
+/** A row's Change, which tells a screen reader which row it changes. */
+function ChangeButton({ word, row, onPress }: { word: string; row: string; onPress: () => void }) {
+  return <Button label={word} accessibilityLabel={`${word}: ${row}`} variant="secondary" onPress={onPress} />;
 }
 
 /** “Where the house is” under People: the circle phones compare themselves with. */
@@ -413,7 +427,11 @@ export function HouseSpotRow({ settings, onOpen }: { settings: HouseSettingsResp
       title={housePeopleWords(locale).spot.row}
       line={houseSpotLine(settings.spot, locale)}
       action={
-        <Button label={houseScenesWords(locale).settings.change} variant="secondary" onPress={onOpen} />
+        <ChangeButton
+          word={houseScenesWords(locale).settings.change}
+          row={housePeopleWords(locale).spot.row}
+          onPress={onOpen}
+        />
       }
     />
   );
@@ -570,6 +588,9 @@ function SceneEditor({
   const room = useHouseRoomPages(burrow, pickRoomId || null);
   const candidates = houseSceneCandidates(room.devices, draft, locale, unit);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The scene as the editor opened it: Back asks before it drops changes to it.
+  const [opened] = useState(draft);
+  useUnsavedChanges(!sameDraft(draft, opened));
   const full = draft.actions.length >= 60;
   const roomOptions = settings.rooms.map((r) => ({ value: r.id as string, label: r.name }));
 
@@ -858,7 +879,9 @@ function AlarmEditor({
   const w = houseAlarmWords(locale);
   const save = useHouseAlarmSave(burrow);
   // Picks that left the lists (a person without Alerts, a siren that went read-only) would stop every Save.
-  const [config, setConfig] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
+  const [initial] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
+  const [config, setConfig] = useState<HouseAlarmConfig>(initial);
+  useUnsavedChanges(!sameDraft(config, initial));
   const intruders = data.sensorOptions.filter((o) => o.safetyKind === null);
   const safetyRows = alarmSafetySensorRows(data.sensorOptions, config);
   const sensorModes = (capabilityId: string) => config.sensors.find((s) => s.capabilityId === capabilityId);
@@ -881,6 +904,14 @@ function AlarmEditor({
       onError(houseAlarmErrorWord(err, locale));
     }
   };
+
+  // A long page: Save sits in the header, in reach wherever the person is on it.
+  useHeaderSave({
+    label: save.isPending ? w.saving : w.save,
+    busy: save.isPending,
+    disabled: save.isPending,
+    onPress: () => void submit(),
+  });
 
   const delayRow = (
     kind: 'exitDelaySeconds' | 'entryDelaySeconds',
@@ -1164,13 +1195,6 @@ function AlarmEditor({
           </View>
         </View>
       ) : null}
-
-      <Button
-        label={save.isPending ? w.saving : w.save}
-        variant="primary"
-        disabled={save.isPending}
-        onPress={() => void submit()}
-      />
     </View>
   );
 }
@@ -1202,6 +1226,17 @@ function SpotEditor({
   const [label, setLabel] = useState(spot?.label ?? '');
   const [radius, setRadius] = useState(spot?.radiusM ?? 150);
   const [note, setNote] = useState<string | null>(null);
+  useUnsavedChanges(
+    !sameDraft(
+      { lat, lon, label, radius },
+      {
+        lat: spot ? String(spot.lat) : '',
+        lon: spot ? String(spot.lon) : '',
+        label: spot?.label ?? '',
+        radius: spot?.radiusM ?? 150,
+      },
+    ),
+  );
 
   const write = async (next: HouseSpot | null) => {
     onError(null);
@@ -1319,7 +1354,7 @@ function AlertSettings({
           title={w.cold.row}
           line={watched > 0 ? w.cold.count(watched) : w.cold.none}
           action={
-            <Button label={houseScenesWords(locale).settings.change} variant="secondary" onPress={onCold} />
+            <ChangeButton word={houseScenesWords(locale).settings.change} row={w.cold.row} onPress={onCold} />
           }
         />
       </View>

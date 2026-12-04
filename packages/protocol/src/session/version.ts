@@ -175,10 +175,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 67 is re-matching payments after their invoice is booked and the double check on costs
  * (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason, refusal and list items, and the cost
  * answers' names in a draft's origin); minor 68 is the cost answers *Receipt lost* and *No receipt for this kind*
- * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 is opt-in per-business AI reading for receipt photos and unreadable
- * PDFs (`FINANCE_AI_READING_MINOR`).
+ * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 extends house automations with light white levels, trigger ids and
+ * `trigger` conditions, calendar `months` on time checks, live reading `parts` on notify steps, and `source` on
+ * `set_media`; minor 70 is opt-in per-business AI reading for receipt photos and unreadable PDFs
+ * (`FINANCE_AI_READING_MINOR`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 69 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 70 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -470,13 +472,20 @@ export const FINANCE_REMATCH_MINOR = 67;
 export const FINANCE_COST_ANSWERS_MINOR = 68;
 
 /**
+ * Session protocol minor (major 5) extending house automations with light `white` levels, trigger ids and `trigger`
+ * conditions, `months` on time checks, live reading `parts` on notify steps, and `source` on `set_media`. Older apps
+ * below this minor do not receive house definitions using these additions.
+ */
+export const HOUSE_AUTOMATIONS_EXTENDED_MINOR = 69;
+
+/**
  * Session protocol minor (major 5) for Finance's opt-in per-business AI reading of receipt photos and unreadable PDFs:
  * `finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`, `finance.receiptDropEarly`,
  * `FinanceAdministration.aiReading`, `FinanceDossier.aiRead`, `FieldEvidence.source` `'ai'`, and `confirmAi` on
  * `finance.dossiersUpdateFields`. Below it each new field is omitted (`'ai'` maps to `'assistant'`) and the apps send
  * none of the new ops or fields.
  */
-export const FINANCE_AI_READING_MINOR = 69;
+export const FINANCE_AI_READING_MINOR = 70;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -91,4 +91,24 @@ describe('the demo world’s automations (AP-6312)', () => {
     );
     expect((await read()).checks.find((c) => c.id === 'house.automation_refused')?.on).toBe(true);
   });
+
+  it('words a house automation’s trigger and its checks in the box’s language, as the server does', async () => {
+    const world = createAutomationFixtures({ locale: () => 'nl' });
+    const runs = api.automations.runs.response.parse(
+      await world
+        .handle(
+          'automations.runs',
+          { burrow: 'burrow-hq' },
+          undefined,
+          'http://x/automation-runs?automation=aut_hall-lights',
+        )
+        ?.json(),
+    );
+    expect(runs.runs.length).toBeGreaterThan(0);
+    expect(runs.runs.every((r) => r.trigger.summary.includes('zonsondergang'))).toBe(true);
+    const watch = api.house['automations.watch'].response.parse(
+      await world.handle('house.automations.watch', { burrow: 'burrow-hq' })?.json(),
+    );
+    expect(watch.checks.filter((c) => c.title.includes('huisautomatisering'))).toHaveLength(2);
+  });
 });

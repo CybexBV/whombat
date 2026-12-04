@@ -31,7 +31,7 @@ async function openAppleHome(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole('button', { name: 'House settings' }));
   const sheet = await screen.findByRole('dialog', { name: 'House settings' });
   expect(await within(sheet).findByText('On · 6 devices')).toBeTruthy();
-  await user.click(within(sheet).getByRole('button', { name: 'Change Apple Home' }));
+  await user.click(within(sheet).getByRole('button', { name: 'Change: Apple Home' }));
   await within(sheet).findByText('Running');
   return sheet;
 }

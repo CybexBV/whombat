@@ -70,6 +70,8 @@ export interface HouseRefusal {
   revision?: number | undefined;
   /** The automation a refusal is about, when it names one. */
   automationName?: string | undefined;
+  /** The device a refusal points to, when it names one (the device a part belongs to). */
+  deviceName?: string | undefined;
   status: number;
 }
 
@@ -92,6 +94,8 @@ export function houseRefusal(error: unknown): HouseRefusal | null {
     out.revision = details.revision;
   }
   if (details && typeof details.name === 'string' && details.name) out.automationName = details.name;
+  if (details && typeof details.deviceName === 'string' && details.deviceName)
+    out.deviceName = details.deviceName;
   return out;
 }
 

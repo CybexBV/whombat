@@ -1,9 +1,15 @@
 // Grouping ETS group addresses into logical KNX devices and mapping datapoint types to Whombat's house model.
-import { type HouseCapabilityMeta, HouseNameKey, matchesDoorWords } from '@whombat/core';
+import {
+  type HouseCapabilityMeta,
+  HouseNameKey,
+  KNX_DEVICE_GROUP_ADDRESSES_MAX,
+  matchesDoorWords,
+} from '@whombat/core';
 import { z } from 'zod';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import { dptMainType, isSupportedDpt, normalizeDpt } from './dpt.js';
 import type { EtsFunction, EtsGroupAddress, EtsProject } from './ets.js';
+import { knxGroupAddressesOf, knxHaUniqueIds } from './ha-ids.js';
 
 export {
   type AppliedTelegram,
@@ -34,6 +40,8 @@ export const KnxCapabilityAddressesSchema = z.object({
   colorTempStatusGa: KnxAddressRefSchema.optional(),
   rgbGa: KnxAddressRefSchema.optional(),
   rgbStatusGa: KnxAddressRefSchema.optional(),
+  rgbwGa: KnxAddressRefSchema.optional(),
+  rgbwStatusGa: KnxAddressRefSchema.optional(),
   moveGa: KnxAddressRefSchema.optional(),
   stopGa: KnxAddressRefSchema.optional(),
   positionGa: KnxAddressRefSchema.optional(),
@@ -109,7 +117,7 @@ const STATUS_WORD_RE =
   /(?:^|[\s\-_:/])(status|state|feedback|fb|rückmeldung|rueckmeldung|rm|terugmelding|ist|actual|actueel|info)(?:$|[\s\-_:/])/i;
 
 const ROLE_GROUP_RE =
-  /^(?:switch|switching|schakelen|schalten|status|feedback|terugmelding|rückmeldung|rueckmeldung|dim|dimming|dimmen|brightness|helligkeit|position|positie|up[\s/_-]?down|move|stop|stop[\s/_-]?step|temperature|temperatuur|temperatur|setpoint|soll|doel|mode|modus|hvac|climate|klimaat|energy|energie|power|vermogen|sensors?|sensoren|contacts?|contacten|kontakte|tilt|slat|lamellen|rgb|color|colour|kleur|scenes?|scènes?)$/i;
+  /^(?:switch|switching|schakelen|schalten|status|feedback|terugmelding|rückmeldung|rueckmeldung|dim|dimming|dimmen|brightness|helligkeit|position|positie|up[\s/_-]?down|move|stop|stop[\s/_-]?step|temperature|temperatuur|temperatur|setpoint|soll|doel|mode|modus|hvac|climate|klimaat|energy|energie|power|vermogen|sensors?|sensoren|contacts?|contacten|kontakte|tilt|slat|lamellen|rgbw?|color|colour|kleur|scenes?|scènes?)$/i;
 
 const LIGHT_WORD_RE =
   /(?<![\p{L}])(light|lights|lamp|lamps|spot|spots|ceiling|pendant|chandelier|sconce|strip|led|verlichting|licht|plafondlamp|wandlamp|staanlamp|beleuchtung|leuchte|lichtband|dimmer|dimmable|lumi[èe]res?|[ée]clairage)(?![\p{L}])/iu;
@@ -157,7 +165,7 @@ const TRAILING_ROLE_RE = new RegExp(
       'mode\\s+status',
       'color\\s+temp(?:erature)?\\s+status',
       'colour\\s+temp(?:erature)?\\s+status',
-      'rgb\\s+status',
+      'rgbw?\\s+status',
       'tilt\\s+status',
       'slat\\s+status',
       'relative\\s+dimming',
@@ -201,7 +209,7 @@ const TRAILING_ROLE_RE = new RegExp(
       'color\\s+temp(?:erature)?',
       'colour\\s+temp(?:erature)?',
       'kelvin',
-      'rgb',
+      'rgbw?',
       'move',
       'fahren',
       'stopp?',
@@ -497,7 +505,7 @@ function buildCapabilitiesForGroup(
     if (cap) caps.push(cap);
   }
 
-  // 3. Light or Switch: 1.001, 5.001, 3.007, 7.600, 232.600 (not already consumed by cover).
+  // 3. Light or Switch: 1.001, 5.001, 3.007, 7.600, 232.600, 251.600 (not already consumed by cover).
   const lightSwitchCandidates = members.filter(
     (m) =>
       !used.has(m.ga.address) &&
@@ -506,11 +514,17 @@ function buildCapabilitiesForGroup(
         m.dpt === '5.001' ||
         m.dpt === '3.007' ||
         m.dpt === '7.600' ||
-        m.dpt === '232.600'),
+        m.dpt === '232.600' ||
+        m.dpt === '251.600'),
   );
   if (lightSwitchCandidates.length > 0) {
     const hasLightDpt = lightSwitchCandidates.some(
-      (m) => m.dpt === '5.001' || m.dpt === '3.007' || m.dpt === '7.600' || m.dpt === '232.600',
+      (m) =>
+        m.dpt === '5.001' ||
+        m.dpt === '3.007' ||
+        m.dpt === '7.600' ||
+        m.dpt === '232.600' ||
+        m.dpt === '251.600',
     );
     // Only knx_master.xml FT-1 (Switchable Light) and FT-2 (Dimmable Light) act as light hints; DPTs decide otherwise.
     const isEtsLightFn = etsFn?.type === 'FT-1' || etsFn?.type === 'FT-2';
@@ -734,6 +748,15 @@ function buildLightCapability(
         addresses.rgbStatusGa = { ga: m.ga.address, dpt: '232.600' };
       }
       used.add(m.ga.address);
+    } else if (m.dpt === '251.600') {
+      if (m.isStatus && !addresses.rgbwStatusGa) {
+        addresses.rgbwStatusGa = { ga: m.ga.address, dpt: '251.600' };
+      } else if (!addresses.rgbwGa) {
+        addresses.rgbwGa = { ga: m.ga.address, dpt: '251.600' };
+      } else if (!addresses.rgbwStatusGa) {
+        addresses.rgbwStatusGa = { ga: m.ga.address, dpt: '251.600' };
+      }
+      used.add(m.ga.address);
     }
   }
 
@@ -741,8 +764,10 @@ function buildLightCapability(
     addresses.switchGa?.ga ??
     addresses.brightnessGa?.ga ??
     addresses.dimmingGa?.ga ??
+    addresses.rgbwGa?.ga ??
     addresses.switchStatusGa?.ga ??
-    addresses.brightnessStatusGa?.ga;
+    addresses.brightnessStatusGa?.ga ??
+    addresses.rgbwStatusGa?.ga;
   if (!primaryGa) return null;
 
   return {
@@ -754,7 +779,8 @@ function buildLightCapability(
       !addresses.brightnessGa &&
       !addresses.dimmingGa &&
       !addresses.colorTempGa &&
-      !addresses.rgbGa,
+      !addresses.rgbGa &&
+      !addresses.rgbwGa,
     deviceClass: null,
     unit: null,
     matter: true,
@@ -1075,14 +1101,12 @@ export function toNativeDevices(devices: readonly KnxDeviceConfig[]): NativeDevi
     manufacturer: 'KNX',
     model: null,
     suggestedRoom: dev.suggestedRoom,
+    // The group addresses are what identifies a KNX device to Home Assistant's YAML entities, which mostly have none.
+    identifiers: { groupAddresses: knxGroupAddressesOf(dev).slice(0, KNX_DEVICE_GROUP_ADDRESSES_MAX) },
     capabilities: dev.capabilities.map(toNativeCapability),
   }));
 }
 
-// Home Assistant 2026.12.0 (`homeassistant/components/knx/storage/config_store.py`, `knx/entity.py`):
-// UI-configured KNX entities get a random HA ULID (`knx_es_<ULID>`) and YAML entities allow custom unique_ids or
-// combine YAML-only address tuples (with `None` for omitted addresses). Leaving `haUniqueIds` and `channel` unset
-// avoids blocking 1-to-1 matching against UI entities.
 function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
   const meta: Partial<HouseCapabilityMeta> = {
     deviceClass: cap.deviceClass,
@@ -1099,7 +1123,8 @@ function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
     // Only an absolute DPT 5.001 brightness address gives slider brightness support (3.007 alone does not).
     meta.supportsBrightness = Boolean(cap.addresses.brightnessGa);
     meta.supportsColorTemp = Boolean(cap.addresses.colorTempGa);
-    meta.supportsColor = Boolean(cap.addresses.rgbGa);
+    meta.supportsColor = Boolean(cap.addresses.rgbGa || cap.addresses.rgbwGa);
+    if (cap.addresses.rgbwGa) meta.supportsWhite = true;
     if (meta.supportsColorTemp) {
       meta.minColorTempK = 2000;
       meta.maxColorTempK = 6500;
@@ -1112,12 +1137,14 @@ function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
     meta.hvacModes = [...cap.hvacModes];
   }
 
+  const haUniqueIds = knxHaUniqueIds(cap);
   return {
     key: cap.key,
     kind: cap.kind,
     name: cap.name,
     readOnly: cap.readOnly,
     meta,
+    ...(haUniqueIds.length > 0 ? { haUniqueIds } : {}),
   };
 }
 
@@ -1143,6 +1170,7 @@ export function readableAddressesOf(devices: readonly KnxDeviceConfig[]): string
         add(a.brightnessStatusGa ?? a.brightnessGa);
         add(a.colorTempStatusGa ?? a.colorTempGa);
         add(a.rgbStatusGa ?? a.rgbGa);
+        add(a.rgbwStatusGa ?? a.rgbwGa);
       } else if (cap.kind === 'switch') {
         add(a.switchStatusGa ?? a.switchGa);
       } else if (cap.kind === 'cover') {

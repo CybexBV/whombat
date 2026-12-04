@@ -111,8 +111,9 @@ export function inDevicesList(item: ListItem, filter: HouseDevicesFilter, source
       return shown && item.placement !== 'unplaced' && item.door !== true && item.doorChoice === true;
     case 'technical':
       return shown && item.placement === 'technical';
+    // A door or gate has its own part, Doors and gates, so Technical doesn't offer it.
     case 'technical_choices':
-      return shown && item.placement !== 'technical';
+      return shown && item.placement !== 'technical' && item.door !== true;
   }
 }
 

@@ -186,4 +186,33 @@ describe('Whombat House: alarm, scenes, people and alerts on the web', () => {
     expect(typeof saved.revision).toBe('number');
     expect(saved.config.sensors.length).toBeGreaterThan(0);
   });
+
+  it('asks before Back drops alarm changes that aren’t saved', async () => {
+    const user = userEvent.setup();
+    const house = laterHouse();
+    renderApp('/house', mockedServices(house.fetch));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const settings = await screen.findByRole('dialog', { name: 'House settings' });
+    const alarmRow = within(settings).getByText('Alarm', { selector: 'b' }).closest('div')?.parentElement;
+    await user.click(within(alarmRow as HTMLElement).getByRole('button'));
+    await within(settings).findByText('Use Whombat alarm');
+    const achterdeur = within(settings).getAllByText('Achterdeur', { selector: 'b' })[0]?.closest('div')
+      ?.parentElement as HTMLElement;
+    await user.click(within(achterdeur).getByRole('button', { name: 'Night' }));
+
+    // Keep editing stays on the page with the change; Discard leaves without saving.
+    await user.click(within(settings).getByRole('button', { name: 'Back' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Discard your changes?' });
+    await user.click(within(ask).getByRole('button', { name: 'Keep editing' }));
+    expect(within(settings).getByText('Use Whombat alarm')).toBeTruthy();
+    await user.click(within(settings).getByRole('button', { name: 'Back' }));
+    await user.click(
+      within(await screen.findByRole('alertdialog', { name: 'Discard your changes?' })).getByRole('button', {
+        name: 'Discard',
+      }),
+    );
+    await waitFor(() => expect(within(settings).queryByText('Use Whombat alarm')).toBeNull());
+    expect(house.sent.some((s) => s.path.endsWith('/house/alarm'))).toBe(false);
+  });
 });

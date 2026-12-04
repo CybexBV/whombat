@@ -1000,7 +1000,7 @@ const TABLE = {
   'finance.itemAnswer': DESTRUCTIVE_NEVER,
   // *Same purchase* reverses a posted cost booking (session minor 67).
   'finance.purchasePair': DESTRUCTIVE_NEVER,
-  // Opt-in per-business AI reading for receipt photos and unreadable PDFs (session minor 69).
+  // Opt-in per-business AI reading for receipt photos and unreadable PDFs (session minor 70).
   'finance.aiReadingModels': READ,
   'finance.aiReadingSet': NEVER,
   'finance.dossiersReadWithAi': NEVER,

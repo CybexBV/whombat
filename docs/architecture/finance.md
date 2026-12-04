@@ -2064,7 +2064,7 @@ amount from what the booking holds, in the books' currency (`reports/accountant-
 
 ## Reading photos and scans with AI
 
-From session minor 69 (`FINANCE_AI_READING_MINOR`), each business has an opt-in switch in Settings → Finance
+From session minor 70 (`FINANCE_AI_READING_MINOR`), each business has an opt-in switch in Settings → Finance
 (`AiReadingSection.tsx`, `finance.aiReadingSet`, owner only, no assistant form, off by default) picking one of the
 box's own models (`claude`, `codex` or `local`, listed by `finance.aiReadingModels`; providers set up without a model
 list yet come back as `unlisted`). Each model says where it takes a document (`FinanceAiModelWhere`, classified by
@@ -2078,7 +2078,7 @@ or a connection doesn't pause reads while an edited gateway address does, its pa
 the new one. Picking another model while reading is on shows its place and saves nothing until the owner sends it;
 switching off keeps the pick and its agreement, and a model picked while off is saved unagreed. A saved model that is
 no longer listed shows as unavailable; one whose route moved asks the owner to agree again. All new fields on the wire
-are optional and omitted below minor 69 (`dossierForMinor` and `detailsForMinor`, also for `finance.receiptType`'s
+are optional and omitted below minor 70 (`dossierForMinor` and `detailsForMinor`, also for `finance.receiptType`'s
 answer, a receipt's `aiPrefilled` and a 409's dossier).
 
 **Starting a read.** When a receipt photo or a PDF the deterministic reader could not read arrives in (or is routed
