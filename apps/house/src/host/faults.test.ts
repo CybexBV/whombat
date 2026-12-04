@@ -1,5 +1,6 @@
 // One integration's mistakes stay with its own instance; actions keep to their deadline; slow calls end on time.
 import { randomBytes } from 'node:crypto';
+import { getEventListeners } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -260,6 +261,114 @@ describe('an integration that misbehaves', () => {
   });
 });
 
+describe('an instance’s life', () => {
+  it('restarts an instance whose stop() throws at once', async () => {
+    let starts = 0;
+    const hue = integration('hue', async (ctx, _config, events) => {
+      starts += 1;
+      events.health(true);
+      if (starts === 1) {
+        ctx.setTimeout(() => {
+          throw new Error('integration bug in a timer');
+        }, 5);
+      }
+      return instance({
+        stop: () => {
+          throw new Error('integration bug in stop');
+        },
+      });
+    });
+    const { host } = makeHost([hue], [{ id: 'hin_hue', integration: 'hue' }]);
+    await host.start();
+    await vi.waitFor(() => expect(starts).toBe(2));
+    await vi.waitFor(() => expect(host.status().instances[0]?.answering).toBe(true));
+  });
+
+  it('never starts a removed instance again, even when a restart was under way', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let starts = 0;
+      let stops = 0;
+      let releaseStop: (() => void) | null = null;
+      let releaseRemove: (() => void) | null = null;
+      const hue = integration(
+        'hue',
+        async (ctx, _config, events) => {
+          starts += 1;
+          events.health(true);
+          if (starts === 1) {
+            ctx.setTimeout(() => {
+              throw new Error('integration bug in a timer');
+            }, 5);
+          }
+          return instance({
+            // The fault's restart is still stopping it when the owner removes it.
+            stop: () => {
+              stops += 1;
+              return stops === 1
+                ? new Promise<void>((resolve) => {
+                    releaseStop = resolve;
+                  })
+                : Promise.resolve();
+            },
+          });
+        },
+        {
+          // Removal takes a while to let go of the hub; the restart comes due meanwhile.
+          remove: () =>
+            new Promise<void>((resolve) => {
+              releaseRemove = resolve;
+            }),
+        },
+      );
+      const { host, store } = makeHost([hue], [{ id: 'hin_hue', integration: 'hue' }]);
+      await host.start();
+      await vi.advanceTimersByTimeAsync(10);
+      expect(stops).toBe(1);
+
+      const removal = host.removeInstance('hin_hue');
+      await vi.advanceTimersByTimeAsync(0);
+      expect(releaseRemove).not.toBeNull();
+      (releaseStop as (() => void) | null)?.();
+      await vi.advanceTimersByTimeAsync(1_000);
+      (releaseRemove as (() => void) | null)?.();
+      expect(await removal).toEqual({ removed: true });
+      await vi.advanceTimersByTimeAsync(5 * 60_000);
+
+      expect(starts).toBe(1);
+      expect(host.status().instances).toEqual([]);
+      expect(store.listInstances()).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps no reading of a device or capability the instance doesn’t list', async () => {
+    let events!: InstanceEvents;
+    const hue = integration('hue', async (_ctx, _config, ev) => {
+      events = ev;
+      ev.health(true);
+      return instance();
+    });
+    const { host, store, pushes } = makeHost([hue], [{ id: 'hin_hue', integration: 'hue' }]);
+    await host.start();
+    await vi.waitFor(() => expect(host.status().instances[0]?.answering).toBe(true));
+    const reading = { available: true, stale: false, on: true, lastChanged: '2026-12-03T10:00:00.000Z' };
+
+    events.state('ghost', 'on', reading);
+    events.state('lamp', 'ghost-capability', reading);
+    events.state('lamp', 'on', reading);
+
+    const kept = store.loadInstanceStates('hin_hue');
+    expect([...kept.keys()]).toEqual(['lamp']);
+    expect([...(kept.get('lamp')?.keys() ?? [])]).toEqual(['on']);
+    const changed = pushes
+      .filter((p) => p.event === 'state_changed')
+      .map((p) => `${p.deviceKey}/${p.capabilityKey}`);
+    expect(changed).toEqual(['lamp/on']);
+  });
+});
+
 describe('actions keep to their deadline', () => {
   it('refuses a late action, says not confirmed when the integration is still busy, and passes the deadline on', async () => {
     const seen: NativeActionRequest[] = [];
@@ -350,6 +459,72 @@ describe('actions keep to their deadline', () => {
     expect(result).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
     await vi.waitFor(() => expect(received).toEqual(['/open-door']));
     expect(logged.some((l) => l.msg === 'integration act threw')).toBe(true);
+  });
+
+  it('takes each action’s listener off the instance’s signal when the action ends', async () => {
+    let signal!: AbortSignal;
+    const hue = integration('hue', async (ctx, _config, events) => {
+      signal = ctx.signal;
+      events.health(true);
+      return instance();
+    });
+    const { host } = makeHost([hue], [{ id: 'hin_hue', integration: 'hue' }]);
+    await host.start();
+    await vi.waitFor(() => expect(host.status().instances[0]?.answering).toBe(true));
+    const before = getEventListeners(signal, 'abort').length;
+    for (let i = 0; i < 50; i += 1) {
+      await host.act({
+        instanceId: 'hin_hue',
+        deviceKey: 'lamp',
+        capabilityKey: 'on',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+        notAfter: Date.now() + 20_000,
+      });
+    }
+    expect(getEventListeners(signal, 'abort').length).toBe(before);
+  });
+
+  it('gives an action at most 20 seconds, whatever deadline it carries', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const seen: NativeActionRequest[] = [];
+      const hue = integration('hue', async (_ctx, _config, events) => {
+        events.health(true);
+        return instance({
+          act: (req) => {
+            seen.push(req);
+            return new Promise(() => {});
+          },
+        });
+      });
+      const { host } = makeHost([hue], [{ id: 'hin_hue', integration: 'hue' }], { actLateMs: 1_000 });
+      await host.start();
+      expect(host.status().instances[0]?.answering).toBe(true);
+
+      const asked = Date.now();
+      let answer: unknown = null;
+      void host
+        .act({
+          instanceId: 'hin_hue',
+          deviceKey: 'lamp',
+          capabilityKey: 'on',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+          notAfter: asked + 60 * 60_000,
+        })
+        .then((a) => {
+          answer = a;
+        });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(seen[0]?.notAfter).toBe(asked + 20_000);
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(seen[0]?.signal.aborted).toBe(true);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(answer).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('gives up on a still picture or a search that takes too long, and leaves out what doesn’t fit', async () => {

@@ -23,6 +23,7 @@ import type { HouseStore, StoredInstance } from '../store/store.js';
 import {
   type BuildContextOptions,
   cleanupStagingDataDir,
+  clearStagingDataDirs,
   createStagingDataDir,
   errorText,
   promoteStagingDataDir,
@@ -96,6 +97,8 @@ interface ActiveSetup {
   targetGeneration: number | null;
   /** Set when a definition's setup found an existing instance with the same `uniqueKey`: repair waits on the owner. */
   pendingRepair: { instanceId: string; config: unknown } | null;
+  /** The socket peer that began it (the server); null when begun outside the socket. */
+  owner: string | null;
   expiresAt: number;
   busy: boolean;
   file: PartialFile | null;
@@ -119,6 +122,7 @@ export class HouseSetups {
 
   constructor(host: SetupHost, options: HouseSetupsOptions = {}) {
     this.#host = host;
+    clearStagingDataDirs(host.store.stateDir);
     this.#ttlMs = options.ttlMs ?? SETUP_TTL_MS;
     this.#beginLimitMs = options.beginLimitMs ?? HOUSE_SETUP_BEGIN_MS;
     this.#turnLimitMs = options.turnLimitMs ?? houseSetupTurnLimitMs;
@@ -128,11 +132,14 @@ export class HouseSetups {
     return this.#setups.size;
   }
 
-  async begin(params: {
-    integration: HouseIntegrationId;
-    found: HouseNativeFound | null;
-    host: string | null;
-  }): Promise<HouseSetupTurn> {
+  async begin(
+    params: {
+      integration: HouseIntegrationId;
+      found: HouseNativeFound | null;
+      host: string | null;
+    },
+    owner: string | null = null,
+  ): Promise<HouseSetupTurn> {
     this.#pruneExpired();
     const def = this.#host.integration(params.integration);
     if (!def) {
@@ -149,14 +156,14 @@ export class HouseSetups {
     // setup runs, a second one is refused.
     if (this.#host.isSingle(def)) {
       const existing = this.#host.store.listInstances().find((inst) => inst.integration === def.id);
-      if (existing) return this.#beginOnInstance(setupId, def, existing.id, params);
+      if (existing) return this.#beginOnInstance(setupId, def, existing.id, params, owner);
       const running = [...this.#setups.values()].some(
         (s) => s.integration.id === def.id && s.targetInstanceId === null,
       );
       if (running) return errorTurn(setupId, 'already_set_up');
     }
 
-    const active = this.#open(setupId, def, null, null);
+    const active = this.#open(setupId, def, null, null, owner);
     try {
       active.stagingDataDir = def.network.serial
         ? createStagingDataDir(this.#host.store.stateDir, setupId)
@@ -177,11 +184,12 @@ export class HouseSetups {
     def: AnyIntegration,
     instanceId: string,
     params: { found: HouseNativeFound | null; host: string | null },
+    owner: string | null,
   ): Promise<HouseSetupTurn> {
     const target = this.#host.target(instanceId);
     const instance = target?.instance;
     if (!target?.stored.enabled || !instance?.beginSetup) return errorTurn(setupId, 'already_set_up');
-    const active = this.#open(setupId, def, instanceId, target.generation);
+    const active = this.#open(setupId, def, instanceId, target.generation, owner);
     // The instance stopping ends its setups: close any pairing window with it.
     const rtSignal = target.controller?.signal ?? null;
     if (rtSignal) {
@@ -438,6 +446,13 @@ export class HouseSetups {
     }
   }
 
+  /** Ends the setups `owner` began: the peer went, so nobody can finish them (a server restart forgets its own). */
+  endForOwner(owner: string): void {
+    for (const active of [...this.#setups.values()]) {
+      if (active.owner === owner) this.#end(active);
+    }
+  }
+
   /** Ends every setup (the service pauses or stops), closing any window they opened. */
   endAll(): void {
     for (const active of [...this.#setups.values()]) this.#end(active);
@@ -516,6 +531,7 @@ export class HouseSetups {
     def: AnyIntegration,
     targetInstanceId: string | null,
     targetGeneration: number | null,
+    owner: string | null,
   ): ActiveSetup {
     const active: ActiveSetup = {
       setupId,
@@ -530,6 +546,7 @@ export class HouseSetups {
       targetInstanceId,
       targetGeneration,
       pendingRepair: null,
+      owner,
       expiresAt: this.#host.now() + this.#ttlMs,
       busy: false,
       file: null,
