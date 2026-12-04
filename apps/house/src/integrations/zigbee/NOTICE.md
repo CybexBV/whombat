@@ -2,16 +2,19 @@
 
 ## Libraries added
 
-- **`zigbee-herdsman`** (`^11.3.0`, MIT, <https://github.com/Koenkk/zigbee-herdsman>): Zigbee coordinator protocol
-  adapters (Silicon Labs EmberZNet, Texas Instruments Z-Stack, dresden elektronik deCONZ), network management, and
-  ZCL/ZDO stack.
+- **`zigbee-herdsman`** (`11.3.0`, pinned exactly, MIT, <https://github.com/Koenkk/zigbee-herdsman>): Zigbee
+  coordinator protocol adapters (Silicon Labs EmberZNet, Texas Instruments Z-Stack, dresden elektronik deCONZ), network
+  management, and ZCL/ZDO stack. Pinned because the door-command guard relies on its adapters' internals.
   - **`zigbee-on-host` override** (`apps/house/stubs/zigbee-on-host/`, MIT, our own code): replaces the upstream
     `zigbee-on-host` (GPL-3.0-or-later) package through `pnpm-workspace.yaml` `overrides` so no GPL-3.0 code enters
     the dependency tree. Implements only `aes128CcmStar` on Node’s built-in `node:crypto` (`aes-128-ccm` / `aes-128-ecb`)
     for Zigbee Green Power payloads and stubs the unused `zoh` adapter exports.
-  - Transitive dependencies **`@serialport/bindings-cpp`** (`13.0.1`, MIT) and **`@serialport/stream`** (`13.0.0`,
-    MIT): never built (`allowBuilds: false`) and never invoked by Whombat because all USB sticks are opened via
-    `tcp://` loopback through `ctx.serialBridge`.
+  - **`@serialport/bindings-cpp` override** (`apps/house/stubs/serialport-bindings-cpp/`, MIT, our own code):
+    zigbee-herdsman imports the real package at start, and it loads a prebuilt native addon. The stand-in keeps that
+    addon out of the install and the process: its `autoDetect()` returns a binding whose `open` and `list` refuse,
+    because Whombat opens every USB stick as `tcp://` loopback through `ctx.serialBridge`.
+  - Transitive dependency **`@serialport/stream`** (`13.0.0`, MIT): loaded by herdsman's transport, never used to open
+    a port.
 - **`zigbee-herdsman-converters`** (`^26.139.0`, MIT, <https://github.com/Koenkk/zigbee-herdsman-converters>): device
   definitions, `exposes`, and `fromZigbee`/`toZigbee` cluster converters.
 

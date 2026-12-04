@@ -1380,7 +1380,8 @@ export async function startZigbeeInstance(
                   : {
                       outcome: 'failed',
                       errorCode: 'busy',
-                      detail: 'The device stayed busy for 10 seconds; the door command was not sent.',
+                      detail:
+                        'The Zigbee stick or the device stayed busy for 10 seconds; the door command was not sent.',
                     },
               );
             }, ZIGBEE_DOOR_COMMAND_TIMEOUT_MS);

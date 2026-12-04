@@ -10,9 +10,10 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
+  "//": "zigbee-herdsman is pinned exactly: the Zigbee door-command guard (src/integrations/zigbee/door-send-guard.ts) relies on its internals.",
   "dependencies": {
     "@whombat/core": "workspace:*",
-    "zigbee-herdsman": "^11.3.0",
+    "zigbee-herdsman": "11.3.0",
     "zigbee-herdsman-converters": "^26.139.0",
     "zod": "^4.6.5"
   },

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import {
   existsSync,
@@ -14,6 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nib as zStackNib } from 'zigbee-herdsman/dist/adapter/z-stack/structs/entries/nib.js';
+import { AsyncMutex } from 'zigbee-herdsman/dist/utils/async-mutex.js';
 import { Queue as HerdsmanQueue } from 'zigbee-herdsman/dist/utils/queue.js';
 import {
   access,
@@ -44,6 +46,7 @@ import {
   type DeconzDriverLike,
   DoorSendStoppedError,
   guardDeconzDriver,
+  installDoorSendGuard,
   runUnderDoorGate,
 } from './door-send-guard.js';
 import { COORDINATOR_PAIRING_OPEN_KEY } from './exposes.js';
@@ -590,6 +593,16 @@ class Endpoint implements ZigbeeEndpointLike {
     return queue ? await queue.execute(send, this.owner.networkAddress) : await send();
   }
 
+  /** Like Z-Stack's `znp.request` and Ember's EZSP send: the frame is written under the stick-wide lock. */
+  private async writeFrame(record: () => void): Promise<void> {
+    const lock = this.owner.stickLock;
+    if (lock) {
+      await lock.run(async () => record());
+    } else {
+      record();
+    }
+  }
+
   async command(
     cluster: string | number,
     command: string | number,
@@ -605,9 +618,12 @@ class Endpoint implements ZigbeeEndpointLike {
     payload: Record<string, unknown>,
     options?: Record<string, unknown>,
   ): Promise<void> {
+    await this.writeFrame(() =>
+      this.commands.push({ endpointId: this.ID, cluster, command, payload, options }),
+    );
+    // The frame left; what follows is the device's reply (or its absence), outside the stick lock.
     if (this.hangNextCommand) {
       this.hangNextCommand = false;
-      this.commands.push({ endpointId: this.ID, cluster, command, payload, options });
       return await new Promise<void>(() => {
         // Intentionally never settles so the 10 s door deadline must abort it cleanly.
       });
@@ -615,14 +631,12 @@ class Endpoint implements ZigbeeEndpointLike {
     if (this.nextError) {
       const err = this.nextError;
       this.nextError = null;
-      this.commands.push({ endpointId: this.ID, cluster, command, payload, options });
       // Mirror zigbee-herdsman `Endpoint.sendRequest`: queue on failure unless `sendPolicy === 'immediate'`.
       if (this.pendingRequestTimeout > 0 && options?.sendPolicy !== 'immediate') {
         this.queuedRequests.push({ kind: 'command', cluster, target: command });
       }
       throw err;
     }
-    this.commands.push({ endpointId: this.ID, cluster, command, payload, options });
   }
 
   async write(
@@ -638,16 +652,15 @@ class Endpoint implements ZigbeeEndpointLike {
     attributes: Record<string, unknown>,
     options?: Record<string, unknown>,
   ): Promise<void> {
+    await this.writeFrame(() => this.writes.push({ endpointId: this.ID, cluster, attributes, options }));
     if (this.nextError) {
       const err = this.nextError;
       this.nextError = null;
-      this.writes.push({ endpointId: this.ID, cluster, attributes, options });
       if (this.pendingRequestTimeout > 0 && options?.sendPolicy !== 'immediate') {
         this.queuedRequests.push({ kind: 'write', cluster, target: Object.keys(attributes).join(',') });
       }
       throw err;
     }
-    this.writes.push({ endpointId: this.ID, cluster, attributes, options });
   }
 
   async read(): Promise<Record<string, unknown>> {
@@ -672,6 +685,8 @@ class Device implements ZigbeeDeviceLike {
   failRemoveFromNetwork = false;
   /** The controller's adapter queue (herdsman's real `Queue`), which every request to this device goes through. */
   adapterQueue?: HerdsmanQueue;
+  /** The stick-wide lock (herdsman's real `AsyncMutex`) every frame is written under. */
+  stickLock?: AsyncMutex;
 
   constructor(opts: {
     ieeeAddr: string;
@@ -738,8 +753,14 @@ class FakeController extends EventEmitter implements ZigbeeController {
   permitJoinErrorAfterOpen: Error | null = null;
   failStartError: Error | null = null;
   onStart?: () => Promise<void>;
-  /** Herdsman's adapter as Z-Stack and Ember have it: one request per network address at a time. */
-  adapter: { queue: HerdsmanQueue } | undefined = { queue: new HerdsmanQueue(16) };
+  /**
+   * Herdsman's adapter as Z-Stack has it: one request per network address at a time (`queue`), and every frame
+   * written under one stick-wide lock (`znp.queue`).
+   */
+  adapter: { queue: HerdsmanQueue; znp?: { queue: AsyncMutex } } | undefined = {
+    queue: new HerdsmanQueue(16),
+    znp: { queue: new AsyncMutex() },
+  };
   private cachedNetworkParams: {
     panID: number;
     extendedPanID: string;
@@ -753,6 +774,7 @@ class FakeController extends EventEmitter implements ZigbeeController {
     for (const d of initialDevices) {
       this.devices.set(d.ieeeAddr.toLowerCase(), d);
       d.adapterQueue = this.adapter?.queue;
+      d.stickLock = this.adapter?.znp?.queue;
     }
   }
 
@@ -2181,7 +2203,26 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       await settle();
       expect(lockEp.commands).toHaveLength(0);
 
-      // 2. With the queue free, the unlock goes out.
+      // 2. Below the device's queue, another device's request holds the stick-wide lock past the deadline: the
+      // unlock got its turn in the queue but waits for the lock, and when the lock frees up it never reaches the wire.
+      const stickLock = must(activeCtrl.adapter?.znp, 'stick lock').queue;
+      let releaseLock: () => void = () => {};
+      const lockHeld = stickLock.run(
+        () =>
+          new Promise<void>((resolve) => {
+            releaseLock = resolve;
+          }),
+      );
+      const waitingForLock = unlock();
+      await settle();
+      ctx.advance(ZIGBEE_DOOR_COMMAND_TIMEOUT_MS);
+      expect(await waitingForLock).toMatchObject({ outcome: 'failed', errorCode: 'busy' });
+      releaseLock();
+      await lockHeld;
+      await settle();
+      expect(lockEp.commands).toHaveLength(0);
+
+      // With the queue and the lock free, the unlock goes out.
       expect(await unlock()).toMatchObject({ outcome: 'done', errorCode: null });
       expect(lockEp.commands).toHaveLength(1);
 
@@ -2217,6 +2258,116 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       await instance.stop();
     }
   });
+
+  it('installs the door guard on herdsman’s real Z-Stack and Ember adapters, stick locks included', async () => {
+    const req = herdsmanRequire();
+    const { ZStackAdapter } = req('./dist/adapter/z-stack/adapter/zStackAdapter.js');
+    const { EmberAdapter } = req('./dist/adapter/ember/adapter/emberAdapter.js');
+    const dir = makeTempDir();
+    const network = generateNewNetworkConfig();
+    const networkOptions = {
+      panID: network.panId,
+      extendedPanID: [...Buffer.from(network.extendedPanId, 'hex')],
+      channelList: [network.channel],
+      networkKey: [...Buffer.from(network.networkKey, 'hex')],
+      networkKeyDistribute: false,
+    };
+    const transport = (adapter: string) => ({ path: 'tcp://192.0.2.40:6638', adapter });
+
+    // Z-Stack makes its per-device queue in start(), once the stick answered its version: herdsman's own start runs
+    // here against a stand-in for the stick's replies, and stops at the next request.
+    const zstack = new ZStackAdapter(networkOptions, transport('zstack'), join(dir, 'zstack-backup.json'), {
+      disableLED: false,
+    });
+    let zstackReplies = 0;
+    zstack.znp.open = async () => {};
+    zstack.znp.request = async () => {
+      zstackReplies += 1;
+      if (zstackReplies > 1) throw new Error('stand-in stick: no more replies');
+    };
+    zstack.znp.requestWithReply = async () => {
+      zstackReplies += 1;
+      if (zstackReplies > 2) throw new Error('stand-in stick: no more replies');
+      return {
+        payload: { transportrev: 2, product: 1, majorrel: 2, minorrel: 7, maintrel: 1, revision: 20240710 },
+      };
+    };
+    await zstack.start().catch(() => {});
+    const ember = new EmberAdapter(networkOptions, transport('ember'), join(dir, 'ember-backup.json'), {
+      disableLED: false,
+    });
+
+    for (const [kind, adapter, stickLock] of [
+      ['zstack', zstack, zstack.znp.queue],
+      ['ember', ember, ember.ezsp.queue],
+    ] as const) {
+      expect(installDoorSendGuard({ adapter }, kind)).toBe(true);
+      const wire: string[] = [];
+      // What the adapters do for a ZCL frame: a job in the per-device queue, the write under the stick lock.
+      const send = (label: string) =>
+        adapter.queue.execute(() => stickLock.run(async () => void wire.push(label)), 0x1002);
+
+      let release: () => void = () => {};
+      const held = adapter.queue.execute(
+        () =>
+          stickLock.run(
+            () =>
+              new Promise<void>((resolve) => {
+                release = resolve;
+              }),
+          ),
+        0x2001,
+      );
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      const lateGate = { open: true, sent: false };
+      const late = runUnderDoorGate(lateGate, () => send('late unlock'));
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      lateGate.open = false; // the 10 s deadline
+      release();
+      await held;
+      await expect(late).rejects.toBeInstanceOf(DoorSendStoppedError);
+      expect(lateGate.sent).toBe(false);
+
+      const inTimeGate = { open: true, sent: false };
+      await runUnderDoorGate(inTimeGate, () => send('unlock'));
+      expect(inTimeGate.sent).toBe(true);
+      await send('light on'); // traffic outside a door command is untouched
+      expect(wire).toEqual(['unlock', 'light on']);
+    }
+
+    // Without the stick lock this herdsman version has, the guard isn't installed (and door commands are refused).
+    expect(installDoorSendGuard({ adapter: { queue: new HerdsmanQueue() } }, 'zstack')).toBe(false);
+    expect(installDoorSendGuard({ adapter: { queue: new HerdsmanQueue(), znp: {} } }, 'zstack')).toBe(false);
+  });
+
+  it.skipIf(process.platform !== 'linux')(
+    'loads zigbee-herdsman and its three adapters without any native addon',
+    () => {
+      const herdsmanPackage = realpathSync(localRequire.resolve('zigbee-herdsman/package.json'));
+      const script = `
+      const { createRequire } = require('node:module');
+      const req = createRequire(${JSON.stringify(herdsmanPackage)});
+      req('./dist/index.js');
+      req('./dist/adapter/transport.js');
+      req('./dist/adapter/z-stack/adapter/zStackAdapter.js');
+      req('./dist/adapter/ember/adapter/emberAdapter.js');
+      req('./dist/adapter/deconz/adapter/deconzAdapter.js');
+      const binding = req('@serialport/bindings-cpp').autoDetect();
+      const mapped = require('node:fs').readFileSync('/proc/self/maps', 'utf8').split('\\n');
+      const native = [...new Set(mapped.map((l) => l.trim().split(/\\s+/)[5]).filter((p) => p && p.endsWith('.node')))];
+      binding.list().then(
+        () => console.log(JSON.stringify({ native, list: 'answered' })),
+        () => console.log(JSON.stringify({ native, list: 'refused' })),
+      );
+    `;
+      const out = JSON.parse(execFileSync(process.execPath, ['-e', script], { encoding: 'utf8' }).trim()) as {
+        native: string[];
+        list: string;
+      };
+      expect(out.native).toEqual([]);
+      expect(out.list).toBe('refused');
+    },
+  );
 
   it('drops a deCONZ door request whose deadline passed when herdsman’s driver reaches it, and refuses door commands it can’t guard', async () => {
     const herdsmanDriver = herdsmanRequire()('./dist/adapter/deconz/driver/driver.js') as {

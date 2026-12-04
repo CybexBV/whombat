@@ -116,6 +116,7 @@ overrides:
   cpu-features: '-'
   nan: '-'
   zigbee-on-host: file:apps/house/stubs/zigbee-on-host
+  '@serialport/bindings-cpp': file:apps/house/stubs/serialport-bindings-cpp
 
 patchedDependencies:
   '@bsky.app/react-native-uitextview@2.7.1': 7302fcd8cecc9f7c901dc3daabe4a629095bec153d452fdad9666e59dc768db0
@@ -185,7 +186,7 @@ importers:
         specifier: workspace:*
         version: link:../../packages/core
       zigbee-herdsman:
-        specifier: ^11.3.0
+        specifier: 11.3.0
         version: 11.3.0(supports-color@10.2.2)
       zigbee-herdsman-converters:
         specifier: ^26.139.0
@@ -3458,9 +3459,8 @@ packages:
     peerDependencies:
       selderee: ~0.12.0
 
-  '@serialport/bindings-cpp@13.0.1':
-    resolution: {integrity: sha512-j8nD5Om5MaQwzptncOiajIKj5RuMy7RiretZYmW4ZpaaLBc5XrapdojjL6AVwhpMWao8iSstlwEx/hpTIAp6mw==}
-    engines: {node: '>=18.0.0'}
+  '@serialport/bindings-cpp@file:apps/house/stubs/serialport-bindings-cpp':
+    resolution: {directory: apps/house/stubs/serialport-bindings-cpp, type: directory}
 
   '@serialport/bindings-interface@1.2.2':
     resolution: {integrity: sha512-CJaUd5bLvtM9c5dmO9rPBHPXTa9R2UwpkJ0wdh9JCYcbrPWsKz+ErvR0hBLeo7NPeiFdjFO4sonRljiw4d2XiA==}
@@ -3468,10 +3468,6 @@ packages:
 
   '@serialport/parser-delimiter@13.0.0':
     resolution: {integrity: sha512-Qqyb0FX1avs3XabQqNaZSivyVbl/yl0jywImp7ePvfZKLwx7jBZjvL+Hawt9wIG6tfq6zbFM24vzCCK7REMUig==}
-    engines: {node: '>=20.0.0'}
-
-  '@serialport/parser-readline@13.0.0':
-    resolution: {integrity: sha512-dov3zYoyf0dt1Sudd1q42VVYQ4WlliF0MYvAMA3MOyiU1IeG4hl0J6buBA2w4gl3DOCC05tGgLDN/3yIL81gsA==}
     engines: {node: '>=20.0.0'}
 
   '@serialport/stream@13.0.0':
@@ -6213,17 +6209,9 @@ packages:
   node-addon-api@7.1.1:
     resolution: {integrity: sha512-5m3bsyrjFWE1xf7nz7YXdN4udnVtXK6/Yfgn5qnahL6bCkf2yKt4k3nuTKAtT4r3IG8JNR2ncsIMdZuAzJjHQQ==}
 
-  node-addon-api@8.3.0:
-    resolution: {integrity: sha512-8VOpLHFrOQlAH+qA0ZzuGRlALRA6/LVh8QJldbrC4DY0hXoMP0l4Acq8TzFC018HztWiRqyCEj2aTWY2UvnJUg==}
-    engines: {node: ^18 || ^20 || >= 21}
-
   node-forge@1.4.0:
     resolution: {integrity: sha512-LarFH0+6VfriEhqMMcLX2F7SwSXeWwnEAJEsYm5QKWchiVYVvJyV9v7UDvUv+w5HO23ZpQTXDv/GxdDdMyOuoQ==}
     engines: {node: '>= 6.13.0'}
-
-  node-gyp-build@4.8.4:
-    resolution: {integrity: sha512-LA4ZjwlnUblHVgq0oBF3Jl/6h/Nvs5fzBLwdEF4nuxnFdsfajde4WfxtJr3CaiH+F6ewcIB/q4jQ4UzPyid+CQ==}
-    hasBin: true
 
   node-int64@0.4.0:
     resolution: {integrity: sha512-O5lz91xSOeoXP6DulyHfllpq+Eg00MWitZIbtPfoSEvqIHdl5gfcY6hYzDWnj0qD5tz52PI08u9qUvSVeUBeHw==}
@@ -10137,23 +10125,11 @@ snapshots:
       domhandler: 5.0.3
       selderee: 0.12.0
 
-  '@serialport/bindings-cpp@13.0.1(supports-color@10.2.2)':
-    dependencies:
-      '@serialport/bindings-interface': 1.2.2
-      '@serialport/parser-readline': 13.0.0
-      debug: 4.4.0(supports-color@10.2.2)
-      node-addon-api: 8.3.0
-      node-gyp-build: 4.8.4
-    transitivePeerDependencies:
-      - supports-color
+  '@serialport/bindings-cpp@file:apps/house/stubs/serialport-bindings-cpp': {}
 
   '@serialport/bindings-interface@1.2.2': {}
 
   '@serialport/parser-delimiter@13.0.0': {}
-
-  '@serialport/parser-readline@13.0.0':
-    dependencies:
-      '@serialport/parser-delimiter': 13.0.0
 
   '@serialport/stream@13.0.0(supports-color@10.2.2)':
     dependencies:
@@ -13161,11 +13137,7 @@ snapshots:
 
   node-addon-api@7.1.1: {}
 
-  node-addon-api@8.3.0: {}
-
   node-forge@1.4.0: {}
-
-  node-gyp-build@4.8.4: {}
 
   node-int64@0.4.0: {}
 
@@ -14716,7 +14688,7 @@ snapshots:
   zigbee-herdsman@11.3.0(supports-color@10.2.2):
     dependencies:
       '@date-fns/tz': 1.5.0
-      '@serialport/bindings-cpp': 13.0.1(supports-color@10.2.2)
+      '@serialport/bindings-cpp': file:apps/house/stubs/serialport-bindings-cpp
       '@serialport/parser-delimiter': 13.0.0
       '@serialport/stream': 13.0.0(supports-color@10.2.2)
       bonjour-service: 1.4.4

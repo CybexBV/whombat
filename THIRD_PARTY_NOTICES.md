@@ -443,7 +443,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 774 | permissive |
+| MIT | 772 | permissive |
 | ISC | 64 | permissive |
 | Apache-2.0 | 26 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 25 | permissive |
@@ -683,10 +683,9 @@ Corrected from the package's own files:
 | @react-navigation/routers | 7.6.4 | MIT | <https://reactnavigation.org/docs/custom-routers/> |
 | @scure/base | 2.4.0 | MIT | <https://paulmillr.com/noble/#scure> |
 | @selderee/plugin-htmlparser2 | 0.12.0 | MIT | <https://github.com/mxxii/selderee> |
-| @serialport/bindings-cpp | 13.0.1 | MIT | <https://github.com/serialport/bindings-cpp#readme> |
+| @serialport/bindings-cpp | file:apps/house/stubs/serialport-bindings-cpp | MIT |  |
 | @serialport/bindings-interface | 1.2.2 | MIT | <https://github.com/serialport/bindings-interface> |
 | @serialport/parser-delimiter | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
-| @serialport/parser-readline | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @serialport/stream | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @simplewebauthn/server | 14.0.3 | MIT | <https://github.com/MasterKale/SimpleWebAuthn/tree/master/packages/server#readme> |
 | @sinclair/typebox | 0.27.12 | MIT | <https://github.com/sinclairzx81/sinclair-typebox#readme> |
@@ -1132,9 +1131,8 @@ Corrected from the package's own files:
 | nanoid | 3.3.19 | MIT | <https://github.com/ai/nanoid#readme> |
 | negotiator | 0.6.3, 0.6.4, 1.1.0 | MIT | <https://github.com/jshttp/negotiator#readme> |
 | netmask | 2.1.1 | MIT | <https://github.com/rs/node-netmask> |
-| node-addon-api | 7.1.1, 8.3.0 | MIT | <https://github.com/nodejs/node-addon-api> |
+| node-addon-api | 7.1.1 | MIT | <https://github.com/nodejs/node-addon-api> |
 | node-forge | 1.4.0 | (BSD-3-Clause OR GPL-2.0) | <https://github.com/digitalbazaar/forge> |
-| node-gyp-build | 4.8.4 | MIT | <https://github.com/prebuild/node-gyp-build> |
 | node-int64 | 0.4.0 | MIT | <https://github.com/broofa/node-int64#readme> |
 | node-pty | 1.1.0 | MIT | <https://github.com/microsoft/node-pty> |
 | node-releases | 2.0.56 | MIT | <https://github.com/chicoxyzzy/node-releases#readme> |
