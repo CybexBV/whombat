@@ -50,6 +50,12 @@
   padding: 0 20px 14px;
 }
 
+/* A question above its field: the same room as between two fields. */
+.asks {
+  display: grid;
+  gap: 12px;
+}
+
 .part {
   display: block;
   color: var(--mut);

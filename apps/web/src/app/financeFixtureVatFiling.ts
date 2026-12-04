@@ -65,6 +65,9 @@ export function createVatFilingFixture(world: World) {
     const dossier = world.dossiers.find(
       (d) => d.administrationId === adminId && d.kind === 'purchase_invoice',
     );
+    // The same invoice whose page asks the day it arrived: asked here too until the owner gives it.
+    const said = dossier ? (arrived.get(dossier.id) ?? null) : null;
+    const late = dossier && (said === null || said > to) ? dossier : null;
     return {
       administrationId: adminId,
       period,
@@ -84,17 +87,17 @@ export function createVatFilingFixture(world: World) {
       handSettlements: [],
       settlementDay: to,
       preview: lines.length >= 2 ? { kind: 'lines', lines, rounding: 0, difference: 0 } : { kind: 'nothing' },
-      lateDocuments: dossier
+      lateDocuments: late
         ? [
             {
-              dossierId: dossier.id,
-              counterpartyName: dossier.fields.supplier.name,
-              invoiceNumber: dossier.fields.invoiceNumber,
+              dossierId: late.id,
+              counterpartyName: late.fields.supplier.name,
+              invoiceNumber: late.fields.invoiceNumber,
               issueDate: addDays(to, -6),
-              arrivedOn: addDays(to, 9),
-              asked: false,
-              status: dossier.status,
-              entryDate: addDays(to, 9),
+              arrivedOn: said ?? addDays(to, 9),
+              asked: said === null,
+              status: late.status,
+              entryDate: said,
             },
           ]
         : [],

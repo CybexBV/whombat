@@ -109,7 +109,7 @@ function ArrivalForm({
     set.mutate({ body: { dossierId, arrivedOn: day } }, { onSuccess: onDone });
   };
   return (
-    <form onSubmit={submit} className={css.pad} data-dossier-arrival-form="">
+    <form onSubmit={submit} className={cx(css.pad, css.asks)} data-dossier-arrival-form="">
       {stored ? <p className={fin.txt}>{t('fin.arr.ask', { stored: fmt.dayShort(stored) })}</p> : null}
       <div className={cx(fin.form, fin.flush)}>
         <div className={fin.fld}>
