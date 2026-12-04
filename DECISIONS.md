@@ -186,7 +186,7 @@ decision gets a row in the section it belongs to.
 | HOU-796 | A room screen's camera still comes from any engine through House's stills, its ref bound to that camera. (`house-wall-screens.md`) |
 | HOU-797 | A room screen's picked doors stay live through its own live frames. (`house-wall-screens.md`) |
 | HOU-798 | Room screens follow the device's light or dark setting; desk screens stay dark. (`house-wall-screens.md`) |
-| HOU-799 | The picks are set on a screen's change page on web and phone; an older app doesn't show them and keeps them when it saves. (`house-wall-screens.md`) |
+| HOU-799 | The picks are set on a screen's change page on web and phone; the server gives an older app none of them, refuses them from it, and its saves keep them. (`house-wall-screens.md`) |
 | HOU-800 | House has its own read-only desk widgets (Home now, Favourites, Rooms, Cameras) from every engine with the person's House rights. (`house-wall-screens.md`) |
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
 | HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |

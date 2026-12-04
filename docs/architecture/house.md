@@ -161,7 +161,7 @@ state and people's coordinates never enter Postgres.
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
   - `snapshot.ts`, `reads.ts`, `settings-lists.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
     `commands-assistant.ts`, `room-screens.ts` (with `room-screen-access.ts`, `room-screen-world.ts`,
-    `room-screen-calendar.ts` and `room-screen-door.ts`), `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
+    `room-screen-calendar.ts`, `room-screen-camera.ts` and `room-screen-door.ts`), `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
     `presence.ts`, `alerts.ts`, `stills.ts`, `apple-home.ts`, `apple-home-feeder.ts`, `apple-home-principal.ts`,
     `history-recorder.ts`, `history-sql.ts`, `history-reads.ts`, `history-import.ts`, the automations' own
     `automations-service.ts`, `automations-commands.ts`, `automations-lookup.ts`, `automations-state.ts`,
@@ -798,7 +798,10 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   files.
 - **What the owner puts on a room screen** (`house_room_screens.picks`, set on the change page of House settings on web
   and phone from `HOUSE_WALL_SCREENS_MINOR`; `house.roomScreens.list` offers `doors` and `scenes`,
-  `house.roomScreens.calendars` the owner's calendars):
+  `house.roomScreens.calendars` the owner's calendars). The server holds an app below that minor to the room alone
+  (`protocolKnowsWallScreens`): its screen's state and live frames carry no doors, picked scenes or calendar (nor is the
+  calendar read), and its `screen.house.door`, `house.roomScreens.calendars` and pick fields in `house.roomScreens.update`
+  are refused with `screen_update_required`; its `screen.house.act` runs only its room's own scenes (`ownRoomOnly`):
   - *Doors, gates and locks* from any room (up to 12) that a member with `see` and `doors` could see: placed, not
     Technical, not owner-only, never an alarm (`projectRoomScreenDoors`, `roomScreenDoorActionAllowed` in
     `packages/core/src/house/room-screen.ts`). `screen.house.door` (DESTRUCTIVE_NEVER, mutating, so command receipts
@@ -812,18 +815,23 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
     (`isSafeWholeHouseScene`), checked again on every read and run; a picked scene of the screen's own room shows once.
   - *One calendar* of the owner's (`room-screen-calendar.ts`): checked against the owner's account when picked, read
     with the owner's token through `accountCalendar` (kept five minutes), the next events today and tomorrow in the
-    house's time zone, at most six, time and title only. `RoomScreenController` reads the state again every five
-    minutes while a calendar shows.
-  - *The camera* comes from any engine: `screen.house.state` signs a ref for the camera capability
-    (`HOUSE_STILL_REF_PATH`), and `screen.house.image` checks it and reads the still through `readCameraStill`.
+    house's time zone, at most six, time and title only (`screenCalendarEvents`: an all-day event that ended yesterday is
+    left out, and events go in the order they happen, an all-day one at its day's start). `RoomScreenController` reads
+    the state again every five minutes while a calendar shows.
+  - *The camera* comes from any engine (`room-screen-camera.ts`): `screen.house.state` signs a ref for the camera
+    capability (`HOUSE_STILL_REF_PATH`), and `screen.house.image` checks it, refuses a camera that is ambiguous or
+    missing, and reads the still through `readCameraStill`. A device with more than one camera (a doorbell and its
+    package camera) shows its first camera by id on both sides (`screenCameraOf`).
   The room screen page (`apps/web/src/features/screens/screenMode/RoomScreen.tsx`) follows the device's light or dark
   setting and draws the doors (with a confirm for open and unlock), the scenes, and the calendar beside the camera.
 - **House's own desk widgets**: the house is one thing on the screens (`house:home`, `desk/widgets/house.ts`), listed in
   *Add a widget* for anyone with a part of the house. Its page is made from the live snapshot over every engine with the
-  person's House rights: a `figures` row (lights on, doors open), *Home now*, *Favourites* (the person's For you,
+  person's House rights: a `figures` row (lights on, doors open; never an alarm), *Home now*, *Favourites* (the person's For you,
   `forYouRefsOf`), *Rooms* and *Cameras*, read-only. Home now and Cameras are private on a locked screen, and so is a
   favourite that is a door. A camera's picture is a ref signed for its capability, served through `thingPicture` after
-  `houseCameraImageFor` checks the person's House rights. An app below `HOUSE_WALL_SCREENS_MINOR` gets layouts, *Add a
+  `houseCameraImageFor` checks the person's House rights. Its badge warns only of sources behind what the person sees,
+  and what the screens keep of a page (`things.ts`: its name, its panels, *Add a widget*'s group) is kept per person. An
+  app below `HOUSE_WALL_SCREENS_MINOR` gets layouts, *Add a
   widget* and grids without `house:` widgets and keeps them when it saves (`desk/widgets/older-apps.ts`).
 - **Home Assistant desk widgets**: when a Home Assistant connection is an enabled House source, `desk/widgets/things.ts`
   decorates its `ThingPage` via `decorateHaThingPageFromHouse` using the viewer's House permissions
