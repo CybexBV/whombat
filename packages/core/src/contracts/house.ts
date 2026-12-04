@@ -164,6 +164,7 @@ export const HOUSE_ERROR_CODES = [
   'apple_home_bridge_required',
   'automation_cannot_rewrite',
   'move_already_in_progress',
+  'no_devices_to_move',
   'move_not_found',
   'move_invalid_state',
   'move_already_confirmed',
