@@ -37,8 +37,8 @@ import {
   keptReceiptSuggestion,
   receiptAiPrefill,
   receiptFormCleared,
-  receiptFormFilled,
   receiptKeyOf,
+  receiptSuggestionArrived,
 } from './aiReadingModel';
 import type { FinanceFormat } from './format';
 import { BusinessSelect, FinanceModal, fin, Notice, Refusal } from './parts';
@@ -357,6 +357,7 @@ function LineReceipt({
       <ReceiptFields
         initial={receiptFormFrom({ bankLine })}
         held={LINE_HELD}
+        lineCurrency={bankLine.currency}
         readFor={photo?.documentId ?? null}
         arriving={aiRead}
         aiModelLabel={aiRead?.modelLabel ?? aiRead?.model ?? null}
@@ -462,6 +463,7 @@ function ReceiptFields({
   initial,
   aiFields,
   held,
+  lineCurrency,
   readFor,
   arriving,
   aiModelLabel,
@@ -479,6 +481,8 @@ function ReceiptFields({
   aiFields?: ReadonlySet<string> | undefined;
   /** Keys filled from elsewhere that a suggestion leaves alone, as if typed. */
   held?: readonly string[] | undefined;
+  /** *Add receipt*'s bank line's currency: a receipt in another one prints another amount than the line's. */
+  lineCurrency?: string | undefined;
   /** The photo `arriving` belongs to: when it changes, what the last one's reading filled in goes. */
   readFor?: string | null | undefined;
   /** The AI read as it is now, while the form is open: a receipt suggestion that arrives fills in what isn't typed. */
@@ -505,7 +509,7 @@ function ReceiptFields({
   const opened = useRef(Date.now());
   const [aiUsed, setAiUsed] = useState((aiFields?.size ?? 0) > 0);
   // What the person typed in themselves: a suggestion arriving later never writes over it.
-  const typed = useRef(new Set<string>(held ?? []));
+  const typed = useRef(new Set<string>());
   // The suggestion the form holds already (each read of the dossier brings it as a new object: compared by content).
   const filledFrom = useRef<string | null>(
     aiFields?.size && arriving?.receipt ? JSON.stringify(arriving.receipt) : null,
@@ -529,16 +533,18 @@ function ReceiptFields({
     const key = suggestion ? JSON.stringify(suggestion) : null;
     if (!suggestion || suggestion.fields.length === 0 || filledFrom.current === key) return;
     filledFrom.current = key;
-    const filled = receiptFormFilled(
-      current.current,
-      suggestion,
-      suggestion.fields.filter((k) => !typed.current.has(k)),
-    );
-    if (filled.keys.length === 0) return;
+    const filled = receiptSuggestionArrived(current.current, suggestion, {
+      typed: typed.current,
+      held: held ?? [],
+      lineCurrency: lineCurrency ?? null,
+    });
+    if (filled.keys.length === 0 && filled.cleared.length === 0) return;
     setForm(filled.form);
-    setUnconfirmed((prev) => new Set([...prev, ...filled.keys]));
-    setAiUsed(true);
-  }, [suggestion]);
+    setUnconfirmed(
+      (prev) => new Set([...[...prev].filter((k) => !filled.cleared.includes(k)), ...filled.keys]),
+    );
+    if (filled.keys.length > 0) setAiUsed(true);
+  }, [suggestion, held, lineCurrency]);
   const set = <K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) => {
     setForm((prev) => changeReceiptForm(prev, { [key]: value }));
     const markKey = receiptKeyOf(key);
@@ -674,6 +680,13 @@ function ReceiptFields({
               {aiTotalsMismatch || (arriving?.totalsCheck && arriving.totalsCheck !== 'ok')
                 ? ` ${t('fin.ai.totalsOff')}`
                 : ''}
+              {arriving?.coverage ? (
+                <span data-receipt-ai-coverage="partial">
+                  {` ${t('fin.ai.coverage', { pages: String(arriving.coverage.pages), of: String(arriving.coverage.of) })}`}
+                </span>
+              ) : arriving?.coverageUnknown ? (
+                <span data-receipt-ai-coverage="unknown">{` ${t('fin.ai.coverageUnknown')}`}</span>
+              ) : null}
             </span>
           </Notice>
         </div>
@@ -715,7 +728,7 @@ function ReceiptFields({
       <div className={fin.fld}>
         <label htmlFor="fin-rc-total" className={fin.labelRow}>
           <span>{t('fin.rc.total')}</span>
-          {aiTag('total')}
+          {aiTag('total') ?? aiTag('currency')}
         </label>
         <div className={css.money}>
           <input

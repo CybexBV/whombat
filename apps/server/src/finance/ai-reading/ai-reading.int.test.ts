@@ -573,6 +573,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       ).toBe(true);
       expect((await mcp.call('finance_overview', {})).isError).toBe(true);
       const res = await mcp.call('finance_document_report', {
+        fields: { currency: 'EUR' },
         receipt: {
           shop: 'Tankstation Voorbeeld',
           date: '2026-03-18',

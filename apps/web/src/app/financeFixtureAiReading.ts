@@ -142,6 +142,7 @@ export async function handleFixtureAiReading(args: {
       report:
         d.kind === 'receipt'
           ? {
+              fields: { currency: 'EUR' },
               receipt: {
                 shop: 'Tankstation Voorbeeld',
                 date: '2026-09-21',

@@ -145,6 +145,12 @@ export const FinanceAiReceiptSuggestion = z.object({
   stay: ReceiptStay.nullable().optional(),
   shopAddress: z.boolean().nullable().optional(),
   abroad: z.boolean().nullable().optional(),
+  /**
+   * The currency the receipt is printed in, as AI read it: its amounts are in it, and the form writes them in its
+   * decimals; it fills the form's currency (key `currency`) only when the dossier has none. Amounts without it, or read
+   * in another currency than the dossier's, are never suggested.
+   */
+  currency: CurrencyCode.nullable().optional(),
   /** Receipt form keys that AI populated, so the form marks each one as read by AI until confirmed. */
   fields: z.array(Text(40)).max(20),
 });

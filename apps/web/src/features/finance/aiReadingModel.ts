@@ -15,6 +15,7 @@ import {
   currencyExponent,
   hasUnconfirmedAiFields,
   minorToDecimal,
+  receiptSuggestionInCurrency,
   receiptSuggestionKept,
   shopAbroadByEvidence,
 } from '@whombat/core/finance';
@@ -195,15 +196,20 @@ export function receiptAiPrefill(
 }
 
 /**
- * `base` with a receipt suggestion's values in the fields the suggestion filled, under the receipt form's own rules: a
- * hotel bill's VAT as read is the whole bill's (never the room's alone), so the owner types the room's; a shop the
- * receipt's own evidence places abroad stays abroad; the deduction is always the owner's choice.
+ * `base` with a receipt suggestion's values in the fields the suggestion filled, under the receipt form's own rules: the
+ * form's currency wins (typed, read on the document, or picked), else the one AI read comes with its amounts, which are
+ * written in its decimals, and amounts read in another currency aren't filled; AI choosing *Hotel* goes through the
+ * form's own kind change, so the whole bill's VAT goes as when the owner picks it, and a hotel bill's VAT as read is
+ * never the room's alone; a shop the receipt's own evidence places abroad stays abroad; the deduction is always the
+ * owner's choice.
  */
 export function receiptFormWith(
   base: ReceiptForm,
-  suggestion: ReceiptSuggestion,
+  read: ReceiptSuggestion,
 ): { form: ReceiptForm; aiFields: Set<string> } {
-  const exponent = currencyExponent(base.currency || null);
+  const suggestion = receiptSuggestionInCurrency(read, base.currency);
+  const currency = base.currency || suggestion.currency || '';
+  const exponent = currencyExponent(currency || null);
   const asText = (minor: number) => minorToDecimal(minor, exponent);
   const aiFields = new Set(suggestion.fields);
   const bought = suggestion.bought ?? base.bought;
@@ -215,8 +221,8 @@ export function receiptFormWith(
     ...base,
     shop: suggestion.shop ?? base.shop,
     date: suggestion.date ?? base.date,
+    currency,
     total: typeof suggestion.total === 'number' ? asText(suggestion.total) : base.total,
-    bought,
     ...(vat
       ? {
           vatKind: vat.kind,
@@ -241,13 +247,14 @@ export function receiptFormWith(
     abroad: (suggestion.abroad ?? base.abroad) || shopAbroadByEvidence(base.shopCountry),
   };
   if (!(typeof suggestion.hotelFood === 'number' && suggestion.hotelFood > 0)) aiFields.delete('hotelFood');
-  return { form: changeReceiptForm(form, {}), aiFields };
+  return { form: changeReceiptForm(form, bought !== base.bought ? { bought } : {}), aiFields };
 }
 
 /** Receipt form keys and the form fields each one fills (`vat` is the VAT choice with its rates and amounts). */
 const RECEIPT_KEY_FIELDS: Record<string, readonly (keyof ReceiptForm)[]> = {
   shop: ['shop'],
   date: ['date'],
+  currency: ['currency'],
   total: ['total'],
   vat: ['vatKind', 'rate', 'vat', 'second', 'rateChosen', 'vatWholeBill'],
   bought: ['bought'],
@@ -267,21 +274,51 @@ export function receiptKeyOf(field: keyof ReceiptForm): string {
 
 /**
  * A receipt suggestion that arrived while the form was open, filled into `keys` only (those the person hasn't typed
- * in): the rest of the form stays as they have it. Says which keys it filled (a hotel bill's VAT isn't one).
+ * in): the rest of the form stays as they have it. *Hotel* goes through the form's own kind change. Says which keys it
+ * filled (a hotel bill's VAT isn't one), and which keys' values that change cleared (`vat`: the whole bill's VAT).
  */
 export function receiptFormFilled(
   form: ReceiptForm,
   suggestion: ReceiptSuggestion,
   keys: readonly string[],
-): { form: ReceiptForm; keys: string[] } {
+): { form: ReceiptForm; keys: string[]; cleared: string[] } {
   const all = receiptFormWith(form, suggestion);
   const next: ReceiptForm = { ...form };
   const put = <K extends keyof ReceiptForm>(field: K) => {
     next[field] = all.form[field];
   };
   const filled = keys.filter((key) => all.aiFields.has(key));
-  for (const key of filled) for (const field of RECEIPT_KEY_FIELDS[key] ?? []) put(field);
-  return { form: changeReceiptForm(next, {}), keys: filled };
+  for (const key of filled)
+    if (key !== 'bought') for (const field of RECEIPT_KEY_FIELDS[key] ?? []) put(field);
+  const bought = filled.includes('bought') ? all.form.bought : form.bought;
+  const out = changeReceiptForm(next, bought !== form.bought ? { bought } : {});
+  const cleared = next.vat !== '' && out.vat === '' ? ['vat'] : [];
+  return { form: out, keys: filled.filter((k) => !cleared.includes(k)), cleared };
+}
+
+/**
+ * A receipt suggestion arriving in an open form: it fills what the person hasn't typed and what the form doesn't hold
+ * from elsewhere (*Add receipt*'s bank line: its amount and day). A receipt in another currency than the line's prints
+ * another amount than the line's: its amount as printed comes from the suggestion, or is left for the owner to type,
+ * as for any receipt in another currency; the line's day stays.
+ */
+export function receiptSuggestionArrived(
+  form: ReceiptForm,
+  suggestion: ReceiptSuggestion,
+  opts: { typed: ReadonlySet<string>; held?: readonly string[]; lineCurrency?: string | null },
+): { form: ReceiptForm; keys: string[]; cleared: string[] } {
+  const held = new Set(opts.held ?? []);
+  const currency = form.currency || (opts.typed.has('currency') ? '' : (suggestion.currency ?? ''));
+  const lineForeign =
+    !!opts.lineCurrency &&
+    !!currency &&
+    currency !== opts.lineCurrency &&
+    held.has('total') &&
+    !opts.typed.has('total');
+  const keys = suggestion.fields.filter(
+    (k) => !opts.typed.has(k) && !(held.has(k) && !(lineForeign && k === 'total')),
+  );
+  return receiptFormFilled(lineForeign ? { ...form, total: '' } : form, suggestion, keys);
 }
 
 /**

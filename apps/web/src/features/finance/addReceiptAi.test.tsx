@@ -88,7 +88,8 @@ const SUGGESTION = {
   bought: 'fuel' as const,
   shopAddress: true,
   abroad: false,
-  fields: ['shop', 'date', 'total', 'vat', 'bought', 'shopAddress', 'abroad'],
+  currency: 'EUR',
+  fields: ['shop', 'date', 'total', 'vat', 'bought', 'shopAddress', 'abroad', 'currency'],
 };
 
 /** Each stand-in dossier's AI read: reading until its `done`, then its receipt suggestion. */
@@ -176,11 +177,9 @@ describe('Add receipt with AI reading on', () => {
     expect(input('fin-rc-total').value).toBe(line.total);
     expect(input('fin-rc-date').value).toBe(line.date);
 
-    // The receipt's currency is the owner's pick: none is picked for them.
-    await user.selectOptions(
-      document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement,
-      'EUR',
-    );
+    // The receipt's currency is the one AI read on it, marked AI's until the owner saves.
+    expect((document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement).value).toBe('EUR');
+    expect(document.querySelector('[data-ai-field="currency"]')).not.toBeNull();
     await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
     await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
     const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {

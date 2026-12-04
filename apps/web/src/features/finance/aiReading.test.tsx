@@ -61,8 +61,10 @@ async function enableAiForHolding(services: AppServices, provider = 'local', mod
   return res.data.administration;
 }
 
+type AiReadOver = Partial<NonNullable<FinanceDossier['aiRead']>>;
+
 /** `fds_fxenergy` as a receipt in Holding whose photo AI read: its suggestion waits for Type receipt. */
-function withAiReceipt(services: AppServices) {
+function withAiReceipt(services: AppServices, over: AiReadOver = {}) {
   // Grab `orig` BEFORE spying so the mock never recurses.
   const orig = services.client.session.call.bind(services.client.session);
   return vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
@@ -106,9 +108,11 @@ function withAiReceipt(services: AppServices) {
                   stay: null,
                   shopAddress: true,
                   abroad: false,
-                  fields: ['shop', 'date', 'total', 'vat', 'bought', 'shopAddress', 'abroad'],
+                  currency: 'EUR',
+                  fields: ['shop', 'date', 'total', 'vat', 'bought', 'shopAddress', 'abroad', 'currency'],
                 },
                 unconfirmedFields: [],
+                ...over,
               },
             },
           },
@@ -538,5 +542,56 @@ describe('ReceiptModal AI prefill & badges', () => {
       body: { receipt: { shop: string; aiPrefilled?: boolean } };
     };
     expect(typed.body.receipt).toMatchObject({ shop: 'Tankstation Centrum', aiPrefilled: true });
+  });
+
+  it('writes a suggestion’s amounts in the currency AI read, and saves them in it', async () => {
+    for (const [currency, minor, shown] of [
+      ['JPY', 12100, '12100'],
+      ['KWD', 12345, '12.345'],
+    ] as const) {
+      const user = userEvent.setup();
+      const services = fixtureServices({ finance: 'seeded' });
+      await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
+      const spy = withAiReceipt(services, {
+        receipt: {
+          shop: 'Voorbeeld Shokudo',
+          date: '2026-09-21',
+          total: minor,
+          vat: { kind: 'none' },
+          bought: 'food_drink',
+          horeca: true,
+          currency,
+          fields: ['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'currency'],
+        },
+      });
+      const view = renderApp('/finance/documents/fds_fxenergy', services);
+      await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
+      await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
+      await waitFor(() => expect(document.querySelector('[data-ai-field="total"]')).not.toBeNull());
+      expect((document.querySelector('#fin-rc-total') as HTMLInputElement).value).toBe(shown);
+      expect((document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement).value).toBe(
+        currency,
+      );
+      await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
+      await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
+      const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {
+        body: { receipt: { currency: string; total: number } };
+      };
+      expect(typed.body.receipt, currency).toMatchObject({ currency, total: minor });
+      view.unmount();
+      spy.mockRestore();
+    }
+  });
+
+  it('says where the owner confirms a reading when AI saw only part of the document', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
+    withAiReceipt(services, { coverage: { pages: 8, of: 12 } });
+    renderApp('/finance/documents/fds_fxenergy', services);
+    await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
+    await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-receipt-ai-notice]')).not.toBeNull());
+    expect(document.querySelector('[data-receipt-ai-coverage="partial"]')?.textContent).toContain('12');
   });
 });

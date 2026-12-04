@@ -8,6 +8,7 @@ import {
   parseAiModelKey,
   receiptAiPrefill,
   receiptFormFilled,
+  receiptSuggestionArrived,
   selectedAiModel,
   whereLineSpec,
   withAiShown,
@@ -43,6 +44,23 @@ const MODELS: FinanceAiModelChoice[] = [
     where: { kind: 'gateway', label: 'My Gateway', host: 'OpenAI' },
   },
 ];
+
+/** A finished AI read with this receipt suggestion. */
+function aiDone(receipt: NonNullable<FinanceDossier['aiRead']>['receipt']): FinanceDossier['aiRead'] {
+  return {
+    status: 'done',
+    provider: 'local',
+    model: 'qwen2.5-vl-7b',
+    modelLabel: 'Qwen 2.5 VL',
+    where: { kind: 'local', label: 'Studio Ollama', host: '10.100.0.5:11434' },
+    startedAt: '2027-03-14T10:00:00.000Z',
+    finishedAt: '2027-03-14T10:00:03.000Z',
+    problem: null,
+    totalsCheck: 'ok',
+    unconfirmedFields: [],
+    receipt,
+  };
+}
 
 describe('aiReadingModel', () => {
   it('encodes and parses provider:model keys cleanly', () => {
@@ -160,7 +178,8 @@ describe('aiReadingModel', () => {
         date: '2027-03-14',
         total: 2450,
         vat: { kind: 'amounts', parts: [{ rate: '9', vat: 202 }] },
-        fields: ['shop', 'date', 'total', 'vat'],
+        currency: 'EUR',
+        fields: ['shop', 'date', 'total', 'vat', 'currency'],
       },
       ['date', 'vat'],
     );
@@ -172,6 +191,89 @@ describe('aiReadingModel', () => {
       '9',
       '2.02',
     ]);
+  });
+
+  it('takes AI’s Hotel through the form’s own kind change: the whole bill’s VAT the PDF reader found goes', () => {
+    // €92.60 with one combined 21% row of €12.60, as the PDF reader read it.
+    const pdf = { source: 'pdf_text' as const, documentId: 'fdc_1', page: 1, path: null, text: null };
+    const dossier = {
+      fields: {
+        ...emptyInvoiceFields(),
+        documentType: 'receipt' as const,
+        currency: 'EUR',
+        totalGross: 9260,
+        totalVat: 1260,
+        vat: [{ rate: '21', base: 6000, vat: 1260, vatCode: null }],
+      },
+      evidence: { totalGross: pdf, totalVat: pdf, 'vat.0.vat': pdf },
+    };
+    const hotel = {
+      shop: 'Hotel Voorbeeld',
+      bought: 'hotel' as const,
+      hotelFood: 1210,
+      currency: 'EUR',
+      fields: ['shop', 'bought', 'hotelFood', 'currency'],
+    };
+    const before = receiptFormFrom({ dossier: { ...dossier, receipt: undefined } });
+    expect([before.vat, before.vatWholeBill]).toEqual(['12.60', true]);
+    // On opening.
+    const opened = receiptAiPrefill({
+      ...dossier,
+      receipt: undefined,
+      kind: 'receipt',
+      aiRead: aiDone(hotel),
+    });
+    expect(opened.form).toMatchObject({ bought: 'hotel', vat: '', vatWholeBill: false, hotelFood: '12.10' });
+    expect(opened.aiFields.has('vat')).toBe(false);
+    // Arriving while the form is open, also over a VAT the form marked AI's before.
+    const late = receiptSuggestionArrived(before, hotel, { typed: new Set() });
+    expect(late.form).toMatchObject({ bought: 'hotel', vat: '', vatWholeBill: false });
+    expect(late.keys).toContain('bought');
+    expect(late.cleared).toEqual(['vat']);
+  });
+
+  it('on a bank line keeps the line’s amount and day, unless the receipt is in another currency', () => {
+    const line = receiptFormFrom({
+      bankLine: { amount: -6050, bookingDate: '2026-09-21', counterpartyName: 'Winkel', currency: 'EUR' },
+    });
+    const read = (currency: string, total: number) => ({
+      shop: 'Winkel',
+      date: '2026-09-20',
+      total,
+      currency,
+      fields: ['shop', 'date', 'total', 'currency'],
+    });
+    const held = ['total', 'date'];
+    const euros = receiptSuggestionArrived(line, read('EUR', 6000), {
+      typed: new Set(),
+      held,
+      lineCurrency: 'EUR',
+    });
+    expect(euros.form).toMatchObject({ currency: 'EUR', total: '60.50', date: '2026-09-21' });
+    expect(euros.keys).toEqual(['shop', 'currency']);
+    // Yen: the line's euros aren't what the receipt prints; its own amount comes, in its decimals, and the day stays.
+    const yen = receiptSuggestionArrived(line, read('JPY', 12100), {
+      typed: new Set(),
+      held,
+      lineCurrency: 'EUR',
+    });
+    expect(yen.form).toMatchObject({ currency: 'JPY', total: '12100', date: '2026-09-21' });
+    // Without an amount of its own, the owner types the printed one.
+    const { total: _, ...noTotal } = read('JPY', 0);
+    const typeIt = receiptSuggestionArrived(
+      line,
+      { ...noTotal, fields: ['shop', 'currency'] },
+      { typed: new Set(), held, lineCurrency: 'EUR' },
+    );
+    expect(typeIt.form).toMatchObject({ currency: 'JPY', total: '' });
+    // A currency the owner picked wins: yen amounts don't fill a euro receipt.
+    const picked = receiptSuggestionArrived({ ...line, currency: 'EUR' }, read('JPY', 12100), {
+      typed: new Set(['currency']),
+      held,
+      lineCurrency: 'EUR',
+    });
+    expect(picked.form).toMatchObject({ currency: 'EUR', total: '60.50' });
+    expect(picked.keys).toEqual(['shop']);
   });
 
   it('picks the saved model first, then the box default', () => {
@@ -213,7 +315,8 @@ describe('aiReadingModel', () => {
           horeca: true,
           shopAddress: true,
           abroad: false,
-          fields: ['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'shopAddress', 'abroad'],
+          currency: 'EUR',
+          fields: ['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'shopAddress', 'abroad', 'currency'],
         },
       },
     };

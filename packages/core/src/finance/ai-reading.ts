@@ -250,6 +250,38 @@ function restPrinted(
   return Math.abs(untaxed - rest) <= slack || Math.abs(outside - rest) <= slack;
 }
 
+/** The VAT a document prints in all: its total VAT, else what its VAT rows add up to; null when it prints none. */
+function printedVat(fields: InvoiceFields): number | null {
+  if (fields.totalVat !== null) return fields.totalVat;
+  return fields.vat.length > 0 ? sumMinor(fields.vat.map((r) => r.vat)) : null;
+}
+
+/**
+ * Whether a receipt suggestion that names only a rate, or no VAT, contradicts the VAT the document prints: *no VAT*
+ * where VAT is printed, a VAT row at another rate, or the VAT the rate comes to on the total (as the form books it) or
+ * on the printed net being another amount than the printed VAT. A hotel's room rate isn't compared with the whole
+ * bill's VAT, which includes its meals'.
+ */
+function receiptVatContradicts(receipt: FinanceAiReceiptSuggestion, fields: InvoiceFields): boolean {
+  const vat = receipt.vat;
+  const printed = printedVat(fields);
+  if (!vat || vat.kind === 'amounts') return false;
+  if (vat.kind === 'none') return (printed ?? 0) > 0 || fields.vat.some((r) => r.vat > 0);
+  const rate = Number(vat.rate);
+  if (fields.vat.some((r) => r.vat > 0 && r.rate !== null && Number(r.rate) !== rate)) return true;
+  if (printed === null || receipt.bought === 'hotel') return false;
+  if (
+    fields.totalNet !== null &&
+    Math.abs(percentOf(fields.totalNet, vat.rate) - printed) > vatSlack(fields.totalNet)
+  )
+    return true;
+  const total = receipt.total ?? fields.totalGross;
+  if (total === null || total <= 0) return false;
+  const parts = receiptParts({ total, vat, bought: receipt.bought ?? 'other' });
+  if (!parts.ok) return false;
+  return Math.abs(sumMinor(parts.parts.map((p) => p.vat)) - printed) > vatSlack(total);
+}
+
 /**
  * Checks whether reported invoice or receipt totals add up at valid European VAT rates, as the PDF reader checks. For a
  * receipt `fields` are the figures as the model reported them: a part without VAT counts only when they print it.
@@ -282,6 +314,8 @@ export function checkAiTotals(input: {
       if (rest > 0 && !restPrinted(fields.vat, receipt.total - food, vat, rest)) return 'sums_mismatch';
     }
   }
+  // A rate, or no VAT, is checked against the VAT the document prints.
+  if (receipt && receiptVatContradicts(receipt, fields)) return 'sums_mismatch';
 
   // Invoice totals: net + vat === gross, lines sum to net, VAT rows sum to net and VAT at known rates.
   if (fields.lines.length > 0 && fields.totalNet !== null) {
@@ -364,8 +398,36 @@ function worstOf(...checks: FinanceAiTotalsCheck[]): FinanceAiTotalsCheck {
 }
 
 /**
+ * A receipt suggestion as it may fill a form in `currency`: its amounts (the total, VAT amounts, a hotel's food) only
+ * when they were read in that currency; else they would be other amounts written in its decimals. It fills the form's
+ * currency only when the form has none (`currency` empty).
+ */
+export function receiptSuggestionInCurrency(
+  suggestion: FinanceAiReceiptSuggestion,
+  currency: string | null | undefined,
+): FinanceAiReceiptSuggestion {
+  const read = suggestion.currency ?? null;
+  const fits = read !== null && (!currency || currency === read);
+  const vat = fits || suggestion.vat?.kind !== 'amounts' ? (suggestion.vat ?? null) : null;
+  const dropped = new Set<string>([
+    ...(fits ? [] : ['total', 'hotelFood']),
+    ...(vat ? [] : ['vat']),
+    ...(currency ? ['currency'] : []),
+  ]);
+  return {
+    ...suggestion,
+    total: fits ? (suggestion.total ?? null) : null,
+    hotelFood: fits ? (suggestion.hotelFood ?? null) : null,
+    vat,
+    currency: fits ? read : null,
+    fields: suggestion.fields.filter((k) => !dropped.has(k)),
+  };
+}
+
+/**
  * A receipt suggestion without what the dossier has read already (the PDF reader's, the owner's, an e-invoice's): those
- * stay the form's values. Null when nothing is left.
+ * stay the form's values, its currency included, and amounts read in another currency than the dossier's go. Null when
+ * nothing is left.
  */
 export function receiptSuggestionKept(
   suggestion: FinanceAiReceiptSuggestion,
@@ -384,15 +446,16 @@ export function receiptSuggestionKept(
       Object.keys(evidence).some((k) => k.startsWith('vat.') && isProtectedSource(evidence[k])),
     abroad: receiptShopCountry(fields) !== null,
   };
-  const keys = suggestion.fields.filter((k) => !known[k]);
+  const inCurrency = receiptSuggestionInCurrency(suggestion, fields.currency);
+  const keys = inCurrency.fields.filter((k) => !known[k]);
   if (keys.length === 0) return null;
   return {
-    ...suggestion,
-    shop: known.shop ? null : suggestion.shop,
-    date: known.date ? null : suggestion.date,
-    total: known.total ? null : suggestion.total,
-    vat: known.vat ? null : suggestion.vat,
-    abroad: known.abroad ? null : suggestion.abroad,
+    ...inCurrency,
+    shop: known.shop ? null : inCurrency.shop,
+    date: known.date ? null : inCurrency.date,
+    total: known.total ? null : inCurrency.total,
+    vat: known.vat ? null : inCurrency.vat,
+    abroad: known.abroad ? null : inCurrency.abroad,
     fields: keys,
   };
 }
@@ -431,6 +494,8 @@ function receiptSuggestionOf(report: FinanceDocumentReportInput): FinanceAiRecei
   if (rr?.stay) keys.push('stay');
   if (typeof rr?.shopAddress === 'boolean') keys.push('shopAddress');
   if (typeof rr?.abroad === 'boolean') keys.push('abroad');
+  const currency = cleanCurrency(rf?.currency);
+  if (currency) keys.push('currency');
   if (keys.length === 0) return null;
   return {
     shop: shop ?? null,
@@ -444,6 +509,7 @@ function receiptSuggestionOf(report: FinanceDocumentReportInput): FinanceAiRecei
     stay: rr?.stay ?? null,
     shopAddress: typeof rr?.shopAddress === 'boolean' ? rr.shopAddress : null,
     abroad: typeof rr?.abroad === 'boolean' ? rr.abroad : null,
+    currency,
     fields: keys,
   };
 }
@@ -469,7 +535,9 @@ export function applyFinanceAiReport(input: ApplyAiReportInput): ApplyAiReportRe
 
   if (isReceipt) {
     const read = receiptSuggestionOf(report);
-    const receipt = read ? receiptSuggestionKept(read, existingFields, existingEvidence) : null;
+    // Amounts are only suggested with the currency they were read in: without one they mean nothing.
+    const bound = read ? receiptSuggestionInCurrency(read, null) : null;
+    const receipt = bound ? receiptSuggestionKept(bound, existingFields, existingEvidence) : null;
     if (!read || !receipt) return none;
     // The figures as the model reported them, then as the form will show them: what the dossier read, the rest AI's.
     const reported = reportedFigures(report);

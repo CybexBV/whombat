@@ -7,6 +7,7 @@ import {
   hasUnconfirmedAiFields,
   knownVatRate,
   rateOf,
+  receiptSuggestionInCurrency,
   receiptSuggestionKept,
   sumVatRowsByRate,
 } from '@whombat/core/finance';
@@ -14,6 +15,11 @@ import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
 const DOC = 'fdc_testdoc00001';
+
+function must<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('expected a value');
+  return value;
+}
 
 const INVOICE_REPORT = {
   kind: 'purchase_invoice' as const,
@@ -192,6 +198,7 @@ describe('Finance AI reading pure rules', () => {
       report: {
         fields: {
           supplier: { name: 'Winkel' },
+          currency: 'EUR',
           totalGross: 3630,
           vat: [
             { rate: '21', base: 1000, vat: 210 },
@@ -210,6 +217,7 @@ describe('Finance AI reading pure rules', () => {
       isReceipt: true,
       baseCurrency: 'EUR',
       report: {
+        fields: { currency: 'EUR' },
         receipt: {
           shop: 'Tankstation Voorbeeld',
           date: '2027-03-18',
@@ -276,6 +284,7 @@ describe('Finance AI reading pure rules', () => {
     const off = receipt({
       fields: {
         supplier: { name: 'Winkel' },
+        currency: 'EUR',
         totalNet: 10000,
         totalVat: 2100,
         totalGross: 13000,
@@ -322,12 +331,14 @@ describe('Finance AI reading pure rules', () => {
         ...emptyInvoiceFields(),
         documentType: 'receipt',
         issueDate: '2027-03-18',
+        currency: 'EUR',
         totalGross: 6050,
       },
       existingEvidence: { issueDate: pdf('issueDate'), totalGross: pdf('totalGross') },
       isReceipt: true,
       baseCurrency: 'EUR',
       report: {
+        fields: { currency: 'EUR' },
         receipt: {
           shop: 'Tankstation Voorbeeld',
           date: '2027-03-19',
@@ -379,6 +390,97 @@ describe('Finance AI reading pure rules', () => {
     expect(inYen.suggested.find((s) => s.path === 'currency')?.value).toBe('JPY');
     expect(inYen.suggested.find((s) => s.path === 'totalGross')?.value).toBe(16450);
     expect(inYen.suggestedVat).toEqual([{ rate: '10', base: 10000, vat: 1000 }]);
+  });
+
+  it('keeps a receipt’s amounts with the currency they were read in, and the dossier’s own currency wins', () => {
+    const report = (currency?: string) => ({
+      fields: currency ? { currency } : {},
+      receipt: {
+        shop: 'Voorbeeld Shokudo',
+        total: 12100,
+        vat: { kind: 'amounts' as const, parts: [{ rate: '9' as const, vat: 1000 }] },
+        hotelFood: 0,
+        bought: 'food_drink' as const,
+      },
+    });
+    const receipt = (currency: string | null, read?: string) =>
+      applyFinanceAiReport({
+        existingFields: { ...emptyInvoiceFields(), documentType: 'receipt', currency },
+        existingEvidence: {},
+        isReceipt: true,
+        baseCurrency: 'EUR',
+        report: report(read),
+      }).receipt;
+    // Yen read on a photo the dossier has no currency for: the amounts come with it.
+    expect(receipt(null, 'jpy')).toMatchObject({ currency: 'JPY', total: 12100 });
+    expect(receipt(null, 'JPY')?.fields).toEqual(expect.arrayContaining(['currency', 'total', 'vat']));
+    // The currency the PDF reader found wins: yen amounts aren't laid over euros, and the euros' own are kept.
+    const euros = receipt('EUR', 'JPY');
+    expect(euros).toMatchObject({ currency: null, total: null, vat: null, hotelFood: null });
+    expect(euros?.fields).toEqual(['shop', 'bought']);
+    expect(receipt('EUR', 'EUR')).toMatchObject({ currency: 'EUR', total: 12100 });
+    expect(receipt('EUR', 'EUR')?.fields).not.toContain('currency');
+    // Amounts without a currency mean nothing: they go, the rest stays.
+    const unbound = receipt(null);
+    expect(unbound).toMatchObject({ currency: null, total: null, vat: null });
+    expect(unbound?.fields).toEqual(['shop', 'bought']);
+    // A rate or no VAT isn't an amount: it stays without a currency.
+    const rateOnly = applyFinanceAiReport({
+      existingFields: { ...emptyInvoiceFields(), documentType: 'receipt' },
+      existingEvidence: {},
+      isReceipt: true,
+      baseCurrency: 'EUR',
+      report: { receipt: { shop: 'Winkel', vat: { kind: 'rate', rate: '9' } } },
+    }).receipt;
+    expect(rateOnly?.vat).toEqual({ kind: 'rate', rate: '9' });
+    // The web's form keeps the same rule for a currency picked meanwhile.
+    const read = must(receipt(null, 'JPY'));
+    expect(receiptSuggestionInCurrency(read, 'EUR')).toMatchObject({ currency: null, total: null });
+    expect(receiptSuggestionInCurrency(read, 'JPY')).toMatchObject({ currency: 'JPY', total: 12100 });
+    expect(receiptSuggestionInCurrency(read, '')).toMatchObject({ currency: 'JPY', total: 12100 });
+  });
+
+  it('checks a receipt’s rate or no VAT against the VAT it prints', () => {
+    const receipt = (report: Parameters<typeof applyFinanceAiReport>[0]['report']) =>
+      applyFinanceAiReport({
+        existingFields: { ...emptyInvoiceFields(), documentType: 'receipt' },
+        existingEvidence: {},
+        isReceipt: true,
+        baseCurrency: 'EUR',
+        report,
+      });
+    const printed = { currency: 'EUR', totalNet: 5000, totalVat: 1050, totalGross: 6050 };
+    // €50 + €10.50 = €60.50 is 21%: a 9% suggestion would book €5.00 of VAT.
+    const nine = receipt({
+      fields: printed,
+      receipt: { shop: 'Winkel', total: 6050, vat: { kind: 'rate', rate: '9' } },
+    });
+    expect(nine.receipt?.vat).toEqual({ kind: 'rate', rate: '9' });
+    expect(nine.totalsCheck).toBe('sums_mismatch');
+    // No VAT where VAT is printed.
+    expect(
+      receipt({ fields: printed, receipt: { shop: 'Winkel', total: 6050, vat: { kind: 'none' } } })
+        .totalsCheck,
+    ).toBe('sums_mismatch');
+    expect(
+      receipt({
+        fields: { currency: 'EUR', vat: [{ rate: '21', base: 5000, vat: 1050 }] },
+        receipt: { shop: 'Winkel', total: 6050, vat: { kind: 'none' } },
+      }).totalsCheck,
+    ).toBe('sums_mismatch');
+    // The rate the figures come to, and no VAT where none is printed, are fine.
+    expect(
+      receipt({
+        fields: printed,
+        receipt: { shop: 'Winkel', total: 6050, vat: { kind: 'rate', rate: '21' } },
+      }).totalsCheck,
+    ).toBe('ok');
+    expect(
+      receipt({
+        fields: { currency: 'EUR', totalVat: 0, totalGross: 6050 },
+        receipt: { shop: 'Winkel', total: 6050, vat: { kind: 'none' } },
+      }).totalsCheck,
+    ).toBe('ok');
   });
 
   it('checks receipts with hotel food over total', () => {
