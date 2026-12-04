@@ -8,7 +8,7 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
     settingsTitle: 'House alarm',
     settingsSubtitle: 'Choose your sensors, delays, sirens and who gets told.',
     enableLabel: 'Use Whombat alarm',
-    enableHint: 'Adds an alarm tile to Doors and watches your chosen sensors.',
+    enableHint: 'Adds an alarm tile to Doors and gates and watches your chosen sensors.',
     nameLabel: 'Name',
     states: {
       disarmed: 'Disarmed',
@@ -130,7 +130,7 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
     settingsTitle: 'Huisalarm',
     settingsSubtitle: 'Kies je sensoren, vertragingen, sirenes en wie bericht krijgt.',
     enableLabel: 'Whombat-alarm gebruiken',
-    enableHint: 'Zet een alarmtegel bij Deuren en let op de gekozen sensoren.',
+    enableHint: 'Zet een alarmtegel bij Deuren en poorten en let op de gekozen sensoren.',
     nameLabel: 'Naam',
     states: {
       disarmed: 'Uitgeschakeld',
