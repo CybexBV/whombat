@@ -609,7 +609,13 @@ describe('a brought-over automation using trigger ids, months, a light’s white
   // The world's clock stands in September.
   const timeZone = 'Europe/Amsterdam';
   const opened = () => ({ ...doorTrigger(), id: 'opened' });
-  const closed = () => ({ kind: 'state', deviceId: doorId, capabilityId: doorCapId, to: 'off', id: 'closed' });
+  const closed = () => ({
+    kind: 'state',
+    deviceId: doorId,
+    capabilityId: doorCapId,
+    to: 'off',
+    id: 'closed',
+  });
   const said = async (words: string) =>
     (await db().select().from(messages).where(eq(messages.burrowId, w.burrowId))).filter((m) =>
       m.text.includes(words),
@@ -660,7 +666,12 @@ describe('a brought-over automation using trigger ids, months, a light’s white
           externalId: 'reg-hall-cove',
           deviceExternalId: 'ha-device-hall-cove',
           entityId: COVE_ENTITY,
-          meta: meta({ haDomain: 'light', supportsBrightness: true, supportsColor: true, supportsWhite: true }),
+          meta: meta({
+            haDomain: 'light',
+            supportsBrightness: true,
+            supportsColor: true,
+            supportsWhite: true,
+          }),
           position: 0,
           ...at,
         },
@@ -700,7 +711,13 @@ describe('a brought-over automation using trigger ids, months, a light’s white
             message: `${message} [Hall temperature] °C`,
             parts: [
               { kind: 'text', text: `${message} ` },
-              { kind: 'reading', deviceId: thermoId, capabilityId: thermoCapId, label: 'Hall temperature', round: 1 },
+              {
+                kind: 'reading',
+                deviceId: thermoId,
+                capabilityId: thermoCapId,
+                label: 'Hall temperature',
+                round: 1,
+              },
               { kind: 'text', text: ' °C' },
             ],
           },
@@ -731,7 +748,10 @@ describe('a brought-over automation using trigger ids, months, a light’s white
     ]);
     expect(house?.steps[0]).toMatchObject({ command: { white: 180 } });
     expect(house?.steps[1]).toMatchObject({ parts: [{}, { deviceId: thermoId, round: 1 }, {}] });
-    const [own] = await db().select().from(houseAutomations).where(eq(houseAutomations.automationId, inSeason));
+    const [own] = await db()
+      .select()
+      .from(houseAutomations)
+      .where(eq(houseAutomations.automationId, inSeason));
     expect(own).toMatchObject({ owner: 'server' });
 
     // The thermometer reports first, so the reading is there when the door opens.

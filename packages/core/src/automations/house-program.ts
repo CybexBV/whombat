@@ -238,7 +238,9 @@ export function houseTriggerText(
       } else if (trigger.above !== undefined) {
         text = tr.t('houseAuto.when.numericAbove', { above: houseNumberWords(trigger.above, tr.locale) });
       } else {
-        text = tr.t('houseAuto.when.numericBelow', { below: houseNumberWords(trigger.below ?? 0, tr.locale) });
+        text = tr.t('houseAuto.when.numericBelow', {
+          below: houseNumberWords(trigger.below ?? 0, tr.locale),
+        });
       }
       break;
     case 'sun': {
