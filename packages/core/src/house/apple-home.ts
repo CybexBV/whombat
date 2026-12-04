@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import { Timestamp } from '../domain/common.js';
 import {
+  type HouseActionCommand,
   type HouseCapability,
   HouseCapabilityState,
   HouseClimateLimits,
@@ -460,7 +461,7 @@ export type AppleHomeWriteCheck =
 export function checkAppleHomeWrite(
   device: HouseDevice,
   capabilityId: string,
-  command: { kind: string; command?: HouseDoorActionKind },
+  action: HouseActionCommand,
   picks: AppleHomeExposureLike,
 ): AppleHomeWriteCheck {
   const cap = device.capabilities.find((c) => c.id === capabilityId);
@@ -471,7 +472,8 @@ export function checkAppleHomeWrite(
   if (!isAppleHomeCapabilityShown(device, cap, picks)) return { allowed: false, reason: 'not_shown' };
 
   const isDoor = isAppleHomeDoorCapability(device, cap);
-  if (command.kind !== 'door') {
+  const command = action.kind === 'door' ? action : null;
+  if (!command) {
     // Everyday commands never reach a door: a door moves only through `house.door` and its policy.
     return isDoor ? { allowed: false, reason: 'not_a_door' } : { allowed: true, op: 'house.act' };
   }
