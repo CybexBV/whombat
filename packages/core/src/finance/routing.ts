@@ -10,8 +10,13 @@
  *   business's VAT tax number counts as its VAT id: a BV's is the same `NL…B01`, and owners often fill in only one;
  * - the full legal name, or a former name the administration still had on the invoice date, plus a matching address
  *   (postcode, and the house number when both have one), unique.
+ * - an address of an administration that lets its address decide (`matchByAddress`), unique, when no name on the
+ *   document points to another administration: the owner chose that invoices sent there are its own.
  * Weak, so the owner is asked: a trade name, a former name past its end date, a name without an address, an address
  * without a name.
+ *
+ * An address matches by its postcode and house number, the letter after the number too when both write one (`12G` is
+ * not `12H`); without a postcode, by street, number and city.
  */
 
 import type {
@@ -36,6 +41,8 @@ export interface RoutingAdministration {
   vatTaxNumber?: string | null;
   registrationId: string | null;
   addresses: readonly PostalAddress[];
+  /** Whether an invoice sent to one of its addresses is its own without naming it; off when left out. */
+  matchByAddress?: boolean;
 }
 
 export interface RoutingInput {
@@ -148,6 +155,16 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
     for (const a of strongName) noteName(a);
     return ask('several', ids(strongName), evidence);
   }
+  // The address alone, where the owner let it decide; a name on the document that points elsewhere makes it a question.
+  if (role === 'buyer') {
+    const byAddress = admins.filter((a) => a.matchByAddress && addressMatches(block.address, a.addresses));
+    const named = admins.filter((a) => nameOf(a) !== null);
+    if (byAddress.length === 1 && named.every((a) => a === byAddress[0])) {
+      const a = byAddress[0] as RoutingAdministration;
+      noteName(a);
+      return assigned('buyer_address', a, evidence);
+    }
+  }
   const weak = admins.filter((a) => nameOf(a) !== null || addressMatches(block.address, a.addresses));
   for (const a of weak) noteName(a);
   return weak.length > 0 ? ask('weak_only', ids(weak), evidence) : ask('no_evidence', all, evidence);
@@ -181,13 +198,20 @@ function houseNumber(street: string | null | undefined): string | null {
   return street ? (/\d+/.exec(street)?.[0] ?? null) : null;
 }
 
+/** The letter or letters right after that number (`Voorbeeldstraat 12 a`, `12-A` → `a`), null without them. */
+function houseLetter(street: string | null | undefined): string | null {
+  const m = street ? /\d+\s*-?\s*([A-Za-z]{1,2})\b/.exec(street) : null;
+  return m?.[1] ? m[1].toLowerCase() : null;
+}
+
 function streetName(street: string | null | undefined): string | null {
   return normalizeName(street?.replace(/\d.*$/, '') ?? null);
 }
 
 /**
- * Whether the document's address is one of the administration's: the same postcode (and house number when both
- * write one), or, without a postcode, the same street, number and city. Countries, when both say one, must agree.
+ * Whether the document's address is one of the administration's: the same postcode (and house number, with the letter
+ * after it, when both write one), or, without a postcode, the same street, number and city. Countries, when both say
+ * one, must agree.
  */
 export function addressMatches(
   doc: PostalAddress | null | undefined,
@@ -196,10 +220,13 @@ export function addressMatches(
   if (!doc) return false;
   const postcode = normalizePostcode(doc.postcode);
   const number = houseNumber(doc.street);
+  const letter = houseLetter(doc.street);
   for (const a of known) {
     if (doc.country && a.country && doc.country !== a.country) continue;
     const theirNumber = houseNumber(a.street);
     if (number && theirNumber && number !== theirNumber) continue;
+    const theirLetter = houseLetter(a.street);
+    if (number && theirNumber && letter && theirLetter && letter !== theirLetter) continue;
     const theirPostcode = normalizePostcode(a.postcode);
     if (postcode && theirPostcode) {
       if (postcode === theirPostcode) return true;

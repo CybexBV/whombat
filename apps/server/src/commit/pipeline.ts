@@ -108,11 +108,16 @@ class Session implements TxSession {
     let enc = this.keys.get(actorId);
     if (!enc) {
       const [row] = await this.tx
-        .select({ secretKeyEnc: principals.secretKeyEnc, burrowId: principals.burrowId })
+        .select({
+          secretKeyEnc: principals.secretKeyEnc,
+          burrowId: principals.burrowId,
+          revokedAt: principals.revokedAt,
+        })
         .from(principals)
         .where(eq(principals.id, actorId));
       if (!row || row.burrowId !== this.burrowId)
         throw new Error(`Cannot sign as ${actorId} in ${this.burrowId}`);
+      if (row.revokedAt) throw forbidden('This principal has been revoked.');
       enc = row.secretKeyEnc;
       this.keys.set(actorId, enc);
     }
@@ -235,6 +240,7 @@ export class Pipeline {
       if (!burrow) throw notFound('Whombat');
       const actorRow = await loadPrincipalRow(tx, options.actorId);
       if (!actorRow || actorRow.burrowId !== burrow.id) throw forbidden('You’re not on this Whombat.');
+      if (actorRow.revokedAt) throw forbidden('This principal has been revoked.');
       const actor = toActor(actorRow);
       session.rememberKey(actor.id, actor.secretKeyEnc);
       // What an agent writes never carries a value it holds (agent-computer.md AC-32): scrubbed here, the one

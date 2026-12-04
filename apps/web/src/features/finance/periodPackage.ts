@@ -10,7 +10,7 @@
  */
 import type { FinancePackageSink } from '@whombat/client/finance/react';
 import type { FinanceAdministration, PackagePeriodKey } from '@whombat/core';
-import { fiscalYearOf, periodKind, periodRange, vatPeriodOf } from '@whombat/core/finance';
+import { fiscalYearOf, fiscalYearRange, periodKind, periodRange, vatPeriodOf } from '@whombat/core/finance';
 import { saveBlob } from '../../lib/saveBlob';
 import { periodsSince } from './model';
 import type { FinanceReport } from './search';
@@ -76,6 +76,19 @@ export function packagePeriodFor(
   }
   const quarters = periodsSince('quarter', day, admin.startDate);
   return quarters[1] ?? quarters[0] ?? String(fiscalYearOf(day, admin.fiscalYearStartMonth));
+}
+
+/**
+ * The first and last day a package covers, as the box makes it: a quarter by the calendar, a year as the business's
+ * fiscal year, which for a year starting in July isn't the calendar year of the same number.
+ */
+export function packageRange(
+  period: PackagePeriodKey,
+  fiscalYearStartMonth: number,
+): { from: string; to: string } {
+  return periodKind(period) === 'year'
+    ? fiscalYearRange(Number(period), fiscalYearStartMonth)
+    : periodRange(period);
 }
 
 /** Suggested download filename matching the server's `packageFileName`. */

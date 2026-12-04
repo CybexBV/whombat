@@ -17,18 +17,24 @@ import type {
   FormKind,
   ProposalItemInfo,
   ProposalProblem,
+  RoutingRule,
   VatFiling,
   VatSchemePeriod,
 } from '@whombat/core';
 import { vatFilingFromSchemes } from '@whombat/core/finance';
 import {
+  FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
+  FINANCE_ECB_RATES_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
+  FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -57,13 +63,42 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
 
+/** Whether a session at `minor` reads eenmanszaak's private roles, template and *Money to/from you* quick answers. */
+export const readsFinanceEenmanszaak = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_EENMANSZAAK_MINOR;
+
+/** Whether a session at `minor` reads a business's `matchByAddress` and the routing rule `buyer_address`. */
+export const readsAddressMatch = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ADDRESS_MATCH_MINOR;
+
+/** A routing as a session at `minor` reads it: a rule it doesn't know is sent as none (the decision stays). */
+export function routingFor<R extends { rule: RoutingRule | null } | null>(
+  routing: R,
+  minor: number | undefined,
+): R {
+  if (!routing || readsAddressMatch(minor) || routing.rule !== 'buyer_address') return routing;
+  return { ...routing, rule: null };
+}
+
+/** Whether the caller reads the year-end checklist: To do's `yearEnd` (an internal call reads everything). */
+export const readsFinanceYearEnd = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_YEAR_END_MINOR;
+
+/** Whether a session at `minor` reads the ECB rates: a draft's `fxDate`, its `ecb_rate` note, a dossier's `ecbRate`. */
+export const readsEcbRates = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ECB_RATES_MINOR;
+
+/** Whether a session at `minor` reads Finance overdue sales invoices and tax/KVK/handover deadlines. */
+export const readsFinanceDeadlines = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_DEADLINES_MINOR;
+
+/** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-61 VAT look/ready notes. */
+export const readsFinanceVatScheme = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_VAT_SCHEME_MINOR;
+
 /** Whether a session at `minor` reads a VAT return marked filed, *Set aside*, a payment reference's reading and the VAT accountant items. */
 export const readsFinanceVatFiled = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_VAT_FILED_MINOR;
-
-/** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-43 VAT look/ready notes. */
-export const readsFinanceVatScheme = (minor: number | undefined): boolean =>
-  minor === undefined || minor >= FINANCE_VAT_SCHEME_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -102,6 +137,12 @@ const VAT_SCHEME_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_credit_note_scheme',
 ]);
 
+/** Minor-43 reasons that hold a draft's approval, which older apps read as `draft_outdated`. */
+const STANDARD_DAY_VAT_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
+  'vat_gross_in_returns',
+  'vat_credit_note_booking',
+]);
+
 const VAT_SCHEME_READY_NOTES: ReadonlySet<DraftReadyNote['code']> = new Set(['incidental_vat_return']);
 
 /** Filters `DraftLookReason` items down to what a caller's session minor knows. */
@@ -113,17 +154,31 @@ export function filterLookReasonsForMinor(
   const knowsForms = readsFinanceForms(protocolMinor);
   const knowsPaysItem = readsFinancePaysItem(protocolMinor);
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
+  const knowsEcb = readsEcbRates(protocolMinor);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsVatScheme) return [...reasons];
+  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsEcb && knowsVatScheme)
+    return [...reasons];
   const out: DraftLookReason[] = [];
   let hasVatNoReturns = false;
+  let hasDraftOutdated = false;
   for (const r of reasons) {
+    // Older apps know no words for a full-amount draft on a standard VAT day, nor for a credit note booked unlike its
+    // invoice. Approval refuses both, as a draft that no longer fits: they read it so (making it again settles it).
+    if (!knowsVatScheme && STANDARD_DAY_VAT_LOOK_REASONS.has(r.code)) {
+      if (!hasDraftOutdated) out.push({ code: 'draft_outdated' });
+      hasDraftOutdated = true;
+      continue;
+    }
+    if (r.code === 'draft_outdated') {
+      if (!hasDraftOutdated) out.push(r);
+      hasDraftOutdated = true;
+      continue;
+    }
     if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) continue;
     if (!knowsNumberless && r.code === 'pending_twin') continue;
     if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
-    // Older apps know no words for a full-amount draft on a standard VAT day: *Book all* still skips it.
-    if (!knowsVatScheme && r.code === 'vat_gross_in_returns') continue;
+    if (!knowsEcb && r.code === 'invoice_not_booked') continue;
     if (!knowsVatScheme && VAT_SCHEME_LOOK_REASONS.has(r.code)) {
       if (!hasVatNoReturns && 'vatScheme' in r) {
         out.push({ code: 'vat_no_returns', vatFiling: r.vatScheme });
@@ -144,10 +199,12 @@ export function filterReadyNotesForMinor(
 ): DraftReadyNote[] {
   if (!readsFinancePaysItem(protocolMinor)) return [];
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
+  const knowsEcb = readsEcbRates(protocolMinor);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
-  if (knowsAnswers && knowsVatScheme) return [...notes];
+  if (knowsAnswers && knowsEcb && knowsVatScheme) return [...notes];
   return notes.filter((n) => {
     if (!knowsAnswers && RELEASE_C1_READY_NOTES.has(n.code)) return false;
+    if (!knowsEcb && n.code === 'ecb_rate') return false;
     if (!knowsVatScheme && VAT_SCHEME_READY_NOTES.has(n.code)) return false;
     return true;
   });
@@ -190,6 +247,7 @@ export function toFinanceAdministration(
           skippedRoles: maskSkippedRoles(row.skippedRoles ?? [], protocolMinor),
         }
       : {}),
+    ...(readsAddressMatch(protocolMinor) ? { matchByAddress: row.matchByAddress ?? false } : {}),
     ...(readsFinanceVatScheme(protocolMinor) && vatSchemes !== undefined
       ? { vatSchemes: [...vatSchemes] }
       : {}),
@@ -300,6 +358,7 @@ export function toFinanceProposal(
       ? {
           origin: row.origin,
           edited: row.edited,
+          ...(readsEcbRates(protocolMinor) ? { fxDate: row.fxDate } : {}),
           ...(look
             ? {
                 lookReasons: lookReasons as DraftLookReason[],

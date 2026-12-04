@@ -32,6 +32,7 @@ describe('Places (phone-shell-final.md)', () => {
       'Chat',
       'Feedback',
       'Inbox',
+      'House',
       'Servers',
       'Connections',
       'Automations',

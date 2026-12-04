@@ -4,7 +4,14 @@
  */
 
 import type { AccountRole, AccountType, ProposalLine, VatCode } from '../domain/finance.js';
-import { convertMinor, knownCurrencyExponent, percentOf, sameFxRate } from './money.js';
+import {
+  convertMinor,
+  isFxRate,
+  knownCurrencyExponent,
+  MoneyRangeError,
+  percentOf,
+  sameFxRate,
+} from './money.js';
 import { ALL_NON_PURCHASE_ROLES, dutchRateCode, isPurchaseBaseAccount, isReverseCharge } from './vat-nl.js';
 
 export interface ReverseChargeAccount {
@@ -204,10 +211,42 @@ function pairAtRateOf(
     if (!baseCurrency) return true;
     if (from === null || to === null) return false;
     const signed = signedAmt(l);
-    return (
-      convertMinor(Math.sign(signed) * l.sourceAmount, purchase.fxRate as string, { from, to }) === signed
-    );
+    const source = Math.sign(signed) * l.sourceAmount;
+    return inRange(() => convertMinor(source, purchase.fxRate as string, { from, to })) === signed;
   });
+}
+
+/** A sum that may pass what a number holds exactly, or null when it does: a line like that fits nothing. */
+export function inRange(sum: () => number): number | null {
+  try {
+    return sum();
+  } catch (err) {
+    if (err instanceof MoneyRangeError) return null;
+    throw err;
+  }
+}
+
+/**
+ * The VAT a reverse-charge pair of a purchase kept in another currency carries, as `withReverseChargeVat` makes it: on
+ * its foreign amount (`amount`), and that at the purchase's rate in the books' currency (`booked`). Null for a purchase
+ * in the books' currency, or one whose currencies' decimals aren't known: its VAT is on what it books.
+ */
+function foreignReverseChargeVat(
+  line: ProposalLine,
+  rate: string,
+  baseCurrency: string | null | undefined,
+): { amount: number; booked: number } | null {
+  const from = knownCurrencyExponent(line.sourceCurrency);
+  const to = baseCurrency ? knownCurrencyExponent(baseCurrency) : null;
+  if (line.sourceAmount === null || line.fxRate === null || line.fxSource === null) return null;
+  if (line.sourceCurrency === baseCurrency || from === null || to === null) return null;
+  // A rate that isn't one (zero, say), or amounts past what a number holds: `fxMisfits` says the line doesn't fit.
+  if (!isFxRate(line.fxRate) || line.sourceAmount < 0) return null;
+  const sourceAmount = line.sourceAmount;
+  const fxRate = line.fxRate;
+  const amount = inRange(() => percentOf(sourceAmount, rate));
+  const booked = amount === null ? null : inRange(() => convertMinor(amount, fxRate, { from, to }));
+  return amount === null || booked === null ? null : { amount, booked: Math.abs(booked) };
 }
 
 /**
@@ -271,8 +310,11 @@ export function reverseChargeMisfits(
       );
       return fits ? [] : [index];
     }
-    // A purchase so small its VAT rounds to nothing has no pair to carry it.
-    if (!pair) return rates.some((rate) => percentOf(booked, rate) === 0) ? [] : [index];
+    // A purchase so small its VAT rounds to nothing has no pair to carry it. Kept in another currency, its VAT is reckoned
+    // as its pair would be made: on the foreign amount, at its rate.
+    const vatOf = (rate: string) =>
+      foreignReverseChargeVat(line, rate, baseCurrency)?.booked ?? percentOf(booked, rate);
+    if (!pair) return rates.some((rate) => vatOf(rate) === 0) ? [] : [index];
     const input = lines[pair.input] as ProposalLine;
     const due = lines[pair.due] as ProposalLine;
     const inSource = foreign && (namesForeign(input) || namesForeign(due));
@@ -307,6 +349,9 @@ export function reverseChargeMisfits(
  *
  * A purchase is a line on an expense account, or on an asset or the suspense account in a booking with a payable, or,
  * without a receivable or payable, money that goes out to it (a debit). A sale parked on suspense has its receivable.
+ *
+ * A purchase kept in another currency gets its pair in that currency, as drafting books it: the VAT on its foreign
+ * amount, at its rate, given the books' currency (`baseCurrency`). Then a rate changed later converts the pair with it.
  */
 export function withReverseChargeVat(
   lines: readonly ProposalLine[],
@@ -316,6 +361,7 @@ export function withReverseChargeVat(
     rate?: string | null;
     /** In a KOR/exempt period, book non-deductible VAT as cost + VAT due with no input VAT line. */
     noInputVat?: boolean;
+    baseCurrency?: string | null;
   },
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
@@ -365,7 +411,17 @@ export function withReverseChargeVat(
   // A credit note's line is a credit, and so its VAT goes the other way round. The VAT is on what the line books, as
   // `reverseChargeMisfits` checks it: a foreign line's named base may differ from its euros.
   const sign = signed > 0 ? 1 : -1;
-  const vat = percentOf(Math.abs(signed), rate);
+  const foreign = foreignReverseChargeVat(target, rate, options.baseCurrency);
+  const vat = foreign ? foreign.booked : percentOf(Math.abs(signed), rate);
+  // Kept in another currency, both lines carry the VAT's foreign amount at the purchase's rate, as drafting books them.
+  const inCurrency = foreign
+    ? {
+        sourceCurrency: target.sourceCurrency,
+        sourceAmount: foreign.amount,
+        fxRate: target.fxRate,
+        fxSource: target.fxSource,
+      }
+    : {};
   const shared = {
     description: target.description,
     vatCode: target.vatCode,
@@ -373,6 +429,7 @@ export function withReverseChargeVat(
     vatBase: base,
     counterpartyId: target.counterpartyId,
     documentId: target.documentId,
+    ...inCurrency,
   };
   const out = checked.map((l, i) => (i === index ? { ...l, vatRate: rate, vatBase: base } : l));
   if (vat === 0) return { ok: true, lines: out };
@@ -384,6 +441,7 @@ export function withReverseChargeVat(
         vatBase: null,
         counterpartyId: target.counterpartyId,
         documentId: target.documentId,
+        ...inCurrency,
       })
     : makeLine((input as Pick<ReverseChargeAccount, 'code'>).code, sign * vat, shared);
   out.splice(index + 1, 0, debitLine, makeLine(due.code, -sign * vat, shared));

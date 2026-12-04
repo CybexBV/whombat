@@ -98,13 +98,15 @@ export const financeReportRoutes: RouteDef[] = [
 
   financeRoute(F.referenceSetVat, async (ctx) => commitAs(ctx, financeSetReferenceVat, ctx.body)),
 
-  financeRoute(F.exportsCsv, async ({ access, services, query }) => {
+  financeRoute(F.exportsCsv, async ({ access, services, query, protocolMinor }) => {
     const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
     const { csv, fileName } = await financeCsv(
       services.db,
       admin,
       query,
       dayIn(services.clock(), access.burrow.timeZone),
+      undefined,
+      protocolMinor,
     );
     return new Raw(csv, 200, {
       'content-type': 'text/csv; charset=utf-8',

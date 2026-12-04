@@ -169,6 +169,14 @@ in
               storage; its group is the socket's (the runner and the server are members)
             '';
           };
+          whombat-house = mkOption {
+            type = types.int;
+            default = 974;
+            description = ''
+              uid/gid of the house service (Whombat House): owns /persist/house and /persist/house-backup; its
+              group is the server's way to the API socket. The egress table names the uid.
+            '';
+          };
           whombat-peek = mkOption {
             type = types.int;
             default = 973;

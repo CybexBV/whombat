@@ -596,6 +596,37 @@ describe('the owner’s own businesses on an invoice', () => {
     expect(guess.fields.buyer).toMatchObject({ name: 'J. Jansen', vatId: null });
   });
 
+  it('reads one of the owner’s addresses under a person’s name as the buyer’s address', () => {
+    const known = KNOWN.map((k, i) =>
+      i === 0
+        ? {
+            ...k,
+            addresses: [{ street: 'Thuisweg 7', postcode: '1000 AA', city: 'Amsterdam', country: 'NL' }],
+          }
+        : k,
+    );
+    const page = [
+      'KvK: 00099995',
+      'Btw: NL000099995B12',
+      'Acme Energie B.V.',
+      'Factuur',
+      'J. JANSEN',
+      'Thuisweg 7',
+      '1000 AA Amsterdam',
+      'NL',
+      'Factuurnummer: 1700000042',
+      'Totaal (incl. btw) EUR 34,47',
+    ].join('\n');
+    expect(guessPdfFields([page], [], known).fields.buyer.address).toEqual({
+      street: 'Thuisweg 7',
+      postcode: '1000 AA',
+      city: 'Amsterdam',
+      country: 'NL',
+    });
+    // An address that is none of the owner's stays unread, as before.
+    expect(guessPdfFields([page], [], KNOWN).fields.buyer.address).toBeNull();
+  });
+
   it('leaves the owner’s identifiers where they are on an invoice nobody else is named on', () => {
     const page = ['Factuur', 'Factuurnummer: 2026-0042', 'NL000099998B57', 'Totaal € 12,10'].join('\n');
     const guess = guessPdfFields([page], [], KNOWN);
@@ -633,13 +664,48 @@ describe('an invoice under reverse charge', () => {
     expect(evidence['vat.0.vatCode']?.text).toContain('verlegd');
   });
 
-  it('leaves the code to the owner for a foreign supplier', () => {
-    const { fields } = guessPdfFields(
+  it('leaves the code to the owner for a foreign supplier, with the words as evidence', () => {
+    const { fields, evidence } = guessPdfFields(
       invoice(
         ['Example Bau GmbH', 'BTW-nummer DE123456789'],
         'Zahlbar auf DE89 3704 0044 0532 0130 00 t.n.v. Example Bau GmbH',
       ),
     );
-    expect(fields.vat.every((g) => g.vatCode === null)).toBe(true);
+    expect(fields.vat.length).toBeGreaterThan(0);
+    expect(fields.vat.every((g) => g.vatCode === 'review')).toBe(true);
+    expect(evidence['vat.0.vatCode']?.text).toContain('verlegd');
+  });
+
+  it('leaves the code to the owner for a Dutch sale to a buyer abroad', () => {
+    const { fields } = guessPdfFields([
+      [
+        'Voorbeeld Advies B.V.',
+        'Btw-nummer NL000099998B57',
+        'Factuur aan:',
+        'Example Kunde GmbH',
+        'USt-IdNr. DE123456789',
+        'Factuurnummer: VK-7',
+        'Factuurdatum: 01-12-2026',
+      ].join('\n'),
+      [
+        'Subtotaal EUR 1.000,00',
+        'BTW verlegd EUR 0,00',
+        'Totaal te betalen EUR 1.000,00',
+        'Gelieve te betalen op NL13 TEST 0123 4567 89 t.n.v. Voorbeeld Advies B.V.',
+      ].join('\n'),
+    ]);
+    expect(fields.vat.some((g) => g.vatCode === 'nl_reverse_charge')).toBe(false);
+    expect(fields.vat.every((g) => g.vatCode === 'review')).toBe(true);
+  });
+
+  it('reads “verlegd naar” as reverse charge only beside “btw”', () => {
+    const { fields, evidence } = guessPdfFields(
+      invoice(
+        ['Voorbeeld Bouw B.V.', 'Bouwweg 3', 'Levering verlegd naar 5 december'],
+        'Gelieve te betalen op NL13 TEST 0123 4567 89 t.n.v. Voorbeeld Bouw B.V.',
+      ).map((page) => page.replace('Btw 21% verlegd EUR 0,00', 'Btw 0% EUR 0,00')),
+    );
+    expect(fields.vat.some((g) => g.vatCode === 'nl_reverse_charge' || g.vatCode === 'review')).toBe(false);
+    expect(evidence['vat.0.vatCode']).toBeUndefined();
   });
 });

@@ -36,6 +36,7 @@ implies no endorsement.
 | `deepin.svg` | deepin | Simple Icons `deepin` (<https://commons.wikimedia.org/wiki/File:Deepin_logo.svg>) | CC0-1.0 |
 | `devin.svg` | Devin | LobeHub Icons `devin` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `docker.svg` | Docker | Simple Icons `docker` (<https://www.docker.com/company/newsroom/media-resources>) | CC0-1.0 |
+| `doorbird.svg` | DoorBird | DoorBird's WebAdmin icon (`webadmin.doorbird.com/favicon.svg`): the two-tone origami bird emblem | DoorBird brand |
 | `dropbox.svg` | Dropbox | Simple Icons `dropbox` (<https://www.dropbox.com/branding>) | CC0-1.0 |
 | `elementary.svg` | elementary | Simple Icons `elementary` (<https://elementary.io/brand>) | CC0-1.0 |
 | `endeavouros.svg` | EndeavourOS | Simple Icons `endeavouros` (<https://github.com/endeavouros-team/endeavouros-theming/blob/135f642c980ed8d8fc212783eb478f96226f6c72/endeavouros-logo-text.svg>) | CC0-1.0 |
@@ -59,13 +60,16 @@ implies no endorsement.
 | `grafana.svg` | Grafana | Simple Icons `grafana` (<https://grafana.com>) | CC0-1.0 |
 | `hetzner.svg` | Hetzner | Simple Icons `hetzner` (<https://www.hetzner.com>) | CC0-1.0 |
 | `homeassistant.svg` | Home Assistant | Simple Icons `homeassistant` (<https://github.com/home-assistant/assets/blob/0f69676da79c3881e7dfca6d6c0a5739f88273d8/logo/home-assistant-logo.zip>) | CC0-1.0 |
+| `homewizard.svg` | HomeWizard | HomeWizard's lightning bolt mark on homewizard.com (`blackhwlogo.svg`), its gradient drawn as its blue `#00B9FF` | HomeWizard brand |
 | `hubspot.svg` | HubSpot | Simple Icons `hubspot` (<https://www.hubspot.com/style-guide>) | CC0-1.0 |
+| `hue.svg` | Philips Hue | Simple Icons `philipshue` (<https://www.philips-hue.com>) | CC0-1.0 |
 | `imap.svg` | Email | Lucide `mail` | ISC |
 | `immich.svg` | Immich | Simple Icons `immich` (<https://github.com/immich-app/immich/blob/25c9b779e4d19bc34551f8b137266a459e0d70e1/design/immich-logo.svg>) | CC0-1.0 |
 | `jellyfin.svg` | Jellyfin | Simple Icons `jellyfin` (<https://jellyfin.org/docs/general/contributing/branding.html>) | CC0-1.0 |
 | `kalilinux.svg` | Kali Linux | Simple Icons `kalilinux` (<https://www.kali.org/docs/policy/trademark/>) | CC0-1.0 |
 | `kdeneon.svg` | KDE neon | Simple Icons `kdeneon` (<https://community.kde.org/Neon>) | CC0-1.0 |
 | `kimi.svg` | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT (LobeHub) |
+| `knx.svg` | KNX | KNX Association's logo (<https://commons.wikimedia.org/wiki/File:KNX_logo.svg>), centred on a square box | KNX brand |
 | `kubuntu.svg` | Kubuntu | Simple Icons `kubuntu` (<https://kubuntu.org>) | CC0-1.0 |
 | `linux.svg` | Linux | Simple Icons `linux` (<https://www.linuxfoundation.org/the-linux-mark/>) | CC0-1.0 |
 | `linuxcontainers.svg` | Linux Containers | Simple Icons `linuxcontainers` (<https://github.com/lxc/linuxcontainers.org/blob/29d3299ddf8718099b6de1464570fbbadbaabecb/static/img/containers.svg>) | CC0-1.0 |
@@ -74,13 +78,16 @@ implies no endorsement.
 | `mac.svg` | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC |
 | `mail.svg` | Email | Lucide `mail` | ISC |
 | `manjaro.svg` | Manjaro | Simple Icons `manjaro` (<https://manjaro.org>) | CC0-1.0 |
+| `matter.svg` | Matter | Matter's three-spoke symbol from the Connectivity Standards Alliance logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>), in `currentColor` | CSA brand |
 | `meta.svg` | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT (LobeHub) |
 | `microsoft.svg` | Microsoft | Microsoft's logo (four squares) | Microsoft brand terms |
 | `mollie.svg` | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie brand |
 | `moneybird.svg` | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird brand |
+| `motionblinds.svg` | Motion Blinds | MotionBlinds' geometric M icon (`motionblinds.com/resources/general/dist/images/favicon/safari-pinned-tab.svg`), in `currentColor` | Coulisse brand |
 | `netbsd.svg` | NetBSD | Simple Icons `netbsd` (<https://www.netbsd.org>) | CC0-1.0 |
 | `nextcloud.svg` | Nextcloud | Simple Icons `nextcloud` (<https://nextcloud.com/press/>) | CC0-1.0 |
 | `nginx_proxy_manager.svg` | Nginx Proxy Manager | Simple Icons `nginxproxymanager` (<https://github.com/NginxProxyManager/nginx-proxy-manager/blob/2a06384a4aa597777931d38cef49cf89540392e6/docs/.vuepress/public/logo.svg>) | CC0-1.0 |
+| `nibe.svg` | Nibe | Nibe's red serif wordmark (<https://commons.wikimedia.org/wiki/File:Nibe_Industrier_logo.svg>), centred on a square box | NIBE brand |
 | `nixos.svg` | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC-BY-4.0 |
 | `nobaralinux.svg` | Nobara Linux | Simple Icons `nobaralinux` (<https://wiki.nobaraproject.org>) | CC0-1.0 |
 | `notion.svg` | Notion | Simple Icons `notion` (<https://www.notion.so>) | CC0-1.0 |
@@ -115,9 +122,11 @@ implies no endorsement.
 | `redhat.svg` | Red Hat | Simple Icons `redhat` (<https://www.redhat.com/en/about/brand/new-brand/details>) | CC0-1.0 |
 | `rockylinux.svg` | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC-BY-SA-4.0 |
 | `sabnzbd.svg` | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later (the SABnzbd team) |
+| `shelly.svg` | Shelly | Simple Icons `shelly` (<https://www.shelly.com>) | CC0-1.0 |
 | `slackware.svg` | Slackware | Simple Icons `slackware` (<https://en.wikipedia.org/wiki/Slackware>) | CC0-1.0 |
 | `solus.svg` | Solus | Simple Icons `solus` (<https://getsol.us/branding/>) | CC0-1.0 |
 | `sonarr.svg` | Sonarr | Sonarr's logo (<https://github.com/Sonarr/Sonarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Sonarr, and where the path data came from isn't recorded | unverified |
+| `sonos.svg` | Sonos | Simple Icons `sonos` (<https://www.sonos.com>) | CC0-1.0 |
 | `suse.svg` | SUSE | Simple Icons `suse` (<https://brand.suse.com>) | CC0-1.0 |
 | `synology.svg` | Synology | Simple Icons `synology` (<https://www.synology.com/en-global/company/branding>) | CC0-1.0 |
 | `t3code.svg` | T3 Code | the “T3” of T3 Code's `assets/prod/logo.svg` (<https://github.com/pingdotgg/t3code>), without its black tile | MIT (T3 Tools Inc.) |
@@ -140,4 +149,6 @@ implies no endorsement.
 | `voidlinux.svg` | Void Linux | Simple Icons `voidlinux` (<https://alpha.de.repo.voidlinux.org/logos/void-dark2.svg>) | CC0-1.0 |
 | `xai.svg` | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT (LobeHub) |
 | `xubuntu.svg` | Xubuntu | Simple Icons `xubuntu` (<https://commons.wikimedia.org/wiki/File:Xubuntu_Icon.svg>) | CC0-1.0 |
+| `zigbee.svg` | Zigbee | Simple Icons `zigbee` (<https://csa-iot.org/all-solutions/zigbee/>) | CC0-1.0 |
 | `zorin.svg` | Zorin | Simple Icons `zorin` (<https://zorin.com/press>) | CC0-1.0 |
+| `zwave.svg` | Z-Wave | Z-Wave Alliance's Z-disc and radio arcs mark (<https://commons.wikimedia.org/wiki/File:Z-Wave_logo.svg>), in `currentColor` | Z-Wave brand |

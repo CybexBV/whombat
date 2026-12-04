@@ -1,0 +1,1 @@
+ALTER TABLE "finance_administrations" ADD COLUMN "match_by_address" boolean DEFAULT false NOT NULL;

@@ -3,8 +3,8 @@
  * the originals in the archive stay byte for byte as they are (FIN-20). Only the copy streamed into the ZIP passes
  * through these read-only transforms, each without holding the file in memory:
  *
- * - JPEG: drops APP1 (EXIF, XMP), non-ICC APP2, APP3..APP13, APP15 and comments, keeping JFIF (APP0), the ICC profile,
- *   Adobe's APP14 and every image byte. A photo turned by its EXIF Orientation keeps it, in a new APP1 that holds only
+ * - JPEG: drops APP1 (EXIF, XMP), every APP0 but the JFIF header (a JFXX thumbnail can be a JPEG with its own EXIF),
+ *   non-ICC APP2, APP3..APP13, APP15 and comments, keeping JFIF, the ICC profile, Adobe's APP14 and every image byte. A photo turned by its EXIF Orientation keeps it, in a new APP1 that holds only
  *   that tag, so it still shows upright.
  * - PNG: keeps the chunks that make up the image and its colours, and drops every other ancillary chunk (`eXIf`, text,
  *   time, private chunks); an `eXIf` Orientation is kept the same way.
@@ -59,6 +59,7 @@ const PNG_KEEP = new Set([
 /** WebP's image, alpha, animation and colour profile chunks. */
 const WEBP_KEEP = new Set(['VP8 ', 'VP8L', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
 const ICC_PROFILE_PREFIX = Buffer.from('ICC_PROFILE\0', 'ascii');
+const JFIF_PREFIX = Buffer.from('JFIF\0', 'ascii');
 /** An EXIF block larger than this is dropped without looking for its Orientation. */
 const EXIF_READ_MAX = 1024 * 1024;
 /** How much of a file is read to tell what it is. */
@@ -280,10 +281,13 @@ export async function* stripJpegMetadata(
         continue;
       }
 
+      // APP0: only the JFIF header stays. A JFXX extension holds a thumbnail, which can be a whole JPEG with its own
+      // EXIF and GPS; it and any other APP0 (a camera's own block) go.
       // APP2: only an ICC colour profile stays; FlashPix, MPF and others go.
-      if (marker === 0xe2) {
-        const head = await reader.readUpTo(Math.min(ICC_PROFILE_PREFIX.length, payloadLen));
-        if (!(head.length === ICC_PROFILE_PREFIX.length && head.equals(ICC_PROFILE_PREFIX))) {
+      if (marker === 0xe0 || marker === 0xe2) {
+        const prefix = marker === 0xe0 ? JFIF_PREFIX : ICC_PROFILE_PREFIX;
+        const head = await reader.readUpTo(Math.min(prefix.length, payloadLen));
+        if (!(head.length === prefix.length && head.equals(prefix))) {
           await reader.skipBytes(payloadLen - head.length);
           result.stripped = true;
           continue;

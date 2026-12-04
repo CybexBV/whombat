@@ -11,6 +11,10 @@
  * Nothing is lost or stored twice when the box stops half-way: a message's documents and its record are one commit,
  * and the place in the folder moves only after every message before it has its record (stored, a retry queued, gone,
  * or without documents). After a stop the same messages come again and their records say they are done.
+ *
+ * When Gmail asks to slow down or has a passing fault, the intake waits and asks again, as the test run does
+ * (`busy.ts`). A mailbox that keeps asking to slow down ends the run where it is, with the message it was reading still
+ * to do: the next run goes on from there, and the source shows a problem only when that goes on for half an hour.
  */
 import { type ConnectorProvider, mailFromAddress } from '@whombat/core';
 import { and, asc, count, eq, gte, inArray, lte } from 'drizzle-orm';
@@ -42,6 +46,7 @@ import { knownBusinesses, type ReadDeps, readDocumentBytes } from '../documents/
 import type { KnownBusiness } from '../formats/pdf-fields';
 import { loggedError } from '../log';
 import { routingAdministrations } from '../routing/facts';
+import { BUSY_WAITS_MS, isRateLimited, patiently, sleepFor } from './busy';
 import {
   type IntakeCursor,
   isDocumentAttachment,
@@ -64,6 +69,13 @@ const RETRIES_PER_RUN = 20;
 const READ_FAILED_AFTER = 3;
 /** A feed that only moved (no message for Finance) is written at most this often. */
 const QUIET_WRITE_MS = 60 * 60_000;
+/**
+ * The most one run of a source waits in all while the mailbox says it is busy: one round of the waits, so a run stays
+ * well within its five minutes.
+ */
+const RUN_WAIT_MAX_MS = 3 * 60_000;
+/** How long a mailbox may keep saying it is busy before its source shows it couldn't be reached. */
+const BUSY_PROBLEM_AFTER_MS = 30 * 60_000;
 /** The largest attachment Finance takes from mail: what the mail connections hand over. */
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;
 
@@ -71,6 +83,9 @@ export interface FinanceMailIntakeOptions {
   pollIntervalMs?: number;
   /** How a document is read before it is kept (tests give their own PDF reader). */
   read?: ReadDeps;
+  /** The waits while the mailbox says it is busy, and how to wait (tests give short ones). */
+  busyWaitsMs?: readonly number[];
+  sleep?: (ms: number) => Promise<void>;
 }
 
 /** What one run of one source knows. */
@@ -79,7 +94,11 @@ interface Run {
   burrowId: string;
   actorId: string;
   provider: ConnectorProvider;
+  /** The mail connection's account, to buy a new sign-in with when Google refuses this run's. */
+  accountId: string;
   token: string;
+  /** Whether this run bought a new sign-in already. */
+  signedInAgain?: boolean;
   reader: FolderMailReader;
   workspace: GoogleWorkspace;
   /** The source's `updatedAt` as this run last saw or wrote it (the owner changing it stops the run). */
@@ -91,6 +110,8 @@ interface Run {
   anyPrivate?: boolean;
   /** The owner's businesses as the PDF reader knows them, once this run read a document. */
   known?: KnownBusiness[];
+  /** How long this run waited for a busy mailbox so far. */
+  waitedMs: number;
 }
 
 /** A staged document with the attachment it came from. */
@@ -132,6 +153,10 @@ export class FinanceMailIntake {
   private started = false;
   private readonly inFlight = new Set<string>();
   private readonly again = new Set<string>();
+  /** Since when each source's mailbox has kept saying it is busy (forgotten at its next good run). */
+  private readonly busySince = new Map<string, number>();
+  private readonly busyWaits: readonly number[];
+  private readonly sleep: (ms: number) => Promise<void>;
 
   constructor(
     private readonly services: Services,
@@ -139,6 +164,8 @@ export class FinanceMailIntake {
   ) {
     this.pollIntervalMs = options.pollIntervalMs ?? DEFAULT_POLL_MS;
     this.readDeps = options.read ?? {};
+    this.busyWaits = options.busyWaitsMs ?? BUSY_WAITS_MS;
+    this.sleep = options.sleep ?? sleepFor;
   }
 
   /** Reads every source on a timer from now on, and once now. */
@@ -232,11 +259,13 @@ export class FinanceMailIntake {
     const run: Run = {
       ...base,
       provider: conn.provider,
+      accountId: conn.accountId,
       token,
       reader,
       workspace: providerWorkspace(services, conn.provider),
       lastSuccessAt: row.lastSuccessAt?.getTime() ?? null,
       problem: Number(stuck?.n ?? 0) > 0 ? 'read_failed' : null,
+      waitedMs: 0,
     };
     let handled = 0;
     try {
@@ -249,7 +278,7 @@ export class FinanceMailIntake {
       if (!cursor.feed) {
         // The feed starts before the first look through the folder, so mail arriving during that look is seen.
         cursor = {
-          feed: await reader.folderFeedStart(token, row.folderId),
+          feed: await this.ask(run, () => reader.folderFeedStart(run.token, row.folderId)),
           scan: startScan(cursor.scan, fromMs),
         };
         await this.save(run, cursor);
@@ -260,18 +289,22 @@ export class FinanceMailIntake {
         if (!feed) break;
         if (cursor.scan) {
           const scan = cursor.scan;
-          const page = await reader.folderPage(token, row.folderId, {
-            since: new Date(scan.sinceMs),
-            pageToken: scan.pageToken,
-            limit: SCAN_PAGE,
-          });
+          const page = await this.ask(run, () =>
+            reader.folderPage(run.token, row.folderId, {
+              since: new Date(scan.sinceMs),
+              pageToken: scan.pageToken,
+              limit: SCAN_PAGE,
+            }),
+          );
           const taken = await this.takeAll(run, page.headers, scan.sinceMs);
           handled += taken;
           cursor = { ...cursor, scan: nextScan(scan, page.nextPageToken, taken, oldestOf(page.headers)) };
           await this.save(run, cursor);
           continue;
         }
-        const changes = await reader.folderChanges(token, row.folderId, feed, { since: new Date(fromMs) });
+        const changes = await this.ask(run, () =>
+          reader.folderChanges(run.token, row.folderId, feed, { since: new Date(fromMs) }),
+        );
         if (changes.reset) {
           // The provider forgot where the feed was: look through the folder again from the start day. Messages
           // already done are skipped by their records, so nothing is stored twice.
@@ -293,14 +326,19 @@ export class FinanceMailIntake {
           (moved && quietDue)
         )
           await this.save(run, cursor);
-        if (!changes.more) return handled;
+        if (!changes.more) {
+          this.busySince.delete(row.id);
+          return handled;
+        }
       }
       // More waits in this folder: go on soon, after the other sources had their turn.
+      this.busySince.delete(row.id);
       this.again.add(row.id);
       return handled;
     } catch (err) {
       if (err instanceof StopRun) return handled;
       if (isFinanceOff(err)) return handled;
+      if (isRateLimited(err) && this.stillCalm(row.id, err)) return handled;
       const problem: MailSourceProblem =
         err instanceof MailFolderGoneError
           ? 'folder_gone'
@@ -310,6 +348,52 @@ export class FinanceMailIntake {
       await this.fail(run, problem, err);
       return handled;
     }
+  }
+
+  /**
+   * A call to the mailbox that waits while it says it is busy, at most `RUN_WAIT_MAX_MS` in all this run. The last busy
+   * answer is thrown. The call reads `run.token` when it runs: a run that waited or read a long while can outlive the
+   * sign-in it started with (Google's last an hour), so when Google refuses it the run buys a new one, once, and asks
+   * again.
+   */
+  private async ask<T>(run: Run, call: () => Promise<T>): Promise<T> {
+    const patient = () =>
+      patiently(
+        call,
+        this.busyWaits,
+        (ms) => {
+          run.waitedMs += ms;
+          return this.sleep(ms);
+        },
+        (ms) => run.waitedMs + ms <= RUN_WAIT_MAX_MS,
+        () => this.services.clock().getTime(),
+      );
+    try {
+      return await patient();
+    } catch (err) {
+      if (!(err instanceof GoogleApiError && err.status === 401) || run.signedInAgain) throw err;
+      run.signedInAgain = true;
+      run.token = await this.services.google.tokens.accessFor(run.accountId, run.provider, {
+        forceRefresh: true,
+      });
+      return patient();
+    }
+  }
+
+  /**
+   * Whether a source whose mailbox still says it is busy after the waits shows nothing yet: the next run goes on from
+   * where this one stopped. Only a mailbox busy for half an hour makes the source show it couldn't be reached.
+   */
+  private stillCalm(sourceId: string, err: unknown): boolean {
+    const now = this.services.clock().getTime();
+    const since = this.busySince.get(sourceId) ?? now;
+    this.busySince.set(sourceId, since);
+    if (now - since >= BUSY_PROBLEM_AFTER_MS) return false;
+    this.services.log.info(
+      { mailSourceId: sourceId, err: loggedError(err) },
+      'finance mail: the mailbox asked to slow down; reading goes on in the next run',
+    );
+    return true;
   }
 
   /** Records what went wrong with a source (once: an unchanged problem writes nothing). */
@@ -344,6 +428,8 @@ export class FinanceMailIntake {
       { burrowId: run.burrowId, actorId: run.actorId },
     );
     if (res.status !== 'ok' || res.result.status !== 'ok' || !res.result.updatedAt) throw new StopRun();
+    // The mailbox answered: reading moved on, so a busy spell starts counting again.
+    this.busySince.delete(run.row.id);
     run.basedOn = res.result.updatedAt;
     run.lastSuccessAt = Date.parse(res.result.updatedAt);
     run.row = { ...run.row, error: run.problem ? { code: run.problem } : null };
@@ -391,7 +477,9 @@ export class FinanceMailIntake {
       .orderBy(asc(financeMailItems.nextAttemptAt))
       .limit(RETRIES_PER_RUN);
     for (const item of due) {
-      const header = await run.reader.folderMessage(run.token, run.row.folderId, item.messageId);
+      const header = await this.ask(run, () =>
+        run.reader.folderMessage(run.token, run.row.folderId, item.messageId),
+      );
       if (!header)
         await this.record(run, { messageId: item.messageId, rfcMessageId: null }, 'gone', item.attempts);
       else await this.take(run, header, item.attempts);
@@ -417,6 +505,9 @@ export class FinanceMailIntake {
       outcome = await this.stage(run, header, staged, id.sender);
     } catch (err) {
       await this.discard(staged);
+      // The mailbox kept asking to slow down: the run ends here and the next one reads this message, rather than
+      // marking it and every message after it as failed. A fault that outlasted the waits is this message's own.
+      if (isRateLimited(err)) throw err;
       this.services.log.warn(
         { mailSourceId: run.row.id, attempts: attempts + 1, err: loggedError(err) },
         'finance mail: a message could not be read; it is tried again later',
@@ -441,7 +532,9 @@ export class FinanceMailIntake {
   ): Promise<'stored' | 'gone' | 'no_documents' | 'skipped'> {
     let attachments = header.attachments;
     if (attachments === null) {
-      const full = await run.reader.folderMessage(run.token, run.row.folderId, header.id);
+      const full = await this.ask(run, () =>
+        run.reader.folderMessage(run.token, run.row.folderId, header.id),
+      );
       if (!full) return 'gone';
       attachments = full.attachments ?? [];
     }
@@ -471,12 +564,15 @@ export class FinanceMailIntake {
       }
       let bytes: Buffer;
       try {
-        const file = await run.workspace.mailAttachment(run.token, { messageId: header.id, attachmentId });
+        const file = await this.ask(run, () =>
+          run.workspace.mailAttachment(run.token, { messageId: header.id, attachmentId }),
+        );
         bytes = Buffer.from(file.contentBase64, 'base64');
       } catch (err) {
         if (isGone(err)) {
           // The message went, or only this attachment did: ask the folder which.
-          if (!(await run.reader.folderMessage(run.token, run.row.folderId, header.id))) return 'gone';
+          if (!(await this.ask(run, () => run.reader.folderMessage(run.token, run.row.folderId, header.id))))
+            return 'gone';
           refused++;
           continue;
         }

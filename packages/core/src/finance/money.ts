@@ -7,7 +7,9 @@
 
 /**
  * The number of decimals of each currency's minor unit (ISO 4217). A currency missing here is taken to have two, as
- * most do; `isKnownCurrency` tells the two apart for a check that wants a real code.
+ * most do; `isKnownCurrency` tells the two apart for a check that wants a real code. Every currency the ECB quotes a
+ * reference rate for is here (IDR, MYR and PHP: two decimals in ISO 4217 list one of 17 September 2026, read 3 December
+ * 2026 at six-group.com).
  */
 export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
   EUR: 2,
@@ -37,6 +39,9 @@ export const CURRENCY_EXPONENTS: Readonly<Record<string, number>> = {
   AED: 2,
   SAR: 2,
   THB: 2,
+  IDR: 2,
+  MYR: 2,
+  PHP: 2,
   JPY: 0,
   KRW: 0,
   ISK: 0,
@@ -269,7 +274,8 @@ export function roundDiv(numerator: bigint, denominator: bigint): bigint {
   return negative ? -rounded : rounded;
 }
 
-function toSafeNumber(value: bigint): number {
+/** A whole number of minor units as a JavaScript number, refusing (with `MoneyRangeError`) one past the safe range. */
+export function toSafeNumber(value: bigint): number {
   if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
     throw new MoneyRangeError();
   }
@@ -277,7 +283,7 @@ function toSafeNumber(value: bigint): number {
 }
 
 /** A decimal string as an integer and its scale (`'1.0825'` → 10825n, 4), or null when it isn't one. */
-function decimalParts(text: string): { units: bigint; scale: number } | null {
+export function decimalParts(text: string): { units: bigint; scale: number } | null {
   const m = /^(\d+)(?:\.(\d+))?$/.exec(text.trim());
   if (!m) return null;
   const [, whole = '0', fraction = ''] = m;

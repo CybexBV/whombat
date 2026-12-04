@@ -2,18 +2,21 @@
  * The Automations list's rows (docs/decisions/automations-final.md): each row is one target opening the automation's page
  * — the real mark of what starts it and the whole name, then one line joined with “ · ”: On, Off or Not on yet, its last
  * run in words and when, its next run and a plan that waits for the person, wrapping only when it must; one chevron
- * stays at the end. Off and not on yet read as clearly as on. One TalkBack or VoiceOver stop that says it all in words.
+ * stays at the end. Off and not on yet read as clearly as on. A house automation adds where it runs after On (“In the
+ * house”, “In Whombat”) and what is under way (“Moving to the house…”). One TalkBack or VoiceOver stop that says it all
+ * in words.
  * The agent's own schedules are rows under Only tells you, with their own buttons (`OnlyTellsYouRowView`; Whombat
  * automation-chat.md).
  */
 
-import type { AutomationListRow, AutomationStateTone } from '@whombat/client';
+import type { AutomationStateTone } from '@whombat/client';
 import { useGitHubAvatar } from '@whombat/client/react';
 import type { AutomationSource } from '@whombat/core';
 import { scheduleStatusLabels } from '@whombat/core';
 import { useState } from 'react';
 import { Image, Platform, View } from 'react-native';
 import {
+  type AutomationListRowWithHouse,
   type AutomationTileView,
   automationListText,
   type OnlyTellsYouRow,
@@ -30,6 +33,7 @@ import {
   Activity,
   ChevronRight,
   Clock,
+  House,
   Inbox,
   LinkIcon,
   type LucideIcon,
@@ -53,6 +57,7 @@ const ICONS: Record<Exclude<AutomationSource, 'github'>, LucideIcon> = {
   mail: Mail,
   thing: Activity,
   findmy: MapPin,
+  house: House,
   schedule: Clock,
   message: MessageSquare,
   reaction: Smile,
@@ -113,6 +118,14 @@ export function RunBars({ bars }: { bars: readonly { key: string; tone: RunBarTo
 /** The smallest target here: 44pt on iOS, 48dp on Android. */
 export const ROW_TARGET = Platform.OS === 'android' ? 48 : 44;
 
+const stop = (text: string) => (/[.!?…]$/.test(text) ? text : `${text}.`);
+
+/** The row's line: On or Off first, then where a house automation runs, then the rest. */
+function rowParts(row: AutomationListRowWithHouse): { key: string; text: string }[] {
+  const house = (row.house ?? []).map((text, i) => ({ key: `house-${i}`, text }));
+  return row.line.flatMap((part) => (part.key === 'state' ? [part, ...house] : [part]));
+}
+
 /** One automation on the list; marked while its page shows beside the list. */
 export function AutomationListRowView({
   row,
@@ -120,7 +133,7 @@ export function AutomationListRowView({
   last,
   onPress,
 }: {
-  row: AutomationListRow;
+  row: AutomationListRowWithHouse;
   selected: boolean;
   /** The card's last row: no line under it. */
   last: boolean;
@@ -132,7 +145,11 @@ export function AutomationListRowView({
       onPress={onPress}
       feedback="wash"
       accessibilityRole="button"
-      accessibilityLabel={row.accessibilityLabel}
+      accessibilityLabel={
+        row.house?.length
+          ? `${row.accessibilityLabel} ${row.house.map(stop).join(' ')}`
+          : row.accessibilityLabel
+      }
       accessibilityState={{ selected }}
       style={{
         minHeight: ROW_TARGET,
@@ -153,7 +170,7 @@ export function AutomationListRowView({
           </Text>
         </View>
         <Text size={13} lh={1.45} color={theme.colors.ink2}>
-          {row.line.map((part, i) => (
+          {rowParts(row).map((part, i) => (
             <Text
               key={part.key}
               size={13}

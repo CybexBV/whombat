@@ -97,8 +97,8 @@ const PASSWORD = 'correct horse battery';
 const SECRET = 'zebra-ledger';
 /** The words of a Finance answer in Mara's Chat (`messages.finance`). */
 const BOOKS = 'Acme Supplies B.V. is owed 4.321,00 for the heat pump.';
-// Servers need the hosts service (stream V's tests, BF-13).
-const ALL = BACKUP_CATEGORY_IDS.filter((id) => id !== 'servers') as BackupCategoryId[];
+// Servers need the hosts service and house needs a house set up.
+const ALL = BACKUP_CATEGORY_IDS.filter((id) => id !== 'servers' && id !== 'house') as BackupCategoryId[];
 let maraCookie = '';
 let target = { burrowId: '', principalId: '', slug: '' };
 let fileBytes: Buffer = Buffer.alloc(0);

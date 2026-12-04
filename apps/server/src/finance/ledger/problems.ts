@@ -18,6 +18,7 @@ import type {
   VatFiling,
 } from '@whombat/core';
 import {
+  creditNoteTakesNoInputVat,
   dutchVatMisfits,
   fxMisfits,
   isNoVatScheme,
@@ -250,7 +251,7 @@ export async function problemFacts(
     vatSchemeOn(schemes, entryDate, (administration.vatFiling as VatFiling | null) ?? null),
   );
   if (!noInputVat && dossierRow[0]?.kind === 'purchase_credit_note') {
-    noInputVat = (await creditedInvoiceBooking(tx, dossierRow[0])) === 'reverse_charge_no_input';
+    noInputVat = creditNoteTakesNoInputVat(await creditedInvoiceBooking(tx, dossierRow[0]));
   }
   return {
     entryDate,

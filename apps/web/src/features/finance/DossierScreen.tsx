@@ -96,11 +96,13 @@ export function DossierScreen({
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
   const approve = useApproveProposal(burrow);
+  // The owner's choice that settles a draft held for VAT put in the cost on a KOR or exempt day.
+  const keepVat = useFinanceChange(burrow, f.proposalsUpdate);
   const protocol = useSessionProtocol();
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
   const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
-  const error = act.error ?? route.error ?? approve.error;
+  const error = act.error ?? route.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
@@ -280,6 +282,25 @@ export function DossierScreen({
                   </Link>
                 </>
               ) : null}
+              {proposal && lookReasons.some((r) => r.code === 'vat_gross_in_returns') ? (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className={fin.linkish}
+                    data-keep-vat=""
+                    disabled={keepVat.isPending}
+                    onClick={() =>
+                      keepVat.mutate({
+                        params: { proposalId: proposal.id },
+                        body: { expectedVersion: proposal.version, keepVat: true },
+                      })
+                    }
+                  >
+                    {t('fin.look.keepVatInCost')}
+                  </button>
+                </>
+              ) : null}
             </span>
           </Notice>
         ) : null}
@@ -312,10 +333,15 @@ export function DossierScreen({
               payment={query.data?.payment ?? null}
               admin={admin}
               currency={admin?.baseCurrency}
+              ecbRate={query.data?.ecbRate ?? null}
+              invoiceRate={query.data?.invoiceRate ?? null}
+              rateRefused={query.data?.rateRefused ?? null}
               startMonth={admin?.fiscalYearStartMonth}
               assistant={words.name}
               pending={act.isPending}
-              onLooksRight={() => doAct({ action: 'ready', expectedVersion: dossier.version })}
+              onLooksRight={(fxRate) =>
+                doAct({ action: 'ready', expectedVersion: dossier.version, ...(fxRate ? { fxRate } : {}) })
+              }
             />
           )}
           {arrivalOn &&

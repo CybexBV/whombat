@@ -10,7 +10,7 @@
  *   otherwise split VAT and flagged in `look` with `vat_credit_note_scheme` for `booked_with_vat` or `unknown_invoice`).
  * - Reverse-charged purchases in `kor`/`exempt` booking cost + non-deductible VAT cost (`none`) + VAT due without input
  *   VAT, accepted by `reverseChargeMisfits` & approval, reported on VAT return (5a/5g with 5b = 0), `incidental_vat_return`
- *   readyNote on services/domestic RC and `vat_eu_goods_threshold` look reason on EU goods (plus minor < 43 downgrade).
+ *   readyNote on services/domestic RC and `vat_eu_goods_threshold` look reason on EU goods (plus minor < 61 downgrade).
  * - Sales with VAT flagged in `kor`/`exempt` (`vat_sale_in_no_returns`), Overview replacing due date with period scheme,
  *   Reports → VAT (`vatScheme`), VAT CSV, assistant `finance_report`, `accountantReport`, and C1 VAT bank answers reading
  *   the dated scheme across periods.
@@ -54,7 +54,7 @@ const {
 beforeAll(() => kit.init());
 
 describe('1. Dated VAT scheme CRUD, validation, protocol gating, start-date rule and reconciliation', () => {
-  it('stores dated periods, syncs vatFiling, gates below minor 43, rejects overlaps, and exposes in assistant settings', async () => {
+  it('stores dated periods, syncs vatFiling, gates below minor 61, rejects overlaps, and exposes in assistant settings', async () => {
     const schemes: VatSchemePeriod[] = [
       { startsOn: '2026-01-01', endsOn: '2026-03-31', scheme: 'standard' },
       { startsOn: '2026-04-01', endsOn: null, scheme: 'kor' },
@@ -621,7 +621,7 @@ describe('4. Reverse-charged purchases in KOR/exempt periods (services, domestic
     const gotService = await apiCall('finance.proposalsGet', { params: { proposalId: pService.id } });
     expect(gotService.proposal.problems).toEqual([]);
 
-    // EU service lands `ready` with `incidental_vat_return` readyNote at minor 43 (omitted at minor 42).
+    // EU service lands `ready` with `incidental_vat_return` readyNote at minor 61 (omitted at minor 60).
     const todo = await apiCall('finance.todo', { query: { administrationId: adminId, limit: 20 } });
     const itemSvc = todo.items.find((i: { proposal?: { id: string } }) => i.proposal?.id === pService.id);
     expect(itemSvc?.group).toBe('ready');
@@ -802,7 +802,7 @@ describe('5. Sales with VAT flagged, Overview, Reports, CSV, Accountant report a
     expect(itemVat?.proposal?.lookReasons).toEqual([{ code: 'vat_sale_in_no_returns', vatScheme: 'kor' }]);
     expect(itemNoVat?.proposal?.lookReasons ?? []).toEqual([]);
 
-    // Below minor 43, `vat_sale_in_no_returns` maps cleanly to `vat_no_returns`.
+    // Below minor 61, `vat_sale_in_no_returns` maps cleanly to `vat_no_returns`.
     const todoOlder = await apiCall(
       'finance.todo',
       { query: { administrationId: adminId, limit: 20 } },
@@ -813,18 +813,18 @@ describe('5. Sales with VAT flagged, Overview, Reports, CSV, Accountant report a
     );
     expect(itemVatOlder?.proposal?.lookReasons).toEqual([{ code: 'vat_no_returns', vatFiling: 'kor' }]);
 
-    // Overview at minor 43 replaces due date with `scheme: 'kor'`; below minor 43 returns `vat: null`.
-    const ov43 = await apiCall('finance.overview', { query: { administrationId: adminId } });
-    const fig43 = ov43.businesses[0];
-    expect(fig43.vat).toMatchObject({ period: currentQuarter, scheme: 'kor' });
-    expect(fig43.vat.due).toBeUndefined();
+    // Overview at minor 61 replaces due date with `scheme: 'kor'`; below minor 61 returns `vat: null`.
+    const ov54 = await apiCall('finance.overview', { query: { administrationId: adminId } });
+    const fig54 = ov54.businesses[0];
+    expect(fig54.vat).toMatchObject({ period: currentQuarter, scheme: 'kor' });
+    expect(fig54.vat.due).toBeUndefined();
 
-    const ov42 = await apiCall(
+    const ov53 = await apiCall(
       'finance.overview',
       { query: { administrationId: adminId } },
       FINANCE_VAT_SCHEME_MINOR - 1,
     );
-    expect(ov42.businesses[0].vat).toBeNull();
+    expect(ov53.businesses[0].vat).toBeNull();
 
     // Reports → VAT & VAT CSV & Accountant report read the dated scheme per period!
     const repQ1 = await apiCall('finance.reportsVat', {

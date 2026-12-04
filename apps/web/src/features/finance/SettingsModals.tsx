@@ -30,8 +30,14 @@ import {
   mailFolderKind,
   normalizeIban,
   rolesFor,
+  templateForForm,
 } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, FINANCE_MAIL_TRIAL_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_EENMANSZAAK_MINOR,
+  FINANCE_FORMS_MINOR,
+  FINANCE_MAIL_TRIAL_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { type FinanceFormat, useFinanceFormat } from './format';
@@ -100,6 +106,7 @@ function bankVat(error: unknown): boolean {
 }
 
 const RELEASE_B_ROLES: ReadonlySet<AccountRole> = new Set(['transit', 'vat_settlement', 'vpb_payable']);
+const PRIVATE_ROLES: ReadonlySet<AccountRole> = new Set(['private_withdrawals', 'private_deposits']);
 
 /** The words of a refusal about the bank: why an account can't stop being the bank or become it. */
 function BankRefusal({ error }: { error: unknown }) {
@@ -128,7 +135,10 @@ export function AccountsModal({
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  const formsOn = protocolAtLeast(useSessionProtocol(), FINANCE_FORMS_MINOR);
+  const protocol = useSessionProtocol();
+  const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
+  const applyTemplateId = eenmanszaakOn ? templateForForm(admin.formKind ?? null) : 'nl_small_business';
   const list = useFinanceChart(burrow, admin.id);
   const upsert = useFinanceChange(burrow, f.accountsUpsert);
   const template = useFinanceChange(burrow, f.accountsApplyTemplate);
@@ -162,8 +172,8 @@ export function AccountsModal({
     });
   };
   const baseRoles: readonly AccountRole[] = formsOn
-    ? rolesFor(admin.formKind ?? null)
-    : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r));
+    ? rolesFor(admin.formKind ?? null).filter((r) => eenmanszaakOn || !PRIVATE_ROLES.has(r))
+    : Roles.options.filter((r) => !RELEASE_B_ROLES.has(r) && !PRIVATE_ROLES.has(r));
   // Keep an account's stored role choosable even when the form's list omits it (e.g. pre-B 0700 on an eenmanszaak).
   const roleChoices: readonly AccountRole[] =
     draft.role !== '' && !baseRoles.includes(draft.role) ? [...baseRoles, draft.role] : baseRoles;
@@ -330,11 +340,11 @@ export function AccountsModal({
                 version &&
                 template.mutate({
                   params: { administrationId: admin.id },
-                  body: { expectedVersion: version, template: 'nl_small_business' },
+                  body: { expectedVersion: version, template: applyTemplateId },
                 })
               }
             >
-              {t('fin.acc.applyTemplate', { template: t('fin.set.template.nl_small_business') })}
+              {t('fin.acc.applyTemplate', { template: t(`fin.set.template.${applyTemplateId}`) })}
             </button>
             <button type="button" className={fin.btn} onClick={startOver}>
               {t('fin.acc.add')}

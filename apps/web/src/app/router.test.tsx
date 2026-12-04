@@ -191,6 +191,11 @@ describe('burrow-less URLs (AP-360…AP-363)', () => {
     const old = renderApp('/inbox/canvases', other);
     await waitFor(() => expect(old.location()).toBe('/canvases'));
     expect(other.burrowMemory.get()).toBe('inbox');
+
+    // `/house` is a burrow route, never a Whombat slug called "house": it opens House, not Not found.
+    const houseApp = renderApp('/house?room=hrm_kitchen', fixtureServices());
+    await waitFor(() => expect(houseApp.location()).toBe('/house?room=hrm_kitchen'));
+    expect(screen.queryByRole('heading', { name: 'Nothing lives here' })).toBeNull();
   });
 
   it.each([

@@ -209,8 +209,7 @@ func AppRestore(ctx context.Context, c *state.Config, o AppOptions) (err error) 
 	if err := o.Admin.Writable(ctx, o.DB); err != nil {
 		return failed(fmt.Errorf("make the database writable: %w", err))
 	}
-	j.App.Stage = StageRestored
-	if err := j.save(); err != nil {
+	if err := j.setStage(StageRestored); err != nil {
 		return failed(err)
 	}
 	stage("start")
@@ -412,8 +411,7 @@ func End(ctx context.Context, c *state.Config, admin *pgtool.Admin, checkpoint, 
 		return errors.New("no restore from the app to end")
 	}
 	if failed == "" {
-		j.App.Stage = StageDone
-		return j.save()
+		return j.setStage(StageDone)
 	}
 	var why *Refusal
 	switch failed {

@@ -9,11 +9,10 @@ import { financeAdminChanges, financeAdministrations } from '../../db/schema/ind
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { addressFinderFor } from '../address';
+import { financeClosePeriod, financeReopenPeriod } from '../commands/periods';
 import {
   financeApplyTemplate,
-  financeClosePeriod,
   financeCreateAdministration,
-  financeReopenPeriod,
   financeSetEnabled,
   financeUpdateAdministration,
   financeUpsertAccounts,
@@ -158,6 +157,7 @@ export const financeSettingsRoutes: RouteDef[] = [
     const out = await commitAs(ctx, financeApplyTemplate, {
       administrationId: ctx.params.administrationId,
       ...ctx.body,
+      ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
     });
     return {
       administrationVersion: out.administration.version,

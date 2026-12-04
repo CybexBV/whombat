@@ -363,8 +363,11 @@ function countryOf(p: InvoiceParty): string | null {
 
 /**
  * The VAT code a UBL tax category stands for, as far as the parties' countries make it clear; null otherwise, so the
- * booking falls back on the counterparty's default or leaves it for review. Categories (UNCL 5305): S standard,
- * Z zero, E exempt, AE reverse charge, K intra-EU supply of goods, G export outside the EU, O outside the scope.
+ * booking falls back on the counterparty's default or leaves it for review. Reverse charge (AE) that the countries
+ * don't place stays `review`, as the PDF reader keeps reverse-charge words: the buyer owes VAT on it, so a VAT-free
+ * code the counterparty taught never books it, and only a reverse-charge code it taught does. Categories (UNCL 5305):
+ * S standard, Z zero, E exempt, AE reverse charge, K intra-EU supply of goods, G export outside the EU, O outside the
+ * scope.
  */
 export function vatCodeFor(
   category: string | null,
@@ -386,8 +389,8 @@ export function vatCodeFor(
       return supplierNl ? 'nl_exempt' : null;
     case 'AE':
       if (supplierNl && countries.buyer === 'NL') return 'nl_reverse_charge';
-      if (!ours) return null;
-      return otherInEu ? 'eu_services' : otherOutsideEu ? 'non_eu_services' : null;
+      if (!ours) return 'review';
+      return otherInEu ? 'eu_services' : otherOutsideEu ? 'non_eu_services' : 'review';
     case 'K':
       return ours && otherInEu ? 'eu_goods' : null;
     case 'G':

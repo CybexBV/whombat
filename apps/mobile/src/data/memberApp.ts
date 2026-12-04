@@ -21,7 +21,7 @@ import {
   type Principal,
   topics,
 } from '@whombat/core';
-import { TABS, type Tab } from './shell';
+import { BASE_TABS, TABS, type Tab } from './shell';
 
 /** The viewer's role on the Whombat a membership names (the first one when none is named): the owner's by default. */
 export function roleOfMe(
@@ -32,16 +32,17 @@ export function roleOfMe(
   return myRoleIn(me, burrow);
 }
 
-/** A member's tabs: Chat (the channels) and Settings (their own pages); the owner's are all of them. */
+/** A member's tabs: Chat (the channels) and Settings (their own pages); the owner's add House once it exists. */
 export const MEMBER_TABS = ['ChatRoom', 'Settings'] as const satisfies readonly Tab[];
 
-export function tabsFor(role: MyRole['role']): readonly Tab[] {
-  return role === 'member' ? MEMBER_TABS : TABS;
+export function tabsFor(role: MyRole['role'], house = false): readonly Tab[] {
+  if (role === 'member') return MEMBER_TABS;
+  return house ? TABS : BASE_TABS;
 }
 
-/** A tab kept from before that a member doesn't have opens Chat. */
-export function tabFor(role: MyRole['role'], tab: Tab): Tab {
-  return tabsFor(role).includes(tab) ? tab : 'ChatRoom';
+/** A tab kept from before that the viewer doesn't have opens Chat. */
+export function tabFor(role: MyRole['role'], tab: Tab, house = false): Tab {
+  return tabsFor(role, house).includes(tab) ? tab : 'ChatRoom';
 }
 
 /** A member's Settings pages, in their order, each with the screen it opens. */

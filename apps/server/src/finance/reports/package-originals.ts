@@ -63,6 +63,36 @@ function folderRank(folder: FinanceArchiveFolder): number {
 }
 
 const WINDOWS_RESERVED = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+/** The longest name kept, in characters, before the package's own limits. */
+const NAME_MAX_CHARS = 120;
+/** The most a file system takes in one name: 255 bytes of UTF-8 (ext4, APFS, and NTFS's 255 characters at most). */
+const SEGMENT_MAX_BYTES = 255;
+
+/** A name's extension (`.pdf`), when it has a short one. */
+function extensionOf(name: string): string {
+  const dot = name.lastIndexOf('.');
+  return dot > 0 && name.length - dot <= 16 ? name.slice(dot) : '';
+}
+
+/** `text` cut to at most `max` characters (code points, never half of one). */
+function cutChars(text: string, max: number): string {
+  const chars = [...text];
+  return chars.length <= max ? text : chars.slice(0, max).join('');
+}
+
+/** `text` cut to at most `max` bytes of UTF-8, between characters. */
+function cutBytes(text: string, max: number): string {
+  if (Buffer.byteLength(text, 'utf8') <= max) return text;
+  let out = '';
+  let used = 0;
+  for (const ch of text) {
+    const n = Buffer.byteLength(ch, 'utf8');
+    if (used + n > max) break;
+    out += ch;
+    used += n;
+  }
+  return out;
+}
 
 /** An original's name as one safe path segment, keeping its extension. */
 export function sanitizeFileName(raw: string): string {
@@ -77,19 +107,25 @@ export function sanitizeFileName(raw: string): string {
   const dot = clean.lastIndexOf('.');
   const stem = dot > 0 ? clean.slice(0, dot) : clean;
   if (WINDOWS_RESERVED.test(stem)) clean = `_${clean}`;
-  if (clean.length <= 120) return clean;
-  if (dot > 0 && clean.length - dot <= 16) {
-    const ext = clean.slice(clean.lastIndexOf('.'));
-    return `${clean.slice(0, 120 - ext.length)}${ext}`;
-  }
-  return clean.slice(0, 120);
+  const ext = extensionOf(clean);
+  if (!ext) return cutChars(clean, NAME_MAX_CHARS);
+  const kept = cutChars(clean.slice(0, -ext.length), NAME_MAX_CHARS - [...ext].length);
+  return `${kept}${ext}`;
 }
 
-/** `name` with `_<suffix>` before its extension. */
-function withSuffix(name: string, suffix: string): string {
-  const dot = name.lastIndexOf('.');
-  if (dot > 0 && name.length - dot <= 16) return `${name.slice(0, dot)}_${suffix}${name.slice(dot)}`;
-  return `${name}_${suffix}`;
+/**
+ * One original's file name in the package: `<day>_<name>`, with `_<suffix>` before its extension when given, its name
+ * cut so the whole of it fits in `SEGMENT_MAX_BYTES`: every file system and unzip tool can then make the file.
+ */
+function packageFileSegment(day: string, name: string, suffix?: string): string {
+  const ext = extensionOf(name);
+  const stem = ext ? name.slice(0, -ext.length) : name;
+  const tail = `${suffix ? `_${suffix}` : ''}${ext}`;
+  const room = SEGMENT_MAX_BYTES - Buffer.byteLength(`${day}_${tail}`, 'utf8');
+  const cut = cutBytes(stem, room);
+  // A cut name doesn't end in a dot or space, which Windows would drop.
+  const kept = cut === stem ? stem : cut.replace(/[. ]+$/, '');
+  return `${day}_${kept || 'document'}${tail}`;
 }
 
 /**
@@ -101,13 +137,12 @@ export function packagePaths(
 ): string[] {
   const used = new Set<string>();
   return plans.map((p) => {
-    const base = `${p.day}_${sanitizeFileName(p.originalName)}`;
+    const name = sanitizeFileName(p.originalName);
     const short = p.documentId.replace(/^[a-z]+_/, '').slice(0, 8) || p.documentId.slice(-8);
-    let candidate = `originals/${p.folder}/${base}`;
-    if (used.has(candidate.toLowerCase())) candidate = `originals/${p.folder}/${withSuffix(base, short)}`;
-    for (let n = 2; used.has(candidate.toLowerCase()); n++) {
-      candidate = `originals/${p.folder}/${withSuffix(base, `${short}-${n}`)}`;
-    }
+    const at = (suffix?: string) => `originals/${p.folder}/${packageFileSegment(p.day, name, suffix)}`;
+    let candidate = at();
+    if (used.has(candidate.toLowerCase())) candidate = at(short);
+    for (let n = 2; used.has(candidate.toLowerCase()); n++) candidate = at(`${short}-${n}`);
     used.add(candidate.toLowerCase());
     return candidate;
   });

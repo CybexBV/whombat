@@ -31,6 +31,7 @@ describe('burrow-less paths (AP-360…)', () => {
     '/automations',
     '/automations/aut_1',
     '/automation-runs/12',
+    '/house',
     '/chat/',
   ])('%s is a burrow screen in the new form', (path) => {
     expect(isBurrowRoutePath(path)).toBe(true);
@@ -44,6 +45,7 @@ describe('burrow-less paths (AP-360…)', () => {
     ['/burrow-hq/settings/agent', 'burrow-hq', '/settings/agent'],
     ['/burrow-hq/settings/feedback/new', 'burrow-hq', '/settings/feedback/new'],
     ['/burrow-hq/automation-runs/3', 'burrow-hq', '/automation-runs/3'],
+    ['/burrow-hq/house', 'burrow-hq', '/house'],
   ])('%s is the old form of burrow %s', (path, burrow, rest) => {
     expect(splitBurrowPath(path)).toEqual({ form: 'old', burrow, path: rest });
   });
@@ -139,6 +141,8 @@ describe('burrow-less paths (AP-360…)', () => {
       'reports',
       // Whombat Finance (Whombat finance.md).
       'finance',
+      // Whombat House.
+      'house',
     ]);
   });
 

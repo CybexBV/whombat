@@ -64,6 +64,7 @@ import {
   displayLine,
   Timestamp,
 } from '@whombat/core/domain';
+import { HouseRoomId, HouseRoomScreenId } from '@whombat/core/ids';
 import { z } from 'zod';
 import { EnrolledOutput, NewEndpoint, PairingId } from './enrollment.js';
 
@@ -163,7 +164,16 @@ export const EnrollDisplayStatusOutput = z.object({
   state: z.enum(['waiting', 'added', 'expired']),
   /** When added: the account this endpoint is bound to, as a screen's. Reconnect to get the `screen` channel. */
   enrolled: EnrolledOutput.optional(),
-  screen: z.object({ id: DeskScreenId, name: Name }).optional(),
+  screen: z
+    .object({
+      id: z.union([DeskScreenId, HouseRoomScreenId]),
+      name: Name,
+      /** Whether this display was added as a desk screen or a House room screen. Absent on older boxes (`desk`). */
+      kind: z.enum(['desk', 'room']).optional(),
+      /** Assigned room when enrolled as a House room screen. */
+      roomId: HouseRoomId.optional(),
+    })
+    .optional(),
 });
 
 /* A screen elsewhere --------------------------------------------------------------------------------------------- */

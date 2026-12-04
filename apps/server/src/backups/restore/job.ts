@@ -18,16 +18,27 @@ import {
   type BackupServersChoice,
   type BackupServersPreview,
   type BackupServersSummary,
+  normalizeHousePermissions,
   sortBackupCategories,
+  topics,
 } from '@whombat/core';
-import { and, desc, eq, isNull, sql } from 'drizzle-orm';
+import { and, desc, eq, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { BurrowRow } from '../../commit/types';
 import { recheckConnection, setConnectionTool, viewerFor } from '../../connections/connect';
 import type { ConnectionViewer } from '../../connections/store';
 import { setConnectionToolLimits } from '../../connections/tool-limits';
 import { checkConnection } from '../../connectors/store';
-import { connections, connectionTools, messages, readStates } from '../../db/schema/index';
+import {
+  connections,
+  connectionTools,
+  housePermissions,
+  houses,
+  messages,
+  principals,
+  readStates,
+} from '../../db/schema/index';
 import { thePerson } from '../../domain/the-person';
+import { houseServiceFor } from '../../house/index';
 import { iso } from '../../lib/time';
 import type { PrincipalRow } from '../../read/principals';
 import type { Services } from '../../services';
@@ -291,6 +302,12 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
         await commitBatch(category, batch, 'records');
         tick(batch.length);
       }
+      // Cross-capability links (inside sensors, paired contacts) once all house capabilities are back,
+      // then refresh engines and send `house.reset` + `house.changed` right away (not after later categories).
+      if (category === 'house') {
+        await recordsAgain('house', 'later', (t) => t === 'house' || t === 'house_capability');
+        await refreshRestoredHouse(services, job.burrow.id);
+      }
       // Schedules' threads, once their messages are back (BF-S09): also for schedules an earlier restore brought back.
       if (category === 'messages') await agentsAgain('threads', (t) => t === 'schedule');
     }
@@ -301,6 +318,16 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
       for (const n of followUps.homeNetworks)
         await addNetwork(services, job.restorer.accountId as string, n).catch(() => {});
     const toSignIn = await checkRestoredConnections(job, followUps.checkConnections);
+    if (chosen.has('house') && followUps.checkConnections.length > 0) {
+      await houseServiceFor(services)
+        .refreshBurrow(job.burrow.id)
+        .catch((err) => {
+          services.log.warn(
+            { burrowId: job.burrow.id, err: err instanceof Error ? err.message : String(err) },
+            'house refresh after connection check failed',
+          );
+        });
+    }
     tick(1);
     const summary: BackupRestoreSummary = {
       categories: sortBackupCategories(chosen).map((id) => {
@@ -476,6 +503,57 @@ async function markRead(services: Services, burrowId: string, conversationIds: s
           // Only forward: a marker past the latest message (by time) stays where it is.
           setWhere: sql`${readStates.lastReadAt} is null or ${readStates.lastReadAt} <= ${latest.createdAt.toISOString()}::timestamptz`,
         });
+    });
+  }
+}
+
+/** Attaches matched engines, emits `house.reset`, and notifies restored members via `house.changed`. */
+async function refreshRestoredHouse(services: Services, burrowId: string): Promise<void> {
+  const [house] = await services.db
+    .select({ id: houses.id, revision: houses.revision })
+    .from(houses)
+    .where(eq(houses.burrowId, burrowId));
+  if (!house) return;
+  const svc = houseServiceFor(services);
+  await svc.refreshBurrow(burrowId).catch((err) => {
+    services.log.warn(
+      { burrowId, err: err instanceof Error ? err.message : String(err) },
+      'house refresh after backup restore failed',
+    );
+  });
+  svc.emitReset(burrowId, house.revision, house.id);
+
+  const memberRows = await services.db
+    .select({
+      principalId: housePermissions.principalId,
+      permissions: housePermissions.permissions,
+    })
+    .from(housePermissions)
+    .innerJoin(principals, eq(principals.id, housePermissions.principalId))
+    .where(
+      and(
+        eq(housePermissions.houseId, house.id),
+        eq(principals.burrowId, burrowId),
+        isNotNull(principals.memberAccess),
+        isNull(principals.memberRemovedAt),
+      ),
+    );
+  const at = iso(services.clock());
+  for (const m of memberRows) {
+    const perms = normalizeHousePermissions(m.permissions);
+    services.bus.publish({
+      topic: topics.me(m.principalId),
+      event: { type: 'house.changed' },
+      eventId: null,
+      at,
+      outboxId: null,
+    });
+    svc.notifyMemberChanged({
+      burrowId,
+      principalId: m.principalId,
+      houseId: house.id,
+      revision: house.revision,
+      hasSee: perms.see,
     });
   }
 }

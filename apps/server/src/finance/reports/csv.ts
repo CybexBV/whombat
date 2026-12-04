@@ -40,11 +40,12 @@ import { openItems } from '../booking/facts';
 import { financeError } from '../module';
 import { vatAccountantCsvRow } from '../vat-filing/csv';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import type { AdministrationRow } from '../views';
+import { type AdministrationRow, readsFinanceYearEnd } from '../views';
 import { accountantReport } from './accountant';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
 import { vatReturnWhole } from './vat';
+import { yearEndCsvRows } from './year-end';
 
 export type FinanceCsvReport =
   | 'profit_loss'
@@ -223,7 +224,8 @@ export function formatVatCsv(
 ): string {
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
   const periodScheme = scheme?.periodScheme;
-  const filingNote = vatFilingReportNote(filing, cashScheme, periodScheme, scheme?.includesKor);
+  const deducts = (vat.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0;
+  const filingNote = vatFilingReportNote(filing, cashScheme, periodScheme, scheme?.includesKor, deducts);
   const label =
     periodScheme === 'kor' || periodScheme === 'exempt' || periodScheme === 'changed'
       ? periodScheme
@@ -266,7 +268,12 @@ export function formatComparisonCsv(view: FinanceComparison, exp: number): strin
   ]);
 }
 
-export function formatAccountantCsv(rep: FinanceAccountantReport, exp: number): string {
+export function formatAccountantCsv(
+  rep: FinanceAccountantReport,
+  exp: number,
+  /** Rows that follow the report's own: the year-end checklists, for an app that shows them. */
+  yearEnd: readonly Cell[][] = [],
+): string {
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
   const header: Cell[] = [
     'section',
@@ -327,7 +334,12 @@ export function formatAccountantCsv(rep: FinanceAccountantReport, exp: number): 
       'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
     ]);
   }
-  return toCsv([header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))]);
+  return toCsv([
+    header,
+    ...noteRows,
+    ...rep.items.map((item) => accountantItemCsvRow(item, money)),
+    ...yearEnd,
+  ]);
 }
 
 /** How a file is read: the lines of a ledger page, and the most lines a journal or ledger file holds. */
@@ -359,6 +371,8 @@ export function vatFilingReportNote(
   vatCashScheme: boolean | null | undefined,
   periodScheme?: VatPeriodScheme | null,
   includesKor?: boolean,
+  /** Whether the period's bookings deduct input VAT (5b isn't 0). */
+  deductsVat?: boolean,
 ): string | null {
   const parts: string[] = [];
   const effectiveScheme =
@@ -368,10 +382,15 @@ export function vatFilingReportNote(
         ? vatFiling
         : null;
   if (effectiveScheme === 'kor' || effectiveScheme === 'exempt') {
+    // Bookings that deduct input VAT all the same (made before the dates were corrected) are said, not denied.
     parts.push(
-      'Purchases in this period are booked gross with no input VAT. Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return (EU goods only above €10,000 a year unless opted in, or always for new means of transport and excise goods). Sales with VAT are flagged for your look.',
+      deductsVat
+        ? 'Purchases in this period are drafted gross with no input VAT, but some bookings deduct VAT although the business didn’t file returns then: check them with your accountant.'
+        : 'Purchases in this period are booked gross with no input VAT.',
+      'Reverse-charged services from abroad and domestic reverse charge still need an incidental VAT return (EU goods only above €10,000 a year unless opted in, or always for new means of transport and excise goods). Sales with VAT are flagged for your look.',
     );
-    if (effectiveScheme === 'kor') {
+    // Any KOR day in the period brings the turnover limit, also in a quarter that goes on wholly exempt.
+    if (effectiveScheme === 'kor' || includesKor) {
       parts.push(
         'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
       );
@@ -404,8 +423,10 @@ export async function financeCsv(
   query: CsvQuery,
   today: string,
   limits: CsvLimits = LIMITS,
+  /** The asking app's session minor: an app from before a part of the file (the year-end checklist) gets it without. */
+  protocolMinor?: number,
 ): Promise<{ csv: string; fileName: string }> {
-  return inSnapshot(db, (tx) => csvOf(tx, administration, query, today, limits));
+  return inSnapshot(db, (tx) => csvOf(tx, administration, query, today, limits, protocolMinor));
 }
 
 /** Every line of one account's ledger in the span, page after page, or refused past `maxRows`. */
@@ -451,6 +472,7 @@ async function csvOf(
   query: CsvQuery,
   today: string,
   limits: CsvLimits,
+  protocolMinor: number | undefined,
 ): Promise<{ csv: string; fileName: string }> {
   const exp = currencyExponent(administration.baseCurrency);
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
@@ -592,8 +614,13 @@ async function csvOf(
         range.to,
         today,
       );
+      // The year-end checklists the report shows follow the list, for an app that shows them: an older one's screen
+      // has no checklist, so neither has its file.
+      const yearEnd = readsFinanceYearEnd(protocolMinor)
+        ? await yearEndCsvRows(db, administration, range.from, range.to, today, money)
+        : [];
       return {
-        csv: formatAccountantCsv(rep, exp),
+        csv: formatAccountantCsv(rep, exp, yearEnd),
         fileName: `finance-for-your-accountant-${range.from}_${range.to}.csv`,
       };
     }

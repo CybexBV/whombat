@@ -26,17 +26,19 @@ import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { answerDraftStillFits, isChartBoundAnswerDraft } from '../booking/answers';
 import { checkPayrollBoundForApproval } from '../booking/answers-payroll';
 import { isManualHandWork } from '../booking/drafts';
-import { creditItem } from '../booking/facts';
 import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } from '../booking/look';
 import { liveTwins } from '../documents/twins';
+import { draftCreditItem } from '../fx/credit-check';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
 import { arrivalWaits } from '../vat-filing/late';
 import { afterVatBooksChanged, checkVatSettlementFits } from '../vat-filing/refresh';
+import { vatHoldForApproval } from '../vat-schemes';
 import {
   filterLookReasonsForMinor,
   type ProposalRow,
   readsFinanceVatFiled,
+  readsFinanceVatScheme,
   toFinanceProposal,
 } from '../views';
 import {
@@ -129,6 +131,9 @@ export async function approveAndPost(
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, row.adminId));
   if (!admin) throw notFound('Administration');
+  // In *Book all* a draft an earlier booking of the same run made again (a credit note following its invoice) is one
+  // to skip, not a change on another device that stops the run.
+  if (input.bookAll && row.status === 'superseded') throw financeError('draft_outdated', OUTDATED);
   if (row.version !== input.expectedVersion) {
     const facts = await problemFacts(
       tx,
@@ -143,6 +148,9 @@ export async function approveAndPost(
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
   await checkDraftFits(tx, row, admin.baseCurrency, true, input.protocolMinor);
+  // What the draft's VAT holds it on refuses every approval, not only *Book all*'s (which reads it with the rest of live
+  // `look` below).
+  if (!input.bookAll) await checkVatHold(tx, row, input.protocolMinor);
   if (input.bookAll) {
     // Hard draft problems refuse before live `look` reasons, so a draft that wouldn't post stops *Book all*.
     const facts = await problemFacts(
@@ -240,9 +248,26 @@ export async function approveAndPost(
 const OUTDATED =
   'This draft no longer fits: its invoice or what is still open changed since. Make the draft again.';
 
+const INVOICE_NOT_BOOKED =
+  'Book its invoice first: a credit note in another currency takes the rate its invoice is booked at.';
+
 const ITEM_NOT_IN_BOOKS = 'Its invoice isn’t in the books yet: book it first, and this payment waits for it.';
 
 type Reader = Db | Tx;
+
+/**
+ * Refuses a draft its VAT holds (`vatHoldForApproval`): `needs_look` with the hold from minor 61, and `draft_outdated`
+ * for an older app, as making the draft again settles both holds. The assistant's post card asks it first.
+ */
+export async function checkVatHold(db: Reader, row: ProposalRow, protocolMinor?: number): Promise<void> {
+  const hold = await vatHoldForApproval(db, row);
+  if (!hold) return;
+  if (!readsFinanceVatScheme(protocolMinor)) throw financeError('draft_outdated', OUTDATED);
+  throw financeError('needs_look', 'This draft needs a look before booking.', {
+    reason: hold as unknown as JsonObject,
+    reasons: [hold] as unknown as JsonValue,
+  });
+}
 
 /**
  * Whether a draft still fits what it books: its dossier, its bank line, what is open of the items it pays, and where
@@ -288,6 +313,28 @@ export async function checkDraftFits(
       !answerDraftStillFits(row, (adminRow?.formKind as 'bv' | 'eenmanszaak' | 'other' | null) ?? null, chart)
     ) {
       throw financeError('draft_outdated', OUTDATED);
+    }
+    // Recheck the live own-account rule for unedited private answers in case the counterparty IBAN was registered
+    // as another bank account of this business after the draft was made.
+    if (
+      line?.counterpartyIban &&
+      row.origin?.kind === 'answer' &&
+      (row.origin.answer === 'money_to_you' || row.origin.answer === 'money_from_you')
+    ) {
+      const ownAccounts = await ownBankAccounts(db, [row.adminId]);
+      const own = otherOwnAccount(line, ownAccounts);
+      if (own) {
+        throw financeError(
+          'draft_outdated',
+          `This payment is to your own ${own.name} account: reject this draft, then choose Own transfer or Not to book.`,
+          {
+            reason: 'own_account_line',
+            bankAccountId: own.id,
+            bankAccountName: own.name,
+            hasStatements: own.hasStatements,
+          },
+        );
+      }
     }
   }
   await checkPayrollBoundForApproval(db, row);
@@ -371,7 +418,11 @@ async function checkDossierTwin(db: Reader, row: ProposalRow): Promise<void> {
  * A credit note linked to its invoice reduces that invoice and no other: every line of the draft on the receivables or
  * payables account names the invoice's item. Whoever made the draft (Whombat before the link changed, the assistant or
  * the owner by hand), one that names another item, or a link that can't settle its invoice any more (paid since, moved,
- * set aside), is outdated: posting it would leave the linked invoice open and reduce another.
+ * set aside, or in another currency the euros the draft takes off the item now pass what is open), is outdated:
+ * posting it would leave the linked invoice open and reduce another, or turn what is owed round. So is a draft that
+ * takes nothing off the item or adds to it, and one following its invoice's rate once the invoice holds another
+ * (`draftCreditItem`). A credit note in another currency waits until its invoice is booked: it takes the rate the
+ * invoice is booked at, which may still change.
  */
 async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
   if (!row.dossierId) return;
@@ -388,11 +439,9 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
     .from(financeDossiers)
     .where(eq(financeDossiers.id, row.dossierId));
   if (!dossier) return;
-  const credited = await creditItem(db, dossier);
-  if (credited.link === 'none') return;
   const withItem = row.lines.filter((l) => l.itemRef);
   const items =
-    credited.link === 'item' && withItem.length > 0
+    withItem.length > 0
       ? await db
           .select({ code: financeAccounts.code, role: financeAccounts.role })
           .from(financeAccounts)
@@ -404,8 +453,16 @@ async function checkCreditLink(db: Reader, row: ProposalRow): Promise<void> {
             ),
           )
       : [];
-  const problem = checkCreditLinkFits(row, credited, new Map(items.map((a) => [a.code, a.role])));
+  const roleOf = new Map(items.map((a) => [a.code, a.role]));
+  const credited = await draftCreditItem(db, dossier, row, roleOf);
+  if (credited.link === 'none') return;
+  const problem = checkCreditLinkFits(row, credited, roleOf);
   if (problem) throw financeError('draft_outdated', OUTDATED);
+  if (credited.link === 'item' && credited.waits)
+    throw financeError('not_ready', INVOICE_NOT_BOOKED, {
+      reason: 'invoice_not_booked',
+      dossierId: dossier.relatedDossierId,
+    });
 }
 
 /**
@@ -550,7 +607,7 @@ async function checkOpenItems(db: Reader, row: ProposalRow, line: CheckedBankLin
     if (own) {
       throw financeError(
         'draft_outdated',
-        `This payment is to your own ${own.name} account: reject this draft, then choose Make a booking or Not to book.`,
+        `This payment is to your own ${own.name} account: reject this draft, then choose Own transfer or Not to book.`,
         {
           reason: 'own_account_line',
           bankAccountId: own.id,

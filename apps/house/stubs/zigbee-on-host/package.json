@@ -1,0 +1,40 @@
+{
+  "name": "zigbee-on-host",
+  "version": "0.3.3",
+  "description": "MIT stub providing Green Power AES-128-CCM* on Node crypto for zigbee-herdsman in Whombat House.",
+  "license": "MIT",
+  "type": "commonjs",
+  "main": "./index.cjs",
+  "types": "./index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.cjs"
+    },
+    "./dist/zigbee/zigbee": {
+      "types": "./zigbee.d.ts",
+      "default": "./zigbee.cjs"
+    },
+    "./dist/zigbee/zigbee.js": {
+      "types": "./zigbee.d.ts",
+      "default": "./zigbee.cjs"
+    },
+    "./dist/utils/logger": {
+      "types": "./logger.d.ts",
+      "default": "./logger.cjs"
+    },
+    "./dist/utils/logger.js": {
+      "types": "./logger.d.ts",
+      "default": "./logger.cjs"
+    },
+    "./dist/zigbee/mac": {
+      "types": "./types.d.ts"
+    },
+    "./dist/zigbee/zigbee-aps": {
+      "types": "./types.d.ts"
+    },
+    "./dist/zigbee/zigbee-nwkgp": {
+      "types": "./types.d.ts"
+    }
+  }
+}

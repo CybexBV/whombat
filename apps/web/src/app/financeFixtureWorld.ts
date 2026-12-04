@@ -169,6 +169,7 @@ export function seedWorld(now: number, kind: FinanceFixtureKind): World {
     vatSchemes: [{ startsOn: start, endsOn: null, scheme: 'standard' }],
     vatCashScheme: false,
     skippedRoles: [],
+    matchByAddress: false,
     ledgerOfRecord: { kind: 'whombat' },
     chartTemplate: 'nl_small_business',
     officialFiler: 'accountant',

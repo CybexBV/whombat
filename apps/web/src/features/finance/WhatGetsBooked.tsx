@@ -2,7 +2,11 @@
  * A document's booking in plain words (Whombat finance.md; the redesign's document page): each line's account and
  * amount, the amount to pay or receive under a rule and named for the other party, who proposed it, the payment the
  * booking will be matched with, and the checks as chips. Change opens the draft's form; a line whose VAT waits has
- * Choose VAT. Without a draft yet it says what makes one: the fields looking right, the business, a rate.
+ * Choose VAT. Without a draft yet it says what makes one: the fields looking right, the business, a rate. An invoice in
+ * another currency is booked at the ECB's rate where the box has one, and a credit note linked to its invoice at the
+ * invoice's rate, its rate shown and changeable on the draft (`DraftRate.tsx`); else the owner gives the rate, also when
+ * the rate it would take can't book it (it comes to nothing), and the page says why. A rate the owner gave stays while
+ * the box asks about the credit note's link: Looks right sends it, as they left it.
  */
 import {
   useFinanceBankAccounts,
@@ -12,25 +16,29 @@ import {
   useFinancePeriods,
   useFinanceProposals,
 } from '@whombat/client/finance/react';
+import { useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAccount,
   FinanceAdministration,
   FinanceBankLine,
   FinanceDossier,
+  FinanceEcbRate,
+  FinanceInvoiceRate,
   FinanceProposal,
   VatCode,
 } from '@whombat/core';
-import { api } from '@whombat/core/contracts';
+import { api, type FinanceDossierAnswer } from '@whombat/core/contracts';
 import {
-  booksReverseChargeWithoutInput,
+  draftBooksNoInputVat,
   fiscalYearOf,
-  isNoVatScheme,
   isReverseCharge,
   monthOf,
   vatSchemeOn,
 } from '@whombat/core/finance';
+import { FINANCE_ECB_RATES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
+import { DraftRateLine, EcbRateNote, InvoiceRateNote } from './DraftRate';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
@@ -53,6 +61,9 @@ export function WhatGetsBooked({
   payment,
   admin,
   currency,
+  ecbRate,
+  invoiceRate,
+  rateRefused,
   startMonth,
   assistant,
   pending,
@@ -65,12 +76,18 @@ export function WhatGetsBooked({
   admin?: Pick<FinanceAdministration, 'vatFiling' | 'vatSchemes'> | null;
   /** The business's own currency, which the booking's amounts are in. */
   currency: string | undefined;
+  /** The ECB rate the document takes now, when it is in another currency and the box has one. */
+  ecbRate: FinanceEcbRate | null;
+  /** The rate a credit note linked to its invoice takes from it (named before the ECB's, which it may be too). */
+  invoiceRate: FinanceInvoiceRate | null;
+  /** Why the rate it would take by itself can't book it: then it has neither, and the owner gives one. */
+  rateRefused: FinanceDossierAnswer['rateRefused'];
   /** The month its fiscal year starts in, which the months are read by. */
   startMonth: number | undefined;
   assistant: string;
   pending: boolean;
-  /** The fields are right: Whombat makes the draft. */
-  onLooksRight: () => void;
+  /** The fields are right: Whombat makes the draft, at the owner's rate when they give one. */
+  onLooksRight: (fxRate?: string) => void;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -97,11 +114,27 @@ export function WhatGetsBooked({
   // its draft, or reversed its entry.
   const propose = useFinanceChange(burrow, f.dossiersAct);
   const canPropose = dossier.status === 'ready' && !!adminId && (!proposal || proposal.status === 'posted');
-  // An invoice in another currency than the books' is booked at a rate only the owner gives.
+  // An invoice in another currency than the books' is booked at the ECB's rate where the box has one, a credit note
+  // linked to its invoice at the invoice's (an ECB rate too, then, but the invoice's), else at a rate only the owner
+  // gives.
   const invoiceCurrency = dossier.fields.currency;
   const foreign = !!invoiceCurrency && !!currency && invoiceCurrency !== currency;
+  const atInvoice = foreign && invoiceRate?.currency === invoiceCurrency;
+  const atEcb = foreign && !atInvoice && ecbRate?.currency === invoiceCurrency;
   const [fxText, setFxText] = useState('');
   const fxRate = fxRateOf(fxText);
+  // After the owner turned down a draft at the rate the document takes, the booking may be proposed at their own rate
+  // instead, which is then theirs.
+  const ownOffered = (atEcb || atInvoice) && !!lastRejected;
+  const ownRate = foreign && ((!atEcb && !atInvoice) || ownOffered) ? fxRate : null;
+  const rateChangeOn = protocolAtLeast(useSessionProtocol(), FINANCE_ECB_RATES_MINOR);
+  // While the box asks about a credit note's link, the rate the owner proposed it at stays with the question: they
+  // change it or leave it, and Looks right sends it.
+  const rateAsked =
+    rateChangeOn &&
+    foreign &&
+    dossier.status === 'needs_review' &&
+    dossier.questions.some((q) => q.status === 'open' && q.reason === 'credit_link');
   const party = partyOf(dossier) ?? t('fin.docs.unnamed');
   const chips = checkChips(dossier.checks);
 
@@ -110,14 +143,18 @@ export function WhatGetsBooked({
       type="button"
       className={cx(fin.btn, fin.small)}
       data-propose=""
-      disabled={propose.isPending || (foreign && !fxRate)}
+      disabled={
+        propose.isPending ||
+        (foreign && !atEcb && !atInvoice && !fxRate) ||
+        (ownOffered && !!fxText.trim() && !fxRate)
+      }
       onClick={() =>
         propose.mutate({
           params: { dossierId: dossier.id },
           body: {
             action: 'ready',
             expectedVersion: dossier.version,
-            ...(foreign && fxRate ? { fxRate } : {}),
+            ...(ownRate ? { fxRate: ownRate } : {}),
           },
         })
       }
@@ -125,24 +162,41 @@ export function WhatGetsBooked({
       {t('fin.dos.propose')}
     </button>
   ) : null;
+  const rateInput = (from: string, base: string) => (
+    <div className={fin.fld}>
+      <label htmlFor={`fin-fx-${dossier.id}`}>{t('fin.dos.fxRate', { currency: from, base })}</label>
+      <input
+        id={`fin-fx-${dossier.id}`}
+        className={cx(fin.inp, fin.inpMono)}
+        inputMode="decimal"
+        value={fxText}
+        onChange={(e) => setFxText(e.target.value)}
+      />
+    </div>
+  );
   const rateField =
-    canPropose && foreign ? (
+    canPropose && foreign && (atEcb || atInvoice) && currency ? (
+      <>
+        {atEcb && ecbRate ? <EcbRateNote ecbRate={ecbRate} base={currency} /> : null}
+        {atInvoice && invoiceRate ? <InvoiceRateNote invoiceRate={invoiceRate} base={currency} /> : null}
+        {ownOffered ? (
+          <div className={fin.form} data-fx-rate="own">
+            <p className={cx(fin.txt, fin.full)}>{t('fin.dos.fx.ownAfterReject')}</p>
+            {rateInput(invoiceCurrency, currency)}
+          </div>
+        ) : null}
+      </>
+    ) : canPropose && foreign ? (
       <div className={fin.form} data-fx-rate="">
-        <p className={cx(fin.txt, fin.full)}>
-          {t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
+        <p className={cx(fin.txt, fin.full)} data-rate-refused={rateRefused ?? undefined}>
+          {rateRefused
+            ? t(rateRefused === 'fx_too_small' ? 'fin.dos.fx.autoTooSmall' : 'fin.dos.fx.autoTooLarge', {
+                currency: invoiceCurrency,
+                base: currency,
+              })
+            : t('fin.dos.fxNeeded', { currency: invoiceCurrency, base: currency })}
         </p>
-        <div className={fin.fld}>
-          <label htmlFor={`fin-fx-${dossier.id}`}>
-            {t('fin.dos.fxRate', { currency: invoiceCurrency, base: currency })}
-          </label>
-          <input
-            id={`fin-fx-${dossier.id}`}
-            className={cx(fin.inp, fin.inpMono)}
-            inputMode="decimal"
-            value={fxText}
-            onChange={(e) => setFxText(e.target.value)}
-          />
-        </div>
+        {rateInput(invoiceCurrency, currency)}
       </div>
     ) : null;
   const tail = (
@@ -170,18 +224,26 @@ export function WhatGetsBooked({
           {proposeButton ? <div className={fin.chRight}>{proposeButton}</div> : null}
         </div>
         {waits ? (
-          <div className={pg.waits}>
-            <p>{t('fin.dos.gets.waits')}</p>
-            <button
-              type="button"
-              className={cx(fin.btn, fin.small)}
-              data-looks-right=""
-              disabled={pending}
-              onClick={onLooksRight}
-            >
-              {t('fin.dos.looksRight')}
-            </button>
-          </div>
+          <>
+            {rateAsked && currency ? (
+              <div className={fin.form} data-fx-rate="asked">
+                <p className={cx(fin.txt, fin.full)}>{t('fin.dos.fx.withQuestion')}</p>
+                {rateInput(invoiceCurrency, currency)}
+              </div>
+            ) : null}
+            <div className={pg.waits}>
+              <p>{t('fin.dos.gets.waits')}</p>
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-looks-right=""
+                disabled={pending || (rateAsked && !!fxText.trim() && !fxRate)}
+                onClick={() => onLooksRight(rateAsked && fxRate ? fxRate : undefined)}
+              >
+                {t('fin.dos.looksRight')}
+              </button>
+            </div>
+          </>
         ) : (
           <>
             {lastRejected ? (
@@ -294,6 +356,13 @@ export function WhatGetsBooked({
           ))}
         </ul>
       ) : null}
+      <DraftRateLine
+        burrow={burrow}
+        proposal={proposal}
+        base={currency}
+        ecbRate={ecbRate}
+        canChange={rateChangeOn}
+      />
       {proposal.status === 'posted' && entry.data ? (
         <p className={cx(fin.txt, fin.pad, fin.muted)}>
           {t('fin.dos.booked', { n: entry.data.entry.number })}
@@ -317,12 +386,13 @@ export function WhatGetsBooked({
           proposal={vatLine.proposal}
           index={vatLine.index}
           accounts={chart}
-          noInputVat={
-            Boolean(
-              admin &&
-                isNoVatScheme(vatSchemeOn(admin.vatSchemes, vatLine.proposal.entryDate, admin.vatFiling)),
-            ) || booksReverseChargeWithoutInput(vatLine.proposal.lines, chart)
-          }
+          noInputVat={draftBooksNoInputVat({
+            creditedBooking: vatLine.proposal.creditedBooking,
+            schemeOnDay: admin
+              ? vatSchemeOn(admin.vatSchemes, vatLine.proposal.entryDate, admin.vatFiling)
+              : null,
+          })}
+          base={currency ?? null}
           onClose={() => setVatLine(null)}
         />
       ) : null}
@@ -390,6 +460,7 @@ function ChooseVat({
   index,
   accounts,
   noInputVat,
+  base,
   onClose,
 }: {
   burrow: string;
@@ -397,6 +468,8 @@ function ChooseVat({
   index: number;
   accounts: readonly FinanceAccount[];
   noInputVat: boolean;
+  /** The books' currency: a purchase in another one gets its reverse-charge pair in its own currency too. */
+  base: string | null;
   onClose: () => void;
 }) {
   const { t } = useFinanceFormat();
@@ -406,10 +479,12 @@ function ChooseVat({
   const rate = proposal.lines[index]?.vatRate ?? null;
   const asked =
     code && isReverseCharge(code)
-      ? chooseVatLines(proposal.lines, index, code, accounts, null, noInputVat)
+      ? chooseVatLines(proposal.lines, index, code, accounts, null, noInputVat, base)
       : null;
   const needsRate = !!asked && !asked.ok && asked.missing.includes('rate');
-  const chosen = code ? chooseVatLines(proposal.lines, index, code, accounts, ownRate, noInputVat) : null;
+  const chosen = code
+    ? chooseVatLines(proposal.lines, index, code, accounts, ownRate, noInputVat, base)
+    : null;
   const noAccount = !!chosen && !chosen.ok && chosen.missing.some((m) => m.startsWith('role:'));
   const unchanged = !!chosen && !chosen.ok && chosen.missing.includes('unchanged');
   return (

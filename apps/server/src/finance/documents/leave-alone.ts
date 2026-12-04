@@ -9,7 +9,8 @@
  *   owner's own and a UBL file Finance could read are always kept.
  * - A **private invoice**: by mail, from a supplier the owner said sent them a private invoice, and naming none of the
  *   businesses the mail source is for (routing finds nothing of theirs on it, or only another company's ids). One that
- *   names a business, even weakly, still comes in.
+ *   names a business, even weakly, still comes in. One sent only to a business's address, which that business lets
+ *   decide, stays private: the owner said so of this supplier, which is more particular than an address.
  */
 import type { DossierKind, FinanceMailSource, InvoiceFields, JsonObject } from '@whombat/core';
 import { mailFolderKind, ourParty, readsLikeInvoice } from '@whombat/core/finance';
@@ -166,8 +167,10 @@ export async function privateInvoice(
   const admins = await routingAdministrations(db, burrowId);
   const { kind, routing } = kindAndRouting(fields, admins, sources);
   if (!bought(kind)) return false;
-  if (routing.decision !== 'ask' || (routing.reason !== 'no_evidence' && routing.reason !== 'not_ours'))
-    return false;
+  const nothingNamed =
+    (routing.decision === 'ask' && (routing.reason === 'no_evidence' || routing.reason === 'not_ours')) ||
+    (routing.decision === 'assigned' && routing.rule === 'buyer_address');
+  if (!nothingNamed) return false;
   const found = await findCounterparty(db, burrowId, {
     name: supplier.name?.trim() ?? '',
     vatId: supplier.vatId,

@@ -7,6 +7,7 @@ import {
   Bluetooth,
   BookOpen,
   Contrast,
+  House,
   KeyRound,
   LifeBuoy,
   LinkIcon,
@@ -43,6 +44,7 @@ export const PAGE_ICONS: Record<SettingsPageId, LucideIcon> = {
   screens: Monitor,
   hardware: Bluetooth,
   news: Newspaper,
+  house: House,
   // Never on the phone's list (Finance is the web's), kept so every shared page has an icon.
   finance: Receipt,
   help: LifeBuoy,

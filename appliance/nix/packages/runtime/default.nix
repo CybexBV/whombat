@@ -23,6 +23,11 @@
 #                        the host. Its store paths are shared with every runtime that has the same Hermes, so a runtime
 #                        update downloads it only when it changed (delta updates).
 #   bin/whombat-hermes-check  that Hermes's activation check (the host's whombat-hermes-check unit runs it, NX-484)
+#   house                the house service (`house`: nix/packages/house, Whombat House): the host's whombat-house
+#                        unit runs house/bin/whombat-house from the profile, so it moves with every runtime release, and
+#                        the update helper restarts that unit only when `house/` changed (an update, a rollback). Its
+#                        store path is shared with every runtime that has the same house service: an update downloads
+#                        it only when it changed. A fetched Whombat (the migration tests' baseline) has none.
 #
 # The wrappers exec the pinned Node (the unit's main PID stays Node: its sd_notify and watchdog are that process's).
 # Nothing of pnpm, the dependency store, node-gyp, Python or the compiler is in the closure (disallowedReferences).
@@ -60,12 +65,16 @@
   # Hermes Agent with Whombat's plugin (pkgs.whombat-hermes; NX-483), or null: a runtime without Hermes (a Whombat from
   # before it, as the migration tests' baseline).
   hermes ? null,
+  # The house service (pkgs.whombat-house), or null: a runtime without it. Never linked into a fetched Whombat, whose
+  # own house service (if it had one) isn't built here.
+  house ? null,
 }:
 let
   # The Node major Whombat requires (`engines.node` ">=24"), from the pinned nixpkgs; pnpm runs on the same Node.
   nodejs = nodejs-slim_24;
   pnpm = pnpm_12.override { nodejs-slim = nodejs; };
   fetched = fetchedWhombat != null;
+  houseLink = if fetched then null else house;
   src = fetchedWhombat;
   # Where files are read while evaluating: the fetched commit, or this repository's root.
   tree = if fetched then "${src}" else sources.root;
@@ -398,6 +407,8 @@ stdenv.mkDerivation (finalAttrs: {
       ln -s ${hermes} $out/hermes
       ln -s ${hermes}/bin/whombat-hermes-check $out/bin/whombat-hermes-check
     ''}
+    # The house service: the host's whombat-house unit runs house/bin/whombat-house from the profile.
+    ${lib.optionalString (houseLink != null) "ln -s ${houseLink} $out/house"}
     # The entry points (NX-20). The units' PATH comes first (systemd-notify for sd_notify, MR-37); git is the
     # workspace manager's (agent-runtime workspace/), appended so it's always there.
     # The runner runs this bundle's Hermes and nothing else (NX-483): `--set`, so even a host that still names its own
@@ -436,6 +447,7 @@ stdenv.mkDerivation (finalAttrs: {
     test -f $out/app/shim.mjs
     ${lib.optionalString (!fetched) "test -f $out/app/digger.mjs"}
     ${lib.optionalString (web != null) "test -f $out/web/index.html"}
+    ${lib.optionalString (houseLink != null) "test -f $out/house/main.js && test -x $out/house/bin/whombat-house"}
     (cd $NIX_BUILD_TOP && NODE_ENV=production WHOMBAT_MODE=managed $out/bin/whombat-server 2>&1 || true) \
       | tee server.out | grep -q 'Invalid server configuration' || { cat server.out; exit 1; }
     (cd $NIX_BUILD_TOP && RUNNER_TOKEN_FILE=runner-token $out/bin/whombat-runner 2>&1 || true) \
@@ -466,6 +478,7 @@ stdenv.mkDerivation (finalAttrs: {
 
   passthru = {
     inherit nodejs web hermes;
+    house = houseLink;
     # The stamp this bundle carries, and whether it was given one (a release's, or a fetched commit's own).
     stamp = theStamp;
     stamped = given != null;

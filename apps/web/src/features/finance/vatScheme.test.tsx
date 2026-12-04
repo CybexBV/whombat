@@ -9,10 +9,21 @@
  * - A first KOR or exempt answer asks the day it counts from (the books' first day unless the owner names one), the
  *   filing buttons and the period editor never disagree, and no period starts or ends after today.
  * - `lookWords` and `model.ts` reverse-charge editing with `noInputVat: true` (adds/updates/removes cost VAT + due).
+ * - The draft editor books no input VAT on a credit note of a purchase that deducted none, and decides an invoice's by
+ *   the scheme of its date as edited; Overview and Reports say when a period without returns deducts input VAT, and
+ *   a quarter that goes from KOR to exempt keeps the €20,000 note.
  */
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { FinanceAccount, FinanceAdministration, FinanceTodoStrip, ProposalLine } from '@whombat/core';
+import type {
+  FinanceAccount,
+  FinanceAdministration,
+  FinanceProposal,
+  FinanceTodoStrip,
+  ProposalLine,
+  VatFiling,
+  VatSchemePeriod,
+} from '@whombat/core';
 import { FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
@@ -21,7 +32,7 @@ import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { lookReasonText, readyNoteText } from './lookWords';
-import { chooseVatLines, draftRows, rowsWithAmount, rowsWithVat, vatDueOf } from './model';
+import { chooseVatLines, draftRows, rowsWithAmount, rowsWithVat } from './model';
 
 pinMockDate();
 
@@ -190,8 +201,7 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
     });
   });
 
-  it('asks on the strip from which day a first KOR answer counts', async () => {
-    const user = userEvent.setup();
+  function openStrip(purchasePosted: boolean) {
     const strip: FinanceTodoStrip = {
       administrationId: HOLD,
       name: 'Holding',
@@ -202,9 +212,10 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
       bankMappedCodes: ['1100'],
       vatBlockedCodes: [],
       balance0700: null,
+      purchasePosted,
     };
     const admin = withHold({ startDate: '2026-01-01', formKind: null, vatFiling: null, vatSchemes: [] });
-    const { calls } = open('/finance/todo', {
+    return open('/finance/todo', {
       answer: async (call, res) => {
         if (call.method === 'GET' && call.path.endsWith('/todo')) {
           return jsonAnswer({
@@ -217,11 +228,34 @@ describe('Settings and the strip: from which day a VAT scheme counts', () => {
         return admin(call, res);
       },
     });
-    const stripEl = await waitFor(() => {
+  }
+
+  async function stripElement(): Promise<HTMLElement> {
+    return waitFor(() => {
       const el = document.querySelector(`[data-finance-strip="${HOLD}"]`) as HTMLElement | null;
       if (!el) throw new Error('strip not rendered');
       return el;
     });
+  }
+
+  it('asks nothing more on the strip for a first KOR answer before any purchase is posted', async () => {
+    const user = userEvent.setup();
+    const { calls } = openStrip(false);
+    const stripEl = await stripElement();
+    await user.click(stripEl.querySelector('[data-strip-form="eenmanszaak"]') as HTMLElement);
+    await user.click(stripEl.querySelector('[data-strip-vat="kor"]') as HTMLElement);
+    expect(stripEl.querySelector('[data-strip-vat-from]')).toBeNull();
+    await user.click(stripEl.querySelector('[data-strip-confirm]') as HTMLElement);
+    await waitFor(() => expect(patchOf(calls)).toBeTruthy());
+    const body = patchOf(calls)?.body as Record<string, unknown>;
+    expect(body).toMatchObject({ changes: { formKind: 'eenmanszaak', vatFiling: 'kor' } });
+    expect(body.effectiveFrom).toBeUndefined();
+  });
+
+  it('asks on the strip from which day a first KOR answer counts once a purchase is posted', async () => {
+    const user = userEvent.setup();
+    const { calls } = openStrip(true);
+    const stripEl = await stripElement();
     await user.click(stripEl.querySelector('[data-strip-form="eenmanszaak"]') as HTMLElement);
     await user.click(stripEl.querySelector('[data-strip-vat="kor"]') as HTMLElement);
     expect(stripEl.querySelector('[data-strip-vat-from-start]')?.getAttribute('aria-pressed')).toBe('true');
@@ -456,7 +490,7 @@ describe('Overview and Reports dated VAT scheme display', () => {
   });
 });
 
-describe('VAT scheme pure helpers: lookWords, vatDueOf, and noInputVat draft editing', () => {
+describe('VAT scheme pure helpers: lookWords and noInputVat draft editing', () => {
   const t = (key: string) => {
     const val = (EN_FINANCE as Record<string, unknown>)[key];
     return typeof val === 'string' ? val : key;
@@ -478,13 +512,6 @@ describe('VAT scheme pure helpers: lookWords, vatDueOf, and noInputVat draft edi
     expect(
       readyNoteText({ code: 'incidental_vat_return', vatScheme: 'kor', kind: 'reverse_charge' }, t),
     ).toContain('incidental');
-  });
-
-  it('computes vatDueOf from periodScheme when present', () => {
-    expect(vatDueOf('2026-Q1', 'quarter', 'kor', 'standard')).toBe('2026-04-30');
-    expect(vatDueOf('2026-Q2', 'quarter', 'kor', 'kor')).toBeNull();
-    expect(vatDueOf('2026-Q2', 'quarter', 'returns', 'exempt')).toBeNull();
-    expect(vatDueOf('2026-Q1', 'quarter', 'unity', 'standard')).toBeNull();
   });
 
   it('adds, recalculates, and removes non-deductible VAT cost + VAT due rows when editing reverse charge with noInputVat', () => {
@@ -586,5 +613,373 @@ describe('VAT scheme pure helpers: lookWords, vatDueOf, and noInputVat draft edi
 
     const cleared = rowsWithVat(resized, 1, 'none', accounts, 'en-GB', 2, true);
     expect(cleared).toHaveLength(2);
+  });
+});
+
+describe('the draft editor knows when a draft books no input VAT', () => {
+  /** The journal with one draft of HOLD's, made into `draft`, under `schemes`; returns the lines the editor saves. */
+  async function saveEdited(
+    draft: (template: FinanceProposal) => Partial<FinanceProposal>,
+    schemes: VatSchemePeriod[],
+    vatFiling: VatFiling,
+    edit: (form: HTMLElement, user: ReturnType<typeof userEvent.setup>) => Promise<void>,
+  ): Promise<ProposalLine[]> {
+    const user = userEvent.setup();
+    let draftId = '';
+    const { calls } = open(`/finance/journal?admin=${HOLD}`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/administrations')) {
+          const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+          return jsonAnswer({
+            administrations: data.administrations.map((a) =>
+              a.id === HOLD ? { ...a, vatFiling, vatSchemes: schemes } : a,
+            ),
+          });
+        }
+        if (call.method === 'GET' && call.path.endsWith('/proposals')) {
+          const data = (await res.clone().json()) as { proposals: FinanceProposal[] };
+          const first = data.proposals[0];
+          if (!first) throw new Error('no draft in the fixture world');
+          draftId = first.id;
+          return jsonAnswer({ ...data, proposals: [{ ...first, ...draft(first) }], nextCursor: null });
+        }
+        return res;
+      },
+    });
+    const row = await waitFor(() => {
+      const el = draftId ? (document.querySelector(`[data-draft="${draftId}"]`) as HTMLElement | null) : null;
+      if (!el) throw new Error('draft not rendered');
+      return el;
+    });
+    await user.click(within(row).getByRole('button', { name: 'Change' }));
+    const form = await screen.findByRole('dialog');
+    await edit(form, user);
+    await user.click(within(form).getByRole('button', { name: 'Save' }));
+    const saved = await waitFor(() => {
+      const call = calls.find((c) => c.method === 'PATCH' && c.path.endsWith(`/proposals/${draftId}`));
+      if (!call) throw new Error('not saved');
+      return call;
+    });
+    return (saved.body as { lines: ProposalLine[] }).lines;
+  }
+
+  const lineOf = (template: FinanceProposal, over: Partial<ProposalLine>): ProposalLine => ({
+    ...(template.lines[0] as ProposalLine),
+    itemRef: null,
+    documentId: null,
+    bankLineId: null,
+    counterpartyId: null,
+    vatRate: null,
+    vatBase: null,
+    vatCode: null,
+    ...over,
+  });
+  const pickVat = async (form: HTMLElement, user: ReturnType<typeof userEvent.setup>, code: string) => {
+    const first = form.querySelector('[data-draft-row="1"]') as HTMLElement;
+    await user.selectOptions(within(first).getByRole('combobox', { name: 'VAT' }), code);
+  };
+
+  it('books a credit note of an invoice booked without input VAT without input VAT, on a standard day too', async () => {
+    const lines = await saveEdited(
+      (template) => ({
+        kind: 'purchase',
+        entryDate: '2026-08-10',
+        creditedBooking: 'reverse_charge_no_input',
+        lines: [
+          lineOf(template, {
+            accountCode: '4500',
+            debit: 0,
+            credit: 10_000,
+            vatCode: 'review',
+            vatRate: '0',
+            vatBase: -10_000,
+          }),
+          lineOf(template, { accountCode: '1600', debit: 10_000, credit: 0 }),
+        ],
+      }),
+      [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
+      'returns',
+      (form, user) => pickVat(form, user, 'eu_services'),
+    );
+    expect(lines.some((l) => l.accountCode === '1520')).toBe(false);
+    expect(lines.some((l) => l.accountCode === '1530')).toBe(true);
+  });
+
+  it('books no input VAT when the VAT of such a credit note is chosen on its document', async () => {
+    const user = userEvent.setup();
+    let proposalId = '';
+    const { calls } = open('/finance/documents/fds_fxacme', {
+      answer: async (call, res) => {
+        if (call.method !== 'GET' || !call.path.includes('/proposals/')) return res;
+        const data = (await res.clone().json()) as { proposal?: FinanceProposal };
+        if (!data.proposal) return res;
+        proposalId = data.proposal.id;
+        return jsonAnswer({
+          proposal: {
+            ...data.proposal,
+            status: 'draft',
+            kind: 'purchase',
+            entryDate: '2026-08-10',
+            creditedBooking: 'reverse_charge_no_input',
+            lines: [
+              lineOf(data.proposal, {
+                accountCode: '4500',
+                debit: 0,
+                credit: 10_000,
+                vatCode: 'review',
+                vatRate: '0',
+                vatBase: -10_000,
+              }),
+              lineOf(data.proposal, { accountCode: '1600', debit: 10_000, credit: 0 }),
+            ],
+          },
+        });
+      },
+    });
+    const choose = await waitFor(() => {
+      const el = document.querySelector('[data-choose-vat="0"]') as HTMLElement | null;
+      if (!el) throw new Error('choose VAT not rendered');
+      return el;
+    });
+    await user.click(choose);
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: 'Services from the EU' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const saved = await waitFor(() => {
+      const call = calls.find((c) => c.method === 'PATCH' && c.path.endsWith(`/proposals/${proposalId}`));
+      if (!call) throw new Error('not saved');
+      return call;
+    });
+    const lines = (saved.body as { lines: ProposalLine[] }).lines;
+    expect(lines.some((l) => l.accountCode === '1520')).toBe(false);
+    expect(lines.some((l) => l.accountCode === '1530')).toBe(true);
+  });
+
+  it('deducts input VAT on a KOR day’s invoice moved to a standard day', async () => {
+    const lines = await saveEdited(
+      (template) => ({
+        kind: 'purchase',
+        entryDate: '2026-05-10',
+        lines: [
+          lineOf(template, {
+            accountCode: '4500',
+            debit: 10_000,
+            credit: 0,
+            vatCode: 'review',
+            vatBase: 10_000,
+          }),
+          lineOf(template, { accountCode: '1600', debit: 0, credit: 10_000 }),
+        ],
+      }),
+      [
+        { startsOn: '2026-01-01', endsOn: '2026-06-30', scheme: 'kor' },
+        { startsOn: '2026-07-01', endsOn: null, scheme: 'standard' },
+      ],
+      'returns',
+      async (form, user) => {
+        fireEvent.change(form.querySelector('input[type="date"]') as HTMLInputElement, {
+          target: { value: '2026-08-10' },
+        });
+        await pickVat(form, user, 'eu_services');
+      },
+    );
+    expect(lines.some((l) => l.accountCode === '1520')).toBe(true);
+    expect(lines.some((l) => l.accountCode === '1530')).toBe(true);
+  });
+});
+
+describe('a period without returns that deducts input VAT, and KOR then exempt', () => {
+  const korThenExempt: VatSchemePeriod[] = [
+    { startsOn: '2026-01-01', endsOn: '2026-08-15', scheme: 'kor' },
+    { startsOn: '2026-08-16', endsOn: null, scheme: 'exempt' },
+  ];
+  const withAdmin =
+    (vatFiling: VatFiling, schemes: VatSchemePeriod[]) => async (call: RecordedCall, res: Response) => {
+      if (call.method === 'GET' && call.path.endsWith('/administrations')) {
+        const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+        return jsonAnswer({
+          administrations: data.administrations.map((a) =>
+            a.id === HOLD ? { ...a, vatFiling, vatSchemes: schemes } : a,
+          ),
+        });
+      }
+      return null;
+    };
+
+  it('calls the Overview figure no incidental return when bookings deduct VAT, and keeps the €20,000 note', async () => {
+    const admin = withAdmin('exempt', korThenExempt);
+    open('/finance', {
+      answer: async (call, res) => {
+        const changed = await admin(call, res);
+        if (changed) return changed;
+        if (call.method === 'GET' && call.path.endsWith('/overview')) {
+          const data = (await res.clone().json()) as {
+            businesses: { administrationId: string; vat: Record<string, unknown> | null }[];
+          };
+          return jsonAnswer({
+            ...data,
+            businesses: data.businesses.map((b) =>
+              b.administrationId === HOLD
+                ? {
+                    ...b,
+                    vat: { period: '2026-Q3', amount: -2100, toReview: 0, scheme: 'exempt', inputVat: 2100 },
+                  }
+                : b,
+            ),
+          });
+        }
+        return res;
+      },
+    });
+    const sub = await waitFor(() => {
+      const el = document.querySelector('[data-overview-vat-scheme="exempt"]') as HTMLElement | null;
+      if (!el) throw new Error('exempt overview tile not rendered');
+      return el;
+    });
+    expect(sub.textContent).not.toContain('incidental');
+    expect(document.querySelector('[data-overview-vat-deducts]')).toBeTruthy();
+    expect(document.querySelector('[data-overview-vat-note="kor"]')?.textContent).toContain('€20,000');
+  });
+
+  it('says so on Reports → VAT, with the €20,000 note for a quarter of KOR then exempt', async () => {
+    const admin = withAdmin('exempt', korThenExempt);
+    open(`/finance/reports?report=vat&admin=${HOLD}&period=2026-Q3`, {
+      answer: async (call, res) => {
+        const changed = await admin(call, res);
+        if (changed) return changed;
+        if (call.method === 'GET' && call.path.endsWith('/reports/vat')) {
+          const data = (await res.clone().json()) as { rubrics: { rubric: string; vat: number }[] };
+          return jsonAnswer({
+            ...data,
+            vatScheme: 'exempt',
+            rubrics: data.rubrics.map((r) => (r.rubric === '5b' ? { ...r, vat: 2100 } : r)),
+          });
+        }
+        return res;
+      },
+    });
+    const note = await waitFor(() => {
+      const el = document.querySelector('[data-vat-no-returns-note="exempt"]') as HTMLElement | null;
+      if (!el) throw new Error('vat exempt note not rendered');
+      return el;
+    });
+    expect(note.textContent).toContain('€20,000');
+    expect(document.querySelector('[data-vat-deducts-without-returns]')).toBeTruthy();
+  });
+});
+
+describe('a quarter whose scheme changed', () => {
+  const standardThenKor: VatSchemePeriod[] = [
+    { startsOn: '2026-01-01', endsOn: '2026-05-14', scheme: 'standard' },
+    { startsOn: '2026-05-15', endsOn: null, scheme: 'kor' },
+  ];
+  // The input VAT a June purchase deducted before the KOR start was set back to 15 May.
+  const split = { regular: 21_000, incidental: 2_100, inputVat: 2_100 };
+  const withAdmin = async (call: RecordedCall, res: Response) => {
+    if (call.method === 'GET' && call.path.endsWith('/administrations')) {
+      const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+      return jsonAnswer({
+        administrations: data.administrations.map((a) =>
+          a.id === HOLD ? { ...a, vatFiling: 'kor', vatSchemes: standardThenKor } : a,
+        ),
+      });
+    }
+    return null;
+  };
+
+  it('shows the regular return’s figure by its due day on Overview, the KOR days’ VAT due apart, and their deduction', async () => {
+    open('/finance', {
+      answer: async (call, res) => {
+        const changed = await withAdmin(call, res);
+        if (changed) return changed;
+        if (call.method === 'GET' && call.path.endsWith('/overview')) {
+          const data = (await res.clone().json()) as {
+            businesses: { administrationId: string; vat: Record<string, unknown> | null }[];
+          };
+          return jsonAnswer({
+            ...data,
+            businesses: data.businesses.map((b) =>
+              b.administrationId === HOLD
+                ? {
+                    ...b,
+                    vat: {
+                      period: '2026-Q2',
+                      amount: 23_100,
+                      due: '2026-07-31',
+                      toReview: 0,
+                      scheme: 'changed',
+                      split,
+                    },
+                  }
+                : b,
+            ),
+          });
+        }
+        return res;
+      },
+    });
+    const part = await waitFor(() => {
+      const el = document.querySelector('[data-overview-vat-incidental]') as HTMLElement | null;
+      if (!el) throw new Error('incidental part not rendered');
+      return el;
+    });
+    expect(part.textContent).toContain('€21');
+    const tile = part.closest('[data-finance-tile="vat"]') as HTMLElement;
+    expect(tile.textContent).toContain('€210');
+    expect(tile.textContent).not.toContain('€231');
+    expect(tile.querySelector('[data-overview-vat-deducts]')).toBeTruthy();
+  });
+
+  it('heads Reports → VAT with the regular return’s figure, the KOR days’ VAT due apart, and their deduction', async () => {
+    open(`/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`, {
+      answer: async (call, res) => {
+        const changed = await withAdmin(call, res);
+        if (changed) return changed;
+        if (call.method === 'GET' && call.path.endsWith('/reports/vat')) {
+          const data = (await res.clone().json()) as { rubrics: { rubric: string; vat: number }[] };
+          return jsonAnswer({
+            ...data,
+            vatScheme: 'changed',
+            split,
+            rubrics: data.rubrics.map((r) => (r.rubric === '5g' ? { ...r, vat: 23_100 } : r)),
+          });
+        }
+        return res;
+      },
+    });
+    const hero = await waitFor(() => {
+      const el = document.querySelector('[data-vat-hero]') as HTMLElement | null;
+      if (!el) throw new Error('vat hero not rendered');
+      return el;
+    });
+    expect(hero.getAttribute('data-vat-hero')).toBe('210');
+    expect(hero.querySelector('[data-vat-due]')).toBeTruthy();
+    expect(hero.querySelector('[data-vat-incidental]')?.textContent).toContain('€21');
+    expect(document.querySelector('[data-vat-deducts-without-returns]')).toBeTruthy();
+  });
+});
+
+describe('a draft its VAT holds', () => {
+  it('can’t be booked on its page, and keeps its VAT in the cost on the owner’s choice', async () => {
+    const user = userEvent.setup();
+    const { calls } = open('/finance/documents/fds_fxacme', {
+      answer: async (call, res) => {
+        if (call.method !== 'GET' || !call.path.includes('/proposals/')) return res;
+        const data = (await res.clone().json()) as { proposal?: FinanceProposal };
+        if (!data.proposal) return res;
+        return jsonAnswer({
+          proposal: { ...data.proposal, refuses: true, lookReasons: [{ code: 'vat_gross_in_returns' }] },
+        });
+      },
+    });
+    await waitFor(() => expect(document.querySelector('[data-look-reasons]')).toBeTruthy());
+    expect(document.querySelector('[data-approve]')).toBeNull();
+
+    await user.click(document.querySelector('[data-keep-vat]') as HTMLButtonElement);
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH' && c.path.includes('/proposals/'))?.body).toMatchObject({
+        keepVat: true,
+      }),
+    );
   });
 });

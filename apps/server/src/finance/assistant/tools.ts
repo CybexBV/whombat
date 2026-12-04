@@ -19,7 +19,7 @@ import {
   type McpToolOutput,
   type VatFiling,
 } from '@whombat/core';
-import { periodRange, rangeIncludesKor, templateForForm, vatSchemeForRange } from '@whombat/core/finance';
+import { periodRange, rangeIncludesKor, vatSchemeForRange } from '@whombat/core/finance';
 import { and, count, desc, eq, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 import type { CommandDef, CommitOptions, CommitResult } from '../../commit/types';
@@ -36,11 +36,10 @@ import {
   financeReverseEntry,
   financeUpdateProposal,
 } from '../commands/booking';
+import { financeClosePeriod, financeReopenPeriod } from '../commands/periods';
 import { financeExplainDifference, financeTrackDifferences } from '../commands/reports';
 import {
-  financeClosePeriod,
   financeCreateAdministration,
-  financeReopenPeriod,
   financeUpdateAdministration,
   financeUpsertAccounts,
   financeUpsertBankAccount,
@@ -348,7 +347,8 @@ async function report(ctx: ToolContext, input: In<'finance_report'>): Promise<Ou
       ]);
       const periodScheme = vatSchemeForRange(schemes, vat.from, vat.to, filing, admin.startDate);
       const hasKor = rangeIncludesKor(schemes, vat.from, vat.to, filing, admin.startDate);
-      const note = vatFilingReportNote(filing, admin.vatCashScheme, periodScheme, hasKor);
+      const deducts = (vat.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0;
+      const note = vatFilingReportNote(filing, admin.vatCashScheme, periodScheme, hasKor, deducts);
       return {
         report: 'vat',
         vat,
@@ -612,7 +612,8 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
           vatCashScheme: a.vatCashScheme ?? false,
           officialFiler: a.officialFiler ?? 'accountant',
           officialFilerNote: null,
-          chart: templateForForm(a.formKind ?? null),
+          // Leave `chart` unset ("the template for its form") so the current runtime applies `nl_eenmanszaak` while
+          // a rollback to the previous runtime defaults cleanly instead of rejecting an unknown template id.
         }),
         (row) => id(row.id),
       );

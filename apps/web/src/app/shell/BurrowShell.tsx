@@ -2,6 +2,7 @@ import { Outlet, useRouterState } from '@tanstack/react-router';
 import { chatRoomsOf, needsYouBadge, needsYouStatusLevel, needsYouWorst } from '@whombat/client';
 import { useFinanceStatus } from '@whombat/client/finance/status';
 import { useHostsStatus } from '@whombat/client/hosts/status';
+import { configureHouseStatusStorage, useHouseStatus } from '@whombat/client/house/status';
 import { WHATS_NEW_PATH } from '@whombat/client/managed';
 import {
   useBootstrap,
@@ -50,6 +51,48 @@ import { modalFor, paneFor } from './shellState';
 import { useThreadOrigin } from './threadOrigin';
 import { useReportScreenView } from './useReportScreenView';
 import { useUnreadIndicator } from './useUnreadIndicator';
+
+const HOUSE_STATUS_PREFIX = 'whombat:house-status:';
+
+// Keep the last `house.status` answer across reloads so the sidebar never jumps while loading.
+configureHouseStatusStorage({
+  get(burrow) {
+    try {
+      const raw = globalThis.localStorage?.getItem(`${HOUSE_STATUS_PREFIX}${burrow}`);
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  },
+  set(burrow, status) {
+    try {
+      globalThis.localStorage?.setItem(`${HOUSE_STATUS_PREFIX}${burrow}`, JSON.stringify(status));
+    } catch {
+      // Ignore storage quota or private-mode restrictions.
+    }
+  },
+  clear(burrow) {
+    try {
+      globalThis.localStorage?.removeItem(`${HOUSE_STATUS_PREFIX}${burrow}`);
+    } catch {
+      // Ignore storage restrictions.
+    }
+  },
+  clearAll() {
+    try {
+      const storage = globalThis.localStorage;
+      if (!storage) return;
+      const keys: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key?.startsWith(HOUSE_STATUS_PREFIX)) keys.push(key);
+      }
+      for (const key of keys) storage.removeItem(key);
+    } catch {
+      // Ignore storage restrictions.
+    }
+  },
+});
 
 /** The servers' task tracker (PX-05): outcome toasts and the task dialog, wherever the person goes meanwhile. */
 const HostTasks = lazy(() =>
@@ -117,6 +160,8 @@ function OwnerShell({ burrow }: { burrow: string }) {
   const hosts = useMemo(() => (hostsStatus ? { present: hostsStatus.present } : undefined), [hostsStatus]);
   // Finance (Whombat finance.md): the owner's place, once it is on; nobody else's sidebar asks.
   const finance = useFinanceStatus(burrow).shown;
+  // House: right after Inbox once a house exists; remembers the last answer so the sidebar never jumps.
+  const house = useHouseStatus(burrow).shown;
   // The rooms under Chat (members-channels.md): Private first, then each channel; none on an older Whombat.
   const { data: channelList } = useChannels(burrow);
   const assistant = useTheAgent(burrow).words.name;
@@ -158,10 +203,25 @@ function OwnerShell({ burrow }: { burrow: string }) {
               hosts,
               rooms,
               finance,
+              house,
             },
           )
         : null,
-    [burrowInfo, me, principals, location, things, needs, worst, broken, chats?.chats, hosts, rooms, finance],
+    [
+      burrowInfo,
+      me,
+      principals,
+      location,
+      things,
+      needs,
+      worst,
+      broken,
+      chats?.chats,
+      hosts,
+      rooms,
+      finance,
+      house,
+    ],
   );
   // Chat keeps its row; its rooms hang under it.
   const sidebarModel = useMemo(() => (model ? { ...model, channels } : null), [model, channels]);

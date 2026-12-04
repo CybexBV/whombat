@@ -103,6 +103,22 @@ export const BankAnswerChoice = z.discriminatedUnion('answer', [
     defaultPart: PayrollPart,
   }),
   z.object({
+    answer: z.literal('money_to_you'),
+    available: z.boolean(),
+    missingRole: AccountRole.nullable(),
+    skippedRole: z.boolean(),
+    accountCode: AccountCode.nullable(),
+    accountName: Name.nullable(),
+  }),
+  z.object({
+    answer: z.literal('money_from_you'),
+    available: z.boolean(),
+    missingRole: AccountRole.nullable(),
+    skippedRole: z.boolean(),
+    accountCode: AccountCode.nullable(),
+    accountName: Name.nullable(),
+  }),
+  z.object({
     answer: z.literal('current_account'),
     available: z.boolean(),
     missingRole: AccountRole.nullable(),

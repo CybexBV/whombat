@@ -434,8 +434,9 @@ function vatPerRateFailing(f: InvoiceFields): string[] {
   const failing: string[] = [];
   f.vat.forEach((v, i) => {
     if (v.rate === null || !/^\d{1,2}(\.\d{1,2})?$/.test(v.rate)) return;
-    // Under reverse charge the rate is the buyer's to charge (“btw 21% verlegd”): the invoice itself carries no VAT.
-    if (isReverseCharge(v.vatCode) && v.vat === 0) return;
+    // Under reverse charge the rate is the buyer's to charge (“btw 21% verlegd”): the invoice itself carries no VAT. A
+    // group on review is one whose reverse-charge words the reader couldn't place, so the same holds for it.
+    if ((isReverseCharge(v.vatCode) || v.vatCode === 'review') && v.vat === 0) return;
     if (Math.abs(percentOf(v.base, v.rate) - v.vat) > 1) failing.push(`vat.${i}.vat`);
   });
   return failing;

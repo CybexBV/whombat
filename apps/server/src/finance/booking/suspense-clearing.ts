@@ -532,6 +532,7 @@ export async function vatIncomingPaymentCounts(
         if (
           roles.has('current_account') ||
           roles.has('private_deposits') ||
+          roles.has('private_withdrawals') ||
           (roles.has('transit') && !isOwnIban)
         ) {
           otherAnswerLineIds.add(bp.bankLineId);
