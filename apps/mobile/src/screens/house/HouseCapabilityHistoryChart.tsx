@@ -6,6 +6,7 @@
  */
 import {
   buildCapabilityChartModel,
+  formatHistoryCount,
   formatHistoryTick,
   formatHistoryValue,
   HOUSE_HISTORY_RANGE_OPTIONS,
@@ -82,6 +83,19 @@ export function HouseCapabilityHistoryChart({
     enabled: canImportFromHa,
     requestError: importMutation.error,
   });
+  const status = imported.status;
+  const importedHours = (n: number) =>
+    tp('houseHistory.importDone', n, { count: formatHistoryCount(n, locale) });
+  const importLine =
+    status.kind === 'done'
+      ? importedHours(status.importedHours)
+      : status.kind === 'partial'
+        ? `${importedHours(status.importedHours)} · ${tp('houseHistory.importMissed', status.missedSensors)}`
+        : status.kind === 'upToDate'
+          ? t('houseHistory.importUpToDate')
+          : status.kind === 'failed'
+            ? t(status.reason ? HOUSE_HISTORY_STOP_KEY[status.reason] : 'houseHistory.importFailed')
+            : null;
   const importing = importMutation.isPending || imported.status.kind === 'running';
 
   const model = useMemo(
@@ -276,21 +290,19 @@ export function HouseCapabilityHistoryChart({
                 {importing ? t('houseHistory.importing') : t('houseHistory.importButton')}
               </Text>
             </Pressable>
-            {imported.status.kind === 'done' ? (
-              <Text size={12.5} color={theme.colors.ok} accessibilityLiveRegion="polite">
-                {tp('houseHistory.importDone', imported.status.importedHours, {
-                  count: new Intl.NumberFormat(locale.startsWith('nl') ? 'nl-NL' : 'en-GB').format(
-                    imported.status.importedHours,
-                  ),
-                })}
-              </Text>
-            ) : imported.status.kind === 'failed' ? (
-              <Text size={12.5} color={theme.colors.bad} accessibilityLiveRegion="polite">
-                {t(
-                  imported.status.reason
-                    ? HOUSE_HISTORY_STOP_KEY[imported.status.reason]
-                    : 'houseHistory.importFailed',
-                )}
+            {importLine ? (
+              <Text
+                size={12.5}
+                color={
+                  status.kind === 'failed'
+                    ? theme.colors.bad
+                    : status.kind === 'partial'
+                      ? theme.colors.warnText
+                      : theme.colors.ok
+                }
+                accessibilityLiveRegion="polite"
+              >
+                {importLine}
               </Text>
             ) : null}
           </View>

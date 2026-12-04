@@ -40,6 +40,12 @@ export const HOUSE_HISTORY_EN = {
     one: '{count} hour brought over · {when}',
     other: '{count} hours brought over · {when}',
   },
+  'houseHistory.importMissed': {
+    one: '{count} sensor couldn’t come over',
+    other: '{count} sensors couldn’t come over',
+  },
+  'houseHistory.importUpToDate': 'Whombat already had this history.',
+  'houseHistory.sourceNothing': 'Home Assistant had no history to bring over.',
 
   'houseEnergy.title': 'Energy',
   'houseEnergy.period.label': 'Energy period',
@@ -105,6 +111,12 @@ export const HOUSE_HISTORY_NL = {
     one: '{count} uur overgezet · {when}',
     other: '{count} uur overgezet · {when}',
   },
+  'houseHistory.importMissed': {
+    one: '{count} sensor kon niet mee',
+    other: '{count} sensoren konden niet mee',
+  },
+  'houseHistory.importUpToDate': 'Whombat had deze geschiedenis al.',
+  'houseHistory.sourceNothing': 'Home Assistant had geen geschiedenis om over te zetten.',
 
   'houseEnergy.title': 'Energie',
   'houseEnergy.period.label': 'Energieperiode',

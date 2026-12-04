@@ -39,6 +39,12 @@ export const EN_HOUSE_HISTORY = {
     one: '{count} hour brought over · {when}',
     other: '{count} hours brought over · {when}',
   },
+  'houseHistory.importMissed': {
+    one: '{count} sensor couldn’t come over',
+    other: '{count} sensors couldn’t come over',
+  },
+  'houseHistory.importUpToDate': 'Whombat already had this history.',
+  'houseHistory.sourceNothing': 'Home Assistant had no history to bring over.',
 
   'houseEnergy.title': 'Energy',
   'houseEnergy.period.label': 'Energy period',

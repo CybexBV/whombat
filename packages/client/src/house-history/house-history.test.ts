@@ -12,7 +12,9 @@ import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import {
   buildEnergyChartModel,
+  formatHistoryCount,
   formatHistoryValue,
+  formatImportedAt,
   houseDeviceFromHomeAssistant,
   houseHistoryAvailable,
   houseHistoryImportStatus,
@@ -88,11 +90,29 @@ describe('house history helpers', () => {
         }),
       ),
     ).toEqual({ kind: 'failed', reason: 'nothing_to_import' });
-    // Whombat already had every hour: an import of nothing, not a failure.
+    // Whombat already had every hour: up to date, not a failure.
     expect(houseHistoryImportStatus(job({ state: 'done', skippedOverlapHours: 240 }))).toEqual({
-      kind: 'done',
-      importedHours: 0,
+      kind: 'upToDate',
     });
+    // No hour at all, and no sensor said why: nothing found.
+    expect(houseHistoryImportStatus(job({ state: 'done' }))).toEqual({
+      kind: 'failed',
+      reason: 'nothing_to_import',
+    });
+    // Some sensors brought nothing while others did: partial.
+    expect(
+      houseHistoryImportStatus(
+        job({
+          state: 'done',
+          importedHours: 120,
+          sensorCount: 4,
+          sensorErrors: [
+            { capabilityId: 'hcp_a', error: 'not_found' },
+            { capabilityId: 'hcp_b', error: 'incompatible_kind' },
+          ],
+        }),
+      ),
+    ).toEqual({ kind: 'partial', importedHours: 120, missedSensors: 2 });
     // The request itself was refused.
     expect(houseHistoryImportStatus(null, refusal('no_matching_sensors'))).toEqual({
       kind: 'failed',
@@ -342,5 +362,42 @@ describe('a source’s imports in one line', () => {
       houseHistoryImportsSummary([job({ state: 'failed', errorCode: 'access_denied' }), done], 'hsr_example'),
     ).toEqual({ kind: 'failed', reason: 'access_denied' });
     expect(houseHistoryImportsSummary([done], 'hsr_other')).toBeNull();
+  });
+
+  it('says when sensors couldn’t come over, and when nothing did', () => {
+    const partial = job({
+      state: 'done',
+      importedHours: 100,
+      completedAt: '2026-12-02T10:00:00.000Z',
+      sensorErrors: [{ capabilityId: 'hcp_a', error: 'not_found' }],
+    });
+    const older = job({
+      id: 'hhi_older',
+      state: 'done',
+      importedHours: 50,
+      sensorErrors: [{ capabilityId: 'hcp_b', error: 'not_found' }],
+    });
+    // The device's newest import says what is missing now; its older one counts only for hours.
+    expect(houseHistoryImportsSummary([partial, older], 'hsr_example')).toEqual({
+      kind: 'partial',
+      importedHours: 150,
+      at: '2026-12-02T10:00:00.000Z',
+      missedSensors: 1,
+    });
+    expect(houseHistoryImportsSummary([job({ state: 'done' })], 'hsr_example')).toMatchObject({
+      kind: 'nothing',
+    });
+    expect(
+      houseHistoryImportsSummary([job({ state: 'done', skippedOverlapHours: 24 })], 'hsr_example'),
+    ).toMatchObject({ kind: 'upToDate' });
+  });
+
+  it('marks thousands and says when an import finished', () => {
+    expect(formatHistoryCount(52560, 'en')).toBe('52,560');
+    expect(formatHistoryCount(52560, 'nl')).toBe('52.560');
+    const now = Date.parse('2026-12-04T15:00:00.000Z');
+    expect(formatImportedAt('2026-12-04T09:05:00.000Z', 'en', { timeZone: 'UTC', now })).toBe('09:05');
+    expect(formatImportedAt('2026-12-01T09:05:00.000Z', 'en', { timeZone: 'UTC', now })).toBe('1 Dec');
+    expect(formatImportedAt('2026-12-01T09:05:00.000Z', 'nl', { timeZone: 'UTC', now })).toMatch(/^1 dec/);
   });
 });

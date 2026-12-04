@@ -19,6 +19,7 @@ import {
   type ProjectedHouseCapability,
 } from '@whombat/core';
 import { HOUSE_HISTORY_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import { formatHouseTime } from '../house/format';
 import { ApiError } from '../http/errors';
 import { queryKeys } from '../query/keys';
 
@@ -87,12 +88,16 @@ export type HouseHistoryImportStatus =
   | { kind: 'idle' }
   | { kind: 'running' }
   | { kind: 'done'; importedHours: number }
+  /** Hours came over, but some sensors brought nothing (Home Assistant had no statistic for them, or not one of theirs). */
+  | { kind: 'partial'; importedHours: number; missedSensors: number }
+  /** No new hour: Whombat already had every hour Home Assistant offered. */
+  | { kind: 'upToDate' }
   | { kind: 'failed'; reason: HouseHistoryImportStopReason | null };
 
 /**
  * What a device's Home Assistant import shows: its newest job (`null`: none yet), or the refusal of the request that
- * would have started one. A job that ended with no hours because Home Assistant had none of its sensors is "nothing
- * to import", not an import of zero hours.
+ * would have started one. A job that ended with no hours found nothing to import, whatever its sensors said; one that
+ * brought hours while some sensors brought nothing says so.
  */
 export function houseHistoryImportStatus(
   job: HouseHistoryImportJobView | null | undefined,
@@ -108,8 +113,13 @@ export function houseHistoryImportStatus(
   if (!job) return { kind: 'idle' };
   if (job.state === 'pending' || job.state === 'running') return { kind: 'running' };
   if (job.state === 'failed') return { kind: 'failed', reason: job.errorCode };
-  if (job.importedHours === 0 && job.sensorErrors.length >= job.sensorCount) {
-    return { kind: 'failed', reason: 'nothing_to_import' };
+  if (job.importedHours === 0) {
+    return job.skippedOverlapHours > 0
+      ? { kind: 'upToDate' }
+      : { kind: 'failed', reason: 'nothing_to_import' };
+  }
+  if (job.sensorErrors.length > 0) {
+    return { kind: 'partial', importedHours: job.importedHours, missedSensors: job.sensorErrors.length };
   }
   return { kind: 'done', importedHours: job.importedHours };
 }
@@ -118,37 +128,76 @@ export function houseHistoryImportStatus(
 export type HouseHistoryImportsSummary =
   | { kind: 'running'; sensorsDone: number; sensorCount: number }
   | { kind: 'done'; importedHours: number; at: string | null }
-  | { kind: 'failed'; reason: HouseHistoryImportStopReason | null };
+  | { kind: 'partial'; importedHours: number; at: string | null; missedSensors: number }
+  /** Every import ended without an hour: Home Assistant had nothing to bring over. */
+  | { kind: 'nothing'; at: string | null }
+  /** Every import ended without a new hour, since Whombat already had them all. */
+  | { kind: 'upToDate'; at: string | null }
+  | { kind: 'failed'; reason: HouseHistoryImportError | null };
 
 /**
- * A source's imports in one line: the one still running (how far), else the newest's refusal when it stopped, else
- * every hour brought over and when the newest finished. Null when the source has none.
+ * A source's imports in one line: the ones still running (how far), else the newest's refusal when it stopped, else
+ * every hour brought over and when the newest finished, with the sensors that brought nothing on each device's
+ * newest import. Null when the source has none.
  */
 export function houseHistoryImportsSummary(
   jobs: readonly HouseHistoryImportJobView[],
   sourceId: string,
 ): HouseHistoryImportsSummary | null {
   const own = jobs.filter((j) => j.sourceId === sourceId);
-  const running = own.find((j) => j.state === 'pending' || j.state === 'running');
-  if (running) {
-    const sensorsDone = own
-      .filter((j) => j.state === 'pending' || j.state === 'running')
-      .reduce((a, j) => a + j.sensorsDone, 0);
-    const sensorCount = own
-      .filter((j) => j.state === 'pending' || j.state === 'running')
-      .reduce((a, j) => a + j.sensorCount, 0);
-    return { kind: 'running', sensorsDone, sensorCount };
+  const active = own.filter((j) => j.state === 'pending' || j.state === 'running');
+  if (active.length > 0) {
+    return {
+      kind: 'running',
+      sensorsDone: active.reduce((a, j) => a + j.sensorsDone, 0),
+      sensorCount: active.reduce((a, j) => a + j.sensorCount, 0),
+    };
   }
   const newest = own[0];
   if (!newest) return null;
-  const status = houseHistoryImportStatus(newest);
-  if (status.kind === 'failed') return status;
+  if (newest.state === 'failed') return { kind: 'failed', reason: newest.errorCode };
+  const at = newest.completedAt ?? newest.updatedAt;
   const done = own.filter((j) => j.state === 'done');
-  return {
-    kind: 'done',
-    importedHours: done.reduce((a, j) => a + j.importedHours, 0),
-    at: newest.completedAt ?? newest.updatedAt,
-  };
+  const importedHours = done.reduce((a, j) => a + j.importedHours, 0);
+  if (importedHours === 0) {
+    return done.some((j) => j.skippedOverlapHours > 0) ? { kind: 'upToDate', at } : { kind: 'nothing', at };
+  }
+  // Newest first: each device's first done job is its latest import, which says what is still missing.
+  const seen = new Set<string>();
+  let missedSensors = 0;
+  for (const j of done) {
+    if (seen.has(j.deviceId)) continue;
+    seen.add(j.deviceId);
+    missedSensors += j.sensorErrors.length;
+  }
+  return missedSensors > 0
+    ? { kind: 'partial', importedHours, at, missedSensors }
+    : { kind: 'done', importedHours, at };
+}
+
+function intlLocale(locale: string | null | undefined): string {
+  return locale?.startsWith('nl') ? 'nl-NL' : 'en-GB';
+}
+
+/** A count with its thousands marked, as House writes them (`52,560`, `52.560`). */
+export function formatHistoryCount(value: number, locale?: string | null): string {
+  return new Intl.NumberFormat(intlLocale(locale)).format(value);
+}
+
+/** When an import finished: today's clock time, else the day (`3 Dec`), since an import can be months old. */
+export function formatImportedAt(
+  iso: string,
+  locale?: string | null,
+  opts: { timeZone?: string; now?: number } = {},
+): string {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  const zone = opts.timeZone ? { timeZone: opts.timeZone } : {};
+  const day = (d: Date) => new Intl.DateTimeFormat('en-CA', { ...zone }).format(d);
+  if (day(at) === day(new Date(opts.now ?? Date.now()))) {
+    return formatHouseTime(iso, { locale: locale ?? null, ...zone });
+  }
+  return new Intl.DateTimeFormat(intlLocale(locale), { day: 'numeric', month: 'short', ...zone }).format(at);
 }
 
 /** Invalidates cached House capability history, energy, and HA statistics import queries. */

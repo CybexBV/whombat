@@ -42,6 +42,12 @@ export const NL_HOUSE_HISTORY = {
     one: '{count} uur overgezet · {when}',
     other: '{count} uur overgezet · {when}',
   },
+  'houseHistory.importMissed': {
+    one: '{count} sensor kon niet mee',
+    other: '{count} sensoren konden niet mee',
+  },
+  'houseHistory.importUpToDate': 'Whombat had deze geschiedenis al.',
+  'houseHistory.sourceNothing': 'Home Assistant had geen geschiedenis om over te zetten.',
 
   'houseEnergy.title': 'Energie',
   'houseEnergy.period.label': 'Energieperiode',
