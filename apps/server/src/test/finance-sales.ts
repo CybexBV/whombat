@@ -41,6 +41,21 @@ export function saleLine(
   };
 }
 
+/** A debit to an asset account such as cash (1000) or the bank (1100). */
+export function debitLine(accountCode: string, amount: number): ProposalLine {
+  return {
+    ...blank,
+    accountCode,
+    debit: amount,
+    credit: 0,
+    description: 'Received',
+    vatCode: null,
+    vatRate: null,
+    vatBase: null,
+    counterpartyId: null,
+  };
+}
+
 export function receivableLine(amount: number, counterpartyId: string | null = null): ProposalLine {
   return {
     ...blank,
@@ -98,10 +113,11 @@ export function salesKit(t: TestServer, key: () => string) {
     lines: ProposalLine[],
     counterpartyId: string | null = null,
     dossierId: string | null = null,
+    kind: 'sales' | 'memorial' | 'bank' = 'sales',
   ) {
     const created = await t.commit(IDS.mara, financeCreateProposal, {
       administrationId: adminId,
-      kind: 'sales',
+      kind,
       entryDate,
       description: 'Sales invoice',
       counterpartyId,

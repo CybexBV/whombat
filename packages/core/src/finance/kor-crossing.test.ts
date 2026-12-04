@@ -170,6 +170,18 @@ describe('each sales line’s VAT treatment', () => {
     });
   });
 
+  it('counts a revenue line without a VAT code on a KOR day, as one coded without VAT', () => {
+    const onKorDay = { ...day, schemeOnDay: 'kor' as const, korEndedOn: null };
+    expect(korDraftSaleStats([sale(null, 40_000)], accountOf, onKorDay)).toMatchObject({
+      saleAmount: 40_000,
+      taxed: false,
+    });
+    // Before KOR ever applied it is listed to review, never counted.
+    expect(
+      korLineTreatment({ ...onKorDay, schemeOnDay: 'standard', vatCode: null, placedAbroad: false }),
+    ).toBe('review');
+  });
+
   it('takes reverse charge, 0%, EU goods and export as the normal VAT rules', () => {
     for (const code of ['nl_reverse_charge', 'nl_zero', 'eu_goods', 'non_eu_goods'] as const) {
       const stats = korDraftSaleStats([sale(code, 50_000)], accountOf, { ...day, schemeOnDay: 'kor' });
@@ -187,6 +199,10 @@ describe('each sales line’s VAT treatment', () => {
       saleAmount: 0,
       noVatRevenue: 0,
       taxed: true,
+    });
+    expect(korDraftSaleStats([sale(null, 5_000, '8100')], accountOf, day)).toMatchObject({
+      saleAmount: 0,
+      noVatRevenue: 0,
     });
     expect(
       korLineTreatment({

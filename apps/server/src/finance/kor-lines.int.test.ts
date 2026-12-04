@@ -17,6 +17,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { financeDossiers } from '../db/schema/index';
 import { callTool } from '../mcp/server';
 import {
+  debitLine,
   receivableLine,
   saleLine,
   salesKit,
@@ -70,8 +71,10 @@ const korUntilMarch = (name: string, scheme: 'standard' | 'exempt') =>
     ],
   });
 
-const lookOf = async (proposalId: string) =>
-  (await apiCall('finance.proposalsGet', { params: { proposalId } })).proposal.lookReasons;
+const proposalOf = async (proposalId: string, minor = FINANCE_ICP_MINOR) =>
+  (await apiCall('finance.proposalsGet', { params: { proposalId } }, minor)).proposal;
+const lookOf = async (proposalId: string, minor?: number) =>
+  (await proposalOf(proposalId, minor)).lookReasons;
 
 const book = (proposal: { id: string; version: number }, opts: { all?: boolean } = {}) =>
   apiCall('finance.proposalsApprove', {
@@ -142,6 +145,124 @@ describe('each sales line’s VAT treatment', () => {
       expect(await lookOf(crossing.id), vatCode).toEqual([]);
       await book(crossing);
     }
+  });
+});
+
+describe('a revenue line without a VAT code on a KOR day', () => {
+  it('counts, so it is held once €20,000 is passed, through Look and Book', async () => {
+    const adminId = await korBusiness('KorUncodedKorDayBiz');
+    await postSale(adminId, '2026-02-01', untaxedSale(1_990_000));
+    // The crossing sale charges its VAT, as it should, so it books.
+    await postSale(adminId, '2026-04-01', taxedSale(50_000));
+    const uncoded = await draftSale(adminId, '2026-05-01', untaxedSale(50_000, null));
+    const proposal = await proposalOf(uncoded.id);
+    expect(proposal.lookReasons).toEqual([
+      expect.objectContaining({ code: 'kor_threshold_crossed', crossing: 'after', taxed: false }),
+    ]);
+    expect(proposal.refuses).toBe(true);
+    await expect(book(uncoded)).rejects.toMatchObject(held);
+
+    // At €19,800: €100 at 21% and €400 without a code are €500 of turnover, so this sale crosses.
+    const near = await korBusiness('KorUncodedCrossingBiz');
+    await postSale(near, '2026-02-01', untaxedSale(1_980_000));
+    const mixed = await draftSale(near, '2026-05-01', [
+      receivableLine(52_100),
+      saleLine('8000', 10_000, 'nl_high', null, '21'),
+      vatPayableLine(2_100, 10_000, 'nl_high', '21'),
+      saleLine('8000', 40_000, null),
+    ]);
+    expect(await lookOf(mixed.id)).toEqual([
+      expect.objectContaining({ code: 'kor_threshold_crossed', crossing: 'this', saleAmount: 50_000 }),
+    ]);
+    await expect(book(mixed)).rejects.toMatchObject(held);
+  });
+});
+
+describe('every booking that credits a sales account after KOR ended', () => {
+  it('holds a cash sale as a memorial, a receipt booked to revenue and an invoice, and Look refuses them', async () => {
+    const adminId = await korUntilMarch('KorAnyKindBiz', 'standard');
+    const cases = [
+      { kind: 'memorial', lines: [debitLine('1000', 50_000), saleLine('8000', 50_000, 'none')] },
+      { kind: 'bank', lines: [debitLine('1100', 50_000), saleLine('8000', 50_000, 'none')] },
+      { kind: 'sales', lines: untaxedSale(50_000) },
+    ] as const;
+    for (const c of cases) {
+      const draft = await draftSale(adminId, '2026-05-01', [...c.lines], null, null, c.kind);
+      const proposal = await proposalOf(draft.id);
+      expect(proposal.lookReasons, c.kind).toEqual([{ code: 'kor_ended_no_vat', endedOn: '2026-04-01' }]);
+      expect(proposal.refuses, c.kind).toBe(true);
+      await expect(book(draft), c.kind).rejects.toMatchObject(held);
+      await expect(book(draft, { all: true }), c.kind).rejects.toMatchObject(held);
+      expect(await cardBooks(draft), c.kind).toBe(false);
+    }
+  });
+});
+
+describe('the KOR day’s own note beside a crossing', () => {
+  it('gives way to the crossing from this sale on, stays before a later one, and older apps keep only their own', async () => {
+    // €100 at 21% and €400 without VAT at €19,800: KOR ends from this sale, so “don't charge VAT” no longer holds.
+    const split = await korBusiness('KorSplitCrossingNoteBiz');
+    await postSale(split, '2026-02-01', untaxedSale(1_980_000));
+    const splitDraft = await draftSale(split, '2026-05-01', [
+      receivableLine(52_100),
+      saleLine('8000', 10_000, 'nl_high', null, '21'),
+      vatPayableLine(2_100, 10_000, 'nl_high', '21'),
+      saleLine('8000', 40_000, 'none'),
+    ]);
+    expect(await lookOf(splitDraft.id)).toEqual([
+      expect.objectContaining({ code: 'kor_threshold_crossed', crossing: 'this', taxed: false }),
+    ]);
+
+    // A sale at 21% dated before a booked sale it makes the crossing is still under KOR: its note stays.
+    const later = await korBusiness('KorLaterCrossingNoteBiz');
+    await postSale(later, '2026-05-01', untaxedSale(1_500_000));
+    const early = await draftSale(later, '2026-04-01', taxedSale(600_000));
+    expect(await lookOf(early.id)).toEqual([
+      { code: 'vat_sale_in_no_returns', vatScheme: 'kor' },
+      expect.objectContaining({ code: 'kor_threshold_crossed', crossing: 'later' }),
+    ]);
+
+    // A reverse-charge crossing sale charges no Dutch VAT: older apps never hear “don't charge VAT” for it.
+    const rc = await korBusiness('KorReverseChargeOlderBiz');
+    await postSale(rc, '2026-02-01', untaxedSale(1_990_000));
+    const rcDraft = await draftSale(rc, '2026-05-01', untaxedSale(50_000, 'nl_reverse_charge'));
+    expect(await lookOf(rcDraft.id)).toEqual([
+      expect.objectContaining({ code: 'kor_threshold_crossed', crossing: 'this', taxed: true }),
+    ]);
+    const older = await lookOf(rcDraft.id, FINANCE_ICP_MINOR - 1);
+    expect(older.map((r: { code: string }) => r.code)).not.toContain('vat_sale_in_no_returns');
+    expect(older.map((r: { code: string }) => r.code)).not.toContain('kor_threshold_crossed');
+    // A crossing at 21% does charge it: there they keep the note they know.
+    const taxed = await draftSale(rc, '2026-05-02', taxedSale(50_000));
+    expect(await lookOf(taxed.id, FINANCE_ICP_MINOR - 1)).toContainEqual({
+      code: 'vat_sale_in_no_returns',
+      vatScheme: 'kor',
+    });
+  });
+});
+
+describe('approval counts what is booked, not other drafts', () => {
+  it('holds a sale another pending sale would move abroad: Book, Book all and the card, April still pending', async () => {
+    const adminId = await korBusiness('KorApprovalBasisBiz');
+    const consumer = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
+    await postSale(adminId, '2026-02-01', untaxedSale(1_900_000));
+    // With April's €9,000 still waiting, May's €3,000 would pass €10,000 abroad and leave Dutch KOR turnover. Booked
+    // alone it is Dutch turnover, and it takes it past €20,000.
+    await draftSale(adminId, '2026-04-01', untaxedSale(900_000, 'none', consumer), consumer);
+    const may = await draftSale(adminId, '2026-05-01', untaxedSale(300_000, 'none', consumer), consumer);
+    const proposal = await proposalOf(may.id);
+    expect(proposal.lookReasons).toEqual([
+      expect.objectContaining({
+        code: 'kor_threshold_crossed',
+        crossing: 'this',
+        turnoverBefore: 1_900_000,
+        taxed: false,
+      }),
+    ]);
+    expect(proposal.refuses).toBe(true);
+    await expect(book(may)).rejects.toMatchObject(held);
+    await expect(book(may, { all: true })).rejects.toMatchObject(held);
+    expect(await cardBooks(may)).toBe(false);
   });
 });
 

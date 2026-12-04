@@ -41,14 +41,15 @@ export const NL_KOR_COUNTED_CODES: ReadonlySet<VatCode> = new Set([
 
 /**
  * How one revenue line counts for KOR:
- * - `counted`: taxed in the Netherlands (21%, 9%, 0%, domestic reverse charge, EU goods, export), or no VAT on a KOR day;
+ * - `counted`: taxed in the Netherlands (21%, 9%, 0%, domestic reverse charge, EU goods, export), or no VAT (`none` or
+ *   no code at all) on a KOR day;
  * - `exempt`: exempt of a kind the KOR counts (rent of property, financial and insurance services), counted;
  * - `exempt_check`: exempt of a kind the books can't tell (care and lessons don't count), listed to check, not counted;
  * - `needs_vat`: no VAT on a standard VAT day after KOR ended, counted (it needs VAT);
  * - `abroad`: taxed in another country or outside the EU, or private use, left out;
  * - `not_sale`: no VAT or exempt on an account that doesn't hold sales (interest, a grant), left out;
  * - `none_standard`: no VAT on a day outside KOR, left out;
- * - `review`: no VAT code yet, left out and listed.
+ * - `review`: marked to review, or no VAT code on a day outside KOR, left out and listed.
  * Selling a business asset is booked on its asset account, never a revenue line, so it stays out by itself.
  */
 export type KorLineTreatment =
@@ -74,15 +75,16 @@ export function korLineTreatment(input: {
 }): KorLineTreatment {
   const code = input.vatCode;
   const account = input.account ?? UNTOLD_SALES_ACCOUNT;
-  if (code === null || code === 'review') return 'review';
+  if (code === 'review') return 'review';
+  if (!account.sales && (code === null || code === 'none' || code === 'nl_exempt')) return 'not_sale';
   if (code === 'nl_private_use' || code === 'eu_services' || code === 'non_eu_services') return 'abroad';
   if (input.placedAbroad) return 'abroad';
-  if (!account.sales && (code === 'none' || code === 'nl_exempt')) return 'not_sale';
   if (code === 'nl_exempt') return account.exemptCounts ? 'exempt' : 'exempt_check';
-  if (NL_KOR_COUNTED_CODES.has(code)) return 'counted';
+  if (code !== null && NL_KOR_COUNTED_CODES.has(code)) return 'counted';
+  // No VAT, or no code at all: a sale under KOR, or one that needs VAT after KOR ended.
   if (input.schemeOnDay === 'kor') return 'counted';
   if (input.korEndedOn !== null && input.day >= input.korEndedOn) return 'needs_vat';
-  return 'none_standard';
+  return code === null ? 'review' : 'none_standard';
 }
 
 export function korCounts(treatment: KorLineTreatment): boolean {
@@ -318,9 +320,9 @@ export function classifyKorDrafts(input: {
 }
 
 /**
- * A sales draft with sales revenue without its VAT treatment on a standard day after KOR ended (`korEndedBefore`):
- * *Book* and *Book all* hold it until each such line has its VAT, reverse charge, 0% or exemption, whatever its other
- * lines carry.
+ * A draft that credits a sales account without its VAT treatment on a standard day after KOR ended (`korEndedBefore`),
+ * whatever its kind (an invoice, a cash sale as a memorial, a receipt booked straight to revenue): *Book* and *Book
+ * all* hold it until each such line has its VAT, reverse charge, 0% or exemption, whatever its other lines carry.
  */
 export function classifyKorEndedNoVat(input: {
   isSale: boolean;

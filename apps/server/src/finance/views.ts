@@ -146,6 +146,17 @@ const STANDARD_DAY_VAT_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set(
 
 const VAT_SCHEME_READY_NOTES: ReadonlySet<DraftReadyNote['code']> = new Set(['incidental_vat_return']);
 
+/**
+ * The KOR day's own sale notes a KOR crossing takes the place of: from the crossing sale on KOR ends, so “under KOR,
+ * don't charge VAT” no longer holds. A sale before a later crossing (`later`) is still under KOR and keeps them.
+ */
+function withoutNotesTheCrossingReplaces(reasons: readonly DraftLookReason[]): DraftLookReason[] {
+  const crossing = reasons.some((r) => r.code === 'kor_threshold_crossed' && r.crossing !== 'later');
+  return crossing
+    ? reasons.filter((r) => r.code !== 'vat_sale_in_no_returns' && r.code !== 'vat_no_returns')
+    : [...reasons];
+}
+
 /** Filters `DraftLookReason` items down to what a caller's session minor knows. */
 export function filterLookReasonsForMinor(
   reasons: readonly DraftLookReason[],
@@ -167,10 +178,9 @@ export function filterLookReasonsForMinor(
     knowsVatScheme &&
     knowsIcp
   )
-    return [...reasons];
+    return withoutNotesTheCrossingReplaces(reasons);
   const out: DraftLookReason[] = [];
   let hasVatNoReturns = false;
-  let hasVatSaleInNoReturns = false;
   let hasDraftOutdated = false;
   for (const r of reasons) {
     // Older apps know no words for a full-amount draft on a standard VAT day, nor for a credit note booked unlike its
@@ -190,8 +200,8 @@ export function filterLookReasonsForMinor(
     if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
     // Older apps know no words for the KOR's end. A sale held for VAT (untaxed from the crossing on, or after KOR
-    // ended) shows as `draft_outdated`, a reason every app knows and refuses to book; a taxed crossing sale falls back
-    // to `vat_sale_in_no_returns` / `vat_no_returns`; a sale before a later crossing is left out.
+    // ended) shows as `draft_outdated`, a reason every app knows and refuses to book. Any other crossing reason is left
+    // out: the KOR day's own note stays beside it, `vat_sale_in_no_returns` only when the draft charges Dutch VAT.
     if (
       !knowsIcp &&
       (r.code === 'kor_ended_no_vat' || (r.code === 'kor_threshold_crossed' && korReasonBlocksBook(r)))
@@ -200,20 +210,7 @@ export function filterLookReasonsForMinor(
       hasDraftOutdated = true;
       continue;
     }
-    if (!knowsIcp && r.code === 'kor_threshold_crossed') {
-      if (r.taxed) {
-        if (knowsVatScheme) {
-          if (!hasVatSaleInNoReturns) {
-            out.push({ code: 'vat_sale_in_no_returns', vatScheme: 'kor' });
-            hasVatSaleInNoReturns = true;
-          }
-        } else if (knowsForms && !hasVatNoReturns) {
-          out.push({ code: 'vat_no_returns', vatFiling: 'kor' });
-          hasVatNoReturns = true;
-        }
-      }
-      continue;
-    }
+    if (!knowsIcp && r.code === 'kor_threshold_crossed') continue;
     if (!knowsEcb && r.code === 'invoice_not_booked') continue;
     if (!knowsVatScheme && VAT_SCHEME_LOOK_REASONS.has(r.code)) {
       if (!hasVatNoReturns && 'vatScheme' in r) {
@@ -223,7 +220,6 @@ export function filterLookReasonsForMinor(
       continue;
     }
     if (r.code === 'vat_no_returns') hasVatNoReturns = true;
-    if (r.code === 'vat_sale_in_no_returns') hasVatSaleInNoReturns = true;
     out.push(r);
   }
   return out;

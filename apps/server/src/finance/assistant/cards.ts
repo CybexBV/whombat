@@ -25,7 +25,6 @@ import {
 import {
   currencyExponent,
   FORM_SPECIFIC_ROLES,
-  korReasonBlocksBook,
   minorToDecimal,
   roleFitsAccountType,
   rolesFor,
@@ -51,6 +50,7 @@ import {
   leftBehindAccountBalances,
   unfittingAnswerDrafts,
 } from '../booking/answers';
+import { korReasonsHoldingBook } from '../booking/look-kor';
 import { proposalView } from '../booking/proposals';
 import { normalizeIban } from '../counterparties';
 import { toFinanceDossierSummary } from '../documents/views';
@@ -377,9 +377,10 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
     const row = await draftAt(snap, ask.burrowId, input.proposalId, input.expectedVersion);
     // A draft that can't be posted gets no card: the owner's yes would only fail. The assistant hears what is wrong,
     // as posting would say it, and fixes the draft first.
-    const [view, admin] = await Promise.all([
+    const [view, admin, books] = await Promise.all([
       proposalView(snap, row),
       businessOf(snap, ask.burrowId, row.adminId),
+      requireBusiness(snap, ask.burrowId, row.adminId),
     ]);
     if (view.problems.length)
       throw financeError('proposal_problems', 'This booking can’t be posted yet.', {
@@ -392,8 +393,9 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
     await checkVatHold(snap, row);
     const business = admin?.name ?? null;
     const lookReasons = view.lookReasons ?? [];
-    // Nor one held for VAT after the KOR's end (*Book* refuses it too): the assistant adds the VAT first.
-    const held = lookReasons.filter((r) => korReasonBlocksBook(r));
+    // Nor one held for VAT from the KOR crossing on or after KOR ended, on approval's basis (*Book* refuses it too):
+    // the assistant adds the VAT first.
+    const held = await korReasonsHoldingBook(snap, row, books);
     if (held.length > 0) {
       throw financeError('needs_look', 'This sale needs VAT before it can be booked.', {
         reasons: held as unknown as JsonValue,

@@ -149,7 +149,7 @@ export function distanceSaleClass(line: RevenueThresholdLine): 'qualifying' | 't
   if (isOtherEuVatId(line.customerVatId)) return null;
   const code = line.vatCode;
   const account = line.account ?? UNTOLD_SALES_ACCOUNT;
-  if (!account.sales && (code === 'none' || code === 'nl_exempt')) return null;
+  if (!account.sales && (code === null || code === 'none' || code === 'nl_exempt')) return null;
   if (
     code === 'nl_reverse_charge' ||
     code === 'nl_exempt' ||
@@ -466,10 +466,8 @@ export function euKorCountryOfLine(
 ): string | 'UNKNOWN' | null {
   const code = line.vatCode;
   const account = line.account ?? UNTOLD_SALES_ACCOUNT;
-  if (code === null || code === 'review' || code === 'nl_private_use' || code === 'non_eu_services') {
-    return null;
-  }
-  if (!account.sales && (code === 'none' || code === 'nl_exempt')) return null;
+  if (code === 'review' || code === 'nl_private_use' || code === 'non_eu_services') return null;
+  if (!account.sales && (code === null || code === 'none' || code === 'nl_exempt')) return null;
   if (code === 'eu_services') {
     const check = checkIcpCustomerVatId(line.customerVatId, 'services');
     return check.ok ? countryOfVatId(check.vatId) : 'UNKNOWN';
@@ -478,8 +476,8 @@ export function euKorCountryOfLine(
   if (distanceSaleClass(line) === 'to_check') return 'UNKNOWN';
   if (code === 'eu_goods' && !isOtherEuVatId(line.customerVatId)) return 'UNKNOWN';
   if (options.isAbroad(line)) return line.customerCountry as string;
-  if (NL_KOR_COUNTED_CODES.has(code)) return 'NL';
-  // No VAT: Dutch turnover on a KOR day or after KOR ended (it needs VAT); otherwise not turnover.
+  if (code !== null && NL_KOR_COUNTED_CODES.has(code)) return 'NL';
+  // No VAT, or no code at all: Dutch turnover on a KOR day or after KOR ended (it needs VAT); otherwise not turnover.
   const schemeOnDay = vatSchemeOn(options.schemes, line.entryDate, options.vatFiling);
   if (schemeOnDay === 'kor' || korEndedBefore(options.schemes, line.entryDate, schemeOnDay) !== null) {
     return 'NL';

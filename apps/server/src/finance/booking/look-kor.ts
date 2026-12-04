@@ -1,11 +1,15 @@
 /**
- * The national KOR (€20,000) in live `look`, batched per read: one running total in date order over the year's booked
- * sales and the pending sales drafts, counted the way the thresholds report counts them (`korCountedTimeline`), gives
- * the crossing sale and each KOR-day sales draft's `kor_threshold_crossed` reason; a sales draft with a sales line
- * without its VAT treatment on a standard day after KOR ended gets `kor_ended_no_vat`. Pending credit notes and
- * reversals never make room under the limit, and a draft whose document is a known duplicate isn't counted. Drafts
- * are placed by the same €10,000 rule as booked sales. Extra queries run only when a draft in the read is a sale on a
- * KOR day or after KOR ended.
+ * The national KOR (€20,000) in live `look`, batched per read, counted the way the thresholds report counts them
+ * (`korCountedTimeline`):
+ * - the forecast: one running total in date order over the year's booked sales and every pending sales draft gives the
+ *   crossing sale and each KOR-day draft's `kor_threshold_crossed` reason, shown as a note;
+ * - approval's basis: booked sales plus only the draft being booked, placed by the €10,000 rule with that draft alone,
+ *   so another pending draft never moves a sale abroad or makes room. A sale this basis holds from the crossing on is a
+ *   refusal, in `look` as at *Book*, *Book all* and the assistant's card;
+ * - a draft of any kind that credits a sales account without VAT on a standard day after KOR ended gets
+ *   `kor_ended_no_vat`, a refusal.
+ * Pending credit notes and reversals never make room under the limit, and a draft whose document is a known duplicate
+ * isn't counted. Extra queries run only when a draft in the read is a sale on a KOR day or after KOR ended.
  */
 import type {
   FinanceDate,
@@ -57,6 +61,8 @@ export type KorLookReason = KorThresholdCrossedReason | KorEndedNoVatReason;
 export interface KorLookSnapshot {
   /** The KOR reason of each draft in the read that has one. */
   reasonByDraft: ReadonlyMap<string, KorLookReason>;
+  /** The drafts approval refuses for that reason (approval's basis), a refusal in `look` too. */
+  refuses: ReadonlySet<string>;
 }
 
 type KorAccount = VatAccountFacts & { kind: RevenueAccountKind };
@@ -102,7 +108,10 @@ const dayFacts = (schemes: readonly VatSchemePeriod[], day: FinanceDate, facts: 
   return { day, schemeOnDay, korEndedOn: korEndedBefore(schemes, day, schemeOnDay) };
 };
 
-/** Loads the KOR reasons of `drafts`; `undefined` when none of them is a sale on a KOR day or after KOR ended. */
+/**
+ * Loads the KOR reasons of `drafts`; `undefined` when none of them is a sale on a KOR day or after KOR ended. For
+ * `approval` (the draft about to be booked) no other pending draft is read: the forecast is approval's basis.
+ */
 export async function loadKorLookSnapshot(
   db: Reader,
   burrowId: string,
@@ -111,6 +120,7 @@ export async function loadKorLookSnapshot(
     baseCurrencyByAdmin: ReadonlyMap<string, string>;
     adminVatByAdmin: ReadonlyMap<string, LookAdminVatFacts>;
   },
+  options: { approval?: boolean } = {},
 ): Promise<KorLookSnapshot | undefined> {
   const relevant: { draft: LookDraft; day: ReturnType<typeof dayFacts> }[] = [];
   for (const draft of drafts) {
@@ -125,6 +135,7 @@ export async function loadKorLookSnapshot(
 
   const accountsByAdmin = await loadKorAccounts(db, [...new Set(relevant.map((r) => r.draft.adminId))]);
   const reasonByDraft = new Map<string, KorLookReason>();
+  const refuses = new Set<string>();
   const buckets = new Map<string, { adminId: string; year: number }>();
   for (const { draft, day } of relevant) {
     const accountOf = accountsByAdmin.get(draft.adminId) ?? (() => undefined);
@@ -136,12 +147,16 @@ export async function loadKorLookSnapshot(
       }
       continue;
     }
+    // Whatever its kind: a cash sale booked as a memorial or a receipt booked straight to revenue is a sale too.
     const ended = classifyKorEndedNoVat({
-      isSale: draft.kind === 'sales',
+      isSale: draft.kind !== 'opening',
       korEndedOn: day.korEndedOn,
       noVatRevenue: stats.noVatRevenue,
     });
-    if (ended) reasonByDraft.set(draft.id, ended);
+    if (ended) {
+      reasonByDraft.set(draft.id, ended);
+      refuses.add(draft.id);
+    }
   }
 
   if (buckets.size > 0) {
@@ -153,12 +168,28 @@ export async function loadKorLookSnapshot(
       buckets,
       deps.adminVatByAdmin,
       accountsByAdmin,
+      {
+        onlyRead: options.approval === true,
+      },
     );
     for (const t of timelines) {
-      for (const [id, reason] of classifyKorDrafts(t)) if (inRead.has(id)) reasonByDraft.set(id, reason);
+      const forecast = classifyKorDrafts(t);
+      for (const id of inRead) {
+        const alone = t.alone.get(id);
+        const own = alone
+          ? classifyKorDrafts({ posted: alone.posted, drafts: [alone.draft] }).get(id)
+          : undefined;
+        if (own && korReasonBlocksBook(own)) {
+          reasonByDraft.set(id, own);
+          refuses.add(id);
+          continue;
+        }
+        const shown = forecast.get(id);
+        if (shown) reasonByDraft.set(id, shown);
+      }
     }
   }
-  return { reasonByDraft };
+  return { reasonByDraft, refuses };
 }
 
 /** The KOR crossing of a business's year as it stands now, over booked sales and pending drafts (null when none). */
@@ -176,6 +207,7 @@ export async function korCrossingNow(
     new Map([[adminId, { adminId, year }]]),
     new Map([[adminId, facts]]),
     await loadKorAccounts(db, [adminId]),
+    { onlyRead: false },
   );
   if (!t) return null;
   const crossing = findThresholdCrossing([...t.posted, ...t.drafts], NL_KOR_TURNOVER_LIMIT_CENTS);
@@ -195,17 +227,18 @@ interface PendingDraft {
 }
 
 /**
- * The pending drafts of these businesses from `from` to `to` (and the drafts in the read), with their customer, in the
- * order they were made, marking a draft whose document is a known duplicate or no live document.
+ * The pending drafts of these businesses from `from` to `to` (and the drafts in the read; only those with `onlyRead`),
+ * with their customer, in the order they were made, marking a draft whose document is a known duplicate or no live
+ * document.
  */
 async function loadPendingDrafts(
   db: Reader,
   burrowId: string,
   adminIds: readonly string[],
   readIds: readonly string[],
-  from: FinanceDate,
-  to: FinanceDate,
+  range: { from: FinanceDate; to: FinanceDate; onlyRead: boolean },
 ): Promise<PendingDraft[]> {
+  const inRead = readIds.length > 0 ? inArray(financeProposals.id, [...readIds]) : sql`false`;
   const rows = await db
     .select({
       id: financeProposals.id,
@@ -228,14 +261,22 @@ async function loadPendingDrafts(
         eq(financeProposals.burrowId, burrowId),
         inArray(financeProposals.adminId, [...adminIds]),
         eq(financeProposals.status, 'draft'),
-        or(
-          and(gte(financeProposals.entryDate, from), lte(financeProposals.entryDate, to)),
-          readIds.length > 0 ? inArray(financeProposals.id, [...readIds]) : sql`false`,
-        ),
+        range.onlyRead
+          ? inRead
+          : or(
+              and(gte(financeProposals.entryDate, range.from), lte(financeProposals.entryDate, range.to)),
+              inRead,
+            ),
       ),
     )
     .orderBy(asc(financeProposals.createdAt), asc(financeProposals.id));
-  const cpIds = [...new Set(rows.flatMap((r) => r.counterpartyId ?? r.dossierCounterpartyId ?? []))];
+  // The customer as a booked entry finds it: a line's own first, then the draft's, then its document's.
+  const partyOf = (r: (typeof rows)[number]) =>
+    r.lines.find((l) => l.counterpartyId)?.counterpartyId ??
+    r.counterpartyId ??
+    r.dossierCounterpartyId ??
+    null;
+  const cpIds = [...new Set(rows.flatMap((r) => partyOf(r) ?? []))];
   const cps =
     cpIds.length === 0
       ? []
@@ -254,7 +295,7 @@ async function loadPendingDrafts(
     return /^[A-Z]{2}$/.test(code) ? code : null;
   };
   return rows.map((r) => {
-    const cp = cpById.get(r.counterpartyId ?? r.dossierCounterpartyId ?? '');
+    const cp = cpById.get(partyOf(r) ?? '');
     const vatId = normalizeEuVatId(r.buyer?.vatId) ? (r.buyer?.vatId ?? null) : (cp?.vatId ?? null);
     const fromId = vatIdCountry(vatId);
     return {
@@ -272,6 +313,14 @@ async function loadPendingDrafts(
   });
 }
 
+/** One business's year: the forecast over booked sales and pending drafts, and each draft of the read alone. */
+interface KorYear {
+  posted: ThresholdTimelineItem[];
+  drafts: KorDraftCandidate[];
+  /** Each sales draft of the read over booked sales alone, placed with only its own lines (approval's basis). */
+  alone: Map<string, { posted: ThresholdTimelineItem[]; draft: KorDraftCandidate }>;
+}
+
 /** The booked sales and pending sales drafts counted for KOR in each business's year. */
 async function loadKorTimelines(
   db: Reader,
@@ -280,7 +329,8 @@ async function loadKorTimelines(
   buckets: ReadonlyMap<string, { adminId: string; year: number }>,
   adminVatByAdmin: ReadonlyMap<string, LookAdminVatFacts>,
   accountsByAdmin: ReadonlyMap<string, AccountOf>,
-): Promise<{ posted: ThresholdTimelineItem[]; drafts: KorDraftCandidate[] }[]> {
+  options: { onlyRead: boolean },
+): Promise<KorYear[]> {
   const adminIds = [...new Set([...buckets.values()].map((b) => b.adminId))];
   const years = [...buckets.values()].map((b) => b.year);
   // Two years back: each year's placement of goods sent abroad reads the year before it.
@@ -294,8 +344,7 @@ async function loadKorTimelines(
       burrowId,
       adminIds,
       drafts.map((d) => d.id),
-      `${yearStr(Math.min(...years))}-01-01`,
-      to,
+      { from: `${yearStr(Math.min(...years))}-01-01`, to, onlyRead: options.onlyRead },
     ),
     db
       .select({
@@ -311,7 +360,7 @@ async function loadKorTimelines(
 
   const adminById = new Map(admins.map((a) => [a.id, a]));
   const inRead = new Map(drafts.map((d) => [d.id, d]));
-  const out: { posted: ThresholdTimelineItem[]; drafts: KorDraftCandidate[] }[] = [];
+  const out: KorYear[] = [];
 
   for (const { adminId, year } of buckets.values()) {
     const facts = adminVatByAdmin.get(adminId);
@@ -361,28 +410,32 @@ async function loadKorTimelines(
       d.lines.filter((l) => accountOf(l)?.type === 'revenue').map((l) => asThresholdLine(d, l)),
     );
 
-    const { posted, isAbroad } = korCountedTimeline({
-      year,
-      startDate: admin.startDate,
-      schemes,
-      vatFiling: facts.vatFiling,
-      chosenAbroadOn: (day) =>
-        Boolean(settingOn(changes, 'distanceSalesForeignVat', day, admin.distanceSalesForeignVat ?? false)) ||
-        Boolean(
-          settingOn(changes, 'distanceSalesOptedForeign', day, admin.distanceSalesOptedForeign ?? false),
-        ),
-      thisYearLines: mine.filter((l) => l.entryDate.startsWith(prefix)),
-      previousYearLines: mine.filter((l) => l.entryDate.startsWith(`${yearStr(year - 1)}-`)),
-      twoYearsAgoLines: mine.filter((l) => l.entryDate.startsWith(`${yearStr(year - 2)}-`)),
-      extraLines: draftLines,
-    });
-
-    const candidates: KorDraftCandidate[] = [];
-    for (const d of current) {
+    const timeline = (extraLines: RevenueThresholdLine[]) =>
+      korCountedTimeline({
+        year,
+        startDate: admin.startDate,
+        schemes,
+        vatFiling: facts.vatFiling,
+        chosenAbroadOn: (day) =>
+          Boolean(
+            settingOn(changes, 'distanceSalesForeignVat', day, admin.distanceSalesForeignVat ?? false),
+          ) ||
+          Boolean(
+            settingOn(changes, 'distanceSalesOptedForeign', day, admin.distanceSalesOptedForeign ?? false),
+          ),
+        thisYearLines: mine.filter((l) => l.entryDate.startsWith(prefix)),
+        previousYearLines: mine.filter((l) => l.entryDate.startsWith(`${yearStr(year - 1)}-`)),
+        twoYearsAgoLines: mine.filter((l) => l.entryDate.startsWith(`${yearStr(year - 2)}-`)),
+        extraLines,
+      });
+    const candidateOf = (
+      d: PendingDraft & { seq: number },
+      isAbroad: (line: RevenueThresholdLine) => boolean,
+    ): KorDraftCandidate | null => {
       const day = dayFacts(schemes, d.entryDate, facts);
       const stats = korDraftSaleStats(d.lines, accountOf, day, (l) => isAbroad(asThresholdLine(d, l)));
-      if (stats.saleAmount <= 0) continue;
-      candidates.push({
+      if (stats.saleAmount <= 0) return null;
+      return {
         id: d.id,
         posted: false,
         entryNumber: null,
@@ -391,25 +444,36 @@ async function loadKorTimelines(
         amount: stats.saleAmount,
         taxed: stats.taxed,
         onKorDay: day.schemeOnDay === 'kor',
-      });
+      };
+    };
+
+    const forecast = timeline(draftLines);
+    const candidates = current.flatMap((d) => candidateOf(d, forecast.isAbroad) ?? []);
+    const alone: KorYear['alone'] = new Map();
+    for (const d of current) {
+      if (!inRead.has(d.id)) continue;
+      const own = timeline(draftLines.filter((l) => l.entryId === d.id));
+      const draft = candidateOf(d, own.isAbroad);
+      if (draft) alone.set(d.id, { posted: own.posted, draft });
     }
-    out.push({ posted, drafts: candidates });
+    out.push({ posted: forecast.posted, drafts: candidates, alone });
   }
   return out;
 }
 
 /**
  * The KOR reasons that hold one draft from *Book* as well as from *Book all* (a sale with a line without its VAT
- * treatment from the crossing on, or after KOR ended), checked inside the approval's write lock over booked sales and
- * the pending sales (never a pending credit). Empty for a draft that isn't such a sale.
+ * treatment from the crossing on, or after KOR ended), checked inside the approval's write lock, or the assistant's
+ * snapshot, on approval's basis: booked sales plus this draft, never another pending draft. Empty for a draft that
+ * isn't such a sale.
  */
 export async function korReasonsHoldingBook(
-  tx: Tx,
+  db: Reader,
   row: LookDraft,
   admin: { id: string; startDate: string; baseCurrency: string; vatFiling: string | null },
 ): Promise<KorLookReason[]> {
   if (admin.baseCurrency !== 'EUR') return [];
-  const schemes = await loadAdminVatSchemes(tx, admin);
+  const schemes = await loadAdminVatSchemes(db, admin);
   const facts: LookAdminVatFacts = {
     formKind: null,
     vatFiling: (admin.vatFiling as LookAdminVatFacts['vatFiling']) ?? null,
@@ -417,10 +481,16 @@ export async function korReasonsHoldingBook(
     vatSchemes: schemes,
     startDate: admin.startDate,
   };
-  const snapshot = await loadKorLookSnapshot(tx, row.burrowId, [row], {
-    baseCurrencyByAdmin: new Map([[admin.id, admin.baseCurrency]]),
-    adminVatByAdmin: new Map([[admin.id, facts]]),
-  });
+  const snapshot = await loadKorLookSnapshot(
+    db,
+    row.burrowId,
+    [row],
+    {
+      baseCurrencyByAdmin: new Map([[admin.id, admin.baseCurrency]]),
+      adminVatByAdmin: new Map([[admin.id, facts]]),
+    },
+    { approval: true },
+  );
   const reason = snapshot?.reasonByDraft.get(row.id);
-  return reason && korReasonBlocksBook(reason) ? [reason] : [];
+  return reason && snapshot?.refuses.has(row.id) ? [reason] : [];
 }
