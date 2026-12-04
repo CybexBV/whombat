@@ -228,6 +228,7 @@ export const NL_FINANCE = {
   'fin.dos.sameAs': 'Zelfde als een andere…',
   'fin.dos.notDuplicate': 'Niet dubbel',
   'fin.dos.openOther': 'Open de andere',
+  'fin.dos.copyKept': 'Bewaard als kopie van een ander document, zodat het niet twee keer wordt geboekt.',
   'fin.dos.ready': 'De velden kloppen',
   'fin.dos.reopen': 'Heropenen',
   'fin.dos.isInvoice': 'Het is een factuur',

@@ -215,8 +215,10 @@ export function DossierScreen({
   const aiModelLabel = aiRead?.modelLabel ?? aiRead?.model ?? 'AI';
   const tr = (key: string, values?: Record<string, string>) => t(key as never, values);
   // Which business is the first thing to settle when the box asks: its card leads the column then. What is put aside
-  // (private, or by Whombat) asks nothing until it is brought back.
-  const asking = !dossier.setAside && (!admin || dossier.routing?.decision === 'ask');
+  // (private, or by Whombat) asks nothing until it is brought back, and a copy is in its invoice's business: it is
+  // placed only after *Reopen*.
+  const isCopy = dossier.status === 'duplicate';
+  const asking = !dossier.setAside && !isCopy && (!admin || dossier.routing?.decision === 'ask');
   const title = [shown.fields.supplier.name ?? t('fin.docs.unnamed'), shown.fields.invoiceNumber]
     .filter(Boolean)
     .join(' · ');
@@ -346,9 +348,13 @@ export function DossierScreen({
             </span>
           </Notice>
         ) : null}
-        {asksCopy && copy && original ? (
+        {isCopy && original ? (
           <Notice>
-            <span data-copy-line="">{t(copy.key, copy.values)}</span>{' '}
+            {asksCopy && copy ? (
+              <span data-copy-line="">{t(copy.key, copy.values)}</span>
+            ) : (
+              <span data-copy-kept="">{t('fin.dos.copyKept')}</span>
+            )}{' '}
             <DossierLink id={original.id} search={search} className={fin.linkish}>
               {t('fin.dos.openOther')}
             </DossierLink>
@@ -574,7 +580,7 @@ export function DossierScreen({
               </tbody>
             </table>
           </section>
-          {asking || dossier.setAside ? null : business}
+          {asking || dossier.setAside || isCopy ? null : business}
         </div>
       </div>
       {editing ? (
@@ -655,7 +661,7 @@ function MoreChoices({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dossier: FinanceDossier;
-  /** Whether the box takes *Not a duplicate*: never for two of one kind with one number. */
+  /** Whether the box takes *Not a duplicate* and *Reopen* of a copy: never for one supplier, kind and number. */
   keepBoth: boolean;
   proposal: FinanceProposal | null;
   onAct: (body: {
@@ -692,10 +698,13 @@ function MoreChoices({
       label: t('fin.dos.notDuplicate'),
       run: () => onAct({ action: 'not_duplicate', expectedVersion: v }),
     });
-  // What Whombat put aside is kept with “It’s an invoice” beside the title, not reopened from here.
+  // What Whombat put aside is kept with “It’s an invoice” beside the title, not reopened from here; a copy only where
+  // the box takes it.
   if (
     !dossier.setAside &&
-    (dossier.status === 'not_invoice' || dossier.status === 'duplicate' || dossier.status === 'error')
+    (dossier.status === 'not_invoice' ||
+      (dossier.status === 'duplicate' && keepBoth) ||
+      dossier.status === 'error')
   )
     choices.push({
       key: 'reopen',
