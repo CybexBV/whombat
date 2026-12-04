@@ -1610,7 +1610,8 @@ function WidgetViewInner(props: WidgetViewProps) {
   const bare = BARE.has(widget.type);
   const tone = bare ? null : viewTone(view);
   // A picture fills its card: a camera's still, a photo view's picture (not its empty or problem form).
-  // The Software page is a page of cards of its own: no card around it.
+  // The Software page is a page of cards of its own: no card around it, and no border or rounded corner of one to cut
+  // off the edges of its own cards, which it scales to the whole box.
   const page = view?.kind === 'flows' && !view.problem;
   const flush =
     page ||
@@ -1618,7 +1619,7 @@ function WidgetViewInner(props: WidgetViewProps) {
     (view?.kind === 'photo' && !view.problem && (view.locked || view.items.length > 0));
   return (
     <div
-      className={cx(s.w, (bare || page) && s.bare, flush && s.flush, props.className)}
+      className={cx(s.w, (bare || page) && s.bare, flush && s.flush, page && s.whole, props.className)}
       data-tone={page ? undefined : (tone ?? undefined)}
       data-widget={widget.id}
       data-type={widget.type}

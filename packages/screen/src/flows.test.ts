@@ -19,19 +19,23 @@ describe('the Software page’s ribbons', () => {
     expect(ribbonPath(200, 100, 316, 60)).toBe('M 200 100 C 263.8 100 252.2 60 316 60');
   });
 
-  it('are wider and their pulses faster with more tokens, and calm where nothing measures them', () => {
-    expect(ribbonWidth(0)).toBe(2);
+  it('are wider and their pulses faster with more tokens, thin at most, and calm where nothing measures them', () => {
+    expect(ribbonWidth(0)).toBe(1.5);
     expect(ribbonWidth(10)).toBeLessThan(ribbonWidth(1000));
-    expect(ribbonWidth(1e9)).toBe(9);
-    expect(ribbonWidth(undefined)).toBe(2.5);
+    expect(ribbonWidth(1e9)).toBe(5);
+    expect(ribbonWidth(undefined)).toBe(1.5);
     expect(pulseSpeed(10)).toBeLessThan(pulseSpeed(1000));
     expect(pulseSpeed(undefined)).toBe(45);
   });
 
-  it('turn down to the council in their maker’s channel and reach its card from above', () => {
-    expect(councilPath(200, 150, 214, 92, 540)).toBe(
-      'M 200 150 Q 214 150 214 164 L 214 507 Q 214 519 202 519 L 104 519 Q 92 519 92 531 L 92 540',
-    );
+  it('curve down to the council in their maker’s channel and reach its card from above', () => {
+    const d = councilPath(200, 150, 214, 92, 540);
+    // Level out of the card, as Bézier curves without a corner.
+    expect(d.startsWith('M 200 150 C 207.7 150')).toBe(true);
+    expect(d).not.toMatch(/[QA]/);
+    // Down its channel until just above the lanes' end, then one sweep arriving straight down into the card.
+    expect(d).toContain('L 214 490 C 214');
+    expect(d.endsWith('92 510 92 540')).toBe(true);
   });
 
   it('sit side by side where they leave a maker and where they join a card', () => {

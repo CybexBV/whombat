@@ -563,7 +563,6 @@
   opacity: 0;
 }
 
-.glow,
 .casing,
 .body,
 .pulse {
@@ -574,19 +573,14 @@
     d 0.8s ease;
 }
 
-/* A soft band in the maker's colour under each ribbon: where the tokens run reads from across the room. */
-.glow {
-  stroke: var(--flow);
-  stroke-opacity: 0.12;
-}
-
 /* In the page's colour under each ribbon: where two cross, the upper one bridges the other. */
 .casing {
   stroke: var(--bg);
 }
 
+/* The ribbon itself, quiet: its maker's colour softened into the page's, so the cards stay what the eye reads first. */
 .body {
-  stroke: color-mix(in srgb, var(--flow) 62%, var(--bg));
+  stroke: color-mix(in srgb, var(--flow) 42%, var(--bg));
   stroke-dasharray: 1 1;
   animation: ribbon-grow 0.9s ease-out;
 }
@@ -594,6 +588,7 @@
 /* Three light pulses on the ribbon, running towards its card at a pace that follows its tokens. */
 .pulse {
   stroke: var(--flow);
+  stroke-opacity: 0.85;
   stroke-linecap: round;
   animation: ribbon-pulse var(--dur, 2s) linear infinite;
 }
@@ -663,7 +658,6 @@
     animation-timing-function: steps(18, end);
   }
 
-  .glow,
   .casing,
   .body,
   .pulse {
