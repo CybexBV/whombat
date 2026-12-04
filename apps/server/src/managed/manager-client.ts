@@ -744,4 +744,11 @@ export class ManagerSocketClient implements ManagerPort {
   async backupRestored() {
     await this.call('/v1/backup/restored', {}, 30_000);
   }
+
+  async houseNative(enabled: boolean) {
+    await this.call(MANAGER_HOUSE_NATIVE_PATH, { enabled }, 10_000);
+  }
 }
+
+/** Direct manager route that writes or removes the native house service marker file. */
+export const MANAGER_HOUSE_NATIVE_PATH = '/v1/house/native';

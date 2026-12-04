@@ -47,6 +47,7 @@ import { registerHouseAlertPushResolver } from './alerts';
 import { isBaseHouseCapability } from './base-capabilities';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, type HaCameraStillFetcher, HomeAssistantBridgeEngine } from './ha-bridge';
+import { NativeHouseEngine } from './native-engine';
 import { ProtectHouseEngine, type ProtectReader, type ProtectStillFetcher } from './protect-engine';
 import { clearHouseStillCache } from './stills';
 import { VictronHouseEngine, type VictronReader } from './victron-engine';
@@ -125,6 +126,7 @@ export class HouseService {
   readonly serverStartId: string = `srv_${randomBytes(6).toString('base64url')}`;
   readonly ha: HomeAssistantBridgeEngine;
   readonly victron: VictronHouseEngine;
+  readonly native: NativeHouseEngine;
   readonly protect: ProtectHouseEngine;
 
   /** Extra registered engines (e.g. native integrations) keyed by `HouseEngine.kind`. */
@@ -180,6 +182,11 @@ export class HouseService {
       splitGraceMs?: number;
       exclusionRetryMs?: number;
       victronReader?: VictronReader;
+      nativeSocketPath?: string | null;
+      nativeReconnectFirstMs?: number;
+      nativeReconnectMaxMs?: number;
+      /** How long the owner's first Add a source waits for a house service that is starting (20 s). */
+      nativeStartWaitMs?: number;
       onStateChanged?: (sourceId: string) => void;
       protectReader?: ProtectReader;
       protectStillFetcher?: ProtectStillFetcher;
@@ -213,6 +220,21 @@ export class HouseService {
       },
     });
     this.victron = new VictronHouseEngine(services, options.victronReader);
+    this.native = new NativeHouseEngine(services, {
+      socketPath: options.nativeSocketPath,
+      reconnectFirstMs: options.nativeReconnectFirstMs,
+      reconnectMaxMs: options.nativeReconnectMaxMs,
+      startWaitMs: options.nativeStartWaitMs,
+      onStateChanged: (sourceId) => {
+        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      },
+      onRegistryChanged: (sourceId) => {
+        this.#triggerSync(sourceId);
+      },
+      onHealthChanged: (sourceId) => {
+        void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+      },
+    });
     this.protect = new ProtectHouseEngine(services, options.protectReader, options.protectStillFetcher);
     this.#stopAlertResolver = registerHouseAlertPushResolver(services);
 
@@ -265,6 +287,7 @@ export class HouseService {
     if (custom) return custom;
     if (kind === 'homeassistant') return this.ha;
     if (kind === 'victron') return this.victron;
+    if (kind === 'native') return this.native;
     if (kind === 'protect') return this.protect;
     return null;
   }
@@ -492,6 +515,8 @@ export class HouseService {
         const wasDisconnected = this.#disconnectedSources.delete(src.id);
         void this.victron.refresh(src.id, src.connectionId);
         if (wasDisconnected) this.#triggerSync(src.id);
+      } else if (src.engine === 'native' && src.nativeInstanceId) {
+        this.native.attachSource(src.id, src.nativeInstanceId, src.name);
       } else if (src.engine === 'protect') {
         if (!src.connectionId) {
           this.#disconnectedSources.add(src.id);
@@ -516,7 +541,7 @@ export class HouseService {
     }
   }
 
-  /** Detaches all HA/Victron/Protect runtime subscriptions for sources belonging to a removed house. */
+  /** Detaches all HA/Victron/native/Protect runtime subscriptions for sources belonging to a removed house. */
   async detachBurrowSources(burrowId: string): Promise<void> {
     const sources = await this.services.db
       .select({ id: houseSources.id, engine: houseSources.engine })
@@ -528,6 +553,7 @@ export class HouseService {
       this.#cancelSyncRetry?.(s.id);
       if (s.engine === 'homeassistant') this.ha.detachSource(s.id);
       else if (s.engine === 'victron') this.victron.detachSource(s.id);
+      else if (s.engine === 'native') this.native.detachSource(s.id);
       else if (s.engine === 'protect') this.protect.detachSource(s.id);
     }
   }
@@ -1393,6 +1419,7 @@ export class HouseService {
     clearHouseStillCache(this.services);
     this.ha.close();
     this.victron.close();
+    this.native.close();
     this.protect.close();
   }
 }

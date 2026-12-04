@@ -109,6 +109,11 @@ export interface ManagerPort extends TailscalePort {
   /** Once the person's answers ended the quarantine: the manager restarts the runtime and the hosts service. */
   backupRestored?(): Promise<void>;
   /**
+   * Native House marker (`POST /v1/house/native`, docs/decisions/house-service.md): when true, the manager writes
+   * `/var/lib/whombat/house-native` so the box runs the house service; when false, removes it.
+   */
+  houseNative?(enabled: boolean): Promise<void>;
+  /**
    * The feedback drop (docs/decisions/feedback-drop.md FD-21): the device ops `feedback.cards.sync`,
    * `feedback.drops.pull` and `feedback.drops.ack`, signed and forwarded by the manager. `ManagerCallError` status 501
    * (or 404 from an older manager) means the manager or control doesn't support them; 503 / 0: control or the manager

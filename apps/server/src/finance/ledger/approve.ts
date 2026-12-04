@@ -250,7 +250,7 @@ const ITEM_NOT_IN_BOOKS = 'Its invoice isn’t in the books yet: book it first, 
 type Reader = Db | Tx;
 
 /**
- * Refuses a draft its VAT holds (`vatHoldForApproval`): `needs_look` with the hold from minor 54, and `draft_outdated`
+ * Refuses a draft its VAT holds (`vatHoldForApproval`): `needs_look` with the hold from minor 55, and `draft_outdated`
  * for an older app, as making the draft again settles both holds. The assistant's post card asks it first.
  */
 export async function checkVatHold(db: Reader, row: ProposalRow, protocolMinor?: number): Promise<void> {

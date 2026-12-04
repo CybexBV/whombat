@@ -5,6 +5,15 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance gets the ECB’s exchange rates also when the ECB answers slowly, so invoices in another currency are booked
+  at its rate.
+- Finance's Reports can download one package for your accountant per quarter or year, with the reports, your
+  explanations and the original documents.
+- House knows more doors and gates by their name, also in Dutch, German and French (“Garagentor”, “Toegangshek”,
+  “Portail”), and treats them as doors.
+- Finance now reminds you in your Inbox and To do when a sales invoice goes past its payment term, and tracks each
+  business’s tax, KVK and accountant handover dates (with standard Dutch VAT dates that warn before a weekend and space
+  for dates from the tax office’s notice or your accountant) in Settings and on the Overview.
 - Run your house from Whombat on the web and your phone: see rooms, switch lights, adjust blinds and thermostats,
   operate doors with a confirmation step, pin favourites to For you, and check heating and energy in one place.
 - Ask Dusty about your house or to switch something: lights and a room’s All off happen straight away when you ask,

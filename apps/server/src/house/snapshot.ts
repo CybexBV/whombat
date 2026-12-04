@@ -135,6 +135,8 @@ export async function loadHouseSnapshot(
           connectionId: src.connectionId,
           name: src.name,
           since: h.downSince.toISOString(),
+          // Why it stopped, when the source says (a native integration whose sign-in was taken back).
+          ...(h.reason ? { reason: h.reason } : {}),
         });
       }
     }
@@ -203,6 +205,7 @@ export async function loadHouseSnapshot(
         deviceClass: dev.deviceClass,
         ownerSetClass: dev.ownerSetClass,
         entityDeviceClass: cap.meta.deviceClass,
+        doorKind: cap.meta.doorKind,
         haDomain: cap.meta.haDomain,
         name: cap.name,
         entityId: cap.entityId,

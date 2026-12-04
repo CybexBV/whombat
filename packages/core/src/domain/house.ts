@@ -21,6 +21,8 @@ import {
 import { Cursor, Timestamp } from './common.js';
 import { DeskScreenSize } from './desk-screens.js';
 import { displayLine } from './display-text.js';
+import { HouseNameKey } from './house-names.js';
+import { HouseIntegrationId } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -111,105 +113,6 @@ export type HouseNameNumber = z.infer<typeof HouseNameNumber>;
 export const HousePhase = z.enum(['L1', 'L2', 'L3']);
 export type HousePhase = z.infer<typeof HousePhase>;
 
-/**
- * Keys for devices and readings that Whombat names itself (such as Victron energy flow and GX kinds),
- * so apps phrase them in the viewer's language. Every key names one distinct concept; numbered devices
- * and inputs carry `nameNumber` and AC phases carry `phase` beside `nameKey`. Absent when the owner set
- * a custom name or the source gave one.
- */
-export const HOUSE_NAME_KEYS = [
-  'victron_energy',
-  'grid',
-  'solar',
-  'battery',
-  'battery_power',
-  'home_load',
-  'inverter_charger',
-  'inverter_charger_system',
-  'inverter',
-  'charger',
-  'solar_charger',
-  'pv_inverter',
-  'grid_meter',
-  'energy_meter',
-  'ev_charger',
-  'generator',
-  'dc_generator',
-  'generator_control',
-  'tank',
-  'sensor',
-  'alternator',
-  'dc_dc_converter',
-  'dc_source',
-  'dc_load',
-  'dc_system',
-  'fuel_cell',
-  'heat_pump',
-  'motor_drive',
-  'weather_sensor',
-  'digital_input',
-  'pulse_meter',
-  'gps',
-  'pump',
-  'ess',
-  'gx_device',
-  'state_of_charge',
-  'voltage',
-  'dc_voltage',
-  'ac_out_voltage',
-  'starter_voltage',
-  'pv_voltage',
-  'min_cell_voltage',
-  'max_cell_voltage',
-  'current',
-  'dc_current',
-  'set_current',
-  'max_current',
-  'current_limit',
-  'input_current_limit',
-  'output_current_limit',
-  'power',
-  'dc_power',
-  'ac_power',
-  'ac_in_power',
-  'ac_out_power',
-  'nominal_inverter_power',
-  'solar_power',
-  'daily_yield',
-  'daily_max_power',
-  'temperature',
-  'cell_temperature',
-  'external_temperature',
-  'coolant_temperature',
-  'motor_temperature',
-  'target_temperature',
-  'humidity',
-  'time_to_go',
-  'state',
-  'status',
-  'mode',
-  'ess_mode',
-  'capacity',
-  'level',
-  'remaining',
-  'frequency',
-  'energy_in',
-  'energy_out',
-  'session_energy',
-  'session_time',
-  'runtime',
-  'operating_hours',
-  'engine_speed',
-  'motor_rpm',
-  'speed',
-  'irradiance',
-  'wind_speed',
-  'count',
-  'total',
-] as const;
-export const HouseNameKey = z.enum(HOUSE_NAME_KEYS);
-export type HouseNameKey = z.infer<typeof HouseNameKey>;
-
 export const HOUSE_ENGINE_KINDS = ['homeassistant', 'victron', 'protect', 'device', 'native'] as const;
 export const HouseEngineKind = z.enum(HOUSE_ENGINE_KINDS);
 export type HouseEngineKind = z.infer<typeof HouseEngineKind>;
@@ -236,6 +139,14 @@ export const HouseSourceSummary = z.object({
   id: HouseSourceId,
   engine: HouseEngineKind,
   connectionId: ConnectionId.nullable(),
+  nativeInstanceId: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[A-Za-z0-9_-]+$/)
+    .nullable()
+    .optional(),
+  nativeIntegration: HouseIntegrationId.nullable().optional(),
   name: z.string().min(1).max(120),
   readOnly: z.boolean(),
   answering: z.boolean(),
@@ -245,12 +156,17 @@ export const HouseSourceSummary = z.object({
 });
 export type HouseSourceSummary = z.infer<typeof HouseSourceSummary>;
 
+export const HouseSourceDownReason = z.enum(['unreachable', 'auth_revoked']);
+export type HouseSourceDownReason = z.infer<typeof HouseSourceDownReason>;
+
 export const HouseSourceNotAnswering = z.object({
   sourceId: HouseSourceId,
   engine: HouseEngineKind,
   connectionId: ConnectionId.nullable(),
   name: z.string().min(1).max(120),
   since: Timestamp,
+  /** Why the source stopped answering when known (`auth_revoked` means pair again); older apps ignore it. */
+  reason: HouseSourceDownReason.optional(),
 });
 export type HouseSourceNotAnswering = z.infer<typeof HouseSourceNotAnswering>;
 
@@ -601,7 +517,10 @@ export const HouseCapabilityState = z.object({
   energyKwh: z.number().nullable().optional(),
   direction: HouseEnergyDirection.nullable().optional(),
   mediaTitle: z.string().max(160).nullable().optional(),
+  mediaArtist: z.string().max(160).nullable().optional(),
   mediaState: z.string().max(40).nullable().optional(),
+  volume: z.number().min(0).max(100).nullable().optional(),
+  muted: z.boolean().nullable().optional(),
   /** When a button capability was last pressed (structured timestamp, never raw text). */
   lastPressedAt: Timestamp.nullable().optional(),
   cause: HouseCause.nullable().optional(),
@@ -996,6 +915,15 @@ export const HouseEverydayAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('press') }),
   z.object({ kind: z.literal('activate_scene') }),
   z.object({ kind: z.literal('set_value'), value: z.union([z.number(), z.string().max(200)]) }),
+  z
+    .object({
+      kind: z.literal('set_media'),
+      command: z.enum(['play', 'pause', 'next', 'previous', 'mute', 'unmute']).optional(),
+      volume: z.number().min(0).max(100).optional(),
+    })
+    .refine((v) => (v.command !== undefined) !== (v.volume !== undefined), {
+      message: 'Provide either command or volume.',
+    }),
 ]);
 export type HouseEverydayAction = z.infer<typeof HouseEverydayAction>;
 
@@ -1053,6 +981,7 @@ export const HOUSE_ACTION_ERROR_CODES = [
   'restarted',
   'no_engine',
   'read_only',
+  'busy',
   'failed',
 ] as const;
 export const HouseActionErrorCode = z.enum(HOUSE_ACTION_ERROR_CODES);

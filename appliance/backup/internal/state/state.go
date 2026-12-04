@@ -86,6 +86,9 @@ type Config struct {
 	// Hosts is the hosts service (the servers' hub), nil on a box without it (BF-18, BK-31): its backup is
 	// then a source of every checkpoint and a restore hands it back to it.
 	Hosts *HostsConfig `json:"hosts,omitempty"`
+	// House is the house service (Whombat House's native integrations), nil on a box without it: its export is then a
+	// source of every checkpoint and a restore hands it back to it.
+	House *HouseConfig `json:"house,omitempty"`
 	// Peek is how a backup is opened for reading (internal/peek); nil = peeks aren't offered.
 	Peek *PeekConfig `json:"peek,omitempty"`
 	// ReadConcurrency is how many files a backup reads at once (restic --read-concurrency; 0 = restic's 2). The
@@ -120,6 +123,12 @@ type HostsConfig struct {
 	// TimeoutMs bounds that backup (default 30 minutes).
 	TimeoutMs int64 `json:"timeoutMs,omitempty"`
 	// UID and GID of the service's user: the owner of what a restore stages for it (BK-34).
+	UID int `json:"uid"`
+	GID int `json:"gid"`
+}
+
+// HouseConfig is the house service's user: the owner of the store a restore stages for it.
+type HouseConfig struct {
 	UID int `json:"uid"`
 	GID int `json:"gid"`
 }
@@ -201,7 +210,7 @@ func (c *Config) Defaults() {
 
 // Layout returns the persistent layout.
 func (c *Config) Layout() coverage.Layout {
-	return coverage.Layout{Persist: c.Persist, Hosts: c.Hosts != nil}
+	return coverage.Layout{Persist: c.Persist, Hosts: c.Hosts != nil, House: c.House != nil}
 }
 
 // Paths under the state directory.

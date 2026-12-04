@@ -155,12 +155,28 @@ decision gets a row in the section it belongs to.
 | HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
 | HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |
 | HOU-73…HOU-87 | The owner's House screens on web and phone follow the reference, set up from one preview read, and appear once a house exists; members wait for screens of their own. (`house.md`) |
-| HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |
 | HOU-100…HOU-109 | Members reach only the House parts the owner granted them, from session minor 46; House settings and members' permissions travel in backup files. (`house-members.md`) |
 | HOU-120…HOU-130 | The owner's Home Assistant inventory: one stored read per source, a sealed admin token kept a day at most, and every part moved, decided or blocking. (`house-inventory.md`) |
+| HOU-140…HOU-169 | The house service keeps sealed configs in its own SQLite store, runs each integration instance apart, and answers the server on its socket; native setup is owner-only. (`house-service.md`) |
+| HOU-170…HOU-189 | The box runs the house service as its own unit and user, opens only its integrations' ports, serves USB sticks on loopback, and backs it up with the box. (`house-appliance.md`) |
+| HOU-200…HOU-209 | Hue speaks the bridge's local CLIP API v2 over verified TLS, one instance per bridge, with a room light only when every member is a light. (`house-hue.md`) |
+| HOU-210…HOU-219 | Shelly uses only local APIs, one instance per device by its MAC, for Gen1 CoIoT and Gen2+ RPC devices, sleeping ones included. (`house-shelly.md`) |
+| HOU-220…HOU-229 | HomeWizard prefers API v2 with its own CA, reports each meter's own totals, and keeps device settings for the owner. (`house-homewizard.md`) |
+| HOU-230…HOU-239 | ESPHome speaks the native API from Whombat's own client with Noise encryption, checks the node's MAC, and never saves the all-zeros key. (`house-esphome.md`) |
+| HOU-240…HOU-249 | KNX is Whombat's own KNXnet/IP client fed by an ETS export, without IP Secure for now; door-named blinds and gates are door-only in every language. (`house-knx.md`) |
+| HOU-250…HOU-259 | Nibe heat pumps come in through NibeGW over UDP or Modbus TCP, with registers from Nibe's own export, and the whole pump moves at once. (`house-nibe.md`) |
+| HOU-260…HOU-269 | Sonos uses Whombat's own UPnP and GENA client, one instance per household and one device per room, with media controls shared with the bridge. (`house-sonos.md`) |
+| HOU-270…HOU-279 | Motion Blinds talks to a fixed IPv4 bridge address over its local protocol, never moves to another by itself, and is repaired by a new setup. (`house-motionblinds.md`) |
+| HOU-280…HOU-289 | DoorBird uses the local LAN-2-LAN API with one shared callback listener and stays hands-off while Home Assistant still uses the station. (`house-doorbird.md`) |
 | HOU-300…HOU-309 | Whombat scenes and each room's All off run action by action within the person's House permissions; Dusty's house tools act card-free only in the person's own turn. (`house-scenes.md`) |
 | HOU-320…HOU-330 | Presence is Home or Away decided on the phone, never coordinates; alerts start on only for safety, cold watches and lost sources; stills follow camera access. (`house-presence-alerts.md`) |
 | HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer and see one room's lights, blinds and safe scenes; Home Assistant desk widgets read House. (`house-room-screens.md`) |
+| HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
+| HOU-420…HOU-439 | The Apple Home bridge shows nothing until picked, keeps doors read-only unless the owner allows one device, and acts as its own principal. (`house-homekit-bridge.md`) |
+| HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |
+| HOU-500…HOU-509 | Matter runs one controller per box on matter.js, keeps its fabric keys in the sealed config, and pairs only in a setup the owner starts. (`house-matter.md`) |
+| HOU-510…HOU-519 | Zigbee runs one zigbee-herdsman coordinator per box over a loopback bridge, keeps its keys in the sealed config, never erases a stick unasked, and sends a door command once. (`house-zigbee.md`) |
+| HOU-520…HOU-529 | Z-Wave runs one zwave-js controller per box over a loopback bridge to the stick, keeps its keys in the sealed config, and sends a door command at most once. (`house-zwave.md`) |
 
 ## Conversations and behaviour
 

@@ -630,7 +630,7 @@ function summarizeRoom(
   for (const entry of projectedDevices) {
     if (entry.device.stale) stale = true;
     for (const cap of entry.allCapabilities) {
-      if (cap.kind === 'light') {
+      if (cap.kind === 'light' && cap.meta.deviceClass !== 'group') {
         lightsTotal += 1;
         if (cap.state.on === true) lightsOn += 1;
       } else if (

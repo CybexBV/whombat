@@ -249,6 +249,326 @@ describe('classification rules', () => {
     expect(matchesDoorWords('switch.clock_radio', 'switch.doorbell_chime')).toBe(false);
   });
 
+  it('treats capabilities with explicit doorKind or door/gate/garage deviceClass as doors regardless of name or kind', () => {
+    // A native button with doorKind 'pulse' named "Relay 1" (no door words) is a door.
+    const relayButton = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      doorKind: 'pulse',
+      name: 'Relay 1',
+      roomName: 'Hallway',
+    });
+    expect(relayButton).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'pulse',
+      needsClass: false,
+      readOnly: false,
+    });
+    expect(inferDeviceClass([relayButton])).toBe('door');
+
+    // A native switch named "Relay 1" on a device named "Front gate" (no entityId, no doorKind) classifies as a door.
+    const gateRelay = classifyCapability({
+      kind: 'switch',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Relay 1',
+      entityId: null,
+      deviceName: 'Front gate',
+      roomName: 'Utility',
+    });
+    expect(gateRelay).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'pulse',
+      needsClass: false,
+      readOnly: false,
+    });
+    expect(inferDeviceClass([gateRelay])).toBe('door');
+
+    // Without door words on the device, capability, or room, a generic native switch still waits for classification.
+    const deskRelay = classifyCapability({
+      kind: 'switch',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Relay 1',
+      entityId: null,
+      deviceName: 'Desk',
+      roomName: 'Study',
+    });
+    expect(deskRelay).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'owner',
+      doorKind: null,
+      needsClass: true,
+    });
+
+    // Named only by their device: a garage door's motor, a door contact and a lock on native devices.
+    const garageMotor = classifyCapability({
+      kind: 'cover',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Motor',
+      entityId: null,
+      deviceName: 'Garage door',
+      roomName: 'Utility',
+    });
+    expect(garageMotor).toMatchObject({ seenWith: 'doors', actedWith: 'doors', doorKind: 'cover' });
+    const contact = classifyCapability({
+      kind: 'binary',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      entityDeviceClass: 'opening',
+      name: 'Contact',
+      entityId: null,
+      deviceName: 'Back door',
+      roomName: 'Utility',
+    });
+    expect(contact.seenWith).toBe('doors');
+    const sameContactElsewhere = classifyCapability({
+      kind: 'binary',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      entityDeviceClass: 'opening',
+      name: 'Contact',
+      entityId: null,
+      deviceName: 'Kitchen cupboard',
+      roomName: 'Kitchen',
+    });
+    expect(sameContactElsewhere.seenWith).not.toBe('doors');
+    const lock = classifyCapability({
+      kind: 'lock',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      name: 'Bolt',
+      entityId: null,
+      deviceName: 'Front door',
+      roomName: 'Hall',
+    });
+    expect(lock).toMatchObject({ seenWith: 'doors', actedWith: 'doors', doorKind: 'lock' });
+
+    // A switch or button with deviceClass door, gate, or garage is also a door without door words.
+    for (const kind of ['switch', 'button'] as const) {
+      for (const entityDeviceClass of ['door', 'gate', 'garage'] as const) {
+        expect(
+          classifyCapability({
+            kind,
+            engine: 'native',
+            placement: 'room',
+            deviceClass: 'everyday',
+            ownerSetClass: false,
+            entityDeviceClass,
+            name: 'Relay 1',
+            roomName: 'Utility',
+          }),
+        ).toMatchObject({
+          seenWith: 'doors',
+          actedWith: 'doors',
+          doorKind: 'pulse',
+          needsClass: false,
+        });
+      }
+    }
+
+    // Explicit lock / cover / alarm doorKind preserves the declared kind and honours needsCode.
+    expect(
+      classifyCapability({
+        kind: 'switch',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        doorKind: 'lock',
+        needsCode: true,
+        name: 'Output 2',
+      }),
+    ).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: 'lock',
+      readOnly: true,
+      needsClass: false,
+    });
+
+    expect(
+      classifyCapability({
+        kind: 'cover',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        doorKind: 'cover',
+        name: 'Motor 1',
+      }),
+    ).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'cover',
+      needsClass: false,
+    });
+
+    expect(
+      classifyCapability({
+        kind: 'button',
+        engine: 'native',
+        placement: 'room',
+        deviceClass: 'everyday',
+        ownerSetClass: false,
+        doorKind: 'alarm',
+        name: 'Panel',
+      }),
+    ).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'doors',
+      doorKind: 'alarm',
+      needsClass: false,
+    });
+  });
+
+  it('matches multilingual compound door and gate words while keeping false friends non-doors', () => {
+    const shouldMatch = [
+      // English
+      'Frontdoor opener',
+      'Backdoor',
+      'Drivewaygate',
+      'Garage doors',
+      'Dooropener',
+      'Doorlock',
+      'Gateopener',
+      'Doorstrike',
+      'Doorrelease',
+      'Barrier',
+      'Parking barrier',
+      // German -tor gates, Tor compounds, Pforte, Schranke, Schloss, Verriegelung, Tür/Tuer (incl. NFD)
+      'Hoftor',
+      'Einfahrtstor',
+      'Einfahrttor',
+      'Zufahrtstor',
+      'Garagentor',
+      'Gartentor',
+      'Rolltor',
+      'Sektionaltor',
+      'Schiebetor',
+      'Flügeltor',
+      'Drehtor',
+      'Falttor',
+      'Kipptor',
+      'Haustor',
+      'Hallentor',
+      'Schwingtor',
+      'Eingangstor',
+      'Grundstückstor',
+      'Zauntor',
+      'Scheunentor',
+      'Stalltor',
+      'Industrietor',
+      'Schnelllauftor',
+      'Doppeltor',
+      'Pforte',
+      'Gartenpforte',
+      'Tor',
+      'Toröffner',
+      'Torantrieb',
+      'Torsteuerung',
+      'Torkontakt',
+      'Torstatus',
+      'Torposition',
+      'Hoftorsteuerung',
+      'Schranke',
+      'Parkplatzschranke',
+      'Schloss',
+      'Motorschloss',
+      'Verriegelung',
+      'Türverriegelung',
+      'Haustür',
+      'Haustuer',
+      'Tu\u0308r',
+      'Haustu\u0308r',
+      'Türöffner',
+      'Türkontakt',
+      // Dutch -hek, poort, deur, slagboom
+      'Tuinhek',
+      'Toegangshek',
+      'Oprithek',
+      'Garagepoort',
+      'Voordeur',
+      'Slagboom',
+      'Inritslagboom',
+      // French porte, portail, portillon, serrure, verrou, barrière
+      'Porte de garage',
+      'Portail',
+      'Portillon',
+      'Serrure entrée',
+      'Verrou',
+      'Déverrouiller',
+      'Barrière',
+      'Barrière levante',
+    ];
+    for (const label of shouldMatch) {
+      expect(matchesDoorWords(label), `expected door match for "${label}"`).toBe(true);
+    }
+
+    const falseFriends = [
+      'Motor',
+      'Rollmotor',
+      'Rotor',
+      'Aktor',
+      'Schaltaktor Kanal A Licht',
+      'Faktor',
+      'Reaktor',
+      'Traktor',
+      'Ventilator',
+      'Radiator',
+      'Monitor',
+      'Detector',
+      'Smoke detector',
+      'Türkis',
+      'Tuerkis',
+      'natürlich',
+      'Türme',
+      'Türklingel',
+      'Ouvertüre',
+      'Statuer',
+      'Schrank',
+      'Kleiderschrank',
+      'Store',
+      'Stores',
+      'Storen',
+      'Bibliotheek',
+      'Bibliothek',
+      'Apotheke',
+      'Apotheek',
+      'Mediathek',
+      'Theke',
+      'Outdoor light',
+      'Indoor lamp',
+      'Doorbell',
+      'Irrigate garden',
+      'Reporter',
+      'Clock radio',
+      'Gateway',
+      'Torbeleuchtung',
+    ];
+    for (const label of falseFriends) {
+      expect(matchesDoorWords(label), `expected non-door for "${label}"`).toBe(false);
+    }
+  });
+
   it('selects readings that matter vs More detail', () => {
     expect(isReadingThatMatters({ kind: 'sensor', deviceClass: 'temperature' })).toBe(true);
     expect(
@@ -2513,6 +2833,272 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     const roomDetail = projectRoom(roomSnap, 'hrm_1', useMember);
     expect(roomDetail?.houseId).toBe('hse_r4');
     expect(roomDetail?.serverStartId).toBe('start_r4');
+  });
+
+  it('classifies native read-only buttons as readings while keeping doorbells, door words, and HA buttons safe', () => {
+    // Plain native physical button (Hue dimmer in Living Room) -> reading (`see`), no `needsClass`.
+    const remoteButton = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Living Room',
+    });
+    expect(remoteButton).toEqual({
+      seenWith: 'see',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Native read-only doorbell -> requires `doors`, still read-only, no `needsClass`.
+    const doorbell = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      entityDeviceClass: 'doorbell',
+      readOnly: true,
+      name: 'Front Chime',
+      roomName: 'Hallway',
+    });
+    expect(doorbell).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Native read-only button matching door words (name or room) -> requires `doors`, read-only.
+    const garageRemote = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Garage',
+    });
+    expect(garageRemote).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Owner overriding a Garage dimmer to `everyday` moves it back to `see` (still read-only).
+    const garageOverrideEveryday = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: true,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Garage',
+    });
+    expect(garageOverrideEveryday).toEqual({
+      seenWith: 'see',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Owner marking a native read-only button as `door` tightens `seenWith` to `doors` without making it a pulse control.
+    const ownerMarkedDoor = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'door',
+      ownerSetClass: true,
+      readOnly: true,
+      name: 'Button 1',
+      roomName: 'Living Room',
+    });
+    expect(ownerMarkedDoor).toEqual({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: null,
+      isContact: false,
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // Home Assistant `button` entities keep the existing rule even when marked readOnly.
+    const haPlainButton = classifyCapability({
+      kind: 'button',
+      engine: 'homeassistant',
+      haDomain: 'button',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Identify',
+      roomName: 'Living Room',
+    });
+    expect(haPlainButton).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'none',
+      needsClass: true,
+      readOnly: true,
+    });
+
+    const haDoorButton = classifyCapability({
+      kind: 'button',
+      engine: 'homeassistant',
+      haDomain: 'button',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: true,
+      name: 'Poort',
+      roomName: 'Oprit',
+    });
+    expect(haDoorButton).toMatchObject({
+      seenWith: 'doors',
+      actedWith: 'none',
+      doorKind: 'pulse',
+      needsClass: false,
+      readOnly: true,
+    });
+
+    // A writable native button still waits on owner classification.
+    const writableButton = classifyCapability({
+      kind: 'button',
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'everyday',
+      ownerSetClass: false,
+      readOnly: false,
+      name: 'Reset',
+      roomName: 'Living Room',
+    });
+    expect(writableButton).toMatchObject({
+      seenWith: 'owner',
+      actedWith: 'owner',
+      needsClass: true,
+      readOnly: false,
+    });
+  });
+
+  it('excludes group lights (deviceClass: group) from room and house light counts', () => {
+    const owner: HouseViewer = { role: 'owner' };
+    const snap: HouseSnapshot = {
+      houseId: 'hse_grp',
+      name: 'Home',
+      revision: 1,
+      liveVersion: 1,
+      serverStartId: 'start_grp',
+      temperatureUnit: 'C',
+      insideSensorIds: [],
+      climateLimits: null,
+      groups: [{ id: 'hgr_1', name: 'Downstairs', kind: 'rooms', position: 0, externalFloorId: null }],
+      rooms: [
+        { id: 'hrm_1', groupId: 'hgr_1', name: 'Living Room', icon: null, position: 0, externalAreaId: null },
+      ],
+      devices: [
+        {
+          id: 'hdv_l1',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Floor Lamp',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('l1'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_l1',
+              deviceId: 'hdv_l1',
+              kind: 'light',
+              name: 'Floor Lamp',
+              state: { available: true, stale: false, lastChanged: NOW, on: true },
+            }),
+          ],
+        },
+        {
+          id: 'hdv_l2',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Table Lamp',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('l2'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_l2',
+              deviceId: 'hdv_l2',
+              kind: 'light',
+              name: 'Table Lamp',
+              state: { available: true, stale: false, lastChanged: NOW, on: false },
+            }),
+          ],
+        },
+        {
+          id: 'hdv_group',
+          placement: 'room',
+          roomId: 'hrm_1',
+          name: 'Living Room',
+          deviceClass: 'everyday',
+          ownerSetClass: false,
+          hidden: false,
+          available: true,
+          stale: false,
+          ambiguous: false,
+          missingSince: null,
+          gone: false,
+          climateLimits: null,
+          source: { ...baseSource('grp_1'), engine: 'native' },
+          capabilities: [
+            makeCapability({
+              id: 'hcp_group',
+              deviceId: 'hdv_group',
+              kind: 'light',
+              name: 'Living Room',
+              meta: { deviceClass: 'group', unit: null, min: null, max: null, step: null },
+              state: { available: true, stale: false, lastChanged: NOW, on: true },
+            }),
+          ],
+        },
+      ],
+      scenes: [],
+      outsideWeather: null,
+      gridPower: null,
+      needsLookCount: 0,
+      sourcesNotAnswering: [],
+    };
+
+    const ov = projectOverview(snap, owner);
+    expect(ov?.groups[0]?.rooms[0]?.lightsOn).toBe(1);
+    expect(ov?.groups[0]?.rooms[0]?.lightsTotal).toBe(2);
+    expect(ov?.summary.lightsOn).toBe(1);
+    expect(ov?.summary.lightsTotal).toBe(2);
   });
 
   it('reports member climate range narrower than one step as none and declares details.reason in the contract', () => {

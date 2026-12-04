@@ -20,7 +20,7 @@
 //	disk-init | disk-scan                           root: prepare the one empty disk (path unit) | list disks
 //	quarantine prepare|apply|status|resolve|release restore onto a fresh or replacement appliance
 //	                                                (docs/runbooks/restore.md, replacement.md)
-//	coverage [-persist /persist] [-hosts=false]     the coverage inventory (Markdown)
+//	coverage [-persist /persist] [-hosts=false] [-house=false]   the coverage inventory (Markdown)
 //	quarantine undo                                 root: put back what an unfinished restore set aside
 //	restore -snapshot ID [-release-schema N]        root: the app's restore (whombat-backup-restore@ID.service)
 //	restore-end -snapshot ID [-failed newer|migration|check]  root: the restore unit's last step
@@ -95,8 +95,9 @@ func main() {
 		fs := flag.NewFlagSet("coverage", flag.ExitOnError)
 		persist := fs.String("persist", "/persist", "layout root")
 		hosts := fs.Bool("hosts", true, "a box with the hosts service (its servers are a class of their own)")
+		house := fs.Bool("house", true, "a box with the house service (its export is a class of its own)")
 		_ = fs.Parse(args[1:])
-		fmt.Print(coverage.Markdown(coverage.Layout{Persist: *persist, Hosts: *hosts}))
+		fmt.Print(coverage.Markdown(coverage.Layout{Persist: *persist, Hosts: *hosts, House: *house}))
 		return
 	}
 	cfg, err := state.LoadConfig(*cfgPath)

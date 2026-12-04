@@ -538,13 +538,19 @@
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): finance_deadlines, finance_deadline_filers and finance_opening_item_dates tables for owner-entered tax, KVK and accountant-handover dates, done marks, per-obligation filers, and opening-import receivable due dates (keyed by the import they came from and the item, so each import keeps its own until it finishes), and a nullable finance_imports.opening_dates_revision column. The release before it never reads or writes any of these tables or the column; an opening import it runs leaves the column empty and becomes the opening in force, so the dates of an earlier import are no longer read. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0088_finance_difference_explained_figures": {
+    "0088_house_service": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House native service (docs/decisions/house-service.md): nullable appliance_state.house_service_token_enc (sealed house socket token) and nullable house_sources.native_instance_id and native_integration with a partial unique index. It also marks the first release that carries the house service: native setup waits until the release a box would go back to recorded at least this schema in runtime_releases. The release before it reads and writes past these columns. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0089_finance_difference_explained_figures": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_differences.explained_ours and explained_theirs recording the exact figures the owner saved an explanation for (filled for existing explained rows whose amounts still differ, so Compare refreshing through agreement can never rewrite them), and the trigger finance_difference_explained_figures that fills them from the row's figures whenever an explanation is written, so an explanation the release before it writes after a rollback carries its own figures too. That release never names the columns: its inserts and updates work as before. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0089_finance_vat_schemes": {
+    "0090_finance_vat_schemes": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",

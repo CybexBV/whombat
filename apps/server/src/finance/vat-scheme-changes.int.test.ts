@@ -72,7 +72,7 @@ const {
 
 beforeAll(() => kit.init());
 
-/** What a minor-53 app knows of live `look` reasons: none of the dated schemes' own. */
+/** What a minor-54 app knows of live `look` reasons: none of the dated schemes' own. */
 const MINOR_54_LOOK_CODES = new Set([
   'vat_sale_in_no_returns',
   'vat_eu_goods_threshold',
@@ -1152,7 +1152,7 @@ describe('what a scheme change leaves behind', () => {
       await db().update(financeProposals).set({ vatSetUnder: null }).where(eq(financeProposals.id, d.id));
 
     const migration = readFileSync(
-      new URL('../db/migrations/0089_finance_vat_schemes.sql', import.meta.url),
+      new URL('../db/migrations/0090_finance_vat_schemes.sql', import.meta.url),
       'utf8',
     );
     for (const statement of migration.split('--> statement-breakpoint').map((x) => x.trim()))

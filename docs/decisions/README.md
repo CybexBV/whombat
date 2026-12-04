@@ -244,6 +244,16 @@ them. How the split was made: `docs.md`.
 - `house-presence-alerts.md` — who is home without sharing a location, house alerts and their pushes, camera stills.
 - `house-room-screens.md` — room screens on a wall for one room, and Home Assistant desk widgets that read House.
 - `house-scenes.md` — Whombat scenes, each room's All off, and Dusty's house tools: who may run what, and when Dusty asks.
+- `house-service.md` — the house service program: its store, sealed configs, the host that runs integration instances,
+  its socket, and the server's native engine and owner-only setup.
+- `house-appliance.md` — the house service on the box: its package, unit, account, firewall and port blocks, serial
+  sticks on loopback, updates and backups.
+- `house-automations.md` — the house automation model and engine in core: the safety allowlist, placement, deadlines.
+- `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
+- `house-hue.md`, `house-shelly.md`, `house-homewizard.md`, `house-esphome.md`, `house-knx.md`, `house-nibe.md`,
+  `house-sonos.md`, `house-motionblinds.md`, `house-doorbird.md`, `house-matter.md`, `house-zigbee.md`,
+  `house-zwave.md` — the native integrations, one file each: how each talks to its devices, how it is set up, and what
+  it shows.
 - `connectors.md`, `connectors-foundation.md`, `connectors-connections.md`, `connectors-google-tools.md` — Google
   accounts, the OAuth client, tokens and the 18 connector tools (*in part*: personal agents are gone).
 - `accounts.md` — the person's accounts (Google, Microsoft 365, Email, GitHub) as connections, trashing mail, and

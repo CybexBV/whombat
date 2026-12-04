@@ -81,12 +81,14 @@ let
         adminSocket = "/run/whombat/admin.sock";
         healthUrl = "";
         sessionAddr = "";
-        # Healthy only when these are active (MG-13); with Hermes, also its activation check (NX-484).
+        # Healthy only when these are active (MG-13); with Hermes, also its activation check (NX-484); with the house
+        # service, its readiness once the house has a native source (Whombat House, house.nix).
         units = [
           "whombat-server.service"
           "whombat-runner.service"
         ]
-        ++ lib.optional config.whombat.hermes.enable "whombat-hermes-check.service";
+        ++ lib.optional config.whombat.hermes.enable "whombat-hermes-check.service"
+        ++ lib.optional config.whombat.house.enable "whombat-house-check.service";
         user = "whombat";
       };
       lockUsers = [ ];

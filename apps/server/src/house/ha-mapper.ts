@@ -631,6 +631,7 @@ export function initialClassForDevice(
       deviceClass: 'everyday',
       ownerSetClass: false,
       entityDeviceClass: cap.meta.deviceClass,
+      doorKind: cap.meta.doorKind,
       haDomain: cap.meta.haDomain,
       name: cap.name,
       entityId: cap.entityId,
@@ -771,6 +772,15 @@ export function haStateToCapabilityState(
     state.on = s !== 'off' && s !== 'standby';
     const title = str(a.media_title);
     if (title) state.mediaTitle = title.slice(0, 160);
+    const artist = str(a.media_artist);
+    if (artist) state.mediaArtist = artist.slice(0, 160);
+    const volumeLevel = num(a.volume_level);
+    if (volumeLevel !== null) {
+      state.volume = Math.round(Math.min(100, Math.max(0, volumeLevel * 100)));
+    }
+    if (typeof a.is_volume_muted === 'boolean') {
+      state.muted = a.is_volume_muted;
+    }
   } else if (kind === 'button') {
     if (available && s !== 'unknown') {
       const isPressButton = meta.haDomain === 'button' || meta.haDomain === 'input_button';

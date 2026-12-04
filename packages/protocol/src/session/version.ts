@@ -153,11 +153,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `house.setup`, and Beaufort wind force (`windBft`) on outside weather; minor 52 is overdue sales invoices and tax, KVK and
  * accountant-handover dates (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do
  * `overdue_invoice` and `deadline` items, `only=overdue|deadlines`, and Overview's `nextDeadline` and
- * `overdueSalesCount`); minor 53 is the streamed period package for the accountant (`finance.exportsPackage`); minor 54
- * is dated VAT schemes (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and
- * scheme-aware VAT reporting.
+ * `overdueSalesCount`);
+ * minor 53 is Whombat House's native house service setup (`house.native.*` ops and the `house-setup-file` upload
+ * target for large setup file imports; owner only); minor 54 is the streamed period package for the accountant
+ * (`finance.exportsPackage`); minor 55 is dated VAT schemes (`standard`, `kor`, `exempt`), gross purchase drafting,
+ * no-input-VAT reverse charge and scheme-aware VAT reporting.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 54 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 55 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -335,19 +337,27 @@ export const HOUSE_SETUP_PREVIEW_MINOR = 51;
 export const FINANCE_DEADLINES_MINOR = 52;
 
 /**
+ * Session protocol minor (major 5) with Whombat House's native integration setup
+ * (`house.native.found`, `house.native.setupBegin`, `house.native.setupContinue`, `house.native.setupCancel`,
+ * `house.native.instances`, `house.native.instanceRemove`, `house.native.deviceRemove`, and the `house-setup-file`
+ * upload target).
+ */
+export const HOUSE_NATIVE_MINOR = 53;
+
+/**
  * Session protocol minor (major 5) for Finance's streamed period package for the accountant (`finance.exportsPackage`,
  * ZIP export stream per quarter or year). Below it the web hides the period package action and the op is absent.
  */
-export const FINANCE_PERIOD_PACKAGE_MINOR = 53;
+export const FINANCE_PERIOD_PACKAGE_MINOR = 54;
 
 /**
  * Session protocol minor (major 5) for Finance dated VAT schemes (`standard`, `kor`, `exempt`), gross drafting for KOR
  * and exempt purchases, reverse-charged purchases booked without input VAT for incidental returns, dated-scheme VAT
  * notes on Overview and the VAT report, and dated-scheme live `look` reasons and ready notes. Below it new optional
  * fields and ready notes are left out, `vat` stays null on Overview for current `kor`/`exempt` businesses, and new
- * scheme `look` reasons map to `vat_no_returns` (minors 39–53).
+ * scheme `look` reasons map to `vat_no_returns` (minors 39–54).
  */
-export const FINANCE_VAT_SCHEME_MINOR = 54;
+export const FINANCE_VAT_SCHEME_MINOR = 55;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

@@ -52,6 +52,7 @@ import {
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
@@ -137,8 +138,9 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_VAT_SCHEME_MINOR });
-    expect(FINANCE_VAT_SCHEME_MINOR).toBe(54);
-    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(53);
+    expect(FINANCE_VAT_SCHEME_MINOR).toBe(55);
+    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
+    expect(HOUSE_NATIVE_MINOR).toBe(53);
     expect(FINANCE_DEADLINES_MINOR).toBe(52);
     expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);
     expect(HOUSE_ROOM_SCREENS_MINOR).toBe(50);
