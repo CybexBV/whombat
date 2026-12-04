@@ -459,4 +459,116 @@ describe('the House page asks about moves', () => {
     await screen.findByText('For you');
     expect(screen.queryByText('Needs a word from you')).toBeNull();
   });
+
+  it('lists a UniFi Protect camera match with UniFi Protect label and opens its preview', async () => {
+    const user = userEvent.setup();
+    const { services: s } = servicesAnswering({
+      'house.move.matches': async (pass) => {
+        const res = await pass();
+        const body = res.body as { houseId: string; matches: Array<Record<string, unknown>> };
+        const first = body.matches[0] as Record<string, unknown>;
+        return {
+          ...res,
+          body: {
+            ...body,
+            matches: [
+              ...body.matches,
+              {
+                ...first,
+                deviceId: 'hdv_protect_cam',
+                deviceName: 'Front Doorbell',
+                haDeviceId: 'ha_dev_prot_cam',
+                haIntegrationDomain: 'unifiprotect',
+                nativeSourceId: 'hsr_protect_1',
+                nativeIntegration: 'unifi_protect',
+                sharing: 'shared',
+                scope: 'device',
+                status: 'matched',
+                nativeDeviceKey: 'protect:camera:cam_doorbell',
+                nativeDeviceName: 'G4 Doorbell Pro',
+                proofs: [{ kind: 'mac', value: '74acb9112233' }],
+                candidateKeys: ['protect:camera:cam_doorbell'],
+                activeMoveId: null,
+              },
+            ],
+          },
+        };
+      },
+      'house.move.preview': async () => ({
+        status: 200,
+        requestId: 'req_protect_preview',
+        body: {
+          houseId: 'hse_demo',
+          scope: 'device',
+          haSourceId: 'hsr_ha',
+          nativeSourceId: 'hsr_protect_1',
+          nativeIntegration: 'unifi_protect',
+          sharing: 'shared',
+          moveBack: 'until_confirmed',
+          canProceed: true,
+          blocks: [],
+          devices: [
+            {
+              deviceId: 'hdv_protect_cam',
+              deviceName: 'Front Doorbell',
+              haDeviceId: 'ha_dev_prot_cam',
+              haExternalId: 'dev:ha_dev_prot_cam',
+              haEntityIds: ['camera.front_door', 'binary_sensor.front_door_motion'],
+              nativeSourceId: 'hsr_protect_1',
+              nativeIntegration: 'unifi_protect',
+              nativeDeviceKey: 'protect:camera:cam_doorbell',
+              nativeDeviceName: 'G4 Doorbell Pro',
+              proofs: [{ kind: 'mac', value: '74acb9112233' }],
+              matchedCapabilities: [
+                {
+                  haCapabilityId: 'hcp_cam_1',
+                  haExternalId: 'reg_cam_1',
+                  haEntityId: 'camera.front_door',
+                  haName: 'Front Doorbell',
+                  nativeCapabilityKey: 'protect:camera:cam_doorbell',
+                  nativeExternalId: 'protect:camera:cam_doorbell',
+                  nativeName: 'G4 Doorbell Pro',
+                  kind: 'camera',
+                  deviceClass: 'doorbell',
+                  unit: null,
+                },
+              ],
+              unmatchedHaCapabilities: [],
+              unmatchedNativeCapabilities: [
+                {
+                  capabilityKey: 'protect:camera:cam_doorbell:ring',
+                  name: 'Doorbell',
+                  kind: 'button',
+                  deviceClass: 'doorbell',
+                  unit: null,
+                },
+              ],
+              exposedToAppleHome: false,
+            },
+          ],
+          dependants: {
+            haAccessDenied: false,
+            haAutomations: [],
+            haScripts: [],
+            haScenes: [],
+            haGroups: [],
+            haAreas: [],
+            appleHomeBridges: [],
+            whombatScenes: [],
+            whombatForYouCount: 0,
+            whombatScreens: [],
+            whombatAutomations: [],
+          },
+          existingMoveId: null,
+        } satisfies HouseMovePreview,
+      }),
+    });
+    const sheet = await openMoving(user, s);
+    await within(sheet).findByText('Front Doorbell');
+    expect(within(sheet).getByText('Through UniFi Protect')).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Move: Front Doorbell' }));
+    await within(sheet).findByRole('heading', { name: 'Move Front Doorbell to Whombat' });
+    expect(within(sheet).getByText('UniFi Protect')).toBeTruthy();
+    expect(sheet.querySelector('[data-mark="unifi_protect"]')).toBeTruthy();
+  });
 });

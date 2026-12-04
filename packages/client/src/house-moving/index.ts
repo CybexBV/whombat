@@ -11,11 +11,11 @@ import {
   HOUSE_ERROR_CODES,
   type HouseErrorCode,
   type HouseHaAutomationHandoff,
-  type HouseIntegrationId,
   type HouseIntegrationSharing,
   type HouseMoveAutomationRefusalCode,
   type HouseMoveBlock,
   type HouseMoveEntities,
+  type HouseMoveIntegrationId,
   type HouseMoveMatchItem,
   type HouseMoveMatchProof,
   type HouseMoveRecord,
@@ -337,7 +337,7 @@ export function houseMoveNames(move: Pick<HouseMoveRecord, 'devices'>, locale?: 
 /** One integration's devices the owner can move from one Home Assistant source, for the source's page. */
 export interface HouseMoveGroup {
   nativeSourceId: string;
-  integration: HouseIntegrationId;
+  integration: HouseMoveIntegrationId;
   name: string;
   sharing: HouseIntegrationSharing;
   /** `integration`: the whole network moves at once (“Move all”); `device`: each device moves by itself. */

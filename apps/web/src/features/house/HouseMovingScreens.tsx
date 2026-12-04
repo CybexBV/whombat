@@ -48,8 +48,8 @@ import {
 import { integrationMark, integrationName } from '@whombat/client/house-native';
 import type {
   HouseHaAutomationHandoff,
-  HouseIntegrationId,
   HouseMoveEntities,
+  HouseMoveIntegrationId,
   HouseSourceSummary,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
@@ -222,7 +222,7 @@ export function HouseMoveSourcePage({
   const mine = (moves.data?.moves ?? []).filter((m) => m.haSourceId === haSourceId);
   const active = mine.filter(houseMoveActive);
   const moved = mine.filter((m) => m.state === 'confirmed').slice(0, 5);
-  const integrationLine = (id: HouseIntegrationId) =>
+  const integrationLine = (id: HouseMoveIntegrationId) =>
     interpolate(w.source.through, { integration: integrationName(id) });
 
   return (
@@ -384,7 +384,7 @@ export function HouseMoveFromHaSection({
 }: {
   burrow: string;
   nativeSourceId: string;
-  integration: HouseIntegrationId;
+  integration: HouseMoveIntegrationId;
   onPreview: (query: HouseMovePreviewQuery) => void;
   onOpenMove: (moveId: string) => void;
 }) {
