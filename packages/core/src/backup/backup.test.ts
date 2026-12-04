@@ -65,6 +65,7 @@ import {
   encodeBackupLine,
   formatBackupSize,
   isBackupFileError,
+  mergeBackupNoteNames,
   parseBackupDirectoryEntry,
   parseBackupFileManifest,
   parseBackupRecord,
@@ -860,6 +861,19 @@ describe('restore preview and summary (CT-335)', () => {
     expect(backupNoteText({ code: 'drafts', count: 2 })).toBe(
       '2 automations no longer fit this Whombat, so they come back as drafts.',
     );
+  });
+
+  it('names the House sign-ins a note is about, in English and Dutch', () => {
+    const note = { code: 'sign_in_left_out' as const, category: 'house' as const, count: 2 };
+    const names = ['Hue Bridge', 'Apple Home'];
+    for (const locale of ['en', 'nl']) {
+      const text = backupNoteText({ ...note, names }, locale);
+      for (const name of names) expect(text).toContain(name);
+      expect(text).not.toBe(backupNoteText(note, locale));
+    }
+    expect(backupNoteText({ ...note, count: 1, names: ['Hue Bridge'] })).toMatch(/^Hue Bridge needs /);
+    expect(mergeBackupNoteNames(['Hue Bridge'], ['Hue Bridge', 'Apple Home'])).toEqual(names);
+    expect(mergeBackupNoteNames(undefined, [])).toBeUndefined();
   });
 
   it('sums up a finished restore and signs it in one line', () => {
