@@ -5,17 +5,12 @@
  * tax answers that paid them. Reads only; the rules are core's (`vat-filing.ts`).
  */
 import type { AccountType, PeriodKey } from '@whombat/core';
-import { periodRange } from '@whombat/core/finance';
-import { and, eq, gt, gte, inArray, isNull, lte, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
   financeBankAccounts,
   financeBankStatements,
-  financeCounterparties,
-  financeDocuments,
-  financeDossierDocuments,
-  financeDossiers,
   financeEntries,
   financeLines,
   financePeriods,
@@ -24,7 +19,6 @@ import {
   financeVatFilings,
 } from '../../db/schema/index';
 import { type Bounds, rowBounds } from '../bank/order';
-import { exactCents } from '../reports/balances';
 
 type Reader = Db | Tx;
 

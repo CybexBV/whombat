@@ -97,7 +97,7 @@ export async function afterVatBooksChanged(
     .select()
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, adminId));
-  if (!admin || admin.baseCurrency !== 'EUR') return;
+  if (admin?.baseCurrency !== 'EUR') return;
   const touches = (filing: FilingRow, until: string) => {
     const { from } = periodRange(filing.periodKey);
     return days.some((d) => d >= from && d <= until);
