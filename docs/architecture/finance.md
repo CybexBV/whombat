@@ -647,7 +647,8 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   it, and read-again still reads it. As an invoice of its own again (planned live, *Not a duplicate*, *Reopen*) it goes
   where its own routing puts it (`ownBusiness`: the business its routing names, the one it is in while its routing
   asks between that one and others because the assistant's fields pointed elsewhere, else it waits for one, also when
-  it came asking between businesses) and is planned against its twins there. Both are planned
+  it came asking between businesses) and is planned against its twins there: only its former original, still its twin
+  beside it, keeps it where it followed it. Both are planned
   whenever they are saved (`settlesCopies`, on every save, a field edit too) and whenever the dossier they point to
   changes its number, kind, supplier, business, currency, total or issue date or stops being live (`save.ts`, in the
   same transaction). An invoice Finance's planning makes live (the round, or a lift) gets what one

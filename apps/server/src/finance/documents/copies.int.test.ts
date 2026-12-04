@@ -1476,6 +1476,36 @@ describe('a guess whose invoice’s kind changes', () => {
   });
 });
 
+describe('a guess that goes free in the business it followed its invoice into', () => {
+  it('goes back to its own before looking for twins: another invoice there with its number doesn’t hold it', async () => {
+    const other = await arrives('<m-3301x@example.com>', { number: 'FREE-3302', day: '2026-08-26' });
+    const original = await arrives('<m-3301a@example.com>', { number: 'FREE-3301', day: '2026-08-26' });
+    const guess = await arrives('<m-3301b@example.com>', {
+      number: 'FREE-3301',
+      day: '2026-08-26',
+      extra: '\nSent again',
+    });
+    expect(await row(guess)).toMatchObject({ status: 'duplicate', duplicateOf: original, adminId: holding });
+    // Its own evidence names no business (it followed its invoice there), and a newer reader reads its number whole:
+    // the other invoice's.
+    const before = await row(guess);
+    await t.services.db
+      .update(financeDossiers)
+      .set({
+        routing: NO_EVIDENCE,
+        fields: { ...before.fields, invoiceNumber: 'FREE-3302' },
+        invoiceNumberNorm: normalizeInvoiceNumber('FREE-3302'),
+      })
+      .where(eq(financeDossiers.id, guess));
+    await planCopiesAgain(t.services);
+    expect(await row(guess)).toMatchObject({ duplicateOf: null, adminId: null });
+    expect((await row(guess)).status).not.toBe('duplicate');
+    expect(await openQuestions(guess)).toContain('choose_administration');
+    expect(await openCopyQuestion(guess)).toBe(false);
+    expect((await row(other)).status).not.toBe('duplicate');
+  });
+});
+
 describe('a copy that came asking between two businesses', () => {
   it('waits for the owner once reopened, not in the business it followed its invoice into', async () => {
     const { invoice, receipt } = await pair('<m-3201@example.com>', 'BOTH-3201');

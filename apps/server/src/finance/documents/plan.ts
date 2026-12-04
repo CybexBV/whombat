@@ -310,8 +310,10 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
   let base = next;
   let copy = await copyOutcome(tx, next, settles);
   // A copy that is an invoice of its own again goes where its own routing puts it: the business it followed its
-  // original into was nobody's choice for it. Its twins there are found again.
-  if (current === 'duplicate' && copy.kind !== 'copy' && ownBusiness(next) !== next.adminId) {
+  // original into was nobody's choice for it. Its twins there are found again. Only its former original, still its
+  // twin beside it, keeps it where it is; another invoice there that happens to have its number doesn't.
+  const besideOriginal = copy.kind === 'copy' && copy.of.id === next.duplicateOf;
+  if (current === 'duplicate' && !besideOriginal && ownBusiness(next) !== next.adminId) {
     base = { ...next, adminId: ownBusiness(next) };
     copy = await copyOutcome(tx, base, settles);
   }
