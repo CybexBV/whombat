@@ -500,6 +500,7 @@ export function HouseSettingsSheet({
                               <button
                                 type="button"
                                 className={cx(styles.btn, styles.btnSm)}
+                                aria-label={`${movingWords.source.title}: ${src.name}`}
                                 onClick={() => pushNative({ kind: 'moveSource', haSourceId: src.id })}
                               >
                                 {movingWords.source.title}
@@ -508,6 +509,7 @@ export function HouseSettingsSheet({
                             <AppLink
                               href={`/things/connection:${encodeURIComponent(src.connectionId)}`}
                               className={cx(styles.btn, styles.btnSm)}
+                              aria-label={`${t('house.settings.connection')}: ${src.name}`}
                               onClick={onClose}
                             >
                               {t('house.settings.connection')}
@@ -518,6 +520,7 @@ export function HouseSettingsSheet({
                             <button
                               type="button"
                               className={cx(styles.btn, styles.btnSm)}
+                              aria-label={`${nw.addSource.open}: ${src.name}`}
                               onClick={() => openInstance(src.nativeInstanceId as string)}
                             >
                               {nw.addSource.open}
@@ -554,6 +557,7 @@ export function HouseSettingsSheet({
                         <button
                           type="button"
                           className={cx(styles.btn, styles.btnSm)}
+                          aria-label={`${nw.addSource.open}: ${inst.title}`}
                           onClick={() => openInstance(inst.id)}
                         >
                           {nw.addSource.open}

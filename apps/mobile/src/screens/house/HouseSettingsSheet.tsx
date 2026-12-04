@@ -641,6 +641,7 @@ export function HouseSettingsSheet({
                           {src.nativeInstanceId && !src.connectionId ? (
                             <Button
                               label={nw.addSource.open}
+                              accessibilityLabel={`${nw.addSource.open}: ${src.name}`}
                               variant="secondary"
                               onPress={() => openInstance(src.nativeInstanceId as string)}
                             />
@@ -650,6 +651,7 @@ export function HouseSettingsSheet({
                               {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
                                 <Button
                                   label={movingWords.source.title}
+                                  accessibilityLabel={`${movingWords.source.title}: ${src.name}`}
                                   variant="secondary"
                                   onPress={() => pushNative({ kind: 'moveSource', haSourceId: src.id })}
                                 />
@@ -657,6 +659,7 @@ export function HouseSettingsSheet({
                               {src.connectionId ? (
                                 <Button
                                   label={t('house.settings.sourceOpenConnection')}
+                                  accessibilityLabel={`${t('house.settings.sourceOpenConnection')}: ${src.name}`}
                                   variant="secondary"
                                   onPress={() => {
                                     const connId = src.connectionId;
@@ -699,6 +702,7 @@ export function HouseSettingsSheet({
                         title={inst.title}
                         sub={nw.instance.notInHouse}
                         action={nw.addSource.open}
+                        actionLabel={`${nw.addSource.open}: ${inst.title}`}
                         onPress={() => openInstance(inst.id)}
                       />
                     ))}
