@@ -3,7 +3,7 @@
  * bridge, older automations that follow it, desk widgets and its own controls. Kept free of House's service so the
  * automations and desk code can ask it without loading House.
  */
-import { and, eq, isNotNull } from 'drizzle-orm';
+import { type AnyColumn, and, eq, isNotNull, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { houseSources } from '../db/schema/index';
 
@@ -23,17 +23,10 @@ export async function haConnectionPaused(db: Db | Tx, connectionId: string): Pro
   return Boolean(row);
 }
 
-/** The Home Assistant connections paused in House, of every burrow. */
-export async function pausedHaConnectionIds(db: Db | Tx): Promise<Set<string>> {
-  const rows = await db
-    .select({ connectionId: houseSources.connectionId })
-    .from(houseSources)
-    .where(
-      and(
-        eq(houseSources.engine, 'homeassistant'),
-        isNotNull(houseSources.pausedAt),
-        isNotNull(houseSources.connectionId),
-      ),
-    );
-  return new Set(rows.map((r) => r.connectionId as string));
+/**
+ * A condition for a query over connections: this connection isn't paused in House. Part of the same query, so
+ * following connections costs no extra read.
+ */
+export function notPausedInHouse(connectionId: AnyColumn): SQL {
+  return sql`not exists (select 1 from ${houseSources} where ${houseSources.connectionId} = ${connectionId} and ${houseSources.engine} = 'homeassistant' and ${houseSources.pausedAt} is not null)`;
 }

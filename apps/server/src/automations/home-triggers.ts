@@ -25,7 +25,7 @@ import type { CatalogConnectionRow } from '../connections/types';
 import type { Db, Tx } from '../db/client';
 import { automations, automationVersions, catalogConnections } from '../db/schema/index';
 import { burrowSystemPrincipal } from '../domain/system-principals';
-import { pausedHaConnectionIds } from '../house/ha-paused';
+import { notPausedInHouse } from '../house/ha-paused';
 import { forbidden } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -716,13 +716,12 @@ export class SmartHomeTriggers {
               inArray(catalogConnections.id, ids),
               eq(catalogConnections.catalogId, 'homeassistant'),
               eq(catalogConnections.status, 'active'),
+              // A Home Assistant the owner paused in House isn't followed: its automations wait until it is resumed.
+              notPausedInHouse(catalogConnections.id),
             ),
           )
       : [];
-    // A Home Assistant the owner paused in House isn't followed: its automations wait until it is resumed.
-    const paused = rows.length ? await pausedHaConnectionIds(services.db) : new Set<string>();
-    const followed = rows.filter((r) => !paused.has(r.id));
-    const wanted = new Map(followed.map((r) => [r.id, r]));
+    const wanted = new Map(rows.map((r) => [r.id, r]));
     for (const [id, f] of this.#followers) {
       const row = wanted.get(id);
       if (!row || f.version !== callTarget(row)) {
@@ -734,7 +733,7 @@ export class SmartHomeTriggers {
       }
     }
     if (this.#closed) return;
-    for (const row of followed) {
+    for (const row of rows) {
       const watched = this.#listened.home.get(row.id) ?? new Map();
       const f = this.#followers.get(row.id);
       if (f) {
@@ -757,16 +756,16 @@ export class SmartHomeTriggers {
     }
   }
 
-  /**
-   * An entity's state now, for a delayed start at its time: the state and Home Assistant's time of its last change,
-   * `gone` when Home Assistant removed it or doesn't have it, or null when Whombat doesn't know it now (Home Assistant
-   * can't be reached, or isn't followed).
-   */
   /** The Home Assistant connections followed now. */
   followedConnectionIds(): string[] {
     return [...this.#followers.keys()];
   }
 
+  /**
+   * An entity's state now, for a delayed start at its time: the state and Home Assistant's time of its last change,
+   * `gone` when Home Assistant removed it or doesn't have it, or null when Whombat doesn't know it now (Home Assistant
+   * can't be reached, or isn't followed).
+   */
   current(connectionId: string, entity: string): HomeEntityNow | 'gone' | null {
     return this.#followers.get(connectionId)?.current(entity) ?? null;
   }
