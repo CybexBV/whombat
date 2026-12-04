@@ -16,7 +16,6 @@
  *   line, built from the house's own devices (HOU-77, HOU-83): `[data-house-live]`, each to its own edge. The tile's
  *   name and the Technical sheet's subtitle are the house's own name for its heating group, as the reference's are,
  *   and compare unmasked; the tile's name also on its own, as one word is too little for the page's budget.
- * - Step 2 has no scenes, so For you's edit hint doesn't offer one (HOU-82); renamed in the reference.
  * - House settings: members' rows are step 1b (HOU-80), so the reference's member rows and their note are hidden.
  */
 import { existsSync } from 'node:fs';
@@ -47,7 +46,6 @@ const BUDGET = 0.05;
 /** The reference's words the fixture world says differently, on purpose (see the header). */
 const REFERENCE_WORDS: Readonly<Record<string, string>> = {
   Dusty: 'Neo',
-  'a room, a light, a scene or a door': 'a room, a light or a door',
 };
 
 type HouseFixture = 'seeded' | 'down' | 'setup';

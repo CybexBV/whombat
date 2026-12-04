@@ -12,7 +12,7 @@ export const EN_HOUSE = {
   'house.forYou': 'For you',
   'house.forYouOwnRow': 'Your own row',
   'house.forYouHint': 'Your own picks. Pin or remove things here.',
-  'house.forYouEditHint': 'At most eight tiles. Remove one, or add a room, a light or a door.',
+  'house.forYouEditHint': 'At most eight tiles. Remove one, or add a room, a light, a scene or a door.',
   'house.forYouChange': 'Change',
   'house.forYouDone': 'Done',
   'house.forYouAdd': 'Add',

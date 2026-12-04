@@ -1,0 +1,129 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { clearRememberedHouseStatus } from '@whombat/client/house/status';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createWebFixtureFetch } from '../../app/fixtureFetch';
+import { mockedServices, renderApp } from '../../test/renderApp';
+
+/** The later fixture house (scenes, people, alerts, the alarm), recording what the page sends. */
+function laterHouse() {
+  const fixture = createWebFixtureFetch({ house: 'later' });
+  const sent: { path: string; body: unknown }[] = [];
+  const fetch: typeof globalThis.fetch = async (input, init) => {
+    const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
+    const req = new Request(url, init);
+    if (req.method !== 'GET') {
+      const text = await req.clone().text();
+      sent.push({ path: url.pathname, body: text ? JSON.parse(text) : null });
+    }
+    return fixture(req, init);
+  };
+  return { fetch, sent };
+}
+
+describe('Whombat House: alarm, scenes, people and alerts on the web', () => {
+  afterEach(() => {
+    clearRememberedHouseStatus();
+    localStorage.removeItem('whombat:fixture-house-alarm');
+  });
+
+  it('shows what needs a look, who is home, runs a scene and arms the alarm', async () => {
+    const user = userEvent.setup();
+    const house = laterHouse();
+    renderApp('/house', mockedServices(house.fetch));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+
+    // The warm freezer: in the summary, as an alert, and Show opens its room.
+    expect(screen.getByText('1 thing needs a look')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /^Show: / }));
+    const room = await screen.findByRole('dialog', { name: 'Bijkeuken' });
+    expect(within(room).getAllByText(/−12/).length).toBeGreaterThan(0);
+    await user.click(within(room).getByRole('button', { name: 'Close' }));
+
+    // People: the viewer first, someone not sharing says so.
+    const people = screen.getByRole('heading', { name: 'People' }).closest('section') as HTMLElement;
+    const names = within(people)
+      .getAllByText(/^(Mara|Sam|Anna|Tijn|Noor)$/)
+      .map((el) => el.textContent);
+    expect(names[0]).toBe('Mara');
+    expect(names).toEqual(expect.arrayContaining(['Sam', 'Anna', 'Tijn', 'Noor']));
+
+    // A scene on For you runs once per tap.
+    await user.click(screen.getByRole('button', { name: /Goedenavond/ }));
+    await waitFor(() => expect(house.sent.some((s) => s.path.endsWith('/house/scenes/run'))).toBe(true));
+    const run = house.sent.find((s) => s.path.endsWith('/house/scenes/run'));
+    expect(run?.body).toMatchObject({ sceneId: 'hsc_goedenavond' });
+
+    // The alarm arms away and counts down the time to leave.
+    await user.click(screen.getByRole('button', { name: 'Arm away' }));
+    expect(await screen.findByText(/30 s/)).toBeTruthy();
+    const arm = house.sent.find((s) => s.path.endsWith('/house/door'));
+    expect(arm?.body).toMatchObject({ action: { kind: 'door', command: 'arm_away' } });
+    expect(screen.getByRole('button', { name: 'Disarm' })).toBeTruthy();
+  });
+
+  it('asks before disarming a triggered alarm and names the sensor that set it off', async () => {
+    const user = userEvent.setup();
+    localStorage.setItem('whombat:fixture-house-alarm', 'triggered');
+    const house = laterHouse();
+    renderApp('/house', mockedServices(house.fetch));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    expect(await screen.findByText(/Achterdeur/, { selector: 'small' })).toBeTruthy();
+
+    await user.click(screen.getByRole('button', { name: 'Disarm' }));
+    const confirm = await screen.findByRole('alertdialog');
+    expect(house.sent.some((s) => s.path.endsWith('/house/door'))).toBe(false);
+    await user.click(within(confirm).getByRole('button', { name: 'Disarm' }));
+    await waitFor(() =>
+      expect(house.sent.find((s) => s.path.endsWith('/house/door'))?.body).toMatchObject({
+        action: { command: 'disarm' },
+      }),
+    );
+  });
+
+  it('lets the owner change a scene and the alarm’s sensors from House settings', async () => {
+    const user = userEvent.setup();
+    const house = laterHouse();
+    renderApp('/house', mockedServices(house.fetch));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const settings = await screen.findByRole('dialog', { name: 'House settings' });
+
+    // Scenes: open the list, change Goedenavond's name and save it.
+    const scenesRow = within(settings).getByText('2 scenes of your own').closest('div')?.parentElement;
+    await user.click(within(scenesRow as HTMLElement).getByRole('button'));
+    await within(settings).findByText('Goedenavond');
+    await user.click(within(settings).getAllByRole('button', { name: 'Change' })[1] as HTMLElement);
+    const name = await within(settings).findByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'Avond');
+    await user.click(within(settings).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(house.sent.find((s) => s.path.endsWith('/house/scenes/set'))?.body).toMatchObject({
+        sceneId: 'hsc_goedenavond',
+        name: 'Avond',
+      }),
+    );
+
+    // The alarm: Achterdeur also guards at night, then Save sends the revision it read.
+    await user.click(within(settings).getByRole('button', { name: 'Back' }));
+    const alarmRow = within(settings).getByText('Alarm', { selector: 'b' }).closest('div')?.parentElement;
+    await user.click(within(alarmRow as HTMLElement).getByRole('button'));
+    await within(settings).findByText('Use Whombat alarm');
+    // The first Achterdeur is its sensor row; it shows again under extra safety sensors.
+    const achterdeur = within(settings).getAllByText('Achterdeur', { selector: 'b' })[0]?.closest('div')
+      ?.parentElement as HTMLElement;
+    const night = within(achterdeur).getByRole('button', { name: 'Night' });
+    const nightWas = night.getAttribute('aria-pressed');
+    await user.click(night);
+    expect(night.getAttribute('aria-pressed')).not.toBe(nightWas);
+    await user.click(within(settings).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(house.sent.some((s) => s.path.endsWith('/house/alarm'))).toBe(true));
+    const saved = house.sent.find((s) => s.path.endsWith('/house/alarm'))?.body as {
+      revision: number;
+      config: { sensors: { capabilityId: string; modes: string[] }[] };
+    };
+    expect(typeof saved.revision).toBe('number');
+    expect(saved.config.sensors.length).toBeGreaterThan(0);
+  });
+});

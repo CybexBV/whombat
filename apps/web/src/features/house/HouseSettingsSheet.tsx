@@ -24,6 +24,14 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
+import {
+  HouseLaterSettingsRows,
+  HouseLaterSettingsView,
+  type HouseLaterSub,
+  HouseSpotRow,
+  houseLaterParent,
+  isHouseLaterSub,
+} from './HouseLaterSettings';
 import { HouseNativeAddSource, HouseNativeInstancePage, type NativeEscape } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseSetupSteps';
 import { useDialogFocus } from './useDialogFocus';
@@ -37,19 +45,28 @@ type SettingsSubView =
   | 'gone'
   | 'insideTemp'
   | 'limits'
-  | 'people';
+  | 'people'
+  | HouseLaterSub;
 
 /** A page of the house's own integrations, on top of the sub-view it was opened from. */
 type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
 
 export interface HouseSettingsSheetProps {
   burrow: string;
+  /** A page to open at once, like the alarm's settings from its card. */
+  initialSub?: 'alarm' | undefined;
   onClose: () => void;
   onRemoved: () => void;
   onToast: (message: string) => void;
 }
 
-export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: HouseSettingsSheetProps) {
+export function HouseSettingsSheet({
+  burrow,
+  initialSub,
+  onClose,
+  onRemoved,
+  onToast,
+}: HouseSettingsSheetProps) {
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';
   const settingsQuery = useHouseSettings({ params: { burrow } });
@@ -59,7 +76,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   const removeHouse = useHouseRemove(burrow);
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
 
-  const [sub, setSub] = useState<SettingsSubView>('main');
+  const [sub, setSub] = useState<SettingsSubView>(initialSub ?? 'main');
   const [native, setNative] = useState<readonly NativeView[]>([]);
   const nativeTop = native[native.length - 1] ?? null;
   const pushNative = (view: NativeView) => setNative((stack) => [...stack, view]);
@@ -91,7 +108,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
         if (confirmRemove) setConfirmRemove(false);
         else if (native.length > 0 && nativeEscape.current?.()) return;
         else if (native.length > 0) popNative();
-        else if (sub !== 'main') setSub('main');
+        else if (sub !== 'main') setSub(houseLaterParent(sub));
         else onClose();
       }
     };
@@ -203,7 +220,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
               onClick={() => {
                 setErrorMsg(null);
                 if (nativeTop) popNative();
-                else setSub('main');
+                else setSub(houseLaterParent(sub));
               }}
               aria-label={t('common.back')}
             >
@@ -485,6 +502,9 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                   </button>
                 </div>
               </div>
+              <HouseSpotRow settings={settings} onOpen={() => setSub('spot')} />
+
+              <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
 
               <h3>{t('house.settings.thisHouse')}</h3>
               <div className={styles.ctl}>
@@ -506,6 +526,16 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                 </div>
               </div>
             </>
+          ) : isHouseLaterSub(sub) ? (
+            <HouseLaterSettingsView
+              burrow={burrow}
+              sub={sub}
+              settings={settings}
+              roomsDraftBase={roomsDraftBase}
+              setSub={setSub}
+              onToast={onToast}
+              onError={setErrorMsg}
+            />
           ) : sub === 'addSource' ? (
             <HouseNativeAddSource
               burrow={burrow}

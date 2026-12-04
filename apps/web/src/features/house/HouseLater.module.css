@@ -1,0 +1,184 @@
+/*
+ * Whombat House web styles for what the reference shows with Step set to later (alerts, People, scenes, camera
+ * stills) and the alarm card, in House's own visual language. @whombat/tokens variables only.
+ */
+
+.sumWarn {
+  color: var(--warn-text);
+}
+
+.tileLnWarn {
+  color: var(--warn-text);
+}
+
+.alerts {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.alertWarn {
+  border-left-color: var(--warn);
+}
+
+.alertBad {
+  border-left-color: var(--bad);
+}
+
+.people {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.person {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: var(--sf);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 6px 16px 6px 6px;
+  min-height: 44px;
+}
+
+.personOff {
+  opacity: 0.7;
+}
+
+.person b {
+  display: block;
+  font-size: 14px;
+  line-height: 1.2;
+}
+
+.person small {
+  display: block;
+  font-size: 12.5px;
+  color: var(--mut);
+  line-height: 1.25;
+}
+
+/* The alarm spans the Doors grid: it has more to say and more buttons than a door. */
+.alarm {
+  grid-column: 1 / -1;
+  border-left: 3px solid var(--line2);
+}
+
+.alarmWarn {
+  border-left-color: var(--warn);
+}
+
+.alarmBad {
+  border-left-color: var(--bad);
+}
+
+/* Doubled so it outweighs the door row's own muted small text. */
+.alarmNote.alarmNote {
+  color: var(--warn-text);
+}
+
+.doorActionsWrap {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.sceneTx {
+  min-width: 0;
+}
+
+.still {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--sf2);
+}
+
+.stillBox {
+  padding: 10px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.stillMeta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.stillMeta button {
+  margin-left: auto;
+}
+
+.warnLine.warnLine {
+  color: var(--warn-text);
+}
+
+.checkRow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.checkRow input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--ink);
+  flex: none;
+}
+
+.modes {
+  display: inline-flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.subHint {
+  margin: 4px 0 6px;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.sceneActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+/* A row whose controls need most of the sheet: they move under the name instead of squeezing it away. */
+.ctlWrap {
+  flex-wrap: wrap;
+}
+
+.ctlWrap > div:first-child {
+  flex: 1 1 120px;
+}
+
+.coordRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.fieldStack {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 10px 0;
+}
+
+@media (max-width: 560px) {
+  .coordRow {
+    grid-template-columns: 1fr;
+  }
+}

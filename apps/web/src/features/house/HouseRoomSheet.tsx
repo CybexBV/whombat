@@ -9,6 +9,7 @@ import {
   formatHouseSourceNotAnswering,
   formatHouseStatus,
   formatHouseTemp,
+  houseAlertLines,
   houseRoomSheetEmpty,
   houseRoomSheetSections,
 } from '@whombat/client/house';
@@ -16,8 +17,10 @@ import {
   useHouseAct,
   useHouseDevicePages,
   useHouseRoomWatch,
+  useHouseSceneRunner,
   useHouseTapState,
 } from '@whombat/client/house/react';
+import { useBootstrap } from '@whombat/client/react';
 import type { HouseWatchReporter } from '@whombat/client/session';
 import type { Principal, ProjectedHouseCapability } from '@whombat/core';
 import { Fragment, useEffect, useRef, useState } from 'react';
@@ -27,6 +30,8 @@ import { AppLink } from '../files/AppLink';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph, HouseGlyph } from './HouseIcons';
+import { HouseRoomScenes, HouseRoomStills } from './HouseLater';
+import later from './HouseLater.module.css';
 import { useDialogFocus } from './useDialogFocus';
 
 export interface HouseRoomSheetProps {
@@ -151,8 +156,12 @@ export function HouseRoomSheet({
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';
   const roomQuery = useHouseRoomWatch(burrow, roomId, reporter);
+  const { data: bootstrap } = useBootstrap({ params: { burrow } });
+  // Alerts say their times in the house's own time zone.
+  const timeZone = bootstrap?.burrow.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const act = useHouseAct(burrow);
   const taps = useHouseTapState();
+  const sceneRunner = useHouseSceneRunner(burrow, locale, onToast);
   const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
   const [pickingModeCapId, setPickingModeCapId] = useState<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -175,6 +184,7 @@ export function HouseRoomSheet({
   const stale = Boolean(room?.stale || downSource);
 
   const sections = houseRoomSheetSections(roomQuery.devices);
+  const roomAlerts = houseAlertLines(roomQuery.pages[0]?.alerts, locale, { timeZone });
   const { lights, covers, climates, controls, readings } = sections;
 
   const runAction = async (
@@ -553,11 +563,13 @@ export function HouseRoomSheet({
                   <h3>{formatHouseName(device.name, device.nameKey, device.nameNumber, null, locale)}</h3>
                   {caps.map((cap, idx) => {
                     const row = formatHouseReadingRow(cap, locale);
+                    const alertNote = roomAlerts.find((a) => a.capabilityId === cap.id)?.detail ?? null;
                     return (
                       <div key={cap.id} className={styles.ctl}>
                         <div className={styles.ctlTx}>
                           <b>{row.value}</b>
                           {row.line ? <small>{row.line}</small> : null}
+                          {alertNote ? <small className={later.warnLine}>{alertNote}</small> : null}
                         </div>
                         {idx === 0 && device.extraReadingCount > 0 ? (
                           <div className={styles.ctlEnd}>
@@ -591,6 +603,14 @@ export function HouseRoomSheet({
                   ))}
                 </div>
               ) : null}
+
+              <HouseRoomScenes
+                scenes={roomQuery.pages[0]?.scenes}
+                locale={locale}
+                disabled={stale}
+                runner={sceneRunner}
+              />
+              <HouseRoomStills burrow={burrow} devices={roomQuery.devices} locale={locale} />
 
               {roomQuery.hasMore ? (
                 <div className={styles.fieldRow}>
