@@ -1070,7 +1070,7 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
     return { devId, capId };
   }
 
-  it('lets a server automation arm the alarm and never disarm it', async () => {
+  it('lets an automation arm and disarm the alarm, and the smart home signer only arm it', async () => {
     const svc = houseServiceFor(m.t.services);
     const smartHomeId = await smartHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
     const automationId = newId('principal');
@@ -1098,12 +1098,26 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
       expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
       expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.changedBy?.kind).toBe('automation');
 
-      await expect(
-        m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), { burrowId: TEST_BURROW_ID, actorId }),
-      ).rejects.toMatchObject({ code: 'forbidden', extra: { details: { code: 'not_allowed' } } });
-      expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
-
-      await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), asOwner);
+      if (actorId === smartHomeId) {
+        await expect(
+          m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), {
+            burrowId: TEST_BURROW_ID,
+            actorId,
+          }),
+        ).rejects.toMatchObject({ code: 'forbidden', extra: { details: { code: 'not_allowed' } } });
+        expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
+        await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), asOwner);
+        continue;
+      }
+      const disarmed = await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), {
+        burrowId: TEST_BURROW_ID,
+        actorId,
+      });
+      expect(disarmed.status).toBe('ok');
+      expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)).toMatchObject({
+        state: 'disarmed',
+        changedBy: { kind: 'automation', name: 'Bedtime' },
+      });
     }
   });
 

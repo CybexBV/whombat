@@ -3,7 +3,7 @@
  * foreign, and nested-sequence steps with pre- and post-write allowlist and revision re-checks, wherever they sit
  * (inside branches and loops too).
  */
-import type { HouseActionCommand, HouseActionOutcome } from '../../domain/house.js';
+import type { HouseActionCommand, HouseActionErrorCode, HouseActionOutcome } from '../../domain/house.js';
 import type { HouseSceneId } from '../../ids.js';
 import {
   checkCapabilityActionAllowed,
@@ -134,6 +134,8 @@ interface CapabilityExecOutcome {
   unavailable?: boolean;
   refused?: boolean;
   aborted?: boolean;
+  /** Why the device (or Whombat's own alarm) said no, when it did. */
+  errorCode?: HouseActionErrorCode | null;
 }
 
 /** Executes one non-wait step of an active run, returning whether the run may continue to the next step. */
@@ -178,6 +180,7 @@ export async function executeAutomationStep(
       stepIndex,
       actionKind: 'capability',
       outcome: res.outcome,
+      ...(res.outcome !== 'done' && res.errorCode ? { errorCode: res.errorCode } : {}),
       at: deps.clock.now(),
     });
     return (
@@ -570,5 +573,5 @@ async function executeAllowedCapability(
     deps.soundedSirens.delete(k);
     await deps.deadlines.clearIfActive(input.deviceId, input.capabilityId, 'turned_off');
   }
-  return { outcome: res.outcome };
+  return { outcome: res.outcome, ...(res.errorCode ? { errorCode: res.errorCode } : {}) };
 }

@@ -20,6 +20,8 @@
  */
 import {
   type AutomationDefinition,
+  alarmRuntimeToCapabilityState,
+  HouseAlarmCommand,
   type HouseAutomationDeadline,
   HouseAutomationEngine,
   type HouseAutomationEntry,
@@ -108,6 +110,7 @@ interface AutomationRow {
   automationId: string;
   houseId: string;
   principalId: string;
+  name: string;
   deletedAt: Date | null;
   /** Switched on by its person (published, not disabled). */
   published: boolean;
@@ -126,6 +129,10 @@ interface ServerEngine {
   /** What each capability looked like when last fed to the engine. */
   seen: Map<string, string>;
   principals: Map<string, string>;
+  /** Each automation's name, for the alarm's log when one arms or disarms it. */
+  names: Map<string, string>;
+  /** The step acting on Whombat's own alarm right now: the change it makes is that automation's own. */
+  alarmActing: string | null;
   /** Its valves' and sirens' switch-off times, by id: one on a native device goes along with the action. */
   deadlines: Map<string, HouseAutomationDeadline>;
   started: boolean;
@@ -187,6 +194,7 @@ export class HouseAutomationsService {
       onConnected: () => this.#background('sync the house service', () => this.syncHouseService()),
       onPush: (push) => this.#background('house service push', () => this.handlePush(push)),
       onStateChanged: (sourceId) => this.#stateChanged(sourceId),
+      onAlarmChanged: (burrowId) => this.#alarmChanged(burrowId),
     });
     this.#background('say whether house automations run', () => this.#sayReady());
     this.#stopSweep = this.services.housekeeping.add(
@@ -346,6 +354,7 @@ export class HouseAutomationsService {
       .select({
         own: houseAutomations,
         principalId: automations.principalId,
+        name: automations.name,
         deletedAt: automations.deletedAt,
         status: automations.status,
         definition: automationVersions.definition,
@@ -374,6 +383,7 @@ export class HouseAutomationsService {
       automationId: r.own.automationId,
       houseId: r.own.houseId,
       principalId: r.principalId,
+      name: r.name,
       deletedAt: r.deletedAt,
       published: r.status === 'published',
       offReason: r.own.offReason,
@@ -422,7 +432,10 @@ export class HouseAutomationsService {
       this.#engines.set(burrowId, e);
     }
     e.catalog = catalog;
-    for (const r of rows) e.principals.set(r.automationId, r.principalId);
+    for (const r of rows) {
+      e.principals.set(r.automationId, r.principalId);
+      e.names.set(r.automationId, r.name);
+    }
     e.engine.syncCapabilities(
       [...catalog.capabilities.values()].map((c) => ({
         info: c.info,
@@ -464,6 +477,8 @@ export class HouseAutomationsService {
       catalog,
       seen: new Map(),
       principals: new Map(),
+      names: new Map(),
+      alarmActing: null,
       deadlines: new Map(),
       started: false,
       engine: null as unknown as HouseAutomationEngine,
@@ -508,6 +523,7 @@ export class HouseAutomationsService {
   ): ReturnType<HouseAutomationHost['executeCapabilityAction']> {
     const cap = e.catalog.capabilities.get(capKey(req.deviceId, req.capabilityId));
     if (!cap) return { outcome: 'failed', errorCode: 'no_entity' };
+    if (cap.ownAlarm) return this.#actOnOwnAlarm(e, req);
     const svc = houseServiceFor(this.services);
     const engine = svc.engineFor(cap.info.engine);
     if (!engine) return { outcome: 'failed', errorCode: 'no_engine' };
@@ -550,6 +566,58 @@ export class HouseAutomationsService {
     } catch {
       return { outcome: 'failed', errorCode: 'failed' };
     }
+  }
+
+  /**
+   * A step on Whombat's own alarm. The alarm judges it by its own rules, as it does a person's: open sensors are left
+   * out, the exit delay runs, and an arm it refuses is a failed step with the alarm's reason. Its log names the
+   * automation.
+   */
+  async #actOnOwnAlarm(
+    e: ServerEngine,
+    req: Parameters<HouseAutomationHost['executeCapabilityAction']>[0],
+  ): ReturnType<HouseAutomationHost['executeCapabilityAction']> {
+    const command = req.command.kind === 'door' ? HouseAlarmCommand.safeParse(req.command.command) : null;
+    if (!command?.success) return { outcome: 'failed', errorCode: 'unsupported' };
+    const automationId = req.context.automationId;
+    e.alarmActing = req.context.contextId;
+    try {
+      const res = await houseServiceFor(this.services).alarm.applyDoorCommand(
+        e.catalog.burrowId,
+        command.data,
+        {
+          kind: 'automation',
+          principalId: null,
+          name: (automationId && e.names.get(automationId)) || null,
+          ...(automationId ? { automationId } : {}),
+        },
+      );
+      return { outcome: res.outcome, errorCode: res.errorCode };
+    } catch {
+      return { outcome: 'failed', errorCode: 'failed' };
+    } finally {
+      e.alarmActing = null;
+    }
+  }
+
+  /** Whombat's own alarm changed state: the server's engine sees it, as it sees a source's states. */
+  #alarmChanged(burrowId: string): void {
+    const e = this.#engines.get(burrowId);
+    if (!e?.started) return;
+    const cap = [...e.catalog.capabilities.values()].find((c) => c.ownAlarm);
+    const runtime = houseServiceFor(this.services).alarm.runtimeStateFor(burrowId);
+    if (!cap || !runtime) return;
+    const state = alarmRuntimeToCapabilityState(runtime);
+    const key = capKey(cap.info.deviceId, cap.info.capabilityId);
+    const json = JSON.stringify(state);
+    if (e.seen.get(key) === json) return;
+    e.seen.set(key, json);
+    e.engine.onStateChange({
+      deviceId: cap.info.deviceId,
+      capabilityId: cap.info.capabilityId,
+      state,
+      contextId: e.alarmActing,
+    });
   }
 
   /**
@@ -771,7 +839,7 @@ export class HouseAutomationsService {
       if (!e.started) continue;
       const svc = houseServiceFor(this.services);
       for (const cap of e.catalog.capabilities.values()) {
-        if (cap.sourceId !== sourceId) continue;
+        if (cap.sourceId !== sourceId || cap.ownAlarm) continue;
         const engine = svc.engineFor(cap.info.engine);
         const reading = engine?.stateOf(cap.sourceId, {
           externalId: cap.externalId,

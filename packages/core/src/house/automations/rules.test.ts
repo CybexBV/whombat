@@ -1240,6 +1240,34 @@ describe('runner placement (house service vs server)', () => {
     sequences: [bridgeSeq],
   });
 
+  it('places a program that uses Whombat’s own alarm on server', () => {
+    const ownAlarm = makeCap({
+      deviceId: 'hdv_own_alarm',
+      capabilityId: 'hcp_own_alarm',
+      engine: 'native',
+      kind: 'alarm',
+      deviceClass: 'door',
+      ownerSetClass: true,
+      seenWith: 'doors',
+      actedWith: 'doors',
+      meta: { ...baseMeta(), doorKind: 'alarm', isWhombatAlarm: true },
+    });
+    const withAlarm = makeLookup([nativeLight, ownAlarm]);
+    expect(
+      decideHouseAutomationPlacement({
+        program: makeProgram({
+          triggers: [
+            { kind: 'state', deviceId: 'hdv_own_alarm', capabilityId: 'hcp_own_alarm', to: 'armed_away' },
+          ],
+          steps: [
+            { kind: 'capability', deviceId: 'hdv_n1', capabilityId: 'hcp_n1', command: { kind: 'turn_off' } },
+          ],
+        }),
+        lookup: withAlarm,
+      }),
+    ).toEqual({ ok: true, runner: 'server', reasons: ['uses_server_device'] });
+  });
+
   it('places all-native programs (with presence, sun, scenes, waits, notices) on house', () => {
     const program = makeProgram({
       triggers: [

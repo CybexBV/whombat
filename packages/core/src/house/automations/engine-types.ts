@@ -184,6 +184,8 @@ export type HouseAutomationRunEvent =
       stepIndex: number;
       actionKind: HouseAutomationStep['kind'];
       outcome: HouseActionOutcome;
+      /** Why a capability step didn't work, as the device (or Whombat's own alarm) said. */
+      errorCode?: HouseActionErrorCode | null;
       at: number;
     }
   | {

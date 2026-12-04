@@ -129,6 +129,8 @@ export interface HouseAutomationHooks {
   onConnected(): void;
   onPush(push: HouseServiceAutomationPush): void;
   onStateChanged(sourceId: string): void;
+  /** Whombat's own alarm changed state. */
+  onAlarmChanged?(burrowId: string): void;
 }
 
 export class HouseService {
@@ -279,6 +281,7 @@ export class HouseService {
       engineFor: (kind) => this.engineFor(kind),
       onStateUpdated: (burrowId) => {
         this.scheduleUpdate(burrowId, { immediate: true });
+        this.#automations?.onAlarmChanged?.(burrowId);
       },
     });
     this.protect = new ProtectHouseEngine(services, options.protectReader, options.protectStillFetcher);

@@ -402,8 +402,12 @@ export const houseAutomationRecordRun = defineCommand({
           startedAt: new Date(s.at),
           finishedAt: new Date(s.at),
           inputSummary: s.actionKind,
-          output: { outcome: s.outcome, ...(s.refusalCode ? { refusalCode: s.refusalCode } : {}) },
-          error: s.refusalCode ?? null,
+          output: {
+            outcome: s.outcome,
+            ...(s.refusalCode ? { refusalCode: s.refusalCode } : {}),
+            ...(s.errorCode ? { errorCode: s.errorCode } : {}),
+          },
+          error: s.refusalCode ?? s.errorCode ?? null,
           updatedAt: ctx.now,
         })),
       );
