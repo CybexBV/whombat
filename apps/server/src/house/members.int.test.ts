@@ -1888,6 +1888,31 @@ describe('Whombat House members (milestone 1b)', () => {
         { params: B, body: { sceneId: lampScene.scene.id } },
         'not_found',
       );
+      // A member pins a scene they may run; an older member app then gets no scenes it couldn't run: none in the
+      // room, no scene tile on For you.
+      await ok(current, 'house.forYou.set', {
+        params: B,
+        body: {
+          tiles: [
+            { kind: 'room', roomId: livingRoomId },
+            { kind: 'scene', sceneId: lampScene.scene.id },
+          ],
+        },
+      });
+      const olderRoom = await ok<HouseRoomDetail>(older, 'house.room', {
+        params: { ...B, roomId: livingRoomId },
+        query: {},
+      });
+      expect(olderRoom.scenes ?? []).toEqual([]);
+      const olderOverview = await ok<HouseOverview>(older, 'house.overview', { params: B });
+      expect(olderOverview.forYou.map((t) => t.kind)).toEqual(['room']);
+      const currentRoom = await ok<HouseRoomDetail>(current, 'house.room', {
+        params: { ...B, roomId: livingRoomId },
+        query: {},
+      });
+      expect(currentRoom.scenes?.map((sc) => sc.id)).toContain(lampScene.scene.id);
+      const currentOverview = await ok<HouseOverview>(current, 'house.overview', { params: B });
+      expect(currentOverview.forYou.map((t) => t.kind)).toEqual(['room', 'scene']);
 
       const listed = await ok<HouseScenesPageResponse>(current, 'house.scenes', { params: B, query: {} });
       const listedIds = listed.scenes.map((sc) => sc.id);
@@ -1938,6 +1963,14 @@ describe('Whombat House members (milestone 1b)', () => {
         'house.scene.remove',
         { params: B, body: { sceneId: lampScene.scene.id } },
         'unknown_op',
+      );
+
+      // A scene they may not run can't be pinned.
+      await expectError(
+        current,
+        'house.forYou.set',
+        { params: B, body: { tiles: [{ kind: 'scene', sceneId: warmScene.scene.id }] } },
+        'not_found',
       );
 
       // Without `use` the scene leaves their list, and running it answers “not found”.

@@ -71,7 +71,6 @@ import {
   protocolKnowsHouseMoving,
   protocolKnowsHousePresenceAlerts,
   protocolKnowsHousePreview,
-  protocolKnowsHouseScenes,
   protocolKnowsHouseScenesFor,
   requireHouseOwner,
 } from './access';
@@ -173,6 +172,10 @@ export async function readHouseOverview(
     const { windBft: _omit, ...weather } = shaped.summary.outsideWeather;
     shaped = { ...shaped, summary: { ...shaped.summary, outsideWeather: weather } };
   }
+  // An app that can't run scenes for this person gets no scene tiles, rather than a Run that answers “not found”.
+  if (!protocolKnowsHouseScenesFor(access.principal, protocolMinor)) {
+    shaped = { ...shaped, forYou: shaped.forYou.filter((tile) => tile.kind !== 'scene') };
+  }
   return shaped;
 }
 
@@ -201,7 +204,7 @@ export async function readHouseRoom(
   const detail = projectRoom(snapshot, roomId, viewer, {
     cursor: page.cursor,
     limit: page.limit,
-    includeScenes: protocolKnowsHouseScenes(protocolMinor),
+    includeScenes: protocolKnowsHouseScenesFor(access.principal, protocolMinor),
   });
   if (!detail) throw notFound('Room');
   if (!protocolKnowsHousePresenceAlerts(protocolMinor)) {

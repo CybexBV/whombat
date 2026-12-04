@@ -126,7 +126,7 @@ import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
-import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer } from './visibility';
+import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer, memberPinnableScenes } from './visibility';
 
 export {
   HOUSE_ACTION_RETENTION_MS,
@@ -1081,7 +1081,8 @@ export const houseForYouSet = defineCommand({
     if (!house) throw notFound('House');
 
     if (viewer.role === 'member') {
-      await assertTilesVisibleToViewer(tx, house.id, viewer, input.tiles);
+      const scenes = await memberPinnableScenes(ctx.services, ctx.burrow.id, viewer, input.tiles);
+      await assertTilesVisibleToViewer(tx, house.id, viewer, input.tiles, scenes);
     }
 
     await tx
