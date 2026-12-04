@@ -18,9 +18,9 @@ import {
   type RoutingRule,
 } from '@whombat/core';
 import {
-  isFxRate,
   applyAiSuggestions,
   hasUnconfirmedAiFields,
+  isFxRate,
   normalizeInvoiceNumber,
   openReceiptDay,
   ourParty,

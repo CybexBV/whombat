@@ -23,10 +23,10 @@ import {
   convertMinor,
   currencyExponent,
   type FxChoice,
+  hasUnconfirmedAiFields,
   isFxRate,
   MoneyRangeError,
   vatSchemeOn,
-  hasUnconfirmedAiFields,
 } from '@whombat/core/finance';
 import { and, asc, desc, eq, inArray, isNotNull, notExists, sql } from 'drizzle-orm';
 import { z } from 'zod';

@@ -4,8 +4,8 @@
  * with the pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
-import { financeStoreFxRates } from '../fx/rates';
 import { FINANCE_AI_READING_COMMANDS } from '../ai-reading/commands';
+import { financeStoreFxRates } from '../fx/rates';
 import { financeItemAnswer } from '../receipts/items';
 import { financeReceiptType } from '../receipts/type';
 import { FINANCE_BANK_COMMANDS } from './bank';

@@ -16,9 +16,9 @@ import {
   FinanceDocumentId,
   FinanceDossier,
   FinanceDossierId,
-  FinanceUploadId,
 } from '../domain/index.js';
 import { BurrowParam, endpoint } from './endpoint.js';
+import { FinanceUploadId } from './finance-uploads.js';
 
 const B = z.object({ burrow: BurrowParam });
 const BA = B.extend({ administrationId: FinanceAdministrationId });

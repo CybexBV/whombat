@@ -60,7 +60,6 @@ import {
   FinanceQuestion,
   FinanceStatementId,
   FinanceStatus,
-  FinanceUploadId,
   FxRate,
   Iban,
   ImportKind,

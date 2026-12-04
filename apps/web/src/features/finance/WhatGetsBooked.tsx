@@ -38,8 +38,8 @@ import {
 import { FINANCE_ECB_RATES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
-import { DraftRateLine, EcbRateNote, InvoiceRateNote } from './DraftRate';
 import { dossierHasUnconfirmedAi, receiptAiWaits } from './aiReadingModel';
+import { DraftRateLine, EcbRateNote, InvoiceRateNote } from './DraftRate';
 import { EditDraft } from './EditDraft';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
