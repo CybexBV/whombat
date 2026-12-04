@@ -120,31 +120,19 @@ run() {
 
 pids=()
 trap 'trap - INT TERM; kill 0; exit 130' INT TERM
-# Whombat's part needs nothing more and starts at once. The folders' tools and the throwaway Postgres come one after
-# the other (each installs packages, and only one package manager may run at a time), each part starting as soon as
-# its own are in.
-for part in "${parts[@]}"; do
-  case $part in
-    whombat) run whombat & pids+=($!) ;;
-  esac
-done
-for part in "${parts[@]}"; do
-  case $part in
-    appliance | hosts)
-      if prepare "$part" 2>&1 | sed -u "s/^/[$part] /"; then
-        run "$part" & pids+=($!)
-      else
-        echo "1 0" > "$logs/$part.result"; echo "[$part] full: $part couldn't get its tools" | tee "$logs/$part.log"
-      fi
-      ;;
-    server-int)
-      if prepare postgres 2>&1 | sed -u "s/^/[$part] /"; then
-        run "$part" & pids+=($!)
-      else
-        echo "1 0" > "$logs/$part.result"; echo "[$part] full: $part couldn't get Postgres" | tee "$logs/$part.log"
-      fi
-      ;;
-  esac
+# Whombat's part needs nothing more and starts at once. The throwaway Postgres and the folders' tools come one after
+# the other (each installs packages, and only one package manager may run at a time), the integration tests' first:
+# after Whombat's part they take longest. Each part starts as soon as its own are in.
+for part in whombat server-int appliance hosts; do
+  [[ " ${parts[*]} " == *" $part "* ]] || continue
+  case $part in whombat) need= ;; server-int) need=postgres ;; *) need=$part ;; esac
+  if [ -z "$need" ] || prepare "$need" 2>&1 | sed -u "s/^/[$part] /"; then
+    run "$part" &
+    pids+=($!)
+  else
+    echo "1 0" > "$logs/$part.result"
+    echo "full: $part couldn't get its tools" | tee "$logs/$part.log" | sed "s/^/[$part] /"
+  fi
 done
 wait "${pids[@]}"
 

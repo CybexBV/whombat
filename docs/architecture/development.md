@@ -37,7 +37,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   around it, and a test that passed only on that retry is named at the end of the run as likely flaky
   (`scripts/vitest-retried/`). `appliance/` and `hosts/` have steps of their own, which run inside their folder
   (`scripts/ci/in-folder.sh`); the full check is `scripts/ci/full.sh`: `pnpm check`, the appliance's Go tests, harness
-  and console page, and the hosts service's Go tests, and for a wide change only the parts that changed. The integration steps use the shared development Postgres when it answers and a throwaway one of the
+  and console page, the hosts service's Go tests and the server's integration tests, side by side, and for a wide
+  change only the parts that changed. The integration steps use the shared development Postgres when it answers and a throwaway one of the
   run's own otherwise; the whole integration suite always runs in its own.
 - `pnpm check` = Biome + the third-party notices check (`pnpm notices --check`,
   [licence-notices.md](../decisions/licence-notices.md)) + typecheck + unit tests for every workspace, among them
