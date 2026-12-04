@@ -22,8 +22,8 @@ import {
   localModelAddressProblem,
   localModelReach,
   ModelId,
-  PROVIDER_MODELS_MAX,
   type ParsedVaultUrl,
+  PROVIDER_MODELS_MAX,
   parseVaultUrl,
 } from '@whombat/core';
 import { OutboundError, type OutboundPolicy, outboundErrorOf, outboundRequest } from '../lib/outbound';
