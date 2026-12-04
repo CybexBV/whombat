@@ -10,7 +10,7 @@ import {
   type HouseAlertLine,
   houseAlarmWords,
   houseAlertLines,
-  houseMyPresenceLine,
+  houseMySharingStatus,
   housePeopleAvailable,
   housePeopleInOrder,
   housePeopleWords,
@@ -32,7 +32,6 @@ import {
   useHouseCameraImage,
   useHousePresence,
   useSessionProtocol,
-  useSetHousePresence,
 } from '@whombat/client/react';
 import type {
   HouseDoorActionKind,
@@ -278,22 +277,13 @@ export function HouseAlarmCard({
     </div>
   );
 }
-
+/** The viewer’s own sharing: how it stands now, and why phones don’t share Home or Away yet. */
 /** The viewer's own sharing: whether they share Home or Away, and how it stands now. */
-export function HouseMySharingSheet({
-  burrow,
-  onClose,
-  onToast,
-}: {
-  burrow: string;
-  onClose: () => void;
-  onToast: (message: string) => void;
-}) {
+export function HouseMySharingSheet({ burrow, onClose }: { burrow: string; onClose: () => void }) {
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';
   const w = housePeopleWords(locale);
   const presence = useHousePresence({ params: { burrow } });
-  const setPresence = useSetHousePresence(burrow, locale);
   const sheetRef = useRef<HTMLDivElement>(null);
   useDialogFocus(true, sheetRef);
 
@@ -306,15 +296,6 @@ export function HouseMySharingSheet({
   }, [onClose]);
 
   const me = presence.data?.me ?? null;
-  const toggle = async () => {
-    if (!me) return;
-    try {
-      await setPresence.mutateAsync({ sharing: !me.sharing });
-      onToast(w.me.saved);
-    } catch {
-      onToast(w.errors.failed);
-    }
-  };
 
   return (
     <>
@@ -346,25 +327,13 @@ export function HouseMySharingSheet({
             <p className={styles.hint}>{presence.error ? w.errors.failed : t('common.loading')}</p>
           ) : (
             <>
+              {/* No app reports Home or Away yet, so there is no switch to share it until one can. */}
               <div className={styles.ctl}>
                 <div className={styles.ctlTx}>
-                  <b>{w.me.share}</b>
-                  <small>{houseMyPresenceLine(me, locale)}</small>
-                </div>
-                <div className={styles.ctlEnd}>
-                  <button
-                    type="button"
-                    className={styles.sw}
-                    role="switch"
-                    aria-checked={me.sharing}
-                    aria-label={w.me.share}
-                    disabled={setPresence.isPending}
-                    onClick={() => void toggle()}
-                  />
+                  <b>{houseMySharingStatus(me, locale)}</b>
+                  <small>{w.me.phonesDontTell}</small>
                 </div>
               </div>
-              <p className={styles.hint}>{w.me.shareHint}</p>
-              {!presence.data?.spot ? <p className={styles.hint}>{w.me.noCircle}</p> : null}
             </>
           )}
         </div>

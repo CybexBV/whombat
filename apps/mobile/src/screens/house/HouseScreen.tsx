@@ -1161,7 +1161,6 @@ export function HouseScreen() {
         visible={sheet?.kind === 'mine'}
         locale={locale}
         onClose={() => setSheet(null)}
-        onToast={toast}
       />
 
       <HouseSettingsSheet

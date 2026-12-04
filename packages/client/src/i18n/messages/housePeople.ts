@@ -18,9 +18,8 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
     me: {
       title: 'Your sharing',
       subtitle: 'Only Home or Away, never where you are',
-      share: 'Share whether I’m home',
-      shareHint:
-        'Your phone checks the house’s circle itself and tells Whombat only Home or Away. Turn it off any time.',
+      notKnownYet: 'Not known yet',
+      phonesDontTell: 'Phones don’t tell Whombat yet whether you’re home.',
       home: 'Home since {when}',
       away: 'Away since {when}',
       homeNow: 'Home',
@@ -31,7 +30,6 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
         stale: 'Not known: no word from your phone for 12 hours.',
         background_denied: 'Not known: your phone doesn’t let Whombat check its location.',
       },
-      noCircle: 'The owner hasn’t set where the house is yet, so nobody shows as Home or Away.',
       saved: 'Saved.',
     },
     spot: {
@@ -40,7 +38,7 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
       lineNoLabel: 'Within {radius} m of the spot you set',
       none: 'Not set yet, so nobody shows as Home or Away',
       title: 'Where the house is',
-      hint: 'Phones compare their own location with this circle and tell Whombat only Home or Away. Nobody’s location is sent or kept.',
+      hint: 'Whombat will use this circle to tell Home from Away. Phones don’t report it yet, and nobody’s location is sent or kept.',
       useHere: 'Use where I am now',
       locating: 'Finding where you are…',
       locateFailed: 'Couldn’t find where you are. Allow location for Whombat and try again.',
@@ -110,9 +108,8 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
     me: {
       title: 'Wat je deelt',
       subtitle: 'Alleen thuis of weg, nooit waar je bent',
-      share: 'Delen of ik thuis ben',
-      shareHint:
-        'Je telefoon kijkt zelf of je binnen de cirkel van het huis bent en vertelt Whombat alleen thuis of weg. Zet het uit wanneer je wilt.',
+      notKnownYet: 'Nog niet bekend',
+      phonesDontTell: 'Telefoons laten Whombat nog niet weten of je thuis bent.',
       home: 'Thuis sinds {when}',
       away: 'Weg sinds {when}',
       homeNow: 'Thuis',
@@ -123,7 +120,6 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
         stale: 'Niet bekend: al 12 uur niets van je telefoon gehoord.',
         background_denied: 'Niet bekend: je telefoon laat Whombat de locatie niet bekijken.',
       },
-      noCircle: 'De eigenaar heeft nog niet ingesteld waar het huis is, dus niemand staat op thuis of weg.',
       saved: 'Opgeslagen.',
     },
     spot: {
@@ -132,7 +128,7 @@ export const HOUSE_PEOPLE_WORDS = treeCatalogs(
       lineNoLabel: 'Binnen {radius} m van de plek die je koos',
       none: 'Nog niet ingesteld, dus niemand staat op thuis of weg',
       title: 'Waar het huis is',
-      hint: 'Telefoons vergelijken hun eigen locatie met deze cirkel en vertellen Whombat alleen thuis of weg. Niemands locatie wordt verstuurd of bewaard.',
+      hint: 'Whombat gaat deze cirkel gebruiken om thuis en weg te onderscheiden. Telefoons geven dat nog niet door, en niemands locatie wordt verstuurd of bewaard.',
       useHere: 'Gebruik waar ik nu ben',
       locating: 'Zoeken waar je bent…',
       locateFailed:

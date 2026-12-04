@@ -814,9 +814,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
         />
       ) : null}
 
-      {sheet?.kind === 'mine' ? (
-        <HouseMySharingSheet burrow={burrow} onClose={() => setSheet(null)} onToast={showToast} />
-      ) : null}
+      {sheet?.kind === 'mine' ? <HouseMySharingSheet burrow={burrow} onClose={() => setSheet(null)} /> : null}
 
       {sheet?.kind === 'settings' ? (
         <HouseSettingsSheet

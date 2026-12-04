@@ -417,8 +417,8 @@ const SWITCH_FILES: Record<string, number> = {
   // Whombat House: light/control switches, inside-temp sensor toggle, and setup source switches.
   'src/screens/house/HouseRoomSheet.tsx': 2,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
-  // Your sharing's switch, and House settings' later pages' on/off rows.
-  'src/screens/house/HouseLater.tsx': 1,
+  // House settings' later pages' on/off rows. Your sharing has no switch until a phone can report Home or Away.
+  'src/screens/house/HouseLater.tsx': 0,
   'src/screens/house/HouseLaterSettings.tsx': 1,
   'src/screens/house/HouseSetupScreen.tsx': 1,
   // A setup step's on/off field.

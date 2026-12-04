@@ -6,6 +6,7 @@ import {
   houseColdWatchRows,
   houseColdWatchStep,
   houseMyPresenceLine,
+  houseMySharingStatus,
   houseNeedsLookLine,
   housePeopleInOrder,
   housePersonLine,
@@ -62,6 +63,17 @@ describe('People', () => {
     expect(
       houseMyPresenceLine({ sharing: true, status: 'unknown', since: null, unknownReason: 'stale' }, 'en'),
     ).toContain('12');
+  });
+
+  it('says Not known yet in Your sharing until a phone has said Home or Away', () => {
+    for (const me of [
+      { sharing: false, status: 'not_sharing' as const, since: null },
+      { sharing: true, status: 'unknown' as const, since: null, unknownReason: 'no_report' as const },
+    ]) {
+      expect(houseMySharingStatus(me, 'en')).toBe('Not known yet');
+      expect(houseMySharingStatus(me, 'nl')).toBe('Nog niet bekend');
+    }
+    expect(houseMySharingStatus({ sharing: true, status: 'away', since: null }, 'en')).toBe('Away');
   });
 
   it('reads and steps the house’s circle', () => {

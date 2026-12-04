@@ -8,7 +8,7 @@ import {
   type HouseAlertLine,
   houseAlarmWords,
   houseAlertLines,
-  houseMyPresenceLine,
+  houseMySharingStatus,
   housePeopleAvailable,
   housePeopleInOrder,
   housePeopleWords,
@@ -30,7 +30,6 @@ import {
   useHouseCameraImage,
   useHousePresence,
   useSessionProtocol,
-  useSetHousePresence,
 } from '@whombat/client/react';
 import type {
   HouseDoorActionKind,
@@ -43,7 +42,7 @@ import type {
   ProjectedHouseDevice,
 } from '@whombat/core';
 import type { ReactNode } from 'react';
-import { Image, ScrollView, Switch, View } from 'react-native';
+import { Image, ScrollView, View } from 'react-native';
 import { HumanAvatar } from '../../avatars/Avatars';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
@@ -373,52 +372,32 @@ export function HouseAlarmCard({
   );
 }
 
-/** The viewer's own sharing: whether they share Home or Away, and how it stands now. */
+/** The viewer’s own sharing: how it stands now, and why phones don’t share Home or Away yet. */
 export function HouseMySharingSheet({
   burrow,
   visible,
   locale,
   onClose,
-  onToast,
 }: {
   burrow: string;
   visible: boolean;
   locale: string;
   onClose: () => void;
-  onToast: (message: string) => void;
 }) {
   const w = housePeopleWords(locale);
   return (
     <Sheet visible={visible} onClose={onClose} label={w.me.title}>
-      {visible ? <MySharingBody burrow={burrow} locale={locale} onToast={onToast} /> : null}
+      {visible ? <MySharingBody burrow={burrow} locale={locale} /> : null}
     </Sheet>
   );
 }
 
-function MySharingBody({
-  burrow,
-  locale,
-  onToast,
-}: {
-  burrow: string;
-  locale: string;
-  onToast: (message: string) => void;
-}) {
+function MySharingBody({ burrow, locale }: { burrow: string; locale: string }) {
   const theme = useTheme();
   const { t } = useMobileT();
   const w = housePeopleWords(locale);
   const presence = useHousePresence({ params: { burrow } });
-  const setPresence = useSetHousePresence(burrow, locale);
   const me = presence.data?.me ?? null;
-  const toggle = async () => {
-    if (!me) return;
-    try {
-      await setPresence.mutateAsync({ sharing: !me.sharing });
-      onToast(w.me.saved);
-    } catch {
-      onToast(w.errors.failed);
-    }
-  };
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
       <View>
@@ -434,33 +413,15 @@ function MySharingBody({
           {presence.error ? w.errors.failed : t('house.loading')}
         </Text>
       ) : (
-        <>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text size={15} weight={600}>
-                {w.me.share}
-              </Text>
-              <Text size={12.5} color={theme.colors.mut}>
-                {houseMyPresenceLine(me, locale)}
-              </Text>
-            </View>
-            <Switch
-              style={{ minHeight: 44 }}
-              value={me.sharing}
-              disabled={setPresence.isPending}
-              accessibilityLabel={w.me.share}
-              onValueChange={() => void toggle()}
-            />
-          </View>
-          <Text size={13.5} color={theme.colors.mut}>
-            {w.me.shareHint}
+        // No app reports Home or Away yet, so there is no switch to share it until one can.
+        <View>
+          <Text size={15} weight={600}>
+            {houseMySharingStatus(me, locale)}
           </Text>
-          {!presence.data?.spot ? (
-            <Text size={13.5} color={theme.colors.mut}>
-              {w.me.noCircle}
-            </Text>
-          ) : null}
-        </>
+          <Text size={13.5} color={theme.colors.mut}>
+            {w.me.phonesDontTell}
+          </Text>
+        </View>
       )}
     </ScrollView>
   );

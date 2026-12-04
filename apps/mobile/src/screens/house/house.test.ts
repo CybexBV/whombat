@@ -250,7 +250,7 @@ describe('Whombat House on the phone', () => {
   it('draws the alarm, scenes, alerts and people from the shared House helpers', () => {
     const later = readFileSync(new URL('./HouseLater.tsx', import.meta.url), 'utf8');
     // The countdown, the buttons and what set the alarm off come from the client, as on the web.
-    expect(later).toContain('useHouseAlarmCardView(door, locale)');
+    expect(later).toContain('useHouseAlarmCardView(door, locale, burrow)');
     expect(later).toContain('houseAlertLines(');
     expect(later).toContain('housePeopleInOrder(');
     const settings = readFileSync(new URL('./HouseLaterSettings.tsx', import.meta.url), 'utf8');
