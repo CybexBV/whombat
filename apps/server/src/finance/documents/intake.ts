@@ -117,7 +117,13 @@ export const financeStoreExtraction = financeCommand({
 
     await keepPages(tx, ctx, document.id, input);
     const role = roleFor(input.format);
-    const plan = { today: dayIn(ctx.now, ctx.burrow.timeZone), promote: true, duplicates: 'keep' as const };
+    // The copy rules read the new dossier's document before it is attached (`copies.ts`).
+    const plan = {
+      today: dayIn(ctx.now, ctx.burrow.timeZone),
+      promote: true,
+      duplicates: 'keep' as const,
+      documentIds: [document.id],
+    };
     const settled = { by: null };
 
     if (sources.every(onlyToKeep)) {

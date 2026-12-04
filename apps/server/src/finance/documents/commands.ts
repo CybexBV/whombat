@@ -53,6 +53,7 @@ import { followReceiptPayment, withoutLine } from '../receipts/follow';
 import { receiptRefusal } from '../receipts/refusals';
 import { untypedReceiptUpload } from '../receipts/untyped';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
+import { recordPersonsCopy } from './copies';
 import { keptInOldDecimals } from './currency';
 import { checkFieldSources, FieldSource, sourceOf } from './field-sources';
 import { dossierSources, invoiceFacts, meantForDossier } from './intake';
@@ -601,7 +602,9 @@ export const financeActOnDossier = financeCommand({
           throw financeError('not_ready', 'That invoice is in another business.');
         // A duplicate of a duplicate points to the original.
         const original = of.duplicateOf && of.duplicateOf !== row.id ? of.duplicateOf : of.id;
-        await answer(['possible_duplicate'], { duplicate: true });
+        // The person's word is kept, also without a question to answer, so the copy stays theirs.
+        const said = await answer(['possible_duplicate'], { duplicate: true });
+        if (said.length === 0) await recordPersonsCopy(tx, ctx, bumped, original, by);
         const saved = await save(
           { ...bumped, status: 'duplicate', duplicateOf: original, receipt: withoutLine(row.receipt) },
           { duplicates: 'confirmed' },
