@@ -30,6 +30,7 @@ import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
+import { houseAutomationsAfterCommit } from './automations-notify';
 import { houseServiceFor } from './service';
 
 async function requireOwnerActor(tx: Tx, ctx: ApplyContext): Promise<string> {
@@ -88,8 +89,13 @@ function alarmAuditText(
     case 'armed':
     case 'arming_completed':
       return `${alarmName} ${modeWords(runtime.state)}`;
-    case 'disarmed':
-      return `${alarmName} disarmed`;
+    case 'disarmed': {
+      // An automation that turns the alarm off is named, so the owner can find which one did it.
+      const by = runtime.changedBy;
+      return by?.kind === 'automation' && by.name
+        ? `${alarmName} disarmed by the automation “${by.name}”`
+        : `${alarmName} disarmed`;
+    }
     case 'sensor_pending': {
       const s = runtime.trigger?.sensorName ?? 'A sensor';
       const r = runtime.trigger?.roomName ? ` in ${runtime.trigger.roomName}` : '';
@@ -368,6 +374,8 @@ export const houseAlarmSet = defineCommand({
       if (structuralChange) svc.emitReset(burrowId, nextHouseRevision, houseId);
       else svc.scheduleUpdate(burrowId, { immediate: true });
     });
+    // Automations see the alarm only while it is on, by its name: they look again.
+    if (structuralChange) houseAutomationsAfterCommit(ctx, null);
 
     return { houseId: house.id, deviceId, capabilityId, revision: nextRevision };
   },
@@ -431,6 +439,15 @@ export const houseAlarmPersistState = defineCommand({
           : {}),
         ...(input.runtime.bypassedSensors.length > 0
           ? { bypassedCount: input.runtime.bypassedSensors.length }
+          : {}),
+        ...(input.runtime.changedBy?.kind === 'automation'
+          ? {
+              changedBy: {
+                kind: 'automation',
+                name: input.runtime.changedBy.name,
+                automationId: input.runtime.changedBy.automationId ?? null,
+              },
+            }
           : {}),
       },
     });

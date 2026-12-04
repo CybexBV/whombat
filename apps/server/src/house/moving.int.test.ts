@@ -40,6 +40,7 @@ import {
   houseForYou,
   houseGroups,
   houseHaAutomationHandoffs,
+  houseHaAutomationImports,
   houseMoves,
   houseRooms,
   houseSources,
@@ -257,6 +258,28 @@ const detailsOf = (err: unknown) => (err as { extra?: { details?: Record<string,
 
 const SUNSET = { id: 'automation.lamp_at_sunset', name: 'Lamp at sunset' };
 const NIGHT = { id: 'automation.lamp_off_at_night', name: 'Lamp off at night' };
+
+/** The brought-over replacement of a Home Assistant automation, turned on: what a move checks before switching off. */
+async function replacementOn(entityId: string): Promise<void> {
+  await db()
+    .insert(houseHaAutomationImports)
+    .values({
+      id: newId('automation'),
+      houseId,
+      sourceId: haSourceId,
+      burrowId: w.burrowId,
+      itemKind: 'automation',
+      haEntityId: entityId,
+      haSourceId: entityId.slice('automation.'.length),
+      name: entityId,
+      enabled: true,
+      revision: 1,
+      changes: [],
+      haEnabledLastSeen: true,
+      importedAt: w.now(),
+      updatedAt: w.now(),
+    });
+}
 
 /** A check of the lamp through Whombat: answering or not. */
 const lampCheck = (answering: boolean) => ({
@@ -863,6 +886,7 @@ describe('confirming a move', () => {
       (err) => codeOf(err) === 'replacement_not_ready',
     );
     // The other builder's hook: the Whombat replacement is on.
+    await replacementOn(entity);
     const signer = await smartHomePrincipal.ensure(w.services, w.burrowId);
     await w.ok(signer, houseMoveHaAutomationHandoffSet, {
       haAutomationEntityId: entity,
@@ -919,6 +943,7 @@ describe('confirming a move', () => {
         turnedOffAt: w.now().toISOString(),
       }),
     ).rejects.toSatisfy((err) => codeOf(err) === 'move_invalid_state');
+    await replacementOn(NIGHT.id);
     const signer = await smartHomePrincipal.ensure(w.services, w.burrowId);
     await w.ok(signer, houseMoveHaAutomationHandoffSet, {
       haAutomationEntityId: NIGHT.id,

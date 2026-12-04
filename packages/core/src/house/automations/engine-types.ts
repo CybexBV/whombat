@@ -184,6 +184,8 @@ export type HouseAutomationRunEvent =
       stepIndex: number;
       actionKind: HouseAutomationStep['kind'];
       outcome: HouseActionOutcome;
+      /** Why a capability step didn't work, as the device (or Whombat's own alarm) said. */
+      errorCode?: HouseActionErrorCode | null;
       at: number;
     }
   | {
@@ -321,6 +323,11 @@ export interface HouseStateChangeInput {
   state: HouseCapabilityState;
   /** Action context id or source context id when known (used to ignore self-made changes). */
   contextId?: string | null;
+  /**
+   * The automation that made this change, when the caller knows it without a context id (Whombat's own alarm names
+   * the automation that armed or disarmed it): that automation isn't started by its own change.
+   */
+  originAutomationId?: string | null;
 }
 
 export interface HouseCapabilityEventInput {

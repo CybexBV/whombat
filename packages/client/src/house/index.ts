@@ -68,6 +68,8 @@ export interface HouseRefusal {
   code: HouseErrorCode | (string & {});
   reason?: HouseClimateRangeReason | undefined;
   revision?: number | undefined;
+  /** The automation a refusal is about, when it names one. */
+  automationName?: string | undefined;
   status: number;
 }
 
@@ -89,6 +91,7 @@ export function houseRefusal(error: unknown): HouseRefusal | null {
   if (details && typeof details.revision === 'number' && Number.isInteger(details.revision)) {
     out.revision = details.revision;
   }
+  if (details && typeof details.name === 'string' && details.name) out.automationName = details.name;
   return out;
 }
 

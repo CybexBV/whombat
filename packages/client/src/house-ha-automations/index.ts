@@ -24,6 +24,7 @@ import { interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { houseErrorWords } from '../house/format';
 import { houseInventoryRefusal } from '../house-inventory/index';
+import { ApiError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from '../i18n/messages/houseHaAutomations';
 import { queryKeys } from '../query/keys';
@@ -43,6 +44,14 @@ export function houseHaAutomationsAvailable(input: HouseHaAutomationsAvailableIn
 /** The declared `HouseErrorCode` of a refused `house.haAutomations.*` op, or null. */
 export function houseHaAutomationsRefusal(err: unknown): HouseErrorCode | null {
   return houseInventoryRefusal(err);
+}
+
+/** What a refusal names (a device, a scene), so its words can say which one. */
+function refusalDetails(err: unknown): Record<string, unknown> {
+  if (!(err instanceof ApiError)) return {};
+  const direct = err.details as Record<string, unknown> | undefined;
+  const body = (err.body as { error?: { details?: Record<string, unknown> } } | undefined)?.error?.details;
+  return direct ?? body ?? {};
 }
 
 /** Re-reads the proposal and item pages, and the inventory (which shows what moved). */
@@ -386,6 +395,20 @@ export function houseHaAutomationsText(locale?: string | null) {
     /** A refused op in words (`failed` when the server sent no known code). */
     refusalText: (err: unknown) => {
       const code = houseHaAutomationsRefusal(err);
+      const details = refusalDetails(err);
+      const named = (key: string) =>
+        typeof details[key] === 'string' && details[key] ? (details[key] as string) : null;
+      if (code === 'device_not_writable') {
+        const device = named('deviceName');
+        const why = details.why;
+        if (why === 'gone') return device ? interpolate(w.refusals.gone, { device }) : w.refusals.goneUnnamed;
+        if (device && (why === 'look_only' || why === 'read_only'))
+          return interpolate(w.refusals[why], { device });
+      }
+      if (code === 'uses_scene') {
+        const scene = named('sceneName');
+        if (scene) return interpolate(w.refusals.uses_scene, { scene });
+      }
       if (code && code in w.errors) return w.errors[code as keyof typeof w.errors];
       return houseErrorWords(code, lang) ?? w.errors.failed;
     },

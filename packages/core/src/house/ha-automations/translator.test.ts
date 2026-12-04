@@ -962,10 +962,17 @@ describe('the safety allowlist', () => {
     );
   });
 
-  it('never disarms, but locks and arms in the safe direction', () => {
-    expect(
-      refusal({ service: 'alarm_control_panel.alarm_disarm', entity_id: 'alarm_control_panel.home_alarm' }),
-    ).toBe('disarm_not_allowed');
+  it('brings over arming and disarming an alarm without a code, and locking', () => {
+    const disarm = one({
+      trigger: MOTION_TRIGGER,
+      action: { service: 'alarm_control_panel.alarm_disarm', entity_id: 'alarm_control_panel.home_alarm' },
+    }).tr;
+    expect(disarm.status).toBe('can_move');
+    expect(disarm.program?.steps[0]).toMatchObject({
+      kind: 'capability',
+      deviceId: 'hdv_home_alarm',
+      command: { kind: 'door', command: 'disarm' },
+    });
     expect(
       one({ trigger: MOTION_TRIGGER, action: { service: 'lock.lock', entity_id: 'lock.front_door' } }).tr
         .status,

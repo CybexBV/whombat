@@ -56,6 +56,29 @@ function allHouseSteps(program: HouseAutomationProgram): HouseAutomationStep[] {
   return walkHouseSteps(program.steps).map((s) => s.step);
 }
 
+const disarms = (step: HouseAutomationStep): boolean =>
+  step.kind === 'capability' && step.command.kind === 'door' && step.command.command === 'disarm';
+
+/**
+ * Whether a house automation can turn an alarm off, in a step of its own or inside a branch, a loop or a named
+ * sequence it runs (`getSequence`, when the caller has them). The screens say so plainly wherever it is saved or shown.
+ */
+export function houseProgramCanDisarm(
+  program: Pick<HouseAutomationProgram, 'steps'>,
+  getSequence?: (id: string) => { steps: readonly HouseAutomationStep[] } | undefined,
+): boolean {
+  const seen = new Set<string>();
+  const walk = (steps: readonly HouseAutomationStep[]): boolean =>
+    walkHouseSteps(steps).some(({ step }) => {
+      if (disarms(step)) return true;
+      if (step.kind !== 'sequence' || !getSequence || seen.has(step.sequenceId)) return false;
+      seen.add(step.sequenceId);
+      const seq = getSequence(step.sequenceId);
+      return seq ? walk(seq.steps) : false;
+    });
+  return walk(program.steps);
+}
+
 /** Structural and foreign-step problems of a `HouseAutomationProgram` (device allowlist runs on the server). */
 export function houseProgramProblems(program: HouseAutomationProgram): string[] {
   const problems: string[] = [];
@@ -196,6 +219,8 @@ export function houseStepSummary(
             return { title: tr.t('houseAuto.step.armAway'), detail: dur, icon: 'act' };
           if (cmd.command === 'arm_night')
             return { title: tr.t('houseAuto.step.armNight'), detail: dur, icon: 'act' };
+          if (cmd.command === 'disarm')
+            return { title: tr.t('houseAuto.step.disarm'), detail: dur, icon: 'act' };
           return { title: tr.t('houseAuto.step.capability'), detail: dur, icon: 'act' };
         default:
           return { title: tr.t('houseAuto.step.capability'), detail: dur, icon: 'act' };
@@ -371,6 +396,8 @@ export function housePlanSections(
     const s = houseStepSummary(step, names.agent, tr);
     doesLines.push(line(s.title, s.detail));
   }
+  if (houseProgramCanDisarm(program) || names.houseCanDisarm)
+    doesLines.push(line(tr.t('houseAuto.canDisarm')));
   const asks: AutomationPlanLine[] = [];
   for (const step of allHouseSteps(program)) {
     if (step.kind === 'foreign' && step.stepKind === 'request_approval') {
@@ -416,6 +443,8 @@ export function houseAutomationFlow(
       details: [
         ...others.map((o) => tr.t('flow.or', { text: o.charAt(0).toLowerCase() + o.slice(1) })),
         postLine,
+        // Said up front, where the page starts: it can switch the house's alarm off.
+        ...(houseProgramCanDisarm(program) || names.houseCanDisarm ? [tr.t('houseAuto.canDisarm')] : []),
       ],
     },
   ];
@@ -434,11 +463,16 @@ export function houseAutomationFlow(
       icon: s.icon,
       title: s.title,
       details: s.detail ? [s.detail] : [],
-      marks: walkHouseSteps([step]).some(
-        ({ step: s }) => s.kind === 'capability' || s.kind === 'scene' || s.kind === 'sequence',
-      )
-        ? [{ label: tr.t('houseAuto.mark.inHouse'), tone: 'changes' }]
-        : [],
+      marks: [
+        ...(walkHouseSteps([step]).some(
+          ({ step: s }) => s.kind === 'capability' || s.kind === 'scene' || s.kind === 'sequence',
+        )
+          ? [{ label: tr.t('houseAuto.mark.inHouse'), tone: 'changes' as const }]
+          : []),
+        ...(walkHouseSteps([step]).some(({ step: s }) => disarms(s))
+          ? [{ label: tr.t('houseAuto.mark.disarms'), tone: 'merges' as const }]
+          : []),
+      ],
     });
   });
   return items;

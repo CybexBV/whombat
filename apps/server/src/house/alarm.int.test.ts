@@ -53,6 +53,7 @@ import { agentTokenFor } from '../test/tokens';
 import { houseAlarmSet } from './alarm-commands';
 import { type HouseAlarmStillFollowUp, sendAlarmFiredNotifications } from './alarm-notify';
 import { HouseAlarmManager } from './alarm-runtime';
+import { appleHomePrincipal } from './apple-home-principal';
 import { houseDevicesSet, houseRemove, houseRoomsSet } from './commands';
 import { houseAct, houseDoor } from './commands-actions';
 import type { HouseEngine } from './engine';
@@ -1099,9 +1100,10 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
     return { devId, capId };
   }
 
-  it('lets a server automation arm the alarm and never disarm it', async () => {
+  it('lets automation signers only arm it through house.door, and Apple Home neither arm nor disarm it', async () => {
     const svc = houseServiceFor(m.t.services);
     const smartHomeId = await smartHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
+    const appleHomeId = await appleHomePrincipal.ensure(m.t.services, TEST_BURROW_ID);
     const automationId = newId('principal');
     const keys = m.t.services.custody.newPrincipalKeys(automationId);
     await m.t.services.db.insert(principals).values({
@@ -1116,24 +1118,30 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
       secretKeyEnc: keys.secretKeyEnc,
       createdAt: m.t.services.clock(),
     });
+    const as = (actorId: string) => ({ burrowId: TEST_BURROW_ID, actorId });
+    const refused = { code: 'forbidden', extra: { details: { code: 'not_allowed' } } };
 
+    // A house automation turns it off only through the server's engine, never through this op.
     for (const actorId of [smartHomeId, automationId]) {
-      const armed = await m.t.services.pipeline.commit(houseDoor, doorAction('arm_night'), {
-        burrowId: TEST_BURROW_ID,
-        actorId,
-      });
+      const armed = await m.t.services.pipeline.commit(houseDoor, doorAction('arm_night'), as(actorId));
       expect(armed.status).toBe('ok');
       if (armed.status === 'ok') expect(armed.result.outcome).toBe('done');
       expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
       expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.changedBy?.kind).toBe('automation');
-
       await expect(
-        m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), { burrowId: TEST_BURROW_ID, actorId }),
-      ).rejects.toMatchObject({ code: 'forbidden', extra: { details: { code: 'not_allowed' } } });
+        m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), as(actorId)),
+      ).rejects.toMatchObject(refused);
       expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('armed_night');
-
       await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), asOwner);
     }
+
+    // Apple Home never works Whombat's own alarm, either way.
+    for (const command of ['arm_away', 'disarm'] as const) {
+      await expect(
+        m.t.services.pipeline.commit(houseDoor, doorAction(command), as(appleHomeId)),
+      ).rejects.toMatchObject(refused);
+    }
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('disarmed');
   });
 
   it('refuses turning the alarm off in settings until it is disarmed', async () => {

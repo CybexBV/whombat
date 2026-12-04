@@ -229,7 +229,9 @@ export function HouseSettingsSheet({
   const handleSaveError = (err: unknown) => {
     const ref = houseRefusal(err);
     if (isHouseStaleRefusal(err)) void settingsQuery.refetch();
-    setErrorMsg(formatHouseError(ref?.code, locale, { reason: ref?.reason }));
+    setErrorMsg(
+      formatHouseError(ref?.code, locale, { reason: ref?.reason, automationName: ref?.automationName }),
+    );
   };
 
   const roomsDraftBase = (s: HouseSettingsResponse) => ({

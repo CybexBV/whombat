@@ -4,14 +4,12 @@
  *   automation, whether Home Assistant's original is still on.
  * - `house.haAutomations.import`: translates again inside the transaction and stores the owner's picks (and what they
  *   need), every automation off, named as in Home Assistant, with its Home Assistant id.
- * - `house.haAutomations.set_enabled`: turns a brought-over automation on or off, checking it against the safety
- *   allowlist again, and tells the moving flow "the replacement of X is on".
+ * - `house.haAutomations.set_enabled`: turns a brought-over automation on or off; on adopts it into the Automations
+ *   list (`ha-automations-adopt.ts`), and its record tells the moving flow "the replacement of X is on".
  * - `house.haAutomations.ha_switched_off`: records that Home Assistant's original is off.
  * - `house.haAutomations.remove`: removes a brought-over item nothing else uses.
  */
 import {
-  checkHouseAutomationAllowed,
-  type HouseAllowlistLookup,
   HouseAutomationProgram,
   HouseHaItemKind,
   HouseHaMigrationSnapshot,
@@ -33,18 +31,24 @@ import type { Tx } from '../db/client';
 import {
   houseHaAutomationImports,
   houseHaAutomationSnapshots,
+  houseHelpers,
+  houseSequences,
   houseSources,
   houses,
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
-import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
+import { houseAutomationsAfterCommit } from './automations-notify';
 import {
-  houseHaAutomationRuntimeAvailable,
-  notifyHouseHaAutomationRuntime,
-  notifyHouseHaReplacement,
-} from './ha-automations-hook';
+  adoptedAutomation,
+  adoptedItemUsedBy,
+  turnOffBroughtOver,
+  turnOnBroughtOver,
+} from './ha-automations-adopt';
+import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
+import { usesBroughtOverId } from './ha-automations-follow';
+import { houseHaAutomationRuntimeAvailable, notifyHouseHaAutomationRuntime } from './ha-automations-hook';
 
 const OWNER_ONLY_MSG = 'Bringing Home Assistant automations over is for the owner of this Whombat only.';
 
@@ -367,31 +371,12 @@ export const houseHaAutomationsImport = defineCommand({
   },
 });
 
-/** Builds the allowlist's view from the house as it is now plus everything already brought over. */
-async function currentAllowlistLookup(
-  tx: Tx,
-  ctx: ApplyContext,
-  houseId: string,
-): Promise<HouseAllowlistLookup> {
-  const { ctx: translationCtx } = await loadHaTranslationContext(tx, ctx.burrow.id, ctx.now.getTime());
-  const caps = new Map(translationCtx.capabilities.map((c) => [`${c.deviceId}:${c.capabilityId}`, c]));
-  const rows = await loadImportRows(tx, houseId);
-  const sequences = new Map(rows.flatMap((r) => (r.sequence ? [[r.sequence.id, r.sequence] as const] : [])));
-  const scenes = new Map(rows.flatMap((r) => (r.scene ? [[r.scene.id, r.scene] as const] : [])));
-  const helpers = new Map(
-    rows.flatMap((r) => (r.helperDefinition ? [[r.helperDefinition.id, r.helperDefinition] as const] : [])),
-  );
-  return {
-    getCapability: (deviceId, capabilityId) => caps.get(`${deviceId}:${capabilityId}`),
-    getSequence: (id) => sequences.get(id),
-    getScene: (id) => scenes.get(id),
-    getHelper: (id) => helpers.get(id),
-    houseClimateLimits: translationCtx.houseClimateLimits,
-    houseTempUnit: translationCtx.houseTempUnit,
-  };
-}
-
-/** Turns a brought-over automation on or off; on is refused while nothing on this box runs house automations. */
+/**
+ * Turns a brought-over automation on or off. On adopts it into the Automations list the first time (refused while
+ * nothing on this box runs house automations, when it uses a scene, needs a device Whombat can't change, or no longer
+ * passes the safety rules); after that it is switched there like any automation. Its record follows inside the same
+ * commit and tells the moving flow "the replacement of X is on" (or off).
+ */
 export const houseHaAutomationsSetEnabled = defineCommand({
   name: 'house.haAutomations.set_enabled',
   schema: z.object({
@@ -413,72 +398,23 @@ export const houseHaAutomationsSetEnabled = defineCommand({
       return { record: importRecordOf(row), changed: false };
     }
     if (input.enabled) {
-      if (!houseHaAutomationRuntimeAvailable(ctx.services)) {
+      // The release gate first: while it says not yet, the Automations list would refuse it with its own words, which
+      // the Home Assistant page can't phrase.
+      if (
+        !houseHaAutomationRuntimeAvailable(ctx.services) ||
+        !(await ctx.services.newerAutomations.houseAutomationsReady())
+      ) {
         throw conflict('house_automations_unavailable', 'House automations can’t run on this Whombat yet.');
       }
-      // The house may have changed since it was brought over (a switch marked owner-only, a device gone):
-      // the allowlist decides again before it can run.
-      const lookup = await currentAllowlistLookup(tx, ctx, houseId);
-      const allow = checkHouseAutomationAllowed(row.program, lookup);
-      if (!allow.allowed) {
-        throw conflict('not_movable', 'It can’t run as a house automation any more.', {
-          allowlistCode: allow.nestedCode ?? allow.code,
-        });
-      }
+      await turnOnBroughtOver(ctx, houseId, row);
+    } else {
+      await turnOffBroughtOver(ctx, row);
     }
-
-    const revision = row.revision + 1;
-    const haStillEnabled = row.haEnabledLastSeen && row.haSwitchedOffAt === null;
-    const bothOn = input.enabled && haStillEnabled;
     const [updated] = await tx
-      .update(houseHaAutomationImports)
-      .set({
-        enabled: input.enabled,
-        revision,
-        program: { ...row.program, revision },
-        bothOnSince: bothOn ? (row.bothOnSince ?? ctx.now) : null,
-        updatedAt: ctx.now,
-      })
-      .where(eq(houseHaAutomationImports.id, row.id))
-      .returning();
+      .select()
+      .from(houseHaAutomationImports)
+      .where(eq(houseHaAutomationImports.id, row.id));
     if (!updated) throw notFound('House automation');
-
-    await ctx.emit({
-      type: input.enabled ? 'house.ha_automation_replacement_on' : 'house.ha_automation_replacement_off',
-      kind: 'System',
-      text: null,
-      where: 'House',
-      payload: {
-        houseId,
-        sourceId: row.sourceId,
-        whombatId: row.id,
-        haEntityId: row.haEntityId,
-        haSourceId: row.haSourceId,
-        haStillEnabled,
-        bothOn,
-        revision,
-      },
-    });
-
-    const services = ctx.services;
-    const burrowId = ctx.burrow.id;
-    const at = ctx.at;
-    ctx.after(async () => {
-      await notifyHouseHaAutomationRuntime(services, { burrowId, houseId, whombatIds: [row.id] });
-      await notifyHouseHaReplacement(services, {
-        burrowId,
-        houseId,
-        sourceId: row.sourceId,
-        whombatId: row.id,
-        haEntityId: row.haEntityId,
-        haSourceId: row.haSourceId,
-        name: row.name,
-        on: input.enabled,
-        haStillEnabled,
-        at,
-      });
-    });
-
     return { record: importRecordOf(updated), changed: true };
   },
 });
@@ -518,12 +454,10 @@ export const houseHaAutomationsSwitchedOff = defineCommand({
   },
 });
 
-function referencesId(row: typeof houseHaAutomationImports.$inferSelect, id: string): boolean {
-  const json = JSON.stringify([row.program, row.sequence, row.scene]);
-  return json.includes(`"${id}"`);
-}
-
-/** Removes a brought-over item: an automation only once it is off, a helper/script/scene only when unused. */
+/**
+ * Removes a brought-over item: an automation only once it is off, a helper or script only when nothing uses it, here
+ * or in the Automations list. An adopted one goes from there too, the same way deleting it there does.
+ */
 export const houseHaAutomationsRemove = defineCommand({
   name: 'house.haAutomations.remove',
   schema: z.object({ whombatId: HouseHaWhombatIdInput }),
@@ -534,8 +468,26 @@ export const houseHaAutomationsRemove = defineCommand({
     }
     if (row.itemKind !== 'automation') {
       const others = await loadImportRows(tx, houseId);
-      const user = others.find((o) => o.id !== row.id && referencesId(o, row.id));
+      const user = others.find((o) => o.id !== row.id && usesBroughtOverId(o, row.id));
       if (user) throw conflict('in_use', 'Something brought over still uses it.', { usedBy: user.id });
+      const inList = await adoptedItemUsedBy(tx, houseId, row.id);
+      if (inList) throw conflict('in_use', 'An automation still uses it.', { usedBy: inList });
+    }
+    if (row.itemKind === 'automation') {
+      const adopted = await adoptedAutomation(tx, ctx.burrow.id, row.id);
+      if (adopted) {
+        const { removeAutomation } = await import('../automations/commands');
+        // Deleting it lets its record go too (`forgetBroughtOverItem`).
+        await removeAutomation(ctx, adopted);
+        return { removed: true as const, whombatId: row.id };
+      }
+    } else if (row.itemKind === 'helper' || row.itemKind === 'script') {
+      const table = row.itemKind === 'helper' ? houseHelpers : houseSequences;
+      const gone = await tx
+        .delete(table)
+        .where(and(eq(table.id, row.id), eq(table.houseId, houseId)))
+        .returning({ id: table.id });
+      if (gone.length > 0) houseAutomationsAfterCommit(ctx, null);
     }
     await tx.delete(houseHaAutomationImports).where(eq(houseHaAutomationImports.id, row.id));
     await ctx.emit({

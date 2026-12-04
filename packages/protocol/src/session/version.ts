@@ -165,9 +165,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `house.history.imports`); minor 60 wires house automations into Whombat's one Automations list
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
  * helpers, sequences, presence and house automation watch checks; owner only); minor 61 lets members list and run the
- * scenes they may use (`house.scenes`, `house.scene.run`).
+ * scenes they may use (`house.scenes`, `house.scene.run`); minor 62 shows when a house automation can turn an alarm
+ * off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may turn one on.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 61 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 62 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -403,6 +404,12 @@ export const HOUSE_AUTOMATIONS_MINOR = 60;
  * `house.scene.run`). Members never change or delete a scene; an older member app gets `not_found` from both.
  */
 export const HOUSE_MEMBER_SCENES_MINOR = 61;
+
+/**
+ * Session protocol minor (major 5) whose apps say when a house automation can turn an alarm off
+ * (`Automation.house.canDisarm`, also through a sequence it runs). Apps below it can't turn one on: they wouldn't say so.
+ */
+export const HOUSE_ALARM_AUTOMATIONS_MINOR = 62;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

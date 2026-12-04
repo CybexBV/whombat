@@ -175,7 +175,7 @@ decision gets a row in the section it belongs to.
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
 | HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |
 | HOU-420…HOU-439 | The Apple Home bridge shows nothing until picked, keeps doors read-only unless the owner allows one device, acts as its own principal; apps never keep its code. (`house-homekit-bridge.md`) |
-| HOU-440…HOU-459 | Whombat's own alarm is a pure state machine in core, one per house: people with doors arm and disarm, automations and Dusty only arm, sirens stop at a deadline. (`house-alarm.md`) |
+| HOU-440…HOU-459 | Whombat's own alarm is a pure state machine in core, one per house: people with doors and automations arm and disarm, Dusty and the smart home signer only arm; sirens stop in time. (`house-alarm.md`) |
 | HOU-460…HOU-479 | The owner sets up the house's own integrations in House settings on web and phone, with words kept once in the client and no session minor of their own. (`house-setup-screens.md`) |
 | HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |
 | HOU-500…HOU-509 | Matter runs one controller per box on matter.js, keeps its fabric keys in the sealed config, and pairs only in a setup the owner starts. (`house-matter.md`) |
@@ -186,6 +186,8 @@ decision gets a row in the section it belongs to.
 | HOU-570…HOU-597 | Home Assistant automations, scripts, scenes and helpers translate in core; what can't move exactly stays, and brought-over ones start off until the owner turns them on. (`house-ha-automations.md`) |
 | HOU-600…HOU-619 | The house service runs one Apple Home bridge per box from `houses.apple_home`; its writes run as the Apple Home signer through `house.act` and `house.door`, checked again. (`house-homekit-bridge.md`) |
 | HOU-620…HOU-639 | House automations branch, wait for something and repeat, with safety checks inside every branch; Home Assistant's forms of these come over. (`house-automation-model-2.md`) |
+| HOU-650…HOU-659 | A brought-over automation turned on becomes the box's own with its helpers and scripts, refused when Whombat can't act on a device it needs. (`house-ha-automations.md`) |
+| HOU-660…HOU-664 | Automations start on, check, arm and disarm Whombat's own alarm on the server, which judges each ask; Apple Home can do neither, and disarming is shown at save and logged by name. (`house-alarm.md`) |
 | HOU-670…HOU-679 | Only a door found by its name or marked by the owner leaves Doors and gates, after a question; real doors stay; marking never widens; Technical keeps the owner's order. (`house-settings.md`) |
 
 ## Conversations and behaviour

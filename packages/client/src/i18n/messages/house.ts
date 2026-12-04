@@ -144,6 +144,14 @@ export const HOUSE_WORDS = treeCatalogs(
       restarted: 'Whombat restarted before this finished. Check the device first.',
       no_engine: 'This device’s connection isn’t running right now.',
       read_only: 'This connection is set to Look only.',
+      has_house_automations: 'Remove the automations brought over from Home Assistant first.',
+      automation_acts_on_source:
+        '“{automation}” still uses devices that come from this source. Move those devices to Whombat, or turn the automation off first.',
+      automation_acts_on_source_unnamed:
+        'An automation still uses devices that come from this source. Move those devices to Whombat, or turn the automation off first.',
+      device_not_writable: 'It needs a device Whombat can’t change.',
+      uses_scene:
+        'It uses a scene from Home Assistant, and those can’t run on your Whombat yet. Keep it in Home Assistant for now.',
       failed: 'That didn’t work. Try again in a moment.',
       owner_only: 'Only the owner of this Whombat can change that.',
       stale: 'Someone changed House settings meanwhile. Your view has been updated.',
@@ -218,7 +226,6 @@ export const HOUSE_WORDS = treeCatalogs(
       invalid_recipient: 'One of the chosen people doesn’t have Alerts permission.',
       alarm_disabled: 'Turn on the house alarm in settings first.',
       alarm_not_disarmed: 'Disarm the alarm first, then turn it off here.',
-      has_house_automations: 'Remove the automations brought over from Home Assistant first.',
       not_movable: 'That one has to stay in Home Assistant.',
       missing_dependency: 'Bring over what it needs first.',
       already_imported: 'That one is already brought over.',
@@ -570,6 +577,14 @@ export const HOUSE_WORDS = treeCatalogs(
       restarted: 'Whombat is opnieuw gestart voor dit klaar was. Controleer het apparaat eerst.',
       no_engine: 'De verbinding van dit apparaat draait nu niet.',
       read_only: 'Deze verbinding staat op Alleen kijken.',
+      has_house_automations: 'Verwijder eerst de automatiseringen die je uit Home Assistant hebt overgezet.',
+      automation_acts_on_source:
+        '“{automation}” gebruikt nog apparaten die uit deze bron komen. Zet die apparaten over naar Whombat, of zet de automatisering eerst uit.',
+      automation_acts_on_source_unnamed:
+        'Een automatisering gebruikt nog apparaten die uit deze bron komen. Zet die apparaten over naar Whombat, of zet de automatisering eerst uit.',
+      device_not_writable: 'Het heeft een apparaat nodig dat Whombat niet kan bedienen.',
+      uses_scene:
+        'Het gebruikt een scène uit Home Assistant, en die kunnen nog niet op je Whombat draaien. Laat het voorlopig in Home Assistant.',
       failed: 'Dat lukte niet. Probeer het zo nog eens.',
       owner_only: 'Alleen de eigenaar van deze Whombat mag dat aanpassen.',
       stale: 'Iemand heeft de huisinstellingen intussen aangepast. Je scherm is bijgewerkt.',
@@ -650,7 +665,6 @@ export const HOUSE_WORDS = treeCatalogs(
       invalid_recipient: 'Een van de gekozen personen heeft geen meldingenrechten.',
       alarm_disabled: 'Zet eerst het huisalarm aan in de instellingen.',
       alarm_not_disarmed: 'Schakel het alarm eerst uit. Daarna kun je het hier uitzetten.',
-      has_house_automations: 'Verwijder eerst de automatiseringen die je uit Home Assistant hebt overgezet.',
       not_movable: 'Die moet in Home Assistant blijven.',
       missing_dependency: 'Zet eerst over wat het nodig heeft.',
       already_imported: 'Die is al overgezet.',

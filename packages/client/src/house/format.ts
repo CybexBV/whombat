@@ -19,6 +19,7 @@ import {
   type HouseTempUnit,
   weatherSymbolText,
 } from '@whombat/core';
+import { interpolate } from '@whombat/core/i18n';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_WORDS } from '../i18n/messages/house';
 import { HOUSE_ALARM_WORDS } from '../i18n/messages/houseAlarm';
@@ -491,12 +492,17 @@ export function houseErrorWords(code: string | null | undefined, locale?: string
 export function formatHouseError(
   code: HouseErrorCode | HouseActionErrorCode | string | null | undefined,
   locale?: string | null,
-  opts?: { reason?: HouseClimateRangeReason | null },
+  opts?: { reason?: HouseClimateRangeReason | null; automationName?: string | null },
 ): string {
   const w = clientTree(locale, HOUSE_WORDS);
   if (code === 'out_of_range') {
     if (opts?.reason === 'device_range') return w.error.out_of_range_device;
     if (opts?.reason === 'member_limits') return w.error.out_of_range_member;
+  }
+  if (code === 'automation_acts_on_source') {
+    return opts?.automationName
+      ? interpolate(w.error.automation_acts_on_source, { automation: opts.automationName })
+      : w.error.automation_acts_on_source_unnamed;
   }
   return houseErrorWords(code, locale) ?? w.error.failed;
 }

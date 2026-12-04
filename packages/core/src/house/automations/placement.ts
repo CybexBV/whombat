@@ -74,7 +74,7 @@ export interface HousePlacementLookup {
   getCapability(
     deviceId: string,
     capabilityId: string,
-  ): Pick<HouseAutomationCapabilityInfo, 'engine'> | undefined;
+  ): (Pick<HouseAutomationCapabilityInfo, 'engine'> & { meta?: { isWhombatAlarm?: boolean } }) | undefined;
   getScene?(sceneId: HouseSceneId): HouseSceneDefinition | undefined;
   getSequence?(sequenceId: HouseSequenceId): HouseSequenceDefinition | undefined;
   /** False on boxes that do not have a running house service yet (defaults to true). */
@@ -125,6 +125,11 @@ function classifyCapabilityEngine(
   const cap = lookup.getCapability(deviceId, capabilityId);
   if (!cap) {
     refusals.add('unknown_capability');
+    return;
+  }
+  // Whombat's own alarm runs in the server, not the house service: an automation that uses it runs there too.
+  if (cap.meta?.isWhombatAlarm) {
+    serverReasons.add('uses_server_device');
     return;
   }
   switch (cap.engine) {

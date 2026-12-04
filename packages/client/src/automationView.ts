@@ -649,7 +649,9 @@ export function automationPage(
   const { locale } = options;
   const AUTOMATION_ACTION_TEXT = automationActionText(locale);
   const d = definitionOf(a);
-  const sections = d ? planSections(d, a.grants, options.names) : [];
+  // The server says whether a sequence it runs turns an alarm off; the screens don't hold the house's sequences.
+  const names = a.house?.canDisarm ? { ...options.names, houseCanDisarm: true } : options.names;
+  const sections = d ? planSections(d, a.grants, names) : [];
   const lines = (id: string) => sections.find((s) => s.id === id)?.lines ?? [];
   const startsByHand = a.status === 'published' && !!a.definition?.triggers.some((t) => t.kind === 'manual');
   // Try it runs what waits for a yes, else the live version. A house automation has no run by hand or test run: it
@@ -681,7 +683,7 @@ export function automationPage(
             }
           : null,
     talkHint: a.talk ? AUTOMATION_ACTION_TEXT.talkHint(a.name) : AUTOMATION_ACTION_TEXT.talkNewHint(a.name),
-    flow: d ? automationFlow(d, a.grants, options.names) : null,
+    flow: d ? automationFlow(d, a.grants, names) : null,
     summary: a.summary || a.triggerSummary || automationPageText(locale).unknownWhen,
     asks: lines('asks'),
     limits: lines('limits'),
