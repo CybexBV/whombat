@@ -12,8 +12,10 @@
  * - The sidebar (`mainRegion`: the app has the one-agent shell's sidebar).
  * - Lucide icons and the assistant's avatar (`deviationMasks`: `svg.lucide`, `[data-avatar]`).
  * - The assistant is Neo in the fixture world (`renameInReference`; docs/decisions/house.md HOU-78).
- * - The Technical tile's two lines are live readings where the reference has fixed words (HOU-77):
- *   `[data-house-live]`, each line to the tile's edge.
+ * - The Technical tile is named “Technical” for all it holds, where the reference says “Verwarming” (HOU-77);
+ *   renamed in the reference. Its lines are live readings where the reference has fixed words, and so are the
+ *   Technical row's line and the Technical sheet's subtitle, built from the house's own devices (HOU-83):
+ *   `[data-house-live]`, each to its own edge.
  * - Step 2 has no scenes, so For you's edit hint doesn't offer one (HOU-82); renamed in the reference.
  * - House settings: members' rows are step 1b (HOU-80), so the reference's member rows and their note are hidden.
  */
@@ -24,6 +26,7 @@ import { REPO_ROOT } from '@whombat/visual-tools';
 import {
   deviationMasks,
   elementMasks,
+  expect,
   expectMatch,
   HEIGHT,
   mainRegion,
@@ -45,6 +48,8 @@ const BUDGET = 0.05;
 const REFERENCE_WORDS: Readonly<Record<string, string>> = {
   Dusty: 'Neo',
   'a room, a light, a scene or a door': 'a room, a light or a door',
+  // The Technical tile is named for all it holds, as the section and the sheet are.
+  Verwarming: 'Technical',
 };
 
 type HouseFixture = 'seeded' | 'down' | 'setup';
@@ -52,7 +57,10 @@ type HouseFixture = 'seeded' | 'down' | 'setup';
 async function openHouseApp(page: Page, path: string, fixture: HouseFixture, theme: Theme): Promise<void> {
   await page.addInitScript((kind) => {
     localStorage.setItem('whombat:fixture-house', kind);
-    localStorage.removeItem('whombat:house-status:v1');
+    // The sidebar remembers each burrow's last House answer; start every page without one.
+    for (const key of Object.keys(localStorage)) {
+      if (key.startsWith('whombat:house-status:')) localStorage.removeItem(key);
+    }
   }, fixture);
   await openApp(page, { path, theme });
 }
@@ -174,6 +182,23 @@ test.describe('Whombat House visual comparison against house.html', () => {
         });
       });
     }
+
+    test(`#sam-1 the Technical tile's live lines fit without cutting (${theme})`, async ({ page }) => {
+      // Masked in the comparisons above, so measured here: a cut line ends in “…” where its text overflows.
+      for (const fixture of ['seeded', 'down'] as const) {
+        await openHouseApp(page, '/house', fixture, theme);
+        await waitForHousePage(page);
+        const tile = page
+          .locator('div', { has: page.getByRole('button', { name: 'Technical', exact: true }) })
+          .last();
+        const lines = tile.locator('[data-house-live]');
+        expect(await lines.count()).toBeGreaterThan(0);
+        for (const line of await lines.all()) {
+          const fits = await line.evaluate((el) => el.scrollWidth <= el.clientWidth);
+          expect(fits, `${fixture}: “${await line.textContent()}” is cut`).toBe(true);
+        }
+      }
+    });
 
     test(`#sam-1 For you's edit mode, whole page (${theme})`, async ({ page, context }, testInfo) => {
       await openHouseApp(page, '/house', 'seeded', theme);
