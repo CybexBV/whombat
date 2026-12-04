@@ -78,7 +78,7 @@ describe('the Dutch chart templates (BV and eenmanszaak)', () => {
     expect(ezChart.find((a) => a.code === '4010')?.role).toBe('employer_charges');
     expect(ezChart.find((a) => a.code === '4020')?.role).toBe('pension_costs');
     for (const role of rolesFor('eenmanszaak')) {
-      expect(ezChart.filter((a) => a.role === role).length, role).toBe(1);
+      expect(ezChart.filter((a) => a.role === role).length, role).toBe(ROLES_ON_FIRST_USE.has(role) ? 0 : 1);
     }
     expect(missingRoles(ezChart, 'eenmanszaak')).toEqual([]);
     expect(missingRoles(ezChart, null)).toEqual([]);
