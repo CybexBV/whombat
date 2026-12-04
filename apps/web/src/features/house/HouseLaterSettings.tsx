@@ -51,8 +51,8 @@ import {
 import {
   useHouseAlarmSave,
   useHouseAlarmSettings,
+  useHouseColdWatchWriter,
   useHouseDevicesPages,
-  useHouseDevicesSet,
   useHouseRoomPages,
   useHouseRoomsSet,
   useHouseSceneRemove,
@@ -69,7 +69,7 @@ import type {
   HouseSettingsResponse,
   HouseSpot,
 } from '@whombat/core';
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { WatchSettings } from '../things/quiet/WatchSettings';
@@ -1192,25 +1192,17 @@ function ColdWatchList({
   const w = housePeopleWords(locale);
   const [query, setQuery] = useState('');
   const devices = useHouseDevicesPages(burrow, 'all', query);
-  const devicesSet = useHouseDevicesSet(burrow);
   const unit = settings.temperatureUnit ?? 'C';
   const rows = houseColdWatchRows(devices.devices);
   const roomName = new Map(settings.rooms.map((r) => [r.id, r.name]));
-  // The newest limit per sensor while its save is on its way, so quick taps on − and + add up.
-  const [pending, setPending] = useState<Record<string, HouseColdWatch | null>>({});
-  useEffect(() => {
-    if (!devicesSet.isPending) setPending({});
-  }, [devicesSet.isPending]);
-
-  const write = async (deviceId: string, capabilityId: string, watch: HouseColdWatch | null) => {
+  // Taps show at once; the limit is saved once after the taps stop, in order.
+  const writer = useHouseColdWatchWriter(burrow, {
+    onSaved: () => onToast(w.alerts.cold.saved),
+    onError: () => onError(w.errors.failed),
+  });
+  const write = (deviceId: string, capabilityId: string, watch: HouseColdWatch | null, now = false) => {
     onError(null);
-    setPending((p) => ({ ...p, [capabilityId]: watch }));
-    try {
-      await devicesSet.mutateAsync({ deviceId, coldWatch: { capabilityId, watch } });
-      onToast(w.alerts.cold.saved);
-    } catch {
-      onError(w.errors.failed);
-    }
+    writer.set(deviceId, capabilityId, watch, { now });
   };
 
   return (
@@ -1229,7 +1221,7 @@ function ColdWatchList({
       ) : null}
       {!devices.isFetching && rows.length === 0 ? <p className={styles.hint}>{w.alerts.cold.empty}</p> : null}
       {rows.map((row) => {
-        const watch = row.capabilityId in pending ? (pending[row.capabilityId] ?? null) : row.watch;
+        const watch = writer.watchOf(row.capabilityId, row.watch);
         const name =
           row.name && row.name !== row.deviceName ? `${row.deviceName} · ${row.name}` : row.deviceName;
         const room = row.roomId ? roomName.get(row.roomId) : undefined;
@@ -1243,19 +1235,19 @@ function ColdWatchList({
                   .join(' · ')}
               </small>
             </div>
-            <div className={cx(styles.ctlEnd, later.sceneActions)}>
+            <div className={later.coldControls}>
               <span className={styles.pick}>
                 {COLD_KINDS.map((kind) => (
                   <button
                     key={kind}
                     type="button"
                     aria-pressed={(watch?.kind ?? 'off') === kind}
-                    disabled={devicesSet.isPending}
                     onClick={() =>
-                      void write(
+                      write(
                         row.deviceId,
                         row.capabilityId,
                         kind === 'off' ? null : houseColdWatchDefault(kind, watch?.unit ?? unit),
+                        true,
                       )
                     }
                   >
@@ -1264,22 +1256,25 @@ function ColdWatchList({
                 ))}
               </span>
               {watch ? (
-                <span className={styles.stepper}>
-                  <button
-                    type="button"
-                    aria-label={`${w.alerts.cold.lower}: ${name}`}
-                    onClick={() => void write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, -1))}
-                  >
-                    −
-                  </button>
-                  <b>{formatHouseTemp(watch.maxTemp, watch.unit, { decimals: 0 })}</b>
-                  <button
-                    type="button"
-                    aria-label={`${w.alerts.cold.higher}: ${name}`}
-                    onClick={() => void write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, 1))}
-                  >
-                    +
-                  </button>
+                <span className={later.coldLimit}>
+                  {w.alerts.cold.limit}
+                  <span className={styles.stepper}>
+                    <button
+                      type="button"
+                      aria-label={`${w.alerts.cold.lower}: ${name}`}
+                      onClick={() => write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, -1))}
+                    >
+                      −
+                    </button>
+                    <b>{formatHouseTemp(watch.maxTemp, watch.unit, { decimals: 0 })}</b>
+                    <button
+                      type="button"
+                      aria-label={`${w.alerts.cold.higher}: ${name}`}
+                      onClick={() => write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, 1))}
+                    >
+                      +
+                    </button>
+                  </span>
                 </span>
               ) : null}
             </div>

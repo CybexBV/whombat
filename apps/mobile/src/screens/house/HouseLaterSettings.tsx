@@ -51,8 +51,8 @@ import {
 import {
   useHouseAlarmSave,
   useHouseAlarmSettings,
+  useHouseColdWatchWriter,
   useHouseDevicesPages,
-  useHouseDevicesSet,
   useHouseRoomPages,
   useHouseRoomsSet,
   useHouseSceneRemove,
@@ -69,7 +69,7 @@ import type {
   HouseSettingsResponse,
   HouseSpot,
 } from '@whombat/core';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { ScrollView, Switch, TextInput, View } from 'react-native';
 import { useViewContext } from '../../data/BurrowProvider';
 import { quietNote } from '../../data/quiet';
@@ -1368,25 +1368,17 @@ function ColdWatchList({
   const w = housePeopleWords(locale);
   const [query, setQuery] = useState('');
   const devices = useHouseDevicesPages(burrow, 'all', query);
-  const devicesSet = useHouseDevicesSet(burrow);
   const unit = settings.temperatureUnit ?? 'C';
   const rows = houseColdWatchRows(devices.devices);
   const roomName = new Map(settings.rooms.map((r) => [r.id as string, r.name]));
-  // The newest limit per sensor while its save is on its way, so quick taps on − and + add up.
-  const [pending, setPending] = useState<Record<string, HouseColdWatch | null>>({});
-  useEffect(() => {
-    if (!devicesSet.isPending) setPending({});
-  }, [devicesSet.isPending]);
-
-  const write = async (deviceId: string, capabilityId: string, watch: HouseColdWatch | null) => {
+  // Taps show at once; the limit is saved once after the taps stop, in order.
+  const writer = useHouseColdWatchWriter(burrow, {
+    onSaved: () => onToast(w.alerts.cold.saved),
+    onError: () => onError(w.errors.failed),
+  });
+  const write = (deviceId: string, capabilityId: string, watch: HouseColdWatch | null, now = false) => {
     onError(null);
-    setPending((p) => ({ ...p, [capabilityId]: watch }));
-    try {
-      await devicesSet.mutateAsync({ deviceId, coldWatch: { capabilityId, watch } });
-      onToast(w.alerts.cold.saved);
-    } catch {
-      onError(w.errors.failed);
-    }
+    writer.set(deviceId, capabilityId, watch, { now });
   };
 
   return (
@@ -1408,7 +1400,7 @@ function ColdWatchList({
       {!devices.isFetching && rows.length === 0 ? <Hint>{w.alerts.cold.empty}</Hint> : null}
       <View>
         {rows.map((row, idx) => {
-          const watch = row.capabilityId in pending ? (pending[row.capabilityId] ?? null) : row.watch;
+          const watch = writer.watchOf(row.capabilityId, row.watch);
           const name =
             row.name && row.name !== row.deviceName ? `${row.deviceName} · ${row.name}` : row.deviceName;
           const room = row.roomId ? roomName.get(row.roomId) : undefined;
@@ -1423,13 +1415,13 @@ function ColdWatchList({
                   <Segmented
                     label={name}
                     value={watch?.kind ?? 'off'}
-                    disabled={devicesSet.isPending}
                     options={COLD_KINDS.map((kind) => ({ value: kind, label: w.alerts.cold.kind[kind] }))}
                     onChange={(kind) =>
-                      void write(
+                      write(
                         row.deviceId,
                         row.capabilityId,
                         kind === 'off' ? null : houseColdWatchDefault(kind, watch?.unit ?? unit),
+                        true,
                       )
                     }
                   />
@@ -1444,12 +1436,8 @@ function ColdWatchList({
                         value={formatHouseTemp(watch.maxTemp, watch.unit, { decimals: 0 })}
                         lowerLabel={`${w.alerts.cold.lower}: ${name}`}
                         higherLabel={`${w.alerts.cold.higher}: ${name}`}
-                        onLower={() =>
-                          void write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, -1))
-                        }
-                        onRaise={() =>
-                          void write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, 1))
-                        }
+                        onLower={() => write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, -1))}
+                        onRaise={() => write(row.deviceId, row.capabilityId, houseColdWatchStep(watch, 1))}
                       />
                     </View>
                   ) : null}

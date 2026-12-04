@@ -160,6 +160,23 @@
   flex-wrap: wrap;
 }
 
+/* A freezer's choice and its limit sit under its name, and the limit drops under the choice on a narrow screen. */
+.coldControls {
+  display: flex;
+  flex: 1 1 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.coldLimit {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--mut);
+}
+
 .ctlWrap > div:first-child {
   flex: 1 1 120px;
 }

@@ -31,6 +31,7 @@ import { HOUSE_PENDING_DELAY_MS, houseSetupPreviewAvailable } from './index';
 import { rememberHouseStatus } from './status';
 
 export * from './alarm-react';
+export * from './cold-watch-react';
 export * from './scenes-react';
 
 const h = api.house;
