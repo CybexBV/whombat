@@ -319,7 +319,7 @@ describe('a hotel bill in the form', () => {
     expect(added.second).toBeNull();
     const sent = readReceiptForm(added, 1);
     expect(sent.ok && sent.receipt.vat).toEqual({ kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] });
-    expect(receiptOutcomeKey(added, 'monthly')).toBe('fin.rc.outcome.yes');
+    expect(receiptOutcomeKey(added, 'returns')).toBe('fin.rc.outcome.yes');
   });
 
   it('books a bill that is all food and drink as one part without VAT', () => {
