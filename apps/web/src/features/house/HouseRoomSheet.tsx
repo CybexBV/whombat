@@ -35,7 +35,7 @@ import { AppLink } from '../files/AppLink';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
 import { HouseCapabilityHistoryChart } from './HouseCapabilityHistoryChart';
-import { BackGlyph, CloseGlyph, HouseGlyph } from './HouseIcons';
+import { BackGlyph, CloseGlyph, HouseGlyph, RowArrowGlyph } from './HouseIcons';
 import { HouseSettingRow } from './HouseSettingRow';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -211,6 +211,7 @@ export function HouseDeviceDetailView({
                 </span>
                 <span className={styles.ctlEnd}>
                   <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
+                  <RowArrowGlyph className={styles.rowArrow} size={16} strokeWidth={1.8} aria-hidden="true" />
                 </span>
               </button>
             ) : (

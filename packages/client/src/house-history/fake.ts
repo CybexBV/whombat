@@ -34,7 +34,7 @@ export interface HistoryFakeEnergyDevice {
   name: string;
   roomId: string | null;
   roomName: string | null;
-  /** Its share of a day, in kWh. */
+  /** What it uses on a typical day, in kWh: its share of the home's day (all of them together less than the home). */
   kwhPerDay: number;
 }
 
@@ -52,6 +52,8 @@ export interface HouseHistoryFakeOptions {
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
+/** What the made-up home uses on a day, in kWh. */
+const DAILY_USE_KWH = 14.2;
 
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
@@ -202,7 +204,7 @@ export function createHouseHistoryFake(options: HouseHistoryFakeOptions) {
         use = h < 7 ? 0.35 : h < 17 ? 0.5 : h < 22 ? 1.1 : 0.45;
       } else {
         solar = 9.4 * (hours / 24) * (period === 'year' ? 0.85 : 1);
-        use = 14.2 * (hours / 24);
+        use = DAILY_USE_KWH * (hours / 24);
       }
       const batteryIn = Math.max(0, Math.min(solar - use, 1.2 * (hours <= 1 ? 1 : hours / 24)));
       const gridOut = Math.max(0, solar - use - batteryIn);
@@ -231,20 +233,22 @@ export function createHouseHistoryFake(options: HouseHistoryFakeOptions) {
     const batteryIn = total('batteryInKwh');
     const batteryOut = total('batteryOutKwh');
     const home = round(gridIn + solar + batteryOut - gridOut - batteryIn, 2);
-    const passedDays = buckets.reduce(
-      (a, b) => a + (b.gridInKwh === null ? 0 : (Date.parse(b.end) - Date.parse(b.start)) / DAY),
-      0,
-    );
+    // Each device takes its share of what the home used, so together they never come to more than the home.
+    const typical = options.energyDevices.reduce((a, d) => a + d.kwhPerDay, 0);
+    const scale = typical > DAILY_USE_KWH ? DAILY_USE_KWH / typical : 1;
     const devices = options.energyDevices
-      .map((d) => ({
-        deviceId: d.deviceId,
-        capabilityId: d.capabilityId,
-        name: d.name,
-        roomId: d.roomId,
-        roomName: d.roomName,
-        energyKwh: round(d.kwhPerDay * passedDays, 2),
-        sharePct: home > 0 ? Math.min(100, Math.round(((d.kwhPerDay * passedDays) / home) * 100)) : null,
-      }))
+      .map((d) => {
+        const share = (d.kwhPerDay * scale) / DAILY_USE_KWH;
+        return {
+          deviceId: d.deviceId,
+          capabilityId: d.capabilityId,
+          name: d.name,
+          roomId: d.roomId,
+          roomName: d.roomName,
+          energyKwh: round(Math.max(0, home) * share, 2),
+          sharePct: home > 0 ? Math.round(share * 100) : null,
+        };
+      })
       .sort((a, b) => b.energyKwh - a.energyKwh);
     const body: HouseEnergyResponse = {
       houseId: options.houseId,

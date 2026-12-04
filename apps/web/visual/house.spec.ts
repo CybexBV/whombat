@@ -18,6 +18,8 @@
  *   and compare unmasked; the tile's name also on its own, as one word is too little for the page's budget.
  * - Step 2 has no scenes, so For you's edit hint doesn't offer one (HOU-82); renamed in the reference.
  * - House settings: members' rows are step 1b (HOU-80), so the reference's member rows and their note are hidden.
+ * - House settings: the Room screens section sits where the reference, drawn before room screens, has This house's
+ *   head; its few changed pixels stay well inside the sheet's budget, so it compares unmasked.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';

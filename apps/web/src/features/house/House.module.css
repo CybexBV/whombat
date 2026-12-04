@@ -618,6 +618,12 @@
   border-top: 1px solid var(--line);
 }
 
+/* The arrow the phone draws after a reading that opens its history. */
+.rowArrow {
+  color: var(--mut);
+  flex: none;
+}
+
 .ctlTx small.why {
   color: var(--lit-ink);
 }
