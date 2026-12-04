@@ -651,6 +651,11 @@ export const HouseCapabilityAction = z
     command: HouseActionCommand,
     durationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS).optional(),
     onError: HouseStepErrorPolicy.default('continue'),
+    /**
+     * An unavailable target is skipped instead of counting as a failure, the way Home Assistant skips an
+     * unavailable entity in a service call (automations brought over from it keep that behaviour).
+     */
+    skipUnavailable: z.boolean().optional(),
   })
   .strict();
 export type HouseCapabilityAction = z.infer<typeof HouseCapabilityAction>;
@@ -661,6 +666,8 @@ export const HouseSceneAction = z
     id: HouseStepId.optional(),
     sceneId: HouseSceneId,
     onError: HouseStepErrorPolicy.default('continue'),
+    /** Targets that are unavailable are skipped instead of counting as a failure (see the capability step). */
+    skipUnavailable: z.boolean().optional(),
   })
   .strict();
 export type HouseSceneAction = z.infer<typeof HouseSceneAction>;
