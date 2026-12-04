@@ -376,8 +376,9 @@ export class HouseAutomationEngine {
 
   /**
    * Holds every trigger start (state, events, schedules, sun, intervals, timers) until released, then starts each held
-   * automation once if its newest program still has a trigger of that kind. A restarted or reconnected engine holds
-   * until it has the newest revisions, so an older copy never runs once more. Starting one by hand isn't held.
+   * automation once if it is still the same revision. A restarted or reconnected engine holds until it has the newest
+   * revisions, so an older copy never runs once more, nor starts a changed one at its own time. Starting one by hand
+   * isn't held.
    */
   holdTriggers(held: boolean): void {
     if (held) {
@@ -388,9 +389,14 @@ export class HouseAutomationEngine {
     this.heldStarts = null;
     if (!pending || !this.started) return;
     for (const key of pending) {
-      const [id = '', kind = ''] = key.split('\0');
+      const [id = '', kind = '', revision = ''] = key.split('\0');
       const entry = this.automations.get(id);
-      if (entry?.enabled && entry.program.triggers.some((t) => t.kind === kind))
+      // Only the copy whose trigger fired starts: a changed one has its own triggers and times.
+      if (
+        entry?.enabled &&
+        String(entry.program.revision) === revision &&
+        entry.program.triggers.some((t) => t.kind === kind)
+      )
         this.maybeStartAutomation(entry, kind);
     }
     this.rescheduleWakeup();
@@ -1127,7 +1133,7 @@ export class HouseAutomationEngine {
   ): boolean {
     if (!entry.enabled) return false;
     if (this.heldStarts && triggerKind !== 'manual') {
-      this.heldStarts.add(`${entry.id}\0${triggerKind}`);
+      this.heldStarts.add(`${entry.id}\0${triggerKind}\0${entry.program.revision}`);
       return false;
     }
     if (!skipConditions && !evaluateHouseConditions(entry.program.conditions, this.buildConditionContext())) {
