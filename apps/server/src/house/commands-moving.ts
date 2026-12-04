@@ -65,6 +65,12 @@ import {
 } from './move-plan';
 import { houseServiceFor } from './service';
 
+/**
+ * The most devices one move takes: a KNX take-over moves each of Home Assistant's KNX entities as a device of its own,
+ * and a large house has well over a thousand.
+ */
+export const MOVE_MAX_DEVICES = 2000;
+
 /** States in which a move still holds its devices: no second move may start on them. */
 export const ACTIVE_MOVE_STATES = ['prepared', 'switched', 'checked'] as const;
 
@@ -239,7 +245,7 @@ export const houseMovePrepare = defineCommand({
     nativeSourceId: HouseSourceId,
     nativeIntegration: HouseIntegrationId,
     sharing: HouseIntegrationSharing,
-    devices: z.array(HouseMoveDevicePlan).min(1).max(500),
+    devices: z.array(HouseMoveDevicePlan).min(1).max(MOVE_MAX_DEVICES),
     dependants: HouseMoveDependants,
   }),
   async apply(tx, ctx, input) {
@@ -387,7 +393,7 @@ export const houseMoveSwitch = defineCommand({
   name: 'house.move.switch',
   schema: z.object({
     moveId: HouseMoveId,
-    nativeDevices: z.array(HouseMoveNativeDeviceNow).max(500),
+    nativeDevices: z.array(HouseMoveNativeDeviceNow).max(MOVE_MAX_DEVICES),
   }),
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);
@@ -1032,7 +1038,7 @@ export const houseMoveRollback = defineCommand({
   schema: z.object({
     moveId: HouseMoveId,
     /** The moved devices Home Assistant answers for now, as the server read it: a take-over move needs them all. */
-    haAnsweringDeviceIds: z.array(HouseDeviceId).max(500).optional(),
+    haAnsweringDeviceIds: z.array(HouseDeviceId).max(MOVE_MAX_DEVICES).optional(),
   }),
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);
