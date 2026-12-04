@@ -12,7 +12,7 @@ import {
   numericInRange,
   readCapabilityNumber,
 } from './evaluate.js';
-import type { HouseHelperTimerEvent } from './helpers.js';
+import { type HouseHelperTimerEvent, helperDatetimeEquals } from './helpers.js';
 import type {
   HouseAutomationCapabilityInfo,
   HouseAutomationEntry,
@@ -21,6 +21,11 @@ import type {
   HouseHelperState,
   HousePresenceState,
 } from './model.js';
+
+export interface TriggerDeviceRef {
+  deviceId: string;
+  capabilityId: string;
+}
 
 export interface PendingHold {
   key: string;
@@ -31,6 +36,34 @@ export interface PendingHold {
   dueAt: number;
   startedLastChanged: string | null;
   personId?: string;
+  triggerDevice?: TriggerDeviceRef;
+}
+
+function helperNumericMatches(
+  value: number,
+  trigger: { equals?: number; above?: number; below?: number },
+): boolean {
+  if (trigger.equals !== undefined && value !== trigger.equals) return false;
+  if (trigger.above !== undefined || trigger.below !== undefined) {
+    return numericInRange(value, trigger.above, trigger.below);
+  }
+  return trigger.equals !== undefined;
+}
+
+function helperTriggerMatchesState(
+  trigger: Extract<HouseAutomationTrigger, { kind: 'helper' }>,
+  hs: HouseHelperState,
+): boolean {
+  if (trigger.change === 'mode') return hs.kind === 'mode' && hs.on === trigger.to;
+  if (trigger.change === 'schedule') return hs.kind === 'schedule' && hs.on === trigger.to;
+  if (trigger.change === 'numeric') return hs.kind === 'number' && helperNumericMatches(hs.value, trigger);
+  if (trigger.change === 'select') {
+    return hs.kind === 'select' && hs.option.trim().toLowerCase() === trigger.to.trim().toLowerCase();
+  }
+  if (trigger.change === 'text') return hs.kind === 'text' && hs.value === trigger.to;
+  if (trigger.change === 'datetime')
+    return hs.kind === 'datetime' && helperDatetimeEquals(hs.value, trigger.to);
+  return false;
 }
 
 export interface TriggerWorldView {
@@ -89,10 +122,7 @@ export function holdStillValid(hold: PendingHold, world: TriggerWorldView): bool
   if (trigger.kind === 'helper') {
     const hs = world.helperStates.get(trigger.helperId);
     if (!hs) return false;
-    if (trigger.change === 'mode') return hs.kind === 'mode' && hs.on === trigger.to;
-    if (trigger.change === 'numeric') {
-      return hs.kind === 'number' && numericInRange(hs.value, trigger.above, trigger.below);
-    }
+    return helperTriggerMatchesState(trigger, hs);
   }
   return false;
 }
@@ -100,7 +130,12 @@ export function holdStillValid(hold: PendingHold, world: TriggerWorldView): bool
 export interface TriggerMatchCallbacks {
   setHold(hold: PendingHold): void;
   deleteHold(key: string): void;
-  startAutomation(entry: HouseAutomationEntry, triggerKind: string, triggerId?: string | null): void;
+  startAutomation(
+    entry: HouseAutomationEntry,
+    triggerKind: string,
+    triggerId?: string | null,
+    triggerDevice?: TriggerDeviceRef | null,
+  ): void;
 }
 
 /**
@@ -138,6 +173,10 @@ export function rebuildHoldsOnStart(input: {
         if (!Number.isFinite(changedMs) || changedMs > now) return;
 
         const dueAt = changedMs + trigger.forSeconds * 1000;
+        const triggerDevice: TriggerDeviceRef = {
+          deviceId: trigger.deviceId,
+          capabilityId: trigger.capabilityId,
+        };
         if (dueAt > now) {
           cb.setHold({
             key: `${entry.id}:${triggerIndex}:${k}`,
@@ -147,12 +186,13 @@ export function rebuildHoldsOnStart(input: {
             trigger,
             dueAt,
             startedLastChanged: state.lastChanged,
+            triggerDevice,
           });
           rebuiltHolds += 1;
         } else if (lastActiveAt !== undefined && dueAt > lastActiveAt && !firedThisAutomation) {
           firedThisAutomation = true;
           firedOverdueHolds += 1;
-          cb.startAutomation(entry, 'state', trigger.id ?? null);
+          cb.startAutomation(entry, 'state', trigger.id ?? null, triggerDevice);
         }
       } else if (trigger.kind === 'numeric') {
         if (trigger.forSeconds === undefined) return;
@@ -166,6 +206,10 @@ export function rebuildHoldsOnStart(input: {
         if (!Number.isFinite(changedMs) || changedMs > now) return;
 
         const dueAt = changedMs + trigger.forSeconds * 1000;
+        const triggerDevice: TriggerDeviceRef = {
+          deviceId: trigger.deviceId,
+          capabilityId: trigger.capabilityId,
+        };
         if (dueAt > now) {
           cb.setHold({
             key: `${entry.id}:${triggerIndex}:${k}`,
@@ -175,22 +219,24 @@ export function rebuildHoldsOnStart(input: {
             trigger,
             dueAt,
             startedLastChanged: null,
+            triggerDevice,
           });
           rebuiltHolds += 1;
         } else if (lastActiveAt !== undefined && dueAt > lastActiveAt && !firedThisAutomation) {
           firedThisAutomation = true;
           firedOverdueHolds += 1;
-          cb.startAutomation(entry, 'numeric', trigger.id ?? null);
+          cb.startAutomation(entry, 'numeric', trigger.id ?? null, triggerDevice);
         }
       } else if (trigger.kind === 'helper') {
-        if (trigger.change === 'timer' || trigger.forSeconds === undefined) return;
+        if (
+          trigger.change === 'timer' ||
+          trigger.change === 'datetime_at' ||
+          trigger.forSeconds === undefined
+        )
+          return;
         const hs = world.helperStates.get(trigger.helperId);
         if (!hs || hs.changedAt <= 0 || hs.changedAt > now) return;
-        const matches =
-          trigger.change === 'mode'
-            ? hs.kind === 'mode' && hs.on === trigger.to
-            : hs.kind === 'number' && numericInRange(hs.value, trigger.above, trigger.below);
-        if (!matches) return;
+        if (!helperTriggerMatchesState(trigger, hs)) return;
 
         const dueAt = hs.changedAt + trigger.forSeconds * 1000;
         if (dueAt > now) {
@@ -271,6 +317,10 @@ export function processCapabilityStateChange(input: {
           // Do not fire on unavailable -> X recovery unless `from` explicitly matches `unavailable`.
           return;
         }
+        const triggerDevice: TriggerDeviceRef = {
+          deviceId: change.deviceId,
+          capabilityId: change.capabilityId,
+        };
         if (trigger.forSeconds !== undefined) {
           cb.setHold({
             key: `${entry.id}:${triggerIndex}:${k}`,
@@ -280,10 +330,11 @@ export function processCapabilityStateChange(input: {
             trigger,
             dueAt: now + trigger.forSeconds * 1000,
             startedLastChanged: change.state.lastChanged ?? null,
+            triggerDevice,
           });
         } else if (!started) {
           started = true;
-          cb.startAutomation(entry, 'state', trigger.id ?? null);
+          cb.startAutomation(entry, 'state', trigger.id ?? null, triggerDevice);
         }
       } else if (trigger.kind === 'numeric') {
         if (trigger.deviceId !== change.deviceId || trigger.capabilityId !== change.capabilityId) return;
@@ -297,6 +348,10 @@ export function processCapabilityStateChange(input: {
         ) {
           return;
         }
+        const triggerDevice: TriggerDeviceRef = {
+          deviceId: change.deviceId,
+          capabilityId: change.capabilityId,
+        };
         if (trigger.forSeconds !== undefined) {
           cb.setHold({
             key: `${entry.id}:${triggerIndex}:${k}`,
@@ -306,10 +361,11 @@ export function processCapabilityStateChange(input: {
             trigger,
             dueAt: now + trigger.forSeconds * 1000,
             startedLastChanged: null,
+            triggerDevice,
           });
         } else if (!started) {
           started = true;
-          cb.startAutomation(entry, 'numeric', trigger.id ?? null);
+          cb.startAutomation(entry, 'numeric', trigger.id ?? null, triggerDevice);
         }
       }
     });
@@ -323,7 +379,12 @@ export function processCapabilityEvent(input: {
   eventFreshnessMs: number;
   originAutomationId: string | null;
   automations: Iterable<HouseAutomationEntry>;
-  startAutomation(entry: HouseAutomationEntry, triggerKind: string, triggerId?: string | null): void;
+  startAutomation(
+    entry: HouseAutomationEntry,
+    triggerKind: string,
+    triggerId?: string | null,
+    triggerDevice?: TriggerDeviceRef | null,
+  ): void;
 }): void {
   const { event, now, eventFreshnessMs, originAutomationId, automations, startAutomation } = input;
   if (now - event.at > eventFreshnessMs) return;
@@ -340,7 +401,10 @@ export function processCapabilityEvent(input: {
       ) {
         continue;
       }
-      startAutomation(entry, 'event', trigger.id ?? null);
+      startAutomation(entry, 'event', trigger.id ?? null, {
+        deviceId: event.deviceId,
+        capabilityId: event.capabilityId,
+      });
       break;
     }
   }
@@ -429,13 +493,7 @@ export function processHelperStateChange(input: {
 
   for (const [holdKey, hold] of [...holds]) {
     if (hold.trigger.kind !== 'helper' || hold.trigger.helperId !== helperId) continue;
-    if (hold.trigger.change === 'mode' && next.kind === 'mode' && next.on !== hold.trigger.to) {
-      cb.deleteHold(holdKey);
-    } else if (
-      hold.trigger.change === 'numeric' &&
-      next.kind === 'number' &&
-      !numericInRange(next.value, hold.trigger.above, hold.trigger.below)
-    ) {
+    if (!helperTriggerMatchesState(hold.trigger, next)) {
       cb.deleteHold(holdKey);
     }
   }
@@ -447,43 +505,44 @@ export function processHelperStateChange(input: {
 
     entry.program.triggers.forEach((trigger, triggerIndex) => {
       if (trigger.kind !== 'helper' || trigger.helperId !== helperId) return;
+      if (trigger.change === 'timer' || trigger.change === 'datetime_at') return;
+      let entered = false;
       if (trigger.change === 'mode' && prev.kind === 'mode' && next.kind === 'mode') {
-        if (prev.on === next.on || next.on !== trigger.to) return;
-        if (trigger.forSeconds !== undefined) {
-          cb.setHold({
-            key: `${entry.id}:${triggerIndex}:helper:${helperId}`,
-            automationId: entry.id,
-            automationRevision: entry.program.revision,
-            triggerIndex,
-            trigger,
-            dueAt: now + trigger.forSeconds * 1000,
-            startedLastChanged: null,
-          });
-        } else if (!started) {
-          started = true;
-          cb.startAutomation(entry, 'helper', trigger.id ?? null);
-        }
+        entered = prev.on !== next.on && next.on === trigger.to;
+      } else if (trigger.change === 'schedule' && prev.kind === 'schedule' && next.kind === 'schedule') {
+        entered = prev.on !== next.on && next.on === trigger.to;
       } else if (trigger.change === 'numeric' && prev.kind === 'number' && next.kind === 'number') {
-        if (
-          numericInRange(prev.value, trigger.above, trigger.below) ||
-          !numericInRange(next.value, trigger.above, trigger.below)
-        ) {
-          return;
-        }
-        if (trigger.forSeconds !== undefined) {
-          cb.setHold({
-            key: `${entry.id}:${triggerIndex}:helper:${helperId}`,
-            automationId: entry.id,
-            automationRevision: entry.program.revision,
-            triggerIndex,
-            trigger,
-            dueAt: now + trigger.forSeconds * 1000,
-            startedLastChanged: null,
-          });
-        } else if (!started) {
-          started = true;
-          cb.startAutomation(entry, 'helper', trigger.id ?? null);
-        }
+        entered = !helperNumericMatches(prev.value, trigger) && helperNumericMatches(next.value, trigger);
+      } else if (trigger.change === 'select' && prev.kind === 'select' && next.kind === 'select') {
+        const wantTo = trigger.to.trim().toLowerCase();
+        const prevOpt = prev.option.trim().toLowerCase();
+        const nextOpt = next.option.trim().toLowerCase();
+        const fromOk = trigger.from === undefined || prevOpt === trigger.from.trim().toLowerCase();
+        entered = prevOpt !== nextOpt && nextOpt === wantTo && fromOk;
+      } else if (trigger.change === 'text' && prev.kind === 'text' && next.kind === 'text') {
+        const fromOk = trigger.from === undefined || prev.value === trigger.from;
+        entered = prev.value !== next.value && next.value === trigger.to && fromOk;
+      } else if (trigger.change === 'datetime' && prev.kind === 'datetime' && next.kind === 'datetime') {
+        const fromOk = trigger.from === undefined || helperDatetimeEquals(prev.value, trigger.from);
+        entered =
+          !helperDatetimeEquals(prev.value, next.value) &&
+          helperDatetimeEquals(next.value, trigger.to) &&
+          fromOk;
+      }
+      if (!entered) return;
+      if (trigger.forSeconds !== undefined) {
+        cb.setHold({
+          key: `${entry.id}:${triggerIndex}:helper:${helperId}`,
+          automationId: entry.id,
+          automationRevision: entry.program.revision,
+          triggerIndex,
+          trigger,
+          dueAt: now + trigger.forSeconds * 1000,
+          startedLastChanged: null,
+        });
+      } else if (!started) {
+        started = true;
+        cb.startAutomation(entry, 'helper', trigger.id ?? null);
       }
     });
   }

@@ -45,6 +45,24 @@ function gate() {
   return { promise, resolve };
 }
 
+/**
+ * Opens an upload again after its connection dropped. The box holds the file until the dropped stream's last write
+ * stopped and refuses another stream until then (`conflict`), as a phone that reconnects at once sees too.
+ */
+async function openWhenFree(
+  c: Awaited<ReturnType<typeof m.client>>,
+  spec: Parameters<Awaited<ReturnType<typeof m.client>>['open']>[0],
+  timeoutMs = 10_000,
+) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const opened = await c.open(spec);
+    const answer = opened.answer as { t: string; details?: { code?: string } };
+    if (answer.t !== 'error' || answer.details?.code !== 'conflict' || Date.now() > deadline) return opened;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}
+
 async function reserve(c: Awaited<ReturnType<typeof m.client>>, name: string, size: number) {
   const r = await c.request('uploads.create', {
     params: { burrow: 'burrow-hq' },
@@ -406,7 +424,8 @@ describe('pipelined uploads', () => {
     c.close();
     await c.closed;
     const d = await m.client(mara);
-    const again = await d.open(spec);
+    const again = await openWhenFree(d, spec);
+    expect(again.answer).toMatchObject({ t: 'opened' });
     const received = (again.answer as unknown as { meta: { received: number } }).meta.received;
     expect(received % SMALL).toBe(0);
     expect(received).toBeGreaterThan(0);

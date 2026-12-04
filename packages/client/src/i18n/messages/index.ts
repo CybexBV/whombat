@@ -19,7 +19,9 @@ import { HOST_OPTION_WORDS } from './hostOptions';
 import { HOUSE_WORDS } from './house';
 import { HOUSE_ALARM_WORDS } from './houseAlarm';
 import { HOUSE_APPLE_HOME_WORDS } from './houseAppleHome';
+import { HOUSE_AUTOMATIONS_WORDS } from './houseAutomations';
 import { HOUSE_CONTROLS_WORDS } from './houseControls';
+import { HOUSE_ENERGY_PICKS_WORDS } from './houseEnergyPicks';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from './houseHaAutomations';
 import { HOUSE_INVENTORY_WORDS } from './houseInventory';
 import { HOUSE_MEMBERS_WORDS } from './houseMembers';
@@ -29,6 +31,7 @@ import { HOUSE_PEOPLE_WORDS } from './housePeople';
 import { HOUSE_ROOM_SCREENS_WORDS } from './houseRoomScreens';
 import { HOUSE_SCENES_WORDS } from './houseScenes';
 import { HOUSE_SETUP_WORDS } from './houseSetup';
+import { HOUSE_SWITCH_OFF_WORDS } from './houseSwitchOff';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
 import { MEMBERS_WORDS } from './members';
 import { ONE_PASSKEY_WORDS } from './onePasskey';
@@ -74,7 +77,10 @@ const AREAS = [
   HOUSE_HA_AUTOMATIONS_WORDS,
   HOUSE_MEMBERS_WORDS,
   HOUSE_INVENTORY_WORDS,
+  HOUSE_SWITCH_OFF_WORDS,
   HOUSE_APPLE_HOME_WORDS,
+  HOUSE_ENERGY_PICKS_WORDS,
+  HOUSE_AUTOMATIONS_WORDS,
   HOUSE_SCENES_WORDS,
   HOUSE_PEOPLE_WORDS,
   ...CHAT_WORK_AREAS,

@@ -8,8 +8,8 @@ import { ApiError } from '../lib/errors';
 import type { PrincipalRow } from '../read/principals';
 import { actionChangeKind, actionFor } from './actions';
 import { pageButton } from './kinds/buttons';
-import { HOME_ASSISTANT_KIND } from './kinds/first';
 import { ADGUARD_KIND, PIHOLE_KIND } from './kinds/home/dns';
+import { HOME_KINDS } from './kinds/home/index';
 import { RADARR_KIND, SONARR_KIND } from './kinds/media/arr';
 import { PLEX_KIND } from './kinds/media/plex';
 import { SETTING_ACTION } from './kinds/settings';
@@ -37,7 +37,8 @@ function refused(run: () => unknown): { code: string; message: string } {
 
 describe('actionFor (SD-S04)', () => {
   it('gives the person the kind’s own action and its declared settings action', () => {
-    expect(actionFor(row, viewer, 'restart')).toBe(HOME_ASSISTANT_KIND.actions?.restart);
+    // Home Assistant's registered kind: its first kind with the Controls' buttons, refused while paused in House.
+    expect(actionFor(row, viewer, 'restart')).toBe(HOME_KINDS.homeassistant?.actions?.restart);
     for (const [catalogId, kind] of [
       ['plex', PLEX_KIND],
       ['adguard', ADGUARD_KIND],

@@ -13,7 +13,6 @@
 import {
   HOUSE_FOR_YOU_MAX,
   HOUSE_POSITION_MAX,
-  HOUSE_TECHNICAL_GROUP_NAME,
   HouseCapabilityId,
   HouseClimateLimits,
   HouseColdWatch,
@@ -115,21 +114,23 @@ import {
 import {
   houseSetExcludedEntities,
   houseSyncSource,
-  INSERT_CHUNK_SIZE,
-  insertChunked,
   insertDiscoveredDevices,
   SetupSourceInput,
   upsertDiscoveredPeople,
 } from './commands-sync';
-import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import { seedHouseEnergyPicksTx } from './energy-picks';
+import type { EngineDiscovery } from './engine';
 import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
 import { syncHouseNativeMarker } from './native-marker';
-import { housePresenceSet } from './presence';
+import { housePresenceSet, housePresenceSyncAutomations, syncMemberAutomationPresenceInTx } from './presence';
+import { HOUSE_PRESENCE_KEY_COMMANDS } from './presence-keys';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
+import { seedSetupGroupsAndRooms } from './setup-rooms';
+import { removeHaSourceChecked } from './switch-off';
 import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer, memberPinnableScenes } from './visibility';
 
 export {
@@ -149,6 +150,7 @@ export {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
   housePresenceSet,
+  housePresenceSyncAutomations,
   housePruneActions,
   houseRecoverActions,
   houseSceneRemove,
@@ -208,117 +210,8 @@ export const houseSetup = defineCommand({
       updatedAt: ctx.now,
     });
 
-    // Collect floors and areas once across initial sources to seed rooms and groups.
-    const floorGroupByExt = new Map<string, string>();
-    const roomByAreaId = new Map<string, { id: string; name: string }>();
-    let groupPos = 0;
-
-    const allFloors: DiscoveredGroup[] = [];
-    const allRooms: DiscoveredRoom[] = [];
-    const seenFloors = new Set<string>();
-    const seenAreas = new Set<string>();
-    for (const src of input.sources) {
-      for (const f of src.discovery.groups) {
-        if (!seenFloors.has(f.externalFloorId)) {
-          seenFloors.add(f.externalFloorId);
-          allFloors.push(f);
-        }
-      }
-      for (const r of src.discovery.rooms) {
-        if (!seenAreas.has(r.externalAreaId)) {
-          seenAreas.add(r.externalAreaId);
-          allRooms.push(r);
-        }
-      }
-    }
-
-    const groupValues: (typeof houseGroups.$inferInsert)[] = [];
-    for (const f of allFloors) {
-      const gid = newId('houseGroup');
-      floorGroupByExt.set(f.externalFloorId, gid);
-      groupValues.push({
-        id: gid,
-        houseId,
-        name: f.name,
-        kind: 'rooms',
-        position: groupPos++,
-        externalFloorId: f.externalFloorId,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
-    }
-
-    // Fallback rooms group when areas have no floor or when no floors exist.
-    let fallbackGroupId: string | null = null;
-    const needsFallback =
-      allFloors.length === 0 ||
-      allRooms.some((r) => !r.externalFloorId || !floorGroupByExt.has(r.externalFloorId));
-    if (needsFallback) {
-      fallbackGroupId = newId('houseGroup');
-      groupValues.push({
-        id: fallbackGroupId,
-        houseId,
-        name: allFloors.length === 0 ? 'Rooms' : 'Other rooms',
-        kind: 'rooms',
-        position: groupPos++,
-        externalFloorId: null,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
-    }
-
-    // Technical and Unplaced are the only non-room groups.
-    groupValues.push(
-      {
-        id: newId('houseGroup'),
-        houseId,
-        name: HOUSE_TECHNICAL_GROUP_NAME,
-        kind: 'technical',
-        position: groupPos++,
-        externalFloorId: null,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      },
-      {
-        id: newId('houseGroup'),
-        houseId,
-        name: 'Unplaced',
-        kind: 'unplaced',
-        position: groupPos++,
-        externalFloorId: null,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      },
-    );
-    await tx.insert(houseGroups).values(groupValues);
-
-    // Insert rooms from discovered areas in one batch.
-    let roomPos = 0;
-    const firstFloorGroupId = [...floorGroupByExt.values()][0];
-    const roomValues: (typeof houseRooms.$inferInsert)[] = [];
-    for (const r of allRooms) {
-      const groupId =
-        (r.externalFloorId ? floorGroupByExt.get(r.externalFloorId) : null) ??
-        fallbackGroupId ??
-        firstFloorGroupId;
-      if (!groupId) continue;
-      const roomId = newId('houseRoom');
-      roomByAreaId.set(r.externalAreaId, { id: roomId, name: r.name });
-      roomValues.push({
-        id: roomId,
-        houseId,
-        groupId,
-        name: r.name,
-        icon: r.icon,
-        position: roomPos++,
-        externalAreaId: r.externalAreaId,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
-    }
-    if (roomValues.length > 0) {
-      await insertChunked(roomValues, INSERT_CHUNK_SIZE, (chunk) => tx.insert(houseRooms).values(chunk));
-    }
+    // Floors and areas are read once across the initial sources to seed groups and rooms.
+    const roomByAreaId = await seedSetupGroupsAndRooms(tx, { houseId, sources: input.sources, now: ctx.now });
 
     // Index optional owner classifications from setup preview by connectionId + externalId.
     const overridesByConn = new Map<string, Map<string, z.output<typeof HouseDeviceClass>>>();
@@ -361,6 +254,8 @@ export const houseSetup = defineCommand({
       });
       await upsertDiscoveredPeople(tx, houseId, src.sourceId, src.discovery.people, ctx.now);
     }
+
+    await seedHouseEnergyPicksTx(tx, houseId, ctx.now);
 
     await ctx.emit({
       type: 'house.setup',
@@ -770,14 +665,15 @@ export const houseRoomsSet = defineCommand({
           );
         }
       }
-      for (const s of toRemove) detachedSources.push({ id: s.id, engine: s.engine });
-      if (toRemove.length > 0) {
-        await tx.delete(houseSources).where(
-          inArray(
-            houseSources.id,
-            toRemove.map((s) => s.id),
-          ),
-        );
+      // Home Assistant goes only once nothing needs it, keeping unmoved devices and their history.
+      const plain: string[] = [];
+      for (const s of toRemove) {
+        detachedSources.push({ id: s.id, engine: s.engine });
+        if (s.engine === 'homeassistant') await removeHaSourceChecked(ctx, s, { after: false });
+        else plain.push(s.id);
+      }
+      if (plain.length > 0) {
+        await tx.delete(houseSources).where(inArray(houseSources.id, plain));
       }
     }
 
@@ -838,6 +734,7 @@ export const houseRoomsSet = defineCommand({
         });
         await upsertDiscoveredPeople(tx, house.id, src.sourceId, src.discovery.people, ctx.now);
       }
+      await seedHouseEnergyPicksTx(tx, house.id, ctx.now);
     }
 
     await ctx.emit({
@@ -1208,6 +1105,11 @@ export const housePermissionsSet = defineCommand({
         },
       });
 
+    // Without House their phones can't report Home or Away here any more, locked or not.
+    if (seeChanged || !permissions.see) {
+      await syncMemberAutomationPresenceInTx(tx, ctx, house.id, target.id, permissions.see, ctx.now);
+    }
+
     await ctx.emit({
       type: 'house.permissions_set',
       kind: 'System',
@@ -1467,6 +1369,8 @@ export const HOUSE_COMMANDS = [
   housePeopleSet,
   housePermissionsSet,
   housePresenceSet,
+  housePresenceSyncAutomations,
+  ...HOUSE_PRESENCE_KEY_COMMANDS,
   houseSyncAlerts,
   houseSyncSource,
   houseSetExcludedEntities,

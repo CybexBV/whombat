@@ -98,8 +98,9 @@ describe('moving devices off Home Assistant in House settings', () => {
     await within(sheet).findByText('Moving now');
     expect(within(sheet).getByRole('button', { name: 'Open: Moving Leeslamp' })).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Move: Eettafel' })).toBeTruthy();
-    // A network that moves as a whole moves with one button.
-    expect(within(sheet).getByRole('button', { name: /^Move all: / })).toBeTruthy();
+    // A network that moves as a whole moves with one button; shared integrations with >=2 matches offer Move all matched.
+    expect(within(sheet).getByRole('button', { name: 'Move all: Z-Wave' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Move all matched: Philips Hue' })).toBeTruthy();
     // More than one match: Whombat doesn't guess.
     expect(within(sheet).getByText('Voordeurslot')).toBeTruthy();
     expect(within(sheet).getByText(/won’t guess/)).toBeTruthy();
@@ -207,7 +208,7 @@ describe('moving devices off Home Assistant in House settings', () => {
   it('warns that Home Assistant must answer again before a whole network moves back', async () => {
     const user = userEvent.setup();
     const sheet = await openMoving(user);
-    await user.click(await within(sheet).findByRole('button', { name: /^Move all: / }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Move all: Z-Wave' }));
     await within(sheet).findByText(/takes the whole Z-Wave network over/);
     await user.click(within(sheet).getByRole('button', { name: 'Get it ready' }));
     // Before the switch nothing changed in Home Assistant, so there's nothing to turn back on.
@@ -370,8 +371,129 @@ describe('moving devices off Home Assistant in House settings', () => {
       within(hue.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
     );
     await within(sheet).findByText('From Home Assistant');
+    expect(within(sheet).getByRole('button', { name: 'Move all matched: Philips Hue' })).toBeTruthy();
     await user.click(within(sheet).getByRole('button', { name: 'Move: Eettafel' }));
     await within(sheet).findByRole('heading', { name: 'Move Eettafel to Whombat' });
+  });
+
+  it('moves all matched devices for one shared integration and folds staying devices', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await user.click(await within(sheet).findByRole('button', { name: 'Move all matched: Philips Hue' }));
+    await within(sheet).findByRole('heading', { name: 'Move matched Philips Hue devices to Whombat' });
+    expect(within(sheet).getByText('Eettafel')).toBeTruthy();
+    expect(within(sheet).getByText('Keuken spots')).toBeTruthy();
+
+    const stayingSummary = within(sheet).getByText(/Philips Hue devices stay in Home Assistant/);
+    const fold = stayingSummary.closest('details') as HTMLDetailsElement;
+    expect(fold.open).toBe(false);
+    await user.click(stayingSummary);
+    expect(fold.open).toBe(true);
+    expect(within(fold).getByText('Zolder lamp')).toBeTruthy();
+    expect(within(fold).getByText('Leeslamp')).toBeTruthy();
+
+    await user.click(within(sheet).getByRole('button', { name: 'Get it ready' }));
+    await within(sheet).findByRole('heading', { name: 'Moving 2 devices' });
+    await user.click(within(sheet).getByRole('button', { name: 'Switch to Whombat' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Check it' }));
+    const works = await within(sheet).findByRole('button', { name: 'It works' });
+    await waitFor(() => expect((works as HTMLButtonElement).disabled).toBe(false));
+    await user.click(works);
+    await within(sheet).findByText('Moved. Whombat runs it now.');
+  });
+
+  it('guides NibeGW handover, requires owner confirmation, checks readings and settings, and names rollback target', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await user.click(await within(sheet).findByRole('button', { name: 'Move all: Nibe' }));
+    await within(sheet).findByRole('heading', { name: 'Move Nibe to Whombat' });
+    expect(within(sheet).getByText('NibeGW handover')).toBeTruthy();
+    expect(within(sheet).getAllByText(/192\.0\.2\.5/).length).toBeGreaterThanOrEqual(2);
+    expect(within(sheet).getByText(/allowed sources/i)).toBeTruthy();
+    expect(within(sheet).getByText(/40004/)).toBeTruthy();
+
+    // Blocked until owner confirms the heat pump match.
+    const getReadyBtn = within(sheet).getByRole('button', { name: 'Get it ready' }) as HTMLButtonElement;
+    expect(getReadyBtn.disabled).toBe(true);
+
+    await user.type(within(sheet).getByLabelText(/Home Assistant’s address/), '10.100.0.10');
+    await user.click(within(sheet).getByRole('checkbox', { name: /Warmtepomp and Nibe F1145/ }));
+    await waitFor(() => expect(getReadyBtn.disabled).toBe(false));
+
+    await user.click(getReadyBtn);
+    await within(sheet).findByRole('heading', { name: 'Moving Warmtepomp' });
+    await user.click(within(sheet).getByRole('button', { name: 'Switch to Whombat' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Check it' }));
+    await within(sheet).findByText(/3\/3 readings, 2\/2 settings/);
+
+    // Rollback dialog names the noted Home Assistant address to point NibeGW back to first.
+    await user.click(within(sheet).getByRole('button', { name: 'Move back' }));
+    const ask = await screen.findByRole('alertdialog');
+    expect(within(ask).getByText(/10\.100\.0\.10/)).toBeTruthy();
+  });
+
+  it('configures NibeGW read-only side-by-side relay on its integration page', async () => {
+    const user = userEvent.setup();
+    const sheet = await openSettings(user);
+    const nibe = await within(sheet).findByText('Nibe F1145');
+    await user.click(
+      within(nibe.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
+    );
+    await within(sheet).findByText('Run side by side with Home Assistant');
+    expect(within(sheet).getByText(/192\.0\.2\.5/)).toBeTruthy();
+    expect(within(sheet).getByText(/allowed sources/i)).toBeTruthy();
+
+    // Non-IPv4 hostnames are rejected with an IPv4 error before calling the server.
+    const hostInput = within(sheet).getByLabelText('Home Assistant address');
+    await user.type(hostInput, 'homeassistant.local');
+    await user.click(within(sheet).getByRole('button', { name: 'Save relay' }));
+    await within(sheet).findByText(/IPv4/);
+
+    await user.clear(hostInput);
+    await user.type(hostInput, '10.100.0.10');
+    await user.click(within(sheet).getByRole('button', { name: 'Save relay' }));
+    await within(sheet).findByText(/10\.100\.0\.10:9999/);
+
+    await user.click(within(sheet).getByRole('button', { name: 'Turn off relay' }));
+    await within(sheet).findByText(/NibeGW talks to Whombat alone/);
+  });
+
+  it('surfaces external controller and fault alerts on the NibeGW relay card', async () => {
+    const user = userEvent.setup();
+    let injectedStatus:
+      | { state: 'external_controller' }
+      | { state: 'fault'; faultCode: 'bind_failed'; detail: string } = { state: 'external_controller' };
+    const { services: s } = servicesAnswering({
+      'house.native.instances': async (pass) => {
+        const res = await pass();
+        if (res.status === 200 && res.body && typeof res.body === 'object') {
+          const data = structuredClone(res.body) as {
+            instances: { integration: string; relay?: unknown; relayStatus?: unknown }[];
+          };
+          for (const inst of data.instances) {
+            if (inst.integration === 'nibe') {
+              inst.relay = { targetHost: '10.100.0.10', targetPort: 9999, readOnly: true };
+              inst.relayStatus = injectedStatus;
+            }
+          }
+          return { ...res, body: data };
+        }
+        return res;
+      },
+    });
+
+    const sheet = await openSettings(user, 'seeded', s);
+    const nibe = await within(sheet).findByText('Nibe F1145');
+    await user.click(
+      within(nibe.parentElement?.parentElement as HTMLElement).getByRole('button', { name: /^Open\b/ }),
+    );
+    await within(sheet).findByText(/Another controller is talking to the gateway/);
+    expect(within(sheet).getByText('Answering')).toBeTruthy();
+
+    injectedStatus = { state: 'fault', faultCode: 'bind_failed', detail: 'EADDRINUSE' };
+    await s.queryClient.invalidateQueries();
+    await within(sheet).findByText(/UDP port 10000/);
+    expect(within(sheet).getByText('EADDRINUSE')).toBeTruthy();
   });
 });
 
@@ -399,6 +521,24 @@ describe('bringing Home Assistant’s automations over', () => {
     await user.click(within(sheet).getByRole('button', { name: 'Scripts' }));
     await within(sheet).findByText('Movie time');
     await waitFor(() => expect(within(sheet).queryByText('Open the gate when Sam arrives')).toBeNull());
+  });
+
+  it('lets the owner say Home Assistant’s alarm panel is Whombat’s alarm', async () => {
+    const user = userEvent.setup();
+    const { services: s, calls } = servicesAnswering({});
+    const sheet = await openSettings(user, 'seeded', s);
+    await user.click(await within(sheet).findByRole('button', { name: 'Open: Home Assistant automations' }));
+    const panel = await within(sheet).findByRole('switch', { name: 'Use Whombat’s alarm for Alarmo' });
+    expect(panel.getAttribute('aria-checked')).toBe('false');
+    await user.click(panel);
+    await waitFor(() =>
+      expect(
+        within(sheet)
+          .getByRole('switch', { name: 'Use Whombat’s alarm for Alarmo' })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+    expect(calls['house.haAutomations.alarmPanel']).toBe(1);
   });
 
   it('brings one over off, turns it on and switches Home Assistant’s off', async () => {
@@ -435,6 +575,24 @@ describe('bringing Home Assistant’s automations over', () => {
     await user.selectOptions(room, first.value);
     await within(sheet).findByText('It can come over now.');
   });
+
+  it('adds a brought-over scene to Whombat from the list and adopts a script on its page', async () => {
+    const user = userEvent.setup();
+    const sheet = await openAutomations(user);
+    await user.click(within(sheet).getByRole('button', { name: 'Scenes' }));
+    await within(sheet).findByText('Evening lights');
+    await user.click(within(sheet).getByRole('button', { name: 'Add to Whombat' }));
+    await within(sheet).findByText(/Scene · In Whombat/);
+
+    // Bring over a script and adopt it on its detail page (never shows an automation on/off switch).
+    await user.click(within(sheet).getByRole('button', { name: 'Scripts' }));
+    await user.click(await within(sheet).findByRole('button', { name: /Movie time/ }));
+    await user.click(within(sheet).getByRole('button', { name: 'Bring over' }));
+    expect(within(sheet).queryByRole('switch')).toBeNull();
+    await user.click(await within(sheet).findByRole('button', { name: 'Add to Whombat' }));
+    await within(sheet).findByText('Added to Whombat for your automations.');
+    expect(within(sheet).getByRole('button', { name: 'Remove' })).toBeTruthy();
+  });
 });
 
 describe('the House page asks about moves', () => {
@@ -458,5 +616,117 @@ describe('the House page asks about moves', () => {
     await openHouse('off');
     await screen.findByText('For you');
     expect(screen.queryByText('Needs a word from you')).toBeNull();
+  });
+
+  it('lists a UniFi Protect camera match with UniFi Protect label and opens its preview', async () => {
+    const user = userEvent.setup();
+    const { services: s } = servicesAnswering({
+      'house.move.matches': async (pass) => {
+        const res = await pass();
+        const body = res.body as { houseId: string; matches: Array<Record<string, unknown>> };
+        const first = body.matches[0] as Record<string, unknown>;
+        return {
+          ...res,
+          body: {
+            ...body,
+            matches: [
+              ...body.matches,
+              {
+                ...first,
+                deviceId: 'hdv_protect_cam',
+                deviceName: 'Front Doorbell',
+                haDeviceId: 'ha_dev_prot_cam',
+                haIntegrationDomain: 'unifiprotect',
+                nativeSourceId: 'hsr_protect_1',
+                nativeIntegration: 'unifi_protect',
+                sharing: 'shared',
+                scope: 'device',
+                status: 'matched',
+                nativeDeviceKey: 'protect:camera:cam_doorbell',
+                nativeDeviceName: 'G4 Doorbell Pro',
+                proofs: [{ kind: 'mac', value: '74acb9112233' }],
+                candidateKeys: ['protect:camera:cam_doorbell'],
+                activeMoveId: null,
+              },
+            ],
+          },
+        };
+      },
+      'house.move.preview': async () => ({
+        status: 200,
+        requestId: 'req_protect_preview',
+        body: {
+          houseId: 'hse_demo',
+          scope: 'device',
+          haSourceId: 'hsr_ha',
+          nativeSourceId: 'hsr_protect_1',
+          nativeIntegration: 'unifi_protect',
+          sharing: 'shared',
+          moveBack: 'until_confirmed',
+          canProceed: true,
+          blocks: [],
+          devices: [
+            {
+              deviceId: 'hdv_protect_cam',
+              deviceName: 'Front Doorbell',
+              haDeviceId: 'ha_dev_prot_cam',
+              haExternalId: 'dev:ha_dev_prot_cam',
+              haEntityIds: ['camera.front_door', 'binary_sensor.front_door_motion'],
+              nativeSourceId: 'hsr_protect_1',
+              nativeIntegration: 'unifi_protect',
+              nativeDeviceKey: 'protect:camera:cam_doorbell',
+              nativeDeviceName: 'G4 Doorbell Pro',
+              proofs: [{ kind: 'mac', value: '74acb9112233' }],
+              matchedCapabilities: [
+                {
+                  haCapabilityId: 'hcp_cam_1',
+                  haExternalId: 'reg_cam_1',
+                  haEntityId: 'camera.front_door',
+                  haName: 'Front Doorbell',
+                  nativeCapabilityKey: 'protect:camera:cam_doorbell',
+                  nativeExternalId: 'protect:camera:cam_doorbell',
+                  nativeName: 'G4 Doorbell Pro',
+                  kind: 'camera',
+                  deviceClass: 'doorbell',
+                  unit: null,
+                },
+              ],
+              unmatchedHaCapabilities: [],
+              unmatchedNativeCapabilities: [
+                {
+                  capabilityKey: 'protect:camera:cam_doorbell:ring',
+                  name: 'Doorbell',
+                  kind: 'button',
+                  deviceClass: 'doorbell',
+                  unit: null,
+                },
+              ],
+              exposedToAppleHome: false,
+            },
+          ],
+          dependants: {
+            haAccessDenied: false,
+            haAutomations: [],
+            haScripts: [],
+            haScenes: [],
+            haGroups: [],
+            haAreas: [],
+            appleHomeBridges: [],
+            whombatScenes: [],
+            whombatForYouCount: 0,
+            whombatScreens: [],
+            whombatAutomations: [],
+          },
+          existingMoveId: null,
+        } satisfies HouseMovePreview,
+      }),
+    });
+    const sheet = await openMoving(user, s);
+    await within(sheet).findByText('Front Doorbell');
+    expect(within(sheet).getByText('Through UniFi Protect')).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Move: Front Doorbell' }));
+    await within(sheet).findByRole('heading', { name: 'Move Front Doorbell to Whombat' });
+    expect(within(sheet).getByText('UniFi Protect')).toBeTruthy();
+    expect(sheet.querySelector('[data-mark="unifi_protect"]')).toBeTruthy();
   });
 });

@@ -51,12 +51,14 @@ import {
 } from '../../db/schema/index';
 import { houseViewerForPrincipal } from '../../house/access';
 import { houseAct, houseDoor } from '../../house/commands-actions';
+import { haConnectionPaused } from '../../house/ha-paused';
 import { loadHouseSnapshot } from '../../house/snapshot';
 import { badRequest, conflict } from '../../lib/errors';
 import type { Services } from '../../services';
 import { imageRef, thingImage } from '../../things/images';
 import { buttonRefusal } from '../../things/kinds/buttons';
 import { conditionWords, sinceWords } from '../../things/kinds/home/ha-house';
+import { HA_PAUSED_BADGE, HA_PAUSED_VERDICT } from '../../things/kinds/home/ha-paused';
 import type { KindActionResult } from '../../things/kinds/registry';
 import { clip, plural } from '../../things/words';
 import type { WidgetCtx } from './types';
@@ -751,10 +753,13 @@ export function buildHouseHaControlsPanel(
   };
 }
 
-/** Builds the Home Assistant `home-now` panel from House's live lights, doors, locks and alarms visible to `viewer`. */
+/**
+ * Builds the `home-now` panel from House's live lights, doors, locks and alarms visible to `viewer`: of one source (a
+ * Home Assistant connection's page), or of every source when `sourceId` is null (House's own widgets).
+ */
 export function buildHouseHaHomeNowPanel(
   snapshot: HouseSnapshot,
-  sourceId: string,
+  sourceId: string | null,
   now: Date,
   timeZone: string,
   viewer: HouseViewer,
@@ -769,7 +774,8 @@ export function buildHouseHaHomeNowPanel(
   const alarms: Array<{ id: string; name: string; state: string }> = [];
 
   for (const dev of snapshot.devices) {
-    if (dev.source.sourceId !== sourceId || !canSeeDeviceOnHaDesk(viewer, dev)) continue;
+    if ((sourceId !== null && dev.source.sourceId !== sourceId) || !canSeeDeviceOnHaDesk(viewer, dev))
+      continue;
     for (const cap of dev.capabilities) {
       if (!cap.available || !viewerCanSeeCapability(viewer, cap)) continue;
       const since = cap.state.lastChanged ? new Date(cap.state.lastChanged) : null;
@@ -883,10 +889,10 @@ export function buildHouseHaHomeNowPanel(
   };
 }
 
-/** Builds the Home Assistant `rooms` panel from House's rooms, names, temperature unit and sensors visible to `viewer`. */
+/** Builds the `rooms` panel from House's rooms, names, temperature unit and sensors visible to `viewer` (null: every source). */
 export function buildHouseHaRoomsPanel(
   snapshot: HouseSnapshot,
-  sourceId: string,
+  sourceId: string | null,
   viewer: HouseViewer,
 ): ThingPagePanel | null {
   if (!viewerHasHouse(viewer)) return null;
@@ -896,7 +902,7 @@ export function buildHouseHaRoomsPanel(
 
   for (const dev of snapshot.devices) {
     if (
-      dev.source.sourceId !== sourceId ||
+      (sourceId !== null && dev.source.sourceId !== sourceId) ||
       dev.placement !== 'room' ||
       !dev.roomId ||
       !canSeeDeviceOnHaDesk(viewer, dev)
@@ -973,26 +979,28 @@ export function buildHouseHaRoomsPanel(
   };
 }
 
-/** Builds the Home Assistant `cameras` gallery panel from House's visible non-Technical camera devices on `sourceId`. */
+/**
+ * Builds the `cameras` gallery panel from House's visible non-Technical camera devices on `sourceId` (null: every
+ * source); `cameraImage` signs each camera's picture the way its page serves it.
+ */
 export function buildHouseHaCamerasPanel(
   snapshot: HouseSnapshot,
-  sourceId: string,
+  sourceId: string | null,
   viewer: HouseViewer,
-  cameraImage?: (entityId: string, alt: string) => ThingImage | undefined,
+  cameraImage?: (cap: HouseCapability, alt: string) => ThingImage | undefined,
 ): ThingPagePanel | null {
   if (!cameraImage) return null;
   if (viewer.role !== 'owner' && !viewer.permissions.cameras) return null;
   const items: ThingGalleryItem[] = [];
   for (const dev of snapshot.devices) {
-    if (dev.source.sourceId !== sourceId || !canSeeDeviceOnHaDesk(viewer, dev)) continue;
-    const cap = dev.capabilities.find(
-      (c) => c.kind === 'camera' && Boolean(c.source.entityId) && viewerCanSeeCapability(viewer, c),
-    );
-    if (!cap?.source.entityId) continue;
-    const image = cameraImage(cap.source.entityId, dev.name);
+    if ((sourceId !== null && dev.source.sourceId !== sourceId) || !canSeeDeviceOnHaDesk(viewer, dev))
+      continue;
+    const cap = dev.capabilities.find((c) => c.kind === 'camera' && viewerCanSeeCapability(viewer, c));
+    if (!cap) continue;
+    const image = cameraImage(cap, dev.name);
     if (!image) continue;
     items.push({
-      id: clip(cap.source.entityId, 200),
+      id: clip(cap.source.entityId ?? cap.id, 200),
       title: clip(dev.name, 160),
       image,
       ...(!dev.available || !cap.available ? { muted: true, note: 'Not answering' } : {}),
@@ -1037,7 +1045,15 @@ export function applyHouseToHaPage(
     existingPeopleItems,
   );
   const rooms = buildHouseHaRoomsPanel(snapshot, sourceId, ctx.viewer);
-  const cameras = buildHouseHaCamerasPanel(snapshot, sourceId, ctx.viewer, ctx.cameraImage);
+  const haCameraImage = ctx.cameraImage;
+  const cameras = buildHouseHaCamerasPanel(
+    snapshot,
+    sourceId,
+    ctx.viewer,
+    haCameraImage
+      ? (cap, alt) => (cap.source.entityId ? haCameraImage(cap.source.entityId, alt) : undefined)
+      : undefined,
+  );
 
   const replacements = new Map<string, ThingPagePanel | null>([
     ['controls', controls],
@@ -1119,7 +1135,21 @@ export async function decorateHaThingPageFromHouse(
   if (!thing.startsWith('connection:') || page.catalogId !== 'homeassistant') return page;
   const connectionId = thing.slice('connection:'.length);
   const source = await findEnabledHouseHaSource(services.db, ctx.viewer.burrowId, connectionId);
-  if (!source) return page;
+  if (!source) {
+    // Paused in House: the widget says so and shows nothing of Home Assistant, rather than reading it directly.
+    if (await haConnectionPaused(services.db, connectionId)) {
+      const summary = page.tabs.find((t) => t.key === 'overview') ?? page.tabs[0];
+      return {
+        ...page,
+        status: 'unknown',
+        badge: HA_PAUSED_BADGE,
+        verdict: HA_PAUSED_VERDICT,
+        buttons: [],
+        tabs: summary ? [summary] : page.tabs,
+      };
+    }
+    return page;
+  }
 
   const viewer: HouseViewer = (await houseViewerForPrincipal(
     services.db,
@@ -1292,6 +1322,10 @@ export async function tryHaControlViaHouse(
 ): Promise<KindActionResult | null> {
   if (!viewer || row.catalogId !== 'homeassistant' || typeof target !== 'string' || !target) return null;
   const source = await findEnabledHouseHaSource(services.db, viewer.burrowId, row.id);
+  // Paused in House: refused here too, never sent to Home Assistant directly instead.
+  if (!source && (await haConnectionPaused(services.db, row.id))) {
+    throw conflict('Home Assistant is paused in House. Resume it there to use it again.');
+  }
   if (!source || source.readOnly) return null;
 
   const [cap] = await services.db

@@ -103,14 +103,16 @@ export const DeskWidgetType = z.enum(DESK_WIDGET_TYPES);
 export type DeskWidgetType = z.infer<typeof DeskWidgetType>;
 
 /**
- * What a widget shows: a server, a connection, a device (Home's thing ids), a Home widget, or one of the person's own
+ * What a widget shows: a server, a connection, a device (Home's thing ids), a Home widget, one of the person's own
  * accounts (3.7, DK-159): `account:<id>` a Google, Microsoft 365 or Email (IMAP) account the person connected,
- * `account:github` the Whombat's GitHub.
+ * `account:github` the Whombat's GitHub, or the house (`house:home`), read from House whatever its devices speak.
  */
 export const DESK_WIDGET_REF_RE =
-  /^(server|connection|device|widget|account):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
+  /^(server|connection|device|widget|account|house):[A-Za-z0-9][A-Za-z0-9._:-]{0,199}$/;
 /** The ref of the Whombat's GitHub (its repositories and pull requests). */
 export const DESK_ACCOUNT_GITHUB = 'account:github';
+/** The ref of the house: House's own widgets (Home now, Favourites, Rooms, Cameras). */
+export const DESK_HOUSE_REF = 'house:home';
 export const DeskWidgetRef = z.string().regex(DESK_WIDGET_REF_RE);
 export type DeskWidgetRef = z.infer<typeof DeskWidgetRef>;
 
@@ -168,12 +170,12 @@ export function deskWidgetSpecProblem(w: Pick<DeskWidgetSpec, 'type' | 'ref' | '
     case 'server':
       return kind === 'server' ? null : 'a server widget names a server';
     case 'figures':
-      return kind === 'connection' || kind === 'device' || kind === 'account'
+      return kind === 'connection' || kind === 'device' || kind === 'account' || kind === 'house'
         ? null
-        : 'figures name a connection, device or account';
+        : 'figures name a connection, device, account or the house';
     case 'panel':
-      if (kind !== 'connection' && kind !== 'device' && kind !== 'account')
-        return 'a panel names a connection, device or account';
+      if (kind !== 'connection' && kind !== 'device' && kind !== 'account' && kind !== 'house')
+        return 'a panel names a connection, device, account or the house';
       return w.opts?.panel && /^[a-z][a-z0-9_-]{0,39}$/.test(w.opts.panel) ? null : 'a panel names its panel';
     case 'widget':
       return kind === 'widget' ? null : 'names a Home widget';

@@ -24,6 +24,8 @@ import { BackupCategoryId } from './categories.js';
  * - `sign_in_left_out`: sign-ins that couldn't be read when the file was made (connector accounts and apps, feedback
  *   sources, connections): they come back needing a sign-in (a note in the manifest, `BackupFileManifest.notes`);
  * - `files_left_out`: messages whose files aren't in the file because Files wasn't in it (a manifest note too).
+ *
+ * A note may name what it is about (`names`, House's sources that need setting up again); older apps ignore them.
  */
 export const BACKUP_NOTE_CODES = [
   'unreadable',
@@ -45,8 +47,22 @@ export const BackupNote = z.object({
   /** The category it is about (null: the whole restore). */
   category: BackupCategoryId.nullable().default(null),
   count: Count.default(1),
+  /** What it is about, by the names people know (at most `BACKUP_NOTE_NAMES_MAX`); absent: only the count. */
+  names: z.array(z.string().min(1).max(120)).max(20).optional(),
 });
 export type BackupNote = z.infer<typeof BackupNote>;
+
+/** How many names a note keeps; the count goes on past them. */
+export const BACKUP_NOTE_NAMES_MAX = 20;
+
+/** The names of two notes together, each once, at most `BACKUP_NOTE_NAMES_MAX`. */
+export function mergeBackupNoteNames(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined,
+): string[] | undefined {
+  if (!a?.length && !b?.length) return undefined;
+  return [...new Set([...(a ?? []), ...(b ?? [])])].slice(0, BACKUP_NOTE_NAMES_MAX);
+}
 export type BackupNoteInput = z.input<typeof BackupNote>;
 
 /** A count as the note says it: English keeps its thousands commas, other languages their own separators. */
@@ -60,6 +76,12 @@ export function backupNoteText(note: BackupNoteInput, locale?: string | null): s
   const tag = typeof locale === 'string' ? locale : null;
   const n = note.count ?? 1;
   if (note.code === 'model_unavailable') return tCore(tag, 'backupNote.model_unavailable');
+  // Named sign-ins (House's sources) say which: “Hue Bridge and Apple Home need setting up again after the restore.”
+  if (note.code === 'sign_in_left_out' && note.names?.length) {
+    return tpCore(tag, 'backupNote.sign_in_left_out_named', note.names.length, {
+      names: joinAnd(note.names, tag),
+    });
+  }
   return tpCore(tag, `backupNote.${note.code}`, n, { count: num(n, tag) });
 }
 

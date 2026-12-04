@@ -109,8 +109,11 @@ export interface SessionInfo {
   authzGeneration: number;
   /** The appliance asks compliant clients to drop cached content (e.g. after a revocation). */
   clearCache: boolean;
-  /** `app`: normal session; `enroll`: only claim, pairing and recovery operations are allowed. */
-  channel: 'app' | 'enroll';
+  /**
+   * `app`: normal session; `enroll`: only claim, pairing and recovery operations are allowed; `presence`: a phone's
+   * presence-only key, which may only report Home or Away.
+   */
+  channel: 'app' | 'enroll' | 'presence';
   /**
    * The box's direct ways in (`welcome.direct`, CT-1252; HE-50): its local-network addresses and Tailscale name, which
    * the next connection tries before the relay (`directRoutesFor`). Null on the enrollment channel.

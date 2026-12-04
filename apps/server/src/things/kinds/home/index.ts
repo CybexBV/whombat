@@ -10,17 +10,19 @@ import { ADGUARD_KIND, PIHOLE_KIND } from './dns';
 import { ESPHOME_KIND } from './esphome';
 import { FRIGATE_KIND } from './frigate';
 import { CONTROLS_LIVE_S, HA_CONTROL_ACTIONS } from './ha-controls';
+import { pausedInHouseAware } from './ha-paused';
 import { PROTECT_KIND } from './protect';
 import { VICTRON_KIND } from './victron';
 import { EVCS_KIND } from './victron-evcs';
 
 export const HOME_KINDS: Record<string, KindModule> = {
   // Its first kind (CP-07) with the Controls' buttons beside Restart (SD-30, SD-S04); the page part inserts the panel.
-  homeassistant: {
+  // Paused in House, it asks Home Assistant nothing and refuses its buttons.
+  homeassistant: pausedInHouseAware({
     ...HOME_ASSISTANT_KIND,
     actions: { ...HOME_ASSISTANT_KIND.actions, ...HA_CONTROL_ACTIONS },
     liveS: CONTROLS_LIVE_S,
-  },
+  }),
   esphome: ESPHOME_KIND,
   frigate: FRIGATE_KIND,
   unifi_protect: PROTECT_KIND,

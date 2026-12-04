@@ -538,5 +538,8 @@ export function formatHouseError(
       ? interpolate(w.error.automation_acts_on_source, { automation: opts.automationName })
       : w.error.automation_acts_on_source_unnamed;
   }
+  if (code === 'in_use' && opts?.automationName) {
+    return interpolate(w.error.in_use_named, { name: opts.automationName });
+  }
   return houseErrorWords(code, locale) ?? w.error.failed;
 }

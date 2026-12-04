@@ -18,6 +18,7 @@ import {
   type BackupServersChoice,
   type BackupServersPreview,
   type BackupServersSummary,
+  mergeBackupNoteNames,
   normalizeHousePermissions,
   sortBackupCategories,
   topics,
@@ -38,7 +39,9 @@ import {
   readStates,
 } from '../../db/schema/index';
 import { thePerson } from '../../domain/the-person';
+import { isHaPausedError } from '../../house/ha-paused';
 import { houseServiceFor } from '../../house/index';
+import { syncHouseNativeMarker } from '../../house/native-marker';
 import { iso } from '../../lib/time';
 import type { PrincipalRow } from '../../read/principals';
 import type { Services } from '../../services';
@@ -51,6 +54,7 @@ import {
   restoreBatch,
   restoredNeedsSignIn,
 } from '../commands';
+import { houseServiceLeftOut, takeBackHouseService } from '../house-service';
 import { spooledLines } from '../spool';
 import { applyRecords, RESTORE_ORDER, type RestorePhase } from './batch';
 import type { ReadUpload } from './read';
@@ -68,6 +72,8 @@ import { previewServersTally, readFileServers, restoreServersStep, serversFit } 
 /** Records per restore batch (messages and files go in bigger ones: they are many and small). */
 const BATCH = 100;
 const BIG_BATCH = 250;
+/** How long a restore waits for the house service to start (on a fresh box it starts for the restore). */
+const HOUSE_SERVICE_RESTORE_WAIT_MS = 60_000;
 
 export interface PreviewInput {
   services: Services;
@@ -176,18 +182,24 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
   const followUps = emptyFollowUps();
   const touched = new Set<string>();
   let serversSummary: BackupServersSummary | null = null;
+  const addNote = (n: BackupNote) => {
+    const key = `${n.code}:${n.category ?? ''}`;
+    const have = notes.get(key);
+    if (!have) {
+      notes.set(key, { ...n });
+      return;
+    }
+    have.count += n.count;
+    const names = mergeBackupNoteNames(have.names, n.names);
+    if (names) have.names = names;
+  };
   const merge = (r: BatchResult) => {
     for (const [id, t] of r.tallies) {
       const have = tallies.get(id) ?? emptyTally();
       for (const k of Object.keys(t) as (keyof CategoryTally)[]) have[k] += t[k];
       tallies.set(id, have);
     }
-    for (const n of r.notes) {
-      const key = `${n.code}:${n.category ?? ''}`;
-      const have = notes.get(key);
-      if (have) have.count += n.count;
-      else notes.set(key, { ...n });
-    }
+    for (const n of r.notes) addNote(n);
     followUps.checkConnections.push(...r.followUps.checkConnections);
     followUps.automationsOff += r.followUps.automationsOff;
     followUps.schedulesPaused += r.followUps.schedulesPaused;
@@ -305,7 +317,12 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
       // Cross-capability links (inside sensors, paired contacts) once all house capabilities are back,
       // then refresh engines and send `house.reset` + `house.changed` right away (not after later categories).
       if (category === 'house') {
+        // The house service takes back its instances and Apple Home's pairing, held, before the later pass turns
+        // Apple Home on and before the house looks for their devices: a bridge set up first would start live with a
+        // new identity, and the file's pairing would be left out.
+        const back = await takeBackHouseService(services, read.houseService, HOUSE_SERVICE_RESTORE_WAIT_MS);
         await recordsAgain('house', 'later', (t) => t === 'house' || t === 'house_capability');
+        for (const n of await houseServiceLeftOut(services, job.burrow.id, back)) addNote(n);
         await refreshRestoredHouse(services, job.burrow.id);
       }
       // Schedules' threads, once their messages are back (BF-S09): also for schedules an earlier restore brought back.
@@ -424,6 +441,8 @@ async function checkRestoredConnections(
         if (row) ok = (await checkConnection(services, row)).status === 'active';
       }
     } catch (err) {
+      // A Home Assistant paused in House isn't checked; it has nothing to tell the owner until it is resumed.
+      if (isHaPausedError(err)) continue;
       services.log.info(
         { err: String(err), connectionId: c.id },
         'backup restore: a connection check failed',
@@ -507,7 +526,11 @@ async function markRead(services: Services, burrowId: string, conversationIds: s
   }
 }
 
-/** Attaches matched engines, emits `house.reset`, and notifies restored members via `house.changed`. */
+/**
+ * Asks for the house service when the restored house needs it, attaches matched engines, sets Apple Home up as the
+ * restored settings say (held with the house service until its owner starts it), emits `house.reset`, and notifies
+ * restored members via `house.changed`.
+ */
 async function refreshRestoredHouse(services: Services, burrowId: string): Promise<void> {
   const [house] = await services.db
     .select({ id: houses.id, revision: houses.revision })
@@ -515,12 +538,12 @@ async function refreshRestoredHouse(services: Services, burrowId: string): Promi
     .where(eq(houses.burrowId, burrowId));
   if (!house) return;
   const svc = houseServiceFor(services);
-  await svc.refreshBurrow(burrowId).catch((err) => {
-    services.log.warn(
-      { burrowId, err: err instanceof Error ? err.message : String(err) },
-      'house refresh after backup restore failed',
-    );
-  });
+  const warn = (what: string) => (err: unknown) => {
+    services.log.warn({ burrowId, err: err instanceof Error ? err.message : String(err) }, what);
+  };
+  await syncHouseNativeMarker(services).catch(warn('house service marker after backup restore failed'));
+  await svc.refreshBurrow(burrowId).catch(warn('house refresh after backup restore failed'));
+  await svc.appleHome.resync().catch(warn('apple home after backup restore failed'));
   svc.emitReset(burrowId, house.revision, house.id);
 
   const memberRows = await services.db

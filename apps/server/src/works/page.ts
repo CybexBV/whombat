@@ -16,6 +16,7 @@ import {
 } from '@whombat/core';
 import type { CatalogConnectionRow } from '../connections/types';
 import type { ServiceTestRunRow } from '../db/schema/index';
+import { isPausedHa } from '../house/ha-paused';
 import type { Services } from '../services';
 import { displayName } from '../things/part-of';
 import { checkWatched } from '../things/quiet/defaults';
@@ -102,6 +103,8 @@ export async function worksOnPage(
   timeZone: string,
 ): Promise<{ panel: ThingPagePanel | null; line: KindNotice | null }> {
   if (!hasServiceTest(row.catalogId)) return { panel: null, line: null };
+  // Paused in House: the page says Paused, and no test card or line speaks over it.
+  if (await isPausedHa(services.db, row)) return { panel: null, line: null };
   const runs = await recentRuns(services.db, row.id);
   const watched = checkWatched(quiet, SERVICE_TEST_CHECK);
   const line =

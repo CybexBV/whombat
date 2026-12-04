@@ -56,6 +56,7 @@ import {
   protocolKnowsHouseMembers,
   protocolKnowsHousePresenceAlerts,
 } from '../house/access';
+import { HOUSE_PRESENCE_KEY_SESSION_HANDLERS, reportPresenceWithKey } from '../house/presence-keys';
 import { HOUSE_ROOM_SCREEN_SESSION_HANDLERS } from '../house/room-screens';
 import { HOUSE_SESSION_HANDLERS } from '../house/watch';
 import { errorForLog, sqlState } from '../lib/db-errors';
@@ -133,6 +134,7 @@ import {
   assistantPrincipal,
   isDeskScreenSession,
   isMemberSession,
+  isPresenceSession,
   isRoomScreenSession,
   isScreenSession,
   type SessionPrincipal,
@@ -448,11 +450,18 @@ export const SCREEN_READS_PER_MINUTE: Readonly<Record<string, number>> = {
   'screen.house.image': 300,
 };
 
+/** The one op a phone's presence-only key may send. */
+export const PRESENCE_KEY_OP = 'house.presence.set';
+/** Reports one presence-only key may send per minute: a phone reports once per change, now and then a renewal. */
+export const PRESENCE_KEY_REPORTS_PER_MINUTE = 6;
+
 /**
  * The channel a session's principal may use: a room screen only `screen.house.*`, a desk screen only desk
- * `screen` ops, and everyone else anything outside the `screen` channel.
+ * `screen` ops, and everyone else anything outside the `screen` channel. A presence-only key's one report never comes
+ * this way (`run` takes it first), so it is refused here like anything else it could ask.
  */
 function checkChannel(spec: OperationSpec, principal: SessionPrincipal): void {
+  if (isPresenceSession(principal)) throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
   if (isRoomScreenSession(principal)) {
     if (spec.channel !== 'screen' || !isRoomScreenOp(spec.op))
       throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
@@ -756,6 +765,8 @@ export class SessionDispatcher {
   pushTokens: PushTokens | undefined;
   linkEmail: LinkEmail | undefined;
   private readonly ephemeralLimiter: RateLimiter;
+  /** A presence-only key's reports, per key. */
+  private readonly presenceLimiter: RateLimiter;
   /** Per screen op of `SCREEN_READS_PER_MINUTE`, per key. */
   private readonly screenLimiters: ReadonlyMap<string, RateLimiter>;
 
@@ -780,6 +791,7 @@ export class SessionDispatcher {
     this.routes = new Map(routes.filter((r) => r.stub === undefined).map((r) => [r.endpoint.id, r]));
     this.limiter = new RateLimiter(20, () => services.clock().getTime());
     this.ephemeralLimiter = new RateLimiter(EPHEMERAL_MAX_PER_MINUTE, () => services.clock().getTime());
+    this.presenceLimiter = new RateLimiter(PRESENCE_KEY_REPORTS_PER_MINUTE, () => services.clock().getTime());
     this.screenLimiters = new Map(
       Object.entries(SCREEN_READS_PER_MINUTE).map(([op, n]) => [
         op,
@@ -790,6 +802,7 @@ export class SessionDispatcher {
 
   /** The op names this principal may call. */
   allowedOps(principal: SessionPrincipal): string[] {
+    if (isPresenceSession(principal)) return [PRESENCE_KEY_OP];
     return this.allowlist.ops.filter((op) => this.allowlist.resolve(op, sessionOf(principal)).ok);
   }
 
@@ -798,6 +811,11 @@ export class SessionDispatcher {
     principal: SessionPrincipal,
     op: string,
   ): { ok: true; spec: OperationSpec } | { ok: false; answer: RequestAnswer } {
+    if (isPresenceSession(principal)) {
+      // A presence-only key reports its person's Home or Away and asks nothing else.
+      const own = op === PRESENCE_KEY_OP ? this.allowlist.resolve(op, { enrolled: true }) : null;
+      return own?.ok ? own : { ok: false, answer: errorOf('unknown_op', `No operation ${op}.`) };
+    }
     const resolved = this.allowlist.resolve(op, sessionOf(principal));
     if (resolved.ok) return resolved;
     const denied = SESSION_DENIED[op];
@@ -851,6 +869,8 @@ export class SessionDispatcher {
     const resolved = this.resolve(principal, request.op);
     if (!resolved.ok) return resolved.answer;
     const spec = resolved.spec;
+    if (isPresenceSession(principal) && !this.presenceLimiter.take(principal.peerId))
+      return errorOf('rate_limited', 'Too many requests. Wait a minute.');
     if (ENROLL_EPHEMERAL.has(spec.op)) {
       // Ephemeral (no receipt, never resent), but an enrollment request: the enrollment budget applies, enrolled or
       // not, and it records an attempt (MR-26) or shows a code on the screen, so not while the runtime drains.
@@ -1042,6 +1062,17 @@ export class SessionDispatcher {
     session: SessionScope | null = null,
   ): Promise<RequestAnswer> {
     try {
+      if (isPresenceSession(principal)) {
+        if (spec.op !== PRESENCE_KEY_OP) throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
+        const parsed = spec.input.safeParse(rawInput ?? {});
+        if (!parsed.success) throw validationError(parsed.error, 'The request input is not valid.');
+        const output = await reportPresenceWithKey(
+          this.services,
+          { peerId: principal.peerId, reporter: principal.presenceReporter },
+          parsed.data as { params: { burrow: string }; body: unknown },
+        );
+        return { type: 'result', kind: 'ok', output, replayed: false };
+      }
       // Nothing of the input is read for a session on the wrong channel.
       checkChannel(spec, principal);
       const parsed = spec.input.safeParse(rawInput ?? {});
@@ -1110,6 +1141,7 @@ export class SessionDispatcher {
       (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (HOUSE_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      (HOUSE_PRESENCE_KEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       HOUSE_ROOM_SCREEN_SESSION_HANDLERS[spec.op];
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.

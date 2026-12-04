@@ -2,7 +2,11 @@ import { HOUSE_ROOM_SCREENS_MINOR } from '@whombat/protocol/session';
 import { FIXTURE_ROOM_SCREEN_STATE } from '@whombat/screen';
 import { describe, expect, it, vi } from 'vitest';
 import { sessionOps } from './managed-ops';
-import { ROOM_SCREEN_CAMERA_LINK_RENEW_MS, RoomScreenController } from './room-screen';
+import {
+  ROOM_SCREEN_CALENDAR_REFRESH_MS,
+  ROOM_SCREEN_CAMERA_LINK_RENEW_MS,
+  RoomScreenController,
+} from './room-screen';
 import type {
   ApplianceSession,
   ConnectionState,
@@ -348,6 +352,56 @@ describe('RoomScreenController & room-screen sessionOps', () => {
     now += ROOM_SCREEN_CAMERA_LINK_RENEW_MS;
     await controller.loadCameraImage();
     expect(states).toBe(2);
+    controller.close();
+  });
+
+  it('reads the room again every few minutes while it shows a calendar, and stops once closed', async () => {
+    vi.useFakeTimers();
+    try {
+      let states = 0;
+      const h = createHarness((op) => {
+        if (op !== 'screen.house.state') throw new Error(`unexpected ${op}`);
+        states += 1;
+        return { status: 200, body: FIXTURE_ROOM_SCREEN_STATE, requestId: `req_state_${states}` };
+      });
+      const controller = new RoomScreenController(h.session);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(states).toBe(1);
+      await vi.advanceTimersByTimeAsync(ROOM_SCREEN_CALENDAR_REFRESH_MS);
+      expect(states).toBe(2);
+      controller.close();
+      await vi.advanceTimersByTimeAsync(ROOM_SCREEN_CALENDAR_REFRESH_MS * 2);
+      expect(states).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('sends a door command with the screen’s own confirmation', async () => {
+    const h = createHarness((op) => {
+      if (op === 'screen.house.state') {
+        return { status: 200, body: FIXTURE_ROOM_SCREEN_STATE, requestId: 'req_state' };
+      }
+      if (op === 'screen.house.door') {
+        return { status: 200, body: { outcome: 'done', actionIds: ['hac_1'] }, requestId: 'req_door' };
+      }
+      throw new Error(`unexpected ${op}`);
+    });
+    const controller = new RoomScreenController(h.session);
+    await flushMicrotasks();
+    await expect(
+      controller.door({
+        deviceId: 'hdv_gate01',
+        capabilityId: 'hcp_gate01',
+        command: 'open',
+        confirmed: true,
+      }),
+    ).resolves.toMatchObject({ outcome: 'done' });
+    expect(h.invocations.find((i) => i.op === 'screen.house.door')?.input).toMatchObject({
+      deviceId: 'hdv_gate01',
+      command: 'open',
+      confirmed: true,
+    });
     controller.close();
   });
 

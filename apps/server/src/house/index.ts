@@ -7,6 +7,7 @@ import { and, eq, lt } from 'drizzle-orm';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { catalogConnections, houseActions, houseSources, houses } from '../db/schema/index';
 import type { Services } from '../services';
+import { alarmStillFollowUp } from './alarm-stills';
 import { syncHouseAlertsPass } from './alerts';
 import { registerHouseAppleHomeHaReader } from './apple-home';
 import { houseAutomationsFor } from './automations-service';
@@ -251,6 +252,18 @@ export async function syncAllNativeSources(services: Services): Promise<void> {
   }
 }
 
+/** Syncs every enabled UniFi Protect source across all houses. */
+export async function syncAllProtectSources(services: Services): Promise<void> {
+  if (services.schemaAccess === 'read-only') return;
+  const protectSources = await services.db
+    .select({ id: houseSources.id })
+    .from(houseSources)
+    .where(and(eq(houseSources.engine, 'protect'), eq(houseSources.enabled, true)));
+  for (const s of protectSources) {
+    await syncHouseSource(services, s.id);
+  }
+}
+
 /** Start-up sweep: turns open `pending` actions created before `before` into `not_confirmed` without resending. */
 export async function recoverPendingHouseActions(
   services: Services,
@@ -368,6 +381,8 @@ export function startHouseService(services: Services): void {
   const startedAt = services.clock();
   bindHouseService(services);
   const svc = houseServiceFor(services);
+  // A fired alarm's alert is followed by its room's camera, for the people who may see it.
+  svc.alarm.setStillFollowUp(alarmStillFollowUp(services));
   // House automations listen before the house service connects: its first `hello` asks to be brought in step.
   houseAutomationsFor(services).start();
   svc.native.start();
@@ -405,6 +420,7 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
+    await syncAllProtectSources(services);
     await houseHistoryRecorderFor(services).recoverUnwrittenHours();
     await resumePendingHistoryImports(services);
   })().catch((err) => {
@@ -419,6 +435,7 @@ export function startHouseService(services: Services): void {
     svc.ha.retryDueExclusions();
     await syncAllHaSources(services);
     await syncAllNativeSources(services);
+    await syncAllProtectSources(services);
   });
 
   // Native setups the person left (15 minutes without a turn, 2 minutes after their session ended): cancelled in the
@@ -461,8 +478,6 @@ export function startHouseService(services: Services): void {
         svc.scheduleUpdate(s.burrowId);
       } else if (s.engine === 'protect') {
         await svc.protect.refresh(s.id, s.connectionId);
-        svc.appleHome.sourceChanged(s.id);
-        svc.scheduleUpdate(s.burrowId);
       }
     }
   });

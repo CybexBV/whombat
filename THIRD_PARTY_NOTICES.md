@@ -453,7 +453,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 892 | permissive |
+| MIT | 896 | permissive |
 | ISC | 66 | permissive |
 | Apache-2.0 | 47 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 27 | permissive |
@@ -591,7 +591,7 @@ Corrected from the package's own files:
 | @expo/env | 2.4.3 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/env#readme> |
 | @expo/expo-modules-macros-plugin | 0.6.1 | MIT | <https://github.com/expo/expo-modules-macros-plugin> |
 | @expo/fingerprint | 0.20.13 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/fingerprint#readme> |
-| @expo/image-utils | 0.11.5 | MIT | <https://github.com/expo/expo/tree/main/packages/%40expo/image-utils#readme> |
+| @expo/image-utils | 0.11.5, 0.11.7 | MIT | <https://github.com/expo/expo/tree/main/packages/%40expo/image-utils#readme> |
 | @expo/inline-modules | 0.1.7 | MIT | <https://github.com/expo/expo#readme> |
 | @expo/json-file | 11.0.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/json-file#readme> |
 | @expo/local-build-cache-provider | 57.0.8 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/local-build-cache-provider#readme> |
@@ -603,7 +603,7 @@ Corrected from the package's own files:
 | @expo/package-manager | 1.13.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/package-manager#readme> |
 | @expo/plist | 0.8.1 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/plist#readme> |
 | @expo/prebuild-config | 57.0.16 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/prebuild-config#readme> |
-| @expo/require-utils | 57.0.5 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/require-utils#readme> |
+| @expo/require-utils | 57.0.5, 57.0.7 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/require-utils#readme> |
 | @expo/router-server | 57.0.10 | MIT | <https://docs.expo.dev/routing/introduction/> |
 | @expo/schema-utils | 57.0.2 | MIT | <https://github.com/expo/expo/tree/main/packages/@expo/schema-utils#readme> |
 | @expo/sdk-runtime-versions | 1.0.0 | MIT |  |
@@ -1023,6 +1023,7 @@ Corrected from the package's own files:
 | expo | 57.0.24 | MIT | <https://github.com/expo/expo/tree/main/packages/expo> |
 | expo-application | 57.0.3 | MIT | <https://docs.expo.dev/versions/latest/sdk/application/> |
 | expo-asset | 57.0.18 | MIT | <https://docs.expo.dev/versions/latest/sdk/asset/> |
+| expo-background-task | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/background-task/> |
 | expo-build-properties | 57.0.21 | MIT | <https://docs.expo.dev/versions/latest/sdk/build-properties> |
 | expo-camera | 57.0.5 | MIT | <https://docs.expo.dev/versions/latest/sdk/camera/> |
 | expo-clipboard | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/clipboard> |
@@ -1039,6 +1040,7 @@ Corrected from the package's own files:
 | expo-image-picker | 57.0.19 | MIT | <https://docs.expo.dev/versions/latest/sdk/imagepicker/> |
 | expo-keep-awake | 57.0.2 | MIT | <https://docs.expo.dev/versions/latest/sdk/keep-awake/> |
 | expo-linking | 57.0.10 | MIT | <https://docs.expo.dev/versions/latest/sdk/linking> |
+| expo-location | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/location/> |
 | expo-modules-autolinking | 57.0.13 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-autolinking#readme> |
 | expo-modules-core | 57.0.18 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-core> |
 | expo-modules-jsi | 57.1.0 | MIT | <https://github.com/expo/expo/tree/main/packages/expo-modules-jsi> |
@@ -1050,6 +1052,7 @@ Corrected from the package's own files:
 | expo-splash-screen | 57.0.9 | MIT | <https://docs.expo.dev/versions/latest/sdk/splash-screen/> |
 | expo-status-bar | 57.0.1 | MIT | <https://docs.expo.dev/versions/latest/sdk/status-bar/> |
 | expo-system-ui | 57.0.4 | MIT | <https://docs.expo.dev/versions/latest/sdk/system-ui> |
+| expo-task-manager | 57.0.24 | MIT | <https://docs.expo.dev/versions/latest/sdk/task-manager/> |
 | expo-web-browser | 57.0.3 | MIT | <https://docs.expo.dev/versions/latest/sdk/webbrowser/> |
 | exponential-backoff | 3.1.3 | Apache-2.0 | <https://github.com/coveooss/exponential-backoff#readme> |
 | express | 5.2.1 | MIT | <https://expressjs.com/> |
@@ -1496,6 +1499,7 @@ Corrected from the package's own files:
 | unicode-match-property-ecmascript | 2.0.0 | MIT | <https://github.com/mathiasbynens/unicode-match-property-ecmascript> |
 | unicode-match-property-value-ecmascript | 2.2.1 | MIT | <https://github.com/mathiasbynens/unicode-match-property-value-ecmascript> |
 | unicode-property-aliases-ecmascript | 2.2.0 | MIT | <https://github.com/mathiasbynens/unicode-property-aliases-ecmascript> |
+| unimodules-app-loader | 57.0.2 | MIT | <https://github.com/expo/expo/tree/main/packages/unimodules-app-loader> |
 | unlimited-timeout | 0.1.0 | MIT | <https://github.com/sindresorhus/unlimited-timeout#readme> |
 | unpipe | 1.0.0 | MIT | <https://github.com/stream-utils/unpipe#readme> |
 | update-browserslist-db | 1.3.3 | MIT | <https://github.com/browserslist/update-db#readme> |

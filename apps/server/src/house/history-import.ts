@@ -69,6 +69,7 @@ import type { Services } from '../services';
 import { haLivePoolFor } from '../things/kinds/ha-live';
 import type { HaLive, HaResult } from '../things/kinds/ha-socket';
 import { protocolKnowsHouseHistory, requireHouseOwner } from './access';
+import { seedHouseEnergyPicksTx } from './energy-picks';
 import { openInventoryAdminToken } from './ha-inventory';
 import { toHistoryImportJobView } from './history-reads';
 import { rollUpHoursStatement, tsParam } from './history-sql';
@@ -215,8 +216,15 @@ export const houseHistoryImportEnqueue = defineCommand({
       throw ownerOnlyError('Importing Home Assistant history is for the owner of this Whombat only.');
     }
 
-    const [house] = await tx.select({ id: houses.id }).from(houses).where(eq(houses.burrowId, ctx.burrow.id));
+    const [house] = await tx
+      .select({ id: houses.id, energyPicks: houses.energyPicks })
+      .from(houses)
+      .where(eq(houses.burrowId, ctx.burrow.id));
     if (!house) throw notFound('House');
+
+    if (house.energyPicks === null) {
+      await seedHouseEnergyPicksTx(tx, house.id, ctx.now);
+    }
 
     const [src] = await tx
       .select({ id: houseSources.id, engine: houseSources.engine })

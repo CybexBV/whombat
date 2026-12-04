@@ -65,6 +65,7 @@ import {
   encodeBackupLine,
   formatBackupSize,
   isBackupFileError,
+  mergeBackupNoteNames,
   parseBackupDirectoryEntry,
   parseBackupFileManifest,
   parseBackupRecord,
@@ -566,6 +567,17 @@ describe('backup records (CT-335)', () => {
     expect(parseBackupRecord('memories', null).ok).toBe(false);
   });
 
+  it('reads a house source without a pause or removal as before, and keeps them when the file has them', () => {
+    const source = RECORDS.house.find((r) => (r as { type: string }).type === 'house_source');
+    const plain = parseBackupRecord('house', source);
+    if (!plain.ok || plain.record.type !== 'house_source') throw new Error('house_source');
+    expect(plain.record).toMatchObject({ pausedAt: null, retiredAt: null });
+    const at = '2026-11-30T08:00:00.000Z';
+    const held = parseBackupRecord('house', { ...(source as object), pausedAt: at, retiredAt: at });
+    if (!held.ok || held.record.type !== 'house_source') throw new Error('house_source');
+    expect(held.record).toMatchObject({ pausedAt: at, retiredAt: at });
+  });
+
   it('carries the outsiders’ mark as a member an older release drops, and reads older messages as unmarked', () => {
     const message = RECORDS.messages.find((r) => (r as { type: string }).type === 'message') as object;
     // A message of a release before the mark: none.
@@ -860,6 +872,19 @@ describe('restore preview and summary (CT-335)', () => {
     expect(backupNoteText({ code: 'drafts', count: 2 })).toBe(
       '2 automations no longer fit this Whombat, so they come back as drafts.',
     );
+  });
+
+  it('names the House sign-ins a note is about, in English and Dutch', () => {
+    const note = { code: 'sign_in_left_out' as const, category: 'house' as const, count: 2 };
+    const names = ['Hue Bridge', 'Apple Home'];
+    for (const locale of ['en', 'nl']) {
+      const text = backupNoteText({ ...note, names }, locale);
+      for (const name of names) expect(text).toContain(name);
+      expect(text).not.toBe(backupNoteText(note, locale));
+    }
+    expect(backupNoteText({ ...note, count: 1, names: ['Hue Bridge'] })).toMatch(/^Hue Bridge needs /);
+    expect(mergeBackupNoteNames(['Hue Bridge'], ['Hue Bridge', 'Apple Home'])).toEqual(names);
+    expect(mergeBackupNoteNames(undefined, [])).toBeUndefined();
   });
 
   it('sums up a finished restore and signs it in one line', () => {

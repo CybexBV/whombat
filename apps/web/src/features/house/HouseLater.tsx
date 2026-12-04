@@ -344,7 +344,7 @@ export function HouseAlarmTile({
   );
 }
 
-/** The viewer’s own sharing: how it stands now, and why phones don’t share Home or Away yet. */
+/** The viewer’s own sharing: how it stands now, and where it is turned on (the phone app). */
 export function HouseMySharingSheet({ burrow, onClose }: { burrow: string; onClose: () => void }) {
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';
@@ -394,7 +394,7 @@ export function HouseMySharingSheet({ burrow, onClose }: { burrow: string; onClo
             <p className={styles.hint}>{presence.error ? w.errors.failed : t('common.loading')}</p>
           ) : (
             <>
-              {/* No app reports Home or Away yet, so there is no switch to share it until one can. */}
+              {/* The phone app reports Home or Away; a computer can't, so it says where to turn it on. */}
               <div className={styles.ctl}>
                 <div className={styles.ctlTx}>
                   <b>{sharing?.status}</b>

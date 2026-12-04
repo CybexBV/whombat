@@ -202,8 +202,12 @@ import {
   HostWifiForgetInput,
   HostWifiJoinInput,
   HostWifiScanOutput,
+  HousePresenceReporterSetInput,
+  HousePresenceReporterSetOutput,
   HouseRoomScreensAddInput,
   HouseRoomScreensAddOutput,
+  HouseRoomScreensCalendarsInput,
+  HouseRoomScreensCalendarsOutput,
   HouseRoomScreensListInput,
   HouseRoomScreensListOutput,
   HouseRoomScreensRemoveInput,
@@ -247,6 +251,8 @@ import {
   RemoteHelpVisitsOutput,
   ScreenHouseActInput,
   ScreenHouseActOutput,
+  ScreenHouseDoorInput,
+  ScreenHouseDoorOutput,
   ScreenHouseImageInput,
   ScreenHouseImageOutput,
   ScreenHouseStateInput,
@@ -1270,6 +1276,22 @@ export const sessionOps = {
   /** Tell the box which House room this session currently has open (or null when none). */
   houseWatch: (s: ApplianceSession, input: z.input<typeof HouseWatchInput>, o?: CallOptions) =>
     run(s, 'house.watch', HouseWatchInput.parse(input), HouseWatchOutput, o),
+  /**
+   * This device's presence-only key for the person's house (minor 83): with it a locked phone reports Home or Away and
+   * nothing else. Null removes it.
+   */
+  housePresenceReporterSet: (
+    s: ApplianceSession,
+    input: z.input<typeof HousePresenceReporterSetInput>,
+    o?: CallOptions,
+  ) =>
+    run(
+      s,
+      'house.presence.reporter.set',
+      HousePresenceReporterSetInput.parse(input),
+      HousePresenceReporterSetOutput,
+      o,
+    ),
   /*
    * House room screens (minor 50): owner management (`house.roomScreens.*`) and room-screen runtime
    * (`screen.house.*`, strictly isolated on room-screen sessions).
@@ -1299,6 +1321,18 @@ export const sessionOps = {
       HouseRoomScreensUpdateOutput,
       o,
     ),
+  /** The owner's accounts with a calendar and their calendars, to put one on a room screen (owner only). */
+  houseRoomScreensCalendars: (s: ApplianceSession, o?: CallOptions) =>
+    run(
+      s,
+      'house.roomScreens.calendars',
+      HouseRoomScreensCalendarsInput.parse({}),
+      HouseRoomScreensCalendarsOutput,
+      {
+        ...o,
+        read: true,
+      },
+    ),
   /** Remove a room screen and revoke its endpoint key and signing principal at once (owner only). */
   houseRoomScreensRemove: (s: ApplianceSession, screenId: string, o?: CallOptions) =>
     run(s, 'house.roomScreens.remove', HouseRoomScreensRemoveInput.parse({ screenId }), OkOutput, o),
@@ -1315,6 +1349,12 @@ export const sessionOps = {
   /** Signed light, everyday blind, or safe scene action from a room screen in its own room. */
   screenHouseAct: (s: ApplianceSession, input: z.input<typeof ScreenHouseActInput>, o?: CallOptions) =>
     run(s, 'screen.house.act', ScreenHouseActInput.parse(input), ScreenHouseActOutput, o),
+  /**
+   * A door the owner put on this room screen: open, close, lock, unlock or stop, without a PIN. Opening and unlocking
+   * carry `confirmed` once the person said yes on the screen. Never sent again by itself.
+   */
+  screenHouseDoor: (s: ApplianceSession, input: z.input<typeof ScreenHouseDoorInput>, o?: CallOptions) =>
+    run(s, 'screen.house.door', ScreenHouseDoorInput.parse(input), ScreenHouseDoorOutput, o),
   /**
    * Optional camera still assigned to this room screen. Small stills come inline; larger ones
    * (`too_large` with `use_export_stream`) fall back to an export stream.

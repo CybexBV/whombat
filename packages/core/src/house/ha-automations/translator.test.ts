@@ -30,7 +30,7 @@ import {
 } from '../automations/model.js';
 import { projectHouseHaProposal, projectHouseHaProposalDetail } from './proposal.js';
 import { translateHaMigrationSnapshot } from './translator.js';
-import type { HouseHaTranslationContext } from './types.js';
+import { buildHouseHaLookupIndex, type HouseHaTranslationContext } from './types.js';
 
 const NOW = Date.UTC(2026, 11, 4, 9, 0, 0);
 
@@ -106,7 +106,15 @@ const CAPS: HouseAutomationCapabilityInfo[] = [
     readOnly: true,
     meta: meta({ deviceClass: 'temperature', unit: '°C' }),
   }),
-  cap('kitchen_remote', 'event.kitchen_remote', { kind: 'button', actedWith: 'none', readOnly: true }),
+  cap('kitchen_remote', 'event.kitchen_remote', {
+    kind: 'button',
+    actedWith: 'none',
+    readOnly: true,
+    meta: meta({
+      haDomain: 'event',
+      eventTypes: ['initial_press', 'short_release', 'long_press', 'long_release'],
+    }),
+  }),
   cap('coffee_maker', 'switch.coffee_maker', { kind: 'switch', meta: meta({ deviceClass: 'outlet' }) }),
   // A switch the owner keeps to themselves.
   cap('mystery_switch', 'switch.mystery', {
@@ -415,10 +423,13 @@ describe('Home Assistant triggers', () => {
     expect(tr.changes.map((c) => c.code)).toContain('time_seconds_rounded');
   });
 
-  it('keeps a time read from a helper in Home Assistant', () => {
+  it('keeps a dynamic sensor time in Home Assistant and maps an input_datetime helper time', () => {
     expect(
-      reasonCodes({ trigger: { platform: 'time', at: 'input_datetime.wake_up' }, action: LAMP_ON }),
+      reasonCodes({ trigger: { platform: 'time', at: 'sensor.next_alarm' }, action: LAMP_ON }),
     ).toContain('dynamic_time_trigger');
+    expect(
+      reasonCodes({ trigger: { platform: 'time', at: 'input_datetime.missing_wake_up' }, action: LAMP_ON }),
+    ).toContain('unmapped_entity');
   });
 
   it('turns a minute time_pattern into a cron schedule and refuses seconds', () => {
@@ -488,7 +499,7 @@ describe('Home Assistant triggers', () => {
     ).toContain('unsupported_event_trigger');
   });
 
-  it('keeps button presses in Home Assistant and reads a motion device trigger through its registry id', () => {
+  it('translates mapped button presses, keeps unmapped ones in Home Assistant, and reads a motion device trigger through its registry id', () => {
     const remote = one({
       trigger: {
         platform: 'device',
@@ -499,23 +510,39 @@ describe('Home Assistant triggers', () => {
       },
       action: LAMP_ON,
     }).tr;
-    expect(remote.status).toBe('stays_in_ha');
-    expect(remote.reasons.map((r) => r.code)).toEqual(['button_press_not_brought_over']);
-    for (const event_data of [
-      { device_id: 'dev_remote', subtype: 1, type: 'initial_press' },
-      { channel: 2 },
-    ]) {
-      expect(
-        reasonCodes({
-          trigger: {
-            platform: 'event',
-            event_type: 'channel' in event_data ? 'shelly.click' : 'hue_event',
-            event_data,
-          },
-          action: LAMP_ON,
-        }),
-      ).toEqual(['button_press_not_brought_over']);
-    }
+    expect(remote.status).toBe('can_move');
+    expect(remote.program?.triggers[0]).toMatchObject({
+      kind: 'event',
+      deviceId: 'hdv_kitchen_remote',
+      capabilityId: 'hcp_kitchen_remote',
+      eventKind: 'short_release',
+    });
+
+    const hueEv = one({
+      trigger: {
+        platform: 'event',
+        event_type: 'hue_event',
+        event_data: { device_id: 'dev_remote', subtype: 1, type: 'initial_press' },
+      },
+      action: LAMP_ON,
+    }).tr;
+    expect(hueEv.status).toBe('can_move');
+    expect(hueEv.program?.triggers[0]).toMatchObject({
+      kind: 'event',
+      deviceId: 'hdv_kitchen_remote',
+      eventKind: 'initial_press',
+    });
+
+    expect(
+      reasonCodes({
+        trigger: {
+          platform: 'event',
+          event_type: 'shelly.click',
+          event_data: { channel: 2 },
+        },
+        action: LAMP_ON,
+      }),
+    ).toEqual(['button_press_not_brought_over']);
 
     const motion = one({
       trigger: {
@@ -1086,10 +1113,15 @@ describe('scripts, scenes and helpers', () => {
     const timer = bundle.helperByEntityId.get('timer.hall_timer');
     expect(timer?.definition).toMatchObject({ kind: 'timer', defaultDurationSeconds: 300 });
 
-    expect(bundle.helperByEntityId.get('input_select.season')?.reasons[0]?.code).toBe(
-      'helper_select_multi_option',
-    );
-    expect(bundle.helperByEntityId.get('counter.visits')?.reasons[0]?.code).toBe('unsupported_helper_kind');
+    const season = bundle.helperByEntityId.get('input_select.season');
+    expect(season?.status).toBe('can_move_with_changes');
+    expect(season?.definition).toMatchObject({
+      kind: 'select',
+      options: ['Spring', 'Summer', 'Winter'],
+    });
+    const visits = bundle.helperByEntityId.get('counter.visits');
+    expect(visits?.status).toBe('can_move_with_changes');
+    expect(visits?.definition).toMatchObject({ kind: 'number', step: 1 });
   });
 });
 
@@ -1692,12 +1724,19 @@ describe('what a dry run on a real Home Assistant found', () => {
     expect(tr.changes).toContainEqual(expect.objectContaining({ code: 'ha_starts_it_off' }));
   });
 
-  it('calls a state trigger on a button’s event entity a button press', () => {
+  it('translates a mapped event.* button trigger and keeps an unmapped one as a button press', () => {
     const triggers = [{ trigger: 'state', entity_id: 'event.example_wall_button_1' }];
     expect(reasonCodes({ triggers, actions: [LAMP] })).toEqual(['button_press_not_brought_over']);
-    expect(
-      reasonCodes({ triggers: [{ trigger: 'state', entity_id: 'event.kitchen_remote' }], actions: [LAMP] }),
-    ).toEqual(['button_press_not_brought_over']);
+    const mapped = one({
+      triggers: [{ trigger: 'state', entity_id: 'event.kitchen_remote' }],
+      actions: [LAMP],
+    }).tr;
+    expect(mapped.status).toBe('can_move');
+    expect(mapped.program?.triggers[0]).toEqual({
+      kind: 'event',
+      deviceId: 'hdv_kitchen_remote',
+      capabilityId: 'hcp_kitchen_remote',
+    });
   });
 
   it('arms the alarm for the night', () => {
@@ -2235,5 +2274,473 @@ describe('branches, waits and loops run as in Home Assistant', () => {
       await set('light.hall_light', true);
     });
     expect(came.calls).toEqual(['living_lamp:turn_on', 'living_lamp:turn_off']);
+  });
+});
+
+describe('Home Assistant’s alarm panel read as Whombat’s alarm', () => {
+  // What the server gives the translator once the owner says the panel is Whombat's alarm: Whombat's own alarm under
+  // the panel's entity id, and the panel itself gone.
+  const ownAlarm = cap('own_alarm', 'alarm_control_panel.home_alarm', {
+    engine: 'native',
+    placement: 'room',
+    kind: 'alarm',
+    seenWith: 'doors',
+    actedWith: 'doors',
+    meta: meta({ doorKind: 'alarm', isWhombatAlarm: true }),
+  });
+  const mapped = ctx({
+    capabilities: [...CAPS.filter((c) => c.entityId !== 'alarm_control_panel.home_alarm'), ownAlarm],
+  });
+
+  it('arms and disarms Whombat’s alarm where Home Assistant’s panel was armed', () => {
+    const arm = one(
+      {
+        trigger: MOTION_TRIGGER,
+        action: {
+          service: 'alarm_control_panel.alarm_arm_away',
+          entity_id: 'alarm_control_panel.home_alarm',
+        },
+      },
+      mapped,
+    ).tr;
+    expect(arm.status).toBe('can_move');
+    expect(arm.program?.steps[0]).toMatchObject({
+      kind: 'capability',
+      deviceId: 'hdv_own_alarm',
+      capabilityId: 'hcp_own_alarm',
+      command: { kind: 'door', command: 'arm_away' },
+    });
+
+    const disarm = one(
+      {
+        trigger: MOTION_TRIGGER,
+        action: { service: 'alarm_control_panel.alarm_disarm', entity_id: 'alarm_control_panel.home_alarm' },
+      },
+      mapped,
+    ).tr;
+    expect(disarm.program?.steps[0]).toMatchObject({
+      capabilityId: 'hcp_own_alarm',
+      command: { kind: 'door', command: 'disarm' },
+    });
+  });
+
+  it('watches Whombat’s alarm where Home Assistant’s panel fired or was armed', () => {
+    const tr = one(
+      {
+        trigger: { platform: 'state', entity_id: 'alarm_control_panel.home_alarm', to: 'triggered' },
+        condition: [{ condition: 'state', entity_id: 'alarm_control_panel.home_alarm', state: 'triggered' }],
+        action: LAMP_ON,
+      },
+      mapped,
+    ).tr;
+    expect(tr.status).toBe('can_move');
+    const program = JSON.stringify(tr.program);
+    expect(program).toContain('hcp_own_alarm');
+    expect(program).not.toContain('hcp_home_alarm');
+  });
+
+  it('reaches Whombat’s alarm through the device of each panel it stands in for, once on each', () => {
+    const garage = 'alarm_control_panel.garage_alarm';
+    const twoPanels = ctx({
+      capabilities: [
+        ...CAPS.filter((c) => c.entityId !== 'alarm_control_panel.home_alarm'),
+        ownAlarm,
+        { ...ownAlarm, entityId: garage },
+      ],
+      devices: [
+        ...(ctx().devices ?? []),
+        {
+          deviceId: 'hdv_own_alarm',
+          roomId: null,
+          deviceExternalId: 'dev_panel_house',
+          entityId: 'alarm_control_panel.home_alarm',
+        },
+        { deviceId: 'hdv_own_alarm', roomId: null, deviceExternalId: 'dev_panel_garage', entityId: garage },
+      ],
+    });
+    const index = buildHouseHaLookupIndex(twoPanels);
+    for (const device of ['dev_panel_house', 'dev_panel_garage'])
+      expect(index.byHaDeviceId.get(device)?.map((c) => c.capabilityId)).toEqual(['hcp_own_alarm']);
+
+    const tr = one(
+      {
+        trigger: MOTION_TRIGGER,
+        action: { service: 'alarm_control_panel.alarm_arm_night', target: { device_id: 'dev_panel_garage' } },
+      },
+      twoPanels,
+    ).tr;
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.steps).toHaveLength(1);
+    expect(tr.program?.steps[0]).toMatchObject({
+      deviceId: 'hdv_own_alarm',
+      capabilityId: 'hcp_own_alarm',
+      command: { kind: 'door', command: 'arm_night' },
+    });
+  });
+});
+describe('lock actions inside Home Assistant scenes', () => {
+  it('keeps locks out of Whombat scenes and moves allowed locking into calling automations as steps', () => {
+    const goodnightScene = {
+      entityId: 'scene.goodnight',
+      haSceneId: 'goodnight',
+      name: 'Goodnight',
+      configReadable: true,
+      stateEntityIds: [],
+      config: {
+        id: 'goodnight',
+        name: 'Goodnight',
+        entities: {
+          'light.living_lamp': { state: 'off' },
+          'lock.front_door': { state: 'locked' },
+        },
+      },
+    };
+    const lockOnlyScene = {
+      entityId: 'scene.lock_up',
+      haSceneId: 'lock_up',
+      name: 'Lock up',
+      configReadable: true,
+      stateEntityIds: [],
+      config: {
+        id: 'lock_up',
+        name: 'Lock up',
+        entities: { 'lock.front_door': { state: 'locked' } },
+      },
+    };
+    const unlockScene = {
+      entityId: 'scene.welcome_unlock',
+      haSceneId: 'welcome_unlock',
+      name: 'Welcome unlock',
+      configReadable: true,
+      stateEntityIds: [],
+      config: {
+        id: 'welcome_unlock',
+        name: 'Welcome unlock',
+        entities: {
+          'light.living_lamp': { state: 'on' },
+          'lock.front_door': { state: 'unlocked' },
+        },
+      },
+    };
+    const climateModeScene = {
+      entityId: 'scene.heating_off',
+      haSceneId: 'heating_off',
+      name: 'Heating off',
+      configReadable: true,
+      stateEntityIds: [],
+      config: {
+        id: 'heating_off',
+        name: 'Heating off',
+        entities: { 'climate.bedroom': { state: 'off' } },
+      },
+    };
+
+    const snap = {
+      ...snapshot([
+        automation('bedtime', {
+          trigger: { trigger: 'time', at: '23:00:00' },
+          action: { action: 'scene.turn_on', target: { entity_id: 'scene.goodnight' } },
+        }),
+        automation('leave_lock', {
+          trigger: { trigger: 'time', at: '08:30:00' },
+          action: { action: 'scene.turn_on', target: { entity_id: 'scene.lock_up' } },
+        }),
+        automation('arrive_unlock', {
+          trigger: { trigger: 'time', at: '18:00:00' },
+          action: { action: 'scene.turn_on', target: { entity_id: 'scene.welcome_unlock' } },
+        }),
+      ]),
+      scenes: [goodnightScene, lockOnlyScene, unlockScene, climateModeScene],
+    };
+    const bundle = translateHaMigrationSnapshot(snap, ctx({ runtimeSupportsScenes: true }));
+
+    // 1. Everyday + lock scene: Whombat scene holds ONLY the lamp, never the lock.
+    const goodnight = bundle.sceneByEntityId.get('scene.goodnight');
+    expect(goodnight?.status).toBe('can_move_with_changes');
+    expect(goodnight?.scene?.actions).toEqual([
+      { deviceId: 'hdv_living_lamp', capabilityId: 'hcp_living_lamp', command: { kind: 'turn_off' } },
+    ]);
+    expect(goodnight?.changes.map((c) => c.code)).toContain('scene_locks_to_steps');
+
+    // Calling automation runs the Whombat scene (with onError: 'continue' so a failing light never blocks locking)
+    // AND locks the front door as its own step.
+    const bedtime = bundle.automationByEntityId.get('automation.bedtime');
+    expect(bedtime?.status).toBe('can_move_with_changes');
+    expect(bedtime?.program?.steps).toEqual([
+      { kind: 'scene', sceneId: goodnight?.scene?.id, onError: 'continue', skipUnavailable: true },
+      {
+        kind: 'capability',
+        deviceId: 'hdv_front_door',
+        capabilityId: 'hcp_front_door',
+        command: { kind: 'door', command: 'lock' },
+        onError: 'stop',
+        skipUnavailable: true,
+      },
+    ]);
+    expect(bedtime?.dependencies).toContainEqual({ kind: 'scene', haEntityId: 'scene.goodnight' });
+    expect(bedtime?.changes.map((c) => c.code)).toContain('scene_locks_to_steps');
+
+    // 2. Lock-only scene stays out of Whombat scenes, while a calling automation turns it into a lock step directly.
+    const lockOnly = bundle.sceneByEntityId.get('scene.lock_up');
+    expect(lockOnly?.status).toBe('stays_in_ha');
+    expect(lockOnly?.scene).toBeNull();
+    expect(lockOnly?.reasons.map((r) => r.code)).toContain('scene_locks_not_allowed');
+
+    const leaveLock = bundle.automationByEntityId.get('automation.leave_lock');
+    expect(leaveLock?.status).toBe('can_move_with_changes');
+    expect(leaveLock?.dependencies).toEqual([]);
+    expect(leaveLock?.program?.steps).toEqual([
+      {
+        kind: 'capability',
+        deviceId: 'hdv_front_door',
+        capabilityId: 'hcp_front_door',
+        command: { kind: 'door', command: 'lock' },
+        onError: 'stop',
+        skipUnavailable: true,
+      },
+    ]);
+    expect(leaveLock?.changes.map((c) => c.code)).toContain('scene_locks_to_steps');
+
+    // 3. Unlock in a scene is never automatic: both the scene and calling automation stay in HA with unlock_not_allowed.
+    const unlock = bundle.sceneByEntityId.get('scene.welcome_unlock');
+    expect(unlock?.status).toBe('stays_in_ha');
+    expect(unlock?.reasons[0]).toMatchObject({
+      code: 'allowlist_refused',
+      allowlistCode: 'unlock_not_allowed',
+    });
+    const arriveUnlock = bundle.automationByEntityId.get('automation.arrive_unlock');
+    expect(arriveUnlock?.status).toBe('stays_in_ha');
+    expect(arriveUnlock?.reasons[0]).toMatchObject({
+      code: 'allowlist_refused',
+      allowlistCode: 'unlock_not_allowed',
+    });
+
+    // 4. Climate mode in scenes stays out of scope.
+    const climateMode = bundle.sceneByEntityId.get('scene.heating_off');
+    expect(climateMode?.status).toBe('stays_in_ha');
+    expect(climateMode?.reasons[0]).toMatchObject({
+      code: 'allowlist_refused',
+      allowlistCode: 'climate_mode_not_allowed',
+    });
+  });
+});
+
+describe('re-importing after a device moved off Home Assistant', () => {
+  it('resolves moved devices through originHaEntityId, originHaDeviceId and unambiguous originHaEntityIds', () => {
+    const movedLamp = {
+      ...cap('living_lamp', 'light.living_lamp', {
+        kind: 'light',
+        engine: 'native',
+        deviceName: 'Living lamp',
+      }),
+      entityId: null,
+      originHaEntityId: 'light.living_lamp',
+    };
+    const movedHallViaDeviceList = {
+      ...cap('hall_light', 'light.hall_light', {
+        kind: 'light',
+        engine: 'native',
+        deviceName: 'Hall light',
+      }),
+      entityId: null,
+    };
+    // Multi-relay device with two switches must not guess from device-level originHaEntityIds alone.
+    const relayA = {
+      ...cap('relay', 'switch.relay_a', { kind: 'switch', engine: 'native', deviceName: 'Dual relay' }),
+      entityId: null,
+      capabilityId: 'hcp_relay_a',
+    };
+    const relayB = {
+      ...cap('relay', 'switch.relay_b', { kind: 'switch', engine: 'native', deviceName: 'Dual relay' }),
+      entityId: null,
+      capabilityId: 'hcp_relay_b',
+    };
+
+    const movedCtx = ctx({
+      capabilities: [
+        movedLamp,
+        movedHallViaDeviceList,
+        relayA,
+        relayB,
+        cap('hall_motion', 'binary_sensor.hall_motion', {
+          kind: 'binary',
+          readOnly: true,
+          actedWith: 'none',
+          meta: { deviceClass: 'motion', unit: null, min: null, max: null, step: null },
+        }),
+      ],
+      devices: [
+        {
+          deviceId: 'hdv_living_lamp',
+          roomId: 'hrm_living',
+          deviceExternalId: 'hue-native-lamp-1',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_living_lamp',
+          originHaEntityIds: ['light.living_lamp'],
+        },
+        {
+          deviceId: 'hdv_hall_light',
+          roomId: 'hrm_hall',
+          deviceExternalId: 'hue-native-hall-1',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_hall_light',
+          originHaEntityIds: ['light.hall_light'],
+        },
+        {
+          deviceId: 'hdv_relay',
+          roomId: 'hrm_hall',
+          deviceExternalId: 'shelly-native-dual-1',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_dual_relay',
+          originHaEntityIds: ['switch.relay_a'],
+        },
+      ],
+    });
+
+    const snap = snapshot([
+      automation('by_entity', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'light.turn_on', target: { entity_id: 'light.living_lamp' } },
+      }),
+      automation('by_device_id', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'light.turn_on', target: { device_id: 'ha_dev_living_lamp' } },
+      }),
+      automation('by_device_origin_list', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'light.turn_on', target: { entity_id: 'light.hall_light' } },
+      }),
+      automation('ambiguous_relay', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_on', target: { entity_id: 'switch.relay_a' } },
+      }),
+    ]);
+
+    const bundle = translateHaMigrationSnapshot(snap, movedCtx);
+    expect(bundle.automationByEntityId.get('automation.by_entity')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.by_entity')?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_living_lamp', capabilityId: 'hcp_living_lamp' }),
+    ]);
+    expect(bundle.automationByEntityId.get('automation.by_device_id')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.by_device_id')?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_living_lamp', capabilityId: 'hcp_living_lamp' }),
+    ]);
+    expect(bundle.automationByEntityId.get('automation.by_device_origin_list')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.by_device_origin_list')?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_hall_light', capabilityId: 'hcp_hall_light' }),
+    ]);
+    expect(bundle.automationByEntityId.get('automation.ambiguous_relay')?.status).toBe('stays_in_ha');
+    expect(bundle.automationByEntityId.get('automation.ambiguous_relay')?.reasons[0]?.code).toBe(
+      'unmapped_entity',
+    );
+  });
+
+  it('never maps a plug child-lock or second HA relay onto a single native switch', () => {
+    // 1. Smart plug where power switch has its own originHaEntityId and child lock was dropped on native:
+    //    `switch.fridge_plug` maps to power; `switch.fridge_plug_child_lock` MUST stay unmapped (never turn off the fridge).
+    const fridgePower = {
+      ...cap('fridge_plug', 'switch.fridge_plug', {
+        kind: 'switch',
+        engine: 'native',
+        deviceName: 'Fridge plug',
+      }),
+      entityId: null,
+      originHaEntityId: 'switch.fridge_plug',
+    };
+    // 2. Smart plug with two HA switch ids (`switch.washer_plug`, `switch.washer_plug_child_lock`) and one
+    //    unowned native switch: two unmapped old switch ids for one switch control -> refuses to guess either.
+    const washerPower = {
+      ...cap('washer_plug', 'switch.washer_plug', {
+        kind: 'switch',
+        engine: 'native',
+        deviceName: 'Washer plug',
+      }),
+      entityId: null,
+    };
+    // 3. Two-relay device in HA (`switch.two_relay_1`, `switch.two_relay_2`) with only one relay on native
+    //    (no per-capability originHaEntityId): refuses to guess which relay survived.
+    const survivingRelay = {
+      ...cap('two_relay', 'switch.two_relay_1', {
+        kind: 'switch',
+        engine: 'native',
+        deviceName: 'Hall two-relay',
+      }),
+      entityId: null,
+    };
+
+    const plugCtx = ctx({
+      capabilities: [
+        fridgePower,
+        washerPower,
+        survivingRelay,
+        cap('hall_motion', 'binary_sensor.hall_motion', {
+          kind: 'binary',
+          readOnly: true,
+          actedWith: 'none',
+          meta: { deviceClass: 'motion', unit: null, min: null, max: null, step: null },
+        }),
+      ],
+      devices: [
+        {
+          deviceId: 'hdv_fridge_plug',
+          roomId: 'hrm_kitchen',
+          deviceExternalId: 'native-fridge-plug',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_fridge_plug',
+          originHaEntityIds: ['switch.fridge_plug', 'switch.fridge_plug_child_lock'],
+        },
+        {
+          deviceId: 'hdv_washer_plug',
+          roomId: 'hrm_kitchen',
+          deviceExternalId: 'native-washer-plug',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_washer_plug',
+          originHaEntityIds: ['switch.washer_plug', 'switch.washer_plug_child_lock'],
+        },
+        {
+          deviceId: 'hdv_two_relay',
+          roomId: 'hrm_hall',
+          deviceExternalId: 'native-two-relay',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_two_relay',
+          originHaEntityIds: ['switch.two_relay_1', 'switch.two_relay_2'],
+        },
+      ],
+    });
+
+    const snap = snapshot([
+      automation('fridge_power_off', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_off', target: { entity_id: 'switch.fridge_plug' } },
+      }),
+      automation('fridge_child_lock_off', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_off', target: { entity_id: 'switch.fridge_plug_child_lock' } },
+      }),
+      automation('washer_unowned_plug', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_off', target: { entity_id: 'switch.washer_plug' } },
+      }),
+      automation('two_relay_one_native', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_off', target: { entity_id: 'switch.two_relay_2' } },
+      }),
+    ]);
+
+    const bundle = translateHaMigrationSnapshot(snap, plugCtx);
+    expect(bundle.automationByEntityId.get('automation.fridge_power_off')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.fridge_power_off')?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_fridge_plug', capabilityId: 'hcp_fridge_plug' }),
+    ]);
+
+    for (const eid of [
+      'automation.fridge_child_lock_off',
+      'automation.washer_unowned_plug',
+      'automation.two_relay_one_native',
+    ]) {
+      const tr = bundle.automationByEntityId.get(eid);
+      expect(tr?.status, eid).toBe('stays_in_ha');
+      expect(tr?.reasons[0]?.code, eid).toBe('unmapped_entity');
+    }
   });
 });

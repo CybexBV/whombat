@@ -566,6 +566,36 @@ describe('Whombat House on the web', () => {
     expect(within(sheet).getByText('Keuken')).toBeTruthy();
   });
 
+  it('puts doors, a whole-house scene and a calendar on a room screen, and takes a door off again', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+
+    await user.click(await within(sheet).findByRole('button', { name: 'Change: Keuken' }));
+    const doors = within(sheet).getByRole('region', { name: 'Doors and gates' });
+    await user.click(within(doors).getByRole('switch', { name: 'Show Poort on this screen' }));
+    await user.click(within(doors).getByRole('switch', { name: 'Show Achterdeur on this screen' }));
+    const scenes = within(sheet).getByRole('region', { name: 'Scenes for the whole house' });
+    expect(within(scenes).getByText('Whole house')).toBeTruthy();
+    await user.click(within(scenes).getByRole('switch', { name: 'Show Goedenavond on this screen' }));
+    const calendar = within(sheet).getByRole('combobox', { name: /^Calendar/ });
+    await waitFor(() => expect((calendar as HTMLSelectElement).disabled).toBe(false));
+    await user.selectOptions(calendar, 'Family · sam@example.com');
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(await within(sheet).findByText(/2 doors · Family calendar/)).toBeTruthy();
+
+    // Taking one off: the screen keeps the other.
+    await user.click(within(sheet).getByRole('button', { name: 'Change: Keuken' }));
+    const again = within(sheet).getByRole('region', { name: 'Doors and gates' });
+    const poort = within(again).getByRole('switch', { name: 'Show Poort on this screen' });
+    expect(poort.getAttribute('aria-checked')).toBe('true');
+    await user.click(poort);
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(await within(sheet).findByText(/1 door · Family calendar/)).toBeTruthy();
+  });
+
   it('says to wait ten minutes after five wrong letters, and leaves the room out when the screen is named after it', async () => {
     const user = userEvent.setup();
     renderApp('/house', fixtureServices({ house: 'seeded' }));

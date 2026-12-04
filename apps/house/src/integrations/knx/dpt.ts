@@ -86,10 +86,12 @@ const HVAC_CONTROL_TO_CODE: Readonly<Record<string, number>> = {
  */
 export function normalizeDpt(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
-  const parts = raw
-    .trim()
-    .split(/[\s,;]+/)
-    .filter(Boolean);
+  const trimmed = raw.trim();
+  if (/^\d{1,3}$/.test(trimmed)) {
+    const main = Number.parseInt(trimmed, 10);
+    return main >= 1 && main <= 999 ? String(main) : null;
+  }
+  const parts = trimmed.split(/[\s,;]+/).filter(Boolean);
   for (const token of parts) {
     // DPST-<main>-<sub>
     const dpst = /^DPST-(\d+)-(\d+)$/i.exec(token);
@@ -220,6 +222,13 @@ export function encodeDpt(dpt: string, value: unknown): EncodedDpt {
       byte = Math.min(255, Math.max(0, Math.round(num)));
     }
     return { shortData: 0, payload: new Uint8Array([byte & 0xff]) };
+  }
+
+  if (main === 6) {
+    const num = Number(value);
+    if (!Number.isFinite(num)) throw new RangeError(`DPT ${norm} requires a finite number`);
+    const i8 = Math.min(127, Math.max(-128, Math.round(num)));
+    return { shortData: 0, payload: new Uint8Array([i8 & 0xff]) };
   }
 
   if (main === 7) {
@@ -369,6 +378,12 @@ export function decodeDpt(dpt: string, shortData: number, payload: Uint8Array): 
     return raw;
   }
 
+  if (main === 6) {
+    if (payload.length < 1) return null;
+    const raw = payload[0] as number;
+    return raw >= 128 ? raw - 256 : raw;
+  }
+
   if (main === 7) {
     if (payload.length < 2) return null;
     return ((payload[0] as number) << 8) | (payload[1] as number);
@@ -448,6 +463,7 @@ export function isSupportedDpt(dpt: string | null | undefined): boolean {
     main === 1 ||
     main === 3 ||
     main === 5 ||
+    main === 6 ||
     main === 7 ||
     main === 9 ||
     main === 12 ||

@@ -14,6 +14,8 @@
   <string name="whombat_channel_needs_you_description">Requests that wait for a person, like a deploy to approve.</string>
   <string name="whombat_channel_updates">Mentions and agent updates</string>
   <string name="whombat_channel_updates_description">Mentions and what agents tell you.</string>
+  <string name="whombat_channel_alarm">Alarm</string>
+  <string name="whombat_channel_alarm_description">When your house alarm goes off, or smoke or water is found.</string>
   <string name="whombat_notification_title">Whombat</string>
   <string name="whombat_action_open_run">Open run</string>
   <string name="whombat_action_details">Details</string>

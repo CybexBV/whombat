@@ -17,12 +17,14 @@ import {
 } from '@whombat/client/house-ha-automations';
 import {
   type HouseHaAutomationTarget,
+  useHouseHaAlarmPanelSupported,
   useHouseHaAutomationDetail,
   useHouseHaAutomations,
   useHouseHaAutomationsInfinite,
   useImportHouseHaAutomations,
   useRefreshHouseHaAutomations,
   useRemoveHouseHaAutomation,
+  useSetHouseHaAlarmPanel,
   useSetHouseHaAutomationEnabled,
   useSwitchOffHaAutomation,
 } from '@whombat/client/house-ha-automations/react';
@@ -30,6 +32,7 @@ import { houseOutcomeUnknown } from '@whombat/client/house-inventory';
 import { useSetHouseInventoryToken } from '@whombat/client/house-inventory/react';
 import { invalidateHouseMoves } from '@whombat/client/house-moving';
 import type {
+  HouseHaAlarmPanel,
   HouseHaKindFilter,
   HouseHaProposalItemSummary,
   HouseHaProposalStatus,
@@ -100,23 +103,37 @@ function Head({ title, sub }: { title: string; sub?: string | null }) {
   );
 }
 
-/** The page's header line: once it is brought over, whether Whombat's copy is on, not whether it can move. */
+/** The page's header line: once it is brought over, whether Whombat's copy is on or added, not whether it can move. */
 function headLine(w: Words, item: HouseHaProposalItemSummary): string {
   const rec = item.imported;
-  return `${w.kind[item.kind]} · ${rec ? (rec.enabled ? w.broughtOverOn : w.broughtOverOff) : w.status[item.status]}`;
+  if (!rec) return `${w.kind[item.kind]} · ${w.status[item.status]}`;
+  const state =
+    item.kind === 'automation'
+      ? rec.enabled
+        ? w.broughtOverOn
+        : w.broughtOverOff
+      : rec.enabled
+        ? w.inWhombat
+        : w.broughtOverNotAdded;
+  return `${w.kind[item.kind]} · ${state}`;
 }
 
 /**
  * One row's second line: its kind, then what the owner most wants to know about it. For one brought over, what runs it
- * now comes from its record: still on in Home Assistant (twice, when Whombat's is on too), or nothing at all.
+ * now comes from its record: still on in Home Assistant (twice, when Whombat's is on too), nothing at all, or whether
+ * a brought-over scene, script or helper has been added to Whombat.
  */
 function itemLine(w: Words, item: HouseHaProposalItemSummary): string {
   const parts: string[] = [w.kind[item.kind]];
   const rec = item.imported;
   if (rec) {
-    parts.push(rec.enabled ? w.broughtOverOn : w.broughtOverOff);
-    if (rec.itemKind === 'automation' && rec.haStillEnabled) parts.push(w.haStillOn);
-    else if (rec.itemKind === 'automation' && !rec.enabled) parts.push(w.nothingRunsItShort);
+    if (rec.itemKind === 'automation') {
+      parts.push(rec.enabled ? w.broughtOverOn : w.broughtOverOff);
+      if (rec.haStillEnabled) parts.push(w.haStillOn);
+      else if (!rec.enabled) parts.push(w.nothingRunsItShort);
+    } else {
+      parts.push(rec.enabled ? w.inWhombat : w.broughtOverNotAdded);
+    }
   } else if (item.status === 'stays_in_ha' && item.topReasonCode) {
     parts.push(w.reasonText({ code: item.topReasonCode, allowlistCode: item.topAllowlistCode ?? undefined }));
   } else if (item.status === 'can_move_with_changes') parts.push(w.changeCount(item.changeCount));
@@ -141,6 +158,10 @@ function HaGroup({
 }) {
   const locale = useLocale();
   const w = houseHaAutomationsText(locale);
+  const qc = useQueryClient();
+  const setEnabled = useSetHouseHaAutomationEnabled(burrow);
+  const [adoptingId, setAdoptingId] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
   const list = useHouseHaAutomationsInfinite(burrow, {
     ...(sourceId ? { sourceId } : {}),
     status,
@@ -151,24 +172,74 @@ function HaGroup({
   const items = (list.data?.pages ?? []).flatMap((p) => p.items);
   const total = list.data?.pages[0]?.total ?? 0;
   if (!list.isSuccess || items.length === 0) return null;
+
+  const adopt = async (whombatId: string) => {
+    if (adoptingId !== null) return;
+    setAdoptingId(whombatId);
+    setFailure(null);
+    try {
+      await setEnabled.mutateAsync({ whombatId, enabled: true });
+    } catch (err) {
+      if (houseOutcomeUnknown(err)) {
+        setFailure({ text: w.notSure, unsure: true });
+        invalidateHouseHaAutomations(qc);
+      } else setFailure({ text: w.refusalText(err), unsure: false });
+    } finally {
+      setAdoptingId(null);
+    }
+  };
+
   return (
     <>
       <h3>{`${w.groups[status]} · ${total}`}</h3>
-      {items.map((item) => (
-        <button
-          key={`${item.kind}:${item.haEntityId}`}
-          type="button"
-          className={cx(styles.ctl, styles.ctlRowBtn)}
-          onClick={() =>
-            onOpen({ kind: item.kind, haEntityId: item.haEntityId, ...(sourceId ? { sourceId } : {}) })
-          }
-        >
-          <div className={styles.ctlTx}>
-            <b>{item.name}</b>
-            <small>{itemLine(w, item)}</small>
-          </div>
-        </button>
-      ))}
+      {failure ? (
+        <Failure failure={failure} lookAgain={w.lookAgain} onLookAgain={() => void list.refetch()} />
+      ) : null}
+      {items.map((item) => {
+        const rec = item.imported;
+        const canAdopt = Boolean(rec && item.kind !== 'automation' && !rec.enabled);
+        if (canAdopt && rec) {
+          return (
+            <div key={`${item.kind}:${item.haEntityId}`} className={styles.ctl}>
+              <button
+                type="button"
+                className={cx(styles.ctlTx, styles.ctlTxBtn)}
+                onClick={() =>
+                  onOpen({ kind: item.kind, haEntityId: item.haEntityId, ...(sourceId ? { sourceId } : {}) })
+                }
+              >
+                <b>{item.name}</b>
+                <small>{itemLine(w, item)}</small>
+              </button>
+              <div className={styles.ctlEnd}>
+                <button
+                  type="button"
+                  className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                  disabled={adoptingId !== null}
+                  onClick={() => void adopt(rec.whombatId)}
+                >
+                  {adoptingId === rec.whombatId ? w.adopting : w.adopt}
+                </button>
+              </div>
+            </div>
+          );
+        }
+        return (
+          <button
+            key={`${item.kind}:${item.haEntityId}`}
+            type="button"
+            className={cx(styles.ctl, styles.ctlRowBtn)}
+            onClick={() =>
+              onOpen({ kind: item.kind, haEntityId: item.haEntityId, ...(sourceId ? { sourceId } : {}) })
+            }
+          >
+            <div className={styles.ctlTx}>
+              <b>{item.name}</b>
+              <small>{itemLine(w, item)}</small>
+            </div>
+          </button>
+        );
+      })}
       {list.hasNextPage ? (
         <div className={styles.fieldRow}>
           <button
@@ -186,6 +257,65 @@ function HaGroup({
 }
 
 /** House settings → Moving from Home Assistant → Automations: what can come over, in three groups. */
+/**
+ * Home Assistant's alarm panels on this source, each with a switch that makes Whombat's alarm stand in for it in what
+ * is brought over. Off while Whombat's alarm is off: there is nothing to stand in yet.
+ */
+function AlarmPanels({
+  burrow,
+  sourceId,
+  panels,
+  alarmOn,
+  w,
+  onFailure,
+}: {
+  burrow: string;
+  sourceId: string | null;
+  panels: readonly HouseHaAlarmPanel[];
+  alarmOn: boolean;
+  w: Words;
+  onFailure: (err: unknown) => void;
+}) {
+  const setPanel = useSetHouseHaAlarmPanel(burrow);
+  if (panels.length === 0) return null;
+  return (
+    <>
+      {panels.map((panel) => (
+        <Row
+          key={panel.entityId}
+          title={panel.name}
+          line={
+            !alarmOn && !panel.usesWhombatAlarm
+              ? w.alarmPanel.alarmOff
+              : panel.usesWhombatAlarm
+                ? w.alarmPanel.on
+                : w.alarmPanel.off
+          }
+          end={
+            <button
+              type="button"
+              role="switch"
+              className={styles.sw}
+              aria-checked={panel.usesWhombatAlarm}
+              aria-label={w.alarmPanelLabel(panel.name)}
+              disabled={setPanel.isPending || (!alarmOn && !panel.usesWhombatAlarm)}
+              onClick={() =>
+                void setPanel
+                  .mutateAsync({
+                    ...(sourceId ? { sourceId } : {}),
+                    entityId: panel.entityId,
+                    usesWhombatAlarm: !panel.usesWhombatAlarm,
+                  })
+                  .catch(onFailure)
+              }
+            />
+          }
+        />
+      ))}
+    </>
+  );
+}
+
 export function HouseHaAutomationsPage({
   burrow,
   sourceId,
@@ -207,6 +337,7 @@ export function HouseHaAutomationsPage({
   const info = head.data;
   const source = info?.sources.find((s) => s.sourceId === (sourceId ?? info.sourceId)) ?? null;
   const needsToken = Boolean(info && !info.readWithAdminToken && !info.hasAdminToken);
+  const panelsSupported = useHouseHaAlarmPanelSupported();
 
   // A lost answer may have gone through: say so and read the list again, never claim it failed.
   const failed = (err: unknown) => {
@@ -268,6 +399,20 @@ export function HouseHaAutomationsPage({
           }
         />
       )}
+
+      {info?.alarmPanels && panelsSupported ? (
+        <AlarmPanels
+          burrow={burrow}
+          sourceId={sourceId}
+          panels={info.alarmPanels}
+          alarmOn={info.whombatAlarmOn === true}
+          w={w}
+          onFailure={(err) => {
+            setFailure(null);
+            failed(err);
+          }}
+        />
+      ) : null}
 
       {needsToken ? (
         <div className={styles.fieldCol}>
@@ -517,25 +662,49 @@ export function HouseHaAutomationPage({
       {rec ? (
         <>
           <h3>{w.broughtOver}</h3>
-          <Row
-            title={w.whombatCopy}
-            line={rec.enabled ? w.onInWhombat : w.startsOff}
-            end={
-              <button
-                type="button"
-                role="switch"
-                className={styles.sw}
-                aria-checked={rec.enabled}
-                aria-label={w.whombatCopy}
-                disabled={busy}
-                onClick={() =>
-                  void act(async () => {
-                    await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled: !rec.enabled });
-                  })
-                }
-              />
-            }
-          />
+          {item.kind === 'automation' ? (
+            <Row
+              title={w.whombatCopy}
+              line={rec.enabled ? w.onInWhombat : w.startsOff}
+              end={
+                <button
+                  type="button"
+                  role="switch"
+                  className={styles.sw}
+                  aria-checked={rec.enabled}
+                  aria-label={w.whombatCopy}
+                  disabled={busy}
+                  onClick={() =>
+                    void act(async () => {
+                      await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled: !rec.enabled });
+                    })
+                  }
+                />
+              }
+            />
+          ) : (
+            <Row
+              title={w.whombatCopy}
+              line={rec.enabled ? w.adoptedLine[item.kind] : w.adoptLine[item.kind]}
+              end={
+                !rec.enabled ? (
+                  <button
+                    type="button"
+                    className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                    disabled={busy}
+                    onClick={() =>
+                      void act(async () => {
+                        await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled: true });
+                        await detail.refetch();
+                      })
+                    }
+                  >
+                    {setEnabled.isPending ? w.adopting : w.adopt}
+                  </button>
+                ) : null
+              }
+            />
+          )}
           {item.kind === 'automation' ? (
             <Row
               title={w.haName(item.name)}
@@ -607,7 +776,7 @@ export function HouseHaAutomationPage({
         </>
       ) : item.status !== 'stays_in_ha' ? (
         <>
-          <p className={styles.nativeLead}>{w.startsOff}</p>
+          <p className={styles.nativeLead}>{item.kind === 'automation' ? w.startsOff : w.bringOverNote}</p>
           {neededNow.length > 0 ? (
             <p className={styles.hint}>{w.alsoNeeds(neededNow.map((d) => d.name))}</p>
           ) : null}
@@ -711,7 +880,7 @@ export function HouseHaAutomationPage({
         </>
       ) : null}
 
-      {rec && !rec.enabled ? (
+      {rec && (item.kind !== 'automation' || !rec.enabled) ? (
         <div className={cx(styles.rowEnd, styles.nativeActions)}>
           <button
             type="button"

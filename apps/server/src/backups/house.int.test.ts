@@ -1,7 +1,7 @@
 /**
  * Postgres integration tests for the `house` backup file category:
  * - offered only where a house exists; omitted from backup lists/defaults/estimates for apps below `HOUSE_MEMBERS_MINOR`;
- * - manifest `schemaVersion` rises to 10 only for files that hold a house (stays <= 9 otherwise);
+ * - manifest `schemaVersion` rises to 11 only for files that hold a house (stays <= 9 otherwise);
  * - holds rooms, groups, devices' rooms/classes/limits, inside sensors, paired contacts, For you, user mapping,
  *   and active members' permissions — never action records, removed members' permissions, or room screen credentials;
  * - restore matches sources by catalog connection (unmatched source's devices stay unavailable with `missingSince`);
@@ -33,7 +33,7 @@ import {
   TarReader,
 } from '@whombat/core';
 import { HOUSE_MEMBERS_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import { createBurrow } from '../commands/burrows';
@@ -44,6 +44,7 @@ import {
   houseCapabilities,
   houseDevices,
   houseForYou,
+  houseHistoryHourly,
   housePeopleMap,
   housePermissions,
   houseRooms,
@@ -467,7 +468,7 @@ afterAll(async () => {
 });
 
 describe('House backup files', () => {
-  it('offers house only where a house exists, hides it from older apps, and raises schemaVersion to 10 only when a file holds a house', async () => {
+  it('offers house only where a house exists, hides it from older apps, and raises schemaVersion to 11 only when a file holds a house', async () => {
     // 1. Before House is set up: not offered, not in defaults, create(['house']) refused.
     const estBefore = await ok<BackupEstimate>(owner, 'backups.estimate', { params: SRC_B });
     expect(estBefore.categories.find((c) => c.id === 'house')).toEqual({
@@ -676,7 +677,7 @@ describe('House backup files', () => {
     expect(settingsNoHouse?.backupDefaults).toEqual(['settings', 'messages']);
 
     // 4b. Multi-category backup WITH `settings`, `house`, and `messages` keeps `house` in `backupDefaults`
-    //     (schemaVersion 10) and lets Test 2 verify `house.reset` + `house.changed` fire right after `house` commits.
+    //     (schemaVersion 11) and lets Test 2 verify `house.reset` + `house.changed` fire right after `house` commits.
     const withSettingsHouseMessages = await createAndDownload(owner, ['settings', 'house', 'messages']);
     multiBackupBytes = withSettingsHouseMessages.bytes;
     const unpackedMulti = await unpackBackup(multiBackupBytes, PASSWORD);
@@ -688,7 +689,7 @@ describe('House backup files', () => {
       .find((r) => r.type === 'settings');
     expect(settingsWithHouse?.backupDefaults).toEqual(['settings', 'messages', 'house']);
 
-    // 5. Backup WITH `house` alone rises schemaVersion to 10, holds no secrets, and excludes actions & removed members!
+    // 5. Backup WITH `house` alone rises schemaVersion to 11, holds no secrets, and excludes actions & removed members!
     // Clear the settings-only and multi files first so we stay under BACKUP_FILES_MAX (3).
     await ok(owner, 'backups.remove', {
       params: { ...SRC_B, backupFileId: withSettingsHouseMessages.file.id },
@@ -699,7 +700,7 @@ describe('House backup files', () => {
 
     const unpacked = await unpackBackup(houseBackupBytes, PASSWORD);
     expect(unpacked.manifest.schemaVersion).toBe(BACKUP_SCHEMA_VERSION);
-    expect(unpacked.manifest.schemaVersion).toBe(10);
+    expect(unpacked.manifest.schemaVersion).toBe(11);
     expect(unpacked.manifest.includesSecrets).toBe(false);
     const houseJsonl = unpacked.textOf('house.jsonl') ?? '';
     const houseRecords = houseJsonl
@@ -1113,5 +1114,236 @@ describe('House backup files', () => {
       .from(houseActions)
       .where(eq(houseActions.houseId, restoredHouse?.id ?? ''));
     expect(restoredActions).toEqual([]);
+  });
+
+  it('carries a paused Home Assistant and a removed one’s kept devices, and brings them back that way', async () => {
+    const db = m.t.services.db;
+    const now = m.t.services.clock();
+    const [haSource] = await db
+      .select()
+      .from(houseSources)
+      .where(
+        and(
+          eq(houseSources.houseId, srcHouseId),
+          eq(houseSources.engine, 'homeassistant'),
+          isNull(houseSources.retiredAt),
+        ),
+      );
+    if (!haSource) throw new Error('no Home Assistant source');
+    const { bytes: liveBytes } = await createAndDownload(owner, ['house']);
+    // The owner paused Home Assistant, and a Home Assistant removed before left a device that never moved, kept with
+    // its history.
+    const pausedAt = new Date(now.getTime() - 3_600_000);
+    const retiredAt = new Date(now.getTime() - 86_400_000);
+    await db.update(houseSources).set({ enabled: false, pausedAt }).where(eq(houseSources.id, haSource.id));
+    const kept = {
+      source: newId('houseSource'),
+      device: newId('houseDevice'),
+      cap: newId('houseCapability'),
+    };
+    const at = { createdAt: retiredAt, updatedAt: retiredAt };
+    await db.insert(houseSources).values({
+      id: kept.source,
+      houseId: srcHouseId,
+      burrowId: TEST_BURROW_ID,
+      engine: 'homeassistant',
+      connectionId: null,
+      name: 'Old Home Assistant',
+      readOnly: true,
+      enabled: false,
+      retiredAt,
+      ...at,
+    });
+    await db.insert(houseDevices).values({
+      id: kept.device,
+      houseId: srcHouseId,
+      sourceId: kept.source,
+      engine: 'homeassistant',
+      placement: 'room',
+      roomId: srcKitchenRoomId,
+      name: 'Pantry thermometer',
+      deviceClass: 'everyday',
+      hidden: true,
+      externalId: 'ha-device-pantry',
+      deviceExternalId: 'ha-device-pantry',
+      missingSince: retiredAt,
+      goneAt: retiredAt,
+      ...at,
+    });
+    await db.insert(houseCapabilities).values({
+      id: kept.cap,
+      houseId: srcHouseId,
+      deviceId: kept.device,
+      sourceId: kept.source,
+      kind: 'sensor',
+      name: 'Temperature',
+      externalId: 'sensor.pantry_temperature',
+      deviceExternalId: 'ha-device-pantry',
+      entityId: 'sensor.pantry_temperature',
+      readOnly: true,
+      meta: { deviceClass: 'temperature', unit: '°C', min: null, max: null, step: null },
+      position: 0,
+      ...at,
+    });
+    await db.insert(houseHistoryHourly).values(
+      Array.from({ length: 3 }, (_, i) => ({
+        capabilityId: kept.cap,
+        bucketStart: new Date(Date.parse('2026-11-01T00:00:00.000Z') + i * 3_600_000),
+        statKind: 'measurement' as const,
+        unit: '°C',
+        mean: 12 + i,
+        min: 11,
+        max: 15,
+        sum: null,
+        state: 12,
+        change: null,
+        samples: 12,
+        coveredMs: 3_600_000,
+        origin: 'ha_import' as const,
+        updatedAt: retiredAt,
+      })),
+    );
+
+    const { bytes } = await createAndDownload(owner, ['house']);
+    const unpacked = await unpackBackup(bytes, PASSWORD);
+    const lines = (unpacked.textOf('house.jsonl') ?? '')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l) as { type: string; id?: string; pausedAt?: string; retiredAt?: string });
+    expect(lines.find((l) => l.id === haSource.id)?.pausedAt).toBe(pausedAt.toISOString());
+    expect(lines.find((l) => l.id === kept.source)?.retiredAt).toBe(retiredAt.toISOString());
+    expect(lines.some((l) => l.type === 'house_device' && l.id === kept.device)).toBe(true);
+
+    // A fresh box with the same Home Assistant connection.
+    const fresh = await createBurrow(m.t.services, mara.accountId, 'Paused Target', { besideOwn: true });
+    const [bRow] = await db.select().from(burrows).where(eq(burrows.id, fresh.burrowId));
+    const slug = bRow?.slug as string;
+    const targetHaConnId = await insertConnection(m.t.services, {
+      catalogId: 'homeassistant',
+      burrowId: fresh.burrowId,
+      label: 'Home Assistant',
+      fields: { url: haUrl },
+      secret: 'fake-token',
+    });
+    const upload = await uploadToBurrow(fresh.burrowId, slug, fresh.principalId, bytes);
+    const started = await ok<{ restore: BackupRestoreView }>(owner, 'backups.restore', {
+      params: { burrow: slug, stagedBackupId: upload.id },
+      body: { password: PASSWORD, categories: ['house'], onDifferent: 'keep' },
+    });
+    await backupsFor(m.t.services).settle();
+    const done = await ok<{ restore: BackupRestoreView }>(owner, 'backups.getRestore', {
+      params: { burrow: slug, restoreId: started.restore.id },
+    });
+    expect(done.restore.status).toBe('done');
+
+    const [house] = await db.select().from(houses).where(eq(houses.burrowId, fresh.burrowId));
+    const sources = await db
+      .select()
+      .from(houseSources)
+      .where(eq(houseSources.houseId, house?.id ?? ''));
+    // Paused stays paused: switched off, so this box doesn't start talking to that Home Assistant by itself.
+    const paused = sources.find((s) => s.connectionId === targetHaConnId);
+    expect(paused).toMatchObject({ enabled: false, retiredAt: null });
+    expect(paused?.pausedAt?.toISOString()).toBe(pausedAt.toISOString());
+    expect(houseServiceFor(m.t.services).ha.health(paused?.id ?? '')).toBeNull();
+    // Removed stays removed: no connection, never on, its kept device gone and hidden, with its history.
+    const restoredKept = sources.find((s) => s.retiredAt !== null);
+    // (The file's ids are taken here: this box shares its database with the one the file came from.)
+    expect(restoredKept).toMatchObject({
+      name: 'Old Home Assistant',
+      connectionId: null,
+      enabled: false,
+      readOnly: true,
+      pausedAt: null,
+    });
+    const [device] = await db
+      .select()
+      .from(houseDevices)
+      .where(eq(houseDevices.sourceId, restoredKept?.id ?? ''));
+    expect(device).toMatchObject({ name: 'Pantry thermometer', hidden: true });
+    expect(device?.goneAt?.toISOString()).toBe(retiredAt.toISOString());
+    const [cap] = await db
+      .select()
+      .from(houseCapabilities)
+      .where(eq(houseCapabilities.deviceId, device?.id ?? ''));
+    expect(
+      await db
+        .select()
+        .from(houseHistoryHourly)
+        .where(eq(houseHistoryHourly.capabilityId, cap?.id ?? '')),
+    ).toHaveLength(3);
+    const settings = await ok<HouseSettingsResponse>(owner, 'house.settings', { params: { burrow: slug } });
+    expect(settings.sources.find((s) => s.id === paused?.id)?.answering).toBe(true);
+
+    // A file from before the pause, restored over it, leaves it paused: resuming is the owner's own switch.
+    const liveUpload = await uploadToBurrow(fresh.burrowId, slug, fresh.principalId, liveBytes);
+    const replaced = await ok<{ restore: BackupRestoreView }>(owner, 'backups.restore', {
+      params: { burrow: slug, stagedBackupId: liveUpload.id },
+      body: { password: PASSWORD, categories: ['house'], onDifferent: 'replace' },
+    });
+    await backupsFor(m.t.services).settle();
+    const replacedDone = await ok<{ restore: BackupRestoreView }>(owner, 'backups.getRestore', {
+      params: { burrow: slug, restoreId: replaced.restore.id },
+    });
+    expect(replacedDone.restore.status).toBe('done');
+    const [still] = await db
+      .select()
+      .from(houseSources)
+      .where(eq(houseSources.id, paused?.id ?? ''));
+    expect(still).toMatchObject({ enabled: false, connectionId: targetHaConnId });
+    expect(still?.pausedAt?.toISOString()).toBe(pausedAt.toISOString());
+  });
+
+  it('carries the energy meter picks and puts them on the meters that came back', async () => {
+    const db = m.t.services.db;
+    // One picked meter came back; the other was gone before the file was made.
+    const goneCapId = newId('houseCapability');
+    await db
+      .update(houses)
+      .set({
+        energyPicks: {
+          picks: {
+            gridIn: [srcTempCapId],
+            gridOut: [],
+            solar: [goneCapId],
+            batteryIn: [],
+            batteryOut: [],
+            devices: [],
+          },
+          origin: 'owner',
+        },
+      })
+      .where(eq(houses.id, srcHouseId));
+
+    const { bytes } = await createAndDownload(owner, ['house']);
+    const fresh = await createBurrow(m.t.services, mara.accountId, 'Energy Target', { besideOwn: true });
+    const [bRow] = await db.select().from(burrows).where(eq(burrows.id, fresh.burrowId));
+    const slug = bRow?.slug as string;
+    const upload = await uploadToBurrow(fresh.burrowId, slug, fresh.principalId, bytes);
+    const started = await ok<{ restore: BackupRestoreView }>(owner, 'backups.restore', {
+      params: { burrow: slug, stagedBackupId: upload.id },
+      body: { password: PASSWORD, categories: ['house'], onDifferent: 'keep' },
+    });
+    await backupsFor(m.t.services).settle();
+    const done = await ok<{ restore: BackupRestoreView }>(owner, 'backups.getRestore', {
+      params: { burrow: slug, restoreId: started.restore.id },
+    });
+    expect(done.restore.status).toBe('done');
+
+    const [house] = await db.select().from(houses).where(eq(houses.burrowId, fresh.burrowId));
+    const [temp] = await db
+      .select({ id: houseCapabilities.id })
+      .from(houseCapabilities)
+      .where(
+        and(
+          eq(houseCapabilities.houseId, house?.id ?? ''),
+          eq(houseCapabilities.entityId, 'sensor.kitchen_temp'),
+        ),
+      );
+    expect(temp).toBeDefined();
+    expect(house?.energyPicks).toEqual({
+      picks: { gridIn: [temp?.id], gridOut: [], solar: [], batteryIn: [], batteryOut: [], devices: [] },
+      origin: 'owner',
+    });
   });
 });

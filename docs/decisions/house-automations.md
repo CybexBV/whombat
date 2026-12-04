@@ -1,4 +1,4 @@
-# Whombat House Automations (HOU-360…HOU-399, HOU-550…HOU-569, HOU-740)
+# Whombat House Automations (HOU-360…HOU-399, HOU-550…HOU-569, HOU-740, HOU-870…HOU-873)
 
 Milestone 6 part 1 builds the pure house automation model, safety allowlist, runner placement decider, evaluator,
 solar helpers, and runtime engine in `@whombat/core` (`packages/core/src/house/automations/`), shared by both the
@@ -51,3 +51,14 @@ House automations as rows of the Automations list, run by the house service or t
 | HOU-568 | **Dusty reads the house in `automation_read` (devices with ids, helpers, sequences, spot, people) once the gate is open.** It drafts with `draft_automation` and the same checks. | Dusty never guesses ids, and a refused device comes back as a problem before any card. |
 | HOU-569 | **The helper, sequence, presence and watch ops are owner-only, need minor 60, and stay out of Dusty's settings tools.** | They change what runs in the house, so they stay on the owner's own screens. |
 | HOU-740 | **A house plan never offers Try, as the automation page doesn't**: the card reads its automation (`automationRunsInHouse`, the page's own test) and shows Try only once it knows the plan isn't a house one, or when that read fails. | A test run would switch real devices and the server refuses it; the plan's `tryIt` can't say “none” without a contract change, and the card already has the automation's id. |
+
+## Button events, trigger-device alerts, expanded helpers and settings screens (HOU-870…HOU-873)
+
+Session minor 84 (`HOUSE_IMPORT_LEFTOVERS_MINOR`), no migration (all new helper, capability and step fields live in existing JSON columns).
+
+| # | Decision | Why |
+|---|---|---|
+| HOU-870 | **Button event kinds stay intact end to end on the server path**: Home Assistant `event.*` entities map to read-only `button` capabilities (`meta.eventTypes`, `state.lastPressedAt`, `state.lastEventKind`) kept in the base live subscription and deduplicated per capability across `unavailable` blips, and native `event` pushes flow through `HouseEngine.onDeviceEvent` with their real `eventKind` rather than flattening to `'press'`. | `short_press`, `double_press` and `long_press` triggers must fire once and reliably on both engines, without replaying stale presses after reconnects. |
+| HOU-871 | **Alerts can name the device (and room) that started the run** via `trigger_device` (`field: 'name' \| 'room' \| 'name_and_room'`) on `HouseNotifyMessagePart`, resolved from the triggering capability in both engines (omitting the part cleanly when no device or room is known). | Household alerts like “Front door in Hallway opened” work in one automation across many triggers without arbitrary templates or “unknown” leaks. |
+| HOU-872 | **House helpers add `select` (2–64 options), `text`, `datetime` (with `datetime_at` clock triggers and `afterHelperId`/`beforeHelperId` time bounds), `schedule` (weekly on/off blocks evaluated live and ticked at boundaries), plus `number_reset` and `numeric.equals` for counters**, falling back to the burrow's time zone when the house has no geographic place set. | Covers the everyday household helpers people rely on in Home Assistant and keeps schedule helpers and `datetime_at` triggers working before a place is set. |
+| HOU-873 | **House settings adds owner-only Helpers and Sequences screens on web and phone** (`house.automations.helpers`, `house.automations.helperSet`, `house.automations.sequences`): helpers show live values and controls (Reset sends `number_set` with `def.initial`), and sequences show indented steps from server-resolved `summaries` at minor 84+ with a local fallback on older boxes. | Owners can inspect and change helpers and read what saved sequences do without leaving House settings, while boxes before minor 84 accept Reset cleanly. |

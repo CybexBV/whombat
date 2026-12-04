@@ -219,10 +219,9 @@ export function selectMatterRegisterKeys(
 /**
  * Maps a single imported Nibe register to a Whombat `NativeCapability` (never everyday controls).
  *
- * Leaves `haUniqueIds` and `channel` unset: Home Assistant 2026.12.0
- * (`homeassistant/components/nibe_heatpump/{config_flow,coordinator,entity}.py`) uses
- * `{config_entry.entry_id}-{coil.address}` (a random HA config entry id), and coil addresses exceed
- * `channel`'s 0..4096 range.
+ * Exposes `registerAddress` (the numeric Nibe coil address, e.g. `40004` or `47370`) so moving off
+ * Home Assistant pairs both readings and owner settings against `nibe_heatpump`'s `{entry_id}-{coil}`
+ * unique ids without ever guessing by name or order.
  */
 export function registerToCapability(
   transport: NibeTransportKind,
@@ -259,6 +258,7 @@ export function registerToCapability(
       name: reg.title,
       readOnly: false,
       meta,
+      registerAddress: reg.id,
     };
   }
 
@@ -278,6 +278,7 @@ export function registerToCapability(
       step: null,
       matter,
     },
+    registerAddress: reg.id,
   };
 }
 
@@ -305,6 +306,13 @@ export function buildNibeDevice(config: NibeConfig): NativeDevice {
     manufacturer: 'NIBE',
     model: config.model,
     suggestedRoom: null,
+    identifiers: {
+      protocol: config.transport,
+      gatewayHost: config.host,
+      ...(config.transport === 'nibegw' && config.relay
+        ? { relayTarget: `${config.relay.targetHost}:${config.relay.targetPort}` }
+        : {}),
+    },
     capabilities,
   };
 }

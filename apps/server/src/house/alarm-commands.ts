@@ -144,7 +144,13 @@ export const houseAlarmSet = defineCommand({
 
     // Sensors and sirens whose device was removed since are dropped quietly: the settings screen still holds them, and
     // refusing them would block every later save. One that exists but isn't a sensor (or a siren) is still refused.
-    let config = input.config;
+    // The Home Assistant panels it stands in for are set on the brought-over list, never here; an app that knows no
+    // trial run sends none and keeps the stored one.
+    let config: HouseAlarmConfig = {
+      ...input.config,
+      haPanels: existing?.config.haPanels ?? [],
+      trial: input.config.trial ?? existing?.config.trial ?? false,
+    };
 
     // Validate configured sensors, extra 24-hour safety sensors and left-out ones are binary capabilities.
     const sensorCapIds = [
@@ -343,11 +349,16 @@ export const houseAlarmSet = defineCommand({
         .where(eq(houses.id, house.id));
     }
 
+    const trialChanged = (existing?.config.trial ?? false) !== (config.trial ?? false);
     const auditText = enabledChanged
       ? config.enabled
-        ? `Enabled alarm mode “${config.name}”`
+        ? `Enabled alarm mode “${config.name}”${config.trial ? ' as a trial run, without sirens' : ''}`
         : `Disabled alarm mode “${config.name}”`
-      : `Updated alarm settings for “${config.name}”`;
+      : trialChanged
+        ? config.trial
+          ? `Started a trial run of “${config.name}”: it tells but sounds no sirens`
+          : `Ended the trial run of “${config.name}”: it sounds its sirens again`
+        : `Updated alarm settings for “${config.name}”`;
 
     await ctx.emit({
       type: 'house.alarm_configured',
@@ -361,6 +372,7 @@ export const houseAlarmSet = defineCommand({
         enabled: config.enabled,
         sensorCount: config.sensors.length,
         sirenCount: config.sirens.length,
+        trial: config.trial ?? false,
       },
     });
 
@@ -374,8 +386,9 @@ export const houseAlarmSet = defineCommand({
       if (structuralChange) svc.emitReset(burrowId, nextHouseRevision, houseId);
       else svc.scheduleUpdate(burrowId, { immediate: true });
     });
-    // Automations see the alarm only while it is on, by its name: they look again.
-    if (structuralChange) houseAutomationsAfterCommit(ctx, null);
+    // Automations see the alarm only while it is on, by its name, and a trial run keeps their sirens quiet: they look
+    // again.
+    if (structuralChange || trialChanged) houseAutomationsAfterCommit(ctx, null);
 
     return { houseId: house.id, deviceId, capabilityId, revision: nextRevision };
   },

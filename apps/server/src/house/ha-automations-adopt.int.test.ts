@@ -20,10 +20,12 @@ import {
   type HouseCapabilityMeta,
   type HouseCapabilityState,
   HouseHelperDefinition,
+  HouseSceneDefinition,
   HouseSequenceDefinition,
   matchDeviceCapabilities,
   newId,
 } from '@whombat/core';
+import { HOUSE_WIRING_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -46,6 +48,7 @@ import {
   houseHaAutomationImports,
   houseHelpers,
   houseRooms,
+  houseScenes,
   houseSequences,
   houseSources,
   houses,
@@ -55,14 +58,26 @@ import { loadPrincipalRow } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
 import { haLivePoolFor } from '../things/kinds/ha-live';
+import { houseAutomationHelperSet } from './automations-commands';
 import { HouseAutomationsService } from './automations-service';
 import { houseRoomsSet } from './commands';
-import { houseHaAutomationsRemove, houseHaAutomationsSetEnabled } from './commands-ha-automations';
+import {
+  houseHaAutomationsImport,
+  houseHaAutomationsRemove,
+  houseHaAutomationsSaveSnapshot,
+  houseHaAutomationsSetEnabled,
+} from './commands-ha-automations';
 import { houseMovePrepare, houseMoveRollback, houseMoveSwitch } from './commands-moving';
+import { houseSceneRemove, houseSceneRun } from './commands-scenes';
 import type { EngineActionRequest } from './engine';
-import { adoptedActingOnSources } from './ha-automations-adopt';
+import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
+import { loadImportRecords } from './ha-automations-context';
 import { setHouseHaAutomationRuntime } from './ha-automations-hook';
-import { switchOffHouseHaAutomationInHa } from './ha-automations-reads';
+import {
+  downgradeHaProposalDetailForMinor,
+  downgradeHaProposalItemForMinor,
+  switchOffHouseHaAutomationInHa,
+} from './ha-automations-reads';
 import { followHaAutomationReplacements, readHouseMovePreview } from './moving';
 import { houseServiceFor } from './service';
 
@@ -873,6 +888,33 @@ describe('a move prepared after brought-over automations were turned on', () => 
     expect((await importRow(byWhombat))?.haSwitchedOffAt).not.toBeNull();
   });
 
+  it('refuses switching an original off while Home Assistant is paused, and asks it nothing', async () => {
+    const pool = haLivePoolFor(w.services);
+    const sends = (['withReadSocket', 'call', 'callService', 'probeEntityWithinLimit'] as const).map((name) =>
+      vi.spyOn(pool, name),
+    );
+    await db()
+      .update(houseSources)
+      .set({ pausedAt: w.now(), enabled: false })
+      .where(eq(houseSources.id, haSourceId));
+    try {
+      const refused = await switchOffHouseHaAutomationInHa(w.services, await ownerAccess(), {
+        whombatId: stillOn,
+        confirmManual: false,
+      }).catch((err) => err);
+      expect(codeOf(refused)).toBe('source_paused');
+      expect(sends.reduce((n, spy) => n + spy.mock.calls.length, 0)).toBe(0);
+      expect((await importRow(stillOn))?.haSwitchedOffAt).toBeNull();
+      expect(await handoff(stillOn)).toMatchObject({ status: 'offer_turn_off' });
+    } finally {
+      await db()
+        .update(houseSources)
+        .set({ pausedAt: null, enabled: true })
+        .where(eq(houseSources.id, haSourceId));
+      for (const spy of sends) spy.mockRestore();
+    }
+  });
+
   it('tells the move when a copy that is on is deleted', async () => {
     // Turned off and on again, the move follows: Home Assistant's original is offered for switching off while it runs.
     await turn(deleted, false);
@@ -1016,6 +1058,303 @@ describe('a whole integration moving off Home Assistant', () => {
       setHouseHaAutomationRuntime(w.services, { changed: () => undefined });
       await svc.sweep();
       cached.mockRestore();
+    }
+  });
+});
+
+describe('adopting brought-over scenes, scripts and helpers on their own', () => {
+  it('adopts a brought-over scene alone into house_scenes, runs it, runs it from an automation, and clears removal block', async () => {
+    const sceneId = 'hsc_porch_cozy';
+    const helperId = 'hhp_standalone_mode';
+    const scriptId = 'hsq_standalone_porch';
+    const autoId = newId('automation');
+
+    await broughtOver({
+      id: sceneId,
+      itemKind: 'scene',
+      name: 'Porch cozy',
+      scene: HouseSceneDefinition.parse({
+        id: sceneId,
+        name: 'Porch cozy',
+        actions: [
+          { deviceId: porchId, capabilityId: porchCapId, command: { kind: 'turn_on', brightness: 45 } },
+        ],
+      }),
+    });
+    await broughtOver({
+      id: helperId,
+      itemKind: 'helper',
+      name: 'Guest quiet',
+      helperDefinition: HouseHelperDefinition.parse({ id: helperId, name: 'Guest quiet', kind: 'mode' }),
+      helperState: { kind: 'mode', on: false, changedAt: w.now().getTime() },
+    });
+    await broughtOver({
+      id: scriptId,
+      itemKind: 'script',
+      name: 'Porch dim',
+      sequence: HouseSequenceDefinition.parse({
+        id: scriptId,
+        name: 'Porch dim',
+        revision: 1,
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+        steps: [{ kind: 'scene', sceneId, onError: 'stop', skipUnavailable: false }],
+      }),
+    });
+
+    // Unadopted items still block removing the Home Assistant source.
+    expect(await broughtOverStillDependingOn(db() as never, [haSourceId])).not.toBeNull();
+
+    // 1. Adopt the scene alone -> becomes a real Whombat scene in house_scenes and runs on its own!
+    const adoptedScene = await turn(sceneId, true);
+    expect(adoptedScene.record.enabled).toBe(true);
+    const [storedScene] = await db().select().from(houseScenes).where(eq(houseScenes.id, sceneId));
+    expect(storedScene).toMatchObject({
+      id: sceneId,
+      name: 'Porch cozy',
+      roomId,
+      actions: [{ deviceId: porchId, capabilityId: porchCapId, action: { kind: 'turn_on', brightness: 45 } }],
+    });
+
+    bridge.acts = [];
+    const runRes = await w.ok(IDS.mara, houseSceneRun, { sceneId });
+    expect(runRes.outcome).toBe('done');
+    expect(bridge.acts.at(-1)).toMatchObject({
+      entityId: PORCH_ENTITY,
+      action: { kind: 'turn_on', brightness: 45 },
+    });
+
+    // 2. Adopt the helper and script alone -> become rows in house_helpers and house_sequences.
+    expect((await turn(helperId, true)).record.enabled).toBe(true);
+    expect((await turn(scriptId, true)).record.enabled).toBe(true);
+    expect(await db().select().from(houseHelpers).where(eq(houseHelpers.id, helperId))).toHaveLength(1);
+    expect(await db().select().from(houseSequences).where(eq(houseSequences.id, scriptId))).toHaveLength(1);
+
+    // Non-automations refuse `enabled: false` (they are removed instead).
+    const offRefused = await turn(sceneId, false).catch((err) => err);
+    expect(codeOf(offRefused)).toBe('invalid_target');
+
+    // Now every brought-over item for haSourceId is adopted, so nothing blocks removal for adoption.
+    expect(await broughtOverStillDependingOn(db() as never, [haSourceId])).toBeNull();
+
+    // 3. An automation using that adopted scene turns on and runs the scene without `uses_scene` refusal.
+    await broughtOver({
+      id: autoId,
+      itemKind: 'automation',
+      name: 'Porch cozy at door',
+      program: HouseAutomationProgram.parse({
+        revision: 1,
+        triggers: [doorTrigger()],
+        steps: [{ kind: 'scene', sceneId }],
+      }),
+    });
+    expect((await turn(autoId, true)).record.enabled).toBe(true);
+    await svc.idle();
+
+    bridge.acts = [];
+    await doorOpens();
+    await vi.waitFor(() =>
+      expect(bridge.acts).toContainEqual(
+        expect.objectContaining({ entityId: PORCH_ENTITY, action: { kind: 'turn_on', brightness: 45 } }),
+      ),
+    );
+
+    // An enabled automation using a scene touching an HA device still guards against removing that HA source.
+    expect(await adoptedActingOnSources(db() as never, [haSourceId])).toMatchObject({
+      automationId: autoId,
+      name: 'Porch cozy at door',
+    });
+
+    // `house.scene.remove` refuses with `in_use` naming the automation and sequence while they still use the scene.
+    const sceneInUse = await w.ok(IDS.mara, houseSceneRemove, { sceneId }).catch((err) => err);
+    expect(codeOf(sceneInUse)).toBe('in_use');
+    expect(detailsOf(sceneInUse)?.names).toEqual(expect.arrayContaining(['Porch dim', 'Porch cozy at door']));
+
+    // `loadImportRecords` reflects `house_helpers`/`house_sequences`/`house_scenes` existence in BOTH directions:
+    // 1) A row present in `house_helpers` reads `enabled: true` even if the import row's flag is false.
+    await db()
+      .update(houseHaAutomationImports)
+      .set({ enabled: false })
+      .where(eq(houseHaAutomationImports.id, helperId));
+    expect((await loadImportRecords(db(), houseId)).find((r) => r.whombatId === helperId)?.enabled).toBe(
+      true,
+    );
+    // 2) A row missing from `house_helpers` reads `enabled: false` even if the kept import row's flag is true.
+    const helperUserId = newId('automation');
+    await broughtOver({
+      id: helperUserId,
+      itemKind: 'automation',
+      name: 'Helper user',
+      program: HouseAutomationProgram.parse({
+        revision: 1,
+        triggers: [doorTrigger()],
+        steps: [{ kind: 'helper', helperId, operation: { op: 'mode_on' } }],
+      }),
+    });
+    await db()
+      .update(houseHaAutomationImports)
+      .set({ enabled: true })
+      .where(eq(houseHaAutomationImports.id, helperId));
+    await w.ok(IDS.mara, houseAutomationHelperSet, { action: 'remove', helperId });
+    // `forgetBroughtOverItem` kept the import row (because `helperUserId` still uses it) and set `enabled: false`.
+    expect((await importRow(helperId))?.enabled).toBe(false);
+    // Even if the column still held `true`, `loadImportRecords` derives `enabled: false` from `house_helpers`.
+    await db()
+      .update(houseHaAutomationImports)
+      .set({ enabled: true })
+      .where(eq(houseHaAutomationImports.id, helperId));
+    expect((await loadImportRecords(db(), houseId)).find((r) => r.whombatId === helperId)?.enabled).toBe(
+      false,
+    );
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: helperUserId });
+
+    // Clean up in reverse dependency order; removing an adopted scene deletes its house_scenes row too.
+    await turn(autoId, false);
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: autoId });
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: scriptId });
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: sceneId });
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: helperId });
+    await svc.idle();
+    expect(await db().select().from(houseScenes).where(eq(houseScenes.id, sceneId))).toHaveLength(0);
+    expect(await db().select().from(houseSequences).where(eq(houseSequences.id, scriptId))).toHaveLength(0);
+    expect(await db().select().from(houseHelpers).where(eq(houseHelpers.id, helperId))).toHaveLength(0);
+  });
+
+  it('downgrades lock-in-scene reason and change codes for apps below HOUSE_WIRING_MINOR', () => {
+    const summary = {
+      kind: 'scene' as const,
+      haEntityId: 'scene.lock_up',
+      haSourceId: 'lock_up',
+      name: 'Lock up',
+      haEnabled: null,
+      status: 'stays_in_ha' as const,
+      changeCount: 1,
+      reasonCount: 1,
+      topReasonCode: 'scene_locks_not_allowed' as const,
+      topAllowlistCode: null,
+      summary: { triggers: [], conditions: [], steps: [] },
+      dependencies: [],
+      imported: null,
+    };
+    const detail = {
+      ...summary,
+      configReadable: true,
+      sourceMode: null,
+      changes: [{ code: 'scene_locks_to_steps' as const, names: ['Front door'] }],
+      reasons: [{ code: 'scene_locks_not_allowed' as const }],
+      program: null,
+      sequence: null,
+      helper: null,
+      scene: null,
+    };
+    expect(downgradeHaProposalItemForMinor(summary, HOUSE_WIRING_MINOR - 1).topReasonCode).toBe(
+      'scene_model_unsupported',
+    );
+    const oldDetail = downgradeHaProposalDetailForMinor(detail, HOUSE_WIRING_MINOR - 1);
+    expect(oldDetail.changes[0]?.code).toBe('scene_attribute_omitted');
+    expect(oldDetail.reasons[0]?.code).toBe('scene_model_unsupported');
+
+    expect(downgradeHaProposalItemForMinor(summary, HOUSE_WIRING_MINOR).topReasonCode).toBe(
+      'scene_locks_not_allowed',
+    );
+    const currentDetail = downgradeHaProposalDetailForMinor(detail, HOUSE_WIRING_MINOR);
+    expect(currentDetail.changes[0]?.code).toBe('scene_locks_to_steps');
+    expect(currentDetail.reasons[0]?.code).toBe('scene_locks_not_allowed');
+  });
+
+  it('imports a Home Assistant automation naming a device after that device moved off Home Assistant', async () => {
+    const moveId = await prepareMove([]);
+    await w.ok(IDS.mara, houseMoveSwitch, { moveId, nativeDevices: [NATIVE_PORCH] });
+    const importedIds: string[] = [];
+    try {
+      // Confirm the move cleared live entityId and populated originHa* fields.
+      const [movedDev] = await db().select().from(houseDevices).where(eq(houseDevices.id, porchId));
+      const [movedCap] = await db()
+        .select()
+        .from(houseCapabilities)
+        .where(eq(houseCapabilities.id, porchCapId));
+      expect(movedDev).toMatchObject({
+        engine: 'native',
+        entityId: null,
+        originHaDeviceId: HA_PORCH_DEVICE,
+      });
+      expect(movedCap).toMatchObject({ entityId: null, originHaEntityId: PORCH_ENTITY });
+
+      await w.ok(IDS.mara, houseHaAutomationsSaveSnapshot, {
+        sourceId: haSourceId,
+        snapshot: {
+          haVersion: '2026.11.0',
+          readWithAdminToken: true,
+          missingParts: [],
+          automations: [
+            {
+              entityId: 'automation.porch_after_move_entity',
+              haAutomationId: 'porch_after_move_entity',
+              alias: 'Porch on by entity after move',
+              enabled: true,
+              configReadable: true,
+              config: {
+                id: 'porch_after_move_entity',
+                alias: 'Porch on by entity after move',
+                trigger: { platform: 'state', entity_id: DOOR_ENTITY, to: 'on' },
+                action: { service: 'light.turn_on', target: { entity_id: PORCH_ENTITY } },
+              },
+            },
+            {
+              entityId: 'automation.porch_after_move_device',
+              haAutomationId: 'porch_after_move_device',
+              alias: 'Porch on by device id after move',
+              enabled: true,
+              configReadable: true,
+              config: {
+                id: 'porch_after_move_device',
+                alias: 'Porch on by device id after move',
+                trigger: { platform: 'state', entity_id: DOOR_ENTITY, to: 'on' },
+                action: { service: 'light.turn_on', target: { device_id: HA_PORCH_DEVICE } },
+              },
+            },
+          ],
+          scripts: [],
+          scenes: [],
+          helpers: [],
+          areaNames: {},
+          areaFloorIds: {},
+          areaLabels: {},
+          entityNames: { [PORCH_ENTITY]: 'Porch light', [DOOR_ENTITY]: 'Front door' },
+          entityAreaIds: {},
+          entityLabels: {},
+          deviceLabels: {},
+          entityRegistryIds: {},
+        },
+      });
+
+      const res = await w.ok(IDS.mara, houseHaAutomationsImport, {
+        sourceId: haSourceId,
+        items: [
+          { kind: 'automation', haEntityId: 'automation.porch_after_move_entity' },
+          { kind: 'automation', haEntityId: 'automation.porch_after_move_device' },
+        ],
+        includeDependencies: true,
+      });
+      expect(res.imported).toHaveLength(2);
+      for (const rec of res.imported) {
+        importedIds.push(rec.whombatId);
+        const row = await importRow(rec.whombatId);
+        expect(row?.program?.steps).toEqual([
+          expect.objectContaining({
+            kind: 'capability',
+            deviceId: porchId,
+            capabilityId: porchCapId,
+            command: { kind: 'turn_on' },
+          }),
+        ]);
+      }
+    } finally {
+      for (const id of importedIds) {
+        await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: id });
+      }
+      await w.ok(IDS.mara, houseMoveRollback, { moveId });
+      await svc.idle();
     }
   });
 });

@@ -907,4 +907,198 @@ describe('KNX grouping, DPT mapping, state updates, and action planning', () => 
     expect(reopening?.state.coverState).toBe('opening');
     expect(reopening?.state.position).toBeUndefined();
   });
+
+  it('never builds a climate from a standalone DPT 9.002 or 6.010 shift without a 9.001 setpoint', () => {
+    const project: EtsProject = {
+      format: 'xml',
+      name: null,
+      functions: [],
+      groupAddresses: [
+        {
+          id: null,
+          address: '4/1/1',
+          name: 'Solar collector delta T',
+          dpt: '9.002',
+          groupPath: ['Heating'],
+          description: null,
+        },
+        {
+          id: null,
+          address: '4/2/1',
+          name: 'Hall setpoint shift',
+          dpt: '6.010',
+          groupPath: ['Heating'],
+          description: null,
+        },
+        {
+          id: null,
+          address: '4/3/1',
+          name: 'Study temperature',
+          dpt: '9.001',
+          groupPath: ['Study'],
+          description: null,
+        },
+        {
+          id: null,
+          address: '4/3/2',
+          name: 'Study temperature difference',
+          dpt: '9.002',
+          groupPath: ['Study'],
+          description: null,
+        },
+        {
+          id: null,
+          address: '4/4/1',
+          name: 'Bedroom temperature',
+          dpt: '9.001',
+          groupPath: ['Bedroom'],
+          description: null,
+        },
+        {
+          id: null,
+          address: '4/4/2',
+          name: 'Bedroom setpoint',
+          dpt: '9.001',
+          groupPath: ['Bedroom'],
+          description: null,
+        },
+        {
+          id: null,
+          address: '4/4/3',
+          name: 'Bedroom setpoint shift',
+          dpt: '9.002',
+          groupPath: ['Bedroom'],
+          description: null,
+        },
+      ],
+    };
+
+    const devices = groupEtsProject(project);
+    const solar = devices.find((d) => d.capabilities.some((c) => c.addresses.valueGa?.ga === '4/1/1'));
+    expect(solar?.capabilities[0]?.kind).toBe('sensor');
+
+    const hallShift = devices.find((d) => d.capabilities.some((c) => c.addresses.valueGa?.ga === '4/2/1'));
+    expect(hallShift?.capabilities[0]?.kind).toBe('sensor');
+
+    const study = devices.find((d) => d.name.toLowerCase().includes('study'));
+    expect(study?.capabilities.some((c) => c.kind === 'climate')).toBe(false);
+
+    const bedroom = devices.find((d) => d.name.toLowerCase().includes('bedroom'));
+    const bedroomClimate = bedroom?.capabilities.find((c) => c.kind === 'climate');
+    expect(bedroomClimate?.addresses.setpointStatusGa?.ga).toBe('4/4/2');
+    expect(bedroomClimate?.addresses.setpointShiftGa?.ga).toBe('4/4/3');
+  });
+
+  it('requires shift naming for DPT 9.002 and bare 6 so an unnamed 9.002 difference stays a sensor beside an absolute climate', () => {
+    const project: EtsProject = {
+      format: 'knxproj',
+      name: 'Delta check',
+      functions: [
+        {
+          id: 'F-living',
+          name: 'Living thermostat',
+          type: 'FT-7',
+          roomName: 'Living room',
+          groupAddresses: [
+            { address: '4/5/1', role: null },
+            { address: '4/5/2', role: null },
+            { address: '4/5/3', role: null },
+            { address: '4/5/4', role: null },
+          ],
+        },
+        {
+          id: 'F-bath',
+          name: 'Bath thermostat',
+          type: 'FT-7',
+          roomName: 'Bathroom',
+          groupAddresses: [
+            { address: '4/6/1', role: null },
+            { address: '4/6/2', role: null },
+            { address: '4/6/3', role: null },
+          ],
+        },
+      ],
+      groupAddresses: [
+        {
+          id: 'g1',
+          address: '4/5/1',
+          name: 'Living temperature',
+          dpt: '9.001',
+          groupPath: ['Living'],
+          description: null,
+        },
+        {
+          id: 'g2',
+          address: '4/5/2',
+          name: 'Living setpoint',
+          dpt: '9.001',
+          groupPath: ['Living'],
+          description: null,
+        },
+        {
+          id: 'g3',
+          address: '4/5/3',
+          name: 'Living difference',
+          dpt: '9.002',
+          groupPath: ['Living'],
+          description: null,
+        },
+        {
+          id: 'g4',
+          address: '4/5/4',
+          name: 'Living step count',
+          dpt: 'DPT-6',
+          groupPath: ['Living'],
+          description: null,
+        },
+        {
+          id: 'g5',
+          address: '4/6/1',
+          name: 'Bath temperature',
+          dpt: '9.001',
+          groupPath: ['Bath'],
+          description: null,
+        },
+        {
+          id: 'g6',
+          address: '4/6/2',
+          name: 'Bath setpoint',
+          dpt: '9.001',
+          groupPath: ['Bath'],
+          description: null,
+        },
+        {
+          id: 'g7',
+          address: '4/6/3',
+          name: 'Bath steps',
+          dpt: '6.010',
+          groupPath: ['Bath'],
+          description: null,
+        },
+      ],
+    };
+
+    const devices = groupEtsProject(project);
+    const living = devices.find((d) => d.key === 'fn:F-living');
+    expect(living).toBeDefined();
+    const climate = living?.capabilities.find((c) => c.kind === 'climate');
+    expect(climate?.addresses.temperatureGa?.ga).toBe('4/5/1');
+    expect(climate?.addresses.setpointGa?.ga).toBe('4/5/2');
+    expect(climate?.addresses.setpointShiftGa).toBeUndefined();
+
+    const deltaSensor = living?.capabilities.find(
+      (c) => c.kind === 'sensor' && c.addresses.valueGa?.ga === '4/5/3',
+    );
+    expect(deltaSensor?.addresses.valueGa).toEqual({ ga: '4/5/3', dpt: '9.002' });
+
+    const bare6Sensor = living?.capabilities.find(
+      (c) => c.kind === 'sensor' && c.addresses.valueGa?.ga === '4/5/4',
+    );
+    expect(bare6Sensor?.addresses.valueGa).toEqual({ ga: '4/5/4', dpt: '6' });
+
+    // DPT 6.010 still attaches in setpoint context even without a shift word in its name.
+    const bath = devices.find((d) => d.key === 'fn:F-bath');
+    const bathClimate = bath?.capabilities.find((c) => c.kind === 'climate');
+    expect(bathClimate?.addresses.setpointShiftGa).toEqual({ ga: '4/6/3', dpt: '6.010' });
+  });
 });

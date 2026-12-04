@@ -39,6 +39,7 @@ import {
   createHouseNativeFixtureWorld,
   type HouseNativeFixtureKind,
 } from '@whombat/client/house-native/fixtures';
+import { createHouseSwitchOffFixtureWorld } from '@whombat/client/house-switch-off/fixtures';
 import { createFakeProtected, type ProtectedFakeKind } from '@whombat/client/protected/fake';
 import { createSkillLibraryWorld } from '@whombat/client/skill-library/fixtures';
 import { createWorkFixtures } from '@whombat/client/work-fixtures';
@@ -155,6 +156,8 @@ export interface FixtureServerOptions {
   house?: HouseFixtureKind;
   /** The house's own integrations (`seeded`, `starting` a fresh box, or `off`). */
   houseNative?: HouseNativeFixtureKind;
+  /** How long a made-up native button press or pairing window waits (ms). */
+  houseNativeWaitMs?: number;
   /** Moving devices off Home Assistant and its automations (`seeded` or `off`). */
   houseMoving?: HouseMovingFixtureKind;
 }
@@ -178,6 +181,8 @@ function councilSetupsFromEnv(): Omit<CouncilSetupFixtureOptions, 'now'> {
 export interface FixtureServer {
   fetch: FetchFn;
   realtime: Realtime;
+  /** The house's own session ops that have no REST call (room screens); null for any other op. */
+  session: (op: string, input: unknown) => { status: number; body: unknown } | null;
 }
 
 /** Approval #12 at the mobile mock's moment: checks green on 7be20f, Waffle approved, a person pending. */
@@ -420,7 +425,10 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const envHouseNative = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE_NATIVE;
   const houseNativeKind: HouseNativeFixtureKind =
     options.houseNative ??
-    (envHouseNative === 'seeded' || envHouseNative === 'starting' || envHouseNative === 'off'
+    (envHouseNative === 'seeded' ||
+    envHouseNative === 'starting' ||
+    envHouseNative === 'restored' ||
+    envHouseNative === 'off'
       ? envHouseNative
       : 'off');
   const envHouseMoving = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE_MOVING;
@@ -429,8 +437,14 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const houseBase = createHouseFixtureWorld({ kind: houseKind });
   // The household's members and the Home Assistant inventory, over Sam's house.
   const houseHousehold = createHouseHouseholdFixtureWorld({}, (req) => houseBase.handle(req));
-  const houseNativeWorld = createHouseNativeFixtureWorld({ kind: houseNativeKind }, (req) =>
-    houseHousehold.handle(req),
+  // What still needs that Home Assistant, pausing it and removing it.
+  const houseSwitchOff = createHouseSwitchOffFixtureWorld({}, (req) => houseHousehold.handle(req));
+  const houseNativeWorld = createHouseNativeFixtureWorld(
+    {
+      kind: houseNativeKind,
+      ...(options.houseNativeWaitMs !== undefined ? { waitMs: options.houseNativeWaitMs } : {}),
+    },
+    (req) => houseSwitchOff.handle(req),
   );
   const houseWorld = createHouseMovingFixtureWorld({ kind: houseMovingKind }, (req) =>
     houseNativeWorld.handle(req),
@@ -775,5 +789,5 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
     return json(restamp(swapApproval(data, approval), stamps), res.status);
   }
 
-  return { fetch: handle, realtime };
+  return { fetch: handle, realtime, session: (op, input) => houseBase.session(op, input) };
 }

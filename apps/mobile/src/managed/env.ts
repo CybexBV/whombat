@@ -29,7 +29,7 @@ import { Platform } from 'react-native';
 import { mobileTranslator } from '../i18n/translate';
 import { type NetSnapshot, networkKey } from './background';
 import { CONTROL_URL } from './config';
-import { deleteEndpointIdentity, loadOrCreateEndpointIdentity } from './keys';
+import { deleteEndpointIdentity, loadOrCreateEndpointIdentity, type SecretStore } from './keys';
 import { checkedNativeCrypto } from './nativeCrypto';
 import { MOBILE_DIRECT_STAGGER_MS, mobileDirectRoutes } from './routes';
 import { secureStore } from './secureStore';
@@ -123,8 +123,12 @@ function relaySocket(url: string, protocol: string | string[]): RelaySocket {
   return new Ctor(url, protocol, { headers: { origin: '' } });
 }
 
-export function createMobileEnvironment(controlUrl: string = CONTROL_URL): ManagedEnvironment {
-  const control = createHttpControl(controlUrl, { tokens: secretTokenStore(secureStore) });
+export function createMobileEnvironment(
+  controlUrl: string = CONTROL_URL,
+  /** Where the cloud token is read; work in the background passes one that doesn't wait for the foreground. */
+  secrets: SecretStore = secureStore,
+): ManagedEnvironment {
+  const control = createHttpControl(controlUrl, { tokens: secretTokenStore(secrets) });
   // Track the active network so cellular puts Tailscale and the own address ahead of LAN and switches reset cached routes.
   let currentNet: NetSnapshot | null = null;
   void NetInfo.fetch()

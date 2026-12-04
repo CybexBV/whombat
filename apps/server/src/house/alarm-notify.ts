@@ -34,6 +34,9 @@ export type HouseAlarmStillFollowUp = (req: {
   dedupKey: string;
   group: string;
   firedAt: number;
+  /** The alarm's name and each recipient's alert text, so the follow-up that replaces it on a phone still says it. */
+  alarmName: string;
+  alertTextOf: ReadonlyMap<string, string>;
 }) => Promise<void>;
 
 function formatLocalClock(atMs: number, timeZone: string, locale: string | null): string {
@@ -143,17 +146,21 @@ export async function sendAlarmFiredNotifications(
   const dedupKey = `house-alarm:${alert.houseId}:${alert.trigger.triggeredAt}`;
   const group = `house-alarm:${alert.houseId}`;
 
+  const alertTextOf = new Map<string, string>();
   const drafts: NotificationDraft[] = recipientIds.map((principalId) => {
     const prefs = prefById.get(principalId) as { locale?: unknown; timeZone?: string } | null | undefined;
     const rawLocale = safeLocaleOrNull(prefs?.locale);
     const locale = rawLocale ? formatLocaleOf(rawLocale) : null;
     const tz = zoneOf(prefs?.timeZone, burrow.timeZone);
     const time = formatLocalClock(alert.firedAt, tz, locale);
-    const text = tServer(locale, msgKey, {
+    const said = tServer(locale, msgKey, {
       sensor: alert.trigger.sensorName,
       ...(alert.trigger.roomName ? { room: alert.trigger.roomName } : {}),
       time,
     });
+    // A trial run says so first: the old alarm beside it is the one with sirens, and this one is only telling.
+    const text = alert.trial ? tServer(locale, 'house.alarm.fired.trial', { text: said }) : said;
+    alertTextOf.set(principalId, text);
     return {
       burrowId,
       burrowSlug: burrow.slug,
@@ -184,6 +191,8 @@ export async function sendAlarmFiredNotifications(
     dedupKey,
     group,
     firedAt: alert.firedAt,
+    alarmName: alert.alarmName,
+    alertTextOf,
   };
   void Promise.resolve()
     .then(() => stillFollowUp(followUp))

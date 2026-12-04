@@ -9,6 +9,9 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
     settingsSubtitle: 'Choose your sensors, delays, sirens and who gets told.',
     enableLabel: 'Use Whombat alarm',
     enableHint: 'Adds an alarm tile to Doors and gates and watches your chosen sensors.',
+    trialLabel: 'Trial run, no sirens',
+    trialHint:
+      'It arms, watches and tells you as usual, but sounds no siren. Use it beside your old alarm for a while.',
     nameLabel: 'Name',
     states: {
       disarmed: 'Disarmed',
@@ -131,6 +134,9 @@ export const HOUSE_ALARM_WORDS = treeCatalogs(
     settingsSubtitle: 'Kies je sensoren, vertragingen, sirenes en wie bericht krijgt.',
     enableLabel: 'Whombat-alarm gebruiken',
     enableHint: 'Zet een alarmtegel bij Deuren en poorten en let op de gekozen sensoren.',
+    trialLabel: 'Proefperiode, geen sirenes',
+    trialHint:
+      'Het schakelt in, let op en waarschuwt je zoals altijd, maar laat geen sirene horen. Gebruik het een tijdje naast je oude alarm.',
     nameLabel: 'Naam',
     states: {
       disarmed: 'Uitgeschakeld',

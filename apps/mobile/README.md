@@ -259,7 +259,8 @@ xcrun simctl install <simulator udid> build/dd/Build/Products/Release-iphonesimu
 ```
 
 1. Signing & Capabilities: pick the team for **Whombat** and **WhombatLiveWidget**; the app target needs
-   Push Notifications (its entitlement is generated) — the widget extension needs no capability until
+   Push Notifications and Time Sensitive Notifications (a fired house alarm; both entitlements are generated, and
+   automatic signing turns them on for the app ID) — the widget extension needs no capability until
    `IOS_APP_GROUP_ENABLED` in `app.config.cjs` is turned on. Whenever you flip `IOS_APP_GROUP_ENABLED` (on or off),
    run `npx expo prebuild --platform ios --clean` so the `WhombatLiveWidget` target, App Group entitlements and
    Share Extension are regenerated cleanly (an incremental prebuild refuses when the existing target's wiring does not

@@ -11,11 +11,13 @@ import {
   type EntityUnclear,
   type HouseCapabilityMatch,
   type HouseDeviceMoveOffer,
+  type HouseHaKnxUiEntityConfig,
   type HouseIntegrationId,
   type HouseInventoryStoredSnapshot,
   type HouseMoveBlock,
   type HouseMoveDevicePlan,
   type HouseMoveEntities,
+  type HouseMoveIntegrationId,
   type HouseMoveMatchItem,
   type HouseMoveScope,
   type HouseServiceNativeDevice,
@@ -101,11 +103,13 @@ const isHaConnectionDevice = (d: DeviceRow) =>
 export function matchEntitiesForHouse(input: {
   haDevices: readonly DeviceRow[];
   haCapabilities: readonly CapabilityRow[];
-  haIntegrationByDeviceId: ReadonlyMap<string, HouseIntegrationId>;
+  haIntegrationByDeviceId: ReadonlyMap<string, HouseMoveIntegrationId>;
   haDomainByDeviceId: ReadonlyMap<string, string | null>;
   nativeSources: readonly SourceRow[];
   nativeDevicesBySource: ReadonlyMap<string, HouseServiceNativeDevice[]>;
   activeMoveByDeviceId: ReadonlyMap<string, string>;
+  /** Group-address configs read from HA `knx/get_entity_config` for UI-created KNX entities, keyed by `entity_id`. */
+  knxUiConfigs?: Readonly<Record<string, HouseHaKnxUiEntityConfig>>;
 }): EntityMatches {
   const out: EntityMatches = {
     deviceIds: new Set(),
@@ -148,6 +152,7 @@ export function matchEntitiesForHouse(input: {
           })),
       })),
       natives,
+      input.knxUiConfigs ? { knxUiConfigs: input.knxUiConfigs } : undefined,
     );
     out.staying.push(...result.staying);
     out.unclear.push(...result.unclear);
@@ -253,14 +258,14 @@ interface EntityPreviewInput {
   matches: EntityMatches;
   scope: HouseMoveScope;
   haSource: Pick<SourceRow, 'id' | 'readOnly'>;
-  integration: HouseIntegrationId;
+  integration: HouseMoveIntegrationId;
   devices: readonly DeviceRow[];
   capabilities: ReadonlyMap<string, readonly CapabilityRow[]>;
   roomNames: ReadonlyMap<string, string>;
   /** The preview's device plans: their native leftovers are shared out here. */
   plans: HouseMoveDevicePlan[];
   nativeDevicesByKey: ReadonlyMap<string, HouseServiceNativeDevice>;
-  haIntegrationByDeviceId: ReadonlyMap<string, HouseIntegrationId>;
+  haIntegrationByDeviceId: ReadonlyMap<string, HouseMoveIntegrationId>;
 }
 
 /**
@@ -271,7 +276,12 @@ export function entityPreview(
   input: EntityPreviewInput,
 ): { blocks: HouseMoveBlock[]; entities: HouseMoveEntities } | null {
   shareNativeLeftovers(input.plans, input.matches.deviceIds, input.nativeDevicesByKey);
-  if (input.scope !== 'integration' || !ENTITY_MATCHED_INTEGRATIONS.has(input.integration)) return null;
+  if (
+    input.scope !== 'integration' ||
+    input.integration === 'unifi_protect' ||
+    !ENTITY_MATCHED_INTEGRATIONS.has(input.integration)
+  )
+    return null;
   const mine = new Set(
     input.devices
       .filter(

@@ -23,9 +23,14 @@ import type {
   HouseMoveBlock,
   HouseMoveDependants,
   HouseMoveDevicePlan,
+  HouseMoveGatewayHandover,
   HouseMoveMatchItem,
+  HouseMoveOwnerConfirm,
   HouseMovePreview,
   HouseMoveRecord,
+  HouseMoveScope,
+  HouseMoveStayingDevice,
+  HouseRoomsSetResponse,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
 
@@ -50,22 +55,29 @@ const NATIVE: Record<string, FixtureNative> = {
   hsr_fx_hue: { sourceId: 'hsr_fx_hue', integration: 'hue', sharing: 'shared', answering: true },
   hsr_fx_shelly: { sourceId: 'hsr_fx_shelly', integration: 'shelly', sharing: 'shared', answering: false },
   hsr_fx_zwave: { sourceId: 'hsr_fx_zwave', integration: 'zwave', sharing: 'takeover', answering: true },
+  hsr_fx_nibe: { sourceId: 'hsr_fx_nibe', integration: 'nibe', sharing: 'takeover', answering: true },
 };
 
 interface FixturePart {
   name: string;
   kind: HouseCapabilityKind;
   unit?: string;
+  readOnly?: boolean;
 }
 
 interface FixtureDevice {
   id: string;
   name: string;
+  haIntegration?: HouseIntegrationId;
   nativeSourceId: string | null;
   nativeKey: string | null;
   nativeName: string | null;
   status: HouseMoveMatchItem['status'];
   proofs: HouseMoveMatchItem['proofs'];
+  requiresOwnerConfirm?: boolean;
+  needsAttention?: boolean;
+  haTokens?: string[];
+  sampleCoils?: number[];
   parts: FixturePart[];
   leftOut: FixturePart[];
   added: FixturePart[];
@@ -139,6 +151,27 @@ function seededDevices(): FixtureDevice[] {
       proofs: [{ kind: 'zwave_node', value: '3967834534.7' }],
       parts: [{ name: 'Klep tuin', kind: 'valve' }],
     }),
+    device('hdv_ha_nibe_pump', 'Warmtepomp', 'hsr_fx_nibe', {
+      nativeKey: 'nibe-f1145-192-0-2-50',
+      nativeName: 'Nibe F1145',
+      proofs: [
+        { kind: 'owner_confirm', value: 'single_nibe_pump' },
+        { kind: 'coil_address', value: 'nibe:40004' },
+      ],
+      requiresOwnerConfirm: true,
+      sampleCoils: [40004, 40008, 43005, 47011, 47041],
+      parts: [
+        { name: 'Outdoor temperature', kind: 'sensor', unit: '°C', readOnly: true },
+        { name: 'Supply line temperature', kind: 'sensor', unit: '°C', readOnly: true },
+        { name: 'Degree minutes', kind: 'sensor', unit: 'DM', readOnly: true },
+        { name: 'Heating curve offset', kind: 'button', readOnly: false },
+        { name: 'Hot water comfort mode', kind: 'button', readOnly: false },
+      ],
+    }),
+    device('hdv_ha_zolderlamp', 'Zolder lamp', null, {
+      haIntegration: 'hue',
+      status: 'unmatched',
+    }),
     device('hdv_ha_voordeur', 'Voordeurslot', null, {
       status: 'ambiguous',
       nativeSourceId: null,
@@ -163,8 +196,8 @@ const EMPTY_DEPENDANTS: HouseMoveDependants = {
   whombatAutomations: [],
 };
 
-function plan(d: FixtureDevice): HouseMoveDevicePlan {
-  const native = d.nativeSourceId ? NATIVE[d.nativeSourceId] : undefined;
+function plan(d: FixtureDevice, nativeMap: Record<string, FixtureNative>): HouseMoveDevicePlan {
+  const native = d.nativeSourceId ? nativeMap[d.nativeSourceId] : undefined;
   const slug = d.id.replace(/^hdv_ha_/, '');
   return {
     deviceId: d.id,
@@ -324,6 +357,14 @@ function seededHaItems(): FixtureHaItem[] {
     },
   );
   leeslamp.imported = { ...importRecord(leeslamp, 1, true), whombatId: 'aut_fx_leeslamp' };
+  const eveningScene = haItem('scene', 'scene.evening_lights', 'Evening lights', 'can_move', {
+    steps: [
+      { kind: 'capability', targetName: 'Bank', command: { kind: 'turn_on', brightness: 35 } },
+      { kind: 'capability', targetName: 'Eettafel', command: { kind: 'turn_off' } },
+    ],
+    sceneActionCount: 2,
+  });
+  eveningScene.imported = { ...importRecord(eveningScene, 2, false), whombatId: 'hsc_fx_evening' };
   return [
     haItem('automation', 'automation.lights_on_at_sunset', 'Lights on at sunset', 'can_move', {
       triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: -15 }],
@@ -334,6 +375,7 @@ function seededHaItems(): FixtureHaItem[] {
       ],
     }),
     leeslamp,
+    eveningScene,
     haItem('script', 'script.movie_time', 'Movie time', 'can_move', {
       steps: [
         { kind: 'capability', targetName: 'Bank', command: { kind: 'set_brightness', brightness: 20 } },
@@ -541,7 +583,10 @@ export function createHouseMovingFixtureWorld(
 ) {
   const kind = options.kind ?? 'off';
   const devices = seededDevices();
+  const nativeMap: Record<string, FixtureNative> = { ...NATIVE };
   const haItems = seededHaItems();
+  // The household's alarm panel in Home Assistant, which the owner can say is Whombat's alarm.
+  const alarmPanels = [{ entityId: 'alarm_control_panel.alarmo', name: 'Alarmo', usesWhombatAlarm: false }];
   let seq = 1;
   const now = () => new Date().toISOString();
 
@@ -550,10 +595,14 @@ export function createHouseMovingFixtureWorld(
   const recordFor = (
     id: string,
     list: FixtureDevice[],
-    scope: 'device' | 'integration',
+    scope: HouseMoveScope,
     nativeSourceId: string,
+    handover?: HouseMoveGatewayHandover,
   ): HouseMoveRecord => {
-    const native = NATIVE[nativeSourceId] as FixtureNative;
+    const native = nativeMap[nativeSourceId] as FixtureNative;
+    const plans = list.map((d, idx) =>
+      idx === 0 && handover ? { ...plan(d, nativeMap), handover } : plan(d, nativeMap),
+    );
     return {
       id,
       houseId: HOUSE_ID,
@@ -564,7 +613,7 @@ export function createHouseMovingFixtureWorld(
       nativeIntegration: native.integration,
       sharing: native.sharing,
       deviceIds: list.map((d) => d.id),
-      devices: list.map(plan),
+      devices: plans,
       dependants: dependants(list),
       checkResult: null,
       haAutomationHandoffs: list.flatMap((d) =>
@@ -587,6 +636,7 @@ export function createHouseMovingFixtureWorld(
       ),
       rewrittenAutomationIds: [],
       canRollback: true,
+      ...(handover ? { handover } : {}),
       createdById: SAM,
       createdAt: READ_AT,
       updatedAt: READ_AT,
@@ -608,13 +658,13 @@ export function createHouseMovingFixtureWorld(
   }
 
   const matchItem = (d: FixtureDevice): HouseMoveMatchItem => {
-    const native = d.nativeSourceId ? NATIVE[d.nativeSourceId] : undefined;
+    const native = d.nativeSourceId ? nativeMap[d.nativeSourceId] : undefined;
     return {
       deviceId: d.id,
       deviceName: d.name,
       haSourceId: HA_SOURCE,
       haDeviceId: `ha-device-${d.id}`,
-      haIntegrationDomain: native?.integration ?? null,
+      haIntegrationDomain: d.haIntegration ?? native?.integration ?? null,
       nativeSourceId: native?.sourceId ?? null,
       nativeIntegration: native?.integration ?? null,
       sharing: native?.sharing ?? null,
@@ -625,24 +675,120 @@ export function createHouseMovingFixtureWorld(
       proofs: d.proofs,
       candidateKeys: d.status === 'ambiguous' ? ['matter-front-lock-a', 'matter-front-lock-b'] : [],
       activeMoveId: d.moveId,
+      ...(d.requiresOwnerConfirm ? { requiresOwnerConfirm: true } : {}),
+      ...(d.needsAttention ? { needsAttention: true } : {}),
+      ...(d.haTokens && d.haTokens.length > 0 ? { haTokens: d.haTokens } : {}),
     };
   };
 
   const preview = (q: URLSearchParams): HouseMovePreview | null => {
     const nativeSourceId = q.get('nativeSourceId') ?? '';
-    const native = NATIVE[nativeSourceId];
+    const native = nativeMap[nativeSourceId];
     if (!native) return null;
-    const scope = native.sharing === 'takeover' ? 'integration' : 'device';
-    const list =
-      scope === 'integration'
-        ? devices.filter((d) => d.nativeSourceId === nativeSourceId && d.status === 'matched')
-        : devices.filter((d) => d.id === q.get('deviceId'));
+    const reqScope = q.get('scope') as HouseMoveScope | null;
+    const scope: HouseMoveScope =
+      native.sharing === 'takeover' ? 'integration' : reqScope === 'matched' ? 'matched' : 'device';
     const blocks: HouseMoveBlock[] = [];
     if (!native.answering) blocks.push({ code: 'native_source_not_answering' });
+
+    let list: FixtureDevice[];
+    let stayingDevices: HouseMoveStayingDevice[] | undefined;
+    if (scope === 'matched') {
+      const sameInteg = devices.filter((d) => {
+        const integ =
+          d.haIntegration ?? (d.nativeSourceId ? nativeMap[d.nativeSourceId]?.integration : undefined);
+        return integ === native.integration;
+      });
+      list = [];
+      stayingDevices = [];
+      for (const d of sameInteg) {
+        if (d.status === 'matched' && d.nativeSourceId === nativeSourceId && !d.moveId) {
+          list.push(d);
+        } else {
+          stayingDevices.push({
+            deviceId: d.id,
+            deviceName: d.name,
+            reason: d.moveId
+              ? 'moving'
+              : d.status === 'matched' && d.nativeSourceId !== nativeSourceId
+                ? 'other_source'
+                : d.status === 'ambiguous'
+                  ? 'ambiguous'
+                  : 'unmatched',
+          });
+        }
+      }
+      if (list.length === 0) blocks.push({ code: 'no_devices_to_move' });
+    } else if (scope === 'integration') {
+      list = devices.filter((d) => d.nativeSourceId === nativeSourceId && d.status === 'matched');
+    } else {
+      list = devices.filter((d) => d.id === q.get('deviceId'));
+    }
+
     const existing = list.find((d) => d.moveId)?.moveId ?? null;
     for (const d of list) {
       if (d.moveId) blocks.push({ code: 'move_already_in_progress', deviceId: d.id, deviceName: d.name });
     }
+
+    const confirmDev = list.find((d) => d.requiresOwnerConfirm);
+    const confirmed = Boolean(
+      confirmDev &&
+        q.get('confirmedHaDeviceId') === confirmDev.id &&
+        q.get('confirmedNativeDeviceKey') === (confirmDev.nativeKey ?? confirmDev.id),
+    );
+    let ownerConfirm: HouseMoveOwnerConfirm | undefined;
+    if (confirmDev) {
+      ownerConfirm = {
+        deviceId: confirmDev.id,
+        deviceName: confirmDev.name,
+        nativeDeviceKey: confirmDev.nativeKey ?? confirmDev.id,
+        nativeDeviceName: confirmDev.nativeName ?? confirmDev.name,
+        matchedCoilCount: confirmDev.sampleCoils?.length ?? confirmDev.parts.length,
+        sampleCoils: confirmDev.sampleCoils ?? [],
+        confirmed,
+      };
+      if (!confirmed) {
+        blocks.push({
+          code: 'owner_confirmation_required',
+          deviceId: confirmDev.id,
+          deviceName: confirmDev.name,
+        });
+      }
+    }
+
+    let handover: HouseMoveGatewayHandover | undefined;
+    if (native.integration === 'nibe' && native.sharing === 'takeover' && list.length > 0) {
+      const totalReadings = list.reduce(
+        (n, d) =>
+          n + d.parts.filter((p) => p.readOnly ?? (p.kind === 'sensor' || p.kind === 'binary')).length,
+        0,
+      );
+      const totalSettings = list.reduce(
+        (n, d) =>
+          n + d.parts.filter((p) => !(p.readOnly ?? (p.kind === 'sensor' || p.kind === 'binary'))).length,
+        0,
+      );
+      handover = {
+        kind: 'nibegw',
+        gatewayHost: '192.0.2.50',
+        boxAddress: '192.0.2.5',
+        listenPort: 9999,
+        readPort: 9999,
+        writePort: 10000,
+        previousTarget: q.get('gatewayPreviousTarget')?.trim() || null,
+        relayTarget: null,
+        relayReadOnly: true,
+        liveReadVerified: native.answering,
+        checkedReadings: native.answering ? totalReadings : 0,
+        totalReadings,
+        checkedSettings: native.answering ? totalSettings : 0,
+        totalSettings,
+      };
+    }
+
+    const plans = list.map((d, idx) =>
+      idx === 0 && handover ? { ...plan(d, nativeMap), handover } : plan(d, nativeMap),
+    );
     return {
       houseId: HOUSE_ID,
       scope,
@@ -653,9 +799,12 @@ export function createHouseMovingFixtureWorld(
       moveBack: native.sharing === 'takeover' ? 'needs_home_assistant' : 'until_confirmed',
       canProceed: blocks.length === 0 && list.length > 0,
       blocks,
-      devices: list.map(plan),
+      devices: plans,
       dependants: dependants(list),
       existingMoveId: existing,
+      ...(stayingDevices ? { stayingDevices } : {}),
+      ...(ownerConfirm ? { ownerConfirm } : {}),
+      ...(handover ? { handover } : {}),
     };
   };
 
@@ -693,6 +842,8 @@ export function createHouseMovingFixtureWorld(
       hasAdminToken: false,
       adminTokenExpiresAt: null,
       missingParts: [],
+      alarmPanels: alarmPanels.map((p) => ({ ...p })),
+      whombatAlarmOn: true,
       counts: summaryCounts(haItems),
       items: items.map(itemSummary),
       nextCursor: null,
@@ -759,16 +910,30 @@ export function createHouseMovingFixtureWorld(
       const b = await body();
       const q = new URLSearchParams({
         nativeSourceId: String(b.nativeSourceId ?? ''),
+        ...(b.scope ? { scope: String(b.scope) } : {}),
         ...(b.deviceId ? { deviceId: String(b.deviceId) } : {}),
+        ...(typeof b.confirmedHaDeviceId === 'string' && b.confirmedHaDeviceId
+          ? { confirmedHaDeviceId: b.confirmedHaDeviceId }
+          : {}),
+        ...(typeof b.confirmedNativeDeviceKey === 'string' && b.confirmedNativeDeviceKey
+          ? { confirmedNativeDeviceKey: b.confirmedNativeDeviceKey }
+          : {}),
+        ...(typeof b.gatewayPreviousTarget === 'string' && b.gatewayPreviousTarget.trim()
+          ? { gatewayPreviousTarget: b.gatewayPreviousTarget.trim() }
+          : {}),
       });
       const p = preview(q);
       if (!p) return errJson(404, 'not_found', 'Not found', { code: 'native_instance_not_found' });
       const [first] = p.blocks;
-      if (first) return errJson(409, 'conflict', 'Blocked', { code: first.code });
+      if (first) return errJson(409, 'conflict', 'Blocked', { code: first.code, blocks: p.blocks });
       const id = `hmv_fx_new_${++seq}`;
       const list = devices.filter((d) => p.devices.some((x) => x.deviceId === d.id));
       for (const d of list) d.moveId = id;
-      const m = { ...recordFor(id, list, p.scope, p.nativeSourceId), createdAt: now(), updatedAt: now() };
+      const m = {
+        ...recordFor(id, list, p.scope, p.nativeSourceId, p.handover ?? undefined),
+        createdAt: now(),
+        updatedAt: now(),
+      };
       moves.set(id, m);
       return json({ move: m }, 201);
     }
@@ -792,14 +957,25 @@ export function createHouseMovingFixtureWorld(
         m.checkResult = {
           checkedAt: at,
           nativeAnswering: true,
-          devices: m.devices.map((d) => ({
-            deviceId: d.deviceId,
-            name: d.deviceName,
-            available: true,
-            liveCapabilities: d.matchedCapabilities.length + d.unmatchedNativeCapabilities.length,
-            totalCapabilities: d.matchedCapabilities.length + d.unmatchedNativeCapabilities.length,
-            lastChanged: at,
-          })),
+          devices: m.devices.map((d) => {
+            const readings = d.matchedCapabilities.filter(
+              (c) => c.kind === 'sensor' || c.kind === 'binary' || c.kind === 'energy',
+            ).length;
+            const settings = d.matchedCapabilities.length - readings;
+            const total = d.matchedCapabilities.length + d.unmatchedNativeCapabilities.length;
+            return {
+              deviceId: d.deviceId,
+              name: d.deviceName,
+              available: true,
+              liveCapabilities: total,
+              totalCapabilities: total,
+              liveReadings: readings,
+              totalReadings: readings,
+              liveSettings: settings,
+              totalSettings: settings,
+              lastChanged: at,
+            };
+          }),
         };
       } else if (step === 'confirm') {
         if (m.state !== 'checked') return wrong();
@@ -882,6 +1058,9 @@ export function createHouseMovingFixtureWorld(
       const item = haItems.find((i) => i.imported?.whombatId === b.whombatId);
       if (!item?.imported) return errJson(404, 'not_found', 'Not found', { code: 'import_not_found' });
       const rec = item.imported;
+      if (item.kind !== 'automation' && b.enabled !== true) {
+        return errJson(400, 'bad_request', 'Invalid target', { code: 'invalid_target' });
+      }
       rec.enabled = b.enabled === true;
       rec.bothOn = rec.enabled && rec.haStillEnabled;
       rec.bothOnSince = rec.bothOn ? now() : null;
@@ -923,11 +1102,19 @@ export function createHouseMovingFixtureWorld(
         nothingRunsIt: false,
       });
     }
+    if (method === 'POST' && matchPath(h['haAutomations.alarmPanel'].path, path)) {
+      const b = await body();
+      const panel = alarmPanels.find((p) => p.entityId === b.entityId);
+      if (!panel) return errJson(404, 'not_found', 'Not found', { code: 'panel_not_found' });
+      panel.usesWhombatAlarm = b.usesWhombatAlarm === true;
+      return json({ sourceId: HA_SOURCE, alarmPanels: alarmPanels.map((p) => ({ ...p })), updated: 1 });
+    }
     if (method === 'POST' && matchPath(h['haAutomations.remove'].path, path)) {
       const b = await body();
       const item = haItems.find((i) => i.imported?.whombatId === b.whombatId);
       if (!item?.imported) return errJson(404, 'not_found', 'Not found', { code: 'import_not_found' });
-      if (item.imported.enabled) return errJson(409, 'conflict', 'On', { code: 'still_on' });
+      if (item.kind === 'automation' && item.imported.enabled)
+        return errJson(409, 'conflict', 'On', { code: 'still_on' });
       const id = item.imported.whombatId;
       item.imported = null;
       return json({ removed: true, whombatId: id });
@@ -945,6 +1132,37 @@ export function createHouseMovingFixtureWorld(
           item.reasons = [];
         }
       }
+    }
+    if (method === 'PUT' && matchPath(h['rooms.set'].path, path)) {
+      const b = await body();
+      const addedIds = Array.isArray(b.addNativeInstanceIds) ? (b.addNativeInstanceIds as string[]) : [];
+      const res = await base(req);
+      if (!res?.ok || addedIds.length === 0) return res;
+      const saved = (await res.json()) as HouseRoomsSetResponse;
+      for (const src of saved.sources) {
+        if (src.engine !== 'native' || !src.nativeIntegration) continue;
+        if (!nativeMap[src.id]) {
+          nativeMap[src.id] = {
+            sourceId: src.id,
+            integration: src.nativeIntegration,
+            sharing:
+              src.nativeIntegration === 'nibe' || src.nativeIntegration === 'zwave' ? 'takeover' : 'shared',
+            answering: src.answering,
+          };
+          // Pair unmatched HA devices of the same integration with the newly connected hub so take-over previews them.
+          for (const d of devices) {
+            if (d.status === 'unmatched' && !d.moveId && d.haIntegration === src.nativeIntegration) {
+              d.nativeSourceId = src.id;
+              d.status = 'matched';
+              d.nativeKey = `${src.nativeIntegration}-${d.id}`;
+              d.nativeName = d.name;
+              d.proofs = [{ kind: 'zigbee_ieee', value: '00:17:88:01:09:ff:00:01' }];
+              if (d.parts.length === 0) d.parts = [{ name: 'Light', kind: 'light' }];
+            }
+          }
+        }
+      }
+      return json(saved);
     }
     return base(req);
   }

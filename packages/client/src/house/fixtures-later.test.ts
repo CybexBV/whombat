@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createHouseFixtureWorld } from './fixtures';
 
 const BASE = 'http://fixtures.local/api/v1/burrows/thuis';
+const NOW = '2026-05-04T18:44:00.000Z';
 
 async function call(
   world: ReturnType<typeof createHouseFixtureWorld>,
@@ -116,5 +117,18 @@ describe('the later House fixture', () => {
       (await call(world, '/house/presence', send('POST', { sharing: false }))).body,
     );
     expect(shared.me.status).toBe('not_sharing');
+
+    // Like the box: no Home or Away while sharing is off; on waits for the phone's first report, then takes it.
+    expect((await call(world, '/house/presence', send('POST', { state: 'away', seenAt: NOW }))).status).toBe(
+      400,
+    );
+    const on = api.house['presence.set'].response.parse(
+      (await call(world, '/house/presence', send('POST', { sharing: true, backgroundAllowed: false }))).body,
+    );
+    expect(on.me).toMatchObject({ status: 'unknown', unknownReason: 'no_report', backgroundAllowed: false });
+    const away = api.house['presence.set'].response.parse(
+      (await call(world, '/house/presence', send('POST', { state: 'away', seenAt: NOW }))).body,
+    );
+    expect(away.me).toMatchObject({ status: 'away', seenAt: NOW, since: NOW });
   });
 });

@@ -33,13 +33,13 @@ import type {
   HouseMoveAutomationRefusalCode,
   HouseMoveIdentifierKind,
   HouseMoveMatchProof,
-  HouseMoveScope,
   HouseUnmatchedHaCapability,
   HouseUnmatchedNativeCapability,
 } from '../domain/house-moving.js';
 import type {
   HouseIntegrationId,
   HouseIntegrationSharing,
+  HouseMoveIntegrationId,
   HouseNativeDeviceIdentifiers,
 } from '../domain/house-native.js';
 import type { HouseCapabilityId, HouseDeviceId } from '../ids.js';
@@ -53,7 +53,7 @@ import { encodeNativeCapabilityId } from './service-contract.js';
 // 1. Shared vs. take-over integration scope
 // ---------------------------------------------------------------------------------------------------------------
 
-const SHARED_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set([
+const SHARED_INTEGRATIONS: ReadonlySet<HouseMoveIntegrationId> = new Set([
   'hue',
   'shelly',
   'homewizard',
@@ -61,12 +61,18 @@ const SHARED_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set([
   'sonos',
   'motionblinds',
   'doorbird',
+  'unifi_protect',
 ]);
 
-const TAKEOVER_INTEGRATIONS: ReadonlySet<HouseIntegrationId> = new Set(['knx', 'zigbee', 'zwave', 'matter']);
+const TAKEOVER_INTEGRATIONS: ReadonlySet<HouseMoveIntegrationId> = new Set([
+  'knx',
+  'zigbee',
+  'zwave',
+  'matter',
+]);
 
 export interface IntegrationScopeInput {
-  integration: HouseIntegrationId;
+  integration: HouseMoveIntegrationId;
   /** Optional integration-reported sharing mode from the house service. */
   instanceSharing?: HouseIntegrationSharing | null;
   /** Optional transport protocol hint (e.g. `modbus` vs `nibegw` for Nibe). */
@@ -82,7 +88,7 @@ export interface IntegrationScopeInput {
  */
 export function integrationMoveScope(input: IntegrationScopeInput): {
   sharing: HouseIntegrationSharing;
-  scope: HouseMoveScope;
+  scope: 'device' | 'integration';
 } {
   if (input.integration === 'nibe') {
     const proto = input.protocol?.trim().toLowerCase() ?? '';
@@ -121,7 +127,7 @@ const HUE_UNIQUEID_RE = /^([0-9a-f]{2}:){7}[0-9a-f]{2}(?:-[0-9a-f]{2,4})?$/i;
 const ZWAVE_NODE_RE = /^(\d+)-(\d+)(?:-[\d:]+)?$/;
 const SONOS_RINCON_RE = /^rincon_([0-9a-f]{12})\d*$/i;
 const SHELLY_ID_MAC_RE = /^[a-z0-9_]+-([0-9a-f]{12})$/i;
-const HOMEWIZARD_MAC_RE = /^[a-z0-9_]+_([0-9a-f]{12})$/i;
+const HOMEWIZARD_MAC_RE = /^[a-z0-9_-]+[_-]([0-9a-f]{12})$/i;
 const MOTIONBLINDS_MAC_RE = /^([0-9a-f]{12})(?:[-_][0-9a-f]{4})?$/i;
 
 export function normalizeMac(raw: string): string | null {
@@ -171,8 +177,8 @@ function normalizeHueId(raw: string): string | null {
 export interface NormalizedIdentifierSet {
   /** Keyed by `${kind}:${normalizedValue}` -> canonical proof value. */
   tokens: Map<string, HouseMoveMatchProof>;
-  /** Native integration domains explicitly implied by the device's identifiers (may be empty). */
-  impliedIntegrations: Set<HouseIntegrationId>;
+  /** Move target integrations explicitly implied by the device's identifiers (may be empty). */
+  impliedIntegrations: Set<HouseMoveIntegrationId>;
 }
 
 function addToken(
@@ -194,6 +200,16 @@ export function mapHaDomainToNative(domain: string, value?: string): HouseIntegr
   return HA_DOMAIN_TO_NATIVE[lower] ?? null;
 }
 
+/**
+ * The House move target integration a Home Assistant integration's devices belong to, including
+ * server-run integrations such as UniFi Protect (`unifiprotect` -> `unifi_protect`).
+ */
+export function mapHaDomainToMoveIntegration(domain: string, value?: string): HouseMoveIntegrationId | null {
+  const lower = domain.trim().toLowerCase();
+  if (lower === 'unifiprotect') return 'unifi_protect';
+  return mapHaDomainToNative(domain, value);
+}
+
 export interface HaDeviceMatchCandidate {
   deviceId: HouseDeviceId;
   deviceName: string;
@@ -206,7 +222,7 @@ export interface HaDeviceMatchCandidate {
 
 export interface NativeDeviceMatchCandidate {
   nativeSourceId: string;
-  nativeIntegration: HouseIntegrationId;
+  nativeIntegration: HouseMoveIntegrationId;
   deviceKey: string;
   deviceName: string;
   identifiers?: HouseNativeDeviceIdentifiers | null;
@@ -218,10 +234,10 @@ export interface NativeDeviceMatchCandidate {
  */
 export function extractHaDeviceIdentifiers(ha: HaDeviceMatchCandidate): NormalizedIdentifierSet {
   const tokens = new Map<string, HouseMoveMatchProof>();
-  const impliedIntegrations = new Set<HouseIntegrationId>();
+  const impliedIntegrations = new Set<HouseMoveIntegrationId>();
 
   if (ha.haIntegrationDomain) {
-    const mapped = mapHaDomainToNative(ha.haIntegrationDomain);
+    const mapped = mapHaDomainToMoveIntegration(ha.haIntegrationDomain);
     if (mapped) impliedIntegrations.add(mapped);
   }
 
@@ -253,7 +269,7 @@ export function extractHaDeviceIdentifiers(ha: HaDeviceMatchCandidate): Normaliz
     const domain = domainRaw.trim().toLowerCase();
     const idVal = idRaw.trim();
     if (!domain || !idVal) continue;
-    const mapped = mapHaDomainToNative(domain, idVal);
+    const mapped = mapHaDomainToMoveIntegration(domain, idVal);
     if (mapped) {
       impliedIntegrations.add(mapped);
       addToken(tokens, 'integration_uid', `${mapped}:${idVal.toLowerCase()}`);
@@ -288,10 +304,68 @@ export function extractHaDeviceIdentifiers(ha: HaDeviceMatchCandidate): Normaliz
     } else if (domain === 'motion_blinds') {
       const m = MOTIONBLINDS_MAC_RE.exec(idVal);
       if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+    } else if (domain === 'unifiprotect') {
+      addToken(tokens, 'mac', normalizeMac(idVal));
+      const sep = idVal.lastIndexOf('_');
+      if (sep > 0 && sep < idVal.length - 1) {
+        const suffix = idVal.slice(sep + 1).trim();
+        if (suffix.length >= 8) {
+          addToken(tokens, 'integration_uid', `unifi_protect:${suffix.toLowerCase()}`);
+          addToken(tokens, 'mac', normalizeMac(suffix));
+        }
+      }
     }
   }
 
   return { tokens, impliedIntegrations };
+}
+
+const FOUND_KEY_IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
+const TAKEOVER_TOKEN_PREFIXES = ['mac:', 'serial:', 'integration_uid:'] as const;
+
+/**
+ * Extracts normalized hardware/protocol tokens (`mac:...`, `serial:...`, `integration_uid:...`) for a Home Assistant
+ * device so owner-only take-over offers can match found devices by proof without sending raw registries to clients.
+ */
+export function extractHaFoundMatchTokens(ha: HaDeviceMatchCandidate): string[] {
+  const { tokens } = extractHaDeviceIdentifiers(ha);
+  const out: string[] = [];
+  for (const key of tokens.keys()) {
+    if (TAKEOVER_TOKEN_PREFIXES.some((p) => key.startsWith(p))) {
+      out.push(key);
+    }
+  }
+  out.sort();
+  return out.slice(0, 32);
+}
+
+/**
+ * Extracts normalized hardware/protocol tokens from a discovered device's `key` (or instance `uniqueKey`) using the
+ * same MAC, serial, and integration-uid normalisers as strict device matching. Never guesses from names or IP fallbacks.
+ */
+export function extractFoundKeyTokens(integration: HouseIntegrationId, key: string): string[] {
+  const trimmed = key.trim();
+  if (!trimmed) return [];
+  const lower = trimmed.toLowerCase();
+  // Never turn synthetic mDNS or IP-address fallbacks (e.g. DoorBird without MAC) into hardware proof tokens.
+  if (lower.startsWith('mdns:') || FOUND_KEY_IPV4_RE.test(lower)) return [];
+
+  const { tokens } = extractNativeDeviceIdentifiers({
+    nativeSourceId: '',
+    nativeIntegration: integration,
+    deviceKey: trimmed,
+    deviceName: '',
+  });
+  const serial = normalizeSerial(trimmed);
+  if (serial) addToken(tokens, 'serial', serial);
+  const out: string[] = [];
+  for (const tok of tokens.keys()) {
+    if (TAKEOVER_TOKEN_PREFIXES.some((p) => tok.startsWith(p))) {
+      out.push(tok);
+    }
+  }
+  out.sort();
+  return out;
 }
 
 /**
@@ -300,7 +374,7 @@ export function extractHaDeviceIdentifiers(ha: HaDeviceMatchCandidate): Normaliz
  */
 export function extractNativeDeviceIdentifiers(native: NativeDeviceMatchCandidate): NormalizedIdentifierSet {
   const tokens = new Map<string, HouseMoveMatchProof>();
-  const impliedIntegrations = new Set<HouseIntegrationId>([native.nativeIntegration]);
+  const impliedIntegrations = new Set<HouseMoveIntegrationId>([native.nativeIntegration]);
   const ids = native.identifiers ?? null;
 
   if (ids) {
@@ -358,6 +432,14 @@ export function extractNativeDeviceIdentifiers(native: NativeDeviceMatchCandidat
     if (native.nativeIntegration === 'motionblinds') {
       const m = MOTIONBLINDS_MAC_RE.exec(key);
       if (m?.[1]) addToken(tokens, 'mac', normalizeMac(m[1]));
+    }
+    if (native.nativeIntegration === 'unifi_protect') {
+      const m = /^protect:(?:camera|sensor|light):(.+)$/i.exec(key);
+      if (m?.[1]) {
+        const rawId = m[1].trim();
+        addToken(tokens, 'integration_uid', `unifi_protect:${rawId.toLowerCase()}`);
+        addToken(tokens, 'mac', normalizeMac(rawId));
+      }
     }
   }
 
@@ -546,18 +628,105 @@ export interface HaCapabilityMatchInput {
   entityId: string | null;
   name: string;
   kind: HouseCapabilityKind;
+  readOnly?: boolean;
   meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'doorKind' | 'isContact' | 'haUniqueId'>;
 }
 
 export interface NativeCapabilityMatchInput {
   key: string;
+  /** Exact target capability `externalId` when the target engine does not use `encodeNativeCapabilityId` (e.g. Protect). */
+  externalId?: string;
   name: string;
   kind: HouseCapabilityKind;
+  readOnly?: boolean;
   meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'doorKind' | 'isContact'>;
   /** Home Assistant's `unique_id`s for this capability's entity, when the native integration can build them. */
   haUniqueIds?: readonly string[];
   /** The channel number in the device's own numbering, as it ends Home Assistant's `unique_id`. */
   channel?: number;
+  /** Numeric register/coil address in the device's own protocol table (e.g. Nibe coil `40004`, `47370`). */
+  registerAddress?: number;
+}
+
+const TRAILING_COIL_RE = /^(?:.+-)?(\d{1,5})$/;
+
+/**
+ * Extracts the numeric Nibe coil address from Home Assistant's `nibe_heatpump` entity `unique_id`
+ * (`{coordinator.unique_id}-{coil.address}`), returning null for non-coil entities (`-s1`, `-main`) or invalid numbers.
+ */
+export function extractHaCoilAddress(uniqueId: string | null | undefined): number | null {
+  const uid = uniqueId?.trim();
+  if (!uid) return null;
+  const m = TRAILING_COIL_RE.exec(uid);
+  if (!m?.[1]) return null;
+  const n = Number(m[1]);
+  if (!Number.isInteger(n) || n < 0 || n > 65_535) return null;
+  return n;
+}
+
+export interface NibeHaPumpCandidate {
+  deviceId: HouseDeviceId;
+  capabilities: readonly { meta: Pick<HouseCapabilityMeta, 'haUniqueId'> }[];
+}
+
+export interface NibeNativePumpCandidate {
+  nativeSourceId: string;
+  deviceKey: string;
+  deviceName: string;
+  capabilities: readonly Pick<NativeCapabilityMatchInput, 'registerAddress'>[];
+}
+
+export interface SingleNibePumpMatch {
+  status: 'matched' | 'ambiguous' | 'none';
+  haDeviceId?: HouseDeviceId;
+  native?: NibeNativePumpCandidate;
+  matchedCoils: number[];
+  proofs: HouseMoveMatchProof[];
+}
+
+/**
+ * Matches a Nibe heat pump when there is exactly one Home Assistant Nibe pump and one native Nibe pump and they share
+ * at least one numeric coil address. The owner still confirms the pairing in the move preview before anything switches.
+ * Never guesses when either side has more than one Nibe pump or when no coil addresses overlap.
+ */
+export function matchSingleNibePump(
+  haPumps: readonly NibeHaPumpCandidate[],
+  nativePumps: readonly NibeNativePumpCandidate[],
+): SingleNibePumpMatch {
+  if (haPumps.length === 0 || nativePumps.length === 0) {
+    return { status: 'none', matchedCoils: [], proofs: [] };
+  }
+  if (haPumps.length > 1 || nativePumps.length > 1) {
+    return { status: 'ambiguous', matchedCoils: [], proofs: [] };
+  }
+  const haPump = haPumps[0] as NibeHaPumpCandidate;
+  const nativePump = nativePumps[0] as NibeNativePumpCandidate;
+  const nativeCoils = new Set<number>();
+  for (const cap of nativePump.capabilities) {
+    if (cap.registerAddress !== undefined) nativeCoils.add(cap.registerAddress);
+  }
+  if (nativeCoils.size === 0) return { status: 'none', matchedCoils: [], proofs: [] };
+
+  const overlap = new Set<number>();
+  for (const cap of haPump.capabilities) {
+    const coil = extractHaCoilAddress(cap.meta.haUniqueId);
+    if (coil !== null && nativeCoils.has(coil)) overlap.add(coil);
+  }
+  const matchedCoils = [...overlap].sort((a, b) => a - b);
+  if (matchedCoils.length === 0) {
+    return { status: 'none', matchedCoils: [], proofs: [] };
+  }
+  const proofs: HouseMoveMatchProof[] = [
+    { kind: 'owner_confirm', value: `nibe:${nativePump.deviceKey}`.slice(0, 200) },
+    ...matchedCoils.slice(0, 6).map((c) => ({ kind: 'coil_address' as const, value: String(c) })),
+  ];
+  return {
+    status: 'matched',
+    haDeviceId: haPump.deviceId,
+    native: nativePump,
+    matchedCoils,
+    proofs,
+  };
 }
 
 function isDoorCoverCap(cap: {
@@ -594,6 +763,11 @@ function channelEvidence(
   if (!uid) return null;
   if (nat.haUniqueIds?.length)
     return nat.haUniqueIds.some((u) => u.trim().toLowerCase() === uid) ? 'same' : 'different';
+  if (nat.registerAddress !== undefined) {
+    const coil = extractHaCoilAddress(uid);
+    if (coil === null) return null;
+    return coil === nat.registerAddress ? 'same' : 'different';
+  }
   if (nat.channel !== undefined) {
     const n = /(\d+)$/.exec(uid)?.[1];
     if (n === undefined) return null;
@@ -637,7 +811,7 @@ export function matchDeviceCapabilities(
       haEntityId: ha.entityId,
       haName: ha.name,
       nativeCapabilityKey: nat.key,
-      nativeExternalId: encodeNativeCapabilityId(nativeDeviceKey, nat.key),
+      nativeExternalId: nat.externalId ?? encodeNativeCapabilityId(nativeDeviceKey, nat.key),
       nativeName: nat.name,
       kind: ha.kind,
       deviceClass: normalizeDeviceClass(nat.meta.deviceClass) ?? normalizeDeviceClass(ha.meta.deviceClass),
@@ -651,7 +825,8 @@ export function matchDeviceCapabilities(
     pass: 'strict' | 'relaxed',
   ): boolean => {
     if (ha.kind !== nat.kind) return false;
-    if (channelEvidence(ha, nat) === 'different') return false;
+    const ev = channelEvidence(ha, nat);
+    if (ev === 'different') return false;
 
     const haDc = normalizeDeviceClass(ha.meta.deviceClass);
     const natDc = normalizeDeviceClass(nat.meta.deviceClass);
@@ -661,15 +836,27 @@ export function matchDeviceCapabilities(
     if (READING_KINDS.has(ha.kind)) {
       if (ha.kind === 'binary' && isContactBinaryCap(ha) !== isContactBinaryCap(nat)) return false;
       if (pass === 'strict') return haDc === natDc && haUnit === natUnit;
+      // An exact register/coil address proves the reading is the same channel even when CSV units are localized (e.g. GM vs DM).
+      if (nat.registerAddress !== undefined && ev === 'same') return true;
       // Relaxed: never against an explicit class or unit, and only with one of them in common.
       if (haDc && natDc && haDc !== natDc) return false;
       if (haUnit && natUnit && haUnit !== natUnit) return false;
       return Boolean((haDc && haDc === natDc) || (haUnit && haUnit === natUnit));
     }
 
-    // Controls: never pair a door cover with a non-door blind.
+    // Controls (anything other than readings and cameras): never pair a writable Home Assistant control
+    // with a read-only target (e.g. a writable HA floodlight onto read-only Protect), never pair a door
+    // cover with a non-door blind, and never pair read-only event buttons with writable buttons.
+    if (ha.kind !== 'camera' && ha.readOnly !== true && nat.readOnly === true) return false;
     if (ha.kind === 'cover' && isDoorCoverCap(ha) !== isDoorCoverCap(nat)) return false;
+    if (ha.kind === 'button') {
+      if (ha.readOnly === true && nat.readOnly !== true) return false;
+      if (ha.readOnly === true || nat.readOnly === true) {
+        return Boolean(haDc && natDc && haDc === natDc);
+      }
+    }
     if (pass === 'strict') return haDc === natDc;
+    if (nat.registerAddress !== undefined && ev === 'same') return true;
     return !(haDc && natDc && haDc !== natDc);
   };
 
@@ -731,6 +918,7 @@ export function matchDeviceCapabilities(
     .filter(
       (ha) =>
         !READING_KINDS.has(ha.kind) &&
+        !(ha.kind === 'button' && ha.readOnly === true) &&
         nativeCapabilities.some((nat) => !usedNat.has(nat.key) && compatible(ha, nat, 'relaxed')),
     )
     .map(unmatchedOf);

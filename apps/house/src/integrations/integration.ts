@@ -14,6 +14,9 @@ import type {
   HouseIntegrationSharing,
   HouseNativeDeviceIdentifiers,
   HouseNativeFound,
+  HouseNativeInstancePatch,
+  HouseNibeRelaySetting,
+  HouseNibeRelayStatus,
   HouseSetupAnswer,
   HouseSetupErrorCode,
   HouseSetupStep,
@@ -151,6 +154,8 @@ export interface NativeCapability {
   haUniqueIds?: string[];
   /** Device channel number when it ends Home Assistant's `unique_id`. */
   channel?: number;
+  /** Numeric register/coil address in the device's protocol table (e.g. Nibe coil `40004`). */
+  registerAddress?: number;
 }
 
 export interface NativeDevice {
@@ -257,6 +262,8 @@ export interface IntegrationInstance {
     signal: AbortSignal,
   ): Promise<{ outcome: 'unpaired' | 'forgotten' } | { outcome: 'refused'; detail: string | null }>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
+  /** Optional live non-secret runtime metadata exposed on `HouseServiceInstanceInfo` (e.g. NibeGW relay status). */
+  statusMeta?(): { relayStatus?: HouseNibeRelayStatus | null };
   stop(): Promise<void>;
 }
 
@@ -308,6 +315,14 @@ export interface IntegrationDefinition<Config> {
    * parallel, within `ctx.signal` (the host aborts after 30 s). Never keep a socket or port after the signal.
    */
   remove?(ctx: IntegrationContext, config: Config): Promise<void>;
+  /** Optional non-secret public instance metadata exposed on `HouseServiceInstanceInfo` (e.g. NibeGW gateway & relay). */
+  instanceMeta?(config: Config): {
+    protocol?: string | null;
+    gatewayHost?: string | null;
+    relay?: HouseNibeRelaySetting | null;
+  };
+  /** Optional live config patch handler (e.g. toggling NibeGW read-only relay or calibrating KNX setpoint shifts). */
+  configureConfig?(config: Config, patch: HouseNativeInstancePatch): Config;
   /** Every catalog key its setup steps use (`hue.press_link`…), so the apps' catalogs can be checked against it. */
   textKeys: readonly string[];
 }

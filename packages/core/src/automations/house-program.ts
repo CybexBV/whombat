@@ -70,7 +70,15 @@ function walkHouseSteps(
 function notifyPreview(step: HouseNotifyAction, tr: CoreTranslator): string {
   if (!step.parts?.length) return step.message;
   return step.parts
-    .map((p) => (p.kind === 'text' ? p.text : (p.label ?? tr.t('houseAuto.step.aReading'))))
+    .map((p) => {
+      if (p.kind === 'text') return p.text;
+      if (p.kind === 'trigger_device') {
+        if (p.field === 'room') return tr.t('houseAuto.step.triggerRoom');
+        if (p.field === 'name_and_room') return tr.t('houseAuto.step.triggerDeviceAndRoom');
+        return tr.t('houseAuto.step.triggerDevice');
+      }
+      return p.label ?? tr.t('houseAuto.step.aReading');
+    })
     .join('')
     .trim();
 }
@@ -304,6 +312,52 @@ function describeHouseCondition(cond: HouseAutomationCondition, w: ConditionWord
       if (cond.check === 'mode') {
         return tr.t(cond.is !== negated ? 'houseAuto.cond.helperOn' : 'houseAuto.cond.helperOff');
       }
+      if (cond.check === 'schedule') {
+        return tr.t(
+          cond.is !== negated ? 'houseAuto.cond.helperScheduleOn' : 'houseAuto.cond.helperScheduleOff',
+        );
+      }
+      if (cond.check === 'select') {
+        const is = asList(cond.is);
+        const vals = is ?? asList(cond.isNot) ?? [];
+        const not = negated !== (is === null);
+        return tr.t(not ? 'houseAuto.cond.helperSelectIsNot' : 'houseAuto.cond.helperSelectIs', {
+          values: formatList(
+            tr,
+            vals.map((v) => `“${v}”`),
+            'or',
+          ),
+        });
+      }
+      if (cond.check === 'text') {
+        const is = asList(cond.is);
+        const vals = is ?? asList(cond.isNot) ?? [];
+        const not = negated !== (is === null);
+        return tr.t(not ? 'houseAuto.cond.helperTextIsNot' : 'houseAuto.cond.helperTextIs', {
+          values: formatList(
+            tr,
+            vals.map((v) => `“${v}”`),
+            'or',
+          ),
+        });
+      }
+      if (cond.check === 'datetime') {
+        if (cond.is !== undefined) {
+          return tr.t(negated ? 'houseAuto.cond.helperDatetimeIsNot' : 'houseAuto.cond.helperDatetimeIs', {
+            value: cond.is,
+          });
+        }
+        if (cond.isNot !== undefined) {
+          return tr.t(negated ? 'houseAuto.cond.helperDatetimeIs' : 'houseAuto.cond.helperDatetimeIsNot', {
+            value: cond.isNot,
+          });
+        }
+        const text =
+          cond.relation === 'after'
+            ? tr.t('houseAuto.cond.helperDatetimeAfterNow')
+            : tr.t('houseAuto.cond.helperDatetimeBeforeNow');
+        return negated ? turned(text) : text;
+      }
       let text: string;
       if (cond.check === 'timer') {
         text = tr.t('houseAuto.cond.helperTimer', { status: tr.t(`houseAuto.cond.timer.${cond.status}`) });
@@ -330,12 +384,14 @@ function describeHouseCondition(cond: HouseAutomationCondition, w: ConditionWord
     }
     case 'time': {
       const parts: string[] = [];
-      if (cond.after && cond.before) {
-        parts.push(tr.t('houseAuto.cond.timeBetween', { after: cond.after, before: cond.before }));
-      } else if (cond.after) {
-        parts.push(tr.t('houseAuto.cond.after', { time: cond.after }));
-      } else if (cond.before) {
-        parts.push(tr.t('houseAuto.cond.before', { time: cond.before }));
+      const afterText = cond.after ?? (cond.afterHelperId ? tr.t('houseAuto.cond.aSavedTime') : undefined);
+      const beforeText = cond.before ?? (cond.beforeHelperId ? tr.t('houseAuto.cond.aSavedTime') : undefined);
+      if (afterText && beforeText) {
+        parts.push(tr.t('houseAuto.cond.timeBetween', { after: afterText, before: beforeText }));
+      } else if (afterText) {
+        parts.push(tr.t('houseAuto.cond.after', { time: afterText }));
+      } else if (beforeText) {
+        parts.push(tr.t('houseAuto.cond.before', { time: beforeText }));
       }
       if (cond.days?.length) {
         const days = cond.days.flatMap((d) => {
@@ -482,8 +538,20 @@ export function houseTriggerText(trigger: HouseAutomationTrigger, locale?: strin
         text = trigger.to ? tr.t('houseAuto.when.helperModeOn') : tr.t('houseAuto.when.helperModeOff');
       } else if (trigger.change === 'numeric') {
         text = tr.t('houseAuto.when.helperNumber');
-      } else {
+      } else if (trigger.change === 'timer') {
         text = tr.t('houseAuto.when.helperTimer', { event: trigger.event });
+      } else if (trigger.change === 'select') {
+        text = tr.t('houseAuto.when.helperSelect', { option: trigger.to });
+      } else if (trigger.change === 'text') {
+        text = tr.t('houseAuto.when.helperText');
+      } else if (trigger.change === 'datetime') {
+        text = tr.t('houseAuto.when.helperDatetime');
+      } else if (trigger.change === 'datetime_at') {
+        text = tr.t('houseAuto.when.helperDatetimeAt');
+      } else {
+        text = trigger.to
+          ? tr.t('houseAuto.when.helperScheduleOn')
+          : tr.t('houseAuto.when.helperScheduleOff');
       }
       break;
   }

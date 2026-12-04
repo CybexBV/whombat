@@ -12,6 +12,7 @@
  */
 import {
   aggregateHouseEnergy,
+  allEnergyPickIds,
   bucketStartMs,
   buildEnergyPeriodSpec,
   classifyCapability,
@@ -63,6 +64,7 @@ import { ApiError, notFound } from '../lib/errors';
 import type { MemberSession } from '../managed/trust';
 import type { Services } from '../services';
 import { houseHistoryViewerFor, protocolKnowsHouseHistory, requireHouseOwner } from './access';
+import { ensureHouseEnergyPicksSeeded } from './energy-picks';
 import { hourlyWithLiveRows, tsParam } from './history-sql';
 
 const HOUR_MS = HOUSE_HISTORY_HOURLY_BUCKET_MS;
@@ -139,7 +141,11 @@ async function visibleCapability(
   if (!dev) return null;
   if (viewer.role !== 'owner' && (dev.hidden || dev.goneAt !== null || dev.ambiguous)) return null;
   const [src] = await db.select().from(houseSources).where(eq(houseSources.id, dev.sourceId));
-  if (!src?.enabled) return null;
+  if (!src) return null;
+  // What Home Assistant recorded stays readable for the owner while it is paused, and after it is removed for the
+  // devices that never moved.
+  const keptForOwner = viewer.role === 'owner' && (src.pausedAt !== null || src.retiredAt !== null);
+  if (!src.enabled && !keptForOwner) return null;
 
   let roomName: string | null = null;
   if (dev.roomId) {
@@ -514,10 +520,21 @@ export async function readHouseEnergy(
     services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
   ]);
 
-  const enabledSourceById = new Map(sourceRows.filter((s) => s.enabled).map((s) => [s.id, s]));
-  // A Home Assistant source with an energy setup of its own is read the way Home Assistant reads it.
+  const energyPicksSetting = await ensureHouseEnergyPicksSeeded(
+    services,
+    access.burrow.id,
+    house,
+    sourceRows,
+    deviceRows,
+    capRows,
+  );
+  const pickedIds = new Set(energyPicksSetting ? allEnergyPickIds(energyPicksSetting.picks) : []);
+
+  const sourceById = new Map(sourceRows.map((s) => [s.id, s]));
+  // Home Assistant sources that hold an energy setup (used as fallback when picks are not saved yet and to tell
+  // mixed-source `ha_seed` selection which sources already have an HA setup).
   const prefsBySource = new Map<string, HouseHaEnergyPrefs>();
-  for (const s of enabledSourceById.values()) {
+  for (const s of sourceRows) {
     if (s.engine === 'homeassistant' && s.energyPrefs) prefsBySource.set(s.id, s.energyPrefs);
   }
   const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
@@ -527,8 +544,10 @@ export async function readHouseEnergy(
   const candidates: EnergyCapabilityCandidate[] = [];
   for (const cap of capRows) {
     const dev = deviceById.get(cap.deviceId);
-    const src = dev ? enabledSourceById.get(dev.sourceId) : undefined;
+    const src = dev ? sourceById.get(dev.sourceId) : undefined;
     if (!dev || !src) continue;
+    // Keep explicitly picked capabilities readable while their source is paused; unpicked ones need an enabled source.
+    if (!src.enabled && !pickedIds.has(cap.id)) continue;
     const classifiedStat = classifyCapabilityStatKind({
       kind: cap.kind,
       meta: cap.meta,
@@ -567,16 +586,18 @@ export async function readHouseEnergy(
       capPhase: cap.meta.phase ?? null,
       externalId: cap.externalId,
       entityId: cap.entityId,
+      originHaSourceId: dev.originHaSourceId ?? null,
+      originHaEntityId: cap.originHaEntityId ?? null,
       deviceClass: cap.meta.deviceClass,
       statKind: classifiedStat.statKind,
       canonicalUnit: classifiedStat.canonicalUnit,
       visibleToViewer:
         viewer.role === 'owner' ||
-        (!dev.hidden && !dev.ambiguous && viewerCanSeeCapability(viewer, classification)),
+        (src.enabled && !dev.hidden && !dev.ambiguous && viewerCanSeeCapability(viewer, classification)),
     });
   }
 
-  const selected = selectEnergyCapabilities(candidates, prefsBySource);
+  const selected = selectEnergyCapabilities(candidates, prefsBySource, energyPicksSetting);
   const powerFallbacks = hasHouseFlow ? detectVictronFlowPowerFallback(candidates) : [];
   const queryCapIds = [
     ...new Set([

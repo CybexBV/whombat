@@ -137,6 +137,7 @@ decision gets a row in the section it belongs to.
 | DK-180…DK-189 | Pages can show at set times, the assistant can make a page, and the doorbell takes over a screen. (`desk-display.md`) |
 | DK-210…DK-214 | Every widget's bar is the server card's blocks, and limits are rows of blocks. (`desk-display.md`) |
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
+| DK-216 | A widget may name the house (`house:home`); an app that can't read that ref doesn't see such widgets and keeps them when it saves. (`desk-display.md`) |
 | SWP-01…SWP-34 | A GPU-native Software page streams AI model tokens left-to-right into T3 Code, Whombat and the council alongside builds with ETAs and full-width server telemetry. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
@@ -175,7 +176,18 @@ decision gets a row in the section it belongs to.
 | HOU-280…HOU-289 | DoorBird uses the local LAN-2-LAN API with one shared callback listener and stays hands-off while Home Assistant still uses the station. (`house-doorbird.md`) |
 | HOU-300…HOU-309 | Whombat scenes and each room's All off run action by action within the person's House permissions; Dusty's house tools act card-free only in the person's own turn. (`house-scenes.md`) |
 | HOU-320…HOU-330 | Presence is Home or Away decided on the phone, never coordinates; alerts start on only for safety, cold watches and lost sources; stills follow camera access. (`house-presence-alerts.md`) |
-| HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer and see one room's lights, blinds and safe scenes; Home Assistant desk widgets read House. (`house-room-screens.md`) |
+| HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer, see one room's lights, blinds and safe scenes and what the owner picks; HA desk widgets read House. (`house-room-screens.md`) |
+| HOU-790 | What the owner puts on a room screen (doors, whole-house scenes, one calendar) is stored with the screen and goes with it. (`house-wall-screens.md`) |
+| HOU-791 | A room screen may get a door, gate or lock a member with door rights could see, never an alarm; a code lock only shows its state. (`house-wall-screens.md`) |
+| HOU-792 | A room screen works its picked doors without a PIN through the door path's own checks and receipt; open and unlock ask on screen first. (`house-wall-screens.md`) |
+| HOU-793 | Removing a door pick or the screen ends that door on the screen at once, also for a tap already on its way. (`house-wall-screens.md`) |
+| HOU-794 | A room screen runs a picked whole-house scene of lights and everyday blinds; a scene with a door stays refused. (`house-wall-screens.md`) |
+| HOU-795 | A room screen shows one picked calendar of the owner's, today and tomorrow, time and title only, and can read nothing else of theirs. (`house-wall-screens.md`) |
+| HOU-796 | A room screen's camera still comes from any engine through House's stills, its ref bound to that camera. (`house-wall-screens.md`) |
+| HOU-797 | A room screen's picked doors stay live through its own live frames. (`house-wall-screens.md`) |
+| HOU-798 | Room screens follow the device's light or dark setting; desk screens stay dark. (`house-wall-screens.md`) |
+| HOU-799 | The picks are set on a screen's change page on web and phone; the server gives an older app none of them, refuses them from it, and its saves keep them. (`house-wall-screens.md`) |
+| HOU-800 | House has its own read-only desk widgets (Home now, Favourites, Rooms, Cameras) from every engine with the person's House rights. (`house-wall-screens.md`) |
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
 | HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |
 | HOU-690…HOU-699, HOU-710…HOU-713 | KNX entities move one by one, paired by Home Assistant's unique id; what doesn't pair stays named in Home Assistant, a half-paired device whole. (`house-moving.md`) |
@@ -200,6 +212,59 @@ decision gets a row in the section it belongs to.
 | HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
+| HOU-760…HOU-765 | One check says what still needs Home Assistant per entity, Whombat's own uses included, counted from the saved read; the list and removal share it. (`house-switch-off.md`) |
+| HOU-766…HOU-768 | Paused, nothing in Whombat talks to that Home Assistant (Dusty's tools too); it raises no outage, and a read is saved first. (`house-switch-off.md`) |
+| HOU-769…HOU-772 | Removal checks again in its commit and names what blocks it, Connections too; unmoved devices are kept with their history. (`house-switch-off.md`) |
+| HOU-773 | A door picked on a room screen still on Home Assistant holds removal up like the screen's camera, naming the screen. (`house-switch-off.md`) |
+| HOU-774 | A backup file brings a paused Home Assistant back paused and a removed one's kept devices back kept, with their history. (`house-switch-off.md`) |
+| HOU-780 | House automations load and run Whombat scenes on both engines, resync on scene edits, and move previews list dependent Whombat scenes. (`house-wiring.md`) |
+| HOU-781 | Imported Home Assistant scenes, scripts and helpers can be adopted standalone into Whombat, and automations adopt valid scenes on turn-on. (`house-wiring.md`) |
+| HOU-782 | Allowed lock actions inside imported Home Assistant scenes split onto calling automations as lock steps at minor 77; unlocks stay refused. (`house-wiring.md`) |
+| HOU-783 | Re-importing Home Assistant automations resolves moved devices through `originHa*` fields, preferring moved non-HA devices without guessing. (`house-wiring.md`) |
+| HOU-784 | Phone Home/Away presence and 12-hour staleness feed `house_automation_state.presence` and both engines in the commit pipeline without presence events. (`house-wiring.md`) |
+| HOU-785 | Dusty's House approval error messages name the failing device's or scene's real source instead of always blaming Home Assistant. (`house-wiring.md`) |
+| HOU-786 | "Why it's on" also resolves lights on native sources from Whombat's own action records and house automation runs within a tight time window. (`house-wiring.md`) |
+| HOU-810…HOU-816 | Whombat owns energy meter picks in `houses.energy_picks`, seeded once from Home Assistant, kept across moves and pauses, with an owner picker. (`house-energy-picks.md`) |
+| HOU-817 | A backup file carries the energy meter picks; a restore puts them on the meters that came back and drops the rest. (`house-energy-picks.md`) |
+| HOU-820…HOU-826 | Move all matched for shared hubs, KNX setpoint shift and UI entities, Nibe coil matching, guided handover and read-only NibeGW relay. (`house-heating-moves.md`) |
+| HOU-840 | Protect state changes reach House live from the WebSocket stream and polls, feeding automations, the alarm, Apple Home, and history. (`house-protect.md`) |
+| HOU-841 | Protect rings and smart detections fire once per event id; newer live overlays beat stale polls, and synthetic press triggers are skipped. (`house-protect.md`) |
+| HOU-842 | Protect reconnects fetch a fresh snapshot bypassing the 30-second cache to diff missed sensor changes and doorbell rings. (`house-protect.md`) |
+| HOU-843 | Protect cameras expose motion, doorbell ring, and smart detection capabilities firing press and detection events into House automations. (`house-protect.md`) |
+| HOU-844 | Protect leak sensors map to moisture readings using only the leak flag, never opened, and disabled sensor stats are omitted. (`house-protect.md`) |
+| HOU-845 | Protect stays read-only with read-only floodlights and calm watch defaults, reusing existing leak and source-down checks. (`house-protect.md`) |
+| HOU-846 | Home Assistant unifiprotect devices move device by device onto the Protect engine, keeping Whombat ids, rooms, pins, and history import. (`house-protect.md`) |
+| HOU-847 | Protect moves match only by MAC, Protect id, or NVR-prefixed id, keep exact Protect capability ids, and never pair writable controls with read-only targets. (`house-protect.md`) |
+| HOU-848 | Protect moves and smart_detection labels are gated at session minor 81 (HOUSE_PROTECT_MINOR) so older apps stay valid. (`house-protect.md`) |
+| HOU-850 | The owner may say a Home Assistant alarm panel is Whombat's alarm; brought-over automations then arm, disarm and watch Whombat's alarm. (`house-alarm.md`) |
+| HOU-851 | That switch translates what isn't running yet again and moves running automations onto Whombat's alarm; taking it back leaves them there. (`house-alarm.md`) |
+| HOU-852 | A brought-over automation that disarms Whombat's alarm keeps the usual rules: said on its page, older apps can't turn it on, the alarm judges it. (`house-alarm.md`) |
+| HOU-853 | A trial run arms, watches and alerts but sounds no siren, its own or an automation's, nor through the panels it stands in for; its alerts say so. (`house-alarm.md`) |
+| HOU-854 | Apps before minor 82 see neither the trial run nor the moved panels, and their saves keep both. (`house-alarm.md`) |
+| HOU-855 | A fired alarm sends the room camera's still as a follow-up, only to people who may see that camera, with no picture in the push. (`house-alarm.md`) |
+| HOU-856 | A fired alarm's managed push is urgent (only true); when an older manager or control can't read it, the box sends it again without it. (`house-alarm.md`) |
+| HOU-857 | Phones show an urgent push as an alarm: its own Android channel, and time-sensitive on iPhone. (`house-alarm.md`) |
+| HOU-860…HOU-869 | Each person turns on Home or Away on their own phone; it watches the house's circle and sends a change once, renewed every 3 hours, to that house's Whombat only. (`house-presence-alerts.md`) |
+| HOU-870 | Button events keep their real kind on the server path, mapping HA `event.*` to read-only buttons deduplicated across unavailable blips. (`house-automations.md`) |
+| HOU-871 | Alerts can name the triggering device and room via `trigger_device` parts, omitting the part cleanly when unknown at runtime. (`house-automations.md`) |
+| HOU-872 | House helpers add `select`, `text`, `datetime`, `schedule`, `number_reset` and `numeric.equals`, falling back to the burrow time zone without a place. (`house-automations.md`) |
+| HOU-873 | House settings adds owner-only Helpers and Sequences screens on web and phone, sending `number_set` for Reset so older boxes accept it. (`house-automations.md`) |
+| HOU-874 | HA press-reporting button triggers map to `HouseEventTrigger` by `unique_id` or known integration numbering (Shelly, Hue), refusing unknown kinds. (`house-ha-automations.md`) |
+| HOU-875 | HA trigger-device alert templates translate only when every trigger is a device trigger, phrased from summary parts in EN and NL. (`house-ha-automations.md`) |
+| HOU-876 | HA helper import adds `select` (3+ options), `counter`, non-password `input_text`, `input_datetime` and `schedule`, isolating invalid helpers. (`house-ha-automations.md`) |
+| HOU-877 | `or`-group summaries carry inner `checks` at minor 84+; older apps omit unsupported helper steps and strip minor-84 summary fields cleanly. (`house-ha-automations.md`) |
+| HOU-890 | A backup file carries the whole house on Whombat's own integrations (sources, scenes, alarm, helpers, sequences, hourly history) as schema 11. (`house-backup-file.md`) |
+| HOU-891 | The house service's instances and keys travel inside the encrypted file and are sealed again under the new box's key with the same ids. (`house-backup-file.md`) |
+| HOU-892 | A restored instance whose device another instance runs, or whose integration is unknown here, is left out and named as a House sign-in to set up again. (`house-backup-file.md`) |
+| HOU-893 | A restored house service, Apple Home included, stays paused across restarts until the owner presses Start the house, which is signed. (`house-backup-file.md`) |
+| HOU-894 | Restored house ids stay the same where free; references follow the map, and Apple Home never gets a looser door rule. (`house-backup-file.md`) |
+| HOU-895 | Restored native sources attach to their instance: devices aren't marked missing while it starts, and one without its instance isn't answering. (`house-backup-file.md`) |
+| HOU-896 | A restore brings the alarm back disarmed, stops running timers and leaves out sequences whose devices didn't come back. (`house-backup-file.md`) |
+| HOU-897 | Hourly house history travels in month-sized records per reading; 5-minute rows stay on the box. (`house-backup-file.md`) |
+| HOU-898 | House records in a file name `device` and `capability`, carry the alarm's settings and sequences as checked JSON, and reuse the file's note codes. (`house-backup-file.md`) |
+| HOU-899 | Making a file never fails on the house service: without its copy the file notes which House sign-ins need setting up again. (`house-backup-file.md`) |
+| HOU-900…HOU-903 | House setup leads with Whombat's integrations (Home Assistant optional), and houses on Home Assistant show an owner-only take-over card into Move all matched. (`house-setup-screens.md`) |
+| HOU-1000…HOU-1004 | A locked iPhone reports through a presence-only key that may only report Home or Away, directly, and goes with its device, sharing or House. (`house-presence-alerts.md`) |
 
 ## Conversations and behaviour
 

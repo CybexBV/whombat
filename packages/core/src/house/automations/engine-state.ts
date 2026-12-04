@@ -152,9 +152,10 @@ export function computeNextTimeTrigger(
   afterMs: number,
   savedAnchor: number,
   spot: HouseAutomationSpot | null,
+  timeZone?: string | null,
 ): number | null {
   if (trigger.kind === 'schedule') {
-    const tz = trigger.timeZone ?? spot?.timeZone;
+    const tz = trigger.timeZone ?? spot?.timeZone ?? timeZone;
     if (!tz) return null;
     const anchor =
       trigger.schedule.kind === 'interval' ? (trigger.schedule.anchor ?? savedAnchor) : savedAnchor;
@@ -175,10 +176,30 @@ export function firstMissedTimeTrigger(
   now: number,
   spot: HouseAutomationSpot | null,
   savedAnchor?: number,
+  timeZone?: string | null,
 ): number | null {
   if (trigger.kind !== 'schedule' && trigger.kind !== 'sun') return null;
-  const due = computeNextTimeTrigger(trigger, lastActiveAt, savedAnchor ?? lastActiveAt, spot);
+  const due = computeNextTimeTrigger(trigger, lastActiveAt, savedAnchor ?? lastActiveAt, spot, timeZone);
   return due !== null && due <= now ? due : null;
+}
+
+/**
+ * Whether one of these alarm triggers fired on an alarm that sounds its sirens: one now `triggered` and not on trial.
+ * An alarm on trial runs beside the old one and only tells, so a run it starts may never sound a siren, also when
+ * another alarm fires at the same moment.
+ */
+export function firedBySoundingAlarm(
+  program: { readonly triggers: readonly HouseAutomationTrigger[] },
+  capabilities: ReadonlyMap<string, HouseAutomationCapabilityInfo>,
+  capabilityStates: ReadonlyMap<string, HouseCapabilityState>,
+): boolean {
+  return program.triggers.some((trigger) => {
+    if (trigger.kind !== 'state') return false;
+    const k = capKey(trigger.deviceId, trigger.capabilityId);
+    const info = capabilities.get(k);
+    if (info?.kind !== 'alarm' || info.meta.alarmTrial) return false;
+    return capabilityStates.get(k)?.alarmState?.toLowerCase() === 'triggered';
+  });
 }
 
 /**
@@ -206,7 +227,8 @@ export function deriveAlarmStatus(
     const s = st.alarmState.toLowerCase();
     if (s === 'triggered') {
       liveArmed = true;
-      liveFiring = true;
+      // A trial alarm fires without sirens: the alarm beside it has them.
+      if (!info.meta.alarmTrial) liveFiring = true;
     } else if (s.startsWith('armed')) {
       liveArmed = true;
     }
