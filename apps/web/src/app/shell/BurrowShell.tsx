@@ -78,6 +78,20 @@ configureHouseStatusStorage({
       // Ignore storage restrictions.
     }
   },
+  clearAll() {
+    try {
+      const storage = globalThis.localStorage;
+      if (!storage) return;
+      const keys: string[] = [];
+      for (let i = 0; i < storage.length; i++) {
+        const key = storage.key(i);
+        if (key?.startsWith(HOUSE_STATUS_PREFIX)) keys.push(key);
+      }
+      for (const key of keys) storage.removeItem(key);
+    } catch {
+      // Ignore storage restrictions.
+    }
+  },
 });
 
 /** The servers' task tracker (PX-05): outcome toasts and the task dialog, wherever the person goes meanwhile. */

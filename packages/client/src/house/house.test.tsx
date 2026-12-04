@@ -529,6 +529,60 @@ describe('@whombat/client/house React hooks', () => {
     });
   });
 
+  it('sends a door command once while it is on its way, then lets the next tap through', async () => {
+    const { result } = renderHook(() => useHouseTapState(HOUSE_PENDING_DELAY_MS));
+    let resolveAction!: (r: { actionId: string; outcome: 'done' }) => void;
+    const sent: string[] = [];
+    const send = () => {
+      sent.push('open');
+      return new Promise<{ actionId: string; outcome: 'done' }>((r) => {
+        resolveAction = r;
+      });
+    };
+
+    let first!: Promise<unknown>;
+    let second!: Promise<unknown>;
+    act(() => {
+      first = result.current.runOnce('door:hcp_poort', 'open', send);
+      // A second tap in the same moment, before React has drawn the first.
+      second = result.current.runOnce('door:hcp_poort', 'open', send);
+    });
+    expect(sent).toEqual(['open']);
+    expect(result.current.busy('door:hcp_poort')).toBe(true);
+    await expect(second).resolves.toBeNull();
+
+    await act(async () => {
+      resolveAction({ actionId: 'hac_1', outcome: 'done' });
+      await first;
+    });
+    expect(result.current.busy('door:hcp_poort')).toBe(false);
+
+    act(() => {
+      void result.current.runOnce('door:hcp_poort', 'open', send);
+    });
+    expect(sent).toEqual(['open', 'open']);
+    await act(async () => {
+      resolveAction({ actionId: 'hac_2', outcome: 'done' });
+    });
+  });
+
+  it('forgets every stored House answer when cleared without a burrow', () => {
+    const stored = new Map<string, HouseStatusResponse>([
+      ['thuis', { exists: false }],
+      ['werk', { exists: false }],
+    ]);
+    configureHouseStatusStorage({
+      get: (burrow) => stored.get(burrow) ?? null,
+      set: (burrow, status) => void stored.set(burrow, status),
+      clear: (burrow) => void stored.delete(burrow),
+      clearAll: () => stored.clear(),
+    });
+    rememberHouseStatus('thuis', { exists: false });
+    clearRememberedHouseStatus();
+    // Including the burrow this run never read.
+    expect([...stored.keys()]).toEqual([]);
+  });
+
   it('keeps useHouseDevicePages live-merged without throwing when installHouseLiveMerge is active', async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const offMerge = installHouseLiveMerge(qc);
