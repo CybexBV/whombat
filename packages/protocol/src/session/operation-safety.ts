@@ -1164,6 +1164,12 @@ const TABLE = {
   'house.energy': READ,
   'house.history.import': RECEIPT,
   'house.history.imports': READ,
+
+  // Whombat House without Home Assistant (session minor `HOUSE_SWITCH_OFF_MINOR`): the list is a read; pausing and
+  // resuming use receipts; removing Home Assistant from House is never resent.
+  'house.ha.needs': READ,
+  'house.ha.pause': RECEIPT,
+  'house.ha.remove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

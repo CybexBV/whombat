@@ -156,6 +156,10 @@ export const HouseSourceSummary = z.object({
   /** The rooms its devices are in; an older box leaves it out, and the apps then name only the devices. */
   roomCount: z.number().int().min(0).optional(),
   temperatureUnit: HouseTempUnit.default('C'),
+  /** The owner paused this Home Assistant: House, older automations and screens don't use it until resumed. */
+  paused: z.boolean().optional(),
+  /** Home Assistant was removed: this keeps the devices that never moved, with their history, hidden from rooms. */
+  retired: z.boolean().optional(),
 });
 export type HouseSourceSummary = z.infer<typeof HouseSourceSummary>;
 

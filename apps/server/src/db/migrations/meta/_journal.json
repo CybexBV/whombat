@@ -722,6 +722,13 @@
       "when": 1796371729907,
       "tag": "0102_finance_icp_kor",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796410805352,
+      "tag": "0103_house_switch_off",
+      "breakpoints": true
     }
   ]
 }

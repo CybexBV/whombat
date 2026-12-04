@@ -55,6 +55,11 @@ export interface HouseInventoryMovedContext {
   movedSceneEntityIds?: ReadonlySet<string>;
   /** HA helper entity ids brought over as Whombat house helpers. */
   movedHelperEntityIds?: ReadonlySet<string>;
+  /**
+   * Inventory device keys (`dev:<id>`, `ent:<id>`) whose move left readings behind in Home Assistant that the owner
+   * hasn't dropped: not moved yet, whatever else of them moved.
+   */
+  partlyMovedKeys?: ReadonlySet<string>;
 }
 
 export const EMPTY_INVENTORY_MOVED_CONTEXT: HouseInventoryMovedContext = {
@@ -220,6 +225,7 @@ export function findIndirectTargetsInSnapshot(
 }
 
 function isDeviceMoved(device: HouseInventoryDevice, moved: HouseInventoryMovedContext): boolean {
+  if (moved.partlyMovedKeys?.has(device.key)) return false;
   if (device.haDeviceId && moved.movedHaDeviceIds.has(device.haDeviceId)) return true;
   if (device.entityIds.length > 0 && device.entityIds.every((eid) => moved.movedEntityIds.has(eid))) {
     return true;

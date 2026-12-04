@@ -94,4 +94,7 @@ export const HOUSE_SETTINGS = {
   'house.energy': NONE,
   'house.history.import': NONE,
   'house.history.imports': NONE,
+  'house.ha.needs': NONE,
+  'house.ha.pause': NONE,
+  'house.ha.remove': NONE,
 } as const satisfies Record<HouseApiOpName | HouseSessionOpName, AssistantSetting>;

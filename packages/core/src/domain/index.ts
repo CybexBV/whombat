@@ -73,6 +73,7 @@ export * from './house-ha-automations.js';
 export * from './house-history.js';
 export * from './house-inventory.js';
 export * from './house-moving.js';
+export * from './house-switch-off.js';
 export * from './house-names.js';
 export * from './house-native.js';
 export * from './incidents.js';

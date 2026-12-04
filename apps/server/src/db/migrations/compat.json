@@ -627,6 +627,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): eight nullable columns on finance_administrations for Dutch ICP cadence and yearly permit (icp_period, icp_yearly_permit, icp_yearly_permit_due), EU-KOR participation and countries (eu_kor, eu_kor_countries), charging the customer's country's VAT on goods sent to private customers elsewhere in the EU (distance_sales_foreign_vat), choosing that below €10,000 (distance_sales_opted_foreign) and the day KOR ended from the sale that passed €20,000 (kor_ended_on), and nullable finance_accounts.revenue_kind for what a revenue account holds as the owner said. The release before it reads and writes past them, leaving them null (an account it saves keeps its revenue_kind, as it updates only the fields it knows), which this release reads as quarterly ICP without a yearly permit, EU-KOR off, Dutch VAT on those sales, KOR ended only where the dated schemes say so and an account that doesn't say what it holds. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0103_house_switch_off": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House without Home Assistant (docs/decisions/house-switch-off.md): two nullable timestamps on house_sources, paused_at (the owner paused that Home Assistant; the row is also switched off with enabled false) and retired_at (Home Assistant was removed and this row keeps the devices that never moved, with their history, never enabled and with no connection). The release before it reads and writes past them: it sees a paused source as one switched off and a kept one as a switched-off Home Assistant source without a connection, and the rows it inserts leave both null. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

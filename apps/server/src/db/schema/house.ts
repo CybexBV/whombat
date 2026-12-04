@@ -101,6 +101,16 @@ export const houseSources = pgTable(
       .default([]),
     /** A Home Assistant source's own energy setup (`energy/get_prefs`), read with each sync; null when it has none. */
     energyPrefs: jsonb('energy_prefs').$type<HouseHaEnergyPrefs | null>(),
+    /**
+     * When the owner paused this Home Assistant (with `enabled` false): House, older automations and screens leave it
+     * alone until resumed. Null: not paused.
+     */
+    pausedAt: ts('paused_at'),
+    /**
+     * When Home Assistant was removed and this row took over its devices that never moved, with their history: no
+     * connection, never enabled, hidden from rooms, removed later on the owner's word. Null: a working source.
+     */
+    retiredAt: ts('retired_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },

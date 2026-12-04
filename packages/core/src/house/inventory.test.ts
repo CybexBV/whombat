@@ -1035,6 +1035,26 @@ describe('Home Assistant inventory status projection, decisions, and paging', ()
     expect(page.integrations.find((i) => i.domain === 'tado')?.status).toBe('blocking');
   });
 
+  it('doesn’t call a device moved while its move left readings behind that the owner kept', () => {
+    const snap = mapHaInventoryReplies(recordedMapleHouseInput());
+    const moved: HouseInventoryMovedContext = {
+      movedHaDeviceIds: new Set(['dev_hue_lamp_1']),
+      movedEntityIds: new Set(),
+      whombatDeviceByHaDeviceId: new Map([['dev_hue_lamp_1', 'hdv_kitchen1234']]),
+      whombatDeviceByEntityId: new Map(),
+    };
+    const lamp = (ctx: HouseInventoryMovedContext) => {
+      const { page } = projectHouseInventory(snap, [], ctx, { section: 'integrations', limit: 50 });
+      if (page.section !== 'integrations') throw new Error('expected integrations page');
+      return page.integrations.flatMap((i) => i.devices).find((d) => d.haDeviceId === 'dev_hue_lamp_1');
+    };
+    expect(lamp(moved)?.moved).toBe(true);
+    expect(lamp({ ...moved, partlyMovedKeys: new Set(['dev:dev_hue_lamp_1']) })).toMatchObject({
+      moved: false,
+      status: 'blocking',
+    });
+  });
+
   it('keeps every page under 48 KiB on a 6,000-entity house and pages large integrations cleanly', () => {
     const configEntries: RawHaConfigEntry[] = [
       { entry_id: 'ce_knx_big', domain: 'knx', title: 'Whole House KNX', state: 'loaded', source: 'user' },
