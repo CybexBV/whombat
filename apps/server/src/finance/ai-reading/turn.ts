@@ -28,7 +28,6 @@ import {
   type GatewayDispatchContext,
   type LocalModelDispatchContext,
   newId,
-  sameAiRoute,
 } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -317,9 +316,10 @@ export async function financeReadBinding(
 }
 
 /**
- * Whether the AI gateway relay may forward a `finance_read` turn's request through `connection`: only to the place the
- * owner agreed to for its read (the connection, its address and the vendor behind it), so a gateway edited or replaced
- * after the document's files were fetched gets nothing of it.
+ * Whether the AI gateway relay may forward a `finance_read` turn's request through `connection`, asked right before it
+ * forwards: only while the read is still reading and its business still reads with that model, and only to the place
+ * the owner agreed to (the connection, its address and the vendor behind it). A business switched off, or a gateway
+ * edited or replaced, after the document's files were fetched gets nothing of it.
  */
 export async function financeReadRelayAllowed(
   db: Db,
@@ -334,7 +334,7 @@ export async function financeReadRelayAllowed(
     name: connection.name,
     baseUrl: connection.baseUrl,
   });
-  return sameAiRoute(read.route, through);
+  return (await aiReadRefusal(db, read, through)) === null;
 }
 
 /**

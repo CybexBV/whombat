@@ -2,8 +2,9 @@
  * A Finance AI read through the AI gateway (docs/decisions/finance.md): the place the owner agrees to is the gateway's
  * connection and its whole address, so an edit of the same connection's address (its path too, however long) stops the
  * read and asks again, while a rename keeps the consent; the relay forwards a read's requests only through the
- * connection and address agreed to, also when the change came after the document's files were fetched; and a read
- * whose turn the gateway can't take ends at once, saying the model isn't ready.
+ * connection and address agreed to and only while the business still reads, also when the change came after the
+ * document's files were fetched or while the request waited at the relay; and a read whose turn the gateway can't take
+ * ends at once, saying the model isn't ready.
  * Needs Postgres: the connection, the business's setting, the read and its turn all go through the commit pipeline.
  */
 import { writeFile } from 'node:fs/promises';
@@ -15,7 +16,7 @@ import {
   type FinanceDossier,
   sameAiRoute,
 } from '@whombat/core';
-import { and, desc, eq, ne } from 'drizzle-orm';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import {
@@ -33,6 +34,7 @@ import { FakeFusebox } from '../../test/fusebox';
 import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
 import { addPersonalAgent } from '../../test/personal';
+import { waitFor } from '../../test/runner';
 import { sessionFor } from '../../test/tokens';
 import { useVaultNetForTests } from '../../vault/net';
 import { startFinance } from '../start';
@@ -380,6 +382,45 @@ describe('a Finance read through the AI gateway', () => {
       expect(sameAiRoute(agreed, now as FinanceAiModelWhere)).toBe(false);
     } finally {
       await moveTo(url);
+      await agreeToClaude();
+    }
+  });
+
+  it('forwards nothing of a read whose business is switched off while its request waits at the relay', async () => {
+    const dossier = await uploadReceipt('gamma-hotel.jpg', uniqueJpeg('gamma-hotel'));
+    const { dispatch } = await readOf(dossier.id);
+    expect((await claimOnly(dispatch.id))?.dispatch.id).toBe(dispatch.id);
+
+    const before = fusebox.requests.length;
+    const held: { relay?: Promise<number> } = {};
+    try {
+      // The relay found the turn and its connection, then waits at the home-network list it checks the address with.
+      await db().transaction(async (tx) => {
+        await tx.execute(sql`lock table vault_networks in access exclusive mode`);
+        held.relay = relayed(dispatch.id);
+        await waitFor(
+          async () => {
+            const waiting = await t.services.db.execute(
+              sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+            );
+            return waiting.length > 0;
+          },
+          5_000,
+          'the relay waiting for the network list',
+        );
+        const admins = (await call('GET', '/administrations')).json()
+          .administrations as FinanceAdministration[];
+        const off = await call('POST', `/administrations/${adminId}/ai-reading`, {
+          expectedVersion: must(admins.find((a) => a.id === adminId)).version,
+          enabled: false,
+          ...CLAUDE,
+        });
+        expect(off.statusCode, off.body).toBe(200);
+      });
+      expect(await must(held.relay, 'relay')).toBe(403);
+      expect(fusebox.requests).toHaveLength(before);
+    } finally {
+      await held.relay?.catch(() => 0);
       await agreeToClaude();
     }
   });

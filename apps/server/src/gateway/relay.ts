@@ -134,12 +134,6 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
   const name = connection ? gatewayName(connection) : 'The AI gateway';
   if (!connection || !isGatewayCatalogId(connection.catalogId))
     return refuse(reply, provider, 502, `${name} isn’t set up any more.`);
-  // A Finance document read goes only where its owner agreed: this connection, at this address.
-  if (
-    dispatch.trigger === 'finance_read' &&
-    !(await financeReadRelayAllowed(services.db, dispatch, provider, { ...connection, name }))
-  )
-    return refuse(reply, provider, 403, 'This document goes only where its owner agreed to send it.');
   const { usable, key: clientKey } = gatewayKeyOf(services, connection);
   if (!usable) return refuse(reply, provider, 502, `${name} has no key Whombat can send.`);
 
@@ -166,6 +160,13 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
     unreachableNow();
     return refuse(reply, provider, 502, `Whombat couldn’t reach ${name}: ${outboundText(err)}`);
   }
+  // A Finance document read goes only where its owner agreed (this connection, at this address), and only while it is
+  // still reading with the business's AI reading on: asked last, so a switch-off meanwhile stops it here.
+  if (
+    dispatch.trigger === 'finance_read' &&
+    !(await financeReadRelayAllowed(services.db, dispatch, provider, { ...connection, name }))
+  )
+    return refuse(reply, provider, 403, 'This document goes only where its owner agreed to send it.');
 
   reply.hijack();
   const transport = options.url.protocol === 'https:' ? https : http;
