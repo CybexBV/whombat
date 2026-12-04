@@ -472,7 +472,7 @@ describe('a draft the owner changes', () => {
       full('4500', 9000, 0, { vatCode: 'review', vatRate: '0', vatBase: 9000, ...dollars }),
       full('1600', 0, 9000, { itemRef: 'fcp_acme:2027001', ...dollars }),
     ];
-    const chosen = chooseVatLines(inUsd, 0, 'non_eu_services', CHART, '21', 'EUR');
+    const chosen = chooseVatLines(inUsd, 0, 'non_eu_services', CHART, '21', false, 'EUR');
     if (!chosen.ok) throw new Error('not chosen');
     const pair = chosen.lines.filter((l) => l.accountCode === '1520' || l.accountCode === '1530');
     expect(pair.map((l) => [l.debit, l.credit, l.sourceCurrency, l.sourceAmount, l.fxRate])).toEqual([
@@ -480,7 +480,10 @@ describe('a draft the owner changes', () => {
       [0, 1890, 'USD', 2100, '0.9'],
     ]);
     const rows = draftRows(inUsd, null, 'en-GB');
-    const withVat = rowsToLines(rowsWithVat(rows, 1, 'non_eu_services', CHART, 'en-GB', 2, 'EUR'), 'x');
+    const withVat = rowsToLines(
+      rowsWithVat(rows, 1, 'non_eu_services', CHART, 'en-GB', 2, false, 'EUR'),
+      'x',
+    );
     expect(withVat?.find((l) => l.accountCode === '1520')).toMatchObject({ debit: 1890, sourceAmount: 2100 });
   });
 

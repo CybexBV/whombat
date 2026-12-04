@@ -6,6 +6,7 @@
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
+import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
 
 export const EN_FINANCE = {
@@ -1275,4 +1276,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_PACKAGE,
   ...EN_FINANCE_DEADLINES,
   ...EN_FINANCE_YEAR_END,
+  ...EN_FINANCE_VAT_SCHEME,
 } as const;

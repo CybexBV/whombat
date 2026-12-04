@@ -67,6 +67,7 @@ import {
   vatPeriodOf,
 } from './periods.js';
 import { hidesVatDueDate, isNoVatReturns } from './vat-nl.js';
+import { standardVatSpans } from './vat-scheme.js';
 
 /** Date on which the Dutch tax and KVK rules in this module were verified against belastingdienst.nl and kvk.nl. */
 export const DUTCH_DEADLINE_RULES_VERIFIED_ON: FinanceDate = '2026-12-03';
@@ -129,6 +130,7 @@ export type DeadlineAdminFacts = Pick<
   | 'fiscalYearStartMonth'
   | 'startDate'
   | 'officialFiler'
+  | 'vatSchemes'
 > &
   VatHistoryFacts;
 
@@ -355,12 +357,13 @@ function vatFilingsDuring(
  * answer of KOR leaves no return for the days before it was given. Filing cadence (`vatPeriod`) is checked by
  * `standardVatDueDate`, not here, so a notice date saved before a cadence change remains visible and reminds.
  *
- * Single seam for dated VAT schemes: when dated `kor` / `exempt` periods land, adding the period-scheme check
- * here suppresses VAT due dates and reminders for every period without VAT returns across Overview, Settings,
- * VAT return, To do and Inbox.
+ * The single seam for the dated VAT schemes too: when the business has dated periods (`vatSchemes`), they decide which
+ * days are KOR or exempt, and the filing history only which of their standard days file under fiscal unity. So VAT due
+ * dates and reminders follow the periods across Overview, Settings, VAT return, To do and Inbox.
  */
 export function vatReturnAppliesForPeriod(
-  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'startDate'> & VatHistoryFacts,
+  admin: Pick<FinanceAdministration, 'baseCurrency' | 'vatFiling' | 'startDate' | 'vatSchemes'> &
+    VatHistoryFacts,
   period: PeriodKey,
 ): boolean {
   if (periodKind(period) === null) return false;
@@ -368,12 +371,13 @@ export function vatReturnAppliesForPeriod(
   const range = periodRange(period);
   if (range.to < admin.startDate) return false;
   const from = range.from < admin.startDate ? admin.startDate : range.from;
-  for (const filing of vatFilingsDuring(
-    admin.vatFiling ?? null,
-    admin.vatFilingChanges ?? [],
-    from,
-    range.to,
-  )) {
+  const filings = (a: FinanceDate, b: FinanceDate) =>
+    vatFilingsDuring(admin.vatFiling ?? null, admin.vatFilingChanges ?? [], a, b);
+  if (admin.vatSchemes && admin.vatSchemes.length > 0)
+    return standardVatSpans(admin.vatSchemes, from, range.to).some((span) =>
+      [...filings(span.from, span.to)].some((filing) => filing !== 'unity'),
+    );
+  for (const filing of filings(from, range.to)) {
     if (!hidesVatDueDate(filing)) return true;
   }
   return false;

@@ -16,6 +16,7 @@ import type {
   PostalAddress,
   VatFiling,
   VatPeriod,
+  VatSchemePeriod,
 } from '@whombat/core';
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
@@ -30,12 +31,16 @@ import {
   shortNameOf,
   streetParts,
   templateForForm,
+  vatFilingForScheme,
+  vatSchemeOn,
+  vatSchemeRefDay,
 } from '@whombat/core/finance';
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
+  FINANCE_VAT_SCHEME_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { ChevronLeft } from 'lucide-react';
@@ -48,6 +53,7 @@ import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
 import { useSettled } from './settled';
+import { VatSchemesField } from './VatSchemesField';
 import { YearEndSavedRefusal, yearEndSavedRefusal } from './YearEnd';
 
 const f = api.finance;
@@ -230,6 +236,7 @@ function Form({
   const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
   // An older box doesn't know a business by its address: no switch, no other addresses, and the field never sent.
   const matchOn = protocolAtLeast(protocol, FINANCE_ADDRESS_MATCH_MINOR);
+  const vatSchemeOnBox = protocolAtLeast(protocol, FINANCE_VAT_SCHEME_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
     admin
       ? // A business whose kind was never confirmed takes it from the legal form it shows, saved with the next Save.
@@ -248,11 +255,14 @@ function Form({
   const chart: Chart = emptyChart ? 'empty' : formTemplate;
   const [effectiveFrom, setEffectiveFrom] = useState(today());
   const [vatTiming, setVatTiming] = useState<'changed' | 'always'>('changed');
+  // A first “KOR” or “exempt” answer counts from the books' first day unless the owner names a later day.
+  const [firstFrom, setFirstFrom] = useState<'start' | 'day'>('start');
   // What the owner must still fill in, said once they press Save.
   const [missing, setMissing] = useState<{
     legalName: boolean;
     startDate: boolean;
     formVat: boolean;
+    vatSchemes: boolean;
   } | null>(null);
   const [saved, setSaved] = useState(false);
   const [freedCount, setFreedCount] = useState(0);
@@ -274,16 +284,49 @@ function Form({
       return formsOn && kind ? { ...d, legalForm, formKind: kind } : { ...d, legalForm };
     });
   };
+  const setVatSchemes = (next: VatSchemePeriod[]) => {
+    setSaved(false);
+    setFreedCount(0);
+    setDraft((d) => {
+      if (next.length === 0) return { ...d, vatSchemes: next };
+      const active = vatSchemeOn(next, vatSchemeRefDay(today(), d.startDate), d.vatFiling) ?? 'standard';
+      return {
+        ...d,
+        vatSchemes: next,
+        vatFiling: vatFilingForScheme(active, d.vatFiling ?? null),
+      };
+    });
+  };
+  // The answer and the periods say the same thing: picking an answer drops period edits not saved yet, and the box
+  // dates the answer from the day the form names.
+  const chooseVatFiling = (filing: VatFiling) => {
+    setSaved(false);
+    setFreedCount(0);
+    setDraft((d) => ({
+      ...d,
+      vatFiling: filing,
+      ...(vatSchemeOnBox ? { vatSchemes: admin?.vatSchemes ?? [] } : {}),
+    }));
+  };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
   if (!matchOn) delete changes.matchByAddress;
-  const vatChanged = admin !== null && VAT_FIELDS.some((k) => k in changes);
+  const vatSchemesEdited = vatSchemeOnBox && 'vatSchemes' in changes;
+  const vatChanged =
+    admin !== null && VAT_FIELDS.some((k) => k in changes && !(k === 'vatFiling' && vatSchemesEdited));
   const leavingNoReturns =
     formsOn &&
+    !vatSchemesEdited &&
     admin !== null &&
     isNoVatReturns(admin.vatFiling) &&
     draft.vatFiling !== null &&
     draft.vatFiling !== undefined &&
     !isNoVatReturns(draft.vatFiling);
+  const firstNoReturns =
+    vatSchemeOnBox &&
+    !vatSchemesEdited &&
+    admin !== null &&
+    admin.vatFiling === null &&
+    isNoVatReturns(draft.vatFiling);
   const address: PostalAddress = draft.addresses[0] ?? {
     street: null,
     postcode: null,
@@ -305,12 +348,15 @@ function Form({
         draft.formKind === undefined ||
         draft.vatFiling === null ||
         draft.vatFiling === undefined);
+    const vatSchemesMissing =
+      admin !== null && vatSchemesEdited && (draft.vatSchemes?.length ?? 0) === 0 && draft.vatFiling !== null;
     const lacking = {
       legalName: !draft.legalName.trim(),
       startDate: !draft.startDate,
       formVat: formVatMissing,
+      vatSchemes: vatSchemesMissing,
     };
-    if (lacking.legalName || lacking.startDate || lacking.formVat) {
+    if (lacking.legalName || lacking.startDate || lacking.formVat || lacking.vatSchemes) {
       setMissing(lacking);
       return;
     }
@@ -324,15 +370,16 @@ function Form({
         delete payload.skippedRoles;
       }
       if (!matchOn) delete payload.matchByAddress;
+      if (!vatSchemeOnBox || !payload.vatSchemes?.length) {
+        delete payload.vatSchemes;
+      }
       create.mutate({ body: { ...payload, chart } }, { onSuccess: back });
       return;
     }
     if (Object.keys(changes).length === 0) return back();
     const resolvedEffectiveFrom =
-      leavingNoReturns && vatTiming === 'always'
-        ? draft.startDate <= today()
-          ? draft.startDate
-          : today()
+      (leavingNoReturns && vatTiming === 'always') || (firstNoReturns && firstFrom === 'start')
+        ? draft.startDate
         : effectiveFrom;
     update.mutate(
       {
@@ -460,7 +507,7 @@ function Form({
                   className={stripCss.choice}
                   aria-pressed={draft.vatFiling === filing}
                   data-vat-filing={filing}
-                  onClick={() => set('vatFiling', filing)}
+                  onClick={() => chooseVatFiling(filing)}
                 >
                   {t(`fin.biz.vatFiling.${filing}`)}
                 </button>
@@ -473,8 +520,8 @@ function Form({
               </p>
             ) : null}
             {draft.vatFiling === 'kor' || draft.vatFiling === 'exempt' ? (
-              <p className={stripCss.warn} data-biz-kor-warn="">
-                {t('fin.biz.vatKorWarning')}
+              <p className={vatSchemeOnBox ? stripCss.note : stripCss.warn} data-biz-kor-warn="">
+                {t(vatSchemeOnBox ? 'fin.biz.vatKorSchemeNote' : 'fin.biz.vatKorWarning')}
               </p>
             ) : null}
             {draft.vatFiling === 'mixed' ? (
@@ -538,6 +585,15 @@ function Form({
             <div className={fin.hint}>{t('fin.biz.vatCashSchemeHint')}</div>
           </div>
         ) : null}
+        {vatSchemeOnBox ? (
+          <VatSchemesField
+            schemes={draft.vatSchemes ?? []}
+            defaultStartDate={draft.startDate || today()}
+            bounds={{ today: today(), startDate: draft.startDate || null }}
+            fmt={fmt}
+            onChange={setVatSchemes}
+          />
+        ) : null}
         {leavingNoReturns ? (
           <div className={cx(fin.fld, fin.full)} data-vat-leave-timing="">
             <ChoiceList label={t('fin.biz.vatFrom')}>
@@ -562,6 +618,36 @@ function Form({
                 type="date"
                 aria-label={t('fin.biz.vatChangedOn')}
                 value={effectiveFrom}
+                required
+                onChange={(e) => setEffectiveFrom(e.target.value)}
+              />
+            ) : null}
+          </div>
+        ) : firstNoReturns ? (
+          <div className={cx(fin.fld, fin.full)} data-vat-first-timing="">
+            <ChoiceList label={t('fin.biz.vatFrom')}>
+              <ChoiceOption
+                name="vat-first-timing"
+                checked={firstFrom === 'start'}
+                onChoose={() => setFirstFrom('start')}
+              >
+                {t('fin.biz.vatSinceStart')}
+              </ChoiceOption>
+              <ChoiceOption
+                name="vat-first-timing"
+                checked={firstFrom === 'day'}
+                onChoose={() => setFirstFrom('day')}
+              >
+                {t('fin.biz.vatChangedOn')}
+              </ChoiceOption>
+            </ChoiceList>
+            {firstFrom === 'day' ? (
+              <input
+                className={cx(fin.inp, fin.dateNarrow)}
+                type="date"
+                aria-label={t('fin.biz.vatChangedOn')}
+                value={effectiveFrom}
+                max={today()}
                 required
                 onChange={(e) => setEffectiveFrom(e.target.value)}
               />
@@ -692,7 +778,9 @@ function Form({
                 ? 'fin.biz.missingLegalName'
                 : missing.startDate
                   ? 'fin.biz.missingStart'
-                  : 'fin.biz.missingFormVat',
+                  : missing.vatSchemes
+                    ? 'fin.biz.vatSchemeEmpty'
+                    : 'fin.biz.missingFormVat',
           )}
         </p>
       ) : null}
@@ -1127,6 +1215,7 @@ const FIELD_WORDS: Record<string, string> = {
   vatTaxNumber: 'fin.biz.vatTax',
   vatPeriod: 'fin.biz.vatEvery',
   vatFiling: 'fin.biz.vatFiling',
+  vatSchemes: 'fin.biz.vatSchemes',
   vatCashScheme: 'fin.biz.vatCashScheme',
   skippedRoles: 'fin.biz.skippedRoles',
   addresses: 'fin.biz.address',

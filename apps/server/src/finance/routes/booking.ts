@@ -99,6 +99,7 @@ export const financeBookingRoutes: RouteDef[] = [
         expectedVersion: ctx.body.expectedVersion,
         idempotencyKey: ctx.body.idempotencyKey,
         ...(ctx.body.bookAll ? { bookAll: ctx.body.bookAll } : {}),
+        ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
       }),
     );
     const [entry] = await loadEntries(ctx.services.db, [out.entryId]);

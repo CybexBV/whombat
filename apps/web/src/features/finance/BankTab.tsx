@@ -234,6 +234,7 @@ function BankRows({
               proposal={l.proposalId ? (proposalById.get(l.proposalId) ?? null) : null}
               invoice={invoiceOf.get(l.id) ?? null}
               business={adminName(l.administrationId)}
+              admin={adminRow}
               currency={adminRow?.baseCurrency}
               officialFiler={adminRow?.officialFiler ?? 'accountant'}
               guardsOn={guardsOn}
@@ -345,6 +346,7 @@ function BankRow({
   proposal,
   invoice,
   business,
+  admin,
   currency,
   officialFiler,
   guardsOn,
@@ -360,6 +362,7 @@ function BankRow({
   /** The invoice it probably pays, which waits for the owner first. */
   invoice: FinanceDossierSummary | null;
   business: string;
+  admin: FinanceAdministration | undefined;
   /** The business's own currency, which a booking's amounts are in. */
   currency: string | undefined;
   officialFiler: FinanceAdministration['officialFiler'];
@@ -767,6 +770,7 @@ function BankRow({
             burrow={burrow}
             proposal={editing}
             currency={currency}
+            admin={admin}
             onClose={() => setEditing(null)}
           />
         ) : null}

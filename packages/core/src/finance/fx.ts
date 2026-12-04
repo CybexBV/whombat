@@ -15,6 +15,7 @@
 import type { ProposalLine } from '../domain/finance.js';
 import {
   type BookingAccount,
+  booksReverseChargeWithoutInput,
   proposalLine,
   reverseChargeMisfits,
   reverseChargePair,
@@ -271,16 +272,23 @@ export function linesAtFxRate(
     }
     if (options.accounts) {
       const accounts = options.accounts;
+      // A draft that books reverse charge without input VAT (a KOR or exempt day) keeps that way at the new rate: its VAT
+      // due line alone fits, and a pair made again is cost and VAT due, never input VAT.
+      const noInputVat = booksReverseChargeWithoutInput(lines, accounts);
+      const misfits = (ls: readonly ProposalLine[]) =>
+        reverseChargeMisfits(ls, accounts, options.baseCurrency, { allowNoInputVat: noInputVat });
       // A reverse-charge purchase whose VAT came to nothing at the old rate may be worth a cent at this one: its pair is
       // made again, as choosing the VAT makes it (last first, so each pair goes in beside its own line).
-      for (const i of reverseChargeMisfits(out, accounts, options.baseCurrency).reverse()) {
+      for (const i of misfits(out).reverse()) {
         if (reverseChargePair(out, i, accounts)) continue;
-        const made = withReverseChargeVat(out, i, { accounts, baseCurrency: options.baseCurrency });
+        const made = withReverseChargeVat(out, i, {
+          accounts,
+          baseCurrency: options.baseCurrency,
+          noInputVat,
+        });
         if (made.ok) out = made.lines;
       }
-      const before = reverseChargeMisfits(lines, accounts, options.baseCurrency).length;
-      if (reverseChargeMisfits(out, accounts, options.baseCurrency).length > before)
-        return refuse('not_faithful');
+      if (misfits(out).length > misfits(lines).length) return refuse('not_faithful');
     }
     return { ok: true, lines: out };
   } catch (err) {

@@ -9,9 +9,10 @@
  * marked `none`) carry VAT an earlier return counted, so they stay out; what makes an entry an opening balance is the
  * import that posted it, never the label alone.
  */
-import type { AccountRole, PeriodKey, VatReport } from '@whombat/core';
+import type { AccountRole, PeriodKey, VatFiling, VatReport, VatReturnSplit } from '@whombat/core';
 import {
   dutchVatMisfits,
+  isNoVatScheme,
   MoneyRangeError,
   monthsOfPeriod,
   periodRange,
@@ -20,6 +21,8 @@ import {
   vatItemFromLedgerLine,
   vatLineMisfits,
   vatReturn,
+  vatSchemeForRange,
+  vatSchemeOn,
 } from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -29,7 +32,8 @@ import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { entryInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError } from '../module';
-import { type AdministrationRow, readsFinanceAnswers } from '../views';
+import { loadAdminVatSchemes } from '../vat-schemes';
+import { type AdministrationRow, readsFinanceAnswers, readsFinanceVatScheme } from '../views';
 
 type Reader = Db | Tx;
 
@@ -118,7 +122,10 @@ export function reversalPairs<Entry>(
  */
 export async function vatReport(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & {
+    startDate?: string | undefined;
+    vatFiling?: string | null | undefined;
+  },
   period: PeriodKey,
   cursor?: string,
   protocolMinor?: number,
@@ -138,7 +145,10 @@ export async function vatReport(
 /** The return with every line it waits on, for a file that holds them all. Read in one snapshot. */
 export async function vatReturnWhole(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & {
+    startDate?: string | undefined;
+    vatFiling?: string | null | undefined;
+  },
   period: PeriodKey,
   protocolMinor?: number,
 ): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
@@ -148,7 +158,10 @@ export async function vatReturnWhole(
 
 async function readVatReport(
   db: Reader,
-  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & { startDate?: string | undefined },
+  administration: Pick<AdministrationRow, 'id' | 'baseCurrency'> & {
+    startDate?: string | undefined;
+    vatFiling?: string | null | undefined;
+  },
   period: PeriodKey,
   protocolMinor?: number,
 ): Promise<{ report: Omit<VatReport, 'toReview'>; review: VatReviewLine[] }> {
@@ -269,15 +282,58 @@ async function readVatReport(
         a.entryNumber - b.entryNumber ||
         a.lineNo - b.lineNo,
     );
-  const incoming =
+  const [incoming, schemes] = await Promise.all([
     readsFinanceAnswers(protocolMinor) && administration.startDate
-      ? await vatIncomingPaymentCounts(
-          db,
-          { id: administration.id, startDate: administration.startDate },
-          from,
-          to,
-        )
-      : null;
+      ? vatIncomingPaymentCounts(db, { id: administration.id, startDate: administration.startDate }, from, to)
+      : Promise.resolve(null),
+    readsFinanceVatScheme(protocolMinor)
+      ? loadAdminVatSchemes(db, {
+          id: administration.id,
+          startDate: administration.startDate ?? from,
+          vatFiling: administration.vatFiling ?? null,
+        })
+      : Promise.resolve(null),
+  ]);
+  const filing = (administration.vatFiling as VatFiling | null) ?? null;
+  const periodScheme = schemes
+    ? vatSchemeForRange(schemes, from, to, filing, administration.startDate)
+    : undefined;
+  // Where standard days and KOR or exempt days meet, 5g adds up two returns: the regular one counts its standard days,
+  // and what the other days owe goes on an incidental return.
+  let split: VatReturnSplit | undefined;
+  if (schemes && periodScheme === 'changed') {
+    // A reversal undoes what its original booked, so it counts on its original's side, also from an earlier period.
+    const dayOf = new Map(lines.map((l) => [l.entryId, l.entryDate]));
+    const earlier = [
+      ...new Set(lines.flatMap((l) => (l.reverses && !dayOf.has(l.reverses) ? [l.reverses] : []))),
+    ];
+    if (earlier.length > 0) {
+      const originals = await db
+        .select({ id: financeEntries.id, entryDate: financeEntries.entryDate })
+        .from(financeEntries)
+        .where(inArray(financeEntries.id, earlier));
+      for (const o of originals) dayOf.set(o.id, o.entryDate);
+    }
+    const noReturnsDay = (item: VatReturnItem<string>) => {
+      const line = item.ref ? lineOf.get(item.ref) : undefined;
+      if (!line) return false;
+      const day = (line.reverses ? dayOf.get(line.reverses) : undefined) ?? line.entryDate;
+      return isNoVatScheme(vatSchemeOn(schemes, day, filing));
+    };
+    const vatIn = (part: VatReturnItem<string>[], rubric: string) =>
+      exactReturn(() => vatReturn(part)).rubrics.find((r) => r.rubric === rubric)?.vat ?? 0;
+    const noReturns = items.filter(noReturnsDay);
+    // Input VAT booked on those days (before their dates were set back, say) is no deduction: the owner checks it.
+    const inputVat = vatIn(noReturns, '5b');
+    split = {
+      regular: vatIn(
+        items.filter((i) => !noReturnsDay(i)),
+        '5g',
+      ),
+      incidental: vatIn(noReturns, '5a'),
+      ...(inputVat !== 0 ? { inputVat } : {}),
+    };
+  }
   return {
     report: {
       administrationId: administration.id,
@@ -292,6 +348,8 @@ async function readVatReport(
             incomingOtherAnswers: incoming.incomingOtherAnswers,
           }
         : {}),
+      ...(periodScheme !== undefined ? { vatScheme: periodScheme } : {}),
+      ...(split ? { split } : {}),
     },
     review,
   };
