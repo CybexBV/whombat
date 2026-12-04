@@ -35,6 +35,7 @@ import {
 import { loadPrincipalRow } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
+import { houseDevicesSet } from './commands';
 import { houseMoveConfirm, houseMovePrepare, houseMoveRollback, houseMoveSwitch } from './commands-moving';
 import { houseSyncSource } from './commands-sync';
 import { setHouseMoveGatesForTest } from './move-gates';
@@ -469,6 +470,15 @@ describe('taking KNX over entity by entity', () => {
     );
     const [row] = await db().select().from(houseMoves).where(eq(houseMoves.id, moveId));
     expect(row?.deviceIds.sort()).toEqual([ids.hall, ids.climate, ids.humidity].sort());
+    // The reading is part of the thermostat: it goes with it, never alone.
+    const err = await w
+      .ok(IDS.mara, houseDevicesSet, { deviceId: ids.humidity ?? '', remove: true })
+      .catch((e: unknown) => e);
+    expect(codeOf(err)).toBe('device_is_part');
+    expect((err as { extra?: { details?: Record<string, unknown> } }).extra?.details).toMatchObject({
+      deviceId: ids.climate,
+      deviceName: 'Example thermostat',
+    });
   });
 
   it('never lets a second take-over touch what the first one moved', async () => {

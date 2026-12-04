@@ -27,13 +27,13 @@ import {
   newId,
   Timestamp,
 } from '@whombat/core';
-import { and, eq, inArray, isNull, notInArray, or } from 'drizzle-orm';
+import { and, eq, inArray, isNull, notInArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { publishAutomation } from '../automations/store';
 import { followTriggers } from '../automations/trigger-checks';
 import { type ApplyContext, defineCommand } from '../commit/types';
-import type { Db, Tx } from '../db/client';
+import type { Tx } from '../db/client';
 import {
   automations,
   automationVersions,
@@ -116,108 +116,6 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     checkedAt: iso(row.checkedAt),
     confirmedAt: iso(row.confirmedAt),
     rolledBackAt: iso(row.rolledBackAt),
-  };
-}
-
-/**
- * Removing a device from House, as the moves allow it. Never while an unfinished move holds it or moves onto it: Move
- * back would need it. After a confirmed move it may go, and the bridge's hidden rows for it go with it in the same
- * commit (`dropHidden` in the removing transaction), so Home Assistant's copy shows in House again.
- */
-export async function moveHoldOnRemoval(
-  db: Db | Tx,
-  houseId: string,
-  dev: Pick<DeviceRow, 'id' | 'sourceId' | 'externalId' | 'originHaEntityIds' | 'originHaExternalId'>,
-): Promise<{ dropHidden: (tx: Tx) => Promise<void> }> {
-  const moves = await db
-    .select({
-      id: houseMoves.id,
-      state: houseMoves.state,
-      deviceIds: houseMoves.deviceIds,
-      nativeSourceId: houseMoves.nativeSourceId,
-      plan: houseMoves.plan,
-    })
-    .from(houseMoves)
-    .where(
-      and(eq(houseMoves.houseId, houseId), inArray(houseMoves.state, [...ACTIVE_MOVE_STATES, 'confirmed'])),
-    );
-  const holds = (m: (typeof moves)[number]) =>
-    m.deviceIds.includes(dev.id) ||
-    (m.nativeSourceId === dev.sourceId && m.plan.some((p) => p.nativeDeviceKey === dev.externalId));
-  const unfinished = moves.find((m) => m.state !== 'confirmed' && holds(m));
-  if (unfinished)
-    throw moveError(
-      'conflict',
-      'move_in_progress',
-      'This device is being moved: finish or move back first.',
-      {
-        moveId: unfinished.id,
-      },
-    );
-  const confirmed = moves
-    .filter((m) => m.state === 'confirmed' && m.deviceIds.includes(dev.id))
-    .map((m) => m.id);
-  const entityIds = (dev.originHaEntityIds ?? []).map((e) => e.toLowerCase());
-  return {
-    dropHidden: async (tx) => {
-      if (confirmed.length === 0) return;
-      const mine = [
-        ...(entityIds.length ? [inArray(houseBridgeHidden.haEntityId, entityIds)] : []),
-        ...(dev.originHaExternalId
-          ? [
-              and(
-                isNull(houseBridgeHidden.haEntityId),
-                eq(houseBridgeHidden.haExternalId, dev.originHaExternalId),
-              ),
-            ]
-          : []),
-      ];
-      if (mine.length === 0) return;
-      await tx
-        .delete(houseBridgeHidden)
-        .where(and(inArray(houseBridgeHidden.moveId, confirmed), or(...mine)));
-    },
-  };
-}
-
-/**
- * Removing a whole native integration, as the moves allow it: never while an unfinished move moves onto it (its devices
- * would go with it, and Move back would need them). The hidden rows of confirmed moves onto it go in the same commit
- * (`dropHidden` in the removing transaction), so Home Assistant's copies show in House again.
- */
-export async function moveHoldOnSources(
-  db: Db | Tx,
-  houseId: string,
-  sourceIds: readonly string[],
-): Promise<{ dropHidden: (tx: Tx) => Promise<void> }> {
-  const moves = sourceIds.length
-    ? await db
-        .select({ id: houseMoves.id, state: houseMoves.state })
-        .from(houseMoves)
-        .where(
-          and(
-            eq(houseMoves.houseId, houseId),
-            inArray(houseMoves.nativeSourceId, [...sourceIds]),
-            inArray(houseMoves.state, [...ACTIVE_MOVE_STATES, 'confirmed']),
-          ),
-        )
-    : [];
-  const unfinished = moves.find((m) => m.state !== 'confirmed');
-  if (unfinished)
-    throw moveError(
-      'conflict',
-      'move_in_progress',
-      'A device is being moved onto this: finish or move back first.',
-      {
-        moveId: unfinished.id,
-      },
-    );
-  const confirmed = moves.map((m) => m.id);
-  return {
-    dropHidden: async (tx) => {
-      if (confirmed.length)
-        await tx.delete(houseBridgeHidden).where(inArray(houseBridgeHidden.moveId, confirmed));
-    },
   };
 }
 

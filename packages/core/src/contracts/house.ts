@@ -181,6 +181,7 @@ export const HOUSE_ERROR_CODES = [
   'move_invalid_state',
   'move_already_confirmed',
   'device_already_moved',
+  'device_is_part',
   'native_device_missing',
   'replacement_not_ready',
   'manual_turn_off_required',

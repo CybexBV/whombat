@@ -103,7 +103,7 @@ import {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
-import { HOUSE_MOVING_COMMANDS, moveHoldOnRemoval, moveHoldOnSources } from './commands-moving';
+import { HOUSE_MOVING_COMMANDS } from './commands-moving';
 import {
   HOUSE_SCENE_COMMANDS,
   houseSceneRemove,
@@ -123,6 +123,7 @@ import {
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
 import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
+import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
 import { syncHouseNativeMarker } from './native-marker';
 import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';

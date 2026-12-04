@@ -5839,6 +5839,8 @@
   "client:house.error.busy": "2ac0b2a419890f55",
   "client:house.error.camera_invalid": "b48aa761420bd334",
   "client:house.error.device_already_moved": "d4f9d4f3accc44a3",
+  "client:house.error.device_is_part": "ce74243ddf5c0fca",
+  "client:house.error.device_is_part_named": "189c849ab1626409",
   "client:house.error.device_not_writable": "b172f332f4d0e2bb",
   "client:house.error.duplicate_action": "3915b93d49435861",
   "client:house.error.failed": "a2da022739920fe4",
