@@ -200,7 +200,7 @@ export function shelfFolders(business: FinanceArchiveBusiness, year: number): Sh
 /** What is known of a file added in Files: whether it is a photo, and whether the app and box know receipts. */
 export interface ShelfUploadKind {
   photo?: boolean | undefined;
-  /** Session minor 61 (`FINANCE_RECEIPTS_MINOR`) or later: a receipt has a purpose of its own. */
+  /** Session minor 62 (`FINANCE_RECEIPTS_MINOR`) or later: a receipt has a purpose of its own. */
   receipts?: boolean | undefined;
 }
 

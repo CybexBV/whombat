@@ -382,7 +382,7 @@ the dossier or import each document belongs to and who an invoice is from or to.
 
 Adding a file in Files is an upload like any other. In `other` it goes with purpose `keep`: once read, `intake.ts` makes
 it a dossier that is no invoice (kind `other`) in the business it was added in, or in staging, asking nothing and
-making no supplier; its text is kept, so *Reopen* starts from it. On a box at session minor 61, anything added in
+making no supplier; its text is kept, so *Reopen* starts from it. On a box at session minor 62, anything added in
 `receipts`, and a photo added at the top, in a business, a year or staging, goes as `receipt` (a receipt dossier in
 that business, see Receipts and own money). Elsewhere it goes as `dossier`, with the business as a hint, and Finance
 files it as it reads it. `imports` takes nothing. A photo's metadata never goes up: the web cleans every photo by its
@@ -1603,9 +1603,9 @@ not in the proposal a stale change or approval answers with (`routes/booking.ts`
 
 ## Receipts and own money
 
-From session minor 61 (`FINANCE_RECEIPTS_MINOR`) the owner adds till receipts, types what they print, pairs them with
+From session minor 62 (`FINANCE_RECEIPTS_MINOR`) the owner adds till receipts, types what they print, pairs them with
 their payment and says how an open receipt or invoice was paid (`apps/server/src/finance/receipts/`, the pure rules in
-core's `finance/receipts.ts`). Every new field on the wire is optional and left out below 61, in refusal and stale
+core's `finance/receipts.ts`). Every new field on the wire is optional and left out below 62, in refusal and stale
 details too (`minor-details.ts`): a stale dossier comes without `typeFirst`, and *Pays an invoice* refuses a held line
 without naming the receipt that holds it (`holder`).
 
@@ -1687,7 +1687,7 @@ lock, telling the apps), when the owner edits, approves or rejects that
 payment, when the receipt is set aside or marked a duplicate, or when the dossier stops being a receipt; a second line can't take a receipt added to another line or whose payment is
 drafted (`paymentWaitsOn`). When the receipt isn't drafted yet, the answer carries no payment and the web says it follows. The
 payment's item isn't in the journal until the receipt posts, so its draft stays in `look` with `item_not_in_books`;
-from minor 61 that reason names the pending document draft that opens the item (`waitsFor`,
+from minor 62 that reason names the pending document draft that opens the item (`waitsFor`,
 `booking/look-receipts.ts`), and To do names those payments on the ready draft (`bookAfter`). *Book all* (`bookAll.ts`) books
 each right after its draft, counts them in its number, shows only for two or more, and names a payment it couldn't
 book, or that got a reason to look once its receipt posted, while it goes on with the rest.
@@ -1722,7 +1722,7 @@ answers (`finance.itemAnswer`, owner only, `receipts/items.ts`) read the questio
   first one gives the role to the chart's open asset `1000 Kas` without a role when the chart editor would (no bank
   account books on it, nothing with VAT is booked on it, no closed month shows a booking on it); else it adds a `Kas` (at `1000` or the next free code) with the role, raising the
   chart's version and recording the change in its history. Writing the role waits for this release's own schema
-  (`financeReceiptsReady`, `not_built` before); the chart editor offers it from minor 61. The template's `1000 Kas` has
+  (`financeReceiptsReady`, `not_built` before); the chart editor offers it from minor 62. The template's `1000 Kas` has
   no role until then.
 - *Not a receipt* (receipts only, when nothing but its own booking is on the item after pending drafts) reverses the
   receipt's entry and marks the dossier not an invoice.
@@ -1885,7 +1885,7 @@ proposal; else none.
   (`bv_account_on_eenmanszaak`), non-bank `transit` entries since B's day (earliest
   `transit` role placement in `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month
   or stale foreign `new` lines, posted answers whose matching invoice was booked later, statement gaps and (from minor
-  61, `receipt_check`) posted receipts whose typed facts leave a case to the accountant. Posted entries are classified by
+  62, `receipt_check`) posted receipts whose typed facts leave a case to the accountant. Posted entries are classified by
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
   last four digits, and normal invoice payments and balanced payroll are omitted. Also available as CSV (`accountant`)
   and through the assistant's `finance_report` (`kind: 'accountant'`).
@@ -2447,7 +2447,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   rows; from minor 36
   To do reads each draft's account from `draftAccount` without loading charts. *Pays an invoice* opens
   `PaysItemModal.tsx` with search, part-payment stays-open breakdown, greyed fully-reserved items naming the draft,
-  pre-tap warnings and notes, and one-tap drafting. From minor 61 a money-out bank line has *Add receipt* beside *Pays an
+  pre-tap warnings and notes, and one-tap drafting. From minor 62 a money-out bank line has *Add receipt* beside *Pays an
   invoice* and a receipt still to finish has *Type receipt*, both opening `ReceiptModal.tsx`; an open item's own-money
   question is a *Your choice* row (`receiptModel.ts`) with *Paid with my own money* (for fuel also *Paid with my own
   money, keep VAT*), *Paid from the business’s cash*, *Not a receipt* for a receipt and *Later* (*Not paid yet* for an
@@ -2512,7 +2512,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   The form and *Choose VAT* keep the draft as they opened it and save against that version, so a draft changed
   meanwhile is refused as stale; so do the page's field form (*Edit*) with the dossier and *Reject the booking* with
   the draft. The booking says whether its month
-  is open or closed by the business's fiscal year. From minor 61 a receipt's page has *Type receipt* while it isn't
+  is open or closed by the business's fiscal year. From minor 62 a receipt's page has *Type receipt* while it isn't
   booked and has no draft of the owner's or the assistant's.
 - **Bank**: statements and lines, with what Finance proposes for each line. A statement is *Balanced* only when its own
   lines add up and nothing is missing before it; a gap says how much is missing, from which day. Each card shows the
@@ -2521,7 +2521,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   statement isn't checked. The lines are those not booked yet, a page at a time with *Show more*; the counts (on each
   card and above the lines) are the box's, over every page, and each line's draft comes with its page. From session
   minor 37, eligible lines (`canPaysItem`) show *Pays an invoice* first (opening `PaysItemModal.tsx`), beside *Book* or
-  *Choose…*; from minor 61 money going out also shows *Add receipt* (`ReceiptModal.tsx`): the open receipts of the
+  *Choose…*; from minor 62 money going out also shows *Add receipt* (`ReceiptModal.tsx`): the open receipts of the
   line's amount, one tap paying one, then a new receipt, a JPEG, PNG or PDF (HEIC refused with words before anything
   goes up) typed with its total and date starting from the line, sent with the line so its payment is drafted too. A line whose draft waits or is refused (`refuses`) has *Change the booking*, *Reject the booking* and *Not
   something to book* under *Choose…*; a ready line has *Book* alone, and the same *Choose…* beside it when it carries
@@ -2882,7 +2882,7 @@ started a run, and that a run's Finance question becomes the line on its card. T
 stored), types one (its account, the template's account added beside a chart that holds the code, VAT the total can't
 hold refused), pays one from a bank line and books the payment once the receipt is booked, and answers the own-money
 question each way (own money, the cash box given its role, not a receipt, later, fuel's VAT taken out only on approval
-and left in when the draft is edited to the cash box, a stale amount refused, nothing below minor 61).
+and left in when the draft is edited to the cash box, a stale amount refused, nothing below minor 62).
 `receipts-paid.int.test.ts` covers when the question asks (a bank line of the amount that can pay, an invoice paid
 after its due day, a receipt in pounds paid privately in the euros booked, gaps and closed accounts, a second account opened later and one that had money before its first
 statement, *Later* pressed late with every account closed and To do on the business's own day, a stale

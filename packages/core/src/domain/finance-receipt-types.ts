@@ -1,5 +1,5 @@
 /**
- * Finance's receipts with their payment and own money (stage 1c, session minor 61): what the owner types from a
+ * Finance's receipts with their payment and own money (stage 1c, session minor 62): what the owner types from a
  * receipt, what Finance keeps of it on the dossier, and the question an open receipt or invoice item asks once the
  * bank's statements show it wasn't paid from the bank. Kept in a file of its own (imported by `finance.ts`) so the main
  * Finance contract stays under the file-size cap.
