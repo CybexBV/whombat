@@ -244,9 +244,10 @@ export const FINANCE_RECEIPTS_MINOR = 45;
 
 /**
  * Session protocol minor (major 5) for Finance's opt-in per-business AI reading of receipt photos and unreadable PDFs:
- * `finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`, `FinanceAdministration.aiReading`,
- * `FinanceDossier.aiRead`, `FieldEvidence.source` `'ai'`, and `confirmAi` on `finance.dossiersUpdateFields`. Below it
- * each new field is omitted (`'ai'` maps to `'assistant'`) and the apps send none of the new ops or fields.
+ * `finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`, `finance.receiptDropEarly`,
+ * `FinanceAdministration.aiReading`, `FinanceDossier.aiRead`, `FieldEvidence.source` `'ai'`, and `confirmAi` on
+ * `finance.dossiersUpdateFields`. Below it each new field is omitted (`'ai'` maps to `'assistant'`) and the apps send
+ * none of the new ops or fields.
  */
 export const FINANCE_AI_READING_MINOR = 54;
 

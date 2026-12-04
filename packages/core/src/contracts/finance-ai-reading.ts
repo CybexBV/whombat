@@ -3,6 +3,7 @@
  * - `finance.aiReadingModels`: list the box's own models with readiness and where each runs.
  * - `finance.aiReadingSet`: turn AI reading on or off and pick the model for one business (owner only, no assistant).
  * - `finance.dossiersReadWithAi`: run or retry AI reading on one dossier whose business has AI reading on (owner only).
+ * - `finance.receiptDropEarly`: drop a receipt photo *Add receipt* sent up early, once the owner cancels or replaces it.
  * Part of `financeEndpoints`, kept in its own file so `contracts/finance.ts` stays under the file-size cap.
  */
 import { z } from 'zod';
@@ -12,6 +13,7 @@ import {
   FinanceAdministrationId,
   FinanceAiModelChoice,
   FinanceAiModelWhere,
+  FinanceDocumentId,
   FinanceDossier,
   FinanceDossierId,
 } from '../domain/index.js';
@@ -74,6 +76,11 @@ export const FinanceDossierReadWithAiAnswer = z.object({
 });
 export type FinanceDossierReadWithAiAnswer = z.infer<typeof FinanceDossierReadWithAiAnswer>;
 
+/** A receipt photo sent up early for AI to read, which the owner cancelled or replaced before saving. */
+export const FinanceEarlyReceiptDropBody = z.strictObject({});
+export const FinanceEarlyReceiptDropAnswer = z.object({ dropped: z.boolean() });
+export type FinanceEarlyReceiptDropAnswer = z.infer<typeof FinanceEarlyReceiptDropAnswer>;
+
 export const financeAiReadingEndpoints = {
   aiReadingModels: endpoint({
     id: 'finance.aiReadingModels',
@@ -100,5 +107,15 @@ export const financeAiReadingEndpoints = {
     params: B.extend({ dossierId: FinanceDossierId }),
     body: FinanceDossierReadWithAiBody,
     response: FinanceDossierReadWithAiAnswer,
+  }),
+  receiptDropEarly: endpoint({
+    id: 'finance.receiptDropEarly',
+    method: 'POST',
+    path: `${P}/documents/:documentId/drop-early-receipt`,
+    summary:
+      'Stop the AI read of a receipt photo sent up before saving, and remove its unsaved receipt (owner only).',
+    params: B.extend({ documentId: FinanceDocumentId }),
+    body: FinanceEarlyReceiptDropBody,
+    response: FinanceEarlyReceiptDropAnswer,
   }),
 } as const;

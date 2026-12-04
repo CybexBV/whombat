@@ -6,8 +6,10 @@
  * and the line's payment of it together; when the receipt's draft can't be made yet, the form says the payment follows
  * once it is. For a business that reads photos with AI, the photo goes up as soon as it is picked and the form fills in
  * from what AI read when that arrives, each such field marked AI's until the owner changes or saves it; typing goes on
- * meanwhile. From a receipt document (*Type receipt*) it types that document's receipt, in its own currency, with what
- * AI read filled in: this form is where a receipt's AI suggestion is confirmed.
+ * meanwhile. What AI read belongs to that photo: another photo clears it (what the owner typed stays), and a photo
+ * cancelled or replaced before saving is dropped with its reading, so it doesn't wait in To do. The bank line's total
+ * and day stay as they are. From a receipt document (*Type receipt*) it types that document's receipt, in its own
+ * currency, with what AI read filled in: this form is where a receipt's AI suggestion is confirmed.
  */
 
 import { financeFileSource, RECEIPT_FILE_ACCEPT, receiptFileAllowed } from '@whombat/client/finance/photo';
@@ -18,7 +20,7 @@ import {
   useFinanceDossier,
   useFinanceUpload,
 } from '@whombat/client/finance/react';
-import { useSessionProtocol } from '@whombat/client/react';
+import { useSessionProtocol, useWhombat } from '@whombat/client/react';
 import type {
   BankPayItemChoice,
   FinanceAdministration,
@@ -31,7 +33,13 @@ import { CURRENCY_EXPONENTS } from '@whombat/core/finance';
 import { FINANCE_AI_READING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
-import { receiptAiPrefill, receiptFormFilled, receiptKeyOf } from './aiReadingModel';
+import {
+  keptReceiptSuggestion,
+  receiptAiPrefill,
+  receiptFormCleared,
+  receiptFormFilled,
+  receiptKeyOf,
+} from './aiReadingModel';
 import type { FinanceFormat } from './format';
 import { BusinessSelect, FinanceModal, fin, Notice, Refusal } from './parts';
 import css from './ReceiptModal.module.css';
@@ -132,12 +140,36 @@ function LineReceipt({
     source: ReturnType<typeof financeFileSource>;
     documentId: string;
   } | null>(null);
-  const docRead = useFinanceDocument(early ? { params: { burrow, documentId: early.documentId } } : null);
+  // What AI read counts only for the photo picked now: a late answer for an earlier one is never shown.
+  const photo = early && early.source === file ? early : null;
+  const docRead = useFinanceDocument(photo ? { params: { burrow, documentId: photo.documentId } } : null);
   const earlyDossierId = docRead.data?.dossierIds[0] ?? null;
   const dossierRead = useFinanceDossier(
     earlyDossierId ? { params: { burrow, dossierId: earlyDossierId } } : null,
   );
-  const aiRead = early ? (dossierRead.data?.dossier.aiRead ?? null) : null;
+  const aiRead = photo ? (dossierRead.data?.dossier.aiRead ?? null) : null;
+  // A photo sent up early and not saved goes when the owner picks another or leaves the form, with its reading, so no
+  // loose receipt waits in To do. Drops run one after another, before the next upload (the same file may come again).
+  const { client } = useWhombat();
+  const dropping = useRef<Promise<unknown>>(Promise.resolve());
+  const saved = useRef(false);
+  const left = useRef(early);
+  left.current = early;
+  const dropEarly = (documentId: string) => {
+    if (saved.current) return;
+    dropping.current = dropping.current.then(() =>
+      client.request(f.receiptDropEarly, { params: { burrow, documentId }, body: {} }).catch(() => null),
+    );
+  };
+  const dropOnLeave = useRef(dropEarly);
+  dropOnLeave.current = dropEarly;
+  useEffect(
+    () => () => {
+      picked.current = null;
+      if (left.current) dropOnLeave.current(left.current.documentId);
+    },
+    [],
+  );
   const data = choices.data;
   const party = bankLine.counterpartyName ?? t('fin.bank.unknownWho');
   const items = (data?.items ?? []).filter((i) => i.takenByDraft === null);
@@ -164,6 +196,10 @@ function LineReceipt({
     setFile(null);
     setFileProblem(null);
     picked.current = null;
+    if (early) {
+      dropEarly(early.documentId);
+      setEarly(null);
+    }
     if (!next) return;
     if (!receiptFileAllowed(next.name, next.type)) return setFileProblem(t('fin.rc.fileWrong'));
     // A photo this browser can't draw (HEIC outside Safari) is refused now, before the receipt is typed.
@@ -182,11 +218,15 @@ function LineReceipt({
     if (!chunks || picked.current !== source) return;
     setError(null);
     try {
+      await dropping.current;
       const stored = await upload(chunks, {
         purpose: 'receipt',
         administrationId: bankLine.administrationId,
       });
-      if (picked.current === source && stored.documentId) setEarly({ source, documentId: stored.documentId });
+      if (!stored.documentId) return;
+      // Picked away from, or the form left, while it went up: it goes too.
+      if (picked.current === source) setEarly({ source, documentId: stored.documentId });
+      else dropEarly(stored.documentId);
     } catch (e) {
       if (picked.current === source) setError(e);
     }
@@ -198,6 +238,7 @@ function LineReceipt({
     setBusy(true);
     setError(null);
     try {
+      await dropping.current;
       const documentId =
         early?.source === file
           ? early.documentId
@@ -208,7 +249,7 @@ function LineReceipt({
               })
             ).documentId;
       if (!documentId) throw new Error(t('fin.loadFailed'));
-      const saved = await type.mutateAsync({
+      const done = await type.mutateAsync({
         body: {
           administrationId: bankLine.administrationId,
           documentId,
@@ -217,7 +258,8 @@ function LineReceipt({
           expectedDraft: data?.currentDraft ?? null,
         },
       });
-      if (saved.payment) onClose();
+      saved.current = true;
+      if (done.payment) onClose();
       else setFollows(true);
     } catch (e) {
       setError(e);
@@ -314,6 +356,8 @@ function LineReceipt({
       </div>
       <ReceiptFields
         initial={receiptFormFrom({ bankLine })}
+        held={LINE_HELD}
+        readFor={photo?.documentId ?? null}
         arriving={aiRead}
         aiModelLabel={aiRead?.modelLabel ?? aiRead?.model ?? null}
         aiReading={aiRead?.status === 'reading'}
@@ -375,7 +419,11 @@ function DossierReceipt({
       <ReceiptFields
         initial={prefill.form}
         aiFields={prefill.aiFields}
-        arriving={dossier.receipt ? null : (dossier.aiRead ?? null)}
+        arriving={
+          dossier.receipt || !dossier.aiRead
+            ? null
+            : { ...dossier.aiRead, receipt: keptReceiptSuggestion(dossier) }
+        }
         aiModelLabel={dossier.aiRead?.modelLabel ?? dossier.aiRead?.model ?? null}
         aiTotalsMismatch={!!dossier.aiRead?.totalsCheck && dossier.aiRead.totalsCheck !== 'ok'}
         aiReading={dossier.aiRead?.status === 'reading'}
@@ -406,10 +454,15 @@ function DossierReceipt({
 
 type Typed = Extract<ReturnType<typeof readReceiptForm>, { ok: true }>['receipt'];
 
+/** What *Add receipt* takes from its bank line and a suggestion never writes over: the amount paid and its day. */
+const LINE_HELD = ['total', 'date'] as const;
+
 /** What the receipt prints, the choice's own questions, what happens to its VAT, and Save. */
 function ReceiptFields({
   initial,
   aiFields,
+  held,
+  readFor,
   arriving,
   aiModelLabel,
   aiTotalsMismatch,
@@ -424,6 +477,10 @@ function ReceiptFields({
 }: {
   initial: ReceiptForm;
   aiFields?: ReadonlySet<string> | undefined;
+  /** Keys filled from elsewhere that a suggestion leaves alone, as if typed. */
+  held?: readonly string[] | undefined;
+  /** The photo `arriving` belongs to: when it changes, what the last one's reading filled in goes. */
+  readFor?: string | null | undefined;
   /** The AI read as it is now, while the form is open: a receipt suggestion that arrives fills in what isn't typed. */
   arriving?: FinanceAiReadState | null | undefined;
   aiModelLabel?: string | null | undefined;
@@ -448,7 +505,7 @@ function ReceiptFields({
   const opened = useRef(Date.now());
   const [aiUsed, setAiUsed] = useState((aiFields?.size ?? 0) > 0);
   // What the person typed in themselves: a suggestion arriving later never writes over it.
-  const typed = useRef(new Set<string>());
+  const typed = useRef(new Set<string>(held ?? []));
   // The suggestion the form holds already (each read of the dossier brings it as a new object: compared by content).
   const filledFrom = useRef<string | null>(
     aiFields?.size && arriving?.receipt ? JSON.stringify(arriving.receipt) : null,
@@ -456,6 +513,18 @@ function ReceiptFields({
   const suggestion = arriving?.status === 'done' ? (arriving.receipt ?? null) : null;
   const current = useRef(form);
   current.current = form;
+  const marked = useRef(unconfirmed);
+  marked.current = unconfirmed;
+  // Another photo: the values the last one's reading filled in (still unchanged) go back to the form's first ones.
+  const photoOf = useRef(readFor);
+  useEffect(() => {
+    if (photoOf.current === readFor) return;
+    photoOf.current = readFor;
+    if (marked.current.size > 0) setForm(receiptFormCleared(current.current, initial, marked.current));
+    setUnconfirmed(new Set());
+    setAiUsed(false);
+    filledFrom.current = null;
+  }, [readFor, initial]);
   useEffect(() => {
     const key = suggestion ? JSON.stringify(suggestion) : null;
     if (!suggestion || suggestion.fields.length === 0 || filledFrom.current === key) return;
@@ -805,7 +874,7 @@ function ReceiptFields({
         <Refusal error={error} />
       </div>
       <div className={cx(fin.modalActions, css.full)}>
-        <button type="button" className={fin.btn} onClick={onCancel}>
+        <button type="button" className={fin.btn} onClick={onCancel} data-receipt-cancel="">
           {t('fin.cancel')}
         </button>
         <button type="submit" className={cx(fin.btn, fin.primary)} disabled={busy} data-receipt-save="">

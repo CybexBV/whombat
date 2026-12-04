@@ -52,6 +52,7 @@ import {
   SKIP_STATUSES,
   stopAiReads,
 } from './consent';
+import { financeDropEarlyReceipt } from './early';
 import { disposeReadScan } from './scan-cache';
 import { FINANCE_AI_READ_MAX_MS } from './limits';
 import { aiReadOfTurn } from './turn';
@@ -563,4 +564,5 @@ export const FINANCE_AI_READING_COMMANDS = [
   financeStopAiRead,
   financeForgetWaitingAiRead,
   financeTidyAiReads,
+  financeDropEarlyReceipt,
 ];

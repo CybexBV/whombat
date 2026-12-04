@@ -1002,6 +1002,7 @@ const TABLE = {
   'finance.aiReadingModels': READ,
   'finance.aiReadingSet': NEVER,
   'finance.dossiersReadWithAi': NEVER,
+  'finance.receiptDropEarly': NEVER,
   'finance.importsList': READ,
   'finance.importsGet': READ,
   'finance.importsPreview': NEVER,

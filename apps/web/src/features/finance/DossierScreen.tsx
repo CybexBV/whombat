@@ -320,7 +320,10 @@ export function DossierScreen({
             </span>
           </Notice>
         ) : null}
-        {aiRead && aiRead.status !== 'reading' && aiRead.problem ? (
+        {aiRead &&
+        aiRead.status !== 'reading' &&
+        aiRead.problem &&
+        !(dossier.receipt && aiRead.problem === 'stopped') ? (
           <Notice warn>
             <span data-ai-read-status="failed" data-ai-read-problem={aiRead.problem}>
               {tr(`fin.ai.failed.${aiRead.problem}`, { model: aiModelLabel })}

@@ -48,6 +48,7 @@ import { sessionFor } from '../../test/tokens';
 import { askDossierAct } from '../assistant/cards';
 import { draftFromDossier } from '../booking/dossiers';
 import { normalizeCounterpartyName } from '../counterparties';
+import { readWaitingDocuments } from '../documents/process';
 import { dossierForMinor } from '../documents/views';
 import { receiptTyping } from '../receipts/typing';
 import { startFinance } from '../start';
@@ -1256,5 +1257,62 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         and(eq(events.type, 'finance.ai_read_failed'), sql`${events.payload}->>'aiReadId' = ${read.id}`),
       );
     expect(event?.payload).toMatchObject({ problem: 'timed_out' });
+  });
+
+  it('drops a receipt photo sent up early that the owner cancelled: its read stops and nothing waits in To do', async () => {
+    const bytes = uniqueJpeg('alpha-early');
+    const docId = await uploadFile({ name: 'alpha-early.jpg', bytes, purpose: 'receipt', administrationId: adminAId });
+    const dossier = await dossierForDocument(docId);
+    expect(dossier.aiRead?.status).toBe('reading');
+    const { read, dispatch } = await readOf(dossier.id);
+
+    const res = await call('POST', `/documents/${docId}/drop-early-receipt`, {});
+    expect(res.statusCode, res.body).toBe(200);
+    expect(res.json()).toEqual({ dropped: true });
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).toBe('cancelled');
+    expect(await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id))).toEqual([]);
+    const [event] = await db()
+      .select()
+      .from(events)
+      .where(
+        and(eq(events.type, 'finance.ai_read_failed'), sql`${events.payload}->>'aiReadId' = ${read.id}`),
+      );
+    expect(event?.payload).toMatchObject({ problem: 'stopped' });
+    // The round that reads documents left without a dossier leaves it alone.
+    await readWaitingDocuments(t.services);
+    const links = () =>
+      db().select().from(financeDossierDocuments).where(eq(financeDossierDocuments.documentId, docId));
+    expect(await links()).toEqual([]);
+
+    // The same photo sent up again is a receipt of its own; once typed it is never dropped.
+    expect(await uploadFile({ name: 'alpha-early.jpg', bytes, purpose: 'receipt', administrationId: adminAId })).toBe(
+      docId,
+    );
+    const back = await dossierForDocument(docId);
+    expect(back.id).not.toBe(dossier.id);
+    await apiAt('finance.receiptType', FINANCE_AI_READING_MINOR, {
+      body: {
+        administrationId: adminAId,
+        dossierId: back.id,
+        expectedVersion: back.version,
+        receipt: {
+          shop: 'Bakkerij Voorbeeld',
+          date: '2026-03-20',
+          currency: 'EUR',
+          total: 1090,
+          vat: { kind: 'amounts', parts: [{ rate: '9', vat: 90 }] },
+          bought: 'other',
+          shopAddress: true,
+          abroad: false,
+          typingSeconds: 5,
+        } satisfies FinanceReceiptTyped,
+      },
+    });
+    const kept = await call('POST', `/documents/${docId}/drop-early-receipt`, {});
+    expect(kept.json()).toEqual({ dropped: false });
+    expect((await getDossier(back.id)).receipt).not.toBeNull();
+    // Typed while it was being read: no word of a stopped read on it.
+    expect((await getDossier(back.id)).aiRead?.problem ?? null).toBeNull();
   });
 });

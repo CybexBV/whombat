@@ -92,11 +92,12 @@ export async function saveDossier(
         'stopped',
         { dossiers: false },
       );
+      // A receipt the owner typed meanwhile needs no word of it: what they typed is what counts.
       if (stopped.length > 0)
         values.aiRead = {
           ...values.aiRead,
           status: 'failed',
-          problem: 'stopped',
+          problem: values.receipt ? null : 'stopped',
           finishedAt: ctx.now.toISOString(),
         };
     }

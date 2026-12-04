@@ -82,4 +82,5 @@ export const FINANCE_SETTINGS = {
   'finance.aiReadingModels': NONE,
   'finance.aiReadingSet': NONE,
   'finance.dossiersReadWithAi': NONE,
+  'finance.receiptDropEarly': NONE,
 } as const satisfies Record<FinanceOpName, AssistantSetting>;

@@ -118,6 +118,7 @@ export async function handleFixtureAiReading(args: {
     a.updatedAt = new Date().toISOString();
     return json({ administration: a });
   }
+  if (epId === f.receiptDropEarly.id) return json({ dropped: true });
   if (epId === f.dossiersReadWithAi.id) {
     const d = dossiers.find((x) => x.id === params.dossierId);
     if (!d) return notFound();

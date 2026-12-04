@@ -49,8 +49,12 @@ import type { DossierRow } from './views';
 type Role = 'original' | 'ubl' | 'pdf';
 type SourceRow = { source: string; sourceRef: JsonObject };
 
+/** The mark of an upload the owner dropped before saving it (`ai-reading/early.ts`): never read into a dossier. */
+export const DROPPED_UPLOAD = 'dropped';
+
 /** Whether a document that came this way is meant for a dossier: mail, or an upload not meant for an import. */
 export function meantForDossier(source: { source: string; sourceRef: JsonObject }): boolean {
+  if (source.sourceRef[DROPPED_UPLOAD] === true) return false;
   if (source.source === 'mail') return true;
   return source.source === 'upload' && source.sourceRef.purpose !== 'import';
 }

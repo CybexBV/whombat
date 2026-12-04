@@ -14,6 +14,7 @@ import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { financeError, financeRoute } from '../module';
 import { toFinanceAdministration } from '../views';
 import { financeSetAiReading, financeStartAiRead, governingAdminIdOf, readableDocumentOf } from './commands';
+import { financeDropEarlyReceipt } from './early';
 import { currentAiRoute, listFinanceAiModels, resolveAiModelInfo } from './models';
 
 const f = api.finance;
@@ -100,4 +101,8 @@ export const financeAiReadingRoutes = [
     const view = await toFinanceDossier(services.db, result.dossier);
     return { dossier: dossierForMinor(view, protocolMinor), started: result.started };
   }),
+
+  financeRoute(f.receiptDropEarly, async (ctx) =>
+    commitAs(ctx, financeDropEarlyReceipt, { documentId: ctx.params.documentId }),
+  ),
 ];

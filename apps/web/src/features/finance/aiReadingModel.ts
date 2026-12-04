@@ -15,6 +15,7 @@ import {
   currencyExponent,
   hasUnconfirmedAiFields,
   minorToDecimal,
+  receiptSuggestionKept,
   shopAbroadByEvidence,
 } from '@whombat/core/finance';
 import { changeReceiptForm, type ReceiptForm, receiptFormFrom } from './receiptModel';
@@ -162,20 +163,38 @@ export function whereLineSpec(
   };
 }
 
+type ReceiptSuggestion = NonNullable<NonNullable<FinanceDossier['aiRead']>['receipt']>;
+
+/**
+ * A receipt dossier's AI suggestion as the form may use it: none once the receipt is typed or the dossier isn't a
+ * receipt any more, and never for what the document's own reading found (the PDF reader's, an e-invoice's): those stay
+ * the form's values.
+ */
+export function keptReceiptSuggestion(
+  dossier: Pick<FinanceDossier, 'fields' | 'receipt' | 'aiRead' | 'evidence'> & {
+    kind?: FinanceDossier['kind'];
+  },
+): ReceiptSuggestion | null {
+  const suggestion = dossier.aiRead?.receipt;
+  if (!suggestion || dossier.receipt || (dossier.kind !== undefined && dossier.kind !== 'receipt'))
+    return null;
+  return receiptSuggestionKept(suggestion, dossier.fields, dossier.evidence);
+}
+
 /**
  * The receipt form filled from what AI read, while the receipt isn't typed yet, with the form's keys AI filled so each
  * shows its AI marker until the owner saves. Only the receipt's own suggestion counts: nothing else marks a field AI's.
  */
 export function receiptAiPrefill(
-  dossier: Pick<FinanceDossier, 'fields' | 'receipt' | 'aiRead' | 'evidence'>,
+  dossier: Pick<FinanceDossier, 'fields' | 'receipt' | 'aiRead' | 'evidence'> & {
+    kind?: FinanceDossier['kind'];
+  },
 ): { form: ReceiptForm; aiFields: Set<string> } {
   const base = receiptFormFrom({ dossier });
-  const suggestion = !dossier.receipt ? dossier.aiRead?.receipt : null;
+  const suggestion = keptReceiptSuggestion(dossier);
   if (!suggestion || suggestion.fields.length === 0) return { form: base, aiFields: new Set() };
   return receiptFormWith(base, suggestion);
 }
-
-type ReceiptSuggestion = NonNullable<NonNullable<FinanceDossier['aiRead']>['receipt']>;
 
 /**
  * `base` with a receipt suggestion's values in the fields the suggestion filled, under the receipt form's own rules: a
@@ -268,6 +287,23 @@ export function receiptFormFilled(
 }
 
 /**
+ * The form with what a suggestion filled in `keys` put back as it was before (`baseline`): another photo was picked,
+ * and the first one's values mustn't go with it. What the person typed stays.
+ */
+export function receiptFormCleared(
+  form: ReceiptForm,
+  baseline: ReceiptForm,
+  keys: Iterable<string>,
+): ReceiptForm {
+  const next: ReceiptForm = { ...form };
+  const put = <K extends keyof ReceiptForm>(field: K) => {
+    next[field] = baseline[field];
+  };
+  for (const key of keys) for (const field of RECEIPT_KEY_FIELDS[key] ?? []) put(field);
+  return changeReceiptForm(next, {});
+}
+
+/**
  * The dossier as its page shows it: AI's suggestions laid over the fields that are still empty, each marked AI's.
  * Confirm fields confirms exactly these (the server lays the same suggestions over the same version).
  */
@@ -287,9 +323,9 @@ export function hasAiFieldSuggestions(dossier: Pick<FinanceDossier, 'aiRead'>): 
 }
 
 /** Whether a receipt's AI suggestion waits to be checked in Type receipt. */
-export function receiptAiWaits(dossier: Pick<FinanceDossier, 'aiRead' | 'receipt'>): boolean {
+export function receiptAiWaits(dossier: Pick<FinanceDossier, 'aiRead' | 'receipt' | 'kind'>): boolean {
   const s = dossier.aiRead?.receipt;
-  return !!s && s.fields.length > 0 && !dossier.receipt;
+  return dossier.kind === 'receipt' && !!s && s.fields.length > 0 && !dossier.receipt;
 }
 
 /** Whether the Dossier review screen can offer a manual *Read with AI* button for this dossier. */
