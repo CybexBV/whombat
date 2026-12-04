@@ -135,8 +135,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_DEADLINES_MINOR });
-    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(46);
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_PERIOD_PACKAGE_MINOR });
+    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(53);
     expect(FINANCE_DEADLINES_MINOR).toBe(52);
     expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);
     expect(HOUSE_ROOM_SCREENS_MINOR).toBe(50);
