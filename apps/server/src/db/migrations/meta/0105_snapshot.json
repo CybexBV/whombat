@@ -1,6 +1,6 @@
 {
   "id": "563399d2-37f1-4dc4-8c4c-9ca0782eb6a8",
-  "prevId": "dc639285-e061-4158-b3a4-10ba66590391",
+  "prevId": "00d53dc3-6da2-4c44-bee0-453443d72f8a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -26859,6 +26859,18 @@
         "energy_prefs": {
           "name": "energy_prefs",
           "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paused_at": {
+          "name": "paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
