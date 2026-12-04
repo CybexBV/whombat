@@ -12,6 +12,7 @@ import type {
   HouseClimateLimits,
   HouseDoorKind,
   HouseEngineKind,
+  HouseHaEnergyPrefs,
   HouseNameKey,
   HouseSourceDownReason,
   HouseSummaryLine,
@@ -78,6 +79,8 @@ export interface EngineDiscovery {
   temperatureUnit: HouseTempUnit;
   /** Primary Home Assistant `weather.*` entity id when present, persisted across restarts. */
   weatherEntityId?: string | null;
+  /** Home Assistant's own energy setup: null when it has none, absent when it wasn't read this time. */
+  energyPrefs?: HouseHaEnergyPrefs | null;
 }
 
 export interface EngineHealth {

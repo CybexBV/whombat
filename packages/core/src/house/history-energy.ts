@@ -14,6 +14,7 @@ import type {
   HouseEnergyResponse,
   HouseEnergyRole,
   HouseEnergyTotals,
+  HouseHaEnergyPrefs,
   HouseHistoryStatKind,
 } from '../domain/house-history.js';
 import { utf8ByteLength } from '../text/utf8.js';
@@ -239,6 +240,8 @@ export function buildEnergyPeriodSpec(
 export interface EnergyCapabilityCandidate {
   capabilityId: string;
   deviceId: string;
+  /** The source the device runs on; a Home Assistant source's own energy setup decides for its sensors. */
+  sourceId: string;
   deviceName: string;
   deviceNameKey?: HouseNameKey | null;
   deviceNameNumber?: number | null;
@@ -257,33 +260,73 @@ export interface EnergyCapabilityCandidate {
 }
 
 const SOLAR_WORDS =
-  /\b(solar|pv|photovoltaic|zonnepanelen|zonnepanel|zonne|opbrengst|pv_yield|solar_yield|solar_energy|solar_production)\b/i;
-const BATTERY_WORDS = /\b(battery|batterij|accu|ess_battery)\b/i;
-const BATTERY_OUT_WORDS = /\b(discharge|discharged|discharging|out|ontlad|ontladen|export|from_battery)\b/i;
-const BATTERY_IN_WORDS = /\b(charge|charged|charging|in|laad|laden|opgeladen|import|to_battery)\b/i;
+  /\b(solar|pv|photovoltaic|zonnepanelen|zonnepaneel|zonnepanel|zonne|opbrengst|opwek|yield|pv yield|solar yield|solar energy|solar production)\b/i;
+/** A device that makes solar power: its counters are the sun's or nothing, never a device using energy. */
+const SOLAR_DEVICE_WORDS =
+  /\b(solar|pv|photovoltaic|zonnepanelen|zonnepaneel|zonnepanel|omvormer|pv inverter|solar inverter|sunny boy|sunny tripower|tripower|fronius|solaredge|growatt|enphase|envoy|goodwe|solis|sofar)\b/i;
+const BATTERY_WORDS = /\b(battery|batterij|accu|ess battery)\b/i;
+const BATTERY_OUT_WORDS = /\b(discharge|discharged|discharging|out|ontlad|ontladen|export|from battery)\b/i;
+const BATTERY_IN_WORDS = /\b(charge|charged|charging|in|laad|laden|opgeladen|import|to battery)\b/i;
 const GRID_DEVICE_WORDS =
-  /\b(grid|p1|dsmr|smart[_\s-]?meter|slimme[_\s-]?meter|utility[_\s-]?meter|electricity[_\s-]?meter|mains|netmeter)\b/i;
+  /\b(grid|p1|dsmr|smart meter|slimme meter|utility meter|electricity meter|elektriciteitsmeter|mains|netmeter)\b/i;
 const GRID_OUT_WORDS =
-  /\b(export|exported|return|returned|feed[_\s-]?in|teruglever|teruglevering|production|reverse|grid[_\s-]?out|energy[_\s-]?out)\b/i;
+  /\b(export|exported|return|returned|feed in|teruglever|teruglevering|production|produced|productie|reverse|grid out|energy out)\b/i;
+/** On a solar inverter, the words that make a counter its grid meter's rather than the sun's. */
+const INVERTER_GRID_OUT_WORDS = /\b(grid export|export|exported|feed in|teruglever|teruglevering|to grid)\b/i;
+const INVERTER_GRID_IN_WORDS = /\b(grid import|import|imported|from grid|consumption|verbruik)\b/i;
 const GRID_IN_WORDS =
-  /\b(import|imported|grid[_\s-]?in|grid[_\s-]?import|delivery|delivered|levering|consumed|consumption|forward|tariff|t1|t2|energy[_\s-]?in)\b/i;
-const TARIFF_SUB_WORDS = /\b(t1|t2|tariff[_\s-]?[12]|low|normal|high|peak|off[_\s-]?peak|dal|normaal)\b/i;
-const RESETTING_PERIOD_WORDS = /\b(daily|today|session|day|week|month|year|vandaag|dag)\b/i;
+  /\b(import|imported|grid in|grid import|delivery|delivered|levering|consumed|consumption|verbruik|forward|tariff|tarif|tarief|t1|t2|energy in)\b/i;
+/** What a device sent back or made: never what it used. */
+const PRODUCTION_WORDS =
+  /\b(export|exported|return|returned|feed in|teruglever|teruglevering|production|produced|productie|reverse|generated|yield)\b/i;
+const TARIFF_SUB_WORDS =
+  /\b(t1|t2|tariff ?[12]|tarif ?[12]|tarief ?[12]|low|normal|high|peak|off peak|dal|normaal|daltarief|piek)\b/i;
+const PHASE_WORDS = /\b(phase ?[abc123]|fase ?[abc123]|l[123])\b/i;
+const RESETTING_PERIOD_WORDS =
+  /\b(daily|today|session|day|week|month|year|vandaag|dag|dagelijks|maand|jaar)\b/i;
+const LIFETIME_WORDS = /\b(total|lifetime|totaal|cumulative)\b/i;
+
+function words(...parts: (string | null | undefined)[]): string {
+  return parts
+    .map((p) => p ?? '')
+    .join(' ')
+    .replace(/[._()-]+/g, ' ')
+    .replace(/\s+/g, ' ');
+}
 
 function matchText(c: EnergyCapabilityCandidate): string {
-  return [c.deviceName, c.capName, c.entityId ?? '', c.externalId].join(' ').replace(/[._-]+/g, ' ');
+  return words(c.deviceName, c.capName, c.entityId, c.externalId);
 }
 
 function capText(c: EnergyCapabilityCandidate): string {
-  return [c.capName, c.entityId ?? '', c.externalId].join(' ').replace(/[._-]+/g, ' ');
+  return words(c.capName, c.entityId, c.externalId);
 }
 
-/** Classifies a `kWh` total capability into its household energy role (`grid_in`, `grid_out`, `solar`, `battery_in`, `battery_out`, or `device`). */
+function isSolarDevice(c: EnergyCapabilityCandidate): boolean {
+  return (
+    c.deviceNameKey === 'solar_charger' ||
+    c.deviceNameKey === 'pv_inverter' ||
+    SOLAR_DEVICE_WORDS.test(words(c.deviceName))
+  );
+}
+
+/**
+ * Guesses a `kWh` total's household energy role (`grid_in`, `grid_out`, `solar`, `battery_in`, `battery_out`, or
+ * `device`) from its device's and its own names, for a source without an energy setup of its own. Null when it counts
+ * for nothing: a solar inverter's other counters, or what a device sent back.
+ */
 export function classifyEnergyCapability(c: EnergyCapabilityCandidate): HouseEnergyRole | null {
   if (c.statKind !== 'total' || c.canonicalUnit !== 'kWh') return null;
 
   const full = matchText(c);
   const capOnly = capText(c);
+
+  // An inverter's own meter (SMA's "metering" counters) is the grid's, whatever else its name says.
+  if (/\bmetering\b/i.test(capOnly)) {
+    if (GRID_OUT_WORDS.test(capOnly)) return 'grid_out';
+    if (GRID_IN_WORDS.test(capOnly)) return 'grid_in';
+    return null;
+  }
 
   // 1. Solar production.
   if (
@@ -303,6 +346,13 @@ export function classifyEnergyCapability(c: EnergyCapabilityCandidate): HouseEne
     return null;
   }
 
+  // A solar inverter's counters are the sun's, unless they say they are its grid meter's.
+  if (isSolarDevice(c)) {
+    if (INVERTER_GRID_OUT_WORDS.test(capOnly)) return 'grid_out';
+    if (INVERTER_GRID_IN_WORDS.test(capOnly)) return 'grid_in';
+    return 'solar';
+  }
+
   // 3. Grid import / export.
   const isGridDevice =
     c.deviceNameKey === 'grid_meter' ||
@@ -315,10 +365,11 @@ export function classifyEnergyCapability(c: EnergyCapabilityCandidate): HouseEne
   }
 
   // Standalone grid export/import sensors (not tied to a named meter device).
-  if (/\b(grid[_\s-]?export|grid[_\s-]?out|teruglevering)\b/i.test(capOnly)) return 'grid_out';
-  if (/\b(grid[_\s-]?import|grid[_\s-]?in)\b/i.test(capOnly)) return 'grid_in';
+  if (/\b(grid export|grid out|teruglevering)\b/i.test(capOnly)) return 'grid_out';
+  if (/\b(grid import|grid in)\b/i.test(capOnly)) return 'grid_in';
 
-  // 4. Individual device consumption (smart plugs, heat pump, EV charger, appliances).
+  // 4. A device's own use (smart plugs, heat pump, EV charger, appliances), never what a device sent back.
+  if (PRODUCTION_WORDS.test(capOnly)) return null;
   return 'device';
 }
 
@@ -326,17 +377,148 @@ export interface ClassifiedEnergyCapability extends EnergyCapabilityCandidate {
   role: HouseEnergyRole;
 }
 
+/** Home Assistant's energy setup as statistic id → role; a flow's role wins over a device's. */
+export function rolesFromHaEnergyPrefs(prefs: HouseHaEnergyPrefs): Map<string, HouseEnergyRole> {
+  const roles = new Map<string, HouseEnergyRole>();
+  for (const id of prefs.devices) roles.set(id, 'device');
+  for (const id of prefs.batteryIn) roles.set(id, 'battery_in');
+  for (const id of prefs.batteryOut) roles.set(id, 'battery_out');
+  for (const id of prefs.solar) roles.set(id, 'solar');
+  for (const id of prefs.gridOut) roles.set(id, 'grid_out');
+  for (const id of prefs.gridIn) roles.set(id, 'grid_in');
+  return roles;
+}
+
+function stringsOf(list: unknown, key: string): string[] {
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const item of list) {
+    const v = item && typeof item === 'object' ? (item as Record<string, unknown>)[key] : undefined;
+    if (typeof v === 'string' && v.length > 0 && v.length <= 256) out.push(v);
+  }
+  return out;
+}
+
+function oneString(v: unknown): string[] {
+  return typeof v === 'string' && v.length > 0 && v.length <= 256 ? [v] : [];
+}
+
 /**
- * Classifies and deduplicates energy total capabilities so one physical meter never double-counts
- * aggregate + per-phase (`L1`–`L3`), aggregate + per-tariff (`T1`/`T2`), or lifetime + daily counters.
+ * Reads Home Assistant's `energy/get_prefs` answer into statistic ids per role. A device another listed device
+ * already includes (`included_in_stat`) is left out, so the list never counts one appliance twice. Null when the
+ * setup names nothing House can use.
+ */
+export function parseHaEnergyPrefs(raw: unknown): HouseHaEnergyPrefs | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const r = raw as Record<string, unknown>;
+  const prefs: HouseHaEnergyPrefs = {
+    gridIn: [],
+    gridOut: [],
+    solar: [],
+    batteryIn: [],
+    batteryOut: [],
+    devices: [],
+  };
+  for (const src of Array.isArray(r.energy_sources) ? r.energy_sources : []) {
+    if (!src || typeof src !== 'object') continue;
+    const e = src as Record<string, unknown>;
+    if (e.type === 'grid') {
+      prefs.gridIn.push(...stringsOf(e.flow_from, 'stat_energy_from'), ...oneString(e.stat_energy_from));
+      prefs.gridOut.push(...stringsOf(e.flow_to, 'stat_energy_to'), ...oneString(e.stat_energy_to));
+    } else if (e.type === 'solar') {
+      prefs.solar.push(...oneString(e.stat_energy_from));
+    } else if (e.type === 'battery') {
+      // Energy from the battery is its discharge, energy to it its charge.
+      prefs.batteryOut.push(...oneString(e.stat_energy_from));
+      prefs.batteryIn.push(...oneString(e.stat_energy_to));
+    }
+  }
+  for (const dev of Array.isArray(r.device_consumption) ? r.device_consumption : []) {
+    if (!dev || typeof dev !== 'object') continue;
+    const d = dev as Record<string, unknown>;
+    if (typeof d.included_in_stat === 'string' && d.included_in_stat) continue;
+    prefs.devices.push(...oneString(d.stat_consumption));
+  }
+  const cap = (list: string[], max: number) => [...new Set(list)].slice(0, max);
+  const out: HouseHaEnergyPrefs = {
+    gridIn: cap(prefs.gridIn, 50),
+    gridOut: cap(prefs.gridOut, 50),
+    solar: cap(prefs.solar, 50),
+    batteryIn: cap(prefs.batteryIn, 50),
+    batteryOut: cap(prefs.batteryOut, 50),
+    devices: cap(prefs.devices, 300),
+  };
+  const any = Object.values(out).some((list) => list.length > 0);
+  return any ? out : null;
+}
+
+function isPhase(c: EnergyCapabilityCandidate): boolean {
+  return Boolean(c.capPhase) || PHASE_WORDS.test(capText(c));
+}
+
+/**
+ * Of several counters of one device and role, the ones that together count its energy once: the overall counter over
+ * its phases (L1–L3, phase A–C) and its tariffs (tarif 1 / 2), a lifetime counter over one that starts again each day,
+ * and then one counter, unless what is left are phases or tariffs, which add up.
+ */
+function dedupeGuessed(list: ClassifiedEnergyCapability[]): ClassifiedEnergyCapability[] {
+  if (list.length <= 1) return list;
+  let working = list;
+  const keep = (filtered: ClassifiedEnergyCapability[]) => {
+    if (filtered.length > 0 && filtered.length < working.length) working = filtered;
+  };
+  keep(working.filter((c) => !isPhase(c)));
+  keep(working.filter((c) => !TARIFF_SUB_WORDS.test(capText(c))));
+  keep(working.filter((c) => !RESETTING_PERIOD_WORDS.test(capText(c))));
+  if (working.length <= 1) return working;
+  if (working.every(isPhase) || working.every((c) => TARIFF_SUB_WORDS.test(capText(c)))) return working;
+  const sorted = [...working].sort(
+    (a, b) =>
+      Number(LIFETIME_WORDS.test(capText(b))) - Number(LIFETIME_WORDS.test(capText(a))) ||
+      a.capabilityId.localeCompare(b.capabilityId),
+  );
+  return sorted.slice(0, 1);
+}
+
+/**
+ * The energy counters that make up the house's figures, each with its role. A Home Assistant source with an energy
+ * setup of its own (`prefsBySource`) is read as Home Assistant reads it: its grid, solar and battery counters and its
+ * listed devices exactly, nothing guessed beside them (a device it lists for a flow is never also a consumer; devices
+ * are guessed only when it lists none). Every other source is guessed from names, so that one physical meter never
+ * counts twice: an overall counter over its phases or tariffs, a lifetime counter over a daily one.
  */
 export function selectEnergyCapabilities(
   candidates: readonly EnergyCapabilityCandidate[],
+  prefsBySource?: ReadonlyMap<string, HouseHaEnergyPrefs>,
 ): ClassifiedEnergyCapability[] {
-  const byDeviceRole = new Map<string, ClassifiedEnergyCapability[]>();
+  const rolesBySource = new Map<string, Map<string, HouseEnergyRole>>();
+  for (const [sourceId, prefs] of prefsBySource ?? [])
+    rolesBySource.set(sourceId, rolesFromHaEnergyPrefs(prefs));
 
-  for (const c of candidates) {
-    const role = classifyEnergyCapability(c);
+  const kwhTotals = candidates.filter((c) => c.statKind === 'total' && c.canonicalUnit === 'kWh');
+  const flowDevices = new Set<string>();
+  for (const c of kwhTotals) {
+    const role = c.entityId ? rolesBySource.get(c.sourceId)?.get(c.entityId) : undefined;
+    if (role && role !== 'device') flowDevices.add(c.deviceId);
+  }
+
+  const explicit: ClassifiedEnergyCapability[] = [];
+  const byDeviceRole = new Map<string, ClassifiedEnergyCapability[]>();
+  for (const c of kwhTotals) {
+    const roles = rolesBySource.get(c.sourceId);
+    let role: HouseEnergyRole | null;
+    if (roles) {
+      const named = c.entityId ? roles.get(c.entityId) : undefined;
+      if (named) {
+        explicit.push({ ...c, role: named });
+        continue;
+      }
+      const listsDevices = prefsBySource?.get(c.sourceId)?.devices.length ?? 0;
+      const guessed = classifyEnergyCapability(c);
+      role = guessed === 'device' && listsDevices === 0 && !flowDevices.has(c.deviceId) ? 'device' : null;
+    } else {
+      role = classifyEnergyCapability(c);
+    }
     if (!role) continue;
     const key = `${c.deviceId}:${role}`;
     const list = byDeviceRole.get(key) ?? [];
@@ -344,40 +526,8 @@ export function selectEnergyCapabilities(
     byDeviceRole.set(key, list);
   }
 
-  const selected: ClassifiedEnergyCapability[] = [];
-  for (const list of byDeviceRole.values()) {
-    if (list.length === 1) {
-      const only = list[0];
-      if (only) selected.push(only);
-      continue;
-    }
-
-    // Prefer non-phase aggregate capabilities over per-phase (`L1`–`L3`) splits on the same device.
-    const nonPhase = list.filter((c) => !c.capPhase);
-    let working = nonPhase.length > 0 ? nonPhase : list;
-
-    const role = working[0]?.role;
-    if (role === 'grid_in' || role === 'grid_out') {
-      // If a P1/DSMR meter exposes both an overall total AND T1/T2 tariff counters, keep only the overall total.
-      const overall = working.filter((c) => !TARIFF_SUB_WORDS.test(capText(c)));
-      if (overall.length > 0 && overall.length < working.length) {
-        working = overall;
-      }
-    }
-
-    if (role === 'device' && working.length > 1) {
-      // Prefer lifetime/total counters over daily/session duplicates on the same device, and pick the primary one.
-      const nonResetting = working.filter((c) => !RESETTING_PERIOD_WORDS.test(capText(c)));
-      const pool = nonResetting.length > 0 ? nonResetting : working;
-      pool.sort((a, b) => a.capabilityId.localeCompare(b.capabilityId));
-      const primary = pool[0];
-      if (primary) selected.push(primary);
-      continue;
-    }
-
-    for (const item of working) selected.push(item);
-  }
-
+  const selected = [...explicit];
+  for (const list of byDeviceRole.values()) selected.push(...dedupeGuessed(list));
   return selected;
 }
 
@@ -395,9 +545,12 @@ export interface EnergyRow {
   labelKey: string | null;
   /** kWh a counter added. */
   change: number | null;
-  /** Sums over the stretch's hours of the positive and of the negative hourly mean power (W), for power fallbacks. */
-  positiveMeanSum: number | null;
-  negativeMeanSum: number | null;
+  /**
+   * Watt-hours of a power reading over the stretch, its positive and its negative side apart (each hour's mean times
+   * the time it covered), for the power stand-ins.
+   */
+  positiveWh: number | null;
+  negativeWh: number | null;
 }
 
 /** How the database groups a period's hours into its buckets: by local day or month (`to_char` form), or not. */
@@ -538,7 +691,7 @@ export function aggregateHouseEnergy(input: {
     }
   }
 
-  // A flow without any kWh counter falls back to Victron's hourly mean power: W averaged over an hour is Wh.
+  // A flow without any kWh counter falls back to Victron's mean power over the time it was recorded.
   if (hasHouseFlow && input.powerFallbacks?.length) {
     const fallbackByCap = new Map(input.powerFallbacks.map((f) => [f.capabilityId, f]));
     for (const row of rows) {
@@ -547,8 +700,8 @@ export function aggregateHouseEnergy(input: {
       const idx = bucketIndexOf(row);
       const acc = idx >= 0 ? bucketAccs[idx] : undefined;
       if (!acc) continue;
-      const inKwh = Math.max(0, row.positiveMeanSum ?? 0) / 1000;
-      const outKwh = Math.max(0, -(row.negativeMeanSum ?? 0)) / 1000;
+      const inKwh = Math.max(0, row.positiveWh ?? 0) / 1000;
+      const outKwh = Math.max(0, -(row.negativeWh ?? 0)) / 1000;
       if (fb.flowKind === 'grid') {
         if (!hasCounterRole.has('grid_in')) {
           acc.gridIn += inKwh;

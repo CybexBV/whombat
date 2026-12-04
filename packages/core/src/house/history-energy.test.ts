@@ -8,6 +8,7 @@ import {
   type EnergyCapabilityCandidate,
   type EnergyRow,
   energyGroupFormat,
+  parseHaEnergyPrefs,
   selectEnergyCapabilities,
 } from './history-energy.js';
 
@@ -18,6 +19,7 @@ function cand(
 ): EnergyCapabilityCandidate {
   return {
     deviceId: `dev_${over.capabilityId}`,
+    sourceId: 'hsr_ha',
     deviceName: 'Plug',
     devicePlacement: 'room',
     roomId: null,
@@ -38,8 +40,8 @@ const row = (capabilityId: string, at: number | string, change: number): EnergyR
   bucketStartMs: typeof at === 'number' ? at : null,
   labelKey: typeof at === 'string' ? at : null,
   change,
-  positiveMeanSum: null,
-  negativeMeanSum: null,
+  positiveWh: null,
+  negativeWh: null,
 });
 
 describe('energy periods in the house’s time zone', () => {
@@ -119,6 +121,171 @@ describe('what each energy counter is', () => {
       }),
     ]);
     expect(selected.map((c) => c.capabilityId).sort()).toEqual(['plug_total', 'tot']);
+  });
+
+  // The meters people have, as Home Assistant names their counters.
+  const shelly3em = (sourceId = 'hsr_ha') => {
+    const dev = { deviceId: 'dev_3em', deviceName: 'Shelly Pro 3EM', sourceId };
+    const e = (key: string, name: string) =>
+      cand({ ...dev, capabilityId: `3em_${key}`, capName: name, entityId: `sensor.shellypro3em_${key}` });
+    return [
+      e('phase_a_energy', 'Phase A energy'),
+      e('phase_b_energy', 'Phase B energy'),
+      e('phase_c_energy', 'Phase C energy'),
+      e('total_energy', 'Total energy'),
+      e('phase_a_returned_energy', 'Phase A returned energy'),
+      e('total_returned_energy', 'Total returned energy'),
+    ];
+  };
+  const dsmr = (sourceId = 'hsr_ha') => {
+    const dev = { deviceId: 'dev_dsmr', deviceName: 'Electricity Meter', sourceId };
+    const e = (key: string, name: string) =>
+      cand({
+        ...dev,
+        capabilityId: `dsmr_${key}`,
+        capName: name,
+        entityId: `sensor.electricity_meter_${key}`,
+      });
+    return [
+      e('energy_consumption_tarif_1', 'Energy consumption (tarif 1)'),
+      e('energy_consumption_tarif_2', 'Energy consumption (tarif 2)'),
+      e('energy_production_tarif_1', 'Energy production (tarif 1)'),
+      e('energy_production_tarif_2', 'Energy production (tarif 2)'),
+    ];
+  };
+  const pvInverter = (sourceId = 'hsr_ha') => {
+    const dev = { deviceId: 'dev_pv', deviceName: 'Omvormer', sourceId };
+    return [
+      cand({
+        ...dev,
+        capabilityId: 'pv_total',
+        capName: 'Total yield',
+        entityId: 'sensor.omvormer_total_yield',
+      }),
+      cand({
+        ...dev,
+        capabilityId: 'pv_daily',
+        capName: 'Daily yield',
+        entityId: 'sensor.omvormer_daily_yield',
+      }),
+    ];
+  };
+  const sunnyBoy = (sourceId = 'hsr_ha') => {
+    const dev = { deviceId: 'dev_sma', deviceName: 'Sunny Boy 4.0', sourceId };
+    return [
+      cand({
+        ...dev,
+        capabilityId: 'sma_total',
+        capName: 'Total yield',
+        entityId: 'sensor.sunny_boy_total_yield',
+      }),
+      cand({
+        ...dev,
+        capabilityId: 'sma_daily',
+        capName: 'Daily yield',
+        entityId: 'sensor.sunny_boy_daily_yield',
+      }),
+      cand({ ...dev, capabilityId: 'sma_energy', capName: 'Energy', entityId: 'sensor.sunny_boy_energy' }),
+    ];
+  };
+  const washer = cand({
+    deviceId: 'dev_washer',
+    capabilityId: 'washer',
+    deviceName: 'Wasmachine',
+    capName: 'Energie',
+    entityId: 'sensor.wasmachine_energie',
+  });
+  const picked = (list: ReturnType<typeof selectEnergyCapabilities>) =>
+    list.map((c) => `${c.role}:${c.capabilityId}`).sort();
+
+  it('reads the common meters without an energy setup: each counted once and in its own role', () => {
+    expect(picked(selectEnergyCapabilities(shelly3em()))).toEqual(['device:3em_total_energy']);
+    expect(picked(selectEnergyCapabilities(dsmr()))).toEqual([
+      'grid_in:dsmr_energy_consumption_tarif_1',
+      'grid_in:dsmr_energy_consumption_tarif_2',
+      'grid_out:dsmr_energy_production_tarif_1',
+      'grid_out:dsmr_energy_production_tarif_2',
+    ]);
+    expect(picked(selectEnergyCapabilities(pvInverter()))).toEqual(['solar:pv_total']);
+    expect(picked(selectEnergyCapabilities(sunnyBoy()))).toEqual(['solar:sma_total']);
+    // A Shelly 3EM without a total counter: its three phases add up.
+    expect(
+      picked(selectEnergyCapabilities(shelly3em().filter((c) => !c.capName.startsWith('Total')))),
+    ).toEqual(['device:3em_phase_a_energy', 'device:3em_phase_b_energy', 'device:3em_phase_c_energy']);
+  });
+
+  it('follows Home Assistant’s own energy setup when the source has one, and guesses nothing beside it', () => {
+    const prefs = parseHaEnergyPrefs({
+      energy_sources: [
+        {
+          type: 'grid',
+          flow_from: [{ stat_energy_from: 'sensor.shellypro3em_total_energy' }],
+          flow_to: [{ stat_energy_to: 'sensor.shellypro3em_total_returned_energy' }],
+        },
+        { type: 'solar', stat_energy_from: 'sensor.sunny_boy_total_yield' },
+        {
+          type: 'battery',
+          stat_energy_from: 'sensor.thuisbatterij_out',
+          stat_energy_to: 'sensor.thuisbatterij_in',
+        },
+        { type: 'gas', stat_energy_from: 'sensor.gas' },
+      ],
+      device_consumption: [
+        { stat_consumption: 'sensor.wasmachine_energie' },
+        { stat_consumption: 'sensor.wasmachine_motor', included_in_stat: 'sensor.wasmachine_energie' },
+      ],
+    });
+    expect(prefs).toEqual({
+      gridIn: ['sensor.shellypro3em_total_energy'],
+      gridOut: ['sensor.shellypro3em_total_returned_energy'],
+      solar: ['sensor.sunny_boy_total_yield'],
+      batteryIn: ['sensor.thuisbatterij_in'],
+      batteryOut: ['sensor.thuisbatterij_out'],
+      devices: ['sensor.wasmachine_energie'],
+    });
+    if (!prefs) throw new Error('no prefs');
+    const all = [...shelly3em(), ...sunnyBoy(), washer];
+    // The 3EM is the grid meter here, not a device using energy; the inverter's other counters count for nothing.
+    expect(picked(selectEnergyCapabilities(all, new Map([['hsr_ha', prefs]])))).toEqual([
+      'device:washer',
+      'grid_in:3em_total_energy',
+      'grid_out:3em_total_returned_energy',
+      'solar:sma_total',
+    ]);
+    // The same setup without devices: devices are guessed, but never the grid meter's phases.
+    const noDevices = { ...prefs, devices: [] };
+    expect(picked(selectEnergyCapabilities(all, new Map([['hsr_ha', noDevices]])))).toEqual([
+      'device:washer',
+      'grid_in:3em_total_energy',
+      'grid_out:3em_total_returned_energy',
+      'solar:sma_total',
+    ]);
+    // DSMR tariffs named in the setup are taken as they are; a source without a setup is still guessed.
+    const dsmrPrefs = parseHaEnergyPrefs({
+      energy_sources: [
+        {
+          type: 'grid',
+          flow_from: [
+            { stat_energy_from: 'sensor.electricity_meter_energy_consumption_tarif_1' },
+            { stat_energy_from: 'sensor.electricity_meter_energy_consumption_tarif_2' },
+          ],
+          flow_to: [{ stat_energy_to: 'sensor.electricity_meter_energy_production_tarif_1' }],
+        },
+      ],
+    });
+    if (!dsmrPrefs) throw new Error('no prefs');
+    expect(
+      picked(
+        selectEnergyCapabilities([...dsmr(), ...pvInverter('hsr_victron')], new Map([['hsr_ha', dsmrPrefs]])),
+      ),
+    ).toEqual([
+      'grid_in:dsmr_energy_consumption_tarif_1',
+      'grid_in:dsmr_energy_consumption_tarif_2',
+      'grid_out:dsmr_energy_production_tarif_1',
+      'solar:pv_total',
+    ]);
+    expect(parseHaEnergyPrefs({ energy_sources: [], device_consumption: [] })).toBeNull();
+    expect(parseHaEnergyPrefs('nonsense')).toBeNull();
   });
 
   it('finds Victron’s power flows for houses without counters', () => {
@@ -233,7 +400,7 @@ describe('the house’s energy figures', () => {
       hasHouseFlow: true,
       selected: [],
       powerFallbacks: fallbacks,
-      rows: [{ ...row('vgrid', h(8), 0), change: null, positiveMeanSum: 3000, negativeMeanSum: -500 }],
+      rows: [{ ...row('vgrid', h(8), 0), change: null, positiveWh: 3000, negativeWh: -500 }],
       offset: 0,
       limit: 25,
     });

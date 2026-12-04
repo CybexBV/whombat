@@ -17,6 +17,7 @@ import type {
   HouseDiscoveredArea,
   HouseEngineKind,
   HouseGroupKind,
+  HouseHaEnergyPrefs,
   HouseIntegrationId,
   HouseInventoryDecision,
   HouseInventoryItemKind,
@@ -72,6 +73,8 @@ export const houseSources = pgTable(
       .$type<{ entityId: string; excludedAt: string }[]>()
       .notNull()
       .default([]),
+    /** A Home Assistant source's own energy setup (`energy/get_prefs`), read with each sync; null when it has none. */
+    energyPrefs: jsonb('energy_prefs').$type<HouseHaEnergyPrefs | null>(),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
