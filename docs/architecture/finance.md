@@ -582,9 +582,32 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   documents match by normalized number (same-kind or cross-kind); a numbered and a numberless document match when
   currency, gross total (`totalGross`, else `amountDue`) and issue date all match; two numberless documents are never
   held as twins. Candidates walk same-kind numbered twins first, then others, oldest first. A match becomes `duplicate`,
-  points to the twin with `duplicate_of`, and asks `possible_duplicate` (a booked document is never marked). The status
-  is planned before the row is written, so the unique index that keeps one live invoice per kind and number never
-  refuses. *Not a duplicate* and *Reopen* on a numberless or cross-kind numbered pair record the accepted pair in
+  points to the twin with `duplicate_of`, and asks `possible_duplicate` (a booked document is never marked), unless
+  Finance can tell for sure (below). The status is planned before the row is written, so the unique index that keeps
+  one live invoice per kind and number never refuses.
+- **Copies Finance settles by itself** (`documents/copies.ts`). It settles a twin without asking in two cases: the same
+  mail (the same `messageId` and `connectionId` among their sources) holds both, with the same business (or the copy
+  still waits for one), supplier, kind group, number, currency and total, and the same issue date or one of them reads
+  as a payment receipt; or another mail sent the same invoice again, with the same business, supplier, kind, number,
+  currency, total and issue date and the same text on every page (whitespace made even). Two documents without a
+  number never settle by themselves, and everything else that is a twin asks. A payment receipt is told by page 1's
+  stored text: a title near the top (Receipt, Betaalbewijs, Kwitantie, Ontvangstbewijs and the like), or “Date paid”
+  with “Amount paid” as Stripe prints them; how the reader types the document stays as it is. Of one mail's invoice
+  and payment receipt the invoice is kept: when the live one is the receipt, in the same business, and nothing about
+  it is anyone's yet (not booked, no booking but a draft booking's rules made, no field a person or the assistant set,
+  not typed, no question a person answered), its rule draft is superseded and it becomes the invoice's copy in the
+  same transaction, before the invoice is written live; otherwise the invoice is the copy. Finance's decision is kept
+  as its own answer to the copy question: the open question closes `withdrawn` with `{ duplicate, automatic:
+  'same_mail' | 'same_text', of }`, or, with none open, such a closed question is kept once per decision.
+- **Whose copy it is.** A copy is the person's when they answered “Yes, a copy” or marked it a copy on its page (an
+  answered copy question; marking one with no question open keeps one too): it stays as they left it. Every other copy
+  is Finance's own, still asking or settled by itself, and is planned again from today's facts whenever it is saved
+  (`settlesCopies`, on every save) and whenever the dossier it points to changes its number, kind, supplier, business,
+  currency, total or issue date or stops being live (`save.ts`, in the same transaction). One that is no longer anyone's
+  twin becomes live and goes on as a new one would. The hourly round (first soon after a start, `copies-again.ts`)
+  plans Finance's own copies again on every box with Finance on, oldest first and at most 200 a round, each with
+  reads first and only a change saved by one `finance_plan_copy_again` command signed by Finance's signer, so an update
+  that tells more copies apart reaches those already stored. *Not a duplicate* and *Reopen* on a numberless or cross-kind numbered pair record the accepted pair in
   `finance_accepted_twin_pairs` (both dossier ids, each one's kind, the compared fields and, for cross-kind numbered
   pairs, `ordinary_dossier_id`: the side already booked or with a live draft, else stored first) before re-checking
   twins, so additional look-alikes are answered one by one without rolling back; changing a kind or compared field ends
@@ -619,7 +642,8 @@ Finance's signer, checks all that again under the dossier's lock and saves its f
 business as the intake would for a new one (its mail folder's businesses as they are today). A dossier that reads the
 same, or can't be read now, keeps what it has and only gets today's reader version, so it isn't read again. One that
 reads otherwise loses its rule-made draft in the same command (`letDraftGo`), and booking drafts it again once it is
-ready; a possible copy stays one with its question as it is.
+ready. Finance's own copy is planned again as it is saved, and also when it reads the same: a copy an older reader
+left under a cut number becomes live once its whole number has no twin.
 
 **Questions** (`documents/questions.ts`) are one open row per dossier and reason. The server asks and withdraws the
 document questions as the dossier changes. The owner's own action answers them. Booking's own questions
@@ -642,7 +666,7 @@ The owner answers through three commands (`documents/commands.ts`), each against
   documents and the words there, and the words must be on the page it names (`documents/field-sources.ts`).
 - `dossiersRoute` sets the administration (routing rule `person`).
 - `dossiersAct` marks it ready, not an invoice, private, a duplicate of another, not a duplicate, linked to another, or
-  reopened.
+  reopened. *Duplicate* answers the copy question, or keeps the person's word as an answered one when none was open.
   A duplicate is of a dossier in the same business (or in staging); a link goes from a credit note to an invoice of
   its side (bought or sold) in its business. Who the invoice is from may differ: the owner's link stays theirs, and the
   credit note then asks `credit_link`. A credit note that waited only for that question carries on once the new link
@@ -3204,7 +3228,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   36 with one press id per press, passes over any draft refused with `needs_look` showing its reason on that row, and
   stops at any other refusal such as `look_timeout` or `draft_outdated`, saying how many were booked, which stopped and
   why), *Your choice* (the business as a button per business, the suggested one outlined, or a *Choose…* menu past three,
-  then *Private* on a box at session minor 34; a possible copy; fields to confirm; a bank line to book — offering *Pays
+  then *Private* on a box at session minor 34; a possible copy, whose line says only what the two share (the same
+  number and amount and day, or what differs when the amount or the day doesn't match, `copyModel.ts`) and which offers
+  *No, keep both* only where the box takes it (never for one kind with one number: *Open*, to correct the number);
+  fields to confirm; a bank line to book — offering *Pays
   an invoice* first from session minor 37 when `canPaysItem` is true, sending `expectedDraft: null` on *Make a booking*
   from minor 36, or *Own transfer* via `finance.bankAnswer` from minor 39, ordered first on `own_account_transfer`,
   after *Not to book* on `transfer_already_booked`, and hidden on `other_business_account` or `missing_transit_role`,
@@ -3262,7 +3289,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
   it asks the day first (`DossierArrival.tsx`, mounted afresh per document), and To do's line for its draft says
   “Say when it arrived” and opens the page. *Same as another…*, under ⋯, lists the business's
-  documents (every business's while it waits in staging), searched on the box and read a page at a time. For such an
+  documents (every business's while it waits in staging), searched on the box and read a page at a time. While its copy
+  question is open the page says what it shares with the other document, as To do does, with a link to that one;
+  *Not a duplicate* under ⋯ shows only where the box takes it (not for one kind with one number). For such an
   invoice the card names the ECB's rate it is booked at and its day (`ecbRate`), and after the owner rejected its
   draft offers their own rate beside it; in a currency the box has no ECB rate for, *Propose a booking* asks the
   exchange rate first and sends it with *Ready* (`fxRate`). A booking in another currency names its rate and where it
@@ -3591,6 +3620,11 @@ staging with its grouped Inbox item until the owner answers, stale changes, a cu
 with only some given anew, a
 business whose VAT id changed (changes saved out of their days' order, and a corrected invoice day routed again), the
 round after a restart, abandoned uploads and one whose reservation ran out while it was staged, and owner only.
+`documents/copies.int.test.ts` covers the copies Finance settles: an invoice and its payment receipt from one mail in
+either order (one live invoice, its receipt the copy, one draft), waiting for a business and then placed, another
+amount still asking, an older reader's copies under one cut number put right by the round once, a person's copies and
+an accepted pair left alone, a booked receipt kept, and an asking copy planned again when its original's number
+changes; `copies.test.ts` the rules themselves.
 
 `settings-history.int.test.ts` covers what settings keep once booked: an account's kind, a role that open items, a
 VAT return or an earlier year's result read, a role whose balance a closed month carries, the start date (also while
