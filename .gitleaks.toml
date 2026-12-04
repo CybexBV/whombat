@@ -17,7 +17,17 @@ paths = [
 [[allowlists]]
 description = "Reviewed tests and fixtures: made-up tokens and passwords, keys generated for the test"
 paths = [
+  '''^apps/house/src/integrations/doorbird/doorbird\.test\.ts$''',
+  '''^apps/house/src/integrations/homewizard/homewizard\.test\.ts$''',
+  '''^apps/house/src/integrations/homewizard/tls\.test\.ts$''',
   '''^apps/house/src/integrations/hue/tls-fixtures\.ts$''',
+  '''^apps/house/src/integrations/motionblinds/motionblinds\.test\.ts$''',
+  '''^apps/house/src/integrations/motionblinds/protocol\.test\.ts$''',
+  '''^apps/house/src/integrations/shelly/outbound-ws\.test\.ts$''',
+  '''^apps/house/src/integrations/shelly/shelly\.runtime\.test\.ts$''',
+  '''^apps/house/src/integrations/shelly/shelly\.setup\.test\.ts$''',
+  '''^apps/house/src/integrations/zigbee/zigbee\.test\.ts$''',
+  '''^apps/house/src/integrations/zwave/config\.test\.ts$''',
   '''^apps/mobile/src/data/connectionChange\.test\.ts$''',
   '''^apps/mobile/src/fixtures/community\.test\.ts$''',
   '''^apps/mobile/src/managed/incoming\.test\.ts$''',
