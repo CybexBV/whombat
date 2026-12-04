@@ -2,7 +2,7 @@
 // (`NotifyStatus`, `NotifyEvent`, keepalive timeout, reconnect backoff, mDNS MAC rediscovery), and
 // outbound WebSocket listener support for sleeping battery devices.
 import { randomBytes } from 'node:crypto';
-import type { HouseActionErrorCode, HouseCapabilityState } from '@whombat/core';
+import { type HouseActionErrorCode, type HouseCapabilityState, mixRgbWhite } from '@whombat/core';
 import { type ActionDeadline, notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
@@ -343,7 +343,7 @@ async function fetchDynamicComponents(http: Gen2HttpClient): Promise<Gen2Dynamic
   return out;
 }
 
-function buildGen2ActionRpc(
+export function buildGen2ActionRpc(
   spec: Gen2ChannelSpec,
   req: NativeActionRequest,
 ):
@@ -410,11 +410,18 @@ function buildGen2ActionRpc(
     }
     if (action.rgb !== undefined) {
       if (!spec.supportsColor) return { ok: false, errorCode: 'unsupported' };
+      const rgb =
+        action.white !== undefined && !spec.supportsWhite
+          ? mixRgbWhite(action.rgb, action.white)
+          : action.rgb;
       params.rgb = [
-        Math.round(clamp(action.rgb[0], 0, 255)),
-        Math.round(clamp(action.rgb[1], 0, 255)),
-        Math.round(clamp(action.rgb[2], 0, 255)),
+        Math.round(clamp(rgb[0], 0, 255)),
+        Math.round(clamp(rgb[1], 0, 255)),
+        Math.round(clamp(rgb[2], 0, 255)),
       ];
+      if (action.white !== undefined && spec.supportsWhite) {
+        params.white = Math.round(clamp(action.white, 0, 255));
+      }
     }
     if (action.colorTempK !== undefined) {
       if (!spec.supportsColorTemp) return { ok: false, errorCode: 'unsupported' };
@@ -436,18 +443,24 @@ function buildGen2ActionRpc(
   }
   if (action.kind === 'set_color') {
     if (!spec.supportsColor) return { ok: false, errorCode: 'unsupported' };
+    const rgb =
+      action.white !== undefined && !spec.supportsWhite ? mixRgbWhite(action.rgb, action.white) : action.rgb;
+    const params: Record<string, unknown> = {
+      id: spec.id,
+      on: true,
+      rgb: [
+        Math.round(clamp(rgb[0], 0, 255)),
+        Math.round(clamp(rgb[1], 0, 255)),
+        Math.round(clamp(rgb[2], 0, 255)),
+      ],
+    };
+    if (action.white !== undefined && spec.supportsWhite) {
+      params.white = Math.round(clamp(action.white, 0, 255));
+    }
     return {
       ok: true,
       method: `${pfx}.Set`,
-      params: {
-        id: spec.id,
-        on: true,
-        rgb: [
-          Math.round(clamp(action.rgb[0], 0, 255)),
-          Math.round(clamp(action.rgb[1], 0, 255)),
-          Math.round(clamp(action.rgb[2], 0, 255)),
-        ],
-      },
+      params,
     };
   }
   if (action.kind === 'set_color_temp') {

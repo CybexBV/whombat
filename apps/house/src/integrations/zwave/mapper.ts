@@ -371,6 +371,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
                 ...endpointNameMeta('light', ep, multiCounts.ml),
                 supportsBrightness: true,
                 supportsColor: colorBinding?.supportsColor ?? false,
+                ...(colorBinding?.supportsWhite ? { supportsWhite: true } : {}),
                 supportsColorTemp: colorBinding?.supportsColorTemp ?? false,
                 ...(colorBinding?.supportsColorTemp
                   ? {
@@ -430,6 +431,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
           colorConsumed = colorBinding !== null;
           meta.supportsBrightness = false;
           meta.supportsColor = colorBinding?.supportsColor ?? false;
+          if (colorBinding?.supportsWhite) meta.supportsWhite = true;
           meta.supportsColorTemp = colorBinding?.supportsColorTemp ?? false;
           if (colorBinding?.supportsColorTemp) {
             meta.minColorTempK = colorBinding.minColorTempK;
@@ -490,6 +492,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             ...endpointNameMeta('light', ep, multiCounts.color),
             supportsBrightness: false,
             supportsColor: colorBinding.supportsColor,
+            ...(colorBinding.supportsWhite ? { supportsWhite: true } : {}),
             supportsColorTemp: colorBinding.supportsColorTemp,
             ...(colorBinding.supportsColorTemp
               ? {

@@ -298,6 +298,9 @@ export type ZwaveCapabilityBinding =
 export interface ColorBinding {
   endpoint: number;
   supportsColor: boolean;
+  supportsWhite: boolean;
+  hasWarmWhite: boolean;
+  hasColdWhite: boolean;
   supportsColorTemp: boolean;
   minColorTempK: number;
   maxColorTempK: number;
@@ -532,14 +535,19 @@ export function readColorBinding(
     (components.has(ZWAVE_COLOR_COMPONENT.Red) &&
       components.has(ZWAVE_COLOR_COMPONENT.Green) &&
       components.has(ZWAVE_COLOR_COMPONENT.Blue));
-  const supportsColorTemp =
-    components.has(ZWAVE_COLOR_COMPONENT.WarmWhite) && components.has(ZWAVE_COLOR_COMPONENT.ColdWhite);
+  const hasWarmWhite = components.has(ZWAVE_COLOR_COMPONENT.WarmWhite);
+  const hasColdWhite = components.has(ZWAVE_COLOR_COMPONENT.ColdWhite);
+  const supportsColorTemp = hasWarmWhite && hasColdWhite;
+  const supportsWhite = supportsColor && (hasWarmWhite || hasColdWhite);
 
   if (!supportsColor && !supportsColorTemp && components.size === 0) return null;
 
   return {
     endpoint,
     supportsColor,
+    supportsWhite,
+    hasWarmWhite,
+    hasColdWhite,
     supportsColorTemp,
     minColorTempK: DEFAULT_MIN_COLOR_TEMP_K,
     maxColorTempK: DEFAULT_MAX_COLOR_TEMP_K,

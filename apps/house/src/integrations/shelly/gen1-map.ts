@@ -24,6 +24,7 @@ export interface Gen1ChannelInfo {
   index: number;
   supportsPosition?: boolean;
   supportsColor?: boolean;
+  supportsWhite?: boolean;
   supportsColorTemp?: boolean;
   minColorTempK?: number;
   maxColorTempK?: number;
@@ -135,6 +136,7 @@ export function mapGen1RollerState(roller: Record<string, unknown>): {
 export interface Gen1LightSpec {
   endpoint: Gen1LightEndpoint;
   supportsColor: boolean;
+  supportsWhite: boolean;
   supportsColorTemp: boolean;
   minColorTempK?: number;
   maxColorTempK?: number;
@@ -155,6 +157,7 @@ function gen1LightSpec(
     return {
       endpoint: 'color',
       supportsColor: true,
+      supportsWhite: true,
       supportsColorTemp: true,
       minColorTempK: 3000,
       maxColorTempK: 6500,
@@ -163,20 +166,33 @@ function gen1LightSpec(
   }
   if (m === 'SHRGBW2') {
     if (currentMode === 'white') {
-      return { endpoint: 'white', supportsColor: false, supportsColorTemp: false, currentMode: 'white' };
+      return {
+        endpoint: 'white',
+        supportsColor: false,
+        supportsWhite: false,
+        supportsColorTemp: false,
+        currentMode: 'white',
+      };
     }
-    return { endpoint: 'color', supportsColor: true, supportsColorTemp: false, currentMode: 'color' };
+    return {
+      endpoint: 'color',
+      supportsColor: true,
+      supportsWhite: true,
+      supportsColorTemp: false,
+      currentMode: 'color',
+    };
   }
   if (m === 'SHBDUO-1' || asNum(light.temp) !== null) {
     return {
       endpoint: 'light',
       supportsColor: false,
+      supportsWhite: false,
       supportsColorTemp: true,
       minColorTempK: 2700,
       maxColorTempK: 6500,
     };
   }
-  return { endpoint: 'light', supportsColor: false, supportsColorTemp: false };
+  return { endpoint: 'light', supportsColor: false, supportsWhite: false, supportsColorTemp: false };
 }
 
 export function gen1LightState(
@@ -207,6 +223,10 @@ export function gen1LightState(
         Math.round(clamp(g, 0, 255)),
         Math.round(clamp(b, 0, 255)),
       ] as HouseRgb;
+    }
+    if (spec.supportsWhite) {
+      const w = asNum(light.white);
+      if (w !== null) state.white = Math.round(clamp(w, 0, 255));
     }
   }
   if (spec.supportsColorTemp) {
@@ -374,6 +394,7 @@ export function mapGen1Device(
         deviceClass: null,
         supportsBrightness: true,
         supportsColor: spec.supportsColor,
+        ...(spec.supportsWhite ? { supportsWhite: true } : {}),
         supportsColorTemp: spec.supportsColorTemp,
         ...(spec.minColorTempK !== undefined ? { minColorTempK: spec.minColorTempK } : {}),
         ...(spec.maxColorTempK !== undefined ? { maxColorTempK: spec.maxColorTempK } : {}),
@@ -386,6 +407,7 @@ export function mapGen1Device(
       endpoint: spec.endpoint,
       index: idx,
       supportsColor: spec.supportsColor,
+      supportsWhite: spec.supportsWhite,
       supportsColorTemp: spec.supportsColorTemp,
       minColorTempK: spec.minColorTempK,
       maxColorTempK: spec.maxColorTempK,

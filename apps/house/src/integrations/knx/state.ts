@@ -1,12 +1,13 @@
 // Translating incoming KNX bus telegrams to Whombat capability state and planning KNX writes for actions.
-import type {
-  HouseActionCommand,
-  HouseActionErrorCode,
-  HouseCapabilityState,
-  HouseCoverState,
-  HouseRgb,
+import {
+  type HouseActionCommand,
+  type HouseActionErrorCode,
+  type HouseCapabilityState,
+  type HouseCoverState,
+  type HouseRgb,
+  mixRgbWhite,
 } from '@whombat/core';
-import { decodeDpt, encodeDpt } from './dpt.js';
+import { decodeDpt, encodeDpt, type KnxRgbwValue } from './dpt.js';
 import type { KnxAddressRef, KnxCapabilityConfig } from './mapping.js';
 import { ApciType, type KnxCemiTelegram } from './protocol.js';
 
@@ -64,6 +65,18 @@ export function applyTelegramToCapability(
       const val = decodeDpt(rgbRef.dpt, telegram.shortData, telegram.payload);
       if (!Array.isArray(val)) return null;
       return { state: { ...base, rgb: val as HouseRgb } };
+    }
+    const rgbwRef = a.rgbwStatusGa ?? a.rgbwGa;
+    if (rgbwRef && rgbwRef.ga === ga) {
+      const val = decodeDpt(rgbwRef.dpt, telegram.shortData, telegram.payload);
+      if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
+      const rgbw = val as KnxRgbwValue;
+      const next: HouseCapabilityState = { ...base };
+      if (rgbw.r !== undefined && rgbw.g !== undefined && rgbw.b !== undefined) {
+        next.rgb = [rgbw.r, rgbw.g, rgbw.b];
+      }
+      if (rgbw.w !== undefined) next.white = rgbw.w;
+      return { state: next };
     }
     return null;
   }
@@ -246,6 +259,9 @@ export function statusAddressForWrite(cap: KnxCapabilityConfig, writeGa: string)
   if (a.rgbGa?.ga === writeGa && a.rgbStatusGa && a.rgbStatusGa.ga !== writeGa) {
     return a.rgbStatusGa.ga;
   }
+  if (a.rgbwGa?.ga === writeGa && a.rgbwStatusGa && a.rgbwStatusGa.ga !== writeGa) {
+    return a.rgbwStatusGa.ga;
+  }
   if ((a.moveGa?.ga === writeGa || a.positionGa?.ga === writeGa) && a.positionStatusGa) {
     return a.positionStatusGa.ga !== writeGa ? a.positionStatusGa.ga : null;
   }
@@ -308,8 +324,16 @@ export function planKnxAction(
         writes.push(encodeWrite(a.colorTempGa, action.colorTempK));
       }
       if (action.rgb !== undefined) {
-        if (!a.rgbGa) return { ok: false, errorCode: 'unsupported' };
-        writes.push(encodeWrite(a.rgbGa, action.rgb));
+        if (a.rgbwGa) {
+          writes.push(
+            encodeWrite(a.rgbwGa, [action.rgb[0], action.rgb[1], action.rgb[2], action.white ?? 0]),
+          );
+        } else if (a.rgbGa) {
+          const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
+          writes.push(encodeWrite(a.rgbGa, rgb));
+        } else {
+          return { ok: false, errorCode: 'unsupported' };
+        }
       }
       if (writes.length === 0) {
         if (a.switchGa) writes.push(encodeWrite(a.switchGa, true));
@@ -351,8 +375,16 @@ export function planKnxAction(
       return { ok: true, writes: [encodeWrite(a.colorTempGa, action.colorTempK)], isDoor: false };
     }
     if (action.kind === 'set_color') {
+      if (a.rgbwGa) {
+        return {
+          ok: true,
+          writes: [encodeWrite(a.rgbwGa, [action.rgb[0], action.rgb[1], action.rgb[2], action.white ?? 0])],
+          isDoor: false,
+        };
+      }
       if (!a.rgbGa) return { ok: false, errorCode: 'unsupported' };
-      return { ok: true, writes: [encodeWrite(a.rgbGa, action.rgb)], isDoor: false };
+      const rgb = action.white !== undefined ? mixRgbWhite(action.rgb, action.white) : action.rgb;
+      return { ok: true, writes: [encodeWrite(a.rgbGa, rgb)], isDoor: false };
     }
     return { ok: false, errorCode: 'unsupported' };
   }

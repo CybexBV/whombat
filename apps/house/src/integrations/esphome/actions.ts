@@ -1,5 +1,11 @@
 // Pure action validation and ESPHome command encoding for Whombat House actions.
-import type { HouseActionCommand, HouseActionErrorCode, HouseCapabilityState } from '@whombat/core';
+import {
+  type HouseActionCommand,
+  type HouseActionErrorCode,
+  type HouseCapabilityState,
+  type HouseRgb,
+  mixRgbWhite,
+} from '@whombat/core';
 import {
   CLIMATE_NAME_TO_MODE,
   clamp01,
@@ -69,6 +75,47 @@ function planLightAction(
     if (modes.includes(ColorMode.RgbColdWarmWhite)) return ColorMode.RgbColdWarmWhite;
     return undefined;
   };
+  const pickRgbwMode = (): number | undefined => {
+    const modes = entity.supportedColorModes;
+    if (modes.includes(ColorMode.RgbWhite)) return ColorMode.RgbWhite;
+    if (modes.includes(ColorMode.RgbColdWarmWhite)) return ColorMode.RgbColdWarmWhite;
+    return undefined;
+  };
+  const applyRgbFields = (
+    cmd: Parameters<typeof encodeLightCommand>[0],
+    rgb: HouseRgb,
+    white: number | undefined,
+  ) => {
+    if (white !== undefined) {
+      const rgbwMode = pickRgbwMode();
+      if (rgbwMode === ColorMode.RgbWhite || (rgbwMode === undefined && entity.legacySupportsWhiteValue)) {
+        cmd.rgb = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
+        cmd.colorBrightness = 1;
+        cmd.white = clamp01(white / 255);
+        if (rgbwMode !== undefined) cmd.colorMode = rgbwMode;
+        return;
+      }
+      if (rgbwMode === ColorMode.RgbColdWarmWhite) {
+        const w = clamp01(white / 255);
+        cmd.rgb = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
+        cmd.colorBrightness = 1;
+        cmd.coldWhite = w;
+        cmd.warmWhite = w;
+        cmd.colorMode = rgbwMode;
+        return;
+      }
+      const mixed = mixRgbWhite(rgb, white);
+      cmd.rgb = [mixed[0] / 255, mixed[1] / 255, mixed[2] / 255];
+      cmd.colorBrightness = 1;
+      const rgbMode = pickRgbMode();
+      if (rgbMode !== undefined) cmd.colorMode = rgbMode;
+      return;
+    }
+    cmd.rgb = [rgb[0] / 255, rgb[1] / 255, rgb[2] / 255];
+    cmd.colorBrightness = 1;
+    const rgbMode = pickRgbMode();
+    if (rgbMode !== undefined) cmd.colorMode = rgbMode;
+  };
   const buildColorTempFields = (colorTempK: number) => {
     let mireds = 1_000_000 / colorTempK;
     if (entity.minMireds > 0 && mireds < entity.minMireds) mireds = entity.minMireds;
@@ -107,10 +154,7 @@ function planLightAction(
       }
       if (action.rgb !== undefined) {
         if (!lc.supportsColor) return fail('unsupported');
-        cmd.rgb = [action.rgb[0] / 255, action.rgb[1] / 255, action.rgb[2] / 255];
-        cmd.colorBrightness = 1;
-        const rgbMode = pickRgbMode();
-        if (rgbMode !== undefined) cmd.colorMode = rgbMode;
+        applyRgbFields(cmd, action.rgb, action.white);
       }
       return { ok: true, messageId: MSG.LightCommandRequest, payload: encodeLightCommand(cmd) };
     }
@@ -160,18 +204,16 @@ function planLightAction(
     }
     case 'set_color': {
       if (!lc.supportsColor) return fail('unsupported');
-      const rgbMode = pickRgbMode();
+      const cmd: Parameters<typeof encodeLightCommand>[0] = {
+        key: entity.key,
+        deviceId: entity.deviceId,
+        state: true,
+      };
+      applyRgbFields(cmd, action.rgb, action.white);
       return {
         ok: true,
         messageId: MSG.LightCommandRequest,
-        payload: encodeLightCommand({
-          key: entity.key,
-          deviceId: entity.deviceId,
-          state: true,
-          rgb: [action.rgb[0] / 255, action.rgb[1] / 255, action.rgb[2] / 255],
-          colorBrightness: 1,
-          ...(rgbMode !== undefined ? { colorMode: rgbMode } : {}),
-        }),
+        payload: encodeLightCommand(cmd),
       };
     }
     default:
