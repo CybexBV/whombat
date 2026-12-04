@@ -1,9 +1,13 @@
-import { type HouseForYouOptionKind, houseForYouOptions } from '@whombat/client/house';
+import {
+  formatHouseTechnicalName,
+  type HouseForYouOptionKind,
+  houseForYouOptions,
+} from '@whombat/client/house';
 import { useHouseDevicesPages } from '@whombat/client/house/react';
 import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTileRef } from '@whombat/core';
 import { useState } from 'react';
 import { ScrollView, TextInput, View } from 'react-native';
-import { useMobileT } from '../../i18n';
+import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
@@ -45,6 +49,7 @@ function HousePickSheetBody({
   overview: HouseOverview;
   onPin: (ref: HouseTileRef) => void;
 }) {
+  const { rawLocale } = useI18n();
   const { t } = useMobileT();
   const theme = useTheme();
   const [query, setQuery] = useState('');
@@ -53,8 +58,10 @@ function HousePickSheetBody({
   // A house that fits on one page lists everything at once, as the reference does; a larger one gets a search.
   const searchable = devices.hasMore || query.trim() !== '';
   const full = overview.forYou.length >= HOUSE_FOR_YOU_MAX;
-  const technicalName = t('house.technical');
-  const options = houseForYouOptions(overview, devices.devices, { query, technicalName }).map((option) => ({
+  const technicalWord = t('house.technical');
+  const technicalName = formatHouseTechnicalName(overview, rawLocale ?? 'en') ?? technicalWord;
+  const technicalNames = [technicalName, technicalWord];
+  const options = houseForYouOptions(overview, devices.devices, { query, technicalNames }).map((option) => ({
     ...option,
     label: option.name ?? technicalName,
     kindLabel: [t(KIND_WORD[option.kind]), option.where].filter(Boolean).join(' · '),

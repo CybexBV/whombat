@@ -223,6 +223,8 @@ describe('Whombat House on the phone', () => {
     // The Technical row's line comes from the house's own devices, and its names are never cut.
     expect(src).toContain('houseTechnicalLineParts(');
     expect(src).not.toMatch(/numberOfLines=\{2\}>\s*\{techNames\}/);
+    // The Technical tile carries the house's own name for its Technical part, as the web's does.
+    expect(src).toContain('formatHouseTechnicalName(overview, locale)');
   });
 
   it('uses only @whombat/tokens theme colors (zero hex literals) across mobile House screens', () => {
