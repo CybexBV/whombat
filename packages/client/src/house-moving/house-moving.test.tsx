@@ -32,6 +32,7 @@ import {
   houseMoveRefusalText,
   houseMoveRewriteText,
   houseMoveSourceView,
+  houseMoveStateWord,
   houseMoveSteps,
   houseMovingAvailable,
   houseMovingWords,
@@ -127,7 +128,13 @@ describe('house moving helpers', () => {
     expect(houseMoveSteps(switched).map((s) => s.state)).toEqual(['done', 'done', 'current', 'waiting']);
     expect(houseMoveSteps(switched)[1]?.at).toBe('2026-12-04T08:05:00.000Z');
     expect(houseMoveSteps(record({ state: 'confirmed' })).every((s) => s.state === 'done')).toBe(true);
-    expect(houseMoveSteps(record({ state: 'rolled_back' })).every((s) => s.state === 'undone')).toBe(true);
+    const movedBack = record({ state: 'rolled_back', switchedAt: '2026-12-04T08:05:00.000Z' });
+    expect(houseMoveSteps(movedBack).every((s) => s.state === 'undone')).toBe(true);
+    expect(houseMoveStateWord(movedBack, 'en')).toBe('Moved back');
+    // Cancelled before it switched: nothing moved, so nothing was moved back.
+    const cancelled = record({ state: 'rolled_back', switchedAt: null });
+    expect(houseMoveSteps(cancelled).map((s) => s.state)).toEqual(['done', 'cancelled', 'cancelled', 'cancelled']);
+    expect(houseMoveStateWord(cancelled, 'en')).toBe('Cancelled');
     expect(houseMoveNext(record())).toEqual({ next: 'switch', moveBack: true });
     expect(houseMoveNext(record({ state: 'checked' }))).toEqual({ next: 'confirm', moveBack: true });
     expect(houseMoveNext(record({ state: 'confirmed', canRollback: false }))).toEqual({

@@ -112,6 +112,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         current: 'Next',
         waiting: 'Later',
         undone: 'Undone',
+        cancelled: 'Cancelled',
       },
       switchNow: 'Switch to Whombat',
       switching: 'Switching…',
@@ -150,6 +151,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         checked: 'Checked · say it works',
         confirmed: 'Moved',
         rolled_back: 'Moved back',
+        cancelled: 'Cancelled',
       },
       updated: {
         one: '{count} Whombat automation now uses it directly.',
@@ -398,6 +400,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         current: 'Nu',
         waiting: 'Straks',
         undone: 'Teruggedraaid',
+        cancelled: 'Geannuleerd',
       },
       switchNow: 'Omschakelen naar Whombat',
       switching: 'Omschakelen…',
@@ -436,6 +439,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         checked: 'Gecontroleerd · zeg of het werkt',
         confirmed: 'Verhuisd',
         rolled_back: 'Teruggezet',
+        cancelled: 'Geannuleerd',
       },
       updated: {
         one: '{count} Whombat-automatisering gebruikt het nu direct.',

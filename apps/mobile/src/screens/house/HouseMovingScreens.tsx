@@ -24,6 +24,7 @@ import {
   houseMoveProofText,
   houseMoveRefusalText,
   houseMoveSourceView,
+  houseMoveStateWord,
   houseMoveSteps,
   houseMoveTitle,
   houseMovingWords,
@@ -305,7 +306,7 @@ export function HouseMoveSourcePage({
                 first={idx === 0}
                 mark={m.nativeIntegration}
                 title={houseMoveTitle(m, locale)}
-                line={`${integrationName(m.nativeIntegration)} · ${w.move.states[m.state]}`}
+                line={`${integrationName(m.nativeIntegration)} · ${houseMoveStateWord(m, locale)}`}
                 end={
                   <Button
                     label={w.source.open}
@@ -462,7 +463,7 @@ export function HouseMoveFromHaSection({
             key={m.id}
             first={idx === 0}
             title={houseMoveTitle(m, locale)}
-            line={w.move.states[m.state]}
+            line={houseMoveStateWord(m, locale)}
             end={
               <Button
                 label={w.source.open}
@@ -795,7 +796,7 @@ export function HouseMovePage({
       <MovingHead
         integration={move.nativeIntegration}
         title={title}
-        sub={`${integration} · ${w.move.states[move.state]}`}
+        sub={`${integration} · ${houseMoveStateWord(move, locale)}`}
       />
 
       <View>
@@ -934,7 +935,7 @@ export function HouseMovePage({
               onPress={() => setAskBack(true)}
             />
           ) : null}
-          {canMoveBack ? (
+          {canMoveBack && !prepared ? (
             <Text size={12} color={theme.colors.mut} style={{ textAlign: 'center' }}>
               {w.moveBack[network ? 'needs_home_assistant' : 'until_confirmed']}
             </Text>
