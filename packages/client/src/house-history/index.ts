@@ -18,6 +18,7 @@ import {
   type HouseHistoryRange,
   type ProjectedHouseCapability,
 } from '@whombat/core';
+import { formatLocaleNumber } from '@whombat/core/i18n';
 import { HOUSE_HISTORY_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { formatHouseTime } from '../house/format';
 import { ApiError } from '../http/errors';
@@ -179,9 +180,12 @@ function intlLocale(locale: string | null | undefined): string {
   return locale?.startsWith('nl') ? 'nl-NL' : 'en-GB';
 }
 
-/** A count with its thousands marked, as House writes them (`52,560`, `52.560`). */
+/**
+ * A count with its thousands marked as the person's other numbers are (`52,560`, `52.560`): by the region too, so
+ * English with Dutch numbers writes `52.560` beside `21,4`.
+ */
 export function formatHistoryCount(value: number, locale?: string | null): string {
-  return new Intl.NumberFormat(intlLocale(locale)).format(value);
+  return formatLocaleNumber(value, locale);
 }
 
 /** When an import finished: today's clock time, else the day (`3 Dec`), since an import can be months old. */

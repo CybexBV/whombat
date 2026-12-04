@@ -461,6 +461,8 @@ describe('a source’s imports in one line', () => {
   it('marks thousands and says when an import finished', () => {
     expect(formatHistoryCount(52560, 'en')).toBe('52,560');
     expect(formatHistoryCount(52560, 'nl')).toBe('52.560');
+    // English with Dutch numbers: grouped as the region writes them, like the decimals beside it.
+    expect(formatHistoryCount(52560, 'en-NL')).toBe('52.560');
     const now = Date.parse('2026-12-04T15:00:00.000Z');
     expect(formatImportedAt('2026-12-04T09:05:00.000Z', 'en', { timeZone: 'UTC', now })).toBe('09:05');
     expect(formatImportedAt('2026-12-01T09:05:00.000Z', 'en', { timeZone: 'UTC', now })).toBe('1 Dec');
