@@ -20,14 +20,14 @@ import {
 import type { HouseWatchReporter } from '@whombat/client/session';
 import type { Principal, ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
 import { Fragment, useEffect, useState } from 'react';
-import { ScrollView, Switch, View } from 'react-native';
+import { Switch, View } from 'react-native';
 import { PrincipalAvatar, WhombatAvatar } from '../../avatars/Avatars';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { ChevronLeft, Minus, Plus } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel, roomIconComponent } from './HouseIcons';
 import { houseLightLine } from './lightLine';
@@ -71,7 +71,7 @@ export function HouseDeviceDetailView({
     : t('house.moreDetail');
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
+    <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 12 }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
         <Touchable
           onPress={onBack}
@@ -144,7 +144,7 @@ export function HouseDeviceDetailView({
           onPress={detail.more}
         />
       ) : null}
-    </ScrollView>
+    </SheetScrollView>
   );
 }
 
@@ -237,7 +237,7 @@ export function HouseRoomSheet({
           onBack={() => setDetailDeviceId(null)}
         />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 16 }}>
+        <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 16 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
             <View
               style={{
@@ -768,7 +768,7 @@ export function HouseRoomSheet({
               </View>
             ) : null}
           </View>
-        </ScrollView>
+        </SheetScrollView>
       )}
     </Sheet>
   );

@@ -20,14 +20,14 @@ import { useBootstrap } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
 import { useCallback, useEffect, useState } from 'react';
-import { ScrollView, Switch, TextInput, View } from 'react-native';
+import { Switch, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { ChevronLeft } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
@@ -225,7 +225,7 @@ export function HouseSettingsSheet({
 
   return (
     <Sheet visible={visible} onClose={onClose} label={t('house.settings.title')} maxHeight="90%">
-      <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}>
+      <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 28, gap: 16 }}>
         {nativeTop ? (
           backHeader(t('house.settings.title'))
         ) : sub === 'main' ? (
@@ -673,7 +673,7 @@ export function HouseSettingsSheet({
             </View>
           </View>
         ) : null}
-      </ScrollView>
+      </SheetScrollView>
     </Sheet>
   );
 }

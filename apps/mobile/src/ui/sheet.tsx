@@ -10,12 +10,14 @@
  * With two pages (the iPhone Duo open) iOS would float its sheet as a card in the middle of the window, across the
  * fold: there the app draws its own, at the bottom of the page it was opened from, that page's width at most.
  */
-import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useCallback, useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
+  ScrollView,
+  type ScrollViewProps,
   StyleSheet,
   useWindowDimensions,
   View,
@@ -69,7 +71,7 @@ export function Sheet({
   const page = usePageFrame();
   const pageWidth = page.right - page.left;
   const panelWidth = Math.min(SHEET_MAX_WIDTH, pageWidth);
-  // What the system covers of the native sheet's sides (the closed Duo's bar under the clock).
+  // What doesn't show of the native sheet's sides: under the closed Duo's bar under the clock, or past the sheet's edges.
   const [sides, setSides] = useState({ left: 0, right: 0 });
   const heading = title ? (
     <Text
@@ -99,13 +101,13 @@ export function Sheet({
         <SheetPanel
           color={color}
           dark={theme.dark}
-          width={SHEET_MAX_WIDTH}
+          cardWidth={SHEET_MAX_WIDTH}
           accessibilityViewIsModal
           accessibilityLabel={label}
           onSides={(e) => setSides(e.nativeEvent)}
           style={{
-            paddingLeft: sides.left,
-            paddingRight: sides.right,
+            marginLeft: sides.left,
+            marginRight: sides.right,
             // Of the window, not of the sheet, which is as tall as the panel.
             maxHeight: (screen.height * Number.parseFloat(maxHeight)) / 100,
             // The grabber's room on top, where the drawn handle was; the system keeps the home indicator's under it.
@@ -168,6 +170,18 @@ export function Sheet({
         </View>
       </KeyboardAvoidingView>
     </Modal>
+  );
+}
+
+/**
+ * A sheet's scrolling body, for any sheet with a field in it. On iPhone the keyboard comes up over the sheet: the body
+ * makes room under it (`automaticallyAdjustKeyboardInsets`) so every field and the buttons under the form scroll into
+ * view above the keyboard. A tap on a button while the keyboard is up does what the button says, and doesn't only put
+ * the keyboard away (`keyboardShouldPersistTaps`).
+ */
+export function SheetScrollView({ ref, ...props }: ScrollViewProps & { ref?: Ref<ScrollView> }) {
+  return (
+    <ScrollView ref={ref} keyboardShouldPersistTaps="handled" automaticallyAdjustKeyboardInsets {...props} />
   );
 }
 

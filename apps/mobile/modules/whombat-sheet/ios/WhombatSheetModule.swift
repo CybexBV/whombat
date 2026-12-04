@@ -6,8 +6,9 @@ import UIKit
  * panel inside a React Native `Modal` presented as a form sheet. It makes that sheet as tall as the panel (the system
  * adds the home indicator's room under it), shows the system's grabber, and paints the sheet in the app's colour, light
  * or dark as the app is, so it slides up, drags down and dims the screen as iOS's own sheets do. Where the window is
- * wide (the open iPhone Duo) the sheet is a card a phone's width. It says how much of its sides the system's own
- * things cover (the closed Duo's bar under the clock), for the panel to keep clear of them (`onSides`).
+ * wide (the open iPhone Duo) the sheet is a card a phone's width. It says how much of the modal's content doesn't
+ * show on each side (`onSides`), for the panel to keep clear of it: under the system's own things (the closed Duo's
+ * bar under the clock), and past the sheet's edges.
  */
 public final class WhombatSheetModule: Module {
   public func definition() -> ModuleDefinition {
@@ -28,8 +29,8 @@ public final class WhombatSheetModule: Module {
         view.fit()
       }
 
-      /** The card's width on a wide window. */
-      Prop("width") { (view: WhombatSheetView, width: Double?) in
+      /** The card's width on a wide window. Not `width`: React would read that as the panel's own layout width. */
+      Prop("cardWidth") { (view: WhombatSheetView, width: Double?) in
         view.width = CGFloat(width ?? 560)
         view.fit()
       }
@@ -53,8 +54,19 @@ final class WhombatSheetView: ExpoView {
     fit()
   }
 
+  /** The keyboard raises the sheet to the window's full width, where it no longer floats inside its edges. */
+  private var keyboard: NSObjectProtocol?
+
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    if window != nil, keyboard == nil {
+      keyboard = NotificationCenter.default.addObserver(
+        forName: UIResponder.keyboardDidChangeFrameNotification, object: nil, queue: .main
+      ) { [weak self] _ in self?.reportSides() }
+    } else if window == nil, let keyboard {
+      NotificationCenter.default.removeObserver(keyboard)
+      self.keyboard = nil
+    }
     reportSides()
   }
 
@@ -67,15 +79,34 @@ final class WhombatSheetView: ExpoView {
   private var sides: (left: CGFloat, right: CGFloat)?
 
   /**
-   * How far the panel reaches into the window's unsafe sides. Measured against the window: a sheet doesn't hand the
-   * window's side insets (the closed Duo's bar under the clock) to what it presents.
+   * How much of the panel's parent (the modal's content) doesn't show on each side, in the parent's own points: under
+   * the window's unsafe sides, or past the sheet's own edges. Found in the window: a sheet doesn't hand the window's
+   * side insets (the closed Duo's bar under the clock) to what it presents, and from iOS 26 a sheet below full height
+   * floats inside the window's edges with its content drawn smaller to fit. Measured on the parent, not the panel, so
+   * the panel keeping clear of it changes nothing here.
    */
   private func reportSides() {
-    guard let window else { return }
-    let frame = convert(bounds, to: window)
-    let safe = window.bounds.inset(by: window.safeAreaInsets)
-    let next = (left: max(0, safe.minX - frame.minX), right: max(0, frame.maxX - safe.maxX))
-    if let sides, sides == next { return }
+    guard let window, let parent = superview else { return }
+    let box = parent.convert(parent.bounds, to: window)
+    var part = box.intersection(window.bounds.inset(by: window.safeAreaInsets))
+    if let card = controller()?.sheetPresentationController?.presentedView, card.window === window {
+      part = part.intersection(card.convert(card.bounds, to: window))
+    }
+    // Whatever clips the panel on its way up to the window is an edge too.
+    var view: UIView? = parent
+    while let current = view, current !== window {
+      if current.clipsToBounds || current.layer.masksToBounds {
+        part = part.intersection(current.convert(current.bounds, to: window))
+      }
+      view = current.superview
+    }
+    guard !part.isNull, part.width > 0 else { return }
+    let inParent = parent.convert(part, from: window)
+    let next = (
+      left: max(0, inParent.minX - parent.bounds.minX),
+      right: max(0, parent.bounds.maxX - inParent.maxX)
+    )
+    if let sides, abs(sides.left - next.left) < 0.5, abs(sides.right - next.right) < 0.5 { return }
     sides = next
     onSides(["left": next.left, "right": next.right])
   }
@@ -95,7 +126,9 @@ final class WhombatSheetView: ExpoView {
     guard let controller = controller() else { return }
     controller.view.backgroundColor = color
     controller.overrideUserInterfaceStyle = dark ? .dark : .light
-    let tall = bounds.height
+    // From iOS 26 a sheet below full height draws what it holds a little smaller, to float inside the window's edges:
+    // the sheet is as tall as the panel is drawn.
+    let tall = window.map { convert(bounds, to: $0).height } ?? bounds.height
     let size = CGSize(width: width, height: tall)
     if controller.preferredContentSize != size { controller.preferredContentSize = size }
     guard let sheet = controller.sheetPresentationController else { return }
@@ -109,10 +142,17 @@ final class WhombatSheetView: ExpoView {
           return min(height, context.maximumDetentValue)
         },
       ]
+      // The sheet's edges and size are settled once it is up: measure the panel against them again.
+      controller.transitionCoordinator?.animate(alongsideTransition: nil) { [weak self] _ in
+        self?.fit()
+        self?.reportSides()
+      }
       return
     }
     guard tall > 0, abs(tall - height) > 0.5 else { return }
     height = tall
     sheet.animateChanges { sheet.invalidateDetents() }
+    // A taller sheet can reach the window's edges, where it no longer floats inside them.
+    reportSides()
   }
 }

@@ -375,7 +375,7 @@ decision gets a row in the section it belongs to.
 | ML-19…ML-22 | A home-screen status widget on Android and iPhone shows the box's calm status. (`mobile-live.md`) | `docs/decisions/mobile-live.md` |
 | AP-5803…AP-5816 | The phone app follows the window's shape, not the device. (`docs/app/decisions/iphone-duo.md`) | Folding phones and Split View (`docs/app/decisions/iphone-duo.md`). |
 | AP-6260…AP-6265 | On iPhone a message's long press is iOS's own menu. (`docs/app/decisions/ios-message-menu.md`) | `docs/app/decisions/ios-message-menu.md` |
-| AP-6270…AP-6277 | On iPhone the app uses iOS's own menus, sheets, swipes and text selection. (`docs/app/decisions/ios-native.md`) | `docs/app/decisions/ios-native.md` |
+| AP-6270…AP-6277, AP-6279 | On iPhone the app uses iOS's own menus, sheets, swipes and text selection. (`docs/app/decisions/ios-native.md`) | `docs/app/decisions/ios-native.md` |
 | AP-6310…AP-6312 | Automations is a tab on the phone: Chat · Inbox · Automations · Settings. (`docs/app/decisions/automations-tab.md`) | `docs/app/decisions/automations-tab.md` |
 | AP-6320…AP-6324 | The iPhone app does what the Android app does. (`docs/app/decisions/ios-parity.md`) | `docs/app/decisions/ios-parity.md` |
 | AP-6330…AP-6337, AP-6380…AP-6382 | Each automation has its own page, on the phone and the web. (`docs/app/decisions/automation-page.md`) | `docs/app/decisions/automation-page.md` |

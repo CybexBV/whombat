@@ -6,12 +6,12 @@ import {
 import { useHouseDevicesPages } from '@whombat/client/house/react';
 import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTileRef } from '@whombat/core';
 import { useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 
 const KIND_WORD = {
   room: 'house.kindRoom',
@@ -68,7 +68,7 @@ function HousePickSheetBody({
   }));
 
   return (
-    <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
+    <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
       <View>
         <Text size={22} weight={700}>
           {t('house.pick.title')}
@@ -153,6 +153,6 @@ function HousePickSheetBody({
           onPress={devices.more}
         />
       ) : null}
-    </ScrollView>
+    </SheetScrollView>
   );
 }

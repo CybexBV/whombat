@@ -1,12 +1,12 @@
 import { formatHouseName, formatHouseStatus } from '@whombat/client/house';
 import type { HouseTechnicalDevice, Principal } from '@whombat/core';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { PrincipalAvatar, WhombatAvatar } from '../../avatars/Avatars';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseDeviceDetailView } from './HouseRoomSheet';
@@ -53,7 +53,7 @@ export function HouseTechnicalSheet({
           onBack={() => setDetailDeviceId(null)}
         />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
+        <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
           <View>
             <Text size={22} weight={700}>
               {t('house.technical')}
@@ -117,7 +117,7 @@ export function HouseTechnicalSheet({
               {t('house.tech.askNote', { assistant: assistantName })}
             </Text>
           </View>
-        </ScrollView>
+        </SheetScrollView>
       )}
     </Sheet>
   );
