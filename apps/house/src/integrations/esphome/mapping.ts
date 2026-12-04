@@ -65,15 +65,13 @@ function formatHaMac(raw: string): string | null {
 }
 
 // Home Assistant 2026.12.0 (`homeassistant/components/esphome/entity.py`, `entry_data.py` + `aioesphomeapi==46.30.0`
-// `model.py:build_unique_id`) sets `_attr_unique_id` to `{MAC}/{deviceId}/{entityType}/{name}` (v3) and migrates from
-// `{MAC}-{entityType}-{objectId}[@{deviceId}]` (v1), with uppercase colon-separated MAC and `text` mapped to `text_info`.
+// `model.py:build_unique_id`) sets `_attr_unique_id` to `{MAC}/{deviceId}/{entityType}/{name}` (v3, including when
+// `name` is empty, ending in `/`) and migrates from `{MAC}-{entityType}-{objectId}[@{deviceId}]` (v1), with uppercase
+// colon-separated MAC and `text` mapped to `text_info`.
 function buildEsphomeHaUniqueIds(entity: EsphomeEntity, haMac: string | null): string[] | undefined {
   if (!haMac) return undefined;
   const haType = entity.type === 'text' ? 'text_info' : entity.type;
-  const candidates: string[] = [];
-  if (entity.name.length > 0) {
-    candidates.push(`${haMac}/${entity.deviceId}/${haType}/${entity.name}`);
-  }
+  const candidates: string[] = [`${haMac}/${entity.deviceId}/${haType}/${entity.name}`];
   if (entity.objectId.length > 0) {
     const devSuffix = entity.deviceId > 0 ? `@${entity.deviceId}` : '';
     candidates.push(`${haMac}-${haType}-${entity.objectId}${devSuffix}`);

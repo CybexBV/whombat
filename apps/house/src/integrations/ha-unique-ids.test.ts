@@ -387,6 +387,17 @@ describe('Home Assistant unique_id proof fields per integration', () => {
         deviceId: 0,
       },
       {
+        type: 'switch',
+        objectId: 'shed_node',
+        key: 103,
+        name: '',
+        assumedState: false,
+        deviceClass: '',
+        disabledByDefault: false,
+        entityCategory: EntityCategory.None,
+        deviceId: 0,
+      },
+      {
         type: 'text',
         objectId: 'note',
         key: 102,
@@ -410,6 +421,11 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     expect(capByKey(main, 'sensor:101').haUniqueIds).toEqual([
       '11:22:33:44:55:AA/0/sensor/Shed Temp',
       '11:22:33:44:55:AA-sensor-shed_temp',
+    ]);
+    // Main-device entities with an empty name still get a trailing-slash v3 unique_id.
+    expect(capByKey(main, 'switch:103').haUniqueIds).toEqual([
+      '11:22:33:44:55:AA/0/switch/',
+      '11:22:33:44:55:AA-switch-shed_node',
     ]);
 
     const sub = must(
