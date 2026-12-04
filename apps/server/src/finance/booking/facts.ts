@@ -233,10 +233,12 @@ async function readOpenItems(
     when ${openingDir} then 3
     else 4
   end`;
+  // The open items, and below their counterparties, go as one array each rather than a parameter per item: a busy year
+  // has more open items than one query can carry as parameters.
   const refs = [...new Set(sums.map((s) => s.itemRef))];
   const itemFilter = and(
     inArray(financeLines.adminId, [...adminIds]),
-    inArray(financeLines.itemRef, refs),
+    sql`${financeLines.itemRef} = any(${sql.param(refs)}::text[])`,
     inArray(financeAccounts.role, roles),
     ...(options.at ? [lte(financeEntries.entryDate, options.at)] : []),
     activeEntry,
@@ -295,7 +297,7 @@ async function readOpenItems(
             ibans: financeCounterparties.ibans,
           })
           .from(financeCounterparties)
-          .where(inArray(financeCounterparties.id, partyIds)),
+          .where(sql`${financeCounterparties.id} = any(${sql.param(partyIds)}::text[])`),
     db
       .select({ id: financeAdministrations.id, currency: financeAdministrations.baseCurrency })
       .from(financeAdministrations)

@@ -38,6 +38,7 @@ import { B, line, must, type Ok, packageKit } from '../../test/finance-package';
 import { useManagedRuntime } from '../../test/managed';
 import { readZipEntries } from '../../test/zip';
 import { financeArchive } from '../archive';
+import { openItems } from '../booking/facts';
 import { inSnapshot } from './balances';
 import { streamPeriodPackage } from './package';
 import { loadPackageOriginals } from './package-originals';
@@ -634,29 +635,58 @@ describe('the period package’s periods and differences', () => {
 });
 
 describe('the period package’s originals', () => {
-  it('reads and exports a year of more than 65,535 bank-linked entries without a parameter per entry', async () => {
+  it('reads and exports a year of more than 65,535 bank-linked entries and open invoices without a parameter per entry', async () => {
     const big = await createAdmin('Groot');
     const doc = await upload('year-summary.pdf', Buffer.from('%PDF-1.4\n% A whole year\n%%EOF\n'), big);
-    const [account] = await m.t.services.db
-      .select({ id: financeAccounts.id })
-      .from(financeAccounts)
-      .where(sql`${financeAccounts.adminId} = ${big} and ${financeAccounts.code} = '4220'`);
-    const accountId = must(account, '4220').id;
+    const accountOf = async (code: string) => {
+      const [account] = await m.t.services.db
+        .select({ id: financeAccounts.id })
+        .from(financeAccounts)
+        .where(sql`${financeAccounts.adminId} = ${big} and ${financeAccounts.code} = ${code}`);
+      return must(account, code).id;
+    };
+    const receivables = await accountOf('1300');
+    const costs = await accountOf('4220');
     const COUNT = 70_000;
+    const series = sql.raw(`from generate_series(1, ${COUNT}) as n`);
+    // Each entry books an invoice of its own from a booked document, still open at the year's end, and has a bank line.
     await m.t.services.db.transaction(async (tx) => {
       await tx.execute(sql`
-        insert into finance_entries (id, burrow_id, admin_id, number, entry_date, kind, description, line_count, at)
-        select ${`fen_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, n,
+        insert into finance_dossiers (id, burrow_id, admin_id, kind, status, fields, created_at, updated_at)
+        select ${`fds_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, 'sales_invoice', 'booked', '{}'::jsonb, now(), now()
+        ${series}`);
+      await tx.execute(sql`
+        insert into finance_proposals (id, burrow_id, admin_id, dossier_id, kind, status, entry_date, description, lines,
+          made_by, created_at, updated_at)
+        select ${`fpr_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, ${`fds_${big}_`}::text || n, 'sales', 'posted',
+          date '2027-01-01' + (n % 365), 'Scale invoice', '[]'::jsonb, 'person', now(), now()
+        ${series}`);
+      await tx.execute(sql`
+        insert into finance_postings (id, burrow_id, admin_id, proposal_id, proposal_version, ledger_kind, status,
+          idempotency_key, at)
+        select ${`fpo_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, ${`fpr_${big}_`}::text || n, 1, 'whombat',
+          'succeeded', ${`scale_${big}_`}::text || n, now()
+        ${series}`);
+      await tx.execute(sql`
+        insert into finance_entries (id, burrow_id, admin_id, posting_id, number, entry_date, kind, description,
+          line_count, at)
+        select ${`fen_${big}_`}::text || n, ${TEST_BURROW_ID}, ${big}, ${`fpo_${big}_`}::text || n, n,
           date '2027-01-01' + (n % 365), 'memorial', 'Scale entry', 2, now()
-        from generate_series(1, ${sql.raw(String(COUNT))}) as n`);
+        ${series}`);
       await tx.execute(sql`
         insert into finance_lines (id, burrow_id, entry_id, admin_id, line_no, account_id, debit, credit, description,
-          document_id, bank_line_id)
+          document_id, bank_line_id, item_ref)
         select ${`fln_${big}_`}::text || n || '_' || side, ${TEST_BURROW_ID}, ${`fen_${big}_`}::text || n, ${big},
-          side, ${accountId}, case side when 1 then 100 else 0 end, case side when 2 then 100 else 0 end, 'Scale line',
-          case side when 1 then ${doc} end, case side when 2 then ${`fbl_${big}_`}::text || n end
-        from generate_series(1, ${sql.raw(String(COUNT))}) as n cross join generate_series(1, 2) as side`);
+          side, case side when 1 then ${receivables} else ${costs} end, case side when 1 then 100 else 0 end,
+          case side when 2 then 100 else 0 end, 'Scale line', case side when 1 then ${doc} end,
+          case side when 2 then ${`fbl_${big}_`}::text || n end,
+          case side when 1 then ${`${big}:INV-`}::text || n end
+        ${series} cross join generate_series(1, 2) as side`);
     });
+    // A live database keeps statistics on its tables; rows written a moment ago have none until they are analysed.
+    await m.t.services.db.execute(
+      sql`analyze finance_dossiers, finance_proposals, finance_postings, finance_entries, finance_lines`,
+    );
     const [admin] = await m.t.services.db
       .select()
       .from(financeAdministrations)
@@ -679,9 +709,14 @@ describe('the period package’s originals', () => {
     expect(plan.evidence.entries).toHaveLength(COUNT);
     // Cited only on lines, in no dossier, statement or import: it goes in `other`.
     expect(plan.folder).toBe('other');
+    // Every invoice is open at the year's end, each from its own booked document.
+    const open = await openItems(m.t.services.db, [big], { at: '2027-12-31' });
+    expect(open).toHaveLength(COUNT);
+    expect(new Set(open.map((o) => o.dossierId)).size).toBe(COUNT);
 
-    // The year's export reads its figures, its list for the accountant (every entry tied to a bank line) and its
-    // originals before the first byte goes out.
+    // The year's export reads its figures, its open items (every invoice), its list for the accountant (every entry
+    // tied to a bank line, and the booked documents of the items still open) and its originals before the first byte
+    // goes out.
     const zip = streamPeriodPackage(
       m.t.services.db,
       financeArchive(m.t.services),

@@ -295,7 +295,8 @@ async function classifyBankLineEntries(
     openItems(db, [admin.id]),
   ]);
 
-  // Preload live booked dossiers that still have an open item (for the posted-answer-fits-document check).
+  // Preload live booked dossiers that still have an open item (for the posted-answer-fits-document check), as one array
+  // rather than a parameter each: a busy business has more open invoices than one query can carry as parameters.
   const openByDossier = new Map<string, (typeof allOpenItems)[number]>();
   for (const oi of allOpenItems) {
     if (oi.open !== 0 && oi.dossierId && !openByDossier.has(oi.dossierId)) {
@@ -320,7 +321,10 @@ async function classifyBankLineEntries(
           .from(financeDossiers)
           .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
           .where(
-            and(inArray(financeDossiers.id, [...openByDossier.keys()]), eq(financeDossiers.status, 'booked')),
+            and(
+              sql`${financeDossiers.id} = any(${sql.param([...openByDossier.keys()])}::text[])`,
+              eq(financeDossiers.status, 'booked'),
+            ),
           );
 
   const ownIbans = new Map((ownAccountsMap.get(admin.id) ?? []).map((a) => [a.id, a.iban]));
