@@ -95,13 +95,17 @@ function valuesOf<T>(changes: readonly AdminSettingChange[], field: string, curr
 /**
  * The ICP settings of each quarter, read on its first day: a cadence change takes effect from the start of a filing
  * period, so the quarters before it keep their cadence. The yearly permit holds for a year only when it and the
- * yearly choice hold on every day of it (a permit covers a whole year or nothing). A filing date entered from the
- * permit is found for the year it belongs to whenever it was entered.
+ * yearly choice hold on every day of it (a permit covers a whole year or nothing), and the VAT returns are yearly
+ * only when they are on every day of it. A filing date entered from the permit is found for the year it belongs to
+ * whenever it was entered.
  */
 export function icpSettingsFor(
   admin: AdministrationRow,
   changes: readonly AdminSettingChange[],
-): ((quarter: QuarterKey) => IcpQuarterSettings) & { yearlyThroughout: (year: number) => boolean } {
+): ((quarter: QuarterKey) => IcpQuarterSettings) & {
+  yearlyThroughout: (year: number) => boolean;
+  vatYearlyThroughout: (year: number) => boolean;
+} {
   const permitOn = (day: FinanceDate) =>
     Boolean(settingOn(changes, 'icpYearlyPermit', day, admin.icpYearlyPermit ?? false));
   const chosenOn = (day: FinanceDate) =>
@@ -134,7 +138,13 @@ export function icpSettingsFor(
       (day) => permitOn(day) && chosenOn(day) === 'year',
     );
   };
-  return Object.assign(settingsFor, { yearlyThroughout });
+  const vatYearlyThroughout = (year: number) => {
+    const y = String(year).padStart(4, '0');
+    return daysToRead(changes, ['vatPeriod'], `${y}-01-01`, `${y}-12-31`).every(
+      (day) => settingOn<VatPeriod>(changes, 'vatPeriod', day, admin.vatPeriod) === 'year',
+    );
+  };
+  return Object.assign(settingsFor, { yearlyThroughout, vatYearlyThroughout });
 }
 
 const later = (a: FinanceDate, b: FinanceDate) => (a > b ? a : b);

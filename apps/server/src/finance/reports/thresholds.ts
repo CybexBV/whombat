@@ -120,6 +120,7 @@ function thresholdsOf(input: {
     period: quarter,
     settingsFor,
     yearlyThroughout: settingsFor.yearlyThroughout,
+    vatYearlyThroughout: settingsFor.vatYearlyThroughout,
     periodScheme: vatSchemeForRange(schemes, qRange.from, qRange.to, filing, admin.startDate),
     goodsByMonth: goods.byMonth,
     yearlyTotalTurnover: 0,

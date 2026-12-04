@@ -310,6 +310,8 @@ export interface IcpCadenceInput {
    * by default, on the first day of each of its quarters.
    */
   yearlyThroughout?: ((year: number) => boolean) | undefined;
+  /** Whether the VAT returns are yearly on every day of `year`; by default, on the first day of each of its quarters. */
+  vatYearlyThroughout?: ((year: number) => boolean) | undefined;
 }
 
 function filingOf(kind: IcpFiling['kind'], months: readonly PeriodKey[], due: FinanceDate | null): IcpFiling {
@@ -378,9 +380,13 @@ export function evaluateIcpCadence(input: IcpCadenceInput): IcpCadenceInfo {
     quartersUntilQuarterly = Math.max(0, NL_ICP_LOOKBACK_QUARTERS - consecutiveUnder);
   }
 
-  // The yearly permit is read as it stood at the end of the period's year (or of the period).
+  // The yearly permit is read as it stood at the end of the period's year (or of the period). Whether the year may be
+  // filed as one is decided once for the whole year, so every period of it reads the same answer.
   const yearSettings = input.settingsFor(kind === 'year' ? `${input.period}-Q4` : lastTarget);
-  const vatYearly = yearSettings.vatPeriod === 'year';
+  const yearQuarters = (['Q1', 'Q2', 'Q3', 'Q4'] as const).map((q) => `${year}-${q}` as QuarterKey);
+  const vatYearly = input.vatYearlyThroughout
+    ? input.vatYearlyThroughout(year)
+    : yearQuarters.every((q) => input.settingsFor(q).vatPeriod === 'year');
   const turnoverOk = input.yearlyTotalTurnover <= NL_ICP_YEARLY_TOTAL_TURNOVER_LIMIT_CENTS;
   const euSuppliesOk = input.yearlyEuSupplies <= NL_ICP_YEARLY_EU_SUPPLIES_LIMIT_CENTS;
   const eligible = vatYearly && turnoverOk && euSuppliesOk;
@@ -391,7 +397,6 @@ export function evaluateIcpCadence(input: IcpCadenceInput): IcpCadenceInfo {
 
   // Whether a quarter is filed in the year's filing: a yearly choice with the permit all year, the conditions met.
   // A year is filed as one or not at all, so its quarters' files never overlap a yearly one.
-  const yearQuarters = (['Q1', 'Q2', 'Q3', 'Q4'] as const).map((q) => `${year}-${q}` as QuarterKey);
   const throughout = input.yearlyThroughout
     ? input.yearlyThroughout(year)
     : yearQuarters.every((q) => {

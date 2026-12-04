@@ -163,6 +163,7 @@ export async function readIcpReport(
       period: p,
       settingsFor,
       yearlyThroughout: settingsFor.yearlyThroughout,
+      vatYearlyThroughout: settingsFor.vatYearlyThroughout,
       periodScheme: vatSchemeForRange(schemes, span.from, span.to, filing, admin.startDate),
       goodsByMonth,
       yearlyTotalTurnover: turnoverByYear.get(pYear) ?? 0,

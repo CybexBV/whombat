@@ -226,6 +226,27 @@ describe('the ICP cadence', () => {
     expect(await packageFiles(adminId, '2026')).toEqual(['icp/icp-2026-Q1.csv', 'icp/icp-2026-Q3.csv']);
   });
 
+  it('reads one yearly decision for the whole year: quarterly VAT returns from 1 April end the yearly filing for all of it', async () => {
+    const adminId = await business('IcpVatQuarterlyBiz', {
+      vatPeriod: 'year',
+      icpPeriod: 'year',
+      icpYearlyPermit: true,
+      icpYearlyPermitDue: '2027-03-15',
+    });
+    const party = await seedParty(adminId, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+    await postSale(adminId, '2026-02-10', goods(100_000, party), party);
+    await postSale(adminId, '2026-08-10', goods(100_000, party), party);
+    // Only the VAT return period changes.
+    await change(adminId, { vatPeriod: 'quarter' }, '2026-04-01');
+
+    for (const period of ['2026-Q1', '2026-Q3', '2026']) {
+      const { cadence } = await icpOf(adminId, period);
+      expect(cadence.yearlyPermit.vatYearly).toBe(false);
+      expect(cadence.filings.every((f: { kind: string }) => f.kind === 'quarter')).toBe(true);
+    }
+    expect(await packageFiles(adminId, '2026')).toEqual(['icp/icp-2026-Q1.csv', 'icp/icp-2026-Q3.csv']);
+  });
+
   it('finds the permit’s date entered in January for the year before', async () => {
     const adminId = await business('IcpPermitDateLateBiz', {
       vatPeriod: 'year',
