@@ -10,6 +10,7 @@ import {
   formatRoomScreenLine,
   houseRoomScreenPicksAvailable,
   roomScreenCalendarDays,
+  roomScreenCalendarListed,
   roomScreenErrorCode,
   roomScreenErrorText,
   roomScreenLettersComplete,
@@ -241,6 +242,20 @@ describe('a wall screen’s picks', () => {
 });
 
 describe('a room screen’s calendar', () => {
+  it('keeps the saved calendar a choice of its own until its account lists it', () => {
+    const saved = { connectionId: 'con_google', calendarId: 'family' };
+    const account = (ids: string[]) => ({ connectionId: 'con_google', calendars: ids.map((id) => ({ id })) });
+    expect(roomScreenCalendarListed([account(['primary', 'family'])], saved)).toBe(true);
+    // Still loading, its account lists none, or the calendar is gone: not listed, so it stays.
+    expect(roomScreenCalendarListed(null, saved)).toBe(false);
+    expect(roomScreenCalendarListed([account([])], saved)).toBe(false);
+    expect(roomScreenCalendarListed([account(['primary'])], saved)).toBe(false);
+    // The same calendar id on another account isn't it.
+    expect(
+      roomScreenCalendarListed([{ connectionId: 'con_other', calendars: [{ id: 'family' }] }], saved),
+    ).toBe(false);
+  });
+
   const events = [
     {
       title: 'Put the bins out',

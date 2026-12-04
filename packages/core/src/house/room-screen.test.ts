@@ -6,7 +6,7 @@ import {
   type HouseScene,
   type HouseSnapshot,
 } from '../domain/house.js';
-import { HouseRoomScreenState } from '../domain/house-room-screens.js';
+import { HOUSE_ROOM_SCREEN_DOORS_MAX, HouseRoomScreenState } from '../domain/house-room-screens.js';
 import {
   isRoomScreenActableCapability,
   isRoomScreenActionAllowed,
@@ -607,6 +607,19 @@ describe('wall screen picks', () => {
     expect(doors[2]?.canAct).toBe(false);
     expect(isRoomScreenDoorDevice(world, 'hdv_klock')).toBe(true);
     expect(isRoomScreenDoorDevice(world, 'hdv_klight')).toBe(false);
+  });
+
+  it('carries no more door controls than a screen’s state may hold', () => {
+    const snapshot = buildSnapshot();
+    const devices = snapshot.devices.map((d) => {
+      const lock = d.id === 'hdv_klock' ? d.capabilities[0] : undefined;
+      if (!lock) return d;
+      // One device with thirty locks.
+      return { ...d, capabilities: Array.from({ length: 30 }, (_, i) => ({ ...lock, id: `hcp_lock${i}` })) };
+    });
+    const doors = projectRoomScreenDoors({ ...snapshot, devices }, ['hdv_klock', 'hdv_gdoor']);
+    expect(doors).toHaveLength(HOUSE_ROOM_SCREEN_DOORS_MAX * 2);
+    expect(doors.every((d) => d.deviceId === 'hdv_klock')).toBe(true);
   });
 
   it('never offers a door in Technical, an unplaced one or one the owner keeps to themselves', () => {

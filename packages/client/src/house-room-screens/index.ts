@@ -148,6 +148,20 @@ export function roomScreenRemoveBody(name: string, roomName: string | null, loca
     : interpolate(w.removeBody, { name, room: roomName });
 }
 
+/**
+ * Whether the owner's calendars list the one saved on a screen (the same account and calendar). One that isn't listed
+ * (they haven't loaded, its account can't be read or lists none, or it is gone) stays a choice of its own, so opening
+ * the settings never loses it.
+ */
+export function roomScreenCalendarListed(
+  accounts: readonly { connectionId: string; calendars: readonly { id: string }[] }[] | null,
+  saved: { connectionId: string; calendarId: string },
+): boolean {
+  return (accounts ?? []).some(
+    (a) => a.connectionId === saved.connectionId && a.calendars.some((cal) => cal.id === saved.calendarId),
+  );
+}
+
 export interface RoomScreenCalendarDay {
   /** Today or Tomorrow, in the screen's words. */
   label: string;

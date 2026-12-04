@@ -32,6 +32,7 @@ import {
 } from '../domain/house.js';
 import {
   HOUSE_ROOM_SCREEN_DOOR_COMMANDS,
+  HOUSE_ROOM_SCREEN_DOORS_MAX,
   type HouseRoomScreenCalendar,
   type HouseRoomScreenCamera,
   type HouseRoomScreenPickedScene,
@@ -124,10 +125,14 @@ export interface RoomScreenPickWorld {
 const ROOM_SCREEN_DOOR_KINDS: ReadonlySet<string> = new Set(['lock', 'cover', 'pulse']);
 const ROOM_SCREEN_DOOR_COMMAND_SET: ReadonlySet<string> = new Set(HOUSE_ROOM_SCREEN_DOOR_COMMANDS);
 
+/** The most door controls a room screen's state carries: a device can have more than one (a gate with its lock). */
+const ROOM_SCREEN_DOOR_CONTROLS_MAX = HOUSE_ROOM_SCREEN_DOORS_MAX * 2;
+
 /**
  * The doors, gates and locks of `deviceIds` as a room screen shows them, in the owner's order: each as House's Doors
  * and gates list shows it to someone who may see doors, with only the commands a room screen may send (lock, unlock,
- * open, close, stop; none on a lock that needs a code, never an alarm). Devices that aren't such a door now are left out.
+ * open, close, stop; none on a lock that needs a code, never an alarm). Devices that aren't such a door now are left out,
+ * and no more controls than the screen's state may carry.
  */
 export function projectRoomScreenDoors(
   snapshot: RoomScreenPickWorld,
@@ -157,6 +162,7 @@ export function projectRoomScreenDoors(
         ? []
         : door.actions.filter((a) => ROOM_SCREEN_DOOR_COMMAND_SET.has(a.kind));
       out.push({ ...door, actions, canAct: door.canAct && actions.length > 0 });
+      if (out.length >= ROOM_SCREEN_DOOR_CONTROLS_MAX) return out;
     }
   }
   return out;

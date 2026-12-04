@@ -9,6 +9,7 @@ import {
   HOUSE_ROOM_SCREENS_MAX,
   houseRoomScreenPicksAvailable,
   houseRoomScreensWords,
+  roomScreenCalendarListed,
   roomScreenErrorText,
   roomScreenLettersComplete,
   roomScreenLettersInput,
@@ -423,9 +424,8 @@ function RoomScreenForm({
                 onChange={(e) => setCalendar(e.target.value)}
               >
                 <option value="">{w.noCalendar}</option>
-                {/* The saved calendar stays a choice while the owner's calendars load or can't be read. */}
-                {screen?.calendar &&
-                !(picks.calendars ?? []).some((a) => a.connectionId === screen.calendar?.connectionId) ? (
+                {/* The saved calendar stays a choice while the owner's calendars don't list it. */}
+                {screen?.calendar && !roomScreenCalendarListed(picks.calendars, screen.calendar) ? (
                   <option value={savedCalendar}>{screen.calendar.name}</option>
                 ) : null}
                 {(picks.calendars ?? []).flatMap((account) =>

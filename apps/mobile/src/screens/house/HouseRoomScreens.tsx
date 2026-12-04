@@ -9,6 +9,7 @@ import {
   HOUSE_ROOM_SCREENS_MAX,
   houseRoomScreenPicksAvailable,
   houseRoomScreensWords,
+  roomScreenCalendarListed,
   roomScreenErrorText,
   roomScreenLettersComplete,
   roomScreenLettersInput,
@@ -512,9 +513,8 @@ function RoomScreenForm({
                 accessibilityState={{ selected: calendar === '' }}
                 onPress={() => setCalendar('')}
               />
-              {/* The saved calendar stays a choice while the owner's calendars load or can't be read. */}
-              {screen?.calendar &&
-              !(picks.calendars ?? []).some((a) => a.connectionId === screen.calendar?.connectionId) ? (
+              {/* The saved calendar stays a choice while the owner's calendars don't list it. */}
+              {screen?.calendar && !roomScreenCalendarListed(picks.calendars, screen.calendar) ? (
                 <Button
                   label={screen.calendar.name}
                   variant={calendar === savedCalendar ? 'primary' : 'secondary'}
