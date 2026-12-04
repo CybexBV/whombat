@@ -380,8 +380,9 @@ form:
   `includeBuiltIn`).
 - Scene visibility and execution are computed dynamically from every action in the scene: a member sees and runs a
   stored scene only when they may see and perform every action in it (including current device classes and member
-  climate limits). A member's session lists and runs them (`house.scenes`, `house.scene.run`) from session minor 55;
-  changing or removing a scene stays the owner's. Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
+  climate limits). A member's session lists, runs and pins to For you the scenes they may run (`house.scenes`,
+  `house.scene.run`, `house.forYou.set`) from session minor 55; an older app gets no room scenes and no scene tiles, as
+  an owner's app below 47 doesn't. Changing or removing a scene stays the owner's. Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
   from scenes and All off. Built-in All off includes only the room's lights, fans, and media that the viewer may switch
   off. Home Assistant scenes and scripts stay owner-only.
 
