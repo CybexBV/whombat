@@ -32,6 +32,7 @@ import { exactCents } from '../reports/balances';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
 import { BEFORE_BOOKS, type SettlementEntry, standsOn, vatSettlements } from './attribution';
+import { compare } from './cadence';
 import { type DatingContext, laterYearEntries } from './documents';
 import {
   assessmentPaysReturn,
@@ -42,7 +43,6 @@ import {
   REVERSED_SQL,
   VAT_ACCOUNT_ROLES,
 } from './facts';
-import { compare } from './cadence';
 import { periodOn, vatCadence } from './movement';
 
 type Reader = Db | Tx;
