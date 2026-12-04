@@ -613,6 +613,11 @@
   background: var(--sel);
 }
 
+/* A reading that opens its history is a button among the readings' rows: it keeps its line under the row before. */
+.ctl + .ctlRowBtn[data-house-history-row] {
+  border-top: 1px solid var(--line);
+}
+
 .ctlTx small.why {
   color: var(--lit-ink);
 }
@@ -718,6 +723,11 @@
 .asknote:hover {
   border-color: var(--line2);
   color: var(--ink);
+}
+
+/* Energy follows the ask note at the end of Technical, once the house has recorded some. */
+.asknote + * {
+  margin-top: 16px;
 }
 
 .rlist {

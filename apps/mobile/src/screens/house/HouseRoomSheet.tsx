@@ -135,7 +135,7 @@ export function HouseDeviceDetailView({
           }}
         >
           <Text size={15} weight={600} style={{ flex: 1, minWidth: 0 }}>
-            {label}
+            {t('house.tech.now')}
           </Text>
           <Text mono size={14} color={theme.colors.mut}>
             {formatReadingValue(reading, locale)}

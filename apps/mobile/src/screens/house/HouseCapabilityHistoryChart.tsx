@@ -278,7 +278,11 @@ export function HouseCapabilityHistoryChart({
             </Pressable>
             {imported.status.kind === 'done' ? (
               <Text size={12.5} color={theme.colors.ok} accessibilityLiveRegion="polite">
-                {tp('houseHistory.importDone', imported.status.importedHours)}
+                {tp('houseHistory.importDone', imported.status.importedHours, {
+                  count: new Intl.NumberFormat(locale.startsWith('nl') ? 'nl-NL' : 'en-GB').format(
+                    imported.status.importedHours,
+                  ),
+                })}
               </Text>
             ) : imported.status.kind === 'failed' ? (
               <Text size={12.5} color={theme.colors.bad} accessibilityLiveRegion="polite">

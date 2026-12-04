@@ -134,7 +134,7 @@ export function HouseDeviceDetailView({
         <div className={styles.sbd}>
           <div className={styles.ctl}>
             <div className={styles.ctlTx}>
-              <b>{label}</b>
+              <b>{t('house.technicalNow')}</b>
             </div>
             <div className={styles.ctlEnd}>
               <span className={styles.val}>{formatReadingValue(reading, locale)}</span>

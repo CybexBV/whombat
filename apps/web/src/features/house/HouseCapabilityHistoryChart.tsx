@@ -206,7 +206,11 @@ export function HouseCapabilityHistoryChart({
             className={imported.status.kind === 'failed' ? styles.error : styles.importNote}
           >
             {imported.status.kind === 'done'
-              ? tp('houseHistory.importDone', imported.status.importedHours)
+              ? tp('houseHistory.importDone', imported.status.importedHours, {
+                  count: new Intl.NumberFormat(locale.startsWith('nl') ? 'nl-NL' : 'en-GB').format(
+                    imported.status.importedHours,
+                  ),
+                })
               : imported.status.kind === 'failed'
                 ? t(
                     imported.status.reason

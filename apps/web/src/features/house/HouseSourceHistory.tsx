@@ -5,11 +5,20 @@ import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 import { HOUSE_HISTORY_STOP_KEY } from './HouseCapabilityHistoryChart';
 
+function intlLocale(locale: string): string {
+  return locale.startsWith('nl') ? 'nl-NL' : 'en-GB';
+}
+
+/** A count of hours with its thousands marked (`52,560`, `52.560`). */
+function numberIn(value: number, locale: string): string {
+  return new Intl.NumberFormat(intlLocale(locale)).format(value);
+}
+
 /** Today's clock time, else the day it finished (an import can be months old). */
 function whenDone(iso: string, locale: string): string {
   const at = new Date(iso);
   if (at.toDateString() === new Date().toDateString()) return formatHouseTime(iso, { locale });
-  return new Intl.DateTimeFormat(locale.startsWith('nl') ? 'nl-NL' : 'en-GB', {
+  return new Intl.DateTimeFormat(intlLocale(locale), {
     day: 'numeric',
     month: 'short',
   }).format(at);
@@ -34,6 +43,7 @@ export function HouseSourceHistoryRow({
       ? tp('houseHistory.sourceRunning', summary.sensorCount, { done: summary.sensorsDone })
       : summary.kind === 'done'
         ? tp('houseHistory.sourceDone', summary.importedHours, {
+            count: numberIn(summary.importedHours, tag ?? 'en'),
             when: summary.at ? whenDone(summary.at, tag ?? 'en') : '',
           })
         : t(summary.reason ? HOUSE_HISTORY_STOP_KEY[summary.reason] : 'houseHistory.importFailed');
