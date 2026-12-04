@@ -16,6 +16,7 @@ import {
 } from '@whombat/client/house/react';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
+import { houseRoomScreensWords } from '@whombat/client/house-room-screens';
 import { useBootstrap } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
@@ -32,6 +33,7 @@ import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseNativeSetup';
+import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
 
 /** A page of the house's own integrations, on top of the sub-view it was opened from. */
 type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
@@ -46,6 +48,7 @@ type SettingsSubView =
   | 'insideTemp'
   | 'limits'
   | 'people'
+  | 'roomScreen'
   | 'remove';
 
 export interface HouseSettingsSheetProps {
@@ -77,6 +80,7 @@ export function HouseSettingsSheet({
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
 
   const [sub, setSub] = useState<SettingsSubView>('main');
+  const [roomScreenPage, setRoomScreenPage] = useState<RoomScreenPage>({ kind: 'add' });
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [native, setNative] = useState<readonly NativeView[]>([]);
@@ -253,6 +257,8 @@ export function HouseSettingsSheet({
           backHeader(t('house.settings.tempLimits'))
         ) : sub === 'people' ? (
           backHeader(t('house.settings.haUsers'))
+        ) : sub === 'roomScreen' ? (
+          backHeader(houseRoomScreensWords(locale).title)
         ) : (
           backHeader(t('house.settings.removeHouse'))
         )}
@@ -466,6 +472,16 @@ export function HouseSettingsSheet({
               </View>
             </View>
 
+            <HouseRoomScreensSection
+              burrow={burrow}
+              locale={locale}
+              onOpen={(page) => {
+                setErrorMsg(null);
+                setRoomScreenPage(page);
+                setSub('roomScreen');
+              }}
+            />
+
             <View style={{ gap: 6 }}>
               <HouseSectionLabel>{t('house.settings.thisHouse')}</HouseSectionLabel>
               <View>
@@ -627,6 +643,17 @@ export function HouseSettingsSheet({
                 handleSaveError(err);
               }
             }}
+          />
+        ) : null}
+
+        {settings && !nativeTop && sub === 'roomScreen' ? (
+          <HouseRoomScreenPage
+            burrow={burrow}
+            locale={locale}
+            page={roomScreenPage}
+            rooms={settings.rooms}
+            onDone={() => setSub('main')}
+            onToast={onToast}
           />
         ) : null}
 
