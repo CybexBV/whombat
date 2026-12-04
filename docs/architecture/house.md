@@ -63,7 +63,8 @@ state and people's coordinates never enter Postgres.
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
   `houseThingId`, and active members' House permissions alongside Dusty access, `house.devices`, `house.preview`,
-  `house.setup` with optional owner `deviceClasses`,
+  `house.setup` with optional owner `deviceClasses`, and `houseSetup` merging same-named rooms (case and spacing folded)
+  on the same floor across catalog and native sources (preserving the catalog `externalAreaId`),
   `house.remove`, `house.rooms.set`, `house.devices.set` including `coldWatch`, `house.people.set`,
   `house.permissions.set`, `house.presence`, `house.presence.set`, and `house.image` listed in `EXPORT_READ_OPS`, plus
   declared `HOUSE_ERROR_CODES` returned in `details.code` on pre-commit refusals),
@@ -642,13 +643,17 @@ form:
   it is used. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
   the turn's own English `words`, then a plain line; never a raw key. A box below `HOUSE_NATIVE_MINOR` keeps the connections list.
   `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
-  On a house with a Home Assistant source, a calm owner-only “Let Whombat take over” card (`HouseTakeoverCard` and
-  `HouseTakeoverFlow` in `HouseTakeoverScreens.tsx`, offers selected by `houseTakeoverOffers` in
-  `@whombat/client/house-moving`) appears when Home Assistant holds unmoved devices of a shared integration Whombat can
-  run side by side (`hue`, `shelly`, `homewizard`, `esphome`, `sonos`, `motionblinds`, `doorbird`) and a matching hub is
-  found on the network or already running; opening it stacks into House settings, sets up or attaches the native
-  integration if needed, and hands straight into the `scope: 'matched'` move preview so nothing moves without the
-  owner's yes and Home Assistant stays running side by side.
+  On a house with an enabled Home Assistant source (checked from `house.settings`, owner only, after role is known,
+  with a 5-minute `staleTime` and no focus/reconnect refetch so native-only houses never call `house.move.matches`),
+  a calm “Let Whombat take over” card (`HouseTakeoverCard` and `HouseTakeoverFlow` in `HouseTakeoverScreens.tsx`,
+  offers and per-integration grouping in `@whombat/client/house-moving`'s `houseTakeoverOffers` / `groupTakeoverOffers`)
+  lists shared integrations Whombat runs side by side (`hue`, `shelly`, `homewizard`, `esphome`, `sonos`, `motionblinds`,
+  `doorbird`): `move_matched` counts only movable matched devices (excluding `needsAttention` items exposed on
+  `house.move.matches` at `HOUSE_SETUP_FIRST_MINOR`), hub integrations (`hue`, `motionblinds`) stop offering another hub
+  once one runs, and device integrations match found keys strictly against `haTokens` via core's `extractFoundKeyTokens`.
+  Opening a row stacks into House settings, sets up or attaches the native integration if needed, and hands straight into
+  the `scope: 'matched'` move preview (or a calm “Connected to Whombat” card when nothing matched after step 1) so
+  nothing moves without the owner's yes and Home Assistant stays running side by side.
 - A member sees House in their own app once `house.status` says the owner shares it (remembered per box): a sidebar
   row after Chat on the web (`BurrowShell`), a tab after Chat on the phone (`MEMBER_HOUSE_TABS` in `memberApp.ts`).
   The page is the owner's page as the box projects it for them, with their own row heading For you, no House
