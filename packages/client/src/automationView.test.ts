@@ -383,8 +383,9 @@ describe('an automation’s page (automation-page.md AP-6331…AP-6335)', () => 
   it('says its plan in the person’s language', () => {
     const page = automationPage(automation(), { now, timeZone: zone, names, locale: 'nl-NL' });
     const english = automationPage(automation(), { now, timeZone: zone, names });
-    expect(page.flow?.[0]?.text).toBeTruthy();
-    expect(page.flow?.[0]?.text).not.toBe(english.flow?.[0]?.text);
+    const when = (items: typeof page.flow) => items?.find((item) => item.kind === 'when')?.text;
+    expect(when(page.flow)).toBeTruthy();
+    expect(when(page.flow)).not.toBe(when(english.flow));
     expect(page.limits.map((l) => l.text)).not.toEqual(english.limits.map((l) => l.text));
   });
 
