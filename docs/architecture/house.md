@@ -322,9 +322,10 @@ The house's history of its readings, its energy figures and the import of Home A
   `house prune history` housekeeping, in batches), `house_history_imports` (import jobs with one checkpoint per sensor
   in `mappings`, the move's time and when a job may run again) and `house_history_forget` (removed capabilities whose
   history is still to be deleted). Measurements store `mean`, `min`, `max`; totals `sum`, `state` and the bucket's
-  non-negative `change`; every row its `samples` and `covered_ms`. The history tables have no foreign keys: an
-  `AFTER DELETE` trigger on `house_capabilities` marks a removed capability, and the hourly `house forget removed
-  history` housekeeping deletes its rows in batches of 5,000 outside the pipeline's lock.
+  non-negative `change`; every row its `samples` and `covered_ms`. The history tables are keyed by capability and
+  bucket, with no house id and no foreign keys: an `AFTER DELETE` trigger on `house_capabilities` marks a removed
+  capability, and the hourly `house forget removed history` housekeeping deletes the marked capabilities' rows in
+  batches of 5,000 rows taken across all of them, outside the pipeline's lock.
 - **Recording**: `HouseHistoryRecorder` (one per server, started with House, idle in read-only mode) takes readings
   from every engine: the Home Assistant bridge's `onStateChanged` with the changed entity ids, Victron after each poll,
   the native engine with the changed capabilities, and `HouseService.notifyEngineStateChanged` for any other engine. It
@@ -339,9 +340,10 @@ The house's history of its readings, its energy figures and the import of Home A
   batch; it also writes at 2,000 buckets and on close. In the same write Postgres makes the row of each hour that is
   over from its 5-minute rows (`rollUpHoursStatement`); at start `recoverUnwrittenHours` makes the ones a stop left. A
   write the database refused waits for the next minute. Upserts merge by covered time; Whombat's hour replaces an
-  imported one. At its first reading of a source the recorder reads each counter's newest stored state and sum back.
-  The Home Assistant bridge's base subscription includes every reading that keeps history; a change of only such
-  history-only entities is recorded without a live update.
+  imported one. At its first reading of a source the recorder reads each counter's newest stored state and sum back
+  (`counterBaselinesStatement`: one row per counter from the end of its key index). The Home Assistant bridge's base
+  subscription includes every reading that keeps history; a change of only such history-only entities is recorded
+  without a live update, unless a room someone has open shows one of them (`HaBridge.inWatchedRoom`).
 - **Reading (`HOUSE_HISTORY_MINOR`, provisional minor 53)**: both reads take hourly rows with the hours not written yet
   made from their 5-minute rows (`hourlyWithLiveRows`), so they reach now. `house.history` returns one capability's
   points for a preset or custom range (5-minute, hourly, or daily rolled up by Postgres per local day; `auto` picks by
@@ -369,8 +371,9 @@ The house's history of its readings, its energy figures and the import of Home A
   before it. For a moved device the job then waits (`not_before`) until Home Assistant has written the move's hour and
   adds the part before the move to Whombat's own hour. Home Assistant away retries with backoff up to five runs;
   refusals end the job with a code (`source_unavailable`, `source_refused`, `access_denied`, retried once with the
-  inventory's admin token) and per-sensor errors; asking again for the same sensors reopens a failed job; jobs left
-  waiting or running carry on at start (`resumePendingHistoryImports`).
+  inventory's admin token) and per-sensor errors; asking again for the same sensors and move reopens a failed job or answers with
+  the waiting one, while other sensors or another move get a job of their own; jobs left waiting or running carry on
+  at start (`resumePendingHistoryImports`).
 - **Apps**: `@whombat/client/house-history` holds the shared chart models, formatting, `houseHistoryImportStatus` and
   the hooks (`useHouseCapabilityHistory`, which reads every page of a range so the card ends at now;
   `useHouseEnergyInfinite`; `useHouseHistoryImport`, which follows a running import every three seconds and reads
