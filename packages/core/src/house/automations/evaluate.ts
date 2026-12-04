@@ -262,6 +262,7 @@ export function evaluateTimeCondition(
   const beforeMin = cond.before !== undefined ? parseClockMinutes(cond.before) : null;
 
   let effectiveWeekday = todayWeekday;
+  let effectiveMonth = p.month;
 
   if (afterMin !== null && beforeMin !== null) {
     if (afterMin === beforeMin) return false;
@@ -272,6 +273,7 @@ export function evaluateTimeCondition(
       if (!(nowMinutes >= afterMin || nowMinutes < beforeMin)) return false;
       if (nowMinutes < beforeMin) {
         effectiveWeekday = (todayWeekday + 6) % 7;
+        effectiveMonth = new Date(Date.UTC(p.year, p.month - 1, p.day - 1)).getUTCMonth() + 1;
       }
     }
   } else if (afterMin !== null) {
@@ -280,8 +282,11 @@ export function evaluateTimeCondition(
     if (nowMinutes >= beforeMin) return false;
   }
 
-  if (cond.days && cond.days.length > 0) {
-    return cond.days.includes(effectiveWeekday);
+  if (cond.days && cond.days.length > 0 && !cond.days.includes(effectiveWeekday)) {
+    return false;
+  }
+  if (cond.months && cond.months.length > 0 && !cond.months.includes(effectiveMonth)) {
+    return false;
   }
   return true;
 }
@@ -301,6 +306,8 @@ export interface HouseConditionEvalContext {
   getHelperState(helperId: HouseHelperId): HouseHelperState | undefined;
   /** How the run's latest `wait_for` ended: true when its time ran out, null before any (and outside a run). */
   waitTimedOut?: boolean | null;
+  /** The `id` of the trigger that started this run, or null when unnamed / started by hand. */
+  triggerId?: string | null;
 }
 
 function parseTimestampMs(ts: string | null | undefined): number | null {
@@ -384,6 +391,8 @@ export function evaluateHouseCondition(
     }
     case 'wait_timed_out':
       return ctx.waitTimedOut === true;
+    case 'trigger':
+      return ctx.triggerId != null && cond.ids.includes(ctx.triggerId);
   }
 }
 

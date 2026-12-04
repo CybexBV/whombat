@@ -96,6 +96,8 @@ export const HOUSE_HA_REASON_CODES = [
   'script_start_can_stop',
   'unsupported_service',
   'unsupported_service_option',
+  'media_play_media_not_brought_over',
+  'unsupported_media_source',
   'wildcard_target_all',
   'unsupported_template',
   'duration_out_of_range',
@@ -177,6 +179,7 @@ export type HouseHaChange = z.infer<typeof HouseHaChange>;
 export const HouseHaSummaryTrigger = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('state'),
+    triggerId: z.string().max(64).optional(),
     targetName: z.string().max(160),
     to: z.string().max(64),
     from: z.string().max(64).optional(),
@@ -184,6 +187,7 @@ export const HouseHaSummaryTrigger = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('numeric'),
+    triggerId: z.string().max(64).optional(),
     targetName: z.string().max(160),
     above: z.number().optional(),
     below: z.number().optional(),
@@ -191,28 +195,33 @@ export const HouseHaSummaryTrigger = z.discriminatedUnion('kind', [
   }),
   z.object({
     kind: z.literal('sun'),
+    triggerId: z.string().max(64).optional(),
     event: z.enum(['sunrise', 'sunset']),
     offsetMinutes: z.number().int(),
   }),
   z.object({
     kind: z.literal('schedule'),
+    triggerId: z.string().max(64).optional(),
     scheduleKind: z.enum(['cron', 'interval']),
     expr: z.string().max(120).optional(),
     everyMinutes: z.number().int().positive().optional(),
   }),
   z.object({
     kind: z.literal('event'),
+    triggerId: z.string().max(64).optional(),
     targetName: z.string().max(160),
     eventKind: z.string().max(64).optional(),
   }),
   z.object({
     kind: z.literal('presence'),
+    triggerId: z.string().max(64).optional(),
     event: z.enum(['arrives', 'leaves', 'everyone_away', 'first_home']),
     personName: z.string().max(120).optional(),
     forSeconds: z.number().int().positive().optional(),
   }),
   z.object({
     kind: z.literal('helper'),
+    triggerId: z.string().max(64).optional(),
     helperName: z.string().max(160),
     change: z.enum(['mode', 'numeric', 'timer']),
     to: z.boolean().optional(),
@@ -247,6 +256,8 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
     after: z.string().max(16).optional(),
     before: z.string().max(16).optional(),
     days: z.array(z.number().int().min(0).max(6)).optional(),
+    months: z.array(z.number().int().min(1).max(12)).optional(),
+    negated: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('sun'),
@@ -274,6 +285,12 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
   /** The run's latest wait ran out of time (`negated`: what it waited for came). */
   z.object({
     kind: z.literal('wait_timed_out'),
+    negated: z.boolean().optional(),
+  }),
+  /** Which starting trigger fired the run (`negated`: started by a different trigger). */
+  z.object({
+    kind: z.literal('trigger'),
+    ids: z.array(z.string().max(64)).min(1).max(16),
     negated: z.boolean().optional(),
   }),
 ]);

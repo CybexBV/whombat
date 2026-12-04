@@ -104,3 +104,16 @@ export function applyHelperOperationTransition(
 
   return { next: null, timerEvent: null };
 }
+
+/** Infers a helper timer event from a remote LWW status transition. */
+export function inferRemoteTimerEvent(
+  prev: 'idle' | 'running' | 'paused',
+  next: 'idle' | 'running' | 'paused',
+): HouseHelperTimerEvent | null {
+  if (prev === next) return null;
+  if (prev === 'idle' && next === 'running') return 'started';
+  if (prev === 'running' && next === 'paused') return 'paused';
+  if (prev === 'paused' && next === 'running') return 'resumed';
+  if (next === 'idle') return 'cancelled';
+  return null;
+}

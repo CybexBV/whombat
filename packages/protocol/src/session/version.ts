@@ -165,9 +165,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `house.history.imports`); minor 60 wires house automations into Whombat's one Automations list
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
  * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is dated VAT schemes
- * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting.
+ * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting;
+ * minor 62 (provisional) extends house automations with light white levels, trigger ids and `trigger` conditions,
+ * calendar `months` on time checks, live reading `parts` on notify steps, and `source` on `set_media`.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 61 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 62 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -406,6 +408,13 @@ export const HOUSE_AUTOMATIONS_MINOR = 60;
  * scheme `look` reasons map to `vat_no_returns` (minors 39–60).
  */
 export const FINANCE_VAT_SCHEME_MINOR = 61;
+
+/**
+ * Session protocol minor (major 5, provisional) extending house automations with light `white` levels, trigger ids
+ * and `trigger` conditions, `months` on time checks, live reading `parts` on notify steps, and `source` on
+ * `set_media`. Older apps below this minor do not receive house definitions using these additions.
+ */
+export const HOUSE_AUTOMATIONS_EXTENDED_MINOR = 62;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

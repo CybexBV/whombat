@@ -3,7 +3,12 @@
  * foreign, and nested-sequence steps with pre- and post-write allowlist and revision re-checks, wherever they sit
  * (inside branches and loops too).
  */
-import type { HouseActionCommand, HouseActionOutcome } from '../../domain/house.js';
+import type {
+  HouseActionCommand,
+  HouseActionOutcome,
+  HouseCapabilityKind,
+  HouseCapabilityState,
+} from '../../domain/house.js';
 import type { HouseSceneId } from '../../ids.js';
 import {
   checkCapabilityActionAllowed,
@@ -32,12 +37,14 @@ import type {
   HouseAutomationStep,
   HouseHelperId,
   HouseHelperOperation,
+  HouseHelperState,
   HouseRepeatStep,
   HouseSceneDefinition,
   HouseSequenceDefinition,
   HouseSequenceId,
   HouseWaitForStep,
 } from './model.js';
+import { renderNotifyMessage } from './notify-format.js';
 
 export interface RunFrame {
   /** The run's own steps, a named sequence it calls, the path a branch took, or one round of a `repeat`. */
@@ -75,6 +82,8 @@ export interface ActiveRun {
   sequenceId: HouseSequenceId | null;
   revision: number;
   triggeredByAlarm: boolean;
+  /** The `id` of the trigger that started this run, or null when unnamed / started by hand. */
+  triggerId: string | null;
   frames: RunFrame[];
   stepCounter: number;
   waitUntil: number | null;
@@ -125,6 +134,11 @@ export interface StepExecutorDeps {
     op: HouseHelperOperation,
     originAutomationId: string | null,
   ): Promise<void>;
+  getCapabilityState(
+    deviceId: string,
+    capabilityId: string,
+  ): { kind: HouseCapabilityKind; state: HouseCapabilityState } | undefined;
+  getHelperState(helperId: HouseHelperId): HouseHelperState | undefined;
   emitEvent(event: HouseAutomationRunEvent): void;
 }
 
@@ -296,7 +310,7 @@ export async function executeAutomationStep(
       runId: run.runId,
       occurredAt: now,
       ...(step.title !== undefined ? { title: step.title } : {}),
-      message: step.message,
+      message: renderNotifyMessage(step, deps),
       ...(step.roomId !== undefined ? { roomId: step.roomId } : {}),
       severity: step.severity,
     };
