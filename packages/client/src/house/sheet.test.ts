@@ -43,7 +43,7 @@ describe('House sheets', () => {
     expect(chargingRow.value).toBe('7.4 kW');
     expect(chargingRow.line).toContain('17:30');
     expect(chargingRow.line).toContain('9.6 kWh');
-    expect(formatHouseReadingRow(charging, 'nl').line).toContain('9.6 kWh');
+    expect(formatHouseReadingRow(charging, 'nl').line).toContain('9,6 kWh');
 
     const irrigatie = houseRoomSheetSections((await room(world, 'hrm_irrigatie')).devices);
     expect(irrigatie.readings.map((r) => r.device.name)).toEqual(['Watering']);

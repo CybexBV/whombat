@@ -378,7 +378,9 @@ export function HouseScreen() {
                   const lit = tile.lightsOn > 0;
                   const RoomIcon = roomIconComponent(tile.icon);
                   const roomLine = [
-                    tile.temperature != null ? formatHouseTemp(tile.temperature, tile.tempUnit) : null,
+                    tile.temperature != null
+                      ? formatHouseTemp(tile.temperature, tile.tempUnit, { locale })
+                      : null,
                     formatHouseRoomLine(tile, locale),
                   ]
                     .filter(Boolean)
@@ -876,7 +878,7 @@ export function HouseScreen() {
                       </View>
                       {room.temperature != null ? (
                         <Text mono size={13} color={theme.colors.mut}>
-                          {formatHouseTemp(room.temperature, room.tempUnit)}
+                          {formatHouseTemp(room.temperature, room.tempUnit, { locale })}
                         </Text>
                       ) : null}
                     </Touchable>

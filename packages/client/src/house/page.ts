@@ -65,11 +65,11 @@ function shortState(device: TechnicalLineDevice, locale?: string | null): string
     (r) => r.available && r.deviceClass === 'temperature' && typeof r.value === 'number',
   );
   if (temp && typeof temp.value === 'number') {
-    return formatHouseTemp(temp.value, temp.unit === '°F' ? 'F' : 'C');
+    return formatHouseTemp(temp.value, temp.unit === '°F' ? 'F' : 'C', { locale });
   }
   const s = device.status;
   if (!s) return null;
-  if (s.kind === 'temperature') return formatHouseTemp(s.value, s.unit);
+  if (s.kind === 'temperature') return formatHouseTemp(s.value, s.unit, { locale });
   if (s.kind === 'on') return midSentence(w.status.on);
   if (s.kind === 'off') return midSentence(w.status.off);
   if (s.kind === 'text') {
@@ -177,13 +177,13 @@ export function formatHouseTechnicalTileLines(
     const label = formatHouseName(s.name, s.nameKey, s.nameNumber, null, locale);
     const value =
       s.status.kind === 'power'
-        ? formatHousePower(s.status.powerW, { kwOnly: true })
+        ? formatHousePower(s.status.powerW, { kwOnly: true, locale })
         : formatHouseStatus(s.status, locale);
     parts.push(`${label} ${value}`);
   }
   if ((opts?.gridAnswering ?? true) && tile.gridPowerW != null) {
     const grid = formatHouseName('Grid', 'grid', null, null, locale);
-    parts.push(`${grid} ${formatHousePower(tile.gridPowerW, { kwOnly: true })}`);
+    parts.push(`${grid} ${formatHousePower(tile.gridPowerW, { kwOnly: true, locale })}`);
   }
   if (parts.length <= 2) return parts;
   const lines: string[] = [];

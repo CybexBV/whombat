@@ -45,9 +45,9 @@ function formatReadingValue(cap: ProjectedHouseCapability, locale: string): stri
   const s = cap.state;
   if (!cap.available) return formatHouseStatus({ kind: 'unavailable' }, locale);
   if (s.temperature != null) {
-    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C');
+    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C', { locale });
   }
-  if (s.powerW != null) return formatHousePower(s.powerW);
+  if (s.powerW != null) return formatHousePower(s.powerW, { locale });
   if (typeof s.value === 'number') {
     return formatHouseStatus(
       { kind: 'reading', value: s.value, ...(s.unit ? { unit: s.unit } : {}) },
@@ -195,7 +195,9 @@ export function HouseRoomSheet({
 
   const subtitleParts = [
     groupName,
-    room?.temperature != null ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1 }) : null,
+    room?.temperature != null
+      ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1, locale })
+      : null,
     downWords?.lastHeard,
   ].filter(Boolean);
 
@@ -387,8 +389,10 @@ export function HouseRoomSheet({
                     const modes = cap.meta.hvacModes ?? [];
                     const nowLine =
                       current != null
-                        ? t('house.room.tempNow', { temp: formatHouseTemp(current, unit, { decimals: 1 }) })
-                        : formatHouseTemp(target, unit, { decimals: 1 });
+                        ? t('house.room.tempNow', {
+                            temp: formatHouseTemp(current, unit, { decimals: 1, locale }),
+                          })
+                        : formatHouseTemp(target, unit, { decimals: 1, locale });
                     // What heats the room, as the source names it (“Floor heating”).
                     const climateSub = formatHouseName(
                       device.name,
@@ -425,7 +429,7 @@ export function HouseRoomSheet({
                                 >
                                   −
                                 </button>
-                                <b>{formatHouseTemp(target, unit, { decimals: 1 })}</b>
+                                <b>{formatHouseTemp(target, unit, { decimals: 1, locale })}</b>
                                 <button
                                   type="button"
                                   aria-label={t('house.room.raiseTemp')}
@@ -438,7 +442,7 @@ export function HouseRoomSheet({
                             ) : (
                               <span className={styles.val}>
                                 {t('house.room.setTo', {
-                                  temp: formatHouseTemp(target, unit, { decimals: 1 }),
+                                  temp: formatHouseTemp(target, unit, { decimals: 1, locale }),
                                 })}
                               </span>
                             )}

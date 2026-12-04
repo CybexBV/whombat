@@ -36,9 +36,9 @@ export function formatReadingValue(cap: ProjectedHouseCapability, locale: string
   const s = cap.state;
   if (!s.available) return formatHouseStatus({ kind: 'unavailable' }, locale);
   if (s.temperature != null) {
-    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C');
+    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C', { locale });
   }
-  if (s.powerW != null) return formatHousePower(s.powerW);
+  if (s.powerW != null) return formatHousePower(s.powerW, { locale });
   if (typeof s.value === 'number') {
     return formatHouseStatus(
       { kind: 'reading', value: s.value, ...(s.unit ? { unit: s.unit } : {}) },
@@ -224,7 +224,7 @@ export function HouseRoomSheet({
   const RoomIcon = roomIconComponent(room?.icon);
   const subParts = [
     groupName,
-    room?.temperature != null ? formatHouseTemp(room.temperature, room.tempUnit) : null,
+    room?.temperature != null ? formatHouseTemp(room.temperature, room.tempUnit, { locale }) : null,
     downWords?.lastHeard,
   ].filter(Boolean);
 
@@ -454,8 +454,10 @@ export function HouseRoomSheet({
                     const canMode = !stale && Boolean(cap.canActMode) && cap.available && !cap.state.stale;
                     const nowLine =
                       current != null
-                        ? t('house.room.tempNow', { temp: formatHouseTemp(current, unit, { decimals: 1 }) })
-                        : formatHouseTemp(target, unit, { decimals: 1 });
+                        ? t('house.room.tempNow', {
+                            temp: formatHouseTemp(current, unit, { decimals: 1, locale }),
+                          })
+                        : formatHouseTemp(target, unit, { decimals: 1, locale });
                     // What heats the room, as the source names it (“Floor heating”).
                     const climateSub = formatHouseName(
                       device.name,
@@ -517,7 +519,7 @@ export function HouseRoomSheet({
                                 <Minus size={18} color={theme.colors.ink} strokeWidth={2} />
                               </Touchable>
                               <Text mono size={14} weight={500} style={{ minWidth: 50, textAlign: 'center' }}>
-                                {formatHouseTemp(target, unit, { decimals: 1 })}
+                                {formatHouseTemp(target, unit, { decimals: 1, locale })}
                               </Text>
                               <Touchable
                                 disabled={Boolean(tap?.pending) || target + step > max}
@@ -543,7 +545,7 @@ export function HouseRoomSheet({
                           ) : (
                             <Text mono size={14} color={theme.colors.mut}>
                               {t('house.room.setTo', {
-                                temp: formatHouseTemp(target, unit, { decimals: 1 }),
+                                temp: formatHouseTemp(target, unit, { decimals: 1, locale }),
                               })}
                             </Text>
                           )}
