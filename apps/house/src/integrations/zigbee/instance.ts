@@ -43,9 +43,8 @@ import {
   mapZigbeeDevice,
   resolveDefinitionExposes,
 } from './exposes.js';
-import { mdnsFoundKey, normalizeMdnsHostname, preferredMdnsHost, ZIGBEE_MDNS_SERVICES } from './hardware.js';
-import { compareStickNetwork, probeZigbeeTcp } from './probe.js';
 import { acquireZigbeeInstanceLock, releaseZigbeeInstanceLock } from './runtime-lock.js';
+import { checkStickNetwork, followCoordinatorAddress, StickNetworkRefusedError } from './start-check.js';
 import {
   ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
   ZIGBEE_PERMIT_JOIN_DEFAULT_SECONDS,
@@ -57,26 +56,9 @@ import {
   type ZigbeeEndpointLike,
   type ZigbeeMessageEvent,
   type ZigbeeRuntimeDeps,
-  type ZigbeeTransportConfig,
 } from './types.js';
 
 const RECONNECT_INITIAL_MS = 2_000;
-/** How long a network coordinator gets to say which network it holds before each start. */
-const START_PROBE_TIMEOUT_MS = 5_000;
-/** How long to listen for a network coordinator's mDNS answer before each start. */
-const MDNS_FOLLOW_WAIT_MS = 1_500;
-
-/** The stick at the coordinator's address holds another network, or can't say which: it is never started. */
-class StickNetworkRefusedError extends Error {
-  constructor(readonly held: 'other' | 'unknown') {
-    super(
-      held === 'other'
-        ? 'The Zigbee stick at this address holds a different network than this Whombat’s; it was not started.'
-        : 'The Zigbee stick at this address could not say which network it holds; it was not started.',
-    );
-    this.name = 'StickNetworkRefusedError';
-  }
-}
 const RECONNECT_MAX_MS = 60_000;
 
 /** Matches any 32+ hex-digit secret (16-byte Zigbee keys), preserving 16-hex IEEE addresses. */
@@ -389,73 +371,6 @@ export async function startZigbeeInstance(
     (trafficTo.get(entry.ieeeAddr) ?? 0) > 0;
 
   const currentDeviceList = (): NativeDevice[] => [...runtimeDevices.values()].map((d) => d.mapped.device);
-
-  /**
-   * A network coordinator found through mDNS keeps its mDNS name when the router gives it another address: look it up
-   * before each start, connect to the address it has now, and store that address with its name. When it doesn't
-   * answer mDNS, the stored address is used.
-   */
-  const followCoordinatorAddress = async (
-    transport: Extract<ZigbeeTransportConfig, { kind: 'tcp' }>,
-  ): Promise<{ host: string; port: number }> => {
-    const stored = { host: transport.host, port: transport.port };
-    if (!transport.mdnsHost && !transport.mdnsKey) return stored;
-    const serviceTypes = transport.mdnsService ? [transport.mdnsService] : ZIGBEE_MDNS_SERVICES;
-    const answers = await Promise.allSettled(
-      serviceTypes.map(async (serviceType) => ({
-        serviceType,
-        services: await ctx.mdns(serviceType, MDNS_FOLLOW_WAIT_MS),
-      })),
-    );
-    const seen = answers.flatMap((answer) =>
-      answer.status === 'fulfilled'
-        ? answer.value.services.map((service) => ({ serviceType: answer.value.serviceType, service }))
-        : [],
-    );
-    const match =
-      seen.find(
-        ({ service }) => transport.mdnsHost && normalizeMdnsHostname(service.host) === transport.mdnsHost,
-      ) ?? seen.find(({ service }) => transport.mdnsKey && mdnsFoundKey(service) === transport.mdnsKey);
-    const host = match ? preferredMdnsHost(match.service) : null;
-    if (!match || !host) return stored;
-    const mdnsHost = normalizeMdnsHostname(match.service.host);
-    if (
-      host !== transport.host ||
-      (mdnsHost && mdnsHost !== transport.mdnsHost) ||
-      match.serviceType !== transport.mdnsService
-    ) {
-      const next: ZigbeeConfig = {
-        ...config,
-        transport: {
-          ...transport,
-          host,
-          ...(mdnsHost ? { mdnsHost } : {}),
-          mdnsService: match.serviceType,
-        },
-      };
-      config = next;
-      events.config?.(next);
-    }
-    return { host, port: transport.port };
-  };
-
-  /**
-   * Herdsman forms its own network over a stick that holds another one. A network coordinator's address can come to
-   * point at another stick (the router hands it out again), so before each start the stick says what it holds: one
-   * holding another network, or one that can't say, is never started. Only the first start after the person agreed in
-   * setup to replace the stick's network may form over it.
-   */
-  const checkStickNetwork = async (address: { host: string; port: number }) => {
-    const probe = deps.probeTcp ?? probeZigbeeTcp;
-    const check = await probe(address.host, address.port, {
-      adapter: config.adapter,
-      timeoutMs: START_PROBE_TIMEOUT_MS,
-      signal: ctx.signal,
-    });
-    const held = compareStickNetwork(check, config.network, config.adapter);
-    if (held === 'same' || held === 'empty' || config.replaceStickNetwork) return;
-    throw new StickNetworkRefusedError(held);
-  };
 
   const emitHealth = (next: boolean, reason?: 'unreachable' | 'auth_revoked') => {
     if (answering === next) return;
@@ -933,11 +848,15 @@ export async function startZigbeeInstance(
       serialBridge = bridge;
       tcpPath = `tcp://127.0.0.1:${bridge.port}`;
     } else {
-      const address = await followCoordinatorAddress(config.transport);
+      const transport = await followCoordinatorAddress(ctx, config.transport);
       if (stopped || ctx.signal.aborted) return;
-      await checkStickNetwork(address);
+      if (transport !== config.transport) {
+        config = { ...config, transport };
+        events.config?.(config);
+      }
+      await checkStickNetwork(ctx, config, transport, deps.probeTcp);
       if (stopped || ctx.signal.aborted) return;
-      tcpPath = `tcp://${address.host}:${address.port}`;
+      tcpPath = `tcp://${transport.host}:${transport.port}`;
     }
 
     doorSendsGuarded = false;
