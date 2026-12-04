@@ -11,6 +11,7 @@ import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
+import { EN_FINANCE_SAME_SUPPLIER } from './en-finance-same-supplier';
 import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -227,6 +228,8 @@ export const EN_FINANCE = {
   'fin.dos.notInvoice': 'Not an invoice',
   'fin.dos.sameAs': 'Same as another…',
   'fin.dos.notDuplicate': 'Not a duplicate',
+  'fin.dos.openOther': 'Open the other one',
+  'fin.dos.copyKept': 'Kept as a copy of another document, so it isn’t booked twice.',
   'fin.dos.ready': 'The fields are right',
   'fin.dos.reopen': 'Reopen',
   'fin.dos.isInvoice': 'It’s an invoice',
@@ -399,7 +402,7 @@ export const EN_FINANCE = {
   'fin.q.amounts_mismatch.line':
     'The lines and the total on the invoice differ. Check the numbers and correct them.',
   'fin.q.possible_duplicate': 'Is this a duplicate?',
-  'fin.q.possible_duplicate.line': 'Same supplier, number and amount as an invoice that’s already here.',
+  'fin.q.possible_duplicate.line': 'It may be a copy of an invoice that’s already here.',
   'fin.q.possible_duplicate.lineNoNumber':
     'Same supplier, amount and date as a document that’s already here.',
   'fin.q.unreadable': 'This document can’t be read',
@@ -1058,7 +1061,12 @@ export const EN_FINANCE = {
   'fin.todo.chooseMenu': 'Choose…',
   'fin.todo.private': 'Private',
   'fin.todo.dupLine': 'Same supplier, number and amount as one from {day}. A copy?',
+  'fin.todo.dupLineMaybe': 'Might be a copy of one from {day}. Is it?',
   'fin.todo.dupLineNoNumber': 'Same supplier, amount and date as one from {day}. A copy?',
+  'fin.todo.dupLineNumber': 'Same supplier and number as one from {day}. A copy?',
+  'fin.todo.dupLineOtherAmount':
+    'Same supplier and number as one from {day}, but {amount} instead of {other}. A copy?',
+  'fin.todo.dupLineOtherDay': 'Same supplier, number and amount as one from {day}, but dated {date}. A copy?',
   'fin.look.pending_twin':
     'Another document for this purchase is also waiting to be booked. Check if one is a duplicate.',
   'fin.todo.dupYes': 'Yes, a copy',
@@ -1072,6 +1080,20 @@ export const EN_FINANCE = {
   'fin.todo.paymentWaits': 'its payment on {day} waits for this',
   'fin.todo.cantBook': 'Can’t be booked yet: {problem}',
   'fin.todo.checkFails': 'A check doesn’t pass. Open it to see which.',
+  'fin.todo.noDraft.fxEcb': 'Waiting for the {currency} to {base} exchange rate, or open it to enter one.',
+  'fin.todo.noDraft.fxRate': 'Needs an exchange rate from {currency} to {base}. Open it to enter one.',
+  'fin.todo.noDraft.fxTooSmall': 'Too small to book at the exchange rate. Open it to enter a rate.',
+  'fin.todo.noDraft.fxTooLarge': 'Too large to book at the exchange rate. Open it to enter a rate.',
+  'fin.todo.noDraft.missingRole': 'No “{role}” account set up yet for this business.',
+  'fin.todo.noDraft.goSettings': 'Set up in Settings',
+  'fin.todo.noDraft.rejected': 'You rejected the last draft.',
+  'fin.todo.noDraft.reversed': 'Its booking was reversed.',
+  'fin.todo.noDraft.creditLink': 'Its credit note link no longer fits. Open it to pick the invoice.',
+  'fin.todo.noDraft.kind': 'Whombat doesn’t know what kind of document this is yet. Open it to choose.',
+  'fin.todo.noDraft.amounts': 'Its amounts can’t be booked as they stand. Open it to check them.',
+  'fin.todo.noDraft.issueDate': 'Missing an invoice date. Open it to fill it in.',
+  'fin.todo.noDraft.aiUnconfirmed': 'Check and confirm what AI read before booking.',
+  'fin.todo.noDraft.drafting': 'Waiting for its draft booking.',
   'fin.todo.arrival': 'Say when it arrived: its VAT goes in that day’s return.',
   'fin.todo.unread': 'Whombat couldn’t read it. Open it to fill it in.',
   'fin.todo.differs': '{period} differs from your accountant’s',
@@ -1303,4 +1325,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_PAIRS,
   ...EN_FINANCE_AI_READING,
   ...EN_FINANCE_VAT_FILING,
+  ...EN_FINANCE_SAME_SUPPLIER,
 } as const;

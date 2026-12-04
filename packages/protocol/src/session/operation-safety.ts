@@ -974,6 +974,8 @@ const TABLE = {
   'finance.dossiersUpdateFields': NEVER,
   'finance.dossiersRoute': NEVER,
   'finance.dossiersAct': NEVER,
+  // The same answer for a supplier's other waiting invoices (session minor 74).
+  'finance.dossiersSameSupplier': NEVER,
   'finance.questionsList': READ,
   // To do and the figures read what the other reads read (session minor 33).
   'finance.todo': READ,

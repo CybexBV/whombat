@@ -142,11 +142,11 @@ export async function readDocumentBytes(
   if (bytes.byteLength > FINANCE_DOCUMENT_MAX_BYTES) return failed(format, 'too_large');
   if (format === 'image') return failed(format, 'no_text');
   if (format === 'other') return failed(format, 'unsupported_type');
-  return format === 'ubl' ? readUbl(bytes, '') : readPdfDocument(bytes, '', deps);
+  return format === 'ubl' ? readUbl(bytes, null) : readPdfDocument(bytes, null, deps);
 }
 
 /** A UBL invoice or credit note: its fields with the element each came from. Embedded files are left inside it. */
-export function readUbl(bytes: Uint8Array, documentId: string): Extraction {
+export function readUbl(bytes: Uint8Array, documentId: string | null): Extraction {
   try {
     const ubl = parseUbl(bytes, { maxAttachmentBytes: 0 });
     const fields = cleanFields(ubl.fields);
@@ -171,7 +171,7 @@ export function readUbl(bytes: Uint8Array, documentId: string): Extraction {
 /** A PDF: its text page by page, and a first guess at the fields from it with the page each came from. */
 export async function readPdfDocument(
   bytes: Uint8Array,
-  documentId: string,
+  documentId: string | null,
   deps: ReadDeps = {},
 ): Promise<Extraction> {
   let reply: PdfRead;
@@ -255,7 +255,7 @@ export function cleanFields(fields: InvoiceFields): InvoiceFields {
 /** Evidence pointing into this document, without entries that don't fit the contract. */
 export function cleanEvidence(
   evidence: Record<string, FieldEvidence>,
-  documentId: string,
+  documentId: string | null,
 ): Record<string, FieldEvidence> {
   const out: Record<string, FieldEvidence> = {};
   for (const [field, value] of Object.entries(evidence)) {
@@ -264,4 +264,9 @@ export function cleanEvidence(
     if (parsed.success) out[field] = parsed.data;
   }
   return out;
+}
+
+/** Attaches the stored document's id to every evidence entry of an extraction read before storage. */
+export function withEvidenceDocumentId(extraction: Extraction, documentId: string): Extraction {
+  return { ...extraction, evidence: cleanEvidence(extraction.evidence, documentId) };
 }

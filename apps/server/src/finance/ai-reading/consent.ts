@@ -12,6 +12,7 @@ import {
   type FinanceAiReadProblem,
   sameAiRoute,
 } from '@whombat/core';
+import { requiredMissing } from '@whombat/core/finance';
 import { and, asc, eq, inArray, ne } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -42,31 +43,26 @@ export const SKIP_STATUSES: ReadonlySet<DossierStatus> = new Set([
 
 /**
  * Whether a dossier needs AI reading automatically when its business has AI reading turned on:
- * - A receipt photo or receipt PDF without extracted supplier/total (and without an owner-typed receipt yet).
- * - A document the PDF reader couldn't read (`problem === 'no_text'`, or a PDF whose deterministic reader left
- *   supplier name or total missing).
+ * - A receipt photo or receipt PDF missing required receipt fields (and without an owner-typed receipt yet).
+ * - A document the PDF reader couldn't read (`problem === 'no_text'`), or a PDF whose deterministic reader left
+ *   any required invoice field missing (`requiredMissing`: document type, invoice number, issue date, currency,
+ *   total, or supplier name).
  */
 export function dossierNeedsAutoAiRead(row: DossierRow): boolean {
-  if (SKIP_STATUSES.has(row.status as DossierStatus) || row.privateAt) return false;
+  if (SKIP_STATUSES.has(row.status as DossierStatus) || row.privateAt || row.setAsideAt) return false;
   if (row.receipt) return false;
   if (row.aiRead?.status === 'reading' || row.aiRead?.status === 'done') return false;
   if (Object.values(row.evidence).some((e) => e.source === 'ubl' || e.source === 'person')) return false;
 
   if (row.kind === 'receipt') {
-    return (
-      row.problem === 'no_text' ||
-      !row.fields.supplier.name ||
-      (row.fields.totalGross === null && row.fields.amountDue === null)
-    );
+    if (row.problem === 'no_text') return true;
+    if (row.problem !== null) return false;
+    return requiredMissing({ ...row.fields, documentType: 'receipt' }).length > 0;
   }
   if (row.problem === 'no_text') return true;
   if (row.problem !== null) return false;
-  // A PDF that had text, yet the PDF reader could not extract key invoice fields.
-  const missingCore =
-    !row.fields.supplier.name ||
-    !row.fields.issueDate ||
-    (row.fields.totalGross === null && row.fields.amountDue === null);
-  return row.extractorVersion?.startsWith('pdf-') === true && missingCore;
+  // A PDF that had text, yet the PDF reader left a required invoice field missing.
+  return row.extractorVersion?.startsWith('pdf-') === true && requiredMissing(row.fields).length > 0;
 }
 
 /** Resolves the unambiguous business id governing a dossier (its own `adminId`, or a single explicit upload/mail source). */

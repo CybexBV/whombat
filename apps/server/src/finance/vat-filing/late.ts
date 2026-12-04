@@ -29,14 +29,14 @@ type Reader = Db | Tx;
 
 /** The day the draft is dated: the rule's, and while the owner is still asked, the rule's for the day it was stored. */
 export async function lateInvoiceEntryDate(
-  tx: Tx,
+  db: Reader,
   timeZone: string,
   admin: DatingAdmin,
   dossier: { id: string; kind: string; arrivedOn: string | null },
   entryDate: string,
 ): Promise<string> {
   if (!datedByArrival(dossier)) return entryDate;
-  const [rules, facts] = await Promise.all([datingRules(tx, admin), arrivalFacts(tx, [dossier], timeZone)]);
+  const [rules, facts] = await Promise.all([datingRules(db, admin), arrivalFacts(db, [dossier], timeZone)]);
   const day = bookingDayOf({ kind: dossier.kind, issueDate: entryDate }, facts.get(dossier.id), rules);
   if (day === null) return entryDate;
   return day.kind === 'ask' ? day.draftDay : day.day;

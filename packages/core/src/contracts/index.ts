@@ -110,6 +110,7 @@ export * from './finance-package.js';
 export * from './finance-pairs.js';
 export * from './finance-pays-item.js';
 export * from './finance-receipts.js';
+export * from './finance-same-supplier.js';
 export * from './finance-todo.js';
 export * from './finance-uploads.js';
 export * from './finance-vat-filing.js';

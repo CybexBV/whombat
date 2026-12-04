@@ -182,9 +182,11 @@ function reasonLine(
     const payer = payers.size === 1 && only ? admins.find((a) => a.id === only) : undefined;
     if (payer) return t('fin.q.paid_by_other.lineFrom', { business: payer.legalName });
   }
+  // Without a number the box compared the amount and the day; with one, only the number is sure to match.
   if (
     reason === 'possible_duplicate' &&
-    questions.some((q) => {
+    questions.length > 0 &&
+    questions.every((q) => {
       const d = q.dossierId ? dossiers.get(q.dossierId) : undefined;
       return d !== undefined && !d.invoiceNumber;
     })
