@@ -18,8 +18,11 @@ import type {
 import { api, matchPath } from '@whombat/core/contracts';
 import { removeAsksDevice } from './index';
 
-/** `seeded`: integrations set up and found; `starting`: the house service answers “starting” a few times first. */
-export type HouseNativeFixtureKind = 'off' | 'seeded' | 'starting';
+/**
+ * `seeded`: integrations set up and found; `starting`: the house service answers “starting” a few times first;
+ * `restored`: the seeded house as it came back from a backup file, held until the owner starts it.
+ */
+export type HouseNativeFixtureKind = 'off' | 'seeded' | 'starting' | 'restored';
 export const HOUSE_NATIVE_FIXTURE_KEY = 'whombat:fixture-house-native';
 
 const SINGLE: ReadonlySet<HouseIntegrationId> = new Set(['matter', 'zigbee', 'zwave']);
@@ -626,7 +629,8 @@ export function createHouseNativeFixtureWorld(
   const waitMs = options.waitMs ?? 1500;
   let starting = kind === 'starting' ? (options.startingAnswers ?? 3) : 0;
   // `starting` is a fresh box: nothing set up yet.
-  let instances = kind === 'seeded' ? seededInstances() : [];
+  let instances = kind === 'seeded' || kind === 'restored' ? seededInstances() : [];
+  let heldSince: string | null = kind === 'restored' ? '2026-06-12T08:30:00.000Z' : null;
   const found = kind === 'off' ? [] : seededFound();
   const setups = new Map<string, FixtureSetup>();
   let seq = 0;
@@ -801,12 +805,18 @@ export function createHouseNativeFixtureWorld(
       // Like the box: the list doesn't start the house service, it says it isn't running yet.
       return json({
         ready: starting === 0,
-        paused: false,
+        paused: heldSince !== null,
         storeVersion: 1,
         storeFloor: 1,
         integrations: integrations(),
         instances: instances.map(summary),
+        heldSince,
       });
+    }
+    if (method === 'POST' && matchPath(h['native.release'].path, path)) {
+      const released = heldSince !== null;
+      heldSince = null;
+      return json({ released });
     }
     if (method === 'POST' && matchPath(h['native.setupBegin'].path, path)) {
       const b = await body();

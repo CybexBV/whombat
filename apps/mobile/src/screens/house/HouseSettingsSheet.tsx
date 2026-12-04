@@ -27,7 +27,11 @@ import {
   useHouseMovingSupported,
 } from '@whombat/client/house-moving/react';
 import { houseNativeWords } from '@whombat/client/house-native';
-import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
+import {
+  type BeginHouseSetup,
+  useHouseNativeInstances,
+  useHouseNativeRelease,
+} from '@whombat/client/house-native/react';
 import { houseRoomScreensWords } from '@whombat/client/house-room-screens';
 import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseSettingsResponse } from '@whombat/core/contracts';
@@ -598,6 +602,14 @@ export function HouseSettingsSheet({
             <>
               <View style={{ gap: 6 }}>
                 <HouseSectionLabel>{t('house.settings.sources')}</HouseSectionLabel>
+                {nativeInstances.data?.heldSince ? (
+                  <HouseRestoredRow
+                    burrow={burrow}
+                    words={nw.restored}
+                    onStarted={onToast}
+                    onFailed={setErrorMsg}
+                  />
+                ) : null}
                 <View>
                   {settings.sources.map((src, idx) => {
                     const line =
@@ -1224,6 +1236,56 @@ function SettingsActionRow({
         accessibilityLabel={actionLabel ?? `${action}: ${title}`}
         variant="secondary"
         onPress={onPress}
+      />
+    </View>
+  );
+}
+
+/**
+ * A house taken back from a backup file waits for its owner: the old Whombat may still run the same devices, so nothing
+ * here controls them until this is pressed.
+ */
+function HouseRestoredRow({
+  burrow,
+  words,
+  onStarted,
+  onFailed,
+}: {
+  burrow: string;
+  words: ReturnType<typeof houseNativeWords>['restored'];
+  onStarted: (message: string) => void;
+  onFailed: (message: string) => void;
+}) {
+  const theme = useTheme();
+  const release = useHouseNativeRelease(burrow);
+  return (
+    <View
+      style={{
+        gap: 10,
+        padding: 14,
+        borderRadius: 14,
+        borderWidth: 1,
+        borderColor: theme.colors.line2,
+        backgroundColor: theme.colors.sf,
+      }}
+    >
+      <View style={{ gap: 2 }}>
+        <Text size={15} weight={600}>
+          {words.title}
+        </Text>
+        <Text size={12.5} color={theme.colors.mut}>
+          {words.line}
+        </Text>
+      </View>
+      <Button
+        label={words.start}
+        busy={release.isPending}
+        onPress={() =>
+          release.mutate(undefined, {
+            onSuccess: () => onStarted(words.started),
+            onError: () => onFailed(words.failed),
+          })
+        }
       />
     </View>
   );

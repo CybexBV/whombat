@@ -30,7 +30,11 @@ import {
   useHouseMovingSupported,
 } from '@whombat/client/house-moving/react';
 import { houseNativeWords } from '@whombat/client/house-native';
-import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
+import {
+  type BeginHouseSetup,
+  useHouseNativeInstances,
+  useHouseNativeRelease,
+} from '@whombat/client/house-native/react';
 import { useBootstrap, useSessionProtocol, useTheAgent } from '@whombat/client/react';
 import type { HouseSettingsResponse } from '@whombat/core';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -471,6 +475,14 @@ export function HouseSettingsSheet({
             ) : sub === 'main' ? (
               <>
                 <h3>{t('house.settings.sources')}</h3>
+                {nativeInstances.data?.heldSince ? (
+                  <HouseRestoredRow
+                    burrow={burrow}
+                    words={nw.restored}
+                    onStarted={onToast}
+                    onFailed={setErrorMsg}
+                  />
+                ) : null}
                 {settings.sources.map((src) => {
                   const line =
                     !src.answering && src.downSince
@@ -1100,6 +1112,47 @@ export function HouseSettingsSheet({
  * Whether going from one page to another is going back, which returns to where the person was on it: to the
  * settings themselves, down the stack of pages opened from one another, or from a page to the one it belongs to.
  */
+/**
+ * A house that came back from a backup file waits for its owner: the old Whombat may still run the same devices, so
+ * this one controls none of them until the owner starts it here.
+ */
+function HouseRestoredRow({
+  burrow,
+  words,
+  onStarted,
+  onFailed,
+}: {
+  burrow: string;
+  words: ReturnType<typeof houseNativeWords>['restored'];
+  onStarted: (message: string) => void;
+  onFailed: (message: string) => void;
+}) {
+  const release = useHouseNativeRelease(burrow);
+  return (
+    <div className={styles.ctl}>
+      <div className={styles.ctlTx}>
+        <b>{words.title}</b>
+        <small>{words.line}</small>
+      </div>
+      <div className={styles.ctlEnd}>
+        <button
+          type="button"
+          className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+          disabled={release.isPending}
+          onClick={() =>
+            release.mutate(undefined, {
+              onSuccess: () => onStarted(words.started),
+              onError: () => onFailed(words.failed),
+            })
+          }
+        >
+          {words.start}
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function isBackTo(from: string, to: string): boolean {
   if (to === 'main') return true;
   const depth = (key: string) => (key.startsWith('native:') ? Number(key.slice(7)) : 0);

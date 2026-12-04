@@ -24,6 +24,13 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       alreadySetUp: 'Already set up',
       foundAt: '{integration} · {host}',
     },
+    restored: {
+      title: 'Your house came back from a backup file',
+      line: 'Whombat controls none of its devices until you start it. Start it once your old Whombat is switched off.',
+      start: 'Start the house',
+      started: 'Your house runs on this Whombat now.',
+      failed: 'Whombat couldn’t start the house. Try again in a moment.',
+    },
     integration: {
       doorbird: 'Doorbell, camera and door opener',
       esphome: 'Devices you made with ESPHome',
@@ -159,6 +166,13 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       open: 'Openen',
       alreadySetUp: 'Al ingesteld',
       foundAt: '{integration} · {host}',
+    },
+    restored: {
+      title: 'Je huis is teruggezet uit een back-upbestand',
+      line: 'Whombat bedient geen van de apparaten tot je het huis start. Start het zodra je oude Whombat uit staat.',
+      start: 'Huis starten',
+      started: 'Je huis draait nu op deze Whombat.',
+      failed: 'Whombat kon het huis niet starten. Probeer het zo opnieuw.',
     },
     integration: {
       doorbird: 'Deurbel, camera en deuropener',

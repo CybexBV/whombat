@@ -420,7 +420,10 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const envHouseNative = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE_NATIVE;
   const houseNativeKind: HouseNativeFixtureKind =
     options.houseNative ??
-    (envHouseNative === 'seeded' || envHouseNative === 'starting' || envHouseNative === 'off'
+    (envHouseNative === 'seeded' ||
+    envHouseNative === 'starting' ||
+    envHouseNative === 'restored' ||
+    envHouseNative === 'off'
       ? envHouseNative
       : 'off');
   const envHouseMoving = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE_MOVING;

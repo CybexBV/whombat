@@ -187,6 +187,19 @@ export function useHouseNativeInstanceRemove(burrow: string) {
 }
 
 /**
+ * Starts a house that came back from a backup file (`house.native.release`): its integrations run from this Whombat
+ * from now on. Only while `house.native.instances` says `heldSince`.
+ */
+export function useHouseNativeRelease(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<{ released: boolean }, Error, void>({
+    mutationFn: async () => okOrThrow(await client.request(h['native.release'], { params: { burrow } })),
+    onSettled: () => invalidateHouseNative(qc),
+  });
+}
+
+/**
  * Puts a set-up integration into House (`house.rooms.set` with `addNativeInstanceIds`), unless it is in already.
  * Answers whether it is in House now.
  */
