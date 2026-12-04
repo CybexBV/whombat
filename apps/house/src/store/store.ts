@@ -672,9 +672,9 @@ export class HouseStore {
   // -------------------------------------------------------------------------------------------------------------
 
   listAutomations(): HouseAutomationEntry[] {
-    const rows = this.#db
-      .prepare('SELECT entry_json FROM automation_definitions ORDER BY id ASC')
-      .all() as { entry_json: string }[];
+    const rows = this.#db.prepare('SELECT entry_json FROM automation_definitions ORDER BY id ASC').all() as {
+      entry_json: string;
+    }[];
     const out: HouseAutomationEntry[] = [];
     for (const row of rows) {
       try {
@@ -726,9 +726,9 @@ export class HouseStore {
   }
 
   listSequences(): HouseSequenceDefinition[] {
-    const rows = this.#db
-      .prepare('SELECT sequence_json FROM automation_sequences ORDER BY id ASC')
-      .all() as { sequence_json: string }[];
+    const rows = this.#db.prepare('SELECT sequence_json FROM automation_sequences ORDER BY id ASC').all() as {
+      sequence_json: string;
+    }[];
     const out: HouseSequenceDefinition[] = [];
     for (const row of rows) {
       try {
@@ -760,9 +760,9 @@ export class HouseStore {
   }
 
   listScenes(): HouseSceneDefinition[] {
-    const rows = this.#db
-      .prepare('SELECT scene_json FROM automation_scenes ORDER BY id ASC')
-      .all() as { scene_json: string }[];
+    const rows = this.#db.prepare('SELECT scene_json FROM automation_scenes ORDER BY id ASC').all() as {
+      scene_json: string;
+    }[];
     const out: HouseSceneDefinition[] = [];
     for (const row of rows) {
       try {
@@ -1023,16 +1023,15 @@ export class HouseStore {
   }
 
   deletePendingNotice(ownerKey: string): boolean {
-    const res = this.#db
-      .prepare('DELETE FROM automation_pending_notices WHERE owner_key = ?')
-      .run(ownerKey);
+    const res = this.#db.prepare('DELETE FROM automation_pending_notices WHERE owner_key = ?').run(ownerKey);
     return Number(res.changes) > 0;
   }
 
   loadScheduleAnchors(): Record<string, number> {
-    const rows = this.#db
-      .prepare('SELECT anchor_key, anchor_ms FROM automation_schedule_anchors')
-      .all() as { anchor_key: string; anchor_ms: number }[];
+    const rows = this.#db.prepare('SELECT anchor_key, anchor_ms FROM automation_schedule_anchors').all() as {
+      anchor_key: string;
+      anchor_ms: number;
+    }[];
     const out: Record<string, number> = {};
     for (const row of rows) out[row.anchor_key] = row.anchor_ms;
     return out;

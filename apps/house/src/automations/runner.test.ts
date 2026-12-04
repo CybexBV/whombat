@@ -2,16 +2,16 @@ import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import {
-  type HouseActionCommand,
-  type HouseAutomationCapabilityInfo,
-  type HouseAutomationEntry,
-  type HouseCapabilityState,
-  type HouseEngineTimerHandle,
-  type HouseEngineTimers,
-  type HouseHelperDefinition,
-  type HouseServiceActResult,
-  type HouseServiceCapabilityMapping,
+import type {
+  HouseActionCommand,
+  HouseAutomationCapabilityInfo,
+  HouseAutomationEntry,
+  HouseCapabilityState,
+  HouseEngineTimerHandle,
+  HouseEngineTimers,
+  HouseHelperDefinition,
+  HouseServiceActResult,
+  HouseServiceCapabilityMapping,
 } from '@whombat/core';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { HousePushPayload } from '../host/host.js';
@@ -154,7 +154,13 @@ describe('HouseServiceAutomations', () => {
         triggers: [{ kind: 'state', deviceId: 'hdv_motion', capabilityId: 'hcp_motion', to: 'on' }],
         conditions: [],
         steps: [
-          { kind: 'capability', deviceId: 'hdv_hall', capabilityId: 'hcp_light', command: { kind: 'turn_on' }, onError: 'continue' },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_light',
+            command: { kind: 'turn_on' },
+            onError: 'continue',
+          },
           { kind: 'helper', helperId: 'hhp_guest', operation: { op: 'mode_on' }, onError: 'continue' },
           { kind: 'notify', message: 'Motion spotted in the hall.', severity: 'info' },
         ],
@@ -222,9 +228,7 @@ describe('HouseServiceAutomations', () => {
       sequences: [],
       scenes: [],
       capabilities: [sensor, lamp],
-      helpers: [
-        { definition: modeHelper, state: { kind: 'mode', on: false, changedAt: 1_700_000_000_000 } },
-      ],
+      helpers: [{ definition: modeHelper, state: { kind: 'mode', on: false, changedAt: 1_700_000_000_000 } }],
       spot: null,
       presence: {},
       climateLimits: null,
@@ -301,8 +305,20 @@ describe('HouseServiceAutomations', () => {
         triggers: [{ kind: 'state', deviceId: 'hdv_btn', capabilityId: 'hcp_btn', to: 'on' }],
         conditions: [],
         steps: [
-          { kind: 'capability', deviceId: 'hdv_l1', capabilityId: 'hcp_l1', command: { kind: 'turn_on' }, onError: 'continue' },
-          { kind: 'capability', deviceId: 'hdv_l2', capabilityId: 'hcp_l2', command: { kind: 'turn_on' }, onError: 'continue' },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_l1',
+            capabilityId: 'hcp_l1',
+            command: { kind: 'turn_on' },
+            onError: 'continue',
+          },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_l2',
+            capabilityId: 'hcp_l2',
+            command: { kind: 'turn_on' },
+            onError: 'continue',
+          },
         ],
         mode: 'ignore',
         maxRunsPerHour: 60,

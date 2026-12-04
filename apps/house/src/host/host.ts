@@ -212,7 +212,11 @@ export class HouseHost {
       getNativeState: (instanceId, deviceKey, capabilityKey) => {
         const rt = this.#runtimes.get(instanceId);
         if (!rt) return null;
-        return rt.instance?.stateOf(deviceKey, capabilityKey) ?? rt.states.get(deviceKey)?.get(capabilityKey) ?? null;
+        return (
+          rt.instance?.stateOf(deviceKey, capabilityKey) ??
+          rt.states.get(deviceKey)?.get(capabilityKey) ??
+          null
+        );
       },
       emitPush: (push) => this.#emitPush(push),
       now: this.#now,
