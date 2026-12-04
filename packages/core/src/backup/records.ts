@@ -1119,6 +1119,13 @@ export const BackupHouseSourceRecord = rec('house_source', {
   enabled: z.boolean().default(true),
   temperatureUnit: HouseTempUnit.default('C'),
   weatherEntityId: z.string().min(1).max(256).nullable().default(null),
+  /** The owner paused this Home Assistant in House: it comes back switched off and still paused. */
+  pausedAt: Timestamp.nullable().default(null),
+  /**
+   * The source keeping a removed Home Assistant's devices that never moved: it comes back as that, with them, never
+   * connected or switched on.
+   */
+  retiredAt: Timestamp.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

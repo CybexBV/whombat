@@ -411,10 +411,15 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
                 isNull(houseSources.nativeInstanceId),
                 eq(houseSources.engine, record.engine),
                 eq(houseSources.name, record.name),
+                record.retiredAt ? isNotNull(houseSources.retiredAt) : isNull(houseSources.retiredAt),
               ),
             )
         )[0];
       }
+      // A removed Home Assistant's kept devices never join a source in use here, nor a live one a kept source.
+      if (existing && (existing.retiredAt !== null) !== (record.retiredAt !== null)) existing = undefined;
+      const retiredAt = record.retiredAt ? new Date(record.retiredAt) : null;
+      const pausedAt = record.pausedAt && !retiredAt ? new Date(record.pausedAt) : null;
 
       if (run.dry) {
         run.remember(record.id, existing ? existing.id : run.standIn(record.id), 'house');
@@ -428,16 +433,20 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
           houseId: house.id,
           burrowId: run.burrow.id,
           engine: record.engine,
-          connectionId: targetConnId,
+          // Kept from a removed Home Assistant: never connected or switched on again. Paused: switched off, so the
+          // restored box doesn't start talking to that Home Assistant by itself.
+          connectionId: retiredAt ? null : targetConnId,
           nativeInstanceId: record.nativeInstanceId,
           nativeIntegration: record.nativeInstanceId ? record.nativeIntegration : null,
           name: record.name,
-          readOnly: record.readOnly,
-          enabled: record.enabled,
+          readOnly: retiredAt ? true : record.readOnly,
+          enabled: record.enabled && !pausedAt && !retiredAt,
           temperatureUnit: record.temperatureUnit,
           weatherEntityId: record.weatherEntityId,
           discoveredAreas: [],
           excludedEntities: [],
+          pausedAt,
+          retiredAt,
           createdAt: new Date(record.createdAt),
           updatedAt: new Date(record.updatedAt),
         });
@@ -446,7 +455,7 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
       }
 
       run.remember(record.id, existing.id, 'house');
-      if (run.onDifferent === 'replace') {
+      if (run.onDifferent === 'replace' && existing.retiredAt === null) {
         let nextConn = existing.connectionId;
         if (!nextConn && targetConnId) {
           const [clash] = await run.db
@@ -476,7 +485,8 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
             nativeIntegration: nextNative ? (existing.nativeIntegration ?? record.nativeIntegration) : null,
             name: record.name,
             readOnly: record.readOnly,
-            enabled: record.enabled,
+            enabled: record.enabled && !pausedAt,
+            pausedAt: pausedAt ? (existing.pausedAt ?? pausedAt) : null,
             temperatureUnit: record.temperatureUnit,
             weatherEntityId: record.weatherEntityId,
             updatedAt: run.ctx.now,
@@ -615,12 +625,18 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
       const placement = record.placement === 'room' && !roomId ? 'unplaced' : record.placement;
 
       const [src] = await run.db
-        .select({ connectionId: houseSources.connectionId, nativeInstanceId: houseSources.nativeInstanceId })
+        .select({
+          connectionId: houseSources.connectionId,
+          nativeInstanceId: houseSources.nativeInstanceId,
+          retiredAt: houseSources.retiredAt,
+        })
         .from(houseSources)
         .where(and(eq(houseSources.id, sourceId), eq(houseSources.houseId, house.id)));
       if (!src) return 'detail';
       // A native source's devices wait for its house service instance, which reports them itself.
       const unmatchedSource = src.connectionId === null && src.nativeInstanceId === null;
+      // A removed Home Assistant's kept devices stay gone and hidden from rooms, there for their history.
+      const keptSince = src.retiredAt;
       const originHaSourceId = record.originHaSourceId ? await resolved(run, record.originHaSourceId) : null;
 
       const mappedId = run.mapped(record.id);
@@ -663,7 +679,7 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
           ownerSetName: record.ownerSetName,
           deviceClass: record.deviceClass,
           ownerSetClass: record.ownerSetClass,
-          hidden: record.hidden,
+          hidden: record.hidden || keptSince !== null,
           climateLimits: record.climateLimits,
           externalId: record.externalId,
           deviceExternalId: record.deviceExternalId,
@@ -674,8 +690,8 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
           originHaDeviceId: record.originHaDeviceId,
           originHaExternalId: record.originHaExternalId,
           originHaEntityIds: record.originHaEntityIds,
-          missingSince: unmatchedSource ? run.ctx.now : null,
-          goneAt: null,
+          missingSince: keptSince ?? (unmatchedSource ? run.ctx.now : null),
+          goneAt: keptSince,
           createdAt: new Date(record.createdAt),
           updatedAt: new Date(record.updatedAt),
         });
@@ -697,13 +713,13 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
             ownerSetName: record.ownerSetName,
             deviceClass: record.deviceClass,
             ownerSetClass: record.ownerSetClass,
-            hidden: record.hidden,
+            hidden: record.hidden || keptSince !== null,
             climateLimits: record.climateLimits,
             deviceExternalId: record.deviceExternalId,
             entityId: record.entityId,
             unregistered: record.unregistered,
             missingSince: unmatchedSource ? (existing.missingSince ?? run.ctx.now) : existing.missingSince,
-            goneAt: null,
+            goneAt: keptSince ? (existing.goneAt ?? keptSince) : null,
             updatedAt: run.ctx.now,
           })
           .where(eq(houseDevices.id, existing.id));

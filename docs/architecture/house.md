@@ -802,7 +802,8 @@ Decisions: [house-members.md](../decisions/house-members.md) (the category, memb
 - Files containing `house.jsonl` write `schemaVersion: 11` (`BACKUP_SCHEMA_VERSION`); files without `house` stay at
   schema version 9 or below and strip `house` from `settings.jsonl`'s `backupDefaults` so older releases parse them.
   `house.jsonl` records house settings (with the spot, the Apple Home settings and cold watches), sources (with
-  `nativeInstanceId` and `nativeIntegration`), groups, rooms, non-gone devices and capabilities (rooms, classes,
+  `nativeInstanceId` and `nativeIntegration`, and a paused Home Assistant's `pausedAt` or a kept source's `retiredAt`),
+  groups, rooms, non-gone devices and the gone ones a kept source holds, and their capabilities (rooms, classes,
   climate limits, paired contacts), Whombat scenes with their actions and tiles (a room's All off tile names its room),
   the alarm's settings (`config` as a JSON object, never its state), For you tiles (after the alarm, so a tile on its
   panel finds it), helpers, sequences (`definition` as a JSON object, the people its checks name in the directory), HA user mappings, active members' House permissions, and the hourly history (`house_history`: one
@@ -822,7 +823,10 @@ Decisions: [house-members.md](../decisions/house-members.md) (the category, memb
   helper and sequence keeps the file's id when no row has it and gets a new one otherwise (`keptOrNewId`); references
   follow the restore's map. Sources match by catalog connection or, for native ones, keep their `nativeInstanceId`; a
   source with neither restores with `connectionId: null` and stamps `missingSince` on its devices and capabilities so
-  they stay unavailable. People match by active member (owner maps to the restorer; active members match only by
+  they stay unavailable. A paused Home Assistant comes back switched off with `paused_at` (replacing one here sets or
+  clears it with the file), so the box never starts talking to it by itself. A kept source comes back kept: no
+  connection, off, read-only, matched only to a kept source here (and a live one never to a kept one), its devices
+  hidden with `gone_at` and `missingSince` at its `retired_at`, with their capabilities and history. People match by active member (owner maps to the restorer; active members match only by
   same-box id or email; unmatched, same-named-other-email, or removed people receive no permissions, no For you,
   unconfirmed mappings, and leave the alarm's notify list). Scene actions and the alarm's sensors and sirens keep only
   what came back; the alarm comes back `disarmed`, a running helper timer stopped, and a sequence whose references

@@ -22,7 +22,7 @@ import {
   normalizeHousePermissions,
   roomIdForAllOffSceneId,
 } from '@whombat/core';
-import { and, asc, eq, gt, inArray, isNull, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import {
   houseAlarms,
@@ -173,6 +173,26 @@ async function collectHistory(db: Db, out: CategoryOut, capIds: readonly string[
   await flush();
 }
 
+/**
+ * The devices the file carries: those still here, and the ones a removed Home Assistant's kept source holds (gone and
+ * hidden on purpose, kept for their history).
+ */
+function carriedDevices(db: Db, houseId: string) {
+  return and(
+    eq(houseDevices.houseId, houseId),
+    or(
+      isNull(houseDevices.goneAt),
+      inArray(
+        houseDevices.sourceId,
+        db
+          .select({ id: houseSources.id })
+          .from(houseSources)
+          .where(and(eq(houseSources.houseId, houseId), isNotNull(houseSources.retiredAt))),
+      ),
+    ),
+  );
+}
+
 /** True when this burrow has a House set up (only then is `house` offered in backups). */
 export async function houseOffered(services: Services, burrowId: string): Promise<boolean> {
   const [row] = await services.db.select({ id: houses.id }).from(houses).where(eq(houses.burrowId, burrowId));
@@ -185,10 +205,7 @@ export async function estimateHouse(db: Db, burrowId: string): Promise<BackupCat
   if (!house) return { id: 'house', count: 0, bytes: 0, offered: false };
 
   const [[devs], [caps], [rooms], [perms], [hours]] = await Promise.all([
-    db
-      .select({ c: sql<number>`count(*)::int` })
-      .from(houseDevices)
-      .where(and(eq(houseDevices.houseId, house.id), isNull(houseDevices.goneAt))),
+    db.select({ c: sql<number>`count(*)::int` }).from(houseDevices).where(carriedDevices(db, house.id)),
     db
       .select({ c: sql<number>`count(*)::int` })
       .from(houseCapabilities)
@@ -262,7 +279,7 @@ export async function collectHouse(scope: CollectScope, out: CategoryOut, all: C
     db
       .select()
       .from(houseDevices)
-      .where(and(eq(houseDevices.houseId, house.id), isNull(houseDevices.goneAt)))
+      .where(carriedDevices(db, house.id))
       .orderBy(asc(houseDevices.placement), asc(houseDevices.position), asc(houseDevices.id)),
     db
       .select()
@@ -352,6 +369,8 @@ export async function collectHouse(scope: CollectScope, out: CategoryOut, all: C
       enabled: src.enabled,
       temperatureUnit: src.temperatureUnit,
       weatherEntityId: src.weatherEntityId,
+      pausedAt: src.pausedAt ? iso(src.pausedAt) : null,
+      retiredAt: src.retiredAt ? iso(src.retiredAt) : null,
       createdAt: iso(src.createdAt),
       updatedAt: iso(src.updatedAt),
     });
