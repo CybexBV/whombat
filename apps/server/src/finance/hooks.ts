@@ -13,6 +13,8 @@ export interface FinanceHookEvents {
   dossiersReady: { burrowId: string; dossierIds: string[] };
   /** Bank lines an import stored (new ones only). Booking matches them with open items and makes drafts. */
   bankLinesStored: { burrowId: string; bankLineIds: string[] };
+  /** Booking found ready documents in other currencies it has no rate for. The ECB rates are asked for soon. */
+  ratesWanted: { burrowId: string; currencies: string[] };
 }
 
 export type FinanceHookName = keyof FinanceHookEvents;
@@ -24,6 +26,7 @@ export type FinanceHookHandler<K extends FinanceHookName> = (
 const handlers: { [K in FinanceHookName]: Set<FinanceHookHandler<K>> } = {
   dossiersReady: new Set(),
   bankLinesStored: new Set(),
+  ratesWanted: new Set(),
 };
 
 /** Listens to `name` from now on. Returns a function that stops listening, for tests. */

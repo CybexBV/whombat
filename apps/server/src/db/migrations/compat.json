@@ -502,25 +502,31 @@
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_year_ends holding the owner's year-end checklist per business and fiscal year (answers, when it was handed to the accountant, a version). The release before it never reads or writes this table, so a rollback keeps every checklist for the update after. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0082_house_inventory": {
+    "0082_finance_ecb_rates": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): finance_fx_rates and finance_fx_currencies, the box's copy of the ECB's euro reference rates for the currencies its documents are in, and finance_proposals.fx_date (date, nullable), the day of the ECB rate a draft's lines were converted at, and finance_proposals.fx_from (text, nullable: ecb, invoice or person), where that rate came from. The release before it never reads or writes the tables; its inserts leave fx_date and fx_from null and its saves leave them as they were, so this release shows the ECB date only while a line still carries the source ecb, and reads a draft without fx_from by who made it, as before. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0083_house_inventory": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House inventory (docs/decisions/house-inventory.md): house_inventories (last read snapshot and sealed short-lived Home Assistant admin token) and house_inventory_decisions (owner decisions per inventory part). The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0083_house_scenes": {
+    "0084_house_scenes": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House scenes (docs/decisions/house-scenes.md): new house_scenes table and nullable house_actions.scene_id column. The release before it reads and writes past scene_id and never touches house_scenes. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0084_house_presence_alerts": {
+    "0085_house_presence_alerts": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House presence and alerts (docs/decisions/house-presence-alerts.md): nullable houses.spot (house geofence circle, no person coordinates), nullable house_capabilities.cold_watch (freezer/fridge limit), and new tables house_presence (sharing and Home/Away state only, no coordinates) and house_alert_events (alert episode and push deduplication). The release before it reads and writes past the new columns and never touches the new tables. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0085_house_room_screens": {
+    "0086_house_room_screens": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",

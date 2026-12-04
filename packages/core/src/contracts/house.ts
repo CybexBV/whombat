@@ -1,5 +1,5 @@
 /**
- * Whombat House REST & session contract (`api.house`, session minor 42; members minor 45).
+ * Whombat House REST & session contract (`api.house`, session minor 42; members minor 46).
  *
  * Every read stays under the 64 KiB session result limit (device lists and large device readings are paged).
  * Every House read reply (`house.overview`, `house.room`, `house.device`) and every `house.update` frame

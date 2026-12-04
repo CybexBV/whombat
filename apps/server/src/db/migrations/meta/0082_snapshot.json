@@ -1,5 +1,5 @@
 {
-  "id": "ef1712c4-a2ce-44de-801c-1dad8e578970",
+  "id": "5b60ff02-edf4-4a67-a4d2-d4febec858d8",
   "prevId": "c023bbc0-827b-4e03-9b6e-ae13111f8dd5",
   "version": "7",
   "dialect": "postgresql",
@@ -17357,6 +17357,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "fx_date": {
+          "name": "fx_date",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fx_from": {
+          "name": "fx_from",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "approved_snapshot": {
           "name": "approved_snapshot",
           "type": "jsonb",
@@ -18159,6 +18171,131 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_fx_currencies": {
+      "name": "finance_fx_currencies",
+      "schema": "",
+      "columns": {
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "covered_through": {
+          "name": "covered_through",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "finance_fx_currencies_burrow_id_burrows_id_fk": {
+          "name": "finance_fx_currencies_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_fx_currencies",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_fx_currencies_burrow_id_currency_pk": {
+          "name": "finance_fx_currencies_burrow_id_currency_pk",
+          "columns": [
+            "burrow_id",
+            "currency"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_fx_rates": {
+      "name": "finance_fx_rates",
+      "schema": "",
+      "columns": {
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "currency": {
+          "name": "currency",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "day": {
+          "name": "day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "quote": {
+          "name": "quote",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "finance_fx_rates_burrow_id_burrows_id_fk": {
+          "name": "finance_fx_rates_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_fx_rates",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_fx_rates_burrow_id_currency_day_pk": {
+          "name": "finance_fx_rates_burrow_id_currency_day_pk",
+          "columns": [
+            "burrow_id",
+            "currency",
+            "day"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
@@ -22671,246 +22808,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.house_inventories": {
-      "name": "house_inventories",
-      "schema": "",
-      "columns": {
-        "house_id": {
-          "name": "house_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "snapshot": {
-          "name": "snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "read_at": {
-          "name": "read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "admin_token_enc": {
-          "name": "admin_token_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "admin_token_expires_at": {
-          "name": "admin_token_expires_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "house_inventories_token_exp_idx": {
-          "name": "house_inventories_token_exp_idx",
-          "columns": [
-            {
-              "expression": "admin_token_expires_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"house_inventories\".\"admin_token_expires_at\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "house_inventories_house_id_houses_id_fk": {
-          "name": "house_inventories_house_id_houses_id_fk",
-          "tableFrom": "house_inventories",
-          "tableTo": "houses",
-          "columnsFrom": [
-            "house_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_inventories_source_id_house_sources_id_fk": {
-          "name": "house_inventories_source_id_house_sources_id_fk",
-          "tableFrom": "house_inventories",
-          "tableTo": "house_sources",
-          "columnsFrom": [
-            "source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_inventories_burrow_id_burrows_id_fk": {
-          "name": "house_inventories_burrow_id_burrows_id_fk",
-          "tableFrom": "house_inventories",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "house_inventories_pk": {
-          "name": "house_inventories_pk",
-          "columns": [
-            "house_id",
-            "source_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.house_inventory_decisions": {
-      "name": "house_inventory_decisions",
-      "schema": "",
-      "columns": {
-        "house_id": {
-          "name": "house_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_kind": {
-          "name": "item_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_key": {
-          "name": "item_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "decision": {
-          "name": "decision",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "note": {
-          "name": "note",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "house_inventory_decisions_source_idx": {
-          "name": "house_inventory_decisions_source_idx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "house_inventory_decisions_house_id_houses_id_fk": {
-          "name": "house_inventory_decisions_house_id_houses_id_fk",
-          "tableFrom": "house_inventory_decisions",
-          "tableTo": "houses",
-          "columnsFrom": [
-            "house_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_inventory_decisions_source_id_house_sources_id_fk": {
-          "name": "house_inventory_decisions_source_id_house_sources_id_fk",
-          "tableFrom": "house_inventory_decisions",
-          "tableTo": "house_sources",
-          "columnsFrom": [
-            "source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "house_inventory_decisions_pk": {
-          "name": "house_inventory_decisions_pk",
-          "columns": [
-            "house_id",
-            "source_id",
-            "item_kind",
-            "item_key"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

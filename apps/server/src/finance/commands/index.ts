@@ -1,8 +1,9 @@
 /**
  * Every Finance command, one list per part (`settings`, `documents`, `booking`, `bank`, `imports`, `reports`,
- * `mail`, `year-end`), registered with the pipeline in `commands/index.ts`.
+ * `mail`, `year-end`) and the ECB rates' store (`fx/rates.ts`), registered with the pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
+import { financeStoreFxRates } from '../fx/rates';
 import { FINANCE_BANK_COMMANDS } from './bank';
 import { FINANCE_BOOKING_COMMANDS } from './booking';
 import { FINANCE_DOCUMENT_COMMANDS } from './documents';
@@ -20,5 +21,6 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   ...FINANCE_IMPORTS_COMMANDS,
   ...FINANCE_REPORTS_COMMANDS,
   ...FINANCE_MAIL_COMMANDS,
+  financeStoreFxRates,
   ...FINANCE_YEAR_END_COMMANDS,
 ] as CommandDef[];

@@ -631,7 +631,7 @@ describe('House backup files', () => {
       .where(eq(houseActions.houseId, srcHouseId));
     expect(actionRows.length).toBeGreaterThanOrEqual(1);
 
-    // 3. Current app sees `house` offered & in defaults; older app (< minor 45) sees NO `house` anywhere!
+    // 3. Current app sees `house` offered & in defaults; older app (< minor 46) sees NO `house` anywhere!
     const estNow = await ok<BackupEstimate>(owner, 'backups.estimate', { params: SRC_B });
     expect(estNow.categories.find((c) => c.id === 'house')).toMatchObject({
       id: 'house',
@@ -646,7 +646,7 @@ describe('House backup files', () => {
     const defOld = await ok<BackupDefaults>(olderOwner, 'backups.defaults', { params: SRC_B });
     expect(defOld.categories).not.toContain('house');
 
-    // 3b. Saving defaults from an older app (< minor 45) preserves `house` when it was already saved.
+    // 3b. Saving defaults from an older app (< minor 46) preserves `house` when it was already saved.
     const savedWithHouse = await ok<BackupDefaults>(owner, 'backups.setDefaults', {
       params: SRC_B,
       body: { categories: ['settings', 'house'] },

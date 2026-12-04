@@ -16,6 +16,8 @@ export type FinanceTranslate = (key: string, values?: Record<string, string | nu
 export interface LookWordFormat {
   money?: (cents: number, currency?: string | null) => string;
   period?: (key: string) => string;
+  day?: (date: string) => string;
+  rate?: (rate: string) => string;
 }
 
 function fallbackMoney(cents: number, currency?: string | null): string {
@@ -52,6 +54,8 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t('fin.look.draft_outdated');
     case 'dossier_not_ready':
       return t('fin.look.dossier_not_ready');
+    case 'invoice_not_booked':
+      return t('fin.look.invoice_not_booked');
     case 'own_account_line':
       return t(reason.hasStatements ? 'fin.look.own_account_line' : 'fin.look.own_account_line.fixIban', {
         account: reason.bankAccountName,
@@ -149,6 +153,13 @@ export function readyNoteText(note: DraftReadyNote, t: FinanceTranslate, fmt?: L
     }
     case 'incoming_not_counted_vat':
       return t('fin.readyNote.incoming_not_counted_vat');
+    case 'ecb_rate':
+      // The ECB's rates are euros per unit: only books in euros take them.
+      return t('fin.readyNote.ecb_rate', {
+        currency: note.currency,
+        rate: fmt?.rate ? fmt.rate(note.rate) : note.rate,
+        date: fmt?.day ? fmt.day(note.date) : note.date,
+      });
   }
 }
 

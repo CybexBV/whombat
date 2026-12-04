@@ -2,7 +2,7 @@
  * Postgres integration tests for Whombat House Milestone 3, Part B:
  * presence, house alerts & What Whombat watches + member pushes, and camera stills.
  *
- * Needs Postgres: exercises migration `0084_house_presence_alerts` (`houses.spot`,
+ * Needs Postgres: exercises migration `0085_house_presence_alerts` (`houses.spot`,
  * `house_capabilities.cold_watch`, `house_presence`, `house_alert_events`), the commit pipeline
  * (`house.rooms.set`, `house.devices.set`, `house.presence.set`, `house.sync_alerts`,
  * `things.setWatch`, `things.quiet`), `house_permissions` member projections, real `ControlPush`
