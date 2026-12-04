@@ -1,8 +1,12 @@
 /**
  * Brought-over Home Assistant automations running on the box, against a real Postgres: turning one on adopts it into
  * the Automations list (its helper and script too) and its trigger runs its steps; turning it off (on either page)
- * stops it; a device moved off Home Assistant and back keeps it working and keeps the owner's own edit; a whole
- * integration's move is no longer held back; and one that needs a device Whombat can't change isn't turned on.
+ * stops it; it runs again after a restart, and a retried turn-on makes no second one; Home Assistant set to Look only
+ * switches it off and back on, with its record; a device moved off Home Assistant and back keeps it working and keeps
+ * the owner's own edit; a move prepared after it was turned on still lets the owner switch Home Assistant's original
+ * off; deleting one that is on tells the move; its source can't go while it still switches that source's devices; a
+ * whole integration's move is no longer held back; and one that needs a device Whombat can't change, or a box whose
+ * house automations can't run yet, isn't turned on.
  *
  * Needs Postgres: the brought-over records (`house_ha_automation_imports`), the automations, house automation, helper
  * and sequence tables they become, the move tables, and the commit pipeline that writes them together. Home
@@ -21,7 +25,12 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { publishAutomationDraft, saveAutomationDraft, setAutomationEnabled } from '../automations/commands';
+import {
+  deleteAutomation,
+  publishAutomationDraft,
+  saveAutomationDraft,
+  setAutomationEnabled,
+} from '../automations/commands';
 import {
   automations,
   automationVersions,
@@ -32,6 +41,7 @@ import {
   houseCapabilities,
   houseDevices,
   houseGroups,
+  houseHaAutomationHandoffs,
   houseHaAutomationImports,
   houseHelpers,
   houseRooms,
@@ -42,12 +52,16 @@ import {
 import { loadPrincipalRow } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
+import { haLivePoolFor } from '../things/kinds/ha-live';
 import { HouseAutomationsService } from './automations-service';
+import { houseRoomsSet } from './commands';
 import { houseHaAutomationsRemove, houseHaAutomationsSetEnabled } from './commands-ha-automations';
 import { houseMovePrepare, houseMoveRollback, houseMoveSwitch } from './commands-moving';
 import type { EngineActionRequest } from './engine';
+import { adoptedActingOnSources } from './ha-automations-adopt';
 import { setHouseHaAutomationRuntime } from './ha-automations-hook';
-import { readHouseMovePreview } from './moving';
+import { switchOffHouseHaAutomationInHa } from './ha-automations-reads';
+import { followHaAutomationReplacements, readHouseMovePreview } from './moving';
 import { houseServiceFor } from './service';
 
 const w = useAutomationWorld();
@@ -375,6 +389,26 @@ describe('a brought-over automation that needs what Whombat can’t do', () => {
     for (const id of [lookOnly, gone, usesScene, 'hsc_evening'])
       await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: id });
   });
+
+  it('isn’t turned on while house automations can’t run on this Whombat yet', async () => {
+    const id = newId('automation');
+    await broughtOver({
+      id,
+      itemKind: 'automation',
+      name: 'Porch on when the door opens',
+      program: HouseAutomationProgram.parse({ revision: 1, triggers: [doorTrigger()], steps: [porchOn()] }),
+    });
+    const closed = vi.spyOn(w.services.newerAutomations, 'houseAutomationsReady').mockResolvedValue(false);
+    try {
+      const refused = await turn(id, true).catch((err) => err);
+      expect(codeOf(refused)).toBe('house_automations_unavailable');
+    } finally {
+      closed.mockRestore();
+    }
+    expect((await importRow(id))?.enabled).toBe(false);
+    expect(await automationRow(id)).toBeUndefined();
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: id });
+  });
 });
 
 describe('a brought-over automation turned on', () => {
@@ -432,6 +466,61 @@ describe('a brought-over automation turned on', () => {
       .where(and(eq(events.burrowId, w.burrowId), eq(events.type, 'house.ha_automation_replacement_on')));
     expect(on?.payload).toMatchObject({ whombatId: autoId, bothOn: true });
 
+    await svc.idle();
+    forgetActs();
+    await doorOpens();
+    await vi.waitFor(() => expect(porchActs()).toEqual([{ via: 'bridge', action: { kind: 'turn_on' } }]));
+  });
+
+  it('runs it again after a restart, in a new service', async () => {
+    svc.close();
+    svc = new HouseAutomationsService(w.services, { firstSweep: 'period', sweepMs: 3_600_000 });
+    svc.start();
+    // A restarted box's first sweep builds its engines from what is saved.
+    await svc.sweep();
+    forgetActs();
+    await doorOpens();
+    await vi.waitFor(() => expect(porchActs()).toEqual([{ via: 'bridge', action: { kind: 'turn_on' } }]));
+  });
+
+  it('makes no second automation when turning it on is tried again', async () => {
+    const versions = async () =>
+      (await db().select().from(automationVersions).where(eq(automationVersions.automationId, autoId)))
+        .length;
+    const ons = async () =>
+      (
+        await db()
+          .select()
+          .from(events)
+          .where(and(eq(events.burrowId, w.burrowId), eq(events.type, 'house.ha_automation_replacement_on')))
+      ).filter((e) => (e.payload as { whombatId?: string }).whombatId === autoId).length;
+    const before = { versions: await versions(), ons: await ons() };
+    const again = await turn(autoId, true);
+    expect(again.changed).toBe(false);
+    const named = await db()
+      .select({ id: automations.id })
+      .from(automations)
+      .where(and(eq(automations.burrowId, w.burrowId), eq(automations.name, 'Welcome guests')));
+    expect(named).toEqual([{ id: autoId }]);
+    expect(await versions()).toBe(before.versions);
+    expect(await ons()).toBe(before.ons);
+  });
+
+  it('is switched off while Home Assistant is set to Look only, and back on after, with its record', async () => {
+    await db().update(catalogConnections).set({ access: 'read' }).where(eq(catalogConnections.id, haId));
+    try {
+      // Seen at two sweeps in a row, so a short blip doesn't switch it off.
+      await svc.sweep();
+      expect(await automationRow(autoId)).toMatchObject({ status: 'published' });
+      await svc.sweep();
+      expect(await automationRow(autoId)).toMatchObject({ status: 'disabled' });
+      expect((await importRow(autoId))?.enabled).toBe(false);
+    } finally {
+      await db().update(catalogConnections).set({ access: 'manage' }).where(eq(catalogConnections.id, haId));
+    }
+    await svc.sweep();
+    expect(await automationRow(autoId)).toMatchObject({ status: 'published' });
+    expect((await importRow(autoId))?.enabled).toBe(true);
     await svc.idle();
     forgetActs();
     await doorOpens();
@@ -505,6 +594,155 @@ describe('a brought-over automation turned on', () => {
   });
 });
 
+describe('a move prepared after brought-over automations were turned on', () => {
+  const byHand = newId('automation');
+  const byWhombat = newId('automation');
+  const deleted = newId('automation');
+  const stillOn = newId('automation');
+  const entity = (id: string) => `automation.${id}`.toLowerCase();
+  let moveId = '';
+  let stopFollowing: () => void = () => undefined;
+
+  const handoff = async (id: string) =>
+    (
+      await db()
+        .select()
+        .from(houseHaAutomationHandoffs)
+        .where(
+          and(
+            eq(houseHaAutomationHandoffs.moveId, moveId),
+            eq(houseHaAutomationHandoffs.haAutomationEntityId, entity(id)),
+          ),
+        )
+    )[0];
+
+  beforeAll(async () => {
+    stopFollowing = followHaAutomationReplacements(w.services);
+    const names: [string, string][] = [
+      [byHand, 'Porch on at the door'],
+      [byWhombat, 'Porch on for the post'],
+      [deleted, 'Porch on for guests'],
+      [stillOn, 'Porch on at night'],
+    ];
+    for (const [id, name] of names) {
+      await broughtOver({
+        id,
+        itemKind: 'automation',
+        name,
+        program: HouseAutomationProgram.parse({ revision: 1, triggers: [doorTrigger()], steps: [porchOn()] }),
+      });
+      await turn(id, true);
+    }
+    moveId = await prepareMove(names.map(([id, name]) => ({ id: entity(id), name })));
+  });
+
+  afterAll(() => stopFollowing());
+
+  it('still lets the owner switch Home Assistant’s original off, by hand or through Whombat', async () => {
+    // The move began after they were on, so it never heard “on”: the records themselves say so.
+    expect(await handoff(byHand)).toMatchObject({ status: 'waiting_replacement', replacementOn: false });
+    const access = await ownerAccess();
+    const manual = await switchOffHouseHaAutomationInHa(w.services, access, {
+      whombatId: byHand,
+      confirmManual: true,
+    });
+    expect(manual.outcome).toBe('manual_confirmed');
+    expect(await handoff(byHand)).toMatchObject({
+      status: 'manual_done',
+      replacementOn: true,
+      replacementAutomationId: byHand,
+    });
+
+    // Home Assistant answers the switch-off.
+    const pool = haLivePoolFor(w.services);
+    const asked: unknown[] = [];
+    const answer = vi.spyOn(pool, 'withReadSocket').mockImplementation((async (
+      _row: unknown,
+      _ms: number,
+      fn: (ha: { call: (...args: unknown[]) => Promise<unknown> }) => Promise<unknown>,
+    ) =>
+      fn({
+        call: async (...args: unknown[]) => {
+          asked.push(args[1]);
+          return { success: true };
+        },
+      })) as never);
+    try {
+      const res = await switchOffHouseHaAutomationInHa(w.services, access, {
+        whombatId: byWhombat,
+        confirmManual: false,
+      });
+      expect(res.outcome).toBe('switched_off');
+    } finally {
+      answer.mockRestore();
+    }
+    expect(asked).toContainEqual(expect.objectContaining({ service_data: { entity_id: entity(byWhombat) } }));
+    expect(await handoff(byWhombat)).toMatchObject({ status: 'turned_off', replacementOn: true });
+    expect((await importRow(byWhombat))?.haSwitchedOffAt).not.toBeNull();
+  });
+
+  it('tells the move when a copy that is on is deleted', async () => {
+    // Turned off and on again, the move hears it is on and offers switching Home Assistant's original off.
+    await turn(deleted, false);
+    await turn(deleted, true);
+    await vi.waitFor(async () =>
+      expect(await handoff(deleted)).toMatchObject({ status: 'offer_turn_off', replacementOn: true }),
+    );
+
+    await w.ok(IDS.mara, deleteAutomation, { automationId: deleted });
+    expect(await importRow(deleted)).toBeUndefined();
+    const offs = await db()
+      .select()
+      .from(events)
+      .where(and(eq(events.burrowId, w.burrowId), eq(events.type, 'house.ha_automation_replacement_off')));
+    expect(offs.map((e) => e.payload)).toContainEqual(expect.objectContaining({ whombatId: deleted }));
+    await vi.waitFor(async () =>
+      expect(await handoff(deleted)).toMatchObject({ status: 'waiting_replacement', replacementOn: false }),
+    );
+  });
+
+  it('keeps Home Assistant while one that is on still switches its devices, and names it', async () => {
+    await turn(byHand, false);
+    await turn(byWhombat, false);
+    const [house] = await db().select().from(houses).where(eq(houses.id, houseId));
+    const groups = await db().select().from(houseGroups).where(eq(houseGroups.houseId, houseId));
+    const rooms = await db().select().from(houseRooms).where(eq(houseRooms.houseId, houseId));
+    const refused = await w
+      .ok(IDS.mara, houseRoomsSet, {
+        revision: house?.revision ?? 1,
+        groups: groups.map((g, i) => ({
+          id: g.id,
+          name: g.name,
+          position: i,
+          externalFloorId: g.externalFloorId,
+        })),
+        rooms: rooms.map((r, i) => ({
+          id: r.id,
+          groupId: r.groupId,
+          name: r.name,
+          icon: r.icon,
+          position: i,
+          externalAreaId: r.externalAreaId,
+        })),
+        removeSourceIds: [haSourceId],
+      })
+      .catch((err) => err);
+    expect(codeOf(refused)).toBe('automation_acts_on_source');
+    expect(detailsOf(refused)).toMatchObject({ automationId: stillOn, name: 'Porch on at night' });
+    expect(await db().select().from(houseSources).where(eq(houseSources.id, haSourceId))).toHaveLength(1);
+
+    // Turned off, it no longer holds the source.
+    await turn(stillOn, false);
+    expect(await adoptedActingOnSources(db() as never, [haSourceId])).toBeNull();
+  });
+
+  afterAll(async () => {
+    await w.ok(IDS.mara, houseMoveRollback, { moveId });
+    for (const id of [byHand, byWhombat, stillOn])
+      await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: id });
+  });
+});
+
 describe('a whole integration moving off Home Assistant', () => {
   it('isn’t held back for automations, now that brought-over ones run here', async () => {
     const zigbeeSourceId = newId('houseSource');
@@ -565,8 +803,8 @@ async function ownerAccess() {
   return { burrow, principal };
 }
 
-/** A move of the porch light from Home Assistant to the Hue integration, prepared. */
-async function prepareMove(): Promise<string> {
+/** A move of the porch light from Home Assistant to the Hue integration, prepared, holding these Home Assistant ones. */
+async function prepareMove(haAutomations: { id: string; name: string }[] = []): Promise<string> {
   const caps = await db().select().from(houseCapabilities).where(eq(houseCapabilities.deviceId, porchId));
   const match = matchDeviceCapabilities(
     NATIVE_KEY,
@@ -606,7 +844,7 @@ async function prepareMove(): Promise<string> {
     ],
     dependants: {
       haAccessDenied: false,
-      haAutomations: [],
+      haAutomations,
       haScripts: [],
       haScenes: [],
       haGroups: [],
