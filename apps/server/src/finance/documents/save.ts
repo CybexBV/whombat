@@ -277,11 +277,16 @@ export async function planCopyAgain(
 }
 
 /**
- * An invoice Finance's own planning made live gets what one that arrives gets: credit notes that wait for its number
- * are linked to it, and it is read with AI where it needs that. One that moved to another business on the way is
- * signed as routed, as any routing is.
+ * An invoice that went live from being a copy (Finance's own planning, or the owner's *No, keep both* or *Reopen*) gets
+ * what one that arrives gets: credit notes that wait for its number are linked to it, and it is read with AI where it
+ * needs that. One that moved to another business on the way is signed as routed, as any routing is.
  */
-async function wentLive(tx: Tx, ctx: ApplyContext, row: DossierRow, from: string | null): Promise<void> {
+export async function wentLive(
+  tx: Tx,
+  ctx: ApplyContext,
+  row: DossierRow,
+  from: string | null,
+): Promise<void> {
   if (row.adminId !== from && row.adminId) await routed(ctx, row);
   await linkWaitingCreditNotes(tx, ctx, row);
   if (dossierNeedsAutoAiRead(row))

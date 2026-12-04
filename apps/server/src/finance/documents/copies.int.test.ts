@@ -1476,6 +1476,62 @@ describe('a guess whose invoice’s kind changes', () => {
   });
 });
 
+describe('a copy that goes live by No, keep both', () => {
+  it('is signed as routed when it goes back to its own business, and read with AI where it needs that', async () => {
+    const wanted: string[] = [];
+    const stop = onFinanceHook('dossierNeedsAiRead', async (_services, event) => {
+      wanted.push(event.dossierId);
+    });
+    // A supplier Finance knows by its VAT id; a receipt whose reader missed the name needs AI reading once live.
+    const reads = { supplier: 'Example Reading B.V.', supplierVat: 'NL000099970B01' };
+    const routedTo = async (id: string) =>
+      (
+        await t.services.db
+          .select({ payload: events.payload })
+          .from(events)
+          .where(and(eq(events.type, 'finance.dossier_routed'), sql`${events.payload}->>'dossierId' = ${id}`))
+      ).filter((e) => e.payload.administrationId === holding).length;
+    try {
+      const invoice = await arrives('<m-3401@example.com>', {
+        number: 'BACK-3401',
+        day: '2026-08-28',
+        ...reads,
+      });
+      const receipt = await arrives('<m-3401@example.com>', {
+        number: 'BACK-3401',
+        day: '2026-08-29',
+        receipt: true,
+        ...reads,
+        nameless: true,
+      });
+      expect(await row(receipt)).toMatchObject({
+        status: 'duplicate',
+        duplicateOf: invoice,
+        adminId: holding,
+      });
+      // Typed a receipt, it may stand beside its invoice; it followed the invoice into the shop.
+      await t.services.db
+        .update(financeDossiers)
+        .set({ kind: 'receipt' })
+        .where(eq(financeDossiers.id, receipt));
+      expect((await route(invoice, shop)).statusCode).toBe(200);
+      expect(await row(receipt)).toMatchObject({ status: 'duplicate', adminId: shop });
+      await t.services.background.settle();
+      wanted.length = 0;
+      const before = await routedTo(receipt);
+
+      const kept = await act(receipt, { action: 'not_duplicate' });
+      expect(kept.statusCode, kept.body).toBe(200);
+      expect(await row(receipt)).toMatchObject({ duplicateOf: null, adminId: holding });
+      expect(await routedTo(receipt)).toBe(before + 1);
+      await t.services.background.settle();
+      expect(wanted).toContain(receipt);
+    } finally {
+      stop();
+    }
+  });
+});
+
 describe('a guess that goes free in the business it followed its invoice into', () => {
   it('goes back to its own before looking for twins: another invoice there with its number doesn’t hold it', async () => {
     const other = await arrives('<m-3301x@example.com>', { number: 'FREE-3302', day: '2026-08-26' });

@@ -651,8 +651,8 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   beside it, keeps it where it followed it. Both are planned
   whenever they are saved (`settlesCopies`, on every save, a field edit too) and whenever the dossier they point to
   changes its number, kind, supplier, business, currency, total or issue date or stops being live (`save.ts`, in the
-  same transaction). An invoice Finance's planning makes live (the round, or a lift) gets what one
-  that arrives gets: credit notes waiting for its number are linked to it, it is read with AI where it needs that, and
+  same transaction). An invoice Finance's planning makes live (the round, or a lift), and a copy the owner makes live
+  (*Not a duplicate*, *Reopen*), gets what one that arrives gets: credit notes waiting for its number are linked to it, it is read with AI where it needs that, and
   it is signed as routed (`finance.dossier_routed`) when it went to another business on the way.
   The hourly round (first soon after a start, `copies-again.ts`) plans Finance's own copies again on every box with
   Finance on: those that ask first, in a share of all but one place of the batch, then those it settled in what is left

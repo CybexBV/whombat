@@ -74,7 +74,7 @@ import {
   type PlanOptions,
 } from './plan';
 import { closeQuestions, openQuestionsOf } from './questions';
-import { routed, saveDossier } from './save';
+import { routed, saveDossier, wentLive } from './save';
 import { areTwins, isSameKindNumberedTwin, NOT_LIVE_DOSSIER_STATUSES, recordAcceptedTwinPair } from './twins';
 import { type DossierRow, isSetAside, toFinanceDossier } from './views';
 
@@ -733,7 +733,10 @@ export const financeActOnDossier = financeCommand({
           { promote: input.action === 'not_duplicate', duplicates: 'recheck' },
           null,
         );
-        if (saved.row.status !== 'duplicate') await linkWaitingCreditNotes(tx, ctx, saved.row);
+        // A copy that goes live, in its own business or where it was, is treated as any that goes live.
+        if (row.status === 'duplicate' && saved.row.status !== 'duplicate')
+          await wentLive(tx, ctx, saved.row, row.adminId);
+        else if (saved.row.status !== 'duplicate') await linkWaitingCreditNotes(tx, ctx, saved.row);
         return toFinanceDossier(tx, saved.row);
       }
       case 'link': {
