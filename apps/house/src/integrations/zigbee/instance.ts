@@ -354,6 +354,8 @@ export async function startZigbeeInstance(
   const runtimeDevices = new Map<string, DeviceRuntime>();
   const inFlightInterviews = new Set<string>();
   const pendingEmberConfigure = new Set<string>();
+  /** Moved Ember routers still to set up, started once the instance answers (`startWaitingSetUps`). */
+  let setUpsWaiting: ZigbeeDeviceLike[] = [];
   const pairingWaiters = new Set<{
     /** When the pairing window opened: only devices that joined since then finish this setup. */
     openedAt: number;
@@ -673,6 +675,27 @@ export async function startZigbeeInstance(
       });
   };
 
+  /**
+   * Sets up the moved Ember routers not set up yet, one after another in the background once the instance answers.
+   * Each set-up counts as Whombat's own traffic to that device only: a door command to it answers busy meanwhile, and
+   * every other device works as usual. One that fails is tried again at the next start.
+   */
+  const startWaitingSetUps = () => {
+    const waiting = setUpsWaiting;
+    setUpsWaiting = [];
+    const ctrl = controller;
+    if (waiting.length === 0 || !ctrl) return;
+    void (async () => {
+      for (const zhDevice of waiting) {
+        if (stopped || ctx.signal.aborted || controller !== ctrl) return;
+        if (zhDevice.meta._whombatEmberConfigured === true) continue;
+        const ieee = normalizeIeeeAddr(zhDevice.ieeeAddr);
+        const definition = runtimeDevices.get(ieee)?.definition;
+        if (definition) await runDeviceConfigure(zhDevice, definition, ieee);
+      }
+    })();
+  };
+
   const maybeConfigureSleepingEmberDevice = (zhDevice: ZigbeeDeviceLike) => {
     if (stopped || ctx.signal.aborted || config.adapter !== 'ember') return;
     const ieee = normalizeIeeeAddr(zhDevice.ieeeAddr);
@@ -864,6 +887,7 @@ export async function startZigbeeInstance(
       reconnecting = false;
       reconnectDelayMs = RECONNECT_INITIAL_MS;
       emitHealth(true);
+      startWaitingSetUps();
     } catch (err) {
       reconnecting = false;
       if (stopped || ctx.signal.aborted) return;
@@ -1049,6 +1073,7 @@ export async function startZigbeeInstance(
     const isEmberMove =
       config.adapter === 'ember' && (startResult === 'restored' || config.coordinatorBackup !== undefined);
     const routersToInterview: ZigbeeDeviceLike[] = [];
+    setUpsWaiting = [];
 
     for (const dev of ctrl.getDevices()) {
       if (stopped || ctx.signal.aborted) return;
@@ -1063,14 +1088,17 @@ export async function startZigbeeInstance(
         }
         continue;
       }
-      const needsEmberConfigure = isEmberMove && dev.meta._whombatEmberConfigured !== true;
-      if (needsEmberConfigure && dev.type !== 'EndDevice') {
-        await registerDevice(dev, true);
-      } else {
-        await registerDevice(dev, false);
-        if (needsEmberConfigure && dev.type === 'EndDevice') {
-          pendingEmberConfigure.add(normalizeIeeeAddr(dev.ieeeAddr));
-        }
+      // A moved Ember device not set up yet is set up after the instance answers (routers) or when it first speaks
+      // (sleeping end devices), never while the start waits.
+      const entry = await registerDevice(dev, false);
+      const needsEmberConfigure =
+        isEmberMove &&
+        dev.meta._whombatEmberConfigured !== true &&
+        typeof entry?.definition?.configure === 'function';
+      if (needsEmberConfigure && dev.type === 'EndDevice') {
+        pendingEmberConfigure.add(normalizeIeeeAddr(dev.ieeeAddr));
+      } else if (needsEmberConfigure) {
+        setUpsWaiting.push(dev);
       }
     }
 
@@ -1135,6 +1163,7 @@ export async function startZigbeeInstance(
 
   if (!stopped && !ctx.signal.aborted && controller) {
     emitHealth(true);
+    startWaitingSetUps();
   }
 
   // -------------------------------------------------------------------------------------------------------------

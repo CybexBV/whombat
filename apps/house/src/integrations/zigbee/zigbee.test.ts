@@ -31,7 +31,7 @@ import {
   Switch,
   toZigbee,
 } from 'zigbee-herdsman-converters';
-import type { IntegrationContext, SerialDeviceInfo } from '../integration.js';
+import type { IntegrationContext, IntegrationInstance, SerialDeviceInfo } from '../integration.js';
 import { type FakeContext, type FakeNetwork, fakeContext, recordEvents } from '../testing.js';
 import {
   generateNewNetworkConfig,
@@ -776,13 +776,10 @@ class FakeController extends EventEmitter implements ZigbeeController {
   failStartError: Error | null = null;
   onStart?: () => Promise<void>;
   /**
-   * Herdsman's adapter as Z-Stack has it: one request per network address at a time (`queue`), and every frame
-   * written under one stick-wide lock (`znp.queue`).
+   * Herdsman's adapter as Z-Stack and Ember have it: one request per network address at a time (`queue`), and every
+   * frame written under one stick-wide lock (`znp.queue`, Ember's `ezsp.queue`).
    */
-  adapter: { queue: HerdsmanQueue; znp?: { queue: AsyncMutex } } | undefined = {
-    queue: new HerdsmanQueue(16),
-    znp: { queue: new AsyncMutex() },
-  };
+  adapter: { queue: HerdsmanQueue; znp?: { queue: AsyncMutex }; ezsp?: { queue: AsyncMutex } } | undefined;
   private cachedNetworkParams: {
     panID: number;
     extendedPanID: string;
@@ -793,10 +790,15 @@ class FakeController extends EventEmitter implements ZigbeeController {
   constructor(options: ZigbeeControllerOptions, initialDevices: Device[]) {
     super();
     this.options = options;
+    const stickLock = { queue: new AsyncMutex() };
+    this.adapter = {
+      queue: new HerdsmanQueue(16),
+      ...(options.transport.adapter === 'ember' ? { ezsp: stickLock } : { znp: stickLock }),
+    };
     for (const d of initialDevices) {
       this.devices.set(d.ieeeAddr.toLowerCase(), d);
-      d.adapterQueue = this.adapter?.queue;
-      d.stickLock = this.adapter?.znp?.queue;
+      d.adapterQueue = this.adapter.queue;
+      d.stickLock = stickLock.queue;
     }
   }
 
@@ -2876,6 +2878,106 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       await instance.stop();
     }
     expect(onEventCalls.some((e) => e.model === 'EX-LIGHT' && e.type === 'stop')).toBe(true);
+  });
+
+  it('sets up moved Ember routers in the background after answering, only those not set up yet, with door commands busy for that device only', async () => {
+    const settle = async () => {
+      for (let i = 0; i < 4; i++) await new Promise((r) => setImmediate(r));
+    };
+    const parsedBackup = parseCoordinatorBackup(JSON.stringify(SAMPLE_OPEN_COORDINATOR_BACKUP));
+    if (!parsedBackup.ok) throw new Error('expected the sample back-up to parse');
+    const config: ZigbeeConfig = {
+      adapter: 'ember',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network: parsedBackup.network,
+      coordinatorBackup: prepareBackupForAdapter(parsedBackup.backup, 'ember'),
+      coordinatorIeee: parsedBackup.coordinatorIeee,
+    };
+    const coord = new Device({ ieeeAddr: '0x00124b0011223344', type: 'Coordinator', networkAddress: 0 });
+    const frontDoor = new Device({
+      ieeeAddr: '0x00158d0001000011',
+      type: 'Router',
+      networkAddress: 0x1011,
+      modelID: 'EX-LOCK',
+    });
+    const backDoor = new Device({
+      ieeeAddr: '0x00158d0001000012',
+      type: 'Router',
+      networkAddress: 0x1012,
+      modelID: 'EX-LOCK',
+    });
+    backDoor.meta._whombatEmberConfigured = true;
+    const light = new Device({
+      ieeeAddr: '0x00158d0001000013',
+      type: 'Router',
+      networkAddress: 0x1013,
+      modelID: 'EX-LIGHT',
+    });
+    light.meta._whombatEmberConfigured = true;
+
+    const order: string[] = [];
+    const finishSetUp: Array<() => void> = [];
+    const defs = makeDefinitions();
+    for (const model of ['EX-LOCK', 'EX-LIGHT']) {
+      (must(defs.get(model), model) as unknown as Record<string, unknown>).configure = (
+        device: ZigbeeDeviceLike,
+      ) => {
+        order.push(`set-up ${device.ieeeAddr}`);
+        return new Promise<void>((resolve) => finishSetUp.push(resolve));
+      };
+    }
+    const events = {
+      ...recordEvents(),
+      devices: () => {
+        order.push('devices');
+      },
+      health: (answering: boolean) => {
+        order.push(`answering ${answering}`);
+      },
+    };
+    const deps = {
+      probeTcp: blankStick,
+      createController: (options: ZigbeeControllerOptions) =>
+        new FakeController(options, [coord, frontDoor, backDoor, light]),
+      findDefinition: async (dev: ZigbeeDeviceLike) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+    };
+    const dataDir = makeTempDir();
+    const unlock = (instance: IntegrationInstance, device: Device) =>
+      instance.act({
+        deviceKey: device.ieeeAddr,
+        capabilityKey: 'lock_state',
+        kind: 'lock',
+        action: { kind: 'door', command: 'unlock' },
+      });
+
+    // The start doesn't wait for the set-up: it answers first, and only the device not set up yet is set up.
+    const instance = await startZigbeeInstance(makeTestContext({ dataDir }), config, events, deps);
+    try {
+      await settle();
+      expect(order).toEqual(['devices', 'answering true', `set-up ${frontDoor.ieeeAddr}`]);
+
+      // While its set-up runs, a door command to that lock answers busy; the other lock works as usual.
+      expect(await unlock(instance, frontDoor)).toMatchObject({ outcome: 'failed', errorCode: 'busy' });
+      expect(must(frontDoor.endpoints[0], 'front door ep').commands).toHaveLength(0);
+      expect(await unlock(instance, backDoor)).toMatchObject({ outcome: 'done', errorCode: null });
+
+      must(finishSetUp[0], 'set-up')();
+      await settle();
+      expect(frontDoor.meta._whombatEmberConfigured).toBe(true);
+      expect(await unlock(instance, frontDoor)).toMatchObject({ outcome: 'done', errorCode: null });
+    } finally {
+      await instance.stop();
+    }
+
+    // The next start sets nothing up again.
+    order.length = 0;
+    const restarted = await startZigbeeInstance(makeTestContext({ dataDir }), config, events, deps);
+    try {
+      await settle();
+      expect(order).toEqual(['devices', 'answering true']);
+    } finally {
+      await restarted.stop();
+    }
   });
 
   it('materialises sealed backup at 0600, updates live states & actions, keeps quiet battery sensors available, and maps every action error code', async () => {
