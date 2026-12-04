@@ -26,7 +26,9 @@ import {
   useSetHouseHaAutomationEnabled,
   useSwitchOffHaAutomation,
 } from '@whombat/client/house-ha-automations/react';
+import { houseOutcomeUnknown } from '@whombat/client/house-inventory';
 import { useSetHouseInventoryToken } from '@whombat/client/house-inventory/react';
+import { invalidateHouseMoves } from '@whombat/client/house-moving';
 import type {
   HouseHaKindFilter,
   HouseHaProposalItemSummary,
@@ -62,6 +64,28 @@ function Row({ title, line, end }: { title: ReactNode; line?: ReactNode; end?: R
   );
 }
 
+/** What went wrong; when the answer was lost it may have happened, so the owner looks again before trying again. */
+function Failure({
+  failure,
+  lookAgain,
+  onLookAgain,
+}: {
+  failure: { text: string; unsure: boolean };
+  lookAgain: string;
+  onLookAgain: () => void;
+}) {
+  return (
+    <div className={styles.fieldRow} role="alert">
+      <p className={styles.errorNote}>{failure.text}</p>
+      {failure.unsure ? (
+        <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={onLookAgain}>
+          {lookAgain}
+        </button>
+      ) : null}
+    </div>
+  );
+}
+
 function Head({ title, sub }: { title: string; sub?: string | null }) {
   return (
     <div className={styles.nativeHead}>
@@ -76,11 +100,18 @@ function Head({ title, sub }: { title: string; sub?: string | null }) {
   );
 }
 
-/** One row's second line: its kind, then what the owner most wants to know about it. */
+/**
+ * One row's second line: its kind, then what the owner most wants to know about it. For one brought over, what runs it
+ * now comes from its record: still on in Home Assistant (twice, when Whombat's is on too), or nothing at all.
+ */
 function itemLine(w: Words, item: HouseHaProposalItemSummary): string {
   const parts: string[] = [w.kind[item.kind]];
-  if (item.imported) parts.push(item.imported.enabled ? w.broughtOverOn : w.broughtOverOff);
-  else if (item.status === 'stays_in_ha' && item.topReasonCode) {
+  const rec = item.imported;
+  if (rec) {
+    parts.push(rec.enabled ? w.broughtOverOn : w.broughtOverOff);
+    if (rec.itemKind === 'automation' && rec.haStillEnabled) parts.push(w.haStillOn);
+    else if (rec.itemKind === 'automation' && !rec.enabled) parts.push(w.nothingRunsItShort);
+  } else if (item.status === 'stays_in_ha' && item.topReasonCode) {
     parts.push(w.reasonText({ code: item.topReasonCode, allowlistCode: item.topAllowlistCode ?? undefined }));
   } else if (item.status === 'can_move_with_changes') parts.push(w.changeCount(item.changeCount));
   if (item.haEnabled === false && !item.imported) parts.push(w.haOff);
@@ -166,17 +197,25 @@ export function HouseHaAutomationsPage({
   const [kind, setKind] = useState<HouseHaKindFilter>('all');
   const [q, setQ] = useState('');
   const [token, setTokenText] = useState('');
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
   const info = head.data;
   const source = info?.sources.find((s) => s.sourceId === (sourceId ?? info.sourceId)) ?? null;
   const needsToken = Boolean(info && !info.readWithAdminToken && !info.hasAdminToken);
+
+  // A lost answer may have gone through: say so and read the list again, never claim it failed.
+  const failed = (err: unknown) => {
+    if (houseOutcomeUnknown(err)) {
+      setFailure({ text: w.notSure, unsure: true });
+      void head.refetch();
+    } else setFailure({ text: w.refusalText(err), unsure: false });
+  };
 
   const read = async () => {
     setFailure(null);
     try {
       await refresh.mutateAsync(sourceId ? { sourceId } : {});
     } catch (err) {
-      setFailure(w.refusalText(err));
+      failed(err);
     }
   };
 
@@ -187,7 +226,7 @@ export function HouseHaAutomationsPage({
       setTokenText('');
       await read();
     } catch (err) {
-      setFailure(w.refusalText(err));
+      failed(err);
     }
   };
 
@@ -253,9 +292,7 @@ export function HouseHaAutomationsPage({
       ) : null}
 
       {failure ? (
-        <p className={styles.errorNote} role="alert">
-          {failure}
-        </p>
+        <Failure failure={failure} lookAgain={w.lookAgain} onLookAgain={() => void head.refetch()} />
       ) : null}
 
       {info?.hasRead ? (
@@ -366,9 +403,10 @@ export function HouseHaAutomationPage({
   const switchOff = useSwitchOffHaAutomation(burrow);
   const remove = useRemoveHouseHaAutomation(burrow);
   const devicesSet = useHouseDevicesSet(burrow);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ text: string; unsure: boolean } | null>(null);
   const [said, setSaid] = useState<string | null>(null);
-  const [nothingRunsIt, setNothingRunsIt] = useState(false);
+  // One change at a time: a second click while one is on its way never sends it again.
+  const inFlight = useRef(false);
   const [fixState, setFixState] = useState<'idle' | 'looking' | 'moves' | 'stays'>('idle');
   const [askRemove, setAskRemove] = useState(false);
   const removeDialog = useRef<HTMLDivElement>(null);
@@ -414,13 +452,30 @@ export function HouseHaAutomationPage({
   const lines = [...summary.triggers, ...summary.conditions, ...summary.steps];
   const neededNow = item.dependencies.filter((d) => !d.imported && d.status !== 'stays_in_ha');
 
+  // Nothing runs it when Whombat's copy is off and Home Assistant's is off too.
+  const nothingRunsIt = Boolean(rec && item.kind === 'automation' && !rec.enabled && !rec.haStillEnabled);
+
+  const lookAgain = () => {
+    invalidateHouseHaAutomations(qc);
+    invalidateHouseMoves(qc);
+    void detail.refetch();
+  };
+
+  // A lost answer may have gone through: say so and read it again, never claim it failed or send it again.
   const act = async (fn: () => Promise<void>) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setFailure(null);
     setSaid(null);
     try {
       await fn();
     } catch (err) {
-      setFailure(w.refusalText(err));
+      if (houseOutcomeUnknown(err)) {
+        setFailure({ text: w.notSure, unsure: true });
+        lookAgain();
+      } else setFailure({ text: w.refusalText(err), unsure: false });
+    } finally {
+      inFlight.current = false;
     }
   };
 
@@ -434,7 +489,12 @@ export function HouseHaAutomationPage({
       setFixState(again.data?.item.status === 'stays_in_ha' ? 'stays' : 'moves');
     } catch (err) {
       const ref = houseRefusal(err);
-      setFailure(formatHouseError(ref?.code, locale, { reason: ref?.reason }));
+      setFailure(
+        houseOutcomeUnknown(err)
+          ? { text: w.notSure, unsure: true }
+          : { text: formatHouseError(ref?.code, locale, { reason: ref?.reason }), unsure: false },
+      );
+      if (houseOutcomeUnknown(err)) lookAgain();
       setFixState('idle');
     }
   };
@@ -460,11 +520,7 @@ export function HouseHaAutomationPage({
                 disabled={busy}
                 onClick={() =>
                   void act(async () => {
-                    const res = await setEnabled.mutateAsync({
-                      whombatId: rec.whombatId,
-                      enabled: !rec.enabled,
-                    });
-                    setNothingRunsIt(res.nothingRunsIt);
+                    await setEnabled.mutateAsync({ whombatId: rec.whombatId, enabled: !rec.enabled });
                   })
                 }
               />
@@ -481,26 +537,9 @@ export function HouseHaAutomationPage({
                     : w.haOff
               }
               end={
+                // While Home Assistant's is still on next to Whombat's, the owner can always say it's off there.
                 rec.haStillEnabled && rec.enabled ? (
-                  haWritable ? (
-                    <button
-                      type="button"
-                      className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
-                      disabled={busy}
-                      onClick={() =>
-                        void act(async () => {
-                          const res = await switchOff.mutateAsync({
-                            whombatId: rec.whombatId,
-                            confirmManual: false,
-                          });
-                          setSaid(w.switchOutcomeText(res.outcome));
-                          setNothingRunsIt(res.nothingRunsIt);
-                        })
-                      }
-                    >
-                      {switchOff.isPending ? w.switching : w.switchOff}
-                    </button>
-                  ) : (
+                  <span className={styles.rowEnd}>
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm)}
@@ -517,7 +556,25 @@ export function HouseHaAutomationPage({
                     >
                       {w.switchedByHand}
                     </button>
-                  )
+                    {haWritable ? (
+                      <button
+                        type="button"
+                        className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                        disabled={busy}
+                        onClick={() =>
+                          void act(async () => {
+                            const res = await switchOff.mutateAsync({
+                              whombatId: rec.whombatId,
+                              confirmManual: false,
+                            });
+                            setSaid(w.switchOutcomeText(res.outcome));
+                          })
+                        }
+                      >
+                        {switchOff.isPending ? w.switching : w.switchOff}
+                      </button>
+                    ) : null}
+                  </span>
                 ) : null
               }
             />
@@ -568,11 +625,7 @@ export function HouseHaAutomationPage({
         </>
       ) : null}
 
-      {failure ? (
-        <p className={styles.errorNote} role="alert">
-          {failure}
-        </p>
-      ) : null}
+      {failure ? <Failure failure={failure} lookAgain={w.lookAgain} onLookAgain={lookAgain} /> : null}
       {said ? (
         <p className={styles.hint} role="status">
           {said}
@@ -684,13 +737,13 @@ export function HouseHaAutomationPage({
                 type="button"
                 className={cx(styles.btn, styles.btnDanger)}
                 disabled={remove.isPending}
-                onClick={() =>
-                  void act(async () => {
+                onClick={async () => {
+                  await act(async () => {
                     await remove.mutateAsync({ whombatId: rec.whombatId });
-                    setAskRemove(false);
                     await detail.refetch();
-                  })
-                }
+                  });
+                  setAskRemove(false);
+                }}
               >
                 {w.remove}
               </button>

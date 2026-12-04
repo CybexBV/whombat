@@ -1,30 +1,75 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { OutcomeUnknownError } from '@whombat/client';
 import { clearRememberedHouseStatus } from '@whombat/client/house/status';
-import { afterEach, describe, expect, it } from 'vitest';
+import type { HouseMoveRecord } from '@whombat/core';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { AppServices } from '../../app/services';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
 type User = ReturnType<typeof userEvent.setup>;
+type Call = AppServices['client']['session']['call'];
+type Answer = (pass: () => ReturnType<Call>) => ReturnType<Call>;
 
 const services = (moving: 'seeded' | 'off' = 'seeded') =>
   fixtureServices({ house: 'seeded', houseNative: 'seeded', houseMoving: moving });
 
-async function openHouse(moving: 'seeded' | 'off' = 'seeded') {
-  renderApp('/house', services(moving));
+/**
+ * The fixture box, with some ops answered by the test: `answers[op]` gets the fixture's own answer as `pass` (to
+ * apply it first, as a lost answer does), and every call is counted per op.
+ */
+function servicesAnswering(answers: Record<string, Answer>) {
+  const s = services();
+  const session = s.client.session;
+  const call = session.call.bind(session);
+  const calls: Record<string, number> = {};
+  vi.spyOn(session, 'call').mockImplementation(async (ep, input, options) => {
+    calls[ep.id] = (calls[ep.id] ?? 0) + 1;
+    const answer = answers[ep.id];
+    const pass = () => call(ep, input, options);
+    return answer ? answer(pass) : pass();
+  });
+  return { services: s, calls };
+}
+
+/** The op went through, but its answer was lost on the way back. */
+const lost: Answer = async (pass) => {
+  const res = await pass();
+  throw new OutcomeUnknownError('house.move', `req_${res.requestId}`);
+};
+
+/** The op was refused with a move's own code. */
+const refused =
+  (code: string): Answer =>
+  async () => ({
+    status: 409,
+    body: { error: { code: 'conflict', message: code, details: { code } } },
+    requestId: 'req_refused',
+  });
+
+async function openHouse(moving: 'seeded' | 'off' = 'seeded', s: AppServices = services(moving)) {
+  renderApp('/house', s);
   await screen.findByRole('heading', { name: 'House', level: 1 });
 }
 
-async function openSettings(user: User, moving: 'seeded' | 'off' = 'seeded') {
-  await openHouse(moving);
+async function openSettings(user: User, moving: 'seeded' | 'off' = 'seeded', s?: AppServices) {
+  await openHouse(moving, s);
   await user.click(screen.getByRole('button', { name: 'House settings' }));
   return screen.findByRole('dialog', { name: 'House settings' });
 }
 
-async function openMoving(user: User) {
-  const sheet = await openSettings(user);
+async function openMoving(user: User, s?: AppServices) {
+  const sheet = await openSettings(user, 'seeded', s);
   await user.click(await within(sheet).findByRole('button', { name: 'Open: Devices' }));
   await within(sheet).findByRole('heading', { name: 'Move to Whombat' });
   return sheet;
+}
+
+/** Previews Keuken spots and gets its move ready. */
+async function readyKeukenSpots(user: User, sheet: HTMLElement) {
+  await user.click(await within(sheet).findByRole('button', { name: 'Move: Keuken spots' }));
+  await user.click(await within(sheet).findByRole('button', { name: 'Get it ready' }));
+  await within(sheet).findByRole('heading', { name: 'Moving Keuken spots' });
 }
 
 describe('moving devices off Home Assistant in House settings', () => {
@@ -117,6 +162,15 @@ describe('moving devices off Home Assistant in House settings', () => {
     await user.click(await within(sheet).findByRole('button', { name: /^Move all: / }));
     await within(sheet).findByText(/takes the whole Z-Wave network over/);
     await user.click(within(sheet).getByRole('button', { name: 'Get it ready' }));
+    // Before the switch nothing changed in Home Assistant, so there's nothing to turn back on.
+    await user.click(await within(sheet).findByRole('button', { name: 'Cancel this move' }));
+    expect(
+      within(await screen.findByRole('alertdialog')).queryByText(/back on in Home Assistant/),
+    ).toBeNull();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+
+    await user.click(within(sheet).getByRole('button', { name: 'Switch to Whombat' }));
     await user.click(await within(sheet).findByRole('button', { name: 'Move back' }));
     const ask = await screen.findByRole('alertdialog');
     expect(within(ask).getByText(/turn Z-Wave back on in Home Assistant/)).toBeTruthy();
@@ -124,6 +178,140 @@ describe('moving devices off Home Assistant in House settings', () => {
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     // Escape closed the question, not the page.
     expect(within(sheet).getByRole('button', { name: 'Move back' })).toBeTruthy();
+  });
+
+  it('cancels a move that is only ready, since nothing has changed yet', async () => {
+    const user = userEvent.setup();
+    const sheet = await openMoving(user);
+    await readyKeukenSpots(user, sheet);
+    await user.click(within(sheet).getByRole('button', { name: 'Cancel this move' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Cancel moving Keuken spots?' });
+    expect(within(ask).getByText(/Nothing has changed yet/)).toBeTruthy();
+    await user.click(within(ask).getByRole('button', { name: 'Cancel this move' }));
+    await within(sheet).findByText('Cancelled. Nothing changed.');
+  });
+
+  it('says a switch and “It works” may have happened when their answers are lost, and never sends them again', async () => {
+    const user = userEvent.setup();
+    const { services: s, calls } = servicesAnswering({
+      'house.move.switch': lost,
+      'house.move.confirm': lost,
+    });
+    const sheet = await openMoving(user, s);
+    await readyKeukenSpots(user, sheet);
+
+    await user.click(within(sheet).getByRole('button', { name: 'Switch to Whombat' }));
+    await within(sheet).findByText(/this may have happened/);
+    // Reading the move again shows it went through: the next step is the check.
+    await user.click(within(sheet).getByRole('button', { name: 'Look again' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Check it' }));
+    const works = await within(sheet).findByRole('button', { name: 'It works' });
+    await waitFor(() => expect((works as HTMLButtonElement).disabled).toBe(false));
+    await user.click(works);
+    await within(sheet).findByText(/this may have happened/);
+    await user.click(within(sheet).getByRole('button', { name: 'Look again' }));
+    await within(sheet).findByText('Moved. Whombat runs it now.');
+    expect(calls['house.move.switch']).toBe(1);
+    expect(calls['house.move.confirm']).toBe(1);
+  });
+
+  it('says Move back may have happened when its answer is lost, and never sends it again', async () => {
+    const user = userEvent.setup();
+    const { services: s, calls } = servicesAnswering({ 'house.move.rollback': lost });
+    const sheet = await openMoving(user, s);
+    await user.click(await within(sheet).findByRole('button', { name: 'Open: Moving Leeslamp' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Move back' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Move Leeslamp back?' });
+    // An automation the owner changed since keeps that change.
+    expect(within(ask).getByText(/keeps your change/)).toBeTruthy();
+    await user.click(within(ask).getByRole('button', { name: 'Move back' }));
+    await within(sheet).findByText(/this may have happened/);
+    expect(within(sheet).queryByText(/didn’t work/)).toBeNull();
+    await user.click(within(sheet).getByRole('button', { name: 'Look again' }));
+    await within(sheet).findByText('Moved back. Home Assistant runs it again.');
+    expect(calls['house.move.rollback']).toBe(1);
+  });
+
+  it('says why a switch was refused and what to do next', async () => {
+    const user = userEvent.setup();
+    const { services: s } = servicesAnswering({ 'house.move.switch': refused('move_plan_stale') });
+    const sheet = await openMoving(user, s);
+    await readyKeukenSpots(user, sheet);
+    await user.click(within(sheet).getByRole('button', { name: 'Switch to Whombat' }));
+    const note = await within(sheet).findByRole('alert');
+    expect(note.textContent).toContain('changed since you got this move ready');
+    expect(note.textContent).toContain('Cancel this move, then get it ready again.');
+    expect(within(note).queryByRole('button', { name: 'Look again' })).toBeNull();
+  });
+
+  it('asks about a Home Assistant automation Whombat never heard back on, and takes the owner’s word for it', async () => {
+    const user = userEvent.setup();
+    let answered = false;
+    const stuck = (move: HouseMoveRecord): HouseMoveRecord =>
+      answered
+        ? move
+        : {
+            ...move,
+            haAutomationHandoffs: move.haAutomationHandoffs.map((h) =>
+              h.status === 'offer_turn_off' ? { ...h, status: 'turning_off' } : h,
+            ),
+          };
+    const { services: s, calls } = servicesAnswering({
+      'house.move.get': async (pass) => {
+        const res = await pass();
+        const body = res.body as { move: HouseMoveRecord };
+        return { ...res, body: { ...body, move: stuck(body.move) } };
+      },
+      'house.move.list': async (pass) => {
+        const res = await pass();
+        const body = res.body as { moves: HouseMoveRecord[] };
+        return { ...res, body: { ...body, moves: body.moves.map(stuck) } };
+      },
+      'house.haAutomations.switchOffHa': async (pass) => {
+        answered = true;
+        return pass();
+      },
+    });
+    await openHouse('seeded', s);
+    await screen.findByText(/didn’t hear back from Home Assistant about “Leeslamp uit om 23:00”/);
+
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+    await user.click(await within(sheet).findByRole('button', { name: 'Open: Devices' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Open: Moving Leeslamp' }));
+    await within(sheet).findByText(/so it may be off already/);
+    expect(within(sheet).getByRole('button', { name: 'Switch it off: Leeslamp uit om 23:00' })).toBeTruthy();
+    await user.click(
+      within(sheet).getByRole('button', { name: 'I switched it off there: Leeslamp uit om 23:00' }),
+    );
+    await within(sheet).findByText('You switched it off in Home Assistant.');
+    expect(calls['house.haAutomations.switchOffHa']).toBe(1);
+  });
+
+  it('says when a brought-over automation runs, lets the owner say Home Assistant’s is off, and never resends a lost change', async () => {
+    const user = userEvent.setup();
+    const { services: s, calls } = servicesAnswering({ 'house.haAutomations.setEnabled': lost });
+    const sheet = await openSettings(user, 'seeded', s);
+    await user.click(await within(sheet).findByRole('button', { name: 'Open: Home Assistant automations' }));
+    await user.click(await within(sheet).findByText('Leeslamp uit om 23:00'));
+    await within(sheet).findByText('Every day at 23:00');
+    expect(within(sheet).queryByText(/0 23/)).toBeNull();
+    // Both are on: Whombat can switch Home Assistant's off, or the owner says they did it there.
+    expect(within(sheet).getByRole('button', { name: 'Switch it off' })).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'I switched it off there' })).toBeTruthy();
+
+    const copy = within(sheet).getByRole('switch', { name: 'Whombat’s copy' });
+    expect(copy.getAttribute('aria-checked')).toBe('true');
+    await user.click(copy);
+    await within(sheet).findByText(/this may have happened/);
+    expect(within(sheet).queryByText(/didn’t work/)).toBeNull();
+    await user.click(within(sheet).getByRole('button', { name: 'Look again' }));
+    await waitFor(() =>
+      expect(within(sheet).getByRole('switch', { name: 'Whombat’s copy' }).getAttribute('aria-checked')).toBe(
+        'false',
+      ),
+    );
+    expect(calls['house.haAutomations.setEnabled']).toBe(1);
   });
 
   it('offers moving from an integration’s own page', async () => {

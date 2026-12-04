@@ -18,6 +18,7 @@ import {
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
+  houseMoveHandoffRefusalText,
   houseMoveNames,
   houseMoveNext,
   houseMoveOutcomeUnknown,
@@ -550,7 +551,7 @@ export function HouseMovePreviewPage({
         <>
           <h3>{w.preview.blocked}</h3>
           {p.blocks.map((b, i) => {
-            const t = houseMoveBlockText(b, locale);
+            const t = houseMoveBlockText(b, locale, { integration });
             return (
               // biome-ignore lint/suspicious/noArrayIndexKey: a block has no id of its own
               <div key={`${b.code}-${i}`} className={styles.nativeProblemBox}>
@@ -672,6 +673,8 @@ export function HouseMovePage({
   const w = houseMovingWords(locale);
   const ha = houseHaAutomationsText(locale);
   const q = useHouseMove(burrow, moveId);
+  // One step at a time: a second click while one is on its way never sends it again.
+  const inFlight = useRef(false);
   const switchStep = useSwitchHouseMove(burrow);
   const checkStep = useCheckHouseMove(burrow);
   const confirmStep = useConfirmHouseMove(burrow);
@@ -720,15 +723,23 @@ export function HouseMovePage({
 
   const integration = integrationName(move.nativeIntegration);
   const title = houseMoveTitle(move, locale);
-  const backTitle = interpolate(w.move.moveBackTitle, { name: houseMoveNames(move, locale) || integration });
+  // Before the switch nothing has changed, so Move back only cancels the plan.
+  const prepared = move.state === 'prepared';
+  const backName = houseMoveNames(move, locale) || integration;
+  const backTitle = interpolate(prepared ? w.move.cancelTitle : w.move.moveBackTitle, { name: backName });
+  const backLabel = prepared ? w.move.cancel : w.move.moveBack;
   const steps = houseMoveSteps(move);
   const { next, moveBack: canMoveBack } = houseMoveNext(move);
   const network = move.sharing === 'takeover';
+  // Home Assistant has to answer for a whole network again before it can take it back.
+  const networkBack = network && (move.state === 'switched' || move.state === 'checked');
   const check = move.checkResult;
   const allAnswer = Boolean(check?.nativeAnswering && check.devices.every((d) => d.available));
 
   // Switch, confirm and Move back are never sent twice: a lost answer reads the move again instead.
   const run = async (step: typeof switchStep) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
     setNote(null);
     setSaid(null);
     try {
@@ -740,18 +751,28 @@ export function HouseMovePage({
           : { text: houseMoveRefusalText(err, locale), unsure: false },
       );
       void q.refetch();
+    } finally {
+      inFlight.current = false;
     }
   };
 
   const offHa = async (h: HouseHaAutomationHandoff, confirmManual: boolean) => {
-    if (!h.replacementAutomationId) return;
+    if (!h.replacementAutomationId || inFlight.current) return;
+    inFlight.current = true;
     setNote(null);
     setSaid(null);
     try {
       const res = await switchOff.mutateAsync({ whombatId: h.replacementAutomationId, confirmManual });
       setSaid(ha.switchOutcomeText(res.outcome));
     } catch (err) {
-      setNote({ text: ha.refusalText(err), unsure: false });
+      setNote(
+        houseMoveOutcomeUnknown(err)
+          ? { text: w.move.notSure, unsure: true }
+          : { text: houseMoveHandoffRefusalText(err, locale), unsure: false },
+      );
+      void q.refetch();
+    } finally {
+      inFlight.current = false;
     }
   };
 
@@ -834,7 +855,13 @@ export function HouseMovePage({
 
       {move.state === 'confirmed' || move.state === 'rolled_back' ? (
         <div className={styles.nativeDone} role="status">
-          <b>{move.state === 'confirmed' ? w.move.confirmed : w.move.rolledBack}</b>
+          <b>
+            {move.state === 'confirmed'
+              ? w.move.confirmed
+              : move.switchedAt
+                ? w.move.rolledBack
+                : w.move.cancelled}
+          </b>
           {move.state === 'confirmed' ? <p>{w.move.noMoveBack}</p> : null}
         </div>
       ) : null}
@@ -859,7 +886,7 @@ export function HouseMovePage({
         <div className={cx(styles.rowEnd, styles.nativeActions)}>
           {canMoveBack ? (
             <button type="button" className={styles.btn} disabled={running} onClick={() => setAskBack(true)}>
-              {w.move.moveBack}
+              {backLabel}
             </button>
           ) : null}
           {next === 'confirm' ? (
@@ -905,7 +932,11 @@ export function HouseMovePage({
                     className={cx(styles.btn, styles.btnSm)}
                     aria-label={`${w.handoff.bringOver}: ${h.haAutomationName}`}
                     onClick={() =>
-                      onOpenHaAutomation({ kind: 'automation', haEntityId: h.haAutomationEntityId })
+                      onOpenHaAutomation({
+                        sourceId: h.haSourceId,
+                        kind: 'automation',
+                        haEntityId: h.haAutomationEntityId,
+                      })
                     }
                   >
                     {w.handoff.bringOver}
@@ -930,6 +961,28 @@ export function HouseMovePage({
                   >
                     {w.handoff.switchedByHand}
                   </button>
+                ) : h.status === 'turning_off' ? (
+                  // Home Assistant never said whether it went off: try again, or say it's off there.
+                  <span className={styles.rowEnd}>
+                    <button
+                      type="button"
+                      className={cx(styles.btn, styles.btnSm)}
+                      disabled={running}
+                      aria-label={`${w.handoff.switchedByHand}: ${h.haAutomationName}`}
+                      onClick={() => void offHa(h, true)}
+                    >
+                      {w.handoff.switchedByHand}
+                    </button>
+                    <button
+                      type="button"
+                      className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                      disabled={running}
+                      aria-label={`${w.handoff.switchOff}: ${h.haAutomationName}`}
+                      onClick={() => void offHa(h, false)}
+                    >
+                      {w.handoff.switchOff}
+                    </button>
+                  </span>
                 ) : null
               }
             />
@@ -953,8 +1006,8 @@ export function HouseMovePage({
             aria-label={backTitle}
           >
             <h2>{backTitle}</h2>
-            <p>{w.move.moveBackBody}</p>
-            {network ? <p>{interpolate(w.move.moveBackNetwork, { integration })}</p> : null}
+            <p>{prepared ? w.move.cancelBody : w.move.moveBackBody}</p>
+            {networkBack ? <p>{interpolate(w.move.moveBackNetwork, { integration })}</p> : null}
             <div className={cx(styles.rowEnd, styles.fieldRow)}>
               <button
                 type="button"
@@ -973,7 +1026,7 @@ export function HouseMovePage({
                   setAskBack(false);
                 }}
               >
-                {moveBack.isPending ? w.move.movingBack : w.move.moveBack}
+                {moveBack.isPending ? (prepared ? w.move.cancelling : w.move.movingBack) : backLabel}
               </button>
             </div>
           </div>

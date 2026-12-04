@@ -87,6 +87,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     whombatCopy: 'Whombat’s copy',
     onInWhombat: 'On in Whombat',
     haStillOn: 'Still on in Home Assistant',
+    nothingRunsItShort: 'Nothing runs it',
     haOffSince: 'Off in Home Assistant since {time}',
     token: {
       label: 'Admin token',
@@ -468,6 +469,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     whombatCopy: 'De kopie in Whombat',
     onInWhombat: 'Aan in Whombat',
     haStillOn: 'Staat nog aan in Home Assistant',
+    nothingRunsItShort: 'Niets voert het uit',
     haOffSince: 'Uit in Home Assistant sinds {time}',
     token: {
       label: 'Beheerderstoken',
