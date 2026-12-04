@@ -17,7 +17,7 @@ import { mapNodeToDevices } from './matter/clusters.js';
 import { applyBlindData, createBlindRecord, toNativeDevice } from './motionblinds/mapping.js';
 import { buildNibeDevice } from './nibe/mapping.js';
 import type { NibeConfig } from './nibe/schema.js';
-import { mapGen1Device } from './shelly/gen1-map.js';
+import { mapGen1Device, sleepyGen1Skeleton } from './shelly/gen1-map.js';
 import { mapGen2Devices } from './shelly/gen2-map.js';
 import type { ShellyConfig } from './shelly/types.js';
 import { mapRoomSpeakerToDevice } from './sonos/mapping.js';
@@ -258,8 +258,42 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     expect(capByKey(gen1.device, 'switch:1').channel).toBe(1);
     expect(capByKey(gen1.device, 'meter:1:power').haUniqueIds).toEqual(['B8032AB12345-relay_1-power']);
     expect(capByKey(gen1.device, 'device:temperature').haUniqueIds).toEqual([
-      'B8032AB12345-device_0-deviceTemp',
+      'B8032AB12345-device-deviceTemp',
     ]);
+
+    // Gen1 Shelly H&T reports temperature as sensor_0-extTemp and battery on the device block (`device`, not `device_0`).
+    const htCfg: ShellyConfig = {
+      ...gen1Cfg,
+      mac: 'C8032AB12345',
+      deviceId: 'shellyht-c8032ab12345',
+      model: 'SHHT-1',
+      name: 'Cellar H&T',
+      sleepy: true,
+    };
+    const ht = mapGen1Device(
+      htCfg,
+      {},
+      { tmp: { tC: 17.4, is_valid: true }, hum: { value: 62, is_valid: true }, bat: { value: 91 } },
+      NOW_MS,
+    );
+    assertSanitizesCleanly([ht.device]);
+    expect(capByKey(ht.device, 'temperature:0').haUniqueIds).toEqual([
+      'C8032AB12345-sensor_0-extTemp',
+      'C8032AB12345-sensor_0-temp',
+    ]);
+    expect(capByKey(ht.device, 'battery:0').haUniqueIds).toEqual(['C8032AB12345-device-battery']);
+
+    // Gen1 sleepy skeletons for Flood and Button 1 use sensor_0-extTemp, device-1, and device-battery.
+    const floodSkel = sleepyGen1Skeleton({ ...htCfg, mac: 'D8032AB12345', model: 'SHWT-1', name: 'Sink Flood' });
+    const btnSkel = sleepyGen1Skeleton({ ...htCfg, mac: 'E8032AB12345', model: 'SHBTN-1', name: 'Hall Button' });
+    assertSanitizesCleanly([floodSkel, btnSkel]);
+    expect(capByKey(floodSkel, 'temperature:0').haUniqueIds).toEqual([
+      'D8032AB12345-sensor_0-extTemp',
+      'D8032AB12345-sensor_0-temp',
+    ]);
+    expect(capByKey(floodSkel, 'battery:0').haUniqueIds).toEqual(['D8032AB12345-device-battery']);
+    expect(capByKey(btnSkel, 'input:0').haUniqueIds).toEqual(['E8032AB12345-device-1', 'E8032AB12345-input_0-1']);
+    expect(capByKey(btnSkel, 'battery:0').haUniqueIds).toEqual(['E8032AB12345-device-battery']);
   });
 
   it('homewizard: emits {productType}_{serial}_{key} and external meter homewizard_{type}_{id}', () => {
