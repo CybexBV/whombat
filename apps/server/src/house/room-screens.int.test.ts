@@ -61,9 +61,9 @@ import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../thi
 import type { ProtectSnapshot } from '../things/kinds/home/protect';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity } from './ha-mapper';
 import { bindHouseService, closeHouseService } from './index';
+import { houseRoomScreenDoor } from './room-screen-door';
 import {
   houseRoomScreenAct,
-  houseRoomScreenDoor,
   houseRoomScreenRemove,
   houseRoomScreenUpdate,
   setRoomScreenIdGeneratorForTest,

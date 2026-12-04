@@ -13,17 +13,11 @@
  * always excluded.
  */
 import {
-  HOUSE_ROOM_SCREEN_DOOR_COMMANDS,
   HOUSE_SCENE_ACTIONS_MAX,
   type HouseActionCommand,
   type HouseCapability,
   type HouseDevice,
   type HouseDoorSummary,
-  type HouseRoomScreenCalendar,
-  type HouseRoomScreenCamera,
-  type HouseRoomScreenPickedScene,
-  type HouseRoomScreenScene,
-  type HouseRoomScreenState,
   type HouseRoomSummary,
   type HouseScene,
   type HouseSnapshot,
@@ -36,6 +30,14 @@ import {
   type ProjectedHouseCapability,
   type ProjectedHouseDevice,
 } from '../domain/house.js';
+import {
+  HOUSE_ROOM_SCREEN_DOOR_COMMANDS,
+  type HouseRoomScreenCalendar,
+  type HouseRoomScreenCamera,
+  type HouseRoomScreenPickedScene,
+  type HouseRoomScreenScene,
+  type HouseRoomScreenState,
+} from '../domain/house-room-screens.js';
 import {
   convertTemp,
   houseClassInputOf,

@@ -75,6 +75,7 @@ export * from './house-inventory.js';
 export * from './house-moving.js';
 export * from './house-names.js';
 export * from './house-native.js';
+export * from './house-room-screens.js';
 export * from './incidents.js';
 export * from './job-result.js';
 export * from './links.js';

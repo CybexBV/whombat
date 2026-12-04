@@ -3,10 +3,10 @@ import {
   HOUSE_SCENE_ACTIONS_MAX,
   type HouseCapability,
   type HouseDevice,
-  HouseRoomScreenState,
   type HouseScene,
   type HouseSnapshot,
 } from '../domain/house.js';
+import { HouseRoomScreenState } from '../domain/house-room-screens.js';
 import {
   isRoomScreenActableCapability,
   isRoomScreenActionAllowed,
@@ -601,7 +601,7 @@ describe('wall screen picks', () => {
     expect(doors.map((d) => d.deviceId)).toEqual(['hdv_gdoor', 'hdv_klock', 'hdv_codelock']);
     expect(doors[1]?.actions.map((a) => a.kind)).toContain('unlock');
     expect(
-      doors.flatMap((d) => d.actions.map((a) => a.kind)).every((k) => k !== 'arm' && k !== 'disarm'),
+      doors.flatMap((d) => d.actions.map((a) => a.kind)).every((k) => !k.startsWith('arm') && k !== 'disarm'),
     ).toBe(true);
     expect(doors[2]?.actions).toEqual([]);
     expect(doors[2]?.canAct).toBe(false);

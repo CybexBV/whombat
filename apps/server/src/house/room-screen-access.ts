@@ -13,6 +13,7 @@ import {
 import { eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { applianceEndpoints, houseRoomScreens } from '../db/schema/index';
+import { ApiError } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 
 /** `principals.system` of a room screen's own signer. */
@@ -53,4 +54,13 @@ export async function roomScreenDoorAccessFor(
     screenId: screen.id,
     doorDeviceIds: parseRoomScreenPicks(screen.picks).doors,
   };
+}
+
+/** A House refusal with the code the screen and the owner's app word it by. */
+export function taggedHouseError(
+  httpCode: 'bad_request' | 'conflict' | 'forbidden',
+  code: string,
+  message: string,
+): ApiError {
+  return new ApiError(httpCode, message, { details: { code } });
 }
