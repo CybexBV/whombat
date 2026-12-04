@@ -29,6 +29,7 @@ import {
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_SCENES_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
+  HOUSE_WALL_SCREENS_MINOR,
 } from '@whombat/protocol/session';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
@@ -170,6 +171,11 @@ export async function houseHistoryViewerFor(
 /** True when the asking app knows house automations (`HOUSE_AUTOMATIONS_MINOR`). */
 export function protocolKnowsHouseAutomations(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_MINOR;
+}
+
+/** True when the asking app knows what the owner puts on a room screen: doors, whole-house scenes, a calendar. */
+export function protocolKnowsWallScreens(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_WALL_SCREENS_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

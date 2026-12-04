@@ -25,7 +25,11 @@ import {
   newId,
   verifyEvent,
 } from '@whombat/core';
-import { HOUSE_ROOM_SCREENS_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
+import {
+  HOUSE_ROOM_SCREENS_MINOR,
+  HOUSE_WALL_SCREENS_MINOR,
+  SESSION_PROTOCOL,
+} from '@whombat/protocol/session';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -43,6 +47,7 @@ import {
   deskScreens,
   events,
   houseActions,
+  houseCapabilities,
   housePermissions,
   houseRoomScreens,
   houseScenes,
@@ -55,7 +60,7 @@ import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
 import { FAKE_ACCESS_TOKEN, FAKE_REFRESH_TOKEN } from '../test/personal';
-import { useImageFetcherForTests } from '../things/images';
+import { readImageRef, useImageFetcherForTests } from '../things/images';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
 import type { ProtectSnapshot } from '../things/kinds/home/protect';
@@ -1860,6 +1865,142 @@ describe('Whombat House room screens (integration)', () => {
     await expect(m.client(tabletId)).rejects.toThrow();
 
     await wall.close();
+    await owner.close();
+  });
+
+  it('gives apps from before the owner’s picks none of them, and lets them neither set nor work them', async () => {
+    const owner = await m.client(ownerId);
+    const older = HOUSE_WALL_SCREENS_MINOR - 1;
+    const oldOwner = await m.client(ownerId, { minor: older });
+    const { tabletId, screen } = await enrollRoomScreen(owner, 'tablet-older-kitchen', {
+      name: 'Older kitchen screen',
+      roomId: kitchenRoomId,
+    });
+    ok<HouseRoomScreen>(
+      await owner.request('house.roomScreens.update', {
+        screenId: screen.id,
+        doorDeviceIds: [gateDevId],
+        sceneIds: [crossRoomSceneId],
+      }),
+    );
+
+    // The owner's older app: no calendars to pick and no picks to set, though it still renames the screen.
+    expect(await oldOwner.request('house.roomScreens.calendars', {})).toMatchObject({
+      t: 'error',
+      details: { code: 'screen_update_required' },
+    });
+    expect(
+      await oldOwner.request('house.roomScreens.update', { screenId: screen.id, doorDeviceIds: [] }),
+    ).toMatchObject({ t: 'error', details: { code: 'screen_update_required' } });
+    expect(
+      await oldOwner.request('house.roomScreens.update', { screenId: screen.id, name: 'Kitchen wall' }),
+    ).toMatchObject({ t: 'result' });
+    const [kept] = await m.t.services.db
+      .select()
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.id, screen.id));
+    expect(kept?.picks).toMatchObject({ doors: [gateDevId], scenes: [crossRoomSceneId] });
+
+    // The screen's older app: its room only, and none of the picks work from it.
+    const oldWall = await m.client(tabletId, { minor: older });
+    const state = ok<Partial<HouseRoomScreenState>>(await oldWall.request('screen.house.state', {}));
+    expect(state.doors ?? []).toEqual([]);
+    expect(state.pickedScenes ?? []).toEqual([]);
+    expect(state.calendar ?? null).toBeNull();
+    expect(state.scenes?.map((sc) => sc.id)).toContain(cozySceneId);
+    expect(state.scenes?.map((sc) => sc.id)).not.toContain(crossRoomSceneId);
+    expect(
+      await oldWall.request('screen.house.door', {
+        deviceId: gateDevId,
+        capabilityId: gateCapId,
+        command: 'close',
+      }),
+    ).toMatchObject({ t: 'error', details: { code: 'screen_update_required' } });
+    expect(
+      await oldWall.request('screen.house.act', { kind: 'scene', sceneId: crossRoomSceneId }),
+    ).toMatchObject({ t: 'error', code: 'forbidden' });
+    expect(await oldWall.request('screen.house.act', { kind: 'scene', sceneId: cozySceneId })).toMatchObject({
+      t: 'result',
+    });
+
+    // Its live frames carry no doors, though the gate is on the screen.
+    oldWall.send({ t: 'subscribe', sub: 'older', topics: [`house:${TEST_BURROW_ID}`] });
+    await oldWall.waitFor((msg) => msg.t === 'subscribed' && msg.sub === 'older');
+    await waitFor(() => mockHa.watchedEntities().has('cover.kitchen_blind'));
+    const before = oldWall.received.length;
+    mockHa.pushState('cover.kitchen_blind', 'open', { current_position: 17 });
+    const frames = await waitFor(() => {
+      const got = oldWall.received.slice(before).flatMap((msg) => {
+        const e = (msg as { t?: string; event?: { type?: string } & Record<string, unknown> }).event;
+        return (msg as { t?: string }).t === 'event' && e?.type === 'house.update' ? [e] : [];
+      });
+      return got.some((e) => JSON.stringify(e.watchedRoom ?? null).includes('"position":17'))
+        ? got
+        : undefined;
+    });
+    expect(frames.every((e) => (e.doors ?? null) === null)).toBe(true);
+
+    expect(await owner.request('house.roomScreens.remove', { screenId: screen.id })).toMatchObject({
+      t: 'result',
+    });
+    await oldWall.close();
+    await oldOwner.close();
+    await owner.close();
+  });
+
+  it('shows the same camera of a doorbell with a package camera in its state and its picture', async () => {
+    const owner = await m.client(ownerId);
+    const [doorbell] = await m.t.services.db
+      .select()
+      .from(houseCapabilities)
+      .where(and(eq(houseCapabilities.deviceId, frontCamDevId), eq(houseCapabilities.kind, 'camera')));
+    const main = must(doorbell, 'doorbell camera');
+    // The package camera comes first by position and last by id: the screen shows the first by id everywhere.
+    const packageCamId = 'hcp_zzzzzzzzpackage';
+    expect(main.id < packageCamId).toBe(true);
+    await m.t.services.db.insert(houseCapabilities).values({
+      ...main,
+      id: packageCamId,
+      name: 'Package camera',
+      externalId: 'camera.front_door_package',
+      entityId: 'camera.front_door_package',
+      originHaEntityId: null,
+      position: main.position - 1,
+    });
+    try {
+      const { tabletId, screen } = await enrollRoomScreen(owner, 'tablet-doorbell', {
+        name: 'Doorbell screen',
+        roomId: hallRoomId,
+        cameraDeviceId: frontCamDevId,
+      });
+      const wall = await m.client(tabletId);
+      const state = ok<HouseRoomScreenState>(await wall.request('screen.house.state', {}));
+      const ref = must(state.camera?.imageRef, 'doorbell still ref');
+      expect(readImageRef(m.t.services.custody, ref, m.t.services.clock())?.c).toBe(main.id);
+      const still = ok<{ type: string }>(
+        await wall.request('screen.house.image', { deviceId: frontCamDevId, ref }),
+      );
+      expect(still.type).toBe('image/png');
+
+      // A camera waiting for the owner to place it again shows nothing.
+      await m.t.services.db
+        .update(houseCapabilities)
+        .set({ ambiguous: true })
+        .where(eq(houseCapabilities.id, main.id));
+      expect(await wall.request('screen.house.image', { deviceId: frontCamDevId, ref })).toMatchObject({
+        t: 'error',
+        code: 'not_found',
+      });
+      await m.t.services.db
+        .update(houseCapabilities)
+        .set({ ambiguous: false })
+        .where(eq(houseCapabilities.id, main.id));
+
+      await owner.request('house.roomScreens.remove', { screenId: screen.id });
+      await wall.close();
+    } finally {
+      await m.t.services.db.delete(houseCapabilities).where(eq(houseCapabilities.id, packageCamId));
+    }
     await owner.close();
   });
 
