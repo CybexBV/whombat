@@ -202,7 +202,7 @@ export async function redraftAllCreditNotes(
  */
 export async function redraftForLearnedDefaults(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'publish'>,
+  ctx: ApplyContext,
   ownerId: string,
   adminId: string,
   counterpartyId: string,

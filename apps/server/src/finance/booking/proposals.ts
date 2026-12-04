@@ -752,7 +752,7 @@ async function giveDossierBack(
 /** After a proposal is posted: its dossier and bank line are booked, and its counterparty learns the owner's choice. */
 export async function afterPosting(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'now' | 'burrow' | 'publish'>,
+  ctx: ApplyContext,
   proposal: ProposalRow,
   ownerId: string,
 ): Promise<void> {

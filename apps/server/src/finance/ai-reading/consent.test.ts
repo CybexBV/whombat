@@ -178,6 +178,7 @@ describe('dossierNeedsAutoAiRead', () => {
       provider: 'claude',
       model: 'claude-sonnet-4-6',
       modelLabel: 'Claude',
+      where: { kind: 'cloud', label: 'Anthropic', host: null },
       startedAt: '2026-04-02T10:00:00Z',
       finishedAt: null,
       problem: null,
