@@ -21,7 +21,8 @@ const OTHER = 'prn_other';
  * A box with one house and two people, answering `house.presence` and `house.presence.set` with the same rules the
  * server uses (`projectMyPresence`, `projectPeoplePresence`): what a report becomes for that person.
  */
-function fakeBox(opts: { sharing?: boolean } = {}) {
+function fakeBox(opts: { sharing?: boolean; spot?: typeof SPOT | null } = {}) {
+  const spot = opts.spot === undefined ? SPOT : opts.spot;
   const rows: Record<string, HousePresenceSnapshotEntry> = {
     [ME]: {
       principalId: ME,
@@ -45,7 +46,7 @@ function fakeBox(opts: { sharing?: boolean } = {}) {
   const sets: unknown[] = [];
   const presence = (): HousePresenceResponse => ({
     houseId: 'hse_1',
-    spot: SPOT,
+    spot,
     me: projectMyPresence(rows[ME] ?? null),
     people:
       projectPeoplePresence(Object.values(rows), {
@@ -193,6 +194,14 @@ describe('a report from the phone reaching its box', () => {
     expect(await locked.send(target(), body)).toEqual({ outcome: 'later' });
     const forgotten = createPresenceSender({ open: async () => 'gone', live: () => undefined });
     expect(await forgotten.send(target(), body)).toEqual({ outcome: 'stopped' });
+  });
+
+  it('stops without reporting when the house’s circle was cleared', async () => {
+    const box = fakeBox({ spot: null });
+    const sender = createPresenceSender({ open: opener(box), live: () => undefined });
+    const body = { state: 'away' as const, seenAt: new Date().toISOString() };
+    expect(await sender.send(target(), body)).toEqual({ outcome: 'stopped' });
+    expect(box.sets).toEqual([]);
   });
 
   it('goes over the open app’s own connection when it has one', async () => {

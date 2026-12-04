@@ -185,7 +185,8 @@ export function createPresenceSender(deps: {
         if (link.kind === 'reporter') return await report(link, target, body);
         const read = await link.client.request(api.house.presence, { params });
         const box = read.status === 'ok' ? fromBox(read.data) : null;
-        if (box && !box.sharing) return { outcome: 'stopped' };
+        // Sharing off or the circle cleared: there is nothing to report Home or Away against.
+        if (box && (!box.sharing || !box.spot)) return { outcome: 'stopped' };
         const result = await link.client.request(api.house['presence.set'], { params, body });
         const failed = committed(result);
         if (failed) return failed;
