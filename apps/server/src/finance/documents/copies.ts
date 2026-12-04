@@ -27,7 +27,7 @@ import {
   newId,
 } from '@whombat/core';
 import { ourParty, routedAdministration } from '@whombat/core/finance';
-import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, or, type SQL, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -320,13 +320,15 @@ export async function copySide(
 }
 
 /**
- * Finance's copies (status `duplicate`) whose documents came in one of `mails` (keys from `mailKey`), other than `row`:
- * the hourly round plans a mail's invoice before its payment receipt.
+ * Finance's copies (status `duplicate`) whose documents came in one of `mails` (keys from `mailKey`), other than `row`,
+ * or, with `which`, the dossiers of those mails it names: the hourly rounds take a mail's invoice before its payment
+ * receipt (planning copies again, and reading again those `which` says are read again).
  */
 export async function mailCopies(
   db: Reader,
   row: Pick<DossierRow, 'id' | 'burrowId'>,
   mails: readonly string[],
+  options: { which?: SQL | undefined } = {},
 ) {
   const messageIds = [...new Set(mails.map((m) => m.slice(m.indexOf('\u0000') + 1)))];
   if (messageIds.length === 0) return [];
@@ -341,7 +343,7 @@ export async function mailCopies(
     .where(
       and(
         eq(financeDossiers.burrowId, row.burrowId),
-        eq(financeDossiers.status, 'duplicate'),
+        options.which ?? eq(financeDossiers.status, 'duplicate'),
         ne(financeDossiers.id, row.id),
         eq(financeDocumentSources.source, 'mail'),
         inArray(sql`${financeDocumentSources.sourceRef}->>'messageId'`, messageIds),

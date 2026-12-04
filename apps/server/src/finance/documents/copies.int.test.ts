@@ -8,9 +8,10 @@
  */
 import { type InvoiceFields, type InvoiceParty, type JsonObject, newId } from '@whombat/core';
 import { emptyInvoiceFields, normalizeInvoiceNumber } from '@whombat/core/finance';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, like, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import type { PdfRead } from '../../connectors/pdf-read';
 import {
   events,
   financeAcceptedTwinPairs,
@@ -33,6 +34,7 @@ import { copyState } from './copies';
 import { planCopiesAgain } from './copies-again';
 import { financeStoreExtraction } from './intake';
 import { copyPlanChanges } from './plan';
+import { readStoredAgain } from './read-again';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -1473,6 +1475,79 @@ describe('a guess whose invoice’s kind changes', () => {
     expect((await row(own)).status).not.toBe('duplicate');
     expect(await openCopyQuestion(own)).toBe(false);
     expect((await row(other)).status).not.toBe('duplicate');
+  });
+});
+
+describe('reading again a mail’s invoice and its payment receipt', () => {
+  /** The Dutch invoice an older reader cut the number of, as today's reader reads it. */
+  const text = (number: string, day: string) =>
+    [
+      'Example Cloud B.V.',
+      'Voorbeeldstraat 1',
+      '1234 AB Utrecht',
+      'Factuur aan:',
+      'Voorbeeld Holding B.V.',
+      'Voorbeeldlaan 10',
+      '1011 AA Amsterdam',
+      'Uw btw-nummer: NL000099998B57',
+      'Factuur',
+      `Factuurnummer: ${number}`,
+      `Factuurdatum: ${day}`,
+      'Btw 21% over EUR 148,76 EUR 31,24',
+      'Totaal te betalen EUR 180,00',
+    ].join('\n');
+  /** Today's reader: each mail's invoice and receipt read with their whole number; anything else can't be read. */
+  const reader = (mails: Record<string, string>) => ({
+    readPdf: async (bytes: Uint8Array): Promise<PdfRead> => {
+      const raw = Buffer.from(bytes).toString('latin1');
+      const mail = Object.keys(mails).find((m) => raw.includes(m));
+      if (!mail) return { ok: false, why: 'broken' };
+      const day = raw.includes('Receipt-') ? '03-02-2026' : '01-02-2026';
+      const page = text(mails[mail] as string, day);
+      return { ok: true, pages: 1, text: page, pageTexts: [page], truncated: false };
+    },
+  });
+
+  it('reads the invoice first, so the receipt settles as its copy in the same round, each read once', async () => {
+    // Every dossier from before is read by today's reader already: a round's batch starts at this mail's receipt.
+    await t.services.db
+      .update(financeDossiers)
+      .set({ extractorVersion: 'pdf-text-8' })
+      .where(like(financeDossiers.extractorVersion, 'pdf-text-%'));
+    const cut = 'PAIR0035';
+    const march = await arrives('<m-3503@example.com>', { number: cut, day: '2026-03-01' });
+    const made: { receipt: string; invoice: string }[] = [];
+    for (const mail of ['<m-3502@example.com>', '<m-3501@example.com>'])
+      made.push({
+        // The receipt came first: it is the older one.
+        receipt: await arrives(mail, { number: cut, day: '2026-02-03', receipt: true }, 'pdf-text-7'),
+        invoice: await arrives(mail, { number: cut, day: '2026-02-01' }, 'pdf-text-7'),
+      });
+    for (const { receipt, invoice } of made)
+      for (const id of [receipt, invoice]) {
+        expect(await row(id)).toMatchObject({ status: 'duplicate', duplicateOf: march });
+        expect(await openCopyQuestion(id)).toBe(true);
+      }
+    const [february, january] = made as [(typeof made)[0], (typeof made)[0]];
+
+    // One a round, the receipt's turn takes its invoice first.
+    const reads = reader({
+      '<m-3502@example.com>': 'PAIR0035 0002',
+      '<m-3501@example.com>': 'PAIR0035 0001',
+    });
+    const one = await readStoredAgain(t.services, reads, undefined, { batch: 1 });
+    expect(await row(february.receipt)).toMatchObject({ status: 'duplicate', duplicateOf: february.invoice });
+    expect(await openCopyQuestion(february.receipt)).toBe(false);
+    expect(await row(february.invoice)).toMatchObject({ duplicateOf: null, adminId: holding });
+    expect((await row(february.invoice)).status).not.toBe('duplicate');
+    expect(one).toMatchObject({ looked: 2, changed: 2, failed: 0 });
+
+    // A whole batch: the invoice its receipt's turn read already isn't read again.
+    const all = await readStoredAgain(t.services, reads);
+    expect((await row(january.invoice)).status).not.toBe('duplicate');
+    expect(await row(january.receipt)).toMatchObject({ status: 'duplicate', duplicateOf: january.invoice });
+    expect(await openCopyQuestion(january.receipt)).toBe(false);
+    expect(all).toMatchObject({ looked: 2, changed: 2, failed: 0 });
   });
 });
 

@@ -695,8 +695,9 @@ start) does the same for every box with Finance on, so an update whose routing p
 already wait.
 
 **Read again** (`documents/read-again.ts`). A dossier an older PDF reader made (`extractor_version` another
-`pdf-text-…` than today's) is read again from its archived file by the hourly round, oldest first and at most 100 a
-round, when nobody touched it: not booked or set apart as no invoice, one document and that a PDF, no field a person,
+`pdf-text-…` than today's) is read again from its archived file by the hourly round, oldest first and about 100 a
+round, when nobody touched it (a payment receipt's turn reads its mail's invoice first, also one past the batch, and
+none is read twice a round, so the receipt settles as its copy rather than going live before it): not booked or set apart as no invoice, one document and that a PDF, no field a person,
 the assistant or AI reading set, not read by AI, not placed by a person, no question answered, no draft but those
 booking's rules made, not set aside, private or a typed receipt. The reading
 happens outside any transaction with the businesses the owner has today; one `finance_read_again` command, signed by
