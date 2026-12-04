@@ -25,6 +25,7 @@ import {
   houseMoveProofText,
   houseMoveRefusalText,
   houseMoveSourceView,
+  houseMoveStayingGroups,
   houseMoveSteps,
   houseMoveTitle,
   houseMovingWords,
@@ -43,10 +44,17 @@ import {
   useSwitchHouseMove,
 } from '@whombat/client/house-moving/react';
 import { integrationMark, integrationName } from '@whombat/client/house-native';
-import type { HouseHaAutomationHandoff, HouseIntegrationId, HouseSourceSummary } from '@whombat/core';
+import type {
+  HouseHaAutomationHandoff,
+  HouseIntegrationId,
+  HouseMoveEntities,
+  HouseSourceSummary,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
+import { ChevronRight } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
+import { Icon } from '../../components/Icon';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 import type { NativeEscape } from './HouseNativeScreens';
@@ -473,6 +481,41 @@ function Chips({ names }: { names: readonly string[] }) {
   );
 }
 
+/**
+ * For an integration whose parts move one by one (KNX): how many move, and, folded, the ones that stay in Home Assistant,
+ * grouped by why.
+ */
+function MovingEntities({
+  entities,
+  integration,
+  locale,
+}: {
+  entities: HouseMoveEntities;
+  integration: string;
+  locale: string;
+}) {
+  const w = houseMovingWords(locale);
+  return (
+    <>
+      <p className={styles.hint}>{w.entities.moving(entities.moving, { total: entities.total })}</p>
+      {entities.staying.length > 0 ? (
+        <details className={styles.moveStaying}>
+          <summary>
+            {w.entities.staying(entities.staying.length, { integration })}
+            <Icon icon={ChevronRight} size={13} />
+          </summary>
+          {houseMoveStayingGroups(entities).map((g) => (
+            <div key={g.reason} className={styles.moveStayingGroup}>
+              <p className={styles.hint}>{w.entities.why[g.reason]}</p>
+              <Chips names={g.entities.map((e) => e.name)} />
+            </div>
+          ))}
+        </details>
+      ) : null}
+    </>
+  );
+}
+
 /** A move's preview: what moves, what changes for Whombat and Home Assistant, what stops it, then “Get it ready”. */
 export function HouseMovePreviewPage({
   burrow,
@@ -574,6 +617,7 @@ export function HouseMovePreviewPage({
             .join(' · ')}
         />
       ))}
+      {p.entities ? <MovingEntities entities={p.entities} integration={integration} locale={locale} /> : null}
       {added.length > 0 ? (
         <>
           <h3>{w.preview.newParts}</h3>
@@ -623,6 +667,7 @@ export function HouseMovePreviewPage({
         </p>
       ) : null}
       {dep.haAccessDenied ? <p className={styles.hint}>{w.preview.noAccess}</p> : null}
+      {dep.haFromStoredList ? <p className={styles.hint}>{w.preview.storedList}</p> : null}
       <p className={styles.hint}>{w.moveBack[p.moveBack]}</p>
 
       {failure ? (

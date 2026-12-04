@@ -78,6 +78,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       forYou: { one: 'It stays on {count} For you page.', other: 'It stays on {count} For you pages.' },
       screens: 'It stays on these room screens: {names}',
       noAccess: 'Home Assistant didn’t let Whombat see what else uses it.',
+      storedList:
+        'Home Assistant took too long to answer, so this list is what Whombat read from it earlier.',
       prepare: 'Get it ready',
       prepareLine: 'Nothing changes yet. You switch on the next step.',
       preparing: 'Getting it ready…',
@@ -296,8 +298,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         other: '{count} of {total} parts move to Whombat.',
       },
       staying: {
-        one: '1 stays in Home Assistant. Keep this integration on there if you still need it:',
-        other: '{count} stay in Home Assistant. Keep this integration on there if you still need them:',
+        one: '1 stays in Home Assistant and works only while Home Assistant runs {integration}',
+        other: '{count} stay in Home Assistant and work only while Home Assistant runs {integration}',
       },
       why: {
         made_in_ha_ui: 'Made in Home Assistant’s screens, so Whombat can’t see which addresses they use.',
@@ -385,6 +387,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       },
       screens: 'Het blijft op deze kamerschermen: {names}',
       noAccess: 'Home Assistant liet Whombat niet zien wat het verder nog gebruikt.',
+      storedList: 'Home Assistant deed er te lang over, dus deze lijst is wat Whombat er eerder uit las.',
       prepare: 'Klaarzetten',
       prepareLine: 'Er verandert nog niets. Je schakelt pas bij de volgende stap om.',
       preparing: 'Klaarzetten…',
@@ -610,8 +613,9 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         other: '{count} van {total} onderdelen gaan naar Whombat.',
       },
       staying: {
-        one: '1 blijft in Home Assistant. Laat deze integratie daar aan als je het nog nodig hebt:',
-        other: '{count} blijven in Home Assistant. Laat deze integratie daar aan als je ze nog nodig hebt:',
+        one: '1 blijft in Home Assistant en werkt alleen zolang Home Assistant {integration} draait',
+        other:
+          '{count} blijven in Home Assistant en werken alleen zolang Home Assistant {integration} draait',
       },
       why: {
         made_in_ha_ui:
