@@ -449,12 +449,9 @@ export function houseAutomationFlow(
     {
       kind: 'when',
       text: first ?? tr.t('plan.when.manual'),
-      details: [
-        ...others.map((o) => tr.t('flow.or', { text: o.charAt(0).toLowerCase() + o.slice(1) })),
-        postLine,
-        // Said up front, where the page starts: it can switch the house's alarm off.
-        ...(houseProgramCanDisarm(program) || names.houseCanDisarm ? [tr.t('houseAuto.canDisarm')] : []),
-      ],
+      details: [...others.map((o) => tr.t('flow.or', { text: o.charAt(0).toLowerCase() + o.slice(1) })), postLine],
+      // Said up front, where the page starts, and so it stands out: it can switch the house's alarm off.
+      ...(houseProgramCanDisarm(program) || names.houseCanDisarm ? { warning: tr.t('houseAuto.canDisarm') } : {}),
     },
   ];
   if (program.conditions.length > 0) {

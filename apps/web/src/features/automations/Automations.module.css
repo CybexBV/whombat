@@ -1497,6 +1497,27 @@
   color: var(--ink2);
 }
 
+/* What the page wants seen first (it can switch the alarm off): a warn wash, its words in warn-text. */
+.flowWarning {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 6px 0 0;
+  padding: 7px 10px;
+  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--warn) 7%, transparent);
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--warn-text);
+}
+
+.flowWarning svg {
+  flex: none;
+  margin-top: 1px;
+}
+
 .flowGate {
   margin: 0;
   padding: 0 0 14px;

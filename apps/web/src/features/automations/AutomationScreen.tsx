@@ -32,6 +32,7 @@ import {
   Play,
   Power,
   Reply,
+  ShieldAlert,
   Zap,
 } from 'lucide-react';
 import { useEffect, useId, useState } from 'react';
@@ -522,6 +523,12 @@ function Flow({
                   {d}
                 </p>
               ))}
+              {when && item.warning ? (
+                <p className={styles.flowWarning}>
+                  <Icon icon={ShieldAlert} size={16} />
+                  {item.warning}
+                </p>
+              ) : null}
               {!when && item.marks.length ? (
                 <ul className={styles.flowMarks}>
                   {item.marks.map((m) => (

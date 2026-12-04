@@ -363,12 +363,12 @@ describe('an automation’s page (automation-page.md AP-6331…AP-6335)', () => 
         automation({ definition: house, house: { canDisarm } as unknown as Automation['house'] }),
         { now, timeZone: zone, names },
       );
-    const details = (canDisarm: boolean) => {
+    const warning = (canDisarm: boolean) => {
       const first = pageOf(canDisarm).flow?.[0];
-      return first && 'details' in first ? first.details : [];
+      return first?.kind === 'when' ? first.warning : undefined;
     };
-    expect(details(false)).not.toContain(said);
-    expect(details(true)).toContain(said);
+    expect(warning(false)).toBeUndefined();
+    expect(warning(true)).toBe(said);
   });
 
   it('offers no Try it when a house device starts it: a try would switch real devices too', () => {
