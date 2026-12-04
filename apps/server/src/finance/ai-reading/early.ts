@@ -3,7 +3,7 @@
  * replaced with another photo (`finance_drop_early_receipt`). The archive keeps one document per file, so the drop
  * names the upload: only that upload is marked dropped, and the catch-up round doesn't read it into a dossier again.
  * Its receipt goes, read stopped, only when nothing else wants the file: no other upload or mail of the same file
- * still counts, and nobody typed, planned, paid or linked the receipt yet. The file stays in the archive, as every
+ * still counts, and nobody typed, edited, answered, planned, paid or linked the receipt yet. The file stays in the archive, as every
  * original does; the same file sent up again later is a new upload, read anew.
  */
 import { FinanceDocumentId, FinanceUploadId } from '@whombat/core';
@@ -85,7 +85,7 @@ export const financeDropEarlyReceipt = financeCommand({
         .for('update');
       if (row?.kind !== 'receipt' || row.receipt !== null || row.status === 'booked')
         return { dropped: false };
-      const [others, proposals, twins, pointers] = await Promise.all([
+      const [others, proposals, twins, pointers, answered] = await Promise.all([
         tx
           .select({ n: sql<number>`count(*)::int` })
           .from(financeDossierDocuments)
@@ -111,8 +111,18 @@ export const financeDropEarlyReceipt = financeCommand({
           .from(financeDossiers)
           .where(or(eq(financeDossiers.duplicateOf, row.id), eq(financeDossiers.relatedDossierId, row.id)))
           .limit(1),
+        tx
+          .select({ id: financeQuestions.id })
+          .from(financeQuestions)
+          .where(and(eq(financeQuestions.dossierId, row.id), eq(financeQuestions.status, 'answered')))
+          .limit(1),
       ]);
+      // What someone saved on its page (a field edited, a question answered) is theirs: it stays.
+      const saved =
+        answered.length > 0 ||
+        Object.values(row.evidence).some((e) => e.source === 'person' || e.source === 'assistant');
       if (
+        saved ||
         (others[0]?.n ?? 0) > 1 ||
         proposals.length > 0 ||
         twins.length > 0 ||

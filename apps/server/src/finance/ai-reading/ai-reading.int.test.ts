@@ -1763,6 +1763,32 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect(await uploadsCounting(one.documentId)).toEqual({ [one.uploadId]: false, [two.uploadId]: false });
   });
 
+  it('keeps a receipt someone edited on its page when its only early upload is cancelled', async () => {
+    const sent = await sendUp({
+      name: 'alpha-edited.jpg',
+      bytes: uniqueJpeg('alpha-edited'),
+      purpose: 'receipt',
+      administrationId: adminAId,
+    });
+    const dossier = await dossierForDocument(sent.documentId);
+    expect(dossier.receipt ?? null).toBeNull();
+    // Opened in another tab, the shop is saved through Edit while Add receipt is still open.
+    const edited = await call('PATCH', `/dossiers/${dossier.id}/fields`, {
+      expectedVersion: dossier.version,
+      fields: { ...dossier.fields, supplier: { ...dossier.fields.supplier, name: 'Bakkerij Voorbeeld' } },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+
+    const res = await call('POST', `/documents/${sent.documentId}/drop-early-receipt`, {
+      uploadId: sent.uploadId,
+    });
+    expect(res.json()).toEqual({ dropped: false });
+    const kept = await getDossier(dossier.id);
+    expect(kept.fields.supplier.name).toBe('Bakkerij Voorbeeld');
+    expect(kept.evidence['supplier.name']?.source).toBe('person');
+    expect((await uploadsCounting(sent.documentId))[sent.uploadId]).toBe(true);
+  });
+
   it('never lets a drop and the box reading the same photo cross', async () => {
     const photo = {
       name: 'alpha-cross.jpg',
