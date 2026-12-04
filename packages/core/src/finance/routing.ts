@@ -146,6 +146,18 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
       for (const a of strongName) noteName(a);
       return ask('conflict', ids(unique([...matched, ...strongName])), evidence);
     }
+    // Another business's full name with its legal form beside these ids, wherever it was sent: a supplier may keep one
+    // business's VAT id under another's name (after a merger, say), so the owner says which.
+    const nameForm = legalFormOf(block.name);
+    const namedOther = nameForm
+      ? admins.filter(
+          (a) => !matched.includes(a) && isFullName(nameOf(a)) && formOfName(name, a, date) === nameForm,
+        )
+      : [];
+    if (namedOther.length > 0 && !matched.some((a) => isFullName(nameOf(a)))) {
+      for (const a of namedOther) noteName(a);
+      return ask('conflict', ids(unique([...matched, ...namedOther])), evidence);
+    }
     if (matched.length === 1) {
       const rule: RoutingRule = byVat ? `${role}_vat_id` : `${role}_registration_id`;
       noteName(matched[0]);

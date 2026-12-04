@@ -484,7 +484,7 @@ upload meant for an import.
   inside another (`verzamelfactuur`, `factuurDatum`, never a pro forma) or labels an invoice number (`Factuur-nr.`,
   `Declaratienummer`) is an invoice, an invoice number in two parts keeps both, and without a date label the date
   beside the invoice number is its date. The reader's version is kept on the dossier (`extractor_version`, now
-  `pdf-text-6`).
+  `pdf-text-7`).
 - An invoice that says the VAT is shifted to the buyer (“btw verlegd”, “omzetbelasting verlegd”, “reverse charge”;
   “verlegd” only beside “btw” or “omzetbelasting”) and charges no VAT keeps that line as evidence on its VAT groups.
   Between a Dutch supplier and a Dutch buyer (VAT id, else address country, else IBAN prefix) the groups get
@@ -538,6 +538,8 @@ the pages' text and works out the dossier:
    A company's legal name written without any form (`Voorbeeld Holding`) is that company's too, unless the address is
    another business's; never a sole trader's (`eenmanszaak`), whose name is a person's, and never a business whose form
    isn't known. A name with another form (`C.V.` for a `B.V.`) still asks. An app below minor 66 gets that rule as none.
+   A VAT id or KvK number of one business beside another business's full legal name with its legal form asks
+   (`conflict`): a supplier may keep one business's VAT id under another's name, after a merger say.
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
