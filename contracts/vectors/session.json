@@ -64,6 +64,7 @@
     "finance.proposalsCreate",
     "finance.proposalsReject",
     "finance.proposalsUpdate",
+    "finance.receiptDropEarly",
     "finance.receiptType",
     "finance.referenceSetVat",
     "finance.setEnabled",
