@@ -54,7 +54,14 @@ import {
 } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
-import { houseViewerFor, protocolKnowsHouse, protocolKnowsHousePreview, requireHouseOwner } from './access';
+import {
+  houseViewerFor,
+  protocolKnowsHouse,
+  protocolKnowsHouseMoving,
+  protocolKnowsHousePreview,
+  requireHouseOwner,
+} from './access';
+import { computeMoveOffersForHouse } from './moving';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -177,6 +184,13 @@ export async function readHouseDevice(
     limit: page.limit,
   });
   if (!detail) throw notFound('Device');
+  if (viewer.role === 'owner' && protocolKnowsHouseMoving(protocolMinor)) {
+    const offers = await computeMoveOffersForHouse(services, snapshot.houseId);
+    const moveOffer = offers.byDeviceId.get(deviceId) ?? null;
+    if (moveOffer) {
+      return { ...detail, moveOffer };
+    }
+  }
   return detail;
 }
 
@@ -203,6 +217,7 @@ export function deviceNeedsClass(
         roomName,
         readOnly: c.readOnly || sourceReadOnly,
         needsCode: c.meta.needsCode,
+        needsClass: c.meta.needsClass,
       }).needsClass,
   );
 }

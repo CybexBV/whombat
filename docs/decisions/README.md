@@ -244,6 +244,8 @@ them. How the split was made: `docs.md`.
 - `house-appliance.md` — the house service on the box: its package, unit, account, firewall and port blocks, serial
   sticks on loopback, updates and backups.
 - `house-automations.md` — the house automation model and engine in core: the safety allowlist, placement, deadlines.
+- `house-moving.md` — moving a device off Home Assistant onto the house's own integrations: matching, the steps, the
+  rewritten automations, moving back, and Home Assistant's automations.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
 - `house-alarm.md` — Whombat's own alarm mode: its states and delays, sensors and sirens, who may arm or disarm, and
   restarts.

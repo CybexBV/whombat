@@ -96,9 +96,10 @@ const SOURCES: Record<AutomationTrigger['kind'], AutomationSource> = {
   mail: 'mail',
   findmy: 'findmy',
   thing: 'thing',
-  // Home Assistant and UniFi Protect are things too: the tile's mark is a thing's.
+  // Home Assistant, UniFi Protect and Whombat House are things too: the tile's mark is a thing's.
   home_state: 'thing',
   protect: 'thing',
+  house: 'thing',
   // A help desk is a ticket system: its tile is a tracker's, labelled with the connection.
   helpdesk: 'tracker',
   schedule: 'schedule',
@@ -231,6 +232,7 @@ function stepDoes(step: AutomationStep): AutomationDoes | null {
     case 'http_callback':
       return 'callback';
     case 'run_action':
+    case 'house':
       return 'act';
     case 'open_pull_request':
       return 'open_pr';

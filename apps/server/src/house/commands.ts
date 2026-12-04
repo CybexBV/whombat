@@ -76,6 +76,7 @@ import {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
+import { HOUSE_MOVING_COMMANDS, moveHoldOnRemoval, moveHoldOnSources } from './commands-moving';
 import {
   houseSetExcludedEntities,
   houseSyncSource,
@@ -86,6 +87,7 @@ import {
   upsertDiscoveredPeople,
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { syncHouseNativeMarker } from './native-marker';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { houseServiceFor } from './service';
@@ -767,12 +769,14 @@ export const houseDevicesSet = defineCommand({
     const nextRevision = house.revision + 1;
 
     if (input.remove) {
+      const hold = await moveHoldOnRemoval(tx, house.id, dev);
       const roomName = dev.roomId
         ? ((
             await tx.select({ name: houseRooms.name }).from(houseRooms).where(eq(houseRooms.id, dev.roomId))
           )[0]?.name ?? null)
         : null;
       const snapshotItem = buildSettingsDeviceItem(dev, caps, roomName, src?.readOnly ?? false);
+      await hold.dropHidden(tx);
       await tx.delete(houseDevices).where(eq(houseDevices.id, dev.id));
       await tx
         .update(houses)
@@ -1013,6 +1017,12 @@ export const houseDetachNativeSource = defineCommand({
       .from(houseSources)
       .where(and(eq(houseSources.houseId, house.id), eq(houseSources.nativeInstanceId, input.instanceId)));
     if (matching.length === 0) return { detached: false };
+    const hold = await moveHoldOnSources(
+      tx,
+      house.id,
+      matching.map((m) => m.id),
+    );
+    await hold.dropHidden(tx);
 
     const nextRevision = house.revision + 1;
     await tx.delete(houseSources).where(
@@ -1147,4 +1157,6 @@ export const HOUSE_COMMANDS = [
   ...HOUSE_ALARM_COMMANDS,
   ...HOUSE_INVENTORY_COMMANDS,
   ...HOUSE_HA_AUTOMATION_COMMANDS,
+  ...HOUSE_MOVING_COMMANDS,
+  ...HOUSE_TRIGGER_COMMANDS,
 ];

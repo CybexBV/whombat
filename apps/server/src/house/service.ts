@@ -125,6 +125,8 @@ export class HouseService {
   #cancelSyncRetry: ((sourceId: string) => void) | null = null;
   #saveExclusions: ((sourceId: string, excluded: ExcludedEntityRecord[]) => Promise<void>) | null = null;
   #snapshotLoader: SnapshotLoader | null = null;
+  /** Called with the burrow whenever one of its sources says its state changed (automation triggers listen). */
+  readonly #stateListeners = new Set<(burrowId: string) => void>();
   #stopConnLifecycle: (() => void) | null = null;
   #closed = false;
 
@@ -1052,6 +1054,26 @@ export class HouseService {
     return prepared.event;
   }
 
+  /** Listens to state changes by burrow; returns its removal. */
+  onStateChanged(listener: (burrowId: string) => void): () => void {
+    this.#stateListeners.add(listener);
+    return () => this.#stateListeners.delete(listener);
+  }
+
+  #stateChangedIn(burrowId: string): void {
+    this.scheduleUpdate(burrowId);
+    for (const listener of this.#stateListeners) {
+      try {
+        listener(burrowId);
+      } catch (err) {
+        this.services.log.warn(
+          { err: err instanceof Error ? err.name : 'error' },
+          'house state listener failed',
+        );
+      }
+    }
+  }
+
   async #onSourceStateChanged(sourceId: string, changedEntityIds?: readonly string[]): Promise<void> {
     if (this.#closed) return;
     let burrowId = this.#sourceBurrows.get(sourceId);
@@ -1064,7 +1086,7 @@ export class HouseService {
       burrowId = src.burrowId;
       this.#sourceBurrows.set(sourceId, burrowId);
     }
-    this.scheduleUpdate(burrowId);
+    this.#stateChangedIn(burrowId);
     await this.alarm.onSourceStateChanged(burrowId, sourceId, changedEntityIds);
   }
 
@@ -1089,6 +1111,7 @@ export class HouseService {
     this.#sourceBurrows.clear();
     this.#disconnectedSources.clear();
     this.alarm.close();
+    this.#stateListeners.clear();
     this.ha.close();
     this.victron.close();
     this.native.close();

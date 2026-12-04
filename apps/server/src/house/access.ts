@@ -9,6 +9,7 @@ import {
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MINOR,
+  HOUSE_MOVING_MINOR,
   HOUSE_NATIVE_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
 } from '@whombat/protocol/session';
@@ -55,6 +56,11 @@ export function protocolKnowsHouseHaAutomations(protocolMinor?: number): boolean
 /** True when the asking app knows House setup preview and Beaufort wind fields. */
 export function protocolKnowsHousePreview(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_PREVIEW_MINOR;
+}
+
+/** True when the asking app knows moving devices off Home Assistant (`HOUSE_MOVING_MINOR`). */
+export function protocolKnowsHouseMoving(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_MOVING_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

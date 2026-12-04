@@ -519,6 +519,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House Home Assistant automation migration (docs/decisions/house-ha-automations.md): house_ha_automation_snapshots (last read raw automation, script, scene and helper configs) and house_ha_automation_imports (brought-over Whombat house automations, sequences, helpers and scenes with HA provenance and both-on tracking). The release before it never reads or writes them. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0085_house_moving": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House device moving (docs/decisions/house-moving.md): defaulted/nullable HA identifier and origin columns on house_devices and house_capabilities, plus three new tables (house_moves, house_bridge_hidden, house_ha_automation_handoffs) for the four-step move record, bridge entity suppression, and Home Assistant automation handoff. Older releases read and write past these columns and never touch the new tables. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

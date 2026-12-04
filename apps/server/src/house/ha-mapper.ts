@@ -59,6 +59,9 @@ export interface RawHaDevice {
   name_by_user?: unknown;
   area_id?: unknown;
   disabled_by?: unknown;
+  identifiers?: unknown;
+  connections?: unknown;
+  serial_number?: unknown;
 }
 
 /** Short entity entry returned by Home Assistant's `config/entity_registry/list` (no device_class, capabilities, or unit). */
@@ -162,6 +165,24 @@ const ENERGY_CLASSES = new Set(['power', 'energy', 'apparent_power', 'reactive_p
 
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+
+function extractHaPairs(raw: unknown, maxItems = 32, maxA = 120, maxB = 200): [string, string][] {
+  if (!Array.isArray(raw)) return [];
+  const out: [string, string][] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!Array.isArray(item) || item.length < 2) continue;
+    const a = str(item[0])?.slice(0, maxA);
+    const b = str(item[1])?.slice(0, maxB);
+    if (!a || !b) continue;
+    const k = `${a}\u0000${b}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push([a, b]);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
 
 export function haDomainOf(entityId: string): string {
   const dot = entityId.indexOf('.');
@@ -381,7 +402,15 @@ export function mapHaRegistries(input: {
   // Devices map.
   const deviceById = new Map<
     string,
-    { id: string; name: string; areaId: string | null; disabled: boolean }
+    {
+      id: string;
+      name: string;
+      areaId: string | null;
+      disabled: boolean;
+      identifiers: [string, string][];
+      connections: [string, string][];
+      serialNumber: string | null;
+    }
   >();
   for (const raw of input.devices) {
     const id = str(raw.id);
@@ -392,6 +421,9 @@ export function mapHaRegistries(input: {
       name: name.slice(0, 120),
       areaId: str(raw.area_id),
       disabled: raw.disabled_by !== null && raw.disabled_by !== undefined,
+      identifiers: extractHaPairs(raw.identifiers, 32, 120, 200),
+      connections: extractHaPairs(raw.connections, 32, 80, 200),
+      serialNumber: str(raw.serial_number)?.slice(0, 160) ?? null,
     });
   }
 
@@ -412,6 +444,9 @@ export function mapHaRegistries(input: {
     ambiguous: boolean;
     name: string;
     externalAreaId: string | null;
+    haIdentifiers: [string, string][];
+    haConnections: [string, string][];
+    haSerialNumber: string | null;
     capabilities: DiscoveredCapability[];
   }
   const buckets = new Map<string, Bucket>();
@@ -470,6 +505,8 @@ export function mapHaRegistries(input: {
       capabilities: extCaps,
       state: liveState,
     });
+    const uniqueId = str(raw.unique_id);
+    if (uniqueId) meta.haUniqueId = uniqueId.slice(0, 255);
 
     const isReading = kind === 'sensor' || kind === 'binary' || kind === 'energy' || kind === 'camera';
 
@@ -505,6 +542,9 @@ export function mapHaRegistries(input: {
         ambiguous: duplicate,
         name: bucketName,
         externalAreaId: effectiveAreaId,
+        haIdentifiers: parentDev?.identifiers ?? [],
+        haConnections: parentDev?.connections ?? [],
+        haSerialNumber: parentDev?.serialNumber ?? null,
         capabilities: [],
       };
       buckets.set(bucketKey, bucket);
@@ -558,6 +598,9 @@ export function mapHaRegistries(input: {
       ambiguous: false,
       name: capName,
       externalAreaId: null,
+      haIdentifiers: [],
+      haConnections: [],
+      haSerialNumber: null,
       capabilities: [
         {
           externalId: entityId,
@@ -605,6 +648,9 @@ export function mapHaRegistries(input: {
       name: b.name,
       externalAreaId: b.externalAreaId,
       defaultPlacement: b.externalAreaId && areaNames.has(b.externalAreaId) ? 'room' : 'unplaced',
+      ...(b.haIdentifiers.length > 0 ? { haIdentifiers: b.haIdentifiers } : {}),
+      ...(b.haConnections.length > 0 ? { haConnections: b.haConnections } : {}),
+      ...(b.haSerialNumber ? { haSerialNumber: b.haSerialNumber } : {}),
       capabilities: b.capabilities,
     });
   }
@@ -822,6 +868,10 @@ export interface ExistingDeviceRow {
   unregistered: boolean;
   missingSince: Date | null;
   goneAt: Date | null;
+  /** Home Assistant's registry identifiers, connections and serial number, kept for matching a device when it moves. */
+  haIdentifiers?: [string, string][];
+  haConnections?: [string, string][];
+  haSerialNumber?: string | null;
 }
 
 export interface ExistingCapabilityRef {

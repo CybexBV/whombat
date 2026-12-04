@@ -3,6 +3,7 @@
 import {
   HouseCapabilityMeta,
   HouseCapabilityState,
+  HouseNativeDeviceIdentifiers,
   type HouseServiceErrorCode,
   type HouseServiceInstanceDevices,
   type HouseServiceInstanceInfo,
@@ -117,6 +118,8 @@ export function sanitizeDevices(raw: unknown): { devices: HouseServiceNativeDevi
               name: clip(cap.name, 120) ?? capKey.slice(0, 120),
               readOnly: cap.readOnly,
               meta: { ...meta.data, matter: meta.data.matter ?? true },
+              ...(cap.haUniqueIds !== undefined ? { haUniqueIds: cap.haUniqueIds } : {}),
+              ...(cap.channel !== undefined ? { channel: cap.channel } : {}),
             })
           : null;
       if (!parsed?.success || capabilityKeys.has(parsed.data.key)) {
@@ -126,12 +129,16 @@ export function sanitizeDevices(raw: unknown): { devices: HouseServiceNativeDevi
       capabilityKeys.add(parsed.data.key);
       capabilities.push(parsed.data);
     }
+    const identifiers =
+      dev.identifiers === undefined ? null : HouseNativeDeviceIdentifiers.safeParse(dev.identifiers);
     const parsed = HouseServiceNativeDevice.safeParse({
       key,
       name: clip(dev.name, 120) ?? key.slice(0, 120),
       manufacturer: clip(dev.manufacturer, 120),
       model: clip(dev.model, 120),
       suggestedRoom: clip(dev.suggestedRoom, 120),
+      // Hardware ids are how a Home Assistant device is matched for a move; ids that don't fit are left out, the device stays.
+      ...(identifiers?.success ? { identifiers: identifiers.data } : {}),
       capabilities,
     });
     if (!parsed.success) {

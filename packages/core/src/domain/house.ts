@@ -10,6 +10,7 @@ import {
   HouseDeviceId,
   HouseGroupId,
   HouseId,
+  HouseMoveId,
   HousePersonMapId,
   HouseRoomId,
   HouseSceneId,
@@ -17,7 +18,7 @@ import {
   PrincipalId,
 } from '../ids.js';
 import { Cursor, Timestamp } from './common.js';
-import { HouseIntegrationId } from './house-native.js';
+import { HouseIntegrationId, HouseIntegrationSharing } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -477,6 +478,11 @@ export const HouseCapabilityMeta = z.object({
   needsClass: z.boolean().optional(),
   /** Options for select-style owner settings. */
   options: z.array(z.string().max(120)).optional(),
+  /**
+   * Home Assistant's `unique_id` of a bridged entity: built by its integration from the device's own ids (a Shelly's
+   * `…-switch:0`), so it tells two channels of one device apart when the device moves. Never sent to the apps.
+   */
+  haUniqueId: z.string().max(255).nullable().optional(),
   /** Key for a reading Whombat named itself (such as Victron flow and GX readings). */
   nameKey: HouseNameKey.nullable().optional(),
   /** Optional number beside `nameKey` (such as AC input 1 or 2). */
@@ -1108,6 +1114,22 @@ export const HouseWatchedRoomUpdate = z.object({
 });
 export type HouseWatchedRoomUpdate = z.infer<typeof HouseWatchedRoomUpdate>;
 
+/**
+ * Shown on a Home Assistant device's detail screen and inventory row only when an unambiguous
+ * hardware/protocol identifier match exists against a running native integration.
+ */
+export const HouseDeviceMoveOffer = z.object({
+  haSourceId: HouseSourceId,
+  nativeSourceId: HouseSourceId,
+  nativeIntegration: HouseIntegrationId,
+  nativeDeviceKey: z.string().min(1).max(200),
+  nativeDeviceName: z.string().min(1).max(120),
+  sharing: HouseIntegrationSharing,
+  scope: z.enum(['device', 'integration']),
+  activeMoveId: HouseMoveId.nullable(),
+});
+export type HouseDeviceMoveOffer = z.infer<typeof HouseDeviceMoveOffer>;
+
 export const HouseDeviceDetail = z.object({
   houseId: HouseId,
   /** Monotonic per-house live version for merging live `house.update` frames without cancelling reads. */
@@ -1119,6 +1141,8 @@ export const HouseDeviceDetail = z.object({
   totalReadings: z.number().int().min(0),
   nextCursor: Cursor.nullable(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+  /** Present for owners when this Home Assistant device has an unambiguous native match. */
+  moveOffer: HouseDeviceMoveOffer.nullable().optional(),
 });
 export type HouseDeviceDetail = z.infer<typeof HouseDeviceDetail>;
 

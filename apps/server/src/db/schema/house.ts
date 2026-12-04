@@ -24,11 +24,18 @@ import type {
   HouseDiscoveredArea,
   HouseEngineKind,
   HouseGroupKind,
+  HouseHaAutomationHandoffStatus,
   HouseIntegrationId,
+  HouseIntegrationSharing,
   HouseInventoryDecision,
   HouseInventoryItemKind,
   HouseInventoryStoredSnapshot,
   HouseMemberPermissions,
+  HouseMoveCheckResult,
+  HouseMoveDependants,
+  HouseMoveDevicePlan,
+  HouseMoveScope,
+  HouseMoveState,
   HouseNameKey,
   HouseTempUnit,
   HouseTileRef,
@@ -155,6 +162,15 @@ export const houseDevices = pgTable(
     externalId: text('external_id').notNull(),
     deviceExternalId: text('device_external_id'),
     entityId: text('entity_id'),
+    /** Home Assistant device registry identifiers/connections/serial captured during sync for strict move matching. */
+    haIdentifiers: jsonb('ha_identifiers').$type<[string, string][]>().notNull().default([]),
+    haConnections: jsonb('ha_connections').$type<[string, string][]>().notNull().default([]),
+    haSerialNumber: text('ha_serial_number'),
+    /** Originating Home Assistant source, device, and entity ids recorded when a device moves onto a native engine. */
+    originHaSourceId: text('origin_ha_source_id'),
+    originHaDeviceId: text('origin_ha_device_id'),
+    originHaExternalId: text('origin_ha_external_id'),
+    originHaEntityIds: jsonb('origin_ha_entity_ids').$type<string[]>().notNull().default([]),
     unregistered: boolean('unregistered').notNull().default(false),
     ambiguous: boolean('ambiguous').notNull().default(false),
     missingSince: ts('missing_since'),
@@ -186,6 +202,8 @@ export const houseCapabilities = pgTable(
     externalId: text('external_id').notNull(),
     deviceExternalId: text('device_external_id'),
     entityId: text('entity_id'),
+    /** Originating Home Assistant entity id recorded when a capability moves onto a native engine. */
+    originHaEntityId: text('origin_ha_entity_id'),
     unregistered: boolean('unregistered').notNull().default(false),
     ambiguous: boolean('ambiguous').notNull().default(false),
     readOnly: boolean('read_only').notNull().default(false),
@@ -370,5 +388,180 @@ export const houseInventoryDecisions = pgTable(
       columns: [t.houseId, t.sourceId, t.itemKind, t.itemKey],
     }),
     index('house_inventory_decisions_source_idx').on(t.houseId, t.sourceId),
+  ],
+);
+
+/** A house capability row as it was before a switch, saved so Move back puts it back exactly. */
+export interface HouseMoveCapabilitySnapshot {
+  id: string;
+  sourceId: string;
+  kind: HouseCapabilityKind;
+  name: string;
+  externalId: string;
+  deviceExternalId: string | null;
+  entityId: string | null;
+  originHaEntityId: string | null;
+  unregistered: boolean;
+  ambiguous: boolean;
+  readOnly: boolean;
+  meta: HouseCapabilityMeta;
+  pairedContactId: string | null;
+  position: number;
+  missingSince: string | null;
+  createdAt: string;
+}
+
+/** A house device row as it was before a switch (with its capabilities), saved so Move back puts it back exactly. */
+export interface HouseMoveDeviceSnapshot {
+  deviceId: string;
+  sourceId: string;
+  engine: HouseEngineKind;
+  externalId: string;
+  deviceExternalId: string | null;
+  entityId: string | null;
+  name: string;
+  nameKey: HouseNameKey | null;
+  nameNumber: number | null;
+  ownerSetName: boolean;
+  deviceClass: HouseDeviceClass;
+  ownerSetClass: boolean;
+  unregistered: boolean;
+  ambiguous: boolean;
+  missingSince: string | null;
+  originHaSourceId: string | null;
+  originHaDeviceId: string | null;
+  originHaExternalId: string | null;
+  originHaEntityIds: string[];
+  capabilities: HouseMoveCapabilitySnapshot[];
+  /** Capabilities the native device brought that Home Assistant didn't have: removed on Move back. */
+  addedCapabilityIds: string[];
+}
+
+/** Pre-switch snapshot saved on `house_moves.rollback_snapshot` so Move back restores every row cleanly. */
+export interface HouseMoveRollbackSnapshot {
+  devices: HouseMoveDeviceSnapshot[];
+  /**
+   * Devices the native integration had already added to House on their own, folded into the moved device by the switch:
+   * put back as they were on Move back (with their own room, name and tiles).
+   */
+  absorbed: (Omit<HouseMoveDeviceSnapshot, 'addedCapabilityIds' | 'deviceId'> & {
+    id: string;
+    placement: HouseDevicePlacement;
+    roomId: string | null;
+    position: number;
+    hidden: boolean;
+    climateLimits: HouseClimateLimits | null;
+    haIdentifiers: [string, string][];
+    haConnections: [string, string][];
+    haSerialNumber: string | null;
+    createdAt: string;
+  })[];
+  automations: {
+    automationId: string;
+    /** The live version before the switch, and the one the switch published (null: the live one wasn't rewritten). */
+    previousVersion: number | null;
+    rewrittenVersion: number | null;
+    /** The draft before the switch, and the hash of the one the switch wrote (null: the draft wasn't rewritten). */
+    previousDraft: Record<string, unknown> | null;
+    rewrittenDraftHash: string | null;
+  }[];
+}
+
+export const houseMoves = pgTable(
+  'house_moves',
+  {
+    id: text('id').primaryKey(),
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    scope: text('scope').$type<HouseMoveScope>().notNull(),
+    state: text('state').$type<HouseMoveState>().notNull().default('prepared'),
+    haSourceId: text('ha_source_id')
+      .notNull()
+      .references(() => houseSources.id, { onDelete: 'cascade' }),
+    nativeSourceId: text('native_source_id')
+      .notNull()
+      .references(() => houseSources.id, { onDelete: 'cascade' }),
+    nativeIntegration: text('native_integration').$type<HouseIntegrationId>().notNull(),
+    sharing: text('sharing').$type<HouseIntegrationSharing>().notNull(),
+    deviceIds: jsonb('device_ids').$type<string[]>().notNull().default([]),
+    plan: jsonb('plan').$type<HouseMoveDevicePlan[]>().notNull().default([]),
+    dependants: jsonb('dependants').$type<HouseMoveDependants>().notNull(),
+    rollbackSnapshot: jsonb('rollback_snapshot').$type<HouseMoveRollbackSnapshot | null>(),
+    checkResult: jsonb('check_result').$type<HouseMoveCheckResult | null>(),
+    rewrittenAutomationIds: jsonb('rewritten_automation_ids').$type<string[]>().notNull().default([]),
+    createdById: text('created_by_id')
+      .notNull()
+      .references(() => principals.id, { onDelete: 'cascade' }),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+    switchedAt: ts('switched_at'),
+    checkedAt: ts('checked_at'),
+    confirmedAt: ts('confirmed_at'),
+    rolledBackAt: ts('rolled_back_at'),
+  },
+  (t) => [
+    index('house_moves_house_state_idx').on(t.houseId, t.state),
+    index('house_moves_native_source_idx').on(t.houseId, t.nativeSourceId),
+  ],
+);
+
+export const houseBridgeHidden = pgTable(
+  'house_bridge_hidden',
+  {
+    id: text('id').primaryKey(),
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    moveId: text('move_id')
+      .notNull()
+      .references(() => houseMoves.id, { onDelete: 'cascade' }),
+    haSourceId: text('ha_source_id')
+      .notNull()
+      .references(() => houseSources.id, { onDelete: 'cascade' }),
+    haDeviceId: text('ha_device_id'),
+    haExternalId: text('ha_external_id'),
+    haEntityId: text('ha_entity_id'),
+    permanent: boolean('permanent').notNull().default(false),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    index('house_bridge_hidden_source_idx').on(t.houseId, t.haSourceId),
+    index('house_bridge_hidden_move_idx').on(t.moveId),
+  ],
+);
+
+export const houseHaAutomationHandoffs = pgTable(
+  'house_ha_automation_handoffs',
+  {
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    moveId: text('move_id')
+      .notNull()
+      .references(() => houseMoves.id, { onDelete: 'cascade' }),
+    haSourceId: text('ha_source_id')
+      .notNull()
+      .references(() => houseSources.id, { onDelete: 'cascade' }),
+    haAutomationEntityId: text('ha_automation_entity_id').notNull(),
+    haAutomationName: text('ha_automation_name').notNull(),
+    replacementAutomationId: text('replacement_automation_id'),
+    replacementOn: boolean('replacement_on').notNull().default(false),
+    status: text('status').$type<HouseHaAutomationHandoffStatus>().notNull().default('waiting_replacement'),
+    haContextId: text('ha_context_id'),
+    turnedOffAt: ts('turned_off_at'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: 'house_ha_automation_handoffs_pk',
+      columns: [t.moveId, t.haAutomationEntityId],
+    }),
+    index('house_ha_automation_handoffs_house_ent_idx').on(t.houseId, t.haAutomationEntityId),
   ],
 );

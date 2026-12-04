@@ -63,6 +63,13 @@ import {
   HouseInventoryTakeoverFilter,
 } from '../domain/house-inventory.js';
 import {
+  HouseHaAutomationHandoff,
+  HouseMoveMatchItem,
+  HouseMovePreview,
+  HouseMoveRecord,
+  HouseMoveScope,
+} from '../domain/house-moving.js';
+import {
   HouseDeviceRemoveOutcome,
   HouseIntegrationId,
   HouseIntegrationSharing,
@@ -84,6 +91,7 @@ import {
   HouseDeviceId,
   HouseGroupId,
   HouseId,
+  HouseMoveId,
   HousePersonMapId,
   HouseRoomId,
   HouseSourceId,
@@ -131,17 +139,40 @@ export const HOUSE_ERROR_CODES = [
   'use_upload_stream',
   'upload_busy',
   'native_instance_not_found',
+  'no_ha_source',
+  'source_unavailable',
+  'admin_token_rejected',
+  'admin_token_not_admin',
+  'invalid_target',
+  'no_device_match',
+  'ambiguous_device_match',
+  'house_automations_required',
+  'apple_home_bridge_required',
+  'automation_cannot_rewrite',
+  'move_already_in_progress',
+  'move_not_found',
+  'move_invalid_state',
+  'move_already_confirmed',
+  'device_already_moved',
+  'native_device_missing',
+  'replacement_not_ready',
+  'manual_turn_off_required',
+  'ambiguous_capability_match',
+  'integration_device_unmatched',
+  'move_plan_stale',
+  'move_would_loosen_access',
+  'move_check_failed',
+  'move_in_progress',
+  'move_unmatched_control',
+  'unmatched_capability_in_use',
+  'native_source_not_answering',
+  'ha_not_answering_for_device',
   'already_set_up',
   'invalid_sensor',
   'invalid_siren',
   'invalid_recipient',
   'alarm_disabled',
   'alarm_not_disarmed',
-  'no_ha_source',
-  'source_unavailable',
-  'admin_token_rejected',
-  'admin_token_not_admin',
-  'invalid_target',
   'has_house_automations',
   'not_movable',
   'missing_dependency',
@@ -519,6 +550,111 @@ export const HouseNativeInstanceRemoveBody = z.object({
 });
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
 
+// ---------------------------------------------------------------------------------------------------------------
+// Home Assistant inventory (session minor 46)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseInventoryRefreshBody = z.object({
+  sourceId: HouseSourceId.optional(),
+});
+export type HouseInventoryRefreshBody = z.infer<typeof HouseInventoryRefreshBody>;
+
+export const HouseInventoryRefreshResponse = z.object({
+  sourceId: HouseSourceId,
+  readAt: Timestamp,
+  haVersion: z.string().max(64).nullable(),
+  readWithAdminToken: z.boolean(),
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+  missingParts: z.array(HouseInventoryMissingPart),
+  summary: HouseInventorySummary,
+});
+export type HouseInventoryRefreshResponse = z.infer<typeof HouseInventoryRefreshResponse>;
+
+export const HouseInventoryTokenBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  /** Long-lived Home Assistant admin token to store sealed for 24 hours, or null to drop any held token. */
+  token: z.string().trim().min(1).max(4096).nullable(),
+});
+export type HouseInventoryTokenBody = z.infer<typeof HouseInventoryTokenBody>;
+
+export const HouseInventoryTokenResponse = z.object({
+  sourceId: HouseSourceId,
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+});
+export type HouseInventoryTokenResponse = z.infer<typeof HouseInventoryTokenResponse>;
+
+export const HouseInventoryDecideBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  itemKind: HouseInventoryItemKind,
+  itemKey: HouseInventoryItemKey,
+  /** Owner choice (`keep_in_ha` or `drop`), or null to clear the decision. */
+  decision: HouseInventoryDecision.nullable(),
+  note: z.string().trim().max(240).nullable().optional(),
+});
+export type HouseInventoryDecideBody = z.infer<typeof HouseInventoryDecideBody>;
+
+export const HouseInventoryDecideResponse = z.object({
+  sourceId: HouseSourceId,
+  itemKind: HouseInventoryItemKind,
+  itemKey: HouseInventoryItemKey,
+  decision: HouseInventoryDecision.nullable(),
+  note: z.string().max(240).nullable(),
+  status: HouseInventoryStatus,
+  summary: HouseInventorySummary.nullable(),
+});
+export type HouseInventoryDecideResponse = z.infer<typeof HouseInventoryDecideResponse>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// Moving devices off Home Assistant (session minor 49)
+// ---------------------------------------------------------------------------------------------------------------
+
+export const HouseMoveMatchesResponse = z.object({
+  houseId: HouseId,
+  matches: z.array(HouseMoveMatchItem),
+});
+export type HouseMoveMatchesResponse = z.infer<typeof HouseMoveMatchesResponse>;
+
+export const HouseMovePrepareBody = z
+  .object({
+    scope: HouseMoveScope,
+    haSourceId: HouseSourceId.optional(),
+    nativeSourceId: HouseSourceId,
+    deviceId: HouseDeviceId.optional(),
+  })
+  .refine((v) => v.scope !== 'device' || v.deviceId !== undefined, {
+    message: 'deviceId is required for a single-device move',
+  });
+export type HouseMovePrepareBody = z.infer<typeof HouseMovePrepareBody>;
+
+export const HouseMoveListResponse = z.object({
+  houseId: HouseId,
+  moves: z.array(HouseMoveRecord),
+});
+export type HouseMoveListResponse = z.infer<typeof HouseMoveListResponse>;
+
+export const HouseMoveRecordResponse = z.object({
+  move: HouseMoveRecord,
+});
+export type HouseMoveRecordResponse = z.infer<typeof HouseMoveRecordResponse>;
+
+export const HouseMoveHaAutomationTurnOffBody = z.object({
+  haAutomationEntityId: z.string().trim().min(1).max(256),
+  /** Explicit owner confirmation to disable the Home Assistant automation. */
+  confirm: z.literal(true),
+  /** Set true after the owner manually switched off the automation in Home Assistant (no admin token). */
+  manualDone: z.boolean().optional(),
+});
+export type HouseMoveHaAutomationTurnOffBody = z.infer<typeof HouseMoveHaAutomationTurnOffBody>;
+
+export const HouseMoveHaAutomationTurnOffResponse = z.object({
+  move: HouseMoveRecord,
+  handoff: HouseHaAutomationHandoff,
+  outcome: z.enum(['turned_off', 'manual_required', 'manual_done']),
+});
+export type HouseMoveHaAutomationTurnOffResponse = z.infer<typeof HouseMoveHaAutomationTurnOffResponse>;
+
 /** Removes one device of a native hub or controller from the house service, unpairing it where it can. */
 export const HouseNativeDeviceRemoveBody = z.object({
   deviceId: HouseDeviceId,
@@ -600,58 +736,6 @@ export const HouseAlarmSetBody = z.object({
   config: HouseAlarmConfig,
 });
 export type HouseAlarmSetBody = z.infer<typeof HouseAlarmSetBody>;
-
-export const HouseInventoryRefreshBody = z.object({
-  sourceId: HouseSourceId.optional(),
-});
-export type HouseInventoryRefreshBody = z.infer<typeof HouseInventoryRefreshBody>;
-
-export const HouseInventoryRefreshResponse = z.object({
-  sourceId: HouseSourceId,
-  readAt: Timestamp,
-  haVersion: z.string().max(64).nullable(),
-  readWithAdminToken: z.boolean(),
-  hasAdminToken: z.boolean(),
-  adminTokenExpiresAt: Timestamp.nullable(),
-  missingParts: z.array(HouseInventoryMissingPart),
-  summary: HouseInventorySummary,
-});
-export type HouseInventoryRefreshResponse = z.infer<typeof HouseInventoryRefreshResponse>;
-
-export const HouseInventoryTokenBody = z.object({
-  sourceId: HouseSourceId.optional(),
-  /** Long-lived Home Assistant admin token to store sealed for 24 hours, or null to drop any held token. */
-  token: z.string().trim().min(1).max(4096).nullable(),
-});
-export type HouseInventoryTokenBody = z.infer<typeof HouseInventoryTokenBody>;
-
-export const HouseInventoryTokenResponse = z.object({
-  sourceId: HouseSourceId,
-  hasAdminToken: z.boolean(),
-  adminTokenExpiresAt: Timestamp.nullable(),
-});
-export type HouseInventoryTokenResponse = z.infer<typeof HouseInventoryTokenResponse>;
-
-export const HouseInventoryDecideBody = z.object({
-  sourceId: HouseSourceId.optional(),
-  itemKind: HouseInventoryItemKind,
-  itemKey: HouseInventoryItemKey,
-  /** Owner choice (`keep_in_ha` or `drop`), or null to clear the decision. */
-  decision: HouseInventoryDecision.nullable(),
-  note: z.string().trim().max(240).nullable().optional(),
-});
-export type HouseInventoryDecideBody = z.infer<typeof HouseInventoryDecideBody>;
-
-export const HouseInventoryDecideResponse = z.object({
-  sourceId: HouseSourceId,
-  itemKind: HouseInventoryItemKind,
-  itemKey: HouseInventoryItemKey,
-  decision: HouseInventoryDecision.nullable(),
-  note: z.string().max(240).nullable(),
-  status: HouseInventoryStatus,
-  summary: HouseInventorySummary.nullable(),
-});
-export type HouseInventoryDecideResponse = z.infer<typeof HouseInventoryDecideResponse>;
 
 // ---------------------------------------------------------------------------------------------------------------
 // Home Assistant automation migration (session minor 47)
@@ -1004,36 +1088,6 @@ export const houseEndpoints = {
     response: z.object({ removed: z.boolean() }),
   }),
 
-  'native.deviceRemove': endpoint({
-    id: 'house.native.deviceRemove',
-    method: 'POST',
-    path: '/burrows/:burrow/house/native/devices/remove',
-    summary:
-      'Remove one native device from the house service, unpairing it where it can, and then from the house (owner only, never resent)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseNativeDeviceRemoveBody,
-    response: HouseNativeDeviceRemoveResponse,
-  }),
-
-  'alarm.get': endpoint({
-    id: 'house.alarm.get',
-    method: 'GET',
-    path: '/burrows/:burrow/house/alarm',
-    summary: 'Owner’s alarm mode configuration, current state, and sensor/siren/recipient options',
-    params: z.object({ burrow: BurrowParam }),
-    response: HouseAlarmSettingsResponse,
-  }),
-
-  'alarm.set': endpoint({
-    id: 'house.alarm.set',
-    method: 'PUT',
-    path: '/burrows/:burrow/house/alarm',
-    summary: 'Configure Whombat’s house alarm mode (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseAlarmSetBody,
-    response: HouseAlarmSettingsResponse,
-  }),
-
   'inventory.read': endpoint({
     id: 'house.inventory.read',
     method: 'GET',
@@ -1095,6 +1149,152 @@ export const houseEndpoints = {
       entityId: z.string().trim().min(1).max(256).optional(),
     }),
     response: HouseInventoryRelatedResponse,
+  }),
+
+  'move.matches': endpoint({
+    id: 'house.move.matches',
+    method: 'GET',
+    path: '/burrows/:burrow/house/move/matches',
+    summary:
+      'List strict hardware/protocol matches between Home Assistant devices and running native integrations (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      haSourceId: HouseSourceId.optional(),
+      nativeSourceId: HouseSourceId.optional(),
+    }),
+    response: HouseMoveMatchesResponse,
+  }),
+
+  'move.preview': endpoint({
+    id: 'house.move.preview',
+    method: 'GET',
+    path: '/burrows/:burrow/house/move/preview',
+    summary:
+      'Preview moving a device or whole take-over integration off Home Assistant, including capability diffs and dependants (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      scope: HouseMoveScope,
+      haSourceId: HouseSourceId.optional(),
+      nativeSourceId: HouseSourceId,
+      deviceId: HouseDeviceId.optional(),
+    }),
+    response: HouseMovePreview,
+  }),
+
+  'move.list': endpoint({
+    id: 'house.move.list',
+    method: 'GET',
+    path: '/burrows/:burrow/house/moves',
+    summary: 'List saved device moves off Home Assistant (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    query: z.object({
+      activeOnly: z.coerce.boolean().optional(),
+    }),
+    response: HouseMoveListResponse,
+  }),
+
+  'move.get': endpoint({
+    id: 'house.move.get',
+    method: 'GET',
+    path: '/burrows/:burrow/house/moves/:moveId',
+    summary: 'Read one saved device move record (owner only)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.prepare': endpoint({
+    id: 'house.move.prepare',
+    method: 'POST',
+    path: '/burrows/:burrow/house/move/prepare',
+    summary: 'Step 1 (prepare): save a verified move plan for a device or take-over integration (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseMovePrepareBody,
+    status: 201,
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.switch': endpoint({
+    id: 'house.move.switch',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/switch',
+    summary:
+      'Step 2 (switch): switch device source mappings to native, hide HA bridge entities, and rewrite older Whombat automations in one commit (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: z.object({}),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.check': endpoint({
+    id: 'house.move.check',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/check',
+    summary: 'Step 3 (check): verify live native state and responsiveness of moved devices (owner only)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: z.object({}),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.confirm': endpoint({
+    id: 'house.move.confirm',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/confirm',
+    summary:
+      'Step 4 (confirm): finalize the move and keep the Home Assistant bridge entities permanently hidden (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: z.object({}),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.rollback': endpoint({
+    id: 'house.move.rollback',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/rollback',
+    summary:
+      'Move back before confirm: restore Home Assistant source mappings, bridge visibility, and prior Whombat automation versions (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: z.object({}),
+    response: HouseMoveRecordResponse,
+  }),
+
+  'move.haAutomationTurnOff': endpoint({
+    id: 'house.move.haAutomationTurnOff',
+    method: 'POST',
+    path: '/burrows/:burrow/house/moves/:moveId/ha-automation-turn-off',
+    summary:
+      'Turn off a replaced Home Assistant automation after owner confirmation, or record manual turn-off when no admin token is available (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
+    body: HouseMoveHaAutomationTurnOffBody,
+    response: HouseMoveHaAutomationTurnOffResponse,
+  }),
+
+  'native.deviceRemove': endpoint({
+    id: 'house.native.deviceRemove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/devices/remove',
+    summary:
+      'Remove one native device from the house service, unpairing it where it can, and then from the house (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeDeviceRemoveBody,
+    response: HouseNativeDeviceRemoveResponse,
+  }),
+
+  'alarm.get': endpoint({
+    id: 'house.alarm.get',
+    method: 'GET',
+    path: '/burrows/:burrow/house/alarm',
+    summary: 'Owner’s alarm mode configuration, current state, and sensor/siren/recipient options',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseAlarmSettingsResponse,
+  }),
+
+  'alarm.set': endpoint({
+    id: 'house.alarm.set',
+    method: 'PUT',
+    path: '/burrows/:burrow/house/alarm',
+    summary: 'Configure Whombat’s house alarm mode (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseAlarmSetBody,
+    response: HouseAlarmSettingsResponse,
   }),
 
   'haAutomations.read': endpoint({

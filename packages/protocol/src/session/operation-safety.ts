@@ -1045,8 +1045,24 @@ const TABLE = {
   'house.native.setupCancel': NEVER,
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+
+  // Whombat House device moving (session minor `HOUSE_MOVING_MINOR`): reads are safe; prepare and check are covered
+  // by their commit receipt; switch, confirm, rollback, and turning off a Home Assistant automation change the
+  // controlling source or act on Home Assistant and are never resent automatically.
+  'house.move.matches': READ,
+  'house.move.preview': READ,
+  'house.move.list': READ,
+  'house.move.get': READ,
+  'house.move.prepare': RECEIPT,
+  'house.move.switch': DESTRUCTIVE_NEVER,
+  'house.move.check': RECEIPT,
+  'house.move.confirm': DESTRUCTIVE_NEVER,
+  'house.move.rollback': DESTRUCTIVE_NEVER,
+  'house.move.haAutomationTurnOff': DESTRUCTIVE_NEVER,
+
   // Removing one native device may unpair it from its hub or controller: destructive, never resent.
   'house.native.deviceRemove': DESTRUCTIVE_NEVER,
+
   // Whombat House alarm mode (session minor `HOUSE_ALARM_MINOR`): owner settings ops; arming/disarming uses `house.door`.
   'house.alarm.get': READ,
   'house.alarm.set': RECEIPT,

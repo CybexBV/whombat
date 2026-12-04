@@ -14,6 +14,7 @@ import {
   houseSyncSource,
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
+import { houseTriggersFor } from './house-triggers';
 import { pruneExpiredInventoryTokens } from './inventory-reads';
 import { syncHouseNativeMarker } from './native-marker';
 import { sweepExpiredHouseSetups, sweepHouseSetupUploads } from './native-setup';
@@ -341,6 +342,8 @@ export function startHouseService(services: Services): void {
   bindHouseService(services);
   const svc = houseServiceFor(services);
   svc.native.start();
+  // Devices moved off Home Assistant that live automations listen to, signed so they start (house-moving.md).
+  houseTriggersFor(services).start();
 
   void recoverPendingHouseActions(services, startedAt).catch((err) => {
     services.log.warn(
@@ -426,6 +429,7 @@ export function closeHouseService(services: Services): void {
     }
     reg.slots.clear();
   }
+  houseTriggersFor(services).close();
   houseServiceFor(services).close();
 }
 
@@ -437,11 +441,13 @@ export * from './alarm-runtime';
 export * from './alarm-tools';
 export * from './commands';
 export * from './commands-inventory';
+export * from './commands-moving';
 export * from './engine';
 export * from './ha-bridge';
 export * from './ha-inventory';
 export * from './ha-mapper';
 export * from './inventory-reads';
+export * from './moving';
 export * from './native-engine';
 export * from './native-marker';
 export * from './native-setup';

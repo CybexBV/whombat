@@ -166,6 +166,7 @@ decision gets a row in the section it belongs to.
 | HOU-270…HOU-279 | Motion Blinds talks to a fixed IPv4 bridge address over its local protocol, never moves to another by itself, and is repaired by a new setup. (`house-motionblinds.md`) |
 | HOU-280…HOU-289 | DoorBird uses the local LAN-2-LAN API with one shared callback listener and stays hands-off while Home Assistant still uses the station. (`house-doorbird.md`) |
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
+| HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |
 | HOU-420…HOU-439 | The Apple Home bridge shows nothing until picked, keeps doors read-only unless the owner allows one device, and acts as its own principal. (`house-homekit-bridge.md`) |
 | HOU-440…HOU-459 | Whombat's own alarm is a pure state machine in core, one per house: people with doors arm and disarm, automations and Dusty only arm, sirens stop at a deadline. (`house-alarm.md`) |
 | HOU-460…HOU-479 | The owner sets up the house's own integrations in House settings on web and phone, with words kept once in the client and no session minor of their own. (`house-setup-screens.md`) |

@@ -1,7 +1,8 @@
 /**
  * Route handlers for all `api.house.*` endpoints (session minor 42 for House, `HOUSE_NATIVE_MINOR` for native setup,
- * `HOUSE_ALARM_MINOR` for the alarm, `HOUSE_INVENTORY_MINOR` for the Home Assistant inventory and
- * `HOUSE_HA_AUTOMATIONS_MINOR` for bringing Home Assistant automations over).
+ * `HOUSE_ALARM_MINOR` for the alarm, `HOUSE_INVENTORY_MINOR` for the Home Assistant inventory,
+ * `HOUSE_HA_AUTOMATIONS_MINOR` for bringing Home Assistant automations over and `HOUSE_MOVING_MINOR` for moving
+ * devices off Home Assistant).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op;
@@ -48,6 +49,18 @@ import {
   refreshHouseInventory,
   setHouseInventoryToken,
 } from './inventory-reads';
+import {
+  checkHouseMove,
+  confirmHouseMove,
+  getHouseMove,
+  listHouseMoves,
+  prepareHouseMove,
+  readHouseMoveMatches,
+  readHouseMovePreview,
+  rollbackHouseMove,
+  switchHouseMove,
+  turnOffMoveHaAutomation,
+} from './moving';
 import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
@@ -363,5 +376,44 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['haAutomations.remove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseHaAutomation(services, access, body, protocolMinor);
+  }),
+  route(api.house['move.matches'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseMoveMatches(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.preview'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseMovePreview(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.list'], async ({ services, access, query, protocolMinor }) => {
+    return listHouseMoves(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['move.get'], async ({ services, access, params, protocolMinor }) => {
+    return getHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.prepare'], async ({ services, access, body, protocolMinor }) => {
+    return prepareHouseMove(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['move.switch'], async ({ services, access, params, protocolMinor }) => {
+    return switchHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.check'], async ({ services, access, params, protocolMinor }) => {
+    return checkHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.confirm'], async ({ services, access, params, protocolMinor }) => {
+    return confirmHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.rollback'], async ({ services, access, params, protocolMinor }) => {
+    return rollbackHouseMove(services, access, params.moveId, protocolMinor);
+  }),
+
+  route(api.house['move.haAutomationTurnOff'], async ({ services, access, params, body, protocolMinor }) => {
+    return turnOffMoveHaAutomation(services, access, params.moveId, body, protocolMinor);
   }),
 ];

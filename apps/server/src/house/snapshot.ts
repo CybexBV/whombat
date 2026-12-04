@@ -191,10 +191,13 @@ export async function loadHouseSnapshot(
         roomName,
         readOnly: cap.readOnly || src.readOnly,
         needsCode: cap.meta.needsCode,
+        needsClass: cap.meta.needsClass,
       });
 
+      // Home Assistant's unique id only pairs channels when a device moves; the apps never need it.
+      const { haUniqueId: _haUniqueId, ...sentMeta } = cap.meta;
       const meta = {
-        ...cap.meta,
+        ...sentMeta,
         doorKind: classification.doorKind,
         isContact: classification.isContact,
         needsClass: classification.needsClass,

@@ -9,6 +9,7 @@ import {
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MINOR,
+  HOUSE_MOVING_MINOR,
   HOUSE_NATIVE_MINOR,
   SESSION_PROTOCOL,
 } from './version.js';
@@ -41,6 +42,19 @@ const HOUSE_NATIVE_API_OPS = [
   'house.native.instances',
   'house.native.instanceRemove',
   'house.native.deviceRemove',
+] as const;
+
+const HOUSE_MOVING_API_OPS = [
+  'house.move.matches',
+  'house.move.preview',
+  'house.move.list',
+  'house.move.get',
+  'house.move.prepare',
+  'house.move.switch',
+  'house.move.check',
+  'house.move.confirm',
+  'house.move.rollback',
+  'house.move.haAutomationTurnOff',
 ] as const;
 
 const HOUSE_INVENTORY_API_OPS = [
@@ -106,6 +120,7 @@ describe('Whombat House protocol surface (minor 42, alarm minor 45)', () => {
       ...HOUSE_NATIVE_API_OPS,
       ...HOUSE_INVENTORY_API_OPS,
       ...HOUSE_HA_AUTOMATIONS_API_OPS,
+      ...HOUSE_MOVING_API_OPS,
       'house.watch',
     ]) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
@@ -195,5 +210,36 @@ describe('Whombat House protocol surface (minor 42, alarm minor 45)', () => {
     expect(resendAfterNotFound('house.haAutomations.switchOffHa')).toBe(false);
     expect(resendAfterNotFound('house.haAutomations.remove')).toBe(false);
     expect(resendAfterNotFound('house.haAutomations.import')).toBe(true);
+  });
+
+  it('registers all ten House moving ops at minor 49 with strict safety and owner-only access', () => {
+    expect(HOUSE_MOVING_MINOR).toBe(49);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MOVING_MINOR);
+
+    for (const op of HOUSE_MOVING_API_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+      expect(assistantSetting(op), op).toEqual({ access: 'none' });
+    }
+
+    for (const op of [
+      'house.move.matches',
+      'house.move.preview',
+      'house.move.list',
+      'house.move.get',
+    ] as const) {
+      expect(OPERATION_SAFETY[op], op).toEqual({ destructive: false, retry: 'safe' });
+    }
+    for (const op of ['house.move.prepare', 'house.move.check'] as const) {
+      expect(OPERATION_SAFETY[op], op).toEqual({ destructive: false, retry: 'receipt' });
+    }
+    for (const op of [
+      'house.move.switch',
+      'house.move.confirm',
+      'house.move.rollback',
+      'house.move.haAutomationTurnOff',
+    ] as const) {
+      expect(OPERATION_SAFETY[op], op).toEqual({ destructive: true, retry: 'never' });
+      expect(resendAfterNotFound(op), op).toBe(false);
+    }
   });
 });

@@ -22,6 +22,7 @@ import {
   HouseDeviceRemoveOutcome,
   HouseIntegrationId,
   HouseIntegrationSharing,
+  HouseNativeDeviceIdentifiers,
   HouseNativeFound,
   HouseSetupAnswer,
   HouseSetupTurn,
@@ -172,6 +173,17 @@ export const HouseServiceNativeCapability = z.object({
   name: z.string().min(1).max(120),
   readOnly: z.boolean(),
   meta: HouseCapabilityMeta,
+  /**
+   * The `unique_id`s Home Assistant's own integration gives this capability's entity, when the integration can build
+   * them: the proof that pairs one channel of a device with the right Home Assistant entity when it moves. Each
+   * integration's shape is in docs/architecture/house.md (“The proof fields”).
+   */
+  haUniqueIds: z.array(z.string().min(1).max(255)).max(8).optional(),
+  /**
+   * The channel number in the device's own numbering (a Shelly's relay 0), as it ends Home Assistant's `unique_id`
+   * for the entity. Never the number in an entity id or a name: Home Assistant counts those from 1.
+   */
+  channel: z.number().int().min(0).max(4096).optional(),
 });
 export type HouseServiceNativeCapability = z.infer<typeof HouseServiceNativeCapability>;
 
@@ -181,6 +193,8 @@ export const HouseServiceNativeDevice = z.object({
   manufacturer: z.string().max(120).nullable(),
   model: z.string().max(120).nullable(),
   suggestedRoom: z.string().max(120).nullable(),
+  /** Optional hardware/protocol identifiers used for strict matching when moving from Home Assistant. */
+  identifiers: HouseNativeDeviceIdentifiers.optional(),
   capabilities: z.array(HouseServiceNativeCapability),
 });
 export type HouseServiceNativeDevice = z.infer<typeof HouseServiceNativeDevice>;

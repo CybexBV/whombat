@@ -97,6 +97,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'plan.stepKind.tracker_decision': ['Ask you about a feature request', 'Je vragen naar een functieverzoek'],
   'plan.stepKind.connection_actions': ['Run approved actions', 'Goedgekeurde acties uitvoeren'],
   'plan.stepKind.run_action': ['Act without AI', 'Handelen zonder AI'],
+  'plan.stepKind.house': ['Act in the house', 'Handelen in huis'],
   'plan.section.whombat': ['WHOMBAT', 'WHOMBAT'],
 
   // Where it posts
@@ -400,6 +401,42 @@ export const AUTOMATION_VIEWS = splitPairs({
     'Als {entity} al {duration} {state} is',
   ],
   'homeWhen.detail': ['In {connection}', 'In {connection}'],
+
+  // A Whombat House trigger or step: an older automation whose device moved off Home Assistant
+  'houseWhen.to': ['When {device} turns {state}', 'Als {device} {state} wordt'],
+  'houseWhen.fromTo': [
+    'When {device} goes from {from} to {state}',
+    'Als {device} van {from} naar {state} gaat',
+  ],
+  'houseWhen.toFor': [
+    'When {device} has been {state} for {duration}',
+    'Als {device} al {duration} {state} is',
+  ],
+  'houseWhen.now': ['{device} is now {state}', '{device} is nu {state}'],
+  'houseWhen.aDevice': ['a device in House', 'een apparaat in Huis'],
+  'houseWhen.detail': ['In House', 'In Huis'],
+  'houseStep.turnOn': ['Turn on {device}', '{device} aanzetten'],
+  'houseStep.turnOff': ['Turn off {device}', '{device} uitzetten'],
+  'houseStep.control': ['Control {device}', '{device} bedienen'],
+  'houseStep.didTurnOn': ['Turned on {device}', '{device} aangezet'],
+  'houseStep.didTurnOff': ['Turned off {device}', '{device} uitgezet'],
+  'houseStep.didControl': ['Controlled {device}', '{device} bediend'],
+  'houseStep.detail': ['In House, without AI', 'In Huis, zonder AI'],
+  'houseStep.try': [
+    'This is a try, so {device} was left as it is.',
+    'Dit is een proefrun, dus {device} bleef zoals het was.',
+  ],
+  'houseStep.gone': ['{device} isn’t in House any more.', '{device} staat niet meer in Huis.'],
+  'houseStep.notAnswering': ['{device} didn’t answer.', '{device} reageerde niet.'],
+  'houseStep.ownerOnly': [
+    'Only the owner’s automations switch devices in House.',
+    'Alleen automatiseringen van de eigenaar schakelen apparaten in Huis.',
+  ],
+  'houseStep.notConfirmed': [
+    '{device} didn’t confirm it switched.',
+    '{device} heeft niet bevestigd dat het is geschakeld.',
+  ],
+  'houseStep.failed': ['Couldn’t switch {device}.', 'Kon {device} niet schakelen.'],
 
   // A UniFi Protect trigger
   'protectWhen.camera': ['a camera', 'een camera'],

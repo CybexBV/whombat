@@ -666,3 +666,85 @@ export async function readHaRelated(
     return { ok: false, reason: 'unreachable' };
   }
 }
+
+export type TurnOffHaAutomationOutcome =
+  | { ok: true; haContextId: string | null }
+  | {
+      ok: false;
+      reason: 'access_denied' | 'admin_token_rejected' | 'unreachable' | 'failed';
+      detail: string | null;
+    };
+
+/**
+ * Calls `automation.turn_off` through the Home Assistant bridge using the owner's held admin token.
+ * Leaves currently running actions intact (`stop_actions: false`) and returns the HA context id.
+ */
+export async function turnOffHaAutomation(
+  services: Services,
+  row: CatalogConnectionRow,
+  options: { adminToken: string; entityId: string },
+): Promise<TurnOffHaAutomationOutcome> {
+  try {
+    return await haLivePoolFor(services).withReadSocket(
+      row,
+      RELATED_SOCKET_TIMEOUT_MS,
+      async (ha) => {
+        const res = await ha.call(
+          'call_service',
+          {
+            domain: 'automation',
+            service: 'turn_off',
+            target: { entity_id: options.entityId },
+            service_data: { stop_actions: false },
+          },
+          RELATED_CALL_TIMEOUT_MS,
+        );
+        if (!res.success) {
+          const reason = isAccessDenied(res) ? ('access_denied' as const) : ('failed' as const);
+          return { ok: false as const, reason, detail: res.message || null };
+        }
+        const rec = asRecord(res.result);
+        const ctx = asRecord(rec?.context);
+        const haContextId = typeof ctx?.id === 'string' && ctx.id.length > 0 ? ctx.id.slice(0, 128) : null;
+        return { ok: true as const, haContextId };
+      },
+      { accessToken: options.adminToken },
+    );
+  } catch (err) {
+    if (err instanceof HaAuthInvalid) {
+      return { ok: false, reason: 'admin_token_rejected', detail: null };
+    }
+    return {
+      ok: false,
+      reason: 'unreachable',
+      detail: err instanceof Error ? err.message.slice(0, 240) : null,
+    };
+  }
+}
+
+/**
+ * Home Assistant's states of these entities now, read once (`get_states`), by entity id in lower case; null when Home
+ * Assistant didn't answer. An entity it doesn't list (its integration is off) is left out.
+ */
+export async function readHaEntityStates(
+  services: Services,
+  row: CatalogConnectionRow,
+  entityIds: readonly string[],
+): Promise<Map<string, string> | null> {
+  const wanted = new Set(entityIds.map((e) => e.toLowerCase()));
+  try {
+    return await haLivePoolFor(services).withReadSocket(row, RELATED_SOCKET_TIMEOUT_MS, async (ha) => {
+      const res = await ha.call('get_states', {}, RELATED_CALL_TIMEOUT_MS);
+      if (!res.success || !Array.isArray(res.result)) return null;
+      const out = new Map<string, string>();
+      for (const item of res.result) {
+        const rec = asRecord(item);
+        const id = typeof rec?.entity_id === 'string' ? rec.entity_id.toLowerCase() : null;
+        if (id && wanted.has(id) && typeof rec?.state === 'string') out.set(id, rec.state);
+      }
+      return out;
+    });
+  } catch {
+    return null;
+  }
+}

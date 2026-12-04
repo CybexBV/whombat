@@ -105,12 +105,15 @@ never enters Postgres.
   `0081_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id`, and
   `house_sources.native_integration`), `0082_house_alarm` (`house_alarms`) and `0083_house_inventory`
   (`house_inventories`, `house_inventory_decisions`): `houses`, `house_sources` (including `excluded_entities` with
-  timestamps), `house_groups`, `house_rooms`, `house_devices` (including `name_number`), `house_capabilities`
-  (including `phase`), `house_for_you`, `house_people_map`, `house_permissions`, `house_actions`, `house_alarms` (one
-  alarm mode per house: settings, state, deadlines and siren deadlines), `house_inventories` (last read snapshot and
-  sealed short-lived Home Assistant admin token), `house_inventory_decisions` (owner decisions per inventory part), and,
-  from `0084_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`),
-  `house_ha_automation_snapshots` and `house_ha_automation_imports` (see “Home Assistant automations” below).
+  timestamps), `house_groups`, `house_rooms`, `house_devices` (including `name_number`, and from `0085_house_moving`
+  the Home Assistant registry ids `ha_identifiers`, `ha_connections`, `ha_serial_number` and a moved device's
+  `origin_ha_*` columns), `house_capabilities` (including `phase` and a moved capability's `origin_ha_entity_id`),
+  `house_for_you`, `house_people_map`, `house_permissions`, `house_actions`, `house_alarms` (one alarm mode per house:
+  settings, state, deadlines and siren deadlines), `house_inventories` (last read snapshot and sealed short-lived Home
+  Assistant admin token), `house_inventory_decisions` (owner decisions per inventory part), from
+  `0084_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
+  and `house_ha_automation_imports` (see “Home Assistant automations” below), and from `0085_house_moving`
+  `house_moves`, `house_bridge_hidden` and `house_ha_automation_handoffs` (see “Moving a device off Home Assistant”).
 - Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
   esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
   server by `pnpm dev` (`scripts/dev.ts`) under `$WHOMBAT_HOME/house`.
@@ -430,7 +433,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   pipeline into `house_inventory_decisions` and survive refreshes; every part resolves to `moved`, `decided`, or
   `blocking`. A device is `moved` only when Whombat serves it through a live (`gone_at IS NULL`) non-Home Assistant
   `house_devices` row matching its HA device or entity ids (`server` stays a takeover grouping and never marks items
-  `moved` by itself; milestone 5's move step records those HA ids on the moved Whombat rows), integration decisions are
+  `moved` by itself; a move records those HA ids on the moved Whombat rows, as “Moving a device off Home Assistant” says), integration decisions are
   inherited by undecided devices, and status rolls up across each integration's devices. `house.inventory.read` serves
   the stored last read immediately, returns top-level `summary` counts, and pages every section (`integrations`,
   `devices`, `automations`, `scripts`, `scenes`, `helpers`, `notifications`, `apple_home`) under a 48 KiB UTF-8 byte
@@ -483,3 +486,78 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   phrased in English and Dutch (`houseHaAutomationsText`, including `describeSummary`), with React hooks in
   `@whombat/client/house-ha-automations/react`. The inventory marks brought-over helpers, scripts and scenes `moved`,
   and an automation once its Whombat copy is on and Home Assistant's is off.
+
+## Moving a device off Home Assistant
+
+`apps/server/src/house/moving.ts` (reads and the steps' server side), `commands-moving.ts` (the commits),
+`move-plan.ts` (what the preview and the switch share) and `house-triggers.ts`; decisions in
+`docs/decisions/house-moving.md`.
+
+- **Matching and preview**: `house.move.matches` pairs Home Assistant devices with devices a running native integration
+  reports, by registry identifiers, connections and serial number only (`ha_identifiers`, `ha_connections` and
+  `ha_serial_number` on `house_devices`, kept by the Home Assistant sync). `house.move.preview` gives the plan for one
+  device (`scope: 'device'`) or a whole take-over integration (`scope: 'integration'`, blocked while a device of that
+  integration in Home Assistant has no match), and the blocks that stop it. Capabilities pair in
+  `matchDeviceCapabilities`: readings by kind, class and unit; controls of one kind only when one fits on each side or
+  on proof, Home Assistant's unique id (`haUniqueId` in the capability meta, never sent to the apps) against the
+  `haUniqueIds` or `channel` the native integration gives; several controls of a kind left without proof block the
+  move, a reading left over doesn't. The switch drops what has no native partner, except that leftover controls and
+  used readings block a move (`leftoverBlocks`): a door, lock, gate, alarm or climate control
+  (`move_unmatched_control`, named), and any part a For you door tile (`unmatched_capability_in_use`) or a Whombat
+  automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and Apple Home bridges from the inventory; Whombat
+  automations (those that can't be rewritten, including ones made on the native integration's own copy of the device),
+  For you pins and screens. Whombat scenes aren't part of House yet, so the preview lists none. Device detail carries a
+  `moveOffer` for the owner when one clear match exists.
+- **The proof fields** a native integration gives a capability (`HouseServiceNativeCapability`, read by
+  `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
+  that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's
+  `unique_id`, so it proves a channel's control and nothing for an id that ends otherwise, such as a channel's reading,
+  which needs `haUniqueIds`. Home Assistant's shapes:
+
+  | Integration | `unique_id` | Example | Proof to give |
+  |---|---|---|---|
+  | Shelly, a relay | `{mac}-switch:N` | `a8032ab12345-switch:0` | `channel: 0`, or the id |
+  | Shelly, its reading | `{mac}-switch:N-power` | `a8032ab12345-switch:0-power` | `haUniqueIds` |
+  | HomeWizard | `{serial}_{key}` | `5c2faf123456_total_power_import_kwh` | `haUniqueIds` |
+  | Z-Wave JS | `{homeId}.{nodeId}.{valueId}` | `3967834534.5.5-37-0-currentValue` | `haUniqueIds` |
+- **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
+  `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
+  `house.move.switch` reads the native integration fresh (never its cache; `native_source_not_answering` when it
+  doesn't answer) and refuses a plan whose capabilities changed on either side (`planStaleReason`), that would let
+  members see or use a door, lock, gate, alarm or safety capability more (`movedCapability`), or that would drop a
+  leftover control or a used part (`leftoverBlocks`). It rewrites the older Whombat automations that name a moving
+  entity (`olderAutomationRewrites`; one it can't rewrite refuses the switch): conditions compare House's words, free
+  text keeps Home Assistant's (`{{trigger.to}}` becomes `{{trigger.haTo}}`), and a number on an energy capability,
+  whose House state is its direction, is refused. It takes the
+  rollback snapshot (devices, capabilities, absorbed native rows, automation versions), moves the device row and its
+  matched capabilities onto the native source in place with the Home Assistant ids on the `origin_ha_*` columns, and
+  writes `house_bridge_hidden` rows for the moved entities (entity id and registry id) and for the device's Home
+  Assistant grouping. A matched capability keeps House's strictness in its meta (`doorKind`, `needsClass`), and the
+  native source's later syncs keep it (`keepMovedStrictness`); the device's class stays the owner's only when they set
+  it. `house.move.check` asks the native device for its states; `house.move.confirm` needs a check taken after the
+  switch that found every device and every moved capability answering, makes the hidden rows permanent and drops the
+  snapshot; `house.move.rollback` puts the rows back from the snapshot (keeping a name or class the owner changed since
+  the switch) and adds the pre-move definitions as new versions of automations nobody changed since. A take-over move
+  goes back only once Home Assistant answers for each of its devices again (`haAnsweringDeviceIdsFor` reads its states
+  once; `ha_not_answering_for_device`), which the preview says beforehand (`moveBack: 'needs_home_assistant'`). The
+  Home Assistant sync leaves out entities matching a hidden entity or registry id and, from the switch on, everything
+  in a hidden grouping, so the bridge's copy never comes back as a second device or stands in Move back's way. A device
+  an unfinished move holds, or moves onto, can't be removed (`moveHoldOnRemoval`), nor can the native integration it
+  moves onto (`moveHoldOnSources`); after the confirm removing either drops the hidden rows that go with it.
+- **Home Assistant's automations**: prepare saves a `house_ha_automation_handoffs` row for each Home Assistant
+  automation using a moved device. `notifyHaAutomationReplacementOn`/`Off` (for the part that builds replacements)
+  move it to `offer_turn_off` and back. `switchOffHaAutomationForMove` is the one way Whombat switches one off: it
+  commits the intent (`turning_off`, only while the replacement is on), calls `automation.turn_off` through the held
+  admin token, then commits `turned_off` or `manual_required`; the owner later records `manual_done`.
+  `house.move.haAutomationTurnOff` calls it with the owner's `confirm: true`.
+- **House triggers and steps**: `HouseTriggers` follows the capabilities live automations' `house` triggers name and
+  the states they name (`houseListenedOf`), hears the house service's `onStateChanged`, and signs a change into or out
+  of a named state (`houseStateKey`: numbers compare as numbers) as `house.state_changed` (`house.noted`, Smart home
+  system principal) for the trigger scan. A `house` step acts through `house.act` as the automation's publisher
+  (`automations/house-step.ts`); one found running after a restart is marked not confirmed and never sent again. Both,
+  and the switch, wait for `houseMovingReady` on the release gate.
+- **Gates**: take-over integrations need `registerHouseAutomationsReady` and devices in Home Assistant's Apple Home
+  bridge need `registerHouseAppleHomeBridgeReady`; both start closed until the part that provides them registers.
+- **Access**: every `house.move.*` op is the owner's, at session minor 49 (`HOUSE_MOVING_MINOR`), never an MCP tool;
+  `switch`, `confirm`, `rollback` and `haAutomationTurnOff` are never resent. The apps use
+  `@whombat/client/house-moving` and its React hooks.

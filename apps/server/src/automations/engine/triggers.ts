@@ -27,11 +27,14 @@ import { ACTIVE_RUN_STATUSES, listensToEvents, readsEvents } from '../store';
 import { EVENT_TYPES, eventCause, eventFacts } from './event-facts';
 import {
   claimDueHomeWait,
+  claimDueHouseWait,
   claimHomeChange,
+  claimHouseChange,
   coolingDown,
   dropHomeWait,
   dueHomeWaits,
   type HomeNow,
+  type HouseNow,
 } from './home-waits';
 import {
   claimIncidentTrigger,
@@ -131,6 +134,14 @@ export async function scanBurrow(
     const helpdesk = await services.newerAutomations.helpdeskReady();
     const homeNow: HomeNow = (connectionId, entity) =>
       smartHomeTriggersFor(services).current(connectionId, entity);
+    // Devices in House (a device moved off Home Assistant) also wait for the release that knows them.
+    const house = direct && (await services.newerAutomations.houseMovingReady());
+    // Loaded here: House's modules reach the automations' commands, so a static import would be a cycle.
+    const houseTriggers = house
+      ? (await import('../../house/house-triggers')).houseTriggersFor(services)
+      : null;
+    const houseNow: HouseNow = (deviceId, capabilityId) =>
+      houseTriggers?.current(deviceId, capabilityId) ?? null;
     const work = [
       ...due.map(({ event, pending }) => ({ event, pending, wait: null })),
       ...waits.map(({ event, wait }) => ({ event, pending: null, wait })),
@@ -145,7 +156,7 @@ export async function scanBurrow(
       // Whombat can't read, ends here: nothing else would end it.
       if (
         wait &&
-        (facts?.facts.kind !== 'home_state' ||
+        ((facts?.facts.kind !== 'home_state' && facts?.facts.kind !== 'house') ||
           !live.some(({ a, v }) => a.id === wait.automationId && v.n === wait.version))
       ) {
         await dropHomeWait(tx, wait.automationId, wait.key);
@@ -157,7 +168,7 @@ export async function scanBurrow(
         if (pending && (pending.automationId !== a.id || pending.version !== v.n)) continue;
         if (wait && wait.automationId !== a.id) continue;
         const kind = facts.facts.kind;
-        if (kind === 'home_state' || kind === 'protect') {
+        if (kind === 'home_state' || kind === 'protect' || kind === 'house') {
           // What Home Assistant or Protect saw before this version was published was for another automation.
           if (!direct || event.createdAt < v.publishedAt) continue;
           if (
@@ -165,6 +176,14 @@ export async function scanBurrow(
             !(wait
               ? await claimDueHomeWait(tx, wait, v.n, v.definition, facts.facts, now, homeNow)
               : await claimHomeChange(tx, a.id, v.n, v.definition, facts.facts, event))
+          )
+            continue;
+          if (
+            facts.facts.kind === 'house' &&
+            (!house ||
+              !(wait
+                ? await claimDueHouseWait(tx, wait, v.n, v.definition, facts.facts, now, houseNow)
+                : await claimHouseChange(tx, a.id, v.n, v.definition, facts.facts, event)))
           )
             continue;
         }

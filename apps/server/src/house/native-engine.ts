@@ -393,6 +393,24 @@ export class NativeHouseEngine implements HouseEngine {
     return [...(this.#instanceSources.get(instanceId) ?? [])];
   }
 
+  /** Returns the latest cached native device descriptors (including hardware identifiers) for an instance. */
+  getCachedDevices(instanceId: string): HouseServiceNativeDevice[] {
+    return [...(this.#devices.get(instanceId) ?? [])];
+  }
+
+  /** Fetches fresh devices and live states for one native instance from `@whombat/house` and updates cache. */
+  async fetchInstanceDevices(instanceId: string): Promise<HouseServiceInstanceDevices | null> {
+    if (!this.isConfigured || this.#closed) return null;
+    try {
+      const res = await this.request('devices', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
+      const entry = res.instances.find((i) => i.instanceId === instanceId) ?? null;
+      if (entry) this.#cacheInstanceDevices(entry);
+      return entry;
+    } catch {
+      return null;
+    }
+  }
+
   /* HouseEngine interface ------------------------------------------------------------------------- */
 
   async discover(sourceId: string, _connectionId: string | null): Promise<EngineDiscovery> {

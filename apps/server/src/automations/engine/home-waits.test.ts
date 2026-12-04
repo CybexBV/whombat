@@ -2,9 +2,9 @@
  * A Home Assistant state that must hold for some minutes (docs/decisions/direct-automations.md): at its time it starts
  * a run only when the entity is still in the state and still from the change that started the wait.
  */
-import type { HomeStateFacts } from '@whombat/core';
+import type { HomeStateFacts, HouseStateFacts } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { heldAtItsTime } from './home-waits';
+import { heldAtItsTime, houseHeldAtItsTime } from './home-waits';
 
 const HA = 'con_homeassist1';
 const definition = {
@@ -47,5 +47,53 @@ describe('heldAtItsTime', () => {
       heldAtItsTime(definition, { ...facts, changedAt: null }, { state: 'on', changedAt: wet + 240 }),
     ).toBe(true);
     expect(heldAtItsTime(definition, facts, { state: 'on', changedAt: null })).toBe(true);
+  });
+});
+
+describe('a device in House that must hold its state', () => {
+  const doorOpen = (forSeconds?: number) => ({
+    triggers: [
+      {
+        kind: 'house' as const,
+        trigger: {
+          kind: 'state' as const,
+          deviceId: 'hdv_door01',
+          capabilityId: 'hcp_door01',
+          to: 'open',
+          ...(forSeconds === undefined ? {} : { forSeconds }),
+        },
+      },
+    ],
+  });
+  const lamp = doorOpen(600);
+  const opened = 1_795_000_000_123;
+  const change: HouseStateFacts = {
+    kind: 'house',
+    deviceId: 'hdv_door01',
+    capabilityId: 'hcp_door01',
+    from: 'closed',
+    to: 'open',
+    changedAt: opened,
+  };
+
+  it('starts when it is still in the state, from the same change', () => {
+    expect(houseHeldAtItsTime(lamp, change, { state: 'open', changedAt: opened })).toBe(true);
+    expect(houseHeldAtItsTime(lamp, change, { state: 'OPEN', changedAt: null })).toBe(true);
+  });
+
+  it('doesn’t when it changed back, or changed and came back meanwhile', () => {
+    expect(houseHeldAtItsTime(lamp, change, { state: 'closed', changedAt: opened + 60_000 })).toBe(false);
+    expect(houseHeldAtItsTime(lamp, change, { state: 'open', changedAt: opened + 120_000 })).toBe(false);
+  });
+
+  it('only for a trigger that holds, on that capability', () => {
+    expect(houseHeldAtItsTime(doorOpen(), change, { state: 'open', changedAt: opened })).toBe(false);
+    expect(
+      houseHeldAtItsTime(
+        lamp,
+        { ...change, capabilityId: 'hcp_other' },
+        { state: 'open', changedAt: opened },
+      ),
+    ).toBe(false);
   });
 });

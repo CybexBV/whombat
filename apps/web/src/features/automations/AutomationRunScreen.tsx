@@ -230,6 +230,7 @@ export function stepOutcome(
       if (typeof o.reason === 'string' && o.reason) return o.reason;
       return null;
     case 'run_action':
+    case 'house':
       // What it did and how it came out, in one line (“Shut down nas-01 at 21:14 — it’s switching off.”).
       return typeof o.summary === 'string' && o.summary ? o.summary : null;
     case 'dispatch_agent': {

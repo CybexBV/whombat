@@ -320,6 +320,7 @@ export function stepOutcome(
       if (typeof o.reason === 'string' && o.reason.trim()) return o.reason.trim();
       return null;
     case 'run_action':
+    case 'house':
       // What it did and how it came out, in one line (“Shut down nas-01 at 21:14 — it’s switching off.”).
       return typeof o.summary === 'string' && o.summary.trim() ? o.summary.trim() : null;
     case 'github_comment':

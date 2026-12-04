@@ -12,6 +12,7 @@ import type {
   HouseCapabilityState,
   HouseIntegrationId,
   HouseIntegrationSharing,
+  HouseNativeDeviceIdentifiers,
   HouseNativeFound,
   HouseSetupAnswer,
   HouseSetupErrorCode,
@@ -156,6 +157,8 @@ export interface NativeDevice {
   model: string | null;
   /** The room or zone the hub itself names, as a hint for placing it. */
   suggestedRoom: string | null;
+  /** Hardware or protocol identifiers for strict matching when moving off Home Assistant. */
+  identifiers?: HouseNativeDeviceIdentifiers;
   capabilities: NativeCapability[];
 }
 

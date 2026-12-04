@@ -215,6 +215,11 @@ export interface ClassifyCapabilityInput {
   roomName?: string | null;
   readOnly?: boolean;
   needsCode?: boolean;
+  /**
+   * The control still waits on the owner to mark it, whatever its class or kind says: a control that moved off Home
+   * Assistant before the owner marked it stays owner-only until they do.
+   */
+  needsClass?: boolean;
 }
 
 export interface CapabilityClassification {
@@ -333,7 +338,7 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
       actedWith = cantAct ? 'none' : 'doors';
       doorKind = resolvedDoorKind;
       effectiveReadOnly = cantAct;
-    } else if (isEverydayByDefault(input.kind, dc)) {
+    } else if (!input.needsClass && isEverydayByDefault(input.kind, dc)) {
       seen = { seenWith: 'see', alsoSeenWith: [] };
       actedWith = baseReadOnly ? 'none' : 'use';
     } else {

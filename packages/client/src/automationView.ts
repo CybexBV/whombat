@@ -251,6 +251,8 @@ const SOURCE_OF: Record<AutomationTrigger['kind'], AutomationSource> = {
   // Home Assistant and UniFi Protect show as the things they are.
   home_state: 'thing',
   protect: 'thing',
+  // A device in House (moved off Home Assistant) is the same thing it was.
+  house: 'thing',
   // A help desk is a ticket system: its tile is a tracker's, called by its connection.
   helpdesk: 'tracker',
   schedule: 'schedule',

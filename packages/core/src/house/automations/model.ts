@@ -8,7 +8,7 @@
  */
 import { z } from 'zod';
 import { isTimeZone, parseCron } from '../../automations/schedule.js';
-import { AutomationId, DstPolicy } from '../../domain/automation.js';
+import { AutomationId, DstPolicy } from '../../domain/automation-common.js';
 import {
   HouseActionCommand,
   HouseCapabilityGate,
