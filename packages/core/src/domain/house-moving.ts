@@ -203,6 +203,40 @@ export type HouseMoveDependants = z.infer<typeof HouseMoveDependants>;
 export const HouseMoveBackRule = z.enum(['until_confirmed', 'needs_home_assistant']);
 export type HouseMoveBackRule = z.infer<typeof HouseMoveBackRule>;
 
+/**
+ * Why a Home Assistant entity of a take-over integration stays with Home Assistant when the rest moves (KNX, whose
+ * entities move one by one): made in Home Assistant's screens (a random id, no group address in it), given its own id
+ * in Home Assistant's settings, its group address isn't in the project Whombat has, Whombat reads that address as
+ * something else, or Home Assistant's own readings about its connection.
+ */
+export const HOUSE_MOVE_STAYING_REASONS = [
+  'made_in_ha_ui',
+  'own_unique_id',
+  'not_in_project',
+  'read_differently',
+  'ha_connection',
+] as const;
+export const HouseMoveStayingReason = z.enum(HOUSE_MOVE_STAYING_REASONS);
+export type HouseMoveStayingReason = z.infer<typeof HouseMoveStayingReason>;
+
+export const HouseMoveStayingEntity = z.object({
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  name: z.string().min(1).max(120),
+  entityId: z.string().max(256).nullable(),
+  kind: HouseCapabilityKind,
+  reason: HouseMoveStayingReason,
+});
+export type HouseMoveStayingEntity = z.infer<typeof HouseMoveStayingEntity>;
+
+/** The Home Assistant entities of an integration whose entities move one by one: how many move, and which stay. */
+export const HouseMoveEntities = z.object({
+  total: Count,
+  moving: Count,
+  staying: z.array(HouseMoveStayingEntity).max(2000),
+});
+export type HouseMoveEntities = z.infer<typeof HouseMoveEntities>;
+
 export const HouseMovePreview = z.object({
   houseId: HouseId,
   scope: HouseMoveScope,
@@ -216,6 +250,8 @@ export const HouseMovePreview = z.object({
   devices: z.array(HouseMoveDevicePlan),
   dependants: HouseMoveDependants,
   existingMoveId: HouseMoveId.nullable(),
+  /** For an integration whose entities move one by one (KNX): the count and what stays with Home Assistant. */
+  entities: HouseMoveEntities.optional(),
 });
 export type HouseMovePreview = z.infer<typeof HouseMovePreview>;
 

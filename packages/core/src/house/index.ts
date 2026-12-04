@@ -12,6 +12,7 @@ export * from './history-units.js';
 export * from './inventory.js';
 export * from './inventory-map.js';
 export * from './moving.js';
+export * from './moving-entities.js';
 export * from './presence.js';
 export * from './project.js';
 export * from './room-screen.js';
