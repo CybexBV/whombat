@@ -267,8 +267,6 @@ export function houseProgramLightOnKinds(
         if (step.default) walk(step.default);
       } else if (step.kind === 'repeat') {
         walk(step.steps);
-      } else if (step.kind === 'parallel') {
-        for (const branch of step.branches) walk(branch);
       }
     }
   };

@@ -1211,7 +1211,6 @@ describe('adopting brought-over scenes, scripts and helpers on their own', () =>
       await w.ok(IDS.mara, houseHaAutomationsSaveSnapshot, {
         sourceId: haSourceId,
         snapshot: {
-          readAt: w.now().toISOString(),
           haVersion: '2026.11.0',
           readWithAdminToken: true,
           missingParts: [],

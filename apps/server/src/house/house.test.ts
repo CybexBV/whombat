@@ -1137,7 +1137,6 @@ describe("Why it's on resolution (evidence only)", () => {
                 kind: 'sequence',
                 sequenceId: 'hsq_evening' as never,
                 onError: 'stop',
-                skipUnavailable: false,
               },
             ],
           },

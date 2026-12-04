@@ -1013,7 +1013,7 @@ describe('house automations', () => {
     await w.services.db.insert(housePermissions).values({
       houseId: HOUSE,
       principalId: tijnId,
-      permissions: { see: true, act: 'everyday', doors: false, cameras: false, alerts: false },
+      permissions: { see: true, use: true, doors: false, cameras: false, alerts: false, technical: false },
       defaultForYou: [],
       updatedAt: w.now(),
     });
@@ -1174,6 +1174,7 @@ describe('house automations', () => {
       const changedAtPerson = w.now().toISOString();
       house.states.set(hallExt, {
         available: true,
+        stale: false,
         on: true,
         brightness: 75,
         lastChanged: changedAtPerson,
@@ -1212,6 +1213,7 @@ describe('house automations', () => {
       const runAt = w.now().getTime();
       await svc.handlePush({
         kind: 'push',
+        v: 2,
         event: 'automation_run',
         run: {
           runId: 'hrun_native_why_1',
@@ -1240,6 +1242,7 @@ describe('house automations', () => {
       const changedAtAuto = w.now().toISOString();
       house.states.set(hallExt, {
         available: true,
+        stale: false,
         on: true,
         brightness: 90,
         lastChanged: changedAtAuto,
@@ -1258,6 +1261,7 @@ describe('house automations', () => {
       const changedAtWall = w.now().toISOString();
       house.states.set(hallExt, {
         available: true,
+        stale: false,
         on: true,
         brightness: 100,
         lastChanged: changedAtWall,

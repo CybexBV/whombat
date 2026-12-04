@@ -132,7 +132,7 @@ async function resolveDeviceSourceName(
       .where(and(eq(houseDevices.id, deviceId), eq(houseSources.burrowId, burrowId)));
     if (row?.sourceName) return row.sourceName;
     const [alarm] = await db
-      .select({ id: houseAlarms.id })
+      .select({ houseId: houseAlarms.houseId })
       .from(houseAlarms)
       .where(and(eq(houseAlarms.deviceId, deviceId), eq(houseAlarms.burrowId, burrowId)));
     if (alarm) return 'Whombat';

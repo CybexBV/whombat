@@ -515,10 +515,10 @@ describe('HouseServiceAutomations', () => {
       info: capInfo({
         deviceId: 'hdv_motion',
         capabilityId: 'hcp_motion',
-        kind: 'binary_sensor',
+        kind: 'binary',
         readOnly: true,
         seenWith: 'see',
-        actedWith: null,
+        actedWith: 'none',
       }),
     };
     const lamp: HouseServiceCapabilityMapping = {
@@ -534,7 +534,7 @@ describe('HouseServiceAutomations', () => {
       now: () => timers.now(),
       act: async (req) => {
         acted.push({ deviceKey: req.deviceKey, action: req.action });
-        return { outcome: 'done' };
+        return { outcome: 'done', errorCode: null, detail: null };
       },
       getNativeState: (i, d, c) => states.get(`${i}:${d}:${c}`) ?? null,
       emitPush: (p) => pushes.push(p),

@@ -649,13 +649,13 @@ export function hasDuplicateSceneActions(
 
 /** Converts a stored Whombat scene (`{ action }`) into the automation engine's `HouseSceneDefinition` (`{ command }`). */
 export function houseSceneToDefinition(
-  scene: Pick<HouseScene, 'id' | 'name' | 'actions'>,
+  scene: Pick<HouseScene, 'id' | 'name'> & { actions?: readonly HouseSceneAction[] | null },
 ): HouseSceneDefinition {
   const name = scene.name.trim().slice(0, 120) || scene.id;
   return {
     id: scene.id as HouseSceneId,
     name,
-    actions: scene.actions.map((a) => ({
+    actions: (scene.actions ?? []).map((a) => ({
       deviceId: a.deviceId,
       capabilityId: a.capabilityId,
       command: a.action,

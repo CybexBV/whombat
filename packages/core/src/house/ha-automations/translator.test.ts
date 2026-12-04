@@ -2245,6 +2245,7 @@ describe('lock actions inside Home Assistant scenes', () => {
       haSceneId: 'goodnight',
       name: 'Goodnight',
       configReadable: true,
+      stateEntityIds: [],
       config: {
         id: 'goodnight',
         name: 'Goodnight',
@@ -2259,6 +2260,7 @@ describe('lock actions inside Home Assistant scenes', () => {
       haSceneId: 'lock_up',
       name: 'Lock up',
       configReadable: true,
+      stateEntityIds: [],
       config: {
         id: 'lock_up',
         name: 'Lock up',
@@ -2270,6 +2272,7 @@ describe('lock actions inside Home Assistant scenes', () => {
       haSceneId: 'welcome_unlock',
       name: 'Welcome unlock',
       configReadable: true,
+      stateEntityIds: [],
       config: {
         id: 'welcome_unlock',
         name: 'Welcome unlock',
@@ -2284,6 +2287,7 @@ describe('lock actions inside Home Assistant scenes', () => {
       haSceneId: 'heating_off',
       name: 'Heating off',
       configReadable: true,
+      stateEntityIds: [],
       config: {
         id: 'heating_off',
         name: 'Heating off',
@@ -2383,21 +2387,31 @@ describe('lock actions inside Home Assistant scenes', () => {
 describe('re-importing after a device moved off Home Assistant', () => {
   it('resolves moved devices through originHaEntityId, originHaDeviceId and unambiguous originHaEntityIds', () => {
     const movedLamp = {
-      ...cap('living_lamp', null, { kind: 'light', engine: 'native', deviceName: 'Living lamp' }),
+      ...cap('living_lamp', 'light.living_lamp', {
+        kind: 'light',
+        engine: 'native',
+        deviceName: 'Living lamp',
+      }),
+      entityId: null,
       originHaEntityId: 'light.living_lamp',
     };
-    const movedHallViaDeviceList = cap('hall_light', null, {
-      kind: 'light',
-      engine: 'native',
-      deviceName: 'Hall light',
-    });
+    const movedHallViaDeviceList = {
+      ...cap('hall_light', 'light.hall_light', {
+        kind: 'light',
+        engine: 'native',
+        deviceName: 'Hall light',
+      }),
+      entityId: null,
+    };
     // Multi-relay device with two switches must not guess from device-level originHaEntityIds alone.
     const relayA = {
-      ...cap('relay', null, { kind: 'switch', engine: 'native', deviceName: 'Dual relay' }),
+      ...cap('relay', 'switch.relay_a', { kind: 'switch', engine: 'native', deviceName: 'Dual relay' }),
+      entityId: null,
       capabilityId: 'hcp_relay_a',
     };
     const relayB = {
-      ...cap('relay', null, { kind: 'switch', engine: 'native', deviceName: 'Dual relay' }),
+      ...cap('relay', 'switch.relay_b', { kind: 'switch', engine: 'native', deviceName: 'Dual relay' }),
+      entityId: null,
       capabilityId: 'hcp_relay_b',
     };
 
@@ -2410,7 +2424,7 @@ describe('re-importing after a device moved off Home Assistant', () => {
         cap('hall_motion', 'binary_sensor.hall_motion', {
           kind: 'binary',
           readOnly: true,
-          actedWith: null,
+          actedWith: 'none',
           meta: { deviceClass: 'motion', unit: null, min: null, max: null, step: null },
         }),
       ],
