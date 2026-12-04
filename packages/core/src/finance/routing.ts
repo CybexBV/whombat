@@ -14,10 +14,12 @@
  *   document points to another administration: the owner chose that invoices sent there are its own.
  * - the full legal name with its legal form (`Voorbeeld B.V.`, never `Voorbeeld C.V.`), or a former name the
  *   administration still had then, unique, wherever the invoice was sent: suppliers often send a business's invoices
- *   to its owner's home, or to another of the owner's businesses in the same building;
+ *   to its owner's home, or to another of the owner's businesses in the same building. On a purchase it also decides
+ *   when a VAT id or registration id on the invoice belongs to none of the owner's businesses (an older or unknown
+ *   number Finance doesn't hold), while a known id of another business still asks;
  * - the legal name written without any form (`Voorbeeld`), unique, of a company (never a sole trader, whose name is a
- *   person's), unless the address is another administration's: mail that reaches the owner under one of their
- *   companies' names is that company's.
+ *   person's), unless the address is another administration's or an unknown id is on the document: mail that reaches
+ *   the owner under one of their companies' names is that company's.
  * Weak, so the owner is asked: a trade name, a former name past its end date, a name with another legal form, an
  * address without a name.
  *
@@ -118,6 +120,10 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
   const byReg = reg ? admins.filter((a) => normalizeRegistrationId(a.registrationId) === reg) : null;
   const name = normalizeName(block.name);
   const nameOf = (a: RoutingAdministration): NameMatch => nameMatch(name, a, date);
+  const nameForm = legalFormOf(block.name);
+  const byFullLegalName = nameForm
+    ? admins.filter((a) => isFullName(nameOf(a)) && formOfName(name, a, date) === nameForm)
+    : [];
   const strongName = admins.filter(
     (a) => isFullName(nameOf(a)) && addressMatches(block.address, a.addresses),
   );
@@ -128,16 +134,35 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
       note(`${prefix}.address`, [block.address?.postcode, block.address?.street].filter(Boolean).join(' '));
     }
   };
-  if (byVat) note(`${prefix}.vatId`, block.vatId);
-  if (byReg) note(`${prefix}.registrationId`, block.registrationId);
+  const noteIds = () => {
+    if (byVat) note(`${prefix}.vatId`, block.vatId);
+    if (byReg) note(`${prefix}.registrationId`, block.registrationId);
+  };
 
   const idSets = [byVat, byReg].filter((s): s is RoutingAdministration[] => s !== null);
   if (idSets.some((s) => s.length === 0)) {
+    const knownSets = idSets.filter((s) => s.length > 0);
+    // A buyer's full legal name with its legal form decides over a VAT id or registration id Finance doesn't know
+    // (an older or secondary number of that business), as long as no known id points to another business. Keep the
+    // unknown id in the evidence so the owner can see it on the document.
+    if (
+      role === 'buyer' &&
+      byFullLegalName.length === 1 &&
+      knownSets.every((s) => s.includes(byFullLegalName[0] as RoutingAdministration))
+    ) {
+      const a = byFullLegalName[0] as RoutingAdministration;
+      noteName(a);
+      noteIds();
+      return assigned('buyer_legal_name', a, evidence);
+    }
+    noteIds();
     // An identifier on the document that is none of ours: another company's, unless other evidence says it's ours.
-    const ours = unique([...idSets.flat(), ...strongName]);
-    for (const a of strongName) noteName(a);
+    const matchedNames = role === 'buyer' ? byFullLegalName : [];
+    const ours = unique([...idSets.flat(), ...strongName, ...matchedNames]);
+    for (const a of unique([...strongName, ...matchedNames])) noteName(a);
     return ours.length > 0 ? ask('conflict', ids(ours), evidence) : ask('not_ours', all, evidence);
   }
+  noteIds();
 
   if (idSets.length > 0) {
     const matched = (idSets[0] as RoutingAdministration[]).filter((a) => idSets.every((s) => s.includes(a)));
@@ -148,12 +173,7 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
     }
     // Another business's full name with its legal form beside these ids, wherever it was sent: a supplier may keep one
     // business's VAT id under another's name (after a merger, say), so the owner says which.
-    const nameForm = legalFormOf(block.name);
-    const namedOther = nameForm
-      ? admins.filter(
-          (a) => !matched.includes(a) && isFullName(nameOf(a)) && formOfName(name, a, date) === nameForm,
-        )
-      : [];
+    const namedOther = byFullLegalName.filter((a) => !matched.includes(a));
     if (namedOther.length > 0 && !matched.some((a) => isFullName(nameOf(a)))) {
       for (const a of namedOther) noteName(a);
       return ask('conflict', ids(unique([...matched, ...namedOther])), evidence);
@@ -194,14 +214,15 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
     // The full name with its legal form, sent elsewhere: the owner's home, or a sister business's unit in the same
     // building. The name is whom the invoice is to; the address only where the supplier sent it. A company's name
     // without any form counts too, but gives way to another business's address.
-    const form = legalFormOf(block.name);
-    const byName = admins.filter((a) => {
-      if (!isFullName(nameOf(a))) return false;
-      const own = formOfName(name, a, date);
-      return form ? own === form : own !== null && own !== SOLE_TRADER;
-    });
+    const byName = nameForm
+      ? byFullLegalName
+      : admins.filter((a) => {
+          if (!isFullName(nameOf(a))) return false;
+          const own = formOfName(name, a, date);
+          return own !== null && own !== SOLE_TRADER;
+        });
     const addressed = admins.filter((a) => addressMatches(block.address, a.addresses));
-    if (byName.length === 1 && (form || addressed.every((a) => a === byName[0]))) {
+    if (byName.length === 1 && (nameForm || addressed.every((a) => a === byName[0]))) {
       const a = byName[0] as RoutingAdministration;
       noteName(a);
       return assigned('buyer_legal_name', a, evidence);
