@@ -1,14 +1,29 @@
 import { DeskWidgetView, type GatewayAccountUsage } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import { ReadProblem } from '../../things/kinds/read';
 import {
+  ACTIVE_MS,
+  attribute,
+  COLLECTED_EVERY_MS,
+  COLLECTED_PAGES,
+  COLLECTED_REFUSED_MS,
+  type Collected,
   codeParts,
+  collectedFlow,
+  collectUsage,
   flowKey,
+  type LedgerPage,
   limitsOf,
   lockedFlows,
   makerOfModel,
   minutesOf,
+  modelsOf,
   modelWords,
+  movesOf,
+  noCollected,
   outletOf,
+  refreshCollected,
+  type Share,
   type SoftwareParts,
   seatName,
   softwareView,
@@ -192,12 +207,14 @@ function code(threads: Record<string, unknown>[]) {
       model: t.model as string,
       parent: (t.parentThreadId as string | null) ?? null,
       byAgent: t.createdBy === 'agent',
+      items: t.itemCount as number,
       createdAt: t.createdAt as string,
       updatedAt: t.updatedAt as string,
     })),
     bodies: [body],
     projects: new Map([['prj_1', 'Whombat']]),
     snapshot: null,
+    movedAt: new Map(listed.map((t) => [t.threadId as string, Date.parse(t.updatedAt as string)])),
   };
 }
 
@@ -293,6 +310,12 @@ describe('the threads at work and the council', () => {
           openai: [],
           gemini: [],
         },
+        split: {
+          claude: { code: 36, whombat: 5.2, other: 0 },
+          openai: { code: 0, whombat: 0, other: 0 },
+          gemini: { code: 0, whombat: 0, other: 0 },
+        },
+        lagged: { claude: false, openai: false, gemini: false },
         minutes: {
           claude: new Array(60).fill(10),
           openai: new Array(60).fill(0),
@@ -385,5 +408,317 @@ describe('the threads at work and the council', () => {
 describe('a T3 Code council', () => {
   it('needs reviewers that name their round', () => {
     expect(t3Council({ title: 'Lead' }, [], () => null)).toBeNull();
+  });
+});
+
+/** Fusebox's ledger as `/api/usage/observations?view=combined` answers it: newest first, in the range, by source. */
+function ledger(items: Record<string, unknown>[]) {
+  const asked: Record<string, string>[] = [];
+  const page: LedgerPage = async (q) => {
+    asked.push(q);
+    const from = Date.parse(q.start ?? '');
+    const to = Date.parse(q.end ?? '');
+    const rows = items
+      .filter((i) => i.source === q.source || (i.source === 'proxy' && q.source === 'antigravity'))
+      .filter((i) => (i.event_at_ms as number) >= from && (i.event_at_ms as number) < to)
+      .sort(
+        (a, b) =>
+          (b.event_at_ms as number) - (a.event_at_ms as number) || (b.id as number) - (a.id as number),
+      );
+    const offset = Number(q.offset);
+    const limit = Number(q.limit);
+    return { items: rows.slice(offset, offset + limit), total: rows.length, limit, offset };
+  };
+  return { page, asked };
+}
+
+let nextId = 1;
+/** A collected record from a stand-in collector, `secondsAgo` before NOW. */
+const usage = (secondsAgo: number, output: number, over: Record<string, unknown> = {}) => {
+  const id = nextId++;
+  return {
+    id,
+    event_at_ms: NOW.getTime() - secondsAgo * 1000,
+    source: 'antigravity',
+    provider: 'antigravity',
+    actual_model: 'gemini-4-neon',
+    origin_id: 'collector:c1',
+    collector_label: 'Work laptop',
+    canonical_key: `["event","antigravity","antigravity","step:conv-${id}:1"]`,
+    tokens: { input: 900, output },
+    ...over,
+  };
+};
+const total = (c: Collected) => [...c.seen.values()].reduce((sum, r) => sum + r.tokens, 0);
+
+describe('the makers’ output collected afterwards, from Fusebox’s ledger', () => {
+  it('counts only the imported records of the hour, each once, and leaves the request log’s to the request log', async () => {
+    const { page } = ledger([
+      usage(90, 3000),
+      usage(100, 600, { actual_model: 'claude-opus-5-5' }),
+      // The request log counted this one already.
+      usage(30, 9000, { source: 'proxy', provider: 'anthropic', actual_model: 'claude-opus-5-5' }),
+      usage(2 * 3600, 5000),
+      usage(80, 0),
+    ]);
+    const c = noCollected();
+    await collectUsage(c, page, NOW);
+    await collectUsage(c, page, NOW);
+    expect(c.seen.size).toBe(2);
+    expect(total(c)).toBe(3600);
+    expect([...c.seen.values()].map((r) => [r.maker, r.program])).toEqual([
+      ['gemini', 'Antigravity'],
+      ['claude', 'Antigravity'],
+    ]);
+  });
+
+  it('counts a record Fusebox saved again under a new id once', async () => {
+    const first = usage(90, 3000);
+    const c = noCollected();
+    await collectUsage(c, ledger([first]).page, NOW);
+    await collectUsage(c, ledger([{ ...first, id: 999, tokens: { output: 3000 } }]).page, NOW);
+    expect(total(c)).toBe(3000);
+  });
+
+  it('says the rate over the minute that ended a minute ago, and fills the hour as records come in', async () => {
+    const c = noCollected();
+    await collectUsage(
+      c,
+      ledger([usage(30, 6000), usage(90, 1200), usage(110, 600), usage(600, 6000)]).page,
+      NOW,
+    );
+    const { rate, programs } = collectedFlow(c, NOW);
+    // 60 to 120 seconds ago: what came in too late for the last minute, not yet what is still coming.
+    expect(rate).toEqual({ claude: 0, openai: 0, gemini: 30 });
+    expect(programs.gemini.get('Antigravity')).toBe(30);
+    const read = modelsOf(
+      {
+        tally: { lastId: -1, minutes: new Map() },
+        rate: { claude: 20, openai: 0, gemini: 0 },
+        to: { claude: [{ to: 'code', name: 'Claude Code', rate: 20 }], openai: [], gemini: [] },
+        split: {
+          claude: { code: 20, whombat: 0, other: 0 },
+          openai: { code: 0, whombat: 0, other: 0 },
+          gemini: { code: 0, whombat: 0, other: 0 },
+        },
+      },
+      c,
+      new Map(),
+      NOW,
+    );
+    // Claude's rate is the request log's alone, as soon as it was; Gemini's comes from the collected records.
+    expect(read.rate).toEqual({ claude: 20, openai: 0, gemini: 30 });
+    expect(read.to.gemini).toEqual([{ to: 'code', name: 'Antigravity', rate: 30 }]);
+    expect(read.split.gemini.code).toBe(30);
+    expect(read.lagged).toEqual({ claude: false, openai: false, gemini: true });
+    expect(read.minutes.gemini.reduce((a, b) => a + b, 0)).toBe(13_800);
+  });
+
+  it('reads only what is new, a few pages at a time, and the rest of the hour the next time', async () => {
+    const many = Array.from({ length: 1500 }, (_, i) => usage(30 + i * 2, 10));
+    const { page, asked } = ledger(many);
+    const c = noCollected();
+    await collectUsage(c, page, NOW);
+    // Antigravity's pages ran out at the cap; the other sources answered with one empty page each.
+    expect(asked.filter((q) => q.source === 'antigravity')).toHaveLength(COLLECTED_PAGES);
+    expect(c.seen.size).toBe(COLLECTED_PAGES * 250);
+    asked.length = 0;
+    await collectUsage(c, page, NOW);
+    expect(c.seen.size).toBe(1500);
+    asked.length = 0;
+    // Nothing new: one page from a few minutes behind the newest record counted, for each source.
+    await collectUsage(c, page, new Date(NOW.getTime() + 10_000));
+    expect(asked.map((q) => q.source)).toEqual(['antigravity', 'claude_code', 'codex']);
+    expect(Date.parse(asked[0]?.start ?? '')).toBeGreaterThan(NOW.getTime() - 6 * 60_000);
+    expect(asked.every((q) => q.view === 'combined' && q.offset === '0')).toBe(true);
+    expect(c.seen.size).toBe(1500);
+  });
+
+  it('goes on with the request log alone when the ledger refuses, and says so once', async () => {
+    const warned: string[] = [];
+    const warn = (_: Record<string, unknown>, message: string) => warned.push(message);
+    let calls = 0;
+    const refusing: LedgerPage = async () => {
+      calls++;
+      throw new ReadProblem('Fusebox answered with an error.', false, 404);
+    };
+    const ledgers = new Map();
+    const at = (ms: number) => new Date(NOW.getTime() + ms);
+    expect((await refreshCollected('con_fb', refusing, at(0), warn, 1000, ledgers)).seen.size).toBe(0);
+    await refreshCollected('con_fb', refusing, at(COLLECTED_EVERY_MS), warn, 1000, ledgers);
+    expect(calls).toBe(1);
+    await refreshCollected('con_fb', refusing, at(COLLECTED_REFUSED_MS), warn, 1000, ledgers);
+    expect(calls).toBe(2);
+    expect(warned).toHaveLength(1);
+    // It answers again: the next refusal is told again.
+    const answering = ledger([usage(90, 600)]).page;
+    const later = COLLECTED_REFUSED_MS * 2;
+    expect((await refreshCollected('con_fb', answering, at(later), warn, 1000, ledgers)).seen.size).toBe(1);
+    const busy: LedgerPage = async () => {
+      throw new ReadProblem('Fusebox answered with an error.', false, 503);
+    };
+    await refreshCollected('con_fb', busy, at(later + COLLECTED_EVERY_MS), warn, 1000, ledgers);
+    expect(warned).toHaveLength(2);
+  });
+});
+
+describe('where the tokens go now', () => {
+  const split = (code: number, whombat = 0, other = 0) => ({ code, whombat, other });
+  const models = (
+    s: Partial<Record<'claude' | 'openai' | 'gemini', ReturnType<typeof split>>>,
+    lagged: Partial<Record<'claude' | 'openai' | 'gemini', boolean>> = {},
+  ) => ({
+    split: { claude: split(0), openai: split(0), gemini: split(0), ...s },
+    lagged: { claude: false, openai: false, gemini: false, ...lagged },
+  });
+  const t = NOW.getTime();
+  const share = (to: string, who: Share['who'], secondsAgo: number): Share => ({
+    to,
+    who,
+    movedAt: t - secondsAgo * 1000,
+  });
+
+  it('shares a maker’s coding tokens equally over its work that moved, and gives quiet work none', () => {
+    const { inflow, sinks } = attribute(
+      [share('a', 'claude', 5), share('b', 'claude', 30), share('quiet', 'claude', ACTIVE_MS / 1000 + 30)],
+      models({ claude: split(90) }),
+      t,
+    );
+    expect(inflow.get('a')).toEqual([{ from: 'claude', rate: 45 }]);
+    expect(inflow.get('b')).toEqual([{ from: 'claude', rate: 45 }]);
+    expect(inflow.has('quiet')).toBe(false);
+    expect(sinks).toEqual({ whombat: [], elsewhere: [] });
+  });
+
+  it('draws no flow where a maker sends nothing, and a flow without a rate where nothing measures it', () => {
+    const shares = [share('a', 'claude', 5), share('council', 'openai', 5)];
+    expect(attribute(shares, models({ openai: split(0.2) }), t).inflow.size).toBe(0);
+    expect(Object.fromEntries(attribute(shares, null, t).inflow)).toEqual({
+      a: [{ from: 'claude' }],
+      council: [{ from: 'openai' }],
+    });
+  });
+
+  it('runs a helper’s maker into its thread’s card, and the council’s seats’ makers into the council', () => {
+    const { inflow } = attribute(
+      [
+        share('a', 'claude', 5),
+        share('a', 'gemini', 10),
+        share('council', 'gemini', 20),
+        share('council', 'openai', 2),
+      ],
+      models({ claude: split(40), gemini: split(30), openai: split(12) }),
+      t,
+    );
+    expect(inflow.get('a')).toEqual([
+      { from: 'claude', rate: 40 },
+      { from: 'gemini', rate: 15 },
+    ]);
+    expect(inflow.get('council')).toEqual([
+      { from: 'openai', rate: 12 },
+      { from: 'gemini', rate: 15 },
+    ]);
+  });
+
+  it('waits a minute more for work whose tokens are collected afterwards', () => {
+    const late = [share('a', 'gemini', 100)];
+    expect(attribute(late, models({ gemini: split(30) }), t).inflow.size).toBe(0);
+    expect(attribute(late, models({ gemini: split(30) }, { gemini: true }), t).inflow.get('a')).toEqual([
+      { from: 'gemini', rate: 30 },
+    ]);
+  });
+
+  it('sends Whombat’s own and other programs’ tokens to their sinks, and coding tokens no work here takes Elsewhere', () => {
+    const { inflow, sinks } = attribute(
+      [share('a', 'claude', 5)],
+      models({ claude: split(20, 6, 0.3), gemini: split(12, 0, 2) }),
+      t,
+    );
+    expect(inflow.get('a')).toEqual([{ from: 'claude', rate: 20 }]);
+    expect(sinks).toEqual({
+      whombat: [{ from: 'claude', rate: 6 }],
+      elsewhere: [{ from: 'gemini', rate: 14 }],
+    });
+  });
+
+  it('knows a thread moved from T3 Code’s time, or from its steps between reads', () => {
+    const first = movesOf(undefined, [{ id: 'a', items: 10, updatedAt: at(600) }], t);
+    expect(first.get('a')?.at).toBe(t - 600_000);
+    const later = t + 10_000;
+    const grew = movesOf(first, [{ id: 'a', items: 12, updatedAt: at(600) }], later);
+    expect(grew.get('a')?.at).toBe(later);
+    expect(movesOf(grew, [], later + 10_000).size).toBe(0);
+  });
+
+  it('gives a thread its helpers’ makers and the council its thinking seats’, in the view', () => {
+    const now = (secondsAgo: number) => at(secondsAgo);
+    const read = code([
+      { threadId: 'lead', title: 'Lead', status: 'running', updatedAt: now(5) },
+      { threadId: 'b', title: 'Room screens', status: 'running', updatedAt: now(5) },
+      { threadId: 'q', title: 'Quiet', status: 'running', updatedAt: now(600) },
+      {
+        threadId: 'h1',
+        title: 'Helper',
+        status: 'running',
+        parentThreadId: 'b',
+        relationshipToParent: 'subagent',
+        providerInstanceId: 'antigravity',
+        model: 'gemini-4-neon',
+        updatedAt: now(8),
+      },
+      reviewer('r1', 'Sol', 'gpt-6.2-sol', 'codex', 'running'),
+      reviewer('r3', 'Neon', 'gemini-4-neon', 'antigravity', 'running'),
+    ]);
+    const parts = codeParts(read, null, 'en');
+    expect(parts.helping).toEqual({ claude: 0, openai: 0, gemini: 1 });
+    const view = softwareView('w_soft', {
+      title: 'Software',
+      models: {
+        rate: { claude: 40, openai: 10, gemini: 30 },
+        to: {
+          claude: [{ to: 'code', name: 'Claude Code', rate: 40 }],
+          openai: [{ to: 'code', name: 'Codex', rate: 10 }],
+          gemini: [{ to: 'code', name: 'Antigravity', rate: 30 }],
+        },
+        split: {
+          claude: { code: 40, whombat: 0, other: 0 },
+          openai: { code: 10, whombat: 0, other: 0 },
+          gemini: { code: 30, whombat: 0, other: 0 },
+        },
+        lagged: { claude: false, openai: false, gemini: true },
+        minutes: { claude: [], openai: [], gemini: [] },
+        limits: new Map(),
+      },
+      modelsMissing: false,
+      modelsDown: false,
+      code: read,
+      codeMissing: false,
+      codeDown: false,
+      whombatCouncil: null,
+      ship: null,
+      buildsMissing: true,
+      buildsDown: false,
+      now: NOW,
+      timeZone: 'UTC',
+      locale: 'en',
+    }).view;
+    const parsed = DeskWidgetView.parse(view);
+    if (parsed.kind !== 'flows') throw new Error('not flows');
+    const by = Object.fromEntries(parsed.threads.map((x) => [x.title, x.inflow]));
+    expect(by).toEqual({
+      Lead: [{ from: 'claude', rate: 20 }],
+      'Room screens': [
+        { from: 'claude', rate: 20 },
+        { from: 'gemini', rate: 15 },
+      ],
+      Quiet: undefined,
+    });
+    expect(parsed.council?.inflow).toEqual([
+      { from: 'openai', rate: 10 },
+      { from: 'gemini', rate: 15 },
+    ]);
+    expect(parsed.sinks).toEqual({ whombat: [], elsewhere: [] });
+    // The Gemini helper answers for Gemini, as its council seat does.
+    expect(parsed.makers.find((m) => m.id === 'gemini')?.busy).toBe(2);
   });
 });

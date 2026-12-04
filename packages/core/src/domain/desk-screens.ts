@@ -535,6 +535,18 @@ export const DeskFlowOutlet = z.object({
 export type DeskFlowOutlet = z.infer<typeof DeskFlowOutlet>;
 
 /**
+ * A maker's tokens flowing into a thread, the council or a sink now, in tokens a second: its share of what the maker
+ * sends the coding agents (or Whombat, or other programs). `rate` is absent where nothing measures the tokens (no
+ * gateway connected) and the work moved anyway.
+ */
+export const DeskFlowInflow = z.object({
+  from: DeskFlowMakerId,
+  rate: z.number().min(0).max(1_000_000).optional(),
+});
+export type DeskFlowInflow = z.infer<typeof DeskFlowInflow>;
+const Inflows = z.array(DeskFlowInflow).max(DESK_FLOW_MAKERS.length);
+
+/**
  * An AI maker: the models of it in use, its output now (tokens a second over the last minute) and a minute at a time
  * over the last hour, where that output went (`to`, the most first), what is answering now (`busy`: threads and council
  * seats) and its subscriptions' use this week. `rate`, `minutes` and `to` are absent where nothing measures them (no
@@ -572,6 +584,8 @@ export const DeskFlowThread = z.object({
   helpers: Count.optional(),
   /** Started by the assistant rather than by the person. */
   assistant: z.boolean().optional(),
+  /** The makers' tokens flowing into it now: its own while it moves, and its helpers' makers' while they do. */
+  inflow: Inflows.optional(),
 });
 export type DeskFlowThread = z.infer<typeof DeskFlowThread>;
 
@@ -596,6 +610,8 @@ export const DeskFlowCouncil = z.object({
   round: z.number().int().min(1).max(99).optional(),
   rounds: z.number().int().min(1).max(99).optional(),
   seats: z.array(DeskFlowSeat).min(1).max(4),
+  /** The tokens of its seats' makers flowing into it now, while those seats work. */
+  inflow: Inflows.optional(),
 });
 export type DeskFlowCouncil = z.infer<typeof DeskFlowCouncil>;
 
@@ -653,6 +669,14 @@ export const DeskBuildFeed = z.object({
 });
 export type DeskBuildFeed = z.infer<typeof DeskBuildFeed>;
 
+/**
+ * Where the makers' tokens go outside the coding threads and the council, each only while tokens flow there: Whombat's
+ * own client keys (`whombat`), and every other client, with the coding agents' tokens no thread here takes
+ * (`elsewhere`).
+ */
+export const DeskFlowSinks = z.object({ whombat: Inflows, elsewhere: Inflows });
+export type DeskFlowSinks = z.infer<typeof DeskFlowSinks>;
+
 /** What the Software page can't read now because nothing is connected for it. */
 export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
 
@@ -673,7 +697,9 @@ export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
  *   Without a forecast (`problem`), `now` and `today` are absent and the hours and days empty.
  * - `flows` (Whombat software-page.md) software work as live flows: the AI makers and their output, the coding threads
  *   at work (`more` not shown, `done` finished today), the council at work, and the builds (`ship`, from a build feed).
- *   `missing` names what nothing is connected for, `down` what is connected and didn't answer just now.
+ *   `missing` names what nothing is connected for, `down` what is connected and didn't answer just now. `sinks`, with
+ *   the threads' and the council's `inflow`, says where the tokens flow now; a view without it (an older runtime) leaves
+ *   the screen to share each maker's `to` over its work as before.
  *
  * A screen or an app that doesn't know a kind leaves its widget empty; the runtime sends `photo` and `board` only to
  * sessions at protocol minor 2 or later (DK-161), `weather` only to those at `WEATHER_NEWS_MINOR` or later, and `flows`
@@ -820,6 +846,7 @@ export const DeskWidgetView = z.discriminatedUnion('kind', [
     done: Count.optional(),
     council: DeskFlowCouncil.optional(),
     ship: DeskFlowShip.optional(),
+    sinks: DeskFlowSinks.optional(),
     missing: z.array(z.enum(DESK_FLOW_SOURCES)).max(DESK_FLOW_SOURCES.length).optional(),
     down: z.array(z.enum(DESK_FLOW_SOURCES)).max(DESK_FLOW_SOURCES.length).optional(),
   }),

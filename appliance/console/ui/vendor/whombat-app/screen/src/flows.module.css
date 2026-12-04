@@ -251,7 +251,7 @@
   background: var(--brand);
 }
 
-/* A thread its maker's tokens flow into now: edged and tinted in the maker's colour. */
+/* A thread tokens flow into now: edged and tinted in the colour of the maker whose tokens flow in most. */
 .row[data-fed] {
   border-color: color-mix(in srgb, var(--flow) 50%, var(--line));
   background: color-mix(in srgb, var(--flow) 7%, var(--sf));
@@ -343,61 +343,50 @@
   font-style: italic;
 }
 
-/* Elsewhere: where the makers' tokens go besides the threads and the council */
-.elsewhere {
+/* A helper of another maker: that maker's mark by the helpers' dots. */
+.helperMakers {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+/* Whombat and Elsewhere: a small card each, edged in the colour of what flows in most. */
+.sinkCard {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px 0 22px;
-  overflow: hidden;
+  gap: 7px;
+  padding: 0 12px 0 10px;
+  border-color: color-mix(in srgb, var(--flow) 50%, var(--line));
+  background: color-mix(in srgb, var(--flow) 7%, var(--sf));
   color: var(--ink2);
   font: 400 12px var(--font-mono);
   white-space: nowrap;
 }
 
-.elsewhereName {
-  flex: none;
-  color: var(--mut);
-  font-size: 10px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-
-.sink {
-  display: inline-flex;
-  flex: 0 1 auto;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-  height: 20px;
-  padding: 0 8px 0 6px;
-  border-left: 3px solid var(--flow);
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--flow) 9%, transparent);
+.sinkDot {
+  width: 9px;
+  height: 9px;
+  border: 1.5px solid var(--mut);
+  border-radius: 50%;
 }
 
 .sinkName {
-  min-width: 0;
-  overflow: hidden;
   color: var(--ink);
-  text-overflow: ellipsis;
+  font-family: var(--font-sans);
+  font-size: 13px;
+  font-weight: 600;
 }
 
-.sink b {
-  flex: none;
+.sinkCard b {
+  margin-left: 4px;
   color: var(--ink);
   font-weight: 600;
 }
 
 .sinkUnit {
-  flex: none;
+  margin-right: 4px;
   color: var(--mut);
   font-size: 10px;
-}
-
-.sinkMore {
-  flex: none;
-  color: var(--mut);
 }
 
 .foot {
@@ -410,6 +399,11 @@
 }
 
 /* The council: the card's painted elders at their table, in front of the burrow's wall ---------------------------- */
+
+/* While its seats' tokens flow into it, edged in the colour of the maker whose tokens flow in most. */
+.councilCard[data-fed] {
+  border-color: color-mix(in srgb, var(--flow) 50%, var(--line));
+}
 
 .councilHead {
   z-index: 1;
@@ -971,57 +965,85 @@
   stroke: var(--line2);
 }
 
+/* A ribbon: a maker's tokens on their way to a card. It grows out of its maker's card when it starts, eases to a new
+   width or place when its tokens change, and fades before it goes when they stop. */
+.ribbon {
+  animation: ribbon-in 0.7s ease-out;
+  transition: opacity 0.9s ease;
+}
+
+.ribbon[data-leaving] {
+  opacity: 0;
+}
+
 .glow,
 .casing,
-.line,
-.dash {
+.body,
+.pulse {
   fill: none;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+  stroke-linecap: butt;
+  transition:
+    stroke-width 0.8s ease,
+    d 0.8s ease;
 }
 
-/* A soft band in the maker's colour under each stream: where the tokens run reads from across the room. */
+/* A soft band in the maker's colour under each ribbon: where the tokens run reads from across the room. */
 .glow {
   stroke: var(--flow);
-  stroke-opacity: 0.14;
+  stroke-opacity: 0.12;
 }
 
-/* In the page's colour under each line, only between the cards: where a line crosses a lane, it bridges it. */
+/* In the page's colour under each ribbon, only between the cards: where two cross, the upper one bridges the other. */
 .casing {
   stroke: var(--bg);
-  stroke-width: 7;
 }
 
-.line {
-  stroke: color-mix(in srgb, var(--flow) 45%, var(--bg));
-  stroke-width: 2;
+.body {
+  stroke: color-mix(in srgb, var(--flow) 62%, var(--bg));
+  stroke-dasharray: 1 1;
+  animation: ribbon-grow 0.9s ease-out;
 }
 
-/* The tokens: round dots on the stream, moving towards where they go. */
-.dash {
+/* Three light pulses on the ribbon, running towards its card at a pace that follows its tokens. */
+.pulse {
   stroke: var(--flow);
-  stroke-width: 2.4;
-  animation: flow-dash var(--dur, 0.4s) linear infinite;
+  stroke-linecap: round;
+  animation: ribbon-pulse var(--dur, 2s) linear infinite;
 }
 
-/* Where a stream leaves its maker and where it arrives. */
-.port {
-  fill: var(--flow);
-  stroke: var(--bg);
-  stroke-width: 1.5;
-}
-
-@keyframes flow-dash {
-  to {
-    stroke-dashoffset: -24;
+@keyframes ribbon-in {
+  from {
+    opacity: 0;
   }
 }
 
-/* The box draws in software: the dashes step a quarter of their period about four times a second, the dots too. */
+@keyframes ribbon-grow {
+  from {
+    stroke-dashoffset: 1;
+  }
+}
+
+@keyframes ribbon-pulse {
+  to {
+    stroke-dashoffset: -100;
+  }
+}
+
+/* Reduced motion (the box's kiosk asks for it: it draws in software): the ribbons stand still, as wide as their tokens,
+   and appear and go with a fade alone; the elders' dots and a station's light step a few times a second. */
 @media (prefers-reduced-motion: reduce) {
-  .dash {
-    animation-duration: var(--dur-calm, 1s);
-    animation-timing-function: steps(4, end);
+  .pulse {
+    display: none;
+  }
+
+  .body {
+    animation: none;
+  }
+
+  .glow,
+  .casing,
+  .body {
+    transition: none;
   }
 
   .thought [data-dot] {
@@ -1034,7 +1056,12 @@
 }
 
 /* Settings' previews stand still. */
-.still .dash,
+.still .pulse {
+  display: none;
+}
+
+.still .ribbon,
+.still .body,
 .still .thought [data-dot],
 .still .light {
   animation: none;

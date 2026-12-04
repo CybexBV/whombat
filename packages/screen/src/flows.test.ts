@@ -1,15 +1,51 @@
 import { describe, expect, it } from 'vitest';
-import { dashPace, gridStep, seatOrder, shortCount, turn } from './FlowsView';
+import {
+  flowsOf,
+  gridStep,
+  pulseSpeed,
+  ribbonPath,
+  ribbonsOf,
+  ribbonWidth,
+  seatOrder,
+  shortCount,
+} from './FlowsView';
+import { FIXTURE_FLOWS_VIEW, FIXTURE_FLOWS_VIEW_OLDER } from './fixtures';
 import type { DeskFlowSeat } from './types';
 
-describe('the Software page’s lines', () => {
-  it('turn along a lane with rounded corners, or run straight when there is nothing to turn', () => {
-    expect(turn(216, 100, 258, 58, 280)).toBe(
-      'M 216 100 L 252 100 Q 258 100 258 94 L 258 64 Q 258 58 264 58 L 280 58',
+describe('the Software page’s ribbons', () => {
+  it('run as a bezier that leaves its card level and joins the next level', () => {
+    expect(ribbonPath(200, 100, 316, 60)).toBe('M 200 100 C 263.8 100 252.2 60 316 60');
+  });
+
+  it('are wider and their pulses faster with more tokens, and calm where nothing measures them', () => {
+    expect(ribbonWidth(0)).toBe(2);
+    expect(ribbonWidth(10)).toBeLessThan(ribbonWidth(1000));
+    expect(ribbonWidth(1e9)).toBe(9);
+    expect(ribbonWidth(undefined)).toBe(2.5);
+    expect(pulseSpeed(10)).toBeLessThan(pulseSpeed(1000));
+    expect(pulseSpeed(undefined)).toBe(45);
+  });
+
+  it('sit side by side where they leave a maker and where they join a card', () => {
+    const r = ribbonsOf(
+      [
+        { who: 'claude', to: 'row:a', rate: 100 },
+        { who: 'claude', to: 'council', rate: 100 },
+        { who: 'gemini', to: 'row:a', rate: 100 },
+      ],
+      (to) => (to === 'council' ? 480 : to === 'row:a' ? 60 : undefined),
     );
-    expect(turn(216, 100, 258, 100, 280)).toBe('M 216 100 L 280 100');
-    // A small step turns with a smaller corner.
-    expect(turn(0, 0, 10, 4, 20)).toContain('Q 10 0 10 2');
+    const at = (key: string) => {
+      const d = r.find((x) => x.key === key)?.d ?? '';
+      const n = d.split(' ').map(Number);
+      return { from: n[2] ?? 0, to: n[n.length - 1] ?? 0 };
+    };
+    // Out of Claude's card: to the row above, then the council below it; into the row: Claude's above Gemini's.
+    expect(at('claude|row:a').from).toBeLessThan(at('claude|council').from);
+    expect(at('claude|row:a').to).toBeLessThan(at('gemini|row:a').to);
+    expect(at('claude|row:a').to + at('gemini|row:a').to).toBeCloseTo(120, 0);
+    // A place the page doesn't draw has no ribbon.
+    expect(ribbonsOf([{ who: 'openai', to: 'elsewhere', rate: 5 }], () => undefined)).toEqual([]);
   });
 
   it('seat the elders by their makers’ lanes, keeping the council’s order within a maker', () => {
@@ -29,18 +65,50 @@ describe('the Software page’s lines', () => {
     seats.push(seat('Neon', 'gemini'));
     expect(seatOrder(seats).map((s) => s.name)).toEqual(['Neon', 'Sol', 'Opus', 'Fable', 'Other']);
   });
+});
 
-  it('move the dashes faster with more output, and step them three to six times a second with reduced motion', () => {
-    const calm = dashPace(undefined);
-    const slow = dashPace(10);
-    const fast = dashPace(2000);
-    expect(fast.seconds).toBeLessThan(slow.seconds);
-    expect(calm.calmSeconds).toBeGreaterThan(fast.calmSeconds);
-    for (const p of [calm, slow, fast, dashPace(1e9), dashPace(0)]) {
-      // Four steps a period: between three and six steps a second.
-      expect(4 / p.calmSeconds).toBeGreaterThanOrEqual(3 - 1e-6);
-      expect(4 / p.calmSeconds).toBeLessThanOrEqual(6 + 1e-6);
-    }
+describe('where the tokens flow on the Software page', () => {
+  it('takes the runtime’s inflows and sinks, and draws none from a maker without a card or with no tokens', () => {
+    const flows = flowsOf(
+      {
+        ...FIXTURE_FLOWS_VIEW,
+        sinks: { whombat: [{ from: 'claude', rate: 0 }], elsewhere: [{ from: 'openai', rate: 3 }] },
+        makers: FIXTURE_FLOWS_VIEW.makers.filter((m) => m.id !== 'gemini'),
+      },
+      [],
+    );
+    expect(flows.filter((x) => x.who === 'gemini')).toEqual([]);
+    expect(flows.find((x) => x.to === 'elsewhere')).toEqual({ who: 'openai', to: 'elsewhere', rate: 3 });
+    expect(flows.some((x) => x.to === 'whombat')).toBe(false);
+    expect(flows.find((x) => x.to === 'row:th_house6')).toEqual({
+      who: 'claude',
+      to: 'row:th_house6',
+      rate: 255,
+    });
+  });
+
+  it('shares a maker’s coding tokens over its work for an older runtime, the council’s seats as one card', () => {
+    const view = {
+      ...FIXTURE_FLOWS_VIEW_OLDER,
+      council: FIXTURE_FLOWS_VIEW_OLDER.council && {
+        ...FIXTURE_FLOWS_VIEW_OLDER.council,
+        seats: [
+          ...FIXTURE_FLOWS_VIEW_OLDER.council.seats,
+          {
+            name: 'Fable',
+            model: 'Claude Fable 5.2',
+            who: 'claude' as const,
+            elder: 'wanderer' as const,
+            pose: 'thinking' as const,
+          },
+        ],
+      },
+    };
+    const flows = flowsOf(view, view.council?.seats ?? []);
+    // Claude's 1020 coding tokens over three threads and two thinking seats; the seats are one council.
+    expect(flows.find((x) => x.who === 'claude' && x.to === 'council')?.rate).toBe(408);
+    expect(flows.find((x) => x.to === 'row:th_finance')?.rate).toBe(204);
+    expect(flows.find((x) => x.to === 'whombat')).toEqual({ who: 'claude', to: 'whombat', rate: 126 });
   });
 });
 

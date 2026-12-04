@@ -12,6 +12,7 @@ import type {
   DeskAttention,
   DeskAttentionItem,
   DeskFlowCouncil,
+  DeskFlowInflow,
   DeskFlowJob,
   DeskFlowMaker,
   DeskFlowSeat,
@@ -376,6 +377,25 @@ function parseFlowMaker(v: unknown): DeskFlowMaker | null {
   });
 }
 
+/** The makers' tokens flowing into a card now, one per maker; without a rate where nothing measures them. */
+function parseInflow(v: unknown): DeskFlowInflow[] | undefined {
+  if (!Array.isArray(v)) return undefined;
+  const flows = some(v, DESK_FLOW_MAKERS.length, (x) => {
+    if (!isObj(x)) return null;
+    const from = oneOf(x.from, DESK_FLOW_MAKERS);
+    const rate = num(x.rate);
+    if (!from || (rate !== undefined && (rate < 0 || rate > 1_000_000))) return null;
+    return defined({ from, rate });
+  });
+  return once(flows, (i) => i.from);
+}
+
+/** Where tokens go besides the threads and the council: Whombat's own keys, and every other client. */
+function parseSinks(v: unknown): { whombat: DeskFlowInflow[]; elsewhere: DeskFlowInflow[] } | undefined {
+  if (!isObj(v)) return undefined;
+  return { whombat: parseInflow(v.whombat) ?? [], elsewhere: parseInflow(v.elsewhere) ?? [] };
+}
+
 function parseFlowThread(v: unknown): DeskFlowThread | null {
   if (!isObj(v)) return null;
   const id = matching(v.id, DESK_FLOW_THREAD_ID_RE);
@@ -394,6 +414,7 @@ function parseFlowThread(v: unknown): DeskFlowThread | null {
     since: time(v.since),
     helpers: count(v.helpers),
     assistant: typeof v.assistant === 'boolean' ? v.assistant : undefined,
+    inflow: parseInflow(v.inflow),
   });
 }
 
@@ -414,7 +435,13 @@ function parseFlowCouncil(v: unknown): DeskFlowCouncil | undefined {
   const topic = text(v.topic, 120);
   const seats = some(v.seats, 4, parseFlowSeat);
   if (!topic || seats.length === 0) return undefined;
-  return defined({ topic, round: int(v.round, 1, 99), rounds: int(v.rounds, 1, 99), seats });
+  return defined({
+    topic,
+    round: int(v.round, 1, 99),
+    rounds: int(v.rounds, 1, 99),
+    seats,
+    inflow: parseInflow(v.inflow),
+  });
 }
 
 function parseFlowJob(v: unknown): DeskFlowJob | null {
@@ -675,6 +702,7 @@ export function parseView(v: unknown): DeskWidgetView | null {
         done: count(v.done),
         council: parseFlowCouncil(v.council),
         ship: parseFlowShip(v.ship),
+        sinks: parseSinks(v.sinks),
         missing: flowSources(v.missing),
         down: flowSources(v.down),
       });

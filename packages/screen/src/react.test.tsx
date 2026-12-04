@@ -13,7 +13,10 @@ import {
   FIXTURE_FLOWS_VIEW_DOWN,
   FIXTURE_FLOWS_VIEW_EMPTY,
   FIXTURE_FLOWS_VIEW_LOCKED,
+  FIXTURE_FLOWS_VIEW_OLDER,
   FIXTURE_FLOWS_VIEW_QUIET,
+  FIXTURE_FLOWS_VIEW_STILL,
+  FIXTURE_FLOWS_VIEW_WHOMBAT,
   FIXTURE_LIMITS_VIEWS,
   FIXTURE_NOW,
   FIXTURE_OUTAGE,
@@ -493,9 +496,9 @@ describe('the Software page', () => {
         />
       </EnvProvider>,
     );
-  const dashes = (html: string, maker: string) =>
-    html.match(new RegExp(`<g data-maker="${maker}"[^>]*>.*?</g>`))?.[0].match(/stroke-dasharray/g)?.length ??
-    0;
+  /** The ribbons drawn from a maker, and where they go. */
+  const ribbons = (html: string, maker: string) =>
+    [...html.matchAll(new RegExp(`data-from="${maker}" data-to="([^"]+)"`, 'g'))].map((m) => m[1]);
 
   it('draws the makers, the threads at work, the council and the builds', () => {
     const html = page(FIXTURE_FLOWS_VIEW, { pictures: true });
@@ -534,57 +537,72 @@ describe('the Software page', () => {
     expect(html).toContain('/art/room.webp');
   });
 
-  it('draws only live links: threads at work, elders that think, and where else the tokens go', () => {
+  it('runs a ribbon from each maker to the work its tokens flow into, as the runtime says', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
-    // Claude: three threads, Opus thinking and Elsewhere; ChatGPT: one thread (Sol answered); Gemini: Neon thinking.
-    expect(dashes(html, 'claude')).toBe(5);
-    expect(dashes(html, 'openai')).toBe(1);
-    expect(dashes(html, 'gemini')).toBe(1);
-    const still = page({
-      ...FIXTURE_FLOWS_VIEW,
-      makers: FIXTURE_FLOWS_VIEW.makers.map(({ to: _to, ...m }) => m),
-      threads: FIXTURE_FLOWS_VIEW.threads.map((t) => ({ ...t, state: 'waiting' as const })),
-      council: undefined,
-    });
-    expect(still).not.toContain('stroke-dasharray');
+    const row = (id: string) => `row:${id}`;
+    expect(ribbons(html, 'claude').sort()).toEqual(
+      [row('th_finance'), row('th_house6'), row('th_council'), 'council', 'whombat', 'elsewhere'].sort(),
+    );
+    expect(ribbons(html, 'openai')).toEqual([row('th_notes')]);
+    // The Gemini helper's tokens flow into its Claude thread's card, and Neon's into the council.
+    expect(ribbons(html, 'gemini').sort()).toEqual(['council', row('th_house6')].sort());
+    // The thread waiting for its person keeps its card, without a ribbon.
+    expect(html).toContain('data-thread="th_installer"');
+    // Three pulses on every ribbon.
+    expect(html.match(/stroke-dasharray="15 85"/g)).toHaveLength(9);
   });
 
-  it('draws no stream to a thread or elder whose maker sends the coding agents no tokens now', () => {
+  it('gives work that doesn’t move no ribbon, and draws none at all when nothing flows', () => {
+    const quiet = page(FIXTURE_FLOWS_VIEW_QUIET);
+    expect(ribbons(quiet, 'claude')).toHaveLength(4);
+    expect(quiet).not.toContain('data-to="row:th_installer"');
+    const still = page(FIXTURE_FLOWS_VIEW_STILL);
+    expect(still).not.toContain('data-from=');
+    expect(still).not.toContain('data-sink=');
+    expect(still).not.toContain('data-fed=');
+  });
+
+  it('shows Whombat and Elsewhere only while tokens flow there, each with its tokens a second', () => {
+    const html = page(FIXTURE_FLOWS_VIEW);
+    expect(html).toContain('data-sink="whombat"');
+    expect(html).toContain('data-sink="elsewhere"');
+    expect(html).toContain(SCREEN_WORDS.flows.elsewhere);
+    expect(html).toContain('126');
+    const own = page(FIXTURE_FLOWS_VIEW_WHOMBAT);
+    expect(ribbons(own, 'claude')).toEqual(['whombat']);
+    expect(own).not.toContain('data-sink="elsewhere"');
+  });
+
+  it('shares each maker’s tokens over its work itself for an older runtime', () => {
+    const html = page(FIXTURE_FLOWS_VIEW_OLDER);
+    // Claude: three threads, Opus thinking, and Whombat and the laptop; ChatGPT: one thread (Sol answered); Gemini:
+    // Neon thinking.
+    expect(ribbons(html, 'claude')).toHaveLength(6);
+    expect(ribbons(html, 'openai')).toEqual(['row:th_notes']);
+    expect(ribbons(html, 'gemini')).toEqual(['council']);
     const quiet = page({
-      ...FIXTURE_FLOWS_VIEW,
-      makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
+      ...FIXTURE_FLOWS_VIEW_OLDER,
+      makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map((m) =>
         m.id === 'claude' ? { ...m, to: m.to?.filter((o) => o.to !== 'code') } : { ...m, rate: 0, to: [] },
       ),
     });
-    expect(dashes(quiet, 'openai')).toBe(0);
-    expect(dashes(quiet, 'gemini')).toBe(0);
-    // Claude still sends to Whombat and the laptop: that one stream to Elsewhere, none to its threads or Opus.
-    expect(dashes(quiet, 'claude')).toBe(1);
-    expect(quiet).not.toContain('data-fed=');
-    // Nothing measures the tokens (no Fusebox): the calm line stays.
+    // No ribbon to a thread or elder whose maker sends the coding agents no tokens now.
+    expect(ribbons(quiet, 'openai')).toEqual([]);
+    expect(ribbons(quiet, 'gemini')).toEqual([]);
+    expect(ribbons(quiet, 'claude').sort()).toEqual(['elsewhere', 'whombat']);
+    // Nothing measures the tokens (no Fusebox): a calm ribbon still runs to what is at work.
     const unmeasured = page({
-      ...FIXTURE_FLOWS_VIEW,
-      makers: FIXTURE_FLOWS_VIEW.makers.map(({ rate: _rate, to: _to, ...m }) => m),
+      ...FIXTURE_FLOWS_VIEW_OLDER,
+      makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map(({ rate: _rate, to: _to, ...m }) => m),
     });
-    expect(dashes(unmeasured, 'openai')).toBe(1);
-    expect(dashes(unmeasured, 'gemini')).toBe(1);
-  });
-
-  it('shows where else the tokens go, each place with its tokens a second', () => {
-    const html = page(FIXTURE_FLOWS_VIEW);
-    expect(html).toContain(SCREEN_WORDS.flows.elsewhere);
-    expect(html).toContain('Whombat · Home');
-    expect(html).toContain('Laptop');
-    expect(html).toContain('126');
-    // The coding agents' share goes into the threads, not Elsewhere.
-    expect(html).not.toContain('Claude Code');
-    // A maker none of whose threads is at work here: its coding agents' share is a place of its own.
+    expect(ribbons(unmeasured, 'openai')).toEqual(['row:th_notes']);
+    expect(ribbons(unmeasured, 'gemini')).toEqual(['council']);
+    // A maker none of whose threads is at work here: its coding agents' share goes Elsewhere.
     const away = page({
-      ...FIXTURE_FLOWS_VIEW,
-      threads: FIXTURE_FLOWS_VIEW.threads.filter((t) => t.who !== 'openai'),
+      ...FIXTURE_FLOWS_VIEW_OLDER,
+      threads: FIXTURE_FLOWS_VIEW_OLDER.threads.filter((t) => t.who !== 'openai'),
     });
-    expect(away).toContain('Codex');
-    expect(dashes(away, 'openai')).toBe(1);
+    expect(ribbons(away, 'openai')).toEqual(['elsewhere']);
   });
 
   it('keeps the council on its bench, resting, while none sits', () => {
@@ -598,7 +616,8 @@ describe('the Software page', () => {
     const html = page(FIXTURE_FLOWS_VIEW_QUIET);
     expect(html).toMatch(/data-maker="claude" data-live="true"/);
     expect(html).toMatch(/data-maker="openai" data-idle="true"/);
-    expect(html.match(/data-fed="claude"/g)).toHaveLength(4);
+    // Three threads and Whombat take Claude's tokens; the quiet thread isn't lit.
+    expect(html.match(/data-fed="claude"/g)).toHaveLength(3);
     expect(html.match(/data-state="live"/g)?.length).toBeGreaterThanOrEqual(1);
     expect(html).toContain(fillWords(SCREEN_WORDS.flows.running, { n: 1 }));
   });
@@ -618,7 +637,7 @@ describe('the Software page', () => {
     for (const t of open.threads) if (t.step) expect(html).not.toContain(t.step);
     for (const branch of open.ship?.land.queue ?? []) expect(html).not.toContain(branch);
     expect(html.match(/data-thread=/g)).toHaveLength(open.threads.length);
-    expect(html.match(/stroke-dasharray/g)?.length).toBe(page(open).match(/stroke-dasharray/g)?.length);
+    expect(html.match(/data-from=/g)?.length).toBe(page(open).match(/data-from=/g)?.length);
   });
 
   it('says what isn’t connected, and what doesn’t answer just now', () => {
