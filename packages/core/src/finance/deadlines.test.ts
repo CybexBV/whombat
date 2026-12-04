@@ -89,6 +89,32 @@ describe('VAT seam and standard Dutch VAT dates', () => {
     expect(isAllowedDeadlineYear(9999)).toBe(false);
   });
 
+  it('reads the dated VAT scheme periods: no return for a quarter all KOR or exempt, one for a quarter with standard days', () => {
+    // KOR from 1 April to 31 August, standard again from 1 September, while today's filing (the mirror) says returns.
+    const dated: DeadlineAdminFacts = {
+      ...BV,
+      vatSchemes: [
+        { startsOn: '2026-01-01', endsOn: '2026-03-31', scheme: 'standard' },
+        { startsOn: '2026-04-01', endsOn: '2026-08-31', scheme: 'kor' },
+        { startsOn: '2026-09-01', endsOn: null, scheme: 'standard' },
+      ],
+    };
+    expect(vatReturnAppliesForPeriod(dated, '2026-Q1')).toBe(true);
+    expect(vatReturnAppliesForPeriod(dated, '2026-Q2')).toBe(false);
+    expect(standardVatDueDate(dated, '2026-Q2')).toBeNull();
+    // A quarter that changed keeps the return of its standard days.
+    expect(standardVatDueDate(dated, '2026-Q3')).toBe('2026-10-31');
+    // Under fiscal unity the standard days file no return of their own; an exempt period has none either.
+    expect(vatReturnAppliesForPeriod({ ...dated, vatFiling: 'unity' }, '2026-Q4')).toBe(false);
+    const exempt = { ...BV, vatFiling: 'exempt' as const };
+    expect(
+      vatReturnAppliesForPeriod(
+        { ...exempt, vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'exempt' }] },
+        '2026-Q4',
+      ),
+    ).toBe(false);
+  });
+
   it('resolves dated VAT cadence changes and offers only in-force periods', () => {
     const changes = vatPeriodChangesFrom([
       {

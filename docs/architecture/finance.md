@@ -262,9 +262,11 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   first, followed by income tax (`ib`), corporate tax (`vpb`) and KVK annual accounts (`kvk`). Applicability follows
   `formKind`, the single VAT-return seam `vatReturnAppliesForPeriod` and filers. Each VAT period is judged by the
   settings in force for it: `loadBusinessDeadlines` reads the dated `vatPeriod` and `vatFiling` changes
-  (`finance_admin_changes`, `loadVatHistories`), the seam says whether the business filed returns during the period's
-  days from the books' first day on (`kor`, `exempt`, `unity` and non-euro books have none; a period wholly before the
-  books has none), and `standardVatDueDate` gives a date only to a period of the cadence in force at its end. A first
+  (`finance_admin_changes`, `loadVatHistories`) and the dated VAT scheme periods (`loadVatSchemes`), the seam says
+  whether the business filed returns during the period's days from the books' first day on (`kor`, `exempt`, `unity`
+  and non-euro books have none; a period wholly before the books has none; with dated periods they decide which days
+  are KOR or exempt, `standardVatSpans`, and the filing history only which standard days file under fiscal unity), and
+  `standardVatDueDate` gives a date only to a period of the cadence in force at its end. A first
   answer to how the business files VAT (a `vatFiling` change from not set, and a cadence saved with it, as the strip
   saves them on the day it is pressed) holds from the books' first day, except a first KOR or exemption answer saved
   after a purchase was posted (`firstPostedPurchaseAt`), which holds from the day it counts from. A cadence change

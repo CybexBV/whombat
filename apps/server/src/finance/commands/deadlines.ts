@@ -28,6 +28,7 @@ import { ApiError, badRequest, notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { loadBusinessDeadlines, loadVatHistories, toDeadlineAdminFacts } from '../deadlines';
 import { financeCommand, publishFinanceChanged } from '../module';
+import { loadAdminVatSchemes } from '../vat-schemes';
 
 const ANNUAL_KINDS: ReadonlySet<string> = new Set(['ib', 'vpb', 'kvk']);
 
@@ -95,7 +96,7 @@ export const financeDeadlineSet = financeCommand({
     if (!isClearingAll) {
       // The same dated cadence and filing the reads use, so every row they show takes Mark done and a notice date.
       const history = (await loadVatHistories(tx, [admin.id])).get(admin.id);
-      const adminFacts = toDeadlineAdminFacts(admin, history);
+      const adminFacts = toDeadlineAdminFacts(admin, history, await loadAdminVatSchemes(tx, admin));
       if (
         ANNUAL_KINDS.has(input.kind) &&
         obligationApplicability(adminFacts, input.kind) === 'not_applicable'

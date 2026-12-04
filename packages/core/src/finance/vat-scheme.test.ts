@@ -27,6 +27,7 @@ import {
   rangeIncludesKor,
   reconstructVatSchemesFromChanges,
   resolveGrossPurchaseCode,
+  standardVatSpans,
   validateVatSchemes,
   vatFilingForScheme,
   vatFilingFromSchemes,
@@ -270,6 +271,27 @@ describe('dated VAT schemes: validation, resolution, transitions and reconstruct
     expect(vatSchemeForRange(lateStart, '2026-01-01', '2026-03-31', null, '2026-02-15')).toBe('kor');
     expect(rangeFilesRegularReturn('changed')).toBe(true);
     expect(rangeFilesRegularReturn('standard')).toBe(true);
+  });
+});
+
+describe('standardVatSpans', () => {
+  it('gives the standard days of a range: standard periods and days outside every period', () => {
+    const periods = [
+      { startsOn: '2026-02-01', endsOn: '2026-04-30', scheme: 'kor' as const },
+      { startsOn: '2026-05-01', endsOn: '2026-05-31', scheme: 'standard' as const },
+      { startsOn: '2026-06-15', endsOn: null, scheme: 'exempt' as const },
+    ];
+    expect(standardVatSpans(periods, '2026-01-01', '2026-12-31')).toEqual([
+      { from: '2026-01-01', to: '2026-01-31' },
+      { from: '2026-05-01', to: '2026-05-31' },
+      { from: '2026-06-01', to: '2026-06-14' },
+    ]);
+    expect(standardVatSpans(periods, '2026-04-01', '2026-04-30')).toEqual([]);
+    expect(standardVatSpans(periods, '2026-05-10', '2026-06-20')).toEqual([
+      { from: '2026-05-10', to: '2026-05-31' },
+      { from: '2026-06-01', to: '2026-06-14' },
+    ]);
+    expect(standardVatSpans([], '2026-01-01', '2026-12-31')).toEqual([]);
   });
 });
 

@@ -241,6 +241,32 @@ export function vatSchemeForRange(
   return vatSchemeOn(schemes, to, fallbackFiling) === 'exempt' ? 'exempt' : 'kor';
 }
 
+/**
+ * The spans of `[from, to]` under standard VAT by the dated periods, oldest first: the days of `standard` periods and
+ * the days outside every period (which count as standard, as `vatSchemeOn` reads them). None without dated periods.
+ */
+export function standardVatSpans(
+  schemes: readonly VatSchemePeriod[] | null | undefined,
+  from: FinanceDate,
+  to: FinanceDate,
+): { from: FinanceDate; to: FinanceDate }[] {
+  if (!schemes || schemes.length === 0 || to < from) return [];
+  const out: { from: FinanceDate; to: FinanceDate }[] = [];
+  const sorted = [...schemes].sort((a, b) => a.startsOn.localeCompare(b.startsOn));
+  let cursor = from;
+  for (const p of sorted) {
+    if (cursor > to || p.startsOn > to) break;
+    if (p.endsOn !== null && p.endsOn < cursor) continue;
+    if (p.startsOn > cursor) out.push({ from: cursor, to: shiftFinanceDay(p.startsOn, -1) });
+    const start = p.startsOn > cursor ? p.startsOn : cursor;
+    const end = p.endsOn === null || p.endsOn > to ? to : p.endsOn;
+    if (p.scheme === 'standard') out.push({ from: start, to: end });
+    cursor = shiftFinanceDay(end, 1);
+  }
+  if (cursor <= to) out.push({ from: cursor, to });
+  return out;
+}
+
 /** Whether a range's scheme has a regular VAT return (some standard days): `standard` or `changed`. */
 export function rangeFilesRegularReturn(scheme: VatPeriodScheme | null | undefined): boolean {
   return scheme === 'standard' || scheme === 'changed';
