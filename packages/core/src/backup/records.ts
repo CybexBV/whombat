@@ -58,7 +58,7 @@ import {
   HouseMemberPermissions,
   HouseNameNumber,
   HousePosition,
-  HouseSceneAction,
+  HouseSceneActionCommand,
   HouseSpot,
   HouseTempUnit,
 } from '../domain/house.js';
@@ -79,13 +79,8 @@ import { AgentEffort, ModelId } from '../domain/models.js';
 import { ScheduleWhen } from '../domain/schedules.js';
 import { ConnectionToolLimits } from '../domain/tool-limits.js';
 import { WEB_SEARCH_KEY_MAX, WebSearchProvider } from '../domain/web-search.js';
-import { HouseAlarmConfig } from '../house/alarm/model.js';
 import { HouseAppleHomeSettings } from '../house/apple-home.js';
-import {
-  HouseHelperDefinition,
-  HouseHelperState,
-  HouseSequenceDefinition,
-} from '../house/automations/model.js';
+import { HouseHelperDefinition, HouseHelperState, HouseSequenceId } from '../house/automations/model.js';
 import { HouseServiceId } from '../house/service-contract.js';
 import {
   AccountId,
@@ -1207,7 +1202,12 @@ export type BackupHouseCapabilityRecord = z.infer<typeof BackupHouseCapabilityRe
 export const BackupHouseTileRef = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('room'), room: HouseRoomId }),
   z.object({ kind: z.literal('device'), device: HouseDeviceId }),
-  z.object({ kind: z.literal('scene'), scene: HouseSceneId }),
+  z.object({
+    kind: z.literal('scene'),
+    scene: HouseSceneId,
+    /** A room's own All off: its room, whose id names the scene (so the scene follows the room to a new id). */
+    room: HouseRoomId.optional(),
+  }),
   z.object({ kind: z.literal('door'), device: HouseDeviceId, capability: HouseCapabilityId }),
   z.object({ kind: z.literal('technical') }),
 ]);
@@ -1240,6 +1240,14 @@ export const BackupHousePermissionRecord = rec('house_permission', {
 });
 export type BackupHousePermissionRecord = z.infer<typeof BackupHousePermissionRecord>;
 
+/** One action of a scene: what it does to a device's capability. */
+export const BackupHouseSceneAction = z.object({
+  device: HouseDeviceId,
+  capability: HouseCapabilityId,
+  action: HouseSceneActionCommand,
+});
+export type BackupHouseSceneAction = z.infer<typeof BackupHouseSceneAction>;
+
 /** A Whombat scene (schema 11): its room and the actions it runs, by device and capability. */
 export const BackupHouseSceneRecord = rec('house_scene', {
   id: HouseSceneId,
@@ -1247,7 +1255,7 @@ export const BackupHouseSceneRecord = rec('house_scene', {
   name: z.string().min(1).max(120),
   icon: z.string().min(1).max(40).nullable().default(null),
   position: HousePosition.default(0),
-  actions: z.array(HouseSceneAction).max(HOUSE_SCENE_ACTIONS_MAX).default([]),
+  actions: z.array(BackupHouseSceneAction).max(HOUSE_SCENE_ACTIONS_MAX).default([]),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -1255,13 +1263,14 @@ export type BackupHouseSceneRecord = z.infer<typeof BackupHouseSceneRecord>;
 
 /**
  * The alarm's settings (schema 11) with the ids of its own panel (device, capability, source), which automations and
- * For you name. Never its state: a restored alarm starts disarmed.
+ * For you name. `config` as stored (JSON with source ids, like an automation's definition): a restore remaps its ids
+ * and checks it with the rules of the day. Never its state: a restored alarm starts disarmed.
  */
 export const BackupHouseAlarmRecord = rec('house_alarm', {
-  deviceId: HouseDeviceId,
-  capabilityId: HouseCapabilityId,
-  sourceId: HouseSourceId,
-  config: HouseAlarmConfig,
+  device: HouseDeviceId,
+  capability: HouseCapabilityId,
+  source: HouseSourceId,
+  config: JsonObject,
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -1276,9 +1285,13 @@ export const BackupHouseHelperRecord = rec('house_helper', {
 });
 export type BackupHouseHelperRecord = z.infer<typeof BackupHouseHelperRecord>;
 
-/** A named sequence of house actions (schema 11). */
+/**
+ * A named sequence of house actions (schema 11), as stored (JSON with source ids, like an automation's definition): a
+ * restore remaps its ids and checks it with the rules of the day.
+ */
 export const BackupHouseSequenceRecord = rec('house_sequence', {
-  definition: HouseSequenceDefinition,
+  id: HouseSequenceId,
+  definition: JsonObject,
   updatedAt: Timestamp,
 });
 export type BackupHouseSequenceRecord = z.infer<typeof BackupHouseSequenceRecord>;

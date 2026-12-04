@@ -360,6 +360,7 @@ export async function readHouseNativeInstances(
     return {
       ready: st.ready,
       paused: st.paused,
+      heldSince: typeof st.heldSince === 'number' ? new Date(st.heldSince).toISOString() : null,
       storeVersion: st.storeVersion,
       storeFloor: st.storeFloor,
       integrations: st.integrations,
@@ -378,6 +379,35 @@ export async function readHouseNativeInstances(
     };
   } catch (err) {
     if (err instanceof HouseServiceRpcError && err.code === 'house_service_unavailable') return notRunning;
+    mapHouseRpcError(err);
+  }
+}
+
+/**
+ * The owner starts a house that came back from a backup file: the house service ends its hold and its integrations run
+ * from now on (unless the box still waits in quarantine). False when nothing was waiting.
+ */
+export async function releaseHouseNative(
+  services: Services,
+  access: BurrowAccess,
+  protocolMinor?: number,
+): Promise<{ released: boolean }> {
+  if (!protocolKnowsHouseNative(protocolMinor)) throw notFound('House');
+  await requireHouseOwner(services.db, access);
+  const svc = houseServiceFor(services);
+  if (!svc.native.isConfigured) return { released: false };
+  try {
+    const st = await svc.native.status();
+    if (st.heldSince === null || st.heldSince === undefined) return { released: false };
+    await svc.native.copyRelease();
+    services.log.info(
+      { burrowId: access.burrow.id },
+      'house brought back from a backup file started by its owner',
+    );
+    return { released: true };
+  } catch (err) {
+    if (err instanceof HouseServiceRpcError && err.code === 'house_service_unavailable')
+      return { released: false };
     mapHouseRpcError(err);
   }
 }

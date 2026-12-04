@@ -17,8 +17,8 @@ import {
 const sha = (c: string) => c.repeat(64).slice(0, 64);
 
 describe('Hermes homes in a backup file (CT-1245)', () => {
-  it('is schema version 10 (3.0: one person, CT-1512; minor 24: members and channels; minor 26: channel access; Finance; House)', () => {
-    expect(BACKUP_SCHEMA_VERSION).toBe(10);
+  it('is schema version 11 (3.0: one person, CT-1512; minor 24: members and channels; minor 26: channel access; Finance; House; the whole house)', () => {
+    expect(BACKUP_SCHEMA_VERSION).toBe(11);
     // A file without House stays at 9, so older releases still read it.
     expect(BACKUP_SCHEMA_BEFORE_HOUSE).toBe(9);
   });

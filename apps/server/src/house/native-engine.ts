@@ -29,6 +29,8 @@ import {
   type HouseCapabilityState,
   type HouseIntegrationId,
   type HouseNativeFound,
+  type HouseServiceCopy,
+  type HouseServiceCopyData,
   type HouseServiceDeviceWithStates,
   type HouseServiceInstanceDevices,
   type HouseServiceMethod,
@@ -66,6 +68,8 @@ const DEFAULT_RECONNECT_MAX_MS = 30_000;
 const DEFAULT_RPC_TIMEOUT_MS = 15_000;
 const CONNECT_WAIT_MS = 3_000;
 const CHECKPOINT_EXPORT_TIMEOUT_MS = 15_000;
+/** Making or taking back a backup file's copy writes the integrations' files: give it longer than a usual call. */
+const COPY_TIMEOUT_MS = 120_000;
 const MAX_CHECKPOINT_TRACKED = 32;
 /** How long a first Add a source waits for the house service to start once its marker is written. */
 const DEFAULT_START_WAIT_MS = 20_000;
@@ -278,6 +282,8 @@ export class NativeHouseEngine implements HouseEngine {
   #paused = false;
   /** When the house service paused (after a restore, during a quarantine): one moment, not "now" on every read. */
   #pausedSince: Date | null = null;
+  /** Since when (ms) a copy taken back from a backup file waits for its owner to start it, as the service said. */
+  #heldSince: number | null = null;
   #localAddress: string | null | undefined = undefined;
   #sentLocalAddress: string | null | undefined = undefined;
   #started = false;
@@ -342,6 +348,11 @@ export class NativeHouseEngine implements HouseEngine {
 
   get paused(): boolean {
     return this.#paused;
+  }
+
+  /** Since when (ms) the house came back from a backup file and waits for its owner to start it; null otherwise. */
+  get heldSince(): number | null {
+    return this.#heldSince;
   }
 
   #setPaused(paused: boolean): void {
@@ -476,6 +487,11 @@ export class NativeHouseEngine implements HouseEngine {
         return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
       }
       this.#cacheInstanceDevices(entry);
+      // An instance that hasn't answered and knows no devices yet (one just taken back from a backup file) says
+      // nothing about which devices are gone: never let it mark the house's devices missing.
+      if (entry.devices.length === 0 && !entry.answering) {
+        return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
+      }
       return mapNativeDevicesToDiscovery(entry.devices);
     } catch {
       return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
@@ -757,6 +773,44 @@ export class NativeHouseEngine implements HouseEngine {
     return this.request('export', checkpointId ? { checkpointId } : {}, CHECKPOINT_EXPORT_TIMEOUT_MS);
   }
 
+  /* The copy for a backup file ------------------------------------------------------------------- */
+
+  /** The house service's copy: its instances, keys and devices, with the data folders waiting to be read out. */
+  copyExport(): Promise<HouseServiceResultMap['copy.export']> {
+    return this.request('copy.export', {}, COPY_TIMEOUT_MS);
+  }
+
+  copyRead(copyId: string, offset: number): Promise<HouseServiceResultMap['copy.read']> {
+    return this.request('copy.read', { copyId, offset }, COPY_TIMEOUT_MS);
+  }
+
+  copyWrite(copyId: string, offset: number, data: string): Promise<HouseServiceResultMap['copy.write']> {
+    return this.request('copy.write', { copyId, offset, data }, COPY_TIMEOUT_MS);
+  }
+
+  /** Takes back a copy; the service is held (paused) when it added anything, until its owner starts it. */
+  async copyImport(params: {
+    copyId: string;
+    copy: HouseServiceCopy;
+    data: HouseServiceCopyData;
+  }): Promise<HouseServiceResultMap['copy.import']> {
+    const res = await this.request('copy.import', params, COPY_TIMEOUT_MS);
+    this.#heldSince = res.heldSince;
+    await this.#hydrateOnSocket().catch(() => undefined);
+    this.#notifyAllAttachedHealth();
+    return res;
+  }
+
+  /** Ends the hold after a copy came back: the integrations start unless the box is in quarantine. */
+  async copyRelease(): Promise<HouseServiceResultMap['copy.release']> {
+    const res = await this.request('copy.release', {}, DEFAULT_RPC_TIMEOUT_MS);
+    this.#heldSince = null;
+    this.#setPaused(res.paused);
+    void this.#hydrateOnSocket().catch(() => undefined);
+    this.#notifyAllAttachedHealth();
+    return res;
+  }
+
   /* Checkpoint export coordination (AdminSocket POST /drain) -------------------------------------- */
 
   /**
@@ -985,6 +1039,7 @@ export class NativeHouseEngine implements HouseEngine {
 
       this.#authenticated = true;
       this.#setPaused(hello.paused);
+      this.#heldSince = hello.heldSince ?? null;
       const wasDown = this.#socketDownSince !== null;
       const firstConnect = !this.#hadAuthenticatedOnce;
       this.#hadAuthenticatedOnce = true;
@@ -1030,6 +1085,7 @@ export class NativeHouseEngine implements HouseEngine {
       this.#sendRawRequest('devices', {}, DEFAULT_RPC_TIMEOUT_MS),
     ]);
     this.#setPaused(st.paused);
+    this.#heldSince = st.heldSince ?? null;
     this.#instanceHealth.clear();
     for (const inst of st.instances) {
       const answering = inst.enabled && inst.answering && !st.paused;
