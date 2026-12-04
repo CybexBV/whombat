@@ -612,6 +612,13 @@ describe('the screen of widgets as the page reads it', () => {
           since: 'a while ago',
           helpers: 2,
           assistant: true,
+          inflow: [
+            { from: 'claude', rate: 255 },
+            { from: 'claude', rate: 12 },
+            { from: 'gemini' },
+            { from: 'mistral', rate: 4 },
+            { from: 'openai', rate: -1 },
+          ],
         },
         { id: 'th_receipts', title: 'The same thread again', who: 'claude', state: 'working' },
         { id: 'th', title: 'An id too short', who: 'claude', state: 'working' },
@@ -629,7 +636,9 @@ describe('the screen of widgets as the page reads it', () => {
           { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees', score: 11 },
           { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'gnome', pose: 'thinking' },
         ],
+        inflow: 'lots',
       },
+      sinks: { whombat: [{ from: 'claude', rate: 126 }], elsewhere: 'everywhere' },
       ship: {
         tests: [
           { label: 'thetitan', what: 't3/house', state: 'running', progress: 66 },
@@ -678,6 +687,7 @@ describe('the screen of widgets as the page reads it', () => {
           state: 'working',
           helpers: 2,
           assistant: true,
+          inflow: [{ from: 'claude', rate: 255 }, { from: 'gemini' }],
         },
         { id: 'th_local', title: 'A local model', who: 'other', state: 'starting' },
       ],
@@ -691,6 +701,7 @@ describe('the screen of widgets as the page reads it', () => {
           { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees' },
         ],
       },
+      sinks: { whombat: [{ from: 'claude', rate: 126 }], elsewhere: [] },
       ship: {
         tests: [{ label: 'thetitan', what: 't3/house', state: 'running', progress: 66 }],
         land: { queue: ['t3/notes'] },
