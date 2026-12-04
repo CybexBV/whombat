@@ -201,6 +201,7 @@ decision gets a row in the section it belongs to.
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
 | HOU-810…HOU-816 | Whombat owns energy meter picks in `houses.energy_picks`, seeded once from Home Assistant, kept across moves and pauses, with an owner picker. (`house-energy-picks.md`) |
+| HOU-820…HOU-826 | Move all matched for shared hubs, KNX setpoint shift and UI entities, Nibe coil matching, guided handover and read-only NibeGW relay. (`house-heating-moves.md`) |
 | HOU-850 | The owner may say a Home Assistant alarm panel is Whombat's alarm; brought-over automations then arm, disarm and watch Whombat's alarm. (`house-alarm.md`) |
 | HOU-851 | That switch translates what isn't running yet again and moves running automations onto Whombat's alarm; taking it back leaves them there. (`house-alarm.md`) |
 | HOU-852 | A brought-over automation that disarms Whombat's alarm keeps the usual rules: said on its page, older apps can't turn it on, the alarm judges it. (`house-alarm.md`) |

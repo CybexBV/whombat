@@ -22,6 +22,7 @@ import {
   HOUSE_AUTOMATIONS_MINOR,
   HOUSE_ENERGY_PICKS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
+  HOUSE_HEATING_MOVES_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBER_SCENES_MINOR,
@@ -154,6 +155,11 @@ export function protocolKnowsHouseHaAutomations(protocolMinor?: number): boolean
 /** True when the asking app knows moving devices off Home Assistant (`HOUSE_MOVING_MINOR`). */
 export function protocolKnowsHouseMoving(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_MOVING_MINOR;
+}
+
+/** True when the asking app knows Move all matched, Nibe handover/relay and native configure (`HOUSE_HEATING_MOVES_MINOR`). */
+export function protocolKnowsHouseHeatingMoves(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_HEATING_MOVES_MINOR;
 }
 
 /** True when the asking app knows UniFi Protect moving and capabilities (`HOUSE_PROTECT_MINOR`). */

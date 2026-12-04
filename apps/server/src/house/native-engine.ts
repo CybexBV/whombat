@@ -29,6 +29,7 @@ import {
   type HouseCapabilityState,
   type HouseIntegrationId,
   type HouseNativeFound,
+  type HouseNativeInstancePatch,
   type HouseServiceDeviceWithStates,
   type HouseServiceInstanceDevices,
   type HouseServiceMethod,
@@ -342,6 +343,11 @@ export class NativeHouseEngine implements HouseEngine {
 
   get paused(): boolean {
     return this.#paused;
+  }
+
+  /** The box's current home-network IP address, if known (used for NibeGW handover instructions). */
+  get localAddress(): string | null {
+    return this.#localAddress ?? null;
   }
 
   #setPaused(paused: boolean): void {
@@ -733,6 +739,16 @@ export class NativeHouseEngine implements HouseEngine {
 
   disableInstance(instanceId: string): Promise<HouseServiceResultMap['instance.disable']> {
     return this.request('instance.disable', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
+  }
+
+  /** Updates a live native integration's configuration (such as NibeGW relay or KNX setpoint shift step) and refreshes cache. */
+  async configureInstance(
+    instanceId: string,
+    patch: HouseNativeInstancePatch,
+  ): Promise<HouseServiceResultMap['instance.configure']> {
+    const res = await this.request('instance.configure', { instanceId, patch }, DEFAULT_RPC_TIMEOUT_MS);
+    await this.fetchInstanceDevices(instanceId).catch(() => undefined);
+    return res;
   }
 
   requestStill(

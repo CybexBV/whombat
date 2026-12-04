@@ -255,6 +255,8 @@ them. How the split was made: `docs.md`.
   and how Home Assistant's come over.
 - `house-moving.md` — moving a device off Home Assistant onto the house's own integrations: matching, the steps, the
   rewritten automations, moving back, Home Assistant's automations, and KNX entities moved one by one.
+- `house-heating-moves.md` — Move all matched for shared hubs, KNX setpoint-shift thermostats and UI-created KNX
+  entities, Nibe coil-address matching, guided NibeGW handover, and the read-only side-by-side NibeGW relay.
 - `house-protect.md` — UniFi Protect inside House: live WebSocket state and events, doorbell/motion/smart detection and
   leak capabilities, read-only floodlights, and moving Home Assistant `unifiprotect` devices onto the Protect engine.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.

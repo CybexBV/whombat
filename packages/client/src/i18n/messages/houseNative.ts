@@ -141,6 +141,36 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       refusedNoReason: '{integration} kept {name}. It goes with its hub: remove the hub instead.',
       notInHouse: 'Set up, but not in House yet.',
       manage: 'Manage',
+      relayTitle: 'Run side by side with Home Assistant',
+      relayLead:
+        'Forward NibeGW readings to Home Assistant while Whombat controls the heat pump. In Home Assistant, change the Nibe integration’s gateway address to {address} and leave only Whombat in NibeGW’s allowed sources so Home Assistant is read-only and Whombat alone writes.',
+      relayLeadNoAddress:
+        'Forward NibeGW readings to Home Assistant while Whombat controls the heat pump. In Home Assistant, change the Nibe integration’s gateway address to this Whombat box’s address and leave only Whombat in NibeGW’s allowed sources so Home Assistant is read-only and Whombat alone writes.',
+      relayHostLabel: 'Home Assistant address',
+      relayHostPlaceholder: '10.100.0.10',
+      relayPortLabel: 'UDP port',
+      relaySave: 'Save relay',
+      relaySaving: 'Saving…',
+      relayTurnOff: 'Turn off relay',
+      relayActive: 'Forwarding read-only to {target} · Whombat alone writes',
+      relayOff: 'Off · NibeGW talks to Whombat alone',
+      relaySaved: 'Relay settings saved.',
+      relayBadHost: 'Enter a valid IPv4 address, such as 10.100.0.10.',
+      relayBadPort: 'Enter a UDP port between 1 and 65535.',
+      relayExternalController:
+        'Another controller is talking to the gateway. Change Home Assistant’s Nibe integration gateway address to {address} and leave only Whombat in NibeGW’s allowed sources so Whombat alone writes.',
+      relayExternalControllerNoAddress:
+        'Another controller is talking to the gateway. Change Home Assistant’s Nibe integration gateway address to this Whombat box’s address and leave only Whombat in NibeGW’s allowed sources so Whombat alone writes.',
+      relayFault: {
+        invalid_target:
+          'The relay is paused because the Home Assistant address isn’t a valid IPv4 address. Whombat still controls your heat pump normally.',
+        bind_failed:
+          'The relay couldn’t open UDP port 10000 for Home Assistant, so forwarding is paused. Whombat still controls your heat pump normally.',
+        send_failed:
+          'Whombat couldn’t forward readings to Home Assistant. Check the address and port; Whombat still controls your heat pump normally.',
+        unknown:
+          'The relay ran into a problem and is paused. Whombat still controls your heat pump normally.',
+      },
     },
   },
   {
@@ -280,6 +310,36 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       refusedNoReason: '{integration} hield {name} vast. Het hoort bij de hub: verwijder dan de hub.',
       notInHouse: 'Ingesteld, maar nog niet in Huis.',
       manage: 'Beheren',
+      relayTitle: 'Samen draaien met Home Assistant',
+      relayLead:
+        'Stuur NibeGW-metingen door naar Home Assistant terwijl Whombat de warmtepomp aanstuurt. Zet het gateway-adres van de Nibe-integratie in Home Assistant op {address} en laat alleen Whombat bij de toegestane bronnen van NibeGW staan, zodat Home Assistant alleen leest en alleen Whombat schrijft.',
+      relayLeadNoAddress:
+        'Stuur NibeGW-metingen door naar Home Assistant terwijl Whombat de warmtepomp aanstuurt. Zet het gateway-adres van de Nibe-integratie in Home Assistant op het adres van deze Whombat en laat alleen Whombat bij de toegestane bronnen van NibeGW staan, zodat Home Assistant alleen leest en alleen Whombat schrijft.',
+      relayHostLabel: 'Adres van Home Assistant',
+      relayHostPlaceholder: '10.100.0.10',
+      relayPortLabel: 'UDP-poort',
+      relaySave: 'Relay opslaan',
+      relaySaving: 'Opslaan…',
+      relayTurnOff: 'Relay uitzetten',
+      relayActive: 'Stuurt alleen-lezen door naar {target} · alleen Whombat schrijft',
+      relayOff: 'Uit · NibeGW praat alleen met Whombat',
+      relaySaved: 'Relay-instellingen opgeslagen.',
+      relayBadHost: 'Vul een geldig IPv4-adres in, zoals 10.100.0.10.',
+      relayBadPort: 'Vul een UDP-poort tussen 1 en 65535 in.',
+      relayExternalController:
+        'Een andere controller praat met de gateway. Zet het gateway-adres van de Nibe-integratie in Home Assistant op {address} en laat alleen Whombat bij de toegestane bronnen van NibeGW staan, zodat alleen Whombat schrijft.',
+      relayExternalControllerNoAddress:
+        'Een andere controller praat met de gateway. Zet het gateway-adres van de Nibe-integratie in Home Assistant op het adres van deze Whombat en laat alleen Whombat bij de toegestane bronnen van NibeGW staan, zodat alleen Whombat schrijft.',
+      relayFault: {
+        invalid_target:
+          'De relay staat op pauze omdat het adres van Home Assistant geen geldig IPv4-adres is. Whombat stuurt je warmtepomp nog steeds normaal aan.',
+        bind_failed:
+          'De relay kon UDP-poort 10000 voor Home Assistant niet openen, dus het doorsturen staat op pauze. Whombat stuurt je warmtepomp nog steeds normaal aan.',
+        send_failed:
+          'Whombat kon geen metingen doorsturen naar Home Assistant. Controleer het adres en de poort; Whombat stuurt je warmtepomp nog steeds normaal aan.',
+        unknown:
+          'De relay liep tegen een probleem aan en staat op pauze. Whombat stuurt je warmtepomp nog steeds normaal aan.',
+      },
     },
   },
 );

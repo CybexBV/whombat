@@ -27,6 +27,7 @@ import {
   HOUSE_AUTOMATIONS_MINOR,
   HOUSE_ENERGY_PICKS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
+  HOUSE_HEATING_MOVES_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBER_SCENES_MINOR,
@@ -115,6 +116,7 @@ const HOUSE_NATIVE_API_OPS = [
   'house.native.setupCancel',
   'house.native.instances',
   'house.native.instanceRemove',
+  'house.native.configure',
   'house.native.deviceRemove',
 ] as const;
 
@@ -513,6 +515,9 @@ describe('Whombat House room screens protocol surface (minor 50)', () => {
     expect(OPERATION_SAFETY['house.native.setupCancel']).toEqual({ destructive: false, retry: 'never' });
     expect(OPERATION_SAFETY['house.native.instanceRemove']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.native.instanceRemove')).toBe(false);
+    expect(OPERATION_SAFETY['house.native.configure']).toEqual({ destructive: false, retry: 'never' });
+    expect(resendAfterNotFound('house.native.configure')).toBe(false);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_HEATING_MOVES_MINOR);
     expect(OPERATION_SAFETY['house.native.deviceRemove']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.native.deviceRemove')).toBe(false);
     expect(API_OPERATIONS.get('house.native.setupContinue')?.secret).toBe(true);

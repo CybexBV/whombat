@@ -25,13 +25,15 @@ import {
 import {
   type BeginHouseSetup,
   useHouseNativeAddToHouse,
+  useHouseNativeConfigure,
+  useHouseNativeConfigureSupported,
   useHouseNativeDeviceRemove,
   useHouseNativeDevices,
   useHouseNativeFound,
   useHouseNativeInstanceRemove,
   useHouseNativeInstances,
 } from '@whombat/client/house-native/react';
-import type { HouseIntegrationId, HouseSettingsResponse } from '@whombat/core';
+import { type HouseIntegrationId, type HouseSettingsResponse, isStrictIpv4 } from '@whombat/core';
 import type { HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { type MutableRefObject, type ReactNode, useEffect, useRef, useState } from 'react';
@@ -255,14 +257,26 @@ export function HouseNativeInstancePage({
   const w = houseNativeWords(locale);
   const instances = useHouseNativeInstances(burrow);
   const inst = instances.data?.instances.find((i) => i.id === instanceId) ?? null;
+  const localAddress = instances.data?.localAddress ?? null;
   const summary = instances.data?.integrations.find((s) => s.id === inst?.integration) ?? null;
   const found = useHouseNativeFound(burrow, { enabled: Boolean(inst) });
   const devices = useHouseNativeDevices(burrow, inst?.sourceId ?? null);
   const removeDevice = useHouseNativeDeviceRemove(burrow);
   const removeInstance = useHouseNativeInstanceRemove(burrow);
   const addToHouse = useHouseNativeAddToHouse(burrow);
+  const configureOk = useHouseNativeConfigureSupported();
+  const configure = useHouseNativeConfigure(burrow);
+  const [relayHost, setRelayHost] = useState(inst?.relay?.targetHost ?? '');
+  const [relayPort, setRelayPort] = useState(String(inst?.relay?.targetPort ?? 9999));
+  const [relayNote, setRelayNote] = useState<string | null>(null);
+  const [relayError, setRelayError] = useState<string | null>(null);
   const [askDevice, setAskDevice] = useState<{ id: string; name: string } | null>(null);
   const [askRemove, setAskRemove] = useState(false);
+
+  useEffect(() => {
+    setRelayHost(inst?.relay?.targetHost ?? '');
+    setRelayPort(String(inst?.relay?.targetPort ?? 9999));
+  }, [inst?.relay?.targetHost, inst?.relay?.targetPort]);
   const [outcome, setOutcome] = useState<{
     text: string;
     detail: string | null;
@@ -427,6 +441,151 @@ export function HouseNativeInstancePage({
         />
       ) : null}
       {inst.sourceId && fromHa ? fromHa({ sourceId: inst.sourceId, integration: inst.integration }) : null}
+
+      {configureOk && inst.integration === 'nibe' && inst.protocol === 'nibegw' ? (
+        <>
+          <h3>{w.instance.relayTitle}</h3>
+          <div className={styles.moveCard}>
+            <span
+              className={styles.nativeHealth}
+              data-health={
+                inst.relayStatus?.state === 'fault' || inst.relayStatus?.state === 'external_controller'
+                  ? 'not_answering'
+                  : inst.relay
+                    ? 'answering'
+                    : 'off'
+              }
+            >
+              {inst.relay
+                ? interpolate(w.instance.relayActive, {
+                    target: `${inst.relay.targetHost}:${inst.relay.targetPort}`,
+                  })
+                : w.instance.relayOff}
+            </span>
+            <p>
+              {localAddress
+                ? interpolate(w.instance.relayLead, { address: localAddress })
+                : w.instance.relayLeadNoAddress}
+            </p>
+            {inst.relayStatus?.state === 'external_controller' ? (
+              <div className={styles.nativeProblemBox} role="alert">
+                <p className={styles.nativeProblem}>
+                  {localAddress
+                    ? interpolate(w.instance.relayExternalController, { address: localAddress })
+                    : w.instance.relayExternalControllerNoAddress}
+                </p>
+              </div>
+            ) : null}
+            {inst.relayStatus?.state === 'fault' ? (
+              <div className={styles.nativeProblemBox} role="alert">
+                <p className={styles.nativeProblem}>
+                  {inst.relayStatus.faultCode
+                    ? w.instance.relayFault[inst.relayStatus.faultCode]
+                    : w.instance.relayFault.unknown}
+                </p>
+                {inst.relayStatus.detail ? <p className={styles.hint}>{inst.relayStatus.detail}</p> : null}
+              </div>
+            ) : null}
+            <div className={styles.relayGrid}>
+              <label className={styles.fieldLabel}>
+                {w.instance.relayHostLabel}
+                <input
+                  type="text"
+                  className={styles.input}
+                  placeholder={w.instance.relayHostPlaceholder}
+                  value={relayHost}
+                  onChange={(e) => {
+                    setRelayHost(e.target.value);
+                    setRelayError(null);
+                    setRelayNote(null);
+                  }}
+                />
+              </label>
+              <label className={styles.fieldLabel}>
+                {w.instance.relayPortLabel}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className={styles.input}
+                  value={relayPort}
+                  onChange={(e) => {
+                    setRelayPort(e.target.value);
+                    setRelayError(null);
+                    setRelayNote(null);
+                  }}
+                />
+              </label>
+            </div>
+            {relayError ? (
+              <p className={styles.errorNote} role="alert">
+                {relayError}
+              </p>
+            ) : null}
+            {relayNote ? (
+              <p className={styles.hint} role="status">
+                {relayNote}
+              </p>
+            ) : null}
+            <div className={styles.rowEnd}>
+              {inst.relay ? (
+                <button
+                  type="button"
+                  className={cx(styles.btn, styles.btnSm)}
+                  disabled={configure.isPending}
+                  onClick={async () => {
+                    setRelayError(null);
+                    setRelayNote(null);
+                    try {
+                      await configure.mutateAsync({
+                        instanceId: inst.id,
+                        patch: { kind: 'nibe_relay', relay: null },
+                      });
+                      setRelayNote(w.instance.relaySaved);
+                    } catch (err) {
+                      setRelayError(houseNativeFailureText(err, locale));
+                    }
+                  }}
+                >
+                  {w.instance.relayTurnOff}
+                </button>
+              ) : null}
+              <button
+                type="button"
+                className={cx(styles.btn, styles.btnSm, styles.btnPrimary)}
+                disabled={configure.isPending || !relayHost.trim()}
+                onClick={async () => {
+                  setRelayError(null);
+                  setRelayNote(null);
+                  const host = relayHost.trim();
+                  if (!isStrictIpv4(host)) {
+                    setRelayError(w.instance.relayBadHost);
+                    return;
+                  }
+                  const portNum = Number(relayPort.trim() || '9999');
+                  if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
+                    setRelayError(w.instance.relayBadPort);
+                    return;
+                  }
+                  try {
+                    await configure.mutateAsync({
+                      instanceId: inst.id,
+                      patch: {
+                        kind: 'nibe_relay',
+                        relay: { targetHost: host, targetPort: portNum, readOnly: true },
+                      },
+                    });
+                    setRelayNote(w.instance.relaySaved);
+                  } catch (err) {
+                    setRelayError(houseNativeFailureText(err, locale));
+                  }
+                }}
+              >
+                {configure.isPending ? w.instance.relaySaving : w.instance.relaySave}
+              </button>
+            </div>
+          </div>
+        </>
+      ) : null}
 
       <h3>{w.instance.manage}</h3>
       {health !== 'auth_revoked' && setUpAgain ? (

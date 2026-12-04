@@ -184,6 +184,8 @@ async function startNibeGwInstance(
     listenPort: config.listenPort,
     readPort: config.readPort,
     writePort: config.writePort,
+    readWordOrder: config.readWordOrder,
+    relay: config.relay ?? null,
     ctx,
     socketFactory: deps.udpSocketFactory,
     resolveHost: deps.resolveHost,
@@ -306,7 +308,7 @@ async function startNibeGwInstance(
         return { outcome: 'done', errorCode: null, detail: null };
       } catch (err) {
         if (err instanceof ActionTooLateError) return notSent();
-        if (err instanceof NibeGwError && err.reason === 'timeout') {
+        if (err instanceof NibeGwError && (err.reason === 'timeout' || err.reason === 'unconfirmed')) {
           return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null };
         }
         return {
@@ -315,6 +317,9 @@ async function startNibeGwInstance(
           detail: err instanceof NibeGwError && err.reason === 'send_failed' ? err.message || null : null,
         };
       }
+    },
+    statusMeta() {
+      return { relayStatus: client.relayStatus };
     },
     stop,
   };

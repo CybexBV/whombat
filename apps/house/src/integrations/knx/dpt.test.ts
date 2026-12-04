@@ -17,6 +17,9 @@ describe('KNX DPT normalization and codecs', () => {
     expect(normalizeDpt('DPST-20-102')).toBe('20.102');
     expect(normalizeDpt('DPST-232-600')).toBe('232.600');
     expect(normalizeDpt('DPT-9')).toBe('9');
+    expect(normalizeDpt('9')).toBe('9');
+    expect(dptMainType('6')).toBe(6);
+    expect(isSupportedDpt('6')).toBe(true);
     expect(normalizeDpt('9.001')).toBe('9.001');
     expect(normalizeDpt('DPT 14.056')).toBe('14.056');
     expect(normalizeDpt('DPST-1-1 DPST-1-2')).toBe('1.001');
@@ -67,6 +70,21 @@ describe('KNX DPT normalization and codecs', () => {
     expect(typeof decodedAngle).toBe('number');
     expect(Math.abs(Number(decodedAngle) - 180)).toBeLessThanOrEqual(1);
     expect(decodeDpt('5.001', 0, new Uint8Array(0))).toBeNull();
+  });
+
+  it('encodes and decodes DPT 6.xxx 1-byte signed counters (including 6.010 setpoint shift)', () => {
+    expect(isSupportedDpt('6.010')).toBe(true);
+    expect(encodeDpt('6.010', 0).payload).toEqual(new Uint8Array([0x00]));
+    expect(encodeDpt('6.010', 15).payload).toEqual(new Uint8Array([0x0f]));
+    expect(encodeDpt('6.010', -15).payload).toEqual(new Uint8Array([0xf1]));
+    expect(encodeDpt('6.010', -128).payload).toEqual(new Uint8Array([0x80]));
+    expect(encodeDpt('6.010', 127).payload).toEqual(new Uint8Array([0x7f]));
+    expect(encodeDpt('6.010', 999).payload).toEqual(new Uint8Array([0x7f]));
+    expect(encodeDpt('6.010', -999).payload).toEqual(new Uint8Array([0x80]));
+    expect(decodeDpt('6.010', 0, new Uint8Array([0x0f]))).toBe(15);
+    expect(decodeDpt('6.010', 0, new Uint8Array([0xf1]))).toBe(-15);
+    expect(decodeDpt('6.010', 0, new Uint8Array([0x80]))).toBe(-128);
+    expect(decodeDpt('6.010', 0, new Uint8Array(0))).toBeNull();
   });
 
   it('encodes and decodes DPT 7.600 colour temperature in Kelvin', () => {

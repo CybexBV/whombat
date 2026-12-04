@@ -1058,8 +1058,9 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
 
 ## Moving a device off Home Assistant
 
-`apps/server/src/house/moving.ts` (reads and the steps' server side), `move-targets.ts` (target source device loading
-for native integrations and UniFi Protect), `commands-moving.ts` (the commits),
+`apps/server/src/house/moving.ts` (reads and the steps' server side), `moving-match.ts` (pairing devices and their
+capabilities), `move-targets.ts` (target source device loading for native integrations and UniFi Protect),
+`commands-moving.ts` (the commits),
 `move-plan.ts` (what the preview and the switch share) and `house-triggers.ts`; decisions in
 `docs/decisions/house-moving.md` and `docs/decisions/house-protect.md`.
 
@@ -1067,16 +1068,22 @@ for native integrations and UniFi Protect), `commands-moving.ts` (the commits),
   or UniFi Protect source reports, by registry identifiers, connections and serial number only (`ha_identifiers`,
   `ha_connections` and `ha_serial_number` on `house_devices`, kept by the Home Assistant sync; Home Assistant
   `unifiprotect` devices match UniFi Protect devices on MAC, 24-hex Protect device id, or `<nvrId>_<deviceId>` and move
-  device by device as `unifi_protect`, gated at `HOUSE_PROTECT_MINOR`). `house.move.preview` gives the plan for one
-  device (`scope: 'device'`) or a whole take-over integration (`scope: 'integration'`, blocked while a device of that
-  integration in Home Assistant has no match; KNX moves entity by entity, below), and the blocks that stop it. Capabilities pair in
-  `matchDeviceCapabilities`: readings by kind, class and unit; controls of one kind only when one fits on each side or
-  on proof (writable controls other than readings and cameras never pair with read-only targets, and read-only event
-  buttons never pair with writable buttons), Home Assistant's unique id (`haUniqueId` in
-  the capability meta, never sent to the apps) against the `haUniqueIds` or `channel` the native integration gives;
-  several controls of a kind left without proof block the move, a reading left over doesn't; moved Protect capabilities
-  keep exact `protect:<type>:<id>[:<suffix>]` external ids. The switch drops what has no native partner, except that leftover controls and
-  used readings block a move (`leftoverBlocks`): a door, lock, gate, alarm or climate control
+  device by device as `unifi_protect`, gated at `HOUSE_PROTECT_MINOR`), plus single-pump Nibe matching by overlapping
+  numeric coil addresses with mandatory owner confirmation (`owner_confirmation_required` until `confirmedDeviceMatch`
+  is set). `house.move.preview` gives the plan for one device (`scope: 'device'`), every clearly matched device on one
+  shared native source (`scope: 'matched'`, listing the integration's remaining devices in `stayingDevices` with
+  reasons `needs_attention`, `unmatched`, `ambiguous`, `moving`, `other_source` — per-device problems such as ambiguous
+  capabilities, looser access, Apple Home exposure or unmatched/in-use controls put only that device in `needs_attention`
+  so the rest of the batch still moves), or a whole take-over integration (`scope: 'integration'`,
+  blocked while a device of that integration in Home Assistant has no match; KNX moves entity by entity, below), and the
+  blocks that stop it. Capabilities pair in `matchDeviceCapabilities`: readings by kind, class and unit (or exact coil
+  address); controls of one kind only when one fits on each side or on proof (writable controls other than readings and
+  cameras never pair with read-only targets, and read-only event buttons never pair with writable buttons): Home
+  Assistant's unique id (`haUniqueId` in the capability meta, never sent to the apps) against `haUniqueIds`, `channel`,
+  or `registerAddress` (numeric Nibe coil address, resolving `button` collisions for `number`/`select` settings).
+  Several controls of a kind left without proof block the move, a reading left over doesn't; moved Protect capabilities
+  keep exact `protect:<type>:<id>[:<suffix>]` external ids. The switch drops what has no native partner, except that
+  leftover controls and used readings block a move (`leftoverBlocks`): a door, lock, gate, alarm or climate control
   (`move_unmatched_control`, named), and any part a For you door tile (`unmatched_capability_in_use`) or a Whombat
   automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and
   Apple Home bridges, from `search/related` for all moving devices over one socket, eight at a time, within 15 seconds
@@ -1088,15 +1095,24 @@ for native integrations and UniFi Protect), `commands-moving.ts` (the commits),
 - **KNX, entity by entity** (`move-entities.ts`, `matchHaEntitiesByUniqueId` in `@whombat/core`): most of Home
   Assistant's KNX entities have no device there, and its KNX devices are groupings, not hardware. Every Home Assistant
   House device of the KNX platform (`haPlatform` in the capability meta, kept by the Home Assistant sync and never sent
-  to the apps; else the inventory) pairs capability by capability: its `haUniqueId` against the native capabilities'
-  `haUniqueIds`, whole and of the same kind, with `integration_uid` (`knx:<unique id>`) as the proof. Two entities
+  to the apps; else the inventory) pairs capability by capability: its `haUniqueId` (or, for UI-created entities
+  `knx_es_<ULID>`, the canonical YAML-shape unique IDs derived by `knxUiEntityToMatchInfo` from `knx/get_entity_config`
+  stored in `knxUiEntities` or read live over the read socket) against the native capabilities' `haUniqueIds`, whole and
+  of the same kind, with `integration_uid` (`knx:<unique id>`) as the proof. Native KNX supports setpoint-shift
+  thermostats (DPT `6.010` count steps in setpoint context, and DPT `9.002` Kelvin deltas or bare DPT `6` when
+  explicitly shift-named, always alongside a `9.001` setpoint so a standalone shift never creates a climate). The live
+  client keeps only the last target temperature and shift heard and computes `base = target − shift` only on write
+  (never fabricating target from a shift telegram when a target status address exists). KNX emits
+  `{temp}_{state}_None_{shift}` (shift mode) and `{temp}_{state}_{target}_{shift}` / `{temp}_{state}_{target}_None` IDs;
+  `switchHouseMove` fails closed if `instance.configure` fails and forwards the matched write mode (`setpoint` vs
+  `shift`), Home Assistant's KNX `temperature_step` / `meta.step` as the shift step in shift mode (sending no step in
+  setpoint mode), and `min_temp`/`max_temp` bounds onto the native KNX instance. Two entities
   naming one native capability, or one naming several, block (`ambiguous_capability_match`, each named); a House
   device whose entities pair with several native devices is `ambiguous`. An entity without a partner stays in Home
   Assistant, and so does every entity of a House device of which only some pair (the device stays whole; the paired
   ones `with_its_device`): the preview's `entities` counts all of the integration's entities, how many move, and names
   each that stays with why (`made_in_ha_ui`, `own_unique_id`, `not_in_project`, `read_differently`, `ha_connection`,
-  `with_its_device`, for a thermostat `setpoint_shift` when Home Assistant sets it through a setpoint shift, which
-  Whombat doesn't do yet, else `setpoint_differs`, and `unclear` for what the blocks above name, so the counts add up);
+  `with_its_device`, `setpoint_shift`, `setpoint_differs`, and `unclear` for what the blocks above name, so the counts add up);
   only a door, lock, gate, alarm or climate control among them blocks (`move_unmatched_control`),
   so `integration_device_unmatched` doesn't apply to KNX. The move screens show the count under What moves and fold
   what stays, grouped by why (a part kept by its device right after the thermostat reasons). When anything stays, the
@@ -1109,6 +1125,25 @@ for native integrations and UniFi Protect), `commands-moving.ts` (the commits),
   device that a moved row or part holds already, a gone one too (`movedNativeHolders`), blocks a later move onto it
   (`device_already_moved`, in the preview and again at the switch), and the switch's clean-up of stray native rows and
   capabilities leaves every moved row and part alone.
+- **NibeGW handover and read-only side-by-side relay** (`apps/house/src/integrations/nibe/nibegw.ts`,
+  `apps/server/src/house/moving.ts`, `native-setup.ts`): single-pump coil matching requires the owner to confirm the
+  exact `(confirmedHaDeviceId, confirmedNativeDeviceKey)` pair (`owner_confirmation_required`, projected for older
+  sessions in both preview and prepare). A NibeGW move preview builds a `handover` record with the
+  gateway's previous target (`gatewayPreviousTarget`) for rollback, Whombat's address and UDP ports `9999`/`9999`/`10000`,
+  and live-read verification before switching; `house.move.check` reports live readings and bounded settings separately
+  (`liveReadings`/`totalReadings`, `liveSettings`/`totalSettings`), and `house.move.rollback` refuses while the relay is
+  on or Whombat is still receiving frames from the gateway, instructing the owner to point NibeGW back to the noted
+  target first. NibeGW's optional UDP relay (configured during setup or live via owner-only
+  `house.native.configure` / `instance.configure`, `HOUSE_HEATING_MOVES_MINOR`) accepts only a strict IPv4 target and
+  runs isolated from the gateway client so any relay fault (`invalid_target`, `bind_failed`, `send_failed`) surfaces on
+  the relay card without interrupting Whombat's own heat pump control. The setup step, handover card and relay card
+  instruct the owner to change Home Assistant's Nibe integration gateway address to Whombat's address and leave only
+  Whombat in NibeGW's allowed sources; while the relay is on, Whombat forwards valid gateway frames (except `0x6C`),
+  queues Home Assistant's `0x69` reads through the same RS-485 queue, binds UDP `10000` (opened in
+  `appliance/nix/packages/house/ports.nix`) to answer Home Assistant's `0x6B` writes with `0x6C 0x00` denied, confirms
+  an accepted `0x6C` only after reading the register back via `0x69`/`0x6A` (returning `not_confirmed` on mismatch),
+  quietly accepts late `0x6A` replies to recently timed-out reads, and flags unsolicited `0x6A`/`0x6C` replies as
+  `external_controller` without letting them confirm Whombat's pending write.
 - **The proof fields** a native integration gives a capability (`HouseServiceNativeCapability`, read by
   `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
   that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's
@@ -1127,11 +1162,11 @@ for native integrations and UniFi Protect), `commands-moving.ts` (the commits),
   | ESPHome | `{MAC}/{deviceId}/{type}/{name}` and legacy `{MAC}-{type}-{objectId}[@{deviceId}]` (`text` → `text_info`) | `11:22:33:44:55:AA/0/sensor/Shed Temp` | `haUniqueIds` |
   | KNX, a light or switch (YAML) | `{address}` | `1/2/3` | `haUniqueIds` |
   | KNX, a cover (YAML) | `{move_long_address}_{position_address}` | `2/1/1_2/1/3`, `None_2/1/3` | `haUniqueIds` |
-  | KNX, a climate (YAML) | `{temperature}_{target_state}_{target}_{setpoint_shift}` | `3/1/1_3/1/3_3/1/2_None` | `haUniqueIds` (never with a shift) |
+  | KNX, a climate (YAML) | `{temperature}_{target_state}_{target}_{setpoint_shift}` | `3/1/1_3/1/3_3/1/2_None`, `3/1/1_3/1/2_None_3/1/6` | `haUniqueIds` (direct and setpoint shift) |
   | KNX, a reading (YAML) | `{state_address}` | `4/0/1` | `haUniqueIds` |
   | KNX, a scene or button (YAML) | `{address}_{scene number or payload}` | `5/0/1_1` | `haUniqueIds` |
-  | KNX, made in Home Assistant's screens | `knx_es_{ULID}` | | none: it stays |
-  | Nibe (`nibe_heatpump`) | `{config_entry.entry_id}-{coilAddress}` | — | none (random HA config entry id) |
+  | KNX, made in Home Assistant's screens | `knx_es_{ULID}` | `light.porch_ui` → `1/4/1` | group addresses via `knx/get_entity_config` |
+  | Nibe (`nibe_heatpump`) | `{config_entry.entry_id}-{coilAddress}` | `entry1-40004` | `registerAddress` (coil number) + owner confirmation |
   | Sonos | `{rinconUuid}` | `RINCON_A8032AB1234501400` | `haUniqueIds` |
   | Motion Blinds (`motion_blinds`) | `{mac}`, `{mac}-Top`/`-Bottom`, `{mac}[-Top\|-Bottom]-battery`, `{mac}-RSSI` | `a8032ab123450001-Top` | `haUniqueIds` |
   | DoorBird | `{MAC}_live`, `{MAC}_{relayId}`, `{MAC}___ir_light__` | `1CCAE3123456_1` | `haUniqueIds` (events omitted: use HA station name) |
@@ -1140,12 +1175,10 @@ for native integrations and UniFi Protect), `commands-moving.ts` (the commits),
   | Z-Wave (`zwave_js`) | `{homeId}.{nodeId}-{cc}-{ep}-{prop}[-{propKey}][.{stateKey}]` | `3245146787.5-37-1-currentValue` | `haUniqueIds` |
 
   Home Assistant writes each group address as `main/middle/sub` and a missing one as `None`. The native KNX integration
-  builds these ids from the addresses of the ETS project (`apps/house/src/integrations/knx/ha-ids.ts`). A climate's
-  state address is its setpoint address when the project has only one, its target `None` when Whombat can only read
-  the setpoint, and its shift always `None`: Home Assistant sets a thermostat with a shift through the shift, Whombat
-  through the absolute setpoint, so that one stays. Each native KNX device gives its group addresses as identifiers (`groupAddresses`, up to 1024, tokens
-  `integration_uid:knx:<address>`). An id an owner set in YAML
-  (`unique_id:`) or a light built from separate colour addresses has nothing to pair with.
+  builds these ids from the addresses of the ETS project (`apps/house/src/integrations/knx/ha-ids.ts`), covering both
+  direct-setpoint and setpoint-shift thermostats. Each native KNX device gives its group addresses as identifiers
+  (`groupAddresses`, up to 1024, tokens `integration_uid:knx:<address>`). An id an owner set in YAML (`unique_id:`) or a
+  light built from separate colour addresses has nothing to pair with.
 - **Steps**: a move is a `house_moves` row that goes `prepared` → `switched` → `checked` → `confirmed`, or
   `rolled_back` from any step before `confirmed`; each step is one commit, so a restart finds it where it was.
   `house.move.switch` reads the native integration fresh (never its cache; `native_source_not_answering` when it

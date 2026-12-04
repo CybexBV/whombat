@@ -1,5 +1,5 @@
 /**
- * Orchestrators for moving devices off Home Assistant onto Whombat's native integrations
+ * Orchestrators for moving devices off Home Assistant onto Whombat's native integrations and UniFi Protect
  * (session minor 57, owner only):
  * - Strict hardware/protocol matching (`house.move.matches` and `moveOffer` on device detail/inventory)
  * - Preview with capability diffs, HA `search/related` + indirect targets, and Whombat dependants
@@ -9,51 +9,52 @@
  */
 import {
   appleHomeBridgesForEntities,
-  findIndirectTargetsInSnapshot,
-  type HaDeviceMatchCandidate,
-  type HouseDeviceMoveOffer,
+  encodeNativeCapabilityId,
+  extractHaCoilAddress,
   type HouseHaAutomationHandoff,
-  type HouseInventoryRelatedRef,
-  type HouseInventoryStoredSnapshot,
+  type HouseKnxSetpointShiftOverride,
   type HouseMoveBlock,
   type HouseMoveCheckResult,
-  type HouseMoveDependants,
   type HouseMoveDevicePlan,
-  type HouseMoveIntegrationId,
+  type HouseMoveGatewayHandover,
   type HouseMoveListResponse,
   type HouseMoveMatchesResponse,
   type HouseMoveMatchItem,
+  type HouseMoveOwnerConfirm,
   type HouseMovePrepareBody,
   type HouseMovePreview,
   type HouseMoveRecord,
   type HouseMoveScope,
+  type HouseMoveStayingDevice,
+  type HouseMoveStayingDeviceReason,
   type HouseServiceNativeDevice,
   integrationMoveScope,
-  mapHaDomainToMoveIntegration,
+  knxClimateControlModeFromHa,
+  knxHaUniqueIdShape,
   matchDeviceCapabilities,
-  matchHaAndNativeDevices,
-  type NativeDeviceMatchCandidate,
 } from '@whombat/core';
-import { and, desc, eq, inArray, isNull } from 'drizzle-orm';
+import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import {
   catalogConnections,
   houseCapabilities,
   houseDevices,
-  houseForYou,
   houseHaAutomationHandoffs,
   houseInventories,
   houseMoves,
   houseRooms,
   houseSources,
-  type houses,
-  screens,
 } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
-import { protocolKnowsHouseMoving, protocolKnowsHouseProtect, requireHouseOwner } from './access';
+import {
+  protocolKnowsHouseHeatingMoves,
+  protocolKnowsHouseMoving,
+  protocolKnowsHouseProtect,
+  requireHouseOwner,
+} from './access';
 import {
   ACTIVE_MOVE_STATES,
   formatHouseMoveRecord,
@@ -66,17 +67,22 @@ import {
   houseMoveSwitch,
 } from './commands-moving';
 import { registerHouseHaReplacementListener } from './ha-automations-hook';
-import {
-  type EntityMatches,
-  entityCapabilityMatch,
-  entityIntegrations,
-  entityPreview,
-  matchEntitiesForHouse,
-  movedNativeBlocks,
-  movedNativeHolders,
-} from './move-entities';
+import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
+import { readHaKnxUiEntityConfigs } from './ha-inventory';
+import { entityCapabilityMatch, entityPreview, movedNativeBlocks, movedNativeHolders } from './move-entities';
 import { houseMoveGatesFor } from './move-gates';
 import { importMovedDevicesHistory } from './move-history';
+import { haAnsweringDeviceIdsFor, movedCapability } from './move-plan';
+import { loadHouseId, moveIntegrationOfSource, resolveHeldTokenForSource } from './move-targets';
+import {
+  collectDependantsForMove,
+  collectMatchesForHouse,
+  projectBlocksForProtocol,
+  projectMatchItemForProtocol,
+  projectMoveRecordForProtocol,
+  projectPreviewForProtocol,
+} from './moving-match';
+import { houseServiceFor } from './service';
 
 export {
   type HouseMoveGates,
@@ -84,565 +90,7 @@ export {
   registerHouseAutomationsReady,
   setHouseMoveGatesForTest,
 } from './move-gates';
-
-import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
-import { readHaRelatedMany, relatedItemKey, relatedItemOf } from './ha-inventory';
-import {
-  droppedCapabilitiesOf,
-  haAnsweringDeviceIdsFor,
-  leftoverBlocks,
-  movedCapability,
-  moveRewriteTargets,
-  olderAutomationPlans,
-  olderAutomationRewrites,
-} from './move-plan';
-import {
-  loadHouseId,
-  loadNativeDevicesForSources,
-  moveIntegrationOfSource,
-  resolveHeldTokenForSource,
-} from './move-targets';
-import { houseServiceFor } from './service';
-
-// ---------------------------------------------------------------------------------------------------------------
-// Internal helpers: strict matches
-// ---------------------------------------------------------------------------------------------------------------
-
-interface HouseMatchContext {
-  matches: HouseMoveMatchItem[];
-  offersByDeviceId: Map<string, HouseDeviceMoveOffer>;
-  offersByHaDeviceId: Map<string, HouseDeviceMoveOffer>;
-  nativeDevicesBySource: Map<string, HouseServiceNativeDevice[]>;
-  snapshotByHaSource: Map<string, HouseInventoryStoredSnapshot | null>;
-  haSources: (typeof houseSources.$inferSelect)[];
-  nativeSources: (typeof houseSources.$inferSelect)[];
-  haDeviceRows: (typeof houseDevices.$inferSelect)[];
-  haCapRows: (typeof houseCapabilities.$inferSelect)[];
-  activeMoveByDeviceId: Map<string, string>;
-  /** The House move target integration each Home Assistant device's own integration stands for, when it has one. */
-  haIntegrationByDeviceId: Map<string, HouseMoveIntegrationId>;
-  /** The devices of integrations whose entities move one by one (KNX), matched by Home Assistant's unique ids. */
-  entities: EntityMatches;
-}
-
-async function collectMatchesForHouse(
-  services: Services,
-  houseId: string,
-  options: {
-    haSourceId?: string;
-    nativeSourceId?: string;
-    refreshNative?: boolean;
-    includeProtect?: boolean;
-  } = {},
-): Promise<HouseMatchContext> {
-  const includeProtect = options.includeProtect ?? true;
-  const [allSources, allDevices, allCaps, invRows, activeMoves] = await Promise.all([
-    services.db.select().from(houseSources).where(eq(houseSources.houseId, houseId)),
-    services.db
-      .select()
-      .from(houseDevices)
-      .where(and(eq(houseDevices.houseId, houseId), isNull(houseDevices.goneAt))),
-    services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, houseId)),
-    services.db.select().from(houseInventories).where(eq(houseInventories.houseId, houseId)),
-    services.db
-      .select({ id: houseMoves.id, deviceIds: houseMoves.deviceIds })
-      .from(houseMoves)
-      .where(and(eq(houseMoves.houseId, houseId), inArray(houseMoves.state, [...ACTIVE_MOVE_STATES]))),
-  ]);
-
-  const haSources = allSources.filter(
-    (s) => s.engine === 'homeassistant' && s.enabled && (!options.haSourceId || s.id === options.haSourceId),
-  );
-  const nativeSources = allSources.filter((s) => {
-    if (!s.enabled) return false;
-    if (options.nativeSourceId && s.id !== options.nativeSourceId) return false;
-    if (s.engine === 'native') return Boolean(s.nativeIntegration);
-    if (s.engine === 'protect') return includeProtect && Boolean(s.connectionId);
-    return false;
-  });
-
-  const haSourceIds = new Set(haSources.map((s) => s.id));
-  const haDeviceRows = allDevices.filter((d) => d.engine === 'homeassistant' && haSourceIds.has(d.sourceId));
-  const haDeviceIdsSet = new Set(haDeviceRows.map((d) => d.id));
-  const haCapRows = allCaps.filter((c) => haDeviceIdsSet.has(c.deviceId));
-
-  const snapshotByHaSource = new Map<string, HouseInventoryStoredSnapshot | null>();
-  for (const inv of invRows) {
-    snapshotByHaSource.set(inv.sourceId, inv.snapshot ?? null);
-  }
-
-  // Enrich HA devices with inventory snapshot identifiers/connections/serial and integration domain when available.
-  const invDevBySourceAndHaDevId = new Map<
-    string,
-    {
-      domain: string;
-      identifiers: [string, string][];
-      connections: [string, string][];
-      serialNumber: string | null;
-    }
-  >();
-  for (const [srcId, snap] of snapshotByHaSource) {
-    if (!snap) continue;
-    for (const integ of snap.integrations) {
-      for (const dev of integ.devices) {
-        if (!dev.haDeviceId) continue;
-        invDevBySourceAndHaDevId.set(`${srcId}\u0000${dev.haDeviceId}`, {
-          domain: integ.domain,
-          identifiers: dev.identifiers ?? [],
-          connections: dev.connections ?? [],
-          serialNumber: dev.serialNumber ?? null,
-        });
-      }
-    }
-  }
-
-  const activeMoveByDeviceId = new Map<string, string>();
-  for (const m of activeMoves) {
-    for (const did of m.deviceIds) activeMoveByDeviceId.set(did, m.id);
-  }
-
-  const nativeDevicesBySource = await loadNativeDevicesForSources(
-    services,
-    nativeSources,
-    options.refreshNative ?? false,
-  );
-
-  const nativeCandidates: NativeDeviceMatchCandidate[] = [];
-  const nativeMetaBySourceAndKey = new Map<
-    string,
-    {
-      source: typeof houseSources.$inferSelect;
-      device: HouseServiceNativeDevice;
-    }
-  >();
-
-  for (const nSrc of nativeSources) {
-    const targetIntegration = moveIntegrationOfSource(nSrc);
-    if (!targetIntegration) continue;
-    const devs = nativeDevicesBySource.get(nSrc.id) ?? [];
-    for (const dev of devs) {
-      nativeCandidates.push({
-        nativeSourceId: nSrc.id,
-        nativeIntegration: targetIntegration,
-        deviceKey: dev.key,
-        deviceName: dev.name,
-        identifiers: dev.identifiers ?? null,
-      });
-      nativeMetaBySourceAndKey.set(`${nSrc.id}\u0000${dev.key}`, { source: nSrc, device: dev });
-    }
-  }
-
-  const haCandidates: HaDeviceMatchCandidate[] = [];
-  const haDomainByDeviceId = new Map<string, string | null>();
-  const haIntegrationByDeviceId = new Map<string, HouseMoveIntegrationId>();
-  for (const d of haDeviceRows) {
-    const invInfo = d.deviceExternalId
-      ? invDevBySourceAndHaDevId.get(`${d.sourceId}\u0000${d.deviceExternalId}`)
-      : undefined;
-    const mergedIdentifiers: [string, string][] = [
-      ...(d.haIdentifiers ?? []),
-      ...(invInfo?.identifiers ?? []),
-    ];
-    const mergedConnections: [string, string][] = [
-      ...(d.haConnections ?? []),
-      ...(invInfo?.connections ?? []),
-    ];
-    const serialNumber = d.haSerialNumber ?? invInfo?.serialNumber ?? null;
-    const domain = invInfo?.domain ?? mergedIdentifiers[0]?.[0] ?? null;
-    haDomainByDeviceId.set(d.id, domain);
-    const integration =
-      (domain ? mapHaDomainToMoveIntegration(domain) : null) ??
-      mergedIdentifiers
-        .map(([dom, value]) => mapHaDomainToMoveIntegration(dom, value))
-        .find((i) => i !== null) ??
-      null;
-    if (integration) haIntegrationByDeviceId.set(d.id, integration);
-
-    haCandidates.push({
-      deviceId: d.id,
-      deviceName: d.name,
-      haDeviceId: d.deviceExternalId,
-      haIntegrationDomain: domain,
-      identifiers: mergedIdentifiers,
-      connections: mergedConnections,
-      serialNumber,
-    });
-  }
-
-  // An entity without a device has no Home Assistant device to name its integration: its own platform does.
-  const noIntegration = haDeviceRows.filter((d) => !haIntegrationByDeviceId.has(d.id));
-  for (const [id, integration] of entityIntegrations(noIntegration, haCapRows, snapshotByHaSource.values()))
-    haIntegrationByDeviceId.set(id, integration);
-
-  const strictResults = matchHaAndNativeDevices(haCandidates, nativeCandidates);
-  const resultByDeviceId = new Map(strictResults.map((r) => [r.haDeviceId, r]));
-
-  const matches: HouseMoveMatchItem[] = [];
-  const offersByDeviceId = new Map<string, HouseDeviceMoveOffer>();
-  const offersByHaDeviceId = new Map<string, HouseDeviceMoveOffer>();
-
-  // Home Assistant's KNX devices are groupings with no hardware ids: their entities pair one by one instead.
-  const entities = matchEntitiesForHouse({
-    haDevices: haDeviceRows,
-    haCapabilities: haCapRows,
-    haIntegrationByDeviceId,
-    haDomainByDeviceId,
-    nativeSources,
-    nativeDevicesBySource,
-    activeMoveByDeviceId,
-  });
-
-  for (const d of haDeviceRows) {
-    const entityItem = entities.items.get(d.id);
-    if (entityItem) {
-      matches.push(entityItem);
-      const offer = entities.offers.get(d.id);
-      if (offer) offersByDeviceId.set(d.id, offer);
-      if (offer && d.deviceExternalId) offersByHaDeviceId.set(d.deviceExternalId, offer);
-      continue;
-    }
-    const res = resultByDeviceId.get(d.id);
-    const activeMoveId = activeMoveByDeviceId.get(d.id) ?? null;
-    const haDomain = haDomainByDeviceId.get(d.id) ?? null;
-
-    if (res?.status === 'matched' && res.match) {
-      const meta = nativeMetaBySourceAndKey.get(`${res.match.nativeSourceId}\u0000${res.match.deviceKey}`);
-      const scopeInfo = integrationMoveScope({
-        integration: res.match.nativeIntegration,
-        protocol: meta?.device.identifiers?.protocol ?? null,
-      });
-      matches.push({
-        deviceId: d.id,
-        deviceName: d.name,
-        haSourceId: d.sourceId,
-        haDeviceId: d.deviceExternalId,
-        haIntegrationDomain: haDomain,
-        nativeSourceId: res.match.nativeSourceId,
-        nativeIntegration: res.match.nativeIntegration,
-        sharing: scopeInfo.sharing,
-        scope: scopeInfo.scope,
-        status: 'matched',
-        nativeDeviceKey: res.match.deviceKey,
-        nativeDeviceName: res.match.deviceName,
-        proofs: res.proofs,
-        candidateKeys: res.candidateKeys,
-        activeMoveId,
-      });
-      const offer: HouseDeviceMoveOffer = {
-        haSourceId: d.sourceId,
-        nativeSourceId: res.match.nativeSourceId,
-        nativeIntegration: res.match.nativeIntegration,
-        nativeDeviceKey: res.match.deviceKey,
-        nativeDeviceName: res.match.deviceName,
-        sharing: scopeInfo.sharing,
-        scope: scopeInfo.scope,
-        activeMoveId,
-      };
-      offersByDeviceId.set(d.id, offer);
-      if (d.deviceExternalId) offersByHaDeviceId.set(d.deviceExternalId, offer);
-    } else {
-      matches.push({
-        deviceId: d.id,
-        deviceName: d.name,
-        haSourceId: d.sourceId,
-        haDeviceId: d.deviceExternalId,
-        haIntegrationDomain: haDomain,
-        nativeSourceId: null,
-        nativeIntegration: null,
-        sharing: null,
-        scope: null,
-        status: res?.status ?? 'unmatched',
-        nativeDeviceKey: null,
-        nativeDeviceName: null,
-        proofs: [],
-        candidateKeys: res?.candidateKeys ?? [],
-        activeMoveId,
-      });
-    }
-  }
-
-  matches.sort((a, b) => a.deviceName.localeCompare(b.deviceName) || a.deviceId.localeCompare(b.deviceId));
-
-  return {
-    matches,
-    offersByDeviceId,
-    offersByHaDeviceId,
-    nativeDevicesBySource,
-    snapshotByHaSource,
-    haSources,
-    nativeSources,
-    haDeviceRows,
-    haCapRows,
-    activeMoveByDeviceId,
-    haIntegrationByDeviceId,
-    entities,
-  };
-}
-
-/**
- * Computes unambiguous `HouseDeviceMoveOffer` maps for a house, used by device detail and inventory reads.
- * Only ever returns offers for strict 1-to-1 hardware/protocol identifier matches.
- */
-export async function computeMoveOffersForHouse(
-  services: Services,
-  houseId: string,
-  protocolMinor?: number,
-): Promise<{
-  byDeviceId: Map<string, HouseDeviceMoveOffer>;
-  byHaDeviceId: Map<string, HouseDeviceMoveOffer>;
-}> {
-  const ctx = await collectMatchesForHouse(services, houseId, {
-    refreshNative: false,
-    includeProtect: protocolKnowsHouseProtect(protocolMinor),
-  });
-  return { byDeviceId: ctx.offersByDeviceId, byHaDeviceId: ctx.offersByHaDeviceId };
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// Dependants collection (Home Assistant + Whombat)
-// ---------------------------------------------------------------------------------------------------------------
-
-function jsonMentionsAny(node: unknown, needles: ReadonlySet<string>, depth = 0): boolean {
-  if (depth > 16 || node === null || node === undefined) return false;
-  if (typeof node === 'string') return needles.has(node);
-  if (Array.isArray(node)) return node.some((item) => jsonMentionsAny(item, needles, depth + 1));
-  if (typeof node === 'object') {
-    for (const v of Object.values(node as Record<string, unknown>)) {
-      if (jsonMentionsAny(v, needles, depth + 1)) return true;
-    }
-  }
-  return false;
-}
-
-async function collectDependantsForMove(
-  services: Services,
-  params: {
-    burrowId: string;
-    houseId: string;
-    houseClimateLimits: (typeof houses.$inferSelect)['climateLimits'];
-    houseTempUnit: (typeof houses.$inferSelect)['temperatureUnit'];
-    haSource: typeof houseSources.$inferSelect;
-    nativeSource: typeof houseSources.$inferSelect;
-    devicePlans: readonly HouseMoveDevicePlan[];
-    deviceRowsById: ReadonlyMap<string, typeof houseDevices.$inferSelect>;
-    capsByDeviceId: ReadonlyMap<string, (typeof houseCapabilities.$inferSelect)[]>;
-    nativeDevicesByKey: ReadonlyMap<string, HouseServiceNativeDevice>;
-    snapshot: HouseInventoryStoredSnapshot | null;
-    reuseRelated: boolean;
-  },
-): Promise<{ dependants: HouseMoveDependants; blocks: HouseMoveBlock[] }> {
-  const {
-    burrowId,
-    houseId,
-    haSource,
-    nativeSource,
-    devicePlans,
-    deviceRowsById,
-    capsByDeviceId,
-    nativeDevicesByKey,
-    snapshot,
-  } = params;
-
-  const autoNames = new Map<string, string>();
-  const scriptNames = new Map<string, string>();
-  const sceneNames = new Map<string, string>();
-  const areaNames = new Map<string, string>(Object.entries(snapshot?.areaNames ?? {}));
-  const entityNames = new Map<string, string>(Object.entries(snapshot?.entityNames ?? {}));
-  if (snapshot) {
-    for (const a of snapshot.automations) autoNames.set(a.entityId, a.alias);
-    for (const s of snapshot.scripts) scriptNames.set(s.entityId, s.alias);
-    for (const sc of snapshot.scenes) sceneNames.set(sc.entityId, sc.name);
-  }
-
-  const haAutoIds = new Set<string>();
-  const haScriptIds = new Set<string>();
-  const haSceneIds = new Set<string>();
-  const haGroupIds = new Set<string>();
-  const haAreaIds = new Set<string>();
-  const appleHomeMap = new Map<string, HouseInventoryRelatedRef>();
-  let haAccessDenied = false;
-
-  // Query HA `search/related` (same bridge path as `house.inventory.related`) when HA connection is active.
-  let connRow: typeof catalogConnections.$inferSelect | null = null;
-  if (haSource.connectionId) {
-    const [row] = await services.db
-      .select()
-      .from(catalogConnections)
-      .where(eq(catalogConnections.id, haSource.connectionId));
-    if (row?.catalogId === 'homeassistant' && row.status === 'active') connRow = row;
-  }
-  const heldTok = await resolveHeldTokenForSource(services, burrowId, houseId, haSource.id);
-  // One read for every moving device; what Home Assistant didn't answer in time comes from the stored list below.
-  const live = connRow
-    ? await readHaRelatedMany(services, connRow, {
-        adminToken: heldTok.token,
-        items: devicePlans.flatMap((p) => relatedItemOf(p) ?? []),
-        reuse: params.reuseRelated,
-      })
-    : null;
-  if (live?.accessDenied) haAccessDenied = true;
-
-  for (const plan of devicePlans) {
-    const relatedAreaIds: string[] = [];
-    const item = relatedItemOf(plan);
-    const related = item && !live?.accessDenied ? live?.related.get(relatedItemKey(item)) : undefined;
-    if (related) {
-      for (const id of related.automation ?? []) haAutoIds.add(id);
-      for (const id of related.script ?? []) haScriptIds.add(id);
-      for (const id of related.scene ?? []) haSceneIds.add(id);
-      for (const id of related.group ?? []) haGroupIds.add(id);
-      for (const id of related.area ?? []) {
-        haAreaIds.add(id);
-        relatedAreaIds.push(id);
-      }
-    }
-
-    if (snapshot) {
-      // Direct snapshot references from automation/script/scene configs as fallback when HA access is denied or offline.
-      const entSet = new Set(plan.haEntityIds.map((e) => e.toLowerCase()));
-      for (const a of snapshot.automations) {
-        if (
-          (plan.haDeviceId && a.deviceRefs.some((r) => r.haDeviceId === plan.haDeviceId)) ||
-          a.entityIds.some((e) => entSet.has(e.toLowerCase()))
-        ) {
-          haAutoIds.add(a.entityId);
-        }
-      }
-      for (const s of snapshot.scripts) {
-        if (
-          (plan.haDeviceId && s.deviceRefs.some((r) => r.haDeviceId === plan.haDeviceId)) ||
-          s.entityIds.some((e) => entSet.has(e.toLowerCase()))
-        ) {
-          haScriptIds.add(s.entityId);
-        }
-      }
-      for (const sc of snapshot.scenes) {
-        if (
-          (plan.haDeviceId && sc.deviceRefs.some((r) => r.haDeviceId === plan.haDeviceId)) ||
-          sc.entityIds.some((e) => entSet.has(e.toLowerCase()))
-        ) {
-          haSceneIds.add(sc.entityId);
-        }
-      }
-      // Indirect area/floor/label targets.
-      const indirect = findIndirectTargetsInSnapshot(snapshot, {
-        haDeviceId: plan.haDeviceId,
-        entityIds: plan.haEntityIds,
-        relatedAreaIds,
-      });
-      for (const id of indirect.automations) haAutoIds.add(id);
-      for (const id of indirect.scripts) haScriptIds.add(id);
-      for (const id of indirect.scenes) haSceneIds.add(id);
-
-      for (const br of appleHomeBridgesForEntities(snapshot, plan.haEntityIds)) {
-        appleHomeMap.set(br.id, br);
-      }
-    }
-  }
-
-  const toRefs = (
-    ids: ReadonlySet<string>,
-    lookup: ReadonlyMap<string, string>,
-  ): HouseInventoryRelatedRef[] =>
-    [...ids].sort().map((id) => ({ id, name: (lookup.get(id) ?? entityNames.get(id) ?? id).slice(0, 160) }));
-
-  // Whombat dependants: For you tiles, room screens, scenes, and older Whombat automations.
-  const movingDeviceIds = new Set(devicePlans.map((d) => d.deviceId));
-  const movingRoomIds = new Set<string>();
-  for (const did of movingDeviceIds) {
-    const dev = deviceRowsById.get(did);
-    if (dev?.roomId) movingRoomIds.add(dev.roomId);
-  }
-  const screenNeedles = new Set<string>([...movingDeviceIds, ...movingRoomIds]);
-
-  const [forYouRows, screenRows, roomRows] = await Promise.all([
-    services.db.select().from(houseForYou).where(eq(houseForYou.houseId, houseId)),
-    services.db
-      .select({ id: screens.id, name: screens.name, layout: screens.layout })
-      .from(screens)
-      .where(eq(screens.burrowId, burrowId)),
-    services.db
-      .select({ id: houseRooms.id, name: houseRooms.name })
-      .from(houseRooms)
-      .where(eq(houseRooms.houseId, houseId)),
-  ]);
-  const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
-
-  let whombatForYouCount = 0;
-  for (const row of forYouRows) {
-    for (const tile of row.tiles) {
-      if ((tile.kind === 'device' || tile.kind === 'door') && movingDeviceIds.has(tile.deviceId)) {
-        whombatForYouCount += 1;
-      }
-    }
-  }
-
-  const whombatScreens = screenRows
-    .filter((s) => jsonMentionsAny(s.layout, screenNeedles))
-    .map((s) => ({ id: s.id, name: s.name }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  // Older Whombat automations (`home_state` triggers and `run_action` steps): the same rewrite the switch commits.
-  const targets = moveRewriteTargets({
-    plans: devicePlans,
-    devices: deviceRowsById,
-    capabilities: capsByDeviceId,
-    roomNames: roomNameById,
-    nativeTempUnit: nativeSource.temperatureUnit,
-    haSourceReadOnly: haSource.readOnly,
-    nativeSourceReadOnly: nativeSource.readOnly,
-    targetEngine: nativeSource.engine,
-    nativeNow: (deviceKey, capabilityKey) => {
-      const cap = nativeDevicesByKey.get(deviceKey)?.capabilities.find((c) => c.key === capabilityKey);
-      return cap ? { name: cap.name, readOnly: cap.readOnly, meta: cap.meta } : null;
-    },
-  });
-  const nativeKeys = devicePlans.map((p) => p.nativeDeviceKey);
-  const nativeCopies = nativeKeys.length
-    ? await services.db
-        .select({ id: houseDevices.id })
-        .from(houseDevices)
-        .where(and(eq(houseDevices.sourceId, nativeSource.id), inArray(houseDevices.externalId, nativeKeys)))
-    : [];
-  const rewrites = await olderAutomationRewrites(services.db, {
-    burrowId,
-    haConnectionId: haSource.connectionId,
-    entities: targets,
-    house: { climateLimits: params.houseClimateLimits, temperatureUnit: params.houseTempUnit },
-    nativeCopyDeviceIds: new Set(nativeCopies.map((c) => c.id)),
-    droppedCapabilities: droppedCapabilitiesOf(devicePlans, capsByDeviceId),
-  });
-  const { plans: whombatAutomations, blocks } = olderAutomationPlans(rewrites);
-  // What the native device has no partner for: a control that matters, or one a For you tile shows, keeps it.
-  blocks.push(
-    ...(await leftoverBlocks(services.db, {
-      houseId,
-      plans: devicePlans,
-      devices: deviceRowsById,
-      capabilities: capsByDeviceId,
-      roomNames: roomNameById,
-      haSourceReadOnly: haSource.readOnly,
-    })),
-  );
-
-  return {
-    dependants: {
-      haAccessDenied,
-      ...(live && !live.complete ? { haFromStoredList: true } : {}),
-      haAutomations: toRefs(haAutoIds, autoNames),
-      haScripts: toRefs(haScriptIds, scriptNames),
-      haScenes: toRefs(haSceneIds, sceneNames),
-      haGroups: toRefs(haGroupIds, entityNames),
-      haAreas: toRefs(haAreaIds, areaNames),
-      appleHomeBridges: [...appleHomeMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
-      whombatScenes: [],
-      whombatForYouCount,
-      whombatScreens,
-      whombatAutomations,
-    },
-    blocks,
-  };
-}
+export { computeMoveOffersForHouse } from './moving-match';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Endpoint orchestrators
@@ -659,12 +107,16 @@ export async function readHouseMoveMatches(
 
   const house = await loadHouseId(services, access.burrow.id);
   const ctx = await collectMatchesForHouse(services, house.id, {
+    burrowId: access.burrow.id,
     haSourceId: query.haSourceId,
     nativeSourceId: query.nativeSourceId,
     refreshNative: true,
     includeProtect: protocolKnowsHouseProtect(protocolMinor),
   });
-  return { houseId: house.id, matches: ctx.matches };
+  return {
+    houseId: house.id,
+    matches: ctx.matches.map((m) => projectMatchItemForProtocol(m, protocolMinor)),
+  };
 }
 
 export async function readHouseMovePreview(
@@ -675,18 +127,34 @@ export async function readHouseMovePreview(
     haSourceId?: string;
     nativeSourceId: string;
     deviceId?: string;
+    confirmedHaDeviceId?: string;
+    confirmedNativeDeviceKey?: string;
+    confirmedDeviceMatch?: boolean;
+    gatewayPreviousTarget?: string;
   },
   protocolMinor?: number,
-  /** Prepare reuses what the preview just read of Home Assistant; a preview of its own asks again. */
-  options: { reuseRelated?: boolean } = {},
+  /**
+   * Prepare reuses what the preview just read of Home Assistant; a preview of its own asks again. Prepare also takes
+   * the preview unprojected (`raw`), so the plan it saves keeps the handover and owner confirmation an older app
+   * doesn't read; it projects only its own answer.
+   */
+  options: { reuseRelated?: boolean; raw?: boolean } = {},
 ): Promise<HouseMovePreview> {
   if (!protocolKnowsHouseMoving(protocolMinor)) throw notFound('House move');
+  if (query.scope === 'matched' && !protocolKnowsHouseHeatingMoves(protocolMinor)) {
+    throw new ApiError('bad_request', 'Moving all matched devices requires a newer app.', {
+      details: { code: 'invalid_target' },
+    });
+  }
   await requireHouseOwner(services.db, access);
 
   const house = await loadHouseId(services, access.burrow.id);
   const ctx = await collectMatchesForHouse(services, house.id, {
+    burrowId: access.burrow.id,
     haSourceId: query.haSourceId,
-    nativeSourceId: query.nativeSourceId,
+    // For "Move all matched" keep sibling native sources (such as a second Hue bridge) in view so their devices
+    // report `other_source` instead of looking unmatched.
+    ...(query.scope === 'matched' ? {} : { nativeSourceId: query.nativeSourceId }),
     refreshNative: true,
     includeProtect: protocolKnowsHouseProtect(protocolMinor),
   });
@@ -742,6 +210,7 @@ export async function readHouseMovePreview(
   const snapshot = ctx.snapshotByHaSource.get(haSource.id) ?? null;
 
   let targetMatchItems: HouseMoveMatchItem[] = [];
+  const stayingDevices: HouseMoveStayingDevice[] = [];
   let existingMoveId: string | null = null;
 
   if (effectiveScope === 'device') {
@@ -780,6 +249,31 @@ export async function readHouseMovePreview(
       } else {
         targetMatchItems = [m];
       }
+    }
+  } else if (effectiveScope === 'matched') {
+    // Move all matched for one shared integration: move every unambiguously matched device on this native source
+    // that isn't already mid-move, and list every other device of the same integration as staying in Home Assistant.
+    const sameIntegration = ctx.matches.filter(
+      (m) =>
+        m.haSourceId === haSource.id && ctx.haIntegrationByDeviceId.get(m.deviceId) === targetIntegration,
+    );
+    for (const m of sameIntegration) {
+      if (m.status === 'matched' && m.nativeSourceId === nativeSource.id && !m.activeMoveId) {
+        targetMatchItems.push(m);
+        continue;
+      }
+      let reason: HouseMoveStayingDeviceReason;
+      if (m.activeMoveId) reason = 'moving';
+      else if (m.status === 'matched' && m.nativeSourceId !== nativeSource.id) reason = 'other_source';
+      else if (m.status === 'ambiguous') reason = 'ambiguous';
+      else reason = 'unmatched';
+      stayingDevices.push({ deviceId: m.deviceId, deviceName: m.deviceName, reason });
+    }
+    stayingDevices.sort(
+      (a, b) => a.deviceName.localeCompare(b.deviceName) || a.deviceId.localeCompare(b.deviceId),
+    );
+    if (targetMatchItems.length === 0) {
+      blocks.push({ code: 'no_devices_to_move' });
     }
   } else {
     // Take-over / whole-integration move: gather all devices matched to this native source plus any ambiguous ones.
@@ -820,6 +314,7 @@ export async function readHouseMovePreview(
     ).map((r) => [r.id, r.name]),
   );
   const devicePlans: HouseMoveDevicePlan[] = [];
+  let ownerConfirm: HouseMoveOwnerConfirm | undefined;
   for (const item of targetMatchItems) {
     if (item.activeMoveId) {
       existingMoveId = existingMoveId ?? item.activeMoveId;
@@ -862,16 +357,47 @@ export async function readHouseMovePreview(
             meta: c.meta,
             ...(c.haUniqueIds ? { haUniqueIds: c.haUniqueIds } : {}),
             ...(c.channel !== undefined ? { channel: c.channel } : {}),
+            ...(c.registerAddress !== undefined ? { registerAddress: c.registerAddress } : {}),
           })),
         );
+    const deviceBlocks: HouseMoveBlock[] = [];
     const [unclear] = capMatch.ambiguous;
     if (unclear)
-      blocks.push({
+      deviceBlocks.push({
         code: 'ambiguous_capability_match',
         deviceId: devRow.id,
         deviceName: devRow.name,
         ...(unclear.entityId ? { entityId: unclear.entityId } : {}),
       });
+    if (item.requiresOwnerConfirm || item.proofs.some((p) => p.kind === 'owner_confirm')) {
+      const coilSet = new Set<number>();
+      for (const m of capMatch.matched) {
+        const natCap = natDev.capabilities.find((c) => c.key === m.nativeCapabilityKey);
+        const haCap = haCaps.find((c) => c.id === m.haCapabilityId);
+        const coil = natCap?.registerAddress ?? extractHaCoilAddress(haCap?.meta.haUniqueId);
+        if (coil !== null && coil !== undefined) coilSet.add(coil);
+      }
+      const sortedCoils = [...coilSet].sort((a, b) => a - b);
+      // Owner confirmation must explicitly name the Home Assistant device id and native device key.
+      const confirmed =
+        query.confirmedHaDeviceId === devRow.id && query.confirmedNativeDeviceKey === natDev.key;
+      ownerConfirm = {
+        deviceId: devRow.id,
+        deviceName: devRow.name,
+        nativeDeviceKey: natDev.key,
+        nativeDeviceName: natDev.name,
+        matchedCoilCount: sortedCoils.length,
+        sampleCoils: sortedCoils.slice(0, 5),
+        confirmed,
+      };
+      if (!confirmed) {
+        blocks.push({
+          code: 'owner_confirmation_required',
+          deviceId: devRow.id,
+          deviceName: devRow.name,
+        });
+      }
+    }
     const roomName = devRow.roomId ? (roomNames.get(devRow.roomId) ?? null) : null;
     const loosened = capMatch.matched.some((m) => {
       const cap = haCaps.find((c) => c.id === m.haCapabilityId);
@@ -892,18 +418,26 @@ export async function readHouseMovePreview(
       );
     });
     if (loosened)
-      blocks.push({ code: 'move_would_loosen_access', deviceId: devRow.id, deviceName: devRow.name });
+      deviceBlocks.push({ code: 'move_would_loosen_access', deviceId: devRow.id, deviceName: devRow.name });
 
     const exposedToAppleHome = snapshot
       ? appleHomeBridgesForEntities(snapshot, haEntityIds).length > 0
       : false;
     if (exposedToAppleHome && !gates.appleHomeBridgeReady) {
-      blocks.push({
+      deviceBlocks.push({
         code: 'apple_home_bridge_required',
         deviceId: devRow.id,
         deviceName: devRow.name,
       });
     }
+
+    // In Move all matched, one device's own problem puts only that device into stayingDevices (`needs_attention`)
+    // instead of blocking the rest of the batch.
+    if (effectiveScope === 'matched' && deviceBlocks.length > 0) {
+      stayingDevices.push({ deviceId: devRow.id, deviceName: devRow.name, reason: 'needs_attention' });
+      continue;
+    }
+    blocks.push(...deviceBlocks);
 
     devicePlans.push({
       deviceId: devRow.id,
@@ -938,7 +472,7 @@ export async function readHouseMovePreview(
   if (byEntity) blocks.push(...byEntity.blocks);
   blocks.push(...movedNativeBlocks(devicePlans, await movedNativeHolders(services.db, nativeSource.id)));
 
-  const { dependants, blocks: depBlocks } = await collectDependantsForMove(services, {
+  let depResult = await collectDependantsForMove(services, {
     burrowId: access.burrow.id,
     houseId: house.id,
     houseClimateLimits: house.climateLimits,
@@ -952,9 +486,120 @@ export async function readHouseMovePreview(
     snapshot,
     reuseRelated: options.reuseRelated ?? false,
   });
+  if (effectiveScope === 'matched' && depResult.blocks.length > 0) {
+    const blockedIds = new Set<string>();
+    for (const b of depResult.blocks) {
+      if (b.deviceId) blockedIds.add(b.deviceId);
+    }
+    if (blockedIds.size > 0) {
+      const keptPlans: HouseMoveDevicePlan[] = [];
+      for (const plan of devicePlans) {
+        if (blockedIds.has(plan.deviceId)) {
+          stayingDevices.push({
+            deviceId: plan.deviceId,
+            deviceName: plan.deviceName,
+            reason: 'needs_attention',
+          });
+        } else {
+          keptPlans.push(plan);
+        }
+      }
+      devicePlans.length = 0;
+      devicePlans.push(...keptPlans);
+      depResult = await collectDependantsForMove(services, {
+        burrowId: access.burrow.id,
+        houseId: house.id,
+        houseClimateLimits: house.climateLimits,
+        houseTempUnit: house.temperatureUnit,
+        haSource,
+        nativeSource,
+        devicePlans,
+        deviceRowsById: haDevById,
+        capsByDeviceId,
+        nativeDevicesByKey,
+        snapshot,
+        reuseRelated: true,
+      });
+    }
+  }
+  const { dependants, blocks: depBlocks } = depResult;
   blocks.push(...depBlocks);
+  if (effectiveScope === 'matched') {
+    stayingDevices.sort(
+      (a, b) => a.deviceName.localeCompare(b.deviceName) || a.deviceId.localeCompare(b.deviceId),
+    );
+    if (devicePlans.length === 0 && !blocks.some((b) => b.code === 'no_devices_to_move')) {
+      blocks.push({ code: 'no_devices_to_move' });
+    }
+  }
 
-  return {
+  // NibeGW guided handover: note the gateway's previous target for rollback, tell the owner where to point NibeGW,
+  // and require a verified live read before switching.
+  let handover: HouseMoveGatewayHandover | undefined;
+  if (
+    nativeSource.nativeIntegration === 'nibe' &&
+    scopeInfo.sharing === 'takeover' &&
+    devicePlans.length > 0
+  ) {
+    let totalReadings = 0;
+    let checkedReadings = 0;
+    let totalSettings = 0;
+    let checkedSettings = 0;
+    for (const plan of devicePlans) {
+      const natDev = nativeDevicesByKey.get(plan.nativeDeviceKey);
+      for (const m of plan.matchedCapabilities) {
+        const natCap = natDev?.capabilities.find((c) => c.key === m.nativeCapabilityKey);
+        const isReading = natCap
+          ? natCap.readOnly
+          : m.kind === 'sensor' || m.kind === 'binary' || m.kind === 'energy';
+        const state = svc.native.stateOf(nativeSource.id, {
+          externalId: encodeNativeCapabilityId(plan.nativeDeviceKey, m.nativeCapabilityKey),
+        });
+        const live = state?.state.available === true;
+        if (isReading) {
+          totalReadings += 1;
+          if (live) checkedReadings += 1;
+        } else {
+          totalSettings += 1;
+          if (live) checkedSettings += 1;
+        }
+      }
+    }
+    const nativeStatus =
+      nativeSource.nativeInstanceId && svc.native.connected
+        ? await svc.native.status().catch(() => null)
+        : null;
+    const instInfo = nativeStatus?.instances.find((i) => i.id === nativeSource.nativeInstanceId);
+    const gatewayHost = instInfo?.gatewayHost ?? nativeDevices[0]?.identifiers?.gatewayHost ?? null;
+    const relayTarget = instInfo?.relay
+      ? `${instInfo.relay.targetHost}:${instInfo.relay.targetPort}`
+      : (nativeDevices[0]?.identifiers?.relayTarget ?? null);
+    const liveReadVerified =
+      (nativeHealth ? nativeHealth.answering : true) && (totalReadings === 0 || checkedReadings > 0);
+    if (!liveReadVerified && !blocks.some((b) => b.code === 'native_source_not_answering')) {
+      blocks.push({ code: 'native_source_not_answering' });
+    }
+    handover = {
+      kind: 'nibegw',
+      gatewayHost,
+      boxAddress: svc.native.localAddress,
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      previousTarget: query.gatewayPreviousTarget?.trim() || null,
+      relayTarget,
+      relayReadOnly: true,
+      liveReadVerified,
+      checkedReadings,
+      totalReadings,
+      checkedSettings,
+      totalSettings,
+    };
+    const firstPlan = devicePlans[0];
+    if (firstPlan) firstPlan.handover = handover;
+  }
+
+  const preview: HouseMovePreview = {
     houseId: house.id,
     scope: effectiveScope,
     haSourceId: haSource.id,
@@ -968,7 +613,11 @@ export async function readHouseMovePreview(
     dependants,
     existingMoveId,
     ...(byEntity ? { entities: byEntity.entities } : {}),
+    ...(effectiveScope === 'matched' ? { stayingDevices } : {}),
+    ...(ownerConfirm ? { ownerConfirm } : {}),
+    ...(handover ? { handover } : {}),
   };
+  return options.raw ? preview : projectPreviewForProtocol(preview, protocolMinor);
 }
 
 export async function listHouseMoves(
@@ -1013,7 +662,9 @@ export async function listHouseMoves(
 
   return {
     houseId: house.id,
-    moves: visibleRows.map((r) => formatHouseMoveRecord(r, handoffsByMove.get(r.id) ?? [])),
+    moves: visibleRows.map((r) =>
+      projectMoveRecordForProtocol(formatHouseMoveRecord(r, handoffsByMove.get(r.id) ?? []), protocolMinor),
+    ),
   };
 }
 
@@ -1040,7 +691,7 @@ export async function getHouseMove(
     .select()
     .from(houseHaAutomationHandoffs)
     .where(eq(houseHaAutomationHandoffs.moveId, row.id));
-  return { move: formatHouseMoveRecord(row, handoffs) };
+  return { move: projectMoveRecordForProtocol(formatHouseMoveRecord(row, handoffs), protocolMinor) };
 }
 
 export async function prepareHouseMove(
@@ -1049,16 +700,26 @@ export async function prepareHouseMove(
   body: HouseMovePrepareBody,
   protocolMinor?: number,
 ): Promise<{ move: HouseMoveRecord }> {
-  const preview = await readHouseMovePreview(services, access, body, protocolMinor, { reuseRelated: true });
+  if (!protocolKnowsHouseMoving(protocolMinor)) throw notFound('House move');
+  if (body.scope === 'matched' && !protocolKnowsHouseHeatingMoves(protocolMinor)) {
+    throw new ApiError('bad_request', 'Moving all matched devices requires a newer app.', {
+      details: { code: 'invalid_target' },
+    });
+  }
+  const preview = await readHouseMovePreview(services, access, body, protocolMinor, {
+    reuseRelated: true,
+    raw: true,
+  });
   if (!preview.canProceed) {
-    const first = preview.blocks[0];
+    const projectedBlocks = projectBlocksForProtocol(preview.blocks, protocolMinor);
+    const first = projectedBlocks[0];
     const code = first?.code ?? 'move_invalid_state';
     throw new ApiError('conflict', 'This move cannot start yet.', {
-      details: { code, blocks: preview.blocks },
+      details: { code, blocks: projectedBlocks },
     });
   }
 
-  return ok(
+  const saved = ok(
     await services.pipeline.commit(
       houseMovePrepare,
       {
@@ -1073,6 +734,7 @@ export async function prepareHouseMove(
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+  return { move: projectMoveRecordForProtocol(saved.move, protocolMinor) };
 }
 
 export async function switchHouseMove(
@@ -1105,6 +767,119 @@ export async function switchHouseMove(
     .where(eq(houseSources.id, move.nativeSourceId));
   const wanted = new Set(move.plan.map((p) => p.nativeDeviceKey));
   const svc = houseServiceFor(services);
+  // If a KNX move includes thermostats, carry over which HA id shape matched (`_None` -> setpoint vs `_<shift>` ->
+  // shift), HA's KNX `temperature_step` / `meta.step` as the shift step in shift mode, and HA's `min_temp`/`max_temp`.
+  // Fail closed: if applying these settings fails, refuse the switch so Whombat never writes with the wrong mode or step.
+  if (move.nativeIntegration === 'knx' && move.state === 'prepared') {
+    const [invRow, haCapRows, haSrcRow] = await Promise.all([
+      services.db
+        .select({ snapshot: houseInventories.snapshot })
+        .from(houseInventories)
+        .where(and(eq(houseInventories.houseId, house.id), eq(houseInventories.sourceId, move.haSourceId))),
+      services.db
+        .select()
+        .from(houseCapabilities)
+        .where(
+          and(eq(houseCapabilities.houseId, house.id), inArray(houseCapabilities.deviceId, move.deviceIds)),
+        ),
+      services.db.select().from(houseSources).where(eq(houseSources.id, move.haSourceId)),
+    ]);
+    const uiConfigs = { ...(invRow[0]?.snapshot?.knxUiEntities ?? {}) };
+    const capById = new Map(haCapRows.map((c) => [c.id, c]));
+    const missingUiEntityIds: string[] = [];
+    for (const plan of move.plan) {
+      for (const pair of plan.matchedCapabilities) {
+        if (pair.kind !== 'climate') continue;
+        const haCap = capById.get(pair.haCapabilityId);
+        if (
+          haCap?.entityId &&
+          !uiConfigs[haCap.entityId] &&
+          knxHaUniqueIdShape(haCap.meta.haUniqueId).kind === 'made_in_ha_ui'
+        ) {
+          missingUiEntityIds.push(haCap.entityId);
+        }
+      }
+    }
+    if (missingUiEntityIds.length > 0 && haSrcRow[0]?.connectionId) {
+      const [connRow] = await services.db
+        .select()
+        .from(catalogConnections)
+        .where(eq(catalogConnections.id, haSrcRow[0].connectionId));
+      if (connRow?.catalogId === 'homeassistant' && connRow.status === 'active') {
+        const heldTok = await resolveHeldTokenForSource(
+          services,
+          access.burrow.id,
+          house.id,
+          move.haSourceId,
+        );
+        const liveConfigs = await readHaKnxUiEntityConfigs(services, connRow, {
+          adminToken: heldTok.token,
+          entityIds: missingUiEntityIds,
+        });
+        Object.assign(uiConfigs, liveConfigs);
+      }
+    }
+
+    const overrides: HouseKnxSetpointShiftOverride[] = [];
+    for (const plan of move.plan) {
+      for (const pair of plan.matchedCapabilities) {
+        if (pair.kind !== 'climate') continue;
+        const haCap = capById.get(pair.haCapabilityId);
+        const uiCfg = haCap?.entityId ? uiConfigs[haCap.entityId] : undefined;
+        const mode = knxClimateControlModeFromHa(haCap?.meta.haUniqueId, uiCfg);
+        // In shift mode, HA's KNX `temperature_step` (also exposed as `target_temp_step` / `meta.step`) is the shift
+        // step (`RemoteValueSetpointShift(setpoint_shift_step=temperature_step)`). In setpoint mode, send no shift step.
+        const rawStep =
+          mode === 'shift' ? (uiCfg?.temperatureStep ?? haCap?.meta.step ?? undefined) : undefined;
+        const step =
+          rawStep !== undefined && Number.isFinite(rawStep) && rawStep > 0 && rawStep <= 5
+            ? rawStep
+            : undefined;
+        const min = mode === 'shift' && uiCfg?.setpointShiftMin != null ? uiCfg.setpointShiftMin : undefined;
+        const max = mode === 'shift' && uiCfg?.setpointShiftMax != null ? uiCfg.setpointShiftMax : undefined;
+        const minTemp = uiCfg?.minTemp ?? haCap?.meta.min ?? undefined;
+        const maxTemp = uiCfg?.maxTemp ?? haCap?.meta.max ?? undefined;
+        if (
+          mode !== null ||
+          step !== undefined ||
+          min !== undefined ||
+          max !== undefined ||
+          minTemp !== undefined ||
+          maxTemp !== undefined
+        ) {
+          overrides.push({
+            capabilityKey: pair.nativeCapabilityKey,
+            ...(mode !== null ? { mode } : {}),
+            ...(step !== undefined ? { step } : {}),
+            ...(min !== undefined ? { min } : {}),
+            ...(max !== undefined ? { max } : {}),
+            ...(minTemp !== undefined ? { minTemp } : {}),
+            ...(maxTemp !== undefined ? { maxTemp } : {}),
+          });
+        }
+      }
+    }
+    if (overrides.length > 0) {
+      if (!nativeSource?.nativeInstanceId || !svc.native.connected) {
+        throw new ApiError('conflict', 'The native integration isn’t answering now: try again in a moment.', {
+          details: { code: 'native_source_not_answering' },
+        });
+      }
+      try {
+        await svc.native.configureInstance(nativeSource.nativeInstanceId, {
+          kind: 'knx_setpoint_shifts',
+          overrides,
+        });
+      } catch {
+        throw new ApiError(
+          'conflict',
+          'Could not apply KNX thermostat settings before switching: try again in a moment.',
+          { details: { code: 'native_source_not_answering' } },
+        );
+      }
+    }
+  }
+
   let freshDevices: HouseServiceNativeDevice[] | null = null;
   if (nativeSource?.engine === 'protect') {
     freshDevices = await svc.protect.fetchMoveDevices(nativeSource.id, nativeSource.connectionId);
@@ -1128,7 +903,7 @@ export async function switchHouseMove(
     ),
   );
   await importMovedDevicesHistory(services, switched.move);
-  return switched;
+  return { move: projectMoveRecordForProtocol(switched.move, protocolMinor) };
 }
 
 /** Refuses a switch while the release the box would go back to can't read what a move writes. */
@@ -1206,13 +981,21 @@ export async function checkHouseMove(
     const moved = all.filter((c) => c.originHaEntityId !== null);
     const caps = moved.length ? moved : all;
     let liveCapabilities = 0;
+    let liveReadings = 0;
+    let totalReadings = 0;
+    let liveSettings = 0;
+    let totalSettings = 0;
     let latestChanged: string | null = null;
     for (const c of caps) {
+      if (c.readOnly) totalReadings += 1;
+      else totalSettings += 1;
       const reading = isProtect
         ? svc.protect.stateOf(move.nativeSourceId, { externalId: c.externalId })
         : svc.native.stateOf(move.nativeSourceId, { externalId: c.externalId });
       if (reading?.state.available) {
         liveCapabilities += 1;
+        if (c.readOnly) liveReadings += 1;
+        else liveSettings += 1;
         if (reading.state.lastChanged && (!latestChanged || reading.state.lastChanged > latestChanged)) {
           latestChanged = reading.state.lastChanged;
         }
@@ -1225,6 +1008,10 @@ export async function checkHouseMove(
         nativeAnswering && d.goneAt === null && d.missingSince === null && liveCapabilities === caps.length,
       liveCapabilities,
       totalCapabilities: caps.length,
+      liveReadings,
+      totalReadings,
+      liveSettings,
+      totalSettings,
       lastChanged: latestChanged,
     };
   });
@@ -1235,13 +1022,14 @@ export async function checkHouseMove(
     devices: deviceChecks,
   };
 
-  return ok(
+  const checked = ok(
     await services.pipeline.commit(
       houseMoveCheck,
       { moveId: move.id, checkResult },
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+  return { move: projectMoveRecordForProtocol(checked.move, protocolMinor) };
 }
 
 export async function confirmHouseMove(
@@ -1274,7 +1062,7 @@ export async function confirmHouseMove(
     ),
   );
   await importMovedDevicesHistory(services, confirmed.move);
-  return confirmed;
+  return { move: projectMoveRecordForProtocol(confirmed.move, protocolMinor) };
 }
 
 export async function rollbackHouseMove(
@@ -1287,6 +1075,7 @@ export async function rollbackHouseMove(
   await requireHouseOwner(services.db, access);
 
   // A take-over move goes back only once Home Assistant answers for its devices again: read it now.
+  // For NibeGW, also refuse Move back while the read-only relay is still on or Whombat is still receiving gateway frames.
   const house = await loadHouseId(services, access.burrow.id);
   const [move] = await services.db
     .select()
@@ -1297,14 +1086,47 @@ export async function rollbackHouseMove(
       details: { code: 'move_not_found' },
     });
   }
-  const haAnsweringDeviceIds = move ? await haAnsweringDeviceIdsFor(services, move) : null;
-  return ok(
+  let nibeGatewayStillOnWhombat = false;
+  if (
+    move &&
+    move.nativeIntegration === 'nibe' &&
+    move.sharing === 'takeover' &&
+    (move.state === 'switched' || move.state === 'checked')
+  ) {
+    const [nativeSource] = await services.db
+      .select()
+      .from(houseSources)
+      .where(eq(houseSources.id, move.nativeSourceId));
+    const svc = houseServiceFor(services);
+    const nativeStatus =
+      nativeSource?.nativeInstanceId && svc.native.connected
+        ? await svc.native.status().catch(() => null)
+        : null;
+    const instInfo = nativeStatus?.instances.find((i) => i.id === nativeSource?.nativeInstanceId);
+    const isNibeGw = move.plan.some((p) => p.handover?.kind === 'nibegw') || instInfo?.protocol === 'nibegw';
+    if (isNibeGw) {
+      const relayOn = Boolean(instInfo?.relay);
+      const healthAnswering = svc.native.health(move.nativeSourceId)?.answering === true;
+      const statusAnswering = instInfo?.answering === true;
+      if (relayOn || healthAnswering || statusAnswering) {
+        nibeGatewayStillOnWhombat = true;
+      }
+    }
+  }
+  const haAnsweringDeviceIds =
+    move && !nibeGatewayStillOnWhombat ? await haAnsweringDeviceIdsFor(services, move) : null;
+  const rolledBack = ok(
     await services.pipeline.commit(
       houseMoveRollback,
-      { moveId, ...(haAnsweringDeviceIds ? { haAnsweringDeviceIds } : {}) },
+      {
+        moveId,
+        ...(haAnsweringDeviceIds ? { haAnsweringDeviceIds } : {}),
+        ...(nibeGatewayStillOnWhombat ? { nibeGatewayStillOnWhombat: true } : {}),
+      },
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+  return { move: projectMoveRecordForProtocol(rolledBack.move, protocolMinor) };
 }
 
 // ---------------------------------------------------------------------------------------------------------------

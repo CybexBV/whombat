@@ -193,6 +193,10 @@ export const HOUSE_ALARM_MOVE_MINOR = 80;
  * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
  * minor 77 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
  * `house.energy.candidates`, `house.energy.picks.set`; owner only);
+ * minor 78 (`HOUSE_HEATING_MOVES_MINOR`) adds Move all matched (`scope: 'matched'`, `stayingDevices`), Nibe coil
+ * matching with owner confirmation (`coil_address`, `owner_confirm`, `owner_confirmation_required`, `ownerConfirm`),
+ * NibeGW guided gateway handover (`handover`, `gatewayPreviousTarget`), and `house.native.configure` (Nibe read-only
+ * side-by-side relay and KNX setpoint-shift step calibration);
  * minor 79 is UniFi Protect inside House (`HOUSE_PROTECT_MINOR`: live Protect state and events, `smart_detection`
  * capability name key, and moving Home Assistant's `unifiprotect` devices onto the Protect engine with
  * `nativeIntegration: 'unifi_protect'`);
@@ -200,6 +204,15 @@ export const HOUSE_ALARM_MOVE_MINOR = 80;
  * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`).
  */
 export const HOUSE_ENERGY_PICKS_MINOR = 77;
+
+/**
+ * Session protocol minor (major 5) for heating and moving tools: Move all matched (`scope: 'matched'`,
+ * `stayingDevices`), Nibe coil-address matching with owner confirmation (`ownerConfirm`, `coil_address`,
+ * `owner_confirm`, `owner_confirmation_required`), NibeGW guided handover (`handover`, `gatewayPreviousTarget`), and
+ * live native instance settings (`house.native.configure`, plus `protocol`, `gatewayHost` and `relay` on
+ * `HouseNativeInstanceSummary`). Older sessions omit these fields and do not offer `scope: 'matched'` or Nibe relay.
+ */
+export const HOUSE_HEATING_MOVES_MINOR = 78;
 
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_ALARM_MOVE_MINOR };
 

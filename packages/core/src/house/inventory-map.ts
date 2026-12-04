@@ -6,6 +6,7 @@
  * No I/O, no Node-only APIs: unit-tested directly against recorded replies.
  */
 import type {
+  HouseHaKnxUiEntityConfig,
   HouseInventoryAppleHomeBridge,
   HouseInventoryAppleHomeFilter,
   HouseInventoryAutomation,
@@ -282,6 +283,7 @@ export interface RawHaInventoryEntity {
   labels?: string[];
   config_entry_id?: string | null;
   platform?: string | null;
+  unique_id?: string | null;
   disabled_by?: string | null;
   hidden_by?: string | null;
   entity_category?: string | null;
@@ -320,6 +322,8 @@ export interface RawHaInventoryInput {
   homekitDiagnostics?: Record<string, RawHaHomeKitDiagnostic>;
   /** Optional names/hosts of active Whombat device descriptions to match server-covered integrations. */
   deviceDescriptionNames?: readonly string[];
+  /** Optional map of UI-created KNX entity configs (`knx/get_entity_config`), keyed by `entity_id`. */
+  knxUiEntities?: Record<string, HouseHaKnxUiEntityConfig>;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1471,5 +1475,8 @@ export function mapHaInventoryReplies(input: RawHaInventoryInput): HouseInventor
     entityNames,
     entityAreaIds,
     entityLabels,
+    ...(input.knxUiEntities && Object.keys(input.knxUiEntities).length > 0
+      ? { knxUiEntities: input.knxUiEntities }
+      : {}),
   };
 }

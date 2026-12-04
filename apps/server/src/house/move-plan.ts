@@ -341,7 +341,9 @@ export interface OlderAutomationRewrite {
   live: AutomationDefinition | null;
   /** The rewritten draft, when the draft names a moving entity. */
   rewrittenDraft: AutomationDefinition | null;
-  refusal: Pick<HouseMoveBlock, 'refusalCode' | 'entityId' | 'allowlistCode'> & { stepId: string | null };
+  refusal: Pick<HouseMoveBlock, 'refusalCode' | 'entityId' | 'allowlistCode' | 'deviceId'> & {
+    stepId: string | null;
+  };
 }
 
 /**
@@ -357,8 +359,12 @@ export async function olderAutomationRewrites(
     house: Pick<HouseRow, 'climateLimits' | 'temperatureUnit'>;
     /** Rows the native integration already added for the moving devices: the switch absorbs them. */
     nativeCopyDeviceIds?: ReadonlySet<string>;
+    /** Maps each native copy device id back to its moving Home Assistant device id. */
+    nativeCopyToHaDeviceId?: ReadonlyMap<string, string>;
     /** Capabilities the switch drops (no native partner), by id, with their Home Assistant entity ids. */
     droppedCapabilities?: ReadonlyMap<string, string | null>;
+    /** Maps each dropped capability id back to its moving Home Assistant device id. */
+    droppedCapabilityToDeviceId?: ReadonlyMap<string, string>;
   },
 ): Promise<OlderAutomationRewrite[]> {
   const copies = input.nativeCopyDeviceIds ?? new Set<string>();
@@ -411,27 +417,38 @@ export async function olderAutomationRewrites(
     const draftResult = draft?.success ? rewrite(draft.data) : null;
     // Made on the native integration's own copy of a moving device: the switch absorbs that copy, so this one would
     // point at nothing. The move waits until the owner changes it.
-    const onCopy =
-      namedInHouse(live?.definition, copies) !== null || namedInHouse(row.draftJson, copies) !== null;
+    const onCopyId = namedInHouse(live?.definition, copies) ?? namedInHouse(row.draftJson, copies);
+    const onCopy = onCopyId !== null;
     // Made on House's copy of a capability the native device doesn't have (a Whombat replacement of a Home Assistant
     // automation, say): the switch would drop what it listens to or switches.
     const onDropped = namedInHouse(live?.definition, droppedIds) ?? namedInHouse(row.draftJson, droppedIds);
     if (!liveResult?.relevant && !draftResult?.relevant && !onCopy && onDropped === null) continue;
 
     const droppedEntity = onDropped === null ? null : (dropped.get(onDropped) ?? null);
+    const onCopyDeviceId = onCopyId ? input.nativeCopyToHaDeviceId?.get(onCopyId) : undefined;
+    const onDroppedDeviceId = onDropped ? input.droppedCapabilityToDeviceId?.get(onDropped) : undefined;
     let refusal: OlderAutomationRewrite['refusal'] = onCopy
-      ? { refusalCode: 'names_native_copy', stepId: null }
+      ? {
+          refusalCode: 'names_native_copy',
+          ...(onCopyDeviceId ? { deviceId: onCopyDeviceId } : {}),
+          stepId: null,
+        }
       : onDropped !== null
         ? {
             refusalCode: 'unmatched_entity',
+            ...(onDroppedDeviceId ? { deviceId: onDroppedDeviceId } : {}),
             ...(droppedEntity ? { entityId: droppedEntity } : {}),
             stepId: null,
           }
         : { stepId: null };
     for (const res of [liveResult, draftResult]) {
       if (res?.relevant && !res.canRewrite && !refusal.refusalCode) {
+        const refDeviceId = res.entityId
+          ? input.entities.get(res.entityId.toLowerCase())?.deviceId
+          : undefined;
         refusal = {
           refusalCode: res.refusalCode,
+          ...(refDeviceId ? { deviceId: refDeviceId } : {}),
           ...(res.entityId ? { entityId: res.entityId } : {}),
           ...(res.allowlistCode ? { allowlistCode: res.allowlistCode } : {}),
           stepId: res.stepId,
@@ -478,6 +495,7 @@ export function olderAutomationPlans(rewrites: readonly OlderAutomationRewrite[]
         automationId: r.automationId,
         automationName: r.name.slice(0, 160),
         refusalCode: refused,
+        ...(r.refusal.deviceId ? { deviceId: r.refusal.deviceId } : {}),
         ...(r.refusal.entityId ? { entityId: r.refusal.entityId } : {}),
         ...(r.refusal.allowlistCode ? { allowlistCode: r.refusal.allowlistCode } : {}),
       });

@@ -101,6 +101,31 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     .sort((a, b) => a.haAutomationEntityId.localeCompare(b.haAutomationEntityId))
     .map(formatHaHandoffRow);
   const iso = (d: Date | null) => (d ? d.toISOString() : null);
+  const planHandover = row.plan.find((p) => p.handover)?.handover ?? null;
+  let handover = planHandover;
+  if (planHandover && row.checkResult) {
+    let checkedReadings = 0;
+    let totalReadings = 0;
+    let checkedSettings = 0;
+    let totalSettings = 0;
+    let hasSplit = false;
+    for (const d of row.checkResult.devices) {
+      if (d.totalReadings !== undefined || d.totalSettings !== undefined) {
+        hasSplit = true;
+        checkedReadings += d.liveReadings ?? 0;
+        totalReadings += d.totalReadings ?? 0;
+        checkedSettings += d.liveSettings ?? 0;
+        totalSettings += d.totalSettings ?? 0;
+      }
+    }
+    handover = {
+      ...planHandover,
+      ...(hasSplit ? { checkedReadings, totalReadings, checkedSettings, totalSettings } : {}),
+      liveReadVerified:
+        planHandover.liveReadVerified ||
+        (row.checkResult.nativeAnswering && (hasSplit ? checkedReadings > 0 : true)),
+    };
+  }
   return {
     id: row.id,
     houseId: row.houseId,
@@ -117,6 +142,7 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     haAutomationHandoffs: handoffs,
     rewrittenAutomationIds: row.rewrittenAutomationIds,
     canRollback: row.state === 'prepared' || row.state === 'switched' || row.state === 'checked',
+    ...(handover ? { handover } : {}),
     createdById: row.createdById,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -1065,6 +1091,8 @@ export const houseMoveRollback = defineCommand({
     moveId: HouseMoveId,
     /** The moved devices Home Assistant answers for now, as the server read it: a take-over move needs them all. */
     haAnsweringDeviceIds: z.array(HouseDeviceId).max(MOVE_MAX_DEVICES).optional(),
+    /** True for a NibeGW take-over move when the relay is still on or Whombat is still receiving gateway frames. */
+    nibeGatewayStillOnWhombat: z.boolean().optional(),
   }),
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);
@@ -1081,9 +1109,27 @@ export const houseMoveRollback = defineCommand({
       });
 
     // A take-over integration's network runs on Whombat alone once switched: moving back while Home Assistant doesn't
-    // answer for the devices again would leave them with nobody running them.
+    // answer for the devices again would leave them with nobody running them. For NibeGW, refuse while the relay is
+    // still on or Whombat still receives gateway frames (otherwise Home Assistant looks live only via the relay).
     const switched = move.state === 'switched' || move.state === 'checked';
     if (switched && move.sharing === 'takeover') {
+      if (input.nibeGatewayStillOnWhombat) {
+        const handover = move.plan.find((p) => p.handover?.kind === 'nibegw')?.handover ?? null;
+        const previousTarget = handover?.previousTarget ?? null;
+        const first = move.plan[0];
+        throw moveError(
+          'conflict',
+          'ha_not_answering_for_device',
+          previousTarget
+            ? `Point NibeGW back to ${previousTarget} first and turn off the relay.`
+            : 'Point NibeGW back to Home Assistant first and turn off the relay.',
+          {
+            ...(first ? { deviceId: first.deviceId, deviceName: first.deviceName } : {}),
+            nibeGatewayStillOnWhombat: true,
+            ...(previousTarget ? { previousTarget } : {}),
+          },
+        );
+      }
       const answering = new Set(input.haAnsweringDeviceIds ?? []);
       const silent = move.plan.find((p) => !answering.has(p.deviceId));
       if (silent)
