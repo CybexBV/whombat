@@ -3,9 +3,10 @@
  * the archive's isn't, the bank link when the storage that holds its sealed credentials and the key that opens them
  * isn't or can't be told, and nothing is ever refused because of it. Best effort, read from the kernel's own files
  * under `/sys` (the server runs without the box's `/dev`): the mount that holds the folder, the block devices it stands
- * on (for btrfs, which names no device of its own, every device of the volume it was mounted from), and whether each is
+ * on (for btrfs, which names no device of its own, every member of the volume it was mounted from), and whether each is
  * a dm-crypt device or built only on them (such as LVM on LUKS). Encrypted only when every device under the folder is;
- * null when the box can't tell (devices it can't all find, a container, another system), so the note stays. Never
+ * null when the box can't tell (devices it can't all find, a member missing, a container, another system), so the note
+ * stays. Never
  * called inside a transaction; the answer is kept for an hour.
  */
 import { readdir, readFile, realpath, stat } from 'node:fs/promises';
@@ -111,7 +112,9 @@ async function sourceDevice(source: string, read: ReadText, list: ListDir): Prom
 
 /**
  * Every device of the btrfs volume one of whose devices is `device`, from `/sys/fs/btrfs/<volume>/devices`; null when
- * the volume or one of its devices can't be found.
+ * the volume or one of its devices can't be found, or when the kernel's own list of the volume's members
+ * (`devinfo/<id>`, one per member) doesn't say each of them is there. `devices/` names only members that have a block
+ * device: one that is missing (a degraded mirror) is in `devinfo/` alone, with `missing` set, and it may be the plain one.
  */
 async function btrfsDevices(device: string, read: ReadText, list: ListDir): Promise<string[] | null> {
   for (const volume of await list('/sys/fs/btrfs')) {
@@ -119,7 +122,13 @@ async function btrfsDevices(device: string, read: ReadText, list: ListDir): Prom
     const names = await list(`/sys/fs/btrfs/${volume}/devices`);
     const devices = await Promise.all(names.map((n) => read(`/sys/class/block/${n}/dev`).then(trimmed)));
     if (!devices.includes(device)) continue;
-    return devices.every((d) => d !== null) ? (devices as string[]) : null;
+    if (!devices.every((d) => d !== null)) return null;
+    const members = await list(`/sys/fs/btrfs/${volume}/devinfo`);
+    if (members.length !== names.length) return null;
+    const missing = await Promise.all(
+      members.map((id) => read(`/sys/fs/btrfs/${volume}/devinfo/${id}/missing`).then(trimmed)),
+    );
+    return missing.every((m) => m === '0') ? (devices as string[]) : null;
   }
   return null;
 }
