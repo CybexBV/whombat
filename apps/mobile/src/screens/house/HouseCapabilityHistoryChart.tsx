@@ -39,7 +39,7 @@ export interface HouseCapabilityHistoryChartProps {
 
 type PresetRange = Exclude<HouseHistoryRange, 'custom'>;
 
-const STOP_KEY = {
+export const HOUSE_HISTORY_STOP_KEY = {
   source_unavailable: 'houseHistory.importUnavailable',
   access_denied: 'houseHistory.importDenied',
   nothing_to_import: 'houseHistory.importNothing',
@@ -282,7 +282,11 @@ export function HouseCapabilityHistoryChart({
               </Text>
             ) : imported.status.kind === 'failed' ? (
               <Text size={12.5} color={theme.colors.bad} accessibilityLiveRegion="polite">
-                {t(imported.status.reason ? STOP_KEY[imported.status.reason] : 'houseHistory.importFailed')}
+                {t(
+                  imported.status.reason
+                    ? HOUSE_HISTORY_STOP_KEY[imported.status.reason]
+                    : 'houseHistory.importFailed',
+                )}
               </Text>
             ) : null}
           </View>

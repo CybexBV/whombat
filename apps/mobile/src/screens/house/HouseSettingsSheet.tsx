@@ -14,13 +14,15 @@ import {
   useHouseRoomsSet,
   useHouseSettings,
 } from '@whombat/client/house/react';
+import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
 import { houseRoomScreensWords } from '@whombat/client/house-room-screens';
-import { useBootstrap } from '@whombat/client/react';
+import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useState } from 'react';
 import { ScrollView, Switch, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
@@ -34,6 +36,7 @@ import { HouseSectionLabel } from './HouseIcons';
 import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseNativeSetup';
 import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
+import { HouseSourceHistoryRow } from './HouseSourceHistory';
 
 /** A page of the house's own integrations, on top of the sub-view it was opened from. */
 type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
@@ -110,6 +113,19 @@ export function HouseSettingsSheet({
   }, [visible]);
 
   const settings = settingsQuery.data;
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
+  const hasHaSource = settings?.sources.some((src) => src.engine === 'homeassistant') ?? false;
+  const historyImports = useHouseHistoryImports(
+    visible && historyOn && hasHaSource ? burrow : null,
+    { limit: 20 },
+    {
+      // Follow a running import so the row counts up.
+      refetchInterval: (q) =>
+        q.state.data?.imports.some((job) => job.state === 'pending' || job.state === 'running')
+          ? 3_000
+          : false,
+    },
+  );
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
 
   const handleSaveError = (err: unknown) => {
@@ -320,51 +336,55 @@ export function HouseSettingsSheet({
                             })
                           : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
                   return (
-                    <View
-                      key={src.id}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        paddingVertical: 10,
-                        borderTopWidth: idx === 0 ? 0 : 1,
-                        borderTopColor: theme.colors.line,
-                      }}
-                    >
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text size={15} weight={600}>
-                          {src.name}
-                        </Text>
-                        <Text size={12.5} color={src.answering ? theme.colors.mut : theme.colors.warnText}>
-                          {line}
-                        </Text>
+                    <Fragment key={src.id}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          paddingVertical: 10,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: theme.colors.line,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text size={15} weight={600}>
+                            {src.name}
+                          </Text>
+                          <Text size={12.5} color={src.answering ? theme.colors.mut : theme.colors.warnText}>
+                            {line}
+                          </Text>
+                        </View>
+                        {src.nativeInstanceId && !src.connectionId ? (
+                          <Button
+                            label={nw.addSource.open}
+                            variant="secondary"
+                            onPress={() => openInstance(src.nativeInstanceId as string)}
+                          />
+                        ) : null}
+                        {src.connectionId ? (
+                          <Button
+                            label={t('house.settings.sourceOpenConnection')}
+                            variant="secondary"
+                            onPress={() => {
+                              const connId = src.connectionId;
+                              onClose();
+                              if (connId) {
+                                navigation.navigate('Thing', {
+                                  thingId: `connection:${connId}`,
+                                  title: src.name,
+                                  back: t('house.place'),
+                                });
+                              }
+                            }}
+                          />
+                        ) : null}
                       </View>
-                      {src.nativeInstanceId && !src.connectionId ? (
-                        <Button
-                          label={nw.addSource.open}
-                          variant="secondary"
-                          onPress={() => openInstance(src.nativeInstanceId as string)}
-                        />
+                      {src.engine === 'homeassistant' && historyImports.data ? (
+                        <HouseSourceHistoryRow sourceId={src.id} jobs={historyImports.data.imports} />
                       ) : null}
-                      {src.connectionId ? (
-                        <Button
-                          label={t('house.settings.sourceOpenConnection')}
-                          variant="secondary"
-                          onPress={() => {
-                            const connId = src.connectionId;
-                            onClose();
-                            if (connId) {
-                              navigation.navigate('Thing', {
-                                thingId: `connection:${connId}`,
-                                title: src.name,
-                                back: t('house.place'),
-                              });
-                            }
-                          }}
-                        />
-                      ) : null}
-                    </View>
+                    </Fragment>
                   );
                 })}
                 {(nativeInstances.data?.instances ?? [])

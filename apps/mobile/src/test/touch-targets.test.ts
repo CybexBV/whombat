@@ -365,9 +365,9 @@ const FILES: Record<string, number> = {
   'src/screens/connect/ConnectionChanges.tsx': 0,
   // Whombat House on the phone: gear (44dp), For you tiles (112dp), edit-mode remove button (32dp padded),
   // Add tile (112dp), room rows (56dp), sheet back buttons (44dp), technical detail rows (52dp), and climate
-  // −/+ steppers (44dp); the rest is Button and Switch.
+  // −/+ steppers (44dp), and a device's reading rows that open its history (44dp); the rest is Button and Switch.
   'src/screens/house/HouseScreen.tsx': 7,
-  'src/screens/house/HouseRoomSheet.tsx': 3,
+  'src/screens/house/HouseRoomSheet.tsx': 4,
   'src/screens/house/HouseTechnicalSheet.tsx': 1,
   'src/screens/house/HousePickSheet.tsx': 0,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
