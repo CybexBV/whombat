@@ -76,8 +76,8 @@ export function memorialDay(documentDate: string, bounds: PostingBounds | undefi
 
 /**
  * Per business, its bank accounts' statements with each account's first and last open day. The first day is its ledger
- * account's when set, else the start of its first statement when that statement opens at zero (a new account); else
- * unknown, and the account counts for every day.
+ * account's when the owner set it; else unknown, and the account counts for every day. A statement never proves when an
+ * account opened: one that opens at zero and adds up from there may be of an account paid down to zero before it.
  */
 async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<Map<string, CoverAccount[]>> {
   const rows = await db
@@ -86,11 +86,7 @@ async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<M
       bankAccountId: financeBankStatements.bankAccountId,
       from: financeBankStatements.fromDate,
       to: financeBankStatements.toDate,
-      openingBalance: financeBankStatements.openingBalance,
-      closingBalance: financeBankStatements.closingBalance,
-      linesInFile: financeBankStatements.linesInFile,
-      linesTotal: financeBankStatements.linesTotal,
-      activeFrom: financeAccounts.activeFrom,
+      openedFrom: financeAccounts.activeFrom,
       closedAfter: financeAccounts.activeUntil,
     })
     .from(financeBankStatements)
@@ -99,40 +95,20 @@ async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<M
     .where(inArray(financeBankStatements.adminId, [...adminIds]));
   const byAccount = new Map<
     string,
-    { adminId: string; ranges: { from: string; to: string }[]; first: (typeof rows)[number] }
+    { adminId: string; ranges: { from: string; to: string }[]; account: (typeof rows)[number] }
   >();
   for (const r of rows) {
-    const held = byAccount.get(r.bankAccountId) ?? { adminId: r.adminId, ranges: [], first: r };
+    const held = byAccount.get(r.bankAccountId) ?? { adminId: r.adminId, ranges: [], account: r };
     held.ranges.push({ from: r.from, to: r.to });
-    if (r.from < held.first.from) held.first = r;
     byAccount.set(r.bankAccountId, held);
   }
   const out = new Map<string, CoverAccount[]>();
-  for (const { adminId, ranges, first } of byAccount.values()) {
-    const openedFrom = first.activeFrom ?? (opensNew(first) ? first.from : null);
-    out.set(adminId, [...(out.get(adminId) ?? []), { ranges, openedFrom, closedAfter: first.closedAfter }]);
-  }
+  for (const { adminId, ranges, account } of byAccount.values())
+    out.set(adminId, [
+      ...(out.get(adminId) ?? []),
+      { ranges, openedFrom: account.openedFrom, closedAfter: account.closedAfter },
+    ]);
   return out;
-}
-
-/**
- * Whether an account's first statement shows it newly opened: it opens at zero and its own lines add up to its closing
- * balance from there. A file without an opening balance is kept as opening at zero too; its lines then don't add up to
- * the closing balance (it started from what the account had), so an older account isn't taken for a new one. A statement
- * stored before its lines were counted says nothing.
- */
-function opensNew(s: {
-  openingBalance: number;
-  closingBalance: number;
-  linesInFile: number | null;
-  linesTotal: number | null;
-}): boolean {
-  return (
-    s.openingBalance === 0 &&
-    s.linesTotal !== null &&
-    (s.linesInFile ?? 0) > 0 &&
-    s.closingBalance === s.linesTotal
-  );
 }
 
 /**

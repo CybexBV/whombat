@@ -1353,9 +1353,8 @@ book, or that got a reason to look once its receipt posted, while it goes on wit
 books' currency that is still open after pending drafts asks once statements cover its receipt day plus three days, or
 its invoice's due date (its date plus 30 days without one). Core's `statementsCover` decides that: every bank account
 of the business with statements that was open on the document's day must have them without a gap from that day, each
-from its own first day (its ledger account's start, else the start of a first statement that opens at zero and whose
-lines add up to its closing balance from there, so a file without an opening balance doesn't make an older account
-new); an account
+from its own first day (its ledger account's start when the owner set it, else every day: no statement proves when an
+account opened, since one that opens at zero may be of an account paid down to zero); an account
 closed since, with statements up to its last open day, covers every day after, and when every account did, coverage is
 unbounded while it keeps the last statement day as the real day *Later* reckons from. A business without statements
 never asks. To do (`financeTodo`, given today by its route) and the answers read today in the business's time zone. While a money-out line of exactly the open amount, not paired with anything, able to pay an item as the
@@ -2279,8 +2278,8 @@ hold refused), pays one from a bank line and books the payment once the receipt 
 question each way (own money, the cash box given its role, not a receipt, later, fuel's VAT taken out only on approval
 and left in when the draft is edited to the cash box, a stale amount refused, nothing below minor 45).
 `receipts-paid.int.test.ts` covers when the question asks (a bank line of the amount that can pay, an invoice paid
-after its due day, gaps and closed accounts, a second account opened later and one that had money before its first
-statement, *Later* pressed late with every account closed and To do on the business's own day, a stale
+after its due day, gaps and closed accounts, a second account the owner says opened later, and one whose first
+statement proves no start (money before it, or a card paid down to zero), *Later* pressed late with every account closed and To do on the business's own day, a stale
 tab, the `cash` gate and history, `Kas` with a closed month or VAT on it as Settings decides, an eenmanszaak's own
 money, fuel of a closed month), and `receipts-follow.int.test.ts` one receipt with one payment (double use, a line kept
 for its receipt, a re-uploaded file, the payment following edits, rejects and a receipt drafted later and the link
