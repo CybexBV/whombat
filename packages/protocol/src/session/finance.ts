@@ -27,6 +27,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.dossiersUpdateFields',
   'finance.dossiersRoute',
   'finance.dossiersAct',
+  'finance.dossiersSameSupplier',
   'finance.proposalsCreate',
   'finance.proposalsUpdate',
   'finance.proposalsApprove',

@@ -19,6 +19,7 @@ import type {
   FinanceImport,
   FinanceMailSource,
   FinanceProposal,
+  FinanceSameSupplierAnswer,
   InvoiceFields,
   OpenItem,
   VatCode,
@@ -60,6 +61,11 @@ import {
   fixtureThresholdsReport,
 } from './financeFixtureIcpKor';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
+import {
+  fixtureAnswerSameSupplier,
+  fixtureSameSupplier,
+  fixtureWaitsForBusiness,
+} from './financeFixtureSameSupplier';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import { createVatFilingFixture } from './financeFixtureVatFiling';
 import {
@@ -182,6 +188,29 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   };
   const answerQuestions = (d: FinanceDossier) => {
     for (const q of d.questions) if (q.status === 'open') q.status = 'answered';
+  };
+  // The owner's answer to “Which business?”: a business, or private (for none of them).
+  const routeTo = (d: FinanceDossier, administrationId: string) => {
+    d.administrationId = administrationId;
+    d.routing = {
+      decision: 'assigned',
+      rule: 'person',
+      evidence: [],
+      candidates: [administrationId],
+      reason: null,
+    };
+    for (const q2 of d.questions) {
+      if (q2.reason === 'choose_administration') q2.status = 'answered';
+      q2.administrationId = administrationId;
+    }
+    bump(d);
+  };
+  const putPrivate = (d: FinanceDossier) => {
+    d.status = 'not_invoice';
+    d.setAside = true;
+    d.private = true;
+    answerQuestions(d);
+    bump(d);
   };
 
   function post(p: FinanceProposal) {
@@ -514,20 +543,19 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (!d) return notFound();
         const b = await body<{ expectedVersion: number; administrationId: string }>(req);
         if (b.expectedVersion !== d.version) return stale(d);
-        d.administrationId = b.administrationId;
-        d.routing = {
-          decision: 'assigned',
-          rule: 'person',
-          evidence: [],
-          candidates: [b.administrationId],
-          reason: null,
-        };
-        for (const q2 of d.questions) {
-          if (q2.reason === 'choose_administration') q2.status = 'answered';
-          q2.administrationId = b.administrationId;
-        }
-        bump(d);
-        return json({ dossier: d });
+        const waited = fixtureWaitsForBusiness(d);
+        routeTo(d, b.administrationId);
+        return json({ dossier: d, ...(waited ? fixtureSameSupplier(world.dossiers, d) : {}) });
+      }
+      case f.dossiersSameSupplier.id: {
+        const d = dossierOf(params.dossierId);
+        if (!d) return notFound();
+        const b = await body<{ answer: FinanceSameSupplierAnswer }>(req);
+        return json(
+          fixtureAnswerSameSupplier(world.dossiers, d, b.answer, (one, answer) =>
+            answer.to === 'business' ? routeTo(one, answer.administrationId) : putPrivate(one),
+          ),
+        );
       }
       case f.dossiersAct.id: {
         const d = dossierOf(params.dossierId);
@@ -536,13 +564,14 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (b.expectedVersion !== d.version) return stale(d);
         const aiRefused = b.action === 'ready' ? settleFixtureAi(d, 'ready', json) : null;
         if (aiRefused) return aiRefused;
-        if (b.action === 'not_invoice') d.status = 'not_invoice';
-        else if (b.action === 'private') {
+        if (b.action === 'private') {
           // For none of the businesses: put aside as private.
-          d.status = 'not_invoice';
-          d.setAside = true;
-          d.private = true;
-        } else if (b.action === 'duplicate') {
+          const waited = fixtureWaitsForBusiness(d);
+          putPrivate(d);
+          return json({ dossier: d, ...(waited ? fixtureSameSupplier(world.dossiers, d) : {}) });
+        }
+        if (b.action === 'not_invoice') d.status = 'not_invoice';
+        else if (b.action === 'duplicate') {
           d.status = 'duplicate';
           d.duplicateOf = b.of ?? null;
         } else if (b.action === 'ready' || b.action === 'not_duplicate') d.status = 'ready';

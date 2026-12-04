@@ -11,6 +11,7 @@ import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
+import { EN_FINANCE_SAME_SUPPLIER } from './en-finance-same-supplier';
 import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -1308,4 +1309,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_PAIRS,
   ...EN_FINANCE_AI_READING,
   ...EN_FINANCE_VAT_FILING,
+  ...EN_FINANCE_SAME_SUPPLIER,
 } as const;

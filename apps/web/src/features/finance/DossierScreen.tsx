@@ -79,6 +79,12 @@ import {
   today,
 } from './parts';
 import { ReceiptModal } from './ReceiptModal';
+import {
+  type SameSupplierAsk,
+  SameSupplierOffer,
+  sameSupplierAsk,
+  useSameSupplierOn,
+} from './SameSupplierOffer';
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { WhatGetsBooked } from './WhatGetsBooked';
@@ -129,6 +135,9 @@ export function DossierScreen({
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const [typing, setTyping] = useState(false);
+  // After the owner answered “Which business?” here: the offer to do the same for the supplier's other invoices.
+  const sameOn = useSameSupplierOn();
+  const [same, setSame] = useState<SameSupplierAsk | null>(null);
   // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
   const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
   const error = act.error ?? route.error ?? readAi.error ?? approve.error ?? keepVat.error;
@@ -226,14 +235,23 @@ export function DossierScreen({
       fmt={fmt}
       pending={route.isPending || act.isPending}
       onChoose={(administrationId) =>
-        route.mutate({
-          params: { dossierId },
-          body: { expectedVersion: dossier.version, administrationId },
-        })
+        route.mutate(
+          { params: { dossierId }, body: { expectedVersion: dossier.version, administrationId } },
+          {
+            onSuccess: (reply) =>
+              setSame(sameSupplierAsk(reply, dossierId, { to: 'business', administrationId }, sameOn)),
+          },
+        )
       }
       onPrivate={
         privateOn && dossier.status !== 'booked' && dossier.status !== 'proposed'
-          ? () => doAct({ action: 'private', expectedVersion: dossier.version })
+          ? () =>
+              act.mutate(
+                { params: { dossierId }, body: { action: 'private', expectedVersion: dossier.version } },
+                {
+                  onSuccess: (reply) => setSame(sameSupplierAsk(reply, dossierId, { to: 'private' }, sameOn)),
+                },
+              )
           : null
       }
     />
@@ -454,7 +472,17 @@ export function DossierScreen({
           </div>
         )}
         <div className={fin.stack}>
-          {asking ? business : null}
+          {asking ? (
+            business
+          ) : same?.dossierId === dossier.id ? (
+            <SameSupplierOffer
+              burrow={burrow}
+              ask={same}
+              look="card"
+              fmt={fmt}
+              onClose={() => setSame(null)}
+            />
+          ) : null}
           {/* What is put aside gets no booking; the notice above says why. */}
           {dossier.setAside ? null : (
             <WhatGetsBooked
