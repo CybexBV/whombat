@@ -904,6 +904,9 @@ export const HouseTechnicalDevice = z.object({
 });
 export type HouseTechnicalDevice = z.infer<typeof HouseTechnicalDevice>;
 
+/** The name Whombat gives every house's Technical group at setup; any other name is the house's own. */
+export const HOUSE_TECHNICAL_GROUP_NAME = 'Technical';
+
 export const HouseOverview = z.object({
   houseId: HouseId,
   name: z.string().min(1).max(80),
@@ -920,6 +923,12 @@ export const HouseOverview = z.object({
   doors: z.array(HouseDoorSummary).nullable(),
   /** Null when the viewer does not hold `technical`. */
   technical: z.array(HouseTechnicalDevice).nullable(),
+  /**
+   * The house's own name for its Technical group, which the Technical tile, sheet and picker show (else its one
+   * Technical device's name, from `technical`; see `houseTechnicalName`). Null when the group keeps the name Whombat
+   * gives it at setup or the viewer does not hold `technical`.
+   */
+  technicalGroupName: z.string().min(1).max(120).nullable().optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
 });
 export type HouseOverview = z.infer<typeof HouseOverview>;
