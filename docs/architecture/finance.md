@@ -1632,12 +1632,16 @@ After a posting:
 - the dossier and the bank line become `booked` (the bank line only while it waits on this proposal);
 - the main line's account and VAT code of an invoice become the counterparty's defaults in that administration. A
   booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
-  line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase). When
-  `learnDefaults` changes that counterparty's `defaultAccountCode` or `defaultVatCode` in that business,
+  line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase).
+  Whenever an approved invoice's counterparty has a learned account in that business (just learned or already learned),
   `redraftForLearnedDefaults` (`booking/vat-redraft.ts`) makes again that counterparty's other untouched rule-made
-  drafts (`madeBy: 'rule'`, unedited) on the same side in that business through `buildDossierDraft` and
-  `replaceUntouchedDraft`, preserving every VAT rule, FX source and date and leaving unchanged drafts with their
-  existing id and version. In a
+  suspense placeholder drafts (`madeBy: 'rule'`, unedited, with a placeholder cost or revenue line carrying a VAT code
+  on the suspense account) on the same side in that business through `buildDossierDraft` and `replaceUntouchedDraft`,
+  preserving every VAT rule, FX source and date while leaving drafts already on a real account untouched. A one-time
+  per-business catch-up (`finance_redraft_for_learned_defaults`, `booking/learned-update-redraft.ts`, run through
+  Finance's signer at startup and when Finance is switched on for a box and marked in `finance_milestones` as
+  `learned_drafts:<adminId>`, with new businesses marked on creation) does the same for every untouched rule-made
+  suspense placeholder draft whose counterparty already has a learned account in that business. In a
   `kor` or `exempt` period (read from the dated VAT scheme on `entryDate`, or on a gross purchase credit note),
   `learnDefaults` learns `defaultAccountCode` while never storing `none` as `defaultVatCode`, so switching back to
   `standard` drafts future invoices from that supplier at their VAT rate without review. Purchases and receipts dated in
@@ -2334,8 +2338,9 @@ duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts
 `canPaysItem` (`booking/pays-item.ts`), (from session minor 36) each draft's main account (`draftAccount`: code and
 name) so the web doesn't load charts for To do, and (from session minor 75, `FINANCE_NO_DRAFT_REASON_MINOR`) why each
 `ready` dossier without a draft on the page got no draft (`noDraftReason`, evaluated read-only by
-`readyDossierNoDraftReasons`: unconfirmed AI fields, `dossierDraft` refusal such as ECB/manual FX rate or missing
-account role, rejected draft, reversed booking, or waiting draft) so To do shows the real reason and its settling
+`readyDossierNoDraftReasons` through `buildDossierDraft` with `bookingChart` cached once per business: unconfirmed AI
+fields, `buildDossierDraft` refusal including late-purchase booking-day schemes, ECB/manual FX rate or missing account
+role, rejected draft, reversed booking, or waiting draft) so To do shows the real reason and its settling
 action. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
