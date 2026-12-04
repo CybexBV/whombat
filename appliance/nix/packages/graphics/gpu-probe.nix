@@ -1,6 +1,6 @@
-# whombat-gpu-probe (gpu-probe.c): whether a render node's chip draws through GBM, EGL and OpenGL ES 2, as the kiosk
-# will use it (NX-531). It links libglvnd's EGL and GLES and nixpkgs' libgbm, which find the box's drivers in
-# /run/opengl-driver at run time.
+# whombat-gpu-probe (gpu-probe.c): whether a render node's chip draws, shader included, through GBM, EGL and OpenGL ES
+# 2, as the kiosk will use it (NX-531). It links libglvnd's EGL and GLES and nixpkgs' libgbm, which find the box's
+# drivers in /run/opengl-driver at run time.
 {
   lib,
   stdenv,

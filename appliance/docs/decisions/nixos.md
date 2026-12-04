@@ -6854,11 +6854,12 @@ without drivers.
 - **The choice, at every start** (`whombat-kiosk-render choose`, as the kiosk's user, before cage): the card with the
   connected displays (none connected: the boot display; displays on two cards: software, else one card's would stay
   dark) must be on amdgpu, radeon, i915, xe, nouveau or virtio_gpu and have a render node the kiosk opens; the drivers
-  must be in `/run/opengl-driver`; and `whombat-gpu-probe` (ours: GBM, EGL and GLES2 on that render node, a pixel drawn
-  and read back; 12 s, then killed) must draw with a driver that isn't a software renderer (llvmpipe and the like,
-  virgl on a host without a chip) nor nouveau's, and on NVIDIA only NVK on Turing or newer (`TU`, `GA`, `AD`, `GB`:
-  older cards run NVK without their clocks, slower than software). The launcher gives the whole choice 40 s; past
-  that, or when another choice holds its lock for 20 s, it draws in software.
+  must be in `/run/opengl-driver`; and `whombat-gpu-probe` (ours: GBM, EGL and GLES2 on that render node, a triangle
+  drawn with a small shader and a pixel read back, so the driver's shader compiler runs too; 12 s, then killed) must
+  draw with a driver that isn't a software renderer (llvmpipe and the like, virgl on a host without a chip) nor
+  nouveau's, and on NVIDIA only NVK on Turing or newer (`TU`, `GA`, `AD`, `GB`: older cards run NVK without their
+  clocks, slower than software). The launcher gives the whole choice 40 s; past that, or when another choice holds its
+  lock for 10 s, it draws in software.
   Everything else (bochs, qxl, vmwgfx, hyperv_drm, vboxvideo, a BMC's ast, the firmware's framebuffers) draws in
   software without trying. The journal says which and why (“drawing with the graphics chip (…)” or “drawing in
   software (…)”).
@@ -6871,14 +6872,17 @@ without drivers.
 - **The fallback:** what happened is kept in `/var/lib/whombat-kiosk` (StateDirectory), written and synced before the
   probe opens the chip: per chip, driver build and kernel a verdict (“trying” until the screen ran a minute in that
   start of the unit, then “ok”; “failed”), and `current`, the start on the chip under way (its INVOCATION_ID, marked
-  once it ran its minute; a timer left from an earlier start counts for nothing). The chip becomes “failed” when a
-  start ends before its minute without being asked to (cage or Chromium failed or ended by themselves, the probe
-  failed, or the launcher gave up on a choice after 40 s), when the next start finds an unmarked `current` from
-  another start (it froze the box and was switched off, even on a chip that was “ok”), or at the second failure a
-  day or less after another once “ok”. “Failed” draws in software until the chip, the driver build or the kernel
-  changes. ExecStop= first tells a requested stop from one by itself (systemd sets MAINPID only for the first; before
-  Chromium is killed, after which cage may end on its own); ExecStopPost= decides, for its own start only; a lock
-  (not held while the probe runs) keeps them in turn, and a choice whose start was stopped meanwhile changes nothing.
+  once it ran its minute; a timer left from an earlier start counts for nothing). The chip becomes “failed” when a start
+  ends before its minute without being asked to (cage or Chromium failed or ended by themselves, the probe failed, or
+  the launcher gave up on a choice after 40 s), or when the next start finds an unmarked `current` from another start
+  (it froze the box and was switched off, even on a chip that was “ok”). Once “ok”, a start that ends by itself or a
+  marked `current` found at the next start (the box froze later) is one failure, and the second a day or less after
+  another makes it “failed”. “Failed” draws in software until the chip, the driver build or the kernel changes.
+  ExecStop= first tells a requested stop from one by itself (systemd sets MAINPID only for the first; before Chromium is
+  killed, after which cage may end on its own) and writes its start's INVOCATION_ID, so a stop never counts for another
+  start; ExecStopPost= decides, for its own start only; a lock (not held while the probe runs or udev is awaited) keeps
+  them in turn, a choice whose start was stopped meanwhile changes nothing, and one whose probe answer can't have the
+  lock leaves no trace.
   In software, cage and Chromium see no drivers (`GBM_BACKENDS_PATH` and the EGL vendor folder empty), as on a box
   without them: Chromium's browser process opens render nodes through GBM even with `--disable-gpu`.
   With the chip `StartLimitBurst` is 4: the start that failed on the chip doesn't shorten the software starts before

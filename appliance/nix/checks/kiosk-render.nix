@@ -105,7 +105,7 @@ runCommand "kiosk-render-check" { } ''
   echo "== an old start's timer can't approve a new start"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
   INVOCATION_ID=first expect "gpu card1 *"
-  MAINPID=42 $render stopping; INVOCATION_ID=first $render stopped
+  INVOCATION_ID=first MAINPID=42 $render stopping; INVOCATION_ID=first $render stopped
   INVOCATION_ID=second expect "gpu card1 *"
   $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" first; want_verdict "trying *"
   $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" second; want_verdict ok
@@ -115,6 +115,7 @@ runCommand "kiosk-render-check" { } ''
   INVOCATION_ID=lastboot expect "gpu card1 *"
   INVOCATION_ID=thisboot MAINPID=42 $render stopping; INVOCATION_ID=thisboot $render stopped
   want_verdict "trying *"
+  [ ! -e $WHOMBAT_RENDER_STATE/stop-requested ]
   INVOCATION_ID=thisboot expect "software (the chip failed before*"
 
   echo "== a chip that was fine, then a start that froze the box: off"
@@ -123,10 +124,39 @@ runCommand "kiosk-render-check" { } ''
   INVOCATION_ID=a MAINPID=1 $render stopping; INVOCATION_ID=a $render stopped
   INVOCATION_ID=b expect "gpu card1 *"
   INVOCATION_ID=c expect "software (the chip failed before*"
-  echo "== a chip that ran its minute, then the power went: still the chip"
+  echo "== a chip that ran its minute, then the box froze: one failure; a second within a day: off"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
   INVOCATION_ID=a expect "gpu card1 *"; $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" a
-  INVOCATION_ID=b expect "gpu card1 *"; want_verdict ok
+  INVOCATION_ID=b expect "gpu card1 *"; want_verdict "ok 1000000"
+  $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" b
+  WHOMBAT_RENDER_NOW=1050000 INVOCATION_ID=c expect "software (the chip failed before*"
+  want_verdict "failed 1050000"
+
+  echo "== a stop flag another start left: not this start's stop"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=a MAINPID=1 $render stopping; INVOCATION_ID=a $render stopped
+  INVOCATION_ID=b expect "gpu card1 *"
+  [ ! -e $WHOMBAT_RENDER_STATE/stop-requested ]
+  printf a > $WHOMBAT_RENDER_STATE/stop-requested
+  INVOCATION_ID=b SERVICE_RESULT=signal $render stopped; want_verdict "failed *"
+
+  echo "== a stop while the chip is being chosen: no try, no verdict"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=a MAINPID=1 $render stopping
+  INVOCATION_ID=a expect "software (the kiosk is stopping)"
+  [ -z "$(verdict)" ] && [ ! -e $WHOMBAT_RENDER_STATE/current ]
+
+  echo "== the probe's answer can't have the lock: no trace of the try"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  FAKE_SLOW=$amd FAKE_PROBE=slow WHOMBAT_RENDER_PROBE_SECONDS=6 INVOCATION_ID=a $render choose > $root/choice &
+  chooser=$!
+  sleep 1
+  ${util-linux}/bin/flock $WHOMBAT_RENDER_STATE/lock sleep 10 &
+  holder=$!
+  wait $chooser
+  grep -q "software (the probe's answer came too late)" $root/choice
+  [ -z "$(verdict)" ] && [ ! -e $WHOMBAT_RENDER_STATE/current ]
+  kill $holder; wait $holder || true
 
   echo "== a stop while the probe runs: no verdict, and the choice changes nothing after"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
@@ -208,7 +238,7 @@ runCommand "kiosk-render-check" { } ''
   echo "== NVIDIA before Turing: NVK runs, but without its clocks: software"
   fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
   FAKE_PROBE='{"vendor":"Mesa","renderer":"zink Vulkan 1.4(NVIDIA GeForce GTX 1060 6GB (NVK GP106))","version":"OpenGL ES 3.2 Mesa 26.1.8"}' expect "software (NVIDIA before Turing*"
-  echo "== a choice that can't have the lock: software, at once"
+  echo "== a choice that can't have the lock: software, within its wait"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
   mkdir -p $WHOMBAT_RENDER_STATE
   ${util-linux}/bin/flock $WHOMBAT_RENDER_STATE/lock sleep 25 &

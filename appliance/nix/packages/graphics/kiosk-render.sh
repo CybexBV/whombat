@@ -5,7 +5,8 @@
 #   ok <key> <invocation>
 #                 the chip has drawn the screen for a minute in that start of the unit (INVOCATION_ID): keep using it
 #   abandon       the launcher gave up on a choice that took too long: that start's chip failed
-#   stopping      from ExecStop=: a stop someone asked for (the main process is still there), not a failure
+#   stopping      from ExecStop=: a stop someone asked for (the main process is still there), not a failure; it names
+#                 the start it belongs to
 #   stopped       from ExecStopPost=: a kiosk that failed on the chip draws in software from its next start
 #
 # The chip is used only when everything agrees: a real graphics chip's driver drives the displays that are connected,
@@ -15,9 +16,10 @@
 # "failed") and `current`, the start on the chip under way ("<key> <invocation>", with " ok" once it ran a minute),
 # both written to the disk before the probe opens the chip. A start that fails before its minute (cage or Chromium gave
 # up or ended by themselves, the probe failed or hung) makes the chip "failed"; so does a `current` without " ok"
-# found at the next start (that start froze the box and it was switched off), whatever the verdict was; and two
-# failures a day apart or less once it was "ok". "failed" draws in software until the chip, its driver build or the
-# kernel changes, so an update tries the chip again once.
+# found at the next start (that start froze the box and it was switched off), whatever the verdict was. Once the chip
+# was "ok", a start that ends by itself or is found with " ok" at the next start (it froze later) is one failure, and
+# two failures a day apart or less make it "failed". "failed" draws in software until the chip, its driver build or
+# the kernel changes, so an update tries the chip again once.
 #
 # `whombat.kiosk.render=software|gpu` on the kernel's command line, or the same word in <state>/render (support writes
 # it), overrides the choice: gpu still needs a chip that passes the probe, but ignores an earlier failure.
@@ -64,6 +66,24 @@ readCurrent() {
   if [ -f "$state/current" ]; then read -r ckey cinv cok <"$state/current" || true; fi
 }
 
+# One failure of a start on the chip: "trying" fails at once, "ok" at the second failure within a day.
+countFailure() {
+  local v t
+  v=$(verdict "$1")
+  case $v in
+    trying*) setVerdict "$1" "failed $now" ;;
+    "ok "*)
+      t=${v#ok }
+      case $t in "" | *[!0-9]*) t=0 ;; esac
+      if [ $((now - t)) -lt 86400 ]; then setVerdict "$1" "failed $now"; else setVerdict "$1" "ok $now"; fi
+      ;;
+    ok) setVerdict "$1" "ok $now" ;;
+  esac
+}
+
+# Whether this start was asked to stop (ExecStop= names the start it belongs to).
+stopRequested() { [ -f "$state/stop-requested" ] && [ "$(head -c 200 "$state/stop-requested")" = "$invocation" ]; }
+
 override() {
   local w=""
   [ -r "$state/render" ] && w=$(tr -dc '[:lower:]' <"$state/render")
@@ -76,13 +96,23 @@ override() {
 }
 
 choose() {
-  # A start on the chip that neither ran its minute nor was stopped: it froze the box.
+  # A start on the chip that was neither stopped nor seen to end: it froze the box and was switched off. Before its
+  # minute the chip is off at once; after it, it counts as one failure.
   readCurrent
-  if [ -n "$ckey" ] && [ "$cinv" != "$invocation" ] && [ "$cok" != ok ]; then
-    setVerdict "$ckey" "failed $now"
-    echo "whombat-kiosk: the last start on the graphics chip never finished; the chip is off ($ckey)" >&2
+  if [ -n "$ckey" ] && [ "$cinv" != "$invocation" ]; then
+    if [ "$cok" = ok ]; then
+      countFailure "$ckey"
+      echo "whombat-kiosk: the last start on the graphics chip froze after it ran; it is now: $(verdict "$ckey")" >&2
+    else
+      setVerdict "$ckey" "failed $now"
+      echo "whombat-kiosk: the last start on the graphics chip never finished; the chip is off ($ckey)" >&2
+    fi
   fi
-  rm -f "$state/current" "$state/stop-requested"
+  rm -f "$state/current"
+  # A stop of another start is stale; this start's own (a stop while it chooses) must stay for `stopped`.
+  stopRequested || rm -f "$state/stop-requested"
+  # The machine is looked at without the lock (it may wait for udev); what is kept is decided under it again below.
+  flock -u 9
   local force card="" boot="" cards=0 c conn drv node key out vendor renderer v
   force=$(override)
   [ "$force" = software ] && software "(turned off with whombat.kiosk.render)"
@@ -124,6 +154,8 @@ choose() {
     software "(no graphics drivers in $drivers)"
   fi
 
+  flock -w 5 9 || software "(another choice is still running)"
+  stopRequested && software "(the kiosk is stopping)"
   key=$(printf '%s %s %s %s %s %s' \
     "$(cat "$sysfs/class/drm/$card/device/vendor" 2>/dev/null)" \
     "$(cat "$sysfs/class/drm/$card/device/device" 2>/dev/null)" \
@@ -154,7 +186,16 @@ choose() {
   local ok=1
   MESA_SHADER_CACHE_DISABLE=1 timeout -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" \
     2>"$state/probe.err" 9>&- || ok=""
-  flock -w 5 9 || software "(the probe's answer came too late)"
+  if ! flock -w 5 9; then
+    # Something else holds the lock: leave no trace of this try, so the next start tries the chip again.
+    readCurrent
+    if [ "$ckey $cinv" = "$key $invocation" ]; then
+      rm -f "$state/current"
+      if [ -n "$v" ]; then setVerdict "$key" "$v"; else rm -f "$state/gpu-$key"; fi
+      sync "$state"
+    fi
+    software "(the probe's answer came too late)"
+  fi
   readCurrent
   [ "$ckey $cinv" = "$key $invocation" ] || software "(the kiosk stopped while the chip was tried)"
   if [ -z "$ok" ]; then
@@ -201,7 +242,7 @@ case ${1:-} in
   choose | ok | abandon | stopped)
     exec 9>"$state/lock"
     wait=3
-    [ "$1" = choose ] && wait=20
+    [ "$1" = choose ] && wait=10
     if ! flock -w "$wait" 9; then
       [ "$1" = choose ] && software "(another choice is still running)"
       exit 0
@@ -228,7 +269,7 @@ case ${1:-} in
   stopping)
     # ExecStop= runs after a requested stop and after the main process exited by itself; systemd unsets MAINPID in
     # the second case. This runs before anything is killed, so the main process is still there for a requested stop.
-    [ -n "${MAINPID:-}" ] && : >"$state/stop-requested"
+    if [ -n "${MAINPID:-}" ]; then printf '%s' "$invocation" >"$state/stop-requested"; fi
     exit 0
     ;;
   stopped)
@@ -236,24 +277,21 @@ case ${1:-} in
     # choice to see).
     readCurrent
     key=$ckey
-    [ -n "$key" ] && [ "$cinv" = "$invocation" ] || exit 0
-    # Only a stop someone asked for is clean: a kiosk that ended by itself, even with 0, didn't keep the screen.
-    clean=""
-    [ -e "$state/stop-requested" ] && clean=1
-    rm -f "$state/current" "$state/stop-requested"
-    v=$(verdict "$key")
-    if [ -n "$clean" ]; then
-      # Stopped before the chip proved itself: the next start tries it again.
-      case $v in trying*) rm -f "$state/gpu-$key" ;; esac
+    if [ -z "$key" ] || [ "$cinv" != "$invocation" ]; then
+      # This start never used the chip: its stop note is done with.
+      if stopRequested; then rm -f "$state/stop-requested"; fi
       exit 0
     fi
-    case $v in
-      trying*) setVerdict "$key" "failed $now" ;;
-      "ok "*)
-        if [ $((now - ${v#ok })) -lt 86400 ] 2>/dev/null; then setVerdict "$key" "failed $now"; else setVerdict "$key" "ok $now"; fi
-        ;;
-      ok) setVerdict "$key" "ok $now" ;;
-    esac
+    # Only a stop someone asked for is clean: a kiosk that ended by itself, even with 0, didn't keep the screen.
+    clean=""
+    stopRequested && clean=1
+    rm -f "$state/current" "$state/stop-requested"
+    if [ -n "$clean" ]; then
+      # Stopped before the chip proved itself: the next start tries it again.
+      case $(verdict "$key") in trying*) rm -f "$state/gpu-$key" ;; esac
+      exit 0
+    fi
+    countFailure "$key"
     echo "whombat-kiosk: the kiosk stopped on the graphics chip (${SERVICE_RESULT:-?}); it is now: $(verdict "$key")" >&2
     ;;
   *)

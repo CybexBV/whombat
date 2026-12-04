@@ -1,8 +1,9 @@
 // whombat-gpu-probe <render node>: whether the graphics chip behind a render node draws, the way the screen will use
 // it (GBM, EGL, OpenGL ES 2). It opens the node, makes an EGL display on GBM, a GLES2 context without a surface,
-// clears a small texture to a known colour and reads it back. On success it prints the driver's own names as one line
-// of JSON ({"vendor":…,"renderer":…,"version":…}) and exits 0; on any failure it prints why on stderr and exits 1. The
-// kiosk's launcher runs it with a time limit before it lets cage and Chromium use the chip (NX-531).
+// draws a triangle over a small texture with a tiny shader (so the driver's shader compiler runs, as for every page)
+// and reads a pixel back. On success it prints the driver's own names as one line of JSON
+// ({"vendor":…,"renderer":…,"version":…}) and exits 0; on any failure it prints why on stderr and exits 1. The kiosk's
+// launcher runs it with a time limit before it lets cage and Chromium use the chip (NX-531).
 #include <EGL/egl.h>
 #include <EGL/eglext.h>
 #include <GLES2/gl2.h>
@@ -16,6 +17,15 @@
 static int fail(const char *what) {
   fprintf(stderr, "whombat-gpu-probe: %s\n", what);
   return 1;
+}
+
+static GLuint shader(GLenum type, const char *src) {
+  GLuint s = glCreateShader(type);
+  glShaderSource(s, 1, &src, NULL);
+  glCompileShader(s);
+  GLint ok = 0;
+  glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+  return ok ? s : 0;
 }
 
 static int fail_egl(const char *what) {
@@ -71,7 +81,7 @@ int main(int argc, char **argv) {
   if (ctx == EGL_NO_CONTEXT) return fail_egl("no OpenGL ES 2 context");
   if (!eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, ctx)) return fail_egl("the context can't be made current");
 
-  // Draw: clear a 4x4 texture to a known colour and read one pixel back.
+  // Draw: a triangle that covers a 4x4 texture, in a colour the shader gets as a uniform, and read one pixel back.
   GLuint tex, fb;
   glGenTextures(1, &tex);
   glBindTexture(GL_TEXTURE_2D, tex);
@@ -80,9 +90,26 @@ int main(int argc, char **argv) {
   glBindFramebuffer(GL_FRAMEBUFFER, fb);
   glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, tex, 0);
   if (glCheckFramebufferStatus(GL_FRAMEBUFFER) != GL_FRAMEBUFFER_COMPLETE) return fail("can't draw into a texture");
+  GLuint vs = shader(GL_VERTEX_SHADER, "attribute vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }");
+  GLuint fs = shader(GL_FRAGMENT_SHADER, "precision mediump float; uniform vec4 c; void main() { gl_FragColor = c; }");
+  if (!vs || !fs) return fail("the driver can't compile a shader");
+  GLuint prog = glCreateProgram();
+  glAttachShader(prog, vs);
+  glAttachShader(prog, fs);
+  glBindAttribLocation(prog, 0, "p");
+  glLinkProgram(prog);
+  GLint linked = 0;
+  glGetProgramiv(prog, GL_LINK_STATUS, &linked);
+  if (!linked) return fail("the driver can't link a shader program");
+  glUseProgram(prog);
+  glUniform4f(glGetUniformLocation(prog, "c"), 0.25f, 0.5f, 0.75f, 1.0f);
+  const GLfloat tri[] = {-1.0f, -1.0f, 3.0f, -1.0f, -1.0f, 3.0f};
   glViewport(0, 0, 4, 4);
-  glClearColor(0.25f, 0.5f, 0.75f, 1.0f);
+  glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
   glClear(GL_COLOR_BUFFER_BIT);
+  glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 0, tri);
+  glEnableVertexAttribArray(0);
+  glDrawArrays(GL_TRIANGLES, 0, 3);
   unsigned char px[4] = {0, 0, 0, 0};
   glReadPixels(1, 1, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, px);
   if (glGetError() != GL_NO_ERROR) return fail("OpenGL ES reported an error");
@@ -102,6 +129,9 @@ int main(int argc, char **argv) {
   json_string((const char *)glGetString(GL_VERSION));
   printf("}\n");
 
+  glDeleteProgram(prog);
+  glDeleteShader(vs);
+  glDeleteShader(fs);
   glDeleteFramebuffers(1, &fb);
   glDeleteTextures(1, &tex);
   eglMakeCurrent(dpy, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);

@@ -77,7 +77,7 @@ let
     SafeBrowsingProtectionLevel = 0;
     ComponentUpdatesEnabled = false;
     BackgroundModeEnabled = false;
-    # Off unless `gpu`; with it, `--disable-gpu` still keeps a VM's kiosk in software (NX-161).
+    # Off unless `gpu`; with it, `--disable-gpu` still keeps a kiosk in software where the chip isn't used (NX-531).
     HardwareAccelerationModeEnabled = cfg.gpu;
     # The microphone only for the page's own origin, and only with `desk` (below): never a prompt (NX-163).
     AudioCaptureAllowed = false;
@@ -140,9 +140,10 @@ let
   # screen (WebAudio too, beside the policy's AutoplayAllowlist); the kiosk shows its one origin only.
   ++ lib.optional cfg.desk "--autoplay-policy=no-user-gesture-required";
 
-  # Without a real graphics chip (VMs, a firmware framebuffer, the installer: NX-161). The avatars' idle motion costs a
-  # whole core with software rendering (NX-82, measured in a VM: ~97 % of one core on the claim screen); under reduced
-  # motion they stand still, as on the claimed screen (~4 %). The launcher says which (WHOMBAT_KIOSK_RENDER).
+  # Without a usable graphics chip (VMs, a firmware framebuffer, the installer, a chip that failed: NX-531). The
+  # avatars' idle motion costs a whole core with software rendering (NX-82, measured in a VM: ~97 % of one core on the
+  # claim screen); under reduced motion they stand still, as on the claimed screen (~4 %). The launcher says which
+  # (WHOMBAT_KIOSK_RENDER).
   # Not SwiftShader either (the policy allows the GPU wherever `gpu` is on): Chromium's own compositing in software.
   softwareFlags = [
     "--disable-gpu"
