@@ -251,12 +251,18 @@ function parseAccessor(raw: string): ParsedAccessor | null {
     const num = /^(float|int)(?:\(\s*(?:default\s*=\s*)?([+-]?\d+(?:\.\d+)?)\s*\))?$/i.exec(f);
     if (num) {
       const kind = (num[1] ?? '').toLowerCase() as 'float' | 'int';
+      const nextDefault = num[2] !== undefined ? Number(num[2]) : undefined;
       if (cast === 'none') {
         cast = kind;
-        castDefault = num[2] !== undefined ? Number(num[2]) : undefined;
+        castDefault = nextDefault;
       } else if (kind === 'int') {
+        const truncPrev = castDefault !== undefined ? Math.trunc(castDefault) : undefined;
+        // On `nan`/`inf`, an earlier `float` succeeds and a later `int(D2)` falls back to `D2`.
+        if (cast === 'float' && nextDefault !== undefined && nextDefault !== truncPrev) {
+          return null;
+        }
         cast = 'int';
-        if (castDefault !== undefined) castDefault = Math.trunc(castDefault);
+        castDefault = truncPrev;
       }
     } else if (/^string$/i.test(f)) {
       cast = 'none';
@@ -287,7 +293,7 @@ function parseAccessor(raw: string): ParsedAccessor | null {
   return null;
 }
 
-function parseLiteralEntityList(raw: string): string[] | null {
+function parseLiteralEntityList(raw: string, expanded: boolean): string[] | null {
   const s = raw.trim();
   if (!s.startsWith('[') || !s.endsWith(']')) return null;
   const inner = s.slice(1, -1).trim();
@@ -303,7 +309,9 @@ function parseLiteralEntityList(raw: string): string[] | null {
       return null;
     }
     const val = unquote(trimmed)?.toLowerCase();
-    if (!val || !ENTITY_RE.test(val) || val.startsWith('group.')) return null;
+    if (!val || !ENTITY_RE.test(val) || val.startsWith('group.') || (expanded && val.startsWith('zone.'))) {
+      return null;
+    }
     if (!seen.has(val)) {
       seen.add(val);
       out.push(val);
@@ -376,7 +384,7 @@ function parseEntityListStateCount(s: string, negated: boolean): SimpleTemplateE
 
   const expandMatch = /^expand\(\s*(\[[\s\S]*\])\s*\)$/.exec(sourcePart);
   if (expandMatch) {
-    const entityIds = parseLiteralEntityList(expandMatch[1] ?? '');
+    const entityIds = parseLiteralEntityList(expandMatch[1] ?? '', true);
     if (!entityIds) return null;
     const sel = /^selectattr\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(
       filterPart,
@@ -390,7 +398,7 @@ function parseEntityListStateCount(s: string, negated: boolean): SimpleTemplateE
     return { kind: 'entity_list_state', entityIds, value, wantNone, expanded: true };
   }
 
-  const entityIds = parseLiteralEntityList(sourcePart);
+  const entityIds = parseLiteralEntityList(sourcePart, false);
   if (entityIds) {
     const sel = /^select\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(filterPart);
     if (!sel) return null;

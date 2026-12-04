@@ -352,7 +352,12 @@ function translateSimpleTemplateAsCondition(
   if (expr.kind === 'entity_list_state') {
     if (expr.expanded) {
       for (const eid of expr.entityIds) {
-        if (c.index.byEntityId.get(eid)?.meta.haPlatform === 'group') {
+        if (isHelperEntityId(eid)) continue;
+        const cap = c.index.byEntityId.get(eid);
+        if (!cap) continue;
+        const platform = cap.meta.haPlatform?.trim().toLowerCase();
+        // A YAML group without an entity registry entry has no `haPlatform`, yet HA's `expand()` still expands it.
+        if (platform === 'group' || (cap.engine === 'homeassistant' && !platform)) {
           c.reasons.push({ code: 'unsupported_template', entityId: eid, detail: 'expand:group' });
           return null;
         }

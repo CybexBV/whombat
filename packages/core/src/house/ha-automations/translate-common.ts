@@ -326,7 +326,7 @@ export function resolveNumericTemplateBound(
     c.changes.push({
       code: 'comparison_boundary_strict',
       entityId: expr.entityId,
-      from: effOp,
+      from: expr.op,
       to: side === 'above' ? '>' : '<',
     });
   }

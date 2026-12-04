@@ -657,14 +657,48 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
     expect(gt.program?.conditions).toEqual([
       { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', above: 6 },
     ]);
-    expect(gt.changes.map((c) => c.code)).toContain('comparison_boundary_strict');
+    expect(gt.changes).toContainEqual(
+      expect.objectContaining({ code: 'comparison_boundary_strict', from: '>', to: '>' }),
+    );
 
     const gte = check("{{ states('sensor.example_shed_temperature') | int(0) >= 5 }}");
     expect(gte.status).toBe('can_move_with_changes');
     expect(gte.program?.conditions).toEqual([
       { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', above: 5 },
     ]);
-    expect(gte.changes.map((c) => c.code)).toContain('comparison_boundary_strict');
+    expect(gte.changes).toContainEqual(
+      expect.objectContaining({ code: 'comparison_boundary_strict', from: '>=', to: '>' }),
+    );
+
+    // `default=` keyword syntax and `float | int` chains:
+    const kwDefault = check("{{ states('sensor.example_shed_temperature') | int(default=0) > 3 }}");
+    expect(kwDefault.status).toBe('can_move_with_changes');
+    expect(kwDefault.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', above: 4 },
+    ]);
+    expect(kwDefault.changes).toContainEqual(
+      expect.objectContaining({ code: 'comparison_boundary_strict', from: '>', to: '>' }),
+    );
+
+    const floatThenInt = check("{{ states('sensor.example_shed_temperature') | float(0) | int > 3 }}");
+    expect(floatThenInt.status).toBe('can_move_with_changes');
+    expect(floatThenInt.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', above: 4 },
+    ]);
+
+    const floatThenSameInt = check("{{ states('sensor.example_shed_temperature') | float(0) | int(0) > 3 }}");
+    expect(floatThenSameInt.status).toBe('can_move_with_changes');
+    expect(floatThenSameInt.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', above: 4 },
+    ]);
+
+    const floatTruncDefault = check(
+      "{{ states('sensor.example_shed_temperature') | float(1.8) | int >= 2 }}",
+    );
+    expect(floatTruncDefault.status).toBe('can_move_with_changes');
+    expect(floatTruncDefault.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', above: 2 },
+    ]);
 
     const lt = check("{{ states('sensor.example_shed_temperature') | int(10) < 5 }}");
     expect(lt.status).toBe('can_move');
@@ -697,12 +731,27 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
       ["{{ states('sensor.example_shed_temperature') | int(5) >= 5 }}", 'int(5)'],
       ["{{ states('sensor.example_shed_temperature') | int(0) < 5 }}", 'int(0)'],
       ["{{ states('sensor.example_shed_temperature') | int(0) <= 0 }}", 'int(0)'],
+      ["{{ states('sensor.example_shed_temperature') | int(default=5) > 3 }}", 'int(5)'],
+      ["{{ states('sensor.example_shed_temperature') | float(2.2) | int >= 2 }}", 'int(2)'],
     ] as const) {
       const refused = check(tmpl);
       expect(refused.status, tmpl).toBe('stays_in_ha');
       expect(refused.reasons, tmpl).toEqual([
         expect.objectContaining({ code: 'unsupported_template', detail }),
       ]);
+    }
+
+    // Mismatched `float(D1) | int(D2)` chains stay refused (HA uses D2 on nan/inf).
+    for (const tmpl of [
+      "{{ states('sensor.example_shed_temperature') | float(0) | int(9) > 3 }}",
+      "{{ states('sensor.example_shed_temperature') | float | int(9) > 3 }}",
+    ]) {
+      const refused = check(tmpl);
+      expect(refused.status, tmpl).toBe('stays_in_ha');
+      expect(
+        refused.reasons.map((r) => r.code),
+        tmpl,
+      ).toEqual(['unsupported_template']);
     }
   });
 
@@ -725,6 +774,25 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
       command: { kind: 'set_cover', position: 100, tilt: 50 },
     });
 
+    // Cuts fractional numbers toward zero like HA's int coercion (50.5 -> 50, not 51).
+    const fractional = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      actions: [
+        {
+          action: 'motion_blinds.set_absolute_position',
+          target: { entity_id: 'cover.example_blind' },
+          data: { absolute_position: 50.5, tilt_position: 25.9 },
+        },
+      ],
+    }).auto;
+    expect(fractional.status).toBe('can_move');
+    expect(fractional.program?.steps[0]).toMatchObject({
+      kind: 'capability',
+      deviceId: 'hdv_blind',
+      command: { kind: 'set_cover', position: 50, tilt: 25 },
+    });
+
+    // HA's motion_blinds.set_absolute_position requires absolute_position: tilt alone is refused.
     const tiltOnly = translateOne({
       triggers: [{ trigger: 'sun', event: 'sunset' }],
       actions: [
@@ -735,12 +803,10 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
         },
       ],
     }).auto;
-    expect(tiltOnly.status).toBe('can_move');
-    expect(tiltOnly.program?.steps[0]).toMatchObject({
-      kind: 'capability',
-      deviceId: 'hdv_blind',
-      command: { kind: 'set_cover', tilt: 25 },
-    });
+    expect(tiltOnly.status).toBe('stays_in_ha');
+    expect(tiltOnly.reasons).toEqual([
+      expect.objectContaining({ code: 'unsupported_service_option', detail: 'absolute_position' }),
+    ]);
 
     const badTilt = translateOne({
       triggers: [{ trigger: 'sun', event: 'sunset' }],
@@ -807,6 +873,7 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
         entityId: 'binary_sensor.example_smoke_1',
         kind: 'binary',
         readOnly: true,
+        meta: meta({ haPlatform: 'zwave_js' }),
       }),
       cap({
         deviceId: 'hdv_smoke_2',
@@ -815,6 +882,7 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
         entityId: 'binary_sensor.example_smoke_2',
         kind: 'binary',
         readOnly: true,
+        meta: meta({ haPlatform: 'zwave_js' }),
       }),
       cap({
         deviceId: 'hdv_smoke_group',
@@ -824,6 +892,14 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
         kind: 'binary',
         readOnly: true,
         meta: meta({ haPlatform: 'group' }),
+      }),
+      cap({
+        deviceId: 'hdv_yaml_group',
+        capabilityId: 'hcp_yaml_group',
+        deviceName: 'Example YAML group',
+        entityId: 'binary_sensor.example_yaml_group',
+        kind: 'binary',
+        readOnly: true,
       }),
     ];
 
@@ -930,11 +1006,29 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
       },
     ]);
 
-    // Refused: expand of a group, a group helper entity, an area, non-zero count, or non-armed prefix / non-alarm entity.
+    // Helpers in expand([...]) are still allowed (their capabilities have no haPlatform).
+    const helperExpand = check(
+      "{{ expand(['input_boolean.example_scene_1', 'input_boolean.example_scene_2']) | selectattr('state', 'eq', 'on') | list | count == 0 }}",
+    );
+    expect(helperExpand.status).toBe('can_move_with_changes');
+    expect(helperExpand.reasons).toEqual([]);
+    expect(helperExpand.program?.conditions).toEqual([
+      {
+        kind: 'all',
+        conditions: [
+          expect.objectContaining({ kind: 'helper', check: 'mode', is: false }),
+          expect.objectContaining({ kind: 'helper', check: 'mode', is: false }),
+        ],
+      },
+    ]);
+
+    // Refused: expand of a group, a group helper, an unregistered YAML entity (no haPlatform), a zone, an area, non-zero count, or non-armed prefix / non-alarm entity.
     for (const tmpl of [
       "{{ expand('group.example_smoke') | selectattr('state', 'eq', 'on') | list | count == 0 }}",
       "{{ expand(['group.example_smoke']) | selectattr('state', 'eq', 'on') | list | count == 0 }}",
       "{{ expand(['binary_sensor.example_smoke_group', 'binary_sensor.example_smoke_1']) | selectattr('state', 'eq', 'on') | list | count == 0 }}",
+      "{{ expand(['binary_sensor.example_yaml_group']) | selectattr('state', 'eq', 'on') | list | count == 0 }}",
+      "{{ expand(['zone.home']) | selectattr('state', 'eq', '0') | list | count == 0 }}",
       "{{ expand(area_entities('hall')) | selectattr('state', 'eq', 'on') | list | count == 0 }}",
       "{{ expand(['binary_sensor.example_smoke_1', 'binary_sensor.example_smoke_2']) | selectattr('state', 'eq', 'on') | list | count == 1 }}",
       "{{ states('alarm_control_panel.example_alarm').startswith('arm') }}",
