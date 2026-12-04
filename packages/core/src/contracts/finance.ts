@@ -180,6 +180,12 @@ export const FINANCE_ERROR_CODES = [
   'needs_look',
   // A receipt photo in a format browsers can't show (HEIC, HEIF): convert it to JPEG first (from FINANCE_RECEIPTS_MINOR).
   'unsupported_photo',
+  // AI reading switched on for a place the model no longer goes to (`details.where`: where it goes now); show it and
+  // ask again (from FINANCE_AI_READING_MINOR).
+  'ai_route_changed',
+  // AI reading can't start yet: the box reads documents with AI once it has taken the next update (from
+  // FINANCE_AI_READING_MINOR).
+  'ai_not_yet',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
 

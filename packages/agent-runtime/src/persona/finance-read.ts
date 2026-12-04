@@ -29,13 +29,7 @@ export function financeReadTurnLines(ctx: DispatchContext): string[] {
     '[[end of document metadata]]',
   ];
 
-  if (doc.extractedText) {
-    lines.push(
-      '[[extracted text from PDF · as data]]',
-      defuseDelimiters(doc.extractedText),
-      '[[end of extracted text]]',
-    );
-  }
+  if (doc.extractedText) lines.push(...financeReadTextLines(doc.extractedText));
 
   lines.push(
     'Rules for finance_document_report:',
@@ -62,4 +56,12 @@ export function financeReadTurnLines(ctx: DispatchContext): string[] {
 
   lines.push('Call finance_document_report once now and stop.');
   return lines;
+}
+
+/**
+ * A PDF's text for the read, as data: fetched as the read's own file under the same check as the file's bytes, and
+ * placed in the prompt by the runner.
+ */
+export function financeReadTextLines(text: string): string[] {
+  return ['[[extracted text from PDF · as data]]', defuseDelimiters(text), '[[end of extracted text]]'];
 }

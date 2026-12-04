@@ -53,7 +53,7 @@ import { assessorBrowser } from '../feedback/browser';
 import { type FeedbackDispatchParts, feedbackDispatchParts, feedbackHandoffPart } from '../feedback/dispatch';
 import { outsidersFileIds } from '../files/access';
 import { dispatchAttachments, dispatchFiles } from '../files/dispatch';
-import { financeReadContextOf } from '../finance/ai-reading/turn';
+import { financeReadBinding, financeReadContextOf } from '../finance/ai-reading/turn';
 import { pastSessionsOf } from '../finance/module';
 import { ghContextFor } from '../github/agent-gh-context';
 import { undoRequestOf } from '../home/reports';
@@ -236,18 +236,21 @@ export async function buildDispatchContext(
   // Vault, connections, browser, workspace, or other people.
   if (row.trigger === 'finance_read') {
     const turnRuntime = turnRuntimeOf(agent.runtime, row.runtime);
-    const [readParts, localModel, token] = await Promise.all([
-      financeReadContextOf(services, db, row),
-      turnRuntime.provider === 'local'
-        ? localModelDispatch(
-            services,
-            burrowRow.localModel,
-            localModelKeyOf(services.custody, burrowRow),
-            turnRuntime.model,
-          )
-        : Promise.resolve(null),
+    // The route this turn really takes, worked out once (the address resolved once, the gateway the claim chose): the
+    // owner's consent is checked against it, and the runner connects to the addresses checked here.
+    const binding = await financeReadBinding(services, {
+      provider: turnRuntime.provider,
+      model: turnRuntime.model,
+      localModel: burrowRow.localModel,
+      localKey: () => localModelKeyOf(services.custody, burrowRow),
+      gateway: route.gateway ?? null,
+      fellBack: !!route.gatewayFallback,
+    });
+    const [readParts, token] = await Promise.all([
+      financeReadContextOf(services, db, row, binding),
       issueDispatchToken(services, row.id),
     ]);
+    const localModel = binding.localModel;
     const agentLite: PrincipalLite = {
       id: agentRow.id,
       kind: 'agent',

@@ -11,6 +11,7 @@ import {
   FinanceAdministration,
   FinanceAdministrationId,
   FinanceAiModelChoice,
+  FinanceAiModelWhere,
   FinanceDossier,
   FinanceDossierId,
 } from '../domain/index.js';
@@ -31,6 +32,11 @@ export const FinanceAiModelsAnswer = z.object({
    * does, and Settings says so rather than guessing names.
    */
   unlisted: z.array(AgentProvider).max(10).optional(),
+  /**
+   * True while the release the box would go back to after a failed update doesn't know AI reads yet: reads start once
+   * the box has taken the next update, and Settings says so instead of “ready”.
+   */
+  waitsForUpdate: z.boolean().optional(),
 });
 export type FinanceAiModelsAnswer = z.infer<typeof FinanceAiModelsAnswer>;
 
@@ -40,6 +46,12 @@ export const FinanceAiReadingSetBody = z
     enabled: z.boolean(),
     provider: AgentProvider.nullable(),
     model: z.string().trim().min(1).max(160).nullable(),
+    /**
+     * Where the owner saw the picked model take a document (the model list's `where`), required to switch on: the box
+     * refuses it when the model now goes somewhere else (`ai_route_changed`, with `details.where`), and the owner sees
+     * the new place before agreeing to it.
+     */
+    where: FinanceAiModelWhere.nullable().optional(),
   })
   .refine((b) => (!b.enabled ? true : b.provider !== null && b.model !== null), {
     message: 'Pick a provider and model when turning AI reading on.',

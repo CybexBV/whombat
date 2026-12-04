@@ -28,6 +28,7 @@ import {
   events,
   financeAiReads,
   financeCounterparties,
+  financeDocumentPages,
   financeDossierDocuments,
   financeDossiers,
   financeProposals,
@@ -227,6 +228,15 @@ async function adminOf(id: string): Promise<FinanceAdministration> {
     .administrations.find((a: FinanceAdministration) => a.id === id) as FinanceAdministration;
 }
 
+/** Where a model takes a document, as Settings shows it before the owner agrees. */
+async function shownWhere(provider: string | null, model: string | null): Promise<unknown> {
+  const { models } = (await call('GET', '/ai-reading/models')).json() as {
+    models: { provider: string; model: string; where: unknown }[];
+  };
+  return models.find((m) => m.provider === provider && m.model === model)?.where ?? null;
+}
+
+/** Saves a business's AI reading as Settings does: switching on carries the place the owner was shown. */
 async function setAiReading(
   id: string,
   body: { enabled: boolean; provider: string | null; model: string | null },
@@ -234,6 +244,7 @@ async function setAiReading(
   const res = await call('POST', `/administrations/${id}/ai-reading`, {
     expectedVersion: (await adminOf(id)).version,
     ...body,
+    ...(body.enabled ? { where: await shownWhere(body.provider, body.model) } : {}),
   });
   expect(res.statusCode, res.body).toBe(200);
   return res.json().administration as FinanceAdministration;
@@ -402,7 +413,12 @@ afterAll(() => {
   stop();
 });
 
-const LOCAL_ROUTE = { kind: 'local', label: 'Studio Ollama', host: '10.100.0.12:11434' };
+const LOCAL_ROUTE = {
+  kind: 'local',
+  label: 'Studio Ollama',
+  host: '10.100.0.12:11434',
+  id: 'http://10.100.0.12:11434/v1',
+};
 
 describe('Finance AI reading (item 19, opt-in per business)', () => {
   it('starts off by default per business, lists box models with where they take a document, and is owner-only', async () => {
@@ -435,6 +451,22 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         )
       ).statusCode,
     ).toBe(403);
+
+    // Switching on with a place the owner wasn't shown (stale, or none) is refused with where it goes now.
+    for (const where of [
+      undefined,
+      { ...LOCAL_ROUTE, host: '10.100.0.99:11434', id: 'http://10.100.0.99:11434/v1' },
+    ]) {
+      const stale = await call('POST', `/administrations/${adminAId}/ai-reading`, {
+        expectedVersion: 1,
+        enabled: true,
+        ...LOCAL,
+        ...(where ? { where } : {}),
+      });
+      expect(stale.statusCode, stale.body).toBe(409);
+      expect(stale.json().error.details).toMatchObject({ code: 'ai_route_changed', where: LOCAL_ROUTE });
+    }
+    expect((await adminOf(adminAId)).aiReading?.enabled).toBe(false);
 
     // The owner switches Business A on with the model on their network: that route is what they agreed to.
     const a = await setAiReading(adminAId, { enabled: true, ...LOCAL });
@@ -670,7 +702,8 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       checkedAi: { receipts: 1, seconds: 30 },
     });
 
-    // The engine session goes when the turn ends.
+    // When the turn ends only its pointer to the engine session goes: the read's own profile is emptied by the runner,
+    // and nothing is asked of the person's home, where the read never ran.
     await db()
       .update(dispatches)
       .set({ state: 'done', providerSessionId: 'hermes:fin-session-42', finishedAt: new Date() })
@@ -684,7 +717,9 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     });
     expect(
       await db().select().from(hermesSessionDrops).where(eq(hermesSessionDrops.sessionId, 'fin-session-42')),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
+    const [ended] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(ended?.providerSessionId).toBeNull();
   });
 
   it('reads a scanned PDF by its page pictures, and a rejected or corrected suggestion leaves the supplier as it was', async () => {
@@ -803,6 +838,37 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const serialized = JSON.stringify(aiEvents.map((e) => e.payload));
     for (const secret of ['Tankstation', 'Drukkerij', '6050', '13000', misread])
       expect(serialized).not.toContain(secret);
+  });
+
+  it('sends a PDF’s text as its own file, under the same consent check as the file itself', async () => {
+    const docId = await uploadFile({
+      name: 'invoice-with-text.pdf',
+      bytes: scannedPdf('with-text', 1),
+      purpose: 'dossier',
+      administrationId: adminAId,
+    });
+    // The page carries text the deterministic reader couldn't make sense of.
+    await db().insert(financeDocumentPages).values({
+      burrowId: TEST_BURROW_ID,
+      documentId: docId,
+      page: 1,
+      text: 'Factuur 2026-077 · Voorbeeld Leverancier',
+      createdAt: new Date(),
+    });
+    const dossier = await dossierForDocument(docId);
+    const { read, dispatch } = await readOf(dossier.id);
+    const ctx = await buildDispatchContext(t.services, dispatch);
+    // Nothing of the document in the context itself: the text is a file the turn fetches.
+    expect(ctx.financeRead?.extractedText).toBeUndefined();
+    const textId = `att_fin_${read.id}_text`;
+    expect(ctx.attachments.find((a) => a.id === textId)?.kind).toBe('text');
+    const text = await financeReadAttachment(t.services, dispatch, textId);
+    expect(text?.bytes.toString('utf8')).toContain('Factuur 2026-077');
+
+    // Switched off: the text is refused like the file's bytes.
+    await setAiReading(adminAId, { enabled: false, ...LOCAL });
+    expect(await financeReadAttachment(t.services, dispatch, textId)).toBeNull();
+    await setAiReading(adminAId, { enabled: true, ...LOCAL });
   });
 
   it('checks the owner’s consent at every step: another model, a move, a private mark or switching off stops a read', async () => {
@@ -933,6 +999,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         kind: 'internet',
         label: 'Studio Ollama',
         host: 'models.example.com',
+        id: 'https://models.example.com:443/v1',
       });
 
       // The waiting read doesn't run: its turn ends at the claim, and the read says why.
@@ -965,6 +1032,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         kind: 'internet',
         label: 'Studio Ollama',
         host: 'models.example.com',
+        id: 'https://models.example.com:443/v1',
       });
       const retry = await call('POST', `/dossiers/${dossier.id}/ai-read`, {
         expectedVersion: (await getDossier(dossier.id)).version,

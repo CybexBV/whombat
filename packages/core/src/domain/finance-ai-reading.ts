@@ -31,26 +31,41 @@ const ReceiptStay = z.enum(['own', 'staff']);
  */
 export const FinanceAiModelWhere = z.object({
   kind: z.enum(['local', 'internet', 'cloud', 'gateway']),
-  /** Vendor, gateway or local model label (`Anthropic`, `OpenAI`, local label, gateway name). */
+  /** Vendor, gateway or local model label (`Anthropic`, `OpenAI`, local label, gateway name): words only. */
   label: Text(160).nullable(),
   /** The address's host for `local` and `internet` (`10.100.0.5:11434`), the vendor for `gateway`. */
   host: Text(200).nullable(),
+  /**
+   * What the place is, whatever it is called: the scheme, address, port and path of a model on the network
+   * (`https://10.100.0.5:11434/v1`), the AI gateway's connection and the vendor behind it, or the vendor. Renaming a
+   * model or a connection, or picking another default model at the same address, leaves it as it is.
+   */
+  id: Text(400).optional(),
 });
 export type FinanceAiModelWhere = z.infer<typeof FinanceAiModelWhere>;
 
-/** Whether two routes are the same place: what the owner agreed to for a business and where a read would go now. */
+/**
+ * Whether two routes are the same place: what the owner agreed to for a business and where a read would go now. The
+ * place's identity counts (`id`), never its display words; a route without one compares by kind and address only.
+ */
 export function sameAiRoute(
   a: FinanceAiModelWhere | null | undefined,
   b: FinanceAiModelWhere | null | undefined,
 ) {
-  return (
-    !!a &&
-    !!b &&
-    a.kind === b.kind &&
-    (a.host ?? null) === (b.host ?? null) &&
-    (a.label ?? null) === (b.label ?? null)
-  );
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.id !== undefined && b.id !== undefined) return a.id === b.id;
+  return (a.host ?? null) === (b.host ?? null);
 }
+
+/**
+ * The addresses the box checked a read's model at, bound to the turn: the runner connects to these and no others, so
+ * a name that resolves somewhere else by the time the turn connects can't take the document there.
+ */
+export const FinanceReadEndpoint = z.object({
+  kind: z.enum(['local', 'internet']),
+  addresses: z.array(z.string().min(2).max(64)).min(1).max(16),
+});
+export type FinanceReadEndpoint = z.infer<typeof FinanceReadEndpoint>;
 
 /** Per-business opt-in setting for AI reading of receipt photos and unreadable PDFs. Off by default. */
 export const FinanceAiReadingSetting = z.object({
@@ -216,8 +231,13 @@ export const FinanceReadDispatchContext = z.object({
   pageCount: z.number().int().min(0).nullable(),
   /** The business's base currency (e.g. `EUR`), so ambiguous currency marks are interpreted cleanly. */
   baseCurrency: CurrencyCode,
-  /** Bounded PDF text when a PDF had text the deterministic reader could not parse; omitted for photos and scans. */
+  /**
+   * Bounded PDF text, in a runtime before the text was fetched as the read's own attachment (`att_fin_<run>_text`,
+   * served under the same consent check as the file's bytes). This runtime never sends it here.
+   */
   extractedText: z.string().max(40_000).nullable().optional(),
+  /** Where a read on a model on the network connects: the addresses the box checked (`FinanceReadEndpoint`). */
+  endpoint: FinanceReadEndpoint.optional(),
   /** Pages of a scan the model is shown, when that is fewer than the document has (`pages` of `of`). */
   coverage: z
     .object({ pages: z.number().int().min(0), of: z.number().int().min(1) })

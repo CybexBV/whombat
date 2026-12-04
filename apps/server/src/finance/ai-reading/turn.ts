@@ -6,16 +6,25 @@
  * - A scanned PDF sends its page pictures in page order (`scan-read.ts`, found once per read); the PDF itself goes too
  *   whenever a page has no picture or the PDF has text, so a logo or a text page never hides the rest. A long scan
  *   sends its first pages and says how many of how many (`coverage`).
+ * - A PDF's text goes as the read's own attachment too (`att_fin_<run>_text`), fetched under the same check as the
+ *   file's bytes: nothing of the document is in the turn's context itself.
+ * - The route the turn takes is worked out once (`financeReadBinding`): the consent is checked against it, and a model
+ *   on the network is reached at the addresses checked then, and no others.
  * - Every step checks the owner's consent as it is then (`aiReadRefusal`): the context isn't built and no file is
  *   served once the business's choice, the place the model runs, the dossier's business or privacy changed.
  */
 import { createHash } from 'node:crypto';
 import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
 import {
+  type AgentProvider,
   type AttachmentRef,
   FINANCE_DOCUMENT_MAX_BYTES,
+  type FinanceAiModelWhere,
   type FinanceAiReadProblem,
   type FinanceReadDispatchContext,
+  type FinanceReadEndpoint,
+  type GatewayDispatchContext,
+  type LocalModelDispatchContext,
   newId,
 } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
@@ -27,11 +36,13 @@ import {
   financeDocuments,
   financeDossiers,
 } from '../../db/schema/index';
+import type { StoredLocalModel } from '../../db/schema/index';
+import { localModelContext, localModelRoute } from '../../local-model/check';
 import type { DispatchRow } from '../../runtime/context';
 import type { Services } from '../../services';
 import { financeArchive } from '../archive';
 import { aiReadRefusal, type FinanceAiReadRow } from './consent';
-import { currentAiRoute } from './models';
+import { cloudWhere, currentAiRoute, gatewayWhere, localWhere } from './models';
 import { readScan, SCAN_BUDGETS } from './scan-read';
 import type { ScanImage } from './scan-worker';
 
@@ -47,6 +58,11 @@ export function financeReadOriginalAttId(runId: string): string {
 
 export function financeReadPageAttId(runId: string, pageIndex: number): string {
   return `att_fin_${runId}_p${pageIndex}`;
+}
+
+/** The read's PDF text, served as an attachment of its own. */
+export function financeReadTextAttId(runId: string): string {
+  return `att_fin_${runId}_text`;
 }
 
 /** A read the server won't go on with: the turn doesn't start (`service.ts` ends it without running it). */
@@ -182,18 +198,81 @@ export function forgetReadScan(readId: string): void {
 
 /* Context and files -------------------------------------------------------------------------------------------------- */
 
-/** The read of a `finance_read` dispatch, while the owner's consent still holds; else why not. */
+/** The route a read's turn takes, worked out once when its context is built. */
+export interface FinanceReadBinding {
+  /** Where the turn takes the document; null when the model can't be reached where it is set up. */
+  where: FinanceAiModelWhere | null;
+  /** The model on the network as the turn is told of it (null for a cloud model). */
+  localModel: LocalModelDispatchContext | null;
+  /** The addresses a model on the network was checked at: the runner connects to these only. */
+  endpoint: FinanceReadEndpoint | null;
+}
+
+/**
+ * The route a `finance_read` turn really takes: the model on the network from the same configuration the turn is told
+ * of, its name resolved once; a cloud model through the gateway the claim chose (known by its connection), or the
+ * vendor directly. A turn moved to another sign-in has no route a business agreed to.
+ */
+export async function financeReadBinding(
+  services: Services,
+  input: {
+    provider: AgentProvider;
+    model: string | null | undefined;
+    localModel: StoredLocalModel | null;
+    localKey: () => string | null;
+    gateway: GatewayDispatchContext | null;
+    fellBack: boolean;
+  },
+): Promise<FinanceReadBinding> {
+  const none: FinanceReadBinding = { where: null, localModel: null, endpoint: null };
+  if (input.provider === 'local') {
+    const stored = input.localModel;
+    const route = stored ? await localModelRoute(services, stored) : null;
+    if (!stored || !route) return none;
+    return {
+      where: localWhere(route),
+      localModel: localModelContext(stored, input.localKey(), input.model),
+      endpoint: { kind: route.kind, addresses: route.addresses },
+    };
+  }
+  if (input.fellBack) return none;
+  const where = input.gateway
+    ? gatewayWhere(input.provider, input.gateway.connectionId, input.gateway.name)
+    : cloudWhere(input.provider);
+  return { where, localModel: null, endpoint: null };
+}
+
+/**
+ * The read of a `finance_read` dispatch, while the owner's consent still holds; else why not. `route` is where the
+ * turn goes (its binding); without it, where a document would go right now.
+ */
 async function consentedRead(
   services: Services,
   db: Db,
   dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger'>,
+  binding?: FinanceReadBinding,
 ): Promise<{ read: FinanceAiReadRow } | { refused: FinanceAiReadProblem }> {
   if (dispatch.trigger !== 'finance_read') return { refused: 'stopped' };
   const read = await aiReadOfTurn(db, dispatch.burrowId, dispatch.id);
   if (!read) return { refused: 'stopped' };
-  const route = await currentAiRoute(services, dispatch.burrowId, read.provider);
+  const route = binding ? binding.where : await currentAiRoute(services, dispatch.burrowId, read.provider);
   const refused = await aiReadRefusal(db, read, route);
   return refused ? { refused } : { read };
+}
+
+/** A PDF's text as the read gives it, page by page and bounded; null when it has none. */
+async function pdfTextOf(db: Db, documentId: string): Promise<string | null> {
+  const pages = await db
+    .select({ page: financeDocumentPages.page, text: financeDocumentPages.text })
+    .from(financeDocumentPages)
+    .where(eq(financeDocumentPages.documentId, documentId))
+    .orderBy(asc(financeDocumentPages.page));
+  const withText = pages.filter((p) => p.text.trim() !== '');
+  if (withText.length === 0) return null;
+  return withText
+    .map((p) => `--- Page ${p.page} ---\n${p.text}`)
+    .join('\n\n')
+    .slice(0, EXTRACTED_TEXT_MAX);
 }
 
 /**
@@ -205,10 +284,11 @@ export async function financeReadContextOf(
   services: Services,
   db: Db,
   row: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'conversationId' | 'threadRootId'>,
+  binding: FinanceReadBinding,
 ): Promise<{ financeRead: FinanceReadDispatchContext; attachments: AttachmentRef[] }> {
   if (!(await services.newerAutomations.financeAiReadingReady()))
     throw new FinanceReadRefused('provider_not_ready');
-  const consent = await consentedRead(services, db, row);
+  const consent = await consentedRead(services, db, row, binding);
   if ('refused' in consent) throw new FinanceReadRefused(consent.refused);
   const readRow = consent.read;
 
@@ -232,7 +312,6 @@ export async function financeReadContextOf(
   const attachments: AttachmentRef[] = [];
   const messageId = row.threadRootId ?? newId('message');
   const conversationId = row.conversationId;
-  let extractedText: string | null = null;
   let coverage: { pages: number; of: number } | null = null;
   const original = (kind: 'image' | 'document'): AttachmentRef => ({
     id: financeReadOriginalAttId(readRow.id),
@@ -254,22 +333,26 @@ export async function financeReadContextOf(
       throw new FinanceReadRefused('unsupported_file');
     attachments.push(original('image'));
   } else if (mediaType === 'application/pdf') {
-    const pages = await db
-      .select({ page: financeDocumentPages.page, text: financeDocumentPages.text })
-      .from(financeDocumentPages)
-      .where(eq(financeDocumentPages.documentId, doc.id))
-      .orderBy(asc(financeDocumentPages.page));
-    const withText = pages.filter((p) => p.text.trim() !== '');
-    if (withText.length > 0) {
-      extractedText = withText
-        .map((p) => `--- Page ${p.page} ---\n${p.text}`)
-        .join('\n\n')
-        .slice(0, EXTRACTED_TEXT_MAX);
+    const text = await pdfTextOf(db, doc.id);
+    if (text) {
+      const bytes = Buffer.from(text, 'utf8');
+      attachments.push({
+        id: financeReadTextAttId(readRow.id),
+        messageId,
+        conversationId,
+        name: 'pdf-text.txt',
+        contentType: 'text/plain',
+        size: bytes.byteLength,
+        kind: 'text',
+        width: null,
+        height: null,
+        sha256: createHash('sha256').update(bytes).digest('hex'),
+      });
     }
     const scan = await scanOf(
       readRow.id,
       () => readArchivedBytes(services, doc.path),
-      withText.length > 0,
+      text !== null,
       doc.size <= ATTACHMENT_LIMITS.documentBytes,
     );
     if (scan.images.length === 0 && !scan.sendPdf) throw new FinanceReadRefused('unsupported_file');
@@ -303,7 +386,7 @@ export async function financeReadContextOf(
       mediaType: doc.mediaType,
       pageCount: doc.pageCount,
       baseCurrency: admin.baseCurrency,
-      ...(extractedText ? { extractedText } : {}),
+      ...(binding.endpoint ? { endpoint: binding.endpoint } : {}),
       ...(coverage ? { coverage } : {}),
     },
     attachments,
@@ -334,6 +417,12 @@ export async function financeReadAttachment(
     const bytes = await readArchivedBytes(services, doc.path);
     if (!bytes) return null;
     return { bytes, contentType: doc.mediaType, filename: doc.originalName };
+  }
+
+  if (attachmentId === financeReadTextAttId(readRow.id)) {
+    const text = await pdfTextOf(services.db, doc.id);
+    if (!text) return null;
+    return { bytes: Buffer.from(text, 'utf8'), contentType: 'text/plain', filename: 'pdf-text.txt' };
   }
 
   const prefix = `att_fin_${readRow.id}_p`;

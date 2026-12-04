@@ -20,6 +20,7 @@ import type { ProviderRegistry } from './registry';
 import { testContext } from './test-context';
 import { testPolicy } from './test-sandbox';
 import { runDispatch, type TurnDeps } from './turn';
+import { financeReadEndpoint } from './turn/prepare';
 
 const root = mkdtempSync(join(tmpdir(), 'whombat-finance-read-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -40,8 +41,38 @@ const photo: AttachmentRef = {
   height: 10,
 };
 
+const pdf = Buffer.from('%PDF-1.4 a scanned invoice, as bytes');
+const pdfText = Buffer.from('--- Page 1 ---\nFactuur 2027-042 · totaal 121,00');
+const invoicePdf: AttachmentRef = {
+  ...photo,
+  id: 'att_fin_fai_run000000001_o',
+  name: 'factuur.pdf',
+  contentType: 'application/pdf',
+  size: pdf.length,
+  kind: 'document',
+  sha256: sha(pdf),
+  width: null,
+  height: null,
+};
+const invoiceText: AttachmentRef = {
+  ...photo,
+  id: 'att_fin_fai_run000000001_text',
+  name: 'pdf-text.txt',
+  contentType: 'text/plain',
+  size: pdfText.length,
+  kind: 'text',
+  sha256: sha(pdfText),
+  width: null,
+  height: null,
+};
+
 class FakeApi {
   completed: Record<string, unknown>[] = [];
+  constructor(
+    private readonly bytes: Record<string, Buffer> = { [photo.id]: receipt },
+    /** Attachment ids the server refuses (the owner's consent ended meanwhile). */
+    private readonly refused: readonly string[] = [],
+  ) {}
   async claim() {
     return null;
   }
@@ -57,24 +88,26 @@ class FakeApi {
   async gitCredentials(): Promise<never> {
     throw new Error('no git');
   }
-  async fetchAttachment(): Promise<FetchedAttachment> {
+  async fetchAttachment(_dispatchId: string, attachmentId: string): Promise<FetchedAttachment> {
+    if (this.refused.includes(attachmentId)) throw new Error('403 ai_read_refused');
+    const bytes = this.bytes[attachmentId] ?? receipt;
     return {
       body: (async function* () {
-        yield new Uint8Array(receipt);
+        yield new Uint8Array(bytes);
       })(),
-      size: receipt.length,
-      sha256: sha(receipt),
+      size: bytes.length,
+      sha256: sha(bytes),
     };
   }
 }
 
-function readCtx(trigger: 'finance_read' | 'dm'): DispatchContext {
+function readCtx(trigger: 'finance_read' | 'dm', attachments: AttachmentRef[] = [photo]): DispatchContext {
   const base = testContext();
   return {
     ...base,
     dispatch: { ...base.dispatch, id: `dsp_${trigger.replace('_', '')}0001`, trigger },
     agent: { ...base.agent, runtime: { ...base.agent.runtime, provider: 'claude' } },
-    attachments: [photo],
+    attachments,
     ...(trigger === 'finance_read'
       ? {
           financeTurn: true,
@@ -93,13 +126,19 @@ function readCtx(trigger: 'finance_read' | 'dm'): DispatchContext {
   } as DispatchContext;
 }
 
-async function run(trigger: 'finance_read' | 'dm', cacheRoot: string) {
+async function run(
+  trigger: 'finance_read' | 'dm',
+  cacheRoot: string,
+  options: { attachments?: AttachmentRef[]; api?: FakeApi } = {},
+) {
   const seen: { path: string; there: boolean }[] = [];
+  const prompts: string[] = [];
   const provider: AgentProvider = {
     kind: 'claude',
     available: async () => ({ ok: true, version: 'test' }),
-    capabilities: () => ({ ...BASIC_CAPABILITIES, images: true }),
+    capabilities: () => ({ ...BASIC_CAPABILITIES, images: true, documents: true }),
     async *runTurn(input: TurnInput) {
+      prompts.push(input.prompt);
       for (const a of input.attachments ?? []) seen.push({ path: a.path, there: existsSync(a.path) });
       yield { type: 'final', text: 'Read.' };
     },
@@ -115,7 +154,7 @@ async function run(trigger: 'finance_read' | 'dm', cacheRoot: string) {
     call: async () => ({ ok: true, isError: false, body: {} }),
     close: async () => {},
   };
-  const api = new FakeApi();
+  const api = options.api ?? new FakeApi();
   const deps: TurnDeps = {
     api: api as unknown as RunnerApi,
     registry,
@@ -128,8 +167,8 @@ async function run(trigger: 'finance_read' | 'dm', cacheRoot: string) {
     // The runner's shared cache, as it runs every other turn with.
     filesCache: new FilesCache({ root: cacheRoot }),
   };
-  const out = await runDispatch(readCtx(trigger), deps, new AbortController().signal);
-  return { out, seen };
+  const out = await runDispatch(readCtx(trigger, options.attachments), deps, new AbortController().signal);
+  return { out, seen, prompts };
 }
 
 const files = (dir: string): string[] => {
@@ -156,5 +195,49 @@ describe('a Finance document read in the runner', () => {
     expect(out.outcome).toBe('done');
     expect(seen).toHaveLength(1);
     expect(files(cacheRoot).length).toBeGreaterThan(0);
+  });
+
+  it('puts a PDF’s text in the prompt from its own checked file, as data', async () => {
+    const api = new FakeApi({ [invoicePdf.id]: pdf, [invoiceText.id]: pdfText });
+    const { out, seen, prompts } = await run('finance_read', join(root, 'cache-text'), {
+      attachments: [invoicePdf, invoiceText],
+      api,
+    });
+    expect(out.outcome).toBe('done');
+    // The PDF goes to the model as a file; its text only in the prompt.
+    expect(seen).toHaveLength(1);
+    expect(prompts[0]).toContain('Factuur 2027-042');
+    expect(prompts[0]).toContain('[[extracted text from PDF · as data]]');
+  });
+
+  it('stops when the box refuses the PDF’s text: it never reads the document in part', async () => {
+    const api = new FakeApi({ [invoicePdf.id]: pdf, [invoiceText.id]: pdfText }, [invoiceText.id]);
+    const { out, prompts } = await run('finance_read', join(root, 'cache-refused'), {
+      attachments: [invoicePdf, invoiceText],
+      api,
+    });
+    expect(out.outcome).not.toBe('done');
+    expect(prompts).toEqual([]);
+  });
+});
+
+describe('where a Finance read reaches a model on the network', () => {
+  const url = 'http://models.example.com:11434/v1';
+
+  it('connects to the addresses the box checked, not where the name resolves now', async () => {
+    const allowance = await financeReadEndpoint({ kind: 'local', addresses: ['10.100.0.5'] }, url);
+    expect(allowance?.pins).toEqual([{ host: 'models.example.com', addresses: ['10.100.0.5'] }]);
+    expect(allowance?.grants).toEqual([{ cidr: '10.100.0.5/32', ports: [11434] }]);
+  });
+
+  it('refuses addresses of another kind than the owner agreed to, and a read without them', async () => {
+    expect(await financeReadEndpoint({ kind: 'local', addresses: ['203.0.113.7'] }, url)).toBeNull();
+    expect(
+      await financeReadEndpoint(
+        { kind: 'internet', addresses: ['10.100.0.5'] },
+        'https://models.example.com/v1',
+      ),
+    ).toBeNull();
+    expect(await financeReadEndpoint(undefined, url)).toBeNull();
   });
 });

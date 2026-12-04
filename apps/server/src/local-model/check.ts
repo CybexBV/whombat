@@ -288,7 +288,6 @@ export async function localModelDispatch(
   turnModel: string | null | undefined,
 ): Promise<LocalModelDispatchContext | null> {
   if (!stored) return null;
-  const model = turnModel && ModelId.safeParse(turnModel).success ? turnModel.trim() : stored.model;
   const parsed = parseVaultUrl(stored.baseUrl);
   if (!parsed.ok) return null;
   const { scheme, host, hostKind } = parsed.url;
@@ -297,6 +296,16 @@ export async function localModelDispatch(
     services.log.warn({ host }, 'the local model’s address is not one a turn may reach');
     return null;
   }
+  return localModelContext(stored, key, turnModel);
+}
+
+/** What a turn is told of the model on the network, as configured (no resolving: the caller checked its address). */
+export function localModelContext(
+  stored: { baseUrl: string; model: string },
+  key: string | null,
+  turnModel: string | null | undefined,
+): LocalModelDispatchContext {
+  const model = turnModel && ModelId.safeParse(turnModel).success ? turnModel.trim() : stored.model;
   return { v: 1, baseUrl: stored.baseUrl, model, defaultModel: stored.model, apiKey: key };
 }
 
@@ -331,14 +340,14 @@ async function addressesOf(
 export async function localModelRoute(
   services: Services,
   stored: { baseUrl: string; model: string; label?: string | null } | null,
-): Promise<{ kind: 'local' | 'internet'; host: string; label: string | null } | null> {
+): Promise<LocalModelRoute | null> {
   if (!stored) return null;
   const parsed = parseVaultUrl(stored.baseUrl);
   if (!parsed.ok) return null;
-  const { scheme, host, hostKind } = parsed.url;
+  const { scheme, host, hostKind, port, basePath } = parsed.url;
   const addresses = await addressesOf(services, host, hostKind);
   const reach = addresses ? localModelReach(scheme, addresses) : null;
-  if (!reach) return null;
+  if (!addresses || !reach) return null;
   let shown = host;
   try {
     shown = new URL(stored.baseUrl).host.slice(0, 200) || host;
@@ -347,5 +356,19 @@ export async function localModelRoute(
     kind: reach === 'private' ? 'local' : 'internet',
     host: shown,
     label: stored.label?.trim() || stored.model.trim() || null,
+    // The place, not its name: the model picked there or the label it has never change where a document goes.
+    id: `${scheme}://${hostKind === 'ipv6' ? `[${host}]` : host}:${port}${basePath}`.slice(0, 400),
+    addresses: [...new Set(addresses)].slice(0, 16),
   };
+}
+
+/** Where the model on the network is (`localModelRoute`): its kind, the words shown, its identity and its addresses. */
+export interface LocalModelRoute {
+  kind: 'local' | 'internet';
+  host: string;
+  label: string | null;
+  /** The scheme, address, port and path. */
+  id: string;
+  /** What its host resolved to when it was classified: a Finance read connects to these only. */
+  addresses: string[];
 }

@@ -2,6 +2,7 @@
  * Finance AI reading routes (`finance.aiReadingModels`, `finance.aiReadingSet`, `finance.dossiersReadWithAi`),
  * all owner-only via `financeRoute`.
  */
+import { type JsonValue, sameAiRoute } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { and, eq } from 'drizzle-orm';
 import { financeAdministrations, financeDossiers } from '../../db/schema/index';
@@ -24,11 +25,21 @@ export const financeAiReadingRoutes = [
 
   financeRoute(f.aiReadingSet, async (ctx) => {
     const { services, access, params, body, protocolMinor } = ctx;
-    // Where the picked model takes a document now: what the owner agrees to by switching on.
+    // Where the picked model takes a document now: what the owner agrees to by switching on. It must be the place they
+    // were shown: a model that goes somewhere else by now is refused with where it goes, for them to see first.
     const route =
       body.enabled && body.provider ? await currentAiRoute(services, access.burrow.id, body.provider) : null;
+    if (body.enabled && route && !sameAiRoute(body.where, route))
+      throw financeError(
+        'ai_route_changed',
+        'This model now sends documents somewhere else: check where first.',
+        {
+          where: route as unknown as JsonValue,
+        },
+      );
+    const { where: _shown, ...setting } = body;
     const updated = await commitAs(ctx, financeSetAiReading, {
-      ...body,
+      ...setting,
       administrationId: params.administrationId,
       route,
     });

@@ -14,7 +14,7 @@ import {
 import { burrowLocalModel, providerModels } from '../../chats/thread-runtime';
 import type { Db } from '../../db/client';
 import { gatewayName, switchedGateway } from '../../gateway/store';
-import { localModelRoute } from '../../local-model/check';
+import { type LocalModelRoute, localModelRoute } from '../../local-model/check';
 import { agentRuntimeOf, loadAgentRow, type PrincipalRow } from '../../read/principals';
 import { providerReadiness } from '../../runtime/readiness';
 import type { Services } from '../../services';
@@ -32,18 +32,44 @@ export async function currentAiRoute(
   if (provider === 'local') {
     const local = localModel === undefined ? await burrowLocalModel(services.db, burrowId) : localModel;
     const route = await localModelRoute(services, local);
-    return route ? { kind: route.kind, label: route.label, host: route.host } : null;
+    return route ? localWhere(route) : null;
   }
-  const vendor = provider === 'claude' ? 'Anthropic' : 'OpenAI';
   const gateway = await switchedGateway(services.db as Db, burrowId, provider);
-  if (gateway) {
-    return {
-      kind: 'gateway',
-      label: gateway.connection ? gatewayName(gateway.connection) : 'AI gateway',
-      host: vendor,
-    };
-  }
-  return { kind: 'cloud', label: vendor, host: null };
+  return gateway
+    ? gatewayWhere(
+        provider,
+        gateway.stored.connectionId,
+        gateway.connection ? gatewayName(gateway.connection) : null,
+      )
+    : cloudWhere(provider);
+}
+
+/** A model on the network as a read's route: shown by its address, known by its scheme, address, port and path. */
+export function localWhere(route: LocalModelRoute): FinanceAiModelWhere {
+  return { kind: route.kind, label: route.label, host: route.host, id: route.id };
+}
+
+const vendorOf = (provider: 'claude' | 'codex') => (provider === 'claude' ? 'Anthropic' : 'OpenAI');
+
+/** A cloud model through the AI gateway: known by the gateway connection and the vendor behind it, not by its name. */
+export function gatewayWhere(
+  provider: 'claude' | 'codex',
+  connectionId: string,
+  name: string | null,
+): FinanceAiModelWhere {
+  const vendor = vendorOf(provider);
+  return {
+    kind: 'gateway',
+    label: name ?? 'AI gateway',
+    host: vendor,
+    id: `gateway:${connectionId}:${vendor}`,
+  };
+}
+
+/** A cloud model at its vendor directly. */
+export function cloudWhere(provider: 'claude' | 'codex'): FinanceAiModelWhere {
+  const vendor = vendorOf(provider);
+  return { kind: 'cloud', label: vendor, host: null, id: `cloud:${vendor}` };
 }
 
 /** Every model the box knows across its configured providers, with readiness and where each runs. */

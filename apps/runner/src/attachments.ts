@@ -34,6 +34,8 @@ export interface TurnFiles {
   attachments: TurnAttachment[];
   /** Appended to the prompt (empty without attachments). */
   section: string;
+  /** A Finance read's text files, whole (`finance`): the turn's prompt carries them, never `section`. */
+  texts?: string[];
   planned: PlannedAttachment[];
   release(): Promise<void>;
 }
@@ -168,6 +170,11 @@ export async function prepareTurnFiles(
     log?: (level: 'warn', msg: string, extra?: Record<string, unknown>) => void;
     /** Checked bytes by sha256, across attempts and turns (TE-09); without it every file is fetched. */
     filesCache?: FilesCache;
+    /**
+     * A Finance document read: every file is fetched or the turn stops (a refusal is the owner's consent ending, never
+     * a file to do without), and its text files come back whole in `texts`.
+     */
+    finance?: boolean;
   },
   caps: ProviderCapabilities,
   signal?: AbortSignal,
@@ -183,6 +190,9 @@ export async function prepareTurnFiles(
   const excerpts = new Map<string, { text: string; complete: boolean }>();
   const dir = turnFilesDir(deps.workspacesRoot, ctx);
   const release = () => rm(dir, { recursive: true, force: true });
+  const texts: string[] = [];
+  if (deps.finance && wanted.length && !fetchAttachment)
+    throw new Error('this runner can’t fetch attachments');
   if (wanted.length && fetchAttachment) {
     await rm(dir, { recursive: true, force: true });
     await mkdir(dir, { recursive: true, mode: 0o700 });
@@ -202,10 +212,14 @@ export async function prepareTurnFiles(
         } else await fetchTo({ fetchAttachment }, ctx, p, path, signal);
       } catch (err) {
         await rm(path, { force: true });
-        if (signal?.aborted) throw err;
+        if (signal?.aborted || deps.finance) throw err;
         deps.log?.('warn', `attachment ${p.ref.id} could not be fetched: ${String(err)}`, {
           dispatchId: ctx.dispatch.id,
         });
+        continue;
+      }
+      if (deps.finance && p.delivery.mode === 'text') {
+        texts.push((await excerptOf(path, p.ref.size, p.ref.size)).text);
         continue;
       }
       attachments.push({
@@ -227,10 +241,12 @@ export async function prepareTurnFiles(
       }
     }
   }
+  const shown = deps.finance ? planned.filter((p) => p.delivery.mode !== 'text') : planned;
   return {
     attachments,
-    section: attachmentSection(planned, attachments, excerpts, inFiles),
+    section: attachmentSection(shown, attachments, excerpts, inFiles),
     planned,
     release,
+    ...(deps.finance ? { texts } : {}),
   };
 }
