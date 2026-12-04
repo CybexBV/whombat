@@ -55,6 +55,7 @@ import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError, publishFinanceChanged, staleError } from '../module';
+import { heldRefusal, lineHolder } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { bankLineFacts } from './bank-lines';
 import { isUnedited, storeDraftProposal } from './drafts';
@@ -637,6 +638,10 @@ export async function readBankPayItems(
       suspenseAccountCodes: suspenseCodes,
     });
 
+    // One line, one receipt: a line a receipt holds lists only that receipt's own item, or says which receipt it is.
+    const holder = await lineHolder(snap, burrowId, line.id, null);
+    const listable = holder ? rawOpenItems.filter((i) => i.dossierId === holder.dossierId) : rawOpenItems;
+
     const reservations = await loadItemReservations(snap, burrowId, rawOpenItems, {
       exceptBankLineId: line.id,
     });
@@ -656,13 +661,14 @@ export async function readBankPayItems(
     const { items, total } = buildBankPayItemChoices({
       line: bankLineFacts(line),
       currency: admin.baseCurrency,
-      openItems: rawOpenItems,
+      openItems: listable,
       reservations,
       holdersByIban,
       allCounterparties: counterpartyRows,
       q: query.q,
       receipts: query.receipts,
     });
+    if (holder && items.length === 0) throw heldRefusal(holder);
 
     return {
       bankLineId: line.id,
@@ -847,6 +853,9 @@ export async function payBankLineItem(
     input.bankLineId,
     input.replacesDraft,
   );
+  // One line, one receipt: a line a receipt holds pays only that receipt.
+  const holder = await lineHolder(tx, ctx.burrow.id, line.id, input.dossierId);
+  if (holder) throw heldRefusal(holder);
 
   // Re-read the chosen item and its reservations under the write lock.
   const rawItems = await openItems(tx, [line.adminId], { side: input.side, itemRefs: [input.itemRef] });

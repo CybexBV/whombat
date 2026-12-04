@@ -123,6 +123,8 @@ export const NL_FINANCE_RECEIPTS = {
     'Dit bestand staat al in Financiën, als bonnetje dat is ingevuld of betaald. Open het daar.',
   'fin.err.not_a_receipt': 'Dit document is geen bonnetje. Verander eerst de soort, of boek het als factuur.',
   'fin.err.untyped_receipt': 'Vul dit bonnetje eerst in: wat erop staat, bepaalt de btw.',
+  'fin.rc.openHolder': 'Open het bonnetje van {shop}',
+  'fin.rc.openHolderOn': 'Open het bonnetje van {shop} ({date})',
   'fin.err.line_has_receipt': 'Er staat al een ander bonnetje op deze bankregel. Open dat eerst.',
   'fin.err.receipt_on_other_line': 'Dit bonnetje staat al op een andere bankregel. Open het vanaf die regel.',
   'fin.err.line_other_business': 'Die bankregel hoort bij een ander bedrijf.',

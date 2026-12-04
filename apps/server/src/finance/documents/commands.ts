@@ -41,7 +41,7 @@ import { draftAtOwnersRate } from '../booking/dossiers';
 import { creditItem, postingBounds } from '../booking/facts';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
-import { followReceiptPayment } from '../receipts/follow';
+import { followReceiptPayment, withoutLine } from '../receipts/follow';
 import { receiptRefusal } from '../receipts/refusals';
 import { untypedReceiptUpload } from '../receipts/untyped';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
@@ -477,8 +477,9 @@ export const financeActOnDossier = financeCommand({
       }
       case 'not_invoice': {
         refuseBooking(row);
+        // Set aside, a receipt lets the bank line it was added to go.
         const saved = await save(
-          { ...bumped, status: 'not_invoice', duplicateOf: null },
+          { ...bumped, status: 'not_invoice', duplicateOf: null, receipt: withoutLine(row.receipt) },
           {},
           {
             action: 'not_invoice',
@@ -493,7 +494,14 @@ export const financeActOnDossier = financeCommand({
         if (row.counterpartyId && boughtKind(row.kind))
           await markPrivate(tx, ctx, [row.counterpartyId], true);
         const saved = await save(
-          { ...bumped, status: 'not_invoice', duplicateOf: null, setAsideAt: ctx.now, privateAt: ctx.now },
+          {
+            ...bumped,
+            status: 'not_invoice',
+            duplicateOf: null,
+            setAsideAt: ctx.now,
+            privateAt: ctx.now,
+            receipt: withoutLine(row.receipt),
+          },
           {},
           { action: 'private' },
         );
@@ -518,7 +526,7 @@ export const financeActOnDossier = financeCommand({
         const original = of.duplicateOf && of.duplicateOf !== row.id ? of.duplicateOf : of.id;
         await answer(['possible_duplicate'], { duplicate: true });
         const saved = await save(
-          { ...bumped, status: 'duplicate', duplicateOf: original },
+          { ...bumped, status: 'duplicate', duplicateOf: original, receipt: withoutLine(row.receipt) },
           { duplicates: 'confirmed' },
           null,
         );

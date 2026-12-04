@@ -3,10 +3,10 @@
  * write lock, and the line's payment follows the receipt's draft: each time the receipt gets a draft (typed, made again,
  * edited, or drafted once a question it waited on was answered), the line's payment of it is drafted for that draft's
  * item and amount, replacing the line's earlier payment of it or Finance's own draft for the line; when the receipt's
- * draft goes (rejected, or let go because the dossier changed), the payment that waited for it goes too and the line is
- * free until the receipt is drafted again. The link ends when the line was booked, set aside or paired with something
- * else, when the owner edited or rejected that payment, or when the dossier stops being a receipt
- * (docs/decisions/finance.md, receipts with their payment).
+ * draft is let go because the dossier changed, the payment that waited for it goes too until the receipt is drafted
+ * again. The link ends when the receipt's draft is rejected, when the line was booked, set aside or paired with
+ * something else, when the owner edited or rejected that payment, or when the dossier stops being a receipt or is set
+ * aside (`holds.ts`; docs/decisions/finance.md, receipts with their payment).
  */
 import type { FinanceReceiptFacts, ProposalLine } from '@whombat/core';
 import { buildPaymentProposal, type OpenItemFacts } from '@whombat/core/finance';
@@ -213,23 +213,31 @@ export async function followReceiptPayment(
 }
 
 /**
- * The owner rejected a bank line's payment: a receipt added to that line stops following it, so the payment isn't
- * drafted again.
+ * The owner rejected the receipt's own draft: the payment that waited for it goes, and the receipt lets its line go for
+ * good, so a new file can go on that line. Returns whether the receipt held a line.
  */
-export async function forgetLineOfReceipts(
+export async function receiptDraftRejected(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'now' | 'burrow'>,
-  bankLineId: string,
-) {
-  await tx
+  ctx: ApplyContext,
+  dossierId: string,
+  ownerId: string,
+): Promise<boolean> {
+  await followReceiptPayment(tx, ctx, dossierId, ownerId);
+  const ended = await tx
     .update(financeDossiers)
     .set({ receipt: sql`${financeDossiers.receipt} - 'bankLineId'`, updatedAt: ctx.now })
     .where(
-      and(
-        eq(financeDossiers.burrowId, ctx.burrow.id),
-        sql`${financeDossiers.receipt} ->> 'bankLineId' = ${bankLineId}`,
-      ),
-    );
+      and(eq(financeDossiers.id, dossierId), sql`${financeDossiers.receipt} ->> 'bankLineId' is not null`),
+    )
+    .returning({ id: financeDossiers.id });
+  return ended.length > 0;
+}
+
+/** The facts without the bank line: a receipt set aside holds no line. */
+export function withoutLine(receipt: FinanceReceiptFacts | null): FinanceReceiptFacts | null {
+  if (!receipt?.bankLineId) return receipt;
+  const { bankLineId: _, ...rest } = receipt;
+  return rest;
 }
 
 /** Receipt dossiers whose payment follows them (they name a bank line), of these. */

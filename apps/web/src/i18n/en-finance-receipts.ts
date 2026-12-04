@@ -115,6 +115,8 @@ export const EN_FINANCE_RECEIPTS = {
     'This file is in Finance already, as a receipt that was typed or paid. Open it there.',
   'fin.err.not_a_receipt': 'This document isn’t a receipt. Change its kind first, or book it as an invoice.',
   'fin.err.untyped_receipt': 'Type this receipt first: what it shows decides its VAT.',
+  'fin.rc.openHolder': 'Open the receipt from {shop}',
+  'fin.rc.openHolderOn': 'Open the receipt from {shop} ({date})',
   'fin.err.line_has_receipt': 'Another receipt is on this bank line already. Open that one first.',
   'fin.err.receipt_on_other_line': 'This receipt is on another bank line already. Open it from that line.',
   'fin.err.line_other_business': 'That bank line is in another business.',
