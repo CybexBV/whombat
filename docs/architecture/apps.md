@@ -86,7 +86,7 @@ button in the right page's header hides Chat's list, so what is open takes the w
 from `modules/whombat-fold` ([iphone-duo.md](../app/decisions/iphone-duo.md)). On iPhone a long press or a ⋯ opens iOS's own
 compact menu (`modules/whombat-menu`, `ui/nativeMenu.tsx`), a message's words are iOS's selectable text view
 (`@bsky.app/react-native-uitextview`) and a sheet is the system's form sheet sized to its panel, laid out in what
-shows of it, its fields scrolling clear of the keyboard (`SheetScrollView`)
+shows of it, making room only for what the keyboard still covers once iOS has lifted it (`SheetScrollView`)
 (with two pages the app's own, at the bottom of its page)
 (`modules/whombat-sheet`, `ui/sheet.tsx`); Android keeps the app's sheets
 ([ios-message-menu.md](../app/decisions/ios-message-menu.md), [ios-native.md](../app/decisions/ios-native.md)).
