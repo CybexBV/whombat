@@ -40,10 +40,15 @@ export function requirePersonActor(ctx: ApplyContext): void {
 /** “Make these the default” (BF-09). */
 export const setBackupDefaults = defineCommand({
   name: 'backup.set_defaults',
-  schema: z.object({ categories: BackupCategoryList }),
+  schema: z.object({
+    categories: BackupCategoryList,
+    preserve: z.array(z.enum(BACKUP_CATEGORY_IDS)).optional(),
+  }),
   async apply(tx, ctx, input) {
     requirePersonActor(ctx);
-    const categories = sortBackupCategories(input.categories);
+    const existing = Array.isArray(ctx.burrow.backupDefaults) ? ctx.burrow.backupDefaults : [];
+    const preserved = (input.preserve ?? []).filter((id) => existing.includes(id));
+    const categories = sortBackupCategories([...input.categories, ...preserved]);
     const [row] = await tx
       .update(burrows)
       .set({ backupDefaults: categories, backupDefaultsAt: ctx.now })

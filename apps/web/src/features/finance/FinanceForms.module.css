@@ -320,9 +320,49 @@ textarea.inp {
   min-height: 40px;
 }
 
+/* A setting with its switch on the right, like the owner's Finance switch. */
+.switchLine {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.switchText {
+  min-width: 0;
+}
+
+.switchText .fldLabel {
+  margin-bottom: 0;
+}
+
+/* One of a business's other addresses on one line: street, postcode, town, Remove. */
+.otherAddress {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1.4fr) auto;
+  align-items: center;
+  gap: 8px;
+}
+
+.otherAddress + .otherAddress {
+  margin-top: 8px;
+}
+
 @media (max-width: 720px) {
   .form {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .otherAddress {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .otherStreet {
+    grid-column: 1 / -1;
+  }
+
+  .otherAddress > button {
+    justify-self: start;
   }
 
   .dateNarrow {

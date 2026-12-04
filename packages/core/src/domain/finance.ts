@@ -11,6 +11,11 @@
 import { z } from 'zod';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import {
+  FinanceDeadlineReminder,
+  FinanceDeadlineSummary,
+  FinanceOverdueInvoice,
+} from './finance-deadlines.js';
+import {
   CountryCode,
   CurrencyCode,
   FinanceAccountId,
@@ -83,8 +88,8 @@ export const FinanceAdministration = z.object({
   officialFiler: OfficialFiler,
   officialFilerNote: Text(200).nullable(),
   /**
-   * The chart template its accounts started from (`nl_small_business`), or null when the chart started empty or the
-   * box doesn't know. Free text, so an app knows a template a newer box adds by its code.
+   * The chart template its accounts started from (`nl_small_business`, `nl_eenmanszaak`), or null when the chart
+   * started empty or the box doesn't know. Free text, so an app knows a template a newer box adds by its code.
    */
   chartTemplate: Text(40).nullable().optional(),
   /** Confirmed legal form; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
@@ -98,6 +103,11 @@ export const FinanceAdministration = z.object({
     .array(z.lazy(() => AccountRole))
     .max(20)
     .optional(),
+  /**
+   * Whether an invoice sent to one of its addresses is its own, also when the invoice doesn't name it (off by default;
+   * omitted below FINANCE_ADDRESS_MATCH_MINOR).
+   */
+  matchByAddress: z.boolean().optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -180,6 +190,9 @@ export const AccountRole = z.enum([
   'transit',
   'vat_settlement',
   'vpb_payable',
+  // Eenmanszaak private roles (from FINANCE_EENMANSZAAK_MINOR): private withdrawals and private deposits.
+  'private_withdrawals',
+  'private_deposits',
   // The business's cash box (from FINANCE_RECEIPTS_MINOR): what *Paid from the business's cash* books against.
   'cash',
 ]);
@@ -389,6 +402,8 @@ export const RoutingRule = z.enum([
   'seller_vat_id',
   'seller_registration_id',
   'seller_legal_name_and_address',
+  /** Sent to one of the business's addresses, which it lets decide (`matchByAddress`); minor 41 and later. */
+  'buyer_address',
   'mail_source',
   'person',
   'assistant',
@@ -651,8 +666,8 @@ export type DraftOrigin = z.infer<typeof DraftOrigin>;
 /**
  * Why a live draft needs the owner's look before booking (from the Finance guards minor). Carries a code and the facts
  * the apps' words need; refusal reasons (`item_not_in_books`, `item_not_open`, `bank_line_mismatch`, `draft_outdated`,
- * `dossier_not_ready`, `own_account_line`) also mean approval would refuse the draft now, while the rest are `look`
- * notes where explicit *Book* posts and *Book all* skips with `needs_look`.
+ * `dossier_not_ready`, `own_account_line`, `invoice_not_booked`) also mean approval would refuse the draft now, while
+ * the rest are `look` notes where explicit *Book* posts and *Book all* skips with `needs_look`.
  */
 export const DraftLookReason = z.discriminatedUnion('code', [
   z.object({
@@ -806,6 +821,8 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     remaining: NonNegativeAmount,
     currency: CurrencyCode,
   }),
+  // From the ECB rates minor: a credit note in another currency waits until its invoice (`dossierId`) is booked.
+  z.object({ code: z.literal('invoice_not_booked'), dossierId: FinanceDossierId }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -834,6 +851,8 @@ export const DraftReadyNote = z.discriminatedUnion('code', [
   z.object({
     code: z.literal('incoming_not_counted_vat'),
   }),
+  /** A document's draft at the ECB's reference rate (euros per unit) of the day `date` (from the ECB rates minor). */
+  z.object({ code: z.literal('ecb_rate'), currency: CurrencyCode, rate: FxRate, date: FinanceDate }),
 ]);
 export type DraftReadyNote = z.infer<typeof DraftReadyNote>;
 
@@ -888,6 +907,8 @@ export const FinanceProposal = z.object({
   origin: DraftOrigin.nullable().optional(),
   /** Someone changed what it books since Finance built it (from the Finance guards minor). */
   edited: z.boolean().optional(),
+  /** The day of the ECB rate its lines were converted at, while they keep it (from the ECB rates minor). */
+  fxDate: FinanceDate.nullable().optional(),
   /** Live `look` reasons for a draft, refusal reasons first (from the Finance guards minor). */
   lookReasons: z.array(DraftLookReason).optional(),
   /** Non-blocking notes on a draft that keep it `ready` (from the *Pays an invoice* minor). */
@@ -1298,16 +1319,25 @@ export const TodoGroup = z.enum(['ready', 'choice', 'look']);
 export type TodoGroup = z.infer<typeof TodoGroup>;
 
 /** What a To do item is about. One item per subject: a question about a dossier hides the dossier's own item. */
-export const TodoKind = z.enum(['question', 'dossier', 'bank_line', 'draft', 'difference', 'item']);
+export const TodoKind = z.enum([
+  'question',
+  'dossier',
+  'bank_line',
+  'draft',
+  'difference',
+  'overdue_invoice',
+  'deadline',
+  'item',
+]);
 export type TodoKind = z.infer<typeof TodoKind>;
 
 export const FinanceTodoItem = z.object({
-  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `i:<dossier>`). */
+  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `o:<overdue>`, `l:<deadline>`, `i:<dossier>`). */
   key: Text(80),
   group: TodoGroup,
   kind: TodoKind,
   administrationId: FinanceAdministrationId.nullable(),
-  /** The day it is about (the invoice's, the bank line's, the draft's), for its order and its row. */
+  /** The day it is about (the invoice's, the bank line's, the draft's, the due date), for its order and its row. */
   date: FinanceDate.nullable(),
   question: FinanceQuestion.nullable(),
   dossier: FinanceDossierSummary.nullable(),
@@ -1330,6 +1360,10 @@ export const FinanceTodoItem = z.object({
     .nullable(),
   /** The draft's main account (code and name), so To do names it without loading charts (from the Finance guards minor). */
   draftAccount: z.object({ code: AccountCode, name: Name }).nullable().optional(),
+  /** Unpaid sales invoice past its term (omitted below FINANCE_DEADLINES_MINOR). */
+  overdueInvoice: FinanceOverdueInvoice.nullable().optional(),
+  /** Upcoming or overdue tax, KVK or handover deadline (omitted below FINANCE_DEADLINES_MINOR). */
+  deadline: FinanceDeadlineReminder.nullable().optional(),
   /** Kind `item`: the open receipt or invoice the bank shows no payment of (from FINANCE_RECEIPTS_MINOR). */
   itemAsk: FinanceItemAsk.optional(),
   /**
@@ -1442,6 +1476,10 @@ export const FinanceBusinessFigures = z.object({
   receivable: FinanceOwed,
   /** The business owes (payables) today. */
   payable: FinanceOwed,
+  /** Count of unpaid sales invoices past their due date today (omitted below FINANCE_DEADLINES_MINOR). */
+  overdueSalesCount: z.number().int().min(0).optional(),
+  /** Next upcoming or overdue tax, KVK or handover date (omitted below FINANCE_DEADLINES_MINOR). */
+  nextDeadline: FinanceDeadlineSummary.nullable().optional(),
 });
 export type FinanceBusinessFigures = z.infer<typeof FinanceBusinessFigures>;
 

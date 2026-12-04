@@ -53,6 +53,10 @@ export const EN_FINANCE_ANSWERS = {
   'fin.ans.vat': 'VAT',
   'fin.ans.vpb': 'Corporate tax (VPB)',
   'fin.ans.payroll': 'Payroll',
+  'fin.ans.money_to_you': 'Money to you',
+  'fin.ans.money_from_you': 'Money from you',
+  'fin.ans.money_to_you.hint': 'Private withdrawal (your income tax and Zvw too).',
+  'fin.ans.money_from_you.hint': 'Private deposit (your income tax and Zvw refunds too).',
   'fin.ans.current_account': 'Current account with you',
   'fin.ans.current_account.taxHint': 'Your own income tax, paid by the BV',
   'fin.ans.for_accountant.hint': 'Your accountant decides where this goes.',
@@ -93,6 +97,7 @@ export const EN_FINANCE_ANSWERS = {
   'fin.ans.payroll.useDecideLater': 'Use Decide later instead.',
   'fin.ans.payroll.noAccount': 'No open payroll liability account in your chart.',
   'fin.ans.payroll.matchesRoom': 'Matches what is owed',
+  'fin.ans.payroll.eenmanszaakNote': 'For employees only. Money for yourself is Money to you.',
   'fin.ans.current_account.confirm':
     'Only money between you and the BV on your current account. Taking money this way instead of a salary doesn’t avoid the customary salary (gebruikelijk loon) the tax office expects of you. Not a salary, which belongs in a payroll run, and not a dividend. If this is a dividend, it needs a shareholders’ resolution and the board’s payout test, and the dividend tax is filed and paid within a month of making it available: tell your accountant.',
   'fin.ans.current_account.balanceLabel': 'Balance after this payment',

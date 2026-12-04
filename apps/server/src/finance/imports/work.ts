@@ -49,6 +49,7 @@ export const OpeningItemsWork = z.object({
         itemRef: z.string().min(1).max(140),
         counterpartyId: z.string().min(1).max(40),
         invoiceNumber: z.string().max(80),
+        dueDate: Day.nullable().optional(),
         amount: MinorAmount,
       }),
     )
@@ -228,8 +229,18 @@ export const ImportDepends = z.object({
     )
     .max(500)
     .optional(),
-  /** The opening of the books' first day as the preview compared the file with (`openingRevision`). */
-  opening: z.object({ date: Day, revision: z.number().int().min(0) }).optional(),
+  /**
+   * The opening of the books' first day as the preview compared the file with (`openingRevision`), and its
+   * receivables' due dates as other imports left them (`openingDatesRevision`; absent on a preview made before they
+   * were kept, which then isn't checked for them).
+   */
+  opening: z
+    .object({
+      date: Day,
+      revision: z.number().int().min(0),
+      dates: z.number().int().min(0).optional(),
+    })
+    .optional(),
   /**
    * The order a bank statement file's statements are cut into chunks in (`StatementOrder`): `times`, by their days and
    * then the bank's times. Absent on a preview made before it was kept, whose run an earlier release may have started:

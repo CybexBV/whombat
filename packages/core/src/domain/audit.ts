@@ -303,6 +303,8 @@ export const EVENT_TYPES = {
   // How an open receipt or invoice was paid, when the bank showed no payment: the answer and ids only.
   'finance.item_answered': 'System',
   'finance.bank_line_changed': 'System',
+  // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
+  'finance.year_end_saved': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

@@ -135,10 +135,30 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 37 is *Pays an invoice* (`finance.bankPayItems`, `finance.bankPayItem`, `canPaysItem`, `readyNotes`, and the
  * tap's `look` reasons), which an app offers only on a box at minor 37 or later (Whombat finance.md); minor 38 is
  * numberless documents and accepted twin pairs; minor 39 is legal form, VAT filing, roles and own transfers; minor 40
- * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 45 is receipts
- * with their payment and own money (`FINANCE_RECEIPTS_MINOR`).
+ * is quick answers on bank lines, the list for your accountant and the 14-day waiting reminder; minor 41 is a business
+ * recognised by its address (`matchByAddress`, the routing rule `buyer_address`); minor 42 is Whombat House for the owner
+ * (`house.*` ops, `house.watch`, and the ephemeral `house` realtime topic; apps below minor 42 get no House); minor 43
+ * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
+ * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Finance's year-end
+ * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`); minor 45 is the ECB's reference rates
+ * for invoices in another currency; minor 46 is Whombat House for members (`house.permissions.set`, `house.changed`,
+ * member allowlist for House ops, and the `house` backup category; apps below minor 46 get no House for members and no
+ * `house` category in backup lists); minor 47 is the owner's Home Assistant inventory (`house.inventory.*`, owner
+ * only); minor 48 adds Whombat scenes (`house.scenes`, `house.scene.set`, `house.scene.remove`, `house.scene.run`,
+ * per-room All off, and room scene lists); minor 49 adds Whombat House presence (`house.presence`,
+ * `house.presence.set`, `spot`, `people`), house alerts (`alerts`, `coldWatch`, `house_alert` pushes and `HouseLink`),
+ * and camera stills (`house.image` via export stream); minor 50 adds Whombat House room screens (`house.roomScreens.*`,
+ * `screen.house.*`, `welcome.screenKind`, room-screen enrollment via `enroll.display.status`, and read-only room-scoped
+ * `house` subscriptions); minor 51 adds House setup preview (`house.preview`), initial `deviceClasses` on
+ * `house.setup`, and Beaufort wind force (`windBft`) on outside weather; minor 52 is overdue sales invoices and tax, KVK and
+ * accountant-handover dates (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do
+ * `overdue_invoice` and `deadline` items, `only=overdue|deadlines`, and Overview's `nextDeadline` and
+ * `overdueSalesCount`);
+ * minor 53 is Whombat House's native house service setup (`house.native.*` ops and the `house-setup-file` upload
+ * target for large setup file imports; owner only); minor 54 is the streamed period package for the accountant
+ * (`finance.exportsPackage`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 54 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -223,6 +243,13 @@ export const FINANCE_NUMBERLESS_MINOR = 38;
 export const FINANCE_FORMS_MINOR = 39;
 
 /**
+ * Session protocol minor (major 5) whose box books an invoice in another currency than the books' euros at the ECB's
+ * reference rate: a draft's `fxDate`, the `ecb_rate` ready note, `finance.dossiersGet`'s `ecbRate` and
+ * `finance.proposalsUpdate`'s `fxRate`. Below it the new fields and note are left out and the web sends no `fxRate`.
+ */
+export const FINANCE_ECB_RATES_MINOR = 45;
+
+/**
  * Session protocol minor (major 5) for Finance quick answers, the "For your accountant" list and the 14-day waiting
  * reminder: `finance.bankAnswers`, `finance.bankAnswer`'s new answer kinds (`vat`, `vpb`, `payroll`, `current_account`,
  * `for_accountant`, `decide_later`), `finance.reportsAccountant`, CSV `'accountant'`, `finance_report` `'accountant'`,
@@ -231,6 +258,96 @@ export const FINANCE_FORMS_MINOR = 39;
  * notes are left out and Inbox rewrites `<business>:waiting_lines` to the Bank tab (minors 30–39).
  */
 export const FINANCE_ANSWERS_MINOR = 40;
+
+/**
+ * Session protocol minor (major 5) whose box recognises a business by its address: a business's `matchByAddress`, which
+ * an app offers only on a box at minor 41 or later, and the routing rule `buyer_address`. Below it the field is left
+ * out and the rule is sent as none.
+ */
+export const FINANCE_ADDRESS_MATCH_MINOR = 41;
+
+/**
+ * Session protocol minor (major 5) with Whombat House for the owner (`house.*` API ops, `house.watch`, and the
+ * ephemeral `house` realtime topic). Older apps below this minor receive no House and keep the Home Assistant
+ * connection page's Controls.
+ */
+export const HOUSE_MINOR = 42;
+
+/**
+ * Session protocol minor (major 5) for Finance eenmanszaak support: the `nl_eenmanszaak` chart template, the
+ * `private_withdrawals` and `private_deposits` equity account roles (gated by the rollback release gate), and
+ * *Money to you* / *Money from you* (`money_to_you`, `money_from_you`) quick answers on bank lines. Below it the
+ * private roles are masked to none and the private quick-answer choices are omitted from `finance.bankAnswers`.
+ */
+export const FINANCE_EENMANSZAAK_MINOR = 43;
+
+/**
+ * Session protocol minor (major 5) for Finance's year-end checklist: `finance.yearEnd` (read), the owner-only
+ * `finance.yearEndSave` and To do's `yearEnd` rows. Below it To do leaves `yearEnd` out and the web shows no checklist.
+ */
+export const FINANCE_YEAR_END_MINOR = 44;
+
+/**
+ * Session protocol minor (major 5) with Whombat House for members (`house.permissions.set`, `house.changed`,
+ * member allowlist for House reads/actions/For you/watch, and the `house` backup category). Apps below this
+ * minor receive no House for members and no `house` category in backup lists.
+ */
+export const HOUSE_MEMBERS_MINOR = 46;
+
+/**
+ * Session protocol minor (major 5) with the owner's Home Assistant inventory (`house.inventory.*`).
+ * Older apps below this minor get `not_found` from inventory ops.
+ */
+export const HOUSE_INVENTORY_MINOR = 47;
+
+/**
+ * Session protocol minor (major 5) with Whombat scenes (`house.scenes`, `house.scene.set`, `house.scene.remove`,
+ * `house.scene.run`, per-room built-in All off, and `HouseRoomDetail.scenes`). Apps below this minor omit room
+ * scenes and receive `not_found` for the scene operations.
+ */
+export const HOUSE_SCENES_MINOR = 48;
+
+/**
+ * Session protocol minor (major 5) for Whombat House presence (`house.presence`, `house.presence.set`,
+ * `spot`, `people`), house alerts (`alerts`, `coldWatch`, `HouseLink`), and camera stills (`house.image` over export
+ * stream). Older sessions below this minor omit the new optional fields and receive `/house` external links on push tap.
+ */
+export const HOUSE_PRESENCE_ALERTS_MINOR = 49;
+
+/**
+ * Session protocol minor (major 5) with Whombat House room screens (`house.roomScreens.*`, `screen.house.*`,
+ * `welcome.screenKind`, and read-only room-scoped `house` subscriptions).
+ */
+export const HOUSE_ROOM_SCREENS_MINOR = 50;
+
+/**
+ * Session protocol minor (major 5) adding House setup preview (`house.preview`), initial `deviceClasses` on
+ * `house.setup`, and optional Beaufort wind force (`windBft`) on the House summary's outside weather.
+ */
+export const HOUSE_SETUP_PREVIEW_MINOR = 51;
+
+/**
+ * Session protocol minor (major 5) for Finance overdue sales invoices and tax, KVK and accountant-handover dates:
+ * `finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do `overdue_invoice` and `deadline`
+ * items with `only=overdue|deadlines`, Overview's `nextDeadline` and `overdueSalesCount`, and Inbox items
+ * `<business>:overdue_sales` and `<business>:deadlines`. Below it new optional fields and new To do kinds are omitted
+ * and Inbox rewrites those reminders to Reports → Open invoices or Finance Overview.
+ */
+export const FINANCE_DEADLINES_MINOR = 52;
+
+/**
+ * Session protocol minor (major 5) with Whombat House's native integration setup
+ * (`house.native.found`, `house.native.setupBegin`, `house.native.setupContinue`, `house.native.setupCancel`,
+ * `house.native.instances`, `house.native.instanceRemove`, `house.native.deviceRemove`, and the `house-setup-file`
+ * upload target).
+ */
+export const HOUSE_NATIVE_MINOR = 53;
+
+/**
+ * Session protocol minor (major 5) for Finance's streamed period package for the accountant (`finance.exportsPackage`,
+ * ZIP export stream per quarter or year). Below it the web hides the period package action and the op is absent.
+ */
+export const FINANCE_PERIOD_PACKAGE_MINOR = 54;
 
 /**
  * Session protocol minor (major 5) for Finance's receipts with their payment and own money (stage 1c): the upload purpose

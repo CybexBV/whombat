@@ -31,6 +31,7 @@ import {
   roleFitsAccountType,
   rolesFor,
   templateAccountsToAdd,
+  templateForForm,
 } from '@whombat/core/finance';
 import { and, count, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -92,6 +93,7 @@ import {
   toFinanceAdministration,
   toFinanceBankAccount,
 } from '../views';
+import { refuseWhileYearEndSaved } from './year-end';
 
 /** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
 const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling']);
@@ -406,8 +408,11 @@ export const financeCreateAdministration = financeCommand({
       throw conflict(`Finance keeps at most ${FINANCE_ADMINISTRATIONS_MAX} administrations.`);
     if (await nameTaken(tx, burrowId, input.name, null))
       throw financeError('name_taken', 'Another administration has that name.');
-    const { chart, ...facts } = input;
+    const { chart: rawChart, ...facts } = input;
     const formKind = facts.formKind ?? null;
+    // Keep explicit empty-chart creation; otherwise always pick the template matching this business's legal form,
+    // so an older app sending `nl_small_business` on a new eenmanszaak never adds BV-only accounts.
+    const chart = rawChart === 'empty' ? 'empty' : templateForForm(formKind);
     const adjustedLegalForm = resolveLegalFormForKind(facts.legalForm, formKind, undefined);
     const legalForm = adjustedLegalForm !== undefined ? adjustedLegalForm : facts.legalForm;
     const [row] = await tx
@@ -448,6 +453,7 @@ export const financeCreateAdministration = financeCommand({
       payload: { administrationId: row.id, version: row.version, created: true, accounts: accounts.length },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations', 'accounts']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return row;
   },
 });
@@ -520,6 +526,12 @@ export const financeUpdateAdministration = financeCommand({
         );
       // An opening import that runs posts on the first day it was planned with.
       if (changed.startDate) await refuseWhileOpeningUnfinished(tx, row.id);
+      // Saved year-end answers belong to the years and the currency as they are.
+      await refuseWhileYearEndSaved(tx, row, {
+        baseCurrency: changed.baseCurrency !== undefined,
+        fiscalYearStartMonth: changed.fiscalYearStartMonth !== undefined,
+        startDate: changed.startDate ? (nextChanges.startDate as string) : undefined,
+      });
     }
     const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
     const from = dated ? countsFrom(ctx, input.effectiveFrom) : null;
@@ -566,7 +578,15 @@ export const financeUpdateAdministration = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
-    if (changed.startDate) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    if (
+      changed.startDate ||
+      changed.vatFiling ||
+      changed.vatPeriod ||
+      changed.formKind ||
+      changed.officialFiler
+    ) {
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    }
     return { administration: updated, freedAnswerDrafts };
   },
 });
@@ -1164,22 +1184,28 @@ export const financeApplyTemplate = financeCommand({
     expectedVersion: z.number().int().min(1),
     template: FinanceChartTemplateId,
     effectiveFrom: FinanceDate.optional(),
+    /** The saving app's session minor (absent for the assistant or tests). */
+    protocolMinor: z.number().int().min(0).optional(),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(admin, input.expectedVersion);
+    checkVersion(admin, input.expectedVersion, input.protocolMinor);
     const from = countsFrom(ctx, input.effectiveFrom);
     const existing = await tx
       .select({ code: financeAccounts.code, role: financeAccounts.role })
       .from(financeAccounts)
       .where(eq(financeAccounts.adminId, admin.id));
+    const formKind = (admin.formKind as FormKind | null) ?? null;
+    // Always resolve from the locked administration's form so an older app sending `nl_small_business` on an
+    // eenmanszaak never adds BV-only accounts (0500, 0700, 1800, 9000).
+    const resolvedTemplate = templateForForm(formKind);
     const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
-    const allowed = allowedTemplateRoles((admin.formKind as FormKind | null) ?? null, rolesReady);
+    const allowed = allowedTemplateRoles(formKind, rolesReady);
     const accounts = await insertAccounts(
       tx,
       ctx,
       admin.id,
-      templateInputs(input.template, existing, allowed),
+      templateInputs(resolvedTemplate, existing, allowed),
     );
     if (accounts.length === 0) return { administration: admin, accounts };
     const addedRoles = new Set(accounts.flatMap((a) => (a.role ? [a.role] : [])));
@@ -1188,7 +1214,7 @@ export const financeApplyTemplate = financeCommand({
     const skippedChanged = nextSkipped.length !== beforeSkipped.length;
     // A chart that started empty is now this template's; one that started from a template keeps that name.
     const updated = await bumpVersion(tx, ctx, admin, {
-      ...(admin.chartTemplate ? {} : { chartTemplate: input.template }),
+      ...(admin.chartTemplate ? {} : { chartTemplate: resolvedTemplate }),
       ...(skippedChanged ? { skippedRoles: nextSkipped } : {}),
     });
     await recordChange(

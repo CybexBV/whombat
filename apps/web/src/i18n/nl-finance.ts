@@ -2,7 +2,10 @@
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
+import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
+import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
+import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
 
 export const NL_FINANCE = {
   // De plek, de kop en de tabbladen
@@ -82,8 +85,14 @@ export const NL_FINANCE = {
   'fin.err.role_account_type': 'Deze rol past niet bij dit soort rekening.',
   'fin.err.role_not_for_form': 'Deze rol hoort niet bij deze rechtsvorm.',
   'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
+  'fin.err.own_account_line':
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken.',
+  'fin.err.own_account_line_answer':
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Kies Eigen overboeking of Niet boeken.',
   'fin.err.missing_transit_role':
     'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
+  'fin.err.invoice_not_booked':
+    'Boek eerst de factuur: een creditnota in een andere valuta krijgt de koers waartegen die factuur geboekt is.',
   'fin.err.in_use': 'Dat kan niet meer veranderen: er is al iets geboekt.',
   'fin.err.has_draft': 'Er staat een conceptboeking voor deze factuur. Wijs het concept eerst af.',
   'fin.err.account_in_closed_month':
@@ -103,6 +112,14 @@ export const NL_FINANCE = {
     'Deze import kan niet draaien: het voorbeeld vond een probleem. Bekijk eerst de problemen.',
   'fin.err.import_unfinished':
     'Een import van de beginbalans is nog niet klaar. Laat hem eerst tot het eind draaien, in Financiën → Importeren.',
+  'fin.err.fx_not_a_rate': 'De koers moet een getal boven nul zijn.',
+  'fin.err.fx_no_foreign_lines': 'Dit concept heeft geen bedragen in een andere valuta.',
+  'fin.err.fx_currencies':
+    'Dit concept heeft bedragen in meer dan één andere valuta, dus één koers kan het niet omrekenen.',
+  'fin.err.fx_too_small': 'Bij deze koers wordt een regel nul. Controleer de koers.',
+  'fin.err.fx_too_large': 'Bij deze koers worden de bedragen te groot. Controleer de koers.',
+  'fin.err.fx_not_faithful':
+    'Whombat kan dit concept niet precies omrekenen: er zijn bedragen met de hand aangepast, of een regel zou bij deze koers anders geboekt worden. Wijs het concept af en stel de boeking opnieuw voor met je eigen koers.',
   'fin.err.not_found': 'Dit is er niet meer.',
   'fin.err.invalid': 'Er klopt iets niet. Controleer de velden.',
   'fin.err.failed': 'Dat lukte niet. Probeer het opnieuw.',
@@ -237,6 +254,7 @@ export const NL_FINANCE = {
   'fin.dos.why.seller_registration_id': 'Waarom: het KVK-nummer van de afzender, {value}, is van {business}.',
   'fin.dos.why.seller_legal_name_and_address':
     'Waarom: de naam en het adres van de afzender zijn van {business}.',
+  'fin.dos.why.buyer_address': 'Waarom: de factuur is gestuurd naar het adres van {business}.',
   'fin.dos.why.mail_source': 'Waarom: het kwam binnen via een mailbox die alleen voor {business} leest.',
   'fin.dos.why.person': 'Waarom: jij koos {business}.',
   'fin.dos.why.assistant': 'Waarom: {assistant} koos {business}.',
@@ -303,6 +321,25 @@ export const NL_FINANCE = {
   'fin.dos.propose': 'Een boeking voorstellen',
   'fin.dos.fxNeeded': 'Deze factuur is in {currency}. Geef de wisselkoers om hem in {base} te boeken.',
   'fin.dos.fxRate': '{base} voor 1 {currency}',
+  'fin.dos.fx.ecbNoDraft':
+    'Deze factuur is in {currency}. Whombat boekt hem tegen de ECB-koers van {date}: {rate} {base} voor 1 {currency}.',
+  'fin.dos.fx.invoiceNoDraft':
+    'Deze creditnota is in {currency}. Whombat boekt hem tegen de koers van de factuur: {rate} {base} voor 1 {currency}.',
+  'fin.dos.fx.atEcb': 'Tegen de ECB-koers van {date}: {rate} {base} voor 1 {currency}.',
+  'fin.dos.fx.atOwn': 'Tegen je eigen koers: {rate} {base} voor 1 {currency}.',
+  'fin.dos.fx.at': 'Tegen {rate} {base} voor 1 {currency}.',
+  'fin.dos.fx.change': 'Koers wijzigen',
+  'fin.dos.fx.title': 'Wisselkoers',
+  'fin.dos.fx.why': 'Elk bedrag in {currency} wordt opnieuw omgerekend tegen deze koers.',
+  'fin.dos.fx.ecbIs': 'De ECB-koers van {date} is {rate} {base} voor 1 {currency}.',
+  'fin.dos.fx.useEcb': 'ECB-koers gebruiken',
+  'fin.dos.fx.ownAfterReject': 'Liever je eigen koers? Vul hem hier in voordat je de boeking voorstelt.',
+  'fin.dos.fx.withQuestion':
+    'Zeg je dat het klopt, dan wordt hij tegen deze koers geboekt. Laat hem leeg voor de koers die Whombat zou gebruiken.',
+  'fin.dos.fx.autoTooSmall':
+    'Dit document is in {currency} en komt tegen de koers die Whombat zou gebruiken op minder dan een cent. Geef de wisselkoers om het in {base} te boeken.',
+  'fin.dos.fx.autoTooLarge':
+    'Dit document is in {currency} en tegen de koers die Whombat zou gebruiken worden de bedragen te groot om te boeken. Geef de wisselkoers om het in {base} te boeken.',
   'fin.dos.booked': 'Geboekt als boeking {n}.',
   'fin.dos.sameAsTitle': 'Met welk document is dit hetzelfde?',
   'fin.dos.sameAsNone': 'Er is geen ander document van dit bedrijf om te kiezen.',
@@ -694,6 +731,7 @@ export const NL_FINANCE = {
   'fin.set.accountsCount': { one: '1 rekening', other: '{n} rekeningen' },
   'fin.set.since': 'sinds {date}',
   'fin.set.template.nl_small_business': 'Klein bedrijf (RGS)',
+  'fin.set.template.nl_eenmanszaak': 'Eenmanszaak (RGS)',
   'fin.set.template.empty': 'Geen rekeningen',
   'fin.set.bankAccounts': 'Bankrekeningen',
   'fin.set.bankLine': '{business} · {name} · boekt op {account}',
@@ -750,6 +788,14 @@ export const NL_FINANCE = {
   'fin.biz.addressFailed': 'Het adres kon nu niet worden opgezocht.',
   'fin.biz.addressByHand': 'Typ het adres zelf',
   'fin.biz.addressByPostcode': 'Zoek het op met de postcode',
+  'fin.biz.matchByAddress': 'Facturen herkennen aan het adres',
+  'fin.biz.matchByAddressHint':
+    'Facturen die naar een van deze adressen gaan, horen bij {business}, ook als de naam er niet op staat.',
+  'fin.biz.matchByAddressHintNew':
+    'Facturen die naar een van deze adressen gaan, horen bij dit bedrijf, ook als de naam er niet op staat.',
+  'fin.biz.otherAddresses': 'Andere adressen',
+  'fin.biz.otherAddress': 'Adres {n}',
+  'fin.biz.addAddress': 'Adres toevoegen',
   'fin.biz.formerNames': 'Vroegere namen',
   'fin.biz.until': 'Tot {date} · oude facturen op deze naam komen nog steeds hier',
   'fin.biz.addFormer': 'Vroegere naam toevoegen',
@@ -825,6 +871,8 @@ export const NL_FINANCE = {
   'fin.acc.role.transit': 'Kruisposten',
   'fin.acc.role.vat_settlement': 'Af te dragen btw',
   'fin.acc.role.vpb_payable': 'Vennootschapsbelasting (vpb)',
+  'fin.acc.role.private_withdrawals': 'Privé-opnamen',
+  'fin.acc.role.private_deposits': 'Privé-stortingen',
   'fin.acc.leftBehind': '{code} {name} heeft nog een saldo van {balance}.',
   'fin.acc.freedDrafts': {
     one: '1 wachtend concept is vrijgegeven zodat je opnieuw kunt kiezen.',
@@ -1099,10 +1147,12 @@ export const NL_FINANCE = {
     'Dit concept boekt de bankregel niet zoals het afschrift hem heeft: kies opnieuw.',
   'fin.look.draft_outdated': 'Dit concept klopt niet meer: kies opnieuw.',
   'fin.look.dossier_not_ready': 'Beantwoord eerst de vragen bij dit document.',
+  'fin.look.invoice_not_booked':
+    'Boek eerst de factuur: deze creditnota krijgt de koers waartegen die factuur geboekt is.',
   'fin.look.own_account_line':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs het concept af, en kies daarna Boeking maken of Niet boeken.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken.',
   'fin.look.own_account_line.fixIban':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs het concept af, en kies daarna Boeking maken of Niet boeken, of pas de IBAN aan bij Instellingen.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken, of pas de IBAN aan bij Instellingen.',
   'fin.look.another_draft_first': 'Een ander concept neemt dit bedrag eerst.',
   'fin.look.two_documents': 'Twee documenten delen dit nummer: kijk welke deze betaalt.',
   'fin.look.many_documents': '{count} documenten delen dit nummer: kijk welke deze betaalt.',
@@ -1122,6 +1172,7 @@ export const NL_FINANCE = {
     'Betaald vanaf een rekening die deze leverancier nog niet eerder gebruikte',
   'fin.readyNote.unseen_customer_from': 'Betaald vanaf een rekening die deze klant nog niet eerder gebruikte',
   'fin.readyNote.unseen_customer_to': 'Betaald aan een rekening die deze klant nog niet eerder gebruikte',
+  'fin.readyNote.ecb_rate': 'Tegen de ECB-koers van {date}: {rate} EUR voor 1 {currency}',
   'fin.pays.action': 'Betaalt een factuur',
   'fin.pays.title': 'Betaalt een factuur',
   'fin.pays.search': 'Zoek op leverancier, klant, nummer of bedrag',
@@ -1216,6 +1267,8 @@ export const NL_FINANCE = {
   'fin.strip.rolesTitle': 'Rekeningen voor {business}',
   'fin.strip.rolesLine':
     'Kies welke rekening elke rol krijgt, voeg de standaardrekening toe, of sla hem even over.',
+  'fin.strip.privateNote':
+    'De privérekeningen lopen door tot je accountant ze afsluit naar het eigen vermogen.',
   'fin.strip.rolesNextUpdate': 'Deze rollen komen met de volgende update.',
   'fin.strip.rolePick': 'Gebruik {code} {name}',
   'fin.strip.roleAddTemplate': 'Voeg {code} {name} toe',
@@ -1249,5 +1302,8 @@ export const NL_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
   ...NL_FINANCE_ANSWERS,
+  ...NL_FINANCE_PACKAGE,
+  ...NL_FINANCE_DEADLINES,
+  ...NL_FINANCE_YEAR_END,
   ...NL_FINANCE_RECEIPTS,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

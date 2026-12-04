@@ -20,6 +20,7 @@ import type {
 import type { FinanceAdministrationChange } from '@whombat/core/contracts';
 import { api } from '@whombat/core/contracts';
 import {
+  type ChartTemplateId,
   dutchPostcode,
   HOUSE_NUMBER_MAX,
   hidesVatDueDate,
@@ -28,21 +29,31 @@ import {
   SHORT_NAME_MAX,
   shortNameOf,
   streetParts,
+  templateForForm,
 } from '@whombat/core/finance';
-import { FINANCE_FORMS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ADDRESS_MATCH_MINOR,
+  FINANCE_DEADLINES_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
+  FINANCE_FORMS_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { ChevronLeft } from 'lucide-react';
 import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import { Toggle } from '../../components/Toggle';
+import { BusinessDeadlines } from './BusinessDeadlines';
 import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
 import { useSettled } from './settled';
+import { YearEndSavedRefusal, yearEndSavedRefusal } from './YearEnd';
 
 const f = api.finance;
 
 type Draft = FinanceAdministrationInput;
-type Chart = 'nl_small_business' | 'empty';
+type Chart = ChartTemplateId | 'empty';
 
 /** The legal forms offered. */
 const LEGAL_FORMS = [
@@ -55,12 +66,25 @@ const LEGAL_FORMS = [
   'Vereniging',
   'Coöperatie',
 ];
-const FORM_KINDS: readonly FormKind[] = ['bv', 'eenmanszaak', 'other'];
+
+/**
+ * The kind of business a legal form is, so the owner picks the form once: a B.V. or N.V. keeps its books like a BV,
+ * an eenmanszaak like an eenmanszaak, every other form (a vof, a foundation, …) is other.
+ */
+export function formKindOf(legalForm: string | null | undefined): FormKind | null {
+  const plain = (legalForm ?? '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!plain) return null;
+  if (plain === 'bv' || plain === 'nv') return 'bv';
+  if (plain === 'eenmanszaak') return 'eenmanszaak';
+  return 'other';
+}
 const VAT_FILINGS: readonly VatFiling[] = ['returns', 'mixed', 'unity', 'kor', 'exempt'];
 const VAT_PERIODS: readonly VatPeriod[] = ['month', 'quarter', 'year'];
 const FILERS: readonly OfficialFiler[] = ['accountant', 'whombat', 'other'];
 /** The settings a VAT return is built from: a change to one counts from a day. */
 const VAT_FIELDS: readonly (keyof Draft)[] = ['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling'];
+/** The most addresses a business has (the contract's limit). */
+const ADDRESSES_MAX = 5;
 
 /** A new business's first draft: the books start on the first of this year. */
 export function newBusinessDraft(day: string): Draft {
@@ -109,12 +133,23 @@ function tidy(text: string | null, oneLine = false): string | null {
   return v ? v : null;
 }
 
+/** An address with nothing in it: no street, postcode or town. */
+const emptyAddress = (a: PostalAddress) => !a.street && !a.postcode && !a.city;
+
+/** An address without the spaces around its parts (and one space between words in the street and town). */
+const tidyAddress = (a: PostalAddress): PostalAddress => ({
+  ...a,
+  street: tidy(a.street, true),
+  postcode: tidy(a.postcode),
+  city: tidy(a.city, true),
+});
+
 /**
  * What a form saves. A field keeps its spaces while it is typed in (a space typed between two words must stay) and
- * loses those around it here; an empty short name becomes the legal name without its legal form; a field the form didn't change (`before`) stays as it was. The first address (the one
- * it shows) emptied is left out, and the others are kept as they are. The form keeps the emptied address while it is
- * open, so its fields don't fill with the next one as they clear. An empty first address the business already had
- * stays as it was.
+ * loses those around it here; an empty short name becomes the legal name without its legal form; a field the form
+ * didn't change (`before`) stays as it was. The first address emptied is left out, and so is another one left empty.
+ * The form keeps the emptied first address while it is open, so its fields don't fill with the next one as they clear.
+ * An address the business already had, empty or not, stays exactly as it was.
  */
 export function savedDraft(draft: Draft, before: Draft | null = null): Draft {
   const legalName = draft.legalName.trim();
@@ -123,17 +158,16 @@ export function savedDraft(draft: Draft, before: Draft | null = null): Draft {
   for (const key of TEXT_FIELDS) if (!before || draft[key] !== before[key]) out[key] = tidy(draft[key]);
   const [shown, ...rest] = draft.addresses;
   if (!shown) return out;
+  const had = new Set((before?.addresses ?? []).map((a) => JSON.stringify(a)));
   const same = before !== null && JSON.stringify(before.addresses[0]) === JSON.stringify(shown);
-  const first = same
-    ? shown
-    : {
-        ...shown,
-        street: tidy(shown.street, true),
-        postcode: tidy(shown.postcode),
-        city: tidy(shown.city, true),
-      };
-  if (same || first.street || first.postcode || first.city) return { ...out, addresses: [first, ...rest] };
-  return { ...out, addresses: rest };
+  const first = same ? shown : tidyAddress(shown);
+  const others = rest.flatMap((a) => {
+    if (had.has(JSON.stringify(a))) return [a];
+    const kept = tidyAddress(a);
+    return emptyAddress(kept) ? [] : [kept];
+  });
+  if (same || !emptyAddress(first)) return { ...out, addresses: [first, ...others] };
+  return { ...out, addresses: others };
 }
 
 /** Text as typed, spaces and all; empty is “not given”, which the contracts say as null (`savedDraft` trims). */
@@ -146,6 +180,7 @@ export function BusinessForm({ burrow, adminId }: { burrow: string; adminId: str
   const { t } = fmt;
   const fresh = adminId === 'new';
   const detail = useFinanceAdministration(fresh ? null : { params: { burrow, administrationId: adminId } });
+  const deadlinesOn = protocolAtLeast(useSessionProtocol(), FINANCE_DEADLINES_MINOR);
   const [stale, setStale] = useState(false);
   const admin = detail.data?.administration;
   return (
@@ -160,7 +195,12 @@ export function BusinessForm({ burrow, adminId }: { burrow: string; adminId: str
         <Form burrow={burrow} admin={null} fmt={fmt} onStale={() => setStale(true)} />
       ) : admin ? (
         // A new version (saved here, or the current one after a stale refusal) starts the form again from it.
-        <Form key={admin.version} burrow={burrow} admin={admin} fmt={fmt} onStale={() => setStale(true)} />
+        <>
+          <Form key={admin.version} burrow={burrow} admin={admin} fmt={fmt} onStale={() => setStale(true)} />
+          {deadlinesOn ? (
+            <BusinessDeadlines burrow={burrow} admin={admin} changes={detail.data?.changes} fmt={fmt} />
+          ) : null}
+        </>
       ) : detail.isError ? (
         <EmptyCard title={t('fin.loadFailed')} />
       ) : null}
@@ -187,15 +227,25 @@ function Form({
   const protocol = useSessionProtocol();
   const lookup = financeAddressLookup(protocol);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
+  const eenmanszaakOn = protocolAtLeast(protocol, FINANCE_EENMANSZAAK_MINOR);
+  // An older box doesn't know a business by its address: no switch, no other addresses, and the field never sent.
+  const matchOn = protocolAtLeast(protocol, FINANCE_ADDRESS_MATCH_MINOR);
   const [draft, setDraft] = useState<Draft>(() =>
     admin
-      ? draftOf(admin)
+      ? // A business whose kind was never confirmed takes it from the legal form it shows, saved with the next Save.
+        formsOn && !admin.formKind && formKindOf(admin.legalForm)
+        ? { ...draftOf(admin), formKind: formKindOf(admin.legalForm) }
+        : draftOf(admin)
       : {
           ...newBusinessDraft(today()),
           ...(formsOn ? { formKind: null, vatFiling: null, vatCashScheme: false } : {}),
         },
   );
-  const [chart, setChart] = useState<Chart>('nl_small_business');
+  const [emptyChart, setEmptyChart] = useState(false);
+  const formTemplate: ChartTemplateId = eenmanszaakOn
+    ? templateForForm(draft.formKind ?? null)
+    : 'nl_small_business';
+  const chart: Chart = emptyChart ? 'empty' : formTemplate;
   const [effectiveFrom, setEffectiveFrom] = useState(today());
   const [vatTiming, setVatTiming] = useState<'changed' | 'always'>('changed');
   // What the owner must still fill in, said once they press Save.
@@ -208,27 +258,24 @@ function Form({
   const [freedCount, setFreedCount] = useState(0);
   const create = useFinanceChange(burrow, f.administrationsCreate);
   const update = useFinanceChange(burrow, f.administrationsUpdate);
+  // Saved year-end answers keep the currency and the year: the refusal names the years.
+  const yearEndSaved = yearEndSavedRefusal(update.error);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => {
     setSaved(false);
     setFreedCount(0);
     setDraft((d) => ({ ...d, [key]: value }));
   };
-  const chooseFormKind = (kind: FormKind) => {
+  // On a box that knows kinds, the legal form also says the kind: the owner chooses it once.
+  const chooseLegalForm = (legalForm: string | null) => {
     setSaved(false);
     setFreedCount(0);
     setDraft((d) => {
-      const autoForms = new Set<string | null>([null, '', 'B.V.', 'Eenmanszaak']);
-      const nextLegalForm = autoForms.has(d.legalForm)
-        ? kind === 'bv'
-          ? 'B.V.'
-          : kind === 'eenmanszaak'
-            ? 'Eenmanszaak'
-            : null
-        : d.legalForm;
-      return { ...d, formKind: kind, legalForm: nextLegalForm };
+      const kind = formKindOf(legalForm);
+      return formsOn && kind ? { ...d, legalForm, formKind: kind } : { ...d, legalForm };
     });
   };
   const changes = admin ? changedFields(draftOf(admin), savedDraft(draft, draftOf(admin))) : {};
+  if (!matchOn) delete changes.matchByAddress;
   const vatChanged = admin !== null && VAT_FIELDS.some((k) => k in changes);
   const leavingNoReturns =
     formsOn &&
@@ -246,6 +293,8 @@ function Form({
   // The form shows the first address; the others stay as they are, also when the first is cleared.
   const setAddress = (patch: Partial<PostalAddress>) =>
     set('addresses', [{ ...address, ...patch }, ...draft.addresses.slice(1)]);
+  // The others, after the first; adding one while there is no first keeps an empty first in front of it.
+  const setOthers = (others: PostalAddress[]) => set('addresses', [address, ...others]);
   const back = () => navigate({ to: '/settings', search: { tab: 'finance' } as never });
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -274,6 +323,7 @@ function Form({
         delete payload.vatCashScheme;
         delete payload.skippedRoles;
       }
+      if (!matchOn) delete payload.matchByAddress;
       create.mutate({ body: { ...payload, chart } }, { onSuccess: back });
       return;
     }
@@ -333,13 +383,17 @@ function Form({
             />
           )}
         </Field>
-        <Field label={t('fin.biz.legalForm')}>
+        <Field
+          label={t('fin.biz.legalForm')}
+          hint={formsOn && admin ? t('fin.biz.formChangeNote') : undefined}
+        >
           {(id) => (
             <select
               id={id}
               className={fin.inp}
               value={draft.legalForm ?? ''}
-              onChange={(e) => set('legalForm', typed(e.target.value))}
+              aria-invalid={(missing?.formVat && !draft.formKind) || undefined}
+              onChange={(e) => chooseLegalForm(typed(e.target.value))}
             >
               {draft.legalForm === null ? <option value="">—</option> : null}
               {LEGAL_FORMS.map((x) => (
@@ -354,27 +408,6 @@ function Form({
             </select>
           )}
         </Field>
-        {formsOn ? (
-          <div className={cx(fin.fld, fin.full)} data-business-form-kind="">
-            <span className={fin.fldLabel}>{t('fin.biz.formKind')}</span>
-            {/* biome-ignore lint/a11y/useSemanticElements: choice buttons, not form fields */}
-            <div className={stripCss.choices} role="group" aria-label={t('fin.biz.formKind')}>
-              {FORM_KINDS.map((kind) => (
-                <button
-                  key={kind}
-                  type="button"
-                  className={stripCss.choice}
-                  aria-pressed={draft.formKind === kind}
-                  data-form-kind={kind}
-                  onClick={() => chooseFormKind(kind)}
-                >
-                  {t(`fin.biz.formKind.${kind}`)}
-                </button>
-              ))}
-            </div>
-            <div className={fin.hint}>{t('fin.biz.formChangeNote')}</div>
-          </div>
-        ) : null}
         <Field label={t('fin.biz.country')}>
           {(id) => (
             <select
@@ -401,6 +434,16 @@ function Form({
           )}
         </Field>
         <AddressFields burrow={burrow} address={address} lookup={lookup} fmt={fmt} onChange={setAddress} />
+        {matchOn ? (
+          <ByAddress
+            business={draft.name.trim() || draft.legalName.trim()}
+            on={draft.matchByAddress === true}
+            others={draft.addresses.slice(1)}
+            fmt={fmt}
+            onSwitch={(on) => set('matchByAddress', on)}
+            onOthers={setOthers}
+          />
+        ) : null}
         <FormerNames names={draft.formerNames} fmt={fmt} onChange={(names) => set('formerNames', names)} />
       </Card>
 
@@ -593,9 +636,9 @@ function Form({
                 id={id}
                 className={fin.inp}
                 value={chart}
-                onChange={(e) => setChart(e.target.value as Chart)}
+                onChange={(e) => setEmptyChart(e.target.value === 'empty')}
               >
-                <option value="nl_small_business">{t('fin.set.template.nl_small_business')}</option>
+                <option value={formTemplate}>{t(`fin.set.template.${formTemplate}`)}</option>
                 <option value="empty">{t('fin.set.template.empty')}</option>
               </select>
             )}
@@ -653,7 +696,9 @@ function Form({
           )}
         </p>
       ) : null}
-      {financeRefusal(update.error)?.code === 'stale' ? null : (
+      {financeRefusal(update.error)?.code === 'stale' ? null : admin && yearEndSaved ? (
+        <YearEndSavedRefusal admin={admin} fmt={fmt} {...yearEndSaved} />
+      ) : (
         <Refusal error={create.error ?? update.error} />
       )}
       {saved ? (
@@ -844,6 +889,128 @@ function AddressFields({
   );
 }
 
+/**
+ * Whether the business is recognised by its address, and its addresses besides the first. They are its addresses
+ * whether or not the switch is on, so they show either way; one left empty is dropped when the form saves.
+ */
+function ByAddress({
+  business,
+  on,
+  others,
+  fmt,
+  onSwitch,
+  onOthers,
+}: {
+  business: string;
+  on: boolean;
+  others: PostalAddress[];
+  fmt: FinanceFormat;
+  onSwitch: (on: boolean) => void;
+  onOthers: (others: PostalAddress[]) => void;
+}) {
+  const { t } = fmt;
+  const id = useId();
+  const edit = (i: number, patch: Partial<PostalAddress>) =>
+    onOthers(others.map((a, j) => (j === i ? { ...a, ...patch } : a)));
+  return (
+    <>
+      <div className={cx(fin.fld, fin.full, fin.switchLine)} data-business-match-address="">
+        <div className={fin.switchText}>
+          <span id={`${id}-label`} className={fin.fldLabel}>
+            {t('fin.biz.matchByAddress')}
+          </span>
+          <div id={`${id}-hint`} className={fin.hint}>
+            {business ? t('fin.biz.matchByAddressHint', { business }) : t('fin.biz.matchByAddressHintNew')}
+          </div>
+        </div>
+        <Toggle
+          checked={on}
+          aria-labelledby={`${id}-label`}
+          aria-describedby={`${id}-hint`}
+          onCheckedChange={onSwitch}
+        />
+      </div>
+      {/* biome-ignore lint/a11y/useSemanticElements: a titled group of address rows, not one form field */}
+      <div className={cx(fin.fld, fin.full)} role="group" aria-labelledby={`${id}-others`}>
+        <span id={`${id}-others`} className={fin.fldLabel}>
+          {t('fin.biz.otherAddresses')}
+        </span>
+        {others.map((a, i) => (
+          <OtherAddress
+            // biome-ignore lint/suspicious/noArrayIndexKey: an address has no id; its rows hold no state of their own
+            key={i}
+            n={i + 2}
+            address={a}
+            fmt={fmt}
+            onChange={(p) => edit(i, p)}
+            onRemove={() => onOthers(others.filter((_, j) => j !== i))}
+          />
+        ))}
+        {others.length + 1 < ADDRESSES_MAX ? (
+          <button
+            type="button"
+            className={cx(fin.linkish, fin.linkGap)}
+            data-business-add-address=""
+            onClick={() => onOthers([...others, { street: null, postcode: null, city: null, country: 'NL' }])}
+          >
+            {t('fin.biz.addAddress')}
+          </button>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/** One of the business's other addresses, typed as it is: street and number, postcode, town. */
+function OtherAddress({
+  n,
+  address,
+  fmt,
+  onChange,
+  onRemove,
+}: {
+  n: number;
+  address: PostalAddress;
+  fmt: FinanceFormat;
+  onChange: (patch: Partial<PostalAddress>) => void;
+  onRemove: () => void;
+}) {
+  const { t } = fmt;
+  const name = t('fin.biz.otherAddress', { n });
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: one address's fields, named for screen readers
+    <div className={fin.otherAddress} role="group" aria-label={name} data-business-other-address="">
+      <input
+        className={cx(fin.inp, fin.otherStreet)}
+        aria-label={t('fin.biz.street')}
+        placeholder={t('fin.biz.street')}
+        value={address.street ?? ''}
+        maxLength={200}
+        onChange={(e) => onChange({ street: typed(e.target.value) })}
+      />
+      <input
+        className={fin.inp}
+        aria-label={t('fin.biz.postcode')}
+        placeholder={t('fin.biz.postcode')}
+        value={address.postcode ?? ''}
+        maxLength={20}
+        onChange={(e) => onChange({ postcode: typed(e.target.value) })}
+      />
+      <input
+        className={fin.inp}
+        aria-label={t('fin.biz.city')}
+        placeholder={t('fin.biz.city')}
+        value={address.city ?? ''}
+        maxLength={100}
+        onChange={(e) => onChange({ city: typed(e.target.value) })}
+      />
+      <button type="button" className={cx(fin.btn, fin.small)} onClick={onRemove}>
+        {t('fin.remove')}
+      </button>
+    </div>
+  );
+}
+
 function Card({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className={cx(fin.card, fin.cardGap)}>
@@ -963,6 +1130,7 @@ const FIELD_WORDS: Record<string, string> = {
   vatCashScheme: 'fin.biz.vatCashScheme',
   skippedRoles: 'fin.biz.skippedRoles',
   addresses: 'fin.biz.address',
+  matchByAddress: 'fin.biz.matchByAddress',
   formerNames: 'fin.biz.formerNames',
   baseCurrency: 'fin.biz.currency',
   fiscalYearStartMonth: 'fin.biz.yearStarts',

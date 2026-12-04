@@ -18,15 +18,21 @@ import type {
   FormKind,
   ProposalItemInfo,
   ProposalProblem,
+  RoutingRule,
   VatFiling,
 } from '@whombat/core';
 import {
+  FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
+  FINANCE_ECB_RATES_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -54,6 +60,35 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads eenmanszaak's private roles, template and *Money to/from you* quick answers. */
+export const readsFinanceEenmanszaak = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_EENMANSZAAK_MINOR;
+
+/** Whether a session at `minor` reads a business's `matchByAddress` and the routing rule `buyer_address`. */
+export const readsAddressMatch = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ADDRESS_MATCH_MINOR;
+
+/** A routing as a session at `minor` reads it: a rule it doesn't know is sent as none (the decision stays). */
+export function routingFor<R extends { rule: RoutingRule | null } | null>(
+  routing: R,
+  minor: number | undefined,
+): R {
+  if (!routing || readsAddressMatch(minor) || routing.rule !== 'buyer_address') return routing;
+  return { ...routing, rule: null };
+}
+
+/** Whether the caller reads the year-end checklist: To do's `yearEnd` (an internal call reads everything). */
+export const readsFinanceYearEnd = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_YEAR_END_MINOR;
+
+/** Whether a session at `minor` reads the ECB rates: a draft's `fxDate`, its `ecb_rate` note, a dossier's `ecbRate`. */
+export const readsEcbRates = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ECB_RATES_MINOR;
+
+/** Whether a session at `minor` reads Finance overdue sales invoices and tax/KVK/handover deadlines. */
+export const readsFinanceDeadlines = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_DEADLINES_MINOR;
 
 /** Whether a session at `minor` reads stage 1c's receipts with their payment and own money. */
 export const readsFinanceReceipts = (minor: number | undefined): boolean =>
@@ -99,14 +134,17 @@ export function filterLookReasonsForMinor(
   const knowsForms = readsFinanceForms(protocolMinor);
   const knowsPaysItem = readsFinancePaysItem(protocolMinor);
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
+  const knowsEcb = readsEcbRates(protocolMinor);
   const knowsReceipts = readsFinanceReceipts(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsReceipts) return [...reasons];
+  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsEcb && knowsReceipts)
+    return [...reasons];
   return reasons
     .filter((r) => {
       if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) return false;
       if (!knowsNumberless && r.code === 'pending_twin') return false;
       if (!knowsForms && RELEASE_B_LOOK_REASONS.has(r.code)) return false;
       if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) return false;
+      if (!knowsEcb && r.code === 'invoice_not_booked') return false;
       return true;
     })
     .map((r) => {
@@ -127,8 +165,9 @@ export function filterReadyNotesForMinor(
   protocolMinor?: number,
 ): DraftReadyNote[] {
   if (!readsFinancePaysItem(protocolMinor)) return [];
-  if (readsFinanceAnswers(protocolMinor)) return [...notes];
-  return notes.filter((n) => !RELEASE_C1_READY_NOTES.has(n.code));
+  if (readsEcbRates(protocolMinor)) return [...notes];
+  const knowsAnswers = readsFinanceAnswers(protocolMinor);
+  return notes.filter((n) => n.code !== 'ecb_rate' && (knowsAnswers || !RELEASE_C1_READY_NOTES.has(n.code)));
 }
 
 export function toFinanceAdministration(
@@ -163,6 +202,7 @@ export function toFinanceAdministration(
           skippedRoles: maskSkippedRoles(row.skippedRoles ?? [], protocolMinor),
         }
       : {}),
+    ...(readsAddressMatch(protocolMinor) ? { matchByAddress: row.matchByAddress ?? false } : {}),
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -270,6 +310,7 @@ export function toFinanceProposal(
       ? {
           origin: originForMinor(row.origin, protocolMinor),
           edited: row.edited,
+          ...(readsEcbRates(protocolMinor) ? { fxDate: row.fxDate } : {}),
           ...(look
             ? {
                 lookReasons: lookReasons as DraftLookReason[],

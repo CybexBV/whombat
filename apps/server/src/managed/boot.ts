@@ -23,6 +23,7 @@ import { screenSessionsFor } from '../desk/screen-sessions';
 import { DeskService } from '../desk/service';
 import { DeskSocket } from '../desk/socket';
 import { registerBoxBackupSource } from '../home/box-backup';
+import { syncHouseNativeMarker, useHouseManager } from '../house/native-marker';
 import { registerLooksAheadSource } from '../looks-ahead/inbox';
 import type { Services } from '../services';
 import { useShares } from '../shares/publish';
@@ -156,6 +157,13 @@ export async function startManaged(
   useUpdateChannel(services, manager);
   // Shared links (share-links.md): the manager's share routes, and the round that keeps the links right.
   useShares(services, manager);
+  // Native Whombat House: asks the manager to write/remove `/var/lib/whombat/house-native` with native sources,
+  // checking again at every start and whenever restore quarantine clears.
+  useHouseManager(services, manager);
+  void syncHouseNativeMarker(services);
+  services.maintenance.onQuarantineChange((quarantined) => {
+    if (!quarantined) void syncHouseNativeMarker(services);
+  });
   startShareRound(services);
   // Reports to the Whombat Team (team-reports.md): a Link account's. Sending needs Link on or in grace; reading and
   // withdrawing work while control knows the box. A development box has no Link: its manager stand-in has no Link

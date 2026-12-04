@@ -29,6 +29,7 @@
  * Pure TypeScript over `fetch` / `Request` / `Response`, so it is unit-tested in Node.
  */
 import type { EventFrame, Realtime, RealtimeStatus, ResyncSignal } from '@whombat/client';
+import { createHouseFixtureWorld, type HouseFixtureKind } from '@whombat/client/house/fixtures';
 import { createFakeProtected, type ProtectedFakeKind } from '@whombat/client/protected/fake';
 import { createSkillLibraryWorld } from '@whombat/client/skill-library/fixtures';
 import { createWorkFixtures } from '@whombat/client/work-fixtures';
@@ -70,6 +71,7 @@ import { createOwnVaultKeys } from './vaultOwnKeys';
 const API_BASE = '/api/v1';
 /** The skill library's endpoints (CT-415, CT-1410…CT-1415): the library and a skill, its writes, Hermes's hub. */
 const SKILL_LIBRARY_PATH = /^\/burrows\/[^/]+\/skills\/(?:library|hub)(?:\/|$)/;
+const HOUSE_PATH_RE = /^\/burrows\/[^/]+\/house(?:\/|$)/;
 
 type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
 
@@ -138,6 +140,8 @@ export interface FixtureServerOptions {
    * restore tests on with their results on the machines' pages; `calm` starts them off.
    */
   protected?: ProtectedFakeKind;
+  /** Whombat House fixture world (`seeded`, `down`, `setup`, or `off`). */
+  house?: HouseFixtureKind;
 }
 
 /** The prompts' world from `EXPO_PUBLIC_WHOMBAT_PROMPTS` (not_connected, unreachable, older). */
@@ -388,6 +392,13 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const pending = new Set<string>();
   const readNotifications = new Set<string>();
   // Plans, activity and the work overview (contracts 0.12), shared with the web's fixture mode.
+  const envHouse = process.env.EXPO_PUBLIC_WHOMBAT_HOUSE;
+  const houseKind: HouseFixtureKind =
+    options.house ??
+    (envHouse === 'seeded' || envHouse === 'down' || envHouse === 'setup' || envHouse === 'off'
+      ? envHouse
+      : 'off');
+  const houseWorld = createHouseFixtureWorld({ kind: houseKind });
   const work = createWorkFixtures({ now });
 
   const parity = createParityFixtures();
@@ -643,6 +654,11 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
         realtime.emit(`burrow:${BURROW_ID}`, { type: 'approval.updated', approval: next });
         return json({ approval: next, eventId: null });
       }
+    }
+
+    if (HOUSE_PATH_RE.test(path)) {
+      const houseRes = await houseWorld.handle(new Request(url.toString(), init));
+      if (houseRes) return houseRes;
     }
 
     // The library's endpoints (CT-415), answered by the web fixture mode's world, which matches them itself.

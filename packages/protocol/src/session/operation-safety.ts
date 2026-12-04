@@ -1009,9 +1009,13 @@ const TABLE = {
   'finance.reportsVat': READ,
   'finance.reportsComparison': READ,
   'finance.reportsAccountant': READ,
+  // The year-end checklist (session minor 44): reading it is safe; saving is the owner's own words, never resent.
+  'finance.yearEnd': READ,
+  'finance.yearEndSave': NEVER,
   'finance.differencesExplain': NEVER,
   'finance.referenceSetVat': NEVER,
   'finance.exportsCsv': READ,
+  'finance.exportsPackage': READ,
   'finance.mailSourcesList': READ,
   'finance.mailSourcesFolders': READ,
   'finance.mailSourcesUpsert': NEVER,
@@ -1020,6 +1024,69 @@ const TABLE = {
   'finance.mailSourcesTrial': NEVER,
   'finance.mailSourcesTrialGet': READ,
   'finance.mailSourcesTrialStop': NEVER,
+  'finance.deadlinesList': READ,
+  'finance.deadlinesSet': NEVER,
+  'finance.deadlineFilerSet': NEVER,
+
+  // Whombat House (session minor 42; scenes in minor 48): reads are safe; everyday actions, scene edits and scene runs
+  // commit first under receipts; removing a scene is destructive; doors and removing the house are never resent
+  // automatically by an app; `house.watch` is session-ephemeral.
+  'house.status': READ,
+  'house.overview': READ,
+  'house.room': READ,
+  'house.device': READ,
+  'house.watch': NEVER,
+  'house.act': RECEIPT,
+  'house.door': DESTRUCTIVE_NEVER,
+  'house.scenes': READ,
+  'house.scene.set': RECEIPT,
+  'house.scene.remove': DESTRUCTIVE,
+  'house.scene.run': RECEIPT,
+  'house.forYou.set': RECEIPT,
+  'house.settings': READ,
+  'house.devices': READ,
+  'house.setup': RECEIPT,
+  'house.preview': READ,
+  'house.remove': DESTRUCTIVE_NEVER,
+  'house.rooms.set': RECEIPT,
+  'house.devices.set': RECEIPT,
+  'house.people.set': RECEIPT,
+  'house.permissions.set': RECEIPT,
+
+  // Whombat House inventory (minor 47): reads are safe; refresh uses a receipt; a decision is the owner's, so after a
+  // lost answer the owner chooses whether to send it again; the admin token op carries a secret and is never resent.
+  'house.inventory.read': READ,
+  'house.inventory.refresh': RECEIPT,
+  'house.inventory.token': NEVER,
+  'house.inventory.decide': DESTRUCTIVE,
+  'house.inventory.related': READ,
+
+  // Whombat House presence, alerts and stills (minor 49): Home/Away reports are never resent; stills are reads.
+  'house.presence': READ,
+  'house.presence.set': NEVER,
+  'house.image': READ,
+
+  // Whombat House room screens (minor 50): adding consumes a one-time code; removing revokes the screen
+  // and its principal at once; room screen actions commit intent with a receipt before acting.
+  'house.roomScreens.list': READ,
+  'house.roomScreens.add': NEVER,
+  'house.roomScreens.update': RECEIPT,
+  'house.roomScreens.remove': DESTRUCTIVE,
+  'screen.house.state': READ,
+  'screen.house.act': RECEIPT,
+  'screen.house.image': READ,
+
+  // Whombat House native integrations (session minor `HOUSE_NATIVE_MINOR`): discovery and instance lists are reads;
+  // setup turns act on live setup state (and setupContinue may carry secrets); removing an instance is destructive
+  // and never resent.
+  'house.native.found': READ,
+  'house.native.setupBegin': NEVER,
+  'house.native.setupContinue': NEVER,
+  'house.native.setupCancel': NEVER,
+  'house.native.instances': READ,
+  'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+  // Removing one native device may unpair it from its hub or controller: destructive, never resent.
+  'house.native.deviceRemove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

@@ -22,6 +22,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/CybexBV/whombat/appliance/backup/internal/hosts"
+	"github.com/CybexBV/whombat/appliance/backup/internal/house"
 	"github.com/CybexBV/whombat/appliance/backup/internal/listing"
 	"github.com/CybexBV/whombat/appliance/backup/internal/snap"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
@@ -90,7 +91,15 @@ type Marker struct {
 	// starts), "none" (a checkpoint from before it was backed up: the agent starts with an empty memory and new
 	// sessions).
 	Hermes string `json:"hermes,omitempty"`
-	Items  []Item `json:"items"`
+	// House: what happened to the house service's export: "staged" (handed to the house service, which takes it when
+	// it next starts, after the quarantine), "staged-earlier" (the same, but the house service didn't answer this
+	// checkpoint: the house is as it was at HouseWrittenAt), "none" (the checkpoint has none) or "unusable" (its export
+	// failed its checks; with either, the house's store and key went aside with the rest and the house starts
+	// empty), "no-house-service" (this box has none: not restored); "" on a box from before the house service.
+	House string `json:"house,omitempty"`
+	// HouseWrittenAt is when the house's part was written, when that is earlier than the checkpoint.
+	HouseWrittenAt *time.Time `json:"houseWrittenAt,omitempty"`
+	Items          []Item     `json:"items"`
 	// ReleasedAt is set in the archived copy a release leaves.
 	ReleasedAt *time.Time `json:"releasedAt,omitempty"`
 }
@@ -99,6 +108,15 @@ type Marker struct {
 const (
 	ServersStaged         = "staged"
 	ServersNoHostsService = "no-hosts-service"
+)
+
+// Marker.House values.
+const (
+	HouseStaged         = "staged"
+	HouseStagedEarlier  = "staged-earlier"
+	HouseNone           = "none"
+	HouseUnusable       = "unusable"
+	HouseNoHouseService = "no-house-service"
 )
 
 // Marker.Hermes values.
@@ -269,12 +287,12 @@ func released(c *state.Config) map[string]bool {
 	return out
 }
 
-// filesSources are the sources a restore puts in place as trees: all but `hosts`, the hosts service's own
-// backup, which is handed to the service instead (Stage, BK-34).
+// filesSources are the sources a restore puts in place as trees: all but `hosts` and `house`, the hosts service's own
+// backup and the house service's export, which are handed to those services instead (hosts.Stage, BK-34; house.Stage).
 func filesSources(l coverage.Layout) []coverage.Source {
 	var out []coverage.Source
 	for _, s := range l.Sources() {
-		if s.Name != "hosts" {
+		if s.Name != "hosts" && s.Name != "house" {
 			out = append(out, s)
 		}
 	}
@@ -605,6 +623,46 @@ func Apply(ctx context.Context, c *state.Config, o ApplyOptions) (*Marker, *rest
 				hosts.StagedPath(layout))
 		}
 	}
+	// The house: its export handed back to the house service, whose unit puts it in place of the store when it next
+	// starts, after the quarantine (it doesn't start while the quarantine stands). A broken export costs the house,
+	// not the whole restore.
+	exported := filepath.Join(root, manifest.FilesDir, "house")
+	switch {
+	case c.House != nil:
+		// The restore's journal; nil on a box restored without a prepare, where nothing is undone.
+		j := pending(c)
+		if j != nil {
+			if err := setHouseStagedAside(c, j); err != nil {
+				return failed(rep, fmt.Errorf("set aside what an earlier restore staged for the house: %w", err))
+			}
+		}
+		ex, err := house.Stage(exported, layout, c.House.UID, c.House.GID)
+		switch {
+		case err != nil:
+			m.House = HouseUnusable
+			logf(o.Log, "the checkpoint's house can't be used (%v): the house starts empty", err)
+		case ex == nil:
+			m.House = HouseNone
+		case mf.House != nil && mf.House.Earlier:
+			m.House = HouseStagedEarlier
+			at := ex.WrittenAt.UTC()
+			m.HouseWrittenAt = &at
+			logf(o.Log, "the house is staged as it was at %s (the house service didn't answer this checkpoint): it takes it when it starts after the quarantine",
+				at.Format(time.RFC3339))
+		default:
+			m.House = HouseStaged
+			logf(o.Log, "the house is staged at %s: the house service takes it when it starts after the quarantine",
+				house.StagedPath(layout))
+		}
+		if m.House == HouseNone || m.House == HouseUnusable {
+			if err := setHouseAside(c, j, o.Log); err != nil {
+				return failed(rep, fmt.Errorf("set the house aside: %w", err))
+			}
+		}
+	case fileExists(filepath.Join(exported, coverage.HouseExportManifest)):
+		m.House = HouseNoHouseService
+		logf(o.Log, "the checkpoint has the house's devices, but this box has no house service: they were not restored")
+	}
 	// The Hermes home was put in place with the other sources. A checkpoint from before it leaves the directory
 	// empty: the runner makes the home at the first turn and Hermes puts its built-in skills in (Whombat OP-08).
 	if mf.Hermes != nil {
@@ -642,6 +700,185 @@ func Apply(ctx context.Context, c *state.Config, o ApplyOptions) (*Marker, *rest
 		return failed(rep, err)
 	}
 	return m, rep, nil
+}
+
+// houseAsidePrefix names a restore's folder in the house service's directory (followed by the restore's stamp).
+const houseAsidePrefix = ".whombat-set-aside-"
+
+// houseStaged are the files a restore stages for the house service.
+var houseStaged = []string{coverage.HouseStagedFile, coverage.HouseStagedData}
+
+// houseStep runs before each change a restore or its undo makes to the house's things: op is "rename", "remove",
+// "mkdir", "sync" or "save" (a journal entry), with the paths it touches. Tests stop there to check that an undo puts
+// the house back from every point a power cut could leave, and that the journal records no change before it is on
+// the disk.
+var houseStep = func(op string, paths ...string) {}
+
+func houseRename(from, to string) error {
+	houseStep("rename", from, to)
+	return os.Rename(from, to)
+}
+
+// houseRemove removes a file; one that isn't there is fine.
+func houseRemove(p string) error {
+	houseStep("remove", p)
+	if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
+func (j *Journal) houseSave() error {
+	houseStep("save")
+	return j.save()
+}
+
+// syncHouse writes the house's directory and the restore's folder in it to disk, so their renames are there after a
+// power cut before the journal records them: also when /persist/house is a filesystem of its own, which syncing
+// /persist doesn't reach.
+func syncHouse(c *state.Config, j *Journal) error {
+	if err := syncFS(c.Persist); err != nil {
+		return err
+	}
+	dirs := []string{c.Layout().HouseData()}
+	if j != nil && j.HouseAside != "" {
+		dirs = append(dirs, j.HouseAside)
+	}
+	for _, d := range dirs {
+		houseStep("sync", d)
+		fd, err := unix.Open(d, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+		if errors.Is(err, os.ErrNotExist) {
+			continue // gone, or not made yet: nothing of it to write
+		}
+		if err != nil {
+			return fmt.Errorf("%s: %w", d, err)
+		}
+		err = unix.Fsync(fd)
+		unix.Close(fd)
+		if err != nil {
+			return fmt.Errorf("%s: %w", d, err)
+		}
+	}
+	return nil
+}
+
+// houseAsideDir is the restore's folder in the house's directory: recorded in its journal, then made (root's, 0700).
+func houseAsideDir(c *state.Config, j *Journal) (string, error) {
+	if j.HouseAside == "" {
+		j.HouseAside = filepath.Join(c.Layout().HouseData(), houseAsidePrefix+j.Stamp)
+		if err := j.houseSave(); err != nil {
+			j.HouseAside = ""
+			return "", err
+		}
+	}
+	houseStep("mkdir", j.HouseAside)
+	if err := os.Mkdir(j.HouseAside, 0o700); err != nil && !errors.Is(err, os.ErrExist) {
+		return "", err
+	}
+	if fi, err := os.Lstat(j.HouseAside); err != nil || !fi.IsDir() {
+		return "", fmt.Errorf("%s isn't a folder of the restore's", j.HouseAside)
+	}
+	return j.HouseAside, nil
+}
+
+// setHouseStagedAside sets aside what an earlier restore, kept, staged for the house service and it hasn't taken yet:
+// the box's secrets (which hold the key that sealed it) are set aside with the rest, so an undo of this restore brings
+// store and key back together. From then on every staged file in the house's directory is this restore's.
+func setHouseStagedAside(c *state.Config, j *Journal) error {
+	l := c.Layout()
+	for _, n := range houseStaged {
+		from := filepath.Join(l.HouseData(), n)
+		if _, err := os.Lstat(from); errors.Is(err, os.ErrNotExist) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		aside, err := houseAsideDir(c, j)
+		if err != nil {
+			return err
+		}
+		if err := houseRename(from, filepath.Join(aside, n)); err != nil {
+			return err
+		}
+	}
+	if err := syncHouse(c, j); err != nil {
+		return err
+	}
+	j.HouseStaging = true
+	if err := j.houseSave(); err != nil {
+		j.HouseStaging = false
+		return err
+	}
+	return nil
+}
+
+// setHouseAside puts the house's store and folders aside, when the checkpoint brings no house in their place, and
+// removes a house key the checkpoint's secrets brought: the key the store was sealed with went aside with the box's
+// secrets, and the two come back together when the restore is undone. Kept, the house starts empty with a new key.
+// Without a journal (a box restored without a prepare) nothing of the box's own is kept, and the house is left as it
+// is.
+func setHouseAside(c *state.Config, j *Journal, log func(string, ...any)) error {
+	l := c.Layout()
+	// What this restore staged: Stage removes a broken export's itself; this is for the rest.
+	for _, n := range houseStaged {
+		if err := houseRemove(filepath.Join(l.HouseData(), n)); err != nil {
+			return err
+		}
+	}
+	ents, err := os.ReadDir(l.HouseData())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	moved := 0
+	for _, e := range ents {
+		// A restore's own folder: this one's, or a finished restore's its cleanup hasn't removed yet.
+		if strings.HasPrefix(e.Name(), houseAsidePrefix) {
+			continue
+		}
+		if j == nil {
+			// A replacement box restored without a prepare: nothing of its own to keep, nor a key to take from it.
+			logf(log, "%s isn't empty, but no restore journal can keep it: left as it is", l.HouseData())
+			return nil
+		}
+		aside, err := houseAsideDir(c, j)
+		if err != nil {
+			return err
+		}
+		if err := houseRename(filepath.Join(l.HouseData(), e.Name()), filepath.Join(aside, e.Name())); err != nil {
+			return err
+		}
+		moved++
+	}
+	if moved > 0 {
+		if err := syncHouse(c, j); err != nil {
+			return err
+		}
+		logf(log, "set the house's store and folders aside in %s", j.HouseAside)
+	}
+	return houseRemove(filepath.Join(l.Secrets(), coverage.HouseKeyFile))
+}
+
+// putHouseBack moves what a restore set aside in the house's directory back in its place. The set-aside entry wins
+// over one of the same name there: the house service doesn't run while a restore stands, so anything else is the
+// restore's.
+func putHouseBack(aside, dir string) error {
+	ents, err := os.ReadDir(aside)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, e := range ents {
+		to := filepath.Join(dir, e.Name())
+		if err := os.RemoveAll(to); err != nil {
+			return err
+		}
+		if err := houseRename(filepath.Join(aside, e.Name()), to); err != nil {
+			return err
+		}
+	}
+	return houseRemove(aside)
 }
 
 // hubArchive is the servers' archive in the restored checkpoint: exactly the file its manifest names (the one the

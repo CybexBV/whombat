@@ -14,6 +14,7 @@ import {
   FIND_MY_SCHEMA,
   HELPDESK_AUTOMATIONS_LATER,
   HELPDESK_SCHEMA,
+  HOUSE_SERVICE_SCHEMA,
   laterWords,
   MAIL_AUTOMATIONS_LATER,
   MEMBERS_SCHEMA,
@@ -28,6 +29,7 @@ import {
   schemaKnowsFinanceRoles,
   schemaKnowsFindMy,
   schemaKnowsHelpdesk,
+  schemaKnowsHouseService,
   schemaKnowsThings,
   THING_AUTOMATIONS_LATER,
   THING_SCHEMA,
@@ -470,5 +472,33 @@ describe('Finance’s release-B account roles', () => {
       FINANCE_RECEIPTS_SCHEMA,
     ])
       expect(tags.has(schema), schema).toBe(true);
+  });
+});
+
+describe('Whombat House native service gate', () => {
+  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: NEXT };
+  const update = facts({
+    current: NEXT,
+    lastUpdate: { release: NEXT, from: ME, at: '2026-12-03T06:00:00Z' },
+  });
+  const gate = (schema: string | null) => {
+    const g = new NewerAutomationsGate(production, releases([ME]).lookup, async () => schema);
+    g.follow(() => update);
+    return g;
+  };
+
+  it('waits until the release a box would go back to recorded HOUSE_SERVICE_SCHEMA', async () => {
+    expect(HOUSE_SERVICE_SCHEMA).toBe('0088_house_service');
+    expect(schemaKnowsHouseService('0087_finance_deadlines')).toBe(false);
+    expect(schemaKnowsHouseService(null)).toBe(false);
+    expect(schemaKnowsHouseService(HOUSE_SERVICE_SCHEMA)).toBe(true);
+    expect(schemaKnowsHouseService('0089_later')).toBe(true);
+    expect(await gate('0087_finance_deadlines').houseServiceReady()).toBe(false);
+    expect(await gate(null).houseServiceReady()).toBe(false);
+    expect(await gate(HOUSE_SERVICE_SCHEMA).houseServiceReady()).toBe(true);
+    expect(await gate('0089_later').houseServiceReady()).toBe(true);
+    expect(
+      await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).houseServiceReady(),
+    ).toBe(true);
   });
 });

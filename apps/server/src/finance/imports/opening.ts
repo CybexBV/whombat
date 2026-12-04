@@ -41,6 +41,8 @@ export interface ItemFacts {
   sideGuessed?: boolean;
   counterparty: CounterpartyFacts;
   invoiceNumber: string;
+  /** Payment due date supplied by the file, when present. */
+  dueDate?: FinanceDate | null;
   /** Debit positive: a receivable is a debit, a payable a credit. */
   amount: number;
   at: string;
@@ -52,6 +54,7 @@ export interface ItemFigure {
   itemRef: string;
   counterpartyId: string;
   invoiceNumber: string;
+  dueDate?: FinanceDate | null;
   amount: number;
 }
 
@@ -93,6 +96,7 @@ export function openingFromCsv(input: string | Uint8Array, currency: string): Op
         side: r.side,
         counterparty: { name: r.counterparty },
         invoiceNumber: r.invoiceNumber,
+        dueDate: r.dueDate,
         amount: r.side === 'receivable' ? r.amount : -r.amount,
         at: `line ${r.line}`,
       }),
@@ -172,6 +176,7 @@ export function openingFromXaf(file: XafFile): OpeningFile {
           country: relation?.country ?? null,
         },
         invoiceNumber: item.invoiceRef,
+        dueDate: item.dueDate,
         amount: item.amount,
         at,
       });
@@ -295,13 +300,16 @@ export function itemFigures(
     }
     const key = `${accountCode}\u0000${itemRef}`;
     const known = byKey.get(key);
-    if (known) known.amount = sumMinor([known.amount, item.amount]);
-    else
+    if (known) {
+      known.amount = sumMinor([known.amount, item.amount]);
+      if (item.dueDate && (!known.dueDate || item.dueDate < known.dueDate)) known.dueDate = item.dueDate;
+    } else
       byKey.set(key, {
         accountCode,
         itemRef,
         counterpartyId,
         invoiceNumber: item.invoiceNumber,
+        ...(item.dueDate ? { dueDate: item.dueDate } : {}),
         amount: item.amount,
       });
   }

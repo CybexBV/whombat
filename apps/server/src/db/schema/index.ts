@@ -5,7 +5,8 @@
  * `events_listed_kind_idx` and `messages_top_level_idx`, and `authz_generation_seq`; and from `0062_finance`, the
  * journal's guards: `finance_append_only()` and its triggers on `finance_entries` and `finance_lines`, the deferred
  * constraint trigger `finance_entry_balanced` (debits equal credits, at least two lines) and `finance_closed_period`
- * (nothing dated in a closed month).
+ * (nothing dated in a closed month); and from `0089_finance_difference_explained_figures`, the trigger of the same name
+ * that saves a difference's figures with each explanation written.
  */
 export * from './activity';
 export * from './attachments';
@@ -33,6 +34,7 @@ export * from './events';
 export * from './exposure';
 export * from './feedback';
 export * from './finance';
+export * from './finance-fx';
 export * from './findmy';
 export * from './followed-tasks';
 export * from './gateway';
@@ -41,6 +43,7 @@ export * from './guides';
 export * from './helpdesk';
 export * from './hermes';
 export * from './home';
+export * from './house';
 export * from './incidents';
 export * from './kept-sites';
 export * from './looks-ahead';

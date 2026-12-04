@@ -158,6 +158,8 @@ type Manifest struct {
 	Hosts *Hosts `json:"hosts,omitempty"`
 	// Hermes is set when the checkpoint carries the agent's Hermes home (the `hermes` source; BK-36, NX-466).
 	Hermes *Hermes `json:"hermes,omitempty"`
+	// House is set when the checkpoint carries the house service's export (the `house` source).
+	House *House `json:"house,omitempty"`
 	// Incomplete is set when the checkpoint knowingly lacks something and was uploaded anyway.
 	Incomplete *Incomplete `json:"incomplete,omitempty"`
 	Tool       string      `json:"tool"`
@@ -194,6 +196,15 @@ func (g *Incomplete) Any() bool {
 type Hermes struct {
 	Stores []File `json:"stores"` // HermesDir/<x>.db and HermesDir/profiles/<name>/<x>.db, each with its -wal
 	Skills int    `json:"skills"`
+}
+
+// House describes the house service's export in the checkpoint: when the service wrote it and for which checkpoint.
+// Earlier: it isn't the export this checkpoint's drain asked for (the house service was down or didn't answer in
+// time), so the house's part is as it was at WrittenAt, before the checkpoint.
+type House struct {
+	WrittenAt    time.Time `json:"writtenAt"`
+	CheckpointID string    `json:"checkpointId,omitempty"`
+	Earlier      bool      `json:"earlier,omitempty"`
 }
 
 // Hosts describes the hosts service's backup in the checkpoint: the archive's hash binds it to the signed

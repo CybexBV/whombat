@@ -34,6 +34,12 @@ export interface OpenDataOptions {
    * can be many megabytes) lists its newest items first, and a page names its feeds in its head.
    */
   keepFirst?: number;
+  /**
+   * A slower service's own limits, instead of the 10 s without a byte and 15 s in all: the ECB takes 6 s for two
+   * weeks of rates and longer for years, before it sends its first byte.
+   */
+  timeoutMs?: number;
+  deadlineMs?: number;
 }
 
 /** One GET with these headers (the User-Agent already among them). */
@@ -54,8 +60,8 @@ const systemRequest: OpenDataRequest = async (url, headers, options = {}) => {
     {
       maxBytes: OPEN_DATA_MAX_BYTES,
       ...(options.keepFirst !== undefined && { truncateAt: options.keepFirst }),
-      timeoutMs: 10_000,
-      deadlineMs: OPEN_DATA_DEADLINE_MS,
+      timeoutMs: options.timeoutMs ?? 10_000,
+      deadlineMs: options.deadlineMs ?? OPEN_DATA_DEADLINE_MS,
     },
   );
   return {

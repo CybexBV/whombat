@@ -31,6 +31,7 @@
     ./agent.nix
     ./containers.nix
     ./hosts.nix
+    ./house.nix
     ./voice.nix
     ./presence.nix
     ./bluetooth.nix

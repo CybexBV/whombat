@@ -42,6 +42,7 @@ export function createSessionRealtime(
 ): Realtime {
   const validate = options.validate ?? true;
   const refs = new Map<string, number>();
+  const grantedHouseTopics = new Set<string>();
   let sub: SessionSubscription | null = null;
   let seq = 0;
   let everOpen = session.state().status === 'open';
@@ -53,6 +54,7 @@ export function createSessionRealtime(
     typed: new Map<RealtimeEventType, Set<(event: never, frame: EventFrame) => void>>(),
     status: new Set<(status: RealtimeStatus) => void>(),
     resync: new Set<(signal: ResyncSignal) => void>(),
+    topicsGranted: new Set<(topics: readonly string[]) => void>(),
     error: new Set<(error: RealtimeError) => void>(),
   };
   const call = guardListeners(options.onListenerError);
@@ -88,6 +90,14 @@ export function createSessionRealtime(
           event = decoded.event;
         } else event = e.event as RealtimeEvent;
         if (!refs.has(e.topic)) return;
+        // If a member held a `house:` topic that was denied before `see` was granted, re-subscribe on the same
+        // open connection so the server authorizes `house:` now without reconnecting.
+        if (event.type === 'house.changed' && sub) {
+          const needsHouseReauth = [...refs.keys()].some(
+            (t) => parseTopic(t)?.kind === 'house' && !grantedHouseTopics.has(t),
+          );
+          if (needsHouseReauth) sub.resubscribe?.();
+        }
         seq += 1;
         const frame = {
           op: 'event',
@@ -107,9 +117,29 @@ export function createSessionRealtime(
       onSnapshotRequired({ topics }) {
         resync({ reason: 'snapshot', topics: topics.filter((t) => refs.has(t)) });
       },
-      onReady({ resumed }) {
-        // The first answer of a fresh subscription has nothing to resume; later ones might have lost events.
-        if (ready && !resumed) resync({ reason: 'reconnect', topics: [...refs.keys()] });
+      onReady({ resumed, denied, reconnected, newlyGranted }) {
+        const deniedSet = new Set(denied.map((d) => d.topic));
+        grantedHouseTopics.clear();
+        for (const topic of refs.keys()) {
+          if (parseTopic(topic)?.kind === 'house' && !deniedSet.has(topic)) {
+            grantedHouseTopics.add(topic);
+          }
+        }
+        if (newlyGranted && newlyGranted.length > 0) {
+          emit(listeners.topicsGranted, newlyGranted);
+        }
+        // The first answer of a fresh subscription has nothing to resume; later non-resumed ones might have
+        // lost events on any topic. On a resumed reconnect, short-lived `house:` frames are not replayed from
+        // the session log, so re-read `house:` topics without touching other topics; `setTopics` updates on the
+        // same connection (`reconnected === false`) trigger no resync.
+        if (ready && !resumed) {
+          resync({ reason: 'reconnect', topics: [...refs.keys()] });
+        } else if (ready && reconnected) {
+          const houseTopics = [...refs.keys()].filter(
+            (t) => parseTopic(t)?.kind === 'house' && !deniedSet.has(t),
+          );
+          if (houseTopics.length > 0) resync({ reason: 'reconnect', topics: houseTopics });
+        }
         ready = true;
       },
     });
@@ -130,13 +160,16 @@ export function createSessionRealtime(
 
   function heldSession(): { burrowId: string; principalId: string } | null {
     let burrowId: string | null = null;
+    let houseBurrowId: string | null = null;
     let principalId: string | null = null;
     for (const topic of refs.keys()) {
       const t = parseTopic(topic);
       if (t?.kind === 'burrow') burrowId = t.id;
+      else if (t?.kind === 'house') houseBurrowId = t.id;
       else if (t?.kind === 'me') principalId = t.id;
     }
-    return burrowId && principalId ? { burrowId, principalId } : null;
+    const resolvedBurrowId = burrowId ?? houseBurrowId;
+    return resolvedBurrowId && principalId ? { burrowId: resolvedBurrowId, principalId } : null;
   }
 
   const add = <T>(set: Set<T>, l: T) => {
@@ -155,6 +188,7 @@ export function createSessionRealtime(
     disconnect() {
       sub?.close();
       sub = null;
+      grantedHouseTopics.clear();
       offState?.();
       offState = null;
     },
@@ -181,6 +215,7 @@ export function createSessionRealtime(
           if (count > 0) refs.set(topic, count);
           else {
             refs.delete(topic);
+            grantedHouseTopics.delete(topic);
             removed = true;
           }
         }
@@ -213,6 +248,7 @@ export function createSessionRealtime(
     onEvent: (l) => add(listeners.event, l),
     onStatus: (l) => add(listeners.status, l),
     onResync: (l) => add(listeners.resync, l),
+    onTopicsGranted: (l) => add(listeners.topicsGranted, l),
     onError: (l) => add(listeners.error, l),
   };
 }

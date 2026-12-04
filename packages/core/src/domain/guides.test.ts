@@ -343,6 +343,13 @@ describe('the assistant’s tools (AG-18)', () => {
       'finance_route',
       'finance_set_fields',
       'finance_settings',
+      // Whombat House tools for the assistant: reads and controls projected for the asker.
+      'house_act',
+      'house_device',
+      'house_door',
+      'house_overview',
+      'house_room',
+      'house_scene_run',
       // What the internet can reach, read-only (Whombat internet-exposure.md).
       'internet_exposure',
       // What the assistant found out about a look (Whombat look-research.md LR-05).

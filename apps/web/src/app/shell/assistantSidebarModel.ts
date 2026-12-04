@@ -49,6 +49,7 @@ import { INBOX_PATH, type ShellLocation } from './location';
 export type AssistantNavId =
   | 'chat'
   | 'needsYou'
+  | 'house'
   | 'servers'
   | 'connections'
   | 'automations'
@@ -131,6 +132,8 @@ export interface AssistantSidebarInput {
   rooms?: ChatRooms | undefined;
   /** Finance's place: for the box's owner on a box that speaks Finance, once it is on (`useFinanceStatus().shown`). */
   finance?: boolean | undefined;
+  /** House's place: right after the Inbox once a house exists (`useHouseStatus().shown`). */
+  house?: boolean | undefined;
 }
 
 export function buildAssistantSidebarModel(
@@ -192,6 +195,9 @@ export function buildAssistantSidebarModel(
   const nav: AssistantNavRow[] = [
     chat,
     inbox,
+    ...(input.house
+      ? [row('house', webTranslator(currentLocale()).t('house.place'), '/house', location.kind === 'house')]
+      : []),
     ...(servers ? [placeRow('servers', servers.rows)] : []),
     // Also with nothing connected yet: its list is where the first one is added.
     placeRow('connections', connections),

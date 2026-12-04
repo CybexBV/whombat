@@ -1,0 +1,179 @@
+/*
+ * Settings → Finance → one business → Tax and filing dates: uses Finance's tokens only.
+ */
+
+.body {
+  display: grid;
+}
+
+.obligation {
+  display: grid;
+  gap: 10px;
+  padding: 16px 20px;
+  border-top: 1px solid var(--line);
+}
+
+.obligation:first-child {
+  border-top: 0;
+}
+
+.obHead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.obTitle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.obTitle b {
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line);
+  background: var(--sf2);
+  color: var(--ink2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.badgeMuted {
+  color: var(--mut);
+}
+
+.filerWrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--mut);
+}
+
+.filerWrap label {
+  white-space: nowrap;
+}
+
+.filerSelect {
+  width: auto;
+  min-width: 260px;
+  max-width: 100%;
+}
+
+.rule {
+  margin: 0;
+  color: var(--mut);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.list {
+  display: grid;
+  gap: 8px;
+}
+
+.itemRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf2);
+}
+
+.itemMain {
+  display: grid;
+  gap: 3px;
+  min-width: 220px;
+  flex: 1 1 260px;
+}
+
+.itemTop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  color: var(--ink);
+}
+
+.itemMeta {
+  font-size: 12.5px;
+  color: var(--mut);
+  line-height: 1.4;
+}
+
+.itemWarn {
+  font-size: 12.5px;
+  color: var(--warn-text);
+  line-height: 1.4;
+}
+
+.acts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.editor {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-panel);
+  background: var(--sf);
+}
+
+.editorFields {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.editorField {
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.periodInp {
+  width: 120px;
+}
+
+.noteInp {
+  min-width: 200px;
+  flex: 1 1 220px;
+}
+
+.ovRow {
+  flex-wrap: nowrap;
+  align-items: baseline;
+}
+
+.ovText {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ovLink {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}

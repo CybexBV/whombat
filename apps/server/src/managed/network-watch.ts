@@ -27,6 +27,7 @@ import { registerNeedsYouSource, type SourceCtx } from '../home/registry';
 import type { ConnectionGlance } from '../home/types';
 import { toHubInfo } from '../hosts/hub';
 import { hostsFor } from '../hosts/service';
+import { houseServiceFor } from '../house/service';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { checkStartsOn, registerChecks } from '../things/quiet/defaults';
@@ -139,6 +140,10 @@ export class BoxNetworkWatch {
     const after = await updateBoxNetwork(this.services, (s) =>
       nextState(s, { network, hubChange, connections, seen: this.#seen, recheck, now }),
     );
+    const currentAddress = network ? boxAddress(network) : (after.address ?? null);
+    if (currentAddress) {
+      void houseServiceFor(this.services).native.setLocalAddress(currentAddress);
+    }
     this.#seen = new Map(connections.map((c) => [c.row.id, seenOf(c.row)]));
     if (shownKey(before) !== shownKey(after)) await this.#tell();
   }
