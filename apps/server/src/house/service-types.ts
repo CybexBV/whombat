@@ -1,5 +1,6 @@
 /**
  * Shared types and per-member reset hooks for `HouseService`.
+ * Split out of `service.ts` to keep the coordinator file compact; re-exported from `service.ts`.
  */
 import type { HouseSnapshot, RealtimeEventOf } from '@whombat/core';
 import type { Services } from '../services';
@@ -37,7 +38,7 @@ export interface HouseMemberResetEvent {
   at: string;
 }
 
-type MemberResetListener = (event: HouseMemberResetEvent) => void;
+export type MemberResetListener = (event: HouseMemberResetEvent) => void;
 
 const memberResetListeners = new WeakMap<Services, Set<MemberResetListener>>();
 
@@ -63,12 +64,18 @@ export function emitHouseMemberReset(services: Services, event: HouseMemberReset
   }
 }
 
-/** What the house automations listen to: the house service connected, what it says about them, a source's states and events. */
+/**
+ * What the house automations listen to: the house service connected, what it says about them, a source's states and
+ * events.
+ */
 export interface HouseAutomationHooks {
   onConnected(): void;
   onPush(push: HouseServiceAutomationPush): void;
   onStateChanged(sourceId: string): void;
+  /** An engine's discrete event (a Protect doorbell ring or smart detection). */
   onEvent?(sourceId: string, event: HouseEngineEvent): void;
+  /** A native device emitted a momentary event (button press, dimmer click, doorbell ring) with its kind. */
+  onDeviceEvent?(sourceId: string, externalId: string, eventKind: string, atMs: number): void;
   /** Whombat's own alarm changed state: the state it changed to, and the automation that changed it, if one did. */
   onAlarmChanged?(burrowId: string, change: HouseAlarmChange): void;
 }

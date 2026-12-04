@@ -67,6 +67,7 @@ export interface HouseFailedDeadline {
 }
 
 const META_AUTO_SPOT = 'automation_spot';
+const META_AUTO_TIME_ZONE = 'automation_time_zone';
 const META_AUTO_PRESENCE = 'automation_presence';
 const META_AUTO_PRESENCE_VERSION = 'automation_presence_version';
 const META_AUTO_CLIMATE = 'automation_climate_limits';
@@ -1275,6 +1276,15 @@ export class HouseStore {
   setAutomationSpot(spot: HouseAutomationSpot | null): void {
     if (spot) this.#setMeta(META_AUTO_SPOT, JSON.stringify(spot));
     else this.#deleteMeta(META_AUTO_SPOT);
+  }
+
+  getAutomationTimeZone(): string | null {
+    return this.#getMeta(META_AUTO_TIME_ZONE);
+  }
+
+  setAutomationTimeZone(timeZone: string | null): void {
+    if (timeZone) this.#setMeta(META_AUTO_TIME_ZONE, timeZone);
+    else this.#deleteMeta(META_AUTO_TIME_ZONE);
   }
 
   getAutomationPresence(): Record<string, HousePresenceState> {

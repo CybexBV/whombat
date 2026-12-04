@@ -209,14 +209,6 @@ decision gets a row in the section it belongs to.
 | HOU-786 | "Why it's on" also resolves lights on native sources from Whombat's own action records and house automation runs within a tight time window. (`house-wiring.md`) |
 | HOU-810…HOU-816 | Whombat owns energy meter picks in `houses.energy_picks`, seeded once from Home Assistant, kept across moves and pauses, with an owner picker. (`house-energy-picks.md`) |
 | HOU-820…HOU-826 | Move all matched for shared hubs, KNX setpoint shift and UI entities, Nibe coil matching, guided handover and read-only NibeGW relay. (`house-heating-moves.md`) |
-| HOU-850 | The owner may say a Home Assistant alarm panel is Whombat's alarm; brought-over automations then arm, disarm and watch Whombat's alarm. (`house-alarm.md`) |
-| HOU-851 | That switch translates what isn't running yet again and moves running automations onto Whombat's alarm; taking it back leaves them there. (`house-alarm.md`) |
-| HOU-852 | A brought-over automation that disarms Whombat's alarm keeps the usual rules: said on its page, older apps can't turn it on, the alarm judges it. (`house-alarm.md`) |
-| HOU-853 | A trial run arms, watches and alerts but sounds no siren, its own or an automation's, nor through the panels it stands in for; its alerts say so. (`house-alarm.md`) |
-| HOU-854 | Apps before minor 80 see neither the trial run nor the moved panels, and their saves keep both. (`house-alarm.md`) |
-| HOU-855 | A fired alarm sends the room camera's still as a follow-up, only to people who may see that camera, with no picture in the push. (`house-alarm.md`) |
-| HOU-856 | A fired alarm's managed push is urgent (only true); when an older manager or control can't read it, the box sends it again without it. (`house-alarm.md`) |
-| HOU-857 | Phones show an urgent push as an alarm: its own Android channel, and time-sensitive on iPhone. (`house-alarm.md`) |
 | HOU-840 | Protect state changes reach House live from the WebSocket stream and polls, feeding automations, the alarm, Apple Home, and history. (`house-protect.md`) |
 | HOU-841 | Protect rings and smart detections fire once per event id; newer live overlays beat stale polls, and synthetic press triggers are skipped. (`house-protect.md`) |
 | HOU-842 | Protect reconnects fetch a fresh snapshot bypassing the 30-second cache to diff missed sensor changes and doorbell rings. (`house-protect.md`) |
@@ -226,6 +218,22 @@ decision gets a row in the section it belongs to.
 | HOU-846 | Home Assistant unifiprotect devices move device by device onto the Protect engine, keeping Whombat ids, rooms, pins, and history import. (`house-protect.md`) |
 | HOU-847 | Protect moves match only by MAC, Protect id, or NVR-prefixed id, keep exact Protect capability ids, and never pair writable controls with read-only targets. (`house-protect.md`) |
 | HOU-848 | Protect moves and smart_detection labels are gated at session minor 79 (HOUSE_PROTECT_MINOR) so older apps stay valid. (`house-protect.md`) |
+| HOU-850 | The owner may say a Home Assistant alarm panel is Whombat's alarm; brought-over automations then arm, disarm and watch Whombat's alarm. (`house-alarm.md`) |
+| HOU-851 | That switch translates what isn't running yet again and moves running automations onto Whombat's alarm; taking it back leaves them there. (`house-alarm.md`) |
+| HOU-852 | A brought-over automation that disarms Whombat's alarm keeps the usual rules: said on its page, older apps can't turn it on, the alarm judges it. (`house-alarm.md`) |
+| HOU-853 | A trial run arms, watches and alerts but sounds no siren, its own or an automation's, nor through the panels it stands in for; its alerts say so. (`house-alarm.md`) |
+| HOU-854 | Apps before minor 80 see neither the trial run nor the moved panels, and their saves keep both. (`house-alarm.md`) |
+| HOU-855 | A fired alarm sends the room camera's still as a follow-up, only to people who may see that camera, with no picture in the push. (`house-alarm.md`) |
+| HOU-856 | A fired alarm's managed push is urgent (only true); when an older manager or control can't read it, the box sends it again without it. (`house-alarm.md`) |
+| HOU-857 | Phones show an urgent push as an alarm: its own Android channel, and time-sensitive on iPhone. (`house-alarm.md`) |
+| HOU-870 | Button events keep their real kind on the server path, mapping HA `event.*` to read-only buttons deduplicated across unavailable blips. (`house-automations.md`) |
+| HOU-871 | Alerts can name the triggering device and room via `trigger_device` parts, omitting the part cleanly when unknown at runtime. (`house-automations.md`) |
+| HOU-872 | House helpers add `select`, `text`, `datetime`, `schedule`, `number_reset` and `numeric.equals`, falling back to the burrow time zone without a place. (`house-automations.md`) |
+| HOU-873 | House settings adds owner-only Helpers and Sequences screens on web and phone, sending `number_set` for Reset so older boxes accept it. (`house-automations.md`) |
+| HOU-874 | HA press-reporting button triggers map to `HouseEventTrigger` by `unique_id` or known integration numbering (Shelly, Hue), refusing unknown kinds. (`house-ha-automations.md`) |
+| HOU-875 | HA trigger-device alert templates translate only when every trigger is a device trigger, phrased from summary parts in EN and NL. (`house-ha-automations.md`) |
+| HOU-876 | HA helper import adds `select` (3+ options), `counter`, non-password `input_text`, `input_datetime` and `schedule`, isolating invalid helpers. (`house-ha-automations.md`) |
+| HOU-877 | `or`-group summaries carry inner `checks` at minor 82+; older apps omit unsupported helper steps and strip minor-82 summary fields cleanly. (`house-ha-automations.md`) |
 
 ## Conversations and behaviour
 

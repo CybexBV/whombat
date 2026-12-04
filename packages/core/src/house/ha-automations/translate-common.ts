@@ -24,6 +24,8 @@ export interface TriggerConditionCollector {
    * checked against what follows it.
    */
   startedScripts?: Set<object>;
+  /** True only for automations whose every trigger is a device state, numeric, or event trigger. */
+  allowTriggerDevice?: boolean;
 }
 
 export function asRecord(v: unknown): Record<string, unknown> | null {
@@ -121,6 +123,7 @@ export function mapStateAttribute(
   if (a === 'hvac_mode') return { ok: true, attr: 'hvacMode' };
   if (a === 'hvac_action') return { ok: true, attr: 'hvacAction' };
   if (a === 'media_state') return { ok: true, attr: 'mediaState' };
+  if (a === 'event_type') return { ok: true, attr: 'lastEventKind' };
   return { ok: false, name: a };
 }
 

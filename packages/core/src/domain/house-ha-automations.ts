@@ -152,6 +152,7 @@ export const HOUSE_HA_CHANGE_CODES = [
   'unavailable_guard_built_in',
   'comparison_boundary_strict',
   'helper_current_value_clamped',
+  'helper_min_length_lowered',
   'timer_idle_mapped_to_finished',
   'scene_attribute_omitted',
   'scene_locks_to_steps',
@@ -230,16 +231,20 @@ export const HouseHaSummaryTrigger = z.discriminatedUnion('kind', [
     kind: z.literal('helper'),
     triggerId: z.string().max(64).optional(),
     helperName: z.string().max(160),
-    change: z.enum(['mode', 'numeric', 'timer']),
+    change: z.enum(['mode', 'numeric', 'timer', 'select', 'text', 'datetime', 'datetime_at', 'schedule']),
     to: z.boolean().optional(),
+    toText: z.string().max(255).optional(),
+    equals: z.number().optional(),
     above: z.number().optional(),
     below: z.number().optional(),
     event: z.enum(['started', 'finished', 'cancelled', 'paused', 'resumed']).optional(),
+    days: z.array(z.number().int().min(0).max(6)).optional(),
+    forSeconds: z.number().int().positive().optional(),
   }),
 ]);
 export type HouseHaSummaryTrigger = z.infer<typeof HouseHaSummaryTrigger>;
 
-export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
+const HouseHaSummaryConditionBase = [
   z.object({
     kind: z.literal('state'),
     targetName: z.string().max(160),
@@ -262,6 +267,8 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
     kind: z.literal('time'),
     after: z.string().max(16).optional(),
     before: z.string().max(16).optional(),
+    afterHelperName: z.string().max(160).optional(),
+    beforeHelperName: z.string().max(160).optional(),
     days: z.array(z.number().int().min(0).max(6)).optional(),
     months: z.array(z.number().int().min(1).max(12)).optional(),
     negated: z.boolean().optional(),
@@ -277,17 +284,15 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('helper'),
     helperName: z.string().max(160),
-    check: z.enum(['mode', 'number', 'timer']),
+    check: z.enum(['mode', 'number', 'timer', 'select', 'text', 'datetime', 'schedule']),
     is: z.boolean().optional(),
     equals: z.number().optional(),
     above: z.number().optional(),
     below: z.number().optional(),
     status: HouseHelperTimerStatus.optional(),
-  }),
-  z.object({
-    kind: z.literal('logic'),
-    operator: z.enum(['all', 'any', 'not']),
-    count: z.number().int().min(1),
+    values: z.array(z.string().max(255)).max(16).optional(),
+    negated: z.boolean().optional(),
+    relation: z.enum(['after', 'before']).optional(),
   }),
   /** The run's latest wait ran out of time (`negated`: what it waited for came). */
   z.object({
@@ -300,6 +305,27 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
     ids: z.array(z.string().max(64)).min(1).max(16),
     negated: z.boolean().optional(),
   }),
+] as const;
+
+export const HouseHaSummaryConditionLeaf = z.discriminatedUnion('kind', [
+  ...HouseHaSummaryConditionBase,
+  z.object({
+    kind: z.literal('logic'),
+    operator: z.enum(['all', 'any', 'not']),
+    count: z.number().int().min(1),
+  }),
+]);
+export type HouseHaSummaryConditionLeaf = z.infer<typeof HouseHaSummaryConditionLeaf>;
+
+export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
+  ...HouseHaSummaryConditionBase,
+  z.object({
+    kind: z.literal('logic'),
+    operator: z.enum(['all', 'any', 'not']),
+    count: z.number().int().min(1),
+    /** Checks inside an `any` (`or`) group when they fit, so apps list each check instead of only a count. */
+    checks: z.array(HouseHaSummaryConditionLeaf).min(1).max(16).optional(),
+  }),
 ]);
 export type HouseHaSummaryCondition = z.infer<typeof HouseHaSummaryCondition>;
 
@@ -311,6 +337,16 @@ const SummaryChecks = z.array(HouseHaSummaryCondition).max(32);
  * One line of what an automation does, in order. Branches and loops are a head line (`branch`, `otherwise`,
  * `repeat`) followed by their steps one `depth` deeper.
  */
+/** Structured part of a summarized alert message so apps phrase `trigger_device` in the viewer's language. */
+export const HouseHaSummaryNotifyPart = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('text'), text: z.string().max(240) }),
+  z.object({
+    kind: z.literal('trigger_device'),
+    field: z.enum(['name', 'room', 'name_and_room']),
+  }),
+]);
+export type HouseHaSummaryNotifyPart = z.infer<typeof HouseHaSummaryNotifyPart>;
+
 export const HouseHaSummaryStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('capability'),
@@ -345,6 +381,7 @@ export const HouseHaSummaryStep = z.discriminatedUnion('kind', [
     depth: SummaryDepth,
     title: z.string().max(120).optional(),
     message: z.string().max(240),
+    parts: z.array(HouseHaSummaryNotifyPart).max(24).optional(),
   }),
   /** “Only go on if …”: the run (or the script it is in) ends quietly here when a check doesn't hold. */
   z.object({
@@ -393,6 +430,10 @@ export const HouseHaHelperCurrent = z.discriminatedUnion('kind', [
     status: HouseHelperTimerStatus,
     durationSeconds: z.number().int().positive(),
   }),
+  z.object({ kind: z.literal('select'), option: z.string().max(120) }),
+  z.object({ kind: z.literal('text'), value: z.string().max(255) }),
+  z.object({ kind: z.literal('datetime'), value: z.string().max(32).nullable() }),
+  z.object({ kind: z.literal('schedule'), on: z.boolean(), blockCount: z.number().int().min(0) }),
   z.object({ kind: z.literal('state'), state: z.string().max(200) }),
 ]);
 export type HouseHaHelperCurrent = z.infer<typeof HouseHaHelperCurrent>;
@@ -401,7 +442,10 @@ export const HouseHaPlainSummary = z.object({
   triggers: z.array(HouseHaSummaryTrigger).default([]),
   conditions: z.array(HouseHaSummaryCondition).default([]),
   steps: z.array(HouseHaSummaryStep).default([]),
-  helperKind: z.enum(['mode', 'number', 'timer']).nullable().optional(),
+  helperKind: z
+    .enum(['mode', 'number', 'timer', 'select', 'text', 'datetime', 'schedule'])
+    .nullable()
+    .optional(),
   helperCurrent: HouseHaHelperCurrent.nullable().optional(),
   sceneActionCount: Count.optional(),
 });

@@ -38,6 +38,7 @@ export async function renderOnPhone(
   options: {
     reply?: (url: string, answer: Response) => Response | Promise<Response>;
     houseMoving?: 'seeded' | 'off';
+    onRequest?: (url: string, init?: RequestInit) => void;
   } = {},
 ) {
   const server = createFixtureServer({
@@ -48,6 +49,7 @@ export async function renderOnPhone(
     replyDelayMs: 0,
   });
   const fetch = async (url: string, init?: RequestInit) => {
+    options.onRequest?.(url, init);
     const answer = await server.fetch(url, init);
     return options.reply ? options.reply(url, answer) : answer;
   };

@@ -30,6 +30,7 @@ import {
   type HouseSceneTargetAction,
   type HouseSequenceDefinition,
   type HouseSequenceId,
+  isValidHelperDatetimeValue,
   MAX_EXPANDED_STEPS,
   MAX_SEQUENCE_DEPTH,
   nestedStepLists,
@@ -476,17 +477,48 @@ function checkHelperOperationAllowed(
         ? { allowed: false, code: 'helper_out_of_range' }
         : { allowed: true };
     }
-    return operation.op === 'number_increment' || operation.op === 'number_decrement'
+    return operation.op === 'number_increment' ||
+      operation.op === 'number_decrement' ||
+      operation.op === 'number_reset'
       ? { allowed: true }
       : { allowed: false, code: 'helper_action_mismatch' };
   }
-  return operation.op === 'timer_start' ||
-    operation.op === 'timer_pause' ||
-    operation.op === 'timer_resume' ||
-    operation.op === 'timer_cancel' ||
-    operation.op === 'timer_finish'
-    ? { allowed: true }
-    : { allowed: false, code: 'helper_action_mismatch' };
+  if (helper.kind === 'timer') {
+    return operation.op === 'timer_start' ||
+      operation.op === 'timer_pause' ||
+      operation.op === 'timer_resume' ||
+      operation.op === 'timer_cancel' ||
+      operation.op === 'timer_finish'
+      ? { allowed: true }
+      : { allowed: false, code: 'helper_action_mismatch' };
+  }
+  if (helper.kind === 'select') {
+    if (operation.op === 'select_option') {
+      const want = operation.option.trim().toLowerCase();
+      return helper.options.some((o) => o.toLowerCase() === want)
+        ? { allowed: true }
+        : { allowed: false, code: 'helper_out_of_range' };
+    }
+    return operation.op === 'select_next' ||
+      operation.op === 'select_previous' ||
+      operation.op === 'select_first' ||
+      operation.op === 'select_last'
+      ? { allowed: true }
+      : { allowed: false, code: 'helper_action_mismatch' };
+  }
+  if (helper.kind === 'text') {
+    if (operation.op !== 'text_set') return { allowed: false, code: 'helper_action_mismatch' };
+    return operation.value.length < helper.minLength || operation.value.length > helper.maxLength
+      ? { allowed: false, code: 'helper_out_of_range' }
+      : { allowed: true };
+  }
+  if (helper.kind === 'datetime') {
+    if (operation.op !== 'datetime_set') return { allowed: false, code: 'helper_action_mismatch' };
+    return isValidHelperDatetimeValue(helper.mode, operation.value)
+      ? { allowed: true }
+      : { allowed: false, code: 'helper_out_of_range' };
+  }
+  return { allowed: false, code: 'helper_action_mismatch' };
 }
 
 /** Checks every action of a Whombat scene against the allowlist. */

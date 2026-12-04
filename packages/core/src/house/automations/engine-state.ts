@@ -152,9 +152,10 @@ export function computeNextTimeTrigger(
   afterMs: number,
   savedAnchor: number,
   spot: HouseAutomationSpot | null,
+  timeZone?: string | null,
 ): number | null {
   if (trigger.kind === 'schedule') {
-    const tz = trigger.timeZone ?? spot?.timeZone;
+    const tz = trigger.timeZone ?? spot?.timeZone ?? timeZone;
     if (!tz) return null;
     const anchor =
       trigger.schedule.kind === 'interval' ? (trigger.schedule.anchor ?? savedAnchor) : savedAnchor;
@@ -175,9 +176,10 @@ export function firstMissedTimeTrigger(
   now: number,
   spot: HouseAutomationSpot | null,
   savedAnchor?: number,
+  timeZone?: string | null,
 ): number | null {
   if (trigger.kind !== 'schedule' && trigger.kind !== 'sun') return null;
-  const due = computeNextTimeTrigger(trigger, lastActiveAt, savedAnchor ?? lastActiveAt, spot);
+  const due = computeNextTimeTrigger(trigger, lastActiveAt, savedAnchor ?? lastActiveAt, spot, timeZone);
   return due !== null && due <= now ? due : null;
 }
 

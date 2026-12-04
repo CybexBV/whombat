@@ -203,7 +203,11 @@ export const HOUSE_ALARM_MOVE_MINOR = 80;
  * capability name key, and moving Home Assistant's `unifiprotect` devices onto the Protect engine with
  * `nativeIntegration: 'unifi_protect'`);
  * minor 80 moves Home Assistant's alarm panel onto Whombat's alarm (`HOUSE_ALARM_MOVE_MINOR`: the alarm's `trial` and
- * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`).
+ * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`);
+ * minor 82 (`HOUSE_IMPORT_LEFTOVERS_MINOR`) adds trigger-device alert parts (`trigger_device`), button event kinds
+ * (`lastEventKind`, `eventTypes`), additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
+ * dynamic `input_datetime` time bounds), sequence plain-words `summaries` on `house.automations.sequences`, and `or`
+ * group `checks` in `HouseHaSummaryCondition`.
  */
 export const HOUSE_WIRING_MINOR = 75;
 
@@ -218,7 +222,14 @@ export const HOUSE_ENERGY_PICKS_MINOR = 77;
  */
 export const HOUSE_HEATING_MOVES_MINOR = 78;
 
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_ALARM_MOVE_MINOR };
+/**
+ * Session protocol minor (major 5) extending house automations and Home Assistant migration with trigger-device alert
+ * parts, button event kinds, additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
+ * dynamic time-window helper bounds), plain-words sequence `summaries`, and expanded `or` group summary `checks`.
+ */
+export const HOUSE_IMPORT_LEFTOVERS_MINOR = 82;
+
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_IMPORT_LEFTOVERS_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

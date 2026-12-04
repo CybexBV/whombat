@@ -22,6 +22,17 @@ import {
   HouseTempUnit,
 } from '../../domain/house.js';
 import { HouseCapabilityId, HouseDeviceId, HouseRoomId, HouseSceneId, PrincipalId } from '../../ids.js';
+import {
+  HOUSE_TEXT_HELPER_MAX_LEN,
+  HouseClockTime,
+  HouseHelperId,
+  HouseHelperOperation,
+  HouseHelperTimerStatus,
+  HouseWeekday,
+  MAX_DURATION_SECONDS,
+} from './model-helpers.js';
+
+export * from './model-helpers.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Limits & Defaults
@@ -41,8 +52,6 @@ export const BURST_WINDOW_MS = 10_000;
 export const MAX_WAIT_SECONDS = 86_400;
 /** Maximum hold duration on a trigger or condition (7 days). */
 export const MAX_HOLD_SECONDS = 7 * 86_400;
-/** Maximum duration for a watering valve run or helper timer (24 hours). */
-export const MAX_DURATION_SECONDS = 86_400;
 /** Maximum sunrise/sunset offset in minutes (±6 hours). */
 export const MAX_SUN_OFFSET_MINUTES = 360;
 /** Maximum nesting depth of logical (`all`/`any`/`not`) conditions. */
@@ -75,12 +84,6 @@ export const EVENT_FRESHNESS_MS = 2 * 60_000;
 // Identifiers & Shared Value Types
 // ---------------------------------------------------------------------------------------------------------------
 
-export const HouseHelperId = z
-  .string()
-  .regex(/^hhp_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an hhp_ id' })
-  .describe('hhp_ id');
-export type HouseHelperId = z.infer<typeof HouseHelperId>;
-
 export const HouseSequenceId = z
   .string()
   .regex(/^hsq_[A-Za-z0-9_-]{1,64}$/, { message: 'Expected an hsq_ id' })
@@ -103,19 +106,9 @@ export type HouseStepId = z.infer<typeof HouseStepId>;
 export const HouseTriggerId = z.string().trim().min(1).max(64);
 export type HouseTriggerId = z.infer<typeof HouseTriggerId>;
 
-/** Day of week: 0 = Sunday … 6 = Saturday. */
-export const HouseWeekday = z.number().int().min(0).max(6);
-export type HouseWeekday = z.infer<typeof HouseWeekday>;
-
 /** Calendar month: 1 = January … 12 = December. */
 export const HouseMonth = z.number().int().min(1).max(12);
 export type HouseMonth = z.infer<typeof HouseMonth>;
-
-/** Local wall-clock time `HH:MM` (00:00 through 23:59). */
-export const HouseClockTime = z
-  .string()
-  .regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: 'Expected HH:MM in 24-hour time' });
-export type HouseClockTime = z.infer<typeof HouseClockTime>;
 
 /** Each sharing household member is Home, Away, or Unknown. */
 export const HousePresenceState = z.enum(['home', 'away', 'unknown']);
@@ -158,6 +151,7 @@ export const HouseStateAttribute = z.enum([
   'mediaState',
   'direction',
   'available',
+  'lastEventKind',
   'value',
 ]);
 export type HouseStateAttribute = z.infer<typeof HouseStateAttribute>;
@@ -193,105 +187,6 @@ export type HouseAutomationMode = z.infer<typeof HouseAutomationMode>;
 /** What happens when a step fails or is refused during a run. */
 export const HouseStepErrorPolicy = z.enum(['continue', 'stop']);
 export type HouseStepErrorPolicy = z.infer<typeof HouseStepErrorPolicy>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Helpers (Mode switch, Number, Timer)
-// ---------------------------------------------------------------------------------------------------------------
-
-export const HouseModeHelperDefinition = z
-  .object({
-    kind: z.literal('mode'),
-    id: HouseHelperId,
-    name: z.string().trim().min(1).max(120),
-    initial: z.boolean().default(false),
-  })
-  .strict();
-export type HouseModeHelperDefinition = z.infer<typeof HouseModeHelperDefinition>;
-
-export const HouseNumberHelperDefinition = z
-  .object({
-    kind: z.literal('number'),
-    id: HouseHelperId,
-    name: z.string().trim().min(1).max(120),
-    min: z.number().refine(Number.isFinite),
-    max: z.number().refine(Number.isFinite),
-    step: z.number().positive().refine(Number.isFinite).optional(),
-    unit: z.string().max(32).optional(),
-    initial: z.number().refine(Number.isFinite),
-  })
-  .strict()
-  .refine((v) => v.min <= v.max, { message: 'Helper min must not exceed max' })
-  .refine((v) => v.initial >= v.min && v.initial <= v.max, {
-    message: 'Helper initial value must lie within [min, max]',
-  });
-export type HouseNumberHelperDefinition = z.infer<typeof HouseNumberHelperDefinition>;
-
-export const HouseTimerHelperDefinition = z
-  .object({
-    kind: z.literal('timer'),
-    id: HouseHelperId,
-    name: z.string().trim().min(1).max(120),
-    defaultDurationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS),
-  })
-  .strict();
-export type HouseTimerHelperDefinition = z.infer<typeof HouseTimerHelperDefinition>;
-
-export const HouseHelperDefinition = z.discriminatedUnion('kind', [
-  HouseModeHelperDefinition,
-  HouseNumberHelperDefinition,
-  HouseTimerHelperDefinition,
-]);
-export type HouseHelperDefinition = z.infer<typeof HouseHelperDefinition>;
-
-export const HouseHelperTimerStatus = z.enum(['idle', 'running', 'paused']);
-export type HouseHelperTimerStatus = z.infer<typeof HouseHelperTimerStatus>;
-
-export const HouseHelperState = z.discriminatedUnion('kind', [
-  z
-    .object({
-      kind: z.literal('mode'),
-      on: z.boolean(),
-      changedAt: z.number().int().nonnegative(),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('number'),
-      value: z.number().refine(Number.isFinite),
-      changedAt: z.number().int().nonnegative(),
-    })
-    .strict(),
-  z
-    .object({
-      kind: z.literal('timer'),
-      status: HouseHelperTimerStatus,
-      durationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS),
-      endsAt: z.number().int().nonnegative().nullable(),
-      remainingMs: z.number().int().nonnegative().nullable(),
-      changedAt: z.number().int().nonnegative(),
-    })
-    .strict(),
-]);
-export type HouseHelperState = z.infer<typeof HouseHelperState>;
-
-/** Creates the initial runtime state for a helper definition at `nowMs`. */
-export function initialHelperState(def: HouseHelperDefinition, nowMs: number): HouseHelperState {
-  switch (def.kind) {
-    case 'mode':
-      return { kind: 'mode', on: def.initial, changedAt: nowMs };
-    case 'number':
-      return { kind: 'number', value: def.initial, changedAt: nowMs };
-    case 'timer':
-      return {
-        kind: 'timer',
-        status: 'idle',
-        durationSeconds: def.defaultDurationSeconds,
-        endsAt: null,
-        remainingMs: null,
-        changedAt: nowMs,
-      };
-  }
-}
 
 // ---------------------------------------------------------------------------------------------------------------
 // Triggers
@@ -441,13 +336,14 @@ export const HouseHelperTrigger = z.discriminatedUnion('change', [
       id: HouseTriggerId.optional(),
       helperId: HouseHelperId,
       change: z.literal('numeric'),
+      equals: z.number().refine(Number.isFinite).optional(),
       above: z.number().refine(Number.isFinite).optional(),
       below: z.number().refine(Number.isFinite).optional(),
       forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
     })
     .strict()
-    .refine((v) => v.above !== undefined || v.below !== undefined, {
-      message: 'Helper numeric trigger needs above, below, or both',
+    .refine((v) => v.equals !== undefined || v.above !== undefined || v.below !== undefined, {
+      message: 'Helper numeric trigger needs equals, above, below, or a range',
     })
     .refine((v) => v.above === undefined || v.below === undefined || v.above < v.below, {
       message: 'Helper numeric trigger above must be less than below when both are set',
@@ -459,6 +355,58 @@ export const HouseHelperTrigger = z.discriminatedUnion('change', [
       helperId: HouseHelperId,
       change: z.literal('timer'),
       event: z.enum(['started', 'finished', 'cancelled', 'paused', 'resumed']),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('helper'),
+      id: HouseTriggerId.optional(),
+      helperId: HouseHelperId,
+      change: z.literal('select'),
+      to: z.string().trim().min(1).max(120),
+      from: z.string().trim().min(1).max(120).optional(),
+      forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('helper'),
+      id: HouseTriggerId.optional(),
+      helperId: HouseHelperId,
+      change: z.literal('text'),
+      to: z.string().max(HOUSE_TEXT_HELPER_MAX_LEN),
+      from: z.string().max(HOUSE_TEXT_HELPER_MAX_LEN).optional(),
+      forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('helper'),
+      id: HouseTriggerId.optional(),
+      helperId: HouseHelperId,
+      change: z.literal('datetime'),
+      to: z.string().trim().min(1).max(32),
+      from: z.string().trim().min(1).max(32).optional(),
+      forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('helper'),
+      id: HouseTriggerId.optional(),
+      helperId: HouseHelperId,
+      change: z.literal('datetime_at'),
+      days: z.array(HouseWeekday).min(1).max(7).optional(),
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('helper'),
+      id: HouseTriggerId.optional(),
+      helperId: HouseHelperId,
+      change: z.literal('schedule'),
+      to: z.boolean(),
+      forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
     })
     .strict(),
 ]);
@@ -534,6 +482,10 @@ export const HouseTimeCondition = z
     kind: z.literal('time'),
     after: HouseClockTime.optional(),
     before: HouseClockTime.optional(),
+    /** Optional `datetime` helper supplying the `after` wall-clock bound (mutually exclusive with literal `after`). */
+    afterHelperId: HouseHelperId.optional(),
+    /** Optional `datetime` helper supplying the `before` wall-clock bound (mutually exclusive with literal `before`). */
+    beforeHelperId: HouseHelperId.optional(),
     days: z.array(HouseWeekday).min(1).max(7).optional(),
     months: z.array(HouseMonth).min(1).max(12).optional(),
     timeZone: z
@@ -544,8 +496,20 @@ export const HouseTimeCondition = z
       .optional(),
   })
   .strict()
+  .refine((v) => !(v.after !== undefined && v.afterHelperId !== undefined), {
+    message: 'Time condition cannot set both after and afterHelperId',
+  })
+  .refine((v) => !(v.before !== undefined && v.beforeHelperId !== undefined), {
+    message: 'Time condition cannot set both before and beforeHelperId',
+  })
   .refine(
-    (v) => v.after !== undefined || v.before !== undefined || v.days !== undefined || v.months !== undefined,
+    (v) =>
+      v.after !== undefined ||
+      v.before !== undefined ||
+      v.afterHelperId !== undefined ||
+      v.beforeHelperId !== undefined ||
+      v.days !== undefined ||
+      v.months !== undefined,
     {
       message: 'Time condition requires after, before, days, or months',
     },
@@ -624,6 +588,65 @@ export const HouseHelperCondition = z.discriminatedUnion('check', [
       helperId: HouseHelperId,
       check: z.literal('timer'),
       status: HouseHelperTimerStatus,
+    })
+    .strict(),
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      check: z.literal('select'),
+      is: z
+        .union([z.string().trim().min(1).max(120), z.array(z.string().trim().min(1).max(120)).min(1).max(16)])
+        .optional(),
+      isNot: z
+        .union([z.string().trim().min(1).max(120), z.array(z.string().trim().min(1).max(120)).min(1).max(16)])
+        .optional(),
+    })
+    .strict()
+    .refine((v) => v.is !== undefined || v.isNot !== undefined, {
+      message: 'Helper select condition requires is or isNot',
+    }),
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      check: z.literal('text'),
+      is: z
+        .union([
+          z.string().max(HOUSE_TEXT_HELPER_MAX_LEN),
+          z.array(z.string().max(HOUSE_TEXT_HELPER_MAX_LEN)).min(1).max(16),
+        ])
+        .optional(),
+      isNot: z
+        .union([
+          z.string().max(HOUSE_TEXT_HELPER_MAX_LEN),
+          z.array(z.string().max(HOUSE_TEXT_HELPER_MAX_LEN)).min(1).max(16),
+        ])
+        .optional(),
+    })
+    .strict()
+    .refine((v) => v.is !== undefined || v.isNot !== undefined, {
+      message: 'Helper text condition requires is or isNot',
+    }),
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      check: z.literal('datetime'),
+      is: z.string().trim().min(1).max(32).optional(),
+      isNot: z.string().trim().min(1).max(32).optional(),
+      relation: z.enum(['after', 'before']).optional(),
+    })
+    .strict()
+    .refine((v) => v.is !== undefined || v.isNot !== undefined || v.relation !== undefined, {
+      message: 'Helper datetime condition requires is, isNot, or relation',
+    }),
+  z
+    .object({
+      kind: z.literal('helper'),
+      helperId: HouseHelperId,
+      check: z.literal('schedule'),
+      is: z.boolean(),
     })
     .strict(),
 ]);
@@ -723,36 +746,6 @@ export const HouseRunSceneAction = z
   .strict();
 export type HouseRunSceneAction = z.infer<typeof HouseRunSceneAction>;
 
-export const HouseHelperOperation = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('mode_on') }).strict(),
-  z.object({ op: z.literal('mode_off') }).strict(),
-  z.object({ op: z.literal('mode_toggle') }).strict(),
-  z.object({ op: z.literal('number_set'), value: z.number().refine(Number.isFinite) }).strict(),
-  z
-    .object({
-      op: z.literal('number_increment'),
-      by: z.number().positive().refine(Number.isFinite).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      op: z.literal('number_decrement'),
-      by: z.number().positive().refine(Number.isFinite).optional(),
-    })
-    .strict(),
-  z
-    .object({
-      op: z.literal('timer_start'),
-      durationSeconds: z.number().int().min(1).max(MAX_DURATION_SECONDS).optional(),
-    })
-    .strict(),
-  z.object({ op: z.literal('timer_pause') }).strict(),
-  z.object({ op: z.literal('timer_resume') }).strict(),
-  z.object({ op: z.literal('timer_cancel') }).strict(),
-  z.object({ op: z.literal('timer_finish') }).strict(),
-]);
-export type HouseHelperOperation = z.infer<typeof HouseHelperOperation>;
-
 export const HouseHelperAction = z
   .object({
     kind: z.literal('helper'),
@@ -835,6 +828,12 @@ export const HouseNotifyMessagePart = z.discriminatedUnion('kind', [
     .refine((v) => !(v.round !== undefined && v.asInt === true), {
       message: 'Choose either round or asInt, not both',
     }),
+  z
+    .object({
+      kind: z.literal('trigger_device'),
+      field: z.enum(['name', 'room', 'name_and_room']).default('name'),
+    })
+    .strict(),
 ]);
 export type HouseNotifyMessagePart = z.infer<typeof HouseNotifyMessagePart>;
 

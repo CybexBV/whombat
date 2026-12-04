@@ -47,6 +47,16 @@ import { Button } from '../../ui/primitives';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomePage } from './HouseAppleHomeScreens';
+import {
+  HouseAutomationsSettingsRows,
+  type HouseAutomationsSub,
+  HouseHelpersPage,
+  HouseSequenceDetailPage,
+  HouseSequencesPage,
+  houseAutomationsParent,
+  houseAutomationsTitle,
+  isHouseAutomationsSub,
+} from './HouseAutomationsScreens';
 import { EnergyPicksSettingsRow, HouseEnergyPicksPage } from './HouseEnergyPicksScreens';
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { HouseSectionLabel } from './HouseIcons';
@@ -121,6 +131,7 @@ type SettingsSubView =
   | 'appleHome'
   | 'roomScreen'
   | 'remove'
+  | HouseAutomationsSub
   | HouseLaterSub;
 
 export interface HouseSettingsSheetProps {
@@ -160,6 +171,7 @@ export function HouseSettingsSheet({
   const [sub, setSub] = useState<SettingsSubView>('main');
   const [memberId, setMemberId] = useState<string | null>(null);
   const [inventorySource, setInventorySource] = useState<string | null>(null);
+  const [sequenceId, setSequenceId] = useState<string | null>(null);
   const inventoryBack: InventoryBack = useRef(null);
   // The page Back goes to inside the inventory or Apple Home, when it doesn't leave them.
   const [innerBackTo, setInnerBackTo] = useState<string | null>(null);
@@ -205,7 +217,13 @@ export function HouseSettingsSheet({
   const toTop = useCallback(() => scrollRef.current?.scrollTo({ y: 0, animated: false }), []);
   // A page opened from far down the list starts at its top; Back, Save and Add come back to where the person was on
   // the page they came from.
-  const pageKey = nativeTop ? `native:${native.length}` : sub === 'member' ? `member:${memberId}` : sub;
+  const pageKey = nativeTop
+    ? `native:${native.length}`
+    : sub === 'member'
+      ? `member:${memberId}`
+      : sub === 'sequenceDetail'
+        ? `sequenceDetail:${sequenceId}`
+        : sub;
   const offsets = useRef(new Map<string, number>());
   const shownKey = useRef(pageKey);
   // At the commit, before the scroll view says where a shorter page left it.
@@ -252,6 +270,7 @@ export function HouseSettingsSheet({
       setSub('main');
       setMemberId(null);
       setInventorySource(null);
+      setSequenceId(null);
       setRemoveTyped('');
       setErrorMsg(null);
     } else {
@@ -404,7 +423,9 @@ export function HouseSettingsSheet({
       case 'remove':
         return t('house.settings.removeHouse');
       default:
-        return houseLaterTitle(page, locale);
+        return isHouseAutomationsSub(page)
+          ? houseAutomationsTitle(page, locale)
+          : houseLaterTitle(page, locale);
     }
   };
   const nativeTitle = (view: NativeView): string => {
@@ -434,7 +455,7 @@ export function HouseSettingsSheet({
         ? nativeTitle(native[native.length - 2] as NativeView)
         : nativeTop
           ? subTitle(sub)
-          : subTitle(houseLaterParent(sub));
+          : subTitle(isHouseAutomationsSub(sub) ? houseAutomationsParent(sub) : houseLaterParent(sub));
 
   const goBack = () => {
     setErrorMsg(null);
@@ -443,7 +464,7 @@ export function HouseSettingsSheet({
     if (!nativeTop && sub === 'appleHome' && appleHomeBack.current?.()) return;
     leave(() => {
       if (nativeTop) popNative();
-      else setSub(houseLaterParent(sub));
+      else setSub(isHouseAutomationsSub(sub) ? houseAutomationsParent(sub) : houseLaterParent(sub));
     });
   };
 
@@ -858,6 +879,14 @@ export function HouseSettingsSheet({
                 />
               ) : null}
 
+              <HouseAutomationsSettingsRows
+                burrow={burrow}
+                onOpen={(next) => {
+                  setErrorMsg(null);
+                  setSub(next);
+                }}
+              />
+
               {appleHome ? (
                 <AppleHomeSettingsRow
                   burrow={burrow}
@@ -1144,6 +1173,25 @@ export function HouseSettingsSheet({
             />
           ) : null}
 
+          {settings && !nativeTop && sub === 'helpers' ? (
+            <HouseHelpersPage burrow={burrow} onToast={onToast} />
+          ) : null}
+
+          {settings && !nativeTop && sub === 'sequences' ? (
+            <HouseSequencesPage
+              burrow={burrow}
+              onSelect={(id) => {
+                setErrorMsg(null);
+                setSequenceId(id);
+                setSub('sequenceDetail');
+              }}
+            />
+          ) : null}
+
+          {settings && !nativeTop && sub === 'sequenceDetail' && sequenceId ? (
+            <HouseSequenceDetailPage burrow={burrow} sequenceId={sequenceId} />
+          ) : null}
+
           {settings && !nativeTop && sub === 'remove' ? (
             // The person types the name as it shows; the box checks the name it has.
             <View style={{ gap: 12 }}>
@@ -1202,6 +1250,7 @@ function isBackTo(from: string, to: string): boolean {
   if (to === 'main') return true;
   const depth = (key: string) => (key.startsWith('native:') ? Number(key.slice(7)) : 0);
   if (depth(from) > depth(to)) return true;
+  if (from.startsWith('sequenceDetail:') && to === 'sequences') return true;
   return depth(from) === 0 && houseLaterParent(from) === to;
 }
 

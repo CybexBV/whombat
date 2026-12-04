@@ -232,6 +232,9 @@ export class HouseService {
         houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.native, capabilityIds);
         void this.#onSourceStateChanged(sourceId, capabilityIds).catch(() => undefined);
       },
+      onDeviceEvent: (sourceId, capabilityExtId, eventKind, atMs) => {
+        this.#automations?.onDeviceEvent?.(sourceId, capabilityExtId, eventKind, atMs);
+      },
       onRegistryChanged: (sourceId) => {
         this.#triggerSync(sourceId);
       },

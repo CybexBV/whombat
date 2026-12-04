@@ -2,7 +2,9 @@
  * Translates Home Assistant automation triggers (both classic singular and HA 2024.10+ plural forms) into Whombat
  * `HouseAutomationTrigger` structures.
  */
+import { normalizeHelperDatetimeValue } from '../automations/helpers.js';
 import {
+  type HouseAutomationCapabilityInfo,
   type HouseAutomationTrigger,
   type HouseNumericAttribute,
   HouseNumericTrigger,
@@ -100,10 +102,66 @@ function translateStateTriggerForEntity(
     c.changes.push({ code: 'unavailable_guard_built_in', entityId: eid });
   }
 
-  // A remote's or wall switch's `event.*` entity changes state on every press: it is a button press.
+  // A remote's or wall switch's `event.*` entity changes state on every press: map to a HouseEventTrigger
+  // when Whombat has a press-reporting button capability for it, otherwise keep the clear refusal.
   if (eid.startsWith('event.')) {
-    c.reasons.push({ code: 'button_press_not_brought_over', platform: 'state', entityId: eid });
-    return [];
+    const cap = c.index.byEntityId.get(eid);
+    if (!cap || !isPressReportingButton(cap)) {
+      c.reasons.push({ code: 'button_press_not_brought_over', platform: 'state', entityId: eid });
+      return [];
+    }
+    if (forSeconds !== undefined || (fromParsed && fromParsed.values.length > 0)) {
+      c.reasons.push({
+        code: 'unsupported_trigger',
+        platform: forSeconds !== undefined ? 'event:for' : 'event:from',
+        entityId: eid,
+        targetName: cap.deviceName,
+      });
+      return [];
+    }
+    const rawAttr =
+      typeof raw.attribute === 'string' && raw.attribute.trim() ? raw.attribute.trim().toLowerCase() : null;
+    if (rawAttr && rawAttr !== 'state' && rawAttr !== 'event_type') {
+      c.reasons.push({
+        code: 'unsupported_attribute',
+        entityId: eid,
+        targetName: cap.deviceName,
+        detail: rawAttr,
+      });
+      return [];
+    }
+    if (rawAttr === 'event_type' && toParsed && toParsed.values.length > 0) {
+      const out: HouseAutomationTrigger[] = [];
+      for (const v of toParsed.values) {
+        const resolved = resolveButtonEventKind(cap, v);
+        if (!resolved.ok) {
+          c.reasons.push({
+            code: 'button_press_not_brought_over',
+            platform: 'state:event_type',
+            entityId: eid,
+            targetName: cap.deviceName,
+          });
+          return [];
+        }
+        out.push({
+          kind: 'event',
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          ...(resolved.eventKind ? { eventKind: resolved.eventKind } : {}),
+        });
+      }
+      return out;
+    }
+    if (!rawAttr && toParsed && toParsed.values.length > 0) {
+      c.reasons.push({
+        code: 'unsupported_trigger',
+        platform: 'event:state_value',
+        entityId: eid,
+        targetName: cap.deviceName,
+      });
+      return [];
+    }
+    return [{ kind: 'event', deviceId: cap.deviceId, capabilityId: cap.capabilityId }];
   }
 
   // The sun going below or above the horizon is sunset or sunrise.
@@ -225,6 +283,139 @@ function translateStateTriggerForEntity(
           c.reasons.push({ code: 'unsupported_trigger', platform: 'timer_state', entityId: eid, detail: v });
           return [];
         }
+      }
+      return out;
+    }
+    if (def.kind === 'schedule') {
+      const out: HouseAutomationTrigger[] = [];
+      for (const v of toParsed.values) {
+        const vl = v.toLowerCase();
+        const targetBool =
+          vl === 'on' || vl === 'true' ? true : vl === 'off' || vl === 'false' ? false : null;
+        if (targetBool === null) {
+          c.reasons.push({
+            code: 'unsupported_trigger',
+            platform: 'schedule_state',
+            entityId: eid,
+            detail: v,
+          });
+          return [];
+        }
+        out.push({
+          kind: 'helper',
+          helperId: def.id,
+          change: 'schedule',
+          to: targetBool,
+          ...(forSeconds ? { forSeconds } : {}),
+        });
+      }
+      return out;
+    }
+    if (def.kind === 'select') {
+      const resolveOpt = (rawVal: string): string | null => {
+        const want = rawVal.trim().toLowerCase();
+        return def.options.find((o) => o.toLowerCase() === want) ?? null;
+      };
+      const fromList = fromParsed?.values.length ? fromParsed.values : [undefined];
+      const out: HouseAutomationTrigger[] = [];
+      for (const v of toParsed.values) {
+        const toOpt = resolveOpt(v);
+        if (!toOpt) {
+          c.reasons.push({ code: 'unsupported_trigger', platform: 'select_state', entityId: eid, detail: v });
+          return [];
+        }
+        for (const f of fromList) {
+          const fromOpt = f !== undefined ? resolveOpt(f) : undefined;
+          if (f !== undefined && !fromOpt) {
+            c.reasons.push({
+              code: 'unsupported_trigger',
+              platform: 'select_state',
+              entityId: eid,
+              detail: f,
+            });
+            return [];
+          }
+          out.push({
+            kind: 'helper',
+            helperId: def.id,
+            change: 'select',
+            to: toOpt,
+            ...(fromOpt ? { from: fromOpt } : {}),
+            ...(forSeconds ? { forSeconds } : {}),
+          });
+        }
+      }
+      return out;
+    }
+    if (def.kind === 'text') {
+      const fromList = fromParsed?.values.length ? fromParsed.values : [undefined];
+      const out: HouseAutomationTrigger[] = [];
+      for (const v of toParsed.values) {
+        for (const f of fromList) {
+          out.push({
+            kind: 'helper',
+            helperId: def.id,
+            change: 'text',
+            to: v.slice(0, 255),
+            ...(f !== undefined ? { from: f.slice(0, 255) } : {}),
+            ...(forSeconds ? { forSeconds } : {}),
+          });
+        }
+      }
+      return out;
+    }
+    if (def.kind === 'datetime') {
+      const fromList = fromParsed?.values.length ? fromParsed.values : [undefined];
+      const out: HouseAutomationTrigger[] = [];
+      for (const v of toParsed.values) {
+        const toVal = normalizeHelperDatetimeValue(def.mode, v);
+        if (!toVal) {
+          c.reasons.push({
+            code: 'unsupported_trigger',
+            platform: 'datetime_state',
+            entityId: eid,
+            detail: v,
+          });
+          return [];
+        }
+        for (const f of fromList) {
+          const fromVal = f !== undefined ? normalizeHelperDatetimeValue(def.mode, f) : undefined;
+          if (f !== undefined && !fromVal) {
+            c.reasons.push({
+              code: 'unsupported_trigger',
+              platform: 'datetime_state',
+              entityId: eid,
+              detail: f,
+            });
+            return [];
+          }
+          out.push({
+            kind: 'helper',
+            helperId: def.id,
+            change: 'datetime',
+            to: toVal,
+            ...(fromVal ? { from: fromVal } : {}),
+            ...(forSeconds ? { forSeconds } : {}),
+          });
+        }
+      }
+      return out;
+    }
+    if (def.kind === 'number') {
+      const out: HouseAutomationTrigger[] = [];
+      for (const v of toParsed.values) {
+        const n = finiteNum(v);
+        if (n === null) {
+          c.reasons.push({ code: 'unsupported_trigger', platform: 'number_state', entityId: eid, detail: v });
+          return [];
+        }
+        out.push({
+          kind: 'helper',
+          helperId: def.id,
+          change: 'numeric',
+          equals: n,
+          ...(forSeconds ? { forSeconds } : {}),
+        });
       }
       return out;
     }
@@ -451,6 +642,20 @@ const BUTTON_EVENT_TYPES = new Set([
   'esphome.button_pressed',
 ]);
 
+/** `event_data` keys that button event translation reads, plus pure device-identity fields. */
+const SUPPORTED_BUTTON_EVENT_DATA_KEYS = new Set([
+  'device_id',
+  'unique_id',
+  'subtype',
+  'channel',
+  'type',
+  'click_type',
+  'id',
+  'device',
+  'device_ieee',
+  'generation',
+]);
+
 /** Device trigger domains that name one of the device's entities (the rest are device-level events). */
 const ENTITY_DEVICE_DOMAINS = new Set([
   'binary_sensor',
@@ -484,6 +689,195 @@ const BUTTON_DEVICE_DOMAINS = new Set([
 ]);
 
 const BUTTON_WORDS = /press|click|button|release|hold|rotat|shake|tap|double|triple|long|short|remote/;
+
+const BUTTON_TYPE_CANDIDATES: Readonly<Record<string, readonly string[]>> = {
+  remote_button_short_press: ['initial_press', 'short_press', 'single_push', 'single_press'],
+  remote_button_short_release: ['short_release', 'short_press', 'single_push'],
+  remote_button_long_press: ['long_press', 'long_push', 'held_down'],
+  remote_button_long_release: ['long_release', 'released'],
+  remote_button_double_press: ['double_short_release', 'double_press', 'double_push', 'double_pressed'],
+  remote_button_triple_press: ['triple_press', 'triple_push'],
+  remote_button_quadruple_press: ['quadruple_press'],
+  button_short_press: ['short_press', 'initial_press', 'single_push'],
+  button_double_press: ['double_press', 'double_short_release', 'double_push'],
+  button_triple_press: ['triple_press', 'triple_push'],
+  button_long_press: ['long_press', 'long_push'],
+  button_long_release: ['long_release'],
+  single: ['single_push', 'short_press', 'single_press'],
+  single_click: ['single_push', 'short_press', 'single_press'],
+  single_press: ['single_push', 'short_press', 'single_press'],
+  double: ['double_push', 'double_press', 'double_short_release'],
+  double_click: ['double_push', 'double_press', 'double_short_release'],
+  double_press: ['double_press', 'double_push', 'double_short_release'],
+  triple: ['triple_push', 'triple_press'],
+  triple_click: ['triple_push', 'triple_press'],
+  triple_press: ['triple_press', 'triple_push'],
+  long: ['long_push', 'long_press'],
+  long_click: ['long_push', 'long_press'],
+  long_press: ['long_press', 'long_push'],
+};
+
+const GENERIC_BUTTON_TYPES = new Set(['', 'press', 'pressed', 'event_occurred', 'action', 'button_pressed']);
+
+/** True only for capabilities that report physical presses (never action-only HA `button.*` like Identify). */
+function isPressReportingButton(cap: HouseAutomationCapabilityInfo): boolean {
+  return cap.kind === 'button' && (cap.meta.haDomain === 'event' || cap.engine === 'native');
+}
+
+type ButtonEventKindResolution = { ok: true; eventKind?: string } | { ok: false };
+
+function resolveButtonEventKind(
+  cap: HouseAutomationCapabilityInfo,
+  rawType: string,
+): ButtonEventKindResolution {
+  const t = rawType.trim().toLowerCase();
+  const known = cap.meta.eventTypes ?? [];
+  const findKnown = (want: string): string | undefined =>
+    known.find((ev) => ev.trim().toLowerCase() === want.toLowerCase());
+
+  if (GENERIC_BUTTON_TYPES.has(t)) {
+    if (known.length <= 1 || t === '' || t === 'event_occurred' || t === 'action') {
+      return { ok: true };
+    }
+    const hit = findKnown(t);
+    return hit ? { ok: true, eventKind: hit } : { ok: false };
+  }
+  const exact = findKnown(t);
+  if (exact) return { ok: true, eventKind: exact };
+  const candidates = BUTTON_TYPE_CANDIDATES[t];
+  if (candidates) {
+    for (const cand of candidates) {
+      const hit = findKnown(cand);
+      if (hit) return { ok: true, eventKind: hit };
+    }
+  }
+  return { ok: false };
+}
+
+const HUE_SUBTYPE_SYNONYMS: Readonly<Record<string, readonly string[]>> = {
+  turn_on: ['turn_on', 'button_1', 'on'],
+  dim_up: ['dim_up', 'button_2', 'up'],
+  dim_down: ['dim_down', 'button_3', 'down'],
+  turn_off: ['turn_off', 'button_4', 'off'],
+};
+
+function normalizeButtonToken(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
+}
+
+function capButtonFields(cap: HouseAutomationCapabilityInfo): string[] {
+  return [
+    cap.entityId ? (cap.entityId.split('.')[1] ?? cap.entityId) : '',
+    cap.capabilityName,
+    cap.meta.nameKey === 'button' && cap.meta.nameNumber !== undefined ? `button_${cap.meta.nameNumber}` : '',
+  ]
+    .map(normalizeButtonToken)
+    .filter(Boolean);
+}
+
+function capMatchesButtonSubtype(
+  cap: HouseAutomationCapabilityInfo,
+  rawSubtype: string,
+  domain: string,
+): boolean {
+  const st = rawSubtype.trim().toLowerCase();
+  if (!st) return false;
+  const subNorm = normalizeButtonToken(st);
+  const aliases = new Set<string>();
+
+  if (domain === 'shelly') {
+    const shellyNum = /^(?:channel_?|button_?)?(\d+)$/.exec(subNorm);
+    if (shellyNum?.[1]) {
+      const n = Number(shellyNum[1]);
+      if (n >= 1) {
+        // Shelly channels are 1-based while HA `event.*` inputs are 0-based (`input_0` for channel 1).
+        aliases.add(`input_${n - 1}`);
+        aliases.add(`button_${n}`);
+      }
+    } else {
+      aliases.add(subNorm);
+    }
+  } else if (domain === 'hue') {
+    const hueNum = /^(?:button_?)?(\d+)$/.exec(subNorm);
+    if (hueNum?.[1]) {
+      aliases.add(`button_${hueNum[1]}`);
+    } else {
+      aliases.add(subNorm);
+      for (const syn of HUE_SUBTYPE_SYNONYMS[subNorm] ?? []) aliases.add(syn);
+    }
+  } else if (!/^\d+$/.test(subNorm)) {
+    aliases.add(subNorm);
+  }
+
+  if (aliases.size === 0) return false;
+  for (const field of capButtonFields(cap)) {
+    for (const alias of aliases) {
+      if (field === alias || field.endsWith(`_${alias}`)) return true;
+    }
+  }
+  return false;
+}
+
+function capHasConflictingButtonNumber(
+  cap: HouseAutomationCapabilityInfo,
+  domain: string,
+  expectedOneBased: number,
+): boolean {
+  for (const field of capButtonFields(cap)) {
+    const inputMatch = /(?:^|_)input_(\d+)$/.exec(field);
+    if (inputMatch?.[1]) {
+      const idx = Number(inputMatch[1]);
+      if (domain === 'shelly' ? idx !== expectedOneBased - 1 : true) return true;
+    }
+    const btnMatch = /(?:^|_)(?:button|channel)_(\d+)$/.exec(field);
+    if (btnMatch?.[1] && Number(btnMatch[1]) !== expectedOneBased) return true;
+  }
+  return false;
+}
+
+function resolveButtonCapFromDevice(
+  devId: string | undefined,
+  subtype: string,
+  domain: string,
+  uniqueId: string | undefined,
+  c: TriggerConditionCollector,
+): HouseAutomationCapabilityInfo | null {
+  if (!devId) return null;
+  const buttonCaps = (c.index.byHaDeviceId.get(devId) ?? []).filter(isPressReportingButton);
+  if (buttonCaps.length === 0) return null;
+
+  if (uniqueId) {
+    const uidLower = uniqueId.toLowerCase();
+    const byUid = buttonCaps.filter((cap) => cap.meta.haUniqueId?.trim().toLowerCase() === uidLower);
+    if (byUid.length === 1) return byUid[0] as HouseAutomationCapabilityInfo;
+    if (byUid.length > 1) return null;
+    if (buttonCaps.some((cap) => Boolean(cap.meta.haUniqueId?.trim()))) return null;
+  }
+
+  const st = subtype.trim().toLowerCase();
+  if (st) {
+    const matched = buttonCaps.filter((cap) => capMatchesButtonSubtype(cap, st, domain));
+    if (matched.length === 1) return matched[0] as HouseAutomationCapabilityInfo;
+    if (matched.length > 1) return null;
+    if (buttonCaps.length === 1) {
+      const only = buttonCaps[0] as HouseAutomationCapabilityInfo;
+      const isSingleFirst =
+        st === 'button' ||
+        st === '1' ||
+        st === 'button_1' ||
+        st === 'button1' ||
+        (domain === 'shelly' && (st === 'channel_1' || st === 'channel1')) ||
+        (domain === 'hue' && st === 'turn_on');
+      if (isSingleFirst && !capHasConflictingButtonNumber(only, domain, 1)) return only;
+    }
+    return null;
+  }
+
+  return buttonCaps.length === 1 ? (buttonCaps[0] as HouseAutomationCapabilityInfo) : null;
+}
 
 function translateSingleTrigger(
   rawTrigger: unknown,
@@ -569,16 +963,38 @@ function translateSingleTriggerBody(
     }
     // Home Assistant 2025.8+ limits a time trigger to some weekdays; they go in the cron's day-of-week field.
     let dow = '*';
+    let parsedWeekdays: number[] | undefined;
     if (raw.weekday !== undefined && raw.weekday !== null) {
       const days = parseHaWeekdays(raw.weekday);
       if (!days) {
         c.reasons.push({ code: 'unsupported_trigger', platform: 'time:weekday' });
         return [];
       }
+      parsedWeekdays = days;
       dow = days.length === 7 ? '*' : days.join(',');
     }
     const out: HouseAutomationTrigger[] = [];
     for (const at of ats) {
+      if (typeof at === 'string' && at.trim().toLowerCase().startsWith('input_datetime.')) {
+        const eid = at.trim().toLowerCase();
+        const found = lookupHelper(c, eid);
+        if (!found) {
+          c.reasons.push({ code: 'unmapped_entity', entityId: eid, platform: 'time' });
+          continue;
+        }
+        if (found.blocked) continue;
+        if (found.def.kind !== 'datetime') {
+          c.reasons.push({ code: 'dynamic_time_trigger', platform: 'time', entityId: eid });
+          continue;
+        }
+        out.push({
+          kind: 'helper',
+          helperId: found.def.id,
+          change: 'datetime_at',
+          ...(parsedWeekdays && parsedWeekdays.length < 7 ? { days: parsedWeekdays } : {}),
+        });
+        continue;
+      }
       const parsed = parseHaClockTime(at);
       if (!parsed.ok) {
         c.reasons.push({
@@ -748,9 +1164,47 @@ function translateSingleTriggerBody(
       return [{ kind: 'helper', helperId: found.def.id, change: 'timer', event: mappedTimerEv }];
     }
 
-    // Remote and wall-switch presses stay in Home Assistant until Whombat's automations name button events: a
-    // translation would lose which button (Hue's `subtype`, Shelly's `channel`, Z-Wave's `property_key`).
     if (BUTTON_EVENT_TYPES.has(eventType)) {
+      const rawData = raw.event_data;
+      const validDataObj = rawData === undefined || rawData === null || asRecord(rawData) !== null;
+      const hasUnsupportedKey = Object.keys(data).some((k) => !SUPPORTED_BUTTON_EVENT_DATA_KEYS.has(k));
+      const invalidKindFilter =
+        ('type' in data && data.type !== undefined && typeof data.type !== 'string') ||
+        ('click_type' in data && data.click_type !== undefined && typeof data.click_type !== 'string');
+      if (!validDataObj || hasUnsupportedKey || invalidKindFilter) {
+        c.reasons.push({ code: 'button_press_not_brought_over', platform: eventType });
+        return [];
+      }
+      const devId = typeof data.device_id === 'string' ? data.device_id.trim() : undefined;
+      const domain = eventType === 'shelly.click' ? 'shelly' : eventType === 'hue_event' ? 'hue' : '';
+      const uniqueId =
+        typeof data.unique_id === 'string' && data.unique_id.trim() ? data.unique_id.trim() : undefined;
+      const subtypeRaw =
+        typeof data.subtype === 'string' || typeof data.subtype === 'number'
+          ? String(data.subtype)
+          : typeof data.channel === 'string' || typeof data.channel === 'number'
+            ? String(data.channel)
+            : '';
+      const rawKind =
+        typeof data.type === 'string'
+          ? data.type
+          : typeof data.click_type === 'string'
+            ? data.click_type
+            : '';
+      const cap = resolveButtonCapFromDevice(devId, subtypeRaw, domain, uniqueId, c);
+      if (cap) {
+        const resolved = resolveButtonEventKind(cap, rawKind);
+        if (resolved.ok) {
+          return [
+            {
+              kind: 'event',
+              deviceId: cap.deviceId,
+              capabilityId: cap.capabilityId,
+              ...(resolved.eventKind ? { eventKind: resolved.eventKind } : {}),
+            },
+          ];
+        }
+      }
       c.reasons.push({ code: 'button_press_not_brought_over', platform: eventType });
       return [];
     }
@@ -764,12 +1218,59 @@ function translateSingleTriggerBody(
     const eid = typeof raw.entity_id === 'string' ? raw.entity_id.trim() : undefined;
     const domain = typeof raw.domain === 'string' ? raw.domain.trim().toLowerCase() : '';
     const type = typeof raw.type === 'string' ? raw.type.trim().toLowerCase() : '';
-    const subtype = typeof raw.subtype === 'string' ? raw.subtype.trim().toLowerCase() : '';
+    const subtype =
+      typeof raw.subtype === 'string'
+        ? raw.subtype.trim().toLowerCase()
+        : typeof raw.subtype === 'number' && Number.isFinite(raw.subtype)
+          ? String(raw.subtype)
+          : '';
+    const uniqueId =
+      typeof raw.unique_id === 'string' && raw.unique_id.trim() ? raw.unique_id.trim() : undefined;
+
+    const isButtonDeviceTrigger =
+      BUTTON_DEVICE_DOMAINS.has(domain) || BUTTON_WORDS.test(`${type} ${subtype}`);
 
     if (!ENTITY_DEVICE_DOMAINS.has(domain)) {
-      const press = BUTTON_DEVICE_DOMAINS.has(domain) || BUTTON_WORDS.test(`${type} ${subtype}`);
+      if (isButtonDeviceTrigger) {
+        let cap: HouseAutomationCapabilityInfo | null = null;
+        if (eid) {
+          const eidLower = eid.toLowerCase();
+          const resolvedEid = eidLower.includes('.')
+            ? eidLower
+            : (c.index.ctx.snapshotMeta?.entityRegistryIds?.[eid]?.trim().toLowerCase() ??
+              c.index.ctx.snapshotMeta?.entityRegistryIds?.[eidLower]?.trim().toLowerCase());
+          const candidate = resolvedEid ? c.index.byEntityId.get(resolvedEid) : undefined;
+          if (candidate && isPressReportingButton(candidate)) cap = candidate;
+        }
+        if (!cap) cap = resolveButtonCapFromDevice(devId, subtype, domain, uniqueId, c);
+        if (cap) {
+          const forSec = parseHoldSeconds(raw.for, c, cap.entityId ?? devId);
+          if (forSec === null) return [];
+          if (forSec !== undefined) {
+            c.reasons.push({
+              code: 'unsupported_device_trigger',
+              platform: `${domain}:${type}:for`.slice(0, 80),
+              targetName: cap.deviceName,
+            });
+            return [];
+          }
+          const rawEventType =
+            typeof raw.event_type === 'string' && raw.event_type.trim() ? raw.event_type : type;
+          const resolved = resolveButtonEventKind(cap, rawEventType);
+          if (resolved.ok) {
+            return [
+              {
+                kind: 'event',
+                deviceId: cap.deviceId,
+                capabilityId: cap.capabilityId,
+                ...(resolved.eventKind ? { eventKind: resolved.eventKind } : {}),
+              },
+            ];
+          }
+        }
+      }
       c.reasons.push({
-        code: press ? 'button_press_not_brought_over' : 'unsupported_device_trigger',
+        code: isButtonDeviceTrigger ? 'button_press_not_brought_over' : 'unsupported_device_trigger',
         platform: `${domain || 'device'}:${type}`.slice(0, 80),
       });
       return [];
@@ -778,8 +1279,43 @@ function translateSingleTriggerBody(
     const cap = resolveDeviceEntity(c, eid, devId, domain);
     if (!cap) return [];
     if (cap.kind === 'button') {
-      c.reasons.push({ code: 'button_press_not_brought_over', platform: `${domain}:${type}`.slice(0, 80) });
-      return [];
+      if (!isPressReportingButton(cap)) {
+        c.reasons.push({
+          code: 'button_press_not_brought_over',
+          platform: `${domain}:${type}`.slice(0, 80),
+          targetName: cap.deviceName,
+        });
+        return [];
+      }
+      const forSec = parseHoldSeconds(raw.for, c, cap.entityId ?? devId);
+      if (forSec === null) return [];
+      if (forSec !== undefined) {
+        c.reasons.push({
+          code: 'unsupported_device_trigger',
+          platform: `${domain}:${type}:for`.slice(0, 80),
+          targetName: cap.deviceName,
+        });
+        return [];
+      }
+      const rawEventType =
+        typeof raw.event_type === 'string' && raw.event_type.trim() ? raw.event_type : type;
+      const resolved = resolveButtonEventKind(cap, rawEventType);
+      if (!resolved.ok) {
+        c.reasons.push({
+          code: 'button_press_not_brought_over',
+          platform: `${domain}:${type}`.slice(0, 80),
+          targetName: cap.deviceName,
+        });
+        return [];
+      }
+      return [
+        {
+          kind: 'event',
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          ...(resolved.eventKind ? { eventKind: resolved.eventKind } : {}),
+        },
+      ];
     }
 
     const forSec = parseHoldSeconds(raw.for, c, cap.entityId ?? devId);
