@@ -85,7 +85,10 @@ export interface BodyVisitor {
   ): void | Promise<void>;
   /** The start of a byte entry (blob, canvas, repository); return a sink for its bytes, or null to skip them. */
   bytes?(
-    kind: Extract<BackupEntryKind, { kind: 'blob' | 'canvas' | 'repository' | 'hosts_backup' }>,
+    kind: Extract<
+      BackupEntryKind,
+      { kind: 'blob' | 'canvas' | 'repository' | 'hosts_backup' | 'house_service' }
+    >,
     size: number,
   ): ByteSink | null | Promise<ByteSink | null>;
 }

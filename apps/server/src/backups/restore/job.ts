@@ -51,6 +51,7 @@ import {
   restoreBatch,
   restoredNeedsSignIn,
 } from '../commands';
+import { takeBackHouseService } from '../house-service';
 import { spooledLines } from '../spool';
 import { applyRecords, RESTORE_ORDER, type RestorePhase } from './batch';
 import type { ReadUpload } from './read';
@@ -68,6 +69,8 @@ import { previewServersTally, readFileServers, restoreServersStep, serversFit } 
 /** Records per restore batch (messages and files go in bigger ones: they are many and small). */
 const BATCH = 100;
 const BIG_BATCH = 250;
+/** How long a restore waits for the house service to start (on a fresh box it starts for the restore). */
+const HOUSE_SERVICE_RESTORE_WAIT_MS = 60_000;
 
 export interface PreviewInput {
   services: Services;
@@ -306,6 +309,14 @@ export async function runRestore(job: RestoreJob): Promise<BackupRestoreSummary>
       // then refresh engines and send `house.reset` + `house.changed` right away (not after later categories).
       if (category === 'house') {
         await recordsAgain('house', 'later', (t) => t === 'house' || t === 'house_capability');
+        // The house service takes back its instances before the house looks for their devices.
+        const back = await takeBackHouseService(services, read.houseService, HOUSE_SERVICE_RESTORE_WAIT_MS);
+        for (const n of back.notes) {
+          const key = `${n.code}:${n.category ?? ''}`;
+          const have = notes.get(key);
+          if (have) have.count += n.count;
+          else notes.set(key, { ...n });
+        }
         await refreshRestoredHouse(services, job.burrow.id);
       }
       // Schedules' threads, once their messages are back (BF-S09): also for schedules an earlier restore brought back.

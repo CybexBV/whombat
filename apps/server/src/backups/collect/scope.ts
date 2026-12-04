@@ -139,6 +139,11 @@ export class CollectOut {
   readonly notes = new Map<string, BackupNote>();
   /** The hosts service's own backup (`servers/hub.tar.gz`, BF-13), spooled encrypted: it holds its authority's key. */
   hostsBackup: { spool: Spool; size: number; sha256: string } | null = null;
+  /**
+   * The house service's copy (`house/service.tar`): its integrations' instances with their keys opened and their files,
+   * spooled encrypted, as sign-ins are in the file.
+   */
+  houseService: { spool: Spool; size: number } | null = null;
   /** Whether a channel went into a category's records. */
   channels = false;
   /** Whether a channel open only to the members picked went into a category's records. */

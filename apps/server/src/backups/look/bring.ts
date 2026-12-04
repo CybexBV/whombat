@@ -219,6 +219,7 @@ export async function bringBack(job: BringJob): Promise<BringOutcome> {
         spools,
         blobs,
         hostsBackup: null,
+        houseService: null,
       };
       summary = await restore(job, read, categories, restoreDir, (key, outcome) =>
         outcomes.set(key, [...(outcomes.get(key) ?? []), outcome]),

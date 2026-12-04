@@ -31,6 +31,11 @@ export interface ReadUpload {
    * servers back its bytes in an encrypted spool (it holds the authority's key, BF-D04). Null when the file has none.
    */
   hostsBackup: { size: number; spool: Spool | null } | null;
+  /**
+   * The house service's copy (`house/service.tar`): its size, and for a restore that brings the house back its bytes in
+   * an encrypted spool (it holds the integrations' keys opened). Null when the file has none.
+   */
+  houseService: { size: number; spool: Spool | null } | null;
 }
 
 export interface ReadOptions {
@@ -78,6 +83,7 @@ export async function readUpload(path: string, password: string, o: ReadOptions)
   const blobs = new Set<string>();
   const wanted = new Set<string>();
   let hostsBackup: ReadUpload['hostsBackup'] = null;
+  let houseService: ReadUpload['houseService'] = null;
   try {
     await readBackupBody(
       path,
@@ -104,6 +110,25 @@ export async function readUpload(path: string, password: string, o: ReadOptions)
           if (o.keepBytes) wantedBytes(kind.category, value, wanted);
         },
         async bytes(kind, size) {
+          if (kind.kind === 'house_service') {
+            if (!o.keepBytes || !o.keep.has('house')) {
+              houseService = { size, spool: null };
+              return null;
+            }
+            const spool = await Spool.create(join(o.scratch, 'house-service.tar'));
+            houseService = { size, spool };
+            let n = 0;
+            return {
+              async write(data: Uint8Array) {
+                n += data.length;
+                await spool.write(data);
+              },
+              async end() {
+                await spool.close();
+                if (n !== size) throw new BackupFileError('damaged', 'bytes of the house service’s copy');
+              },
+            };
+          }
           if (kind.kind === 'hosts_backup') {
             if (!o.keepBytes || !o.keep.has('servers')) {
               hostsBackup = { size, spool: null };
@@ -157,9 +182,10 @@ export async function readUpload(path: string, password: string, o: ReadOptions)
   } catch (err) {
     for (const s of spools.values()) await s.spool.remove().catch(() => {});
     await (hostsBackup as ReadUpload['hostsBackup'])?.spool?.remove().catch(() => {});
+    await (houseService as ReadUpload['houseService'])?.spool?.remove().catch(() => {});
     throw err;
   }
   for (const s of spools.values()) await s.spool.close();
   if (!manifest) throw new BackupFileError('damaged', 'no manifest');
-  return { manifest, directory, unreadableDirectory, spools, blobs, hostsBackup };
+  return { manifest, directory, unreadableDirectory, spools, blobs, hostsBackup, houseService };
 }
