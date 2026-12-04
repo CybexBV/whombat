@@ -15,6 +15,7 @@ import type { NewerAutomationsGate } from '../../automations/release-gate';
 import {
   financeAccounts,
   financeAdminChanges,
+  financeBankStatements,
   financeDossiers,
   financeEntries,
   financeItemWaits,
@@ -401,9 +402,34 @@ describe('each bank account’s own days', () => {
     });
     expect(savings.statusCode, savings.body).toBe(200);
     // Its first statement opens at zero in September: it was opened then, and has nothing to say about August.
-    await statement('2026-09-01', '2026-09-30', savings.json().bankAccount.id);
+    await statement('2026-09-01', '2026-09-30', savings.json().bankAccount.id, 'new');
     const august = await book({ shop: 'Tafel Voorbeeld', date: '2026-08-10', total: 1089 });
     expect(await askOf(august)).toBeTruthy();
+  });
+
+  it('holds the question for an account that had money before its first statement, whatever the file says it opens at', async () => {
+    await setup({ name: 'OudCo', iban: 'NL37TRIO0123456704' });
+    await statement('2026-05-01', '2026-08-31');
+    expect((await upsertAccount('1110', { name: 'Spaarrekening', type: 'asset' })).statusCode).toBe(200);
+    const savings = await call('PUT', `/administrations/${w.adminId}/bank-accounts`, {
+      name: 'Savings',
+      iban: 'NL17RABO0123456790',
+      currency: 'EUR',
+      accountCode: '1110',
+    });
+    expect(savings.statusCode, savings.body).toBe(200);
+    const savingsId = savings.json().bankAccount.id as string;
+    // Its first statement opens with the balance it had: it may have paid August's receipt.
+    const first = await statement('2026-09-01', '2026-09-30', savingsId);
+    const august = await book({ shop: 'Tafel Voorbeeld', date: '2026-08-11', total: 1331 });
+    expect(await askOf(august)).toBeUndefined();
+    // A file without an opening balance is kept as opening at zero, but its lines don't add up to its closing balance
+    // from there: still an account that existed before.
+    await db()
+      .update(financeBankStatements)
+      .set({ openingBalance: 0, closingBalance: 250_000, linesInFile: 2, linesTotal: -4_000 })
+      .where(eq(financeBankStatements.id, first));
+    expect(await askOf(august)).toBeUndefined();
   });
 
   it('asks once every account closed with its statements, and *Later* pressed late puts it off from that day', async () => {

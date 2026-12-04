@@ -87,6 +87,9 @@ async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<M
       from: financeBankStatements.fromDate,
       to: financeBankStatements.toDate,
       openingBalance: financeBankStatements.openingBalance,
+      closingBalance: financeBankStatements.closingBalance,
+      linesInFile: financeBankStatements.linesInFile,
+      linesTotal: financeBankStatements.linesTotal,
       activeFrom: financeAccounts.activeFrom,
       closedAfter: financeAccounts.activeUntil,
     })
@@ -106,10 +109,30 @@ async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<M
   }
   const out = new Map<string, CoverAccount[]>();
   for (const { adminId, ranges, first } of byAccount.values()) {
-    const openedFrom = first.activeFrom ?? (first.openingBalance === 0 ? first.from : null);
+    const openedFrom = first.activeFrom ?? (opensNew(first) ? first.from : null);
     out.set(adminId, [...(out.get(adminId) ?? []), { ranges, openedFrom, closedAfter: first.closedAfter }]);
   }
   return out;
+}
+
+/**
+ * Whether an account's first statement shows it newly opened: it opens at zero and its own lines add up to its closing
+ * balance from there. A file without an opening balance is kept as opening at zero too; its lines then don't add up to
+ * the closing balance (it started from what the account had), so an older account isn't taken for a new one. A statement
+ * stored before its lines were counted says nothing.
+ */
+function opensNew(s: {
+  openingBalance: number;
+  closingBalance: number;
+  linesInFile: number | null;
+  linesTotal: number | null;
+}): boolean {
+  return (
+    s.openingBalance === 0 &&
+    s.linesTotal !== null &&
+    (s.linesInFile ?? 0) > 0 &&
+    s.closingBalance === s.linesTotal
+  );
 }
 
 /**

@@ -164,8 +164,22 @@ export function receiptsWorld(t: TestServer) {
     return id;
   }
 
-  async function statement(fromDate: string, toDate: string, bankAccountId = w.bankAccountId) {
+  /**
+   * A statement of the account between these days. `opening`: the balance it opens with, one the account had before
+   * (by default), so it doesn't read as newly opened; `'new'`: it opens at zero and its one line brings the money in, as
+   * a new account's first statement does.
+   */
+  async function statement(
+    fromDate: string,
+    toDate: string,
+    bankAccountId = w.bankAccountId,
+    opening: number | 'new' = 250_000,
+  ) {
     const id = newId('financeStatement');
+    const balances =
+      opening === 'new'
+        ? { openingBalance: 0, closingBalance: 10_000, linesInFile: 1, linesTotal: 10_000 }
+        : { openingBalance: opening, closingBalance: opening, linesInFile: 0, linesTotal: 0 };
     await db()
       .insert(financeBankStatements)
       .values({
@@ -177,8 +191,7 @@ export function receiptsWorld(t: TestServer) {
         statementRef: `STMT-${randomBytes(4).toString('hex')}`,
         fromDate,
         toDate,
-        openingBalance: 0,
-        closingBalance: 0,
+        ...balances,
         currency: 'EUR',
         createdAt: new Date(),
       });
