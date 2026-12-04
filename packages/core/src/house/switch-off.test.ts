@@ -11,9 +11,12 @@ import { HOUSE_HA_BLOCKERS_NAMED, type HouseHaNeedItem } from '../domain/house-s
 import {
   computeHouseHaNeeds,
   decodeHaNeedsCursor,
+  type HaNeedsCapabilityRow,
+  type HaNeedsDeviceRow,
   type HaNeedsEntity,
   type HaNeedsImport,
   haImportInventoryKey,
+  haNeedsEntitiesOf,
   houseHaBlockers,
   pageHouseHaNeeds,
 } from './switch-off.js';
@@ -332,5 +335,85 @@ describe('what still needs Home Assistant', () => {
     expect(rest.nextCursor).toBeNull();
     expect(pageHouseHaNeeds(items, { kind: 'device', offset: 0 }).total).toBe(0);
     expect(decodeHaNeedsCursor('x')).toBeNull();
+  });
+});
+
+describe('which entities House used, from its devices and capabilities', () => {
+  const HA = 'hsr_ha';
+  const NATIVE = 'hsr_hue';
+  const device = (over: Partial<HaNeedsDeviceRow>): HaNeedsDeviceRow => ({
+    id: 'hdv_x',
+    sourceId: HA,
+    name: 'Device',
+    roomId: 'hrm_keuken',
+    goneAt: null,
+    deviceExternalId: null,
+    originHaSourceId: null,
+    originHaDeviceId: null,
+    ...over,
+  });
+  const cap = (over: Partial<HaNeedsCapabilityRow>): HaNeedsCapabilityRow => ({
+    id: 'hcp_x',
+    deviceId: 'hdv_x',
+    sourceId: HA,
+    entityId: null,
+    deviceExternalId: null,
+    originHaEntityId: null,
+    ...over,
+  });
+  const of = (devices: HaNeedsDeviceRow[], capabilities: HaNeedsCapabilityRow[]) =>
+    haNeedsEntitiesOf({
+      sourceId: HA,
+      devices,
+      capabilities,
+      roomNames: new Map([['hrm_keuken', 'Keuken']]),
+      leftBehind: [],
+    });
+
+  it('keys a capability without its own device id by its device’s', () => {
+    const [e] = of(
+      [device({ id: 'hdv_lamp', name: 'Hanglamp', deviceExternalId: 'ha_lamp' })],
+      [cap({ deviceId: 'hdv_lamp', entityId: 'light.hanglamp' })],
+    );
+    expect(e).toMatchObject({ key: 'dev:ha_lamp', state: 'on_ha', roomName: 'Keuken' });
+  });
+
+  it('calls an entity replaced only while the device it moved to is there', () => {
+    const moved = (goneAt: string | null) =>
+      of(
+        [
+          device({
+            id: 'hdv_spots',
+            sourceId: NATIVE,
+            goneAt,
+            originHaSourceId: HA,
+            originHaDeviceId: 'ha_spots',
+          }),
+        ],
+        [cap({ deviceId: 'hdv_spots', sourceId: NATIVE, originHaEntityId: 'light.spots' })],
+      );
+    expect(moved(null)).toMatchObject([{ key: 'dev:ha_spots', state: 'replaced' }]);
+    expect(moved(AT)).toMatchObject([{ key: 'dev:ha_spots', state: 'on_ha' }]);
+    // Counted, a gone replacement still needs Home Assistant.
+    const needs = computeHouseHaNeeds({
+      snapshot: snapshot(),
+      decisions: [],
+      entities: moved(AT),
+      imports: [],
+      others: [],
+    });
+    expect(needs.totals.entities).toEqual({ total: 1, moved: 0, dropped: 0, needed: 1 });
+  });
+
+  it('leaves out devices of other sources and Home Assistant devices that are gone', () => {
+    expect(
+      of(
+        [device({ id: 'hdv_gone', goneAt: AT }), device({ id: 'hdv_other', sourceId: NATIVE })],
+        [
+          cap({ id: 'hcp_1', deviceId: 'hdv_gone', entityId: 'sensor.gone' }),
+          cap({ id: 'hcp_2', deviceId: 'hdv_other', sourceId: NATIVE, entityId: null }),
+        ],
+      ),
+    ).toEqual([]);
   });
 });

@@ -1055,6 +1055,36 @@ describe('Home Assistant inventory status projection, decisions, and paging', ()
     });
   });
 
+  it('calls it moved again once the owner drops the device or its whole integration, as the switch-off list does', () => {
+    const snap = mapHaInventoryReplies(recordedMapleHouseInput());
+    const moved: HouseInventoryMovedContext = {
+      movedHaDeviceIds: new Set(['dev_hue_lamp_1']),
+      movedEntityIds: new Set(),
+      whombatDeviceByHaDeviceId: new Map([['dev_hue_lamp_1', 'hdv_kitchen1234']]),
+      whombatDeviceByEntityId: new Map(),
+      partlyMovedKeys: new Set(['dev:dev_hue_lamp_1']),
+    };
+    const integrationKey = snap.integrations.find((i) =>
+      i.devices.some((d) => d.key === 'dev:dev_hue_lamp_1'),
+    )?.key as string;
+    const lamp = (decisions: HouseInventoryDecisionRecord[]) => {
+      const { page } = projectHouseInventory(snap, decisions, moved, { section: 'integrations', limit: 50 });
+      if (page.section !== 'integrations') throw new Error('expected integrations page');
+      return page.integrations.flatMap((i) => i.devices).find((d) => d.haDeviceId === 'dev_hue_lamp_1');
+    };
+    const decided = (itemKind: 'device' | 'integration', itemKey: string, decision: 'drop' | 'keep_in_ha') =>
+      ({ itemKind, itemKey, decision, note: null }) as HouseInventoryDecisionRecord;
+    expect(lamp([decided('device', 'dev:dev_hue_lamp_1', 'drop')])?.moved).toBe(true);
+    expect(lamp([decided('integration', integrationKey, 'drop')])?.moved).toBe(true);
+    // The device's own choice wins over its integration's.
+    expect(
+      lamp([
+        decided('integration', integrationKey, 'drop'),
+        decided('device', 'dev:dev_hue_lamp_1', 'keep_in_ha'),
+      ])?.moved,
+    ).toBe(false);
+  });
+
   it('keeps every page under 48 KiB on a 6,000-entity house and pages large integrations cleanly', () => {
     const configEntries: RawHaConfigEntry[] = [
       { entry_id: 'ce_knx_big', domain: 'knx', title: 'Whole House KNX', state: 'loaded', source: 'user' },

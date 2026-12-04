@@ -56,8 +56,8 @@ export interface HouseInventoryMovedContext {
   /** HA helper entity ids brought over as Whombat house helpers. */
   movedHelperEntityIds?: ReadonlySet<string>;
   /**
-   * Inventory device keys (`dev:<id>`, `ent:<id>`) whose move left readings behind in Home Assistant that the owner
-   * hasn't dropped: not moved yet, whatever else of them moved.
+   * Inventory device keys (`dev:<id>`, `ent:<id>`) whose move left readings behind in Home Assistant: not moved yet,
+   * whatever else of them moved, until the owner drops the device or its integration.
    */
   partlyMovedKeys?: ReadonlySet<string>;
 }
@@ -224,8 +224,13 @@ export function findIndirectTargetsInSnapshot(
   };
 }
 
-function isDeviceMoved(device: HouseInventoryDevice, moved: HouseInventoryMovedContext): boolean {
-  if (moved.partlyMovedKeys?.has(device.key)) return false;
+function isDeviceMoved(
+  device: HouseInventoryDevice,
+  moved: HouseInventoryMovedContext,
+  decision: HouseInventoryDecision | null,
+): boolean {
+  // Readings its move left behind keep it from counting as moved, as the switch-off list counts them, until dropped.
+  if (moved.partlyMovedKeys?.has(device.key) && decision !== 'drop') return false;
   if (device.haDeviceId && moved.movedHaDeviceIds.has(device.haDeviceId)) return true;
   if (device.entityIds.length > 0 && device.entityIds.every((eid) => moved.movedEntityIds.has(eid))) {
     return true;
@@ -295,9 +300,9 @@ function projectAll(
     const deviceViews: HouseInventoryDeviceView[] = [];
 
     for (const dev of integ.devices) {
-      const devMoved = isDeviceMoved(dev, moved);
       const devDec = decisionMap.get(decisionMapKey('device', dev.key)) ?? null;
       const effectiveDec = devDec?.decision ?? intDec?.decision ?? null;
+      const devMoved = isDeviceMoved(dev, moved, effectiveDec);
       const decisionInherited = devDec === null && intDec !== null;
       const devStatus: HouseInventoryStatus = devMoved
         ? 'moved'

@@ -44,6 +44,95 @@ export interface HaNeedsEntity {
   roomName: string | null;
 }
 
+/** A House device as the switch-off counting needs it. */
+export interface HaNeedsDeviceRow {
+  id: string;
+  sourceId: string;
+  name: string;
+  roomId: string | null;
+  goneAt: Date | string | null;
+  deviceExternalId: string | null;
+  originHaSourceId: string | null;
+  originHaDeviceId: string | null;
+}
+
+/** A House capability as the switch-off counting needs it. */
+export interface HaNeedsCapabilityRow {
+  id: string;
+  deviceId: string;
+  sourceId: string;
+  entityId: string | null;
+  deviceExternalId: string | null;
+  originHaEntityId: string | null;
+}
+
+/** A reading a move left behind in Home Assistant (the native device had no place for it). */
+export interface HaNeedsLeftBehind {
+  entityId: string;
+  key: string;
+  name: string;
+  deviceId: string | null;
+  roomId: string | null;
+}
+
+/** The inventory key of a Home Assistant entity: its device's, or its own when it has no device. */
+const inventoryKeyOf = (haDeviceId: string | null | undefined, entityId: string): string =>
+  haDeviceId ? `dev:${haDeviceId}` : `ent:${entityId}`;
+
+/**
+ * Every Home Assistant entity of this source the household uses through House: still served by Home Assistant, taken
+ * over by a device on another engine (only while that device is there), or left behind by a move.
+ */
+export function haNeedsEntitiesOf(input: {
+  sourceId: string;
+  devices: readonly HaNeedsDeviceRow[];
+  capabilities: readonly HaNeedsCapabilityRow[];
+  roomNames: ReadonlyMap<string, string>;
+  leftBehind: readonly HaNeedsLeftBehind[];
+}): HaNeedsEntity[] {
+  const devById = new Map(input.devices.map((d) => [d.id, d]));
+  const roomOf = (roomId: string | null) => (roomId ? (input.roomNames.get(roomId) ?? null) : null);
+  const out: HaNeedsEntity[] = [];
+  for (const c of input.capabilities) {
+    const dev = devById.get(c.deviceId);
+    if (!dev) continue;
+    if (c.sourceId === input.sourceId) {
+      if (dev.goneAt !== null || !c.entityId) continue;
+      out.push({
+        entityId: c.entityId,
+        // A capability that doesn't carry its Home Assistant device id has its device's.
+        key: inventoryKeyOf(c.deviceExternalId ?? dev.deviceExternalId, c.entityId),
+        name: dev.name,
+        state: 'on_ha',
+        deviceId: dev.id,
+        roomName: roomOf(dev.roomId),
+      });
+    } else if (c.originHaEntityId && dev.originHaSourceId === input.sourceId) {
+      out.push({
+        entityId: c.originHaEntityId,
+        key: inventoryKeyOf(dev.originHaDeviceId, c.originHaEntityId),
+        name: dev.name,
+        // Replaced only while the device it moved to is still there; once that is gone, nothing serves it but Home
+        // Assistant, so it needs moving again or leaving behind.
+        state: dev.goneAt === null ? 'replaced' : 'on_ha',
+        deviceId: dev.id,
+        roomName: roomOf(dev.roomId),
+      });
+    }
+  }
+  for (const e of input.leftBehind) {
+    out.push({
+      entityId: e.entityId,
+      key: e.key,
+      name: e.name,
+      state: 'dropped_in_move',
+      deviceId: e.deviceId,
+      roomName: roomOf(e.roomId),
+    });
+  }
+  return out;
+}
+
 /** A Home Assistant automation, script, scene or helper House brought over, as it stands in Whombat. */
 export interface HaNeedsImport {
   itemKind: 'automation' | 'script' | 'scene' | 'helper';
