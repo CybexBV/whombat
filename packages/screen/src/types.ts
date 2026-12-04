@@ -241,7 +241,96 @@ export interface DeskWeatherView extends DeskViewBase {
   credit: string;
 }
 
+/* The Software page's flows (Whombat software-page.md) */
+
+export type DeskFlowMakerId = 'claude' | 'openai' | 'gemini';
+export type DeskFlowWho = DeskFlowMakerId | 'other';
+export type DeskFlowState = 'idle' | 'queued' | 'running' | 'waiting' | 'passed' | 'failed';
+export type DeskFlowElder = 'scholar' | 'tinker' | 'weaver' | 'wanderer';
+export type DeskFlowPose = 'waiting' | 'thinking' | 'answered' | 'agrees' | 'doubts';
+
+export interface DeskFlowMaker {
+  id: DeskFlowMakerId;
+  name: string;
+  models?: string | undefined;
+  /** Output tokens a second over the last minute; absent where nothing measures it. */
+  rate?: number | undefined;
+  busy: number;
+  /** Output tokens a minute over the last hour, oldest first. */
+  minutes?: number[] | undefined;
+  limits?: { label: string; pct: number; tone?: DeskViewTone | undefined }[] | undefined;
+}
+
+export interface DeskFlowThread {
+  id: string;
+  title: string;
+  project?: string | undefined;
+  who: DeskFlowWho;
+  model?: string | undefined;
+  state: 'working' | 'waiting' | 'starting' | 'council';
+  step?: string | undefined;
+  since?: string | undefined;
+  helpers?: number | undefined;
+  assistant?: boolean | undefined;
+}
+
+export interface DeskFlowSeat {
+  name: string;
+  model: string;
+  who: DeskFlowWho;
+  elder: DeskFlowElder;
+  pose: DeskFlowPose;
+  score?: number | undefined;
+}
+
+export interface DeskFlowCouncil {
+  topic: string;
+  round?: number | undefined;
+  rounds?: number | undefined;
+  seats: DeskFlowSeat[];
+}
+
+export interface DeskFlowJob {
+  label: string;
+  what?: string | undefined;
+  state: DeskFlowState;
+  step?: string | undefined;
+  progress?: number | undefined;
+  at?: string | undefined;
+}
+
+export interface DeskFlowShip {
+  tests: DeskFlowJob[];
+  land: { now?: DeskFlowJob | undefined; queue: string[] };
+  ci: DeskFlowJob[];
+  release: {
+    candidate?: DeskFlowJob | undefined;
+    beta?: { version: string; at?: string | undefined } | undefined;
+    production?: { version: string; at?: string | undefined } | undefined;
+  };
+  apps: {
+    platform: 'android' | 'ios';
+    version?: string | undefined;
+    to?: string | undefined;
+    job: DeskFlowJob;
+  }[];
+}
+
+export interface DeskFlowsView extends DeskViewBase {
+  kind: 'flows';
+  makers: DeskFlowMaker[];
+  threads: DeskFlowThread[];
+  more?: number | undefined;
+  done?: number | undefined;
+  council?: DeskFlowCouncil | undefined;
+  ship?: DeskFlowShip | undefined;
+  missing?: ('models' | 'code' | 'builds')[] | undefined;
+  /** Connected, but it didn't answer just now. */
+  down?: ('models' | 'code' | 'builds')[] | undefined;
+}
+
 export type DeskWidgetView =
+  | DeskFlowsView
   | DeskFiguresView
   | DeskListView
   | DeskPostersView

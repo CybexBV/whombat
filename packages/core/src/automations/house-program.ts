@@ -9,19 +9,28 @@ import type {
   AutomationGrant,
 } from '../domain/automation.js';
 import type { AutomationPlanLine, AutomationPlanSection } from '../domain/automation-plan.js';
-import { referencedTriggerIds } from '../house/automations/extended.js';
 import { checkHouseForeignStepAllowed } from '../house/automations/foreign.js';
 import {
   type HouseAutomationCondition,
   type HouseAutomationProgram,
   type HouseAutomationStep,
   type HouseAutomationTrigger,
+  type HouseNotifyAction,
+  type HouseStateCondition,
   nestedStepLists,
   validateHouseAutomationStructure,
 } from '../house/automations/model.js';
+import { houseTimeWindow } from '../house/ha-automations/summarize.js';
+import { HA_ALARM_ARMED_STATES } from '../house/ha-automations/templates.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
 import type { GlanceNames } from './glance.js';
-import { houseNumberWords, houseStateWords } from './house.js';
+import {
+  houseAlarmStates,
+  houseKnownStateWords,
+  houseNumberWords,
+  houseStateKey,
+  houseStateWords,
+} from './house.js';
 import type { AutomationFlowIcon, AutomationFlowItem, PlanNames } from './plan.js';
 import { describeSchedule } from './schedule.js';
 
@@ -52,6 +61,18 @@ function walkHouseSteps(
       ...nestedStepLists(step).flatMap((list) => walkHouseSteps(list.steps, `${path}.${list.key}`)),
     ];
   });
+}
+
+/**
+ * An alert's text as it reads before it runs: its live readings by their names, as the Home Assistant page shows
+ * them, so an alert brought over earlier (whose stored preview put them in brackets) reads the same.
+ */
+function notifyPreview(step: HouseNotifyAction, tr: CoreTranslator): string {
+  if (!step.parts?.length) return step.message;
+  return step.parts
+    .map((p) => (p.kind === 'text' ? p.text : (p.label ?? tr.t('houseAuto.step.aReading'))))
+    .join('')
+    .trim();
 }
 
 /** Every step of a program, the ones inside branches and loops too. */
@@ -146,78 +167,252 @@ function formatList(tr: CoreTranslator, items: readonly string[], joiner: 'and' 
   return `${items.slice(0, -1).join(', ')} ${word} ${items.at(-1)}`;
 }
 
-/** Plain-language text for conditions that carry their own names/dates (trigger id, calendar months/time). */
-function describeHouseCondition(
-  cond: HouseAutomationCondition,
+/** A sentence's first letter in lower case, for a check inside another one (“one of these: it’s dark or …”). */
+function lowerFirst(tr: CoreTranslator, text: string): string {
+  return text.charAt(0).toLocaleLowerCase(tr.locale) + text.slice(1);
+}
+
+/** What a condition's words need beyond the translator: each trigger's own words by its id. */
+interface ConditionWords {
+  tr: CoreTranslator;
+  triggers: ReadonlyMap<string, string>;
+}
+
+function conditionWords(
+  program: { triggers: readonly HouseAutomationTrigger[] },
   tr: CoreTranslator,
-  negated = false,
-): string | null {
-  if (cond.kind === 'not') {
-    return describeHouseCondition(cond.condition, tr, !negated);
+): ConditionWords {
+  const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
+  const triggers = new Map<string, string>();
+  for (const t of program.triggers) {
+    if (t.id && !triggers.has(t.id)) triggers.set(t.id, houseTriggerText(t, tag));
   }
-  if (cond.kind === 'trigger') {
-    const ids = formatList(
+  return { tr, triggers };
+}
+
+const asList = (v: string | readonly string[] | undefined): readonly string[] | null =>
+  v === undefined ? null : typeof v === 'string' ? [v] : v;
+
+/** Whether a list of states is exactly every armed mode, so “any mode” says it. */
+function anyArmedMode(states: readonly string[]): boolean {
+  const set = new Set(states.map(houseStateKey));
+  return set.size === HA_ALARM_ARMED_STATES.length && HA_ALARM_ARMED_STATES.every((s) => set.has(s));
+}
+
+/** States in the viewer's words, one of them (“on or open”), an unknown one as the source named it. */
+function statesText(tr: CoreTranslator, states: readonly string[]): string {
+  return formatList(
+    tr,
+    states.map((v) => houseKnownStateWords(v, tr.locale) ?? `“${v}”`),
+    'or',
+  );
+}
+
+/** A device's state check, turned round when `negated`: the alarm by its modes, any other device by its states. */
+function stateCheckText(cond: HouseStateCondition, tr: CoreTranslator, negated: boolean): string {
+  const is = asList(cond.is);
+  const states = is ?? asList(cond.isNot) ?? [];
+  const not = negated !== (is === null);
+  if (houseAlarmStates(states)) {
+    if (anyArmedMode(states)) return tr.t(not ? 'houseAuto.cond.alarmNotArmed' : 'houseAuto.cond.alarmArmed');
+    return tr.t(not ? 'houseAuto.cond.alarmIsNot' : 'houseAuto.cond.alarmIs', {
+      states: statesText(tr, states),
+    });
+  }
+  return tr.t(not ? 'houseAuto.cond.stateIsNot' : 'houseAuto.cond.stateIs', {
+    states: statesText(tr, states),
+  });
+}
+
+/** A “none of these” over device checks that all name the same states: one line with how many devices. */
+function noneOfText(conds: readonly HouseAutomationCondition[], tr: CoreTranslator): string | null {
+  if (conds.length < 2) return null;
+  const lists = conds.map((c) => (c.kind === 'state' && c.is !== undefined ? asList(c.is) : null));
+  const first = lists[0];
+  if (!first || lists.some((l) => !l || l.join() !== first.join()) || anyArmedMode(first)) return null;
+  return tr.t('houseAuto.cond.noneOf', { count: conds.length, states: statesText(tr, first) });
+}
+
+/**
+ * Plain words for one condition of a house automation, turned round when `negated`. Devices aren't named on these
+ * pages (“a house device”), so the words say what each check looks at: the alarm by its modes, a reading by its
+ * number, a time, a person, the sun, a helper, the trigger that started the run by that trigger's own words.
+ */
+function describeHouseCondition(cond: HouseAutomationCondition, w: ConditionWords, negated = false): string {
+  const { tr } = w;
+  const turned = (text: string) => tr.t('houseAuto.cond.not', { check: lowerFirst(tr, text) });
+  const nested = (conds: readonly HouseAutomationCondition[], joiner: 'and' | 'or') =>
+    formatList(
       tr,
-      cond.ids.map((id) => `“${id}”`),
-      'or',
+      conds.map((c) => lowerFirst(tr, describeHouseCondition(c, w))),
+      joiner,
     );
-    return tr.t(negated ? 'houseAuto.cond.notTrigger' : 'houseAuto.cond.trigger', { ids });
-  }
-  if (cond.kind === 'time') {
-    const parts: string[] = [];
-    if (cond.after && cond.before) {
-      parts.push(tr.t('houseAuto.cond.timeBetween', { after: cond.after, before: cond.before }));
-    } else if (cond.after) {
-      parts.push(tr.t('houseAuto.cond.after', { time: cond.after }));
-    } else if (cond.before) {
-      parts.push(tr.t('houseAuto.cond.before', { time: cond.before }));
-    }
-    if (cond.days?.length) {
-      const days = cond.days.flatMap((d) => {
-        const key = DAY_KEYS[d];
-        return key ? [tr.t(key)] : [];
-      });
-      parts.push(tr.t('houseAuto.cond.onDays', { days: formatList(tr, days) }));
-    }
-    if (cond.months?.length) {
-      const months = formatList(
-        tr,
-        cond.months.flatMap((m) => {
-          const key = MONTH_KEYS[m - 1];
-          return key ? [tr.t(key)] : [];
-        }),
-      );
-      if (negated && parts.length === 0) {
-        return tr.t('houseAuto.cond.notInMonths', { months });
+  switch (cond.kind) {
+    case 'not':
+      if (!negated && cond.condition.kind === 'any') {
+        return (
+          noneOfText(cond.condition.conditions, tr) ??
+          tr.t('houseAuto.cond.noneOfThese', { checks: nested(cond.condition.conditions, 'or') })
+        );
       }
-      parts.push(tr.t('houseAuto.cond.inMonths', { months }));
+      return describeHouseCondition(cond.condition, w, !negated);
+    case 'all': {
+      const text = tr.t('houseAuto.cond.allOf', { checks: nested(cond.conditions, 'and') });
+      return negated ? turned(text) : text;
     }
-    if (negated || parts.length === 0) return null;
-    return parts.join(' · ');
+    case 'any': {
+      const window = houseTimeWindow(cond.conditions);
+      if (window) return describeHouseCondition(window, w, negated);
+      if (negated) return describeHouseCondition({ kind: 'not', condition: cond }, w);
+      return tr.t('houseAuto.cond.oneOf', { checks: nested(cond.conditions, 'or') });
+    }
+    case 'state':
+      return stateCheckText(cond, tr, negated);
+    case 'numeric': {
+      const above = cond.above !== undefined ? houseNumberWords(cond.above, tr.locale) : null;
+      const below = cond.below !== undefined ? houseNumberWords(cond.below, tr.locale) : null;
+      if (above !== null && below !== null) {
+        return tr.t(negated ? 'houseAuto.cond.notBetween' : 'houseAuto.cond.between', { above, below });
+      }
+      if (above !== null)
+        return tr.t(negated ? 'houseAuto.cond.notAbove' : 'houseAuto.cond.above', { above });
+      return tr.t(negated ? 'houseAuto.cond.notBelow' : 'houseAuto.cond.below', { below: below ?? '' });
+    }
+    case 'presence': {
+      const flip = {
+        person_home: 'person_away',
+        person_away: 'person_home',
+        anyone_home: 'everyone_away',
+        everyone_away: 'anyone_home',
+      } as const;
+      return tr.t(`houseAuto.cond.presence.${negated ? flip[cond.match] : cond.match}`);
+    }
+    case 'sun': {
+      if ('is' in cond) {
+        const day = (cond.is === 'day') !== negated;
+        return tr.t(day ? 'houseAuto.cond.day' : 'houseAuto.cond.night');
+      }
+      const sun = (e: 'sunrise' | 'sunset') =>
+        tr.t(e === 'sunrise' ? 'houseAuto.when.sunriseWord' : 'houseAuto.when.sunsetWord');
+      const parts: string[] = [];
+      if (cond.after) parts.push(tr.t('houseAuto.cond.after', { time: sun(cond.after) }));
+      if (cond.before) parts.push(tr.t('houseAuto.cond.before', { time: sun(cond.before) }));
+      const text = parts.join(' · ');
+      return negated ? turned(text) : text;
+    }
+    case 'helper': {
+      if (cond.check === 'mode') {
+        return tr.t(cond.is !== negated ? 'houseAuto.cond.helperOn' : 'houseAuto.cond.helperOff');
+      }
+      let text: string;
+      if (cond.check === 'timer') {
+        text = tr.t('houseAuto.cond.helperTimer', { status: tr.t(`houseAuto.cond.timer.${cond.status}`) });
+      } else if (cond.equals !== undefined) {
+        text = tr.t('houseAuto.cond.helperEquals', { value: houseNumberWords(cond.equals, tr.locale) });
+      } else if (cond.above !== undefined) {
+        text = tr.t('houseAuto.cond.helperAbove', { above: houseNumberWords(cond.above, tr.locale) });
+      } else {
+        text = tr.t('houseAuto.cond.helperBelow', { below: houseNumberWords(cond.below ?? 0, tr.locale) });
+      }
+      return negated ? turned(text) : text;
+    }
+    case 'wait_timed_out':
+      return tr.t(negated ? 'houseAuto.cond.waitCame' : 'houseAuto.cond.waitTimedOut');
+    case 'trigger': {
+      // The trigger's own words (“When a house device is open”), never the id the person never named.
+      const named = [...new Set(cond.ids.map((id) => w.triggers.get(id)))];
+      const ids = formatList(
+        tr,
+        named.map((t) => (t ? `“${t}”` : tr.t('houseAuto.cond.someTrigger'))),
+        'or',
+      );
+      return tr.t(negated ? 'houseAuto.cond.notTrigger' : 'houseAuto.cond.trigger', { ids });
+    }
+    case 'time': {
+      const parts: string[] = [];
+      if (cond.after && cond.before) {
+        parts.push(tr.t('houseAuto.cond.timeBetween', { after: cond.after, before: cond.before }));
+      } else if (cond.after) {
+        parts.push(tr.t('houseAuto.cond.after', { time: cond.after }));
+      } else if (cond.before) {
+        parts.push(tr.t('houseAuto.cond.before', { time: cond.before }));
+      }
+      if (cond.days?.length) {
+        const days = cond.days.flatMap((d) => {
+          const key = DAY_KEYS[d];
+          return key ? [tr.t(key)] : [];
+        });
+        parts.push(tr.t('houseAuto.cond.onDays', { days: formatList(tr, days) }));
+      }
+      if (cond.months?.length) {
+        const months = formatList(
+          tr,
+          cond.months.flatMap((m) => {
+            const key = MONTH_KEYS[m - 1];
+            return key ? [tr.t(key)] : [];
+          }),
+        );
+        if (negated && parts.length === 0) {
+          return tr.t('houseAuto.cond.notInMonths', { months });
+        }
+        parts.push(tr.t('houseAuto.cond.inMonths', { months }));
+      }
+      const text = parts.join(' · ');
+      return negated ? turned(text) : text;
+    }
+  }
+}
+
+/** The states a check says its device is not in, or null when it says something else. */
+function notStates(cond: HouseAutomationCondition): readonly string[] | null {
+  if (cond.kind === 'state' && cond.is === undefined) return asList(cond.isNot);
+  if (cond.kind === 'not' && cond.condition.kind === 'state' && cond.condition.is !== undefined) {
+    return asList(cond.condition.is);
   }
   return null;
 }
 
+/**
+ * The checks of a condition list, each in words: an `all` opens into its own checks, and devices next to each other
+ * that must each not be in the same state read as one line (“None of 2 house devices is on”), as on the Home
+ * Assistant page, instead of the same sentence twice.
+ */
 function describeHouseConditions(
   conditions: readonly HouseAutomationCondition[],
-  tr: CoreTranslator,
-): { specific: string[]; hasOther: boolean } {
-  const specific: string[] = [];
-  let hasOther = false;
-  for (const c of conditions) {
-    const text = describeHouseCondition(c, tr);
-    if (text) specific.push(text);
-    else hasOther = true;
+  w: ConditionWords,
+): string[] {
+  const flat: HouseAutomationCondition[] = [];
+  const open = (list: readonly HouseAutomationCondition[]) => {
+    for (const c of list) {
+      if (c.kind === 'all') open(c.conditions);
+      else flat.push(c);
+    }
+  };
+  open(conditions);
+  const lines: string[] = [];
+  for (let i = 0; i < flat.length; ) {
+    const states = notStates(flat[i] as HouseAutomationCondition);
+    let end = i + 1;
+    while (
+      states &&
+      end < flat.length &&
+      notStates(flat[end] as HouseAutomationCondition)?.join() === states.join()
+    ) {
+      end++;
+    }
+    if (states && end - i >= 2 && !anyArmedMode(states)) {
+      lines.push(w.tr.t('houseAuto.cond.noneOf', { count: end - i, states: statesText(w.tr, states) }));
+    } else {
+      end = i + 1;
+      lines.push(describeHouseCondition(flat[i] as HouseAutomationCondition, w));
+    }
+    i = end;
   }
-  return { specific, hasOther };
+  return lines;
 }
 
 /** Short plain-language summary of one house automation trigger. */
-export function houseTriggerText(
-  trigger: HouseAutomationTrigger,
-  locale?: string | null,
-  opts?: { showId?: boolean },
-): string {
+export function houseTriggerText(trigger: HouseAutomationTrigger, locale?: string | null): string {
   const tr = coreTranslator(locale);
   let text: string;
   switch (trigger.kind) {
@@ -292,24 +487,34 @@ export function houseTriggerText(
       }
       break;
   }
-  const showId = opts?.showId ?? true;
-  return showId && trigger.id ? tr.t('houseAuto.when.named', { text, id: trigger.id }) : text;
+  // Never its id: the person never named it. A check on which trigger started the run says the trigger's words.
+  return text;
 }
 
 /** Combined trigger summary string for a house automation program. */
 export function houseTriggerSummary(program: HouseAutomationProgram, locale?: string | null): string {
-  const usedIds = referencedTriggerIds(program);
-  return program.triggers
-    .map((t) => houseTriggerText(t, locale, { showId: Boolean(t.id && usedIds.has(t.id)) }))
-    .join(' · ');
+  return program.triggers.map((t) => houseTriggerText(t, locale)).join(' · ');
 }
 
-/** Plain-language label and icon for one house automation step. */
+/**
+ * Plain-language label and icon for one house automation step. `triggers` are its program's, so a check on which one
+ * started the run says that trigger's words.
+ */
 export function houseStepSummary(
   step: HouseAutomationStep,
   agentName: string,
   tr: CoreTranslator,
+  triggers: readonly HouseAutomationTrigger[] = [],
 ): { title: string; detail: string | null; icon: AutomationFlowIcon } {
+  return stepSummary(step, agentName, conditionWords({ triggers }, tr));
+}
+
+function stepSummary(
+  step: HouseAutomationStep,
+  agentName: string,
+  w: ConditionWords,
+): { title: string; detail: string | null; icon: AutomationFlowIcon } {
+  const { tr } = w;
   switch (step.kind) {
     case 'capability': {
       const dur = step.durationSeconds
@@ -425,7 +630,7 @@ export function houseStepSummary(
       return {
         title:
           step.title ?? tr.t(step.parts?.length ? 'houseAuto.step.notifyReading' : 'houseAuto.step.notify'),
-        detail: step.message,
+        detail: notifyPreview(step, tr),
         icon: 'post',
       };
     case 'sequence':
@@ -449,10 +654,10 @@ export function houseStepSummary(
       }
       return { title: tr.t('houseAuto.step.capability'), detail: null, icon: 'act' };
     case 'condition': {
-      const { specific } = describeHouseConditions(step.conditions, tr);
+      const checks = describeHouseConditions(step.conditions, w);
       return {
         title: tr.t('houseAuto.step.condition'),
-        detail: specific.length > 0 ? specific.join(' · ') : null,
+        detail: checks.length > 0 ? checks.join(' · ') : null,
         icon: 'act',
       };
     }
@@ -463,25 +668,24 @@ export function houseStepSummary(
         icon: 'wait',
       };
     case 'if': {
-      const { specific } = describeHouseConditions(step.conditions, tr);
       const parts = [
-        ...specific,
-        tr.t('houseAuto.step.then', { steps: stepTitles(step.then, agentName, tr) }),
+        ...describeHouseConditions(step.conditions, w),
+        tr.t('houseAuto.step.then', { steps: stepTitles(step.then, agentName, w) }),
       ];
       if (step.else)
-        parts.push(tr.t('houseAuto.step.otherwise', { steps: stepTitles(step.else, agentName, tr) }));
+        parts.push(tr.t('houseAuto.step.otherwise', { steps: stepTitles(step.else, agentName, w) }));
       return { title: tr.t('houseAuto.step.if'), detail: parts.join(' · '), icon: 'act' };
     }
     case 'choose': {
       const parts = step.options.map((o, i) => {
-        const { specific, hasOther } = describeHouseConditions(o.conditions, tr);
-        const steps = stepTitles(o.steps, agentName, tr);
-        return specific.length > 0 && !hasOther
-          ? tr.t('houseAuto.step.wayWhen', { when: specific.join(' · '), steps })
+        const checks = describeHouseConditions(o.conditions, w);
+        const steps = stepTitles(o.steps, agentName, w);
+        return checks.length > 0
+          ? tr.t('houseAuto.step.wayWhen', { when: checks.join(' · '), steps })
           : tr.t('houseAuto.step.way', { n: i + 1, steps });
       });
       if (step.default)
-        parts.push(tr.t('houseAuto.step.otherwise', { steps: stepTitles(step.default, agentName, tr) }));
+        parts.push(tr.t('houseAuto.step.otherwise', { steps: stepTitles(step.default, agentName, w) }));
       return { title: tr.t('houseAuto.step.choose'), detail: parts.join(' · '), icon: 'act' };
     }
     case 'repeat': {
@@ -490,11 +694,11 @@ export function houseStepSummary(
           ? tr.tp('houseAuto.step.repeatCount', step.count)
           : tr.t(step.while ? 'houseAuto.step.repeatWhile' : 'houseAuto.step.repeatUntil');
       const conds = step.while ?? step.until;
-      const { specific } = conds ? describeHouseConditions(conds, tr) : { specific: [] };
-      const body = stepTitles(step.steps, agentName, tr);
+      const checks = conds ? describeHouseConditions(conds, w) : [];
+      const body = stepTitles(step.steps, agentName, w);
       return {
         title,
-        detail: specific.length > 0 ? `${specific.join(' · ')} · ${body}` : body,
+        detail: checks.length > 0 ? `${checks.join(' · ')} · ${body}` : body,
         icon: 'act',
       };
     }
@@ -502,8 +706,8 @@ export function houseStepSummary(
 }
 
 /** The titles of a branch's or loop's steps, in one line. */
-function stepTitles(steps: readonly HouseAutomationStep[], agentName: string, tr: CoreTranslator): string {
-  return steps.map((s) => houseStepSummary(s, agentName, tr).title).join(', ');
+function stepTitles(steps: readonly HouseAutomationStep[], agentName: string, w: ConditionWords): string {
+  return steps.map((s) => stepSummary(s, agentName, w).title).join(', ');
 }
 
 /** Whether a house automation posts anything into Chat. */
@@ -528,12 +732,9 @@ export function houseAutomationGlance(
   tr: CoreTranslator,
 ): AutomationGlance {
   const program = programOf(definition);
-  const usedIds = referencedTriggerIds(program);
   const [first, ...others] = program.triggers;
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
-  const firstText = first
-    ? houseTriggerText(first, tag, { showId: Boolean(first.id && usedIds.has(first.id)) })
-    : tr.t('glance.manual');
+  const firstText = first ? houseTriggerText(first, tag) : tr.t('glance.manual');
   const trigger = others.length
     ? tr.t('glance.andMore', { trigger: firstText, n: others.length })
     : firstText;
@@ -600,21 +801,14 @@ export function housePlanSections(
   tr: CoreTranslator,
 ): AutomationPlanSection[] {
   const program = programOf(definition);
-  const usedIds = referencedTriggerIds(program);
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
-  const whenLines = program.triggers.map((t) =>
-    line(houseTriggerText(t, tag, { showId: Boolean(t.id && usedIds.has(t.id)) })),
+  const whenLines = program.triggers.map((t) => line(houseTriggerText(t, tag)));
+  const w = conditionWords(program, tr);
+  const doesLines: AutomationPlanLine[] = describeHouseConditions(program.conditions, w).map((text) =>
+    line(text),
   );
-  const doesLines: AutomationPlanLine[] = [];
-  if (program.conditions.length > 0) {
-    const { specific, hasOther } = describeHouseConditions(program.conditions, tr);
-    for (const text of specific) doesLines.push(line(text));
-    if (hasOther || specific.length === 0) {
-      doesLines.push(line(tr.t('houseAuto.condition')));
-    }
-  }
   for (const step of program.steps) {
-    const s = houseStepSummary(step, names.agent, tr);
+    const s = stepSummary(step, names.agent, w);
     doesLines.push(line(s.title, s.detail));
   }
   if (houseProgramCanDisarm(program) || names.houseCanDisarm)
@@ -651,11 +845,9 @@ export function houseAutomationFlow(
   tr: CoreTranslator,
 ): AutomationFlowItem[] {
   const program = programOf(definition);
-  const usedIds = referencedTriggerIds(program);
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
-  const [first, ...others] = program.triggers.map((t) =>
-    houseTriggerText(t, tag, { showId: Boolean(t.id && usedIds.has(t.id)) }),
-  );
+  const [first, ...others] = program.triggers.map((t) => houseTriggerText(t, tag));
+  const w = conditionWords(program, tr);
   const room = names.conversationTitle(definition.conversationId) ?? tr.t('plan.chat');
   const postLine = houseProgramPostsToChat(program)
     ? tr.t('plan.thread.eachRun', { room })
@@ -674,20 +866,16 @@ export function houseAutomationFlow(
         : {}),
     },
   ];
-  if (program.conditions.length > 0) {
-    const { specific, hasOther } = describeHouseConditions(program.conditions, tr);
-    const gateParts = [
-      ...specific,
-      ...(hasOther || specific.length === 0 ? [tr.t('houseAuto.condition')] : []),
-    ];
+  const checks = describeHouseConditions(program.conditions, w);
+  if (checks.length > 0) {
     items.push({
       kind: 'gate',
       id: 'house_conditions',
-      text: gateParts.join(' · '),
+      text: checks.join(' · '),
     });
   }
   program.steps.forEach((step, idx) => {
-    const s = houseStepSummary(step, names.agent, tr);
+    const s = stepSummary(step, names.agent, w);
     items.push({
       kind: 'step',
       id: step.id ?? `step_${idx + 1}`,

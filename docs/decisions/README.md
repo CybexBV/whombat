@@ -107,6 +107,7 @@ them. How the split was made: `docs.md`.
 - `link-update-nudge.md` — a Link box sends its channel with its check-in; control nudges it to read a newer release at once.
 - `update-window.md` — When to update: the owner's hours for the box's own updates, kept and enforced by its manager.
 - `weather-news.md` — where this Whombat is, MET Norway's forecast, the news sites the person chooses, their widgets and tools.
+- `software-page.md` — the screens' Software page: models, coding threads, the council and builds as live flows.
 - `agent-efficiency.md` — checks that match the change, runs on a pull request's branch (*in part*).
 - `agent-outcomes.md` — evidence on completion, capacity admission, evaluations (*in part*).
 - `agent-computer.md` — *in part*: only the command guard holds (git control files, keys decide, Allow once/for this

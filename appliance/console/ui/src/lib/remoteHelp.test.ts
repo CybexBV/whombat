@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { remoteHelpSource } from './contractsSource';
+import { domainCatalog } from './contractsSource';
 import { parseDesk } from './desk';
 import {
   parseRemoteHelp,
@@ -17,22 +17,15 @@ const at = (iso: string) => Date.parse(iso);
 
 describe('remote help on the desk (CG-290, CG-295)', () => {
   it('copies the contracts’ desk words under the same keys', () => {
-    // `REMOTE_HELP_WORDS.desk`: from its key to the end of its block (its words hold `{holes}`).
-    const from = remoteHelpSource.indexOf('\n  desk: {');
-    const desk = from < 0 ? '' : remoteHelpSource.slice(from, remoteHelpSource.indexOf('\n  },', from));
     for (const [key, word] of Object.entries(REMOTE_HELP_DESK_WORDS))
-      expect(desk).toContain(`${key}: '${word}'`);
+      expect(domainCatalog.get(`remoteHelp.desk.${key}`)).toBe(word);
   });
 
   it('copies the contracts’ title and level words (CG-296)', () => {
-    expect(remoteHelpSource).toContain(`title: '${REMOTE_HELP_TITLE}'`);
-    // `REMOTE_HELP_WORDS.levels`: from its key to the end of its block.
-    const from = remoteHelpSource.indexOf('\n  levels: {');
-    const levels = from < 0 ? '' : remoteHelpSource.slice(from, remoteHelpSource.indexOf('\n  },', from));
+    expect(domainCatalog.get('remoteHelp.title')).toBe(REMOTE_HELP_TITLE);
     for (const [level, { label, hint }] of Object.entries(REMOTE_HELP_LEVEL_WORDS)) {
-      expect(levels).toContain(`${level}: {`);
-      expect(levels).toContain(`label: '${label}'`);
-      expect(levels).toContain(`hint: '${hint}'`);
+      expect(domainCatalog.get(`remoteHelp.levels.${level}.label`)).toBe(label);
+      expect(domainCatalog.get(`remoteHelp.levels.${level}.hint`)).toBe(hint);
     }
   });
 

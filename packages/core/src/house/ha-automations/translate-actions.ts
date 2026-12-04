@@ -218,7 +218,7 @@ function translateNotifyMessageParts(
         ...(part.round !== undefined ? { round: part.round } : {}),
         ...(part.asInt ? { asInt: true } : {}),
       });
-      previewChunks.push(`[${found.helper.name}]`);
+      previewChunks.push(found.helper.name);
       continue;
     }
     const cap = c.index.byEntityId.get(eid);
@@ -256,7 +256,7 @@ function translateNotifyMessageParts(
       ...(part.round !== undefined ? { round: part.round } : {}),
       ...(part.asInt ? { asInt: true } : {}),
     });
-    previewChunks.push(`[${label}]`);
+    previewChunks.push(label);
   }
   const preview = previewChunks.join('').trim();
   if (!preview) {

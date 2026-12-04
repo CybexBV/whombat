@@ -56,6 +56,9 @@ export interface ScreenProps extends AttentionActions {
   onlyTime?: boolean | undefined;
   loadImage?: ((image: DeskImage) => Promise<string>) | undefined;
   renderFace?: ((size: number) => ReactNode) | undefined;
+  /** The council's painted elders and their wall, for the Software page (`ScreenEnv`). */
+  elderPicture?: ScreenEnv['elderPicture'];
+  councilRoom?: string | undefined;
   /** The page shown, when the host decides it (the editor); else the screen turns its own pages. */
   page?: number | undefined;
   onPage?: ((page: number) => void) | undefined;
@@ -317,6 +320,7 @@ export function Screen(props: ScreenProps) {
   const has = {
     load: !!props.loadImage,
     face: !!props.renderFace,
+    elders: !!props.elderPicture,
     server: !!props.onServer,
     servers: !!props.onServers,
     done: !!props.onDoneToday,
@@ -329,6 +333,8 @@ export function Screen(props: ScreenProps) {
       locale,
       loadImage: has.load ? (image) => latest.current.loadImage?.(image) ?? Promise.reject() : undefined,
       renderFace: has.face ? (size) => latest.current.renderFace?.(size) : undefined,
+      elderPicture: has.elders ? (elder, pose) => latest.current.elderPicture?.(elder, pose) : undefined,
+      councilRoom: props.councilRoom,
       editing,
       onServer: has.server ? (id) => latest.current.onServer?.(id) : undefined,
       onServers: has.servers ? () => latest.current.onServers?.() : undefined,
@@ -344,6 +350,8 @@ export function Screen(props: ScreenProps) {
       editing,
       has.load,
       has.face,
+      has.elders,
+      props.councilRoom,
       has.server,
       has.servers,
       has.done,
@@ -728,6 +736,8 @@ export function WidgetPreview({
   now,
   loadImage,
   renderFace,
+  elderPicture,
+  councilRoom,
 }: {
   widget: Pick<DeskWidget, 'id' | 'type' | 'opts'> & { ref?: string | undefined };
   view?: DeskWidgetView | undefined;
@@ -742,13 +752,15 @@ export function WidgetPreview({
   now?: number | undefined;
   loadImage?: ((image: DeskImage) => Promise<string>) | undefined;
   renderFace?: ((size: number) => ReactNode) | undefined;
+  elderPicture?: ScreenEnv['elderPicture'];
+  councilRoom?: string | undefined;
 }) {
   const g = screenGrid(screen.width, screen.height);
   const r = cellRect(g, { x: 0, y: 0, w, h });
   const s = width / r.width;
   const env = useMemo<ScreenEnv>(
-    () => ({ assistant, timeZone, locale, loadImage, renderFace, editing: true }),
-    [assistant, timeZone, locale, loadImage, renderFace],
+    () => ({ assistant, timeZone, locale, loadImage, renderFace, elderPicture, councilRoom, editing: true }),
+    [assistant, timeZone, locale, loadImage, renderFace, elderPicture, councilRoom],
   );
   return (
     <div className={st.frame} style={{ width, height: r.height * s }}>

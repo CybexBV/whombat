@@ -1,0 +1,303 @@
+import { DeskWidgetView, type GatewayAccountUsage } from '@whombat/core';
+import { describe, expect, it } from 'vitest';
+import {
+  codeParts,
+  flowKey,
+  limitsOf,
+  lockedFlows,
+  makerOfModel,
+  minutesOf,
+  modelWords,
+  type SoftwareParts,
+  seatName,
+  softwareView,
+  type Tally,
+  t3Council,
+  tallyRequests,
+  whoOf,
+} from './software';
+
+const NOW = new Date('2026-12-04T14:32:30Z');
+const at = (secondsAgo: number) => new Date(NOW.getTime() - secondsAgo * 1000).toISOString();
+const fresh = (): Tally => ({ lastId: -1, minutes: new Map() });
+
+describe('who makes a model', () => {
+  it('reads the maker from the model, else from the program', () => {
+    expect(makerOfModel('claude-opus-5-5')).toBe('claude');
+    expect(makerOfModel('gpt-6.2-sol')).toBe('openai');
+    expect(makerOfModel('gemini-4-neon')).toBe('gemini');
+    expect(whoOf('claude-opus-5-5', 'antigravity')).toBe('claude');
+    expect(whoOf('default', 'codex')).toBe('openai');
+    expect(whoOf(null, 'kiro')).toBe('other');
+  });
+
+  it('says models the way people read them', () => {
+    expect(modelWords('claude-opus-5-5')).toBe('Opus 5.5');
+    expect(modelWords('gpt-6.2-sol')).toBe('GPT-6.2 Sol');
+    expect(modelWords('gemini-4-neon', 'Gemini 4 Neon')).toBe('Gemini 4 Neon');
+    expect(modelWords('claude-fable-5-2', 'Claude Fable 5.2')).toBe('Fable 5.2');
+    expect(modelWords('default')).toBeNull();
+    expect(seatName('Opus 5.5')).toBe('Opus');
+    expect(seatName('GPT-6.2 Sol')).toBe('Sol');
+    expect(seatName('Gemini 4 Neon')).toBe('Neon');
+  });
+
+  it('keys a thread without saying which one', () => {
+    const key = flowKey('con_t3', 'thread:delegated-task:command%3Amcp%3Aabc');
+    expect(key).toMatch(/^[A-Za-z0-9_-]{12}$/);
+    expect(flowKey('con_t3', 'thread:delegated-task:command%3Amcp%3Aabc')).toBe(key);
+    expect(flowKey('con_t3', 'other')).not.toBe(key);
+  });
+});
+
+describe('the makers’ output from Fusebox’s request log', () => {
+  const log = [
+    { id: 12, ts: at(5), provider: 'claude', model: 'claude-opus-5-5', output_tokens: 1200 },
+    { id: 11, ts: at(30), provider: 'codex', model: 'gpt-6.2-sol', output_tokens: 600 },
+    { id: 10, ts: at(50), provider: 'antigravity', model: 'claude-opus-5-5', output_tokens: 600 },
+    { id: 9, ts: at(200), provider: 'gemini', model: 'gemini-4-neon', output_tokens: 3000 },
+    { id: 8, ts: at(7200), provider: 'claude', model: 'claude-opus-5-5', output_tokens: 9000 },
+  ];
+
+  it('says the last minute in tokens a second and counts the hour a minute at a time', () => {
+    const { tally, rate } = tallyRequests(fresh(), log, NOW);
+    expect(rate).toEqual({ claude: 30, openai: 10, gemini: 0 });
+    const claude = minutesOf(tally, 'claude', NOW);
+    expect(claude).toHaveLength(60);
+    expect(claude.reduce((a, b) => a + b, 0)).toBe(1800);
+    // Two hours ago is out of the hour.
+    expect(minutesOf(tally, 'gemini', NOW).reduce((a, b) => a + b, 0)).toBe(3000);
+    expect(tally.lastId).toBe(12);
+  });
+
+  it('counts each request once, and starts again when Fusebox did', () => {
+    const first = tallyRequests(fresh(), log, NOW).tally;
+    const again = tallyRequests(first, log, NOW).tally;
+    expect(minutesOf(again, 'claude', NOW).reduce((a, b) => a + b, 0)).toBe(1800);
+    const restarted = tallyRequests(
+      again,
+      [{ id: 2, ts: at(3), provider: 'claude', model: 'claude-opus-5-5', output_tokens: 100 }],
+      NOW,
+    ).tally;
+    expect(restarted.lastId).toBe(2);
+    expect(minutesOf(restarted, 'claude', NOW).reduce((a, b) => a + b, 0)).toBe(100);
+  });
+
+  it('takes the subscriptions’ week, one of a plan by its plan alone', () => {
+    const account = (provider: 'claude' | 'codex', plan: string, used: number): GatewayAccountUsage => ({
+      key: `${provider}-${plan}-${used}`,
+      label: 'someone@example.com',
+      provider,
+      plan,
+      planName: plan,
+      status: 'ok',
+      until: null,
+      windows: [{ kind: 'seven_day', label: '7-day', usedPct: used, resetsAt: null, status: 'ok' }],
+    });
+    const limits = limitsOf([
+      account('claude', 'Max', 62),
+      account('claude', 'Max', 85),
+      account('codex', 'Pro', 34),
+    ]);
+    expect(limits.get('claude')).toEqual([
+      { label: 'Max 1', pct: 62 },
+      { label: 'Max 2', pct: 85, tone: 'warn' },
+    ]);
+    expect(limits.get('openai')).toEqual([{ label: 'Pro', pct: 34 }]);
+  });
+});
+
+/** T3 Code's lists, as `t3_thread_list` answers them with `includeSubagents`. */
+function code(threads: Record<string, unknown>[]) {
+  const listed: Record<string, unknown>[] = threads.map((t) => ({
+    projectId: 'prj_1',
+    createdBy: 'user',
+    creationSource: 'web',
+    parentThreadId: null,
+    relationshipToParent: null,
+    providerInstanceId: 'claudeAgent',
+    model: 'claude-opus-5-5',
+    itemCount: 10,
+    createdAt: at(600),
+    updatedAt: at(10),
+    ...t,
+  }));
+  const body = { threads: listed };
+  return {
+    connectionId: 'con_t3',
+    threads: listed.map((t) => ({
+      id: t.threadId as string,
+      projectId: t.projectId as string,
+      title: t.title as string,
+      status: t.status as string,
+      program: t.providerInstanceId as string,
+      model: t.model as string,
+      parent: (t.parentThreadId as string | null) ?? null,
+      byAgent: t.createdBy === 'agent',
+      createdAt: t.createdAt as string,
+      updatedAt: t.updatedAt as string,
+    })),
+    bodies: [body],
+    projects: new Map([['prj_1', 'Whombat']]),
+    snapshot: null,
+  };
+}
+
+const reviewer = (id: string, seat: string, model: string, program: string, status: string) => ({
+  threadId: id,
+  title: `Council · ${seat} · plan 2`,
+  status,
+  parentThreadId: 'lead',
+  relationshipToParent: 'subagent',
+  createdBy: 'agent',
+  creationSource: 'mcp',
+  providerInstanceId: program,
+  model,
+});
+
+describe('the threads at work and the council', () => {
+  const read = code([
+    { threadId: 'lead', title: 'How to build the dev flows screen', status: 'running', createdAt: at(900) },
+    { threadId: 'b', title: 'House wave 6: room screens', status: 'running', model: 'claude-fable-5-2' },
+    {
+      threadId: 'c',
+      title: 'Watch-only accounts',
+      status: 'starting',
+      providerInstanceId: 'codex',
+      model: 'gpt-6.2-sol',
+    },
+    { threadId: 'done', title: 'Finished', status: 'completed' },
+    {
+      threadId: 'h1',
+      title: 'Helper',
+      status: 'running',
+      parentThreadId: 'b',
+      relationshipToParent: 'subagent',
+    },
+    reviewer('r1', 'Sol', 'gpt-6.2-sol', 'codex', 'completed'),
+    reviewer('r2', 'Opus', 'claude-opus-5-5', 'claudeAgent', 'running'),
+    reviewer('r3', 'Neon', 'gemini-4-neon', 'antigravity', 'running'),
+  ]);
+
+  it('lists the top threads at work with their helpers, and finds the council its lead runs', () => {
+    const parts = codeParts(read, null, 'en');
+    expect(parts.threads.map((t) => [t.title, t.state, t.who])).toEqual([
+      ['How to build the dev flows screen', 'council', 'claude'],
+      ['House wave 6: room screens', 'working', 'claude'],
+      ['Watch-only accounts', 'starting', 'openai'],
+    ]);
+    expect(parts.threads[1]).toMatchObject({ helpers: 1, project: 'Whombat', model: 'Fable 5.2' });
+    expect(parts.threads[0]?.step).toBe('Council · round 2');
+    expect(parts.council?.topic).toBe('How to build the dev flows screen');
+    // Seated in the order of their makers' lanes, each with the elder its maker has on the card.
+    expect(parts.council?.seats.map((s) => [s.name, s.who, s.elder, s.pose])).toEqual([
+      ['Neon', 'gemini', 'weaver', 'thinking'],
+      ['Sol', 'openai', 'scholar', 'answered'],
+      ['Opus', 'claude', 'tinker', 'thinking'],
+    ]);
+  });
+
+  it('is one council with Whombat’s own when they share a thread, and Whombat’s says more', () => {
+    const whombat = {
+      council: {
+        topic: 'Make the backups faster',
+        round: 2,
+        rounds: 4,
+        seats: [
+          {
+            name: 'Sol',
+            model: 'GPT-6.2 Sol',
+            who: 'openai' as const,
+            elder: 'scholar' as const,
+            pose: 'agrees' as const,
+            score: 8,
+          },
+        ],
+      },
+      threads: new Set(['lead', 'r1']),
+      updatedAt: NOW,
+    };
+    const parts = codeParts(read, whombat, 'en');
+    expect(parts.council?.topic).toBe('Make the backups faster');
+    expect(parts.threads[0]?.state).toBe('council');
+  });
+
+  it('makes a view the contract takes, with what isn’t connected or answering', () => {
+    const parts: SoftwareParts = {
+      title: 'Software',
+      models: {
+        rate: { claude: 41.25, openai: 0, gemini: 0 },
+        minutes: {
+          claude: new Array(60).fill(10),
+          openai: new Array(60).fill(0),
+          gemini: new Array(60).fill(0),
+        },
+        limits: new Map(),
+      },
+      modelsMissing: false,
+      modelsDown: false,
+      code: read,
+      codeMissing: false,
+      codeDown: false,
+      whombatCouncil: null,
+      ship: null,
+      buildsMissing: true,
+      buildsDown: false,
+      now: NOW,
+      timeZone: 'Europe/Amsterdam',
+      locale: 'en',
+    };
+    const r = softwareView('w_soft', parts);
+    expect(r.private).toBe(true);
+    expect(r.refreshS).toBe(10);
+    const view = DeskWidgetView.parse(r.view);
+    if (view.kind !== 'flows') throw new Error('not flows');
+    expect(view.makers.map((m) => [m.id, m.busy, m.rate])).toEqual([
+      ['claude', 3, 41.3],
+      ['openai', 0, 0],
+      ['gemini', 1, 0],
+    ]);
+    expect(view.makers[0]?.models).toBe('Opus 5.5 · Fable 5.2');
+    expect(view.missing).toEqual(['builds']);
+    expect(view.down).toBeUndefined();
+  });
+
+  it('shows the flows on a locked screen without what the work is about', () => {
+    const view = softwareView('w_soft', {
+      title: 'Software',
+      models: null,
+      modelsMissing: true,
+      modelsDown: false,
+      code: read,
+      codeMissing: false,
+      codeDown: false,
+      whombatCouncil: null,
+      ship: {
+        tests: [{ label: 'The Dragon', what: 't3/house-wave-6', state: 'running', step: 'web tests' }],
+        land: { now: { label: 'Land', what: 't3/fusebox-watch', state: 'running' }, queue: ['t3/finance'] },
+        ci: [],
+        release: { beta: { version: '0.366.0' } },
+        apps: [],
+      },
+      buildsMissing: false,
+      buildsDown: false,
+      now: NOW,
+      timeZone: 'UTC',
+    }).view;
+    if (view.kind !== 'flows') throw new Error('not flows');
+    const locked = lockedFlows(view, 'Unlock to see it');
+    expect(locked.locked).toBe(true);
+    expect(locked.threads.every((t) => t.title === 'Unlock to see it' && !t.project && !t.step)).toBe(true);
+    expect(locked.council?.topic).toBe('Unlock to see it');
+    expect(locked.ship?.tests[0]).toEqual({ label: 'The Dragon', state: 'running', step: 'web tests' });
+    expect(locked.ship?.land).toEqual({ now: { label: 'Land', state: 'running' }, queue: [] });
+    expect(locked.ship?.release.beta?.version).toBe('0.366.0');
+    expect(DeskWidgetView.safeParse(locked).success).toBe(true);
+  });
+});
+
+describe('a T3 Code council', () => {
+  it('needs reviewers that name their round', () => {
+    expect(t3Council({ title: 'Lead' }, [], () => null)).toBeNull();
+  });
+});

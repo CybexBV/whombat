@@ -29,7 +29,11 @@ const OWN_VIEWS: Partial<Record<DeskWidgetType, DeskCatalogItem['view']>> = {
   done: 'list',
   weather: 'weather',
   news: 'list',
+  software: 'flows',
 };
+
+/** Whombat's own that show what a locked screen leaves out unless chosen: the Software page names the work. */
+const OWN_PRIVATE: ReadonlySet<DeskWidgetType> = new Set(['software']);
 
 const line = (text: string | null | undefined, fallback: string) => screenText(text, 120) || fallback;
 
@@ -49,6 +53,7 @@ export function ownGroup(assistant: string, locale?: string | null): DeskCatalog
         name: screenText(fill(words.name), 60),
         line: screenText(fill(words.line), 120),
         ...(view ? { view } : {}),
+        ...(OWN_PRIVATE.has(type) ? { private: true } : {}),
       };
     }),
   };

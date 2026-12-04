@@ -13,8 +13,8 @@ import type { DeskPhoneReason, DeskPower, GuestState, LookKind, TaskState } from
 const NBSP = ' ';
 
 /**
- * The screen of widgets' words the page says itself (copied from `DESK_SCREEN_WORDS`, `@whombat/core`
- * domain/desk-screens.ts, 3.6; checked by deskCopy.test.ts): the drawing (`@whombat/screen`) has its own.
+ * The screen of widgets' words the page says itself (copied from `DESK_SCREEN_WORDS`, which `@whombat/core` reads from
+ * its catalog's `desk.screens.*`; checked by deskCopy.test.ts): the drawing (`@whombat/screen`) has its own.
  */
 export const screenWordsCopy = localized((t) => ({
   pill: { one: t('desk.screen.pill.one'), many: t('desk.screen.pill.many') },

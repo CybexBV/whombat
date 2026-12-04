@@ -219,6 +219,22 @@ export const councilRoomColors: Record<ThemeName, CouncilRoomColors> = {
 };
 
 /**
+ * The AI makers' own colours, for the lines, bars and areas the Software page draws for each (Whombat software-page.md):
+ * Claude's coral, ChatGPT's green and Gemini's blue, as the makers publish them, a little deeper on a light page. Marks
+ * only, never text. Apart from `ThemeColors` like the charts', so the feedback widget's bundle doesn't carry them.
+ */
+export interface MakerColors {
+  makerClaude: string;
+  makerOpenai: string;
+  makerGemini: string;
+}
+
+export const makerColors: Record<ThemeName, MakerColors> = {
+  light: { makerClaude: '#c2643f', makerOpenai: '#0e8c6c', makerGemini: '#2a73db' },
+  dark: { makerClaude: '#d97757', makerOpenai: '#10a37f', makerGemini: '#3186ff' },
+};
+
+/**
  * Whombat House warm lit-state accents and sheet scrim (docs/design-handoff/house/house.html): lit tiles, active
  * light icon fills, lit count text and sheet scrim. Kept outside `ThemeColors` so the feedback widget's bundle
  * doesn't carry them.

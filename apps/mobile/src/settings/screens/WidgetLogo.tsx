@@ -27,6 +27,7 @@ import {
   Newspaper,
   Server,
   Sparkles,
+  Workflow,
 } from '../../ui/icons';
 import type { AccountShows } from './catalog';
 
@@ -40,6 +41,7 @@ export const WIDGET_ICONS: Record<DeskWidgetType, LucideIcon> = {
   done: Check,
   weather: CloudSun,
   news: Newspaper,
+  software: Workflow,
   server: Server,
   figures: Gauge,
   panel: LayoutGrid,

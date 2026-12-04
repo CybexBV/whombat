@@ -85,6 +85,7 @@ import {
   PROTECTED_MINOR,
   protocolAtLeast,
   SESSION_PROTOCOL,
+  SOFTWARE_PAGE_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
   VERSION_REFUSAL_COPY,
   VIEWING_MINOR,
@@ -154,8 +155,9 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_VAT_FILED_MINOR });
-    expect(FINANCE_VAT_FILED_MINOR).toBe(71);
-    expect(FINANCE_AI_READING_MINOR).toBe(70);
+    expect(FINANCE_VAT_FILED_MINOR).toBe(72);
+    expect(FINANCE_AI_READING_MINOR).toBe(71);
+    expect(SOFTWARE_PAGE_MINOR).toBe(70);
     expect(HOUSE_AUTOMATIONS_EXTENDED_MINOR).toBe(69);
     expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
     expect(FINANCE_REMATCH_MINOR).toBe(67);

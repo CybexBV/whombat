@@ -1,4 +1,4 @@
-# Home Assistant automations become Whombat's (HOU-570…HOU-597, HOU-650…HOU-659, HOU-700…HOU-706, HOU-720…HOU-729, HOU-730…HOU-733)
+# Home Assistant automations become Whombat's (HOU-570…HOU-597, HOU-650…HOU-659, HOU-700…HOU-706, HOU-720…HOU-729, HOU-730…HOU-733, HOU-741…HOU-746)
 
 Design choices for step D2: translating Home Assistant automations, scripts, scenes and helpers into the Whombat House
 automation model, proposing which ones can move, bringing the owner's picks over, and offering to switch off the
@@ -91,3 +91,17 @@ can turn one on there at any time. Until a fresh read, both copies ran and nobod
 | HOU-727 | **Each automation is named once a day per source and kind.** Every switched-off-again or running-twice event is signed about the automation (`aboutId`) with the box's date it was named on (`toldOn`); a later check names only the automations not named that day, and posts nothing when none is left. A “runs twice” may follow an “I switched it off” on the same day. | A restart loop can't fill Chat, a new automation coming back later still gets told, and the owner is never left believing one is handled while it runs twice. |
 | HOU-728 | **The words are plain and name only the automations**: one by name; more as how many, with up to five names and “and 13 more”, in one list style without a comma before “and”. “After a restart” only for a state with no logbook line of its own while the logbook shows Home Assistant started around it; else “Home Assistant turned … back on”. One whose translation named `ha_turns_it_back_on` adds that removing `initial_state: true` stops it. | The person needs the names and what to do, no ids. A Whombat reconnect, a reload or a change after a start isn't a restart, and the hint is the lasting fix. |
 | HOU-729 | **No session minor and no migration.** Notices are ordinary messages; the record's existing columns hold what is seen; the guard lives in memory, and who was named today lives in the signed events. | Nothing new crosses to the apps, and nothing needs keeping that a message, an event or the record doesn't keep already. |
+
+## Clear words for every check (HOU-741…HOU-746)
+
+A phone check found raw keys, ids and brackets in the words for wave 6's new checks, and the automation page and plan
+card hiding them. One set of words now serves the Home Assistant page, the automation page and the plan card.
+
+| # | Decision | Why |
+|---|---|---|
+| HOU-741 | **A summary's checks open up where every app reads them right**: an `and` becomes its checks, a “none of these” (`not` of an `or`) each check turned round, an overnight window one time check; an `or` and other groups keep only their count. | The apps can say what each check is with no contract change, and apps already out read a turned-round device or number check correctly. Showing an `or`'s checks needs an optional field on the summary's logic node: a contract change left for later. |
+| HOU-742 | **A trigger never shows its id; “Started by” quotes that trigger's own line** (“Started by “Front door becomes open””), or says “one of its triggers” when it can't, on the Home Assistant page, the automation page and the plan card. | The person never named those ids; the trigger's own words are already on the page. |
+| HOU-743 | **States read in one set of words** (core `houseKnownStateWords`): on, off, open, closed and the alarm's modes as the alarm card says them; exactly every armed mode reads “on (any mode)”, and a state Whombat has no words for stays in quotes as Home Assistant has it. | Raw keys (“armed_away”, “on” in Dutch) aren't words; the alarm card already taught the person its modes; a guess at an unknown state could mislead. |
+| HOU-744 | **Devices next to each other that must each not be in the same state read as one line**, “None of these is on: Smoke hall, Smoke attic”, with up to three names and then “and 2 more”. | It is what “none of these on” means, and it stays short. |
+| HOU-745 | **An alert's live reading shows by its name in plain words, never in brackets**: the translator's preview drops them, and the automation page and plan card build the preview from the alert's parts, so one brought over earlier reads the same. | Brackets read like a template; a styled chip would need new parts on two screens for one word. |
+| HOU-746 | **The automation page and plan card give every house check words**, in the Home Assistant page's sentences with “a house device” or “a house reading” where that page names one, since neither has device names. | “Only when its house conditions hold” hid what the automation checks; the same sentence on all three places reads as one product. |

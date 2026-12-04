@@ -24,6 +24,7 @@
       "@whombat/avatars/urls": ["./vendor/whombat-app/avatars/src/urls.ts"],
       "@whombat/avatars/figures": ["./vendor/whombat-app/avatars/src/figures.ts"],
       "@whombat/avatars/figure-urls": ["./vendor/whombat-app/avatars/src/figureUrls.ts"],
+      "@whombat/avatars/elder-urls": ["./vendor/whombat-app/avatars/src/elderUrls.ts"],
       "@whombat/brand": ["./vendor/whombat-app/brand/src/index.ts"],
       "@whombat/brand/react": ["./vendor/whombat-app/brand/src/react.tsx"],
       "@whombat/screen": ["./vendor/whombat-app/screen/src/index.ts"],

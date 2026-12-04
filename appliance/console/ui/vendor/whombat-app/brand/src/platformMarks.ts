@@ -3,10 +3,14 @@
  * words in its tooltip. Path data from Simple Icons 16.34.0 (CC0), unchanged geometry on a 24-unit box; trademarks stay
  * their owners'. Docker in its own blue; the Linux Containers mark (the project behind LXC and Incus) for an Incus or a
  * Proxmox container, in `currentColor` because its owners publish it in black. A VM has no mark: the apps draw a screen.
+ *
+ * And the phones an app is built for (the screens' Software page, software-page.md): Android's robot head from Simple
+ * Icons 16.35.0 in its green (CC BY 3.0, Google's), and for the iPhone Lucide's `smartphone` (ISC), never Apple's logo,
+ * which is a trademark, as for a Mac.
  */
 import type { BrandMarkDefinition } from './marks.js';
 
-export const PLATFORM_MARKS = ['docker', 'linuxcontainers'] as const;
+export const PLATFORM_MARKS = ['docker', 'linuxcontainers', 'android', 'iphone'] as const;
 export type PlatformMarkName = (typeof PLATFORM_MARKS)[number];
 
 export const PLATFORM_MARK_DEFINITIONS: Record<PlatformMarkName, BrandMarkDefinition> = {
@@ -28,6 +32,29 @@ export const PLATFORM_MARK_DEFINITIONS: Record<PlatformMarkName, BrandMarkDefini
         fill: 'currentColor',
         d: 'M10.15 8.98l1.647.951-5.756 3.345.005-1.911L10.15 8.98zm1.723-1.001l-1.553.902 1.548.893.005-1.795zM6.028 5.33L6.025 6.4l.543.316 3.602 2.079 1.632-.948-2.19-1.279-3.231-1.887-.351-.203-.002.852zm.072-.983l.359.209 6.321 3.65 5.258 3.037 5.858-3.405L11.956.943 6.1 4.347zm6.002 12.602l-.005 1.924 5.858-3.404.005-1.924-5.858 3.404zm-.077-9.009l-.005 1.922 5.94 3.428.005-1.92-5.94-3.43zm-10.13.945l4.075 2.352 4.031-2.342-4.075-2.353-4.031 2.343zM24 7.982l-5.858 3.404-.015 3.982 5.858-3.404L24 7.982zm-12.048 10.04l.003-1.073L7.6 14.436l-1.565-.903v.001l-.939-.542L.015 10.06.01 11.979l11.94 6.895.002-.852zm5.935-4.605l-5.922-3.411-5.853 3.401 5.917 3.414 5.858-3.404zm6.072-1.238l-11.862 6.864-.01 4.013 11.863-6.894.009-3.983zM11.944 21.27l.005-2.227L.01 12.148 0 16.162l11.94 6.895.004-1.787zM.021 9.802L1.6 8.885.025 7.976.021 9.802zm5.832-3.39l.024-1.636.001-.296L.099 7.848l1.647.951 4.107-2.387zm.041 4.951L1.749 8.97l-.46.267-1.195.695 5.795 3.345.005-1.914z',
       },
+    ],
+  },
+  android: {
+    name: 'Android',
+    viewBox: '0 0 24 24',
+    shapes: [
+      {
+        fill: '#3DDC84',
+        d: 'M18.4395 5.5586c-.675 1.1664-1.352 2.3318-2.0274 3.498-.0366-.0155-.0742-.0286-.1113-.043-1.8249-.6957-3.484-.8-4.42-.787-1.8551.0185-3.3544.4643-4.2597.8203-.084-.1494-1.7526-3.021-2.0215-3.4864a1.1451 1.1451 0 0 0-.1406-.1914c-.3312-.364-.9054-.4859-1.379-.203-.475.282-.7136.9361-.3886 1.5019 1.9466 3.3696-.0966-.2158 1.9473 3.3593.0172.031-.4946.2642-1.3926 1.0177C2.8987 12.176.452 14.772 0 18.9902h24c-.119-1.1108-.3686-2.099-.7461-3.0683-.7438-1.9118-1.8435-3.2928-2.7402-4.1836a12.1048 12.1048 0 0 0-2.1309-1.6875c.6594-1.122 1.312-2.2559 1.9649-3.3848.2077-.3615.1886-.7956-.0079-1.1191a1.1001 1.1001 0 0 0-.8515-.5332c-.5225-.0536-.9392.3128-1.0488.5449zm-.0391 8.461c.3944.5926.324 1.3306-.1563 1.6503-.4799.3197-1.188.0985-1.582-.4941-.3944-.5927-.324-1.3307.1563-1.6504.4727-.315 1.1812-.1086 1.582.4941zM7.207 13.5273c.4803.3197.5506 1.0577.1563 1.6504-.394.5926-1.1038.8138-1.584.4941-.48-.3197-.5503-1.0577-.1563-1.6504.4008-.6021 1.1087-.8106 1.584-.4941z',
+      },
+    ],
+  },
+  iphone: {
+    name: 'iPhone',
+    viewBox: '0 0 24 24',
+    shapes: [
+      {
+        fill: 'none',
+        stroke: 'currentColor',
+        strokeWidth: 2,
+        d: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z',
+      },
+      { fill: 'none', stroke: 'currentColor', strokeWidth: 2, d: 'M12 18h.01' },
     ],
   },
 };

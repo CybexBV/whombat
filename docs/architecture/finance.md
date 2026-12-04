@@ -451,21 +451,27 @@ upload meant for an import.
   without dotted leaders. A label whose value the text has elsewhere (Google draws a column of values before their
   labels) is read from those lines; the stored text is tried first, and only the text is kept.
 - Whose a VAT id, KVK number or IBAN is comes from the words on its line or the block a heading opens (`Factuur aan`,
-  `Factuuradres`, `Bill to`, `Supplier`, …). A block's name is its first line with a legal form before the street
-  (`Voorbeeld Holding BV` under a contact person), else its first line. Once the buyer's VAT id is read, the one other
-  VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above it; a buyer's VAT id
-  is never worked out that way.
+  `Factuuradres`, `Bill to`, `Supplier`, …); a bare `Aan`, `Klant`, `Afnemer` or `Customer` opens one only as a heading
+  of its own (with a colon or alone on its line), never in a sentence or label (`Aan u geleverd:`, `Klant naam:`). Of
+  several buyer blocks, the invoice address's counts (`Factuuradres` over `Klant:`). A block's name is its first line
+  with a legal form before the street (`Voorbeeld Holding BV` under a contact person), else its first line, without a
+  label before it (`Eindgebruiker:`); a label alone (`Ship to:` beside `Bill to:`) is no name. Once the buyer's VAT id
+  is read, the one other VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above
+  it; a buyer's VAT id is never worked out that way.
 - The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers, names and
-  addresses). One of their addresses under a person's name or under none is the buyer's address, never on the
-  owner's own sale or in an issuer's footer.
-  Their identifiers and their names with a legal form are the buyer's wherever they stand, once someone else is plainly
-  the other party or the buyer's identifiers are the owner's; next to an IBAN or KvK footer they stay the supplier's.
-  The buyer's address is the street and postcode line right under that name. Then the one other VAT id and KvK number
-  are the supplier's, named by the nearest company name that isn't the owner's (`legalNamesIn` in core finds the
-  names inside a line, `Voorbeeld Holding BV Acme Hosting BV` giving both).
+  addresses). One of their addresses under a person's name or under none is the buyer's address, never on the owner's
+  own sale or in an issuer's footer. Their identifiers and their names with a legal form are the buyer's wherever they
+  stand, once someone else is plainly the other party or the buyer's identifiers are the owner's; next to an IBAN or KvK
+  footer they stay the supplier's. One of their names on a line of its own with a street and a postcode line under it is
+  the addressee also without its legal form (`Voorbeeld Holding`, which routing then only suggests). The buyer's address
+  is the street and postcode line right under that name, its city ending at another column's label (`BTW nummer:`). Then
+  the one other VAT id and KvK number are the supplier's, named by the nearest company name that isn't the owner's
+  (`legalNamesIn` in core finds the names inside a line, `Voorbeeld Holding BV Acme Hosting BV` giving both).
 - The totals are the amount without VAT, the VAT and the total that add up at a rate of VAT that exists
   (`formats/pdf-totals.ts`), from the lines that sum the invoice up; what is still owed is read apart. A credit note
-  says so in a title, an annex (`Factuurbijlage`) is no invoice, and an invoice number in two parts keeps both.
+  says so in a title, an annex (`Factuurbijlage`) is no invoice, a document that writes the word inside another
+  (`verzamelfactuur`, `factuurDatum`, never a pro forma) or labels an invoice number is an invoice, and an invoice
+  number in two parts keeps both. The reader's version is kept on the dossier (`extractor_version`, now `pdf-text-5`).
 - An invoice that says the VAT is shifted to the buyer (“btw verlegd”, “omzetbelasting verlegd”, “reverse charge”;
   “verlegd” only beside “btw” or “omzetbelasting”) and charges no VAT keeps that line as evidence on its VAT groups.
   Between a Dutch supplier and a Dutch buyer (VAT id, else address country, else IBAN prefix) the groups get
@@ -515,8 +521,8 @@ the pages' text and works out the dossier:
    `buyer_address`), unless a name on the invoice points to another business or two such businesses share the
    address. An app below minor 41 gets that rule as none and never sees the field. An invoice billed to a business's
    full legal name with its legal form (the form the name carries, else the business's legal form) is that business's
-   wherever it was sent (rule `buyer_legal_name`), unless its address is another business's; a name without its form,
-   or with another, still asks. An app below minor 66 gets that rule as none.
+   wherever it was sent (rule `buyer_legal_name`), also to another business's address (two businesses in one building);
+   a name without its form, or with another, still asks. An app below minor 66 gets that rule as none.
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
@@ -562,6 +568,15 @@ most 2,000 a round: in no business, routing asking, not set aside or private, no
 that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
 intake plans a new one, so it may become ready; a round where nothing changed only reads.
+
+**Read again** (`documents/read-again.ts`). A dossier an older PDF reader made (`extractor_version` another
+`pdf-text-…` than today's) is read again from its archived file by the hourly round, oldest first and at most 100 a
+round, when nobody touched it: `new` or `needs_review`, one document and that a PDF, no field a person or the assistant
+set, not placed by a person, no question answered, no draft, not set aside, private or a typed receipt. The reading
+happens outside any transaction with the businesses the owner has today; one `finance_read_again` command, signed by
+Finance's signer, checks all that again under the dossier's lock and saves its fields, kind, supplier or customer and
+business as the intake would for a new one (its mail folder's businesses as they are today). A dossier that reads the
+same, or can't be read now, keeps what it has and only gets today's reader version, so it isn't read again.
 
 **Questions** (`documents/questions.ts`) are one open row per dossier and reason. The server asks and withdraws the
 document questions as the dossier changes. The owner's own action answers them. Booking's own questions
@@ -1606,7 +1621,7 @@ in the look snapshot; only live holds leave out a paid document), so a document 
 note (a late payment that names its invoice). Once posted it is listed on *For your accountant* (`cost_answer`, whole,
 marked when changed), and as `answer_fits_document` when a document of its party is booked later outside the check's
 pairing (no answer name below minor 67).
-From `FINANCE_VAT_FILED_MINOR` (71) a line to the tax office's IBAN has its payment reference read by the tax office's
+From `FINANCE_VAT_FILED_MINOR` (72) a line to the tax office's IBAN has its payment reference read by the tax office's
 own layout (core's `taxReferencePick`: the check digit, the tax, its year and period; `booking/answers-reference.ts`):
 VAT puts *VAT* first with its period when that is one of the business's own, payroll tax *Payroll* with its part and
 period, corporate tax *Corporate tax* with its year, and the owner's income tax or Zvw paid by a BV *Current account*.
@@ -2079,7 +2094,7 @@ amount from what the booking holds, in the books' currency (`reports/accountant-
 
 ## Reading photos and scans with AI
 
-From session minor 70 (`FINANCE_AI_READING_MINOR`), each business has an opt-in switch in Settings → Finance
+From session minor 71 (`FINANCE_AI_READING_MINOR`), each business has an opt-in switch in Settings → Finance
 (`AiReadingSection.tsx`, `finance.aiReadingSet`, owner only, no assistant form, off by default) picking one of the
 box's own models (`claude`, `codex` or `local`, listed by `finance.aiReadingModels`; providers set up without a model
 list yet come back as `unlisted`). Each model says where it takes a document (`FinanceAiModelWhere`, classified by
@@ -2093,7 +2108,7 @@ or a connection doesn't pause reads while an edited gateway address does, its pa
 the new one. Picking another model while reading is on shows its place and saves nothing until the owner sends it;
 switching off keeps the pick and its agreement, and a model picked while off is saved unagreed. A saved model that is
 no longer listed shows as unavailable; one whose route moved asks the owner to agree again. All new fields on the wire
-are optional and omitted below minor 70 (`dossierForMinor` and `detailsForMinor`, also for `finance.receiptType`'s
+are optional and omitted below minor 71 (`dossierForMinor` and `detailsForMinor`, also for `finance.receiptType`'s
 answer, a receipt's `aiPrefilled` and a 409's dossier).
 
 **Starting a read.** When a receipt photo or a PDF the deterministic reader could not read arrives in (or is routed
@@ -2207,7 +2222,7 @@ order:
   checks passed, a `new` bank line on or after the first day in an open month with no draft and nothing to link it to;
 - `look`: other questions, a dossier with failing checks, a problem or an error, a ready dossier without a draft, a
   draft with problems, a refusal or any live `look` reason, a purchase's draft that waits on the day its document
-  arrived (from minor 71 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`), a `new` bank line before
+  arrived (from minor 72 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`), a `new` bank line before
   the business's first day or in a closed month, a bank line that a document fits, a difference (dated at its period's
   end), and (from `FINANCE_DEADLINES_MINOR`) unpaid sales invoices past their payment term (`kind: 'overdue_invoice'`,
   dated at due date, keyed by their dossier or else a digest of the business and the full item reference,
@@ -2257,7 +2272,7 @@ today comes from its clock in the burrow's time zone.
   parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
   `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
   open date, or `null`);
-- from minor 71, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
+- from minor 72, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
   it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
   fiscal year and its reversal, `laterYearEntries`, and less what a later return took in, `included_corrections`);
@@ -2361,7 +2376,7 @@ proposal; else none.
   bank's (a split across costs, part of it on a loan; a CSV row each), `edited` unless posted at its first version,
   never edited (a VAT correction after posting counts as changed). Posted entries are classified by
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
-  last four digits, and normal invoice payments and balanced payroll are omitted. From minor 71 it adds the VAT
+  last four digits, and normal invoice payments and balanced payroll are omitted. From minor 72 it adds the VAT
   returns' items (`vat-filing/accountant.ts`): a balance on the VAT accounts from before the first period filed (with
   that period), what a filed return's settlement put on suspense (instead of listing it as an unpaired memorial; a
   posted one as its entry holds it while that stands, also after *Not filed after all*, gone once reversed; a draft's
@@ -2520,7 +2535,7 @@ destroys the deflater and throws before writing any descriptor or central direct
 the size of one session data frame.
 
 **VAT return: filed, settled, paid** (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `vat-filing/`,
-core's `finance/vat-filing.ts`; from `FINANCE_VAT_FILED_MINOR` 71, owner only, no assistant tool). Whombat files
+core's `finance/vat-filing.ts`; from `FINANCE_VAT_FILED_MINOR` 72, owner only, no assistant tool). Whombat files
 nothing: *Filed* records that the owner or the accountant filed the return. The rules come from the tax office's own
 pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
 
@@ -2621,9 +2636,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   and a KOR or exempt day (`redraftForSchemeChange`). The day it arrived is the owner's (`finance.dossierArrivalSet`, `arrived_on`), else the
   mailbox's own date for a mail, else the day Whombat stored it; an upload or photo stored only after its period asks
   the owner (`finance.dossierArrival`'s `ask`, the stored day filled in) and is drafted on the day the rule gives for
-  that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 71 To do holds it in `look`
+  that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 72 To do holds it in `look`
   with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,
-  `arrival`) until the owner answers, which drafts it again; below minor 71 it books on that day. A draft the rule made
+  `arrival`) until the owner answers, which drafts it again; below minor 72 it books on that day. A draft the rule made
   on a day the rule no longer gives (made before this rule, or before its month was closed) is refused at any minor
   (`arrival_day`), and its page asks the day (`ask`, filled in with the day known) until the owner says it, which dates
   the draft again, or dates it themselves. New words or lines leave the rule's day in charge (`rule_day`, `ruleDated`);
@@ -3010,7 +3025,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   and KOR/exempt days, and has a due date only when it holds a standard day in the books; incidental VAT keeps its sign and the cash-scheme and incoming-VAT notes stay hidden in pure KOR/exempt
   periods; `unity` shows without due date, and `vatCashScheme` or `mixed` add their labels),
   and what is owed both ways (noting how many sales invoices are past due from `FINANCE_DEADLINES_MINOR`). Each tile
-  opens Bank or the report behind it. From minor 71, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
+  opens Bank or the report behind it. From minor 72, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
   as money that isn't the owner's to spend, with *Assessments* to enter the provisional ones. From
   `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
   pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
@@ -3085,7 +3100,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   on …”, from or into which IBAN, matched when approved or booked after it. Then the checks as chips (totals, VAT per
   rate, dates, nothing missing; another only when it fails), the fields with where each was read, and the business. It says why a file couldn't be read
   (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
-  rejection or a reversal, or an invoice in another currency than the books'). From minor 71 a purchase invoice or
+  rejection or a reversal, or an invoice in another currency than the books'). From minor 72 a purchase invoice or
   credit note that came in after its VAT period says when it arrived and the day it is booked on (its invoice date
   when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
   it asks the day first (`DossierArrival.tsx`, mounted afresh per document), and To do's line for its draft says
@@ -3199,7 +3214,7 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   from its standard days, `split`, with the VAT due on its KOR or exempt days beside it and the accountant warning when
   those days booked input VAT), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
-  asset line whose VAT is missing or to review (`entriesSetVat`); from minor 71, under the answer, *Mark as filed*
+  asset line whose VAT is missing or to review (`entriesSetVat`); from minor 72, under the answer, *Mark as filed*
   (`VatFiling.tsx`): what still waits, the settlement Whombat will draft and a dialog for the day, who filed, the 5g
   as filed and the bank accounts that had no movement; once filed, the settlement's state, the payment and a correction, and the purchase invoices that arrived
   after the period; then the boxes with an amount and 5g, the empty ones behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under

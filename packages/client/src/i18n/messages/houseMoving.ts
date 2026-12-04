@@ -56,6 +56,11 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       lead: 'Whombat will talk to it through {integration} itself, instead of through Home Assistant.',
       leadNetwork:
         'Whombat takes the whole {integration} network over from Home Assistant. Home Assistant stops running it.',
+      leadNetworkStaying: {
+        one: 'Whombat takes over what it can of the {integration} network. Home Assistant keeps running {integration} for the one part that stays.',
+        other:
+          'Whombat takes over what it can of the {integration} network. Home Assistant keeps running {integration} for the {count} parts that stay.',
+      },
       looking: 'Looking at what moves…',
       blocked: 'What stops it',
       whatMoves: 'What moves',
@@ -70,6 +75,10 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       haKeepsShared: 'Home Assistant keeps the device. Nothing in Home Assistant changes.',
       haKeepsNetwork:
         'Home Assistant stops running {integration}. What it does there with these devices stops working.',
+      haKeepsNetworkStaying: {
+        one: 'Home Assistant keeps running {integration} for the one part that stays in it.',
+        other: 'Home Assistant keeps running {integration} for the {count} parts that stay in it.',
+      },
       haAutomations: 'Its Home Assistant automations',
       haAutomationsLine:
         'They keep running in Home Assistant. Bring them over and turn them on, then switch Home Assistant’s off.',
@@ -293,7 +302,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
     theIntegration: 'The integration',
     moveBack: {
       until_confirmed: 'You can move it back until you say it works.',
-      needs_home_assistant: 'To move it back later, Home Assistant has to run this integration again first.',
+      needs_home_assistant: 'To move it back later, Home Assistant has to be running this integration.',
     },
     entities: {
       moving: {
@@ -311,7 +320,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         read_differently: 'Whombat reads their address as another kind of part.',
         ha_connection: 'Home Assistant’s own readings about its connection.',
         with_its_device: 'Part of a device whose other parts stay, so the whole device stays.',
-        setpoint_shift: 'Sets its temperature with a setpoint shift, which Whombat can’t do yet.',
+        setpoint_shift: 'Sets its temperature by moving a base value up or down, which Whombat can’t do yet.',
         setpoint_differs:
           'Home Assistant reads or sets its temperature on other addresses than Whombat does.',
         unclear: 'Whombat can’t tell which part in the project file it is.',
@@ -366,6 +375,11 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       lead: 'Whombat praat er dan zelf mee via {integration}, niet meer via Home Assistant.',
       leadNetwork:
         'Whombat neemt het hele {integration}-netwerk over van Home Assistant. Home Assistant stopt ermee.',
+      leadNetworkStaying: {
+        one: 'Whombat neemt van het {integration}-netwerk over wat het kan. Home Assistant blijft {integration} draaien voor het ene onderdeel dat blijft.',
+        other:
+          'Whombat neemt van het {integration}-netwerk over wat het kan. Home Assistant blijft {integration} draaien voor de {count} onderdelen die blijven.',
+      },
       looking: 'Kijken wat er verhuist…',
       blocked: 'Wat het tegenhoudt',
       whatMoves: 'Wat er verhuist',
@@ -380,6 +394,10 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       haKeepsShared: 'Home Assistant houdt het apparaat. In Home Assistant verandert niets.',
       haKeepsNetwork:
         'Home Assistant stopt met {integration}. Wat het daar met deze apparaten doet, werkt dan niet meer.',
+      haKeepsNetworkStaying: {
+        one: 'Home Assistant blijft {integration} draaien voor het ene onderdeel dat er blijft.',
+        other: 'Home Assistant blijft {integration} draaien voor de {count} onderdelen die er blijven.',
+      },
       haAutomations: 'De Home Assistant-automatiseringen ervan',
       haAutomationsLine:
         'Die blijven in Home Assistant draaien. Zet ze over en zet ze aan, en zet dan die van Home Assistant uit.',
@@ -611,8 +629,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
     theIntegration: 'De integratie',
     moveBack: {
       until_confirmed: 'Je kunt hem terugzetten tot je zegt dat het werkt.',
-      needs_home_assistant:
-        'Om hem later terug te zetten, moet Home Assistant deze integratie eerst weer draaien.',
+      needs_home_assistant: 'Om hem later terug te zetten, moet Home Assistant deze integratie draaien.',
     },
     entities: {
       moving: {
@@ -633,7 +650,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         ha_connection: 'De eigen metingen van Home Assistant over zijn verbinding.',
         with_its_device:
           'Hoort bij een apparaat waarvan andere onderdelen blijven, dus het hele apparaat blijft.',
-        setpoint_shift: 'Zet de temperatuur met een setpointverschuiving, en dat kan Whombat nog niet.',
+        setpoint_shift:
+          'Zet de temperatuur door een basiswaarde hoger of lager te schuiven, en dat kan Whombat nog niet.',
         setpoint_differs: 'Home Assistant leest of zet de temperatuur op andere adressen dan Whombat.',
         unclear: 'Whombat kan niet zien welk onderdeel uit het projectbestand het is.',
       },
