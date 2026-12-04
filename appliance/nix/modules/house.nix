@@ -6,8 +6,8 @@
 #   `house/`). It is outside whombat-runtime.target: a server update doesn't restart it. The update helper restarts it
 #   when the profile's `house/` changed (an update, a rollback) and after a restore.
 # - When it runs: only where its program exists, the house has a native source (the marker the server asks the manager
-#   to write) and no restore quarantine stands. A path unit starts it when the marker appears and stops it when the
-#   marker goes.
+#   to write) and no restore quarantine stands. A path unit starts it when the marker appears or a restore's quarantine
+#   ends, and stops it when the marker goes; the manager writes the marker again when the house service isn't running.
 # - Its account (uid/gid 974), its store on /persist/house and its export for the box's checkpoints on
 #   /persist/house-backup (each a subvolume of its own), its socket /run/whombat-house/api.sock (0660 in its group,
 #   which only the server's user joins), its sealing key /persist/secrets/house.key (made at its first start, given to
@@ -163,7 +163,8 @@ let
       echo "the house's store and folders from the backup are in place"
     '';
 
-  # The marker came or went: start the house service (its conditions decide whether it runs) or stop it.
+  # The marker came, went or was written again, or a restore's quarantine came or went: start the house service (its
+  # conditions decide whether it runs) or stop it.
   markerScript = pkgs.writeShellScript "whombat-house-marker" ''
     set -u
     if [ -e ${marker} ]; then
@@ -424,8 +425,12 @@ in
       };
       serviceConfig = {
         Type = "notify";
-        # The program says READY=1 through a child (systemd-notify): Node has no datagram Unix sockets of its own.
+        # The program says READY=1, and WATCHDOG=1 while it is well, through a child (systemd-notify): Node has no
+        # datagram Unix sockets of its own.
         NotifyAccess = "all";
+        # It pings at half of this, from its event loop: an integration stuck in an endless loop stops the pings, and
+        # the unit is restarted. Long enough for its checkpoint export, which blocks the loop for a moment.
+        WatchdogSec = "90s";
         ExecStartPre = applyRestore;
         ExecStart = program;
         User = "whombat-house";
@@ -537,11 +542,13 @@ in
     };
 
     # ---- The marker: the server asks the manager to write it while the house has a native source -------------------
+    # Also when a restore's quarantine ends, which the unit waits out: released, undone or put back at a start, from the
+    # app or the console, the house service runs again once nothing holds it.
     systemd.paths.whombat-house-marker = {
       description = "Start or stop the house service as the house gets or loses its native sources";
       wantedBy = [ "paths.target" ];
       pathConfig = {
-        PathChanged = marker;
+        PathChanged = [ marker ] ++ lib.optional backupOn quarantine;
         Unit = "whombat-house-marker.service";
       };
     };

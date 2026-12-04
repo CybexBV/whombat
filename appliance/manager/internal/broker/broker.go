@@ -117,6 +117,8 @@ type Server struct {
 	Link Link
 	// HouseMarker is the house service's marker file (house.go); "": 404 unavailable.
 	HouseMarker string
+	// HouseRunning says whether the house unit runs or is starting (HouseUnitRunning); nil: taken as running.
+	HouseRunning func(ctx context.Context) bool
 
 	mu      sync.Mutex
 	tickets map[string]*local.RuntimeTicketResponse

@@ -26,7 +26,8 @@ Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today.
   the box it is its own unit (`appliance/nix/modules/house.nix`), run from the runtime bundle's `house/` but outside the
   runtime's target, so a server update doesn't restart it: it starts only once the house has a native source (the
   marker `/var/lib/whombat/house-native`, which the server asks the manager to write with `POST /v1/house/native`) and
-  no restore's quarantine stands. It runs as its own user with its store in `/persist/house`, its sealing key as the
+  no restore's quarantine stands. A path unit starts it when the marker appears and when a quarantine ends, and the
+  manager writes the marker again when the server asks while the house service isn't running. It runs as its own user with its store in `/persist/house`, its sealing key as the
   credential `house.key` (`/persist/secrets/house.key`), its socket `/run/whombat-house/api.sock` for the server only,
   and a network chain of its own: the home network on its interfaces, the box's resolver, public addresses on 443;
   inbound only its discovery ports and its listener block (21000–21049) from the home network. Of the box's devices it
