@@ -101,6 +101,125 @@ function extractEndpointNumber(endpointName?: string): number | undefined {
   return Number.isInteger(num) && num >= 1 ? num : undefined;
 }
 
+/** Formats a normalized Zigbee IEEE address (`0x00158d0001234567`) in ZHA's colon form (`00:15:8d:00:01:23:45:67`). */
+function formatZhaIeee(ieeeAddr: string): string | null {
+  const hex = normalizeIeeeAddr(ieeeAddr).replace(/^0x/i, '').toLowerCase();
+  if (!/^[0-9a-f]{16}$/.test(hex)) return null;
+  return hex.match(/.{2}/g)?.join(':') ?? null;
+}
+
+/** Resolves the numeric Zigbee endpoint id for one expose, returning `undefined` rather than guessing. */
+function resolveExposeEndpointId(
+  endpointName: string | undefined,
+  endpointIds: Readonly<Record<string, number>> | undefined,
+  defaultEndpointId: number | undefined,
+): number | undefined {
+  if (endpointName) {
+    const mapped = endpointIds?.[endpointName];
+    if (typeof mapped === 'number' && Number.isInteger(mapped) && mapped >= 1) return mapped;
+    if (/^\d+$/.test(endpointName.trim())) {
+      const parsed = Number.parseInt(endpointName.trim(), 10);
+      if (Number.isInteger(parsed) && parsed >= 1) return parsed;
+    }
+    return undefined;
+  }
+  return typeof defaultEndpointId === 'number' && Number.isInteger(defaultEndpointId) && defaultEndpointId >= 1
+    ? defaultEndpointId
+    : undefined;
+}
+
+// Home Assistant 2026.12.0 (`homeassistant/components/zha/entity.py` + `zha==2.5.2` `zha/application/platforms/`):
+// standard ZCL entities set `_attr_unique_id` to `{ieee}-{ep}`, `{ieee}-{ep}-{clusterId}`, or
+// `{ieee}-{ep}-{clusterId}-{suffix}` (with lowercase colon-separated IEEE). Quirk-defined config switches,
+// valves, buttons, numbers, selects, and non-standard sensors are left unset because their ids come from ZHA quirks.
+const ZHA_NUMERIC_SENSOR_SUFFIXES: Readonly<Record<string, readonly string[]>> = {
+  temperature: ['1026'],
+  local_temperature: ['1026'],
+  device_temperature: ['2'],
+  cpu_temperature: ['2'],
+  humidity: ['1029'],
+  pressure: ['1027'],
+  illuminance: ['1024'],
+  illuminance_raw: ['1024'],
+  battery: ['1'],
+  linkquality: ['0-lqi'],
+  power: ['2820', '1794', '2820-total_active_power'],
+  power_phase_b: ['2820-active_power_ph_b'],
+  power_phase_c: ['2820-active_power_ph_c'],
+  power_apparent: ['2820-apparent_power'],
+  energy: ['1794-summation_delivered'],
+  energy_produced: ['1794-summation_received'],
+  produced_energy: ['1794-summation_received'],
+  voltage: ['2820-rms_voltage'],
+  voltage_phase_b: ['2820-rms_voltage_ph_b'],
+  voltage_phase_c: ['2820-rms_voltage_ph_c'],
+  current: ['2820-rms_current'],
+  current_phase_b: ['2820-rms_current_ph_b'],
+  current_phase_c: ['2820-rms_current_ph_c'],
+  ac_frequency: ['2820-ac_frequency'],
+  co2: ['1037'],
+  eco2: ['1037'],
+  pm25: ['1066'],
+  soil_moisture: ['1032'],
+};
+
+const ZHA_BINARY_SENSOR_SUFFIXES: Readonly<Record<string, readonly string[]>> = {
+  contact: ['1280', '6'],
+  occupancy: ['1030', '1280'],
+  motion: ['1280', '1030', '6'],
+  water_leak: ['1280'],
+  water: ['1280'],
+  smoke: ['1280'],
+  carbon_monoxide: ['1280'],
+  vibration: ['1280'],
+  moving: ['1280'],
+};
+
+function buildZhaHaUniqueIds(
+  expose: ZhcExpose,
+  binding: CapabilityBinding,
+  zhaIeee: string | null,
+  endpointIds: Readonly<Record<string, number>> | undefined,
+  defaultEndpointId: number | undefined,
+): string[] | undefined {
+  if (!zhaIeee) return undefined;
+  const ep = resolveExposeEndpointId(expose.endpoint, endpointIds, defaultEndpointId);
+  if (ep === undefined) return undefined;
+  const base = `${zhaIeee}-${ep}`;
+
+  switch (expose.type) {
+    case 'light':
+      return [base];
+    case 'switch':
+      if (binding.capability.kind === 'valve') return undefined;
+      if (binding.capability.meta.haDomain === 'siren') return [`${base}-1282`, base];
+      if (binding.capability.meta.haDomain === 'input_boolean') return undefined;
+      return [`${base}-6`, base];
+    case 'cover':
+      return [`${base}-258`, base];
+    case 'climate':
+      return [base, `${base}-513`];
+    case 'lock':
+      return [`${base}-257`];
+    case 'fan':
+      return [`${base}-514`, `${base}-64637`];
+    case 'composite':
+      return expose.name === 'warning' ? [`${base}-1282`, base] : undefined;
+    case 'numeric': {
+      if ((expose.access & ACCESS_SET) !== 0) return undefined;
+      const suffixes = ZHA_NUMERIC_SENSOR_SUFFIXES[expose.name];
+      return suffixes ? suffixes.map((s) => `${base}-${s}`) : undefined;
+    }
+    case 'binary': {
+      if ((expose.access & ACCESS_SET) !== 0) return undefined;
+      const suffixes = ZHA_BINARY_SENSOR_SUFFIXES[expose.name];
+      return suffixes ? suffixes.map((s) => `${base}-${s}`) : undefined;
+    }
+    default:
+      return undefined;
+  }
+}
+
 const BINARY_SENSOR_MAP: Record<string, { deviceClass: string; nameKey: HouseNameKey; priority?: number }> = {
   water_leak: { deviceClass: 'moisture', nameKey: 'water_leak', priority: 1 },
   water: { deviceClass: 'moisture', nameKey: 'water_leak', priority: 1 },
@@ -403,8 +522,13 @@ export function mapZigbeeDevice(input: {
   model?: string | null;
   description?: string | null;
   exposes: readonly ZhcExpose[];
+  /** Named Zigbee endpoint map from `definition.endpoint(device)` (e.g. `{ l1: 1, l2: 2 }`). */
+  endpointIds?: Readonly<Record<string, number>>;
+  /** Primary non-Green-Power numeric endpoint id on the device (for unnamed exposes). */
+  defaultEndpointId?: number;
 }): MappedZigbeeDevice {
   const deviceKey = normalizeIeeeAddr(input.ieeeAddr);
+  const zhaIeee = formatZhaIeee(input.ieeeAddr);
   const description = input.description ?? '';
   const deviceName = (
     input.name?.trim() ||
@@ -417,7 +541,17 @@ export function mapZigbeeDevice(input: {
 
   for (const expose of input.exposes) {
     const binding = mapSingleExpose(expose, description, usedKeys);
-    if (binding) bindingsList.push(binding);
+    if (binding) {
+      const haUniqueIds = buildZhaHaUniqueIds(
+        expose,
+        binding,
+        zhaIeee,
+        input.endpointIds,
+        input.defaultEndpointId,
+      );
+      if (haUniqueIds) binding.capability.haUniqueIds = haUniqueIds;
+      bindingsList.push(binding);
+    }
   }
 
   // Enforce the 1-4 `matter: true` cap on reading capabilities (sensor / binary / energy), ordered by priority.
