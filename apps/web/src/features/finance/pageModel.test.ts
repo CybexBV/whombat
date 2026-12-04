@@ -206,7 +206,7 @@ describe('To do’s stepper', () => {
   it('takes the order To do showed, before the page has read To do itself', () => {
     forgetTodoOrder();
     expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
-    keepTodoOrder('s', ['fds_a', 'fds_b', 'fds_c']);
+    keepTodoOrder('s', [['fds_a', 'fds_b', 'fds_c']]);
     expect(keptTodoOrder('s', null, 'fds_b', false)).toEqual(['fds_a', 'fds_b', 'fds_c']);
     // The page's own read, after a decision moved B to another section, doesn't move it.
     expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c']], 'fds_b', true)).toEqual([
@@ -215,7 +215,7 @@ describe('To do’s stepper', () => {
       'fds_c',
     ]);
     // To do showing another business's documents forgets this one's.
-    keepTodoOrder('t', ['fds_z']);
+    keepTodoOrder('t', [['fds_z']]);
     expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
   });
 
@@ -234,7 +234,7 @@ describe('To do’s stepper', () => {
       'fds_b',
       'fds_b3',
     ]);
-    keepTodoOrder('s', ['fds_a', 'fds_b', 'fds_c']);
+    keepTodoOrder('s', [['fds_a', 'fds_b', 'fds_c']]);
     // The page's own reads, the first one too, add nothing: the count stays.
     expect(
       keptTodoOrder(
@@ -249,42 +249,33 @@ describe('To do’s stepper', () => {
     ).toEqual(['fds_a', 'fds_b', 'fds_c']);
   });
 
-  it('fills in a section To do was still reading, once, after everything kept', () => {
+  it('fills in a section To do was still reading in its own place, once, before it says a place', () => {
     forgetTodoOrder();
-    // The second section (choice) wasn't read in full when B was opened.
-    keepTodoOrder('s', ['fds_a', 'fds_b', 'fds_c'], [1]);
-    // A read still being read again adds nothing.
-    expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c', 'fds_d']], 'fds_b', false)).toEqual([
-      'fds_a',
-      'fds_b',
-      'fds_c',
-    ]);
-    // The first current read adds the rest of that section after what is kept; places shown don't move.
+    // The second section (choice) wasn't read in full when B was opened; Z waits in the section after it.
+    keepTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c'], ['fds_z']], [1]);
+    // No order, so no place or count, until the page's read is current.
+    expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
+    expect(
+      keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c', 'fds_d'], ['fds_z']], 'fds_b', false),
+    ).toBeNull();
+    // The first current read adds the rest of that section after its rows kept, before the later section.
+    const full = ['fds_a', 'fds_b', 'fds_c', 'fds_d', 'fds_e', 'fds_z'];
     expect(
       keptTodoOrder(
         's',
-        [
-          ['fds_a', 'fds_x'],
-          ['fds_d', 'fds_b', 'fds_c', 'fds_e'],
-        ],
+        [['fds_a', 'fds_x'], ['fds_d', 'fds_b', 'fds_c', 'fds_e'], ['fds_z']],
         'fds_b',
         true,
       ),
-    ).toEqual(['fds_a', 'fds_b', 'fds_c', 'fds_d', 'fds_e']);
+    ).toEqual(full);
     // Only once.
-    expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_f']], 'fds_b', true)).toEqual([
-      'fds_a',
-      'fds_b',
-      'fds_c',
-      'fds_d',
-      'fds_e',
-    ]);
+    expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_f'], ['fds_z']], 'fds_b', true)).toEqual(full);
   });
 
   it('takes a document as gone only when every section is read in full, or this page finished it', () => {
     forgetTodoOrder();
     const order = ['fds_a', 'fds_b', 'fds_c'];
-    keepTodoOrder('s', order);
+    keepTodoOrder('s', [order]);
     expect(keptTodoOrder('s', [['fds_a', 'fds_b', 'fds_c']], 'fds_b', true)).toEqual(order);
     // C is missing from a section's first 200 that has more: it may only have moved past them.
     expect(todoOpen('s', order, [['fds_a', 'fds_b']], false)).toEqual(order);

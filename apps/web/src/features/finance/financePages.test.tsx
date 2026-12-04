@@ -277,7 +277,12 @@ describe('a document', () => {
     let more: string | null = null;
     answer(services, {
       [f.todo.id]: (q) => {
-        const page = Number(q.limit) === 50 ? list() : { ...first200(), nextCursor: more };
+        const rest = () => ({
+          ...list(),
+          items: list().items.filter((i) => !first200().items.some((j) => j.key === i.key)),
+        });
+        const page =
+          Number(q.limit) === 50 ? list() : q.cursor ? rest() : { ...first200(), nextCursor: more };
         return { ...page, items: page.items.filter((i) => i.group === q.group) };
       },
     });
@@ -330,12 +335,84 @@ describe('a document', () => {
     const { location } = renderApp('/finance/todo', services);
     await user.click(await waitForRow('fds_fxacme'));
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
-    await waitForStepAt(2, 2);
+    await waitFor(() => expect(document.querySelector('[data-not-invoice]')).not.toBeNull());
+    // No count it would have to change: the stepper waits for the rest of the section.
+    expect(stepAt()).toBeNull();
     page.release();
     await readAgain(services);
     await waitForStepAt(2, 3);
     await user.click(await waitForStep('next'));
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+  });
+
+  it('shows one count, with the rest of the section in its place, when To do was still reading it', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    // To do shows Ready's first rows with more to come, and Cloud in a later section; Ready's first 200, read late,
+    // hold Dup too.
+    const rows = inReady(await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxcloud']), [
+      'fds_fxenergy',
+      'fds_fxacme',
+    ]);
+    const first200 = inReady(
+      await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup', 'fds_fxcloud']),
+      ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup'],
+    );
+    const page = held();
+    page.on = true;
+    answer(services, {
+      [f.todo.id]: async (q) => {
+        const shown = Number(q.limit) === 50;
+        if (!shown) await page.until;
+        const all = shown ? rows() : first200();
+        return {
+          ...all,
+          items: all.items.filter((i) => i.group === q.group),
+          nextCursor: shown && q.group === 'ready' ? 'ready|~|d:fds_fxacme' : null,
+        };
+      },
+    });
+    const { location } = renderApp('/finance/todo', services);
+    await user.click(await waitForRow('fds_fxacme'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+    await waitFor(() => expect(document.querySelector('[data-not-invoice]')).not.toBeNull());
+    expect(stepAt()).toBeNull();
+    page.release();
+    await readAgain(services);
+    await waitForStepAt(2, 4);
+    // Ready's next row comes before the later section.
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+    await waitForStepAt(3, 4);
+  });
+
+  it('skips a document handled elsewhere in a section of more than 200', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup', 'fds_fxcloud']);
+    // The section's first 200 end at Acme; Dup and Cloud come after them.
+    let after = ['fds_fxdup', 'fds_fxcloud'];
+    answer(services, {
+      [f.todo.id]: (q) => {
+        const all = list();
+        const items = all.items.filter((i) => i.group === q.group);
+        if (Number(q.limit) === 50) return { ...all, items };
+        const ids = q.cursor ? after : ['fds_fxenergy', 'fds_fxacme'];
+        return {
+          ...all,
+          items: items.filter((i) => ids.includes(i.dossier?.id ?? '')),
+          nextCursor: q.cursor ? null : 'look|~|d:fds_fxacme',
+        };
+      },
+    });
+    const { location } = renderApp('/finance/documents/fds_fxacme?from=todo', services);
+    await waitForStepAt(2, 4);
+    await settle(services);
+    // Someone handles Dup on another device.
+    after = ['fds_fxcloud'];
+    await readAgain(services);
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxcloud'));
   });
 
   it('reads no section’s first 200 while To do shows all of it', async () => {
@@ -363,7 +440,10 @@ describe('a document', () => {
     const first200 = await todoOf(services, ['fds_fxenergy', 'fds_fxacme']);
     const page = held();
     const more = () => ({ ...first200(), nextCursor: 'look|~|d:fds_fxacme' });
-    answer(services, { [f.todo.id]: (q) => byGroup(Number(q.limit) === 50 ? shown : more, q, page) });
+    const rest = () => ({ ...shown(), items: shown().items.slice(2) });
+    answer(services, {
+      [f.todo.id]: (q) => byGroup(Number(q.limit) === 50 ? shown : q.cursor ? rest : more, q, page),
+    });
     const { location } = renderApp('/finance/todo', services);
     const row = await waitForRow('fds_fxacme');
     await settle(services);
@@ -417,6 +497,19 @@ describe('a document', () => {
     expect(location()).toContain('admin=staging');
   });
 });
+
+/** The same To do with these documents in its first section (ready to book), in the list's order. */
+function inReady(list: ReturnType<typeof todo>, ids: string[]) {
+  return () => {
+    const all = list();
+    return {
+      ...all,
+      items: all.items.map((i) =>
+        ids.includes(i.dossier?.id ?? '') ? { ...i, group: 'ready' as const } : i,
+      ),
+    };
+  };
+}
 
 /** Reads held back, once `on`, until the test releases them. */
 function held() {

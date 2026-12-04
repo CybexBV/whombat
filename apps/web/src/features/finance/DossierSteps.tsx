@@ -7,7 +7,6 @@
  */
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useFinanceTodo } from '@whombat/client/finance/react';
 import { endpointKey } from '@whombat/client/query';
 import { useSessionProtocol } from '@whombat/client/react';
 import { FINANCE_LIST_MAX, type TodoGroup } from '@whombat/core';
@@ -22,13 +21,13 @@ import { useFinanceFormat } from './format';
 import { enterIsThePages, type Step, stepOf, todoDocuments } from './pageModel';
 import { fin } from './parts';
 import type { FinanceSearch } from './search';
-import { todoFilter } from './TodoTab';
+import { todoFilter, useWholeTodoSection } from './TodoTab';
 import { keptTodoOrder, noteTodoAnswers, todoOpen, todoOrderScope } from './todoOrder';
 
 /**
  * Where this document is in To do's documents, for the business To do showed (the address keeps it). The order is the
  * one To do had when stepping began (`todoOrder.ts`): a save reads To do again, and the document it changed may have
- * moved or left. The page reads To do section by section, the first 200 of each, for which documents are still in it.
+ * moved or left. The page reads each of To do's sections in full, 200 at a time, for which documents are still in it.
  */
 export function useTodoSteps(burrow: string, dossierId: string, search: FinanceSearch): Step | null {
   const protocol = useSessionProtocol();
@@ -39,26 +38,27 @@ export function useTodoSteps(burrow: string, dossierId: string, search: FinanceS
   });
   const read = (group: TodoGroup) => (on ? input(group) : null);
   const qc = useQueryClient();
-  const ready = useFinanceTodo(read('ready'));
-  const choice = useFinanceTodo(read('choice'));
-  const look = useFinanceTodo(read('look'));
+  const ready = useWholeTodoSection(read('ready'));
+  const choice = useWholeTodoSection(read('choice'));
+  const look = useWholeTodoSection(read('look'));
   if (!on) return null;
   const sections = [ready, choice, look];
   // Until the page has read To do itself, the documents To do showed are taken as still open (`todoOpen`).
-  const now = sections.every((q) => q.data) ? sections.map((q) => todoDocuments(q.data?.items ?? [])) : null;
-  const settled = sections.every((q) => !q.isFetching);
+  const now = sections.every((q) => q.loaded && !q.hasMore)
+    ? sections.map((q) => todoDocuments(q.pages.flatMap((p) => p.items)))
+    : null;
+  const settled = sections.every((q) => !q.busy);
   const scope = todoOrderScope(burrow, search.admin);
   const order = keptTodoOrder(scope, now, dossierId, settled);
   // How many answers each read has had: a document finished on the page stays gone until each is read again.
   noteTodoAnswers(
     scope,
     TODO_READS.map(
-      (group) => qc.getQueryState(endpointKey(api.finance.todo, input(group)))?.dataUpdateCount ?? 0,
+      (group) =>
+        qc.getQueryState([...endpointKey(api.finance.todo, input(group)), 'pages'])?.dataUpdateCount ?? 0,
     ),
   );
-  // A section with more than its first 200 can't say a document left: a save may have moved it past them.
-  const complete = sections.every((q) => q.data && !q.data.nextCursor);
-  return order ? stepOf(order, todoOpen(scope, order, now, complete), dossierId) : null;
+  return order ? stepOf(order, todoOpen(scope, order, now, now !== null), dossierId) : null;
 }
 
 const TODO_READS: readonly TodoGroup[] = ['ready', 'choice', 'look'];
