@@ -467,6 +467,8 @@ export const HouseCapabilityMeta = z.object({
   supportsArmNight: z.boolean().optional(),
   /** True when this capability is Whombat's own built-in house alarm mode. */
   isWhombatAlarm: z.boolean().optional(),
+  /** Whombat's alarm runs as a trial: its firing never opens the way for a siren. */
+  alarmTrial: z.boolean().optional(),
   doorKind: HouseDoorKind.nullable().optional(),
   pairedContactId: HouseCapabilityId.nullable().optional(),
   haDomain: z.string().max(48).nullable().optional(),

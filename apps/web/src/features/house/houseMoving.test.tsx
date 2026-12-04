@@ -401,6 +401,24 @@ describe('bringing Home Assistant’s automations over', () => {
     await waitFor(() => expect(within(sheet).queryByText('Open the gate when Sam arrives')).toBeNull());
   });
 
+  it('lets the owner say Home Assistant’s alarm panel is Whombat’s alarm', async () => {
+    const user = userEvent.setup();
+    const { services: s, calls } = servicesAnswering({});
+    const sheet = await openSettings(user, 'seeded', s);
+    await user.click(await within(sheet).findByRole('button', { name: 'Open: Home Assistant automations' }));
+    const panel = await within(sheet).findByRole('switch', { name: 'Use Whombat’s alarm for Alarmo' });
+    expect(panel.getAttribute('aria-checked')).toBe('false');
+    await user.click(panel);
+    await waitFor(() =>
+      expect(
+        within(sheet)
+          .getByRole('switch', { name: 'Use Whombat’s alarm for Alarmo' })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+    expect(calls['house.haAutomations.alarmPanel']).toBe(1);
+  });
+
   it('brings one over off, turns it on and switches Home Assistant’s off', async () => {
     const user = userEvent.setup();
     const sheet = await openAutomations(user);

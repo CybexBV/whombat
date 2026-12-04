@@ -1,6 +1,13 @@
 import { houseAlarmWords, housePeopleWords } from '@whombat/client/house';
 import { rememberAlarmNotReporting } from '@whombat/client/house/react';
-import type { HouseDoorActionKind, HouseDoorSummary, HouseOverview, HouseTile } from '@whombat/core';
+import type {
+  HouseDoorActionKind,
+  HouseDoorSummary,
+  HouseOverview,
+  HouseSettingsResponse,
+  HouseTile,
+} from '@whombat/core';
+import type { ReactTestInstance } from 'react-test-renderer';
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../../test/render';
@@ -11,6 +18,7 @@ import {
   HouseMySharingSheet,
   HousePeopleSection,
 } from './HouseLater';
+import { HouseLaterSettingsView } from './HouseLaterSettings';
 
 const BURROW = 'thuis';
 const words = houseAlarmWords('en');
@@ -233,5 +241,59 @@ describe('alerts, people and your sharing on the phone', () => {
     expect(shown.some((line) => line.startsWith(w.homeNow) || line.startsWith(w.awayNow))).toBe(true);
     expect(shown).not.toContain(w.phonesDontTell);
     expect(shown).not.toContain(w.notKnownYet);
+  });
+});
+
+describe('the alarm’s settings on the phone', () => {
+  it('offers the trial run without sirens, and switches it', async () => {
+    // The alarm's settings are the owner's: this world has no `/me`, so it answers one for the owner.
+    const owner = {
+      account: {
+        id: 'acc_mara',
+        email: 'mara@example.com',
+        name: 'Mara',
+        title: '',
+        createdAt: '2026-01-01T00:00:00.000Z',
+      },
+      memberships: [
+        {
+          burrowId: 'bur_thuis',
+          burrowSlug: BURROW,
+          burrowName: 'Home',
+          principalId: 'prn_mara',
+          role: 'owner',
+        },
+      ],
+      preferences: { theme: 'system', timeZone: null },
+    };
+    const screen = await renderOnPhone(null, {
+      reply: (url, answer) => (url.endsWith('/api/v1/me') ? Response.json(owner) : answer),
+    });
+    unmount = screen.unmount;
+    const settings = (await (
+      await screen.fetch(`http://fixtures.local/api/v1/burrows/${BURROW}/house/settings`)
+    ).json()) as HouseSettingsResponse;
+    await screen.rerender(
+      <HouseLaterSettingsView
+        burrow={BURROW}
+        sub="alarm"
+        settings={settings}
+        roomsDraftBase={() => ({ revision: 0, groups: [], rooms: [] }) as never}
+        inputStyle={{}}
+        setSub={() => undefined}
+        onToast={() => undefined}
+        onError={() => undefined}
+      />,
+    );
+    // The settings page waits for the alarm's settings and the owner's role.
+    for (let i = 0; i < 10 && !screen.texts().includes(words.trialHint); i++) await screen.settle();
+    const trial = () =>
+      screen.all('Switch').find((n: ReactTestInstance) => n.props.accessibilityLabel === words.trialLabel);
+    expect(screen.texts()).toContain(words.trialHint);
+    expect(trial()?.props.value).toBe(false);
+    await act(async () => {
+      trial()?.props.onValueChange?.(true);
+    });
+    expect(trial()?.props.value).toBe(true);
   });
 });

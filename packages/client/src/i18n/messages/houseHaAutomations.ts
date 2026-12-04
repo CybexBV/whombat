@@ -88,6 +88,12 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     haStillOn: 'Still on in Home Assistant',
     nothingRunsItShort: 'Nothing runs it',
     haOffSince: 'Off in Home Assistant since {time}',
+    alarmPanel: {
+      label: 'Use Whombat’s alarm for {name}',
+      off: 'Home Assistant’s alarm. What you bring over keeps using it.',
+      on: 'Whombat’s alarm takes its place in what you bring over.',
+      alarmOff: 'Switch Whombat’s alarm on first, under Alarm in House settings.',
+    },
     token: {
       label: 'Admin token',
       line: 'Make one in Home Assistant under your profile, Security, Long-lived access tokens. Whombat keeps it for a day at most.',
@@ -542,6 +548,12 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     haStillOn: 'Staat nog aan in Home Assistant',
     nothingRunsItShort: 'Niets voert het uit',
     haOffSince: 'Uit in Home Assistant sinds {time}',
+    alarmPanel: {
+      label: 'Alarm van Whombat gebruiken voor {name}',
+      off: 'Het alarm van Home Assistant. Wat je overzet blijft het gebruiken.',
+      on: 'Het alarm van Whombat neemt zijn plaats in bij wat je overzet.',
+      alarmOff: 'Zet eerst het alarm van Whombat aan, onder Alarm in Huisinstellingen.',
+    },
     token: {
       label: 'Beheerderstoken',
       line: 'Maak er een in Home Assistant onder je profiel, Beveiliging, Langlevende toegangstokens. Whombat bewaart hem hooguit een dag.',

@@ -32,6 +32,7 @@ import {
   capKey,
   computeNextTimeTrigger,
   deriveAlarmStatus,
+  firedBySoundingAlarm,
   firstMissedTimeTrigger,
   OfflineNoticeBuffer,
   RunRateLimiter,
@@ -1194,7 +1195,8 @@ export class HouseAutomationEngine {
       triggerKind === 'state' &&
       automationHasOnlyAlarmTriggers(entry.program, {
         getCapability: (d, c) => this.capabilities.get(capKey(d, c)),
-      });
+      }) &&
+      firedBySoundingAlarm(entry.program, this.capabilities, this.capabilityStates);
     return this.startOwnerRun({
       automationId: entry.id,
       sequenceId: null,

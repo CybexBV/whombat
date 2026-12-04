@@ -572,6 +572,17 @@ export const HouseHaSourceInfo = z.object({
 });
 export type HouseHaSourceInfo = z.infer<typeof HouseHaSourceInfo>;
 
+/**
+ * A Home Assistant alarm panel on the source (Alarmo, `manual`, a panel's integration), and whether the owner said
+ * Whombat's alarm stands in for it: brought-over automations that use it then use Whombat's alarm.
+ */
+export const HouseHaAlarmPanel = z.object({
+  entityId: z.string().min(1).max(255),
+  name: z.string().min(1).max(120),
+  usesWhombatAlarm: z.boolean(),
+});
+export type HouseHaAlarmPanel = z.infer<typeof HouseHaAlarmPanel>;
+
 export const HouseHaAutomationsReadResponse = z.object({
   houseId: HouseId,
   sources: z.array(HouseHaSourceInfo),
@@ -587,6 +598,10 @@ export const HouseHaAutomationsReadResponse = z.object({
   items: z.array(HouseHaProposalItemSummary),
   nextCursor: Cursor.nullable(),
   total: Count,
+  /** The source's alarm panels (from minor 80, `HOUSE_ALARM_MOVE_MINOR`). */
+  alarmPanels: z.array(HouseHaAlarmPanel).max(16).optional(),
+  /** Whombat's own alarm is set up and switched on, so a panel can move onto it (from minor 80). */
+  whombatAlarmOn: z.boolean().optional(),
 });
 export type HouseHaAutomationsReadResponse = z.infer<typeof HouseHaAutomationsReadResponse>;
 

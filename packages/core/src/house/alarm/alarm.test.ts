@@ -3,6 +3,7 @@ import type { HouseCapabilityState } from '../../domain/house.js';
 import { newId } from '../../ids.js';
 import { checkCapabilityActionAllowed } from '../automations/allowlist.js';
 import { type HouseAutomationDeadline, HouseAutomationEngine } from '../automations/engine.js';
+import { deriveAlarmStatus } from '../automations/engine-state.js';
 import type { HouseAutomationCapabilityInfo } from '../automations/model.js';
 import { doorActionsForCapability } from '../doors.js';
 import {
@@ -1526,5 +1527,73 @@ describe('review round 2: safety during an alarm, exclusions, bookkeeping and si
     expect(h.machine.getState().bypassedSensors).toEqual([]);
     h.machine.onSensorStateChange(FRONT_DOOR_DEV, FRONT_DOOR_CAP, openState());
     expect(h.machine.getState().state).toBe('pending');
+  });
+});
+
+describe('trial run beside the old alarm', () => {
+  it('arms, fires and tells, but never sounds a siren', async () => {
+    const h = createHarness({ config: makeConfig({ trial: true }) });
+    await h.machine.start();
+    h.machine.arm('armed_home', OWNER);
+    expect(h.machine.getState().state).toBe('armed_home');
+
+    h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, openState());
+    expect(h.machine.getState().state).toBe('triggered');
+    expect(h.alerts).toHaveLength(1);
+    expect(h.alerts[0]?.trial).toBe(true);
+    expect(h.alerts[0]?.trigger.sensorName).toBe('Kitchen window');
+    expect(h.sirenEvents.filter((e) => e.kind === 'sound')).toEqual([]);
+
+    // A fire on a trial run tells too, still without sirens.
+    h.machine.onSensorStateChange(SMOKE_DEV, SMOKE_CAP, openState());
+    expect(h.alerts.length).toBeGreaterThan(1);
+    expect(h.sirenEvents.filter((e) => e.kind === 'sound')).toEqual([]);
+  });
+
+  it('says nothing about a trial on an ordinary alarm', async () => {
+    const h = createHarness();
+    await h.machine.start();
+    h.machine.arm('armed_home', OWNER);
+    h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, openState());
+    expect(h.alerts[0]?.trial).toBeUndefined();
+    expect(h.sirenEvents.map((e) => e.kind)).toEqual(['sound']);
+  });
+
+  it('quiets sirens already sounding when the trial is switched on, and keeps the alarm going', async () => {
+    const h = createHarness();
+    await h.machine.start();
+    h.machine.arm('armed_home', OWNER);
+    h.machine.onSensorStateChange(BACK_WINDOW_DEV, BACK_WINDOW_CAP, openState());
+    expect(h.sirenEvents.map((e) => e.kind)).toEqual(['sound']);
+
+    h.machine.updateConfig(makeConfig({ trial: true }));
+    await Promise.resolve();
+    expect(h.sirenEvents.map((e) => e.kind)).toEqual(['sound', 'silence']);
+    expect(h.machine.getState().state).toBe('triggered');
+  });
+
+  it('keeps automations’ sirens quiet: a triggered trial alarm is armed but not firing', () => {
+    const capabilities = new Map<string, HouseAutomationCapabilityInfo>([
+      [
+        ALARM_CAP_ID,
+        {
+          id: ALARM_CAP_ID,
+          deviceId: ALARM_DEV_ID,
+          kind: 'alarm',
+          name: 'House alarm',
+          meta: { isWhombatAlarm: true, alarmTrial: true },
+          roomId: null,
+        } as unknown as HouseAutomationCapabilityInfo,
+      ],
+    ]);
+    const states = new Map<string, HouseCapabilityState>([
+      [ALARM_CAP_ID, { available: true, stale: false, lastChanged: null, alarmState: 'triggered' }],
+    ]);
+    expect(deriveAlarmStatus(null, capabilities, states)).toMatchObject({ armed: true, firing: false });
+
+    const ordinary = new Map(capabilities);
+    const info = capabilities.get(ALARM_CAP_ID) as HouseAutomationCapabilityInfo;
+    ordinary.set(ALARM_CAP_ID, { ...info, meta: { ...info.meta, alarmTrial: undefined } });
+    expect(deriveAlarmStatus(null, ordinary, states)).toMatchObject({ armed: true, firing: true });
   });
 });

@@ -517,9 +517,18 @@ export class FakeManager implements ManagerPort {
   }
   /** A manager on contracts 0.50: a request with `preview` or `clear` is refused (strict schema, NT-18). */
   before051 = false;
+  /**
+   * How a push carrying `urgent` is refused: by a manager from before it (400 `bad_request`), or by control as the
+   * manager passes its answer on (502 `control_refused`). Null: it is taken.
+   */
+  urgentRefusal: ManagerCallError | null = null;
+  /** Every push asked for, refused ones included; `pushes` holds the ones taken. */
+  pushAttempts: ControlPushRequest[] = [];
   async push(request: ControlPushRequest): Promise<PushResult> {
+    this.pushAttempts.push(request);
     if (this.before051 && ('preview' in request || 'clear' in request))
       throw new ManagerCallError('/v1/runtime/push', 400, 'bad_request', 'unrecognized key(s) in object');
+    if (this.urgentRefusal && 'urgent' in request) throw this.urgentRefusal;
     this.pushes.push(request);
     return { accepted: request.handles.length, invalidHandles: [], rateLimited: false };
   }

@@ -372,9 +372,10 @@ const FILES: Record<string, number> = {
   'src/screens/house/HousePickSheet.tsx': 0,
   // The alarm card's settings gear (44dp); scenes, alerts and People use Button.
   'src/screens/house/HouseLater.tsx': 1,
-  // House settings' later pages: an alarm mode's toggle, a room choice, a stepper's − and +, a scene line's remove,
-  // each 44dp.
-  'src/screens/house/HouseLaterSettings.tsx': 5,
+  // House settings' later pages: a scene line's remove; their small controls an alarm mode's toggle, a room choice,
+  // a stepper's − and +; each 44dp.
+  'src/screens/house/HouseLaterSettings.tsx': 1,
+  'src/screens/house/HouseLaterControls.tsx': 4,
   'src/screens/house/HouseSettingsSheet.tsx': 1,
   // House settings' own pages for the house: only Button and Switch.
   'src/screens/house/HouseSettingsPages.tsx': 0,
@@ -427,7 +428,10 @@ const SWITCH_FILES: Record<string, number> = {
   'src/screens/house/HouseSettingsPages.tsx': 1,
   // House settings' later pages' on/off rows. Your sharing has no switch until a phone can report Home or Away.
   'src/screens/house/HouseLater.tsx': 0,
-  'src/screens/house/HouseLaterSettings.tsx': 1,
+  'src/screens/house/HouseLaterSettings.tsx': 0,
+  'src/screens/house/HouseLaterControls.tsx': 1,
+  // Home Assistant's alarm panel as Whombat's alarm, and a brought-over automation on or off.
+  'src/screens/house/HouseHaAutomationsScreens.tsx': 2,
   'src/screens/house/HouseSetupScreen.tsx': 1,
   // A setup step's on/off field.
   'src/screens/house/HouseNativeSetup.tsx': 1,

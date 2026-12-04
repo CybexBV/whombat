@@ -16,6 +16,7 @@ import {
 } from '@whombat/core';
 import {
   HOUSE_ALARM_MINOR,
+  HOUSE_ALARM_MOVE_MINOR,
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
   HOUSE_ENERGY_PICKS_MINOR,
@@ -133,6 +134,14 @@ export function protocolKnowsHouseNative(protocolMinor?: number): boolean {
 /** True when the asking app knows House alarm settings ops (`HOUSE_ALARM_MINOR`). */
 export function protocolKnowsHouseAlarm(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_ALARM_MINOR;
+}
+
+/**
+ * True when the asking app knows the alarm's trial run and the Home Assistant panels it stands in for
+ * (`HOUSE_ALARM_MOVE_MINOR`).
+ */
+export function protocolKnowsHouseAlarmMove(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_ALARM_MOVE_MINOR;
 }
 
 /** True when the asking app knows Home Assistant automation migration (`HOUSE_HA_AUTOMATIONS_MINOR`). */

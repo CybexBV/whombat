@@ -7,6 +7,7 @@ import { and, eq, lt } from 'drizzle-orm';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { catalogConnections, houseActions, houseSources, houses } from '../db/schema/index';
 import type { Services } from '../services';
+import { alarmStillFollowUp } from './alarm-stills';
 import { syncHouseAlertsPass } from './alerts';
 import { registerHouseAppleHomeHaReader } from './apple-home';
 import { houseAutomationsFor } from './automations-service';
@@ -368,6 +369,8 @@ export function startHouseService(services: Services): void {
   const startedAt = services.clock();
   bindHouseService(services);
   const svc = houseServiceFor(services);
+  // A fired alarm's alert is followed by its room's camera, for the people who may see it.
+  svc.alarm.setStillFollowUp(alarmStillFollowUp(services));
   // House automations listen before the house service connects: its first `hello` asks to be brought in step.
   houseAutomationsFor(services).start();
   svc.native.start();

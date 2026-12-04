@@ -498,6 +498,7 @@ export function houseHaAutomationsText(locale?: string | null) {
   return {
     ...w,
     readAt: (time: string) => interpolate(w.readAt, { time }),
+    alarmPanelLabel: (name: string) => interpolate(w.alarmPanel.label, { name }),
     haName: (name: string) => interpolate(w.haName, { name }),
     alsoNeeds: (names: readonly string[]) => interpolate(w.alsoNeeds, { names: listText(w, names) }),
     bothOnSince: (time: string) => interpolate(w.bothOnSince, { time }),

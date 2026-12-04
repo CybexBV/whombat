@@ -40,6 +40,24 @@ class WhombatPushTest {
     assertNull(ManagedPush.from(data + ("from" to "781375708496"))?.from)
   }
 
+  @Test
+  fun managedPushSaysWhenItIsUrgent() {
+    val data = mapOf("kind" to "security", "ref" to "opaque")
+    assertEquals(true, ManagedPush.from(data + ("urgent" to "1"))?.urgent)
+    assertEquals(true, ManagedPush.from(data + ("urgent" to "true"))?.urgent)
+    // An older control sends none: shown as before.
+    assertEquals(false, ManagedPush.from(data)?.urgent)
+    assertEquals(false, ManagedPush.from(data + ("urgent" to "0"))?.urgent)
+  }
+
+  @Test
+  fun urgentPushGoesOnTheAlarmChannel() {
+    assertEquals(LiveNotifications.CHANNEL_ALARM, Look.of(needsYou = true, urgent = true).channel)
+    assertEquals(LiveNotifications.CHANNEL_ALARM, Look.of(needsYou = false, urgent = true).channel)
+    assertEquals(LiveNotifications.CHANNEL_NEEDS_YOU, Look.of(needsYou = true, urgent = false).channel)
+    assertEquals(LiveNotifications.CHANNEL_UPDATES, Look.of(needsYou = false, urgent = false).channel)
+  }
+
   private fun assertHiddenPreview(genericBody: String) {
     val payload = JSONObject().put("kind", "mention").put("title", "Private title").put("body", "Private body")
     val strings = mapOf(R.string.whombat_notification_title to "Whombat", R.string.whombat_push_mention to genericBody)

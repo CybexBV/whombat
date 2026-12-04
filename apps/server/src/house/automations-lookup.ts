@@ -142,6 +142,14 @@ export async function loadHouseAutomationCatalog(
   const deviceById = new Map(deviceRows.map((d) => [d.id, d]));
   const capabilities = new Map<string, ResolvedHouseCapability>();
   const nativeMappings: HouseServiceCapabilityMapping[] = [];
+  // While Whombat's alarm runs as a trial, the Home Assistant panels it stands in for are on trial with it: the old
+  // alarm sounds its own sirens, so its firing never lets an automation here sound one as well.
+  const alarmConfig = alarmRows[0]?.config;
+  const trialPanels = new Set(
+    alarmConfig?.enabled && alarmConfig.trial
+      ? (alarmConfig.haPanels ?? []).map((p) => `${p.sourceId}\0${p.entityId}`)
+      : [],
+  );
 
   for (const cap of capRows) {
     const dev = deviceById.get(cap.deviceId);
@@ -181,6 +189,9 @@ export async function loadHouseAutomationCatalog(
       doorKind: classification.doorKind,
       isContact: classification.isContact,
       pairedContactId: cap.pairedContactId ?? cap.meta.pairedContactId ?? null,
+      ...(cap.kind === 'alarm' && trialPanels.has(`${src.id}\0${cap.entityId?.toLowerCase()}`)
+        ? { alarmTrial: true }
+        : {}),
     };
 
     const metaExtra = cap.meta as Record<string, unknown>;
@@ -324,6 +335,7 @@ function ownAlarmCapability(
         needsCode: false,
         supportsArmNight: true,
         isWhombatAlarm: true,
+        ...(row.config.trial ? { alarmTrial: true } : {}),
       },
       deviceClimateLimits: null,
     },

@@ -19,6 +19,13 @@ export const ProtocolVersion = z.object({
 export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
 
 /**
+ * Session protocol minor (major 5) for moving Home Assistant's alarm panel onto Whombat's alarm: the alarm settings'
+ * `trial` (arms, watches and tells, never sounds a siren) and `haPanels`, `alarmPanels` on `house.haAutomations.read`,
+ * and `house.haAutomations.alarmPanel` (owner only). Below it the settings leave both out and a save keeps them.
+ */
+export const HOUSE_ALARM_MOVE_MINOR = 80;
+
+/**
  * This package's session protocol version: major 5 since contracts 4.0 (Whombat report-trackers.md): one tracker's
  * operations, kinds and tools became every report tracker's (`tracker.item`, `tracker.update`, `tracker.decide`, the
  * `tracker` trigger and steps, `tracker_item` and `tracker_read`), and the feedback's connected-system source went
@@ -185,11 +192,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
  * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
  * minor 77 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
- * `house.energy.candidates`, `house.energy.picks.set`; owner only).
+ * `house.energy.candidates`, `house.energy.picks.set`; owner only);
+ * minor 80 moves Home Assistant's alarm panel onto Whombat's alarm (`HOUSE_ALARM_MOVE_MINOR`: the alarm's `trial` and
+ * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`).
  */
 export const HOUSE_ENERGY_PICKS_MINOR = 77;
 
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_ENERGY_PICKS_MINOR };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_ALARM_MOVE_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

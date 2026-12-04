@@ -1148,6 +1148,7 @@ const TABLE = {
   'house.haAutomations.setEnabled': RECEIPT,
   'house.haAutomations.switchOffHa': DESTRUCTIVE_NEVER,
   'house.haAutomations.remove': DESTRUCTIVE_NEVER,
+  'house.haAutomations.alarmPanel': RECEIPT,
 
   // Whombat House's Apple Home bridge (session minor `HOUSE_APPLE_HOME_MINOR`): reads are safe; saving the picks uses
   // receipts; unpairing and a new bridge cut Apple devices off, so they are never resent.

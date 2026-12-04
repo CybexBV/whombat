@@ -11,7 +11,12 @@ const config = require('../../app.config.cjs') as {
     versionCode: number;
     intentFilters: { data: { path?: string; pathPrefix?: string; pathPattern?: string }[] }[];
   };
-  ios: { buildNumber: string; bundleIdentifier: string; associatedDomains: string[] };
+  ios: {
+    buildNumber: string;
+    bundleIdentifier: string;
+    associatedDomains: string[];
+    entitlements?: Record<string, unknown>;
+  };
 };
 const app = require('../../../web/package.json') as { version: string };
 const assetLinks = require('../../../web/public/.well-known/assetlinks.json') as {
@@ -28,6 +33,12 @@ describe('the Android version (AP-259)', () => {
     expect(config.android.versionCode).toBe(buildNumberOfVersion(app.version));
     expect(config.android.versionCode).toBeGreaterThan(1);
     expect(config.ios.buildNumber).toBe(String(config.android.versionCode));
+  });
+});
+
+describe('a fired house alarm on iPhone', () => {
+  it('may arrive as a time-sensitive notification', () => {
+    expect(config.ios.entitlements?.['com.apple.developer.usernotifications.time-sensitive']).toBe(true);
   });
 });
 

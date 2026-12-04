@@ -40,6 +40,7 @@ import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { houseAutomationsAfterCommit } from './automations-notify';
+import { houseHaAlarmPanelSet } from './ha-alarm-panels';
 import {
   adoptedAutomation,
   adoptedItemUsedBy,
@@ -156,6 +157,19 @@ async function translateInTx(
       : {}),
   });
   return { houseId, snapshot, bundle, translationCtx };
+}
+
+/**
+ * Translates the stored read of one source again inside the transaction, keeping every brought-over id; null when
+ * nothing was read from it yet.
+ */
+export async function translateBroughtOverInTx(tx: Tx, ctx: ApplyContext, sourceId: string) {
+  const [snapRow] = await tx
+    .select({ houseId: houseHaAutomationSnapshots.houseId })
+    .from(houseHaAutomationSnapshots)
+    .where(eq(houseHaAutomationSnapshots.sourceId, sourceId));
+  if (!snapRow) return null;
+  return translateInTx(tx, ctx, sourceId, false);
 }
 
 async function proposalCounts(
@@ -384,11 +398,14 @@ export const houseHaAutomationsSetEnabled = defineCommand({
   }),
   async apply(tx, ctx, input) {
     const { houseId, row } = await requireOwnerAndImport(tx, ctx, input.whombatId);
-    if (row.itemKind !== 'automation' || !row.program) {
+    if (row.itemKind !== 'automation') {
       throw new ApiError('bad_request', 'Only automations are turned on or off.', {
         details: { code: 'invalid_target' },
       });
     }
+    // One that can't come over (any more) has nothing Whombat could run.
+    if (!row.program && input.enabled)
+      throw conflict('not_movable', 'That one has to stay in Home Assistant.');
     if (input.revision !== undefined && input.revision !== row.revision) {
       throw conflict('stale', 'It changed since you looked; have another look.', { revision: row.revision });
     }
@@ -506,6 +523,7 @@ export const houseHaAutomationsRemove = defineCommand({
 });
 
 export const HOUSE_HA_AUTOMATION_COMMANDS = [
+  houseHaAlarmPanelSet,
   houseHaAutomationsSaveSnapshot,
   houseHaAutomationsImport,
   houseHaAutomationsSetEnabled,

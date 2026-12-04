@@ -2,8 +2,9 @@
  * Bringing Home Assistant automations, scripts, scenes and helpers over (`api.house.haAutomations.*`, session minor 56, owner only).
  */
 import { z } from 'zod';
-import { Cursor, Timestamp } from '../domain/common.js';
+import { Count, Cursor, Timestamp } from '../domain/common.js';
 import {
+  HouseHaAlarmPanel,
   HouseHaAutomationDetailResponse,
   HouseHaAutomationsReadResponse,
   HouseHaImportRecord,
@@ -13,6 +14,7 @@ import {
   HouseHaStatusFilter,
 } from '../domain/house-ha-automations.js';
 import { HouseInventoryMissingPart } from '../domain/house-inventory.js';
+import { HouseAlarmHaPanelEntityId } from '../house/alarm/model.js';
 import {
   HOUSE_HA_PROPOSAL_PAGE_DEFAULT,
   HOUSE_HA_PROPOSAL_PAGE_MAX,
@@ -131,6 +133,22 @@ export const HouseHaAutomationRemoveResponse = z.object({
 });
 export type HouseHaAutomationRemoveResponse = z.infer<typeof HouseHaAutomationRemoveResponse>;
 
+/** The owner says whether Whombat's alarm stands in for one of the source's Home Assistant alarm panels. */
+export const HouseHaAlarmPanelBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  entityId: HouseAlarmHaPanelEntityId,
+  usesWhombatAlarm: z.boolean(),
+});
+export type HouseHaAlarmPanelBody = z.infer<typeof HouseHaAlarmPanelBody>;
+
+export const HouseHaAlarmPanelResponse = z.object({
+  sourceId: HouseSourceId,
+  alarmPanels: z.array(HouseHaAlarmPanel).max(16),
+  /** Brought-over items that now use the other alarm. */
+  updated: Count,
+});
+export type HouseHaAlarmPanelResponse = z.infer<typeof HouseHaAlarmPanelResponse>;
+
 export const houseHaAutomationsEndpoints = {
   'haAutomations.read': endpoint({
     id: 'house.haAutomations.read',
@@ -208,5 +226,15 @@ export const houseHaAutomationsEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     body: HouseHaAutomationRemoveBody,
     response: HouseHaAutomationRemoveResponse,
+  }),
+  'haAutomations.alarmPanel': endpoint({
+    id: 'house.haAutomations.alarmPanel',
+    method: 'POST',
+    path: '/burrows/:burrow/house/ha-automations/alarm-panel',
+    summary:
+      'Use Whombat’s alarm in place of a Home Assistant alarm panel in brought-over automations (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseHaAlarmPanelBody,
+    response: HouseHaAlarmPanelResponse,
   }),
 } as const;
