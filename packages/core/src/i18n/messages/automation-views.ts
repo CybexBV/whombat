@@ -615,7 +615,7 @@ export const AUTOMATION_VIEWS = splitPairs({
   'houseAuto.step.mediaNext': ['Skip to next track', 'Naar volgend nummer gaan'],
   'houseAuto.step.mediaPrevious': ['Go to previous track', 'Naar vorig nummer gaan'],
   'houseAuto.step.mediaMute': ['Mute media', 'Media dempen'],
-  'houseAuto.step.mediaUnmute': ['Unmute media', 'Dempen van media opheffen'],
+  'houseAuto.step.mediaUnmute': ['Unmute media', 'Geluid weer aan'],
   'houseAuto.step.mediaVolume': ['Set media volume to {value}%', 'Mediavolume op {value}% zetten'],
   'houseAuto.step.mediaSource': ['Switch media source to “{source}”', 'Mediabron op “{source}” zetten'],
   'houseAuto.step.lock': ['Lock a lock', 'Een slot vergrendelen'],

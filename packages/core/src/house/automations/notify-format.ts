@@ -119,9 +119,11 @@ export function renderNotifyMessage(step: HouseNotifyAction, lookup: NotifyReadi
         raw = readAttributeValue(target.state, part.attribute);
       } else if (!target.state.available) {
         raw = 'unavailable';
-      } else {
+      } else if (target.kind === 'sensor' || target.kind === 'energy') {
         const num = readCapabilityNumber(target.kind, target.state);
         raw = num !== null ? num : readCapabilityState(target.kind, target.state);
+      } else {
+        raw = readCapabilityState(target.kind, target.state);
       }
       chunks.push(formatReading(raw, part));
     } else {

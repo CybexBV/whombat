@@ -6388,6 +6388,7 @@
   "client:houseHaAutomations.summary.condition.notBelow": "989b87b645d179d1",
   "client:houseHaAutomations.summary.condition.notBetween": "3f1be435fe23e0fe",
   "client:houseHaAutomations.summary.condition.notInMonths": "d12c70db53c98a4d",
+  "client:houseHaAutomations.summary.condition.notTime": "9a47ebd1d8e806b7",
   "client:houseHaAutomations.summary.condition.notTrigger": "d5fc914b6b7dd9e2",
   "client:houseHaAutomations.summary.condition.onDays": "a0f8f5d182d9a071",
   "client:houseHaAutomations.summary.condition.personAway": "03ee85d8dd446366",

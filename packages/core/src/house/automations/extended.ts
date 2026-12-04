@@ -44,6 +44,51 @@ export function usesExtendedHouseAutomationModel(program: HouseAutomationProgram
   );
 }
 
+function collectConditionTriggerIds(cond: HouseAutomationCondition, out: Set<string>): void {
+  if (cond.kind === 'trigger') {
+    for (const id of cond.ids) out.add(id);
+    return;
+  }
+  if (cond.kind === 'not') {
+    collectConditionTriggerIds(cond.condition, out);
+    return;
+  }
+  if (cond.kind === 'all' || cond.kind === 'any') {
+    for (const child of cond.conditions) collectConditionTriggerIds(child, out);
+  }
+}
+
+function collectStepTriggerIds(step: HouseAutomationStep, out: Set<string>): void {
+  for (const { condition } of stepOwnConditions(step)) {
+    collectConditionTriggerIds(condition, out);
+  }
+  for (const { steps } of nestedStepLists(step)) {
+    for (const child of steps) collectStepTriggerIds(child, out);
+  }
+}
+
+/** Collects every trigger id referenced by a `trigger` condition anywhere in `program`. */
+export function referencedTriggerIds(
+  program: Pick<HouseAutomationProgram, 'conditions' | 'steps'>,
+): Set<string> {
+  const out = new Set<string>();
+  for (const c of program.conditions) collectConditionTriggerIds(c, out);
+  for (const s of program.steps) collectStepTriggerIds(s, out);
+  return out;
+}
+
+/** Drops `id` from triggers not referenced by any condition in the program. */
+export function stripUnusedTriggerIds<T extends HouseAutomationTrigger>(
+  triggers: readonly T[],
+  referenced: ReadonlySet<string>,
+): T[] {
+  return triggers.map((t) => {
+    if (t.id === undefined || referenced.has(t.id)) return t;
+    const { id: _unused, ...rest } = t;
+    return rest as T;
+  });
+}
+
 /** True when an `AutomationDefinition` carries a house program using extended features older apps can't read. */
 export function hasExtendedHouseAutomationParts(definition: unknown): boolean {
   const house = (definition as { house?: HouseAutomationProgram | null } | null)?.house;

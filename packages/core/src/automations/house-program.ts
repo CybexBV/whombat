@@ -9,6 +9,7 @@ import type {
   AutomationGrant,
 } from '../domain/automation.js';
 import type { AutomationPlanLine, AutomationPlanSection } from '../domain/automation-plan.js';
+import { referencedTriggerIds } from '../house/automations/extended.js';
 import { checkHouseForeignStepAllowed } from '../house/automations/foreign.js';
 import {
   type HouseAutomationCondition,
@@ -188,7 +189,11 @@ function describeHouseConditions(
 }
 
 /** Short plain-language summary of one house automation trigger. */
-export function houseTriggerText(trigger: HouseAutomationTrigger, locale?: string | null): string {
+export function houseTriggerText(
+  trigger: HouseAutomationTrigger,
+  locale?: string | null,
+  opts?: { showId?: boolean },
+): string {
   const tr = coreTranslator(locale);
   let text: string;
   switch (trigger.kind) {
@@ -253,12 +258,16 @@ export function houseTriggerText(trigger: HouseAutomationTrigger, locale?: strin
       }
       break;
   }
-  return trigger.id ? tr.t('houseAuto.when.named', { text, id: trigger.id }) : text;
+  const showId = opts?.showId ?? true;
+  return showId && trigger.id ? tr.t('houseAuto.when.named', { text, id: trigger.id }) : text;
 }
 
 /** Combined trigger summary string for a house automation program. */
 export function houseTriggerSummary(program: HouseAutomationProgram, locale?: string | null): string {
-  return program.triggers.map((t) => houseTriggerText(t, locale)).join(' · ');
+  const usedIds = referencedTriggerIds(program);
+  return program.triggers
+    .map((t) => houseTriggerText(t, locale, { showId: Boolean(t.id && usedIds.has(t.id)) }))
+    .join(' · ');
 }
 
 /** Plain-language label and icon for one house automation step. */
@@ -481,9 +490,12 @@ export function houseAutomationGlance(
   tr: CoreTranslator,
 ): AutomationGlance {
   const program = programOf(definition);
+  const usedIds = referencedTriggerIds(program);
   const [first, ...others] = program.triggers;
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
-  const firstText = first ? houseTriggerText(first, tag) : tr.t('glance.manual');
+  const firstText = first
+    ? houseTriggerText(first, tag, { showId: Boolean(first.id && usedIds.has(first.id)) })
+    : tr.t('glance.manual');
   const trigger = others.length
     ? tr.t('glance.andMore', { trigger: firstText, n: others.length })
     : firstText;
@@ -550,8 +562,11 @@ export function housePlanSections(
   tr: CoreTranslator,
 ): AutomationPlanSection[] {
   const program = programOf(definition);
+  const usedIds = referencedTriggerIds(program);
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
-  const whenLines = program.triggers.map((t) => line(houseTriggerText(t, tag)));
+  const whenLines = program.triggers.map((t) =>
+    line(houseTriggerText(t, tag, { showId: Boolean(t.id && usedIds.has(t.id)) })),
+  );
   const doesLines: AutomationPlanLine[] = [];
   if (program.conditions.length > 0) {
     const { specific, hasOther } = describeHouseConditions(program.conditions, tr);
@@ -596,8 +611,11 @@ export function houseAutomationFlow(
   tr: CoreTranslator,
 ): AutomationFlowItem[] {
   const program = programOf(definition);
+  const usedIds = referencedTriggerIds(program);
   const tag = tr.language === 'pseudo' ? 'pseudo' : tr.locale;
-  const [first, ...others] = program.triggers.map((t) => houseTriggerText(t, tag));
+  const [first, ...others] = program.triggers.map((t) =>
+    houseTriggerText(t, tag, { showId: Boolean(t.id && usedIds.has(t.id)) }),
+  );
   const room = names.conversationTitle(definition.conversationId) ?? tr.t('plan.chat');
   const postLine = houseProgramPostsToChat(program)
     ? tr.t('plan.thread.eachRun', { room })

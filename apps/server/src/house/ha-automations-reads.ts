@@ -145,11 +145,8 @@ function downgradeSummaryCondition(c: HouseHaSummaryCondition): HouseHaSummaryCo
     return { kind: 'logic', operator: c.negated ? 'not' : 'all', count: 1 };
   }
   if (c.kind === 'time' && (c.months !== undefined || c.negated !== undefined)) {
-    const { months: _m, negated: _n, ...rest } = c;
-    if (!rest.after && !rest.before && !rest.days?.length) {
-      return { kind: 'logic', operator: c.negated ? 'not' : 'all', count: 1 };
-    }
-    return rest;
+    // Never drop `months` or `negated` silently: a partial time check would say the opposite or omit the season.
+    return { kind: 'logic', operator: c.negated ? 'not' : 'all', count: 1 };
   }
   return c;
 }

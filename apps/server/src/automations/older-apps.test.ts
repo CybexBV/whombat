@@ -23,6 +23,7 @@ import {
 } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
+import { assertSceneEditableByMinor } from '../house/commands-scenes';
 import {
   downgradeHaProposalDetailForMinor,
   downgradeHaProposalItemForMinor,
@@ -855,6 +856,9 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
         conditions: [
           { kind: 'trigger' as const, ids: ['dusk'] },
           { kind: 'time' as const, months: [10, 11], negated: true },
+          { kind: 'time' as const, after: '22:00', before: '06:00', negated: true },
+          { kind: 'time' as const, after: '18:00', before: '23:00', months: [10, 11] },
+          { kind: 'time' as const, after: '18:00', before: '23:00' },
         ],
         steps: [
           {
@@ -894,6 +898,9 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
     expect(rowOld.summary.conditions).toEqual([
       { kind: 'logic', operator: 'all', count: 1 },
       { kind: 'logic', operator: 'not', count: 1 },
+      { kind: 'logic', operator: 'not', count: 1 },
+      { kind: 'logic', operator: 'all', count: 1 },
+      { kind: 'time', after: '18:00', before: '23:00' },
     ]);
     expect(rowOld.summary.steps[0]?.kind === 'capability' ? rowOld.summary.steps[0].command : null).toEqual({
       kind: 'set_color',
@@ -914,5 +921,38 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
     // Minor 62 and outside-session get the full detail untouched.
     expect(downgradeHaProposalDetailForMinor(detail, HOUSE_AUTOMATIONS_EXTENDED_MINOR)).toEqual(detail);
     expect(downgradeHaProposalDetailForMinor(detail, undefined)).toEqual(detail);
+  });
+
+  it('refuses older apps below minor 62 from overwriting a scene that holds a white level', () => {
+    const withWhite = [
+      {
+        deviceId: 'hdv_strip',
+        capabilityId: 'hcp_strip',
+        action: { kind: 'turn_on' as const, rgb: [255, 80, 0] as [number, number, number], white: 180 },
+      },
+    ];
+    const withoutWhite = [
+      {
+        deviceId: 'hdv_strip',
+        capabilityId: 'hcp_strip',
+        action: { kind: 'turn_on' as const, rgb: [255, 80, 0] as [number, number, number] },
+      },
+    ];
+
+    let caught: unknown;
+    try {
+      assertSceneEditableByMinor(withWhite, olderHouseApp);
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toMatchObject({
+      code: 'unavailable',
+      extra: { details: { code: 'update_app' } },
+    });
+
+    // Older apps may still edit scenes without a white level, and minor 62 / outside-session may edit any scene.
+    expect(() => assertSceneEditableByMinor(withoutWhite, olderHouseApp)).not.toThrow();
+    expect(() => assertSceneEditableByMinor(withWhite, HOUSE_AUTOMATIONS_EXTENDED_MINOR)).not.toThrow();
+    expect(() => assertSceneEditableByMinor(withWhite, undefined)).not.toThrow();
   });
 });

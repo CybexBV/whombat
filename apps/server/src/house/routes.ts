@@ -185,10 +185,14 @@ export const houseRoutes: RouteDef[] = [
     if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
     const saved = ok(
-      await services.pipeline.commit(houseSceneSet, body, {
-        burrowId: access.burrow.id,
-        actorId: access.principal.id,
-      }),
+      await services.pipeline.commit(
+        houseSceneSet,
+        { ...body, ...(protocolMinor !== undefined ? { protocolMinor } : {}) },
+        {
+          burrowId: access.burrow.id,
+          actorId: access.principal.id,
+        },
+      ),
     );
     const snapshot = await loadHouseSnapshot(services, access.burrow.id);
     if (!snapshot) throw notFound('House');

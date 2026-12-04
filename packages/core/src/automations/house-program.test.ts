@@ -239,5 +239,30 @@ describe('house automation definitions', () => {
     expect(enPlan.find((s) => s.id === 'does')?.lines).not.toEqual(
       nlPlan.find((s) => s.id === 'does')?.lines,
     );
+
+    // Unreferenced trigger ids are omitted on plan cards and automation pages, and NL unmute reads naturally.
+    const unreferenced = AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_home',
+      triggers: [],
+      steps: [],
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset', id: 'unused_id' }],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_amp',
+            capabilityId: 'hcp_amp',
+            command: { kind: 'set_media', command: 'unmute' },
+          },
+        ],
+      },
+    });
+    const nlUnrefPlan = housePlanSections(unreferenced, [], names, nl);
+    expect(nlUnrefPlan.find((s) => s.id === 'when')?.lines[0]?.text).not.toContain('unused_id');
+    expect(nlUnrefPlan.find((s) => s.id === 'does')?.lines[0]?.text).toBe('Geluid weer aan');
+    const nlUnrefFlow = houseAutomationFlow(unreferenced, names, nl);
+    expect(nlUnrefFlow[0]?.kind === 'when' ? nlUnrefFlow[0].text : '').not.toContain('unused_id');
   });
 });

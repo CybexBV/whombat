@@ -195,9 +195,13 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): stri
       if (c.months?.length) {
         const names = c.months.map((m) => w.summary.months[String(m) as keyof typeof w.summary.months]);
         const months = listText(w, names);
-        parts.push(interpolate(c.negated && parts.length === 0 ? s.notInMonths : s.inMonths, { months }));
+        if (c.negated && parts.length === 0) {
+          return interpolate(s.notInMonths, { months });
+        }
+        parts.push(interpolate(s.inMonths, { months }));
       }
-      return parts.join(' · ');
+      const joined = parts.join(' · ');
+      return c.negated && joined ? interpolate(s.notTime, { time: joined }) : joined;
     }
     case 'trigger': {
       const ids = listText(

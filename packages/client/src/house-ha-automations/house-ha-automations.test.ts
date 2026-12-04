@@ -231,6 +231,11 @@ describe('house Home Assistant automations in the apps', () => {
           targetName: 'Living receiver',
           command: { kind: 'set_media' as const, command: 'mute' as const },
         },
+        {
+          kind: 'capability' as const,
+          targetName: 'Living receiver',
+          command: { kind: 'set_media' as const, command: 'unmute' as const },
+        },
       ],
     };
 
@@ -253,9 +258,21 @@ describe('house Home Assistant automations in the apps', () => {
       expect(out.steps[3]).toContain('45%');
       expect(out.steps[4]).toContain('Living receiver');
       expect(out.steps[5]).toContain('Living receiver');
+      expect(out.steps[6]).toContain('Living receiver');
+      if (locale === 'nl') {
+        expect(out.steps[6]).toBe('Zet het geluid van Living receiver weer aan');
+      }
       expect(t.reasonText({ code: 'media_play_media_not_brought_over' })).toBeTruthy();
       expect(t.reasonText({ code: 'unsupported_media_source' })).toBeTruthy();
-      for (const line of [...out.triggers, ...out.conditions, ...out.steps]) {
+      // A negated non-months-only time check never renders as its positive opposite.
+      const negTime = t.describeSummary({
+        triggers: [],
+        conditions: [{ kind: 'time' as const, after: '22:00', before: '06:00', negated: true }],
+        steps: [],
+      }).conditions[0];
+      expect(negTime).toContain('22:00');
+      expect(negTime).toMatch(locale === 'nl' ? /^Niet:/ : /^Not:/);
+      for (const line of [...out.triggers, ...out.conditions, ...out.steps, negTime ?? '']) {
         expect(line).not.toMatch(/\{\w+\}/);
       }
     }

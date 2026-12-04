@@ -2,14 +2,20 @@ import { describe, expect, it } from 'vitest';
 import type { HouseActionCommand, HouseCapabilityState } from '../../domain/house.js';
 import { mixRgbWhite } from '../color.js';
 import { checkHouseAutomationAllowed, isHouseActionIdempotent } from './allowlist.js';
-import { HouseAutomationEngine, type HouseAutomationHost, type HouseAutomationNotice } from './engine.js';
+import {
+  HouseAutomationEngine,
+  type HouseAutomationHost,
+  type HouseAutomationNotice,
+  type HouseEngineTimerHandle,
+} from './engine.js';
 import { evaluateHouseCondition, evaluateTimeCondition } from './evaluate.js';
-import { usesExtendedHouseAutomationModel } from './extended.js';
+import { referencedTriggerIds, usesExtendedHouseAutomationModel } from './extended.js';
 import {
   type HouseAutomationCapabilityInfo,
   HouseAutomationProgram,
   type HouseHelperDefinition,
 } from './model.js';
+import { renderNotifyMessage } from './notify-format.js';
 import { decideHouseAutomationPlacement } from './placement.js';
 
 function makeCap(
@@ -42,6 +48,8 @@ function makeState(overrides: Partial<HouseCapabilityState> = {}): HouseCapabili
 
 function createHarness(initialNow = Date.parse('2026-12-15T12:00:00.000Z')) {
   let now = initialNow;
+  let nextTimerId = 1;
+  const scheduled = new Map<number, { dueAt: number; fn: () => void }>();
   const actions: Array<{ deviceId: string; capabilityId: string; command: HouseActionCommand }> = [];
   const notices: HouseAutomationNotice[] = [];
   const host: HouseAutomationHost = {
@@ -56,7 +64,17 @@ function createHarness(initialNow = Date.parse('2026-12-15T12:00:00.000Z')) {
   const engine = new HouseAutomationEngine({
     host,
     clock: { now: () => now },
-    timers: { setTimeout: () => ({ cancel() {} }) },
+    timers: {
+      setTimeout(fn: () => void, ms: number): HouseEngineTimerHandle {
+        const id = nextTimerId++;
+        scheduled.set(id, { dueAt: now + Math.max(0, ms), fn });
+        return {
+          cancel: () => {
+            scheduled.delete(id);
+          },
+        };
+      },
+    },
   });
   return {
     engine,
@@ -68,6 +86,27 @@ function createHarness(initialNow = Date.parse('2026-12-15T12:00:00.000Z')) {
     advance: (ms: number) => {
       now += ms;
       engine.tick();
+    },
+    async advanceTimers(ms: number) {
+      const target = now + ms;
+      while (true) {
+        let nextId: number | null = null;
+        let nextDue = Number.POSITIVE_INFINITY;
+        for (const [id, entry] of scheduled) {
+          if (entry.dueAt <= target && entry.dueAt < nextDue) {
+            nextDue = entry.dueAt;
+            nextId = id;
+          }
+        }
+        if (nextId === null) break;
+        const entry = scheduled.get(nextId);
+        scheduled.delete(nextId);
+        now = nextDue;
+        entry?.fn();
+        await engine.flush();
+      }
+      now = target;
+      await engine.flush();
     },
   };
 }
@@ -407,6 +446,130 @@ describe('notify with live reading parts', () => {
     h.engine.triggerAutomation('aut_alert', { skipConditions: true });
     await h.engine.flush();
     expect(h.notices[1]?.message).toBe('Boiler unavailable°C, target 21°C, limit 23');
+  });
+
+  it('uses state words (not brightness/temperature/position) for non-sensor capabilities without an attribute', () => {
+    const step = {
+      kind: 'notify' as const,
+      message: 'fallback',
+      severity: 'alert' as const,
+      parts: [
+        { kind: 'text' as const, text: 'State: ' },
+        { kind: 'reading' as const, deviceId: 'hdv_x', capabilityId: 'hcp_x' },
+      ],
+    };
+    const render = (kind: HouseAutomationCapabilityInfo['kind'], state: Partial<HouseCapabilityState>) =>
+      renderNotifyMessage(step, {
+        getCapabilityState: () => ({ kind, state: makeState(state) }),
+        getHelperState: () => undefined,
+      });
+
+    expect(render('light', { on: true, brightness: 80 })).toBe('State: on');
+    expect(render('light', { on: false, brightness: 0 })).toBe('State: off');
+    expect(render('climate', { hvacMode: 'heat', temperature: 19.5 })).toBe('State: heat');
+    expect(render('cover', { coverState: 'open', position: 100 })).toBe('State: open');
+    expect(render('switch', { on: true })).toBe('State: on');
+    expect(render('sensor', { value: 21.4 })).toBe('State: 21.4');
+    expect(render('energy', { powerW: 340 })).toBe('State: 340');
+  });
+
+  it('carries triggerId through held triggers, schedule ticks, sun ticks, and rebuilt holds at start', async () => {
+    const startMs = Date.parse('2026-06-15T19:50:00.000Z');
+    const h = createHarness(startMs);
+    h.engine.setSpot({ lat: 52.37, lon: 4.9, timeZone: 'Europe/Amsterdam' });
+
+    const door = makeCap({ deviceId: 'hdv_door', capabilityId: 'hcp_door', kind: 'binary' });
+    const lamp = makeCap({ deviceId: 'hdv_lamp', capabilityId: 'hcp_lamp', kind: 'light' });
+    h.engine.syncCapabilities([
+      { info: door, state: makeState({ contactOpen: false }) },
+      { info: lamp, state: makeState({ on: false }) },
+    ]);
+
+    const program = HouseAutomationProgram.parse({
+      revision: 1,
+      triggers: [
+        {
+          kind: 'state',
+          id: 'door_held',
+          deviceId: 'hdv_door',
+          capabilityId: 'hcp_door',
+          to: 'open',
+          forSeconds: 30,
+        },
+        { kind: 'schedule', id: 'every_5m', schedule: { kind: 'interval', everyMinutes: 5 } },
+        { kind: 'sun', id: 'dusk', event: 'sunset', offsetMinutes: 0 },
+      ],
+      steps: [
+        {
+          kind: 'choose',
+          options: [
+            {
+              conditions: [{ kind: 'trigger', ids: ['door_held'] }],
+              steps: [{ kind: 'notify', message: 'held fired' }],
+            },
+            {
+              conditions: [{ kind: 'trigger', ids: ['every_5m'] }],
+              steps: [{ kind: 'notify', message: 'schedule fired' }],
+            },
+            {
+              conditions: [{ kind: 'trigger', ids: ['dusk'] }],
+              steps: [{ kind: 'notify', message: 'sun fired' }],
+            },
+          ],
+        },
+      ],
+    });
+    expect([...referencedTriggerIds(program)].sort()).toEqual(['door_held', 'dusk', 'every_5m']);
+
+    h.engine.upsertAutomation({ id: 'aut_paths', enabled: true, program });
+    await h.engine.start();
+
+    // 1. Held state trigger fires after 30s with triggerId = 'door_held'.
+    h.engine.onStateChange({
+      deviceId: 'hdv_door',
+      capabilityId: 'hcp_door',
+      state: makeState({ contactOpen: true, lastChanged: new Date(startMs).toISOString() }),
+    });
+    await h.advanceTimers(30_000);
+    expect(h.notices.map((n) => n.message)).toContain('held fired');
+
+    // 2. Interval schedule tick fires at +5 minutes with triggerId = 'every_5m'.
+    await h.advanceTimers(5 * 60_000);
+    expect(h.notices.map((n) => n.message)).toContain('schedule fired');
+
+    // 3. Sun trigger fires at sunset in Amsterdam (~20:03Z on June 15) with triggerId = 'dusk'.
+    await h.advanceTimers(60 * 60_000);
+    expect(h.notices.map((n) => n.message)).toContain('sun fired');
+
+    // 4. Rebuilt hold at start preserves triggerId (both remaining hold and overdue hold).
+    const rebuildNow = Date.parse('2026-06-15T12:00:00.000Z');
+    const hRebuild = createHarness(rebuildNow);
+    hRebuild.engine.syncCapabilities([
+      {
+        info: door,
+        state: makeState({ contactOpen: true, lastChanged: new Date(rebuildNow - 10_000).toISOString() }),
+      },
+    ]);
+    const holdOnly = HouseAutomationProgram.parse({
+      revision: 1,
+      triggers: [
+        {
+          kind: 'state',
+          id: 'rebuilt_hold',
+          deviceId: 'hdv_door',
+          capabilityId: 'hcp_door',
+          to: 'open',
+          forSeconds: 30,
+        },
+      ],
+      conditions: [{ kind: 'trigger', ids: ['rebuilt_hold'] }],
+      steps: [{ kind: 'notify', message: 'rebuilt fired' }],
+    });
+    hRebuild.engine.upsertAutomation({ id: 'aut_rebuilt', enabled: true, program: holdOnly });
+    await hRebuild.engine.start();
+    expect(hRebuild.notices).toHaveLength(0);
+    await hRebuild.advanceTimers(20_000);
+    expect(hRebuild.notices.map((n) => n.message)).toEqual(['rebuilt fired']);
   });
 });
 
