@@ -191,6 +191,8 @@ export const HOUSE_ALARM_MOVE_MINOR = 80;
  * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
  * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
+ * minor 75 is Whombat House wiring (`HOUSE_WIRING_MINOR`: lock actions moved out of imported Home Assistant scenes into
+ * automation steps, `scene_locks_to_steps` and `scene_locks_not_allowed`);
  * minor 77 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
  * `house.energy.candidates`, `house.energy.picks.set`; owner only);
  * minor 78 (`HOUSE_HEATING_MOVES_MINOR`) adds Move all matched (`scope: 'matched'`, `stayingDevices`), Nibe coil
@@ -203,6 +205,8 @@ export const HOUSE_ALARM_MOVE_MINOR = 80;
  * minor 80 moves Home Assistant's alarm panel onto Whombat's alarm (`HOUSE_ALARM_MOVE_MINOR`: the alarm's `trial` and
  * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`).
  */
+export const HOUSE_WIRING_MINOR = 75;
+
 export const HOUSE_ENERGY_PICKS_MINOR = 77;
 
 /**

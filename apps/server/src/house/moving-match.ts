@@ -35,6 +35,7 @@ import {
   houseInventories,
   houseMoves,
   houseRooms,
+  houseScenes,
   houseSources,
   type houses,
   screens,
@@ -668,7 +669,7 @@ export async function collectDependantsForMove(
   }
   const screenNeedles = new Set<string>([...movingDeviceIds, ...movingRoomIds]);
 
-  const [forYouRows, screenRows, roomRows] = await Promise.all([
+  const [forYouRows, screenRows, roomRows, sceneRows] = await Promise.all([
     services.db.select().from(houseForYou).where(eq(houseForYou.houseId, houseId)),
     services.db
       .select({ id: screens.id, name: screens.name, layout: screens.layout })
@@ -678,8 +679,17 @@ export async function collectDependantsForMove(
       .select({ id: houseRooms.id, name: houseRooms.name })
       .from(houseRooms)
       .where(eq(houseRooms.houseId, houseId)),
+    services.db
+      .select({ id: houseScenes.id, name: houseScenes.name, actions: houseScenes.actions })
+      .from(houseScenes)
+      .where(eq(houseScenes.houseId, houseId)),
   ]);
   const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
+
+  const whombatScenes = sceneRows
+    .filter((s) => s.actions.some((a) => movingDeviceIds.has(a.deviceId)))
+    .map((s) => ({ id: s.id, name: s.name }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
 
   let whombatForYouCount = 0;
   for (const row of forYouRows) {
@@ -764,7 +774,7 @@ export async function collectDependantsForMove(
       haGroups: toRefs(haGroupIds, entityNames),
       haAreas: toRefs(haAreaIds, areaNames),
       appleHomeBridges: [...appleHomeMap.values()].sort((a, b) => a.name.localeCompare(b.name)),
-      whombatScenes: [],
+      whombatScenes,
       whombatForYouCount,
       whombatScreens,
       whombatAutomations,

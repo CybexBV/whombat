@@ -43,6 +43,7 @@ import {
   houseHaAutomationImports,
   houseMoves,
   houseRooms,
+  houseScenes,
   houseSources,
   houses,
 } from '../db/schema/index';
@@ -1679,5 +1680,61 @@ describe('moving a whole integration', () => {
       haAnsweringDeviceIds: [hallwayId],
     });
     expect(back.move.state).toBe('rolled_back');
+  });
+
+  it('lists Whombat scenes that use a moving device in the move preview', async () => {
+    const at = w.now();
+    const sceneId = 'hsc_move_preview_hall';
+    const otherSceneId = 'hsc_move_preview_other';
+    await db()
+      .insert(houseScenes)
+      .values([
+        {
+          id: sceneId,
+          houseId,
+          roomId,
+          name: 'Hall evening',
+          icon: null,
+          position: 0,
+          actions: [
+            { deviceId: hallwayId, capabilityId: lightCapId, action: { kind: 'turn_on', brightness: 65 } },
+          ],
+          createdAt: at,
+          updatedAt: at,
+        },
+        {
+          id: otherSceneId,
+          houseId,
+          roomId,
+          name: 'Other lamp',
+          icon: null,
+          position: 1,
+          actions: [{ deviceId: 'hdv_other', capabilityId: 'hcp_other', action: { kind: 'turn_off' } }],
+          createdAt: at,
+          updatedAt: at,
+        },
+      ]);
+    const cached = vi.spyOn(houseServiceFor(w.services).native, 'getCachedDevices').mockReturnValue([
+      {
+        key: HALLWAY_KEY,
+        name: 'Hallway Motion',
+        manufacturer: null,
+        model: null,
+        suggestedRoom: null,
+        capabilities: [occupancy],
+      },
+    ]);
+    try {
+      const preview = await readHouseMovePreview(w.services, await ownerAccess(), {
+        scope: 'integration',
+        haSourceId: bridgeId,
+        nativeSourceId: zigbeeSourceId,
+      });
+      expect(preview.dependants.whombatScenes).toEqual([{ id: sceneId, name: 'Hall evening' }]);
+    } finally {
+      cached.mockRestore();
+      await db().delete(houseScenes).where(eq(houseScenes.id, sceneId));
+      await db().delete(houseScenes).where(eq(houseScenes.id, otherSceneId));
+    }
   });
 });

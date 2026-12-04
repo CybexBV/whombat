@@ -1075,6 +1075,7 @@ const houseActHandler: ToolHandler<'house_act'> = async (ctx, input) => {
       whereLabel: whereLabel.slice(0, 120),
       whatHappens: [`${title} through ${precheck.sourceName}.`],
       askerName: askerRow && asker.viewer.role !== 'owner' ? shortName(askerRow) : null,
+      sourceName: precheck.sourceName,
     },
     {
       burrowId: ctx.burrowId,
@@ -1207,6 +1208,7 @@ const houseDoorHandler: ToolHandler<'house_door'> = async (ctx, input) => {
       whereLabel: whereLabel.slice(0, 120),
       whatHappens: [`${title} through ${precheck.sourceName}.`],
       askerName: askerRow && asker.viewer.role !== 'owner' ? shortName(askerRow) : null,
+      sourceName: precheck.sourceName,
     },
     {
       burrowId: ctx.burrowId,

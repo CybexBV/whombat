@@ -13,13 +13,16 @@ import {
   type AutomationDefinitionInput,
   definitionHash,
   encodeNativeCapabilityId,
+  HOUSE_PRESENCE_STALE_MS,
   type HouseCapabilityState,
   type HouseServiceAutomationsSyncResult,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { grantedResultOf } from '../approvals/granted-result';
 import type { AgentAuth } from '../auth/agent-tokens';
 import {
+  deleteAutomation,
   publishAutomationDraft,
   runAutomationNow,
   saveAutomationDraft,
@@ -27,22 +30,29 @@ import {
 } from '../automations/commands';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { loadAutomationRow, toAutomation } from '../automations/store';
+import { decideApproval } from '../commands/approvals';
 import {
+  approvals,
   automationRunSteps,
   automationRuns,
   automations,
   automationVersions,
   events,
+  grants,
   houseAutomationDeadlines,
+  houseAutomationState,
   houseAutomations,
   houseCapabilities,
   houseDevices,
   houseGroups,
   houseHelpers,
+  housePermissions,
+  housePresence,
   houseRooms,
   houseSources,
   houses,
   messages,
+  principals,
 } from '../db/schema/index';
 import { callTool } from '../mcp/server';
 import { IDS, useAutomationWorld } from '../test/automations';
@@ -50,15 +60,21 @@ import {
   houseAutomationForeignStep,
   houseAutomationHelperSet,
   houseAutomationOwnership,
+  houseAutomationPresenceSet,
   houseAutomationRecordRun,
   houseAutomationSetWatch,
 } from './automations-commands';
 import { HouseAutomationsService } from './automations-service';
 import { readHouseAutomationWatchChecks } from './automations-watch';
+import { houseAct } from './commands-actions';
+import { houseAssistantAct } from './commands-assistant';
+import { houseSceneRemove, houseSceneSet } from './commands-scenes';
 import type { EngineActionRequest } from './engine';
 import { setHouseHaAutomationRuntime } from './ha-automations-hook';
 import { houseMoveGatesFor } from './move-gates';
+import { checkHousePresenceTransitions, housePresenceSet } from './presence';
 import { houseServiceFor } from './service';
+import { loadHouseSnapshot } from './snapshot';
 
 const w = useAutomationWorld();
 
@@ -78,6 +94,14 @@ class FakeHouseService {
   busy = new Set<string>();
   calls: { method: string; params: Record<string, unknown> }[] = [];
   syncAnswer: Partial<HouseServiceAutomationsSyncResult> = {};
+  states = new Map<string, HouseCapabilityState>();
+  actResult: {
+    outcome: 'done' | 'failed' | 'not_confirmed';
+    haContextId: string | null;
+    errorCode: string | null;
+    detail: string | null;
+  } = { outcome: 'done', haContextId: null, errorCode: null, detail: null };
+  acts: EngineActionRequest[] = [];
 
   async request(method: string, params: Record<string, unknown>): Promise<unknown> {
     if (!this.connected) throw new Error('The house service is not answering just now.');
@@ -135,11 +159,22 @@ class FakeHouseService {
     return this.calls.filter((c) => c.method === method);
   }
 
-  stateOf() {
-    return null;
+  async act(req: EngineActionRequest) {
+    this.acts.push(req);
+    return this.actResult;
+  }
+  stateOf(_sourceId: string, lookup: { externalId: string }) {
+    const state = this.states.get(lookup.externalId);
+    return state ? { state, contextId: null } : null;
   }
   health() {
     return null;
+  }
+  attachSource() {
+    return undefined;
+  }
+  detachSource() {
+    return undefined;
   }
 }
 
@@ -799,5 +834,774 @@ describe('house automations', () => {
       planId: null,
       problems: [expect.stringContaining('siren')],
     });
+  });
+
+  it('runs Whombat scenes on both the server and house-service paths and resyncs when a scene changes', async () => {
+    // 1. Bridge scene -> runs on the server engine, updates when edited, and respects run-time safety rules.
+    const porchScene = await w.ok(IDS.mara, houseSceneSet, {
+      name: 'Porch evening',
+      roomId: 'hrm_hall',
+      actions: [
+        {
+          deviceId: PORCH.device,
+          capabilityId: PORCH.cap,
+          action: { kind: 'turn_on', brightness: 55 },
+        },
+      ],
+    });
+    await svc.idle();
+
+    const serverSceneAuto = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
+        conditions: [],
+        steps: [
+          { kind: 'scene', sceneId: porchScene.sceneId as never, onError: 'stop', skipUnavailable: false },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      }),
+      { name: 'Porch evening scene' },
+    );
+    await svc.idle();
+    expect(await own(serverSceneAuto)).toMatchObject({ owner: 'server', state: 'running_in_server' });
+
+    bridge.acts = [];
+    expect(await svc.runNow(w.burrowId, serverSceneAuto)).toBe(true);
+    await svc.idle();
+    expect(bridge.acts.at(-1)).toMatchObject({
+      externalId: 'light.porch',
+      action: { kind: 'turn_on', brightness: 55 },
+    });
+
+    // Editing the scene immediately resyncs the server engine AND pushes a sync to the house service.
+    const syncsBeforeEdit = house.of('automations.sync').length;
+    await w.ok(IDS.mara, houseSceneSet, {
+      sceneId: porchScene.sceneId,
+      name: 'Porch evening',
+      roomId: 'hrm_hall',
+      actions: [
+        {
+          deviceId: PORCH.device,
+          capabilityId: PORCH.cap,
+          action: { kind: 'turn_on', brightness: 90 },
+        },
+      ],
+    });
+    await svc.idle();
+    expect(house.of('automations.sync').length).toBeGreaterThan(syncsBeforeEdit);
+
+    bridge.acts = [];
+    expect(await svc.runNow(w.burrowId, serverSceneAuto)).toBe(true);
+    await svc.idle();
+    expect(bridge.acts.at(-1)).toMatchObject({
+      externalId: 'light.porch',
+      action: { kind: 'turn_on', brightness: 90 },
+    });
+
+    // Making the device read-only stops the scene action at run time.
+    await w.services.db
+      .update(houseCapabilities)
+      .set({ readOnly: true })
+      .where(eq(houseCapabilities.id, PORCH.cap));
+    await svc.settle(w.burrowId);
+    await svc.idle();
+    bridge.acts = [];
+    expect(await svc.runNow(w.burrowId, serverSceneAuto)).toBe(true);
+    await svc.idle();
+    expect(bridge.acts).toHaveLength(0);
+    await w.services.db
+      .update(houseCapabilities)
+      .set({ readOnly: false })
+      .where(eq(houseCapabilities.id, PORCH.cap));
+    await svc.settle(w.burrowId);
+    await svc.idle();
+
+    // 2. Native scene -> placed on the house service and synced there on create, edit, and remove.
+    const nativeScene = await w.ok(IDS.mara, houseSceneSet, {
+      name: 'Hall warm',
+      roomId: 'hrm_hall',
+      actions: [
+        {
+          deviceId: HALL.device,
+          capabilityId: HALL.cap,
+          action: { kind: 'turn_on', brightness: 40 },
+        },
+      ],
+    });
+    await svc.idle();
+    const syncedAfterCreate = house.of('automations.sync').at(-1)?.params.scenes as
+      | { id: string; actions: { command: { brightness?: number } }[] }[]
+      | undefined;
+    expect(syncedAfterCreate).toContainEqual(
+      expect.objectContaining({
+        id: nativeScene.sceneId,
+        actions: [expect.objectContaining({ command: { kind: 'turn_on', brightness: 40 } })],
+      }),
+    );
+
+    const houseSceneAuto = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
+        conditions: [],
+        steps: [
+          { kind: 'scene', sceneId: nativeScene.sceneId as never, onError: 'stop', skipUnavailable: false },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      }),
+      { name: 'Hall warm scene' },
+    );
+    await svc.idle();
+    expect(await own(houseSceneAuto)).toMatchObject({ owner: 'house', state: 'running_in_house' });
+
+    // Edit native scene -> resyncs updated definition to house service.
+    await w.ok(IDS.mara, houseSceneSet, {
+      sceneId: nativeScene.sceneId,
+      name: 'Hall warm',
+      roomId: 'hrm_hall',
+      actions: [
+        {
+          deviceId: HALL.device,
+          capabilityId: HALL.cap,
+          action: { kind: 'turn_on', brightness: 75 },
+        },
+      ],
+    });
+    await svc.idle();
+    const syncedAfterEdit = house.of('automations.sync').at(-1)?.params.scenes as
+      | { id: string; actions: { command: { brightness?: number } }[] }[]
+      | undefined;
+    expect(syncedAfterEdit).toContainEqual(
+      expect.objectContaining({
+        id: nativeScene.sceneId,
+        actions: [expect.objectContaining({ command: { kind: 'turn_on', brightness: 75 } })],
+      }),
+    );
+
+    // Removing a scene while an automation still uses it (even disabled) is refused with `in_use`, naming it.
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: houseSceneAuto, enabled: false });
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: serverSceneAuto, enabled: false });
+    const refusedNative = await w
+      .ok(IDS.mara, houseSceneRemove, { sceneId: nativeScene.sceneId })
+      .catch((err) => err);
+    expect(refusedNative).toMatchObject({
+      code: 'conflict',
+      extra: {
+        details: expect.objectContaining({
+          code: 'in_use',
+          usedBy: houseSceneAuto,
+          name: 'Hall warm scene',
+          names: ['Hall warm scene'],
+        }),
+      },
+    });
+    const refusedPorch = await w
+      .ok(IDS.mara, houseSceneRemove, { sceneId: porchScene.sceneId })
+      .catch((err) => err);
+    expect(refusedPorch).toMatchObject({
+      code: 'conflict',
+      extra: {
+        details: expect.objectContaining({
+          code: 'in_use',
+          usedBy: serverSceneAuto,
+          name: 'Porch evening scene',
+          names: ['Porch evening scene'],
+        }),
+      },
+    });
+
+    // Once the automations using the scenes are deleted, removing the scenes succeeds and removes them from sync.
+    await w.ok(IDS.mara, deleteAutomation, { automationId: houseSceneAuto });
+    await w.ok(IDS.mara, deleteAutomation, { automationId: serverSceneAuto });
+    await w.ok(IDS.mara, houseSceneRemove, { sceneId: nativeScene.sceneId });
+    await w.ok(IDS.mara, houseSceneRemove, { sceneId: porchScene.sceneId });
+    await svc.idle();
+    const syncedAfterRemove = house.of('automations.sync').at(-1)?.params.scenes as
+      | { id: string }[]
+      | undefined;
+    expect(syncedAfterRemove?.some((s) => s.id === nativeScene.sceneId)).toBe(false);
+  });
+
+  it('routes member house.presence.set and 12-hour staleness to automations and the house service', async () => {
+    const tijnId = 'prn_tijn_presence';
+    const tijnKeys = w.services.custody.newPrincipalKeys(tijnId, { seed: 'tijn-presence-test' });
+    await w.services.db.insert(principals).values({
+      id: tijnId,
+      burrowId: w.burrowId,
+      kind: 'person',
+      name: 'Tijn',
+      handle: 'tijn',
+      publicKey: tijnKeys.publicKey,
+      fingerprint: tijnKeys.fingerprint,
+      secretKeyEnc: tijnKeys.secretKeyEnc,
+      shortName: 'Tijn',
+      initials: 'TJ',
+      tone: 'teal',
+      memberAccess: 'talk',
+      memberRole: 'member',
+      createdAt: w.now(),
+    });
+    await w.services.db.insert(housePermissions).values({
+      houseId: HOUSE,
+      principalId: tijnId,
+      permissions: { see: true, use: true, doors: false, cameras: false, alerts: false, technical: false },
+      defaultForYou: [],
+      updatedAt: w.now(),
+    });
+
+    const awayPorch = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'presence', event: 'everyone_away' }],
+        conditions: [],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: PORCH.device,
+            capabilityId: PORCH.cap,
+            command: { kind: 'turn_off' },
+            onError: 'stop',
+            skipUnavailable: false,
+          },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      }),
+      { name: 'Porch off when everyone leaves' },
+    );
+    const awayHall = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'presence', event: 'everyone_away' }],
+        conditions: [],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: HALL.device,
+            capabilityId: HALL.cap,
+            command: { kind: 'turn_off' },
+            onError: 'stop',
+            skipUnavailable: false,
+          },
+        ],
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+      }),
+      { name: 'Hall off when everyone leaves' },
+    );
+    await svc.idle();
+    expect(await own(awayPorch)).toMatchObject({ owner: 'server', state: 'running_in_server' });
+    expect(await own(awayHall)).toMatchObject({ owner: 'house', state: 'running_in_house' });
+
+    const autoPresence = async () =>
+      (
+        await w.services.db.select().from(houseAutomationState).where(eq(houseAutomationState.houseId, HOUSE))
+      )[0]?.presence ?? {};
+
+    try {
+      // Owner sets a manual Home/Away entry for Tijn while Tijn has never shared -> Tijn sending `sharing: false`
+      // or `backgroundAllowed: false` must preserve the owner's manual entry.
+      await w.ok(IDS.mara, houseAutomationPresenceSet, { personId: tijnId, state: 'home' });
+      await svc.idle();
+      expect(await autoPresence()).toMatchObject({ [tijnId]: 'home' });
+      await w.ok(tijnId, housePresenceSet, { sharing: false });
+      await w.ok(tijnId, housePresenceSet, { backgroundAllowed: false });
+      await svc.idle();
+      expect(await autoPresence()).toMatchObject({ [tijnId]: 'home' });
+
+      // Both Mara and member Tijn turn on presence sharing and report Home.
+      const t0 = w.now().toISOString();
+      await w.ok(IDS.mara, housePresenceSet, { sharing: true, state: 'home', seenAt: t0 });
+      await w.ok(tijnId, housePresenceSet, {
+        sharing: true,
+        backgroundAllowed: true,
+        state: 'home',
+        seenAt: t0,
+      });
+      await svc.idle();
+      expect(await autoPresence()).toMatchObject({ [IDS.mara]: 'home', [tijnId]: 'home' });
+
+      // Mara leaves while Tijn is still Home -> everyone_away must NOT fire yet.
+      bridge.acts = [];
+      w.advance(60_000);
+      await w.ok(IDS.mara, housePresenceSet, { state: 'away', seenAt: w.now().toISOString() });
+      await svc.idle();
+      expect(bridge.acts).toHaveLength(0);
+
+      // Member Tijn reports Away -> everyone_away FIRES on the server engine AND reaches the house service.
+      w.advance(60_000);
+      await w.ok(tijnId, housePresenceSet, { state: 'away', seenAt: w.now().toISOString() });
+      await svc.idle();
+      expect(bridge.acts).toContainEqual(
+        expect.objectContaining({ externalId: 'light.porch', action: { kind: 'turn_off' } }),
+      );
+      expect(house.of('automations.presence').at(-1)?.params).toMatchObject({
+        personId: tijnId,
+        state: 'away',
+        version: w.now().getTime(),
+      });
+
+      // Both return Home; after 12 hours Tijn goes stale (`unknown`) via checkHousePresenceTransitions.
+      w.advance(60_000);
+      const returnIso = w.now().toISOString();
+      await w.ok(IDS.mara, housePresenceSet, { state: 'home', seenAt: returnIso });
+      await w.ok(tijnId, housePresenceSet, { state: 'home', seenAt: returnIso });
+      await svc.idle();
+
+      w.advance(HOUSE_PRESENCE_STALE_MS + 1_000);
+      // Mara reports a fresh heartbeat so only Tijn goes stale.
+      await w.ok(IDS.mara, housePresenceSet, { state: 'home', seenAt: w.now().toISOString() });
+      await checkHousePresenceTransitions(w.services);
+      await svc.idle();
+      expect(await autoPresence()).toMatchObject({ [IDS.mara]: 'home', [tijnId]: 'unknown' });
+      expect(house.of('automations.presence').at(-1)?.params).toMatchObject({
+        personId: tijnId,
+        state: 'unknown',
+      });
+
+      // Because Tijn is `unknown`, Mara leaving does NOT falsely trigger `everyone_away`.
+      bridge.acts = [];
+      w.advance(60_000);
+      await w.ok(IDS.mara, housePresenceSet, { state: 'away', seenAt: w.now().toISOString() });
+      await svc.idle();
+      expect(bridge.acts).toHaveLength(0);
+
+      // Once Tijn turns sharing off, they are removed from automation presence and no longer block `everyone_away`.
+      w.advance(60_000);
+      await w.ok(tijnId, housePresenceSet, { sharing: false });
+      await svc.idle();
+      expect(await autoPresence()).toEqual({ [IDS.mara]: 'away' });
+      expect(house.of('automations.presence').at(-1)?.params).toMatchObject({
+        all: { [IDS.mara]: 'away' },
+      });
+
+      w.advance(60_000);
+      await w.ok(IDS.mara, housePresenceSet, { state: 'home', seenAt: w.now().toISOString() });
+      await svc.idle();
+      bridge.acts = [];
+      w.advance(60_000);
+      await w.ok(IDS.mara, housePresenceSet, { state: 'away', seenAt: w.now().toISOString() });
+      await svc.idle();
+      expect(bridge.acts).toContainEqual(
+        expect.objectContaining({ externalId: 'light.porch', action: { kind: 'turn_off' } }),
+      );
+    } finally {
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId: awayPorch, enabled: false });
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId: awayHall, enabled: false });
+      await w.ok(IDS.mara, housePresenceSet, { sharing: false });
+      await w.services.db.delete(housePresence).where(eq(housePresence.houseId, HOUSE));
+      await w.services.db.delete(housePermissions).where(eq(housePermissions.principalId, tijnId));
+      await w.services.db.delete(principals).where(eq(principals.id, tijnId));
+      await svc.idle();
+    }
+  });
+
+  it('shows why a native light is on from Whombat actions and automation runs, and names native sources in Dusty errors', async () => {
+    const hallExt = encodeNativeCapabilityId('hall', 'light');
+    const loadHallCause = async () => {
+      const snap = await loadHouseSnapshot(w.services, w.burrowId, {
+        resolveCausesForRoomId: 'hrm_hall',
+        includeAlerts: false,
+      });
+      const dev = snap?.devices.find((d) => d.id === HALL.device);
+      return dev?.capabilities.find((c) => c.id === HALL.cap)?.state.cause;
+    };
+
+    try {
+      // 1. Native light turned on by Mara through Whombat -> cause credits Mara with the action id.
+      w.advance(60_000);
+      const actRes = await w.ok(IDS.mara, houseAct, {
+        deviceId: HALL.device,
+        capabilityId: HALL.cap,
+        action: { kind: 'turn_on', brightness: 75 },
+      });
+      expect(actRes.outcome).toBe('done');
+      w.advance(1_000);
+      const changedAtPerson = w.now().toISOString();
+      house.states.set(hallExt, {
+        available: true,
+        stale: false,
+        on: true,
+        brightness: 75,
+        lastChanged: changedAtPerson,
+      });
+      expect(await loadHallCause()).toMatchObject({
+        kind: 'whombat',
+        byName: 'Mara',
+        actionId: actRes.actionId,
+        since: changedAtPerson,
+      });
+
+      // 2. Native light turned on by a house automation running a Whombat scene -> cause credits the automation.
+      w.advance(120_000);
+      const hallScene = await w.ok(IDS.mara, houseSceneSet, {
+        name: 'Hall bright',
+        roomId: 'hrm_hall',
+        actions: [
+          { deviceId: HALL.device, capabilityId: HALL.cap, action: { kind: 'turn_on', brightness: 90 } },
+        ],
+      });
+      const autoId = await w.publish(
+        def({
+          revision: 1,
+          triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
+          conditions: [],
+          steps: [
+            { kind: 'scene', sceneId: hallScene.sceneId as never, onError: 'stop', skipUnavailable: false },
+          ],
+          mode: 'ignore',
+          maxRunsPerHour: 60,
+        }),
+        { name: 'Hall bright at sunset' },
+      );
+      await svc.idle();
+
+      const runAt = w.now().getTime();
+      await svc.handlePush({
+        kind: 'push',
+        v: 2,
+        event: 'automation_run',
+        run: {
+          runId: 'hrun_native_why_1',
+          automationId: autoId as never,
+          sequenceId: null,
+          revision: 1,
+          triggerKind: 'sun',
+          status: 'succeeded',
+          stopReason: null,
+          refusalCode: null,
+          startedAt: runAt - 500,
+          finishedAt: runAt,
+          steps: [
+            {
+              stepIndex: 0,
+              actionKind: 'scene',
+              outcome: 'succeeded',
+              refusalCode: null,
+              at: runAt - 200,
+            },
+          ],
+        },
+      });
+      await svc.idle();
+      w.advance(1_000);
+      const changedAtAuto = w.now().toISOString();
+      house.states.set(hallExt, {
+        available: true,
+        stale: false,
+        on: true,
+        brightness: 90,
+        lastChanged: changedAtAuto,
+      });
+      expect(await loadHallCause()).toEqual({
+        kind: 'automation',
+        since: changedAtAuto,
+        olderThanDay: false,
+        byName: null,
+        automationName: 'Hall bright at sunset',
+        actionId: null,
+      });
+
+      // 3. Native light turned on outside Whombat (no action or run nearby) -> time only (`unknown`).
+      w.advance(10 * 60_000);
+      const changedAtWall = w.now().toISOString();
+      house.states.set(hallExt, {
+        available: true,
+        stale: false,
+        on: true,
+        brightness: 100,
+        lastChanged: changedAtWall,
+      });
+      expect(await loadHallCause()).toEqual({
+        kind: 'unknown',
+        since: changedAtWall,
+        olderThanDay: false,
+        byName: null,
+        automationName: null,
+        actionId: null,
+      });
+
+      // 3b. Branched automation (`if` hall else kitchen): step target attribution credits ONLY the light that
+      // actually ran, and legacy runs recorded without step targets get NO credit for steps inside `if`/`else`.
+      const KITCHEN = { device: 'hdv_kitchen', cap: 'hcp_kitchen' };
+      const kitchenExt = encodeNativeCapabilityId('kitchen', 'light');
+      const loadKitchenCause = async () => {
+        const snap = await loadHouseSnapshot(w.services, w.burrowId, {
+          resolveCausesForRoomId: 'hrm_hall',
+          includeAlerts: false,
+        });
+        const dev = snap?.devices.find((d) => d.id === KITCHEN.device);
+        return dev?.capabilities.find((c) => c.id === KITCHEN.cap)?.state.cause;
+      };
+      const kitchenCreatedAt = w.now();
+      await w.services.db.insert(houseDevices).values({
+        id: KITCHEN.device,
+        houseId: HOUSE,
+        sourceId: NATIVE_SRC,
+        engine: 'native',
+        placement: 'room',
+        roomId: 'hrm_hall',
+        name: 'Kitchen light',
+        deviceClass: 'everyday',
+        externalId: 'hdv_kitchen-ext',
+        createdAt: kitchenCreatedAt,
+        updatedAt: kitchenCreatedAt,
+      });
+      await w.services.db.insert(houseCapabilities).values({
+        id: KITCHEN.cap,
+        houseId: HOUSE,
+        deviceId: KITCHEN.device,
+        sourceId: NATIVE_SRC,
+        kind: 'light',
+        name: 'Kitchen light',
+        externalId: kitchenExt,
+        meta: BARE_META,
+        createdAt: kitchenCreatedAt,
+        updatedAt: kitchenCreatedAt,
+      });
+
+      const branchAutoId = await w.publish(
+        def({
+          revision: 1,
+          triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
+          conditions: [],
+          steps: [
+            {
+              kind: 'if',
+              conditions: [
+                {
+                  kind: 'state',
+                  deviceId: HALL.device as never,
+                  capabilityId: HALL.cap as never,
+                  is: 'off',
+                },
+              ],
+              // biome-ignore lint/suspicious/noThenProperty: HouseAutomationIfStep schema property
+              then: [
+                {
+                  kind: 'capability',
+                  deviceId: HALL.device as never,
+                  capabilityId: HALL.cap as never,
+                  command: { kind: 'turn_on' },
+                  onError: 'stop',
+                  skipUnavailable: false,
+                },
+              ],
+              else: [
+                {
+                  kind: 'capability',
+                  deviceId: KITCHEN.device as never,
+                  capabilityId: KITCHEN.cap as never,
+                  command: { kind: 'turn_on' },
+                  onError: 'stop',
+                  skipUnavailable: false,
+                },
+              ],
+            },
+          ],
+          mode: 'ignore',
+          maxRunsPerHour: 60,
+        }),
+        { name: 'Hall or kitchen light' },
+      );
+      await svc.idle();
+
+      try {
+        // New run takes the hall branch and records `{ deviceId, capabilityId, commandKind }` in step output.
+        w.advance(10 * 60_000);
+        const branchRunAt = w.now().getTime();
+        await svc.handlePush({
+          kind: 'push',
+          v: 2,
+          event: 'automation_run',
+          run: {
+            runId: 'hrun_branch_hall_1',
+            automationId: branchAutoId as never,
+            sequenceId: null,
+            revision: 1,
+            triggerKind: 'sun',
+            status: 'succeeded',
+            stopReason: null,
+            refusalCode: null,
+            startedAt: branchRunAt - 300,
+            finishedAt: branchRunAt,
+            steps: [
+              {
+                stepIndex: 0,
+                actionKind: 'capability',
+                outcome: 'succeeded',
+                refusalCode: null,
+                deviceId: HALL.device,
+                capabilityId: HALL.cap,
+                commandKind: 'turn_on',
+                at: branchRunAt - 100,
+              },
+            ],
+          },
+        });
+        await svc.idle();
+
+        const [persistedRun] = await w.services.db
+          .select({ id: automationRuns.id })
+          .from(automationRuns)
+          .where(eq(automationRuns.automationId, branchAutoId));
+        if (!persistedRun) throw new Error('expected persisted run');
+        const persistedSteps = await w.services.db
+          .select({ output: automationRunSteps.output })
+          .from(automationRunSteps)
+          .where(eq(automationRunSteps.runId, persistedRun.id));
+        expect(persistedSteps[0]?.output).toMatchObject({
+          deviceId: HALL.device,
+          capabilityId: HALL.cap,
+          commandKind: 'turn_on',
+        });
+
+        // Both Hall and Kitchen lights turn on at the same second -> Hall credits the automation, Kitchen is unknown.
+        w.advance(1_000);
+        const bothChangedAt = w.now().toISOString();
+        house.states.set(hallExt, {
+          available: true,
+          stale: false,
+          on: true,
+          brightness: 100,
+          lastChanged: bothChangedAt,
+        });
+        house.states.set(kitchenExt, {
+          available: true,
+          stale: false,
+          on: true,
+          brightness: 100,
+          lastChanged: bothChangedAt,
+        });
+        expect(await loadHallCause()).toMatchObject({
+          kind: 'automation',
+          automationName: 'Hall or kitchen light',
+          since: bothChangedAt,
+        });
+        expect(await loadKitchenCause()).toEqual({
+          kind: 'unknown',
+          since: bothChangedAt,
+          olderThanDay: false,
+          byName: null,
+          automationName: null,
+          actionId: null,
+        });
+
+        // Legacy run (no deviceId/capabilityId in step output) for the same `if`/`else` automation -> NEITHER gets credit.
+        w.advance(10 * 60_000);
+        const legacyRunAt = w.now().getTime();
+        await svc.handlePush({
+          kind: 'push',
+          v: 2,
+          event: 'automation_run',
+          run: {
+            runId: 'hrun_branch_legacy_1',
+            automationId: branchAutoId as never,
+            sequenceId: null,
+            revision: 1,
+            triggerKind: 'sun',
+            status: 'succeeded',
+            stopReason: null,
+            refusalCode: null,
+            startedAt: legacyRunAt - 300,
+            finishedAt: legacyRunAt,
+            steps: [
+              {
+                stepIndex: 0,
+                actionKind: 'capability',
+                outcome: 'succeeded',
+                refusalCode: null,
+                at: legacyRunAt - 100,
+              },
+            ],
+          },
+        });
+        await svc.idle();
+        w.advance(1_000);
+        const legacyChangedAt = w.now().toISOString();
+        house.states.set(hallExt, {
+          available: true,
+          stale: false,
+          on: true,
+          brightness: 100,
+          lastChanged: legacyChangedAt,
+        });
+        house.states.set(kitchenExt, {
+          available: true,
+          stale: false,
+          on: true,
+          brightness: 100,
+          lastChanged: legacyChangedAt,
+        });
+        expect(await loadHallCause()).toMatchObject({ kind: 'unknown', since: legacyChangedAt });
+        expect(await loadKitchenCause()).toMatchObject({ kind: 'unknown', since: legacyChangedAt });
+      } finally {
+        await w.ok(IDS.mara, deleteAutomation, { automationId: branchAutoId });
+        await w.services.db.delete(houseCapabilities).where(eq(houseCapabilities.id, KITCHEN.cap));
+        await w.services.db.delete(houseDevices).where(eq(houseDevices.id, KITCHEN.device));
+      }
+
+      // 4. Dusty approval error on native source names the real source ("Lights"), not "Home Assistant".
+      await w.services.db
+        .insert(grants)
+        .values({
+          burrowId: w.burrowId,
+          agentId: IDS.dusty,
+          keyId: 'connections.write',
+          tier: 'ask',
+        })
+        .onConflictDoUpdate({
+          target: [grants.agentId, grants.keyId],
+          set: { tier: 'ask' },
+        });
+      const askCard = await w.services.pipeline.commit(
+        houseAssistantAct,
+        {
+          deviceId: HALL.device,
+          capabilityId: HALL.cap,
+          action: { kind: 'turn_on' },
+          conversationId: IDS.dmDusty,
+          expectedCallTarget: null,
+          title: 'Turn on Hall light',
+          whereLabel: 'House · Hall',
+          whatHappens: ['Turn on Hall light through Lights.'],
+          askerName: null,
+          sourceName: 'Lights',
+        },
+        { burrowId: w.burrowId, actorId: IDS.dusty },
+      );
+      expect(askCard.status).toBe('pending_approval');
+      if (askCard.status !== 'pending_approval') throw new Error('expected approval card');
+
+      house.actResult = { outcome: 'failed', haContextId: null, errorCode: 'not_answering', detail: null };
+      const approveRes = await w.services.pipeline.commit(
+        decideApproval,
+        { number: askCard.approvalNumber, decision: 'approve' },
+        { burrowId: w.burrowId, actorId: IDS.mara },
+      );
+      expect(approveRes.status).toBe('ok');
+      await vi.waitFor(async () => {
+        const [row] = await w.services.db
+          .select({ execution: approvals.execution })
+          .from(approvals)
+          .where(eq(approvals.id, askCard.approvalId));
+        expect(row?.execution.state).toBe('failed');
+        expect(row?.execution.error).toContain('Lights didn’t answer just now.');
+        expect(row?.execution.error).not.toContain('Home Assistant');
+      });
+      const wokenResult = await grantedResultOf(w.services.db, w.services.custody, askCard.approvalId);
+      expect(wokenResult?.outcome).toBe('failed');
+      expect(wokenResult?.text).toContain('Lights didn’t answer just now.');
+      expect(wokenResult?.text).not.toContain('Home Assistant');
+
+      await w.ok(IDS.mara, deleteAutomation, { automationId: autoId });
+      await w.ok(IDS.mara, houseSceneRemove, { sceneId: hallScene.sceneId });
+    } finally {
+      house.states.clear();
+      house.actResult = { outcome: 'done', haContextId: null, errorCode: null, detail: null };
+    }
   });
 });

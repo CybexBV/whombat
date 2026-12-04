@@ -19,6 +19,8 @@ export const View = host('View');
 export const Text = host('Text');
 export const Image = host('Image');
 export const ScrollView = Object.assign(host('ScrollView'), { Context: createContext<unknown>(null) });
+export const FlatList = host('FlatList');
+export const Clipboard = { setString: () => {} };
 export const TextInput = host('TextInput');
 export const Switch = host('Switch');
 export const ActivityIndicator = host('ActivityIndicator');

@@ -517,7 +517,7 @@ describe('house automations stay safe', () => {
       .from(automationRunSteps)
       .where(eq(automationRunSteps.runId, must(run).id));
     expect(steps.map((s) => s.output)).toEqual([
-      { outcome: 'succeeded' },
+      { outcome: 'succeeded', deviceId: HALL.device, capabilityId: HALL.cap, commandKind: 'turn_on' },
       { outcome: 'refused', refusalCode: 'foreign_house_action_refused' },
     ]);
     expect(run?.status).toBe('failed');

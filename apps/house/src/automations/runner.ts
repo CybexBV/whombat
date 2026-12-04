@@ -611,7 +611,11 @@ export class HouseServiceAutomations {
     if (params.version !== undefined && params.version < this.#store.getAutomationPresenceVersion())
       return { applied: false };
     if (params.all) {
+      const prev = this.#store.getAutomationPresence();
       this.#store.setAutomationPresence(params.all, params.version);
+      for (const personId of Object.keys(prev)) {
+        if (!(personId in params.all)) this.#engine.removePresence(personId);
+      }
       this.#engine.syncPresence(params.all);
       return { applied: true };
     }

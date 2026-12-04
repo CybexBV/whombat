@@ -246,6 +246,7 @@ export const HOUSE_WORDS = treeCatalogs(
       owner_confirmation_required: 'Confirm this is the same device before moving it.',
       invalid_relay_target:
         'Enter a valid IPv4 address for Home Assistant on your network, not the gateway itself.',
+      in_use_named: '“{name}” still uses this. Change or remove it first.',
     },
     weather: {
       'clear-night': 'clear',
@@ -694,6 +695,7 @@ export const HOUSE_WORDS = treeCatalogs(
       owner_confirmation_required: 'Bevestig eerst dat dit hetzelfde apparaat is voordat je het verhuist.',
       invalid_relay_target:
         'Vul een geldig IPv4-adres van Home Assistant op je netwerk in, niet dat van de gateway zelf.',
+      in_use_named: '“{name}” gebruikt dit nog. Pas dat eerst aan of verwijder het.',
     },
     weather: {
       'clear-night': 'helder',

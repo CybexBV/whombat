@@ -20,6 +20,7 @@ import type {
   HouseHelperId,
   HouseHelperState,
   HouseSceneDefinition,
+  HouseSceneTargetAction,
   HouseSequenceDefinition,
   HouseSequenceId,
 } from '../automations/model.js';
@@ -55,10 +56,17 @@ export interface HouseHaDeviceMapping {
   roomId: HouseRoomId | null;
   deviceExternalId: string | null;
   entityId: string | null;
+  originHaDeviceId?: string | null;
+  originHaExternalId?: string | null;
+  originHaEntityIds?: readonly string[] | null;
 }
 
+export type HouseHaCapabilityInfo = HouseAutomationCapabilityInfo & {
+  originHaEntityId?: string | null;
+};
+
 export interface HouseHaTranslationContext {
-  capabilities: readonly HouseAutomationCapabilityInfo[];
+  capabilities: readonly HouseHaCapabilityInfo[];
   devices?: readonly HouseHaDeviceMapping[];
   rooms: readonly HouseHaRoomMapping[];
   groups: readonly HouseHaGroupMapping[];
@@ -114,6 +122,8 @@ export interface TranslatedHaScene {
   changes: HouseHaChange[];
   reasons: HouseHaReason[];
   scene: HouseSceneDefinition | null;
+  /** Allowed lock actions split out of the HA scene: Whombat scenes omit locks, so calling automations lock them as steps. */
+  automationLockSteps?: HouseSceneTargetAction[];
   summary: HouseHaPlainSummary;
 }
 
@@ -185,6 +195,19 @@ export function capabilityLookupKey(deviceId: string, capabilityId: string): str
   return `${deviceId}:${capabilityId}`;
 }
 
+function entityIdMatchesCapabilityKind(
+  entityId: string,
+  kind: HouseAutomationCapabilityInfo['kind'],
+): boolean {
+  const dot = entityId.indexOf('.');
+  if (dot <= 0) return false;
+  const dom = entityId.slice(0, dot).toLowerCase();
+  if (dom === 'binary_sensor') return kind === 'binary';
+  if (dom === 'media_player') return kind === 'media';
+  if (dom === 'alarm_control_panel') return kind === 'alarm';
+  return dom === kind;
+}
+
 export function buildHouseHaLookupIndex(ctx: HouseHaTranslationContext): HouseHaLookupIndex {
   const byKey = new Map<string, HouseAutomationCapabilityInfo>();
   const byEntityId = new Map<string, HouseAutomationCapabilityInfo>();
@@ -221,27 +244,56 @@ export function buildHouseHaLookupIndex(ctx: HouseHaTranslationContext): HouseHa
   const roomIdByName = new Map<string, HouseRoomId>();
   for (const r of ctx.rooms) roomIdByName.set(r.name.toLowerCase(), r.id);
 
+  const putEntity = (rawEid: string | null | undefined, cap: HouseAutomationCapabilityInfo) => {
+    if (!rawEid) return;
+    const lower = rawEid.trim().toLowerCase();
+    if (!lower) return;
+    // Prefer a moved non-HA device over an HA bridge row if both still carry the same entity id.
+    const prev = byEntityId.get(lower);
+    if (!prev || (prev.engine === 'homeassistant' && cap.engine !== 'homeassistant')) {
+      byEntityId.set(lower, cap);
+    }
+  };
+
+  const addHaDeviceCap = (rawDevId: string | null | undefined, cap: HouseAutomationCapabilityInfo) => {
+    const devId = rawDevId?.trim();
+    if (!devId) return;
+    let list = byHaDeviceId.get(devId);
+    if (!list) {
+      list = [];
+      byHaDeviceId.set(devId, list);
+    }
+    // If a moved non-HA device took over this HA device id, keep its capabilities instead of stale HA bridge copies.
+    if (cap.engine !== 'homeassistant' && list.some((c) => c.engine === 'homeassistant')) {
+      const next = list.filter((c) => c.engine !== 'homeassistant');
+      byHaDeviceId.set(devId, next);
+      list = next;
+    } else if (cap.engine === 'homeassistant' && list.some((c) => c.engine !== 'homeassistant')) {
+      return;
+    }
+    if (!list.some((c) => c.deviceId === cap.deviceId && c.capabilityId === cap.capabilityId)) {
+      list.push(cap);
+    }
+  };
+
+  const capsByDeviceId = new Map<string, HouseHaCapabilityInfo[]>();
+
   for (const cap of ctx.capabilities) {
     byKey.set(capabilityLookupKey(cap.deviceId, cap.capabilityId), cap);
-    if (cap.entityId) {
-      const lower = cap.entityId.trim().toLowerCase();
-      // Prefer a moved non-HA device over an HA bridge row if both still carry the same entity id.
-      const prev = byEntityId.get(lower);
-      if (!prev || (prev.engine === 'homeassistant' && cap.engine !== 'homeassistant')) {
-        byEntityId.set(lower, cap);
-      }
+    putEntity(cap.entityId, cap);
+    putEntity(cap.originHaEntityId, cap);
+    let devCaps = capsByDeviceId.get(cap.deviceId);
+    if (!devCaps) {
+      devCaps = [];
+      capsByDeviceId.set(cap.deviceId, devCaps);
     }
+    devCaps.push(cap);
+
     const devMetas = deviceMetasById.get(cap.deviceId) ?? [];
     for (const devMeta of devMetas) {
-      if (!devMeta.deviceExternalId) continue;
-      let list = byHaDeviceId.get(devMeta.deviceExternalId);
-      if (!list) {
-        list = [];
-        byHaDeviceId.set(devMeta.deviceExternalId, list);
-      }
-      // A capability listed under several entity ids (Whombat's alarm, once per panel) is on each device once.
-      if (!list.some((c) => c.deviceId === cap.deviceId && c.capabilityId === cap.capabilityId))
-        list.push(cap);
+      addHaDeviceCap(devMeta.deviceExternalId, cap);
+      addHaDeviceCap(devMeta.originHaDeviceId, cap);
+      addHaDeviceCap(devMeta.originHaExternalId, cap);
     }
     const rid =
       devMetas[0]?.roomId ?? (cap.roomName ? (roomIdByName.get(cap.roomName.toLowerCase()) ?? null) : null);
@@ -252,6 +304,41 @@ export function buildHouseHaLookupIndex(ctx: HouseHaTranslationContext): HouseHa
         byRoomId.set(rid, list);
       }
       list.push(cap);
+    }
+  }
+
+  // Fallback for device-level `originHaEntityIds` when a moved capability did not record its own `originHaEntityId`:
+  // skip controls that already own an HA entity id, and map only when the device has both exactly one not-yet-mapped
+  // old HA entity id of that kind AND exactly one unowned control of that kind (so a child-lock or second relay
+  // entity never maps onto a plug's power switch or the surviving relay).
+  for (const [deviceId, devMetas] of deviceMetasById) {
+    const origins = devMetas.flatMap((m) => m.originHaEntityIds ?? []);
+    if (!origins.length) continue;
+    const devCaps = capsByDeviceId.get(deviceId) ?? [];
+    const unownedCaps = devCaps.filter((c) => !c.originHaEntityId?.trim() && !c.entityId?.trim());
+    if (unownedCaps.length === 0) continue;
+
+    const unmappedOrigins: string[] = [];
+    const seenOrigins = new Set<string>();
+    for (const rawEid of origins) {
+      const lower = rawEid.trim().toLowerCase();
+      if (!lower || seenOrigins.has(lower)) continue;
+      seenOrigins.add(lower);
+      const existing = byEntityId.get(lower);
+      if (existing && existing.engine !== 'homeassistant') continue;
+      unmappedOrigins.push(lower);
+    }
+
+    for (const lower of unmappedOrigins) {
+      const matchingCaps = unownedCaps.filter((c) => entityIdMatchesCapabilityKind(lower, c.kind));
+      if (matchingCaps.length !== 1 || !matchingCaps[0]) continue;
+      const candidate = matchingCaps[0];
+      const matchingOrigins = unmappedOrigins.filter((eid) =>
+        entityIdMatchesCapabilityKind(eid, candidate.kind),
+      );
+      if (matchingOrigins.length === 1) {
+        putEntity(lower, candidate);
+      }
     }
   }
 

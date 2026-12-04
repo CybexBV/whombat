@@ -111,7 +111,8 @@ export function houseSceneErrorMessage(err: unknown, locale?: string | null): st
   }
   const reason =
     details?.reason === 'device_range' || details?.reason === 'member_limits' ? details.reason : undefined;
-  return formatHouseError(code ?? undefined, locale, { reason });
+  const automationName = typeof details?.name === 'string' && details.name ? details.name : undefined;
+  return formatHouseError(code ?? undefined, locale, { reason, automationName });
 }
 
 /** Scenes in the order the box keeps them: the room's All off last, so the person's own scenes come first. */

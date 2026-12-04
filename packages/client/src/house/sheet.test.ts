@@ -1,7 +1,9 @@
 import { api } from '@whombat/core/contracts';
 import { describe, expect, it } from 'vitest';
+import { ApiError } from '../http/errors';
 import { createHouseFixtureWorld } from './fixtures';
 import { formatHouseError, formatHouseName } from './format';
+import { houseSceneErrorMessage } from './scenes';
 import {
   formatHouseReadingRow,
   formatHouseTechnicalNames,
@@ -138,6 +140,21 @@ describe('Removing a Home Assistant source', () => {
       expect(formatHouseError('automation_acts_on_source', locale)).not.toBe(
         formatHouseError('failed', locale),
       );
+
+      const sceneInUse = houseSceneErrorMessage(
+        new ApiError(
+          409,
+          'conflict',
+          '“Hall warm” still uses this scene.',
+          null,
+          'house.scene.remove',
+          {},
+          { code: 'in_use', name: 'Hall warm' },
+        ),
+        locale,
+      );
+      expect(sceneInUse).toContain('“Hall warm”');
+      expect(sceneInUse).not.toBe(formatHouseError('in_use', locale));
     }
   });
 });

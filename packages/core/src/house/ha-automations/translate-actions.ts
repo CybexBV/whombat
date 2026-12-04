@@ -1014,20 +1014,61 @@ export function translateServiceAction(
         });
         continue;
       }
-      recordDep(c, 'scene', scid);
-      if (!tr.scene) {
-        c.reasons.push({ code: 'dependency_stays_in_ha', entityId: scid, targetName: tr.name });
+      const lockSteps = tr.automationLockSteps ?? [];
+      if (!tr.scene && lockSteps.length === 0) {
+        recordDep(c, 'scene', scid);
+        const unlockReasons = tr.reasons.filter(
+          (r) => r.code === 'allowlist_refused' && r.allowlistCode === 'unlock_not_allowed',
+        );
+        if (unlockReasons.length > 0) {
+          c.reasons.push(...unlockReasons);
+        } else {
+          c.reasons.push({ code: 'dependency_stays_in_ha', entityId: scid, targetName: tr.name });
+        }
         continue;
       }
-      if (data.transition !== undefined && data.transition !== null) {
-        c.changes.push({
-          code: 'light_transition_omitted',
-          entityId: scid,
-          targetName: tr.name,
-          from: String(data.transition),
+      if (tr.scene) {
+        recordDep(c, 'scene', scid);
+        if (data.transition !== undefined && data.transition !== null) {
+          c.changes.push({
+            code: 'light_transition_omitted',
+            entityId: scid,
+            targetName: tr.name,
+            from: String(data.transition),
+          });
+        }
+        // When lock steps were split out of this scene, keep going if a light fails or the scene is gone so
+        // the door still locks (matching Home Assistant's per-entity scene execution).
+        out.push({
+          kind: 'scene',
+          sceneId: tr.scene.id,
+          onError: lockSteps.length > 0 ? 'continue' : 'stop',
+          skipUnavailable: true,
         });
       }
-      out.push({ kind: 'scene', sceneId: tr.scene.id, onError: 'stop', skipUnavailable: true });
+      if (lockSteps.length > 0) {
+        const lockNames: string[] = [];
+        for (let i = 0; i < lockSteps.length; i++) {
+          const lockStep = lockSteps[i];
+          if (!lockStep) continue;
+          const cap = c.index.allowlistLookup.getCapability(lockStep.deviceId, lockStep.capabilityId);
+          if (cap?.deviceName && !lockNames.includes(cap.deviceName)) lockNames.push(cap.deviceName);
+          out.push({
+            kind: 'capability',
+            deviceId: lockStep.deviceId,
+            capabilityId: lockStep.capabilityId,
+            command: lockStep.command,
+            onError: i < lockSteps.length - 1 ? 'continue' : 'stop',
+            skipUnavailable: true,
+          });
+        }
+        c.changes.push({
+          code: 'scene_locks_to_steps',
+          entityId: scid,
+          targetName: tr.name,
+          ...(lockNames.length > 0 ? { names: lockNames.slice(0, 12) } : {}),
+        });
+      }
     }
     return out;
   }

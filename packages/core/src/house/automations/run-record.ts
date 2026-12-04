@@ -57,6 +57,12 @@ export class HouseRunRecorder {
                   : 'failed',
             refusalCode: null,
             ...(event.errorCode ? { errorCode: event.errorCode } : {}),
+            ...(event.deviceId ? { deviceId: event.deviceId } : {}),
+            ...(event.capabilityId ? { capabilityId: event.capabilityId } : {}),
+            ...(event.commandKind ? { commandKind: event.commandKind } : {}),
+            ...(event.brightness !== undefined ? { brightness: event.brightness } : {}),
+            ...(event.sceneId ? { sceneId: event.sceneId } : {}),
+            ...(event.targets !== undefined ? { targets: event.targets } : {}),
             at: event.at,
           });
         if (event.outcome === 'failed') record.status = 'failed';

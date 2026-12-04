@@ -14,6 +14,12 @@ export interface HouseAutomationChange {
   helperId?: string;
   /** Someone's Home/Away/Unknown changed; `version` is when (the house service keeps the newest). */
   presence?: { personId: string; state: HousePresenceState; version: number };
+  /** Multiple people's effective presence changed together (such as 12-hour staleness). */
+  presenceUpdates?: { personId: string; state: HousePresenceState }[];
+  /** Timestamp version shared by `presenceUpdates`. */
+  presenceVersion?: number;
+  /** People removed from automation presence (sharing turned off, House access revoked, or member removed). */
+  presenceRemoved?: { personIds: string[]; all: Record<string, HousePresenceState>; version: number };
 }
 
 type Listener = (burrowId: string, change: HouseAutomationChange) => Promise<void>;

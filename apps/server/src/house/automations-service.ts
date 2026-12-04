@@ -153,7 +153,13 @@ const realTimers: HouseEngineTimers = {
  * gate), to tell when either changed since it was sent.
  */
 const factsOf = (catalog: HouseAutomationCatalog, ready: boolean): string =>
-  JSON.stringify([ready, catalog.nativeMappings, catalog.houseClimateLimits, catalog.houseTempUnit]);
+  JSON.stringify([
+    ready,
+    catalog.nativeMappings,
+    catalog.houseClimateLimits,
+    catalog.houseTempUnit,
+    [...catalog.scenes.values()].sort((a, b) => a.id.localeCompare(b.id)),
+  ]);
 
 export class HouseAutomationsService {
   readonly #engines = new Map<string, ServerEngine>();
@@ -281,15 +287,51 @@ export class HouseAutomationsService {
   }
 
   async #changed(burrowId: string, change: HouseAutomationChange): Promise<void> {
-    if (change.presence) {
-      const { personId, state, version } = change.presence;
-      this.#engines.get(burrowId)?.engine.onPresenceChange(personId, state);
-      await this.#houseRequest('automations.presence', { personId, state, version });
+    const hasPresence = Boolean(
+      change.presence ||
+        (change.presenceUpdates && change.presenceUpdates.length > 0) ||
+        change.presenceRemoved,
+    );
+    if (hasPresence) {
+      void this.#serial(burrowId, async () => {
+        const serverEngine = this.#engines.get(burrowId);
+        if (change.presence) {
+          const { personId, state, version } = change.presence;
+          if (serverEngine) {
+            serverEngine.catalog.presence = { ...serverEngine.catalog.presence, [personId]: state };
+            serverEngine.engine.onPresenceChange(personId, state);
+          }
+          await this.#houseRequest('automations.presence', { personId, state, version });
+        }
+        if (change.presenceUpdates && change.presenceUpdates.length > 0) {
+          const version = change.presenceVersion;
+          for (const { personId, state } of change.presenceUpdates) {
+            if (serverEngine) {
+              serverEngine.catalog.presence = { ...serverEngine.catalog.presence, [personId]: state };
+              serverEngine.engine.onPresenceChange(personId, state);
+            }
+            await this.#houseRequest('automations.presence', {
+              personId,
+              state,
+              ...(version !== undefined ? { version } : {}),
+            });
+          }
+        }
+        if (change.presenceRemoved) {
+          const { personIds, all, version } = change.presenceRemoved;
+          if (serverEngine) {
+            serverEngine.catalog.presence = { ...all };
+            for (const personId of personIds) serverEngine.engine.removePresence(personId);
+          }
+          await this.#houseRequest('automations.presence', { all, version });
+        }
+      });
     }
     if (change.helperId) await this.#helperChanged(burrowId, change.helperId);
     // A helper or sequence made, changed or removed: the house service takes the whole set again.
-    if (change.automationId === null && !change.presence && !change.helperId) void this.syncHouseService();
-    void this.settle(burrowId);
+    if (change.automationId === null && !hasPresence && !change.helperId) void this.syncHouseService();
+    // Presence-only updates are applied in order on the burrow chain without reloading the catalog in between.
+    if (!hasPresence || change.automationId !== null || change.helperId) void this.settle(burrowId);
   }
 
   /* Settling one burrow -------------------------------------------------------------------------------------- */
@@ -552,7 +594,11 @@ export class HouseAutomationsService {
     if (health && !health.answering) return { outcome: 'failed', errorCode: 'not_answering' };
     const action =
       req.command.kind === 'set_temperature' && typeof req.context.resolvedTemperature === 'number'
-        ? { ...req.command, temperature: req.context.resolvedTemperature }
+        ? {
+            ...req.command,
+            temperature: req.context.resolvedTemperature,
+            ...(cap.info.sourceTempUnit ? { unit: cap.info.sourceTempUnit } : {}),
+          }
         : req.command;
     // A valve or siren turned on with a time limit: its switch-off time goes along to the house service.
     const deadline =

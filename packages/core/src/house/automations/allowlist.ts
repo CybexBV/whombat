@@ -402,7 +402,7 @@ export function checkCapabilityActionAllowed(
     const sourceUnit = cap.sourceTempUnit ?? houseUnit;
     const resolved = resolveClimateTarget({
       target: command.temperature,
-      targetUnit: houseUnit,
+      targetUnit: command.unit ?? houseUnit,
       sourceUnit,
       deviceMin: cap.meta.min,
       deviceMax: cap.meta.max,
