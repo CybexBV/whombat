@@ -92,6 +92,7 @@ import {
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
+  HOUSE_SETUP_FIRST_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
@@ -139,7 +140,8 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_HEATING_MOVES_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_SETUP_FIRST_MINOR });
+    expect(HOUSE_SETUP_FIRST_MINOR).toBeGreaterThan(HOUSE_HEATING_MOVES_MINOR);
     expect(HOUSE_HEATING_MOVES_MINOR).toBeGreaterThan(FINANCE_ICP_MINOR);
     expect(FINANCE_ICP_MINOR).toBe(73);
     expect(FINANCE_VAT_FILED_MINOR).toBe(72);

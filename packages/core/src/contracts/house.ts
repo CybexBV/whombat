@@ -441,6 +441,17 @@ export const HouseSetupBody = z.object({
 });
 export type HouseSetupBody = z.infer<typeof HouseSetupBody>;
 
+export const HousePreviewNativeSource = z.object({
+  instanceId: HouseNativeInstanceId,
+  integration: HouseIntegrationId,
+  title: z.string().min(1).max(120),
+  selected: z.boolean(),
+  answering: z.boolean(),
+  roomCount: Count,
+  deviceCount: Count,
+});
+export type HousePreviewNativeSource = z.infer<typeof HousePreviewNativeSource>;
+
 export const HousePreviewSource = z.object({
   connectionId: ConnectionId,
   engine: HouseEngineKind,
@@ -455,6 +466,7 @@ export type HousePreviewSource = z.infer<typeof HousePreviewSource>;
 
 export const HousePreviewGroup = z.object({
   connectionId: ConnectionId.optional(),
+  nativeInstanceId: HouseNativeInstanceId.optional(),
   externalFloorId: z.string().min(1).max(256).nullable(),
   name: z.string().min(1).max(80),
 });
@@ -462,6 +474,7 @@ export type HousePreviewGroup = z.infer<typeof HousePreviewGroup>;
 
 export const HousePreviewRoom = z.object({
   connectionId: ConnectionId.optional(),
+  nativeInstanceId: HouseNativeInstanceId.optional(),
   externalAreaId: z.string().min(1).max(256),
   externalFloorId: z.string().min(1).max(256).nullable(),
   name: z.string().min(1).max(80),
@@ -479,6 +492,8 @@ export const HousePreviewNeedsWord = z.object({
 export type HousePreviewNeedsWord = z.infer<typeof HousePreviewNeedsWord>;
 
 export const HousePreviewResponse = z.object({
+  /** Running native integrations ready to build the house from; omitted for sessions below `HOUSE_SETUP_FIRST_MINOR`. */
+  nativeSources: z.array(HousePreviewNativeSource).optional(),
   sources: z.array(HousePreviewSource),
   groups: z.array(HousePreviewGroup),
   rooms: z.array(HousePreviewRoom),

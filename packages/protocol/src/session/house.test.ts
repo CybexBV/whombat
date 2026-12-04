@@ -37,6 +37,7 @@ import {
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
+  HOUSE_SETUP_FIRST_MINOR,
   SESSION_PROTOCOL,
 } from './version.js';
 
@@ -506,6 +507,8 @@ describe('Whombat House room screens protocol surface (minor 50)', () => {
     expect(OPERATION_SAFETY['house.native.configure']).toEqual({ destructive: false, retry: 'never' });
     expect(resendAfterNotFound('house.native.configure')).toBe(false);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_HEATING_MOVES_MINOR);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_SETUP_FIRST_MINOR);
+    expect(HOUSE_SETUP_FIRST_MINOR).toBeGreaterThan(HOUSE_HEATING_MOVES_MINOR);
     expect(OPERATION_SAFETY['house.native.deviceRemove']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.native.deviceRemove')).toBe(false);
     expect(API_OPERATIONS.get('house.native.setupContinue')?.secret).toBe(true);

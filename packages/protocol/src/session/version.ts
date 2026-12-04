@@ -187,7 +187,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 78 (`HOUSE_HEATING_MOVES_MINOR`) adds Move all matched (`scope: 'matched'`, `stayingDevices`), Nibe coil
  * matching with owner confirmation (`coil_address`, `owner_confirm`, `owner_confirmation_required`, `ownerConfirm`),
  * NibeGW guided gateway handover (`handover`, `gatewayPreviousTarget`), and `house.native.configure` (Nibe read-only
- * side-by-side relay and KNX setpoint-shift step calibration).
+ * side-by-side relay and KNX setpoint-shift step calibration);
+ * minor 83 (`HOUSE_SETUP_FIRST_MINOR`) makes House setup native-first: `house.preview` lists running native
+ * integrations (`nativeSources`) and their rooms first and marks catalog connections (Home Assistant, Victron,
+ * Protect) as optional imports (`selected: false`), while older sessions keep the previous catalog-only preview.
  */
 /**
  * Session protocol minor (major 5) for heating and moving tools: Move all matched (`scope: 'matched'`,
@@ -198,7 +201,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  */
 export const HOUSE_HEATING_MOVES_MINOR = 78;
 
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_HEATING_MOVES_MINOR };
+/**
+ * Session protocol minor (major 5) for native-first House setup: `house.preview` includes `nativeSources` and tags
+ * native rooms and groups with `nativeInstanceId`, and marks catalog connections (Home Assistant, Victron, Protect) as
+ * optional imports (`selected: false`). Older sessions omit `nativeSources` and keep catalog sources selected.
+ */
+export const HOUSE_SETUP_FIRST_MINOR = 83;
+
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_SETUP_FIRST_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
