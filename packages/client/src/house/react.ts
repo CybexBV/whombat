@@ -30,7 +30,7 @@ import type { CallInput, CommitResult, ResponseData } from '../http/types';
 import { HOUSE_READS, installHouseLiveMerge, invalidateHouseQueries } from '../query/house';
 import { endpointKey, queryKeys } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
-import { type QueryHookOptions, queryHook } from '../react/queries';
+import { type QueryHookOptions, queryHook, useBootstrapSelect } from '../react/queries';
 import { HouseWatchReporter } from '../session/house-watch';
 import { formatHouseError } from './format';
 import { HOUSE_PENDING_DELAY_MS, houseAnswerLost, houseRefusal, houseSetupPreviewAvailable } from './index';
@@ -742,4 +742,13 @@ export function useHouseSettingChange(
     sending: change?.phase === 'sending',
     send,
   };
+}
+
+/**
+ * The house's time zone, its burrow's, which the box groups history and energy days in: charts label in it too, so a
+ * viewer abroad sees the house's own hours. The viewer's own only until the burrow has been read.
+ */
+export function useHouseTimeZone(burrow: string): string {
+  const zone = useBootstrapSelect(burrow, (b) => b.burrow.timeZone);
+  return zone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 }

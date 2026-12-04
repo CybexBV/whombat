@@ -226,8 +226,11 @@ export function formatHistoryValue(
     formatted = value.toFixed(maxFrac);
   }
   if (!unit) return formatted;
-  return unit === '%' ? `${formatted}%` : `${formatted} ${unit}`;
+  // As House writes readings: degrees and percentages against the number (“34.2°C”), other units after a space.
+  return TIGHT_HISTORY_UNITS.has(unit) ? `${formatted}${unit}` : `${formatted} ${unit}`;
 }
+
+const TIGHT_HISTORY_UNITS: ReadonlySet<string> = new Set(['%', '°', '°C', '°F']);
 
 /** Compact Y-axis tick label without trailing zeros (unit shown once in header or tooltip). */
 export function formatHistoryTick(value: number, unit: string | null | undefined, locale = 'en-GB'): string {
@@ -354,82 +357,235 @@ function pickEvenIndices(count: number, maxTicks = 5): number[] {
 
 export interface CapabilityChartModel {
   isTotal: boolean;
+  /** One value per time slot across the whole range (`null`: nothing recorded then, drawn as a gap). */
   values: (number | null)[];
   min: number;
   max: number;
   ticks: number[];
+  /** Time labels on even times (whole hours, local midnights, month starts) in the house's time zone. */
   timeTicks: { index: number; label: string }[];
   pointLabels: string[];
+  /** The last slot with a value, or -1. */
+  lastIndex: number;
 }
 
-/** Builds shared axis, value, and time-tick arrays for one capability's history chart (web & phone). */
+const HOUR_MS = 3_600_000;
+const DAY_MS = 24 * HOUR_MS;
+const SLOT_MS: Record<HouseCapabilityHistoryResponse['resolution'], number> = {
+  '5m': 5 * 60_000,
+  '1h': HOUR_MS,
+  '1d': DAY_MS,
+};
+/** More slots than this (a custom range at a fine resolution) falls back to one slot per point. */
+const MAX_SLOTS = 4_000;
+const MAX_TIME_TICKS = 5;
+
+interface LocalTime {
+  year: number;
+  month: number;
+  day: number;
+  hour: number;
+  minute: number;
+}
+
+function localTimeReader(timeZone: string): (ms: number) => LocalTime {
+  let fmt: Intl.DateTimeFormat;
+  try {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone,
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      hourCycle: 'h23',
+    });
+  } catch {
+    fmt = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'UTC',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      hourCycle: 'h23',
+    });
+  }
+  return (ms) => {
+    const parts = fmt.formatToParts(new Date(ms));
+    const get = (type: Intl.DateTimeFormatPartTypes) =>
+      Number(parts.find((p) => p.type === type)?.value ?? 0);
+    return {
+      year: get('year'),
+      month: get('month'),
+      day: get('day'),
+      hour: get('hour') % 24,
+      minute: get('minute'),
+    };
+  };
+}
+
+const dayKey = (t: LocalTime) => `${t.year}-${t.month}-${t.day}`;
+
+/**
+ * The range cut into equal time slots: every 5 minutes, hour, or local day from `rangeStart` to `rangeEnd`. Each
+ * point goes in its own slot, so a stretch with nothing recorded stays empty and a sensor recorded for a few hours
+ * fills only those hours of a month.
+ */
+function historySlots(
+  data: HouseCapabilityHistoryResponse,
+  local: (ms: number) => LocalTime,
+): { slots: number[]; slotOf: (startIso: string) => number } | null {
+  const startMs = Date.parse(data.rangeStart);
+  const endMs = Date.parse(data.rangeEnd);
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) return null;
+  if (data.resolution === '1d') {
+    // Local days: the server's daily points start at the house's midnights, which DST moves by an hour.
+    const keys = new Map<string, number>();
+    for (let t = startMs; t < endMs; t += DAY_MS / 4) {
+      const key = dayKey(local(t));
+      if (!keys.has(key)) keys.set(key, t);
+      if (keys.size > MAX_SLOTS) return null;
+    }
+    const last = dayKey(local(endMs - 1));
+    if (!keys.has(last)) keys.set(last, endMs - 1);
+    const order = [...keys.keys()];
+    const at = new Map(order.map((k, i) => [k, i] as const));
+    return {
+      slots: [...keys.values()],
+      slotOf: (iso) => at.get(dayKey(local(Date.parse(iso)))) ?? -1,
+    };
+  }
+  const step = SLOT_MS[data.resolution];
+  const first = Math.floor(startMs / step) * step;
+  const count = Math.ceil((endMs - first) / step);
+  if (count > MAX_SLOTS) return null;
+  return {
+    slots: Array.from({ length: count }, (_, i) => first + i * step),
+    slotOf: (iso) => Math.round((Date.parse(iso) - first) / step),
+  };
+}
+
+/**
+ * Time labels on even times: whole hours a few apart for a day, local midnights a day or a week apart for a week or a
+ * month, month starts a few apart for a year. A slot is a candidate when it is the first of its hour, day or month.
+ */
+function evenTimeTicks(
+  slots: readonly number[],
+  spanMs: number,
+  local: (ms: number) => LocalTime,
+  locale: string,
+  timeZone: string,
+): { index: number; label: string }[] {
+  const times = slots.map(local);
+  const fmt = (opts: Intl.DateTimeFormatOptions) => {
+    try {
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone });
+    } catch {
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' });
+    }
+  };
+  const pick = (choices: readonly number[], amount: number) =>
+    choices.find((k) => amount / k <= MAX_TIME_TICKS) ?? (choices[choices.length - 1] as number);
+  const startsA = (
+    i: number,
+    same: (a: LocalTime, b: LocalTime) => boolean,
+    onBoundary: (t: LocalTime) => boolean,
+  ) => {
+    const t = times[i] as LocalTime;
+    return i === 0 ? onBoundary(t) : !same(times[i - 1] as LocalTime, t);
+  };
+  const out: { index: number; label: string }[] = [];
+  if (spanMs <= 2 * DAY_MS + HOUR_MS) {
+    const k = pick([1, 2, 3, 4, 6, 12], spanMs / HOUR_MS);
+    times.forEach((t, i) => {
+      const first = startsA(
+        i,
+        (a, b) => dayKey(a) === dayKey(b) && a.hour === b.hour,
+        (x) => x.minute === 0,
+      );
+      if (first && t.hour % k === 0) out.push({ index: i, label: `${String(t.hour).padStart(2, '0')}:00` });
+    });
+    return out;
+  }
+  if (spanMs <= 62 * DAY_MS) {
+    const k = pick([1, 2, 3, 7, 14], spanMs / DAY_MS);
+    const label = fmt({ day: 'numeric', month: 'short' });
+    times.forEach((t, i) => {
+      const first = startsA(
+        i,
+        (a, b) => dayKey(a) === dayKey(b),
+        (x) => x.hour === 0 && x.minute === 0,
+      );
+      const epochDay = Math.round(Date.UTC(t.year, t.month - 1, t.day) / DAY_MS);
+      if (first && epochDay % k === 0)
+        out.push({ index: i, label: label.format(new Date(slots[i] as number)) });
+    });
+    return out;
+  }
+  const k = pick([1, 2, 3, 6, 12], spanMs / (30 * DAY_MS));
+  const month = fmt({ month: 'short' });
+  const monthYear = fmt({ month: 'short', year: 'numeric' });
+  times.forEach((t, i) => {
+    const first = startsA(
+      i,
+      (a, b) => a.year === b.year && a.month === b.month,
+      (x) => x.day === 1 && x.hour === 0 && x.minute === 0,
+    );
+    if (first && (t.month - 1) % k === 0) {
+      const when = new Date(slots[i] as number);
+      out.push({ index: i, label: t.month === 1 ? monthYear.format(when) : month.format(when) });
+    }
+  });
+  return out;
+}
+
+/**
+ * Builds one capability's history chart for web and phone: a value per time slot across the chosen range (so a gap
+ * shows as a gap and a short stretch fills only its part), even time labels and every slot's own label, all in the
+ * house's time zone.
+ */
 export function buildCapabilityChartModel(
   data: HouseCapabilityHistoryResponse,
   locale = 'en-GB',
   timeZone = 'UTC',
 ): CapabilityChartModel {
   const isTotal = data.statKind === 'total';
-  const values = data.points.map((p) => (isTotal ? p.change : (p.mean ?? p.state)));
+  const pointValue = (p: HouseCapabilityHistoryResponse['points'][number]) =>
+    isTotal ? p.change : (p.mean ?? p.state);
+  const local = localTimeReader(timeZone);
+  const grid = historySlots(data, local);
+  const slots = grid ? grid.slots : data.points.map((p) => Date.parse(p.start));
+  const values: (number | null)[] = grid ? slots.map(() => null) : data.points.map(pointValue);
+  if (grid) {
+    for (const p of data.points) {
+      const i = grid.slotOf(p.start);
+      if (i >= 0 && i < values.length) values[i] = pointValue(p);
+    }
+  }
   const axis = niceHistoryAxis(values, { zeroBaseline: isTotal });
+  const spanMs = Date.parse(data.rangeEnd) - Date.parse(data.rangeStart);
 
-  const fmtTick = (iso: string): string => {
-    const d = new Date(iso);
+  const pointFmt = (() => {
+    const opts: Intl.DateTimeFormatOptions =
+      data.resolution === '1d'
+        ? { day: 'numeric', month: 'short', year: 'numeric' }
+        : { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' };
     try {
-      if (data.resolution === '5m') {
-        return new Intl.DateTimeFormat(locale, {
-          hour: '2-digit',
-          minute: '2-digit',
-          hourCycle: 'h23',
-          timeZone,
-        }).format(d);
-      }
-      if (data.resolution === '1h') {
-        const spanMs = Date.parse(data.rangeEnd) - Date.parse(data.rangeStart);
-        if (spanMs <= 48 * 3_600_000) {
-          return new Intl.DateTimeFormat(locale, {
-            hour: '2-digit',
-            minute: '2-digit',
-            hourCycle: 'h23',
-            timeZone,
-          }).format(d);
-        }
-        return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone }).format(d);
-      }
-      return new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', timeZone }).format(d);
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone });
     } catch {
-      return iso.slice(11, 16);
+      return new Intl.DateTimeFormat(locale, { ...opts, timeZone: 'UTC' });
     }
-  };
-
-  const fmtPoint = (iso: string): string => {
-    const d = new Date(iso);
-    try {
-      if (data.resolution === '1d') {
-        return new Intl.DateTimeFormat(locale, {
-          day: 'numeric',
-          month: 'short',
-          year: 'numeric',
-          timeZone,
-        }).format(d);
-      }
-      return new Intl.DateTimeFormat(locale, {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-        hourCycle: 'h23',
-        timeZone,
-      }).format(d);
-    } catch {
-      return iso;
+  })();
+  const pointLabels = slots.map((ms) => (Number.isFinite(ms) ? pointFmt.format(new Date(ms)) : ''));
+  const timeTicks = Number.isFinite(spanMs) ? evenTimeTicks(slots, spanMs, local, locale, timeZone) : [];
+  let lastIndex = -1;
+  for (let i = values.length - 1; i >= 0; i--) {
+    if (values[i] !== null && values[i] !== undefined) {
+      lastIndex = i;
+      break;
     }
-  };
-
-  const timeTicks = pickEvenIndices(data.points.length, 5).map((index) => ({
-    index,
-    label: fmtTick(data.points[index]?.start ?? data.rangeStart),
-  }));
-  const pointLabels = data.points.map((p) => fmtPoint(p.start));
+  }
 
   return {
     isTotal,
@@ -439,6 +595,7 @@ export function buildCapabilityChartModel(
     ticks: axis.ticks,
     timeTicks,
     pointLabels,
+    lastIndex,
   };
 }
 

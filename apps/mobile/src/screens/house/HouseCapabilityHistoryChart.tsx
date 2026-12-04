@@ -103,14 +103,17 @@ export function HouseCapabilityHistoryChart({
     [data, locale, timeZone],
   );
 
-  const count = data?.points.length ?? 0;
+  // One slot per stretch of time across the range: empty slots are gaps.
+  const count = model?.values.length ?? 0;
   const picked = selected !== null && selected < count ? selected : null;
   const unit = data?.unit ?? null;
   const swatch: ChartSwatch = model?.isTotal ? 'chart3' : 'chart1';
+  // The readout starts on the last slot that has a value: the newest few minutes may have none yet.
+  const lastValue = model && model.lastIndex >= 0 ? model.lastIndex : count - 1;
 
   const readout: HostReadout | null = useMemo(() => {
     if (!model || !data || count === 0) return null;
-    const idx = picked ?? count - 1;
+    const idx = picked ?? lastValue;
     const val = model.values[idx] ?? null;
     return {
       title: model.pointLabels[idx] ?? '',
@@ -122,11 +125,11 @@ export function HouseCapabilityHistoryChart({
         },
       ],
     };
-  }, [count, data, locale, model, picked, swatch, t, unit]);
+  }, [count, data, lastValue, locale, model, picked, swatch, t, unit]);
 
   const stride = Math.max(1, Math.round(count / 24));
   const step = (delta: number) =>
-    setSelected((s) => Math.max(0, Math.min(count - 1, (s ?? count - 1) + delta * stride)));
+    setSelected((s) => Math.max(0, Math.min(count - 1, (s ?? lastValue) + delta * stride)));
 
   const spoken = t('houseHistory.chartLabel', { name, range: t(RANGE_KEY[range]) });
 

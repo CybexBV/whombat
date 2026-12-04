@@ -17,6 +17,7 @@ import {
   useHouseDevicePages,
   useHouseRoomWatch,
   useHouseTapState,
+  useHouseTimeZone,
 } from '@whombat/client/house/react';
 import {
   houseDeviceFromHomeAssistant,
@@ -114,6 +115,7 @@ export function HouseDeviceDetailView({
   const detail = useHouseDevicePages(burrow, deviceId);
   const historyOn = houseHistoryAvailable(useSessionProtocol());
   const owner = useMyRole(burrow).role === 'owner';
+  const houseZone = useHouseTimeZone(burrow);
   const [readingId, setReadingId] = useState<string | null>(null);
   const name = detail.device
     ? formatHouseName(detail.device.name, detail.device.nameKey, detail.device.nameNumber, null, locale)
@@ -146,7 +148,7 @@ export function HouseDeviceDetailView({
           deviceId={detail.device.id}
           capabilityId={reading.id}
           name={label}
-          timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
+          timeZone={houseZone}
           canImportFromHa={owner && houseDeviceFromHomeAssistant(detail.allReadings)}
         />
       </ScrollView>

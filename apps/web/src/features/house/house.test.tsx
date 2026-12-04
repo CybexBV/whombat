@@ -370,7 +370,8 @@ describe('Whombat House on the web', () => {
     const tech = await screen.findByRole('dialog', { name: 'Technical' });
     await user.click(within(tech).getByRole('button', { name: /Warmtepomp/ }));
     await within(tech).findByText('Hot water target');
-    const row = () => within(tech).getByText('Hot water target').closest('[data-house-setting]') as HTMLElement;
+    const row = () =>
+      within(tech).getByText('Hot water target').closest('[data-house-setting]') as HTMLElement;
     const setTo = async (value: string) => {
       await user.click(within(row()).getByRole('button', { name: 'Change' }));
       const field = within(tech).getByRole('textbox', { name: 'New value for Hot water target' });

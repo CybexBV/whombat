@@ -11,6 +11,7 @@ import { HOUSE_HISTORY_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import {
+  buildCapabilityChartModel,
   buildEnergyChartModel,
   formatHistoryCount,
   formatHistoryValue,
@@ -291,6 +292,71 @@ describe('house history helpers', () => {
     expect(energy.ticks[0]).toBe(0);
   });
 
+  it('places history by time across the range, with gaps as gaps and labels on even times', () => {
+    const point = (start: string, mean: number) => ({
+      start,
+      end: start,
+      mean,
+      min: mean,
+      max: mean,
+      sum: null,
+      state: mean,
+      change: null,
+      samples: 1,
+      origin: 'whombat' as const,
+    });
+    const day: HouseCapabilityHistoryResponse = {
+      houseId: 'hse_example',
+      deviceId: 'hdv_example',
+      capabilityId: 'hcp_example',
+      name: 'Supply temperature',
+      statKind: 'measurement',
+      unit: '°C',
+      resolution: '5m',
+      rangeStart: '2026-12-03T11:22:00.000Z',
+      rangeEnd: '2026-12-04T11:22:00.000Z',
+      summary: { mean: 21, min: 20, max: 22, totalChange: null, latestState: 22, pointCount: 3 },
+      // Two hours of data, then nothing, then the last five minutes.
+      points: [
+        point('2026-12-04T08:00:00.000Z', 20),
+        point('2026-12-04T08:05:00.000Z', 21),
+        point('2026-12-04T11:20:00.000Z', 22),
+      ],
+      nextCursor: null,
+    } as HouseCapabilityHistoryResponse;
+    const model = buildCapabilityChartModel(day, 'en-GB', 'Europe/Amsterdam');
+    expect(model.values).toHaveLength(289);
+    expect(model.values.filter((v) => v !== null)).toEqual([20, 21, 22]);
+    // The first hours have nothing: the short stretch fills only its own part, and the gap between stays empty.
+    expect(model.values.slice(0, 200).every((v) => v === null)).toBe(true);
+    expect(model.values[model.values.length - 1]).toBe(22);
+    expect(model.lastIndex).toBe(model.values.length - 1);
+    // Whole hours six apart, in the house's time zone.
+    expect(model.timeTicks.map((t) => t.label)).toEqual(['18:00', '00:00', '06:00', '12:00']);
+    expect(buildCapabilityChartModel(day, 'en-GB', 'UTC').timeTicks.map((t) => t.label)).toEqual([
+      '12:00',
+      '18:00',
+      '00:00',
+      '06:00',
+    ]);
+
+    const year = buildCapabilityChartModel(
+      {
+        ...day,
+        resolution: '1d',
+        rangeStart: '2025-12-04T11:22:00.000Z',
+        rangeEnd: '2026-12-04T11:22:00.000Z',
+        points: [point('2026-06-30T22:00:00.000Z', 18)],
+      },
+      'en-GB',
+      'Europe/Amsterdam',
+    );
+    expect(year.values.length).toBeGreaterThanOrEqual(365);
+    expect(year.values.filter((v) => v !== null)).toEqual([18]);
+    expect(year.pointLabels[year.values.indexOf(18)]).toBe('1 Jul 2026');
+    expect(year.timeTicks.map((t) => t.label)).toEqual(['Jan 2026', 'Apr', 'Jul', 'Oct']);
+  });
+
   it('steps energy periods across months and years', () => {
     expect(shiftEnergyDate('day', '2026-12-31', 1)).toBe('2027-01-01');
     expect(shiftEnergyDate('week', '2026-12-28', -1)).toBe('2026-12-21');
@@ -300,7 +366,7 @@ describe('house history helpers', () => {
   });
 
   it('formats values with their unit in the person’s language', () => {
-    expect(formatHistoryValue(21.456, '°C', 'en-GB')).toBe('21.5 °C');
+    expect(formatHistoryValue(21.456, '°C', 'en-GB')).toBe('21.5°C');
     expect(formatHistoryValue(1234.5, 'kWh', 'nl-NL')).toBe('1.235 kWh');
     expect(formatHistoryValue(48, '%', 'en-GB')).toBe('48%');
     expect(formatHistoryValue(null, 'W', 'en-GB')).toBe('—');
