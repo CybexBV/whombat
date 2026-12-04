@@ -14,7 +14,10 @@ import type {
   DeskFlowCouncil,
   DeskFlowInflow,
   DeskFlowJob,
+  DeskFlowMachine,
+  DeskFlowMachineWork,
   DeskFlowMaker,
+  DeskFlowNews,
   DeskFlowSeat,
   DeskFlowShip,
   DeskFlowThread,
@@ -91,6 +94,25 @@ export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
 export const DESK_FLOW_TO = ['code', 'whombat', 'other'] as const;
 export const DESK_FLOW_THREADS_MAX = 6;
 export const DESK_FLOW_MINUTES = 60;
+/** The machines the software is made on, side by side, and their hour of points. */
+export const DESK_FLOW_MACHINES_MAX = 2;
+export const DESK_FLOW_MACHINE_POINTS = 60;
+/** What the newest thing that happened on the page can be: the screen has words for each. */
+export const DESK_FLOW_NEWS = [
+  'started',
+  'done',
+  'waits',
+  'council',
+  'round',
+  'councilDone',
+  'passed',
+  'failed',
+  'landed',
+  'beta',
+  'app',
+] as const;
+const FLOW_WORK = ['tests', 'land', 'ci', 'candidate', 'app', 'code'] as const;
+const PLATFORMS = ['android', 'ios'] as const;
 const FLOW_WHO = [...DESK_FLOW_MAKERS, 'other'] as const;
 export const DESK_FLOW_THREAD_ID_RE = /^[A-Za-z0-9_-]{4,24}$/;
 /** A page's window opens and closes at a wall-clock time, `HH:MM` (notify.ts `ClockTime`). */
@@ -490,6 +512,81 @@ function parseFlowShip(v: unknown): DeskFlowShip | undefined {
   };
 }
 
+function parseMachineWork(v: unknown): DeskFlowMachineWork | null {
+  if (!isObj(v)) return null;
+  const kind = oneOf(v.kind, FLOW_WORK);
+  const state = oneOf(v.state, DESK_FLOW_STATES);
+  if (!kind || !state) return null;
+  return defined({
+    kind,
+    label: text(v.label, 60),
+    what: text(v.what, 120),
+    step: text(v.step, 120),
+    state,
+    platform: oneOf(v.platform, PLATFORMS),
+    n: count(v.n),
+    helpers: count(v.helpers),
+  });
+}
+
+const gigabytes = (v: unknown) => {
+  const n = num(v);
+  return n !== undefined && n >= 0 && n <= 1_000_000 ? n : undefined;
+};
+/** An hour of percentages, oldest first; a point that isn't one goes. */
+const hour = (v: unknown) =>
+  Array.isArray(v)
+    ? list(v, DESK_FLOW_MACHINE_POINTS).flatMap((p) => {
+        const n = pct(p);
+        return n !== undefined ? [n] : [];
+      })
+    : undefined;
+
+/** A machine the software is made on: its name and how it is, or none; each figure is left out when it can't be read. */
+function parseFlowMachine(v: unknown): DeskFlowMachine | null {
+  if (!isObj(v)) return null;
+  const id = text(v.id, 64);
+  const name = text(v.name, 60);
+  const state = oneOf(v.state, TONES);
+  if (!id || !name || !state) return null;
+  const tempC = num(v.tempC);
+  return defined({
+    id,
+    name,
+    mark: matching(v.mark, MARK_RE),
+    state,
+    model: text(v.model, 80),
+    threads: int(v.threads, 1, 100_000),
+    cpu: pct(v.cpu),
+    memory: pct(v.memory),
+    memoryUsedGb: gigabytes(v.memoryUsedGb),
+    memoryGb: gigabytes(v.memoryGb),
+    tempC: tempC !== undefined && tempC >= -100 && tempC <= 400 ? tempC : undefined,
+    hot: typeof v.hot === 'boolean' ? v.hot : undefined,
+    upS: int(v.upS, 0, Number.MAX_SAFE_INTEGER),
+    cpuLine: hour(v.cpuLine),
+    memoryLine: hour(v.memoryLine),
+    work: Array.isArray(v.work) ? some(v.work, 3, parseMachineWork) : undefined,
+  });
+}
+
+/** The newest thing that happened on the page: a kind the screen has words for and when, or none. */
+function parseFlowNews(v: unknown): DeskFlowNews | undefined {
+  if (!isObj(v)) return undefined;
+  const kind = oneOf(v.kind, DESK_FLOW_NEWS);
+  const at = time(v.at);
+  if (!kind || !at) return undefined;
+  return defined({
+    kind,
+    at,
+    what: text(v.what, 120),
+    where: text(v.where, 60),
+    platform: oneOf(v.platform, PLATFORMS),
+    i: int(v.i, 1, 99),
+    n: int(v.n, 1, 99),
+  });
+}
+
 /** Which of the page's sources are named, each once; undefined when none is. */
 function flowSources(v: unknown): (typeof DESK_FLOW_SOURCES)[number][] | undefined {
   const out: (typeof DESK_FLOW_SOURCES)[number][] = [];
@@ -703,6 +800,11 @@ export function parseView(v: unknown): DeskWidgetView | null {
         council: parseFlowCouncil(v.council),
         ship: parseFlowShip(v.ship),
         sinks: parseSinks(v.sinks),
+        machines: Array.isArray(v.machines)
+          ? once(some(v.machines, DESK_FLOW_MACHINES_MAX, parseFlowMachine), (m) => m.id)
+          : undefined,
+        machinesState: oneOf(v.machinesState, ['none', 'down'] as const),
+        news: parseFlowNews(v.news),
         missing: flowSources(v.missing),
         down: flowSources(v.down),
       });

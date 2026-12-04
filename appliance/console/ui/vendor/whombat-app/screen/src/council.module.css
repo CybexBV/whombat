@@ -1,0 +1,305 @@
+/*
+ * The Software page's council card (FlowsCouncil.tsx), in the stage's pixels: the card's room with its painted wall,
+ * the elders at their wooden table and their paper plaques, as the web's council card draws them. Colours only through
+ * the tokens (`--room-*`, `--wood*`, `--plaque*`, the makers' `--maker-*`).
+ */
+
+/* The council: the council card's room, its painted elders at their table ------------------------------------------ */
+
+.councilCard {
+  padding: 11px 14px 0;
+  transition: border-color 0.6s ease;
+}
+
+/* While its seats' tokens flow into it, edged in the colour of the maker whose tokens flow in most. */
+.councilCard[data-fed] {
+  border-color: color-mix(in srgb, var(--flow) 55%, var(--line));
+}
+
+.councilKey {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 14px;
+  color: var(--mut);
+  font: 500 10.5px var(--font-mono);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.councilKey em {
+  font-style: normal;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+.councilKey em::before {
+  content: "· ";
+}
+
+.councilRound {
+  margin-left: auto;
+  color: var(--ink2);
+}
+
+.topic {
+  height: 22px;
+  margin-top: 4px;
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* The rounds: the ones done, the one now, the ones to come. */
+.rounds {
+  display: flex;
+  gap: 4px;
+  margin-top: 6px;
+}
+
+.rounds i {
+  flex: 1;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--line2);
+}
+
+.rounds i[data-done] {
+  background: var(--ink2);
+}
+
+.rounds i[data-now] {
+  background: var(--warn);
+}
+
+.councilCard[data-resting] .rounds {
+  opacity: 0;
+}
+
+/*
+ * The burrow's painted wall (its lamp at the top, as wide as the room; dimmed on a dark page), its arch over the
+ * elders, and one table across its foot. The elders and the plaques share one grid of seats, so each plaque stands
+ * under its elder.
+ */
+.room {
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  overflow: hidden;
+  border-radius: 999px 999px 12px 12px / 56px 56px 12px 12px;
+  background: linear-gradient(var(--room-dim), var(--room-dim)), var(--room-wall);
+  box-shadow: inset 0 10px 24px var(--room-shade);
+}
+
+.room.painted {
+  background:
+    linear-gradient(var(--room-dim), var(--room-dim)),
+    var(--room-painting) center top / 100% auto no-repeat,
+    var(--room-wall);
+}
+
+.elders,
+.bench {
+  display: grid;
+  grid-template-columns: repeat(var(--seats), minmax(0, 1fr));
+  column-gap: 8px;
+  margin: 0;
+  padding: 0 12px;
+}
+
+.elders {
+  align-items: end;
+}
+
+.elder {
+  position: relative;
+  display: block;
+  width: var(--elder);
+  height: var(--elder);
+  margin: 0 auto;
+  color: var(--room-mark);
+}
+
+.elder img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* No painting: a round, faceless stand-in where the elder sits. */
+.blank {
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 64%;
+  height: 72%;
+  border-radius: 50% 50% 0 0;
+  background: color-mix(in srgb, var(--room-mark) 22%, transparent);
+  transform: translateX(-50%);
+}
+
+/* The thought dots or the sleeper's z, over the elder's shoulder (the paintings carry no symbols). */
+.thought {
+  position: absolute;
+  top: 0;
+  right: 4%;
+  width: 22%;
+}
+
+.thought svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.elder[data-pose="thinking"] [data-dot] {
+  animation: elder-dot 1.8s ease-in-out infinite;
+}
+
+.elder[data-pose="thinking"] [data-dot="2"] {
+  animation-delay: 0.3s;
+}
+
+.elder[data-pose="thinking"] [data-dot="3"] {
+  animation-delay: 0.6s;
+}
+
+@keyframes elder-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* The table: its top lit, its front, a darker edge. */
+.bench {
+  padding-top: 11px;
+  padding-bottom: 9px;
+  list-style: none;
+  background: linear-gradient(
+    to bottom,
+    var(--wood-top) 0 7px,
+    var(--wood) 7px calc(100% - 5px),
+    var(--wood-edge) calc(100% - 5px)
+  );
+}
+
+/* A member's plaque: paper in both themes, its words dark on it. */
+.plaque {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  align-items: center;
+  align-self: start;
+  min-width: 0;
+  padding: 6px 6px 7px;
+  border-radius: 9px;
+  background: var(--plaque);
+  box-shadow: 0 1px 0 var(--wood-edge);
+  color: var(--plaque-ink);
+  text-align: center;
+}
+
+.plaqueName {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 17px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.plaqueMaker {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  max-width: 100%;
+  color: var(--plaque-mut);
+  font-size: 11.5px;
+  line-height: 15px;
+  white-space: nowrap;
+}
+
+.plaqueState {
+  max-width: 100%;
+  margin-top: 1px;
+  color: var(--plaque-mut);
+  font: 400 11px / 16px var(--font-mono);
+  white-space: nowrap;
+}
+
+/* “7/10 Agrees”: the score, and the verdict in its colour. */
+.plaqueResult {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+  justify-content: center;
+  max-width: 100%;
+  margin-top: 1px;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+.plaqueResult b {
+  font: 600 14px var(--font-mono);
+}
+
+.plaqueResult span {
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+/* Four seats or more leave a plaque narrow: its name may take two lines, its maker shows in the elder, the score
+   stands over the verdict. */
+.room[data-narrow] .plaqueName {
+  display: -webkit-box;
+  font-size: 12px;
+  line-height: 15px;
+  white-space: normal;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.room[data-narrow] .plaqueMaker {
+  display: none;
+}
+
+.room[data-narrow] .plaqueResult {
+  flex-direction: column;
+  gap: 0;
+  align-items: center;
+}
+
+.room[data-narrow] .plaqueResult span,
+.room[data-narrow] .plaqueState {
+  font-size: 10.5px;
+}
+
+.plaqueOk {
+  color: var(--plaque-ok);
+}
+
+.plaqueWarn {
+  color: var(--plaque-warn);
+}
+
+/* Reduced motion (the box's kiosk asks for it: it draws in software): in steps. */
+@media (prefers-reduced-motion: reduce) {
+  .elder[data-pose="thinking"] [data-dot] {
+    animation-timing-function: steps(4, end);
+  }
+}
+
+/* Settings' previews stand still. */
+[data-still] .elder [data-dot] {
+  animation: none;
+}
