@@ -111,27 +111,63 @@ const PAYER_CUE =
   /\b(incasso|ge[iï]ncasseerd|afgeschreven|direct debit|machtiging|mandate|uw rekening|your account)\b/i;
 
 /**
- * Money on a line, written with the currency's own decimals (`exponent`): `1.234,56`, `1,234.56`, `12,50`, `€ 12,50-`
- * in euros, `12.500` in dinars, `1,500` or `1,500.00` in yen; never a percentage, a date or part of a longer number.
+ * Money on a line, written with the currency's own decimals (`exponent`): `1.234,56`, `1,234.56`, `12,50`, `€ 12,50-`,
+ * `€1.200,-` in euros, `12.500` in dinars, `1,500` or `1,500.00` in yen; never a percentage, a date or part of a longer
+ * number.
  */
 function moneyPattern(exponent: number): RegExp {
-  const fraction = exponent > 0 ? `[.,]\\d{${exponent}}` : '(?:[.,]00)?';
+  const fraction =
+    exponent === 2
+      ? '(?:[.,]\\d{2}(?:-(?!\\d))?|,[-−–—]{1,2}(?!-))'
+      : exponent > 0
+        ? `[.,]\\d{${exponent}}(?:-(?!\\d))?`
+        : '(?:[.,]00)?(?:-(?!\\d))?';
   // A whole amount has no decimals to tell it from other numbers: never one that ends a date or a code, and one
   // thousands separator throughout, so `1,500 150` is two amounts.
   const start = exponent > 0 ? '' : '(?<![\\d.,/-])';
   const groups = exponent > 0 ? '(?:[., \\u00a0]\\d{3})+' : '([., \\u00a0])\\d{3}(?:\\1\\d{3})*';
   return new RegExp(
-    `${start}(?:[-−]\\s?)?(?:€|EUR)?\\s?(?<![\\d.,])(?:\\d{1,3}${groups}${fraction}|\\d+${fraction})(?!\\d|[.,/-]\\d)(?:-(?!\\d))?`,
+    `${start}(?:[-−]\\s?)?(?:€|EUR)?\\s?(?<![\\d.,])(?:\\d{1,3}${groups}${fraction}|\\d+${fraction})(?!\\d|[.,/-]\\d)`,
     'g',
   );
 }
 
-function amountsOn(text: string, exponent: number): { value: number; raw: string }[] {
+/** Major currency codes/symbols used to tell a foreign-currency equivalent (`(6326.29 zł)`, `175.19 SEK`, `€3.58`) from the billing currency. */
+const TAGGED_CURRENCY_CODES =
+  /^(EUR|USD|GBP|CHF|PLN|SEK|DKK|NOK|CAD|AUD|JPY|CZK|HUF|RON|BGN|ISK|CNY|HKD|SGD|NZD)\b/;
+const LEADING_TAGGED_CURRENCY =
+  /(?:^|[\s(])(€|\$|£|¥|EUR|USD|GBP|CHF|PLN|SEK|DKK|NOK|CAD|AUD|JPY|CZK|HUF|RON|BGN|ISK)\s*$/;
+
+function amountCurrencyTag(raw: string, before: string, after: string): string | null {
+  if (/€|EUR/i.test(raw)) return 'EUR';
+  const lead = LEADING_TAGGED_CURRENCY.exec(before)?.[1];
+  if (lead)
+    return lead === '€' ? 'EUR' : lead === '$' ? 'USD' : lead === '£' ? 'GBP' : lead === '¥' ? 'JPY' : lead;
+  if (/^€/.test(after)) return 'EUR';
+  if (/^\$/.test(after)) return 'USD';
+  if (/^£/.test(after)) return 'GBP';
+  if (/^z[łl](?![A-Za-z])/i.test(after)) return 'PLN';
+  const trail = TAGGED_CURRENCY_CODES.exec(after)?.[1];
+  if (trail) return trail;
+  return null;
+}
+
+function amountsOn(
+  text: string,
+  exponent: number,
+  currency: string | null = null,
+): { value: number; raw: string }[] {
   const found: { value: number; raw: string }[] = [];
   for (const match of text.matchAll(moneyPattern(exponent))) {
     const raw = match[0].trim();
-    const after = text.slice((match.index ?? 0) + match[0].length).trimStart();
+    const idx = match.index ?? 0;
+    const before = text.slice(Math.max(0, idx - 6), idx);
+    const after = text.slice(idx + match[0].length).trimStart();
     if (after.startsWith('%')) continue;
+    if (currency) {
+      const tag = amountCurrencyTag(raw, before, after);
+      if (tag && tag !== currency) continue;
+    }
     const value = moneyOf(raw, exponent);
     if (value !== null) found.push({ value, raw });
   }
@@ -387,27 +423,72 @@ export function guessPdfFields(
   // Amounts are read with that currency's own decimals: none in yen, three in dinars.
   const exponent = currencyExponent(fields.currency);
 
-  // Totals: the last amount on the label's line, or the first on the next line.
-  const lastAmount = (rest: string) => amountsOn(rest, exponent).at(-1)?.value ?? null;
-  const net = find(
-    /\b(subtota(?:al|l)|tota(?:al|l)(?:bedrag)?\s*\(?\s*excl(?:\.|usief|uding)?|net\s*(?:amount|total)|netto(?:bedrag)?)\b/i,
-    lastAmount,
+  // Totals: the last amount on the label's line, or on the next line unless the matched line is a multi-column table
+  // header (which `settleTotals` reads as a table).
+  const itemHeader =
+    /\b(omschrijving|beschrijving|product|artikel|aantal|qty|quantity|description|service|period|periode|stuksprijs|eenheidsprijs|prijs\s+per|sku|afbeelding|unit\s*price|item\s*total)\b/i;
+  const summaryHeader =
+    /\b(btw[-\s]*(?:tarief|grondslag|bedrag|basisbedrag)|base\s*amount)\b|\b(subtota(?:al|l)|excl(?:\.|usief)?\s*btw)\b.*\b(tota(?:al|l)|btw\b)/i;
+  const otherTotal = /\b(subtota(?:al|l)|tota(?:al|l)(?:bedrag|prijs)?|te\s*betalen|eindtotaal)\b/i;
+  const lastAmount = (rest: string) => amountsOn(rest, exponent, fields.currency).at(-1)?.value ?? null;
+  const totalOn = (
+    source: readonly Line[],
+    label: RegExp,
+    accept: (value: number) => boolean = () => true,
+    stopAtOtherTotal = false,
+  ): { value: number; line: Line } | null => {
+    for (let i = 0; i < source.length; i++) {
+      const line = source[i] as Line;
+      const match = label.exec(line.text);
+      if (!match) continue;
+      const rawRest = line.text.slice((match.index ?? 0) + match[0].length).trim();
+      const rest =
+        stopAtOtherTotal && otherTotal.test(rawRest)
+          ? rawRest.slice(0, otherTotal.exec(rawRest)?.index ?? 0).trim()
+          : rawRest;
+      const value = rest ? lastAmount(rest) : null;
+      if (value !== null && accept(value)) return { value, line };
+      const next = source[i + 1];
+      if (next && next.page === line.page) {
+        if (itemHeader.test(line.text)) continue;
+        if (summaryHeader.test(line.text) && amountsOn(next.text, exponent, fields.currency).length >= 2)
+          continue;
+        const below = lastAmount(next.text);
+        if (below !== null && accept(below)) return { value: below, line: next };
+      }
+    }
+    return null;
+  };
+  const findTotal = (
+    label: RegExp,
+    accept: (value: number) => boolean = () => true,
+    stopAtOtherTotal = false,
+  ) => totalOn(lines, label, accept, stopAtOtherTotal) ?? totalOn(looks, label, accept, stopAtOtherTotal);
+
+  const net = findTotal(
+    /\b(subtota(?:al|l)(?!\s*\(?\s*(?:incl|zonder\s+korting))|(?:tota(?:al|l)(?:bedrag|prijs)?|eindtotaal)\s*\(?\s*excl(?:\.|usief|uding)?|net\s*(?:amount|total)|netto(?:bedrag)?)\b/i,
   );
   // What is left to pay (a balance applied, a prepayment) apart from the invoice's total.
-  const owed = find(
-    /\b(amount\s*due|balance\s*due|nog\s*te\s*betalen|bedrag\s*te\s*incasseren)\b/i,
-    lastAmount,
+  let owed = findTotal(
+    /\b(amount\s*due|balance\s*due|nog\s*te\s*betalen|bedrag\s*te\s*incasseren|restbedrag)\b/i,
   );
+  const payable = findTotal(/\b(totaal\s*te\s*betalen|te\s*betalen|total\s*due)\b/i);
+  // An already-paid invoice prints `Te betalen € 0,00` beside its real total: keep € 0,00 as what is left to pay.
+  if (payable && payable.value === 0 && !owed) owed = payable;
   const gross =
-    find(
-      /\b(tota(?:al|l)(?:bedrag)?\s*\(?\s*incl(?:\.|usief|uding)?|totaal\s*factuurbedrag|totaal\s*te\s*betalen|te\s*betalen|total\s*due|totaalbedrag|total\s*amount|factuurtotaal|eindtotaal|(?:factuur)?eindbedrag)\b/i,
-      lastAmount,
+    findTotal(
+      /\b(tota(?:al|l)(?:bedrag|prijs)?\s*\(?\s*incl(?:\.|usief|uding)?|totaal\s*factuurbedrag|totaal\s*(?:door\s*u\s*)?te\s*voldoen|totaalbedrag(?!\s*\(?\s*excl)|totaalprijs(?!\s*\(?\s*excl)|total\s*amount|factuurtotaal|eindtotaal(?!\s*\(?\s*excl)|(?:factuur)?eindbedrag|grand\s*total)\b/i,
     ) ??
-    find(/(?<![a-z])(totaal|total)\b(?!\s*\(?\s*(?:excl|btw|vat))/i, lastAmount) ??
+    (payable && payable.value !== 0 ? payable : null) ??
+    findTotal(
+      /(?<!\b(?:net|sub|tax|taxes|vat|btw)\s+)(?<![a-z])(totaal|total)\b(?!\s*\(?\s*(?:excl|btw|vat|tax|in\s+rekening))/i,
+    ) ??
+    payable ??
     owed;
-  const totalVat = find(
-    /\b(totaal\s*btw|btw\s*totaal|total\s*vat|vat\s*total|btw[-\s]?bedrag|vat\s*amount)\b/i,
-    lastAmount,
+  const totalVat = findTotal(
+    /\b(totaal\s*btw|btw\s*totaal|total\s*vat|vat\s*total|taxes?\s*total|total\s*tax(?:es)?|btw[-\s]?bedrag|vat\s*amount)\b/i,
+    () => true,
+    true,
   );
   if (net) {
     fields.totalNet = net.value;
@@ -418,19 +499,22 @@ export function guessPdfFields(
     note('totalGross', gross.line);
   }
 
-  // VAT per rate: a line naming btw or VAT and a percentage; two amounts on it are the base and the VAT. From the
-  // lines as they look when no stored line has its amount.
+  // VAT per rate: a line naming btw or VAT and a percentage (excluding parenthetical included-VAT notes such as
+  // `(incl. 9,00% BTW: -9,00)`); two amounts on it are the base and the VAT. From the lines as they look when no
+  // stored line has its amount.
+  const includedVatNote = /\(\s*incl(?:\.|usief|uding)?\b[^)]*\b(?:btw|vat|omzetbelasting|tax)\b[^)]*\)/gi;
   const ratesOn = (source: readonly Line[]) => {
     const found: { group: InvoiceVatAmount; line: Line }[] = [];
     for (const line of source) {
+      const cleaned = line.text.replace(includedVatNote, ' ');
       const rate =
-        /\b(?:btw|vat|omzetbelasting)\b[^%\n]*?(\d{1,2}(?:[.,]\d{1,2})?)\s*%|(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:btw|vat)\b/i.exec(
-          line.text,
+        /\b(?:btw|vat|omzetbelasting|nl-(?:21|9|0|hoog|laag))\b[^%\n]*?(\d{1,2}(?:[.,]\d{1,2})?)\s*%|(\d{1,2}(?:[.,]\d{1,2})?)\s*%\s*(?:btw|vat)\b/i.exec(
+          cleaned,
         );
       if (!rate) continue;
       const rateText = (rate[1] ?? rate[2] ?? '').replace(',', '.').replace(/\.0+$/, '');
       if (found.some((f) => f.group.rate === rateText) || found.length >= 10) continue;
-      const amounts = amountsOn(line.text, exponent);
+      const amounts = amountsOn(cleaned, exponent, fields.currency);
       const vat = amounts.at(-1)?.value;
       if (vat === undefined) continue;
       const base = amounts.length >= 2 ? amounts[0]?.value : undefined;
@@ -457,18 +541,25 @@ export function guessPdfFields(
   }
 
   // Totals that don't add up (or aren't all there) are read again together: the amounts that do add up win. A total below
-  // zero (an energy bill that pays out) is read turned round: when its amounts add up that way, the document credits
-  // them, a credit note.
+  // zero (an energy bill that pays out, a trade-in credit) is read turned round: when its amounts add up that way (or it
+  // has no positive net/VAT opposing the negative total), the document credits them, a credit note.
   const { totalNet: n, totalVat: v, totalGross: g } = fields;
-  if (n === null || v === null || g === null || n + v !== g) {
-    const sign = g !== null && g < 0 ? -1 : 1;
-    const withAmounts = (source: readonly Line[]): AmountLine<Line>[] =>
-      source.map((line) => ({
-        line,
-        text: line.text,
-        amounts: amountsOn(line.text, exponent).map((a) => a.value * sign),
-      }));
-    const settled = settleTotals(withAmounts(looks)) ?? settleTotals(withAmounts(lines));
+  if (n === null || v === null || g === null || n + v !== g || g < 0) {
+    const trySettle = (sign: 1 | -1) => {
+      const withAmounts = (source: readonly Line[]): AmountLine<Line>[] =>
+        source.map((line) => ({
+          line,
+          text: line.text,
+          amounts: amountsOn(line.text, exponent, fields.currency).map((a) => a.value * sign),
+        }));
+      return settleTotals(withAmounts(looks)) ?? settleTotals(withAmounts(lines));
+    };
+    let sign: 1 | -1 = g !== null && g < 0 ? -1 : 1;
+    let settled = trySettle(sign);
+    if (!settled && fields.documentType === 'credit_note' && sign === 1) {
+      sign = -1;
+      settled = trySettle(-1);
+    }
     if (settled && sign < 0) {
       fields.vat = fields.vat.map((x) => ({ ...x, base: -x.base, vat: -x.vat }));
       if (fields.documentType === 'invoice') {
@@ -483,11 +574,32 @@ export function guessPdfFields(
       note('totalVat', settled.vat.line);
       fields.totalGross = settled.gross.value;
       note('totalGross', settled.gross.line);
-      // VAT per rate is kept only when it comes to the same VAT; else the one rate the totals come to.
-      if (fields.vat.reduce((a, x) => a + x.vat, 0) !== settled.vat.value) {
+      // Keep VAT per rate only when its VAT matches AND either its bases equal the settled net or every group is
+      // internally consistent below the settled net (a taxable part beside a 0% fee).
+      const vatSum = sumMinor(fields.vat.map((x) => x.vat));
+      const baseSum = sumMinor(fields.vat.map((x) => x.base));
+      const consistentPartial =
+        fields.vat.length > 0 &&
+        baseSum > 0 &&
+        baseSum < settled.net.value &&
+        fields.vat.every((x) => x.vat > 0 && x.rate !== null && rateOf(x.base, x.vat) === Number(x.rate));
+      if (
+        fields.vat.length === 0 ||
+        vatSum !== settled.vat.value ||
+        (baseSum !== settled.net.value && !consistentPartial)
+      ) {
         fields.vat = [{ vatCode: null, rate: settled.rate, base: settled.net.value, vat: settled.vat.value }];
         note('vat.0.vat', settled.vat.line);
       }
+    } else if (
+      fields.documentType === 'invoice' &&
+      fields.totalGross !== null &&
+      fields.totalGross < 0 &&
+      (fields.totalNet === null || fields.totalNet <= 0) &&
+      (fields.totalVat === null || fields.totalVat <= 0)
+    ) {
+      fields.documentType = 'credit_note';
+      if (gross) note('documentType', gross.line);
     }
   }
   // VAT per rate whose bases come to less than the amount without VAT, where the totals add up: the rest carries no VAT

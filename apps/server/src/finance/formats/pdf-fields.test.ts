@@ -408,6 +408,119 @@ describe('totals that add up', () => {
     ].join('\n');
     expect(guessPdfFields([page]).fields).toMatchObject({ totalGross: 5, amountDue: 0 });
   });
+
+  it('ignores foreign-currency equivalents and reads whole-euro dash notation', () => {
+    const dual = guessPdfFields([
+      [
+        'Invoice',
+        'Invoice Number: #1000042EU',
+        'Date: 05 May, 2026',
+        'Total excl. Tax €100,00 (425.00 zł)',
+        'VAT (21.0%) €21,00 (89.25 zł)',
+        'Total €121,00 (514.25 zł)',
+      ].join('\n'),
+    ]);
+    expect(dual.fields).toMatchObject({
+      currency: 'EUR',
+      totalNet: 10000,
+      totalVat: 2100,
+      totalGross: 12100,
+      vat: [{ rate: '21', base: 10000, vat: 2100 }],
+    });
+
+    const dash = guessPdfFields([
+      ['Factuur', 'Subtotaal € 1.000,00', '21% BTW € 210,00', 'Totaal € 1.210,-'].join('\n'),
+    ]);
+    expect(dash.fields).toMatchObject({ totalNet: 100000, totalVat: 21000, totalGross: 121000 });
+  });
+
+  it('reads tabular VAT summaries, paid-to-zero totals, and Dutch excl./incl. eindtotaal', () => {
+    const paid = guessPdfFields([
+      [
+        'Factuur',
+        'Subtotaal btw Totaal',
+        'Verzenddatum: 01-08-2026 € 100,00 € 21,00 € 121,00',
+        'Totaal te betalen € 0,00',
+      ].join('\n'),
+    ]);
+    expect(paid.fields).toMatchObject({
+      totalNet: 10000,
+      totalVat: 2100,
+      totalGross: 12100,
+      amountDue: 0,
+      vat: [{ rate: '21', base: 10000, vat: 2100 }],
+    });
+
+    const eind = guessPdfFields([
+      [
+        'Factuur',
+        'Subtotaal: € 121,00',
+        'Eindtotaal (excl. BTW): € 100,00',
+        'nl-hoog (21%): € 21,00',
+        'Eindtotaal (incl. BTW): € 121,00',
+      ].join('\n'),
+    ]);
+    expect(eind.fields).toMatchObject({ totalNet: 10000, totalVat: 2100, totalGross: 12100 });
+
+    const notary = guessPdfFields([
+      [
+        'DECLARATIE',
+        'Omzetbelasting (21%) over € 1.000,00 € 210,00',
+        'Onbelaste verschotten:',
+        'Griffierechten € 50,00',
+        'Totaal door u te voldoen € 1.260,00',
+      ].join('\n'),
+    ]);
+    expect(notary.fields).toMatchObject({
+      totalNet: 105000,
+      totalVat: 21000,
+      totalGross: 126000,
+      vat: [
+        { rate: '21', base: 100000, vat: 21000 },
+        { rate: '0', base: 5000, vat: 0 },
+      ],
+    });
+  });
+
+  it('replaces a stale VAT base after settling totals and turns VAT-free negative invoices into credit notes', () => {
+    const discount = guessPdfFields([
+      [
+        'Factuur',
+        'Subtotaal (zonder korting) € 200,00',
+        '- Korting € -100,00',
+        'Subtotaal € 100,00',
+        '+ BTW ( 21% ) € 21,00',
+        'Totaal: € 121,00',
+      ].join('\n'),
+    ]);
+    expect(discount.fields).toMatchObject({
+      totalNet: 10000,
+      totalVat: 2100,
+      totalGross: 12100,
+      vat: [{ rate: '21', base: 10000, vat: 2100 }],
+    });
+
+    const negativeCredit = guessPdfFields([
+      ['Factuur 26000042', 'Datum 28/05/2026', 'Totaal inkoopprijs € -1.500,00'].join('\n'),
+    ]);
+    expect(negativeCredit.fields).toMatchObject({
+      documentType: 'credit_note',
+      totalGross: 150000,
+      amountDue: 150000,
+    });
+
+    const negativeBalanced = guessPdfFields([
+      ['Maandfactuur', 'Subtotaal € -100,00', 'btw 21% over € -100,00 € -21,00', 'Totaal € -121,00'].join(
+        '\n',
+      ),
+    ]);
+    expect(negativeBalanced.fields).toMatchObject({
+      documentType: 'credit_note',
+      totalNet: 10000,
+      totalVat: 2100,
+      totalGross: 12100,
+    });
+  });
 });
 
 describe('what kind of document it is', () => {
