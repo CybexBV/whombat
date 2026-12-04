@@ -125,11 +125,12 @@ export const financeStoreExtraction = financeCommand({
       documentIds: [document.id],
     };
     const settled = { by: null };
+    // A new dossier's document is attached as soon as it is written, so what is planned from it reads its mail and text.
+    const afterWrite = async (row: DossierRow) => attach(tx, ctx, row.id, document.id, role);
 
     if (sources.every(onlyToKeep)) {
       const next = keptDossier(ctx, input, keptIn(sources));
-      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
-      await attach(tx, ctx, saved.row.id, document.id, role);
+      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true, afterWrite });
       return { dossierId: saved.row.id, joined: false, skipped: false };
     }
     if (sources.some(isReceiptUpload)) {
@@ -139,8 +140,8 @@ export const financeStoreExtraction = financeCommand({
         plan: { ...plan, receiptUpload: true },
         settled,
         create: true,
+        afterWrite,
       });
-      await attach(tx, ctx, saved.row.id, document.id, role);
       if (dossierNeedsAutoAiRead(saved.row))
         emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
       return { dossierId: saved.row.id, joined: false, skipped: false };
@@ -160,8 +161,7 @@ export const financeStoreExtraction = financeCommand({
         setAsideAt: ctx.now,
         privateAt: leftAlone === 'private' ? ctx.now : null,
       });
-      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
-      await attach(tx, ctx, saved.row.id, document.id, role);
+      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true, afterWrite });
       return { dossierId: saved.row.id, joined: false, skipped: false };
     }
 
@@ -172,8 +172,7 @@ export const financeStoreExtraction = financeCommand({
         problem: input.problem ?? 'unsupported_type',
         extractorVersion: input.extractor,
       });
-      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
-      await attach(tx, ctx, saved.row.id, document.id, role);
+      const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true, afterWrite });
       if (dossierNeedsAutoAiRead(saved.row))
         emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
       return { dossierId: saved.row.id, joined: false, skipped: false };
@@ -254,8 +253,7 @@ export const financeStoreExtraction = financeCommand({
       extractorVersion: input.extractor,
     });
     next = { ...next, relatedDossierId: await creditedInvoice(tx, next) };
-    const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
-    await attach(tx, ctx, saved.row.id, document.id, role);
+    const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true, afterWrite });
     await linkWaitingCreditNotes(tx, ctx, saved.row);
     if (dossierNeedsAutoAiRead(saved.row))
       emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
