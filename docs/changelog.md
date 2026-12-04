@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance asks which business an invoice is for when it names one of your businesses but carries another's VAT
+  number, instead of guessing.
 - The Software page draws no stream to a coding thread or council seat while no tokens go to it.
 - Finance reads more from your invoices by itself: totals like “Factuurtotaal”, fees without VAT, the supplier's name
   and invoice number in more layouts, and a bill that pays out as a credit. Invoices already in Finance that you
