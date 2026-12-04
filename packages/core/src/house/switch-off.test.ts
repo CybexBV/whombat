@@ -214,7 +214,7 @@ describe('what still needs Home Assistant', () => {
           key: 'helper:ent:input_boolean.guest',
           entityId: 'input_boolean.guest',
           entryId: null,
-          kind: 'toggle',
+          kind: 'input_boolean',
           name: 'Guest',
         },
       ] as HouseInventoryStoredSnapshot['helpers'],
