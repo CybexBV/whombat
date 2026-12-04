@@ -107,6 +107,24 @@ function instanceKvAad(instanceId: string, key: string): string {
   return `whombat:house:kv:v1:${instanceId}:${key}`;
 }
 
+function serviceKvAad(scope: string, key: string): string {
+  return `whombat:house:service-kv:v1:${scope}:${key}`;
+}
+
+/**
+ * Owners of listener ports that are parts of the service rather than integrations. Their names can't be an integration
+ * id (those never hold a colon), so a port once given to one is never reused by another.
+ */
+export type ServicePortOwner = 'service:apple_home';
+
+/** A synchronous sealed key-value store for one part of the service itself (such as the Apple Home bridge). */
+export interface ServiceKv {
+  get(key: string): string | null;
+  set(key: string, value: string): void;
+  delete(key: string): void;
+  keys(): string[];
+}
+
 function escapeSqlString(value: string): string {
   return value.replace(/'/g, "''");
 }
@@ -423,7 +441,7 @@ export class HouseStore {
   // Stable per-integration listener ports from `WHOMBAT_HOUSE_LISTEN_PORTS` (never reused by another integration)
   // -------------------------------------------------------------------------------------------------------------
 
-  getIntegrationPorts(integration: HouseIntegrationId): number[] {
+  getIntegrationPorts(integration: HouseIntegrationId | ServicePortOwner): number[] {
     const rows = this.#db
       .prepare('SELECT port FROM integration_ports WHERE integration = ? ORDER BY idx ASC')
       .all(integration) as { port: number }[];
@@ -436,7 +454,7 @@ export class HouseStore {
    * Rows are never deleted, so a port once assigned to an integration is never reused by another integration.
    */
   ensureIntegrationPorts(
-    integration: HouseIntegrationId,
+    integration: HouseIntegrationId | ServicePortOwner,
     count: number,
     range: { first: number; last: number } | null,
   ): number[] {
@@ -554,6 +572,55 @@ export class HouseStore {
         } else {
           this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ?').run(instanceId);
         }
+      },
+    };
+  }
+
+  // -------------------------------------------------------------------------------------------------------------
+  // Sealed service-wide key-value store (the service's own parts, not an integration instance)
+  // -------------------------------------------------------------------------------------------------------------
+
+  /**
+   * Returns a synchronous store for `scope` backed by `service_kv`, every value sealed with AES-256-GCM and bound to
+   * its scope and key, so it travels in checkpoints and backup files like instance secrets do.
+   */
+  serviceStore(scope: string): ServiceKv {
+    if (!/^[a-z][a-z0-9_]{0,63}$/.test(scope)) {
+      throw new Error(`Invalid service store scope "${scope}".`);
+    }
+    return {
+      get: (key) => {
+        if (this.#closed) return null;
+        const row = this.#db
+          .prepare('SELECT sealed_value FROM service_kv WHERE scope = ? AND key = ?')
+          .get(scope, key) as { sealed_value: string } | undefined;
+        if (!row) return null;
+        const unsealed = unsealJson(this.#sealingKey, serviceKvAad(scope, key), row.sealed_value);
+        return typeof unsealed === 'string' ? unsealed : null;
+      },
+      set: (key, value) => {
+        if (this.#closed) return;
+        const sealed = sealJson(this.#sealingKey, serviceKvAad(scope, key), value);
+        this.#db
+          .prepare(
+            `INSERT INTO service_kv (scope, key, sealed_value, updated_at)
+             VALUES (?, ?, ?, ?)
+             ON CONFLICT(scope, key) DO UPDATE SET
+               sealed_value = excluded.sealed_value,
+               updated_at = excluded.updated_at`,
+          )
+          .run(scope, key, sealed, this.#now());
+      },
+      delete: (key) => {
+        if (this.#closed) return;
+        this.#db.prepare('DELETE FROM service_kv WHERE scope = ? AND key = ?').run(scope, key);
+      },
+      keys: () => {
+        if (this.#closed) return [];
+        const rows = this.#db
+          .prepare('SELECT key FROM service_kv WHERE scope = ? ORDER BY key ASC')
+          .all(scope) as { key: string }[];
+        return rows.map((r) => r.key);
       },
     };
   }

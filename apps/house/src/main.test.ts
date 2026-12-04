@@ -145,7 +145,7 @@ describe('bundled dist/main.js process', () => {
     });
     expect(await ask('status', {})).toMatchObject({
       ok: true,
-      result: { ready: true, paused: false, storeVersion: 1, storeFloor: 1 },
+      result: { ready: true, paused: false, storeVersion: 2, storeFloor: 1 },
     });
     expect(await ask('export', {})).toMatchObject({ ok: true, result: { path: backupDir } });
     expect(existsSync(join(backupDir, 'house.db'))).toBe(true);

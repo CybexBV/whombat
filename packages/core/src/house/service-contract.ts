@@ -27,6 +27,13 @@ import {
   HouseSetupTurn,
   HouseTextKey,
 } from '../domain/house-native.js';
+import { HouseCapabilityId, HouseDeviceId, HouseId } from '../ids.js';
+import {
+  HouseAppleHomeBridgeStatus,
+  HouseAppleHomePicks,
+  HouseAppleHomeSnapshot,
+  HouseAppleHomeStateChange,
+} from './apple-home.js';
 
 /** Current house-service socket protocol version. */
 export const HOUSE_SERVICE_PROTOCOL_VERSION = 1;
@@ -316,6 +323,54 @@ export const HouseServiceNetworkResult = z.object({
 export type HouseServiceNetworkResult = z.infer<typeof HouseServiceNetworkResult>;
 
 // ---------------------------------------------------------------------------------------------------------------
+// Apple Home bridge: the server tells the house service what to show; the bridge's writes come back as pushes that
+// the server answers with `homekit.answer`, so every write from Apple Home runs through the server's own action path.
+// ---------------------------------------------------------------------------------------------------------------
+
+/** Id of one write from Apple Home waiting for the server's answer. */
+export const HouseAppleHomeRequestId = HouseServiceId;
+
+/**
+ * Turns the bridge on or off for one house and hands it the owner's picks and, when known, the picked devices. Sent
+ * on every hello and whenever the owner changes Apple Home.
+ */
+export const HouseServiceHomeKitConfigureParams = z.object({
+  enabled: z.boolean(),
+  houseId: HouseId.nullable(),
+  picks: HouseAppleHomePicks,
+  snapshot: HouseAppleHomeSnapshot.nullable(),
+});
+export const HouseServiceHomeKitStatusResult = HouseAppleHomeBridgeStatus;
+
+/** A newer house for the bridge (devices, rooms, names), or only changed capability states. */
+export const HouseServiceHomeKitUpdateParams = z.object({
+  houseId: HouseId,
+  snapshot: HouseAppleHomeSnapshot.optional(),
+  states: z.array(HouseAppleHomeStateChange).max(4000).optional(),
+});
+export const HouseServiceHomeKitUpdateResult = z.object({ accepted: z.boolean() });
+
+/** The bridge's status; `withPairing` adds the setup code and QR payload (the owner's read only). */
+export const HouseServiceHomeKitStatusParams = z.object({ withPairing: z.boolean().default(false) });
+
+/** Removes one paired Apple device, or every one when `controllerId` is left out; the setup code stays. */
+export const HouseServiceHomeKitUnpairParams = z.object({
+  controllerId: z.string().min(1).max(64).optional(),
+});
+
+/** Forgets every pairing and makes a new bridge with a new setup code. */
+export const HouseServiceHomeKitResetParams = z.object({});
+
+/** The server's answer to one `homekit_act` push. */
+export const HouseServiceHomeKitAnswerParams = z.object({
+  requestId: HouseAppleHomeRequestId,
+  outcome: HouseActionOutcome,
+  errorCode: HouseActionErrorCode.nullable(),
+  detail: z.string().max(300).nullable(),
+});
+export const HouseServiceHomeKitAnswerResult = z.object({ delivered: z.boolean() });
+
+// ---------------------------------------------------------------------------------------------------------------
 // Wire frames: Requests, Responses, and Pushes
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -342,6 +397,16 @@ export const HouseServiceRequest = z.discriminatedUnion('method', [
   z.object({ ...reqBase, method: z.literal('export'), params: HouseServiceExportParams }),
   z.object({ ...reqBase, method: z.literal('quarantine'), params: HouseServiceQuarantineParams }),
   z.object({ ...reqBase, method: z.literal('network'), params: HouseServiceNetworkParams }),
+  z.object({
+    ...reqBase,
+    method: z.literal('homekit.configure'),
+    params: HouseServiceHomeKitConfigureParams,
+  }),
+  z.object({ ...reqBase, method: z.literal('homekit.update'), params: HouseServiceHomeKitUpdateParams }),
+  z.object({ ...reqBase, method: z.literal('homekit.status'), params: HouseServiceHomeKitStatusParams }),
+  z.object({ ...reqBase, method: z.literal('homekit.unpair'), params: HouseServiceHomeKitUnpairParams }),
+  z.object({ ...reqBase, method: z.literal('homekit.reset'), params: HouseServiceHomeKitResetParams }),
+  z.object({ ...reqBase, method: z.literal('homekit.answer'), params: HouseServiceHomeKitAnswerParams }),
 ]);
 export type HouseServiceRequest = z.infer<typeof HouseServiceRequest>;
 export type HouseServiceMethod = HouseServiceRequest['method'];
@@ -403,6 +468,22 @@ export const HouseServicePush = z.discriminatedUnion('event', [
       at: z.number().int(),
     }),
   }),
+  z.object({
+    ...pushBase,
+    event: z.literal('homekit_act'),
+    requestId: HouseAppleHomeRequestId,
+    houseId: HouseId,
+    deviceId: HouseDeviceId,
+    capabilityId: HouseCapabilityId,
+    action: HouseActionCommand,
+    /** Past this moment the write is too late to send to the device. */
+    notAfter: Timestamp,
+  }),
+  z.object({
+    ...pushBase,
+    event: z.literal('homekit_status'),
+    status: HouseAppleHomeBridgeStatus,
+  }),
 ]);
 export type HouseServicePush = z.infer<typeof HouseServicePush>;
 
@@ -427,6 +508,12 @@ export const HOUSE_SERVICE_RESULT_SCHEMAS = {
   export: HouseServiceExportResult,
   quarantine: HouseServiceQuarantineResult,
   network: HouseServiceNetworkResult,
+  'homekit.configure': HouseServiceHomeKitStatusResult,
+  'homekit.update': HouseServiceHomeKitUpdateResult,
+  'homekit.status': HouseServiceHomeKitStatusResult,
+  'homekit.unpair': HouseServiceHomeKitStatusResult,
+  'homekit.reset': HouseServiceHomeKitStatusResult,
+  'homekit.answer': HouseServiceHomeKitAnswerResult,
 } as const;
 
 export type HouseServiceResultMap = {

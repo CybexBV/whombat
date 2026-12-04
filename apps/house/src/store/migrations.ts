@@ -78,6 +78,22 @@ export const STORE_MIGRATIONS: readonly StoreMigration[] = [
       );
     `,
   },
+  {
+    // Sealed values of the service's own parts (the Apple Home bridge's pairing keys and setup code), not tied to an
+    // integration instance. Additive: an older binary never reads it, so the floor stays.
+    version: 2,
+    name: '0002_service_kv',
+    floor: 1,
+    sql: `
+      CREATE TABLE IF NOT EXISTS service_kv (
+        scope TEXT NOT NULL,
+        key TEXT NOT NULL,
+        sealed_value TEXT NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (scope, key)
+      );
+    `,
+  },
 ];
 
 /** Highest store version known to this build. */

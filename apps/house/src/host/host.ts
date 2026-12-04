@@ -39,6 +39,7 @@ import {
 } from '../net/serial.js';
 import { HOUSE_SSDP_LOCAL_PORT, SsdpSearcher } from '../net/ssdp.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
+import { APPLE_HOME_STORE_SCOPE, AppleHomeHost, type AppleHomeHostOptions } from './apple-home.js';
 import {
   buildIntegrationContext,
   cleanupStagingDataDir,
@@ -105,6 +106,11 @@ export interface HouseHostOptions {
   setupTtlMs?: number;
   /** Injectable serial device/bridge hooks for tests. */
   serial?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
+  /** Tests: the Apple Home bridge's loader, in-memory transport and short timings. */
+  appleHome?: Pick<
+    AppleHomeHostOptions,
+    'load' | 'transport' | 'retryTiming' | 'answerTimeoutMs' | 'writeTtlMs' | 'serverGoneGraceMs'
+  >;
 }
 
 interface InstanceRuntime {
@@ -148,6 +154,8 @@ export type PushListener = (push: HousePushPayload) => void;
 
 export class HouseHost {
   readonly store: HouseStore;
+  /** Whombat's Apple Home bridge, started only once the owner turned it on. */
+  readonly appleHome: AppleHomeHost;
   readonly #integrations = new Map<HouseIntegrationId, AnyIntegration>();
   readonly #runtimes = new Map<string, InstanceRuntime>();
   readonly #setups = new Map<string, ActiveSetup>();
@@ -207,6 +215,21 @@ export class HouseHost {
       this.#integrations.set(def.id, def);
     }
 
+    this.appleHome = new AppleHomeHost({
+      ...options.appleHome,
+      storage: this.store.serviceStore(APPLE_HOME_STORE_SCOPE),
+      allocatePort: () => {
+        const [port] = this.store.ensureIntegrationPorts('service:apple_home', 1, this.#listenPorts);
+        if (port === undefined) throw new Error('No listener port block is configured.');
+        return port;
+      },
+      homeAddress: () => this.#localAddress,
+      emit: (push) => this.#emitPush(push),
+      log: this.#log,
+      now: this.#now,
+      initialPaused: this.#paused,
+    });
+
     // Hydrate every persisted instance's cached devices and last-heard states before hubs answer.
     for (const stored of this.store.listInstances()) {
       this.#hydrateRuntime(stored);
@@ -244,6 +267,7 @@ export class HouseHost {
     this.#mdns.refreshInterfaces();
     this.#ssdp.refreshInterfaces();
     this.#log.info('house local address updated', { localAddress: next });
+    await this.appleHome.setHomeAddress();
     if (this.#started && !this.#paused && !this.#closed) {
       const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
       await Promise.allSettled(
@@ -366,6 +390,7 @@ export class HouseHost {
     const prev = this.#paused;
     this.#paused = paused;
     this.store.setPaused(paused, 'quarantine');
+    await this.appleHome.setPaused(paused);
 
     if (paused && !prev) {
       this.#log.info('house service paused');
@@ -1491,7 +1516,10 @@ export class HouseHost {
     this.#setups.clear();
     this.#mdns.close();
     this.#ssdp.close();
-    await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, false)));
+    await Promise.allSettled([
+      ...[...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, false)),
+      this.appleHome.close(),
+    ]);
     this.#pushListeners.clear();
   }
 }
