@@ -358,7 +358,7 @@ describe('Whombat House protocol surface (minors 42 to 49, alarm 55)', () => {
   });
 
   it('registers HOUSE_PROTECT_MINOR for UniFi Protect moving and capabilities', () => {
-    expect(HOUSE_PROTECT_MINOR).toBe(79);
+    expect(HOUSE_PROTECT_MINOR).toBe(81);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_PROTECT_MINOR);
   });
 });

@@ -1,3 +1,4 @@
+import { HOUSE_WALL_SCREENS_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { OperationError } from '../session/managed-ops';
 import {
@@ -188,8 +189,8 @@ describe('a wall screen’s picks', () => {
     });
 
   it('are offered only on a box that has them', () => {
-    expect(houseRoomScreenPicksAvailable({ major: 5, minor: 75 })).toBe(false);
-    expect(houseRoomScreenPicksAvailable({ major: 5, minor: 76 })).toBe(true);
+    expect(houseRoomScreenPicksAvailable({ major: 5, minor: HOUSE_WALL_SCREENS_MINOR - 1 })).toBe(false);
+    expect(houseRoomScreenPicksAvailable({ major: 5, minor: HOUSE_WALL_SCREENS_MINOR })).toBe(true);
     expect(houseRoomScreenPicksAvailable(null)).toBe(false);
   });
 
