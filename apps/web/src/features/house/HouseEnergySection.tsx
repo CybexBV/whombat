@@ -275,7 +275,9 @@ export function HouseEnergySection({
                       <div className={styles.deviceTop}>
                         <span>
                           <span className={styles.deviceName}>{dev.name}</span>
-                          {dev.roomName ? <span className={styles.deviceRoom}>{dev.roomName}</span> : null}
+                          {dev.roomName && dev.roomName !== dev.name ? (
+                            <span className={styles.deviceRoom}>{dev.roomName}</span>
+                          ) : null}
                         </span>
                         <span className={styles.deviceValue}>
                           <MonoFigures>{formatHistoryValue(dev.energyKwh, 'kWh', locale)}</MonoFigures>

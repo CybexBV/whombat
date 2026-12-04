@@ -185,6 +185,64 @@ describe('house history helpers', () => {
     expect(model.timeTicks.map((tick) => tick.label)).toEqual(['00:00', '12:00', '13:00']);
   });
 
+  it('puts the times under an energy chart on whole steps of the clock and the calendar', () => {
+    const bucket = (labelKey: string, gridIn: number) => ({
+      start: '2026-12-01T00:00:00.000Z',
+      end: '2026-12-01T01:00:00.000Z',
+      labelKey,
+      gridInKwh: gridIn,
+      gridOutKwh: 0,
+      solarKwh: 0,
+      batteryInKwh: null,
+      batteryOutKwh: null,
+    });
+    const base = {
+      houseId: 'hse_example',
+      timeZone: 'UTC',
+      rangeStart: '2026-12-01T00:00:00.000Z',
+      rangeEnd: '2026-12-02T00:00:00.000Z',
+      hasHouseFlow: true,
+      totals: {
+        gridInKwh: 1,
+        gridOutKwh: 0,
+        solarKwh: 0,
+        batteryInKwh: null,
+        batteryOutKwh: null,
+        homeKwh: 1,
+        selfSufficiencyPct: null,
+      },
+      devices: [],
+      totalDevices: 0,
+      nextCursor: null,
+    };
+    const hours = Array.from({ length: 24 }, (_, h) =>
+      bucket(`2026-12-01T${String(h).padStart(2, '0')}`, 0.1),
+    );
+    const day = buildEnergyChartModel(
+      {
+        ...base,
+        period: 'day',
+        date: '2026-12-01',
+        bucketResolution: 'hour',
+        buckets: hours,
+      } as HouseEnergyResponse,
+      'en-GB',
+    );
+    expect(day.timeTicks.map((t) => t.label)).toEqual(['00:00', '06:00', '12:00', '18:00']);
+    const months = Array.from({ length: 12 }, (_, m) => bucket(`2026-${String(m + 1).padStart(2, '0')}`, 1));
+    const year = buildEnergyChartModel(
+      {
+        ...base,
+        period: 'year',
+        date: '2026-01-01',
+        bucketResolution: 'month',
+        buckets: months,
+      } as HouseEnergyResponse,
+      'en-GB',
+    );
+    expect(year.timeTicks.map((t) => t.index)).toEqual([0, 2, 4, 6, 8, 10]);
+  });
+
   it('stacks only the sun’s energy the home used itself', () => {
     const energy: HouseEnergyResponse = {
       houseId: 'hse_example',
