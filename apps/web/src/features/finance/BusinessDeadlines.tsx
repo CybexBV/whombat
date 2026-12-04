@@ -22,6 +22,7 @@ import {
   isAllowedDeadlineYear,
   isInPeriod,
   noticeVatPeriods,
+  periodRange,
   vatHistoryFrom,
   vatPeriodOf,
 } from '@whombat/core/finance';
@@ -114,9 +115,11 @@ function defaultPeriodFor(
   vatPeriodOptions: readonly PeriodKey[],
 ): PeriodKey {
   if (kind === 'vat') {
-    // The return period today is in, by the cadence in force for it (one at most: a change starts on a shared start).
+    // The return period today is in (one at most: a cadence starts where none overlaps), else the newest one begun
+    // (the last return before KOR), else the first to come (books that start later).
     const cur = vatPeriodOptions.find((p) => isInPeriod(todayDay, p));
-    return cur ?? vatPeriodOptions[vatPeriodOptions.length - 1] ?? vatPeriodOf(todayDay, admin.vatPeriod);
+    const begun = vatPeriodOptions.filter((p) => periodRange(p).from <= todayDay);
+    return cur ?? begun.at(-1) ?? vatPeriodOptions[0] ?? vatPeriodOf(todayDay, admin.vatPeriod);
   }
   if (kind === 'handover') return vatPeriodOf(todayDay, admin.vatPeriod);
   if (kind === 'ib') return defaultAnnualPeriodFor(todayDay, 1, admin.startDate);
@@ -222,6 +225,49 @@ function ObligationSection({
       done: false,
     });
 
+  // A VAT date can be added for the return periods the box lists, also once the obligation stopped: a notice for the
+  // last return before KOR.
+  const addOrEdit = editing ? (
+    <DeadlineEditor
+      kind={obligation.kind}
+      isAnnual={isAnnual}
+      vatPeriodOptions={vatPeriodOptions}
+      editing={editing}
+      busy={busy}
+      onChange={setEditing}
+      onSave={() => {
+        const period = editing.period.trim();
+        const dueDate = editing.dueDate.trim();
+        if (!period || (!dueDate && !editing.standard)) return;
+        const note = editing.note.trim();
+        onSaveDeadline(
+          {
+            kind: obligation.kind,
+            period,
+            dueDate: dueDate || null,
+            note: note || null,
+          },
+          () => setEditing(null),
+        );
+      }}
+      onCancel={() => setEditing(null)}
+      fmt={fmt}
+    />
+  ) : obligation.kind !== 'vat' || vatPeriodOptions.length > 0 ? (
+    <div>
+      <button
+        type="button"
+        className={cx(fin.btn, fin.small)}
+        disabled={busy}
+        data-deadline-add={obligation.kind}
+        onClick={openNew}
+      >
+        <Icon icon={Plus} size={15} />
+        {t('fin.dl.addDate')}
+      </button>
+    </div>
+  ) : null;
+
   return (
     <div
       className={css.obligation}
@@ -317,6 +363,7 @@ function ObligationSection({
               ))}
             </div>
           ) : null}
+          {obligation.kind === 'vat' ? addOrEdit : null}
         </>
       ) : (
         <>
@@ -426,46 +473,7 @@ function ObligationSection({
             )}
           </div>
 
-          {editing ? (
-            <DeadlineEditor
-              kind={obligation.kind}
-              isAnnual={isAnnual}
-              vatPeriodOptions={vatPeriodOptions}
-              editing={editing}
-              busy={busy}
-              onChange={setEditing}
-              onSave={() => {
-                const period = editing.period.trim();
-                const dueDate = editing.dueDate.trim();
-                if (!period || (!dueDate && !editing.standard)) return;
-                const note = editing.note.trim();
-                onSaveDeadline(
-                  {
-                    kind: obligation.kind,
-                    period,
-                    dueDate: dueDate || null,
-                    note: note || null,
-                  },
-                  () => setEditing(null),
-                );
-              }}
-              onCancel={() => setEditing(null)}
-              fmt={fmt}
-            />
-          ) : obligation.kind !== 'vat' || vatPeriodOptions.length > 0 ? (
-            <div>
-              <button
-                type="button"
-                className={cx(fin.btn, fin.small)}
-                disabled={busy}
-                data-deadline-add={obligation.kind}
-                onClick={openNew}
-              >
-                <Icon icon={Plus} size={15} />
-                {t('fin.dl.addDate')}
-              </button>
-            </div>
-          ) : null}
+          {addOrEdit}
         </>
       )}
     </div>

@@ -103,32 +103,33 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   const csv = useFinanceCsv(burrow);
   const [menu, setMenu] = useState(false);
   const [csvFailed, setCsvFailed] = useState(false);
-  // The VAT report offers the returns there were: the box lists them by the cadence and filing in force for each.
+  // The VAT report offers the periods of the cadence in force for each, whatever the filing: the box lists them.
   const returnsOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR) && report === 'vat' && !!admin;
   const returns = useFinanceDeadlines(
     returnsOn && admin ? { params: { burrow }, query: { administrationId: admin.id } } : null,
   );
   if (!admin) return <div className={fin.body} />;
-  const day = today();
-  const returnPeriods = returns.data?.businesses.find((b) => b.administrationId === admin.id)?.vatPeriods;
+  const dated = returns.data?.businesses.find((b) => b.administrationId === admin.id);
+  // The box's day for the VAT report: a device still on the day before never opens on a return the box has closed.
+  const day = report === 'vat' && returns.data ? returns.data.today : today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
   const periods =
     report === 'vat'
-      ? vatReportPeriods(returnPeriods, admin.vatPeriod, day, admin.startDate)
+      ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, day, admin.startDate)
       : periodsSince(admin.vatPeriod, day, admin.startDate);
   const years = fiscalYearsSince(day, admin.startDate, admin.fiscalYearStartMonth);
   const year = String(fiscalYearOf(day, admin.fiscalYearStartMonth));
   const byDays = report === 'trial' || report === 'profit_loss' || report === 'accountant';
+  // Until the box says which periods the business has, the VAT report reads and saves none: a period carried in from
+  // another report or business counts only when it is one of them, else the report opens on its own.
+  const waitingForReturns = returnsOn && !returns.data && !returns.error;
+  const carried =
+    search.period && report !== 'open' && !(report === 'vat' && dated && !periods.includes(search.period))
+      ? search.period
+      : undefined;
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
   // that is over, as the accountant last filed it.
-  const period =
-    search.period && report !== 'open'
-      ? search.period
-      : report === 'profit_loss'
-        ? year
-        : (lastFinishedPeriod(periods, day) ?? year);
-  // Until the box says which returns there were, the VAT report has no period of its own to open on.
-  const waitingForReturns = returnsOn && !search.period && returns.data === undefined && !returns.error;
+  const period = carried ?? (report === 'profit_loss' ? year : (lastFinishedPeriod(periods, day) ?? year));
   const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
   // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {
@@ -142,7 +143,7 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
     label: periodLabel(p),
   }));
   const csvName = CSV_NAMES[report];
-  const canCsv = !!csvName && (report !== 'profit_loss' || plCsv);
+  const canCsv = !!csvName && (report !== 'profit_loss' || plCsv) && !waitingForReturns;
   // All bookings keeps months of its own: crossing into it or out of it starts with no period.
   const choose = (r: FinanceReport) =>
     onSearch({

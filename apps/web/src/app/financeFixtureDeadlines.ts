@@ -36,6 +36,7 @@ import {
   resolveBusinessDeadlines,
   type StoredDeadlineFacts,
   type StoredDeadlineFilerFacts,
+  vatCadencePeriods,
   vatPeriodOf,
   vatReturnAppliesForPeriod,
   vatReturnPeriods,
@@ -163,7 +164,10 @@ export function createFixtureDeadlines(world: World, startedAt: number): Fixture
       deadlines: period
         ? resolved.deadlines.filter((d) => d.period === period)
         : capDeadlineList(resolved.deadlines),
-      vatPeriods: vatReturnPeriods(admin, today),
+      // The periods Settings and the VAT report offer, as the box sends them with the list.
+      ...(period
+        ? {}
+        : { vatPeriods: vatReturnPeriods(admin, today), reportPeriods: vatCadencePeriods(admin, today) }),
     };
   }
 

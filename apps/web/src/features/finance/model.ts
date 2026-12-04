@@ -195,17 +195,17 @@ export function periodsSince(kind: VatPeriod, day: string, since: string): strin
 }
 
 /**
- * The VAT report's periods, newest first: the business's return periods begun by `day`, as the box lists them by the
- * cadence and filing in force for each (`vatPeriods`), so an annual return from before a switch to quarters is there;
- * without them (an older box, or a business that never had a return), the periods of today's cadence.
+ * The VAT report's periods, newest first: the business's periods begun by `day`, as the box lists them by the cadence
+ * in force for each (`reportPeriods`), so an annual return from before a switch to quarters is there and a business on
+ * KOR still opens its later periods; without them (an older box, or none begun yet), the periods of today's cadence.
  */
 export function vatReportPeriods(
-  returnPeriods: readonly string[] | undefined,
+  datedPeriods: readonly string[] | undefined,
   kind: VatPeriod,
   day: string,
   since: string,
 ): string[] {
-  const begun = (returnPeriods ?? []).filter((p) => periodRange(p).from <= day);
+  const begun = (datedPeriods ?? []).filter((p) => periodRange(p).from <= day);
   return begun.length > 0 ? begun : periodsSince(kind, day, since);
 }
 

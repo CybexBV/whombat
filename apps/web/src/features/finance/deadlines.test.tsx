@@ -6,8 +6,10 @@
  * - Settings → Finance → business Tax and filing dates: obligation order (VAT & handover first), BV applicability,
  *   verified KVK rule facts, changing who files, entering/clearing a VAT notice date and its kept note, and marking
  *   done (FIN-05).
+ * - Settings offering *Add date* for the last return before KOR, and a first return period for books that start later.
  * - VAT return showing an owner-entered notice date and weekend pay-before reminder, read for its own period, and the
- *   report's picker offering the returns there were (an annual return from before a switch to quarters).
+ *   report's picker offering the periods there were (an annual return from before a switch to quarters, a KOR
+ *   business's later quarters), a period carried in from Balances checked first, and the box's day.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -772,6 +774,99 @@ describe('a completed VAT return after the obligation stops', () => {
   });
 });
 
+describe('adding a VAT date when no return is due now', () => {
+  /** Settings for the business with the box's deadlines answer: its day, VAT applicability and return periods. */
+  function openSettings(answer: { today: string; vat: string; vatPeriods: string[]; vatFiling?: string }) {
+    return open(`/settings?tab=finance&admin=${HOLD}`, {
+      answer: async (call, res) => {
+        if (
+          call.method === 'GET' &&
+          call.path.endsWith(`/finance/administrations/${HOLD}`) &&
+          answer.vatFiling
+        ) {
+          const body = (await res.json()) as { administration: Record<string, unknown> };
+          body.administration = { ...body.administration, vatFiling: answer.vatFiling, vatPeriod: 'month' };
+          return jsonAnswer(body);
+        }
+        if (call.method === 'GET' && call.path.endsWith('/finance/deadlines')) {
+          const obligation = (kind: string, applicability: string) => ({
+            kind,
+            applicability,
+            filer: 'accountant',
+            filerCustom: false,
+          });
+          return jsonAnswer({
+            today: answer.today,
+            businesses: [
+              {
+                administrationId: HOLD,
+                obligations: [
+                  obligation('vat', answer.vat),
+                  obligation('handover', 'optional'),
+                  obligation('ib', 'not_applicable'),
+                  obligation('vpb', 'applies'),
+                  obligation('kvk', 'applies'),
+                ],
+                deadlines: [],
+                vatPeriods: answer.vatPeriods,
+              },
+            ],
+          });
+        }
+        return res;
+      },
+    });
+  }
+  const vatSection = () =>
+    waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-deadline-kind="vat"]');
+      if (!el) throw new Error('not loaded');
+      return el;
+    });
+
+  it('takes a notice for the last return before KOR and keeps the KOR message', async () => {
+    // A monthly filer on KOR since 1 February, on 20 April, with a notice moving January's return to 30 April.
+    const user = userEvent.setup();
+    const { calls } = openSettings({
+      today: '2026-04-20',
+      vat: 'not_applicable',
+      vatFiling: 'kor',
+      vatPeriods: ['2026-01', '2025-12', '2025-11'],
+    });
+    const vat = await vatSection();
+    expect(vat.getAttribute('data-applicability')).toBe('not_applicable');
+    expect(vat.textContent).toContain('KOR');
+    await user.click(vat.querySelector('[data-deadline-add="vat"]') as HTMLButtonElement);
+    const editor = vat.querySelector('[data-deadline-editor="vat"]') as HTMLElement;
+    const period = editor.querySelector('[data-deadline-input="period"]') as HTMLSelectElement;
+    expect([...period.options].map((o) => o.value)).toEqual(['2025-11', '2025-12', '2026-01']);
+    expect(period.value).toBe('2026-01');
+    await user.type(
+      editor.querySelector('[data-deadline-input="dueDate"]') as HTMLInputElement,
+      '2026-04-30',
+    );
+    await user.click(editor.querySelector('[data-deadline-save]') as HTMLButtonElement);
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/deadlines`))?.body,
+      ).toMatchObject({ kind: 'vat', period: '2026-01', dueDate: '2026-04-30' }),
+    );
+  });
+
+  it('starts a business set up ahead of its books on its first return period', async () => {
+    const user = userEvent.setup();
+    openSettings({
+      today: '2026-12-04',
+      vat: 'applies',
+      vatPeriods: ['2027-Q4', '2027-Q3', '2027-Q2', '2027-Q1'],
+    });
+    const vat = await vatSection();
+    await user.click(vat.querySelector('[data-deadline-add="vat"]') as HTMLButtonElement);
+    const period = vat.querySelector('[data-deadline-input="period"]') as HTMLSelectElement;
+    expect(period.value).toBe('2027-Q1');
+  });
+});
+
 describe('VAT return deadline display', () => {
   it('shows the weekend pay-before reminder on a Saturday VAT due date', async () => {
     open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q3`);
@@ -846,11 +941,10 @@ describe('VAT return deadline display', () => {
       answer: async (call, res) => {
         if (call.method === 'GET' && call.path.endsWith('/finance/deadlines') && !call.search.get('period')) {
           const body = (await res.json()) as {
-            businesses: Array<{ administrationId: string; vatPeriods?: string[] }>;
+            businesses: Array<{ administrationId: string; reportPeriods?: string[] }>;
           };
           for (const biz of body.businesses)
-            if (biz.administrationId === HOLD)
-              biz.vatPeriods = ['2027-Q4', '2027-Q3', '2027-Q2', '2027-Q1', '2026', '2025'];
+            if (biz.administrationId === HOLD) biz.reportPeriods = ['2027-Q1', '2026', '2025'];
           return jsonAnswer(body);
         }
         return res;
@@ -870,4 +964,81 @@ describe('VAT return deadline display', () => {
     await waitFor(() => expect(vatPeriodsAsked()).toContain('2025'));
     view.app.unmount();
   });
+
+  it('checks a period carried in from Balances against the VAT report’s before reading or saving it', async () => {
+    // Sol's case: on 10 March 2027, 2026 Q4 chosen in Balances for a business that filed yearly in 2026.
+    vi.setSystemTime(new Date('2027-03-10T10:00:00.000Z'));
+    const user = userEvent.setup();
+    const view = open(`/finance/reports?admin=${HOLD}&report=trial&period=2026-Q4`, {
+      answer: datedLists({ reportPeriods: ['2027-Q1', '2026', '2025'] }),
+    });
+    await waitFor(() => expect(document.querySelector('[data-report="vat"]')).toBeTruthy());
+    await user.click(document.querySelector('[data-report="vat"]') as HTMLButtonElement);
+    await waitFor(() => expect(asked(view.urls, '/finance/reports/vat')).toContain('2026'));
+    expect(asked(view.urls, '/finance/reports/vat')).not.toContain('2026-Q4');
+    expect((screen.getByRole('combobox', { name: 'Period' }) as HTMLSelectElement).value).toBe('2026');
+    const report = document.querySelector('[data-finance-report="vat"]') as HTMLElement;
+    await user.click(within(report).getByRole('button', { name: 'More' }));
+    await user.click(document.querySelector('[data-export-csv]') as HTMLButtonElement);
+    await waitFor(() => expect(asked(view.urls, '/finance/exports/csv')).toEqual(['2026']));
+    view.app.unmount();
+  });
+
+  it('lets a business on KOR since February open its later quarters, on the last one over', async () => {
+    vi.setSystemTime(new Date('2026-12-04T10:00:00.000Z'));
+    const view = open(`/finance/reports?admin=${HOLD}&report=vat`, {
+      answer: datedLists({
+        vatPeriods: ['2026-Q1', '2025-Q4'],
+        reportPeriods: ['2026-Q4', '2026-Q3', '2026-Q2', '2026-Q1', '2025-Q4'],
+      }),
+    });
+    await waitFor(() => expect(asked(view.urls, '/finance/reports/vat')).toContain('2026-Q3'));
+    const picker = screen.getByRole('combobox', { name: 'Period' }) as HTMLSelectElement;
+    expect([...picker.options].map((o) => o.value)).toEqual([
+      '2026-Q4',
+      '2026-Q3',
+      '2026-Q2',
+      '2026-Q1',
+      '2025-Q4',
+    ]);
+    view.app.unmount();
+  });
+
+  it('opens on the last period over by the box’s day, not the device’s', async () => {
+    // The device is still on 31 March; the box is on 1 April, where the first quarter is over.
+    vi.setSystemTime(new Date('2027-03-31T10:00:00.000Z'));
+    const view = open(`/finance/reports?admin=${HOLD}&report=vat`, {
+      answer: datedLists({ today: '2027-04-01', reportPeriods: ['2027-Q2', '2027-Q1', '2026', '2025'] }),
+    });
+    await waitFor(() => expect(asked(view.urls, '/finance/reports/vat')).toContain('2027-Q1'));
+    expect(asked(view.urls, '/finance/reports/vat')).not.toContain('2026');
+    view.app.unmount();
+  });
 });
+
+/** The periods the app asked for on `path` (`period` in the query), in order. */
+function asked(urls: readonly string[], path: string): (string | null)[] {
+  return urls
+    .map((u) => new URL(u))
+    .filter((u) => u.pathname.endsWith(path))
+    .map((u) => u.searchParams.get('period'));
+}
+
+/** The deadlines list as a box answers it, with its day and the business's dated period lists set. */
+function datedLists(over: { today?: string; vatPeriods?: string[]; reportPeriods?: string[] }) {
+  return async (call: RecordedCall & { search: URLSearchParams }, res: Response) => {
+    if (call.method !== 'GET' || !call.path.endsWith('/finance/deadlines') || call.search.get('period'))
+      return res;
+    const body = (await res.json()) as {
+      today: string;
+      businesses: Array<{ administrationId: string; vatPeriods?: string[]; reportPeriods?: string[] }>;
+    };
+    if (over.today) body.today = over.today;
+    for (const biz of body.businesses)
+      if (biz.administrationId === HOLD) {
+        if (over.vatPeriods) biz.vatPeriods = over.vatPeriods;
+        if (over.reportPeriods) biz.reportPeriods = over.reportPeriods;
+      }
+    return jsonAnswer(body);
+  };
+}
