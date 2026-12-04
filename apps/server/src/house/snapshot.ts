@@ -3,7 +3,8 @@
  * each engine (never storing device state in Postgres).
  *
  * When `resolveCausesForRoomId` is supplied (an open room sheet), resolves "why it's on" for lit lights
- * in that room from Whombat's action records (exact HA context id match) or cached HA logbook entries.
+ * in that room: Home Assistant lights from exact HA context id action records or cached HA logbook
+ * entries, and native lights from Whombat's own action records and house automation runs.
  */
 import {
   alarmRuntimeToCapabilityState,
@@ -16,13 +17,17 @@ import {
   type HouseGroup,
   type HouseRoom,
   type HouseScene,
+  type HouseSceneAction,
   type HouseSnapshot,
   type HouseSourceNotAnswering,
   type HouseTempUnit,
   type PlaceInput,
 } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNull, lte, ne, or } from 'drizzle-orm';
 import {
+  automationRunSteps,
+  automationRuns,
+  automations,
   burrows,
   catalogConnections,
   houseActions,
@@ -33,6 +38,7 @@ import {
   housePeopleMap,
   houseRooms,
   houseScenes,
+  houseSequences,
   houseSources,
   houses,
   principals,
@@ -43,7 +49,16 @@ import { filterHouseAlertsByWatch } from './alerts';
 import { loadHousePeoplePresence } from './presence';
 import { houseServiceFor } from './service';
 import { outsideWeatherForHouse } from './weather';
-import { resolveLightCause, type WhombatActionCause } from './why-on';
+import {
+  houseProgramLightOnKinds,
+  NATIVE_CAUSE_AFTER_MS,
+  NATIVE_CAUSE_BEFORE_MS,
+  type NativeAutomationRunCandidate,
+  type NativeWhombatActionCandidate,
+  resolveLightCause,
+  resolveNativeLightCause,
+  type WhombatActionCause,
+} from './why-on';
 
 function normalizeStoredLimits(
   limits: HouseClimateLimits | null | undefined,
@@ -186,7 +201,7 @@ export async function loadHouseSnapshot(
   }
 
   // Track lit lights in the open room that need "why it's on" resolution.
-  interface PendingLightCause {
+  interface PendingHaLightCause {
     capability: HouseCapability;
     sourceId: string;
     connectionId: string;
@@ -194,7 +209,14 @@ export async function loadHouseSnapshot(
     lastChanged: string;
     contextId: string | null;
   }
-  const pendingCauses: PendingLightCause[] = [];
+  interface PendingNativeLightCause {
+    capability: HouseCapability;
+    deviceId: string;
+    capabilityId: string;
+    lastChanged: string;
+  }
+  const pendingHaCauses: PendingHaLightCause[] = [];
+  const pendingNativeCauses: PendingNativeLightCause[] = [];
 
   const assembledDevices: HouseDevice[] = [];
   for (const dev of deviceRows) {
@@ -292,19 +314,25 @@ export async function loadHouseSnapshot(
         causeRoomIds.has(dev.roomId) &&
         cap.kind === 'light' &&
         built.state.on === true &&
-        built.state.lastChanged &&
-        dev.engine === 'homeassistant' &&
-        src.connectionId &&
-        cap.entityId
+        built.state.lastChanged
       ) {
-        pendingCauses.push({
-          capability: built,
-          sourceId: src.id,
-          connectionId: src.connectionId,
-          entityId: cap.entityId,
-          lastChanged: built.state.lastChanged,
-          contextId: live?.contextId ?? null,
-        });
+        if (dev.engine === 'homeassistant' && src.connectionId && cap.entityId) {
+          pendingHaCauses.push({
+            capability: built,
+            sourceId: src.id,
+            connectionId: src.connectionId,
+            entityId: cap.entityId,
+            lastChanged: built.state.lastChanged,
+            contextId: live?.contextId ?? null,
+          });
+        } else if (dev.engine !== 'homeassistant') {
+          pendingNativeCauses.push({
+            capability: built,
+            deviceId: dev.id,
+            capabilityId: cap.id,
+            lastChanged: built.state.lastChanged,
+          });
+        }
       }
 
       builtCaps.push(built);
@@ -405,8 +433,13 @@ export async function loadHouseSnapshot(
   }
 
   // Resolve "Why it's on" for lit lights in the currently requested open room only.
-  if (pendingCauses.length > 0) {
-    await attachLightCauses(services, house.id, pendingCauses);
+  if (pendingHaCauses.length > 0 || pendingNativeCauses.length > 0) {
+    await Promise.all([
+      pendingHaCauses.length > 0 ? attachLightCauses(services, house.id, pendingHaCauses) : Promise.resolve(),
+      pendingNativeCauses.length > 0
+        ? attachNativeLightCauses(services, burrowId, house.id, sceneRows, pendingNativeCauses)
+        : Promise.resolve(),
+    ]);
   }
 
   const outsideWeather = only
@@ -567,4 +600,182 @@ async function attachLightCauses(
       });
     }),
   );
+}
+
+const ACTION_SETTLE_PAD_MS = 60_000;
+const RUNNING_AUTOMATION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
+
+async function attachNativeLightCauses(
+  services: Services,
+  burrowId: string,
+  houseId: string,
+  sceneRows: readonly { id: string; actions: HouseSceneAction[] }[],
+  lights: readonly {
+    capability: HouseCapability;
+    deviceId: string;
+    capabilityId: string;
+    lastChanged: string;
+  }[],
+): Promise<void> {
+  const now = services.clock();
+  const parsedMs = lights.map((l) => Date.parse(l.lastChanged)).filter((ms) => Number.isFinite(ms));
+  if (parsedMs.length === 0) {
+    for (const light of lights) {
+      light.capability.state.cause = resolveNativeLightCause({
+        lastChanged: light.lastChanged,
+        now,
+        actions: [],
+        automationRuns: [],
+      });
+    }
+    return;
+  }
+
+  const minSinceMs = Math.min(...parsedMs);
+  const maxSinceMs = Math.max(...parsedMs);
+  const deviceIds = [...new Set(lights.map((l) => l.deviceId))];
+  const capabilityIds = [...new Set(lights.map((l) => l.capabilityId))];
+  const minWindow = new Date(minSinceMs - NATIVE_CAUSE_BEFORE_MS);
+  const maxWindow = new Date(maxSinceMs + NATIVE_CAUSE_AFTER_MS);
+
+  const [actionRows, runRows, sequenceRows] = await Promise.all([
+    services.db
+      .select({
+        actionId: houseActions.id,
+        deviceId: houseActions.deviceId,
+        capabilityId: houseActions.capabilityId,
+        action: houseActions.action,
+        state: houseActions.state,
+        createdAt: houseActions.createdAt,
+        settledAt: houseActions.settledAt,
+        actorShortName: principals.shortName,
+        actorName: principals.name,
+      })
+      .from(houseActions)
+      .innerJoin(principals, eq(principals.id, houseActions.actorId))
+      .where(
+        and(
+          eq(houseActions.houseId, houseId),
+          inArray(houseActions.deviceId, deviceIds),
+          inArray(houseActions.capabilityId, capabilityIds),
+          ne(houseActions.state, 'failed'),
+          gte(houseActions.createdAt, new Date(minSinceMs - NATIVE_CAUSE_BEFORE_MS - ACTION_SETTLE_PAD_MS)),
+          lte(houseActions.createdAt, maxWindow),
+        ),
+      ),
+    services.db
+      .select({
+        runId: automationRuns.id,
+        automationName: automations.name,
+        definition: automationRuns.definition,
+        status: automationRuns.status,
+        createdAt: automationRuns.createdAt,
+        startedAt: automationRuns.startedAt,
+        finishedAt: automationRuns.finishedAt,
+      })
+      .from(automationRuns)
+      .innerJoin(automations, eq(automations.id, automationRuns.automationId))
+      .where(
+        and(
+          eq(automationRuns.burrowId, burrowId),
+          lte(automationRuns.startedAt, maxWindow),
+          or(
+            gte(automationRuns.finishedAt, minWindow),
+            and(
+              isNull(automationRuns.finishedAt),
+              gte(automationRuns.startedAt, new Date(minSinceMs - RUNNING_AUTOMATION_MAX_AGE_MS)),
+            ),
+          ),
+        ),
+      ),
+    services.db
+      .select({ id: houseSequences.id, definition: houseSequences.definition })
+      .from(houseSequences)
+      .where(eq(houseSequences.houseId, houseId)),
+  ]);
+
+  const actionsByCap = new Map<string, NativeWhombatActionCandidate[]>();
+  for (const r of actionRows) {
+    const key = `${r.deviceId}\0${r.capabilityId}`;
+    const list = actionsByCap.get(key) ?? [];
+    list.push({
+      actionId: r.actionId,
+      actorName: r.actorShortName ?? r.actorName,
+      action: r.action,
+      state: r.state,
+      createdAtMs: r.createdAt.getTime(),
+      settledAtMs: r.settledAt ? r.settledAt.getTime() : null,
+    });
+    actionsByCap.set(key, list);
+  }
+
+  const houseRuns = runRows.filter((r) => Boolean(r.definition?.house));
+  const stepsByRun = new Map<string, { name: string; state: string; atMs: number }[]>();
+  if (houseRuns.length > 0) {
+    const stepRows = await services.db
+      .select({
+        runId: automationRunSteps.runId,
+        name: automationRunSteps.name,
+        state: automationRunSteps.state,
+        startedAt: automationRunSteps.startedAt,
+        finishedAt: automationRunSteps.finishedAt,
+      })
+      .from(automationRunSteps)
+      .where(
+        inArray(
+          automationRunSteps.runId,
+          houseRuns.map((r) => r.runId),
+        ),
+      );
+    for (const s of stepRows) {
+      const at = s.finishedAt ?? s.startedAt;
+      if (!at) continue;
+      const list = stepsByRun.get(s.runId) ?? [];
+      list.push({ name: s.name, state: s.state, atMs: at.getTime() });
+      stepsByRun.set(s.runId, list);
+    }
+  }
+
+  const sceneMap = new Map(sceneRows.map((s) => [s.id, s.actions]));
+  const seqMap = new Map(sequenceRows.map((s) => [s.id, s.definition]));
+
+  for (const light of lights) {
+    const key = `${light.deviceId}\0${light.capabilityId}`;
+    const actions = actionsByCap.get(key) ?? [];
+    const automationCandidates: NativeAutomationRunCandidate[] = [];
+    for (const run of houseRuns) {
+      const program = run.definition?.house;
+      if (!program) continue;
+      const matchKinds = houseProgramLightOnKinds(
+        program,
+        { deviceId: light.deviceId, capabilityId: light.capabilityId },
+        { scenes: sceneMap, sequences: seqMap },
+      );
+      if (matchKinds.size === 0) continue;
+      const recordedSteps = stepsByRun.get(run.runId) ?? [];
+      const matchingTimestamps = recordedSteps
+        .filter(
+          (s) =>
+            (s.state === 'succeeded' || s.state === 'uncertain') &&
+            (s.name === 'capability' || s.name === 'scene') &&
+            matchKinds.has(s.name),
+        )
+        .map((s) => s.atMs);
+      const startedAt = run.startedAt ?? run.createdAt;
+      automationCandidates.push({
+        automationName: run.automationName,
+        status: run.status,
+        startedAtMs: startedAt.getTime(),
+        finishedAtMs: run.finishedAt ? run.finishedAt.getTime() : null,
+        stepTimestampsMs: matchingTimestamps,
+        hasRecordedSteps: recordedSteps.length > 0,
+      });
+    }
+    light.capability.state.cause = resolveNativeLightCause({
+      lastChanged: light.lastChanged,
+      now,
+      actions,
+      automationRuns: automationCandidates,
+    });
+  }
 }

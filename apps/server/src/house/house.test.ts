@@ -32,6 +32,7 @@ import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
 import type { VictronRead } from '../things/kinds/home/victron';
 import { KIND_MAX_BYTES } from '../things/kinds/read';
+import { plainHouseErrorLine } from './commands-assistant';
 import { applyHaEntityEvent, HA_SUBSCRIBE_BATCH_SIZE, HomeAssistantBridgeEngine } from './ha-bridge';
 import {
   diffSourceDiscovery,
@@ -51,7 +52,15 @@ import {
 } from './ha-mapper';
 import { HouseService } from './service';
 import { mapVictronOverview, VictronHouseEngine } from './victron-engine';
-import { LogbookCauseCache, RECORDER_WINDOW_MS, resolveLightCause, withinRecorderWindow } from './why-on';
+import {
+  actionTurnsLightOn,
+  houseProgramLightOnKinds,
+  LogbookCauseCache,
+  RECORDER_WINDOW_MS,
+  resolveLightCause,
+  resolveNativeLightCause,
+  withinRecorderWindow,
+} from './why-on';
 
 /* Recorded Home Assistant 2026.11 fixtures (made-up names and example addresses only) --------------------------- */
 
@@ -1013,6 +1022,173 @@ describe("Why it's on resolution (evidence only)", () => {
     cache.set('k1', [{ entity_id: 'light.keuken_eiland' }], 1000);
     expect(cache.get('k1', 2000)).toHaveLength(1);
     expect(cache.get('k1', 1000 + 6 * 60_000)).toBeNull();
+  });
+
+  it('resolves native light causes from Whombat actions and house automation runs, without guessing', () => {
+    const tMs = Date.parse(recent);
+    expect(actionTurnsLightOn({ kind: 'turn_on' })).toBe(true);
+    expect(actionTurnsLightOn({ kind: 'toggle' })).toBe(true);
+    expect(actionTurnsLightOn({ kind: 'set_brightness', brightness: 40 })).toBe(true);
+    expect(actionTurnsLightOn({ kind: 'set_brightness', brightness: 0 })).toBe(false);
+    expect(actionTurnsLightOn({ kind: 'turn_off' })).toBe(false);
+
+    // Matching Whombat action credits the actor and action id.
+    const byPerson = resolveNativeLightCause({
+      lastChanged: recent,
+      now,
+      actions: [
+        {
+          actionId: 'hac_native_1',
+          actorName: 'Mara',
+          action: { kind: 'turn_on', brightness: 80 },
+          state: 'done',
+          createdAtMs: tMs - 1_500,
+          settledAtMs: tMs - 500,
+        },
+      ],
+      automationRuns: [],
+    });
+    expect(byPerson).toEqual({
+      kind: 'whombat',
+      since: recent,
+      olderThanDay: false,
+      byName: 'Mara',
+      automationName: null,
+      actionId: 'hac_native_1',
+    });
+
+    // Failed actions, turn_off actions, and actions outside the window are ignored.
+    const ignored = resolveNativeLightCause({
+      lastChanged: recent,
+      now,
+      actions: [
+        {
+          actionId: 'hac_fail',
+          actorName: 'Mara',
+          action: { kind: 'turn_on' },
+          state: 'failed',
+          createdAtMs: tMs - 500,
+          settledAtMs: tMs - 100,
+        },
+        {
+          actionId: 'hac_off',
+          actorName: 'Mara',
+          action: { kind: 'turn_off' },
+          state: 'done',
+          createdAtMs: tMs - 500,
+          settledAtMs: tMs - 100,
+        },
+        {
+          actionId: 'hac_old',
+          actorName: 'Mara',
+          action: { kind: 'turn_on' },
+          state: 'done',
+          createdAtMs: tMs - 60_000,
+          settledAtMs: tMs - 59_000,
+        },
+      ],
+      automationRuns: [],
+    });
+    expect(ignored.kind).toBe('unknown');
+
+    // House automation step inside the window credits the automation; runs whose matching step did not run do not.
+    const byAuto = resolveNativeLightCause({
+      lastChanged: recent,
+      now,
+      actions: [],
+      automationRuns: [
+        {
+          automationName: 'Notify only branch',
+          status: 'succeeded',
+          startedAtMs: tMs - 2_000,
+          finishedAtMs: tMs - 1_000,
+          stepTimestampsMs: [],
+          hasRecordedSteps: true,
+        },
+        {
+          automationName: 'Hall at sunset',
+          status: 'succeeded',
+          startedAtMs: tMs - 2_000,
+          finishedAtMs: tMs - 500,
+          stepTimestampsMs: [tMs - 800],
+          hasRecordedSteps: true,
+        },
+      ],
+    });
+    expect(byAuto).toEqual({
+      kind: 'automation',
+      since: recent,
+      olderThanDay: false,
+      byName: null,
+      automationName: 'Hall at sunset',
+      actionId: null,
+    });
+
+    // Program inspection finds both direct capability steps and Whombat scene / sequence steps.
+    const directKinds = houseProgramLightOnKinds(
+      {
+        steps: [
+          {
+            kind: 'if',
+            conditions: [],
+            // biome-ignore lint/suspicious/noThenProperty: HouseAutomationIfStep schema property
+            then: [
+              {
+                kind: 'sequence',
+                sequenceId: 'hsq_evening' as never,
+                onError: 'stop',
+                skipUnavailable: false,
+              },
+            ],
+          },
+        ],
+      },
+      { deviceId: 'hdv_1', capabilityId: 'hcp_1' },
+      {
+        scenes: new Map([
+          [
+            'hsc_warm',
+            [{ deviceId: 'hdv_1', capabilityId: 'hcp_1', action: { kind: 'turn_on', brightness: 50 } }],
+          ],
+        ]),
+        sequences: new Map([
+          [
+            'hsq_evening',
+            {
+              steps: [
+                { kind: 'scene', sceneId: 'hsc_warm' as never, onError: 'stop', skipUnavailable: false },
+              ],
+            },
+          ],
+        ]),
+      },
+    );
+    expect([...directKinds]).toEqual(['scene']);
+  });
+});
+
+describe('Assistant house approval error wording', () => {
+  it('names the real source instead of always Home Assistant', () => {
+    expect(plainHouseErrorLine('failed', 'not_answering', 'control', 'Hue Bridge')).toBe(
+      'Hue Bridge didn’t answer just now.',
+    );
+    expect(plainHouseErrorLine('failed', 'read_only', 'control', 'Shelly')).toBe(
+      'Shelly is set to Look only, so nothing was sent.',
+    );
+    expect(plainHouseErrorLine('failed', 'target_changed', 'door', 'Home Assistant')).toBe(
+      'Home Assistant changed since you approved this, so nothing was sent.',
+    );
+    expect(plainHouseErrorLine('failed', 'needs_code', 'door', 'Whombat')).toBe(
+      'This control needs a code in Whombat.',
+    );
+    expect(plainHouseErrorLine('not_confirmed', null, 'control', 'Hue Bridge')).toBe(
+      'Hue Bridge didn’t confirm whether this happened. Check the device.',
+    );
+    expect(plainHouseErrorLine('failed', null, 'scene', 'Hue Bridge')).toBe(
+      'Hue Bridge couldn’t run this scene.',
+    );
+    expect(plainHouseErrorLine('failed', 'not_answering', 'scene', null)).not.toContain('Home Assistant');
+    expect(plainHouseErrorLine('not_confirmed', null, 'scene', null)).not.toContain('Home Assistant');
   });
 });
 

@@ -18,7 +18,8 @@ import {
   type HouseServiceAutomationsSyncResult,
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { grantedResultOf } from '../approvals/granted-result';
 import type { AgentAuth } from '../auth/agent-tokens';
 import {
   publishAutomationDraft,
@@ -28,12 +29,15 @@ import {
 } from '../automations/commands';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { loadAutomationRow, toAutomation } from '../automations/store';
+import { decideApproval } from '../commands/approvals';
 import {
+  approvals,
   automationRunSteps,
   automationRuns,
   automations,
   automationVersions,
   events,
+  grants,
   houseAutomationDeadlines,
   houseAutomationState,
   houseAutomations,
@@ -60,12 +64,15 @@ import {
 } from './automations-commands';
 import { HouseAutomationsService } from './automations-service';
 import { readHouseAutomationWatchChecks } from './automations-watch';
+import { houseAct } from './commands-actions';
+import { houseAssistantAct } from './commands-assistant';
 import { houseSceneRemove, houseSceneSet } from './commands-scenes';
 import type { EngineActionRequest } from './engine';
 import { setHouseHaAutomationRuntime } from './ha-automations-hook';
 import { houseMoveGatesFor } from './move-gates';
 import { checkHousePresenceTransitions, housePresenceSet } from './presence';
 import { houseServiceFor } from './service';
+import { loadHouseSnapshot } from './snapshot';
 
 const w = useAutomationWorld();
 
@@ -85,6 +92,14 @@ class FakeHouseService {
   busy = new Set<string>();
   calls: { method: string; params: Record<string, unknown> }[] = [];
   syncAnswer: Partial<HouseServiceAutomationsSyncResult> = {};
+  states = new Map<string, HouseCapabilityState>();
+  actResult: {
+    outcome: 'done' | 'failed' | 'not_confirmed';
+    haContextId: string | null;
+    errorCode: string | null;
+    detail: string | null;
+  } = { outcome: 'done', haContextId: null, errorCode: null, detail: null };
+  acts: EngineActionRequest[] = [];
 
   async request(method: string, params: Record<string, unknown>): Promise<unknown> {
     if (!this.connected) throw new Error('The house service is not answering just now.');
@@ -142,8 +157,13 @@ class FakeHouseService {
     return this.calls.filter((c) => c.method === method);
   }
 
-  stateOf() {
-    return null;
+  async act(req: EngineActionRequest) {
+    this.acts.push(req);
+    return this.actResult;
+  }
+  stateOf(_sourceId: string, lookup: { externalId: string }) {
+    const state = this.states.get(lookup.externalId);
+    return state ? { state, contextId: null } : null;
   }
   health() {
     return null;
@@ -1127,6 +1147,188 @@ describe('house automations', () => {
       await w.services.db.delete(housePermissions).where(eq(housePermissions.principalId, tijnId));
       await w.services.db.delete(principals).where(eq(principals.id, tijnId));
       await svc.idle();
+    }
+  });
+
+  it('shows why a native light is on from Whombat actions and automation runs, and names native sources in Dusty errors', async () => {
+    const hallExt = encodeNativeCapabilityId('hall', 'light');
+    const loadHallCause = async () => {
+      const snap = await loadHouseSnapshot(w.services, w.burrowId, {
+        resolveCausesForRoomId: 'hrm_hall',
+        includeAlerts: false,
+      });
+      const dev = snap?.devices.find((d) => d.id === HALL.device);
+      return dev?.capabilities.find((c) => c.id === HALL.cap)?.state.cause;
+    };
+
+    try {
+      // 1. Native light turned on by Mara through Whombat -> cause credits Mara with the action id.
+      w.advance(60_000);
+      const actRes = await w.ok(IDS.mara, houseAct, {
+        deviceId: HALL.device,
+        capabilityId: HALL.cap,
+        action: { kind: 'turn_on', brightness: 75 },
+      });
+      expect(actRes.outcome).toBe('done');
+      w.advance(1_000);
+      const changedAtPerson = w.now().toISOString();
+      house.states.set(hallExt, {
+        available: true,
+        on: true,
+        brightness: 75,
+        lastChanged: changedAtPerson,
+      });
+      expect(await loadHallCause()).toMatchObject({
+        kind: 'whombat',
+        byName: 'Mara',
+        actionId: actRes.actionId,
+        since: changedAtPerson,
+      });
+
+      // 2. Native light turned on by a house automation running a Whombat scene -> cause credits the automation.
+      w.advance(120_000);
+      const hallScene = await w.ok(IDS.mara, houseSceneSet, {
+        name: 'Hall bright',
+        roomId: 'hrm_hall',
+        actions: [
+          { deviceId: HALL.device, capabilityId: HALL.cap, action: { kind: 'turn_on', brightness: 90 } },
+        ],
+      });
+      const autoId = await w.publish(
+        def({
+          revision: 1,
+          triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: 0 }],
+          conditions: [],
+          steps: [
+            { kind: 'scene', sceneId: hallScene.sceneId as never, onError: 'stop', skipUnavailable: false },
+          ],
+          mode: 'ignore',
+          maxRunsPerHour: 60,
+        }),
+        { name: 'Hall bright at sunset' },
+      );
+      await svc.idle();
+
+      const runAt = w.now().getTime();
+      await svc.handlePush({
+        kind: 'push',
+        event: 'automation_run',
+        run: {
+          runId: 'hrun_native_why_1',
+          automationId: autoId as never,
+          sequenceId: null,
+          revision: 1,
+          triggerKind: 'sun',
+          status: 'succeeded',
+          stopReason: null,
+          refusalCode: null,
+          startedAt: runAt - 500,
+          finishedAt: runAt,
+          steps: [
+            {
+              stepIndex: 0,
+              actionKind: 'scene',
+              outcome: 'succeeded',
+              refusalCode: null,
+              at: runAt - 200,
+            },
+          ],
+        },
+      });
+      await svc.idle();
+      w.advance(1_000);
+      const changedAtAuto = w.now().toISOString();
+      house.states.set(hallExt, {
+        available: true,
+        on: true,
+        brightness: 90,
+        lastChanged: changedAtAuto,
+      });
+      expect(await loadHallCause()).toEqual({
+        kind: 'automation',
+        since: changedAtAuto,
+        olderThanDay: false,
+        byName: null,
+        automationName: 'Hall bright at sunset',
+        actionId: null,
+      });
+
+      // 3. Native light turned on outside Whombat (no action or run nearby) -> time only (`unknown`).
+      w.advance(10 * 60_000);
+      const changedAtWall = w.now().toISOString();
+      house.states.set(hallExt, {
+        available: true,
+        on: true,
+        brightness: 100,
+        lastChanged: changedAtWall,
+      });
+      expect(await loadHallCause()).toEqual({
+        kind: 'unknown',
+        since: changedAtWall,
+        olderThanDay: false,
+        byName: null,
+        automationName: null,
+        actionId: null,
+      });
+
+      // 4. Dusty approval error on native source names the real source ("Lights"), not "Home Assistant".
+      await w.services.db
+        .insert(grants)
+        .values({
+          burrowId: w.burrowId,
+          agentId: IDS.dusty,
+          keyId: 'connections.write',
+          tier: 'ask',
+        })
+        .onConflictDoUpdate({
+          target: [grants.agentId, grants.keyId],
+          set: { tier: 'ask' },
+        });
+      const askCard = await w.services.pipeline.commit(
+        houseAssistantAct,
+        {
+          deviceId: HALL.device,
+          capabilityId: HALL.cap,
+          action: { kind: 'turn_on' },
+          conversationId: IDS.dmDusty,
+          expectedCallTarget: null,
+          title: 'Turn on Hall light',
+          whereLabel: 'House · Hall',
+          whatHappens: ['Turn on Hall light through Lights.'],
+          askerName: null,
+          sourceName: 'Lights',
+        },
+        { burrowId: w.burrowId, actorId: IDS.dusty },
+      );
+      expect(askCard.status).toBe('pending_approval');
+      if (askCard.status !== 'pending_approval') throw new Error('expected approval card');
+
+      house.actResult = { outcome: 'failed', haContextId: null, errorCode: 'not_answering', detail: null };
+      const approveRes = await w.services.pipeline.commit(
+        decideApproval,
+        { number: askCard.approvalNumber, decision: 'approve' },
+        { burrowId: w.burrowId, actorId: IDS.mara },
+      );
+      expect(approveRes.status).toBe('ok');
+      await vi.waitFor(async () => {
+        const [row] = await w.services.db
+          .select({ execution: approvals.execution })
+          .from(approvals)
+          .where(eq(approvals.id, askCard.approvalId));
+        expect(row?.execution.state).toBe('failed');
+        expect(row?.execution.error).toContain('Lights didn’t answer just now.');
+        expect(row?.execution.error).not.toContain('Home Assistant');
+      });
+      const wokenResult = await grantedResultOf(w.services.db, w.services.custody, askCard.approvalId);
+      expect(wokenResult?.outcome).toBe('failed');
+      expect(wokenResult?.text).toContain('Lights didn’t answer just now.');
+      expect(wokenResult?.text).not.toContain('Home Assistant');
+
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId: autoId, enabled: false });
+      await w.ok(IDS.mara, houseSceneRemove, { sceneId: hallScene.sceneId });
+    } finally {
+      house.states.clear();
+      house.actResult = { outcome: 'done', haContextId: null, errorCode: null, detail: null };
     }
   });
 });

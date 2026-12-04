@@ -1,19 +1,34 @@
 /**
  * "Why it's on" resolver for lights in an open room:
- * 1. If a Whombat action record's Home Assistant context id matches the light's last change context id,
- *    credit that action's actor.
- * 2. Otherwise, for an open room and within Home Assistant's recorder window (10 days default), check
- *    Home Assistant's logbook via `logbook/get_events` filtered by `context_id` ±5s around `lastChanged`:
- *    - state-change entries in HA carry no `context_id`/`context_parent_id`; matching relies on the
- *      `context_id` filter plus `entity_id`;
- *    - an automation or script is named from `context_domain`/`context_entity_id`/`context_name`;
- *    - a person is named ONLY through the owner's confirmed user mapping (`house_people_map`) via `context_user_id`.
- * 3. Anything else shows just the time (with `olderThanDay: true` after 24 hours).
+ * - For Home Assistant lights:
+ *   1. If a Whombat action record's Home Assistant context id matches the light's last change context id,
+ *      credit that action's actor.
+ *   2. Otherwise, for an open room and within Home Assistant's recorder window (10 days default), check
+ *      Home Assistant's logbook via `logbook/get_events` filtered by `context_id` ±5s around `lastChanged`:
+ *      - state-change entries in HA carry no `context_id`/`context_parent_id`; matching relies on the
+ *        `context_id` filter plus `entity_id`;
+ *      - an automation or script is named from `context_domain`/`context_entity_id`/`context_name`;
+ *      - a person is named ONLY through the owner's confirmed user mapping (`house_people_map`) via `context_user_id`.
+ *   3. Anything else shows just the time (with `olderThanDay: true` after 24 hours).
+ * - For native (non-Home-Assistant) lights:
+ *   Matches Whombat's own action records (`house_actions`) and house automation runs (`automation_runs` /
+ *   `automation_run_steps`) that turned this light on within a tight window around `lastChanged`; otherwise
+ *   shows just the time.
  */
-import type { HouseCause } from '@whombat/core';
+import type {
+  HouseAutomationProgram,
+  HouseAutomationStep,
+  HouseCause,
+  HouseSceneAction,
+  HouseSequenceDefinition,
+} from '@whombat/core';
 
 export const RECORDER_WINDOW_MS = 10 * 24 * 60 * 60 * 1000;
 export const LOGBOOK_PAD_MS = 5_000;
+/** How far before `lastChanged` a native Whombat action or automation step may have started and still explain it. */
+export const NATIVE_CAUSE_BEFORE_MS = 15_000;
+/** How far after `lastChanged` a native record may be timestamped (small hub/server clock skew). */
+export const NATIVE_CAUSE_AFTER_MS = 5_000;
 const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 const CACHE_TTL_MS = 5 * 60_000;
 const CACHE_MAX = 400;
@@ -164,4 +179,203 @@ export class LogbookCauseCache {
   clear(): void {
     this.#entries.clear();
   }
+}
+
+export interface NativeWhombatActionCandidate {
+  actionId: string;
+  actorName: string;
+  action: { kind: string; brightness?: number | null };
+  state: string;
+  createdAtMs: number;
+  settledAtMs: number | null;
+}
+
+export interface NativeAutomationRunCandidate {
+  automationName: string;
+  status: string;
+  startedAtMs: number;
+  finishedAtMs: number | null;
+  /** Timestamps (in ms) of succeeded/uncertain capability or scene steps that could turn this light on. */
+  stepTimestampsMs: readonly number[];
+  /** True when the run has recorded step rows (so empty `stepTimestampsMs` means no matching step ran). */
+  hasRecordedSteps: boolean;
+}
+
+/** True when a light command can turn a light on (explicitly excluding `turn_off` and 0% brightness). */
+export function actionTurnsLightOn(action: { kind: string; brightness?: number | null }): boolean {
+  if (
+    action.kind === 'turn_on' ||
+    action.kind === 'toggle' ||
+    action.kind === 'set_color_temp' ||
+    action.kind === 'set_color'
+  ) {
+    return true;
+  }
+  if (action.kind === 'set_brightness') {
+    return typeof action.brightness === 'number' && action.brightness > 0;
+  }
+  return false;
+}
+
+/**
+ * Returns which executed step kinds (`'capability'` and/or `'scene'`) in a house automation program
+ * can turn on `(deviceId, capabilityId)`, walking nested branches, repeats, sequences, and Whombat scenes.
+ */
+export function houseProgramLightOnKinds(
+  program: Pick<HouseAutomationProgram, 'steps'>,
+  target: { deviceId: string; capabilityId: string },
+  lookup: {
+    scenes: ReadonlyMap<string, readonly HouseSceneAction[]>;
+    sequences: ReadonlyMap<string, Pick<HouseSequenceDefinition, 'steps'>>;
+  },
+): Set<'capability' | 'scene'> {
+  const kinds = new Set<'capability' | 'scene'>();
+  const visitedSequences = new Set<string>();
+
+  const walk = (steps: readonly HouseAutomationStep[]): void => {
+    for (const step of steps) {
+      if (step.kind === 'capability') {
+        if (
+          step.deviceId === target.deviceId &&
+          step.capabilityId === target.capabilityId &&
+          actionTurnsLightOn(step.command)
+        ) {
+          kinds.add('capability');
+        }
+      } else if (step.kind === 'scene') {
+        const actions = lookup.scenes.get(step.sceneId);
+        if (
+          actions?.some(
+            (a) =>
+              a.deviceId === target.deviceId &&
+              a.capabilityId === target.capabilityId &&
+              actionTurnsLightOn(a.action),
+          )
+        ) {
+          kinds.add('scene');
+        }
+      } else if (step.kind === 'sequence') {
+        if (visitedSequences.has(step.sequenceId)) continue;
+        visitedSequences.add(step.sequenceId);
+        const seq = lookup.sequences.get(step.sequenceId);
+        if (seq) walk(seq.steps);
+      } else if (step.kind === 'if') {
+        walk(step.then);
+        if (step.else) walk(step.else);
+      } else if (step.kind === 'choose') {
+        for (const opt of step.options) walk(opt.steps);
+        if (step.default) walk(step.default);
+      } else if (step.kind === 'repeat') {
+        walk(step.steps);
+      } else if (step.kind === 'parallel') {
+        for (const branch of step.branches) walk(branch);
+      }
+    }
+  };
+
+  walk(program.steps);
+  return kinds;
+}
+
+function windowDistanceMs(startMs: number, endMs: number, targetMs: number): number | null {
+  const lo = Math.min(startMs, endMs);
+  const hi = Math.max(startMs, endMs);
+  if (targetMs < lo - NATIVE_CAUSE_AFTER_MS || targetMs > hi + NATIVE_CAUSE_BEFORE_MS) return null;
+  if (targetMs >= lo && targetMs <= hi) return 0;
+  return targetMs < lo ? lo - targetMs : targetMs - hi;
+}
+
+/**
+ * Pure resolution of why a native (non-HA) light is on from Whombat's own action records and house
+ * automation runs within a tight window around `lastChanged`. Never guesses outside the window.
+ */
+export function resolveNativeLightCause(input: {
+  lastChanged: string;
+  now: Date;
+  actions: readonly NativeWhombatActionCandidate[];
+  automationRuns: readonly NativeAutomationRunCandidate[];
+}): HouseCause {
+  const sinceMs = Date.parse(input.lastChanged);
+  const olderThanDay = Number.isFinite(sinceMs) && input.now.getTime() - sinceMs >= ONE_DAY_MS;
+  if (!Number.isFinite(sinceMs)) {
+    return {
+      kind: 'unknown',
+      since: input.lastChanged,
+      olderThanDay: false,
+      byName: null,
+      automationName: null,
+      actionId: null,
+    };
+  }
+
+  let best: { dist: number; ts: number; cause: HouseCause } | null = null;
+  const consider = (dist: number, ts: number, cause: HouseCause): void => {
+    if (!best || dist < best.dist || (dist === best.dist && ts > best.ts)) {
+      best = { dist, ts, cause };
+    }
+  };
+
+  for (const a of input.actions) {
+    if (a.state === 'failed' || !actionTurnsLightOn(a.action)) continue;
+    const endMs = a.settledAtMs ?? a.createdAtMs;
+    const dist = windowDistanceMs(a.createdAtMs, endMs, sinceMs);
+    if (dist === null) continue;
+    const name = a.actorName.trim();
+    if (!name) continue;
+    consider(dist, endMs, {
+      kind: 'whombat',
+      since: input.lastChanged,
+      olderThanDay,
+      byName: name.slice(0, 120),
+      automationName: null,
+      actionId: a.actionId,
+    });
+  }
+
+  for (const r of input.automationRuns) {
+    const name = r.automationName.trim();
+    if (!name) continue;
+    if (r.hasRecordedSteps) {
+      let stepBest: { dist: number; ts: number } | null = null;
+      for (const stepMs of r.stepTimestampsMs) {
+        const dist = windowDistanceMs(stepMs, stepMs, sinceMs);
+        if (dist === null) continue;
+        if (!stepBest || dist < stepBest.dist || (dist === stepBest.dist && stepMs > stepBest.ts)) {
+          stepBest = { dist, ts: stepMs };
+        }
+      }
+      if (!stepBest) continue;
+      consider(stepBest.dist, stepBest.ts, {
+        kind: 'automation',
+        since: input.lastChanged,
+        olderThanDay,
+        byName: null,
+        automationName: name.slice(0, 160),
+        actionId: null,
+      });
+    } else if (r.status === 'succeeded') {
+      const endMs = r.finishedAtMs ?? r.startedAtMs;
+      const dist = windowDistanceMs(r.startedAtMs, endMs, sinceMs);
+      if (dist === null) continue;
+      consider(dist, endMs, {
+        kind: 'automation',
+        since: input.lastChanged,
+        olderThanDay,
+        byName: null,
+        automationName: name.slice(0, 160),
+        actionId: null,
+      });
+    }
+  }
+
+  if (best) return (best as { cause: HouseCause }).cause;
+
+  return {
+    kind: 'unknown',
+    since: input.lastChanged,
+    olderThanDay,
+    byName: null,
+    automationName: null,
+    actionId: null,
+  };
 }

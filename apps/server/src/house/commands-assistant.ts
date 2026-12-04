@@ -21,10 +21,13 @@ import {
   HouseSceneId,
   type Tier,
 } from '@whombat/core';
+import { and, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
 import { answerAfterApproval, grantedResult } from '../approvals/result';
 import { approvalThread } from '../approvals/wake';
 import { defineCommand, type KeyRequirement } from '../commit/types';
+import type { Db } from '../db/client';
+import { houseAlarms, houseCapabilities, houseDevices, houseScenes, houseSources } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
@@ -49,24 +52,31 @@ function askAtMost(held: Tier | null): Tier {
 
 /**
  * Plain, short chat message for a failed or unconfirmed House approval execution.
- * Never exposes raw Home Assistant details or exception messages in chat.
+ * Names the real source (Hue Bridge, Shelly, Home Assistant, etc.) when known, and never exposes
+ * raw bridge details or exception messages in chat.
  */
-function plainHouseErrorLine(
+export function plainHouseErrorLine(
   outcome: 'done' | 'failed' | 'not_confirmed',
   errorCode: string | null,
   subject: 'control' | 'door' | 'scene' = 'control',
+  sourceName?: string | null,
 ): string {
+  const src = sourceName?.trim() || null;
   if (errorCode === 'target_changed') {
-    return 'Home Assistant changed since you approved this, so nothing was sent.';
+    return src
+      ? `${src} changed since you approved this, so nothing was sent.`
+      : 'That hub changed since you approved this, so nothing was sent.';
   }
   if (errorCode === 'read_only') {
-    return 'Home Assistant is set to Look only, so nothing was sent.';
+    return src
+      ? `${src} is set to Look only, so nothing was sent.`
+      : 'That source is set to Look only, so nothing was sent.';
   }
   if (errorCode === 'not_answering' || errorCode === 'not_reached') {
-    return 'Home Assistant didn’t answer just now.';
+    return src ? `${src} didn’t answer just now.` : 'That hub didn’t answer just now.';
   }
   if (errorCode === 'needs_code') {
-    return 'This control needs a code in Home Assistant.';
+    return src ? `This control needs a code in ${src}.` : 'This control needs a code on its hub.';
   }
   if (errorCode === 'out_of_range') {
     return 'That temperature is outside the allowed range.';
@@ -90,13 +100,89 @@ function plainHouseErrorLine(
     return 'That device doesn’t support this change.';
   }
   if (outcome === 'not_confirmed') {
-    return subject === 'scene'
-      ? 'Home Assistant didn’t confirm whether the scene ran. Check your devices.'
-      : 'Home Assistant didn’t confirm whether this happened. Check the device.';
+    if (subject === 'scene') {
+      return src
+        ? `${src} didn’t confirm whether the scene ran. Check your devices.`
+        : 'Whombat couldn’t confirm whether the scene ran. Check your devices.';
+    }
+    return src
+      ? `${src} didn’t confirm whether this happened. Check the device.`
+      : 'Whombat couldn’t confirm whether this happened. Check the device.';
   }
-  if (subject === 'door') return 'Home Assistant couldn’t run this door control.';
-  if (subject === 'scene') return 'Home Assistant couldn’t run this scene.';
-  return 'Home Assistant couldn’t run this control.';
+  if (subject === 'door') {
+    return src ? `${src} couldn’t run this door control.` : 'Couldn’t run this door control.';
+  }
+  if (subject === 'scene') {
+    return src ? `${src} couldn’t run this scene.` : 'Couldn’t run this scene.';
+  }
+  return src ? `${src} couldn’t run this control.` : 'Couldn’t run this control.';
+}
+
+async function resolveDeviceSourceName(
+  db: Db,
+  burrowId: string,
+  deviceId: string,
+  fallback?: string | null,
+): Promise<string | null> {
+  try {
+    const [row] = await db
+      .select({ sourceName: houseSources.name })
+      .from(houseDevices)
+      .innerJoin(houseSources, eq(houseSources.id, houseDevices.sourceId))
+      .where(and(eq(houseDevices.id, deviceId), eq(houseSources.burrowId, burrowId)));
+    if (row?.sourceName) return row.sourceName;
+    const [alarm] = await db
+      .select({ id: houseAlarms.id })
+      .from(houseAlarms)
+      .where(and(eq(houseAlarms.deviceId, deviceId), eq(houseAlarms.burrowId, burrowId)));
+    if (alarm) return 'Whombat';
+  } catch {
+    // Fall back to the source name captured when the card was requested.
+  }
+  return fallback?.trim() || null;
+}
+
+async function resolveSceneSourceName(
+  db: Db,
+  burrowId: string,
+  input: {
+    deviceIds?: readonly string[];
+    capabilityIds?: readonly string[];
+    sceneId?: string;
+  },
+): Promise<string | null> {
+  try {
+    const names = new Set<string>();
+    let deviceIds = [...new Set(input.deviceIds ?? [])];
+    if (deviceIds.length === 0 && input.capabilityIds && input.capabilityIds.length > 0) {
+      const capRows = await db
+        .select({ deviceId: houseCapabilities.deviceId })
+        .from(houseCapabilities)
+        .where(inArray(houseCapabilities.id, [...input.capabilityIds]));
+      deviceIds = [...new Set(capRows.map((c) => c.deviceId))];
+    }
+    if (deviceIds.length === 0 && input.sceneId) {
+      const [scene] = await db
+        .select({ actions: houseScenes.actions })
+        .from(houseScenes)
+        .where(eq(houseScenes.id, input.sceneId));
+      deviceIds = [...new Set((scene?.actions ?? []).map((a) => a.deviceId))];
+    }
+    if (deviceIds.length > 0) {
+      const rows = await db
+        .select({ sourceName: houseSources.name })
+        .from(houseDevices)
+        .innerJoin(houseSources, eq(houseSources.id, houseDevices.sourceId))
+        .where(and(inArray(houseDevices.id, deviceIds), eq(houseSources.burrowId, burrowId)));
+      for (const r of rows) {
+        if (r.sourceName.trim()) names.add(r.sourceName.trim());
+      }
+    }
+    if (names.size === 1) return [...names][0] ?? null;
+  } catch {
+    // Fall back to neutral scene error wording.
+  }
+  return null;
 }
 
 /** Adds source detail strictly for the approval card's More detail / execution record, never for chat. */
@@ -117,6 +203,7 @@ const BaseAssistantHouseInput = z.object({
   whereLabel: z.string().min(1).max(120),
   whatHappens: z.array(z.string().min(1).max(240)).min(1).max(4),
   askerName: z.string().min(1).max(120).nullable(),
+  sourceName: z.string().min(1).max(120).optional(),
 });
 
 const AssistantActInput = BaseAssistantHouseInput.extend({
@@ -136,6 +223,7 @@ const AssistantSceneRunInput = z.object({
   whereLabel: z.string().min(1).max(120),
   whatHappens: z.array(z.string().min(1).max(240)).min(1).max(4),
   askerName: z.string().min(1).max(120).nullable(),
+  sourceName: z.string().min(1).max(120).optional(),
 });
 
 function actExplainer(
@@ -255,7 +343,18 @@ export const houseAssistantAct = defineCommand({
           throw conflict(plainMsg);
         }
         if (res.result.outcome !== 'done') {
-          const plainMsg = plainHouseErrorLine(res.result.outcome, res.result.errorCode ?? null, 'control');
+          const sourceName = await resolveDeviceSourceName(
+            services.db,
+            burrowId,
+            input.deviceId,
+            input.sourceName,
+          );
+          const plainMsg = plainHouseErrorLine(
+            res.result.outcome,
+            res.result.errorCode ?? null,
+            'control',
+            sourceName,
+          );
           const detailErr = cardExecutionError(plainMsg, res.result.detail ?? null);
           await tell('failed', plainMsg);
           if (res.result.outcome === 'not_confirmed') throw new UnknownOutcomeError(detailErr);
@@ -266,7 +365,13 @@ export const houseAssistantAct = defineCommand({
       } catch (err) {
         if (!told) {
           const code = houseActionErrorCodeOf(err);
-          const plainMsg = plainHouseErrorLine('failed', code, 'control');
+          const sourceName = await resolveDeviceSourceName(
+            services.db,
+            burrowId,
+            input.deviceId,
+            input.sourceName,
+          );
+          const plainMsg = plainHouseErrorLine('failed', code, 'control', sourceName);
           await tell('failed', plainMsg);
         }
         throw err;
@@ -375,7 +480,18 @@ export const houseAssistantDoor = defineCommand({
           throw conflict(plainMsg);
         }
         if (res.result.outcome !== 'done') {
-          const plainMsg = plainHouseErrorLine(res.result.outcome, res.result.errorCode ?? null, 'door');
+          const sourceName = await resolveDeviceSourceName(
+            services.db,
+            burrowId,
+            input.deviceId,
+            input.sourceName,
+          );
+          const plainMsg = plainHouseErrorLine(
+            res.result.outcome,
+            res.result.errorCode ?? null,
+            'door',
+            sourceName,
+          );
           const detailErr = cardExecutionError(plainMsg, res.result.detail ?? null);
           await tell('failed', plainMsg);
           if (res.result.outcome === 'not_confirmed') throw new UnknownOutcomeError(detailErr);
@@ -386,7 +502,13 @@ export const houseAssistantDoor = defineCommand({
       } catch (err) {
         if (!told) {
           const code = houseActionErrorCodeOf(err);
-          const plainMsg = plainHouseErrorLine('failed', code, 'door');
+          const sourceName = await resolveDeviceSourceName(
+            services.db,
+            burrowId,
+            input.deviceId,
+            input.sourceName,
+          );
+          const plainMsg = plainHouseErrorLine('failed', code, 'door', sourceName);
           await tell('failed', plainMsg);
         }
         throw err;
@@ -489,9 +611,15 @@ export const houseAssistantSceneRun = defineCommand({
           throw conflict(plainMsg);
         }
         if (res.result.outcome === 'failed' || res.result.outcome === 'not_confirmed') {
-          const firstCode = res.result.results.find((r) => r.errorCode)?.errorCode ?? null;
-          const firstDetail = res.result.results.find((r) => r.detail)?.detail ?? null;
-          const plainMsg = plainHouseErrorLine(res.result.outcome, firstCode, 'scene');
+          const failedSteps = res.result.results.filter((r) => r.outcome !== 'done');
+          const firstCode = failedSteps.find((r) => r.errorCode)?.errorCode ?? null;
+          const firstDetail = failedSteps.find((r) => r.detail)?.detail ?? null;
+          const sourceName = await resolveSceneSourceName(services.db, burrowId, {
+            deviceIds: failedSteps.map((r) => r.deviceId),
+            capabilityIds: input.capabilityIds,
+            sceneId: input.sceneId,
+          });
+          const plainMsg = plainHouseErrorLine(res.result.outcome, firstCode, 'scene', sourceName);
           const detailErr = cardExecutionError(plainMsg, firstDetail);
           await tell('failed', plainMsg);
           if (res.result.outcome === 'not_confirmed') throw new UnknownOutcomeError(detailErr);
@@ -506,7 +634,11 @@ export const houseAssistantSceneRun = defineCommand({
       } catch (err) {
         if (!told) {
           const code = houseActionErrorCodeOf(err);
-          const plainMsg = plainHouseErrorLine('failed', code, 'scene');
+          const sourceName = await resolveSceneSourceName(services.db, burrowId, {
+            capabilityIds: input.capabilityIds,
+            sceneId: input.sceneId,
+          });
+          const plainMsg = plainHouseErrorLine('failed', code, 'scene', sourceName);
           await tell('failed', plainMsg);
         }
         throw err;
