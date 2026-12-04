@@ -184,6 +184,8 @@ export interface FinanceRefusal {
   reason?: unknown;
   /** All refusal reasons (`details.reasons`, e.g. on `needs_look`). */
   reasons?: readonly unknown[];
+  /** The receipt that holds a bank line, when another can't go on it (`details.holder`, `line_has_receipt`). */
+  holder?: { dossierId: string; shop: string | null; date: string | null };
   /** The HTTP status the box answered with. */
   status: number;
 }
@@ -205,6 +207,13 @@ export function financeRefusal(error: unknown): FinanceRefusal | null {
     out.problems = details.problems.filter((p): p is string => typeof p === 'string');
   if (details && 'reason' in details) out.reason = details.reason;
   if (details && Array.isArray(details.reasons)) out.reasons = details.reasons;
+  const holder = details?.holder as Record<string, unknown> | null | undefined;
+  if (holder && typeof holder === 'object' && typeof holder.dossierId === 'string')
+    out.holder = {
+      dossierId: holder.dossierId,
+      shop: typeof holder.shop === 'string' ? holder.shop : null,
+      date: typeof holder.date === 'string' ? holder.date : null,
+    };
   return out;
 }
 

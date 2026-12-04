@@ -21,6 +21,7 @@ import {
   shelfUploadPurpose,
   shelfYears,
 } from '@whombat/client/finance/files';
+import { sniffPhoto } from '@whombat/client/finance/photo';
 import type { FinanceUploaded, FinanceUploadOptions } from '@whombat/client/finance/react';
 import type { ChunkSource, UploadProgress } from '@whombat/client/session';
 import type {
@@ -31,6 +32,7 @@ import type {
 } from '@whombat/core/contracts';
 import { formatLocaleBytes } from '@whombat/core/i18n';
 import { formatDate } from '@whombat/core/text';
+import type { FileApi } from '../managed/files';
 
 /** “12 documents · 3.4 MB”; “0 documents” for an empty place (no size to speak of). */
 function countLine(count: number, bytes: number, locale?: string | null): string {
@@ -255,4 +257,69 @@ export function financeJpeg(
     type: 'image/jpeg',
     size: saved.size,
   };
+}
+
+const IMAGE_ENDING = /\.(jpe?g|png|webp|hei[cf]|avif|gif|bmp|tiff?|dng)$/i;
+
+/**
+ * What a file chosen with *Choose file* says it is by its type or name: a photo, a document, or neither. Its first
+ * bytes decide in the end (`prepareChosenFiles`).
+ */
+export function pickedFileKind(asset: {
+  name: string;
+  mimeType?: string | null;
+}): 'photo' | 'file' | 'unknown' {
+  const type = (asset.mimeType ?? '').toLowerCase();
+  if (type.startsWith('image/') || IMAGE_ENDING.test(asset.name)) return 'photo';
+  if ((type && type !== 'application/octet-stream') || /\.[A-Za-z0-9]{1,5}$/.test(asset.name)) return 'file';
+  return 'unknown';
+}
+
+/** A document picker's file, as it is picked. */
+export interface ChosenFile {
+  uri: string;
+  name: string;
+  mimeType?: string | null;
+  size?: number | null;
+}
+
+/** The first bytes of a chosen file (enough to tell a picture), or null when they can't be read. */
+export function chosenFileHead(api: Pick<FileApi, 'open'>, file: ChosenFile, length = 64): Uint8Array | null {
+  let handle: ReturnType<FileApi['open']> | null = null;
+  try {
+    handle = api.open(file.uri, 'r');
+    handle.offset = 0;
+    return handle.readBytes(file.size && file.size > 0 ? Math.min(length, file.size) : length);
+  } catch {
+    return null;
+  } finally {
+    handle?.close();
+  }
+}
+
+/**
+ * The files of one *Choose file* for Finance, in the pick's order, told by their first bytes (`head`) whatever their
+ * name or type says: a picture is converted by `convert` (one it can't convert isn't sent: its name is in `failed`), and
+ * so is a file named or typed as one, or one whose bytes can't be read; only what the bytes show isn't a picture goes as
+ * it is.
+ */
+export async function prepareChosenFiles<F extends { name: string }>(
+  chosen: readonly ChosenFile[],
+  convert: (file: ChosenFile, index: number) => Promise<F | null>,
+  asIs: (file: ChosenFile) => F | null,
+  head: (file: ChosenFile) => Uint8Array | null | Promise<Uint8Array | null>,
+): Promise<{ photos: F[]; files: F[]; failed: string[] }> {
+  const out: { photos: F[]; files: F[]; failed: string[] } = { photos: [], files: [], failed: [] };
+  for (const [index, file] of chosen.entries()) {
+    const bytes = await head(file);
+    const photo = bytes === null || sniffPhoto(bytes) !== null || pickedFileKind(file) === 'photo';
+    const converted = photo ? await convert(file, index) : null;
+    if (converted) out.photos.push(converted);
+    else if (photo) out.failed.push(file.name || 'photo');
+    else {
+      const sent = asIs(file);
+      if (sent) out.files.push(sent);
+    }
+  }
+  return out;
 }

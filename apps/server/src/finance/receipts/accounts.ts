@@ -3,7 +3,13 @@
  * doesn't have it), the owner's own money (`current_account` for a BV, `private_deposits` for an eenmanszaak) and the
  * business's cash box (`cash`, given or added on the first *Paid from the business's cash*).
  */
-import { type AccountRole, type FinanceReceiptFacts, type FormKind, newId } from '@whombat/core';
+import {
+  type AccountRole,
+  type FinanceReceiptFacts,
+  type FormKind,
+  type JsonValue,
+  newId,
+} from '@whombat/core';
 import { nextFreeCodeAfter, receiptAccount } from '@whombat/core/finance';
 import { and, eq, isNotNull, ne, or } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
@@ -11,7 +17,9 @@ import type { Tx } from '../../db/client';
 import { financeAccounts, financeBankAccounts, financeLines } from '../../db/schema/index';
 import { uniqueOpenRoleAccount } from '../booking/answers';
 import type { BookingChart } from '../booking/facts';
-import { financeError } from '../module';
+import { closedMonthLine, mayAssignInClosedMonth, recordChartChange } from '../commands/settings';
+import { financeError, publishFinanceChanged } from '../module';
+import { receiptRefusal } from './refusals';
 
 type ChartAccount = BookingChart['accounts'][number];
 
@@ -74,20 +82,60 @@ async function addAccount(
 }
 
 /**
- * Makes sure the chart holds the template's account for what a receipt bought, adding it (at the next free code when
- * another account holds the code). Returns whether one was added.
+ * A chart change made here, as every chart change: the business's version goes up, the change is in its history, and
+ * the owner's apps (a chart editor open elsewhere among them) read the chart again.
+ */
+async function chartChanged(
+  tx: Tx,
+  ctx: ApplyContext,
+  adminId: string,
+  ownerId: string,
+  changed: Record<string, { from: JsonValue; to: JsonValue }>,
+  counts: { added: number; changed: number },
+): Promise<void> {
+  const updated = await recordChartChange(tx, ctx, adminId, changed);
+  await ctx.emit({
+    type: 'finance.account_saved',
+    kind: 'System',
+    text: null,
+    where: null,
+    payload: { administrationId: adminId, version: updated.version, ...counts },
+  });
+  publishFinanceChanged(ctx, ownerId, adminId, ['accounts', 'administrations']);
+}
+
+const asJson = (a: ChartAccount): JsonValue => ({ name: a.name, type: a.type, role: a.role });
+
+/**
+ * Makes sure the chart holds the template's account for what a receipt bought on `day` (the day it is drafted on),
+ * adding it (at the next free code when another account holds the code). Returns whether one was added.
  */
 export async function ensureReceiptAccount(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  ctx: ApplyContext,
   chart: BookingChart,
-  receipt: Pick<FinanceReceiptFacts, 'bought' | 'giftFor' | 'date'>,
+  receipt: Pick<FinanceReceiptFacts, 'bought' | 'giftFor'>,
+  day: string,
+  ownerId: string,
 ): Promise<boolean> {
   const wanted = receiptAccount(receipt);
-  if (!wanted || receiptCostAccount(chart.accounts, receipt, receipt.date)) return false;
+  if (!wanted || receiptCostAccount(chart.accounts, receipt, day)) return false;
   const codes = new Set(chart.accounts.map((a) => a.code));
   const code = codes.has(wanted.code) ? nextFreeCodeAfter(wanted.code, codes) : wanted.code;
-  await addAccount(tx, ctx, chart.administration.id, { ...wanted, code, type: 'expense', role: null });
+  const added = await addAccount(tx, ctx, chart.administration.id, {
+    ...wanted,
+    code,
+    type: 'expense',
+    role: null,
+  });
+  await chartChanged(
+    tx,
+    ctx,
+    chart.administration.id,
+    ownerId,
+    { [`accounts.${added.code}`]: { from: null, to: asJson(added) } },
+    { added: 1, changed: 0 },
+  );
   return true;
 }
 
@@ -118,10 +166,12 @@ export function ownMoneyAccount(
 const CASH = { code: '1000', name: 'Kas' } as const;
 
 /**
- * Whether `Kas` can take the cash role as it is: no bank account books on it (that account stays the bank's or
- * nobody's) and nothing with VAT is booked on it (the role takes an account out of the return's purchases).
+ * Whether `Kas` can take the cash role as it is, as the chart editor would give it: no bank account books on it (that
+ * account stays the bank's or nobody's), nothing with VAT is booked on it (the role takes an account out of the return's
+ * purchases), and no closed month shows a booking on it unless a closed month's account may take the role.
  */
-async function kasFree(tx: Tx, adminId: string, accountId: string): Promise<boolean> {
+async function kasFree(tx: Tx, adminId: string, kas: ChartAccount): Promise<boolean> {
+  const accountId = kas.id;
   const [bank] = await tx
     .select({ id: financeBankAccounts.id })
     .from(financeBankAccounts)
@@ -142,37 +192,51 @@ async function kasFree(tx: Tx, adminId: string, accountId: string): Promise<bool
       ),
     )
     .limit(1);
-  return !vat;
+  if (vat) return false;
+  if (mayAssignInClosedMonth({ before: kas, type: kas.type, role: 'cash' })) return true;
+  return (await closedMonthLine(tx, adminId, [accountId])) === null;
 }
 
 /**
- * The business's cash box: the account with the `cash` role; else the first answer gives the role to the chart's open
- * asset `1000 Kas` without a role when nothing a role would change is on it, or adds a `Kas` (at the next free code when
- * the code is taken). Gated like release B's roles: an older runtime that could still run this box must know the role
- * first.
+ * The business's cash box on `day`: the one open account with the `cash` role; else the first answer gives the role to
+ * the chart's open asset `1000 Kas` without a role when nothing a role would change is on it, or adds a `Kas` (at the next
+ * free code when the code is taken), recorded as a chart change. Gated by this release's own marker: a release the box
+ * could go back to must know the role first. A `cash` role that isn't open on that day (closed, or on two accounts) is
+ * the owner's to set right.
  */
 export async function cashAccount(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now' | 'services'>,
+  ctx: ApplyContext,
   chart: BookingChart,
   day: string,
+  ownerId: string,
 ): Promise<{ account: ChartAccount; added: boolean }> {
-  const held = chart.role('cash');
-  if (held) return { account: held, added: false };
-  if (!(await ctx.services.newerAutomations.financeRolesReady()))
+  const held = uniqueOpenRoleAccount(chart.accounts, 'cash', day);
+  if (held) return { account: held as ChartAccount, added: false };
+  if (chart.accounts.some((a) => a.role === 'cash'))
+    throw receiptRefusal('cash_box_closed', { problems: [], missing: ['role:cash'] });
+  if (!(await ctx.services.newerAutomations.financeReceiptsReady()))
     throw financeError('not_built', 'Paying from the cash box comes with the next update of this Whombat.');
   const open = (a: ChartAccount) =>
     (a.activeFrom === null || a.activeFrom <= day) && (a.activeUntil === null || a.activeUntil >= day);
   const kas = chart.accounts.find(
     (a) => a.code === CASH.code && a.name === CASH.name && a.type === 'asset' && a.role === null && open(a),
   );
-  if (kas && (await kasFree(tx, chart.administration.id, kas.id))) {
+  if (kas && (await kasFree(tx, chart.administration.id, kas))) {
     const [row] = await tx
       .update(financeAccounts)
       .set({ role: 'cash', updatedAt: ctx.now })
       .where(and(eq(financeAccounts.id, kas.id), eq(financeAccounts.adminId, chart.administration.id)))
       .returning();
     if (!row) throw new Error('finance account not updated');
+    await chartChanged(
+      tx,
+      ctx,
+      chart.administration.id,
+      ownerId,
+      { [`accounts.${row.code}`]: { from: { role: null }, to: { role: 'cash' } } },
+      { added: 0, changed: 1 },
+    );
     return { account: row, added: true };
   }
   const codes = new Set(chart.accounts.map((a) => a.code));
@@ -183,5 +247,13 @@ export async function cashAccount(
     type: 'asset',
     role: 'cash',
   });
+  await chartChanged(
+    tx,
+    ctx,
+    chart.administration.id,
+    ownerId,
+    { [`accounts.${account.code}`]: { from: null, to: asJson(account) } },
+    { added: 1, changed: 0 },
+  );
   return { account, added: true };
 }

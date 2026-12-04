@@ -237,9 +237,10 @@ export function checkAiTotals(input: {
         ? { hotelFood: receipt.hotelFood }
         : {}),
     };
-    // The receipt form's own rules: VAT within the total, hotel food within the total.
+    // The receipt form's own rules: VAT within the total, hotel food within the total. A hotel bill's food amount
+    // the owner still types is no mismatch.
     const parts = receiptParts(synth);
-    if (!parts.ok) return parts.reason;
+    if (!parts.ok && parts.reason !== 'food_needed') return parts.reason;
   }
 
   // Invoice totals: net + vat === gross, lines sum to net, VAT rows sum to net and VAT at known rates.

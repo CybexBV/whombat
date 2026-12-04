@@ -148,7 +148,7 @@ describe('aiReadingModel', () => {
 
   it('fills a suggestion that arrives while typing into the fields not typed in only', () => {
     const typed = { ...receiptFormFrom({}), shop: 'Typed Shop', total: '12.00' };
-    const filled = receiptFormFilled(
+    const { form: filled } = receiptFormFilled(
       typed,
       {
         shop: 'AI Shop',

@@ -21,6 +21,7 @@ import {
   financeQuestions,
 } from '../../db/schema/index';
 import { toFinanceDocument } from '../archive';
+import { untypedReceiptUpload } from '../receipts/untyped';
 import { readsFinanceAiReading, readsFinanceReceipts } from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
@@ -46,7 +47,7 @@ export function toFinanceQuestion(row: QuestionRow): FinanceQuestion {
 
 /** One dossier with everything the dossier screen shows. */
 export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<FinanceDossier> {
-  const [documents, questions, proposals] = await Promise.all([
+  const [documents, questions, proposals, typeFirst] = await Promise.all([
     db
       .select({ document: financeDocuments, role: financeDossierDocuments.role })
       .from(financeDossierDocuments)
@@ -75,6 +76,7 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
       )
       .orderBy(desc(financeProposals.createdAt), desc(financeProposals.id))
       .limit(1),
+    untypedReceiptUpload(db, row),
   ]);
   return {
     id: row.id,
@@ -96,6 +98,7 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     ...(isSetAside(row) ? { setAside: true, ...(row.privateAt ? { private: true } : {}) } : {}),
     ...(row.receipt ? { receipt: row.receipt } : {}),
     ...(row.aiRead ? { aiRead: row.aiRead } : {}),
+    ...(typeFirst ? { typeFirst: true } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -111,6 +114,7 @@ export function toFinanceDossierSummary(
   openQuestions: number,
   openReason: string | null = null,
   aside?: { sender: string | null; fileName: string | null },
+  typeFirst = false,
 ): FinanceDossierSummary {
   const f = row.fields;
   return {
@@ -135,6 +139,7 @@ export function toFinanceDossierSummary(
           fileName: aside?.fileName ?? null,
         }
       : {}),
+    ...(typeFirst ? { typeFirst: true } : {}),
     createdAt: row.createdAt.toISOString(),
   };
 }
@@ -146,7 +151,7 @@ export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): bool
 
 /**
  * A dossier as a caller's session minor reads it:
- * - below `FINANCE_RECEIPTS_MINOR`, `receipt` is omitted;
+ * - below `FINANCE_RECEIPTS_MINOR`, `receipt` and `typeFirst` are omitted;
  * - below `FINANCE_AI_READING_MINOR`, `aiRead` is omitted and `'ai'` evidence maps to `'assistant'`.
  */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
@@ -154,8 +159,8 @@ export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number |
   const keepsAi = readsFinanceAiReading(protocolMinor);
   if (keepsReceipts && keepsAi) return dossier;
   let next: FinanceDossier = dossier;
-  if (!keepsReceipts && next.receipt !== undefined) {
-    const { receipt: _, ...rest } = next;
+  if (!keepsReceipts && (next.receipt !== undefined || next.typeFirst !== undefined)) {
+    const { receipt: _, typeFirst: __, ...rest } = next;
     next = rest;
   }
   if (!keepsAi) {

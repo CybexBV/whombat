@@ -4,7 +4,7 @@
  * reading receipts by OCR is worth it is judged on these minutes; no shop, amount or text leaves.
  */
 import type { FinanceReceiptTyping } from '@whombat/core';
-import { asc, isNotNull, sql } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, sql } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { financeDossiers } from '../../db/schema/index';
 
@@ -23,7 +23,7 @@ export async function receiptTyping(db: Db): Promise<FinanceReceiptTyping[]> {
       aiSeconds: sql<number>`coalesce(sum(${seconds}) filter (where ${ai}), 0)::int`,
     })
     .from(financeDossiers)
-    .where(isNotNull(financeDossiers.receipt))
+    .where(and(eq(financeDossiers.kind, 'receipt'), isNotNull(financeDossiers.receipt)))
     .groupBy(financeDossiers.adminId, month)
     .orderBy(asc(month), asc(financeDossiers.adminId));
   return rows.map(({ aiReceipts, aiSeconds, ...row }) =>

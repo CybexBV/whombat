@@ -3,19 +3,14 @@
  * the owner (`finance.receiptType`). From a money-out bank line (*Add receipt*) it first lists the business's open
  * receipts of the line's amount, one tap paying one as *Pays an invoice* does, and below them a new receipt: its photo
  * or PDF goes up as a receipt in the line's business (a photo without its metadata), and saving drafts the receipt
- * and the line's payment of it together. For a business that reads photos with AI, the photo goes up as soon as it is
- * picked and the form fills in from what AI read when that arrives, each such field marked AI's until the owner changes
- * or saves it; typing goes on meanwhile. From a receipt document (*Type receipt*) it types that document's receipt,
- * with what AI read filled in: this form is where a receipt's AI suggestion is confirmed.
+ * and the line's payment of it together; when the receipt's draft can't be made yet, the form says the payment follows
+ * once it is. For a business that reads photos with AI, the photo goes up as soon as it is picked and the form fills in
+ * from what AI read when that arrives, each such field marked AI's until the owner changes or saves it; typing goes on
+ * meanwhile. From a receipt document (*Type receipt*) it types that document's receipt, in its own currency, with what
+ * AI read filled in: this form is where a receipt's AI suggestion is confirmed.
  */
 
-import {
-  financeFileSource,
-  financePhotoFile,
-  financePhotoType,
-  RECEIPT_FILE_ACCEPT,
-  receiptFileAllowed,
-} from '@whombat/client/finance/photo';
+import { financeFileSource, RECEIPT_FILE_ACCEPT, receiptFileAllowed } from '@whombat/client/finance/photo';
 import {
   useFinanceBankPayItems,
   useFinanceChange,
@@ -28,11 +23,11 @@ import type {
   BankPayItemChoice,
   FinanceAdministration,
   FinanceAiReadState,
-  FinanceBankLine,
   FinanceDossier,
   ReceiptRate,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
+import { CURRENCY_EXPONENTS } from '@whombat/core/finance';
 import { FINANCE_AI_READING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -41,8 +36,11 @@ import type { FinanceFormat } from './format';
 import { BusinessSelect, FinanceModal, fin, Notice, Refusal } from './parts';
 import css from './ReceiptModal.module.css';
 import {
+  changeReceiptForm,
   RECEIPT_BOUGHT,
+  RECEIPT_PROBLEM_KEY,
   RECEIPT_RATES,
+  type ReceiptBankLine,
   type ReceiptForm,
   readReceiptForm,
   receiptFormFrom,
@@ -63,7 +61,7 @@ export function ReceiptModal({
 }: {
   burrow: string;
   /** *Add receipt* on this money-out line. */
-  bankLine?: FinanceBankLine | undefined;
+  bankLine?: ReceiptBankLine | undefined;
   /** *Type receipt* on this receipt document. */
   dossierId?: string | undefined;
   /** The business the receipt is in, when known. */
@@ -105,7 +103,7 @@ function LineReceipt({
   onClose,
 }: {
   burrow: string;
-  bankLine: FinanceBankLine;
+  bankLine: ReceiptBankLine;
   admin: FinanceAdministration | undefined;
   fmt: FinanceFormat;
   onClose: () => void;
@@ -118,16 +116,22 @@ function LineReceipt({
   const pay = useFinanceChange(burrow, f.bankPayItem);
   const type = useFinanceChange(burrow, f.receiptType);
   const { upload } = useFinanceUpload(burrow);
-  const [file, setFile] = useState<Blob | null>(null);
+  // The picked file as it goes up (a photo cleaned, or drawn again as JPEG), made when it is picked.
+  const [file, setFile] = useState<ReturnType<typeof financeFileSource> | null>(null);
+  const picked = useRef<ReturnType<typeof financeFileSource> | null>(null);
   const [fileProblem, setFileProblem] = useState<string | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  // Saved, but the receipt's draft isn't made yet: its payment follows once it is.
+  const [follows, setFollows] = useState(false);
   // With AI reading on for the line's business, the photo goes up when picked, so its reading starts while the owner
   // types; the form fills in from it when it arrives.
   const aiOn =
     protocolAtLeast(useSessionProtocol(), FINANCE_AI_READING_MINOR) && admin?.aiReading?.enabled === true;
-  const [early, setEarly] = useState<{ file: Blob; documentId: string } | null>(null);
-  const picked = useRef<Blob | null>(null);
+  const [early, setEarly] = useState<{
+    source: ReturnType<typeof financeFileSource>;
+    documentId: string;
+  } | null>(null);
   const docRead = useFinanceDocument(early ? { params: { burrow, documentId: early.documentId } } : null);
   const earlyDossierId = docRead.data?.dossierIds[0] ?? null;
   const dossierRead = useFinanceDossier(
@@ -156,52 +160,55 @@ function LineReceipt({
     );
   };
 
-  const choose = async (picked0: File | null) => {
-    picked.current = picked0;
+  const choose = (next: File | null) => {
     setFile(null);
     setFileProblem(null);
-    if (!picked0) return;
-    // An iPhone photo becomes a JPEG where this browser can decode it; elsewhere it can't be shown or read.
-    let next: Blob & { name: string } = picked0;
-    if (financePhotoType(picked0.name, picked0.type) === 'heic') {
-      const jpeg = await financePhotoFile(picked0);
-      if (picked.current !== picked0) return;
-      if (!jpeg) return setFileProblem(t('fin.rc.heic'));
-      next = Object.assign(jpeg.blob.slice(0, jpeg.blob.size, jpeg.blob.type), { name: jpeg.name });
-    }
+    picked.current = null;
+    if (!next) return;
     if (!receiptFileAllowed(next.name, next.type)) return setFileProblem(t('fin.rc.fileWrong'));
-    setFile(next);
-    if (!aiOn) return;
+    // A photo this browser can't draw (HEIC outside Safari) is refused now, before the receipt is typed.
+    const source = financeFileSource(next);
+    picked.current = source;
+    source.catch(() => {
+      if (picked.current === source) setFileProblem(t('fin.err.unsupported_photo'));
+    });
+    setFile(source);
+    if (aiOn) void uploadEarly(source);
+  };
+
+  // The picked photo goes up at once, so its reading starts; saving uploads it again when this didn't work.
+  const uploadEarly = async (source: ReturnType<typeof financeFileSource>) => {
+    const chunks = await source.catch(() => null);
+    if (!chunks || picked.current !== source) return;
     setError(null);
     try {
-      const stored = await upload(await financeFileSource(next), {
+      const stored = await upload(chunks, {
         purpose: 'receipt',
         administrationId: bankLine.administrationId,
       });
-      if (picked.current === picked0 && stored.documentId)
-        setEarly({ file: next, documentId: stored.documentId });
+      if (picked.current === source && stored.documentId) setEarly({ source, documentId: stored.documentId });
     } catch (e) {
-      // Saving uploads it again; until then the owner types as without AI.
-      if (picked.current === picked0) setError(e);
+      if (picked.current === source) setError(e);
     }
   };
 
   const save = async (receipt: Parameters<typeof type.mutateAsync>[0]['body']['receipt']) => {
     if (!file) return setFileProblem(t('fin.rc.fileNeeded'));
+    if (fileProblem) return;
     setBusy(true);
     setError(null);
     try {
       const documentId =
-        early?.file === file
+        early?.source === file
           ? early.documentId
           : (
-              await upload(await financeFileSource(file), {
+              await upload(await file, {
                 purpose: 'receipt',
                 administrationId: bankLine.administrationId,
               })
             ).documentId;
       if (!documentId) throw new Error(t('fin.loadFailed'));
-      await type.mutateAsync({
+      const saved = await type.mutateAsync({
         body: {
           administrationId: bankLine.administrationId,
           documentId,
@@ -210,7 +217,8 @@ function LineReceipt({
           expectedDraft: data?.currentDraft ?? null,
         },
       });
-      onClose();
+      if (saved.payment) onClose();
+      else setFollows(true);
     } catch (e) {
       setError(e);
     } finally {
@@ -218,15 +226,45 @@ function LineReceipt({
     }
   };
 
+  if (follows)
+    return (
+      <div data-receipt-line={bankLine.id} data-receipt-follows="">
+        <p className={css.outcome}>{t('fin.rc.paymentFollows')}</p>
+        <div className={fin.modalActions}>
+          <button type="button" className={cx(fin.btn, fin.primary)} onClick={onClose}>
+            {t('fin.close')}
+          </button>
+        </div>
+      </div>
+    );
+
+  const summary = (
+    <div className={fin.paysSummary}>
+      <div className={fin.paysSummaryMain}>
+        <b>{`${fmt.dayShort(bankLine.bookingDate)} · ${party}`}</b>
+        {bankLine.description ? <small>{bankLine.description.slice(0, 120)}</small> : null}
+      </div>
+      <span className={fin.paysSummaryAmt}>{fmt.money(bankLine.amount, bankLine.currency)}</span>
+    </div>
+  );
+
+  // A line that can't pay a receipt now (booked, a closed month, an open question…) says why, and offers no form.
+  if (choices.error)
+    return (
+      <div data-receipt-line={bankLine.id} data-receipt-line-refused="">
+        {summary}
+        <Refusal error={choices.error} />
+        <div className={fin.modalActions}>
+          <button type="button" className={cx(fin.btn, fin.primary)} onClick={onClose}>
+            {t('fin.close')}
+          </button>
+        </div>
+      </div>
+    );
+
   return (
     <div data-receipt-line={bankLine.id}>
-      <div className={fin.paysSummary}>
-        <div className={fin.paysSummaryMain}>
-          <b>{`${fmt.dayShort(bankLine.bookingDate)} · ${party}`}</b>
-          {bankLine.description ? <small>{bankLine.description.slice(0, 120)}</small> : null}
-        </div>
-        <span className={fin.paysSummaryAmt}>{fmt.money(bankLine.amount, bankLine.currency)}</span>
-      </div>
+      {summary}
       {items.length > 0 ? (
         <div className={css.existing} data-receipt-existing={items.length}>
           <p className={css.section}>{t('fin.rc.existing')}</p>
@@ -264,7 +302,7 @@ function LineReceipt({
           accept={RECEIPT_FILE_ACCEPT}
           className={css.file}
           data-receipt-file=""
-          onChange={(e) => void choose(e.target.files?.[0] ?? null)}
+          onChange={(e) => choose(e.target.files?.[0] ?? null)}
         />
         {fileProblem ? (
           <p className={fin.formError} role="alert" data-receipt-file-problem="">
@@ -280,6 +318,7 @@ function LineReceipt({
         aiModelLabel={aiRead?.modelLabel ?? aiRead?.model ?? null}
         aiReading={aiRead?.status === 'reading'}
         vatFiling={admin?.vatFiling}
+        baseCurrency={admin?.baseCurrency}
         busy={busy}
         error={error}
         fmt={fmt}
@@ -309,6 +348,7 @@ function DossierReceipt({
   const { t } = fmt;
   const type = useFinanceChange(burrow, f.receiptType);
   const [business, setBusiness] = useState<string | undefined>(dossier.administrationId ?? undefined);
+  const [noBusiness, setNoBusiness] = useState(false);
   const chosen = admin ?? admins.find((a) => a.id === business);
   const prefill = receiptAiPrefill(dossier);
   return (
@@ -319,9 +359,17 @@ function DossierReceipt({
           <BusinessSelect
             admins={admins}
             value={business}
-            onChange={setBusiness}
+            onChange={(id) => {
+              setBusiness(id);
+              setNoBusiness(false);
+            }}
             label={t('fin.rc.business')}
           />
+          {noBusiness ? (
+            <p className={fin.formError} role="alert" data-receipt-no-business="">
+              {t('fin.rc.businessNeeded')}
+            </p>
+          ) : null}
         </div>
       )}
       <ReceiptFields
@@ -332,12 +380,13 @@ function DossierReceipt({
         aiTotalsMismatch={!!dossier.aiRead?.totalsCheck && dossier.aiRead.totalsCheck !== 'ok'}
         aiReading={dossier.aiRead?.status === 'reading'}
         vatFiling={chosen?.vatFiling}
+        baseCurrency={chosen?.baseCurrency}
         busy={type.isPending}
         error={type.error}
         fmt={fmt}
         onCancel={onClose}
         onSave={(receipt) => {
-          if (!chosen) return;
+          if (!chosen) return setNoBusiness(true);
           type.mutate(
             {
               body: {
@@ -366,6 +415,7 @@ function ReceiptFields({
   aiTotalsMismatch,
   aiReading,
   vatFiling,
+  baseCurrency,
   busy,
   error,
   fmt,
@@ -380,6 +430,8 @@ function ReceiptFields({
   aiTotalsMismatch?: boolean | undefined;
   aiReading?: boolean | undefined;
   vatFiling: FinanceAdministration['vatFiling'] | undefined;
+  /** The books' currency, when the business is known. */
+  baseCurrency: string | undefined;
   busy: boolean;
   error: unknown;
   fmt: FinanceFormat;
@@ -402,18 +454,24 @@ function ReceiptFields({
     aiFields?.size && arriving?.receipt ? JSON.stringify(arriving.receipt) : null,
   );
   const suggestion = arriving?.status === 'done' ? (arriving.receipt ?? null) : null;
+  const current = useRef(form);
+  current.current = form;
   useEffect(() => {
     const key = suggestion ? JSON.stringify(suggestion) : null;
     if (!suggestion || suggestion.fields.length === 0 || filledFrom.current === key) return;
     filledFrom.current = key;
-    const keys = suggestion.fields.filter((k) => !typed.current.has(k));
-    if (keys.length === 0) return;
-    setForm((prev) => receiptFormFilled(prev, suggestion, keys));
-    setUnconfirmed((prev) => new Set([...prev, ...keys]));
+    const filled = receiptFormFilled(
+      current.current,
+      suggestion,
+      suggestion.fields.filter((k) => !typed.current.has(k)),
+    );
+    if (filled.keys.length === 0) return;
+    setForm(filled.form);
+    setUnconfirmed((prev) => new Set([...prev, ...filled.keys]));
     setAiUsed(true);
   }, [suggestion]);
   const set = <K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) => {
-    setForm((prev) => ({ ...prev, [key]: value }));
+    setForm((prev) => changeReceiptForm(prev, { [key]: value }));
     const markKey = receiptKeyOf(key);
     typed.current.add(markKey);
     if (unconfirmed.has(markKey)) {
@@ -433,11 +491,17 @@ function ReceiptFields({
   const hasAiPrefill = aiUsed;
   const failed = arriving?.problem ?? null;
   const asks = receiptQuestions(form);
-  const outcome = receiptOutcomeKey(form, vatFiling);
+  // A receipt in another currency is typed in it, as printed, and booked at the rate its page asks for.
+  const foreign = form.currency && baseCurrency && form.currency !== baseCurrency ? form.currency : null;
+  const outcome = receiptOutcomeKey(form, vatFiling, foreign !== null);
+  // The currency as typed or read first, then the books' own, then every one Whombat knows; none is picked for the owner.
+  const currencies = [
+    ...new Set([initial.currency, baseCurrency ?? 'EUR', ...Object.keys(CURRENCY_EXPONENTS).sort()]),
+  ].filter(Boolean);
 
   const submit = () => {
     const read = readReceiptForm(form, (Date.now() - opened.current) / 1000, aiUsed);
-    if (!read.ok) return setProblem(t(read.problem === 'missing' ? 'fin.rc.missing' : 'fin.rc.badAmount'));
+    if (!read.ok) return setProblem(tr(RECEIPT_PROBLEM_KEY[read.problem]));
     setProblem(null);
     onSave(read.receipt);
   };
@@ -458,32 +522,50 @@ function ReceiptFields({
       ))}
     </div>
   );
-  const rate = (id: string, value: ReceiptRate, on: (r: ReceiptRate) => void) => (
+  const rate = (id: string, value: ReceiptRate | null, on: (r: ReceiptRate) => void) => (
     <div className={fin.fld}>
       <label htmlFor={id}>{t('fin.rc.rate')}</label>
-      <select id={id} className={fin.inp} value={value} onChange={(e) => on(e.target.value as ReceiptRate)}>
+      <select
+        id={id}
+        className={fin.inp}
+        value={value ?? ''}
+        data-receipt-rate={value ?? ''}
+        onChange={(e) => on(e.target.value as ReceiptRate)}
+      >
+        {value === null ? <option value="">{t('fin.rc.pick')}</option> : null}
         {RECEIPT_RATES.map((r) => (
           <option key={r} value={r}>{`${r}%`}</option>
         ))}
       </select>
     </div>
   );
-  const amount = (id: string, label: string, value: string, on: (v: string) => void, aiKey?: string) => (
+  const amount = (
+    id: string,
+    label: string,
+    value: string,
+    on: (v: string) => void,
+    opts: { disabled?: boolean; aiKey?: string } = {},
+  ) => (
     <div className={fin.fld}>
       <label htmlFor={id} className={fin.labelRow}>
         <span>{label}</span>
-        {aiKey ? aiTag(aiKey) : null}
+        {opts.aiKey ? aiTag(opts.aiKey) : null}
       </label>
       <input
         id={id}
         className={cx(fin.inp, fin.inpNum)}
         inputMode="decimal"
         value={value}
+        disabled={opts.disabled}
         onChange={(e) => on(e.target.value)}
       />
     </div>
   );
-  const check = (key: 'horeca' | 'deduct' | 'shopAddress' | 'abroad', label: string, hint?: string) => (
+  const check = (
+    key: 'horeca' | 'deduct' | 'shopAddress' | 'abroad' | 'hotelFoodNone',
+    label: string,
+    hint?: string,
+  ) => (
     <div className={css.full}>
       <label className={fin.checkLine}>
         <input
@@ -561,7 +643,40 @@ function ReceiptFields({
           onChange={(e) => set('date', e.target.value)}
         />
       </div>
-      {amount('fin-rc-total', t('fin.rc.total'), form.total, (v) => set('total', v), 'total')}
+      <div className={fin.fld}>
+        <label htmlFor="fin-rc-total" className={fin.labelRow}>
+          <span>{t('fin.rc.total')}</span>
+          {aiTag('total')}
+        </label>
+        <div className={css.money}>
+          <input
+            id="fin-rc-total"
+            className={cx(fin.inp, fin.inpNum)}
+            inputMode="decimal"
+            value={form.total}
+            onChange={(e) => set('total', e.target.value)}
+          />
+          <select
+            className={cx(fin.inp, fin.inpMono)}
+            value={form.currency}
+            aria-label={t('fin.f.currency')}
+            data-receipt-currency-pick={form.currency}
+            onChange={(e) => set('currency', e.target.value)}
+          >
+            {form.currency ? null : <option value="">{t('fin.rc.pick')}</option>}
+            {currencies.map((code) => (
+              <option key={code} value={code}>
+                {code}
+              </option>
+            ))}
+          </select>
+        </div>
+      </div>
+      {foreign ? (
+        <p className={cx(fin.hint, css.full)} data-receipt-currency={foreign}>
+          {t('fin.rc.currency', { currency: foreign })}
+        </p>
+      ) : null}
       <div className={cx(fin.fld, css.full)}>
         <label htmlFor="fin-rc-bought" className={fin.labelRow}>
           <span>{t('fin.rc.bought')}</span>
@@ -599,13 +714,10 @@ function ReceiptFields({
       ) : null}
       {asks.hotel ? (
         <>
-          {amount(
-            'fin-rc-hotel-food',
-            t('fin.rc.hotelFood'),
-            form.hotelFood,
-            (v) => set('hotelFood', v),
-            'hotelFood',
-          )}
+          {amount('fin-rc-hotel-food', t('fin.rc.hotelFood'), form.hotelFood, (v) => set('hotelFood', v), {
+            disabled: form.hotelFoodNone,
+            aiKey: 'hotelFood',
+          })}
           <div className={fin.fld}>
             <span className={cx(fin.fldLabel, fin.labelRow)}>
               <span>{t('fin.rc.stay')}</span>
@@ -619,6 +731,7 @@ function ReceiptFields({
               (v) => set('stay', v),
             )}
           </div>
+          {check('hotelFoodNone', t('fin.rc.hotelFoodNone'))}
         </>
       ) : null}
       {asks.deduct
@@ -630,11 +743,11 @@ function ReceiptFields({
         : null}
       <div className={cx(fin.fld, css.full)}>
         <span className={cx(fin.fldLabel, fin.labelRow)}>
-          <span>{t('fin.rc.vat')}</span>
+          <span>{t(asks.hotel ? 'fin.rc.vatRoom' : 'fin.rc.vat')}</span>
           {aiTag('vat')}
         </span>
         {seg(
-          t('fin.rc.vat'),
+          t(asks.hotel ? 'fin.rc.vatRoom' : 'fin.rc.vat'),
           form.vatKind,
           ['amounts', 'rate', 'none'] as const,
           (v) => tr(`fin.rc.vat.${v}`),
@@ -647,7 +760,9 @@ function ReceiptFields({
       {form.vatKind === 'amounts' ? (
         <div className={cx(css.full, css.vatRow)}>
           {rate('fin-rc-rate', form.rate, (r) => set('rate', r))}
-          {amount('fin-rc-vat', t('fin.rc.vatAmount'), form.vat, (v) => set('vat', v))}
+          {amount('fin-rc-vat', t(asks.hotel ? 'fin.rc.vatAmountRoom' : 'fin.rc.vatAmount'), form.vat, (v) =>
+            set('vat', v),
+          )}
         </div>
       ) : null}
       {form.vatKind === 'amounts' && form.second ? (

@@ -491,6 +491,8 @@ export const FinanceDossier = z.object({
   receipt: FinanceReceiptFacts.optional(),
   /** AI reading state and unconfirmed receipt suggestions (omitted below FINANCE_AI_READING_MINOR). */
   aiRead: FinanceAiReadState.nullable().optional(),
+  /** See `FinanceDossierSummary.typeFirst`. */
+  typeFirst: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -522,6 +524,11 @@ export const FinanceDossierSummary = z.object({
   private: z.boolean().optional(),
   sender: Text(320).nullable().optional(),
   fileName: Text(255).nullable().optional(),
+  /**
+   * A receipt the owner added that nobody typed yet: its fields are checked by typing it (*Type receipt*), and the box
+   * refuses *The fields are right* for it (from FINANCE_RECEIPTS_MINOR; absent otherwise).
+   */
+  typeFirst: z.boolean().optional(),
   createdAt: z.string(),
 });
 export type FinanceDossierSummary = z.infer<typeof FinanceDossierSummary>;
@@ -627,8 +634,14 @@ export const DraftOrigin = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('own_transfer') }),
   z.object({ kind: z.literal('fallback') }),
   z.object({ kind: z.literal('manual') }),
-  // The owner's answer to how an open receipt or invoice was paid (from FINANCE_RECEIPTS_MINOR).
-  z.object({ kind: z.literal('item_answer'), answer: z.enum(['own_money', 'cash']) }),
+  // The owner's answer to how an open receipt or invoice was paid (from FINANCE_RECEIPTS_MINOR). `fuelVat`: a fuel
+  // receipt whose booking deducted VAT, paid with own money: its VAT goes out of the return when this draft is booked,
+  // or is kept and listed for the accountant.
+  z.object({
+    kind: z.literal('item_answer'),
+    answer: z.enum(['own_money', 'cash']),
+    fuelVat: z.enum(['out', 'kept']).optional(),
+  }),
   z.object({
     kind: z.literal('answer'),
     answer: DraftAnswer,
@@ -1326,6 +1339,14 @@ export const FinanceTodoItem = z.object({
   draftAccount: z.object({ code: AccountCode, name: Name }).nullable().optional(),
   /** Kind `item`: the open receipt or invoice the bank shows no payment of (from FINANCE_RECEIPTS_MINOR). */
   itemAsk: FinanceItemAsk.optional(),
+  /**
+   * A document draft's payments that wait only for it to be booked: *Book all* books each right after it, wherever it is
+   * listed (from FINANCE_RECEIPTS_MINOR).
+   */
+  bookAfter: z
+    .array(z.object({ id: FinanceProposalId, version: z.number().int().min(1), description: Text(200) }))
+    .max(20)
+    .optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

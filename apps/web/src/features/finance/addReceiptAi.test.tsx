@@ -128,6 +128,11 @@ describe('Add receipt with AI reading on', () => {
     expect((document.querySelector('#fin-rc-total') as HTMLInputElement).value).toBe('60.50');
     expect((document.querySelector('#fin-rc-date') as HTMLInputElement).value).toBe('2026-09-21');
 
+    // The receipt's currency is the owner's pick: none is picked for them.
+    await user.selectOptions(
+      document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement,
+      'EUR',
+    );
     await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
     await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
     const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {

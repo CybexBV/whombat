@@ -1,33 +1,71 @@
 /**
  * Photos added to Finance: what kind of file a receipt is, and a photo's metadata taken out before its bytes leave the
  * device (docs/decisions/finance.md, receipts). The box keeps every original byte for byte, so where and with what a
- * photo was taken must never reach it. Lossless: only metadata segments and chunks go, the pixels stay as they are.
+ * photo was taken must never reach it. A file is told by its contents, whatever its name or type says: a JPEG, PNG or
+ * WebP loses its metadata losslessly (only metadata segments and chunks go); any other picture is drawn again as a
+ * JPEG by the browser, which keeps nothing but its pixels; a picture that can neither be cleaned nor drawn is refused.
  */
 
+import { ApiError } from '../http/errors';
 import type { ChunkSource } from '../session/types';
 import { blobChunkSource } from '../uploads';
 
-/** The kinds of picture Finance tells apart: the two it keeps, and the iPhone's own format it can't show. */
-export type FinancePhotoType = 'jpeg' | 'png' | 'heic';
+/** The kinds of picture Finance tells apart: the three it cleans, and those it draws again as JPEG. */
+export type FinancePhotoType = 'jpeg' | 'png' | 'webp' | 'heic' | 'avif' | 'gif' | 'bmp' | 'tiff';
 
-/** A file's picture kind by its type, else by its name's ending; null when it isn't a picture Finance knows. */
+/** A file's picture kind by its type, else by its name's ending; null when neither says it is a picture. */
 export function financePhotoType(name: string, type?: string | null): FinancePhotoType | null {
   const t = (type ?? '').toLowerCase();
   if (t === 'image/jpeg' || t === 'image/jpg' || /\.jpe?g$/i.test(name)) return 'jpeg';
   if (t === 'image/png' || /\.png$/i.test(name)) return 'png';
+  if (t === 'image/webp' || /\.webp$/i.test(name)) return 'webp';
   if (t === 'image/heic' || t === 'image/heif' || /\.hei[cf]$/i.test(name)) return 'heic';
+  if (t === 'image/avif' || /\.avif$/i.test(name)) return 'avif';
+  if (t === 'image/gif' || /\.gif$/i.test(name)) return 'gif';
+  if (t === 'image/bmp' || /\.bmp$/i.test(name)) return 'bmp';
+  if (t === 'image/tiff' || /\.tiff?$/i.test(name)) return 'tiff';
   return null;
 }
 
-/** Whether a file may be added as a receipt: a JPEG or PNG photo, or a PDF. */
+const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const HEIF_BRANDS = new Set(['heic', 'heix', 'hevc', 'heim', 'heis', 'hevm', 'hevs', 'heif', 'mif1', 'msf1']);
+const AVIF_BRANDS = new Set(['avif', 'avis']);
+
+/** A file's picture kind by its first bytes (at least 32), whatever its name says; null when it isn't a picture. */
+export function sniffPhoto(head: Uint8Array): FinancePhotoType | null {
+  const at = (i: number) => head[i] ?? -1;
+  const text = (from: number, length = 4) => String.fromCharCode(...head.subarray(from, from + length));
+  if (at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return 'jpeg';
+  if (PNG_SIGNATURE.every((b, i) => at(i) === b)) return 'png';
+  if (text(0) === 'RIFF' && text(8) === 'WEBP') return 'webp';
+  if (text(0) === 'GIF8') return 'gif';
+  if (text(0, 2) === 'BM' && head.length >= 26) return 'bmp';
+  if ((text(0) === 'II*\0' || text(0) === 'MM\0*') && head.length >= 8) return 'tiff';
+  if (text(4) === 'ftyp') {
+    // Unsigned: a size with its top bit set would read as negative.
+    const size = ((at(0) << 24) | (at(1) << 16) | (at(2) << 8) | at(3)) >>> 0;
+    const end = Math.min(head.length, size > 0 ? size : head.length);
+    const brands = [text(8)];
+    for (let i = 16; i + 4 <= end; i += 4) brands.push(text(i));
+    if (brands.some((b) => AVIF_BRANDS.has(b))) return 'avif';
+    if (brands.some((b) => HEIF_BRANDS.has(b))) return 'heic';
+  }
+  return null;
+}
+
+/**
+ * Whether a file may be added as a receipt: a photo (sent cleaned, or drawn again as JPEG) or a PDF. A file whose name
+ * and type say nothing is told by its contents when it is sent.
+ */
 export function receiptFileAllowed(name: string, type?: string | null): boolean {
-  const photo = financePhotoType(name, type);
-  if (photo) return photo !== 'heic';
-  return (type ?? '').toLowerCase() === 'application/pdf' || /\.pdf$/i.test(name);
+  if (financePhotoType(name, type)) return true;
+  const t = (type ?? '').toLowerCase();
+  if (t === 'application/pdf' || /\.pdf$/i.test(name) || t.startsWith('image/')) return true;
+  return (t === '' || t === 'application/octet-stream') && !/\.[a-z0-9]{1,5}$/i.test(name);
 }
 
 /** What *Add receipt*'s file picker offers. */
-export const RECEIPT_FILE_ACCEPT = 'image/jpeg,image/png,application/pdf,.jpg,.jpeg,.png,.pdf';
+export const RECEIPT_FILE_ACCEPT = 'image/*,application/pdf,.jpg,.jpeg,.png,.webp,.heic,.heif,.pdf';
 
 function concat(parts: readonly Uint8Array[]): Uint8Array {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
@@ -109,9 +147,24 @@ function orientationSegment(orientation: number): Uint8Array {
 const isRestart = (m: number) => m >= 0xd0 && m <= 0xd7;
 
 /**
- * A JPEG without its Exif and XMP (APP1), IPTC (APP13), comments and multi-picture index (APP2 `MPF`), ending at its
- * end-of-image marker (a second picture appended after it goes, with its own Exif). An orientation other than upright
- * stays as a minimal Exif segment. Null when the bytes don't read as a JPEG.
+ * The application segments a JPEG keeps: JFIF (APP0), its colour profile (APP2 `ICC_PROFILE`) and Adobe's colour
+ * transform (APP14), which the pixels need to show right. Every other application segment and every comment goes, so
+ * metadata in a segment nobody listed can't slip through; so does a JFXX thumbnail (APP0), a picture of its own that can
+ * carry its own Exif.
+ */
+function keepsSegment(marker: number, payload: Uint8Array): boolean {
+  if (marker === 0xfe) return false;
+  if (marker < 0xe0 || marker > 0xef) return true;
+  if (marker === 0xe0) return startsWith(payload, 'JFIF\0');
+  if (marker === 0xe2) return startsWith(payload, 'ICC_PROFILE\0');
+  if (marker === 0xee) return startsWith(payload, 'Adobe');
+  return false;
+}
+
+/**
+ * A JPEG with only the segments its pixels need (`keepsSegment`), ending at its end-of-image marker (a second picture
+ * appended after it goes, with its own Exif). An orientation other than upright stays as a minimal Exif segment. Null
+ * when the bytes don't read as a JPEG.
  */
 function stripJpeg(bytes: Uint8Array): Uint8Array | null {
   if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return null;
@@ -151,25 +204,40 @@ function stripJpeg(bytes: Uint8Array): Uint8Array | null {
       i = j;
       continue;
     }
-    const drop =
-      marker === 0xe1 ||
-      marker === 0xed ||
-      marker === 0xfe ||
-      (marker === 0xe2 && startsWith(payload, 'MPF\0'));
     if (marker === 0xe1 && !orientation && startsWith(payload, 'Exif\0\0')) {
       const value = exifOrientation(payload.subarray(6));
       if (value) orientation = { value, at: out.length };
     }
-    if (!drop) out.push(bytes.subarray(i, end));
+    if (keepsSegment(marker, payload)) out.push(bytes.subarray(i, end));
     i = end;
   }
   return null;
 }
 
-const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
-const PNG_DROPPED = new Set(['eXIf', 'tEXt', 'zTXt', 'iTXt', 'tIME']);
+/**
+ * The PNG chunks a cleaned PNG keeps: its image, colour and animation; everything else goes (Exif, text, time, and any
+ * chunk nobody listed, such as content credentials that can carry an Exif record), as for JPEG's segments.
+ */
+const PNG_KEPT = new Set([
+  'IHDR',
+  'PLTE',
+  'IDAT',
+  'IEND',
+  'tRNS',
+  'gAMA',
+  'cHRM',
+  'sRGB',
+  'iCCP',
+  'sBIT',
+  'bKGD',
+  'pHYs',
+  'cICP',
+  'acTL',
+  'fcTL',
+  'fdAT',
+]);
 
-/** A PNG without its Exif, text and time chunks, ending at its end chunk. Null when the bytes don't read as a PNG. */
+/** A PNG with only the chunks it keeps, ending at its end chunk. Null when the bytes don't read as a PNG. */
 function stripPng(bytes: Uint8Array): Uint8Array | null {
   if (bytes.length < 8 || PNG_SIGNATURE.some((b, i) => bytes[i] !== b)) return null;
   const out: Uint8Array[] = [bytes.subarray(0, 8)];
@@ -184,21 +252,115 @@ function stripPng(bytes: Uint8Array): Uint8Array | null {
     const end = i + 12 + length;
     if (end > bytes.length) return null;
     const type = String.fromCharCode(...bytes.subarray(i + 4, i + 8));
-    if (!PNG_DROPPED.has(type)) out.push(bytes.subarray(i, end));
+    if (PNG_KEPT.has(type)) out.push(bytes.subarray(i, end));
     i = end;
     if (type === 'IEND') return concat(out);
   }
   return null;
 }
 
+/** The WebP chunks a cleaned WebP keeps: its image, alpha, animation and colour profile; everything else goes. */
+const WEBP_KEPT = new Set(['VP8 ', 'VP8L', 'VP8X', 'ALPH', 'ANIM', 'ANMF', 'ICCP']);
+/** VP8X's flags for an Exif and an XMP chunk, cleared once those chunks are gone. */
+const VP8X_METADATA_FLAGS = 0x08 | 0x04;
+
+/** A WebP with only the chunks it keeps (no Exif, XMP or other). Null when the bytes don't read as a WebP. */
+function stripWebp(bytes: Uint8Array): Uint8Array | null {
+  const text = (from: number) => String.fromCharCode(...bytes.subarray(from, from + 4));
+  if (bytes.length < 12 || text(0) !== 'RIFF' || text(8) !== 'WEBP') return null;
+  const out: Uint8Array[] = [];
+  let i = 12;
+  while (i + 8 <= bytes.length) {
+    const length =
+      ((bytes[i + 4] ?? 0) |
+        ((bytes[i + 5] ?? 0) << 8) |
+        ((bytes[i + 6] ?? 0) << 16) |
+        ((bytes[i + 7] ?? 0) << 24)) >>>
+      0;
+    const end = i + 8 + length + (length % 2);
+    if (i + 8 + length > bytes.length) return null;
+    const type = text(i);
+    if (type === 'VP8X') {
+      const chunk = bytes.slice(i, Math.min(end, bytes.length));
+      chunk[8] = (chunk[8] ?? 0) & ~VP8X_METADATA_FLAGS;
+      out.push(chunk);
+    } else if (WEBP_KEPT.has(type)) out.push(bytes.subarray(i, Math.min(end, bytes.length)));
+    i = end;
+  }
+  const body = concat(out);
+  const size = body.byteLength + 4;
+  return concat([
+    Uint8Array.from([
+      0x52,
+      0x49,
+      0x46,
+      0x46,
+      size & 0xff,
+      (size >> 8) & 0xff,
+      (size >> 16) & 0xff,
+      size >>> 24,
+    ]),
+    bytes.subarray(8, 12),
+    body,
+  ]);
+}
+
+/** A cleaned picture's bytes by kind; null when the bytes don't read as that kind. */
+function strip(kind: FinancePhotoType, bytes: Uint8Array): Uint8Array | null {
+  if (kind === 'jpeg') return stripJpeg(bytes);
+  if (kind === 'png') return stripPng(bytes);
+  if (kind === 'webp') return stripWebp(bytes);
+  return null;
+}
+
 /**
- * A photo's bytes without the metadata that says where, when and with what it was taken (JPEG and PNG); any other
- * file, or one that doesn't read as its kind, comes back as it is.
+ * A photo's bytes without the metadata that says where, when and with what it was taken (JPEG, PNG and WebP, told by
+ * their contents); any other file, or one that doesn't read as its kind, comes back as it is.
  */
 export function stripPhotoMetadata(bytes: Uint8Array): Uint8Array {
-  if (bytes[0] === 0xff && bytes[1] === 0xd8) return stripJpeg(bytes) ?? bytes;
-  if (bytes[0] === 0x89 && bytes[1] === 0x50) return stripPng(bytes) ?? bytes;
-  return bytes;
+  const kind = sniffPhoto(bytes.subarray(0, 64));
+  return (kind && strip(kind, bytes)) ?? bytes;
+}
+
+/** Draws a picture again as JPEG: nothing but its pixels stays. Null when it can't be drawn. */
+export type RedrawPhoto = (file: Blob) => Promise<Blob | null>;
+
+/** The browser's own decoder, upright as the photo's orientation says, drawn on a canvas and saved as JPEG. */
+export const browserJpeg: RedrawPhoto = async (file) => {
+  if (typeof createImageBitmap !== 'function') return null;
+  let bitmap: ImageBitmap | null = null;
+  try {
+    bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const { width, height } = bitmap;
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const canvas = new OffscreenCanvas(width, height);
+      canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+      return await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 });
+    }
+    if (typeof document === 'undefined') return null;
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    canvas.getContext('2d')?.drawImage(bitmap, 0, 0);
+    return await new Promise<Blob | null>((done) => canvas.toBlob(done, 'image/jpeg', 0.9));
+  } catch {
+    return null;
+  } finally {
+    bitmap?.close();
+  }
+};
+
+const MEDIA_TYPE: Record<'jpeg' | 'png' | 'webp', string> = {
+  jpeg: 'image/jpeg',
+  png: 'image/png',
+  webp: 'image/webp',
+};
+
+/** `name` with the ending of its kind (a file without one, or one drawn again as JPEG). */
+function namedAs(name: string, kind: 'jpeg' | 'png' | 'webp'): string {
+  const ending = kind === 'jpeg' ? 'jpg' : kind;
+  const base = name.replace(/\.[a-z0-9]{1,5}$/i, '') || 'photo';
+  return new RegExp(`\\.${kind === 'jpeg' ? 'jpe?g' : kind}$`, 'i').test(name) ? name : `${base}.${ending}`;
 }
 
 /** A photo's longest side once scaled on the web, as the phone app scales Finance photos. */
@@ -209,14 +371,6 @@ export const FINANCE_PHOTO_MAX_BYTES = 3_750_000;
 
 /** A picture made into a JPEG: from its blob, at most `maxEdge` on its longest side. Null when it can't be. */
 export type PhotoToJpeg = (file: Blob, maxEdge: number, quality: number) => Promise<Blob | null>;
-
-/**
- * Whether a photo goes up as a scaled JPEG: an iPhone photo (HEIC, which nothing else shows or reads), or a photo
- * larger than an AI model is given, so a business that reads photos with AI can have it read.
- */
-export function photoNeedsJpeg(kind: FinancePhotoType | null, size: number): boolean {
-  return kind === 'heic' || ((kind === 'jpeg' || kind === 'png') && size > FINANCE_PHOTO_MAX_BYTES);
-}
 
 /** The browser's own decoding and canvas: upright (the photo's orientation applied), on white, as a JPEG. */
 export const browserPhotoToJpeg: PhotoToJpeg = async (file, maxEdge, quality) => {
@@ -249,37 +403,59 @@ export const browserPhotoToJpeg: PhotoToJpeg = async (file, maxEdge, quality) =>
   }
 };
 
-/**
- * A photo as Finance takes it on the web: a HEIC photo or one larger than an AI model is given becomes a JPEG of at
- * most 2048px on its longest side (made on a canvas, so no metadata goes with it). Anything else comes back as it is,
- * and so does a photo this browser can't decode (null for a HEIC it can't: nothing could show it).
- */
-export async function financePhotoFile(
-  file: Blob & { name?: string },
-  toJpeg: PhotoToJpeg = browserPhotoToJpeg,
-): Promise<{ blob: Blob; name: string } | null> {
-  const name = file.name ?? 'file';
-  const kind = financePhotoType(name, file.type);
-  if (!photoNeedsJpeg(kind, file.size)) return { blob: file, name };
-  const jpeg = await toJpeg(file, FINANCE_PHOTO_MAX_EDGE, FINANCE_PHOTO_QUALITY).catch(() => null);
-  if (jpeg) return { blob: jpeg, name: `${name.replace(/\.[^./]+$/, '') || 'photo'}.jpg` };
-  return kind === 'heic' ? null : { blob: file, name };
+/** A picture that can neither be cleaned nor drawn again: refused as the box would refuse it. */
+function refusedPhoto(): ApiError {
+  const message = 'This photo is in a format Whombat can’t show. Save it as JPEG and add it again.';
+  return new ApiError(
+    400,
+    'validation_failed',
+    message,
+    null,
+    'finance.upload',
+    {},
+    { code: 'unsupported_photo' },
+  );
 }
 
 /**
- * The upload source for a file added to Finance on the web: a HEIC or oversized photo as a scaled JPEG
- * (`financePhotoFile`), a JPEG or PNG read and sent without its metadata, any other file as it is.
+ * The upload source for a file added to Finance on the web, told by its contents: a JPEG, PNG or WebP is sent without
+ * its metadata; any other picture (HEIC, AVIF, GIF, …) drawn again as JPEG; anything else as it is. Rejects with an
+ * `unsupported_photo` refusal when a picture can neither be cleaned nor drawn. `redraw` is the browser's own unless a
+ * test gives one.
  */
 export async function financeFileSource(
   file: Blob & { name?: string },
+  redraw: RedrawPhoto = browserJpeg,
   toJpeg: PhotoToJpeg = browserPhotoToJpeg,
 ): Promise<ChunkSource> {
-  const photo = (await financePhotoFile(file, toJpeg)) ?? { blob: file, name: file.name ?? 'file' };
-  const kind = financePhotoType(photo.name, photo.blob.type);
-  // A Blob carries no name of its own: the source is made with the photo's.
-  const named = (blob: Blob) => Object.assign(blob.slice(0, blob.size, blob.type), { name: photo.name });
-  if (kind !== 'jpeg' && kind !== 'png')
-    return blobChunkSource(photo.blob === file ? file : named(photo.blob));
-  const bytes = stripPhotoMetadata(new Uint8Array(await photo.blob.arrayBuffer()));
-  return blobChunkSource(named(new Blob([bytes as BlobPart], { type: photo.blob.type || 'image/jpeg' })));
+  const name = file.name ?? 'file';
+  const kind = sniffPhoto(new Uint8Array(await file.slice(0, 64).arrayBuffer()));
+  if (!kind) {
+    // A file named or typed as a picture whose contents aren't one isn't sent: it may be one this side can't read.
+    if (financePhotoType(name, file.type) || file.type.toLowerCase().startsWith('image/'))
+      throw refusedPhoto();
+    return blobChunkSource(file);
+  }
+  // A photo larger than an AI model is given goes up scaled, so a business that reads photos with AI can have it read.
+  if ((kind === 'jpeg' || kind === 'png') && file.size > FINANCE_PHOTO_MAX_BYTES) {
+    const scaled = await toJpeg(file, FINANCE_PHOTO_MAX_EDGE, FINANCE_PHOTO_QUALITY).catch(() => null);
+    if (scaled)
+      return blobChunkSource(
+        Object.assign(new Blob([scaled], { type: 'image/jpeg' }), { name: namedAs(name, 'jpeg') }),
+      );
+  }
+  if (kind === 'jpeg' || kind === 'png' || kind === 'webp') {
+    const clean = strip(kind, new Uint8Array(await file.arrayBuffer()));
+    if (clean)
+      return blobChunkSource(
+        Object.assign(new Blob([clean as BlobPart], { type: MEDIA_TYPE[kind] }), {
+          name: namedAs(name, kind),
+        }),
+      );
+  }
+  const drawn = await redraw(file);
+  if (!drawn) throw refusedPhoto();
+  return blobChunkSource(
+    Object.assign(new Blob([drawn], { type: 'image/jpeg' }), { name: namedAs(name, 'jpeg') }),
+  );
 }

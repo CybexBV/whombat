@@ -14,14 +14,13 @@ export const EN_FINANCE_RECEIPTS = {
 
   // The file
   'fin.rc.file': 'Photo or PDF of the receipt',
-  'fin.rc.fileHint':
-    'A JPEG or PNG photo, or a PDF. Where and with what a photo was taken stays on your device.',
-  'fin.rc.fileWrong': 'Add a JPEG or PNG photo, or a PDF.',
-  'fin.rc.heic': 'This photo is in a format Whombat can’t show (HEIC). Save it as JPEG and add it again.',
+  'fin.rc.fileHint': 'A photo or a PDF. Where and with what a photo was taken stays on your device.',
+  'fin.rc.fileWrong': 'Add a photo or a PDF.',
   'fin.rc.fileNeeded': 'Add the photo or PDF of the receipt first.',
 
   // What the receipt prints
   'fin.rc.business': 'Business',
+  'fin.rc.businessNeeded': 'Choose the business this receipt is for first.',
   'fin.rc.shop': 'Shop',
   'fin.rc.date': 'Date',
   'fin.rc.total': 'Total, VAT included',
@@ -41,25 +40,32 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.rc.giftFor.relation': 'A business contact',
   'fin.rc.giftFor.staff': 'Staff',
   'fin.rc.hotelFood': 'Food and drink on the bill, VAT included',
+  'fin.rc.hotelFoodNone': 'No food or drink on the bill',
   'fin.rc.stay': 'Whose stay',
   'fin.rc.stay.own': 'Mine',
   'fin.rc.stay.staff': 'A staff member’s',
   'fin.rc.vat': 'VAT on the receipt',
   'fin.rc.vat.amounts': 'Amounts',
   'fin.rc.vat.rate': 'Only a rate',
-  'fin.rc.vat.none': 'No VAT',
+  'fin.rc.vat.none': 'No deductible VAT',
+  'fin.rc.vatRoom': 'VAT on the room',
+  'fin.rc.vatAmountRoom': 'Room VAT',
   'fin.rc.rate': 'Rate',
   'fin.rc.vatAmount': 'VAT',
   'fin.rc.addRate': 'Add a second rate',
   'fin.rc.removeRate': 'Remove the second rate',
   'fin.rc.address': 'The receipt shows the shop’s address',
   'fin.rc.abroad': 'The shop is abroad',
+  'fin.rc.currency':
+    'This receipt is in {currency}: type its amounts as printed. Its page then asks for the exchange rate.',
 
   // What happens to its VAT
   'fin.rc.outcome.yes': 'Its VAT is deducted.',
   'fin.rc.outcome.no_vat': 'There is no VAT to deduct.',
   'fin.rc.outcome.no_returns': 'This business doesn’t deduct VAT.',
   'fin.rc.outcome.abroad': 'VAT paid abroad isn’t deducted here.',
+  'fin.rc.outcome.shop_abroad':
+    'The receipt shows a shop outside the Netherlands, so its VAT isn’t deducted here. If that’s wrong, correct the shop’s VAT number or address on the receipt’s page.',
   'fin.rc.outcome.over_100':
     'Above €100 a receipt isn’t enough to deduct VAT: add the full invoice in Documents.',
   'fin.rc.outcome.no_address': 'Without the shop’s address its VAT can’t be deducted.',
@@ -69,22 +75,33 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.rc.saving': 'Saving…',
   'fin.rc.missing': 'Fill in the shop, the date and the total.',
   'fin.rc.badAmount': 'That amount doesn’t read as money.',
+  'fin.rc.foodNeeded': 'Fill in the food and drink on the bill, or tick that there is none.',
+  'fin.rc.sameRate': 'Each VAT rate once: change or remove the second.',
+  'fin.rc.pick': 'Pick…',
+  'fin.rc.currencyNeeded': 'Pick the currency the receipt is printed in.',
+  'fin.rc.rateNeeded': 'Pick the VAT rate the receipt shows.',
+  'fin.rc.typeFirst': 'Type this receipt first: what it shows decides its VAT.',
+  'fin.rc.typedAmounts': 'This receipt was typed: its amounts change with Type receipt.',
+  'fin.rc.paymentFollows':
+    'Receipt saved. Its payment is drafted on this bank line once the receipt is ready to book.',
 
   // How an open receipt or invoice was paid (To do)
   'fin.item.receiptLine': '{date} · The bank shows no payment of it. How did you pay?',
   'fin.item.invoiceLine': 'Due {date} · The bank shows no payment of it. How did you pay?',
-  'fin.item.ownMoney': 'My own money',
-  'fin.item.ownMoneyKeepVat': 'My own money, keep VAT',
-  'fin.item.cash': 'Business cash',
+  'fin.item.ownMoney': 'Paid with my own money',
+  'fin.item.ownMoneyKeepVat': 'Paid with my own money, keep VAT',
+  'fin.item.cash': 'Paid from the business’s cash',
   'fin.item.notReceipt': 'Not a receipt',
   'fin.item.later': 'Later',
   'fin.item.notPaidYet': 'Not paid yet',
   'fin.item.fuelVat':
-    'Paid with your own money, its VAT ({vat}) stays out of your return unless you keep it.',
+    'Fuel paid with your own money is often for a private car: its VAT ({vat}) stays out of your return unless you keep it. Your accountant can split off the business share.',
+  'fin.item.paidByLine': 'The bank shows a payment of this amount on {date}. Add this receipt to it.',
+  'fin.item.paidByInvoice': 'The bank shows a payment of this amount on {date}. Pay this invoice with it.',
   'fin.item.blocked.form_unconfirmed':
-    'For “my own money”, first say whether this business is a BV or an eenmanszaak.',
+    'For “paid with my own money”, first say whether this business is a BV or an eenmanszaak.',
   'fin.item.blocked.form_other': 'For own money in this kind of business, ask your accountant.',
-  'fin.item.blocked.no_account': 'For “my own money”, first set an account for money you put in.',
+  'fin.item.blocked.no_account': 'For “paid with my own money”, first set an account for money you put in.',
 
   // A draft made from an answer, and the cash box's role
   'fin.todo.origin.item_answer.own_money': '{day} · Paid with your own money',
@@ -92,8 +109,31 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.bank.origin.item_answer.own_money': 'Paid with your own money',
   'fin.bank.origin.item_answer.cash': 'Paid from the business’s cash',
   'fin.acc.role.cash': 'Cash box',
-  'fin.err.unsupported_photo':
-    'This photo is in a format Whombat can’t show (HEIC). Save it as JPEG and add it again.',
+  'fin.err.unsupported_photo': 'Whombat can’t read this photo’s format. Save it as JPEG and add it again.',
+  'fin.err.receipt_typed': 'This receipt was typed: change its amounts with Type receipt.',
+  'fin.err.already_in_finance':
+    'This file is in Finance already, as a receipt that was typed or paid. Open it there.',
+  'fin.err.not_a_receipt': 'This document isn’t a receipt. Change its kind first, or book it as an invoice.',
+  'fin.err.untyped_receipt': 'Type this receipt first: what it shows decides its VAT.',
+  'fin.rc.openHolder': 'Open the receipt from {shop}',
+  'fin.rc.openHolderOn': 'Open the receipt from {shop} ({date})',
+  'fin.err.line_has_receipt': 'Another receipt is on this bank line already. Open that one first.',
+  'fin.err.receipt_on_other_line': 'This receipt is on another bank line already. Open it from that line.',
+  'fin.err.line_other_business': 'That bank line is in another business.',
+  'fin.err.line_money_in': 'Only money going out pays a receipt.',
+  'fin.err.no_payment': 'Whombat can’t make a booking from this line by itself.',
+  'fin.err.vat_over_total': 'The VAT is more than the total allows. Check the amounts on the receipt.',
+  'fin.err.food_over_total': 'The food and drink is more than the whole bill. Check the amounts on the bill.',
+  'fin.err.food_needed': 'Fill in the food and drink on the bill, or tick that there is none.',
+  'fin.err.currency_needed': 'Pick the currency the receipt is printed in.',
+  'fin.err.paid_by_line':
+    'The bank shows a payment of this amount around that day. Pair it with that payment instead.',
+  'fin.err.not_receipt_paid': 'Only a receipt with nothing paid on it can be taken back.',
+  'fin.err.form_other': 'For own money in this kind of business, ask your accountant.',
+  'fin.err.no_own_money_account': 'First set an account for money you put in, in the chart.',
+  'fin.err.cash_box_closed': 'This business has no cash box open on that day. Set one in the chart first.',
+  'fin.todo.followerLooks': '{name} needs a look first: {reason}',
+  'fin.todo.notBooked': '{name} couldn’t be booked: {reason}',
 
   // For your accountant
   'fin.acct.kind.receipt_check': 'Receipt to check',

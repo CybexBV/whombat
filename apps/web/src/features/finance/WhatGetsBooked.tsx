@@ -63,7 +63,10 @@ export function WhatGetsBooked({
   pending: boolean;
   /** The fields are right: Whombat makes the draft. */
   onLooksRight: () => void;
-  /** Opens Type receipt: where a receipt's AI suggestion is checked and confirmed. */
+  /**
+   * Opens *Type receipt*: what a receipt nobody typed yet offers instead of *Looks right* (its VAT follows the form), and
+   * where a receipt's AI suggestion is checked and confirmed.
+   */
   onTypeReceipt?: (() => void) | null;
 }) {
   const fmt = useFinanceFormat();
@@ -166,7 +169,19 @@ export function WhatGetsBooked({
           <h3>{t('fin.dos.gets')}</h3>
           {proposeButton ? <div className={fin.chRight}>{proposeButton}</div> : null}
         </div>
-        {waits ? (
+        {waits && onTypeReceipt && dossier.typeFirst && !typeReceipt ? (
+          <div className={pg.waits}>
+            <p>{t('fin.rc.typeFirst')}</p>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small)}
+              data-type-receipt-first=""
+              onClick={onTypeReceipt}
+            >
+              {t('fin.rc.type')}
+            </button>
+          </div>
+        ) : waits ? (
           <div className={pg.waits}>
             <p>
               {t(

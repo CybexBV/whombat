@@ -9,6 +9,8 @@ export const UNSUPPORTED_PHOTO =
 
 /** The brands a HEIC or HEIF image names in its `ftyp` box. */
 const HEIF_BRANDS = new Set(['heic', 'heix', 'hevc', 'heim', 'heis', 'hevm', 'hevs', 'heif', 'mif1', 'msf1']);
+/** AVIF shares HEIF's container brands (`mif1`, `msf1`) but browsers show it: never taken for HEIC. */
+const AVIF_BRANDS = new Set(['avif', 'avis']);
 
 /** The first bytes of a file (enough for its `ftyp` box). */
 export async function fileHead(path: string, size = 64): Promise<Uint8Array> {
@@ -27,9 +29,12 @@ export function isHeifPhoto(head: Uint8Array): boolean {
   if (head.length < 12) return false;
   const text = (from: number) => String.fromCharCode(...head.subarray(from, from + 4));
   if (text(4) !== 'ftyp') return false;
-  const boxSize = ((head[0] ?? 0) << 24) | ((head[1] ?? 0) << 16) | ((head[2] ?? 0) << 8) | (head[3] ?? 0);
+  // Unsigned: a size with its top bit set would read as negative.
+  const boxSize =
+    (((head[0] ?? 0) << 24) | ((head[1] ?? 0) << 16) | ((head[2] ?? 0) << 8) | (head[3] ?? 0)) >>> 0;
   const end = Math.min(head.length, boxSize > 0 ? boxSize : head.length);
-  if (HEIF_BRANDS.has(text(8))) return true;
-  for (let at = 16; at + 4 <= end; at += 4) if (HEIF_BRANDS.has(text(at))) return true;
-  return false;
+  const brands = [text(8)];
+  for (let at = 16; at + 4 <= end; at += 4) brands.push(text(at));
+  if (brands.some((b) => AVIF_BRANDS.has(b))) return false;
+  return brands.some((b) => HEIF_BRANDS.has(b));
 }

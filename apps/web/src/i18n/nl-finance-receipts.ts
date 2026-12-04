@@ -17,15 +17,13 @@ export const NL_FINANCE_RECEIPTS = {
 
   // Het bestand
   'fin.rc.file': 'Foto of pdf van het bonnetje',
-  'fin.rc.fileHint':
-    'Een JPEG- of PNG-foto, of een pdf. Waar en waarmee een foto gemaakt is, blijft op je apparaat.',
-  'fin.rc.fileWrong': 'Voeg een JPEG- of PNG-foto toe, of een pdf.',
-  'fin.rc.heic':
-    'Deze foto heeft een formaat dat Whombat niet kan tonen (HEIC). Sla hem op als JPEG en voeg hem opnieuw toe.',
+  'fin.rc.fileHint': 'Een foto of een pdf. Waar en waarmee een foto gemaakt is, blijft op je apparaat.',
+  'fin.rc.fileWrong': 'Voeg een foto of een pdf toe.',
   'fin.rc.fileNeeded': 'Voeg eerst de foto of pdf van het bonnetje toe.',
 
   // Wat er op het bonnetje staat
   'fin.rc.business': 'Bedrijf',
+  'fin.rc.businessNeeded': 'Kies eerst voor welk bedrijf dit bonnetje is.',
   'fin.rc.shop': 'Winkel',
   'fin.rc.date': 'Datum',
   'fin.rc.total': 'Totaal, inclusief btw',
@@ -46,25 +44,32 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.rc.giftFor.relation': 'Een zakelijke relatie',
   'fin.rc.giftFor.staff': 'Personeel',
   'fin.rc.hotelFood': 'Eten en drinken op de rekening, inclusief btw',
+  'fin.rc.hotelFoodNone': 'Geen eten of drinken op de rekening',
   'fin.rc.stay': 'Wie verbleef er',
   'fin.rc.stay.own': 'Ik',
   'fin.rc.stay.staff': 'Iemand van het personeel',
   'fin.rc.vat': 'Btw op het bonnetje',
   'fin.rc.vat.amounts': 'Bedragen',
   'fin.rc.vat.rate': 'Alleen een tarief',
-  'fin.rc.vat.none': 'Geen btw',
+  'fin.rc.vat.none': 'Geen aftrekbare btw',
+  'fin.rc.vatRoom': 'Btw op de kamer',
+  'fin.rc.vatAmountRoom': 'Btw kamer',
   'fin.rc.rate': 'Tarief',
   'fin.rc.vatAmount': 'Btw',
   'fin.rc.addRate': 'Een tweede tarief toevoegen',
   'fin.rc.removeRate': 'Het tweede tarief weghalen',
   'fin.rc.address': 'Het adres van de winkel staat op het bonnetje',
   'fin.rc.abroad': 'De winkel is in het buitenland',
+  'fin.rc.currency':
+    'Dit bonnetje is in {currency}: typ de bedragen zoals ze erop staan. Daarna vraagt de pagina van het bonnetje om de wisselkoers.',
 
   // Wat er met de btw gebeurt
   'fin.rc.outcome.yes': 'De btw wordt afgetrokken.',
   'fin.rc.outcome.no_vat': 'Er is geen btw om af te trekken.',
   'fin.rc.outcome.no_returns': 'Dit bedrijf trekt geen btw af.',
   'fin.rc.outcome.abroad': 'Btw die je in het buitenland betaalde, trek je hier niet af.',
+  'fin.rc.outcome.shop_abroad':
+    'Op het bonnetje staat een winkel buiten Nederland, dus je trekt de btw hier niet af. Klopt dat niet? Verbeter dan het btw-nummer of het adres van de winkel op de pagina van het bonnetje.',
   'fin.rc.outcome.over_100':
     'Boven € 100 is een bonnetje niet genoeg om btw af te trekken: voeg de volledige factuur toe bij Documenten.',
   'fin.rc.outcome.no_address': 'Zonder het adres van de winkel kun je de btw niet aftrekken.',
@@ -74,23 +79,36 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.rc.saving': 'Opslaan…',
   'fin.rc.missing': 'Vul de winkel, de datum en het totaal in.',
   'fin.rc.badAmount': 'Dat lijkt geen bedrag.',
+  'fin.rc.foodNeeded': 'Vul het eten en drinken op de rekening in, of vink aan dat er niets op staat.',
+  'fin.rc.sameRate': 'Elk btw-tarief één keer: verander het tweede of haal het weg.',
+  'fin.rc.pick': 'Kies…',
+  'fin.rc.currencyNeeded': 'Kies de valuta die op het bonnetje staat.',
+  'fin.rc.rateNeeded': 'Kies het btw-tarief dat op het bonnetje staat.',
+  'fin.rc.typeFirst': 'Vul dit bonnetje eerst in: wat erop staat, bepaalt de btw.',
+  'fin.rc.typedAmounts': 'Dit bonnetje is ingevuld: de bedragen verander je met Bonnetje invullen.',
+  'fin.rc.paymentFollows':
+    'Bonnetje opgeslagen. De betaling op deze bankregel wordt klaargezet zodra het bonnetje klaar is om te boeken.',
 
   // Hoe een open bonnetje of factuur betaald is (Te doen)
   'fin.item.receiptLine': '{date} · De bank laat geen betaling zien. Hoe heb je betaald?',
   'fin.item.invoiceLine': 'Vervalt {date} · De bank laat geen betaling zien. Hoe heb je betaald?',
-  'fin.item.ownMoney': 'Mijn eigen geld',
-  'fin.item.ownMoneyKeepVat': 'Mijn eigen geld, btw houden',
-  'fin.item.cash': 'Kas van het bedrijf',
+  'fin.item.ownMoney': 'Betaald met mijn eigen geld',
+  'fin.item.ownMoneyKeepVat': 'Betaald met mijn eigen geld, btw houden',
+  'fin.item.cash': 'Betaald uit de kas van het bedrijf',
   'fin.item.notReceipt': 'Geen bonnetje',
   'fin.item.later': 'Later',
   'fin.item.notPaidYet': 'Nog niet betaald',
   'fin.item.fuelVat':
-    'Betaald met je eigen geld blijft de btw ({vat}) buiten je aangifte, tenzij je hem houdt.',
+    'Brandstof die je met je eigen geld betaalt, is vaak voor een privéauto. Daarom telt de btw ({vat}) niet mee in je aangifte, tenzij je hem houdt. Je accountant kan het zakelijke deel apart nemen.',
+  'fin.item.paidByLine':
+    'De bank laat op {date} een betaling van dit bedrag zien. Voeg dit bonnetje daaraan toe.',
+  'fin.item.paidByInvoice':
+    'De bank laat op {date} een betaling van dit bedrag zien. Betaal deze factuur daarmee.',
   'fin.item.blocked.form_unconfirmed':
-    'Voor “mijn eigen geld” zeg je eerst of dit bedrijf een bv of een eenmanszaak is.',
+    'Voor “betaald met mijn eigen geld” zeg je eerst of dit bedrijf een bv of een eenmanszaak is.',
   'fin.item.blocked.form_other': 'Vraag je accountant hoe je eigen geld boekt bij dit soort bedrijf.',
   'fin.item.blocked.no_account':
-    'Voor “mijn eigen geld” stel je eerst een rekening in voor geld dat je inbrengt.',
+    'Voor “betaald met mijn eigen geld” stel je eerst een rekening in voor geld dat je inbrengt.',
 
   // Een concept uit een antwoord, en de rol van de kas
   'fin.todo.origin.item_answer.own_money': '{day} · Betaald met je eigen geld',
@@ -99,7 +117,34 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.bank.origin.item_answer.cash': 'Betaald uit de kas van het bedrijf',
   'fin.acc.role.cash': 'Kas',
   'fin.err.unsupported_photo':
-    'Deze foto heeft een formaat dat Whombat niet kan tonen (HEIC). Sla hem op als JPEG en voeg hem opnieuw toe.',
+    'Whombat kan het formaat van deze foto niet lezen. Sla hem op als JPEG en voeg hem opnieuw toe.',
+  'fin.err.receipt_typed': 'Dit bonnetje is ingevuld: verander de bedragen met Bonnetje invullen.',
+  'fin.err.already_in_finance':
+    'Dit bestand staat al in Financiën, als bonnetje dat is ingevuld of betaald. Open het daar.',
+  'fin.err.not_a_receipt': 'Dit document is geen bonnetje. Verander eerst de soort, of boek het als factuur.',
+  'fin.err.untyped_receipt': 'Vul dit bonnetje eerst in: wat erop staat, bepaalt de btw.',
+  'fin.rc.openHolder': 'Open het bonnetje van {shop}',
+  'fin.rc.openHolderOn': 'Open het bonnetje van {shop} ({date})',
+  'fin.err.line_has_receipt': 'Er staat al een ander bonnetje op deze bankregel. Open dat eerst.',
+  'fin.err.receipt_on_other_line': 'Dit bonnetje staat al op een andere bankregel. Open het vanaf die regel.',
+  'fin.err.line_other_business': 'Die bankregel hoort bij een ander bedrijf.',
+  'fin.err.line_money_in': 'Alleen geld dat eruit gaat, betaalt een bonnetje.',
+  'fin.err.no_payment': 'Whombat kan van deze regel niet zelf een boeking maken.',
+  'fin.err.vat_over_total': 'De btw is hoger dan het totaal toelaat. Kijk de bedragen op het bonnetje na.',
+  'fin.err.food_over_total':
+    'Het eten en drinken is meer dan de hele rekening. Kijk de bedragen op de rekening na.',
+  'fin.err.food_needed': 'Vul het eten en drinken op de rekening in, of vink aan dat er niets op staat.',
+  'fin.err.currency_needed': 'Kies de valuta die op het bonnetje staat.',
+  'fin.err.paid_by_line':
+    'De bank laat rond die dag een betaling van dit bedrag zien. Koppel het aan die betaling.',
+  'fin.err.not_receipt_paid': 'Alleen een bonnetje waarop nog niets is betaald, kun je terugnemen.',
+  'fin.err.form_other': 'Vraag je accountant hoe je eigen geld boekt bij dit soort bedrijf.',
+  'fin.err.no_own_money_account':
+    'Stel eerst in het rekeningschema een rekening in voor geld dat je inbrengt.',
+  'fin.err.cash_box_closed':
+    'Dit bedrijf heeft op die dag geen kas open. Stel er eerst een in het rekeningschema in.',
+  'fin.todo.followerLooks': '{name} moet je eerst bekijken: {reason}',
+  'fin.todo.notBooked': '{name} kon niet worden geboekt: {reason}',
 
   // Voor je accountant
   'fin.acct.kind.receipt_check': 'Bonnetje om na te kijken',

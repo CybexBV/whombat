@@ -604,6 +604,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const typed: FinanceReceiptTyped = {
       shop: 'Tankstation Voorbeeld',
       date: '2026-03-18',
+      currency: 'EUR',
       total: 6050,
       vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
       bought: 'fuel',

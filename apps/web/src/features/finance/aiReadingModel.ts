@@ -10,8 +10,14 @@ import {
   type FinanceDossier,
   sameAiRoute,
 } from '@whombat/core';
-import { applyAiSuggestions, hasUnconfirmedAiFields } from '@whombat/core/finance';
-import { type ReceiptForm, receiptFormFrom } from './receiptModel';
+import {
+  applyAiSuggestions,
+  currencyExponent,
+  hasUnconfirmedAiFields,
+  minorToDecimal,
+  shopAbroadByEvidence,
+} from '@whombat/core/finance';
+import { changeReceiptForm, type ReceiptForm, receiptFormFrom } from './receiptModel';
 
 /** Stable `<select>` value encoding a `(provider, model)` pair. */
 export function aiModelKey(provider: AgentProvider, model: string): string {
@@ -125,10 +131,6 @@ export function whereLineSpec(
   };
 }
 
-/** Cents as decimal string (`48.40`), matching `receiptModel.ts`. */
-const asText = (cents: number | null | undefined) =>
-  cents === null || cents === undefined ? '' : (cents / 100).toFixed(2);
-
 /**
  * The receipt form filled from what AI read, while the receipt isn't typed yet, with the form's keys AI filled so each
  * shows its AI marker until the owner saves. Only the receipt's own suggestion counts: nothing else marks a field AI's.
@@ -142,35 +144,56 @@ export function receiptAiPrefill(
   return receiptFormWith(base, suggestion);
 }
 
-/** `base` with a receipt suggestion's values in the fields the suggestion filled. */
+type ReceiptSuggestion = NonNullable<NonNullable<FinanceDossier['aiRead']>['receipt']>;
+
+/**
+ * `base` with a receipt suggestion's values in the fields the suggestion filled, under the receipt form's own rules: a
+ * hotel bill's VAT as read is the whole bill's (never the room's alone), so the owner types the room's; a shop the
+ * receipt's own evidence places abroad stays abroad; the deduction is always the owner's choice.
+ */
 export function receiptFormWith(
   base: ReceiptForm,
-  suggestion: NonNullable<NonNullable<FinanceDossier['aiRead']>['receipt']>,
+  suggestion: ReceiptSuggestion,
 ): { form: ReceiptForm; aiFields: Set<string> } {
-  const amounts = suggestion.vat?.kind === 'amounts' ? suggestion.vat.parts : null;
+  const exponent = currencyExponent(base.currency || null);
+  const asText = (minor: number) => minorToDecimal(minor, exponent);
+  const aiFields = new Set(suggestion.fields);
+  const bought = suggestion.bought ?? base.bought;
+  const vat = bought === 'hotel' ? null : (suggestion.vat ?? null);
+  if (!vat) aiFields.delete('vat');
+  const amounts = vat?.kind === 'amounts' ? vat.parts : null;
+  const rate = amounts?.[0]?.rate ?? (vat?.kind === 'rate' ? vat.rate : null);
   const form: ReceiptForm = {
+    ...base,
     shop: suggestion.shop ?? base.shop,
     date: suggestion.date ?? base.date,
-    total:
-      suggestion.total !== null && suggestion.total !== undefined ? asText(suggestion.total) : base.total,
-    bought: suggestion.bought ?? base.bought,
-    vatKind: suggestion.vat?.kind ?? base.vatKind,
-    rate: amounts?.[0]?.rate ?? (suggestion.vat?.kind === 'rate' ? suggestion.vat.rate : base.rate),
-    vat: amounts?.[0] ? asText(amounts[0].vat) : base.vat,
-    second: amounts?.[1] ? { rate: amounts[1].rate, vat: asText(amounts[1].vat) } : base.second,
+    total: typeof suggestion.total === 'number' ? asText(suggestion.total) : base.total,
+    bought,
+    ...(vat
+      ? {
+          vatKind: vat.kind,
+          rate: rate ?? base.rate,
+          vat: amounts?.[0] ? asText(amounts[0].vat) : base.vat,
+          second: amounts?.[1] ? { rate: amounts[1].rate, vat: asText(amounts[1].vat) } : null,
+          rateChosen: rate !== null || base.rateChosen,
+          // Read on the document: switching to Hotel clears it, as for what the PDF reader read.
+          vatWholeBill: amounts !== null,
+        }
+      : {}),
     horeca: suggestion.horeca ?? base.horeca,
     // Deduction choice is always left to the owner, never pre-checked by AI.
     deduct: false,
     giftFor: suggestion.giftFor ?? base.giftFor,
     hotelFood:
-      suggestion.hotelFood !== null && suggestion.hotelFood !== undefined
+      typeof suggestion.hotelFood === 'number' && suggestion.hotelFood > 0
         ? asText(suggestion.hotelFood)
         : base.hotelFood,
     stay: suggestion.stay ?? base.stay,
     shopAddress: suggestion.shopAddress ?? base.shopAddress,
-    abroad: suggestion.abroad ?? base.abroad,
+    abroad: (suggestion.abroad ?? base.abroad) || shopAbroadByEvidence(base.shopCountry),
   };
-  return { form, aiFields: new Set(suggestion.fields) };
+  if (!(typeof suggestion.hotelFood === 'number' && suggestion.hotelFood > 0)) aiFields.delete('hotelFood');
+  return { form: changeReceiptForm(form, {}), aiFields };
 }
 
 /** Receipt form keys and the form fields each one fills (`vat` is the VAT choice with its rates and amounts). */
@@ -178,11 +201,11 @@ const RECEIPT_KEY_FIELDS: Record<string, readonly (keyof ReceiptForm)[]> = {
   shop: ['shop'],
   date: ['date'],
   total: ['total'],
-  vat: ['vatKind', 'rate', 'vat', 'second'],
+  vat: ['vatKind', 'rate', 'vat', 'second', 'rateChosen', 'vatWholeBill'],
   bought: ['bought'],
   horeca: ['horeca'],
   giftFor: ['giftFor'],
-  hotelFood: ['hotelFood'],
+  hotelFood: ['hotelFood', 'hotelFoodNone'],
   stay: ['stay'],
   shopAddress: ['shopAddress'],
   abroad: ['abroad'],
@@ -196,20 +219,21 @@ export function receiptKeyOf(field: keyof ReceiptForm): string {
 
 /**
  * A receipt suggestion that arrived while the form was open, filled into `keys` only (those the person hasn't typed
- * in): the rest of the form stays as they have it.
+ * in): the rest of the form stays as they have it. Says which keys it filled (a hotel bill's VAT isn't one).
  */
 export function receiptFormFilled(
   form: ReceiptForm,
-  suggestion: NonNullable<NonNullable<FinanceDossier['aiRead']>['receipt']>,
+  suggestion: ReceiptSuggestion,
   keys: readonly string[],
-): ReceiptForm {
-  const all = receiptFormWith(form, suggestion).form;
+): { form: ReceiptForm; keys: string[] } {
+  const all = receiptFormWith(form, suggestion);
   const next: ReceiptForm = { ...form };
   const put = <K extends keyof ReceiptForm>(field: K) => {
-    next[field] = all[field];
+    next[field] = all.form[field];
   };
-  for (const key of keys) for (const field of RECEIPT_KEY_FIELDS[key] ?? []) put(field);
-  return next;
+  const filled = keys.filter((key) => all.aiFields.has(key));
+  for (const key of filled) for (const field of RECEIPT_KEY_FIELDS[key] ?? []) put(field);
+  return { form: changeReceiptForm(next, {}), keys: filled };
 }
 
 /**

@@ -1039,8 +1039,31 @@ export function lastClosed(periods: readonly FinancePeriod[]): FinancePeriod | n
 
 /* Refusals -------------------------------------------------------------------------------------------------------- */
 
+/** Receipts' refusals, named by `details.reason` (the server's `finance/receipts/refusals.ts`). */
+const RECEIPT_REFUSALS = [
+  'receipt_typed',
+  'already_in_finance',
+  'not_a_receipt',
+  'untyped_receipt',
+  'line_has_receipt',
+  'receipt_on_other_line',
+  'line_other_business',
+  'line_money_in',
+  'no_payment',
+  'vat_over_total',
+  'food_over_total',
+  'food_needed',
+  'currency_needed',
+  'paid_by_line',
+  'not_receipt_paid',
+  'form_other',
+  'no_own_money_account',
+  'cash_box_closed',
+] as const;
+
 export type RefusalKey =
   | `fin.err.${FinanceErrorCode}`
+  | `fin.err.${(typeof RECEIPT_REFUSALS)[number]}`
   | 'fin.err.look_timeout'
   | 'fin.err.before_start'
   | 'fin.err.closed_month'
@@ -1063,6 +1086,7 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   role_not_for_form: 'fin.err.role_not_for_form',
   other_business_account: 'fin.err.other_business_account',
   missing_transit_role: 'fin.err.missing_transit_role',
+  ...Object.fromEntries(RECEIPT_REFUSALS.map((reason) => [reason, `fin.err.${reason}` as const])),
 };
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */
