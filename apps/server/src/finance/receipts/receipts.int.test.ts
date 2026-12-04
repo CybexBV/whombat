@@ -5,20 +5,24 @@
  * right after it; a booked receipt or invoice nobody paid from the bank asks how it was paid once statements cover it,
  * and each answer (own money, the cash box, not a receipt, later) does what it says, fuel's VAT step going with an edit
  * that pays it another way; the accountant's list names the receipts to check, and an app before session minor 62 sees
- * none of it. Needs Postgres: the dossiers, drafts, journal, open items and statements' coverage are rows the commands
+ * none of it. A receipt follows the dated VAT scheme of its own day: on a KOR day it is drafted at its full amount, and
+ * a change of the scheme makes its untouched draft again as typing it then would. Needs Postgres: the dossiers, drafts, journal, open items and statements' coverage are rows the commands
  * and To do read together under the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
-import { type FinanceReceiptTyped, newId } from '@whombat/core';
+import { type FinanceReceiptTyped, newId, type ProposalLine, type VatSchemePeriod } from '@whombat/core';
+import { shiftFinanceDay } from '@whombat/core/finance';
 import { FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAccounts,
+  financeAdministrations,
   financeBankAccounts,
   financeDossierDocuments,
   financeDossiers,
   financeEntries,
+  financeProposals,
 } from '../../db/schema/index';
 import { TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
@@ -430,5 +434,78 @@ describe('the accountant’s list', () => {
     expect(res.statusCode, res.body).toBe(200);
     const item = res.json().items.find((i: { kind: string }) => i.kind === 'receipt_check');
     expect(item).toMatchObject({ dossierId: out.dossier.id, checks: ['gift_threshold'] });
+  });
+});
+
+describe('a receipt on a KOR day', () => {
+  /** The business's dated VAT schemes, saved as the owner saves them in Settings. */
+  async function schemes(vatSchemes: VatSchemePeriod[]) {
+    const [admin] = await db()
+      .select({ version: financeAdministrations.version })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, w.adminId));
+    const res = await call('PATCH', `/administrations/${w.adminId}`, {
+      expectedVersion: admin?.version,
+      changes: { vatSchemes },
+    });
+    expect(res.statusCode, res.body).toBe(200);
+  }
+  const korUntil = (endsOn: string): VatSchemePeriod[] => [
+    { startsOn: '2026-01-01', endsOn, scheme: 'kor' },
+    { startsOn: shiftFinanceDay(endsOn, 1), endsOn: null, scheme: 'standard' },
+  ];
+
+  /** The receipt's pending draft and its dossier as stored now. */
+  async function now(dossierId: string) {
+    const [draft] = await db()
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.dossierId, dossierId), eq(financeProposals.status, 'draft')));
+    const [dossier] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossierId));
+    return { draft, dossier };
+  }
+  const cost = (lines: readonly ProposalLine[] | undefined) => lines?.find((l) => l.accountCode === '4200');
+
+  beforeAll(async () => {
+    // A business on the KOR from its first day to the end of March, filing returns since.
+    await setup({ name: 'KorBon', iban: 'NL39RABO0300065264', statement: false });
+    await schemes(korUntil('2026-03-31'));
+  });
+
+  it('drafts it at its full amount, while one of a standard day keeps its VAT', async () => {
+    const kor = await typeReceipt(typed({ date: '2026-03-05' }));
+    expect(kor.dossier.receipt).toMatchObject({ deductible: false, checks: [] });
+    const korDraft = await now(kor.dossier.id);
+    expect(cost(korDraft.draft?.lines)).toMatchObject({ debit: 4840, vatCode: 'none' });
+    expect(korDraft.draft?.lines.some((l) => l.vatCode === 'nl_high')).toBe(false);
+    expect(korDraft.draft?.vatSetUnder).toEqual({ scheme: 'kor', day: '2026-03-05' });
+
+    const standard = await typeReceipt(typed({ date: '2026-04-10' }));
+    expect(standard.dossier.receipt).toMatchObject({ deductible: true });
+    const standardDraft = await now(standard.dossier.id);
+    expect(cost(standardDraft.draft?.lines)).toMatchObject({ debit: 4000, vatCode: 'nl_high' });
+    expect(standardDraft.draft?.vatSetUnder).toEqual({ scheme: 'standard', day: '2026-04-10' });
+  });
+
+  it('makes an untouched draft again when its day’s scheme changes, as typing it then would', async () => {
+    const out = await typeReceipt(typed({ date: '2026-02-10' }));
+    expect(out.dossier.receipt.deductible).toBe(false);
+
+    // The KOR really ended on 31 January: the receipt's VAT is deducted after all.
+    await schemes(korUntil('2026-01-31'));
+    const standard = await now(out.dossier.id);
+    expect(standard.draft?.id).not.toBe(out.proposal.id);
+    expect(cost(standard.draft?.lines)).toMatchObject({ debit: 4000, vatCode: 'nl_high' });
+    expect(standard.draft?.vatSetUnder).toEqual({ scheme: 'standard', day: '2026-02-10' });
+    expect(standard.dossier?.receipt).toMatchObject({ deductible: true });
+    expect(standard.dossier?.fields.totalVat).toBe(840);
+
+    // And back to the end of March: its full amount again.
+    await schemes(korUntil('2026-03-31'));
+    const kor = await now(out.dossier.id);
+    expect(kor.draft?.id).not.toBe(standard.draft?.id);
+    expect(cost(kor.draft?.lines)).toMatchObject({ debit: 4840, vatCode: 'none' });
+    expect(kor.dossier?.receipt).toMatchObject({ deductible: false });
+    expect(kor.dossier?.fields.totalVat).toBe(0);
   });
 });

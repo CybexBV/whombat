@@ -236,8 +236,11 @@ async function receiptAfterEdit(
   const shop = fields.supplier.name?.trim() || receipt.shop;
   const moved = row.adminId !== null && shopMoved(row.fields, fields);
   if (date === receipt.date && shop === receipt.shop && !moved) return { receipt, fields };
+  // A shop moved abroad, or a receipt moved to a day of another VAT scheme, has its VAT decided again.
   const decided =
-    moved && row.adminId ? await receiptDecidedAgain(tx, row.adminId, receipt, fields) : { receipt, fields };
+    row.adminId && (moved || date !== receipt.date)
+      ? await receiptDecidedAgain(tx, row.adminId, receipt, fields)
+      : { receipt, fields };
   const closed = row.adminId
     ? (await postingBounds(tx, [row.adminId])).get(row.adminId)?.closedMonths
     : undefined;

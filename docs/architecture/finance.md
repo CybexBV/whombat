@@ -179,7 +179,8 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
   `vatFiling` resets them; whether a purchase was posted before is read only for the changes a rebuild replays (every
   change of a business without stored periods, or an older runtime's change after them). Administration history sends
   `changed.vatSchemes` only from minor 61. When the periods or `vatFiling` change, `redraftForSchemeChange` (`booking/vat-redraft.ts`) makes again
-  every rule-made, unedited purchase draft whose day moved between standard and KOR/exempt, each through
+  every rule-made, unedited purchase draft whose day moved between standard and KOR/exempt (a typed receipt's VAT
+  decided again for its day first, `receiptForSchemeChange`, its bank line's payment following the new draft), each through
   `replaceUntouchedDraft` (`booking/drafts.ts`), which supersedes only the exact draft it read (still pending,
   rule-made, unedited, at the version read, its dossier still `proposed`) in one statement and stores nothing when that
   draft changed meanwhile; other drafts stay and live `look` holds the ones that no longer fit. Once after the update
@@ -1642,7 +1643,9 @@ command as any document. A receipt in another currency keeps it: it is never ded
 on its page, as any document in another currency. What was bought sets the cost account (`receipts/accounts.ts`),
 adding the template's account when the chart lacks it, at the next free code when another account holds the code, as
 a recorded chart change; *Other* keeps the shop's learned account, and books `none` when nothing is deductible. Core's
-`receiptDecision` decides the VAT: deductible only when the business files returns, the shop is Dutch, the total is at
+`receiptDecision` decides the VAT: deductible only when the business files returns on the receipt's own day (its dated
+VAT scheme on that day, `receiptVatFiling`: a KOR or exempt day drafts it at its full amount, as any purchase of that
+day, and its draft records `vat_set_under`), the shop is Dutch, the total is at
 most €100, the receipt shows the shop's address and the choice allows it (a shop the receipt's own reading places abroad,
 by its VAT number's country or its address, `receiptShopCountry`, counts as abroad whatever the answer) (never food and drink in horeca or a hotel's
 food; food and drink elsewhere and gifts only when the owner says so). Otherwise the VAT is booked as cost (code
@@ -1650,8 +1653,10 @@ food; food and drink elsewhere and gifts only when the owner says so). Otherwise
 deducted. A receipt whose month is closed is drafted on the first open day after it (`receipts/draft.ts`). Typing is
 refused on a booked dossier and while the owner's or the assistant's draft is on it (`has_draft`); Finance's own draft
 is superseded. The facts count only while the dossier is a receipt: an edit of its day or shop moves them, an edit of
-its VAT number or address that places the shop in another country decides its VAT again as typing does
-(`receipts/decide.ts`), an edit of its amounts is refused with words that point to *Type receipt*, and changing its kind
+its VAT number or address that places the shop in another country, or of its day, decides its VAT again as typing does
+(`receipts/decide.ts`), and so does a change of the business's dated VAT schemes for an untouched draft
+(`booking/vat-redraft.ts`), an edit
+of its amounts is refused with words that point to *Type receipt*, and changing its kind
 clears them (`documents/commands.ts`). The web sends how many seconds the form was open; the root socket's `/finance/receipt-typing`
 gives only counts of them, per business and month of the receipts' dates (`receipts/typing.ts`).
 
@@ -1663,7 +1668,8 @@ amount filled in while it was treated as a whole bill, read or typed (`vatWholeB
 them, nor a receipt without a currency or a rate. The currency is preselected only from the receipt itself (typed
 before, or read), never from the bank line, and amounts are read in its decimals (a lone separator before three digits
 is the decimals in a three-decimal currency, also with the currency code pasted around it). A shop the receipt places
-abroad starts with *abroad* ticked, and the outcome says why when the owner unticks it. Each VAT group reading found starts with its own rate and amount; with
+abroad starts with *abroad* ticked, and the outcome says why when the owner unticks it; the outcome reads the
+business's `vatSchemes` on the receipt's day as the box does (`receiptOutcomeKey`). Each VAT group reading found starts with its own rate and amount; with
 only a total, the rate waits for the owner. The address box starts unticked. In the field editor a typed receipt's
 amounts and currency are greyed out with a *Type receipt* button, and a receipt the box wants typed first (`typeFirst`)
 offers *Type receipt* where *Looks right* and *The fields are right* would be, on its page and in To do.
