@@ -11,7 +11,7 @@
     {
       "name": "typecheck",
       "inFull": true,
-      "about": "TypeScript of each touched app or package. The JavaScript projects in appliance/ and hosts/ have their own steps.",
+      "about": "TypeScript of each touched app or package. The JavaScript projects in appliance/ and hosts/ have their own steps. Skipped when dependents-typecheck already checks them.",
       "when": [
         "apps/**/*.{ts,tsx,mts,cts}",
         "packages/**/*.{ts,tsx,mts,cts}",
@@ -20,26 +20,40 @@
       ],
       "run": "set --; for p in {npm-packages}; do set -- \"$@\" --filter \"$p\"; done; pnpm \"$@\" --parallel typecheck",
       "retry": false,
-      "unless": ["appliance/**", "hosts/**", "packages/*/src/**"]
+      "unless": ["appliance/**", "hosts/**"],
+      "coveredBy": ["dependents-typecheck"]
+    },
+    {
+      "name": "unit-packages",
+      "inFull": true,
+      "about": "The unit tests of touched shared packages, run here for quick feedback (and early build-server cancellation on failure) while dependents runs across all apps on the build server.",
+      "when": ["packages/**/*.{ts,tsx,mts,cts,js,css}"],
+      "unless": ["**/*.int.test.ts"],
+      "run": "set --; for p in {npm-packages}; do set -- \"$@\" --project \"$p\"; done; pnpm exec vitest related --run --passWithNoTests \"$@\" {files}",
+      "retry": false
     },
     {
       "name": "unit",
       "inFull": true,
-      "about": "The unit tests that import the changed files, in the touched apps and packages only. A failing test runs once more by itself (scripts/vitest-project.ts), so the step doesn't.",
-      "when": [
-        "apps/**/*.{ts,tsx,mts,cts,js,jsx,css}",
-        "packages/**/*.{ts,tsx,mts,cts,js,css}",
-        "tools/**/*.{ts,tsx}"
-      ],
+      "about": "The unit tests that import the changed files, in the touched apps and tools only. Skipped when dependents runs them on the build server (still runs under --here). A failing test runs once more by itself (scripts/vitest-project.ts), so the step doesn't.",
+      "when": ["apps/**/*.{ts,tsx,mts,cts,js,jsx,css}", "tools/**/*.{ts,tsx}"],
       "unless": ["**/*.int.test.ts"],
+      "coveredBy": ["dependents"],
       "run": "set --; for p in {npm-packages}; do set -- \"$@\" --project \"$p\"; done; pnpm exec vitest related --run --passWithNoTests \"$@\" {files}",
       "retry": false
     },
     {
       "name": "dependents-typecheck",
       "inFull": true,
-      "about": "A shared package's source changed: the types of the package and everything that uses it, run on the development machine so they never fight Vitest for the build server's container memory.",
+      "about": "A shared package's source changed: the types of the package, everything that uses it, and any other touched app or package, run on the development machine so they never fight Vitest for the build server's container memory.",
       "when": ["packages/*/src/**"],
+      "include": [
+        "apps/**/*.{ts,tsx,mts,cts}",
+        "packages/**/*.{ts,tsx,mts,cts}",
+        "tools/**/*.{ts,tsx}",
+        "**/tsconfig*.json"
+      ],
+      "unless": ["appliance/**", "hosts/**", "**/*.md"],
       "run": "set --; for p in {npm-packages}; do set -- \"$@\" --filter \"...$p\"; done; pnpm \"$@\" --workspace-concurrency=${TYPECHECK_JOBS:-4} typecheck",
       "retry": false
     },
@@ -47,8 +61,14 @@
       "name": "dependents",
       "where": "beast",
       "retry": false,
-      "about": "A shared package's source changed: every unit test in any app or package that imports the changed files. Anything else in packages/ still runs the full check.",
+      "about": "A shared package's source changed: every unit test in any app or package that imports any changed file. Anything else in packages/ still runs the full check.",
       "when": ["packages/*/src/**"],
+      "include": [
+        "apps/**/*.{ts,tsx,mts,cts,js,jsx,css}",
+        "packages/**/*.{ts,tsx,mts,cts,js,css}",
+        "tools/**/*.{ts,tsx}"
+      ],
+      "unless": ["**/*.int.test.ts", "**/*.md"],
       "run": "pnpm exec vitest related --run --passWithNoTests {files}"
     },
     {
@@ -57,7 +77,8 @@
       "about": "The Postgres integration tests next to the changed server files (a throwaway database per file), on the build server with a Postgres of the run's own (scripts/ci/fast-test-postgres.sh): many worktrees testing at once neither load the development machine nor fill the shared dev Postgres's 100 connections.",
       "when": ["apps/server/src/**/*.ts"],
       "unless": ["apps/server/src/{db,commit,test,seed}/**"],
-      "run": "cd apps/server && set --; for d in {dirs}; do d=${d#./apps/server/}; for t in \"$d\"/*.int.test.ts; do [ -f \"$t\" ] && set -- \"$@\" \"$t\"; done; done; if [ $# -eq 0 ]; then echo 'No integration tests next to these files.'; exit 0; fi; ../../scripts/ci/fast-test-postgres.sh pnpm exec vitest run --config vitest.int.config.ts \"$@\"",
+      "coveredBy": ["server-int-all"],
+      "run": "cd apps/server && set --; for d in {dirs}; do d=${d#./apps/server/}; for t in \"$d\"/*.int.test.ts; do [ -f \"$t\" ] && set -- \"$@\" \"$t\"; done; done; if [ $# -eq 0 ]; then echo 'No integration tests next to these files.'; exit 0; fi; ../../scripts/ci/fast-test-postgres.sh pnpm exec vitest run --config vitest.int.config.ts --maxWorkers=4 \"$@\"",
       "retry": false
     },
     {
