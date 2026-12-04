@@ -44,15 +44,18 @@ export async function loadAppleHomeSettings(db: Db | Tx, burrowId: string): Prom
   return parseAppleHomeSettings(row?.appleHome);
 }
 
-/** What Apple Home's signer may do in House: null while Apple Home is off, so a late write finds no rights. */
-export async function appleHomeViewerFor(
+/**
+ * What Apple Home's signer may do in House, with the picks it was read with: null while Apple Home is off, so a late
+ * write finds no rights. Read inside the commit, so an action checks the picks as they are when it runs.
+ */
+export async function appleHomeAccessFor(
   db: Db | Tx,
   burrowId: string,
   actorId: string,
-): Promise<HouseViewer | null> {
+): Promise<{ viewer: HouseViewer; settings: HouseAppleHomeSettings } | null> {
   const row = await loadPrincipalRow(db as Db, actorId);
   if (!row || row.burrowId !== burrowId || !appleHomePrincipal.is(row)) return null;
   const settings = await loadAppleHomeSettings(db, burrowId);
   if (!settings.enabled) return null;
-  return { role: 'member', permissions: appleHomePermissions(settings) };
+  return { viewer: { role: 'member', permissions: appleHomePermissions(settings) }, settings };
 }

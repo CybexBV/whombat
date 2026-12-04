@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { HouseCapability, HouseDevice } from '../domain/house.js';
 import {
   APPLE_HOME_OFF,
+  appleHomeActionAllowed,
   appleHomeCandidate,
   appleHomePermissions,
+  appleHomePickedIds,
   appleHomePicksWithin,
   checkAppleHomeWrite,
   EMPTY_APPLE_HOME_PICKS,
@@ -168,7 +170,29 @@ describe('Apple Home write rules', () => {
   });
 });
 
+describe('Apple Home actions inside the commit', () => {
+  it('lets through only what the picks allow at the moment the action commits', () => {
+    const safe = picks({ actionPolicy: 'safe_only' }, ['hdv_lamp']);
+    expect(appleHomeActionAllowed(safe, 'hdv_lamp', null, { kind: 'turn_on' }, false)).toBe(true);
+    expect(appleHomeActionAllowed(picks(), 'hdv_lamp', null, { kind: 'turn_on' }, false)).toBe(false);
+    expect(appleHomeActionAllowed(safe, 'hdv_lock', 'lock', lockCmd('lock'), false)).toBe(true);
+    expect(appleHomeActionAllowed(safe, 'hdv_lock', 'lock', lockCmd('unlock'), false)).toBe(false);
+    expect(appleHomeActionAllowed(picks(), 'hdv_lock', 'lock', lockCmd('lock'), false)).toBe(false);
+    // A door is never moved by an everyday command, nor a code lock at all.
+    expect(appleHomeActionAllowed(safe, 'hdv_lock', 'lock', { kind: 'toggle' }, false)).toBe(false);
+    expect(appleHomeActionAllowed(safe, 'hdv_coded', 'lock', lockCmd('lock'), true)).toBe(false);
+    // A door not picked as one stays out, whatever its own policy says.
+    const unpicked = picks({ exposedDeviceIds: [], devicePolicies: {} });
+    expect(appleHomeActionAllowed(unpicked, 'hdv_lock', 'lock', lockCmd('lock'), false)).toBe(false);
+  });
+});
+
 describe('Apple Home picks', () => {
+  it('lists each picked device once, everyday picks first', () => {
+    const both = picks({ exposedDeviceIds: ['hdv_lock', 'hdv_lamp'] }, ['hdv_fan', 'hdv_lamp']);
+    expect(appleHomePickedIds(both)).toEqual(['hdv_fan', 'hdv_lamp', 'hdv_lock']);
+  });
+
   it('drops repeats, door policies of doors not picked and devices the house no longer has', () => {
     const raw: HouseAppleHomePicks = {
       exposedDeviceIds: ['hdv_lamp', 'hdv_lamp', 'hdv_gone'],

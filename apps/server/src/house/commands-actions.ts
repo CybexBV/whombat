@@ -9,6 +9,7 @@
  * - `house.prune_actions`: drops action records older than 30 days.
  */
 import {
+  appleHomeActionAllowed,
   classifyCapability,
   doorActionsForCapability,
   effectiveClimateLimits,
@@ -52,7 +53,7 @@ import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
-import { appleHomeViewerFor } from './apple-home-principal';
+import { appleHomeAccessFor } from './apple-home-principal';
 import { houseServiceFor } from './service';
 
 function normalizeLimits(
@@ -113,11 +114,10 @@ export async function validateHouseActionTarget(
     action: HouseActionCommand;
   },
 ) {
-  const viewer =
-    params.viewer ??
-    (await viewerForActor(db, params.burrowId, params.actorId)) ??
-    // Apple Home's signer acts only on the devices the owner showed there, and only while Apple Home is on.
-    (await appleHomeViewerFor(db, params.burrowId, params.actorId));
+  let viewer = params.viewer ?? (await viewerForActor(db, params.burrowId, params.actorId));
+  // Apple Home's signer acts only on the devices the owner showed there, and only while Apple Home is on.
+  const appleHome = viewer ? null : await appleHomeAccessFor(db, params.burrowId, params.actorId);
+  viewer ??= appleHome?.viewer ?? null;
   if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
 
   const [house] = await db.select().from(houses).where(eq(houses.burrowId, params.burrowId));
@@ -172,6 +172,19 @@ export async function validateHouseActionTarget(
   }
   if (params.op === 'house.door' && classification.doorKind === null) {
     throw taggedError('bad_request', 'not_allowed', 'This control is not a door, lock or gate.');
+  }
+  // The picks as they are now, not as they were when Apple Home asked: a door made read-only meanwhile stays shut.
+  if (
+    appleHome &&
+    !appleHomeActionAllowed(
+      appleHome.settings.picks,
+      dev.id,
+      classification.doorKind,
+      params.action,
+      cap.meta.needsCode === true,
+    )
+  ) {
+    throw taggedError('forbidden', 'not_allowed', 'Apple Home may not do that.');
   }
 
   const capabilityUnit = parseTempUnit(cap.meta.unit) ?? src.temperatureUnit;

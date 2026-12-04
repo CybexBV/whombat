@@ -341,6 +341,29 @@ export function appleHomeDoorCommandAllowed(
   return true;
 }
 
+/** Every picked device once, in pick order: the everyday picks, then the doors not picked as everyday too. */
+export function appleHomePickedIds(picks: AppleHomeExposureLike): string[] {
+  return [...new Set([...picks.exposedDeviceIds, ...(picks.doors?.exposedDeviceIds ?? [])])];
+}
+
+/**
+ * Whether the picks let Apple Home send `action` to a capability whose door kind the server read inside the commit:
+ * an everyday command only to an everyday pick, a door command only to a picked door whose policy lets it through, and
+ * never to a lock or alarm that needs a code.
+ */
+export function appleHomeActionAllowed(
+  picks: AppleHomeExposureLike,
+  deviceId: string,
+  doorKind: HouseDoorKind | null,
+  action: HouseActionCommand,
+  needsCode: boolean,
+): boolean {
+  if (doorKind === null) return action.kind !== 'door' && picks.exposedDeviceIds.includes(deviceId);
+  if (action.kind !== 'door' || needsCode) return false;
+  if (!(picks.doors?.exposedDeviceIds.includes(deviceId) ?? false)) return false;
+  return appleHomeDoorCommandAllowed(doorKind, action.command, appleHomeDoorPolicy(deviceId, picks));
+}
+
 /** True when some picked door may be acted on from Apple Home, so its signer needs the `doors` permission. */
 export function appleHomeDoorWritesOn(picks: AppleHomeExposureLike): boolean {
   return (picks.doors?.exposedDeviceIds ?? []).some((id) => appleHomeDoorPolicy(id, picks) !== 'read_only');
