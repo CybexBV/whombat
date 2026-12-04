@@ -604,7 +604,10 @@ describe('Home Assistant unique_id proof fields per integration', () => {
       manufacturer: 'Aqara',
       model: 'LLKZMK11LM',
       endpointIds: { l1: 1, l2: 2 },
-      defaultEndpointId: 1,
+      endpoints: [
+        { id: 1, inputClusters: [0, 6, 1026, 1794, 2820] },
+        { id: 2, inputClusters: [6] },
+      ],
       exposes: [
         new Switch().withState('state', true, 'Channel 1').withEndpoint('l1'),
         new Switch().withState('state', true, 'Channel 2').withEndpoint('l2'),
@@ -636,6 +639,77 @@ describe('Home Assistant unique_id proof fields per integration', () => {
     expect(capByKey(mapped.device, 'temperature').haUniqueIds).toEqual(['00:15:8d:00:01:02:03:04-1-1026']);
     expect(capByKey(mapped.device, 'linkquality').haUniqueIds).toEqual(['00:15:8d:00:01:02:03:04-1-0-lqi']);
     expect(capByKey(mapped.device, 'child_lock').haUniqueIds).toBeUndefined();
+  });
+
+  it('zigbee: resolves Hue motion sensor endpoint 2 via input clusters or definition default, and omits ambiguous endpoints', () => {
+    const motionExposes = [
+      new Binary('occupancy', access.STATE, true, false),
+      new Numeric('temperature', access.STATE).withUnit('°C'),
+      new Numeric('illuminance', access.STATE).withUnit('lx'),
+      new Numeric('battery', access.STATE).withUnit('%').withCategory('diagnostic'),
+      new Numeric('linkquality', access.STATE).withUnit('lqi').withCategory('diagnostic'),
+    ];
+
+    // Hue motion sensor (SML001): endpoint 1 only has Basic (0); sensors live on endpoint 2.
+    const withClusters = mapZigbeeDevice({
+      ieeeAddr: '0x0017880102030405',
+      name: 'Hall Motion',
+      manufacturer: 'Philips',
+      model: 'SML001',
+      endpointIds: { default: 2, ep1: 1, ep2: 2 },
+      endpoints: [
+        { id: 1, inputClusters: [0] },
+        { id: 2, inputClusters: [0, 1, 3, 1024, 1026, 1030] },
+      ],
+      exposes: motionExposes,
+    });
+    assertSanitizesCleanly([withClusters.device]);
+    expect(capByKey(withClusters.device, 'occupancy').haUniqueIds).toEqual([
+      '00:17:88:01:02:03:04:05-2-1030',
+      '00:17:88:01:02:03:04:05-2-1280',
+    ]);
+    expect(capByKey(withClusters.device, 'temperature').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1026']);
+    expect(capByKey(withClusters.device, 'illuminance').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1024']);
+    expect(capByKey(withClusters.device, 'battery').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1']);
+    // Both endpoints advertise Basic (0), so LQI stays unset rather than guessing.
+    expect(capByKey(withClusters.device, 'linkquality').haUniqueIds).toBeUndefined();
+
+    // Without cluster lists, definition's `default: 2` resolves the functional sensors to endpoint 2.
+    const fromDefault = mapZigbeeDevice({
+      ieeeAddr: '0x0017880102030405',
+      name: 'Hall Motion',
+      manufacturer: 'Philips',
+      model: 'SML001',
+      endpointIds: { default: 2, ep1: 1, ep2: 2 },
+      endpoints: [{ id: 1 }, { id: 2 }],
+      exposes: motionExposes,
+    });
+    assertSanitizesCleanly([fromDefault.device]);
+    expect(capByKey(fromDefault.device, 'occupancy').haUniqueIds).toEqual([
+      '00:17:88:01:02:03:04:05-2-1030',
+      '00:17:88:01:02:03:04:05-2-1280',
+    ]);
+    expect(capByKey(fromDefault.device, 'temperature').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1026']);
+    expect(capByKey(fromDefault.device, 'illuminance').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1024']);
+    expect(capByKey(fromDefault.device, 'battery').haUniqueIds).toEqual(['00:17:88:01:02:03:04:05-2-1']);
+    expect(capByKey(fromDefault.device, 'linkquality').haUniqueIds).toBeUndefined();
+
+    // When several endpoints hold the cluster, or none do, leave haUniqueIds unset.
+    const ambiguous = mapZigbeeDevice({
+      ieeeAddr: '0x00158d0001020309',
+      name: 'Ambiguous node',
+      endpoints: [
+        { id: 1, inputClusters: [0, 6] },
+        { id: 2, inputClusters: [6] },
+      ],
+      exposes: [
+        new Switch().withState('state', true, 'Relay'),
+        new Numeric('temperature', access.STATE).withUnit('°C'),
+      ],
+    });
+    assertSanitizesCleanly([ambiguous.device]);
+    expect(capByKey(ambiguous.device, 'state').haUniqueIds).toBeUndefined();
+    expect(capByKey(ambiguous.device, 'temperature').haUniqueIds).toBeUndefined();
   });
 
   it('zwave: emits exact zwave_js {homeId}.{nodeId}-{cc}-{ep}-{prop}[-{propKey}] unique_ids', () => {
