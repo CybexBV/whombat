@@ -1,6 +1,8 @@
 // One integration's mistakes stay with its own instance; actions keep to their deadline; slow calls end on time.
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HouseIntegrationId } from '@whombat/core';
@@ -301,11 +303,53 @@ describe('actions keep to their deadline', () => {
     expect(hanging).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
     expect(seen[1]?.signal.aborted).toBe(true);
 
+    // An answer that doesn't fit may still follow a command that went out.
     mode = 'garbage';
     expect(await host.act({ ...base, notAfter: Date.now() + 20_000 })).toMatchObject({
-      outcome: 'failed',
-      errorCode: 'failed',
+      outcome: 'not_confirmed',
+      errorCode: 'not_confirmed',
     });
+  });
+
+  it('says not confirmed when a gate’s request that follows the signal is cut off at the deadline', async () => {
+    // The gate takes the command and never answers: it may well have opened.
+    const received: string[] = [];
+    const gate = createServer((req) => {
+      received.push(req.url ?? '');
+    });
+    await new Promise<void>((resolve) => gate.listen(0, '127.0.0.1', () => resolve()));
+    cleanups.push(
+      () =>
+        new Promise<void>((resolve) => {
+          gate.closeAllConnections();
+          gate.close(() => resolve());
+        }),
+    );
+    const { port } = gate.address() as AddressInfo;
+    const doorbird = integration('doorbird', async (ctx, _config, events) => {
+      events.health(true);
+      return instance({
+        act: async (req) => {
+          await ctx.fetch(`http://127.0.0.1:${port}/open-door`, { signal: req.signal, timeoutMs: 0 });
+          return { outcome: 'done', errorCode: null, detail: null };
+        },
+      });
+    });
+    const { host, logged } = makeHost([doorbird], [{ id: 'hin_gate', integration: 'doorbird' }]);
+    await host.start();
+    await vi.waitFor(() => expect(host.status().instances[0]?.answering).toBe(true));
+
+    const result = await host.act({
+      instanceId: 'hin_gate',
+      deviceKey: 'lamp',
+      capabilityKey: 'on',
+      kind: 'switch',
+      action: { kind: 'turn_on' },
+      notAfter: Date.now() + 300,
+    });
+    expect(result).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
+    await vi.waitFor(() => expect(received).toEqual(['/open-door']));
+    expect(logged.some((l) => l.msg === 'integration act threw')).toBe(true);
   });
 
   it('gives up on a still picture or a search that takes too long, and leaves out what doesn’t fit', async () => {

@@ -1096,6 +1096,8 @@ describe('HouseHost and HouseSocketServer', () => {
     const instanceSetupSignals: AbortSignal[] = [];
     let removeDeviceSawAbort = false;
     let defRemoveSawAbort = false;
+    let matterEvents: InstanceEvents | null = null;
+    const removeCalls: string[] = [];
 
     const matterSingleDef = defineIntegration({
       id: 'matter',
@@ -1134,6 +1136,7 @@ describe('HouseHost and HouseSocketServer', () => {
       },
       async start(_ctx, config, events) {
         let currentCfg = config as { fabricName: string; peers: string[] };
+        matterEvents = events;
         events.health(true);
         return {
           devices: () => [...pairedNodes],
@@ -1191,6 +1194,7 @@ describe('HouseHost and HouseSocketServer', () => {
             };
           },
           async removeDevice(deviceKey, signal) {
+            removeCalls.push(deviceKey);
             if (deviceKey === 'refused-key') {
               return { outcome: 'refused', detail: 'Remove the bridge instead.' };
             }
@@ -1201,6 +1205,8 @@ describe('HouseHost and HouseSocketServer', () => {
                 else signal.addEventListener('abort', () => resolve(), { once: true });
               });
               removeDeviceSawAbort = signal.aborted;
+              const at = pairedNodes.findIndex((d) => d.key === deviceKey);
+              if (at >= 0) pairedNodes.splice(at, 1);
               return { outcome: 'forgotten' };
             }
             const idx = pairedNodes.findIndex((d) => d.key === deviceKey);
@@ -1327,11 +1333,22 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(devs[0]?.capabilities[1]?.meta).toMatchObject({ haDomain: 'select', options: ['on', 'off'] });
 
     // `removeDevice` outcomes: refused (with detail, keeps device), forgotten (after signal abort), and unpaired.
+    const plainNode = (key: string): NativeDevice => ({
+      key,
+      name: key,
+      manufacturer: null,
+      model: null,
+      suggestedRoom: null,
+      capabilities: [{ key: 'on', kind: 'switch', name: 'Switch', readOnly: false, meta: {} }],
+    });
+    pairedNodes.push(plainNode('refused-key'), plainNode('offline-node'));
+    (matterEvents as InstanceEvents | null)?.devices([...pairedNodes]);
+    await vi.waitFor(() => expect(host.devices(instanceId).instances[0]?.devices).toHaveLength(3));
     expect(await client.call('device.remove', { instanceId, deviceKey: 'refused-key' })).toMatchObject({
       ok: true,
       result: { removed: false, outcome: 'refused', detail: 'Remove the bridge instead.' },
     });
-    expect(host.devices(instanceId).instances[0]?.devices).toHaveLength(1);
+    expect(host.devices(instanceId).instances[0]?.devices).toHaveLength(3);
 
     expect(await client.call('device.remove', { instanceId, deviceKey: 'offline-node' })).toMatchObject({
       ok: true,
@@ -1345,7 +1362,15 @@ describe('HouseHost and HouseSocketServer', () => {
       ok: true,
       result: { removed: true, outcome: 'unpaired', detail: null },
     });
-    expect(host.devices(instanceId).instances[0]?.devices).toEqual([]);
+    expect(host.devices(instanceId).instances[0]?.devices.map((d) => d.key)).toEqual(['refused-key']);
+
+    // Asked again after the answer was lost: a device the house service no longer has is `forgotten` at once, so the
+    // house lets it go too; the integration isn't asked again.
+    const askedBefore = removeCalls.length;
+    expect(
+      await client.call('device.remove', { instanceId, deviceKey: 'commissionable-node-2' }),
+    ).toMatchObject({ ok: true, result: { removed: true, outcome: 'forgotten', detail: null } });
+    expect(removeCalls).toHaveLength(askedBefore);
 
     // Removing the instance calls `stop()` FIRST, then `def.remove(ctx, config)` with `ctx.signal` aborted at deadline.
     expect(await client.call('instance.remove', { instanceId })).toMatchObject({

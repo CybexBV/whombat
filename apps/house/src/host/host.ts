@@ -87,6 +87,11 @@ const ACT_LATE_MS = 1_000;
 const STILL_TIMEOUT_MS = 10_000;
 /** A still picture larger than this (well under the socket's line cap once in base64) is left out. */
 const STILL_MAX_BYTES = 8 * 1024 * 1024;
+const NOT_CONFIRMED: HouseServiceActResult = {
+  outcome: 'not_confirmed',
+  errorCode: 'not_confirmed',
+  detail: null,
+};
 
 /**
  * Integrations whose controller binds a single box-wide fixed port (Matter binds UDP 5541) and therefore allow at
@@ -1002,8 +1007,15 @@ export class HouseHost {
       throw new HouseHostError('paused', 'House service is paused.');
     }
     const rt = this.#runtimes.get(instanceId);
-    const removeFn = rt?.instance?.removeDevice;
-    if (!rt || !removeFn) {
+    if (!rt) {
+      return { removed: false, outcome: 'refused', detail: null };
+    }
+    // Asked again after an answer the server never got: the device is gone here already, so the house may let it go.
+    if (!rt.devices.some((d) => d.key === deviceKey)) {
+      return { removed: true, outcome: 'forgotten', detail: null };
+    }
+    const removeFn = rt.instance?.removeDevice;
+    if (!removeFn) {
       return { removed: false, outcome: 'refused', detail: null };
     }
     try {
@@ -1140,21 +1152,23 @@ export class HouseHost {
         instanceId: params.instanceId,
         deviceKey: params.deviceKey,
       });
-      return { outcome: 'failed', errorCode: 'failed', detail: null };
+      return NOT_CONFIRMED;
     } catch (err) {
+      // Once the integration was called, the command may have reached the device (a request cut off by the signal
+      // throws, a gate may still open): only the integration knows nothing was sent, and it says so with `failed`.
       if (err instanceof DeadlinePassedError) {
         this.#log.warn('integration action passed its deadline', {
           instanceId: params.instanceId,
           deviceKey: params.deviceKey,
         });
-        return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null };
+      } else {
+        this.#log.warn('integration act threw', {
+          instanceId: params.instanceId,
+          deviceKey: params.deviceKey,
+          err: errorText(err),
+        });
       }
-      this.#log.warn('integration act threw', {
-        instanceId: params.instanceId,
-        deviceKey: params.deviceKey,
-        err: errorText(err),
-      });
-      return { outcome: 'failed', errorCode: 'failed', detail: null };
+      return NOT_CONFIRMED;
     }
   }
 

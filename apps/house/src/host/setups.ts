@@ -31,7 +31,9 @@ import {
 } from './context.js';
 import { createStagingStore, HouseHostError, type HouseLogger, type StagingStore } from './helpers.js';
 
-const SETUP_TTL_MS = 15 * 60 * 1000;
+// The server ends a setup sooner (15 minutes without a turn, 2 minutes after its session went) and keeps one whose
+// file is still on its way to the box; this ends a setup whose server went away.
+const SETUP_TTL_MS = 60 * 60 * 1000;
 const MAX_ACTIVE_SETUPS = 32;
 
 /** What a setup needs of a running instance. */
@@ -569,7 +571,7 @@ export class HouseSetups {
     if (this.#setups.get(active.setupId) === active) this.#setups.delete(active.setupId);
   }
 
-  /** Every setup ends by itself 15 minutes after its last turn, even when nobody asks again. */
+  /** Every setup ends by itself an hour after its last turn or file piece, even when nobody asks again. */
   #armExpiry(active: ActiveSetup): void {
     if (active.expiryTimer) clearTimeout(active.expiryTimer);
     active.expiresAt = this.#host.now() + this.#ttlMs;

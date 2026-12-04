@@ -185,7 +185,8 @@ export interface NativeActionRequest {
   /**
    * Milliseconds since the epoch: the action may start only before it (10 s after the person asked for a door, 20 s
    * for anything else). `signal` aborts then. Send a command at most once and never after the signal: the person has
-   * been told "not confirmed" by then.
+   * been told "not confirmed" by then. A throw, or an answer that doesn't fit, counts as `not_confirmed` (the command
+   * may have reached the device); answer `failed` yourself only when you know nothing was sent.
    */
   notAfter: number;
   signal: AbortSignal;
