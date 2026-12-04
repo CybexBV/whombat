@@ -360,6 +360,12 @@ only for a turn that may use them (`apps/server/src/agent-commands/keys.ts`). Wh
   and the activity of its turns), also in its URL, JSON and base64 forms, before it is stored or shown
   (`apps/server/src/agent-commands/secrets.ts`). Values shorter than six characters aren't looked for.
 
+**Home or Away.** A person who turns it on in the phone app lets the phone tell the appliance whether they are at
+the house. The phone watches the house's circle with the system's geofences and sends only Home or Away and when it saw
+it, never where it is; the appliance refuses coordinates (`apps/mobile/src/presence/`,
+`docs/decisions/house-presence-alerts.md`). The phone keeps each house's circle and the last state it saw and sent in
+the app's own files, with no fixes and no history.
+
 ### 5.2 Updates
 
 **Signing and delivery.** The appliance's software (the agent included) comes from Whombat's update repository,

@@ -175,6 +175,7 @@ decision gets a row in the section it belongs to.
 | HOU-280…HOU-289 | DoorBird uses the local LAN-2-LAN API with one shared callback listener and stays hands-off while Home Assistant still uses the station. (`house-doorbird.md`) |
 | HOU-300…HOU-309 | Whombat scenes and each room's All off run action by action within the person's House permissions; Dusty's house tools act card-free only in the person's own turn. (`house-scenes.md`) |
 | HOU-320…HOU-330 | Presence is Home or Away decided on the phone, never coordinates; alerts start on only for safety, cold watches and lost sources; stills follow camera access. (`house-presence-alerts.md`) |
+| HOU-860…HOU-868 | Each person turns on Home or Away on their own phone; it watches the house's circle and sends a change once, renewed every 3 hours, to that house's Whombat only. (`house-presence-alerts.md`) |
 | HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer and see one room's lights, blinds and safe scenes; Home Assistant desk widgets read House. (`house-room-screens.md`) |
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
 | HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |

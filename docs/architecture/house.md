@@ -461,6 +461,19 @@ form:
   Effective status turns `unknown` after 12 hours without a report, when background location is denied, or before a
   first report; the 30-second housekeeping tick broadcasts a live `house.update` when a person turns `unknown`.
   `HouseOverview.people` is shown to viewers with `see` and always omitted on room screens (`HouseViewer.roomScreen`).
+- **Home or Away from the phone** (`apps/mobile/src/presence/`): “Your sharing” on the phone holds the switch for the
+  open Whombat (`usePresenceSharing`, `HouseMySharing.tsx`); the web shows the status and points to the phone. Turning
+  on asks for location (“While using”, then “Always”), sends `{ sharing, backgroundAllowed }` and hands the house to
+  one engine per app process (`engine.ts`, `runtime.ts`). The engine watches two system geofences per house through
+  expo-location: the house's circle (enter is Home) and the circle plus `decidePresenceFromFix`'s margin (exit is
+  Away), with the pure rules in `model.ts`. It sends `{ state, seenAt }` once per change, renews it when the last one
+  the box took is 3 hours old (an hourly expo-background-task and the app's return to the foreground, on a fresh fix
+  only), and keeps each house's circle, last seen and last sent state in `whombat-presence.json` (`store.ts`). A report
+  goes to the box whose house it is: over the open app's connection when it is open (`offerLivePresenceLink`), else a
+  short session from the phone's list of Whombats (`open.ts`); the box saying not sharing, or the Whombat being
+  forgotten on the phone, stops the watch, and a report that can't go out waits with its own `seenAt` (`send.ts`). The
+  background tasks are defined in `apps/mobile/index.ts` (`tasks.ts`). On a locked iPhone the keys can't be read, so a
+  report waits for the next unlocked moment.
 - **House alerts and pushes**: ten checks register in What Whombat watches under `house:<houseId>` (`house.leak`,
   `house.smoke`, `house.carbon_monoxide`, `house.gas_heat`, `house.cold_warm`, and `house.source_down` start ON;
   `house.low_battery`, `house.device_offline`, `house.door_open`, and `house.warning` start OFF). The owner marks
