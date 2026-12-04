@@ -35,6 +35,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.bankAct',
   'finance.bankPayItem',
   'finance.bankAnswer',
+  'finance.yearEndSave',
   'finance.importsPreview',
   'finance.importsRun',
   'finance.differencesExplain',
@@ -44,6 +45,8 @@ export const FINANCE_CHANGE_OPS = [
   'finance.mailSourcesBackfill',
   'finance.mailSourcesTrial',
   'finance.mailSourcesTrialStop',
+  'finance.deadlinesSet',
+  'finance.deadlineFilerSet',
   'finance.bankLinkSave',
   'finance.bankLinkRead',
   'finance.bankLinkRemove',
@@ -85,9 +88,11 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.reportsVat',
   'finance.reportsComparison',
   'finance.reportsAccountant',
+  'finance.yearEnd',
   'finance.mailSourcesList',
   'finance.mailSourcesFolders',
   'finance.mailSourcesTrialGet',
+  'finance.deadlinesList',
   'finance.bankLinks',
 ] as const satisfies readonly FinanceOpName[];
 

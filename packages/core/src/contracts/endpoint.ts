@@ -53,8 +53,8 @@ export interface Endpoint<
   response: Res;
   /** Success status. Mutations that go through the keys engine may also answer 202 or 403 (see errors). */
   status: 200 | 201 | 202 | 204;
-  /** `text/csv` endpoints return the body as a string. */
-  contentType: 'application/json' | 'text/csv';
+  /** `text/csv` returns a string; `application/zip` streams a binary archive. */
+  contentType: 'application/json' | 'text/csv' | 'application/zip';
 }
 
 export function endpoint<
@@ -76,7 +76,7 @@ export function endpoint<
   query?: Query;
   body?: Body;
   status?: 200 | 201 | 202 | 204;
-  contentType?: 'application/json' | 'text/csv';
+  contentType?: 'application/json' | 'text/csv' | 'application/zip';
 }): Endpoint<M, P, Params, Query, Body, Res> {
   return {
     id: def.id,

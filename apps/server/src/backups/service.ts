@@ -13,6 +13,7 @@ import {
   BACKUP_FILE_MAX_BYTES,
   BACKUP_FILE_TTL_S,
   BACKUP_FILES_MAX,
+  BACKUP_SCHEMA_BEFORE_HOUSE,
   BACKUP_UPLOAD_TTL_S,
   BACKUP_UPLOADS_MAX,
   type BackupCategoryId,
@@ -35,6 +36,8 @@ import { and, count, eq, gt, inArray, lte, or } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import type { BurrowRow } from '../commit/types';
 import { backupFiles, backupRestores, backupUploads } from '../db/schema/index';
+import { protocolKnowsHouseMembers } from '../house/index';
+import { notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import type { PrincipalRow } from '../read/principals';
 import type { Services } from '../services';
@@ -246,50 +249,70 @@ export class BackupService {
 
   /* Defaults and estimate ----------------------------------------------------------------------------- */
 
-  /** The categories this Whombat can put in a file for the burrow (servers only where it watches them, BF-13). */
-  offered(burrowId: string): Promise<BackupCategoryId[]> {
-    return offeredCategories(this.services, burrowId);
+  /** The categories this Whombat can put in a file for the burrow (servers where watched, house where set up). */
+  offered(burrowId: string, protocolMinor?: number): Promise<BackupCategoryId[]> {
+    return offeredCategories(this.services, burrowId, protocolMinor);
   }
 
-  /** The burrow's ticks, without what this Whombat can't offer (BF-13, BF-21, CT-901). */
-  async defaults(access: BurrowAccess) {
+  /** The burrow's ticks, without what this Whombat can't offer (or what an older app doesn't know). */
+  async defaults(access: BurrowAccess, protocolMinor?: number) {
     requirePerson(access);
-    return toDefaults(access.burrow, await this.offered(access.burrow.id));
+    return toDefaults(access.burrow, await this.offered(access.burrow.id, protocolMinor));
   }
 
   /** The estimate of every category, the servers' from the hosts service. */
-  private async estimateFor(burrow: BurrowRow, person: PrincipalRow) {
-    return estimateBackup(this.services.db, burrow, person, await estimateServers(this.services, burrow.id));
+  private async estimateFor(burrow: BurrowRow, person: PrincipalRow, protocolMinor?: number) {
+    const all = await estimateBackup(
+      this.services.db,
+      burrow,
+      person,
+      await estimateServers(this.services, burrow.id),
+    );
+    return protocolKnowsHouseMembers(protocolMinor) ? all : all.filter((c) => c.id !== 'house');
   }
 
-  async setDefaults(access: BurrowAccess, categories: BackupCategoryId[]) {
+  async setDefaults(access: BurrowAccess, categories: BackupCategoryId[], protocolMinor?: number) {
     const person = requirePerson(access);
+    const knowsHouse = protocolKnowsHouseMembers(protocolMinor);
     const result = await this.services.pipeline.commit(
       setBackupDefaults,
-      { categories },
+      { categories, ...(knowsHouse ? {} : { preserve: ['house'] as BackupCategoryId[] }) },
       { burrowId: access.burrow.id, actorId: person.id },
     );
     if (result.status !== 'ok') throw backupError('people_only');
+    if (!knowsHouse) {
+      return {
+        ...result.result,
+        categories: result.result.categories.filter((c) => c !== 'house'),
+      };
+    }
     return result.result;
   }
 
-  async estimate(access: BurrowAccess) {
+  async estimate(access: BurrowAccess, protocolMinor?: number) {
     const person = requirePerson(access);
     return {
-      categories: await this.estimateFor(access.burrow, person),
+      categories: await this.estimateFor(access.burrow, person, protocolMinor),
       freeBytes: await freeBytes(this.services.config),
       maxBytes: BACKUP_FILE_MAX_BYTES,
       generatedAt: iso(this.services.clock()),
     };
   }
 
-  async list(access: BurrowAccess) {
+  async list(access: BurrowAccess, protocolMinor?: number) {
     const person = requirePerson(access);
     const own = await listOwn(this.services.db, access.burrow.id, person.id, this.services.clock());
+    const knowsHouse = protocolKnowsHouseMembers(protocolMinor);
+    const files = own.files
+      .map((f) => filterFileViewForProtocol(toFileView(f, access.burrow.slug), knowsHouse))
+      .filter((v): v is BackupFileView => v !== null);
+    const restores = own.restores
+      .map((r) => filterRestoreViewForProtocol(toRestoreView(r), knowsHouse))
+      .filter((v): v is BackupRestoreView => v !== null);
     return {
-      files: own.files.map((f) => toFileView(f, access.burrow.slug)),
+      files,
       uploads: own.uploads.map((u) => toUploadView(u, access.burrow.slug)),
-      restores: own.restores.map(toRestoreView),
+      restores,
     };
   }
 
@@ -303,11 +326,12 @@ export class BackupService {
   async create(
     access: BurrowAccess,
     input: { categories: BackupCategoryId[]; password: string },
+    protocolMinor?: number,
   ): Promise<BackupFileView> {
     const person = requirePerson(access);
     const burrow = access.burrow;
-    // What this Whombat can't offer is left out (servers where it watches none, BF-13; BF-S32).
-    const offered = new Set(await this.offered(burrow.id));
+    // What this Whombat can't offer (or what an older app doesn't know) is left out.
+    const offered = new Set(await this.offered(burrow.id, protocolMinor));
     const categories = sortBackupCategories(input.categories).filter((id) => offered.has(id));
     if (categories.length === 0) throw backupError('nothing_chosen');
     const now = this.services.clock();
@@ -436,11 +460,16 @@ export class BackupService {
     }
   }
 
-  async get(access: BurrowAccess, id: string): Promise<BackupFileView> {
+  async get(access: BurrowAccess, id: string, protocolMinor?: number): Promise<BackupFileView> {
     const person = requirePerson(access);
     const row = await ownFile(this.services.db, access.burrow.id, person.id, id);
     if (row.expiresAt && row.expiresAt <= this.services.clock()) throw backupError('expired');
-    return toFileView(row, access.burrow.slug);
+    const view = filterFileViewForProtocol(
+      toFileView(row, access.burrow.slug),
+      protocolKnowsHouseMembers(protocolMinor),
+    );
+    if (!view) throw notFound('Backup file');
+    return view;
   }
 
   async remove(access: BurrowAccess, id: string): Promise<{ ok: true }> {
@@ -684,7 +713,12 @@ export class BackupService {
     if (row.status !== 'uploaded') throw backupError('upload_incomplete');
   }
 
-  async inspect(access: BurrowAccess, id: string, password: string): Promise<BackupRestorePreview> {
+  async inspect(
+    access: BurrowAccess,
+    id: string,
+    password: string,
+    protocolMinor?: number,
+  ): Promise<BackupRestorePreview> {
     const person = requirePerson(access);
     const row = await this.liveUpload(access.burrow.id, person, id);
     this.uploadedRow(row);
@@ -699,6 +733,13 @@ export class BackupService {
         keepBytes: false,
       });
       try {
+        if (
+          !protocolKnowsHouseMembers(protocolMinor) &&
+          (read.manifest.schemaVersion > BACKUP_SCHEMA_BEFORE_HOUSE ||
+            read.manifest.categories.some((c) => c.id === 'house'))
+        ) {
+          throw backupError('newer_format');
+        }
         return await previewRestore({
           services: this.services,
           burrow: access.burrow,
@@ -727,6 +768,7 @@ export class BackupService {
       onDifferent: BackupOnDifferent;
       servers?: BackupServersChoice | undefined;
     },
+    protocolMinor?: number,
   ): Promise<BackupRestoreView> {
     const person = requirePerson(access);
     const burrow = access.burrow;
@@ -734,6 +776,9 @@ export class BackupService {
     this.uploadedRow(row);
     const categories = sortBackupCategories(input.categories);
     if (categories.length === 0) throw backupError('nothing_chosen');
+    if (!protocolKnowsHouseMembers(protocolMinor) && categories.includes('house')) {
+      throw backupError('newer_format');
+    }
     const [running] = await this.services.db
       .select({ id: backupRestores.id })
       .from(backupRestores)
@@ -862,10 +907,45 @@ export class BackupService {
     return toRestoreView(restoreRow);
   }
 
-  async getRestore(access: BurrowAccess, id: string): Promise<BackupRestoreView> {
+  async getRestore(access: BurrowAccess, id: string, protocolMinor?: number): Promise<BackupRestoreView> {
     const person = requirePerson(access);
-    return toRestoreView(await ownRestore(this.services.db, access.burrow.id, person.id, id));
+    const view = filterRestoreViewForProtocol(
+      toRestoreView(await ownRestore(this.services.db, access.burrow.id, person.id, id)),
+      protocolKnowsHouseMembers(protocolMinor),
+    );
+    if (!view) throw notFound('Restore');
+    return view;
   }
+}
+
+/** Omits `house` from backup file views sent to apps before House members / backup support. */
+function filterFileViewForProtocol(view: BackupFileView, knowsHouse: boolean): BackupFileView | null {
+  if (knowsHouse) return view;
+  const categories = view.categories.filter((c) => c !== 'house');
+  if (categories.length === 0) return null;
+  const progress =
+    view.progress && view.progress.step === 'house' ? { ...view.progress, step: null } : view.progress;
+  return { ...view, categories, progress };
+}
+
+/** Omits `house` from backup restore views sent to apps before House members / backup support. */
+function filterRestoreViewForProtocol(
+  view: BackupRestoreView,
+  knowsHouse: boolean,
+): BackupRestoreView | null {
+  if (knowsHouse) return view;
+  const categories = view.categories.filter((c) => c !== 'house');
+  if (categories.length === 0) return null;
+  const progress =
+    view.progress && view.progress.step === 'house' ? { ...view.progress, step: null } : view.progress;
+  const summary = view.summary
+    ? {
+        ...view.summary,
+        categories: view.summary.categories.filter((c) => c.id !== 'house'),
+        notes: view.summary.notes.filter((n) => n.category !== 'house'),
+      }
+    : null;
+  return { ...view, categories, progress, summary };
 }
 
 /** The index that keeps one backup-file restore running per burrow. */

@@ -12,16 +12,18 @@ import { financeTodo } from '../todo';
 const F = api.finance;
 
 export const financeTodoRoutes: RouteDef[] = [
-  financeRoute(F.todo, async ({ access, services, query, protocolMinor }) =>
-    financeTodo(
+  financeRoute(F.todo, async ({ access, services, query, protocolMinor }) => {
+    const now = services.clock();
+    return financeTodo(
       services.db,
       access.burrow.id,
       query,
       protocolMinor,
       await services.newerAutomations.financeRolesReady(),
-      services.clock(),
-    ),
-  ),
+      dayIn(now, access.burrow.timeZone),
+      now,
+    );
+  }),
 
   financeRoute(F.overview, async ({ access, services, query, protocolMinor }) =>
     financeOverview(

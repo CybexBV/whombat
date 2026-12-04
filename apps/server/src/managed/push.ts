@@ -52,10 +52,11 @@ export function opaqueRef(salt: string, value: string, masterKey?: string): stri
   return PushRef.parse(pushRefFor(pushRefKey(masterKey), `${salt}:${value}`));
 }
 
-/** What the push is about, without content: the notification, else the run or approval behind a live activity. */
+/** What the push is about, without content: the notification, house alert, else the run or approval behind a live activity. */
 function subject(payload: PushPayload): string {
   return (
     payload.notificationId ??
+    (payload.houseAlertId ? `house_alert:${payload.houseAlertId}` : null) ??
     (payload.run ? `run:${payload.burrow}:${payload.run.number}` : null) ??
     (payload.approval ? `approval:${payload.burrow}:${payload.approval.number}` : `burrow:${payload.burrow}`)
   );

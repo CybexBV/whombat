@@ -1,24 +1,33 @@
 /**
- * Every Finance command, one list per part (`settings`, `documents`, `booking`, `bank`, `imports`, `reports`,
- * `mail`, and the bank link's in `../bank-link`), registered with the pipeline in `commands/index.ts`.
+ * Every Finance command, one list per part (`settings`, `periods`, `documents`, `booking`, `bank`, `imports`,
+ * `reports`, `mail`, `year-end`, `deadlines`, and the bank link's in `../bank-link`) and the ECB rates' store
+ * (`fx/rates.ts`), registered with the pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
 import { FINANCE_BANK_LINK_COMMANDS } from '../bank-link/commands';
+import { financeStoreFxRates } from '../fx/rates';
 import { FINANCE_BANK_COMMANDS } from './bank';
 import { FINANCE_BOOKING_COMMANDS } from './booking';
+import { FINANCE_DEADLINE_COMMANDS } from './deadlines';
 import { FINANCE_DOCUMENT_COMMANDS } from './documents';
 import { FINANCE_IMPORTS_COMMANDS } from './imports';
 import { FINANCE_MAIL_COMMANDS } from './mail';
+import { FINANCE_PERIOD_COMMANDS } from './periods';
 import { FINANCE_REPORTS_COMMANDS } from './reports';
 import { FINANCE_SETTINGS_COMMANDS } from './settings';
+import { FINANCE_YEAR_END_COMMANDS } from './year-end';
 
 export const FINANCE_COMMANDS: CommandDef[] = [
   ...FINANCE_SETTINGS_COMMANDS,
+  ...FINANCE_PERIOD_COMMANDS,
   ...FINANCE_DOCUMENT_COMMANDS,
   ...FINANCE_BOOKING_COMMANDS,
   ...FINANCE_BANK_COMMANDS,
   ...FINANCE_IMPORTS_COMMANDS,
   ...FINANCE_REPORTS_COMMANDS,
   ...FINANCE_MAIL_COMMANDS,
+  financeStoreFxRates,
+  ...FINANCE_YEAR_END_COMMANDS,
+  ...FINANCE_DEADLINE_COMMANDS,
   ...FINANCE_BANK_LINK_COMMANDS,
 ] as CommandDef[];

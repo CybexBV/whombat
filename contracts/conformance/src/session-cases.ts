@@ -189,6 +189,8 @@ export const SECRET_OPS = [
   'finance.bankLinkRead',
   'finance.bankLinkRemove',
   'finance.bankLinkSave',
+  'finance.deadlineFilerSet',
+  'finance.deadlinesSet',
   'finance.differencesExplain',
   'finance.documentsUpload',
   'finance.dossiersAct',
@@ -211,6 +213,7 @@ export const SECRET_OPS = [
   'finance.proposalsUpdate',
   'finance.referenceSetVat',
   'finance.setEnabled',
+  'finance.yearEndSave',
   'guides.act',
   // The person's mail server's password (1.1, CT-1308).
   'host.mail.set',
@@ -222,6 +225,15 @@ export const SECRET_OPS = [
   // A Mac's password for its screen, on its way to the Mac (Whombat macos-servers.md).
   'hosts.screen',
   'hosts.startInstall',
+  // The owner's Apple Home read and a new Apple Home bridge carry the setup code an Apple device pairs with.
+  'house.appleHome',
+  'house.appleHome.reset',
+  // House: a Home Assistant admin token, a person's Home/Away report, and a room screen's one-time code.
+  'house.inventory.token',
+  'house.presence.set',
+  'house.roomScreens.add',
+  // A native House setup turn carries a device's key, password or pairing code.
+  'house.native.setupContinue',
   'members.invite',
   'recovery.kit.register',
   'recovery.kit.rotate',

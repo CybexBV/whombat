@@ -1,0 +1,77 @@
+/**
+ * Whombat House in web fixture mode: wraps `@whombat/client/house/fixtures` and picks its mode from
+ * explicit test options, `VITE_FIXTURE_HOUSE`, or `localStorage['whombat:fixture-house']` (off by default so
+ * existing web visual baselines stay unchanged).
+ */
+import {
+  createHouseFixtureWorld,
+  HOUSE_FIXTURE_KEY,
+  type HouseFixtureKind,
+} from '@whombat/client/house/fixtures';
+import {
+  createHouseNativeFixtureWorld,
+  HOUSE_NATIVE_FIXTURE_KEY,
+  type HouseNativeFixtureKind,
+} from '@whombat/client/house-native/fixtures';
+
+export { HOUSE_FIXTURE_KEY, HOUSE_NATIVE_FIXTURE_KEY, type HouseFixtureKind, type HouseNativeFixtureKind };
+
+const KINDS: readonly HouseFixtureKind[] = ['off', 'seeded', 'down', 'setup'];
+
+function isKind(value: unknown): value is HouseFixtureKind {
+  return typeof value === 'string' && (KINDS as readonly string[]).includes(value);
+}
+
+/** Resolves the House fixture mode: explicit option, then Vite env, then localStorage, else `'off'`. */
+export function houseFixtureKind(option?: HouseFixtureKind): HouseFixtureKind {
+  if (isKind(option)) return option;
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_FIXTURE_HOUSE;
+  if (isKind(env)) return env;
+  try {
+    const stored = globalThis.localStorage?.getItem(HOUSE_FIXTURE_KEY);
+    if (isKind(stored)) return stored;
+  } catch {
+    // Ignore restricted storage environments.
+  }
+  return 'off';
+}
+
+const NATIVE_KINDS: readonly HouseNativeFixtureKind[] = ['off', 'seeded', 'starting'];
+
+function isNativeKind(value: unknown): value is HouseNativeFixtureKind {
+  return typeof value === 'string' && (NATIVE_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * The house's own integrations (`@whombat/client/house-native/fixtures`): explicit option, then
+ * `VITE_FIXTURE_HOUSE_NATIVE`, then `localStorage['whombat:fixture-house-native']`, else `'off'`.
+ */
+export function houseNativeFixtureKind(option?: HouseNativeFixtureKind): HouseNativeFixtureKind {
+  if (isNativeKind(option)) return option;
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_FIXTURE_HOUSE_NATIVE;
+  if (isNativeKind(env)) return env;
+  try {
+    const stored = globalThis.localStorage?.getItem(HOUSE_NATIVE_FIXTURE_KEY);
+    if (isNativeKind(stored)) return stored;
+  } catch {
+    // Ignore restricted storage environments.
+  }
+  return 'off';
+}
+
+export function createHouseFixtures(
+  options: {
+    kind?: HouseFixtureKind | undefined;
+    native?: HouseNativeFixtureKind | undefined;
+    nativeWaitMs?: number | undefined;
+  } = {},
+) {
+  const house = createHouseFixtureWorld({ kind: houseFixtureKind(options.kind) });
+  return createHouseNativeFixtureWorld(
+    {
+      kind: houseNativeFixtureKind(options.native),
+      ...(options.nativeWaitMs !== undefined ? { waitMs: options.nativeWaitMs } : {}),
+    },
+    (req) => house.handle(req),
+  );
+}

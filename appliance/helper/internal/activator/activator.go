@@ -57,11 +57,13 @@ type Activator interface {
 	ImportNar(ctx context.Context, p NarPath, nar io.Reader) error
 	// SetRuntime points the runtime and provider profiles at the set (no restart).
 	SetRuntime(ctx context.Context, set RuntimeSet) error
-	// RestartRuntime restarts the runtime units so they run the current profiles.
+	// RestartRuntime restarts the runtime units so they run the current profiles, and the house service only when the
+	// runtime profile's house/ is another than the one it runs.
 	RestartRuntime(ctx context.Context) error
 	// StartBackupRestore starts whombat-backup-restore@<checkpoint> without waiting for it (BK-39).
 	StartBackupRestore(ctx context.Context, checkpoint string) error
-	// RestartAfterRestore restarts the runtime units and the hosts service once a restore's quarantine ended.
+	// RestartAfterRestore restarts the runtime units, the hosts service and the house service once a restore's quarantine
+	// ended.
 	RestartAfterRestore(ctx context.Context) error
 	// SetBootSystem makes hostStorePath the system profile and default boot entry.
 	SetBootSystem(ctx context.Context, hostStorePath string) error

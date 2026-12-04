@@ -141,8 +141,8 @@ published automation details read their definition and publisher from one versio
   quiet and nothing ran or may have run yet (`stepsActed`). `automation_read` gives the UPS servers with core's
   `powerCutDefinition`, whose message says the power is out, then each server's own line.
 - **Smart home triggers** (`automations/home-triggers.ts`, `engine/home-waits.ts`): `SmartHomeTriggers` reads which
-  Home Assistant entities and states and which Protect events live automations name (`listenedHome`), keeps one
-  Home Assistant socket per such connection subscribed to those entity ids (`subscribe_entities`, `ha-socket.ts`) and
+  Home Assistant entities and states and which Protect events live automations name (`listenedHome`), shares one live
+  Home Assistant socket per connection with Whombat House (`ha-live.ts`, `ha-socket.ts`) via its own `subscribe_entities` subscription and
   signs only changes into or out of a named state as `home.state_changed`, with Home Assistant's `last_changed` (a change
   first heard in the snapshot after a reconnect only while under two minutes old by Home Assistant's own clock, from
   the `Date` of its answer to the socket, `clockAheadMs`); an entity Home Assistant removes (`r`) or leaves out of the
@@ -156,6 +156,15 @@ published automation details read their definition and publisher from one versio
   `limits.cooldownMinutes`, else 10 minutes for these triggers) makes a start within it start nothing. Until the
   release a box would go back to knows `0047_direct_automations`, such automations aren't made or run and nothing is
   followed (`directReady`); a session below minor 22 gets them as `older-apps.ts` says.
+- **House triggers and steps** (`house/house-triggers.ts`, `automations/house-step.ts`, `steps/house.ts`): an automation
+  rewritten when its device moved off Home Assistant has `house` triggers and steps. `HouseTriggers` signs a followed
+  capability's change into or out of a state a trigger names as `house.state_changed`, read by the trigger scan like
+  `home.state_changed` (numbers compare as numbers). The run's scope has the change's `from` and `to` in House's words
+  and `haFrom` and `haTo` in Home Assistant's (a door contact's `on`), which a rewritten automation's free text uses; a
+  `forSeconds` wait is checked against `HouseTriggers.current` at
+  its time. A `house` step is marked running, then commits `house.act` as the publisher outside the transaction; one
+  found running after a restart is marked not confirmed, never sent again; a test run skips it. None of this runs until the
+  release a box would go back to knows `0092_house_moving` (`houseMovingReady`).
 - **Runs** are leased and fenced; each step's effect commits with its new state. External effects (calls, pull
   requests, comments) are marked first and reconciled, or set `uncertain` for the person, after a crash or a restart:
   a pull request or merge the mirror doesn't show is looked up on GitHub, and done then when GitHub hasn't got it. An

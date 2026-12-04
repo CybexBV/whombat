@@ -137,6 +137,13 @@ export const ConfigSchema = z
     /** The hosts service's service token (the file it writes on its first start, e.g. `/persist/hosts/service-token`). */
     WHOMBAT_HOSTS_TOKEN_FILE: z.string().refine(isAbsolute, 'an absolute path').optional(),
     /**
+     * The native house service (`@whombat/house`, docs/decisions/house-service.md): its Unix socket, e.g.
+     * `/run/whombat-house/api.sock`. Unset: no native house service is reached.
+     */
+    WHOMBAT_HOUSE_SOCKET: z.string().refine(isAbsolute, 'an absolute path').optional(),
+    /** Optional file holding the house service hello token; when unset, the server generates and seals one in `appliance_state`. */
+    WHOMBAT_HOUSE_TOKEN_FILE: z.string().refine(isAbsolute, 'an absolute path').optional(),
+    /**
      * The desk screen's speech (docs/decisions/desk-display.md DK-06, desk-display-talk.md DK-T02): the voice service's
      * socket, `/run/whombat-voice/voice.sock` on a box. Unset: no voice (Talk takes typing only).
      */

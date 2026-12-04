@@ -180,6 +180,36 @@ describe('To do', () => {
     expect(calls.filter((c) => c.path.includes('/accounts'))).toEqual([]);
   });
 
+  it('skips a draft an earlier booking of the same run made again, and carries on', async () => {
+    const user = userEvent.setup();
+    let approvals = 0;
+    const { calls } = open('/finance/todo', {
+      before: (call) => {
+        if (!call.path.endsWith('/approve')) return undefined;
+        approvals += 1;
+        if (approvals !== 2) return undefined;
+        return jsonAnswer(
+          {
+            error: {
+              code: 'conflict',
+              message: 'draft_outdated',
+              details: { code: 'draft_outdated' },
+            },
+          },
+          409,
+        );
+      },
+    });
+    const ready = await section('Ready to book');
+    await waitFor(() => expect(rowsOf(ready).length).toBe(3));
+    const secondKey = rowsOf(ready)[1]?.dataset.todoRow;
+    await user.click(within(ready).getByRole('button', { name: 'Book all 3' }));
+    await waitFor(() => expect(calls.filter((c) => c.path.endsWith('/approve')).length).toBe(3));
+    const second = document.querySelector(`[data-todo-row="${secondKey}"]`) as HTMLElement;
+    await waitFor(() => expect(second.querySelector('[data-todo-skipped]')).toBeTruthy());
+    expect(document.querySelector('[data-book-all-stopped]')).toBeNull();
+  });
+
   it('omits bookAll and expectedDraft below minor 36, and sends expectedDraft: null from minor 36', async () => {
     const user = userEvent.setup();
     const older = open('/finance/todo', { protocolMinor: FINANCE_GUARDS_MINOR - 1 });

@@ -107,6 +107,15 @@ in
       default = "";
       description = "Additional nftables rules for the output chain (tests, customer grants).";
     };
+    loopbackRules = lib.mkOption {
+      type = lib.types.lines;
+      default = "";
+      internal = true;
+      description = ''
+        Rules of the output chain after the uid chains and before loopback is let through for every other uid: what no
+        other uid may reach on this host (the house service's serial bridges).
+      '';
+    };
     directPort = lib.mkOption {
       type = lib.types.port;
       default = 4480;
@@ -327,6 +336,7 @@ in
           ${lib.concatMapStringsSep "\n          " (
             u: "meta skuid ${toString u.uid} jump ${u.chain}"
           ) cfg.uidChains}
+          ${cfg.loopbackRules}
           oifname "lo" accept
           meta skuid @sandbox_uids jump sandbox
           ct mark ${vaultMark} jump vault_established

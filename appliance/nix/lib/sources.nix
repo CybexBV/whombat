@@ -1,5 +1,5 @@
 # What each build reads from the repository, as narrow copies with fixed names. The flake lives in appliance/; the
-# runtime, the web app, the contracts and the hosts service are the folders beside it.
+# runtime, the web app, the house service, the contracts and the hosts service are the folders beside it.
 #
 # Nix copies the whole commit into its store before it reads flake.nix, and that copy is new with every commit. A
 # derivation that named it would be a new derivation with every commit too, and every box would download a "new"
@@ -77,6 +77,9 @@ let
     ]
   );
   patchFiles = filesBelow "patches";
+  # The stand-ins pnpm-workspace.yaml's overrides put in place of some packages (`file:apps/house/stubs/…`): pnpm reads
+  # them while it fetches the store, so the store's source holds them and its digest counts them.
+  stubFiles = filesBelow "apps/house/stubs";
   rootTsconfigs = builtins.filter (n: builtins.match "tsconfig.*\\.json" n != null) (
     lib.attrNames (builtins.readDir root)
   );
@@ -113,20 +116,23 @@ in
 rec {
   inherit root workspaceFiles patchFiles;
 
-  # What a pnpm dependency store is fetched from: the workspace as pnpm reads it and the patches, and nothing else.
+  # What a pnpm dependency store is fetched from: the workspace as pnpm reads it, the patches and the overrides'
+  # stand-ins, and nothing else.
   pnpm = copy {
     name = "whombat-pnpm-src";
-    files = workspaceFiles ++ patchFiles;
+    files = workspaceFiles ++ patchFiles ++ stubFiles;
   };
   # What decides the store's contents, for the digest of its fixed hash: the lockfile, the workspace file, the root
-  # manifest and the patches. Not each package's own package.json: its version changes with every app and contracts
-  # release, and a dependency can't change there without the lockfile (`--frozen-lockfile` refuses it).
+  # manifest, the patches and the overrides' stand-ins. Not each package's own package.json: its version changes with
+  # every app and contracts release, and a dependency can't change there without the lockfile (`--frozen-lockfile`
+  # refuses it).
   pnpmFiles = [
     "package.json"
     "pnpm-lock.yaml"
     "pnpm-workspace.yaml"
   ]
-  ++ patchFiles;
+  ++ patchFiles
+  ++ stubFiles;
 
   # The runtime bundle (`pnpm bundle:runtime`): the server, the runner, the commands' network daemon, the CLI, every
   # package, the bundler and its artifact scan, the patches, the licence, the notices and the changelog.
@@ -175,6 +181,21 @@ rec {
       || !(
         skipped base || within "apps/web/visual" rel || lib.any (p: within p rel) runtimeOnly
       );
+  };
+
+  # The house service (nix/packages/house): apps/house and the one workspace package it imports, @whombat/core (which
+  # imports none), with the workspace as pnpm reads it. The runtime's and the web app's copies hold none of apps/house
+  # but its package.json, and their pnpm store none of its libraries: the house service's code is compiled only here.
+  # The lockfile is the one all of them read.
+  house = copy {
+    name = "whombat-house-src";
+    files = workspaceFiles ++ rootTsconfigs ++ existing [ "LICENSE" ];
+    trees = [
+      "apps/house"
+      "packages/core"
+      "patches"
+    ];
+    keep = rel: base: within "patches" rel || !skipped base;
   };
 
   # Whombat's plugin for Hermes (the Hermes package copies it by content).

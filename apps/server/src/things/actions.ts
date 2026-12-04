@@ -195,7 +195,7 @@ async function executeThingAction(
   try {
     ({ value: done } = await signingOnlyAs({ [row.id]: checked }, () =>
       run(
-        { services, row, now: services.clock(), timeZone },
+        { services, row, now: services.clock(), timeZone, viewer },
         {
           ...(input.target !== undefined ? { target: input.target } : {}),
           ...(input.value !== undefined ? { value: input.value } : {}),
@@ -216,6 +216,9 @@ async function executeThingAction(
   if (done.unchanged)
     return { outcome: { message: done.message.slice(0, 200), refresh: true }, uncertain: false };
   const uncertain = done.uncertain === true;
+  // Already committed its own signed audit event (e.g. a House door action): do not emit a duplicate log line.
+  if (done.alreadyLogged)
+    return { outcome: { message: done.message.slice(0, 200), refresh: true }, uncertain };
   const agentId = actingAgentId();
   const result = await services.pipeline.commit(
     recordThingAction,

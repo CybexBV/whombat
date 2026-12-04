@@ -13,13 +13,25 @@
  *
  * Kept in its own file so `booking/look.ts` stays well under the 1,500-line cap.
  */
-import type { DraftLookReason, DraftReadyNote, FinanceDate, PeriodKey, VatFiling } from '@whombat/core';
+import type {
+  DraftLookReason,
+  DraftReadyNote,
+  FinanceDate,
+  PeriodKey,
+  VatFiling,
+  VatSchemePeriod,
+} from '@whombat/core';
 import {
   CURRENT_ACCOUNT_INTEREST_NOTE_CENTS,
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
   documentFitsBankLine,
+  isNoVatScheme,
   periodRange,
+  rangeFilesRegularReturn,
+  vatSchemeForRange,
+  vatSchemeOfFiling,
+  vatSchemeOn,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -132,7 +144,15 @@ export async function loadAnswerLookSnapshot(
   ctx: {
     baseCurrencyByAdmin: ReadonlyMap<string, string>;
     startDateByAdmin: ReadonlyMap<string, FinanceDate>;
-    adminVatByAdmin: ReadonlyMap<string, { vatFiling: VatFiling | null; vatCashScheme: boolean }>;
+    adminVatByAdmin: ReadonlyMap<
+      string,
+      {
+        vatFiling: VatFiling | null;
+        vatCashScheme: boolean;
+        vatSchemes?: readonly VatSchemePeriod[] | undefined;
+        startDate?: string | undefined;
+      }
+    >;
     payrollAccountsByAdmin: ReadonlyMap<string, readonly PayrollChartAccount[]>;
     closedPeriods: readonly { adminId: string; startsOn: string; endsOn: string }[];
     openItems: readonly OpenItemRow[];
@@ -150,17 +170,34 @@ export async function loadAnswerLookSnapshot(
     ),
   ];
 
-  // Collect VAT (adminId, period) pairs to compare.
-  const vatPairs = new Map<string, { adminId: string; period: PeriodKey }>();
+  // Collect VAT (adminId, period) pairs to compare (reading the dated VAT scheme for the answered period).
+  const vatPairs = new Map<string, { adminId: string; period: PeriodKey; combined: boolean }>();
   for (const d of answerOrFeeDrafts) {
     if (d.origin?.kind === 'answer' && d.origin.answer === 'vat' && d.origin.vatPeriod) {
       const curr = (ctx.baseCurrencyByAdmin.get(d.adminId) ?? 'EUR').toUpperCase();
       const vatInfo = ctx.adminVatByAdmin.get(d.adminId);
-      const filesReturns = vatInfo?.vatFiling === 'returns' || vatInfo?.vatFiling === 'mixed';
-      if (curr === 'EUR' && filesReturns) {
+      const span = periodRange(d.origin.vatPeriod);
+      const periodScheme = vatSchemeForRange(
+        vatInfo?.vatSchemes,
+        span.from,
+        span.to,
+        vatInfo?.vatFiling,
+        ctx.startDateByAdmin.get(d.adminId),
+      );
+      const filesReturns = vatInfo?.vatFiling !== 'unity' && rangeFilesRegularReturn(periodScheme);
+      // A period wholly before the books has no scheme of its own: it is still named as one before them.
+      const startDate = ctx.startDateByAdmin.get(d.adminId);
+      const beforeBooks =
+        periodScheme === null &&
+        !!vatInfo?.vatFiling &&
+        vatInfo.vatFiling !== 'unity' &&
+        !!startDate &&
+        span.to < startDate;
+      if (curr === 'EUR' && (filesReturns || beforeBooks)) {
         vatPairs.set(`${d.adminId}\0${d.origin.vatPeriod}`, {
           adminId: d.adminId,
           period: d.origin.vatPeriod,
+          combined: periodScheme === 'changed',
         });
       }
     }
@@ -284,16 +321,26 @@ export function evaluateAnswerLook(
   const adminVat = snapshot.adminVatByAdmin?.get(draft.adminId);
   const adminAccounts = ansSnap.payrollAccountsByAdmin.get(draft.adminId) ?? [];
 
-  // 3. *VAT* answer checks (never refusals).
+  // 3. *VAT* answer checks (never refusals), reading the dated scheme for the answered period.
   if (origin.answer === 'vat') {
     const vatFiling = adminVat?.vatFiling ?? null;
     const vatCashScheme = adminVat?.vatCashScheme ?? false;
+    const schemes = adminVat?.vatSchemes;
     const period = origin.vatPeriod;
+    const periodScheme = period
+      ? vatSchemeForRange(
+          schemes,
+          periodRange(period).from,
+          periodRange(period).to,
+          vatFiling,
+          adminVat?.startDate,
+        )
+      : vatSchemeOfFiling(vatFiling);
 
-    if (vatFiling === null) {
+    if (periodScheme === null && vatFiling === null) {
       notes.push({ code: 'vat_unconfirmed' });
-    } else if (vatFiling === 'kor' || vatFiling === 'exempt') {
-      notes.push({ code: 'vat_no_returns_answer', vatFiling });
+    } else if (isNoVatScheme(periodScheme)) {
+      notes.push({ code: 'vat_no_returns_answer', vatFiling: periodScheme });
     } else if (vatFiling === 'unity') {
       // `vat_unity` is already added by step 9 in `look.ts`.
     } else if (baseCurrency.toUpperCase() !== 'EUR') {
@@ -386,7 +433,7 @@ export function evaluateAnswerLook(
     notes.push(...payOut.notes);
   }
 
-  // 6. Incoming suspense / current-account / private answer: non-blocking VAT sales reminder.
+  // 6. Incoming suspense / current-account / private answer: non-blocking VAT sales reminder (reading dated scheme).
   if (
     line.amount > 0 &&
     (origin.answer === 'for_accountant' ||
@@ -395,7 +442,8 @@ export function evaluateAnswerLook(
       origin.answer === 'money_from_you')
   ) {
     const vatFiling = adminVat?.vatFiling ?? null;
-    if (vatFiling === null || vatFiling === 'returns' || vatFiling === 'mixed') {
+    const schemeOnDay = vatSchemeOn(adminVat?.vatSchemes, line.bookingDate, vatFiling);
+    if (vatFiling !== 'unity' && (schemeOnDay === null || schemeOnDay === 'standard')) {
       readyNotes.push({ code: 'incoming_not_counted_vat' });
     }
   }
@@ -528,7 +576,7 @@ async function loadBookedOpenDocs(
 async function loadVatAnswerStates(
   db: Reader,
   burrowId: string,
-  pairs: readonly { adminId: string; period: PeriodKey }[],
+  pairs: readonly { adminId: string; period: PeriodKey; combined?: boolean }[],
   ctx: {
     baseCurrencyByAdmin: ReadonlyMap<string, string>;
     startDateByAdmin: ReadonlyMap<string, FinanceDate>;
@@ -602,7 +650,7 @@ async function loadVatAnswerStates(
     if (r.vat !== null) refByKey.set(`${r.adminId}\0${r.periodKey}`, r.vat);
   }
 
-  for (const { adminId, period } of pairs) {
+  for (const { adminId, period, combined } of pairs) {
     const key = `${adminId}\0${period}`;
     const startDate = ctx.startDateByAdmin.get(adminId);
     const span = periodRange(period);
@@ -621,7 +669,9 @@ async function loadVatAnswerStates(
     let expected5g: number | null = null;
     if (refByKey.has(key)) {
       expected5g = refByKey.get(key) as number;
-    } else {
+    } else if (!combined) {
+      // A period whose scheme changed holds standard days and KOR or exempt days: its 5g adds figures of different
+      // returns, so only the accountant's own 5g is compared.
       const baseCurrency = ctx.baseCurrencyByAdmin.get(adminId) ?? 'EUR';
       const rep = await vatReport(db, { id: adminId, baseCurrency }, period);
       const fiveG = rep.rubrics.find((r) => r.rubric === '5g');

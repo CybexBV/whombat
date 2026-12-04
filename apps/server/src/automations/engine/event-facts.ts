@@ -8,8 +8,12 @@ import {
   findMyTriggerFacts,
   type GitHubTriggerEvent,
   HOME_STATE_CHANGED,
+  HOUSE_STATE_CHANGED,
   HomeStateChanged,
+  HouseStateChanged,
+  haWordForHouseState,
   homeChangeSummary,
+  houseChangeSummary,
   type JsonObject,
   PROTECT_DETECTED,
   ProtectDetected,
@@ -31,6 +35,7 @@ import {
   automations,
   dispatches,
   type events,
+  houseCapabilities,
   messages,
   repos,
 } from '../../db/schema/index';
@@ -100,6 +105,8 @@ export const EVENT_TYPES = [
   // listens to (direct-automations.md).
   HOME_STATE_CHANGED,
   PROTECT_DETECTED,
+  // A capability of a device in House a live automation names changed state (house-moving.md).
+  HOUSE_STATE_CHANGED,
   // A new ticket or a customer's answer in a help desk a live automation listens to (freshworks.md).
   ...HELPDESK_EVENT_TYPES,
 ];
@@ -362,6 +369,54 @@ export async function eventFacts(tx: Db, event: EventRow): Promise<EventFacts | 
       },
       info: (e) => ({
         kind: 'home_state',
+        summary: summary.slice(0, 200),
+        actorId: actor.id,
+        eventId: e.id,
+        messageId: null,
+        scheduledFor: null,
+      }),
+    };
+  }
+  // A device in House changed state: signed by the smart home signer only, as Home Assistant's changes are.
+  if (event.type === HOUSE_STATE_CHANGED) {
+    const parsed = HouseStateChanged.safeParse(payload);
+    if (!parsed.success || !smartHomePrincipal.is(actor)) return null;
+    const c = parsed.data;
+    const summary = houseChangeSummary(c);
+    // An automation rewritten when its device moved off Home Assistant shows Home Assistant's words in its free text (a
+    // door contact `on`, not `open`); its conditions read `to` and `from` in House's.
+    const [cap] = await tx
+      .select({ kind: houseCapabilities.kind, meta: houseCapabilities.meta })
+      .from(houseCapabilities)
+      .where(and(eq(houseCapabilities.id, c.capabilityId), eq(houseCapabilities.houseId, c.houseId)));
+    const haWord = (token: string) => (cap ? haWordForHouseState(cap, token) : token);
+    return {
+      facts: {
+        kind: 'house',
+        deviceId: c.deviceId,
+        capabilityId: c.capabilityId,
+        from: c.from,
+        to: c.to,
+        changedAt: c.changedAt,
+      },
+      conversationId: null,
+      threadRootId: null,
+      itemKey: null,
+      // The same names a `home_state` run's scope has, so a step's `{{trigger.name}}` or `{{trigger.to}}` reads the same
+      // after the device moved.
+      scope: {
+        kind: 'house',
+        deviceId: c.deviceId,
+        capabilityId: c.capabilityId,
+        name: c.name ?? '',
+        from: c.from,
+        to: c.to,
+        haFrom: c.from === null ? null : haWord(c.from),
+        haTo: haWord(c.to),
+        text: `${summary}.`,
+      },
+      info: (e) => ({
+        kind: 'house',
         summary: summary.slice(0, 200),
         actorId: actor.id,
         eventId: e.id,

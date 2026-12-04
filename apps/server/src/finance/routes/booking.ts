@@ -3,14 +3,14 @@
  * approved, make, change, approve, reject) and the journal (list, read with its trail, reverse, a line's VAT code). Owner only
  * (`financeRoute`); every change goes through a command (`../commands/booking`).
  */
-import { api } from '@whombat/core';
+import { type AnyEndpoint, api, type JsonObject } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { financeProposals } from '../../db/schema/index';
 import { tServer } from '../../i18n/catalog';
 import { burrowLocale } from '../../i18n/locale';
-import { notFound } from '../../lib/errors';
+import { ApiError, notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
-import type { RouteDef } from '../../routes/define';
+import type { HandlerContext, RouteDef } from '../../routes/define';
 import { countEntries, entryWithTrail, listEntries } from '../booking/entries';
 import { listProposals, proposalView } from '../booking/proposals';
 import {
@@ -22,11 +22,35 @@ import {
   financeUpdateProposal,
 } from '../commands/booking';
 import { inSnapshot } from '../ledger/snapshot';
-import { financeRoute } from '../module';
+import { financeRoute, staleError } from '../module';
 import { countProposals } from '../reads';
 import { loadEntries, toFinanceProposal } from '../views';
 
 const F = api.finance;
+
+/**
+ * A change to a proposal refused as stale answers with the proposal as it is now, as the caller's session reads it:
+ * an app older than a field or a note never gets it in the conflict either.
+ */
+async function forSession<T>(
+  ctx: Pick<HandlerContext<AnyEndpoint>, 'services' | 'access' | 'protocolMinor'>,
+  proposalId: string,
+  change: () => Promise<T>,
+): Promise<T> {
+  try {
+    return await change();
+  } catch (err) {
+    const details =
+      err instanceof ApiError ? (err.extra.details as { code?: unknown } | undefined) : undefined;
+    if (details?.code !== 'stale') throw err;
+    const [row] = await ctx.services.db
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.id, proposalId), eq(financeProposals.burrowId, ctx.access.burrow.id)));
+    if (!row) throw err;
+    throw staleError((await proposalView(ctx.services.db, row, ctx.protocolMinor)) as unknown as JsonObject);
+  }
+}
 
 export const financeBookingRoutes: RouteDef[] = [
   financeRoute(F.proposalsList, async ({ access, services, query, protocolMinor }) =>
@@ -59,20 +83,25 @@ export const financeBookingRoutes: RouteDef[] = [
   }),
 
   financeRoute(F.proposalsUpdate, async (ctx) => {
-    const row = await commitAs(ctx, financeUpdateProposal, {
-      ...ctx.body,
-      proposalId: ctx.params.proposalId,
-    });
+    const row = await forSession(ctx, ctx.params.proposalId, () =>
+      commitAs(ctx, financeUpdateProposal, {
+        ...ctx.body,
+        proposalId: ctx.params.proposalId,
+      }),
+    );
     return { proposal: await proposalView(ctx.services.db, row, ctx.protocolMinor) };
   }),
 
   financeRoute(F.proposalsApprove, async (ctx) => {
-    const out = await commitAs(ctx, financeApproveProposal, {
-      proposalId: ctx.params.proposalId,
-      expectedVersion: ctx.body.expectedVersion,
-      idempotencyKey: ctx.body.idempotencyKey,
-      ...(ctx.body.bookAll ? { bookAll: ctx.body.bookAll } : {}),
-    });
+    const out = await forSession(ctx, ctx.params.proposalId, () =>
+      commitAs(ctx, financeApproveProposal, {
+        proposalId: ctx.params.proposalId,
+        expectedVersion: ctx.body.expectedVersion,
+        idempotencyKey: ctx.body.idempotencyKey,
+        ...(ctx.body.bookAll ? { bookAll: ctx.body.bookAll } : {}),
+        ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
+      }),
+    );
     const [entry] = await loadEntries(ctx.services.db, [out.entryId]);
     if (!entry) throw notFound('Entry');
     // A posted proposal has nothing left in its way.
@@ -80,10 +109,12 @@ export const financeBookingRoutes: RouteDef[] = [
   }),
 
   financeRoute(F.proposalsReject, async (ctx) => {
-    const row = await commitAs(ctx, financeRejectProposal, {
-      ...ctx.body,
-      proposalId: ctx.params.proposalId,
-    });
+    const row = await forSession(ctx, ctx.params.proposalId, () =>
+      commitAs(ctx, financeRejectProposal, {
+        ...ctx.body,
+        proposalId: ctx.params.proposalId,
+      }),
+    );
     return { proposal: await proposalView(ctx.services.db, row, ctx.protocolMinor) };
   }),
 

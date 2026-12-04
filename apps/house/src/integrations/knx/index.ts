@@ -1,0 +1,68 @@
+// Native KNX integration over KNX/IP (UDP tunnelling, TCP tunnelling, and UDP multicast routing) with
+// ETS Group Address (XML/CSV) and unencrypted `.knxproj` project import.
+import type { HouseNativeFound } from '@whombat/core';
+import { type AnyIntegration, defineIntegration } from '../integration.js';
+import { type DiscoveredKnxInterface, discoverKnxInterfaces } from './client.js';
+import { startKnxInstance } from './instance.js';
+import { KNX_DEFAULT_PORT, KNX_DISCOVERY_PORT, KNX_MULTICAST_ADDRESS } from './protocol.js';
+import {
+  beginKnxSetup,
+  continueKnxSetup,
+  KNX_CONFIG_VERSION,
+  KNX_TEXT_KEYS,
+  KnxConfigSchema,
+} from './setup.js';
+import { type KnxTransportFactory, nodeKnxTransport } from './transport.js';
+
+function formatInterfaceModel(iface: DiscoveredKnxInterface): string {
+  const kind = iface.supportsRouting ? 'KNX/IP Router' : 'KNX/IP Interface';
+  const tags: string[] = [];
+  if (iface.secureOnly) {
+    tags.push('secure only');
+  } else {
+    if (iface.supportsTunnelling)
+      tags.push(iface.supportsTcpTunnelling ? 'tunnelling (UDP/TCP)' : 'tunnelling');
+    if (iface.supportsRouting) tags.push('routing');
+    if (iface.secure) tags.push('secure');
+  }
+  const suffix = tags.length > 0 ? ` · ${tags.join(', ')}` : '';
+  return `${kind} · ${iface.individualAddress}${suffix}`.slice(0, 120);
+}
+
+/** Creates the KNX integration definition with an injectable transport for recorded-reply tests. */
+export function createKnxIntegration(transport: KnxTransportFactory = nodeKnxTransport): AnyIntegration {
+  return defineIntegration({
+    id: 'knx',
+    configVersion: KNX_CONFIG_VERSION,
+    sharing: 'shared',
+    network: {
+      udpListen: [{ port: KNX_DEFAULT_PORT, multicast: KNX_MULTICAST_ADDRESS }, { port: KNX_DISCOVERY_PORT }],
+      homePorts: [KNX_DEFAULT_PORT],
+    },
+    configSchema: KnxConfigSchema,
+    async discover(ctx): Promise<HouseNativeFound[]> {
+      const found = await discoverKnxInterfaces(ctx, transport);
+      return found.map((iface) => ({
+        integration: 'knx',
+        key: iface.key,
+        name: iface.name,
+        model: formatInterfaceModel(iface),
+        host: iface.host,
+        port: iface.port,
+        alreadySetUp: false,
+      }));
+    },
+    beginSetup(ctx, from) {
+      return beginKnxSetup(ctx, transport, from);
+    },
+    continueSetup(ctx, state, answer) {
+      return continueKnxSetup(ctx, transport, state, answer);
+    },
+    start(ctx, config, events) {
+      return startKnxInstance(ctx, transport, config, events);
+    },
+    textKeys: KNX_TEXT_KEYS,
+  });
+}
+
+export const knx: AnyIntegration = createKnxIntegration();

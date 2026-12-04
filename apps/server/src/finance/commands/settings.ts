@@ -1,7 +1,7 @@
 /**
- * Finance's settings as commands (docs/architecture/finance.md): the switch, administrations, their chart of accounts,
- * bank accounts and closed months. A change to an administration or its chart goes up one version and is refused
- * against an older one (`stale`, with the administration as it is now); what changed is kept in
+ * Finance's settings as commands (docs/architecture/finance.md): the switch, administrations, their chart of accounts
+ * and bank accounts (closed months are in `periods.ts`). A change to an administration or its chart goes up one version
+ * and is refused against an older one (`stale`, with the administration as it is now); what changed is kept in
  * `finance_admin_changes` with the day it counts from (today for VAT settings and the chart, unless the person says
  * an earlier day: never a later one). Events carry ids, counts and versions only.
  */
@@ -19,8 +19,8 @@ import {
   type FormKind,
   type JsonObject,
   type JsonValue,
-  MonthKey,
   newId,
+  type VatFiling,
 } from '@whombat/core';
 import {
   addDays,
@@ -31,6 +31,8 @@ import {
   roleFitsAccountType,
   rolesFor,
   templateAccountsToAdd,
+  templateForForm,
+  vatFilingFromSchemes,
 } from '@whombat/core/finance';
 import { and, count, eq, gte, inArray, isNotNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -48,7 +50,6 @@ import {
   financeModule,
   financeOpeningGaps,
   financePeriods,
-  financeProposals,
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
@@ -56,12 +57,9 @@ import {
   askAccounts,
   askAddAdministration,
   askBankAccount,
-  askCloseMonth,
-  askReopenMonth,
   askUpdateAdministration,
 } from '../assistant/cards';
 import { closeOwnAccountQuestionsNow } from '../bank/own-accounts';
-import { linkBehindMonth } from '../bank-link/close';
 import {
   LEFT_BEHIND_BALANCE_ROLES,
   leftBehindAccountBalances,
@@ -69,8 +67,10 @@ import {
 } from '../booking/answers';
 import { reopenBankLinesForMatching } from '../booking/bank-lines';
 import { draftStrandedDossiers } from '../booking/dossiers';
+import { redraftForSchemeChange } from '../booking/vat-redraft';
+import { redraftForVatSchemesOnce } from '../booking/vat-update-redraft';
 import { normalizeIban } from '../counterparties';
-import { dayIn, monthRange } from '../dates';
+import { dayIn } from '../dates';
 import { resumeImportsWhenOn } from '../imports/runner';
 import {
   financeCommand,
@@ -82,11 +82,18 @@ import {
 import { fiscalYearStart } from '../reports/balances';
 import { allowedTemplateRoles, NEW_RELEASE_B_ROLES, resolveAccountSave, roleVisibleTo } from '../roles';
 import {
+  loadAdminVatSchemes,
+  replaceVatSchemes,
+  resolveVatSchemesOnCreate,
+  resolveVatSchemesOnUpdate,
+} from '../vat-schemes';
+import {
   type AccountRow,
   type AdministrationRow,
   toFinanceAdministration,
   toFinanceBankAccount,
 } from '../views';
+import { refuseWhileYearEndSaved } from './year-end';
 
 /** The fields of an administration whose change counts from a day: they decide how bookings and returns are made. */
 const DATED_FIELDS = new Set(['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling']);
@@ -172,7 +179,7 @@ export async function unfinishedOpeningImport(
   return gap ?? null;
 }
 
-async function refuseWhileOpeningUnfinished(tx: Tx, adminId: string): Promise<void> {
+export async function refuseWhileOpeningUnfinished(tx: Tx, adminId: string): Promise<void> {
   const unfinished = await unfinishedOpeningImport(tx, adminId);
   if (unfinished)
     throw financeError(
@@ -206,9 +213,16 @@ export async function lockAdministration(tx: Tx, burrowId: string, id: string): 
   return row;
 }
 
-function checkVersion(row: AdministrationRow, expected: number, protocolMinor?: number): void {
-  if (row.version !== expected)
-    throw staleError(toFinanceAdministration(row, protocolMinor) as unknown as JsonObject);
+async function checkVersion(
+  tx: Tx,
+  row: AdministrationRow,
+  expected: number,
+  protocolMinor?: number,
+): Promise<void> {
+  if (row.version !== expected) {
+    const schemes = await loadAdminVatSchemes(tx, row);
+    throw staleError(toFinanceAdministration(row, protocolMinor, schemes) as unknown as JsonObject);
+  }
 }
 
 async function recordChange(
@@ -345,6 +359,10 @@ export const financeSetEnabled = financeCommand({
         },
         `finance-hook:${burrowId}`,
       );
+      // The startup's catch-up of an older release's drafts passed this box over while Finance was off.
+      ctx.background('finance drafts after dated VAT schemes', async () => {
+        await redraftForVatSchemesOnce(services, burrowId);
+      });
     }
     return { enabled: input.enabled };
   },
@@ -380,8 +398,17 @@ export const financeCreateAdministration = financeCommand({
       throw conflict(`Finance keeps at most ${FINANCE_ADMINISTRATIONS_MAX} administrations.`);
     if (await nameTaken(tx, burrowId, input.name, null))
       throw financeError('name_taken', 'Another administration has that name.');
-    const { chart, ...facts } = input;
+    const { chart: rawChart, vatSchemes: inputVatSchemes, ...facts } = input;
+    const resolvedSchemes = resolveVatSchemesOnCreate({
+      startDate: facts.startDate,
+      vatFiling: facts.vatFiling ?? null,
+      vatSchemes: inputVatSchemes,
+      today: today(ctx),
+    });
     const formKind = facts.formKind ?? null;
+    // Keep explicit empty-chart creation; otherwise always pick the template matching this business's legal form,
+    // so an older app sending `nl_small_business` on a new eenmanszaak never adds BV-only accounts.
+    const chart = rawChart === 'empty' ? 'empty' : templateForForm(formKind);
     const adjustedLegalForm = resolveLegalFormForKind(facts.legalForm, formKind, undefined);
     const legalForm = adjustedLegalForm !== undefined ? adjustedLegalForm : facts.legalForm;
     const [row] = await tx
@@ -392,9 +419,11 @@ export const financeCreateAdministration = financeCommand({
         ...facts,
         legalForm,
         formKind,
-        vatFiling: facts.vatFiling ?? null,
+        vatFiling: resolvedSchemes.vatFiling,
         vatCashScheme: facts.vatCashScheme ?? false,
         skippedRoles: facts.skippedRoles ?? [],
+        // Its drafts are all made by this release: there is no older release's draft to catch up.
+        vatSchemesCaughtUpAt: ctx.now,
         ledgerOfRecord: { kind: 'whombat' },
         chartTemplate: chart === 'empty' ? null : chart,
         status: 'active',
@@ -404,6 +433,9 @@ export const financeCreateAdministration = financeCommand({
       })
       .returning();
     if (!row) throw new Error('administration not stored');
+    if (resolvedSchemes.periods.length > 0) {
+      await replaceVatSchemes(tx, burrowId, row.id, resolvedSchemes.periods, ctx.now);
+    }
     const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
     const accounts =
       chart === 'empty'
@@ -422,6 +454,7 @@ export const financeCreateAdministration = financeCommand({
       payload: { administrationId: row.id, version: row.version, created: true, accounts: accounts.length },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations', 'accounts']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return row;
   },
 });
@@ -439,8 +472,10 @@ export const financeUpdateAdministration = financeCommand({
   assistant: askUpdateAdministration,
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(row, input.expectedVersion, input.protocolMinor);
-    const nextChanges = { ...input.changes };
+    await checkVersion(tx, row, input.expectedVersion, input.protocolMinor);
+    const existingSchemes = await loadAdminVatSchemes(tx, row);
+    const { vatSchemes: inputVatSchemes, ...restChanges } = input.changes;
+    const nextChanges = { ...restChanges };
     // Free-text legalForm rule: untouched default or empty takes the confirmed form's words (cleared for Other).
     if (nextChanges.formKind !== undefined && nextChanges.formKind !== row.formKind) {
       const autoLegalForm = resolveLegalFormForKind(
@@ -462,7 +497,34 @@ export const financeUpdateAdministration = financeCommand({
           : (row.skippedRoles ?? []).filter((r) => !roleVisibleTo(r, input.protocolMinor));
       nextChanges.skippedRoles = [...new Set([...hidden, ...nextChanges.skippedRoles])] as AccountRole[];
     }
-    const current = toFinanceAdministration(row) as unknown as Record<string, JsonValue>;
+    const nowDay = today(ctx);
+    const nextStartDate = nextChanges.startDate ?? row.startDate;
+    // A business set up ahead of its first day may say its scheme counts from that day.
+    const explicitFrom =
+      input.effectiveFrom === undefined
+        ? undefined
+        : input.effectiveFrom === nextStartDate
+          ? input.effectiveFrom
+          : countsFrom(ctx, input.effectiveFrom);
+    const schemeResolution = await resolveVatSchemesOnUpdate(tx, row, existingSchemes, {
+      nextStartDate,
+      nextVatFiling: nextChanges.vatFiling as VatFiling | null | undefined,
+      nextVatSchemes: inputVatSchemes,
+      explicitEffectiveFrom: explicitFrom,
+      today: nowDay,
+      protocolMinor: input.protocolMinor,
+    });
+    if (schemeResolution.syncedVatFiling !== undefined) {
+      nextChanges.vatFiling = schemeResolution.syncedVatFiling;
+    } else if (nextChanges.vatFiling === undefined && row.vatFiling !== null) {
+      // The mirror older runtimes read follows the dated schemes (rebuilt from history after a rollback).
+      const mirrored = vatFilingFromSchemes(row.vatFiling as VatFiling, existingSchemes);
+      if (mirrored !== row.vatFiling) nextChanges.vatFiling = mirrored;
+    }
+    const current = toFinanceAdministration(row, undefined, existingSchemes) as unknown as Record<
+      string,
+      JsonValue
+    >;
     // Compare against the full stored skippedRoles (including hidden ones) so no spurious diff appears.
     current.skippedRoles = (row.skippedRoles ?? []) as JsonValue;
     const changed: Record<string, { from: JsonValue; to: JsonValue }> = {};
@@ -471,7 +533,18 @@ export const financeUpdateAdministration = financeCommand({
       const from = current[field] ?? null;
       if (JSON.stringify(from) !== JSON.stringify(to)) changed[field] = { from, to: to as JsonValue };
     }
-    if (Object.keys(changed).length === 0) return { administration: row, freedAnswerDrafts: 0 };
+    const schemesChanged =
+      schemeResolution.periods !== null &&
+      JSON.stringify(existingSchemes) !== JSON.stringify(schemeResolution.periods);
+    if (schemesChanged) {
+      changed.vatSchemes = {
+        from: existingSchemes as unknown as JsonValue,
+        to: schemeResolution.periods as unknown as JsonValue,
+      };
+    }
+    if (Object.keys(changed).length === 0) {
+      return { administration: row, vatSchemes: existingSchemes, freedAnswerDrafts: 0 };
+    }
     if (changed.name && (await nameTaken(tx, ctx.burrow.id, nextChanges.name as string, row.id)))
       throw financeError('name_taken', 'Another administration has that name.');
     // The books' currency, their years and their first day are what every entry was booked in: an opening balance is
@@ -494,15 +567,37 @@ export const financeUpdateAdministration = financeCommand({
         );
       // An opening import that runs posts on the first day it was planned with.
       if (changed.startDate) await refuseWhileOpeningUnfinished(tx, row.id);
+      // Saved year-end answers belong to the years and the currency as they are.
+      await refuseWhileYearEndSaved(tx, row, {
+        baseCurrency: changed.baseCurrency !== undefined,
+        fiscalYearStartMonth: changed.fiscalYearStartMonth !== undefined,
+        startDate: changed.startDate ? (nextChanges.startDate as string) : undefined,
+      });
     }
     const dated = Object.keys(changed).some((f) => DATED_FIELDS.has(f));
-    const from = dated ? countsFrom(ctx, input.effectiveFrom) : null;
+    const from = schemeResolution.schemeEffectiveFrom ?? (dated ? (explicitFrom ?? nowDay) : null);
     const [updated] = await tx
       .update(financeAdministrations)
       .set({ ...nextChanges, version: row.version + 1, updatedAt: ctx.now })
       .where(eq(financeAdministrations.id, row.id))
       .returning();
     if (!updated) throw notFound('Administration');
+    const finalSchemes = schemeResolution.periods ?? existingSchemes;
+    if (schemesChanged || (schemeResolution.periods !== null && existingSchemes.length === 0)) {
+      await replaceVatSchemes(tx, ctx.burrow.id, row.id, finalSchemes, ctx.now);
+    }
+    // Purchase drafts nobody changed follow the scheme of their day.
+    const redrafted =
+      schemesChanged || changed.vatFiling
+        ? await redraftForSchemeChange(
+            tx,
+            ctx,
+            ownerId,
+            row.id,
+            { schemes: existingSchemes, vatFiling: (row.vatFiling as VatFiling | null) ?? null },
+            { schemes: finalSchemes, vatFiling: (updated.vatFiling as VatFiling | null) ?? null },
+          )
+        : 0;
     await recordChange(tx, ctx, row, updated.version, changed, from);
     // Moving the books' first day earlier opens `new` bank lines in the newly open span for matching.
     if (changed.startDate && updated.startDate < row.startDate) {
@@ -537,11 +632,20 @@ export const financeUpdateAdministration = financeCommand({
         version: updated.version,
         fields: Object.keys(changed).length,
         ...(freedAnswerDrafts > 0 ? { freedAnswerDrafts } : {}),
+        ...(redrafted > 0 ? { redraftedDrafts: redrafted } : {}),
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
-    if (changed.startDate) publishHomeChanged(ctx, [ownerId], ['needsYou']);
-    return { administration: updated, freedAnswerDrafts };
+    if (
+      changed.startDate ||
+      changed.vatFiling ||
+      changed.vatPeriod ||
+      changed.formKind ||
+      changed.officialFiler
+    ) {
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    }
+    return { administration: updated, vatSchemes: finalSchemes, freedAnswerDrafts };
   },
 });
 
@@ -889,7 +993,7 @@ export const financeUpsertAccounts = financeCommand({
   assistant: askAccounts,
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(admin, input.expectedVersion, input.protocolMinor);
+    await checkVersion(tx, admin, input.expectedVersion, input.protocolMinor);
     const from = countsFrom(ctx, input.effectiveFrom);
     const codes = input.accounts.map((a) => a.code);
     if (new Set(codes).size !== codes.length) throw badRequest('Each account code may appear once.');
@@ -1108,22 +1212,28 @@ export const financeApplyTemplate = financeCommand({
     expectedVersion: z.number().int().min(1),
     template: FinanceChartTemplateId,
     effectiveFrom: FinanceDate.optional(),
+    /** The saving app's session minor (absent for the assistant or tests). */
+    protocolMinor: z.number().int().min(0).optional(),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    checkVersion(admin, input.expectedVersion);
+    await checkVersion(tx, admin, input.expectedVersion, input.protocolMinor);
     const from = countsFrom(ctx, input.effectiveFrom);
     const existing = await tx
       .select({ code: financeAccounts.code, role: financeAccounts.role })
       .from(financeAccounts)
       .where(eq(financeAccounts.adminId, admin.id));
+    const formKind = (admin.formKind as FormKind | null) ?? null;
+    // Always resolve from the locked administration's form so an older app sending `nl_small_business` on an
+    // eenmanszaak never adds BV-only accounts (0500, 0700, 1800, 9000).
+    const resolvedTemplate = templateForForm(formKind);
     const rolesReady = await ctx.services.newerAutomations.financeRolesReady();
-    const allowed = allowedTemplateRoles((admin.formKind as FormKind | null) ?? null, rolesReady);
+    const allowed = allowedTemplateRoles(formKind, rolesReady);
     const accounts = await insertAccounts(
       tx,
       ctx,
       admin.id,
-      templateInputs(input.template, existing, allowed),
+      templateInputs(resolvedTemplate, existing, allowed),
     );
     if (accounts.length === 0) return { administration: admin, accounts };
     const addedRoles = new Set(accounts.flatMap((a) => (a.role ? [a.role] : [])));
@@ -1132,7 +1242,7 @@ export const financeApplyTemplate = financeCommand({
     const skippedChanged = nextSkipped.length !== beforeSkipped.length;
     // A chart that started empty is now this template's; one that started from a template keeps that name.
     const updated = await bumpVersion(tx, ctx, admin, {
-      ...(admin.chartTemplate ? {} : { chartTemplate: input.template }),
+      ...(admin.chartTemplate ? {} : { chartTemplate: resolvedTemplate }),
       ...(skippedChanged ? { skippedRoles: nextSkipped } : {}),
     });
     await recordChange(
@@ -1287,120 +1397,6 @@ export const financeUpsertBankAccount = financeCommand({
   },
 });
 
-/* Closed months ------------------------------------------------------------------------------------------------- */
-
-const PeriodInput = z.object({ administrationId: FinanceAdministrationId, period: MonthKey });
-
-export const financeClosePeriod = financeCommand({
-  name: 'finance_close_period',
-  schema: PeriodInput.extend({
-    /** The owner confirmed closing while the bank link may still bring lines into the month. */
-    evenIfLinkBehind: z.boolean().optional(),
-  }),
-  assistant: askCloseMonth,
-  async apply(tx, ctx, input, { ownerId }) {
-    const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    const month = monthRange(input.period);
-    const [before] = await tx
-      .select()
-      .from(financePeriods)
-      .where(and(eq(financePeriods.adminId, admin.id), eq(financePeriods.startsOn, month.startsOn)));
-    if (before?.status === 'closed') return { month, row: before };
-    // Late lines the bank link may still bring would land in a closed month: the owner confirms first. A yes to the
-    // assistant's card is that confirmation: the card says when the link is behind, and holds only while it still does.
-    if (!input.evenIfLinkBehind && !ctx.approvalId) {
-      const through = await linkBehindMonth(tx, ctx.burrow.id, admin.id, month.endsOn);
-      if (through !== undefined)
-        throw financeError(
-          'bank_link_behind_month',
-          'The bank link hasn’t brought in every line of this month yet.',
-          { through },
-        );
-    }
-    // A closed month keeps what it shows. While an opening balance is half imported, every month would keep half of it
-    // (the opening month its lines, the later ones what they carry), and the rest could no longer be posted.
-    await refuseWhileOpeningUnfinished(tx, admin.id);
-    const values = { status: 'closed' as const, closedAt: ctx.now, closedBy: ctx.actor.id };
-    const [row] = before
-      ? await tx
-          .update(financePeriods)
-          .set(values)
-          .where(and(eq(financePeriods.adminId, admin.id), eq(financePeriods.startsOn, month.startsOn)))
-          .returning()
-      : await tx
-          .insert(financePeriods)
-          .values({ burrowId: ctx.burrow.id, adminId: admin.id, ...month, ...values })
-          .returning();
-    if (!row) throw new Error('period not stored');
-    await ctx.emit({
-      type: 'finance.period_closed',
-      kind: 'System',
-      text: null,
-      where: null,
-      payload: { administrationId: admin.id, period: input.period },
-    });
-    publishFinanceChanged(ctx, ownerId, admin.id, ['periods', 'reports']);
-    publishHomeChanged(ctx, [ownerId], ['needsYou']);
-    return { month, row };
-  },
-});
-
-export const financeReopenPeriod = financeCommand({
-  name: 'finance_reopen_period',
-  schema: PeriodInput.extend({ reason: z.string().trim().min(1).max(300) }),
-  assistant: askReopenMonth,
-  async apply(tx, ctx, input, { ownerId }) {
-    const admin = await lockAdministration(tx, ctx.burrow.id, input.administrationId);
-    const month = monthRange(input.period);
-    const where = and(eq(financePeriods.adminId, admin.id), eq(financePeriods.startsOn, month.startsOn));
-    const [before] = await tx.select().from(financePeriods).where(where);
-    if (before?.status !== 'closed') throw conflict('That month isn’t closed.');
-    const [row] = await tx
-      .update(financePeriods)
-      .set({ status: 'reopened', reopenedAt: ctx.now, reopenedBy: ctx.actor.id, reason: input.reason })
-      .where(where)
-      .returning();
-    if (!row) throw new Error('period not stored');
-    // Approved but not posted bookings dated in the month are looked at again: they go back to draft.
-    const back = await tx
-      .update(financeProposals)
-      .set({
-        status: 'draft',
-        version: sql`${financeProposals.version} + 1`,
-        approvedSnapshot: null,
-        approvedAt: null,
-        approvedBy: null,
-        decisionRef: null,
-        updatedAt: ctx.now,
-      })
-      .where(
-        and(
-          eq(financeProposals.adminId, admin.id),
-          eq(financeProposals.status, 'approved'),
-          gte(financeProposals.entryDate, month.startsOn),
-          lte(financeProposals.entryDate, month.endsOn),
-        ),
-      )
-      .returning({ id: financeProposals.id });
-    // `new` bank lines in the reopened month (on or after the books' first day) that never had a rejected or reversed
-    // draft have their looked-at mark cleared and go back to matching.
-    await reopenBankLinesForMatching(tx, ctx, admin.id, {
-      from: month.startsOn > admin.startDate ? month.startsOn : admin.startDate,
-      to: month.endsOn,
-    });
-    await ctx.emit({
-      type: 'finance.period_reopened',
-      kind: 'System',
-      text: null,
-      where: null,
-      payload: { administrationId: admin.id, period: input.period, proposalsToDraft: back.length },
-    });
-    publishFinanceChanged(ctx, ownerId, admin.id, ['periods', 'proposals', 'reports']);
-    publishHomeChanged(ctx, [ownerId], ['needsYou']);
-    return { month, row, proposalsToDraft: back.length };
-  },
-});
-
 export const FINANCE_SETTINGS_COMMANDS = [
   financeSetEnabled,
   financeCreateAdministration,
@@ -1408,6 +1404,4 @@ export const FINANCE_SETTINGS_COMMANDS = [
   financeUpsertAccounts,
   financeApplyTemplate,
   financeUpsertBankAccount,
-  financeClosePeriod,
-  financeReopenPeriod,
 ];

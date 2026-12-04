@@ -3,8 +3,57 @@
 New things and fixes you can notice, newest first. Every Whombat on Beta gets them within the hour; Production gets
 them once they have been tried on Beta.
 
+## 4 December 2026
+
+- Finance handles KOR and VAT-exempt businesses: give the dates in Settings and their purchases are booked at the
+  full amount.
+- House shows a Home Assistant light at its dimmest as on, and dimming a light very low no longer switches it off.
+- In House settings, Add a source now sets up Philips Hue, Shelly, Matter, KNX and more right on your Whombat: it
+  shows what it found on your network, walks you through each step, and lets you add, remove or set up devices again
+  later.
+- House no longer takes a camera’s settings, or a switch named for an alarm, for a door control.
+- More Home Assistant automations can move to House: ones that choose between paths, wait for something, repeat steps
+  or check something halfway, and ones with Telegram messages, the sun above or below the horizon, arming the alarm
+  for the night, or lights in several rooms when one has none.
+- Dusty can make automations for your house’s devices, like the hall light at sunset. One that uses only the house’s
+  own devices runs in the house itself and keeps working while Whombat restarts; the Automations list shows where each
+  one runs.
+- Finance gets the ECB’s exchange rates also when the ECB answers slowly, so invoices in another currency are booked
+  at its rate.
+- Finance's Reports can download one package for your accountant per quarter or year, with the reports, your
+  explanations and the original documents.
+- House knows more doors and gates by their name, also in Dutch, German and French (“Garagentor”, “Toegangshek”,
+  “Portail”), and treats them as doors.
+- Finance now reminds you in your Inbox and To do when a sales invoice goes past its payment term, and tracks each
+  business’s tax, KVK and accountant handover dates (with standard Dutch VAT dates that warn before a weekend and space
+  for dates from the tax office’s notice or your accountant) in Settings and on the Overview.
+- Run your house from Whombat on the web and your phone: see rooms, switch lights, adjust blinds and thermostats,
+  operate doors with a confirmation step, pin favourites to For you, and check heating and energy in one place.
+- Ask Dusty about your house or to switch something: lights and a room’s All off happen straight away when you ask,
+  and doors wait for your OK.
+- House warns you on your phone and in the browser about a water leak, smoke, carbon monoxide, gas or high heat, and
+  when Home Assistant stops answering.
+- Home Assistant widgets on your desk screen follow your House: its rooms and names, and the lights and doors you
+  switch there go through House.
+- Backups can include your House: its rooms, devices and settings.
+- Finance books an invoice or credit note in another currency at the ECB’s rate by itself (a credit note at its
+  invoice’s rate), shows which rate and day it used, and lets you change the rate on the draft.
+- A connection page you made yourself now warns you when a list it counts, such as open alerts, goes over your limit,
+  and says how that count changed since last week.
+- Finance asks the questions your accountant needs once a year, from October until you hand them over: hours, your car,
+  a room at home, larger purchases and, for a BV, your salary, dividend and current account. Your answers sit on For
+  your accountant and in its file, and Whombat says when the current account may need a look.
+
 ## 3 December 2026
 
+- Finance knows the eenmanszaak: a new one gets its own chart of accounts, and a payment to or from you can be answered with *Money to you* or *Money from you*, which go on the list for your accountant.
+- Finance’s first read of your mail no longer stops for a moment with “The mailbox couldn’t be reached” when it runs
+  longer than Google’s sign-in lasts.
+- Finance’s mail reading waits when Gmail asks it to slow down and carries on where it was, so reading a year of mail
+  doesn’t end in “Reading it failed last time”.
+- A business's settings in Finance ask its legal form once: choosing B.V. or Eenmanszaak in the list is enough.
+- Finance can recognise a business by its address: turn on “Recognise invoices by address” for a business, add the
+  other addresses its invoices go to, and invoices sent there go to that business, also when they don’t name it.
 - Finance reads more invoices right by itself: totals that add up, your business on the invoice even when its columns
   run together, the supplier's name, and invoice numbers in two parts.
 - Finance’s mailbox test run now waits up to two minutes when Gmail limits how fast it may read, so a 100-mail run
