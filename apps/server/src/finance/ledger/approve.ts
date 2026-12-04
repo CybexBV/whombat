@@ -627,12 +627,17 @@ export interface ReverseInput {
   idempotencyKey: string;
 }
 
-/** Reverses a posted entry with a new one dated `entryDate` (see the header). */
+/**
+ * Reverses a posted entry with a new one dated `entryDate` (see the header). A caller that posts a corrected copy in the
+ * same command passes `refreshVat: false` and refreshes the VAT returns once after both, so the moment between them,
+ * when a filed return may look whole, never counts.
+ */
 export async function reverseEntry(
   tx: Tx,
   ctx: ApplyContext,
   input: ReverseInput,
   ownerId: string,
+  { refreshVat = true }: { refreshVat?: boolean } = {},
 ): Promise<{ entryId: string; reversedEntryId: string; replay: boolean }> {
   const [admin] = await tx
     .select({ id: financeAdministrations.id, ledgerOfRecord: financeAdministrations.ledgerOfRecord })
@@ -659,6 +664,7 @@ export async function reverseEntry(
       },
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['entries', 'reports']);
+    if (!refreshVat) return { entryId: done.entryId, reversedEntryId: done.reversedEntryId, replay: false };
     const [original] = await tx
       .select({ entryDate: financeEntries.entryDate })
       .from(financeEntries)

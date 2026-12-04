@@ -5,13 +5,13 @@
  * again, and *Keep aside* and the accountant's list follow the entries in force. Needs Postgres: each case books,
  * files, reverses and approves through the commit pipeline and reads the journal back.
  */
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeProposals, financeVatFilings } from '../../db/schema/index';
+import { financeLines, financeProposals, financeVatFilings } from '../../db/schema/index';
 import { IDS } from '../../seed/test-world';
-import { line, net, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
+import { baseOf, line, net, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
-import { financeApproveProposal, financeUpdateProposal } from '../commands/booking';
+import { financeApproveProposal, financeSetEntryVat, financeUpdateProposal } from '../commands/booking';
 import { financeClosePeriod } from '../commands/periods';
 import { financeTaxAssessmentSet, financeVatFilingUndo } from './commands';
 
@@ -272,6 +272,46 @@ describe('a correction’s day', () => {
     expect((await view(admin, '2025-Q1')).correction).toMatchObject({
       foundOn: '2025-07-10',
       deadline: '2025-09-04',
+    });
+  });
+
+  it('keeps its day through a VAT code changed on a line, while VAT stays to correct', async () => {
+    const { admin } = await covered('Recode BV');
+    await sale(admin, '2025-02-01', 21_000);
+    await kit.at('2025-04-20T09:00:00Z', async () => {
+      const v = await view(admin, '2025-Q1');
+      const filed = await file(admin, '2025-Q1', v.fiveGWhole, v.figuresKey, { filedOn: '2025-04-20' });
+      if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+      await approve(filed.result.settlementProposalId as string);
+    });
+    // 1 July: a forgotten March sale with €1,300 VAT and a line at 0%, in one entry.
+    const base = baseOf(130_000);
+    const forgotten = await kit.at('2025-07-01T09:00:00Z', () =>
+      post(admin, '2025-03-20', [
+        line('1300', base + 130_000 + 50_000, 0),
+        line('8000', 0, base, vat('nl_high', base)),
+        line('1500', 0, 130_000, vat('nl_high', base)),
+        line('8000', 0, 50_000, vat('nl_zero', 50_000)),
+      ]),
+    );
+    // 10 July: the line at 0% was exempt. The VAT to correct stays, and so does the day it was found.
+    const [zero] = await db()
+      .select({ id: financeLines.id })
+      .from(financeLines)
+      .where(and(eq(financeLines.entryId, forgotten), eq(financeLines.vatCode, 'nl_zero')));
+    const recoded = await kit.at('2025-07-10T09:00:00Z', () =>
+      t.commit(IDS.mara, financeSetEntryVat, {
+        entryId: forgotten,
+        lineId: zero?.id as string,
+        vatCode: 'nl_exempt',
+        idempotencyKey: 'recode-vat-000001',
+        reason: 'VAT code changed',
+      }),
+    );
+    expect(recoded.status).toBe('ok');
+    expect((await view(admin, '2025-Q1')).correction).toMatchObject({
+      foundOn: '2025-07-01',
+      deadline: '2025-08-26',
     });
   });
 

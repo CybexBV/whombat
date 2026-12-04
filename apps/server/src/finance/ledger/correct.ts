@@ -192,6 +192,8 @@ export async function setEntryVat(
       idempotencyKey: input.idempotencyKey,
     },
     ownerId,
+    // The VAT returns are refreshed once, after the copy: a filed return never looks whole in between.
+    { refreshVat: false },
   );
 
   const snapshot: ApprovedSnapshot = {
