@@ -320,7 +320,11 @@ const appleHomeProvider: HaReferenceProvider = {
   },
 };
 
-/** Room screens showing one of its cameras. */
+/**
+ * Room screens showing one of its cameras, and room screens with one of its doors picked (one item per screen, naming
+ * the first such door). A screen's scenes are Whombat scenes, counted by the scenes provider; its calendar isn't Home
+ * Assistant's.
+ */
 const roomScreenProvider: HaReferenceProvider = {
   refKind: 'room_screen_camera',
   async find(scope) {
@@ -329,12 +333,19 @@ const roomScreenProvider: HaReferenceProvider = {
         id: houseRoomScreens.id,
         name: houseRoomScreens.name,
         camera: houseRoomScreens.cameraDeviceId,
+        picks: houseRoomScreens.picks,
       })
       .from(houseRoomScreens)
-      .where(and(eq(houseRoomScreens.houseId, scope.houseId), isNotNull(houseRoomScreens.cameraDeviceId)));
-    return rows
-      .filter((r) => r.camera && scope.haDevices.has(r.camera))
-      .map((r) => reference(scope, 'room_screen_camera', r.id, r.name, r.camera));
+      .where(eq(houseRoomScreens.houseId, scope.houseId));
+    const out: HouseHaNeedItem[] = [];
+    for (const r of rows) {
+      if (r.camera && scope.haDevices.has(r.camera)) {
+        out.push(reference(scope, 'room_screen_camera', r.id, r.name, r.camera));
+      }
+      const door = (r.picks?.doors ?? []).find((id) => scope.haDevices.has(id));
+      if (door) out.push(reference(scope, 'room_screen_door', r.id, r.name, door));
+    }
+    return out;
   },
 };
 

@@ -1423,7 +1423,8 @@ pure), `apps/server/src/house/switch-off.ts` (the reference providers, the comma
   rows count by their state: adopted and off in Home Assistant is done, on in both asks to switch Home Assistant's
   off, not adopted asks to turn it on (a scene asks to be left behind), `keep_in_ha` is needed, and a drop is done.
   Then each entry of `HA_REFERENCE_PROVIDERS` (house automations of any origin and older ones on the connection,
-  sequences, scenes, For you, the alarm's sensors and sirens, Apple Home picks, room-screen cameras, widgets made from
+  sequences, scenes, For you, the alarm's sensors and sirens, Apple Home picks, room-screen cameras and the doors picked
+  on a room screen (`room_screen_door`, one item per screen naming its first such door), widgets made from
   the connection and the screens that place them or the connection, and the meters picked in Energy, from
   `houseEnergyPicksOnSources`, leaving out a meter whose device the owner leaves behind) adds Whombat's own things that
   use this Home Assistant, and open moves and unfinished history imports are added last. Without a saved read the result isn't `ready`.

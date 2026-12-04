@@ -78,6 +78,7 @@ export const HOUSE_HA_REFERENCE_KINDS = [
   'alarm_siren',
   'apple_home_pick',
   'room_screen_camera',
+  'room_screen_door',
   'desk_widget',
   'home_widget',
   'energy_prefs',

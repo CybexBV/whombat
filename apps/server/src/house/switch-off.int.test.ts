@@ -25,6 +25,8 @@ import { deleteAutomation } from '../automations/commands';
 import { smartHomeTriggersFor } from '../automations/home-triggers';
 import { removeConnection } from '../connections/commands';
 import {
+  accounts,
+  applianceEndpoints,
   automations,
   automationVersions,
   burrows,
@@ -34,13 +36,17 @@ import {
   houseHistoryForget,
   houseHistoryHourly,
   houseInventories,
+  houseRoomScreens,
   houseRooms,
   houseScenes,
   houseSources,
   houses,
+  principals,
   screens,
   widgets,
 } from '../db/schema/index';
+import { localId } from '../managed/audit';
+import { testIdentity } from '../managed/testing';
 import { loadPrincipalRow } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { insertConnection } from '../test/connections';
@@ -116,6 +122,63 @@ async function automationWith(def: Record<string, unknown>, name: string): Promi
     });
   await db().update(automations).set({ currentVersion: n }).where(eq(automations.id, id));
   return id;
+}
+
+/** A room screen in the hall, as enrolling one makes it (its own display endpoint and signing principal). */
+async function roomScreenWith(name: string, opts: { doors?: string[]; camera?: string | null } = {}) {
+  const now = w.now();
+  const accountId = newId('account');
+  const principalId = newId('principal');
+  const endpointId = localId('ep');
+  const identity = testIdentity();
+  await db()
+    .insert(accounts)
+    .values({ id: accountId, email: `${accountId}@example.com`, name });
+  await db().insert(applianceEndpoints).values({
+    id: endpointId,
+    peerId: identity.peerId,
+    publicKey: identity.publicKey,
+    accountId,
+    label: name,
+    platform: 'web',
+    enrolledVia: 'screen',
+  });
+  await db()
+    .insert(principals)
+    .values({
+      id: principalId,
+      burrowId: w.burrowId,
+      kind: 'system',
+      system: 'room_screen',
+      name,
+      handle: `room-screen-${principalId.slice(-6).toLowerCase()}`,
+      ...w.services.custody.newPrincipalKeys(principalId, {}),
+      createdAt: now,
+    });
+  const id = newId('houseRoomScreen');
+  await db()
+    .insert(houseRoomScreens)
+    .values({
+      id,
+      houseId,
+      burrowId: w.burrowId,
+      roomId,
+      endpointId,
+      principalId,
+      name,
+      cameraDeviceId: opts.camera ?? null,
+      picks: { doors: opts.doors ?? [], scenes: [], calendar: null },
+      createdAt: now,
+      updatedAt: now,
+    });
+  return {
+    id,
+    async remove() {
+      await db().delete(houseRoomScreens).where(eq(houseRoomScreens.id, id));
+      await db().delete(principals).where(eq(principals.id, principalId));
+      await db().delete(accounts).where(eq(accounts.id, accountId));
+    },
+  };
 }
 
 const needs = async () => {
@@ -562,6 +625,34 @@ describe('what still needs Home Assistant', () => {
     }
   });
 
+  it('counts a room screen with a door picked on Home Assistant until the pick changes', async () => {
+    const screen = await roomScreenWith('Hall screen', { doors: [kitchen.id, door.id] });
+    const doorItems = async () =>
+      (await readHouseHaNeeds(w.services, access, { sourceId: haSourceId })).items.filter(
+        (i) => i.refKind === 'room_screen_door',
+      );
+    try {
+      // The kitchen lamp is Whombat's own; the front door is still on Home Assistant.
+      expect(await doorItems()).toEqual([
+        expect.objectContaining({
+          key: `room_screen_door:${screen.id}`,
+          refId: screen.id,
+          name: 'Hall screen',
+          usesName: 'Front door',
+          deviceId: door.id,
+          todo: 'change',
+        }),
+      ]);
+      await db()
+        .update(houseRoomScreens)
+        .set({ picks: { doors: [kitchen.id], scenes: [], calendar: null } })
+        .where(eq(houseRoomScreens.id, screen.id));
+      expect(await doorItems()).toEqual([]);
+    } finally {
+      await screen.remove();
+    }
+  });
+
   it('pauses the whole connection: no source down, House’s bridge and the older automation stop', async () => {
     const svc = houseServiceFor(w.services);
     const triggers = smartHomeTriggersFor(w.services);
@@ -628,6 +719,20 @@ describe('what still needs Home Assistant', () => {
         decision: 'drop',
       });
     }
+    // A room screen with the front door picked still holds Home Assistant up, by itself.
+    const screen = await roomScreenWith('Hall screen', { doors: [door.id] });
+    const held = await readHouseHaNeeds(w.services, access, { sourceId: haSourceId });
+    expect(held.items.map((i) => `${i.refKind}:${i.refId}`)).toEqual([`room_screen_door:${screen.id}`]);
+    const refused = await w.ok(IDS.mara, houseHaRemove, { sourceId: haSourceId }).catch((err) => err);
+    expect(codeOf(refused)).toBe('ha_still_needed');
+    expect(detailsOf(refused)?.blockers).toEqual([
+      { kind: 'reference', name: 'Hall screen', refKind: 'room_screen_door' },
+    ]);
+    await db()
+      .update(houseRoomScreens)
+      .set({ picks: { doors: [], scenes: [], calendar: null } })
+      .where(eq(houseRoomScreens.id, screen.id));
+
     const list = await readHouseHaNeeds(w.services, access, { sourceId: haSourceId });
     expect(list.items).toEqual([]);
     expect(list.ready).toBe(true);

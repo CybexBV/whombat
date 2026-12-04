@@ -7960,6 +7960,7 @@
   "client:houseSwitchOff.refKinds.house_sequence": "66ee9c51176600d8",
   "client:houseSwitchOff.refKinds.other": "e17611afc47108d2",
   "client:houseSwitchOff.refKinds.room_screen_camera": "fce1a6e0d3492665",
+  "client:houseSwitchOff.refKinds.room_screen_door": "9d7a3b41bf4dbd56",
   "client:houseSwitchOff.refKinds.scene": "ab129346a8f8b183",
   "client:houseSwitchOff.remove.blocked": "fb97e3720c9b9ee0",
   "client:houseSwitchOff.remove.button": "8ae66be15e9d8352",

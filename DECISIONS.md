@@ -213,6 +213,7 @@ decision gets a row in the section it belongs to.
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
 | HOU-760…HOU-765 | One check says what still needs Home Assistant per entity, Whombat's own uses included, counted from the saved read; the list and removal share it. (`house-switch-off.md`) |
+| HOU-773 | A door picked on a room screen still on Home Assistant holds removal up like the screen's camera, naming the screen. (`house-switch-off.md`) |
 | HOU-766…HOU-768 | Paused, nothing in Whombat talks to that Home Assistant (Dusty's tools too); it raises no outage, and a read is saved first. (`house-switch-off.md`) |
 | HOU-769…HOU-772 | Removal checks again in its commit and names what blocks it, Connections too; unmoved devices are kept with their history. (`house-switch-off.md`) |
 | HOU-780 | House automations load and run Whombat scenes on both engines, resync on scene edits, and move previews list dependent Whombat scenes. (`house-wiring.md`) |
