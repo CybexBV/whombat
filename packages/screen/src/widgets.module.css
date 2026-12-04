@@ -30,12 +30,6 @@
   padding: 0;
 }
 
-/* A widget that is a page of its own (the Software page): its drawing has the whole box, edge to edge. */
-.whole {
-  border: 0;
-  border-radius: 0;
-}
-
 .w[data-tone="bad"] {
   border-color: color-mix(in srgb, var(--bad) 60%, transparent);
   background: linear-gradient(
