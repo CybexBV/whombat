@@ -46,6 +46,11 @@
  * sunrise is moving there from Whombat. Their runs are ordinary runs (#60…#62), and What Whombat watches for house
  * automations answers with its three switches (`house.automations.watch`, `house.automations.setWatch`).
  */
+
+import {
+  fixtureHouseAutomationSettled,
+  fixtureHouseAutomationSwitched,
+} from '@whombat/client/house/fixtures';
 import {
   type Approval,
   AUTOMATION_PLAN_DECIDED_TEXT,
@@ -1013,6 +1018,20 @@ export function createAutomationFixtures(
   } = {},
 ): AutomationFixtures {
   const entries = new Map<string, Entry>();
+  // House automations switched on or off, and when: the demo world's house answers a few seconds later.
+  const houseChangedAt = new Map<string, number>();
+  const settleHouse = () => {
+    for (const [id, changedAt] of houseChangedAt) {
+      const e = entries.get(id);
+      const house = e?.automation.house;
+      if (!e || !house) continue;
+      const next = fixtureHouseAutomationSettled(house, changedAt, Date.now());
+      if (next !== house) {
+        e.automation = { ...e.automation, house: next };
+        houseChangedAt.delete(id);
+      }
+    }
+  };
   // What Whombat watches for house automations: the switches change in memory.
   let houseWatch: HouseAutomationWatchCheckView[] = (
     ['house.automation_failed', 'house.automation_refused', 'house.automation_deadline_failed'] as const
@@ -2628,6 +2647,7 @@ export function createAutomationFixtures(
     async handle(req) {
       const ep = endpointOf(req);
       if (!ep) return null;
+      settleHouse();
       const id = String(ep.params.id ?? '');
       const e = entries.get(id);
       const missing = () => refuse('No such automation.', 404, 'not_found');
@@ -2690,7 +2710,14 @@ export function createAutomationFixtures(
         case 'automations.setEnabled': {
           if (!e) return missing();
           const b = await body<{ enabled: boolean }>();
-          return json(update(e, { status: b.enabled ? 'published' : 'disabled' }));
+          const house = e.automation.house;
+          if (house) houseChangedAt.set(e.automation.id, Date.now());
+          return json(
+            update(e, {
+              status: b.enabled ? 'published' : 'disabled',
+              ...(house ? { house: fixtureHouseAutomationSwitched(house, b.enabled, new Date()) } : {}),
+            }),
+          );
         }
         case 'automations.delete': {
           if (!e) return missing();

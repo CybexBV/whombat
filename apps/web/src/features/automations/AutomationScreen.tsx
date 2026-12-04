@@ -173,6 +173,7 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
         <div className={styles.pageGrid}>
           <StateCard
             page={page}
+            underWay={where?.state ?? null}
             switching={switching.busy === automation.id}
             onSwitch={(on) => switching.set(automation, on)}
             onTalk={() => talk.open(automation)}
@@ -238,9 +239,7 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
               <Lines
                 id="automation-where"
                 title={houseAutomationWords(tag).whereTitle}
-                lines={[
-                  { text: [where.place, where.state].filter(Boolean).join(' · '), detail: where.reason },
-                ]}
+                lines={[{ text: where.place, detail: where.reason }]}
               />
             ) : null}
             {page.asks.length ? (
@@ -278,12 +277,18 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
  */
 function StateCard({
   page,
+  underWay,
   switching,
   onSwitch,
   onTalk,
   onOpen,
 }: {
   page: AutomationPageView;
+  /**
+   * What a house automation waits for, next to its switch: “Turning off…” until the house stopped it, “Waiting for
+   * the house…” until the house took its newest version. Null when nothing is under way.
+   */
+  underWay: string | null;
   switching: boolean;
   onSwitch: (on: boolean) => void;
   onTalk: () => void;
@@ -302,14 +307,16 @@ function StateCard({
     </>
   );
   // What it did and does next; one never on, or off without a run, says that in its own words.
-  const lines =
-    state.runs === 'on'
+  const lines = [
+    underWay,
+    ...(state.runs === 'on'
       ? [state.last, state.next]
       : state.runs === 'off'
         ? [state.line === state.last ? state.last : state.line]
         : waiting
           ? []
-          : [state.line];
+          : [state.line]),
+  ];
   return (
     <div className={cx(styles.card, styles.stateCard)} data-automation-state={state.tone}>
       <div className={styles.stateTop}>

@@ -293,7 +293,8 @@ export function AutomationScreen({ navigation, route }: Props) {
                   {page.state.label}
                 </Text>
               </View>
-              {stateLines(page.state, waiting).map((l) => (
+              {/* A house automation says next to its switch what it waits for (“Turning off…”). */}
+              {[...(where?.state ? [where.state] : []), ...stateLines(page.state, waiting)].map((l) => (
                 <Text key={l} size={13} lh={1.35} color={theme.colors.ink2}>
                   {l}
                 </Text>
@@ -373,7 +374,7 @@ export function AutomationScreen({ navigation, route }: Props) {
         {where ? (
           <Lines
             title={houseAutomationWords(rawLocale).whereTitle}
-            lines={[{ text: [where.place, where.state].filter(Boolean).join(' · '), detail: where.reason }]}
+            lines={[{ text: where.place, detail: where.reason }]}
           />
         ) : null}
         {page.asks.length ? <Lines title={tClient('automations.asks')} lines={page.asks} /> : null}

@@ -6,6 +6,7 @@
  * all run interactively against one world without a real Home Assistant.
  */
 import type {
+  AutomationHouseState,
   HouseCause,
   HouseClimateLimits,
   HouseDeviceClass,
@@ -767,6 +768,47 @@ function doorActionsFor(door: FixtureDoorState, stale: boolean): HouseDoorAction
     return door.locked ? [{ kind: 'unlock', asksFirst: true }] : [{ kind: 'lock', asksFirst: false }];
   }
   return [];
+}
+
+/** How long the demo world's house takes to answer for a house automation switched on or off. */
+export const FIXTURE_HOUSE_ANSWERS_AFTER_MS = 5_000;
+
+/**
+ * A house automation switched on or off, as the server records it (`automations-state.ts`): one the house runs shows
+ * “Turning off…” until the house stopped it, and a switched-on one waits for the house to take its new revision.
+ */
+export function fixtureHouseAutomationSwitched(
+  house: AutomationHouseState,
+  on: boolean,
+  now: Date,
+): AutomationHouseState {
+  const revision = house.revision + 1;
+  if (!on)
+    return house.owner === 'house'
+      ? { ...house, state: 'turning_off', revision, pendingSince: now.toISOString() }
+      : { ...house, owner: null, state: 'off', revision, pendingSince: null };
+  const target = house.targetRunner;
+  return {
+    ...house,
+    owner: target,
+    state: target === 'house' ? 'running_in_house' : 'running_in_server',
+    revision,
+    pendingSince: null,
+  };
+}
+
+/** What the demo world's house answered by `now` for an automation changed at `changedAt`: it took the change. */
+export function fixtureHouseAutomationSettled(
+  house: AutomationHouseState,
+  changedAt: number,
+  now: number,
+): AutomationHouseState {
+  if (now - changedAt < FIXTURE_HOUSE_ANSWERS_AFTER_MS) return house;
+  if (house.state === 'turning_off')
+    return { ...house, owner: null, state: 'off', houseAckRevision: house.revision, pendingSince: null };
+  if (house.state === 'running_in_house' && (house.houseAckRevision ?? 0) < house.revision)
+    return { ...house, houseAckRevision: house.revision };
+  return house;
 }
 
 /** Which of House settings' device lists an item is in, as the server decides it (`settings-lists.ts`). */

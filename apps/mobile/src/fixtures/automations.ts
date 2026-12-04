@@ -7,6 +7,11 @@
  * house automations answers with its three switches. The switches change in memory; an automation's runs are its
  * recent runs.
  */
+
+import {
+  fixtureHouseAutomationSettled,
+  fixtureHouseAutomationSwitched,
+} from '@whombat/client/house/fixtures';
 import {
   type Automation,
   AutomationDefinition,
@@ -305,8 +310,21 @@ export interface AutomationFixtures {
 export function createAutomationFixtures(): AutomationFixtures {
   let list = automations();
   let watch = houseWatch();
+  // House automations switched on or off, and when: the demo world's house answers a few seconds later.
+  const houseChangedAt = new Map<string, number>();
+  const settleHouse = () => {
+    list = list.map((a) => {
+      const changedAt = houseChangedAt.get(a.id);
+      if (changedAt === undefined || !a.house) return a;
+      const house = fixtureHouseAutomationSettled(a.house, changedAt, Date.now());
+      if (house === a.house) return a;
+      houseChangedAt.delete(a.id);
+      return { ...a, house };
+    });
+  };
   return {
     handle(id, params, init, url) {
+      settleHouse();
       switch (id) {
         case 'house.automations.watch':
           return json({ checks: watch });
@@ -331,7 +349,14 @@ export function createAutomationFixtures(): AutomationFixtures {
           const { enabled } = JSON.parse(String(init?.body ?? '{}')) as { enabled?: boolean };
           const found = list.find((a) => a.id === params.id);
           if (!found) return json({ error: { code: 'not_found', message: 'No such automation' } }, 404);
-          const next: Automation = { ...found, status: enabled ? 'published' : 'disabled' };
+          if (found.house) houseChangedAt.set(found.id, Date.now());
+          const next: Automation = {
+            ...found,
+            status: enabled ? 'published' : 'disabled',
+            ...(found.house
+              ? { house: fixtureHouseAutomationSwitched(found.house, !!enabled, new Date()) }
+              : {}),
+          };
           list = list.map((a) => (a.id === next.id ? next : a));
           return json({ automation: next, versions: [], webhookUrl: null });
         }
