@@ -25,7 +25,7 @@ import {
 import type { DeskScreenAddInput } from '@whombat/protocol/session';
 import { and, count, eq, ne, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
-import { applianceEndpoints, screens as screensTable } from '../db/schema/index';
+import { applianceEndpoints, houseRoomScreens, houses, screens as screensTable } from '../db/schema/index';
 import { screenText } from '../desk/glance';
 import { deskTarget } from '../desk/person';
 import { type ScreenSessions, screenError } from '../desk/screen-sessions';
@@ -36,7 +36,13 @@ import { ApiError, forbidden, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import type { SessionOpContext } from './dispatcher';
 import type { DisplayEndpoint } from './display-requests';
-import { announceRevocation, isScreenEndpoint, requireEnrolled, revokeEndpointIn } from './trust';
+import {
+  announceRevocation,
+  isDeskScreenSession,
+  isScreenEndpoint,
+  requireEnrolled,
+  revokeEndpointIn,
+} from './trust';
 
 /** A screen is online while it asked within this long (as Settings' list says). */
 const ONLINE_MS = 2 * 60_000;
@@ -103,8 +109,11 @@ export const SCREEN_SECURE_ONLY_TEXT =
  * request limits.
  */
 export async function requestDisplay(c: SessionOpContext, input: { endpoint: DisplayEndpoint }) {
-  // Letters nobody could use aren't shown.
-  screensOf(c);
+  // Letters nobody could use aren't shown (allow either desk screens or Whombat House room screens).
+  if (!c.screens) {
+    const [house] = await c.services.db.select({ id: houses.id }).from(houses).limit(1);
+    if (!house) screensOf(c);
+  }
   if (!(await c.trust.isClaimed())) throw forbidden('Claim this appliance first.');
   // A tablet becomes a screen only at an HTTPS address (whombat-link.md LNK-17): a page the box served over plain HTTP
   // has no secure context, so its key could be copied by any script on that page.
@@ -127,6 +136,7 @@ export async function requestDisplay(c: SessionOpContext, input: { endpoint: Dis
     input.endpoint,
     now,
     pool,
+    c.principal.protocolMinor ?? 0,
   );
   if (!asked.ok)
     throw new ApiError(
@@ -248,8 +258,8 @@ export async function addScreenDevice(
 async function ownScreen(c: SessionOpContext): Promise<{ screens: ScreenSessions; screen: ScreenRecord }> {
   const screens = screensOf(c);
   const endpoint = c.principal.endpoint;
-  // The dispatcher lets only a screen's session here; checked again, as everything here acts on that alone.
-  if (!endpoint || !isScreenEndpoint(endpoint))
+  // The dispatcher lets only a desk screen's session here; checked again, as everything here acts on that alone.
+  if (!endpoint || !isDeskScreenSession(c.principal))
     throw new ApiError('forbidden', 'Only a screen asks for this.');
   const screen = await screens.api.byEndpoint(endpoint.id);
   if (screen && screen.kind === 'device' && screen.endpointId === endpoint.id && screen.personId)
@@ -308,8 +318,14 @@ export async function revokeScreenKey(
       .from(applianceEndpoints)
       .where(eq(applianceEndpoints.id, endpointId))
       .for('update');
-    // Only ever a screen's key: a person's device is theirs to remove (`endpoints.revoke`).
+    // Only ever a desk screen's key: never a person's device (`endpoints.revoke`) and never a House room screen.
     if (!row || !isScreenEndpoint(row)) return null;
+    const [roomScreen] = await tx
+      .select({ id: houseRoomScreens.id })
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.endpointId, row.id))
+      .limit(1);
+    if (roomScreen) return null;
     if (row.revokedAt) {
       // Revoked before; its screen goes now if it was somehow left.
       await tx.delete(screensTable).where(eq(screensTable.endpointId, row.id));

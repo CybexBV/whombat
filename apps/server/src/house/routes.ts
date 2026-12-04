@@ -1,22 +1,26 @@
 /**
- * Route handlers for all `api.house.*` endpoints (session minor 42 for House, `HOUSE_NATIVE_MINOR` for native setup,
- * `HOUSE_ALARM_MINOR` for the alarm, `HOUSE_INVENTORY_MINOR` for the Home Assistant inventory,
- * `HOUSE_HA_AUTOMATIONS_MINOR` for bringing Home Assistant automations over and `HOUSE_MOVING_MINOR` for moving
- * devices off Home Assistant).
+ * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 45, Home Assistant inventory minor 46,
+ * native setup `HOUSE_NATIVE_MINOR`, the alarm `HOUSE_ALARM_MINOR`, bringing Home Assistant automations over
+ * `HOUSE_HA_AUTOMATIONS_MINOR` and moving devices off Home Assistant `HOUSE_MOVING_MINOR`).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
- * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op;
- * apps below `HOUSE_INVENTORY_MINOR` get `not_found` from `house.inventory.*`; apps below
- * `HOUSE_NATIVE_MINOR` get `not_found` from `house.native.*` ops; apps below `HOUSE_HA_AUTOMATIONS_MINOR` get
- * `not_found` from `house.haAutomations.*`.
+ * below `HOUSE_MINOR` (owners) or `HOUSE_MEMBERS_MINOR` (members) get `{ exists: false }` from
+ * `house.status` and `not_found` from every other op; apps below `HOUSE_INVENTORY_MINOR` get `not_found` from
+ * `house.inventory.*`, apps below `HOUSE_NATIVE_MINOR` from `house.native.*`, and apps below each later part's minor
+ * from its ops.
  */
-import { api } from '@whombat/core';
+import { api, projectSceneById } from '@whombat/core';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
 import {
+  houseViewerFor,
   protocolKnowsHouse,
   protocolKnowsHouseAlarm,
+  protocolKnowsHouseFor,
+  protocolKnowsHouseMembers,
   protocolKnowsHouseNative,
+  protocolKnowsHousePresenceAlerts,
+  protocolKnowsHouseScenes,
   requireHouseOwner,
 } from './access';
 import { readHouseAlarmSettings } from './alarm-reads';
@@ -29,8 +33,13 @@ import {
   houseDoor,
   houseForYouSet,
   housePeopleSet,
+  housePermissionsSet,
+  housePresenceSet,
   houseRemove,
   houseRoomsSet,
+  houseSceneRemove,
+  houseSceneRun,
+  houseSceneSet,
   houseSetup,
 } from './commands';
 import {
@@ -70,17 +79,20 @@ import {
   removeHouseNativeInstance,
   requireHouseServiceReleaseGate,
 } from './native-setup';
+import { readHousePresence } from './presence';
 import {
   previewHouseSetup,
   readHouseDevice,
   readHouseDevices,
   readHouseOverview,
   readHouseRoom,
+  readHouseScenes,
   readHouseSettings,
   readHouseStatus,
 } from './reads';
-
 import { houseServiceFor } from './service';
+import { loadHouseSnapshot } from './snapshot';
+import { readHouseCameraImage } from './stills';
 
 function detachPreDiscovered(
   services: import('../services').Services,
@@ -92,6 +104,7 @@ function detachPreDiscovered(
     if (s.engine === 'homeassistant') svc.ha.detachSource(s.sourceId);
     else if (s.engine === 'victron') svc.victron.detachSource(s.sourceId);
     else if (s.engine === 'native') svc.native.detachSource(s.sourceId);
+    else if (s.engine === 'protect') svc.protect.detachSource(s.sourceId);
   }
 }
 
@@ -100,8 +113,8 @@ export const houseRoutes: RouteDef[] = [
     return readHouseStatus(services, access, protocolMinor);
   }),
 
-  route(api.house.overview, async ({ services, access, protocolMinor }) => {
-    return readHouseOverview(services, access, protocolMinor);
+  route(api.house.overview, async ({ services, access, protocolMinor, roomScreen }) => {
+    return readHouseOverview(services, access, protocolMinor, { roomScreen });
   }),
 
   route(api.house.room, async ({ services, access, params, query, protocolMinor }) => {
@@ -113,8 +126,12 @@ export const houseRoutes: RouteDef[] = [
   }),
 
   route(api.house.act, async ({ services, access, body, protocolMinor }) => {
-    if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
-    await requireHouseOwner(services.db, access);
+    if (!protocolKnowsHouseFor(access.principal, protocolMinor)) throw notFound('House');
+    const viewer = await houseViewerFor(services.db, access, protocolMinor);
+    if (!viewer) {
+      if (access.principal.memberAccess !== null) throw notFound('House');
+      await requireHouseOwner(services.db, access);
+    }
     return ok(
       await services.pipeline.commit(houseAct, body, {
         burrowId: access.burrow.id,
@@ -124,8 +141,12 @@ export const houseRoutes: RouteDef[] = [
   }),
 
   route(api.house.door, async ({ services, access, body, protocolMinor }) => {
-    if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
-    await requireHouseOwner(services.db, access);
+    if (!protocolKnowsHouseFor(access.principal, protocolMinor)) throw notFound('House');
+    const viewer = await houseViewerFor(services.db, access, protocolMinor);
+    if (!viewer) {
+      if (access.principal.memberAccess !== null) throw notFound('House');
+      await requireHouseOwner(services.db, access);
+    }
     return ok(
       await services.pipeline.commit(houseDoor, body, {
         burrowId: access.burrow.id,
@@ -134,9 +155,55 @@ export const houseRoutes: RouteDef[] = [
     );
   }),
 
-  route(api.house['forYou.set'], async ({ services, access, body, protocolMinor }) => {
-    if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
+  route(api.house.scenes, async ({ services, access, query, protocolMinor }) => {
+    return readHouseScenes(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['scene.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
+    const saved = ok(
+      await services.pipeline.commit(houseSceneSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+    const snapshot = await loadHouseSnapshot(services, access.burrow.id);
+    if (!snapshot) throw notFound('House');
+    const scene = projectSceneById(snapshot, saved.sceneId, { role: 'owner' });
+    if (!scene) throw notFound('Scene');
+    return { scene, revision: saved.revision };
+  }),
+
+  route(api.house['scene.remove'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseSceneRemove, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['scene.run'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseSceneRun, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['forYou.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseFor(access.principal, protocolMinor)) throw notFound('House');
+    const viewer = await houseViewerFor(services.db, access, protocolMinor);
+    if (!viewer) {
+      if (access.principal.memberAccess !== null) throw notFound('House');
+      await requireHouseOwner(services.db, access);
+    }
     ok(
       await services.pipeline.commit(houseForYouSet, body, {
         burrowId: access.burrow.id,
@@ -238,6 +305,7 @@ export const houseRoutes: RouteDef[] = [
             rooms: body.rooms,
             insideSensorIds: body.insideSensorIds,
             climateLimits: body.climateLimits,
+            spot: body.spot,
             addSources,
             removeSourceIds: body.removeSourceIds,
           },
@@ -257,6 +325,7 @@ export const houseRoutes: RouteDef[] = [
       rooms: settings.rooms,
       insideSensorIds: settings.insideSensorIds,
       climateLimits: settings.climateLimits,
+      ...(settings.spot !== undefined ? { spot: settings.spot } : {}),
       sources: settings.sources,
     };
   }),
@@ -283,6 +352,58 @@ export const houseRoutes: RouteDef[] = [
         actorId: access.principal.id,
       }),
     );
+  }),
+
+  route(api.house['permissions.set'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseMembers(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(housePermissionsSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house.presence, async ({ services, access, protocolMinor, roomScreen }) => {
+    return readHousePresence(services, access, { protocolMinor, roomScreen });
+  }),
+
+  route(api.house['presence.set'], async ({ services, access, body, protocolMinor, roomScreen }) => {
+    if (roomScreen || !protocolKnowsHousePresenceAlerts(protocolMinor)) throw notFound('House');
+    return ok(
+      await services.pipeline.commit(housePresenceSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['inventory.read'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseInventory(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['inventory.refresh'], async ({ services, access, body, protocolMinor }) => {
+    return refreshHouseInventory(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.token'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseInventoryToken(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.decide'], async ({ services, access, body, protocolMinor }) => {
+    return decideHouseInventory(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseInventoryRelated(services, access, query, protocolMinor);
+  }),
+
+  route(api.house.image, async ({ services, access, params, query, protocolMinor }) => {
+    return readHouseCameraImage(services, access, params.capabilityId, {
+      size: query.size,
+      protocolMinor,
+    });
   }),
 
   route(api.house['native.found'], async ({ services, access, query, protocolMinor }) => {
@@ -329,26 +450,6 @@ export const houseRoutes: RouteDef[] = [
     return readHouseAlarmSettings(services, access, protocolMinor);
   }),
 
-  route(api.house['inventory.read'], async ({ services, access, query, protocolMinor }) => {
-    return readHouseInventory(services, access, query, protocolMinor);
-  }),
-
-  route(api.house['inventory.refresh'], async ({ services, access, body, protocolMinor }) => {
-    return refreshHouseInventory(services, access, body, protocolMinor);
-  }),
-
-  route(api.house['inventory.token'], async ({ services, access, body, protocolMinor }) => {
-    return setHouseInventoryToken(services, access, body, protocolMinor);
-  }),
-
-  route(api.house['inventory.decide'], async ({ services, access, body, protocolMinor }) => {
-    return decideHouseInventory(services, access, body, protocolMinor);
-  }),
-
-  route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
-    return readHouseInventoryRelated(services, access, query, protocolMinor);
-  }),
-
   route(api.house['haAutomations.read'], async ({ services, access, query, protocolMinor }) => {
     return readHouseHaAutomations(services, access, query, protocolMinor);
   }),
@@ -376,6 +477,7 @@ export const houseRoutes: RouteDef[] = [
   route(api.house['haAutomations.remove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseHaAutomation(services, access, body, protocolMinor);
   }),
+
   route(api.house['move.matches'], async ({ services, access, query, protocolMinor }) => {
     return readHouseMoveMatches(services, access, query, protocolMinor);
   }),

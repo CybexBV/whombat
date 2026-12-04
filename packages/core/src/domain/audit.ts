@@ -311,6 +311,8 @@ export const EVENT_TYPES = {
   // Drafts Whombat made by itself from ready dossiers or new bank lines, one per run: counts and ids only.
   'finance.drafts_made': 'System',
   'finance.bank_line_changed': 'System',
+  // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
+  'finance.year_end_saved': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

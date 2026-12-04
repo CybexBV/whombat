@@ -44,6 +44,11 @@ export const CHAT = splitPairs({
     'I may not have started “{title}” in T3 Code: it didn’t answer when I handed it over. Ask me again if it isn’t there.',
     'Ik heb “{title}” mogelijk niet gestart in T3 Code: het reageerde niet toen ik het doorgaf. Vraag het me opnieuw als het er niet staat.',
   ],
+  // A House scene approved on a card where some controls succeeded and others could not be reached (`house/commands-assistant.ts`).
+  'chat.house.scenePartial': [
+    '{title} — Part of the scene ran, but one or more devices couldn’t be reached.',
+    '{title} — Een deel van de scène is uitgevoerd, maar een of meer apparaten waren niet bereikbaar.',
+  ],
 
   // A backup look that can't open or stopped (`backups/look/peek.ts`).
   'look.busy': [

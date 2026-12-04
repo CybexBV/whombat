@@ -2,66 +2,55 @@
  * Dusty's MCP tool handlers for Whombat House alarm mode (`house_alarm_status` and `house_alarm_arm`).
  *
  * Dusty may read status and arm (`arm_home`, `arm_away`, `arm_night`) when the person asking holds
- * `doors` permission, running as their own tap without an approval card. Dusty can never disarm.
+ * `doors` permission (found as every House tool finds them, by the members rules), running as their own tap without an
+ * approval card. Dusty can never disarm.
  */
-import { type AuditKeyRef, armCommandToMode, type HouseAlarmToolName } from '@whombat/core';
+import { type AuditKeyRef, armCommandToMode, type HouseAlarmToolName, type HouseViewer } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import type { CommitResult } from '../commit/types';
 import type { Db } from '../db/client';
 import { houseAlarms } from '../db/schema/index';
 import { forbidden, notFound } from '../lib/errors';
 import type { ToolContext, ToolHandler } from '../mcp/tools';
-import { loadMessageRow } from '../read/messages';
 import type { DispatchRow } from '../runtime/context';
-import { dispatchPerson, outsidersTurn } from '../runtime/person';
-import { houseDoor, viewerForActor } from './commands-actions';
+import { houseDoor } from './commands-actions';
 import { houseServiceFor } from './service';
+import { resolveHouseAsker } from './tools-asker';
 
-/** Whether the person asking may arm the alarm: the same check `house.door` makes for them. */
-async function askerHasDoors(db: Db, burrowId: string, askerId: string): Promise<boolean> {
-  const viewer = await viewerForActor(db, burrowId, askerId);
-  return viewer !== null && (viewer.role === 'owner' || viewer.permissions.doors);
+/** Whether this viewer may arm the alarm: the same `doors` rule `house.door` applies to them. */
+function viewerHasDoors(viewer: HouseViewer): boolean {
+  return viewer.role === 'owner' || viewer.permissions.doors;
 }
 
-async function askerPrincipalId(db: Db, dispatch: DispatchRow): Promise<string | null> {
-  if (dispatch.askedById) return dispatch.askedById;
-  if (dispatch.capped) return null;
-  if (dispatch.messageId) {
-    const msg = await loadMessageRow(db, dispatch.messageId);
-    if (msg && msg.authorId !== dispatch.agentId) return msg.authorId;
-  }
-  const person = await dispatchPerson(db, dispatch);
-  return person?.id ?? null;
-}
-
-/** True when this turn may be served Dusty's house alarm tools (enabled alarm + asking person has `doors`). */
+/**
+ * True when this turn may be served Dusty's house alarm tools: the alarm is on and the person asking, found the way
+ * every House tool finds them (`resolveHouseAsker`, members rules), has `doors`.
+ */
 export async function houseAlarmServedIn(db: Db, burrowId: string, dispatch: DispatchRow): Promise<boolean> {
-  if (dispatch.trigger === 'automation' || outsidersTurn(dispatch)) return false;
+  if (dispatch.trigger === 'automation') return false;
   const [alarm] = await db
     .select({ config: houseAlarms.config })
     .from(houseAlarms)
     .where(eq(houseAlarms.burrowId, burrowId));
   if (!alarm?.config.enabled) return false;
-  const askerId = await askerPrincipalId(db, dispatch);
-  if (!askerId) return false;
-  return askerHasDoors(db, burrowId, askerId);
+  const asker = await resolveHouseAsker(db, burrowId, dispatch);
+  return asker !== null && viewerHasDoors(asker.viewer);
 }
 
 async function resolveAskerWithDoors(ctx: ToolContext): Promise<{
   askerId: string;
   alarm: typeof houseAlarms.$inferSelect;
 }> {
-  const askerId = ctx.onBehalfOf.askedById ?? ctx.onBehalfOf.principalId;
-  if (!askerId) throw forbidden('Only a person with Doors permission can use the house alarm.');
-  const allowed = await askerHasDoors(ctx.services.db, ctx.burrowId, askerId);
-  if (!allowed) throw notFound('Alarm');
+  const asker = await resolveHouseAsker(ctx.services.db, ctx.burrowId, ctx.dispatch);
+  if (!asker) throw forbidden('Only a person with Doors permission can use the house alarm.');
+  if (!viewerHasDoors(asker.viewer)) throw notFound('Alarm');
 
   const [alarm] = await ctx.services.db
     .select()
     .from(houseAlarms)
     .where(eq(houseAlarms.burrowId, ctx.burrowId));
   if (!alarm?.config.enabled) throw notFound('Alarm');
-  return { askerId, alarm };
+  return { askerId: asker.principalId, alarm };
 }
 
 function toAlarmOutcome<R, O extends object>(

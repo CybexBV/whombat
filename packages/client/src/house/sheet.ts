@@ -182,7 +182,8 @@ const DEVICE_OPTION_KINDS: readonly HouseForYouOptionKind[] = ['light', 'switch'
 /**
  * The options “Add to For you” offers, in the reference's order: rooms, devices, doors, then Technical, leaving out
  * what is pinned already. With a search, rooms, doors and Technical are matched here by their names (Technical by
- * the app's own word for it); devices come already searched by the box, which pages through all of them.
+ * the house's own name for it and the app's own word); devices come already searched by the box, which pages through
+ * all of them.
  */
 export function houseForYouOptions(
   overview: Pick<HouseOverview, 'forYou' | 'groups' | 'doors' | 'technical'>,
@@ -190,7 +191,7 @@ export function houseForYouOptions(
     HouseSettingsDeviceItem,
     'id' | 'name' | 'placement' | 'roomId' | 'hidden' | 'gone' | 'primaryKinds'
   >[],
-  search?: { query?: string; technicalName?: string },
+  search?: { query?: string; technicalNames?: readonly string[] },
 ): HouseForYouOption[] {
   const pinned = new Set(overview.forYou.map((tile) => houseTileRefKey(houseTileRefOf(tile))));
   const needle = search?.query?.trim().toLocaleLowerCase() ?? '';
@@ -230,7 +231,7 @@ export function houseForYouOptions(
       where: null,
     });
   }
-  if ((overview.technical?.length ?? 0) > 0 && matches(search?.technicalName)) {
+  if ((overview.technical?.length ?? 0) > 0 && matches(...(search?.technicalNames ?? []))) {
     add({ ref: { kind: 'technical' }, kind: 'technical', name: null, where: null });
   }
   return out;

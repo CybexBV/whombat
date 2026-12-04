@@ -561,7 +561,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         throw houseConflict('unsupported', `${name} keeps a range, not one temperature.`);
       }
       const sourceUnit = input.temperatureUnit ?? 'C';
-      const targetUnit = input.targetTemperatureUnit ?? sourceUnit;
+      const targetUnit = action.unit ?? input.targetTemperatureUnit ?? sourceUnit;
       const isF = sourceUnit === 'F';
       const min = num(attrs.min_temp) ?? (isF ? 45 : 7);
       const max = num(attrs.max_temp) ?? (isF ? 95 : 35);

@@ -22,7 +22,7 @@ import {
 } from '@react-navigation/native';
 import { leftOut } from '@whombat/client';
 import { useHostsLive } from '@whombat/client/hosts/react';
-import { useHouseStatus } from '@whombat/client/house/status';
+import { readRememberedHouseStatus, useHouseStatus } from '@whombat/client/house/status';
 import { type PushOpen, pushKindOf, pushTarget, resolvePushRef } from '@whombat/client/managed';
 import { useMarkNotificationsRead, useWhombat } from '@whombat/client/react';
 import type { LinkRef } from '@whombat/core';
@@ -339,6 +339,7 @@ function usePushTaps(navRef: typeof navigationRef) {
         shownTabWord(rawLocale),
         {
           deployments: true,
+          house: owner && readRememberedHouseStatus(slug)?.exists === true,
         },
       );
       if (route) (navRef.navigate as (name: string, params?: object) => void)(route.name, route.params);
@@ -371,6 +372,7 @@ function usePushTaps(navRef: typeof navigationRef) {
         open.to === 'link' && open.burrow === slug
           ? routeForLink(open.link, currentBootstrap().sidebar, shownTabWord(rawLocale), {
               deployments: true,
+              house: owner && readRememberedHouseStatus(slug)?.exists === true,
             })
           : null;
       if (route) {

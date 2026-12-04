@@ -153,6 +153,8 @@ export const HOUSE_WORDS = treeCatalogs(
       invalid_group: 'Choose a valid room group.',
       room_required: 'Choose a room for this device first.',
       invalid_cursor: 'That page is no longer current. Start from the top.',
+      paused_for_restore:
+        'Your Whombat was just restored from a backup. Adding smart home devices waits until it’s ready.',
     },
     weather: {
       'clear-night': 'clear',
@@ -345,6 +347,11 @@ export const HOUSE_WORDS = treeCatalogs(
       problem: 'Problem',
       low_battery: 'Low battery',
     },
+    /** Why a native integration's setup stopped, where the integration words it itself. */
+    setupError: {
+      thread_not_reached:
+        'Whombat couldn’t reach this Thread device on your network yet. Thread devices need IPv6 routes from your home’s Thread border router, which will be added in a later update.',
+    },
   },
   {
     place: 'Huis',
@@ -493,6 +500,8 @@ export const HOUSE_WORDS = treeCatalogs(
       invalid_group: 'Kies een geldige kamergroep.',
       room_required: 'Kies eerst een kamer voor dit apparaat.',
       invalid_cursor: 'Die pagina is niet meer actueel. Begin opnieuw bovenaan.',
+      paused_for_restore:
+        'Je Whombat is net teruggezet vanuit een back-up. Slimme apparaten toevoegen kan pas als die klaar is.',
     },
     weather: {
       'clear-night': 'helder',
@@ -684,6 +693,11 @@ export const HOUSE_WORDS = treeCatalogs(
       cold: 'Vorst',
       problem: 'Probleem',
       low_battery: 'Batterij bijna leeg',
+    },
+    /** Why a native integration's setup stopped, where the integration words it itself. */
+    setupError: {
+      thread_not_reached:
+        'Whombat kon dit Thread-apparaat nog niet bereiken op je netwerk. Thread-apparaten hebben IPv6-routes van je Thread-borderrouter nodig; dat komt in een latere update.',
     },
   },
 );

@@ -410,7 +410,10 @@ const WORDS: Readonly<Record<string, readonly [en: string, nl: string]>> = {
   ],
   'zwave.step.keys': ['Enter your existing Z-Wave keys', 'Vul je bestaande Z-Wave-sleutels in'],
   'zwave.step.mode': ['Set up Z-Wave', 'Z-Wave instellen'],
-  'zwave.step.s2_classes': ['Choose S2 security classes', 'Kies de S2-beveiligingsklassen'],
+  'zwave.step.s2_classes': [
+    'Choose S2 security classes. If you choose none, the device joins without security.',
+    'Kies de S2-beveiligingsklassen. Kies je er geen, dan wordt het apparaat zonder beveiliging gekoppeld.',
+  ],
   'zwave.step.s2_pin': [
     'Enter the 5-digit PIN from the device',
     'Vul de 5-cijferige pincode van het apparaat in',

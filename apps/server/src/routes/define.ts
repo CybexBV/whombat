@@ -32,6 +32,8 @@ export interface SessionHandlerContext<E extends AnyEndpoint> {
    * undefined for the assistant, tests and anything else outside an app's session, which get today's.
    */
   protocolMinor?: number | undefined;
+  /** True when the session belongs to an enrolled room/desk screen (screens never receive House People). */
+  roomScreen?: boolean | undefined;
   /** The asking session's own key, for what ends with the session (a setup left open); undefined outside a session. */
   sessionKey?: string | undefined;
 }

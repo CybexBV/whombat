@@ -1,17 +1,20 @@
 /**
  * How the House page words and draws its rows, shared by web and mobile: the Technical row's line, the Technical
- * tile's lines, what a pinned device tile looks like and does, and which door buttons show. Pure: no React, no I/O.
+ * tile's name and lines, what a pinned device tile looks like and does, and which door buttons show. Pure: no React,
+ * no I/O.
  */
 import type {
   HouseDoorAction,
   HouseDoorActionKind,
   HouseDoorKind,
   HouseEngineKind,
+  HouseOverview,
   HouseSourceNotAnswering,
   HouseStatus,
   HouseTechnicalDevice,
   HouseTile,
 } from '@whombat/core';
+import { houseTechnicalName } from '@whombat/core';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_WORDS } from '../i18n/messages/house';
 import {
@@ -142,6 +145,18 @@ export function houseTechnicalLineParts(
     if (state) parts.push(`${midSentence(nameOf(device))} ${state}`);
   }
   return parts;
+}
+
+/**
+ * The house's own name for its Technical part (its heating group, its one heat pump), which the Technical tile, the
+ * sheet's subtitle and the picker show; null when there is no single one, and the apps say “Technical”.
+ */
+export function formatHouseTechnicalName(
+  overview: Pick<HouseOverview, 'technicalGroupName' | 'technical'>,
+  locale?: string | null,
+): string | null {
+  const own = houseTechnicalName(overview.technicalGroupName, overview.technical ?? []);
+  return own ? formatHouseName(own.name, own.nameKey, own.nameNumber, null, locale) : null;
 }
 
 /** About as many characters as a Technical tile's line holds at its narrowest before it cuts. */

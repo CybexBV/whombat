@@ -1,12 +1,15 @@
 # Whombat House
 
 Part of [the architecture](../../ARCHITECTURE.md): how Whombat works today. Plan: [house/plan.md](../house/plan.md).
-Decisions and their reasons: [house.md](../decisions/house.md) and [house-service.md](../decisions/house-service.md).
+Decisions and their reasons: [house.md](../decisions/house.md), [house-members.md](../decisions/house-members.md),
+[house-scenes.md](../decisions/house-scenes.md), [house-presence-alerts.md](../decisions/house-presence-alerts.md),
+[house-room-screens.md](../decisions/house-room-screens.md) and [house-service.md](../decisions/house-service.md).
 
 Whombat House lets a household view and control its home from Whombat. The server's database owns what people decide
-(house, temperature unit, groups, rooms, devices, capability ids, classes, limits, source mappings, For you tiles,
-confirmed user mappings, and the action record); each engine owns its devices' live state in memory. Live device state
-never enters Postgres.
+(house, temperature unit, spot and geofence radius, groups, rooms, devices, capability ids, classes, limits, cold
+watches, source mappings, Whombat scenes, For you tiles, confirmed user mappings, member permissions, presence
+sharing/state, alert episodes, and the action record); each engine owns its devices' live state in memory. Live device
+state and people's coordinates never enter Postgres.
 
 ## Where it lives
 
@@ -14,8 +17,12 @@ never enters Postgres.
   structured `HouseStatus` discriminated union including `{ kind: 'pressed', at }` for buttons, typed
   `HouseActionErrorCode` + source-only `detail`, unambiguous `HouseNameKey` values plus optional `nameNumber` and
   `HousePhase` (`L1`–`L3`) for Whombat-named Victron devices and readings, int4-bounded `HousePosition`,
-  `HouseLiveVersion`, `serverStartId`, door tile metadata, and ids) and `packages/core/src/house/` (`classify.ts`,
-  `doors.ts`, `project.ts`). Every capability has its own id, availability, read-only flag, ranges/steps, `seenWith`
+  `HouseLiveVersion`, `serverStartId`, door tile metadata, Whombat scene definitions and run outcomes, `HouseSpot`,
+  `HouseColdWatch`, presence and alert shapes, room-screen shapes `HouseRoomScreen*`, and ids) and
+  `packages/core/src/house/` (`access.ts`, `classify.ts`, `doors.ts`, `scenes.ts`, `project.ts`, `presence.ts`,
+  `alerts.ts`, `room-screen.ts`) plus EN/NL copy in `packages/core/src/i18n/messages/house.ts`. Every capability has its
+  own id, availability, read-only flag,
+  ranges/steps, `seenWith`
   (and optional `alsoSeenWith`) and `actedWith` rules, and door actions by kind. Door classes and `HA_SENSITIVE_WORDS`
   run before everyday defaults (including door contacts checking the room name); unmapped Home Assistant domains stay
   owner-only; an explicit owner device class applies to every capability of that device (readings included); inferred
@@ -23,7 +30,9 @@ never enters Postgres.
   mixed devices omit `deviceClass`); and Technical placement only tightens visibility without loosening a capability's
   own gate. Counts, tiles, room summaries (preferring sensor readings over a button's last press), structured statuses,
   sources not answering, and device details are computed after projecting for the viewer and converting temperatures
-  into the house's unit (with no English prose built on the server or in core). House and device climate limits store
+  into the house's unit (with no English prose built on the server or in core). The overview's `technicalGroupName` is
+  the name the house gave its Technical group (none while it keeps setup's `Technical`); `houseTechnicalName` takes it,
+  else the one device in the live `technical` list, as the name the Technical tile, sheet and picker show. House and device climate limits store
   their own `unit` (`C` or `F`) and convert only where used: `effectiveClimateLimits` never widens when ranges disagree
   (an empty intersection blocks members, while an owner with an inverted device `min > max` gets `device_range`), owners
   see the device's own converted range while members see limits rounded inward to `0.1°` (min up, max down), and
@@ -32,15 +41,33 @@ never enters Postgres.
   Room devices sort stably by owner `position`, `name`, and `id` with a keyset cursor naming the last device, and every
   House read reply (`overview`, `room`, `device`) carries the server's `serverStartId` and monotonic per-house
   `liveVersion`.
-- Contracts and session protocol (session minor 42): `packages/core/src/contracts/house.ts` (`api.house`:
-  `house.status`, `house.overview`, `house.room` with cursor/limit paging, `house.device` with cursor/limit paging,
-  `house.act`, `house.door`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`,
-  `house.devices`, `house.setup`, `house.remove`, `house.rooms.set`, `house.devices.set`, `house.people.set`, plus
+- Contracts and session protocol (owner from session minor 42, `HOUSE_MINOR`; members and backup `house` category from
+  session minor 45, `HOUSE_MEMBERS_MINOR`; scenes from session minor 47, `HOUSE_SCENES_MINOR`; presence, alerts, and
+  stills from session minor 48, `HOUSE_PRESENCE_ALERTS_MINOR`; room screens from session minor 49,
+  `HOUSE_ROOM_SCREENS_MINOR`; setup preview, setup `deviceClasses` and Beaufort wind `windBft` from session minor 50,
+  `HOUSE_SETUP_PREVIEW_MINOR`; the house service's own integrations from 51, `HOUSE_NATIVE_MINOR`; alarm mode from 52,
+  `HOUSE_ALARM_MINOR`; Home Assistant automations from 53, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 54,
+  `HOUSE_MOVING_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
+  `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 47+, `house.device`
+  with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
+  `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
+  `houseThingId`, and active members' House permissions alongside Dusty access, `house.devices`, `house.preview`,
+  `house.setup` with optional owner `deviceClasses`,
+  `house.remove`, `house.rooms.set`, `house.devices.set` including `coldWatch`, `house.people.set`,
+  `house.permissions.set`, `house.presence`, `house.presence.set`, and `house.image` listed in `EXPORT_READ_OPS`, plus
   declared `HOUSE_ERROR_CODES` returned in `details.code` on pre-commit refusals),
-  `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic carrying compact diffed `house.update` and
-  `house.reset`, both with `serverStartId`), `packages/protocol/src/session/house.ts` (ephemeral `house.watch`),
-  `operation-safety.ts` (`house.door` and `house.remove` never resent; `house.act` uses receipts; `house.watch` is
-  ephemeral), and `assistant-settings/house.ts` (all House ops excluded from Dusty's settings tools).
+  `packages/core/src/contracts/mcp-house.ts` (Dusty's six House tools: `house_overview`, `house_room`, `house_device`,
+  `house_act`, `house_scene_run`, `house_door`), `packages/core/src/contracts/realtime.ts` (ephemeral `house` topic
+  carrying compact diffed `house.update` and `house.reset`, both with `serverStartId`, and content-free `house.changed`
+  on a member's `me:` topic), `packages/protocol/src/session/house.ts` (ephemeral `house.watch`, owner
+  `house.roomScreens.{list,add,update,remove}`, and room-screen-only `screen.house.{state,act,image}`),
+  `packages/protocol/src/session/members.ts` (eleven member House ops in `MEMBER_SESSION_OPS`, presence and stills
+  among them; none in `ADMIN_SESSION_OPS`), `operation-safety.ts` (`house.door`, `house.remove` and
+  `house.roomScreens.add` never resent; `house.act`, `house.permissions.set`, `house.scene.set`, `house.scene.run`, and
+  `screen.house.act` use receipts; `house.scene.remove` and `house.roomScreens.remove` are destructive; `house.watch` is
+  ephemeral; `house.presence.set` is in `SECRET_API_OPS` with `retry: 'never'` so command receipts keep no presence
+  history), `packages/client/src/paths.ts` (`/house` in `BURROW_ROUTES`), and `assistant-settings/house.ts` (all House
+  and room-screen ops excluded from Dusty's generic settings tools).
 - Shared Home Assistant live socket and typed service planner:
   - `apps/server/src/things/kinds/ha-live.ts` (`HaLivePool`, built on `ha-socket.ts` with explicit `unsubscribe_events`
     handles, late-accept unsubscribe cleanup for timed-out subscriptions, `maxPayload` close detection with send-order
@@ -85,6 +112,27 @@ never enters Postgres.
   - `native-engine.ts`, `native-token.ts`, `native-setup.ts`, `native-marker.ts`: native House engine (`engine: 'native'`)
     talking to `@whombat/house` over `WHOMBAT_HOUSE_SOCKET`, sealed hello-token management (`appliance_state.house_service_token_enc`),
     native setup session coordination and `house-setup-file` chunked uploads, and manager marker updates (`POST /v1/house/native`).
+  - `protect-engine.ts`: read-only UniFi Protect engine wrapping the Protect integration for cameras (with still
+    snapshots via `/v1/cameras/<id>/snapshot?highQuality=false`) and door/temperature/humidity/light/battery sensors
+    (reporting `lastChanged: null` from polls and skipping `mountType === 'leak'` sensors until Protect's leak flag is
+    read).
+  - `presence.ts`: per-person opt-in Home/Away reporting (`house.presence`, `house.presence.set` in `SECRET_API_OPS`
+    with `retry: 'never'` and a strict schema rejecting coordinates, deleting the row when a person without `see`
+    turns sharing off or keeping a cleared `sharing: false` row for people with `see`, recording only sharing on/off
+    without state in `events`, deleting rows on member removal, and checking 12-hour `unknown` transitions every 30
+    seconds).
+  - `alerts.ts`: 10 house checks registered in What Whombat watches under `house:<houseId>` (6 ON, 4 OFF), 30-second
+    alert evaluation with 5-minute What Whombat watches pass writes, urgent life-safety checks ignoring House quiet
+    windows while quiet windows quiet only non-urgent alerts and never resolve open episodes, 3-minute
+    `house.source_down` grace (never firing before first connect), 30-minute sustained `house.cold_warm`, definite-clear
+    resolution that keeps open alerts on the House page (marked `sensorUnavailable: true`) across unknown/unavailable
+    readings, `house_alert_events` episode tracking with plain-text `house.alert` audit events and 30-day pruning of
+    resolved episodes, localized EN/NL `house_alert` pushes over both Control push and web/device push (per-recipient
+    time zone, quiet hours with post-quiet delivery and life-safety bypass, and tap-time `alerts` permission re-check
+    in `push.resolve`).
+  - `stills.ts`: `house.image` camera still loader enforcing `cameras` permission and device/capability visibility
+    before an in-memory 5 s / 16 MiB LRU single-flight cache, sizing JPEG/PNG/WebP bytes to at most 480 px (or 1280 px
+    when requested) and fetching from Home Assistant `camera_proxy`, UniFi Protect, or registered native engines.
   - `why-on.ts`: pure "why it's on" resolver (Whombat action record matched by HA `last_changed` context id, else a
     context-filtered HA logbook entry within the 10-day recorder window naming an automation/script via
     `context_domain`/`context_entity_id`/`context_name` or a person via `context_user_id` through the owner-confirmed
@@ -99,20 +147,32 @@ never enters Postgres.
     against mid-watch disconnects), shared per-trigger snapshot loading, per-subscription sequenced (`seq`) ~1 frame/sec
     compact diffed live updates (throttle measured from update start, trailing updates rescheduled on subscription reset
     or room switch, incremental size-cap trimming, and post-send state commits), and `house.reset` notifications.
-  - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `routes.ts`, `watch.ts`,
-    `access.ts`, `index.ts`.
-- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house` and extended by
-  `0081_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id`, and
-  `house_sources.native_integration`), `0082_house_alarm` (`house_alarms`) and `0083_house_inventory`
-  (`house_inventories`, `house_inventory_decisions`): `houses`, `house_sources` (including `excluded_entities` with
-  timestamps), `house_groups`, `house_rooms`, `house_devices` (including `name_number`, and from `0085_house_moving`
-  the Home Assistant registry ids `ha_identifiers`, `ha_connections`, `ha_serial_number` and a moved device's
-  `origin_ha_*` columns), `house_capabilities` (including `phase` and a moved capability's `origin_ha_entity_id`),
-  `house_for_you`, `house_people_map`, `house_permissions`, `house_actions`, `house_alarms` (one alarm mode per house:
-  settings, state, deadlines and siren deadlines), `house_inventories` (last read snapshot and sealed short-lived Home
-  Assistant admin token), `house_inventory_decisions` (owner decisions per inventory part), from
-  `0084_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
-  and `house_ha_automation_imports` (see “Home Assistant automations” below), and from `0085_house_moving`
+  - `snapshot.ts`, `reads.ts`, `commands.ts`, `commands-sync.ts`, `commands-actions.ts`, `commands-scenes.ts`,
+    `commands-assistant.ts`, `room-screens.ts`, `tools.ts`, `routes.ts`, `watch.ts`, `access.ts`, `visibility.ts`,
+    `presence.ts`, `alerts.ts`, `stills.ts`, `index.ts`.
+- Desk widget bridge: `apps/server/src/desk/widgets/house-ha.ts` (wired through `desk/widgets/things.ts` and
+  `things/kinds/home/ha-controls.ts`) overlays Home Assistant desk widgets (`controls`, `home-now`, `rooms`, `cameras`,
+  and `forecast`'s current reading) from House's live snapshot and routes Home Assistant control actions (`ha-switch`,
+  `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`) through `house.act` / `house.door` whenever the connection
+  is an enabled House source.
+- Screen and client data layer: `packages/screen/src/room-screen.ts` (dependency-free TypeScript mirror of room-screen
+  shapes, `applyRoomScreenLiveUpdate`, `roomScreenWidgets`, and fixtures) and `packages/client/src/session/room-screen.ts`
+  (`RoomScreenController` plus `sessionOps` wrappers for `house.roomScreens.*` and `screen.house.*`).
+- Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house`,
+  `0082_house_inventory`, `0083_house_scenes`, `0084_house_presence_alerts`, `0085_house_room_screens`,
+  `0086_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
+  `house_sources.native_integration`), `0087_house_alarm`, `0088_house_ha_automations` and `0089_house_moving`:
+  `houses` (including `spot`), `house_sources` (including `excluded_entities` with timestamps), `house_groups`,
+  `house_rooms`, `house_devices` (including `name_number`, and from `0089_house_moving` the Home Assistant registry ids
+  `ha_identifiers`, `ha_connections`, `ha_serial_number` and a moved device's `origin_ha_*` columns),
+  `house_capabilities` (including `phase`, `cold_watch` and a moved capability's `origin_ha_entity_id`),
+  `house_scenes`, `house_for_you`, `house_people_map`, `house_permissions`, `house_actions` (with nullable
+  `scene_id`), `house_inventories` (last read snapshot and sealed short-lived Home Assistant admin token),
+  `house_inventory_decisions` (owner decisions per inventory part), `house_presence`, `house_alert_events`,
+  `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`), `principals.revoked_at`,
+  `house_alarms` (one alarm mode per house: settings, state, deadlines and siren deadlines), from
+  `0088_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
+  and `house_ha_automation_imports` (see “Home Assistant automations” below), and from `0089_house_moving`
   `house_moves`, `house_bridge_hidden` and `house_ha_automation_handoffs` (see “Moving a device off Home Assistant”).
 - Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
   esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
@@ -163,7 +223,7 @@ never enters Postgres.
   `quarantine`, `network`, plus the four push events). Line limits are 16 KiB before authentication and 16 MiB after;
   setup files cross in 1 MiB pieces. Every `act` carries `notAfter` (the box's clock + 10 s for a door, + 20 s
   otherwise): the house service starts it only before then and otherwise answers `not_reached`.
-- **Server native engine and setup ops (session minor `44`, owner only)**:
+- **Server native engine and setup ops (session minor `51`, owner only)**:
   - `NativeHouseEngine` (`apps/server/src/house/native-engine.ts`) implements `HouseEngine` over `WHOMBAT_HOUSE_SOCKET`
     using the sealed token in `appliance_state.house_service_token_enc` (or `WHOMBAT_HOUSE_TOKEN_FILE`), reconnects
     with exponential backoff, reports a socket outage once across its native sources in `sourcesNotAnswering` with a
@@ -199,7 +259,7 @@ never enters Postgres.
     `house_service_starting`); every start and sync turns it on while any house has a native source and never off; it
     goes off only when an instance removal leaves the house service with no instance, no setup open and no house with a
     native source.
-  - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0081_house_service` from `runtime_releases` and
+  - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0086_house_service` from `runtime_releases` and
     refuses `house.native.setupBegin`, `house.native.setupContinue`, `house-setup-file` uploads, and native source
     attachment with `release_gate_closed` while the rollback target predates it.
   - **Checkpoints and restore quarantine**: `AdminSocket` `POST /drain` (`reason: 'backup'` or full update drain) triggers
@@ -244,66 +304,181 @@ never enters Postgres.
   `house_sources` via the commit pipeline (`house.set_excluded_entities`), retried daily and after HA registry update
   events (not reconnects), and listed for the owner in `house.settings`.
 
-## Commit-then-act and receipts
+## Commit-then-act, scenes, and receipts
 
-`house.act` (everyday controls) and `house.door` (locks, door/gate/garage covers, pulse door switches) run through the
-commit pipeline in commit-then-act form:
+`house.act` (everyday controls), `house.door` (locks, door/gate/garage covers, pulse door switches), and
+`house.scene.run` (Whombat scenes and per-room built-in All off) run through the commit pipeline in commit-then-act
+form:
 
-1. The transaction validates fresh rows (ownership, missing/ambiguous status, classification, door/everyday separation,
-   unit-safe climate limits, door action support, source health, Look-only limits, `callTarget`, and domain/service
-   fit), inserts a `pending` row in `house_actions` keyed by the session request id, and calls `scope.deferResult()`.
+1. The transaction validates fresh rows (ownership or member House permissions, missing/ambiguous status,
+   classification, door/everyday separation, unit-safe climate limits, door action support, source health, Look-only
+   limits, `callTarget`, and domain/service fit), inserts `pending` row(s) in `house_actions` keyed by the session
+   request id (`<requestId>:<index>` per step in `house.scene.run`), and calls `scope.deferResult()`.
 2. After the transaction commits and releases the burrow lock, the `complete` continuation runs the same fresh-row
-   classification, permission, door-action, and missing/ambiguous validation before executing the engine call via
-   `externalEffect` (catching every error) and settling via `house.settle_action` (`done`, `failed`, or
-   `not_confirmed`, plus HA's `context.id`).
-3. Everyday taps emit signed `house.acted` events with `text: null` (out of chats and Done recently); door actions
-   emit signed `house.door_acted` events with plain text.
-4. The session command receipt holds only `{ actionId, outcome, errorCode?, detail? }` — never device state or Whombat
-   prose — so a repeated `house.act` with the same request id answers from its receipt without calling the engine again.
+   classification, permission, door-action, and missing/ambiguous validation before executing engine call(s) via
+   `externalEffect` (catching every error; bounded concurrency for scenes) and settling via `house.settle_action` or
+   `house.settle_scene_actions` (`done`, `failed`, or `not_confirmed`, plus HA's `context.id` per action).
+3. Everyday taps emit signed `house.acted` events with `text: null` and scene runs emit signed `house.scene_ran` with
+   `text: null` (out of chats and Done recently); door actions emit signed `house.door_acted` events with plain text.
+4. Session command receipts hold only `{ actionId, outcome, errorCode?, detail? }` (or `{ sceneId, outcome, results }`
+   for scenes) — never device state or Whombat prose — so a repeated `house.act` or `house.scene.run` with the same
+   request id answers from its receipt without calling the engine again.
 5. On server startup, `recoverPendingHouseActions` captures `startedAt` and turns only open `pending` rows created
    before `startedAt` into `not_confirmed` (`errorCode: 'restarted'`) without resending. A daily housekeeping pass
-   (`pruneOldHouseActions`) deletes action records older than 30 days.
+   (`pruneOldHouseActions`) deletes action records and resolved `house_alert_events` episodes older than 30 days.
+
+## Presence, house alerts, and camera stills
+
+- **Presence**: the owner sets the house's circle (`spot: { lat, lon, radiusM, label? }`, 50–2,000 m, default 150 m)
+  in `house.rooms.set`, separate from the burrow's weather place. Each person with `see` reads their own sharing state
+  and the house circle through `house.presence`, evaluates fixes locally on their phone via `decidePresenceFromFix`
+  (Haversine distance with 20–100 m outward hysteresis and accuracy gating), and reports only `home` or `away` through
+  `house.presence.set` (`SECRET_API_OPS`, `retry: 'never'`, strictly rejecting coordinate fields so neither `events` nor
+  `command_receipts` stores movement history). Turning sharing off is always allowed even without `see` (deleting the
+  row for callers without `see`, or keeping a `sharing: false` row with cleared state for callers with `see`), removing
+  a member deletes their row, and only toggling sharing on/off writes a `house.presence_updated` event without state.
+  Effective status turns `unknown` after 12 hours without a report, when background location is denied, or before a
+  first report; the 30-second housekeeping tick broadcasts a live `house.update` when a person turns `unknown`.
+  `HouseOverview.people` is shown to viewers with `see` and always omitted on room screens (`HouseViewer.roomScreen`).
+- **House alerts and pushes**: ten checks register in What Whombat watches under `house:<houseId>` (`house.leak`,
+  `house.smoke`, `house.carbon_monoxide`, `house.gas_heat`, `house.cold_warm`, and `house.source_down` start ON;
+  `house.low_battery`, `house.device_offline`, `house.door_open`, and `house.warning` start OFF). The owner marks
+  freezer or fridge temperature sensors via `house.devices.set` (`coldWatch`, validated in °C between −40 °C and
+  40 °C). Every 30 seconds, `syncHouseAlertsPass` evaluates live alerts, applies What Whombat watches settings (writing
+  quiet pass state on the 5-minute rhythm so Ignore lasts ~60 minutes; urgent life-safety checks ignore House quiet
+  windows while quiet windows quiet only non-urgent alerts and never resolve open episodes), enforces the 3-minute
+  `house.source_down` grace (skipping sources still awaiting their first connect after startup) and 30-minute sustained
+  `house.cold_warm` window, and closes an open `house_alert_events` episode only on a clearly fine reading,
+  device/source removal, or explicit quiet/off change. While an open alert's sensor or source is unavailable, it stays
+  on `snapshot.alerts` (and overview, room, and tile views) marked `sensorUnavailable: true`. Opening and closing
+  commit plain-text `house.alert` audit events, and resolved episodes older than 30 days are pruned daily. Pushes go
+  out over both Control push (`generic` kind with `HouseLink`, falling back to `houseRoomHref(roomId)` for minors
+  42–46 and `/inbox` for owner sessions below minor 42) and web/device push in each recipient's EN/NL locale and time
+  zone, with life-safety alerts (`leak`, `smoke`, `carbon_monoxide`, `gas_heat`) bypassing quiet hours and held
+  non-urgent alerts pushing on the first pass after quiet hours or Do Not Disturb end. `push.resolve` and
+  `memberPushTarget` re-check `see && alerts` at tap time.
+- **Camera stills**: `house.image` runs on the session export-read path (`EXPORT_READ_OPS`), keeping members'
+  `openDownload` closed. It enforces `cameras` permission and capability/device visibility before checking the 5 s /
+  16 MiB LRU single-flight cache, fetches from Home Assistant `camera_proxy`, UniFi Protect, or a native engine's
+  `still()`, sniffs JPEG/PNG/WebP bytes, and resizes to at most 480 px (or 1280 px when requested).
+
+### Whombat scenes and built-in All off
+
+- The owner creates, updates, and deletes Whombat scenes via `house.scene.set` and `house.scene.remove` (stored in
+  `house_scenes`, up to 100 scenes with up to 60 actions each). Allowed targets are lights (on/off, brightness, colour
+  temperature, colour), fans, media players, everyday covers (position, tilt, command), climate targets (stored with
+  their temperature unit and checked against device bounds), and switches marked everyday. Doors, locks, alarms,
+  unclassified controls, read-only devices, and Home Assistant scenes/scripts are refused. Removing a scene cleans
+  matching `For you` scene pins across `house_for_you` and `house_permissions.default_for_you`. Capabilities referenced
+  by saved scenes join Home Assistant's `baseEntities` subscription so their live state stays ready when rooms are
+  closed.
+- Every room with at least one controllable non-door light, fan, or media player automatically exposes a built-in
+  **All off** scene (`hsc_alloff_<room>`, capped at 200 controls, settled in chunks of 200) that needs no setup and
+  cannot be edited or removed. `house.room` carries compact `HouseRoomSceneSummary` entries on its first page only,
+  budgeted inside the 48 KiB room reply cap; full scene actions are read from `house.scenes` (with `QueryBool`
+  `includeBuiltIn`).
+- Scene visibility and execution are computed dynamically from every action in the scene: a member sees and runs a
+  stored scene only when they may see and perform every action in it (including current device classes and member
+  climate limits). Controls on owner-marked door devices (`actedWith === 'doors'`) are treated as doors and excluded
+  from scenes and All off. Built-in All off includes only the room's lights, fans, and media that the viewer may switch
+  off. Home Assistant scenes and scripts stay owner-only.
+
+## Dusty's House tools
+
+- Six personal MCP tools (`house_overview`, `house_room`, `house_device`, `house_act`, `house_scene_run`, `house_door`)
+  are served only when a house exists and the turn has an explicitly recorded asker with House access
+  (`resolveHouseAsker`; unattributed turns never default to the owner), never in automation steps, outsiders' turns,
+  Looks ahead checks, update notes, or Finance turns; write tools stay out of search answers, `house_scene_run` requires
+  `use`, and `house_door` requires `doors`. All six are reviewed in `CAPPED_TOOLS` so Ask members with House access can
+  view and operate permitted controls through Dusty.
+- Reads and name-or-id lookups use House's own `projectDevice` / `projectOverview` rules (so `doors` reaches
+  owner-marked doors and `technical` sees Technical devices, while hidden or unpermitted items are not found), cap
+  every reply (including `house_scene_run`) at 48 KiB (well below the 64 KiB session limit), and recompute `house_room`
+  `nextCursor` from the last kept device if trimming occurs. Base Home Assistant subscriptions classify capabilities as
+  `snapshot.ts` does, subscribing doors, contacts, and controls on owner-marked door devices without unrelated sensors.
+- Card-free writes run only in a person's own chat turn (`dm`, `mention`, `expand`) or a `retry`, `schedule`,
+  `approval_granted`, or `approval_declined` turn whose origin chain traces back to one. Inside such a turn,
+  `house_act` runs card-free as the asker's own tap (`actorId: asker.principalId`) only for everyday room controls
+  (lights, fans, media, everyday covers, climate target within limits, everyday switches) allowed by the asker's own
+  House permissions; `house_scene_run` runs permitted scenes card-free. HA scripts/scenes, valves, sirens, buttons,
+  settings, owner-only or door-device controls, climate targets outside limits, see-only member changes, and every write
+  outside a person's own turn (`look`, `notify`, `task_finished`, `t3_thread`, `council`, `delegation`, `run_control`,
+  `undo_requested`, etc.) route through `house.assistant_act` or `house.assistant_scene_run` (keyed on
+  `connections.write`, clamped to `ask`; scene cards bind the approved `capabilityIds`) so the owner decides on an
+  approval card.
+- `house_door` always routes through `house.assistant_door` (keyed on `connections.write`, clamped to `ask`), binding
+  the connection's `callTarget` into the approval hash. Cards name both control and device (and gate/garage/door for
+  doors), resolve `toggle` into concrete `turn_on`/`turn_off` at ask time, wake Dusty with plain short lines after
+  approval (including when execution fails before anything is sent, and saying "Part of the scene ran" in EN/NL on
+  partial scene runs), and keep raw source details on the card/receipt, never in chat.
 
 ## Access, older apps, and live updates
 
-- Only the box owner accesses House today, enforced by one check (`houseViewerFor` verifying `thePerson`) across House
-  reads, `house:` topic subscriptions, live frame delivery, and `house.watch`; apps below session minor 42
-  (`HOUSE_MINOR`) receive `{ exists: false }` from `house.status`, `not_found` from other House ops, and `not_found`
-  when subscribing to `house:<burrowId>`. Read cursors on `house.room`, `house.device`, and `house.devices` are
-  validated before loading snapshots or device rows, and every pre-commit House refusal carries a declared
-  `HouseErrorCode` in `details.code`.
+- The box owner accesses House from session minor 42 (`HOUSE_MINOR`), and active members granted `see` in
+  `house_permissions` access House from session minor 45 (`HOUSE_MEMBERS_MINOR`), enforced by one check
+  (`houseViewerFor`, with `roomScreen: true` for room-screen sessions so People is always omitted) across House reads,
+  `house:` topic subscriptions, live frame delivery, `house.watch`, `house.forYou.set`, `house.presence`, `house.image`,
+  and actions. Management ops (`house.settings`, `house.devices`, `house.setup`, `house.remove`,
+  `house.rooms.set`, `house.devices.set`, `house.people.set`, `house.permissions.set`) stay strictly owner-only (never
+  admins or Dusty). Every member House op passes an input guard in `apps/server/src/managed/member-guard.ts` using
+  shared DB-backed visibility helpers (`apps/server/src/house/visibility.ts`) matching `projectDevice` and
+  `viewerCanSeeCapability`, answering plain `not_found` for anything hidden by the member's permissions across reads,
+  live frames, For you, watch, and actions (and `denied: not_found` on `house:` subscribe). A member's For you falls
+  back to the owner's `defaultForYou` picks until they save their own `house_for_you` row via `house.forYou.set`, and
+  HA base subscriptions include devices from members' `defaultForYou` (refreshed whenever `defaultForYou` or a member's
+  `see` permission changes) as well as door devices and paired contacts.
+  Apps below their required minor receive `{ exists: false }` from `house.status`, `not_found` from other House ops,
+  `not_found` when subscribing to `house:<burrowId>`, no `house.changed` events, and `{ type: 'external', url: '/inbox' }`
+  on `push.resolve` for a `HouseLink` (member sessions receive `not_found` unless they hold `see` and `alerts`); apps
+  at minors 42–47 receive no `people` or `alerts` fields, receive `{ type: 'external', url: houseRoomHref(roomId) }` on
+  `push.resolve`, and cannot call `house.presence`, `house.presence.set`, or `house.image`. Read cursors on `house.room`,
+  `house.device`, and `house.devices` are validated before loading snapshots or device rows, and every pre-commit House
+  refusal carries a declared `HouseErrorCode` in `details.code`.
+- Changing or revoking a member's permissions (`house.permissions.set` or `house.remove`) publishes a content-free
+  `house.changed` event on only that member's `me:` topic, increments their subscription's House epoch in
+  `SessionEventLog` (dropping queued or in-flight `house.update` frames before and after `prepareLiveFrame`), clears
+  their cached House viewer and watched room (when `see` is revoked), and sends a targeted `house.reset` to their open
+  `house:` subscription without disturbing the owner or other members. If permissions are revoked between an action's
+  commit and its `complete` continuation, the continuation refuses and settles `house_actions` with `outcome: 'failed'`
+  and `errorCode: 'not_allowed'` without touching the engine.
 - `house.update` and `house.reset` are listed in `EPHEMERAL_EVENTS` (`managed/events.ts`): they never write to
-  `session_events` and carry no cursor. `SessionEventLog` resolves each subscription's House viewer once (invalidated
-  only when people events arrive on the bus) and skips ephemeral House frames on transient DB errors rather than
+  `session_events` and carry no cursor; `house.changed` is persisted on `me:` so offline member sessions pick up
+  permission changes on resume. `SessionEventLog` resolves each subscription's House viewer once (invalidated when
+  people events or `house.changed` arrive) and skips ephemeral House frames on transient DB errors rather than
   answering `snapshot_required`. `SessionEventLog.deliver` calls `HouseService.prepareLiveFrame` so all subscribed
-  sessions share one snapshot load and each subscription receives a sequenced (`seq` starting at 1 only when `house:` is
-  newly granted to that subscription, preserved across `setTopics` calls that keep `house:` and across superseded
-  subscribes closed with `replacing: true`), compact diffed frame carrying `serverStartId` and the house's monotonic
-  `liveVersion`. Re-subscribing while keeping `house:` schedules an update so changes during the handoff window arrive
-  in the next frame. Starting `house.watch` clears the watched-room diff baseline and schedules an immediate update
-  carrying every visible device of the room (over multiple frames if size-capped); watching a gone room or house clears
-  only the watch (`clearWatch`) without resetting `seq`. Per-subscription sequence, throttle timestamp (measured from
-  update start), and diff baselines advance only after `subscriber.send` accepts the frame; a frame made before the
-  session's watch changed but sent after it starts no throttle window and sets no watched-room baseline, so the
-  watch's own whole-room frame still goes out at once and whole; changes inside the throttle
-  window go out on a trailing frame (rescheduled if cleared by a subscription reset or room switch), and size-capped
-  overflow devices stay unrecorded for the next frame.
-- On the client (`packages/client/src/query/house.ts` and `packages/client/src/session/house-watch.ts`), each house owns
-  its own version bucket keyed by `houseId` (cleared whenever `serverStartId` changes). Live frames never cancel
-  in-flight House reads: each patched part is stamped with `liveVersion`, arriving replies merge while keeping newer
-  cached parts (for overview, room pages, infinite room pages, and device detail), frames arriving before a room's first
-  page wait in a small per-room buffer (dropped on unwatch), and `house.update` with `revision > cachedOverview.revision`
-  is treated as a reset instead of copied onto the cached overview. On `house.reset`, the house's version store clears,
-  `minRevision` is set directly to the reset's revision, and House reads re-read with cancel (`cancelRefetch: true`,
-  after silently cancelling pending initial fetches) so structural changes are never swallowed by an older read;
-  sequence gaps and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight
-  watch ends unsent while the session is open and the wanted room differs from what the server was told, and every
-  session ready (new or resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
+  sessions share one snapshot load and each subscription receives a viewer-projected, sequenced (`seq` starting at 1
+  only when `house:` is newly granted to that subscription, preserved across `setTopics` calls that keep `house:` and
+  across superseded subscribes closed with `replacing: true`), compact diffed frame carrying `serverStartId` and the
+  house's monotonic `liveVersion`. Re-subscribing while keeping `house:` schedules an update so changes during the
+  handoff window arrive in the next frame. Starting `house.watch` clears the watched-room diff baseline and schedules an
+  immediate update carrying every visible device of the room (over multiple frames if size-capped); watching a gone room
+  or house clears only the watch (`clearWatch`) without resetting `seq`. Per-subscription sequence, throttle timestamp
+  (measured from update start), and diff baselines advance only after `subscriber.send` accepts the frame; a frame made
+  before the session's watch changed but sent after it starts no throttle window and sets no watched-room baseline, so
+  the watch's own whole-room frame still goes out at once and whole; changes inside the throttle window go out on a
+  trailing frame (rescheduled if cleared by a subscription reset or room switch), and size-capped overflow devices stay
+  unrecorded for the next frame.
+- On the client (`packages/client/src/query/house.ts`, `packages/client/src/session/realtime.ts`, and
+  `packages/client/src/session/house-watch.ts`), each house owns its own version bucket keyed by `houseId` (cleared
+  whenever `serverStartId` changes), and `createSessionRealtime` resolves `burrowId` from `house:` when a member holds
+  no `burrow:` topic. Live frames never cancel in-flight House reads: each patched part is stamped with `liveVersion`,
+  arriving replies merge while keeping newer cached parts (for overview, room pages, infinite room pages, and device
+  detail), frames arriving before a room's first page wait in a small per-room buffer (dropped on unwatch), and
+  `house.update` with `revision > cachedOverview.revision` is treated as a reset instead of copied onto the cached
+  overview. On `house.reset`, the house's version store clears, `minRevision` is set directly to the reset's revision,
+  and House reads re-read with cancel (`cancelRefetch: true`, after silently cancelling pending initial fetches) so
+  structural changes are never swallowed by an older read; on `house.changed`, all House version buckets clear,
+  `house.status`, `house.overview`, `house.room`, and `house.device` re-read with `cancelRefetch: true`, and
+  `createSessionRealtime` re-subscribes on the open session when any held `house:` topic was previously denied so a
+  member first granted `see` receives live frames without reconnecting. Sequence gaps
+  and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight watch ends unsent
+  while the session is open and the wanted room differs from what the server was told, and every session ready (new or
+  resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
 - The owner's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
   topic only while a House screen is open and re-read on opening. `packages/client/src/house/sheet.ts` decides for
   both what a room sheet shows (lights, blinds and windows, temperature, controls, then each reading device under its
   own name), how a reading reads, and what “Add to For you” offers (paged from `house.devices`, searched once the
-  house doesn't fit one page); `page.ts` words the Technical row and tile from the house's own Technical devices,
+  house doesn't fit one page); `page.ts` names the Technical tile as the house does (“Technical” when it has no single name) and words the Technical row and tile from the house's own Technical devices,
   says what a pinned device tile looks like and does by its capability, and which door buttons show (kept, switched
   off, while a source is down); `useHouseTapState().runOnce` sends a door's or a blind's command once until the box
   answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
@@ -339,52 +514,33 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
   row). It is armed and disarmed only through `house.door` (`arm_home`, `arm_away`, `arm_night`, `disarm`); arming names
   the sensors it leaves out (open, or not reporting).
 - **Who may do what**: the owner reads and changes its settings with `house.alarm.get` and `house.alarm.set`
-  (`HOUSE_ALARM_MINOR`, owner only, out of Dusty's settings tools). House automations may only arm it. Dusty has
-  `house_alarm_status` and `house_alarm_arm` (`alarm-tools.ts`) for someone who may arm; no tool disarms it.
+  (`HOUSE_ALARM_MINOR`, owner only, out of Dusty's settings tools). People with `doors` arm and disarm it, members by
+  the members rules (`houseViewerFor`). House automations may only arm it. Dusty has `house_alarm_status` and
+  `house_alarm_arm` (`alarm-tools.ts`) when the asker, found as for every House tool (`resolveHouseAsker`), may arm; no
+  tool disarms it.
 - **Sirens and alerts**: sirens sound through the automation engine's siren deadlines (`soundAlarmSiren`,
   `silenceAlarmSirens`, at most five minutes, switched off after a restart that passed the deadline). Entering
   `triggered` sends one breakthrough push to the people with `alerts` (`alarm-notify.ts`); a camera in the sensor's room
   is handed to the still follow-up hook (`setStillFollowUp`).
 
-## Apple Home bridge (`apps/house/src/homekit/`)
+## Backup files
 
-- The house service exposes an opt-in Apple Home bridge built on `hap-nodejs` (Apache-2.0) and `@homebridge/ciao`
-  (`apps/house/src/homekit/bridge.ts`, `accessory.ts`, `services-controls.ts`, `services-sensors.ts`, `policy.ts`,
-  `convert.ts`, `storage.ts`). It is a self-contained module with injected inputs (`@whombat/core` house snapshots, a
-  push stream, `AsyncIterable`, or per-start stream factory, `act`, `HomeKitStorage`, exposure picks, allocated
-  listener-block `port`, and required home-network `bind` interfaces) and is imported lazily when enabled because
-  `hap-nodejs` loads `source-map-support/register` at import time. Stopping pauses an unowned `AsyncIterable` without
-  closing it (or disposes a factory-created stream and opens a fresh one on restart) so `stop()` → `start()` always
-  resumes following the house; if a stream ends or throws while running, every bridged device is marked unavailable
-  (`SERVICE_COMMUNICATION_FAILURE`) until updates flow again.
-- **Exposure and safety**: nothing is exposed by default. Everyday devices come from `exposedDeviceIds` (excluding
-  unclassified switches/covers, `button` action entities, hidden/gone/unplaced/technical/owner-only devices); doors,
-  locks, gates, garage doors, door contacts, and the alarm require a separate `doors.exposedDeviceIds` pick. The
-  bridge-wide `doors.actionPolicy` defaults to `'read_only'` and permits at most `'safe_only'` (locking locks and
-  arming the alarm only — never moving gates, garage doors, or doors). Full door control (`'allow_act'`) is available
-  only as an explicit per-device override in `doors.devicePolicies` (off by default, with a plain notice that Apple
-  Home automations on the iPhone can then unlock, open, close, or disarm that device too); pulse doors and
-  code-protected locks/alarms always stay read-only. Every write executes through the injected `act` path as the Apple
-  Home principal so Whombat's permissions, climate limits, and action records apply. Unavailable, stale, or unknown
-  states update HAP characteristics with `HapStatusError(SERVICE_COMMUNICATION_FAILURE)` rather than falling back to
-  off, closed, clear, or disarmed.
-- **Mapping and stability**: maps lights (on, brightness, mired colour temperature, HSV ↔ RGB, coalescing parallel HAP
-  writes in one microtask), everyday switches and outlets, fans (on/off), everyday covers (position, horizontal tilt,
-  hold), thermostats (°C/°F ↔ HAP °C, owner climate limits, mode writable only when `modeActedWith === 'use'`),
-  sensors (temperature, humidity, lux, contact, motion/occupancy, leak, smoke, CO), locks, door/garage covers, and
-  alarms (offering `NIGHT_ARM` as a target only while in night mode, keeping the current target on unknown-target
-  `arming`/`pending`, and targeting `DISARM` when triggered while disarmed). Whenever narrowed thermostat or alarm
-  `validValues` change at runtime, the bridge triggers a HAP configuration update (`c#` bump + mDNS TXT refresh) so
-  paired Apple devices pick up the new mode list. Accessory names prefix the room name without duplicating it; UUIDs
-  derive from `HouseDeviceId` and service subtypes from `HouseCapabilityId`; partial snapshots keep already-bridged
-  devices as unavailable rather than removing them; and the 149-accessory HAP cap preserves already-bridged devices
-  first.
-- **Pairing, storage, and networking**: a MAC-routed `HAPStorage` adapter stores bridge identity, long-term keys,
-  paired controllers, and the AID/IID cache as UTF-8 JSON strings in the host's sealed `HomeKitStorage` (never creating
-  `node-persist` disk files), clearing stale keys whenever a new identity is minted. The network transport binds `ciao`
-  mDNS to the required `bind` interfaces (while `hap-nodejs` listens on `0.0.0.0`/`::` behind the house service's
-  firewall), catches TCP listen errors with a timeout, serializes `start`/`stop`/`rebind`/`unpair`/`reset`, unlinks
-  rebuilt accessories' `ControllerStorage`, and exposes the setup code and `X-HM://` QR payload.
+- Backup files include the non-secret `house` category (`packages/core/src/backup/`, `apps/server/src/backups/collect/house.ts`,
+  `apps/server/src/backups/restore/house.ts`), offered only where a house exists and omitted from backup defaults,
+  estimates, lists, and previews for apps below `HOUSE_MEMBERS_MINOR` (which also receive `newer_format` if inspecting a
+  file holding a house, and preserve a previously saved `house` entry when saving backup defaults).
+- Files containing `house.jsonl` write `schemaVersion: 10` (`BACKUP_SCHEMA_VERSION`); files without `house` stay at
+  schema version 9 or below and strip `house` from `settings.jsonl`'s `backupDefaults` so older releases parse them.
+  `house.jsonl` records house settings, sources, groups, rooms, non-gone devices and capabilities (rooms, classes,
+  climate limits, paired contacts), For you tiles, HA user mappings, and active members' House permissions, excluding
+  `house_actions`, live device state, removed members, and room screen credentials.
+- Restore runs `house` after `connections` and `servers`, matches sources by catalog connection (unmatched sources
+  restore with `connectionId: null` and stamp `missingSince` on their devices and capabilities so they stay unavailable),
+  matches people by active member (owner maps to the restorer; active members match only by same-box id or email;
+  unmatched, same-named-other-email, or removed people receive no permissions, no For you, and unconfirmed mappings),
+  links `insideSensorIds` and `pairedContactId` in a `later` pass, and refreshes engines while emitting `house.reset`
+  and `house.changed` immediately once `house` commits (refreshing engines again after connection checks when
+  connections were restored).
 
 ## Home Assistant inventory
 
@@ -398,7 +554,8 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   `house.inventory.refresh`, `house.inventory.token`, `house.inventory.decide`, and `house.inventory.related` are owner
   only, excluded from Dusty's settings tools (`NONE`) and members' allowlists, and answer `not_found` to apps below the
   minor. `house.inventory.token` is in `SECRET_API_OPS` with `retry: 'never'`, so its input stays out of receipts,
-  digests, and logs.
+  digests, and logs. `house.inventory.decide` is destructive: after a lost answer the app offers to send it again
+  rather than resending it by itself.
 - **Admin token lifetime**: before saving, `verifyHaAdminToken` checks `auth/current_user` (`is_admin: true`). Every
   refresh also checks `auth/current_user` so `readWithAdminToken` reflects actual administrator access. The token is
   sealed with `KeyCustody.seal` (`house_inventory_token:<houseId>:<sourceId>`), stored in `house_inventories` for at
@@ -444,6 +601,78 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   resolves friendly names from the stored inventory, and merges dependent Whombat automations (`home_state` triggers
   and `run_action` steps) and exposing Apple Home bridges.
 
+## Room screens and Home Assistant desk widgets
+
+- **Room screens**: a room screen enrolls through the 6-letter display flow (`enroll.display.request`, which records the
+  requesting app's `protocolMinor`, and `enroll.display.status`) and `house.roomScreens.add` (refusing apps below
+  `HOUSE_ROOM_SCREENS_MINOR` with `screen_update_required`) as `enrolled_via = 'display'`. The session distinguishes room
+  screens from personal desk displays by the presence of a `house_room_screens` vs `screens` row (`Welcome.screenKind`
+  reports `'room'` vs `'desk'`; a `display` endpoint with neither row fails closed, as does an older release after
+  rollback). Each screen gets its own `system: 'room_screen'` signing principal (with both `name` and `shortName` synced
+  to the screen name) bound to a room and optional camera. Room-screen sessions resolve only
+  `screen.house.{state,act,image}` (with export-stream fallback via `too_large` / `use_export_stream` for large camera
+  stills), ignore `desk_screens.locked_view`, cannot unlock or lock desk screens, and subscribe only to a read-only,
+  room-scoped `house:<burrowId>` stream whose room watch is managed automatically by the server. Only lights, everyday
+  non-door blinds, and step-verified safe scenes from `house_scenes` in that room are shown or actionable; light causes
+  are scrubbed on the screen while actions commit intent as the screen's own principal (so people see the screen in "Why
+  it's on") and settle via `smart_home` (so removing a screen mid-tap never leaves `house_actions` stuck in `pending`).
+  People, presence and house alerts never reach a room screen. Removing a screen, revoking its endpoint, or removing the
+  house atomically sets `principals.revoked_at` (blocked in `Pipeline.commit` and `Session.append`), revokes the
+  endpoint, and drops the session. Room-screen credentials and keys never enter backup files.
+- **Home Assistant desk widgets**: when a Home Assistant connection is an enabled House source, `desk/widgets/things.ts`
+  decorates its `ThingPage` via `decorateHaThingPageFromHouse` using the viewer's House permissions
+  (`houseViewerForPrincipal`, `viewerCanSeeCapability`, `viewerCanActCapability`) so `controls`, `home-now`, `rooms`,
+  `cameras`, and `weather` reflect House's live snapshot, names, hidden/technical exclusions, outages, and locked-screen
+  privacy flags (never showing Technical devices, and showing cameras only with `cameras` permission). Favourites
+  (`controls`) keeps the person's pinned items rather than replacing them with the whole house, draws door-marked pulse
+  switches/buttons as doors with a confirmed Open button, omits buttons on code-requiring locks, keeps unclassified
+  controls owner-usable, and keeps climate steppers in the capability's own unit. On writable House sources, Home
+  Assistant control buttons (`things.action` for `ha-switch`, `ha-cover`, `ha-temp`, `ha-lock`, `ha-alarm`, `ha-press`)
+  route through `house.act` or `house.door` with command-verb titles and one signed audit line per door action (devices
+  hidden in House fall back to Home Assistant's direct path from HA's own page, while gone devices are refused).
+  Read-only House sources keep Home Assistant's own working buttons for the owner on desk widgets and keep their direct
+  action path unchanged, as do non-House Home Assistant connections.
+
+## Apple Home bridge (`apps/house/src/homekit/`)
+
+- The house service exposes an opt-in Apple Home bridge built on `hap-nodejs` (Apache-2.0) and `@homebridge/ciao`
+  (`apps/house/src/homekit/bridge.ts`, `accessory.ts`, `services-controls.ts`, `services-sensors.ts`, `policy.ts`,
+  `convert.ts`, `storage.ts`). It is a self-contained module with injected inputs (`@whombat/core` house snapshots, a
+  push stream, `AsyncIterable`, or per-start stream factory, `act`, `HomeKitStorage`, exposure picks, allocated
+  listener-block `port`, and required home-network `bind` interfaces) and is imported lazily when enabled because
+  `hap-nodejs` loads `source-map-support/register` at import time. Stopping pauses an unowned `AsyncIterable` without
+  closing it (or disposes a factory-created stream and opens a fresh one on restart) so `stop()` → `start()` always
+  resumes following the house; if a stream ends or throws while running, every bridged device is marked unavailable
+  (`SERVICE_COMMUNICATION_FAILURE`) until updates flow again.
+- **Exposure and safety**: nothing is exposed by default. Everyday devices come from `exposedDeviceIds` (excluding
+  unclassified switches/covers, `button` action entities, hidden/gone/unplaced/technical/owner-only devices); doors,
+  locks, gates, garage doors, door contacts, and the alarm require a separate `doors.exposedDeviceIds` pick. The
+  bridge-wide `doors.actionPolicy` defaults to `'read_only'` and permits at most `'safe_only'` (locking locks and
+  arming the alarm only — never moving gates, garage doors, or doors). Full door control (`'allow_act'`) is available
+  only as an explicit per-device override in `doors.devicePolicies` (off by default, with a plain notice that Apple
+  Home automations on the iPhone can then unlock, open, close, or disarm that device too); pulse doors and
+  code-protected locks/alarms always stay read-only. Every write executes through the injected `act` path as the Apple
+  Home principal so Whombat's permissions, climate limits, and action records apply. Unavailable, stale, or unknown
+  states update HAP characteristics with `HapStatusError(SERVICE_COMMUNICATION_FAILURE)` rather than falling back to
+  off, closed, clear, or disarmed.
+- **Mapping and stability**: maps lights (on, brightness, mired colour temperature, HSV ↔ RGB, coalescing parallel HAP
+  writes in one microtask), everyday switches and outlets, fans (on/off), everyday covers (position, horizontal tilt,
+  hold), thermostats (°C/°F ↔ HAP °C, owner climate limits, mode writable only when `modeActedWith === 'use'`),
+  sensors (temperature, humidity, lux, contact, motion/occupancy, leak, smoke, CO), locks, door/garage covers, and
+  alarms (offering `NIGHT_ARM` as a target only while in night mode, keeping the current target on unknown-target
+  `arming`/`pending`, and targeting `DISARM` when triggered while disarmed). Whenever narrowed thermostat or alarm
+  `validValues` change at runtime, the bridge triggers a HAP configuration update (`c#` bump + mDNS TXT refresh) so
+  paired Apple devices pick up the new mode list. Accessory names prefix the room name without duplicating it; UUIDs
+  derive from `HouseDeviceId` and service subtypes from `HouseCapabilityId`; partial snapshots keep already-bridged
+  devices as unavailable rather than removing them; and the 149-accessory HAP cap preserves already-bridged devices
+  first.
+- **Pairing, storage, and networking**: a MAC-routed `HAPStorage` adapter stores bridge identity, long-term keys,
+  paired controllers, and the AID/IID cache as UTF-8 JSON strings in the host's sealed `HomeKitStorage` (never creating
+  `node-persist` disk files), clearing stale keys whenever a new identity is minted. The network transport binds `ciao`
+  mDNS to the required `bind` interfaces (while `hap-nodejs` listens on `0.0.0.0`/`::` behind the house service's
+  firewall), catches TCP listen errors with a timeout, serializes `start`/`stop`/`rebind`/`unpair`/`reset`, unlinks
+  rebuilt accessories' `ControllerStorage`, and exposes the setup code and `X-HM://` QR payload.
+
 ## Home Assistant automations
 
 Home Assistant's automations, scripts, scenes and helpers become Whombat's in four layers; decisions are in
@@ -472,7 +701,7 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`
   loads the translation context; `commands-ha-automations.ts` holds the commit-pipeline commands (`save_snapshot`,
   `import`, `set_enabled`, `ha_switched_off`, `remove`), which translate again inside the transaction;
-  `ha-automations-reads.ts` orchestrates the seven owner-only ops behind `HOUSE_HA_AUTOMATIONS_MINOR` (47).
+  `ha-automations-reads.ts` orchestrates the seven owner-only ops behind `HOUSE_HA_AUTOMATIONS_MINOR` (53).
   Brought-over items live in `house_ha_automation_imports` (automations off at first, named as in Home Assistant, with
   their Home Assistant entity and config ids, last-seen state there, both-on time and switched-off time); the last
   read lives in `house_ha_automation_snapshots`. `ha_switched_off` decides inside its transaction whether the Whombat
@@ -562,6 +791,6 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   and the switch, wait for `houseMovingReady` on the release gate.
 - **Gates**: take-over integrations need `registerHouseAutomationsReady` and devices in Home Assistant's Apple Home
   bridge need `registerHouseAppleHomeBridgeReady`; both start closed until the part that provides them registers.
-- **Access**: every `house.move.*` op is the owner's, at session minor 49 (`HOUSE_MOVING_MINOR`), never an MCP tool;
+- **Access**: every `house.move.*` op is the owner's, at session minor 54 (`HOUSE_MOVING_MINOR`), never an MCP tool;
   `switch`, `confirm` and `rollback` are never resent. The apps use
   `@whombat/client/house-moving` and its React hooks.

@@ -88,6 +88,7 @@ import { DEPLOY_MCP_TOOLS } from './mcp-deploy.js';
 import { FEEDBACK_MCP_TOOLS } from './mcp-feedback.js';
 import { FINANCE_MCP_TOOLS } from './mcp-finance.js';
 import { GUIDE_MCP_TOOLS } from './mcp-guides.js';
+import { HOUSE_MCP_TOOLS } from './mcp-house.js';
 import { HOUSE_ALARM_MCP_TOOLS } from './mcp-house-alarm.js';
 import { NEWS_MCP_TOOLS } from './mcp-news.js';
 import { ONE_MCP_TOOLS } from './mcp-one.js';
@@ -1003,6 +1004,8 @@ export const MCP_TOOLS = {
   // The owner's books (Whombat finance.md): read, drafted as the assistant's, and every act on the owner's card; only in
   // the owner's own turns while Finance is on.
   ...FINANCE_MCP_TOOLS,
+  // Whombat House tools for the assistant: reads projected for the asker, permitted actions as their tap, doors on a card.
+  ...HOUSE_MCP_TOOLS,
   // The council the agent leads (Whombat council.md): members as T3 Code threads; only in the person's turn.
   ...COUNCIL_MCP_TOOLS,
   // Tasks the agent hands to T3 Code from a checklist card (Whombat delegate.md): only in the person's turn.

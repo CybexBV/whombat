@@ -15,14 +15,18 @@
  */
 import { type HouseSummaryLine, type HouseTempUnit, parseTempUnit } from '@whombat/core';
 import { eq } from 'drizzle-orm';
+import { externalEffect } from '../commit/scope';
+import { signedConnectionFetch } from '../connections/http';
 import type { CatalogConnectionRow } from '../connections/types';
 import { catalogConnections } from '../db/schema/index';
 import type { Services } from '../services';
+import { IMAGE_DEADLINE_MS, IMAGE_MAX_BYTES } from '../things/images';
 import { haLivePoolFor } from '../things/kinds/ha-live';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
 import type {
   EngineActionRequest,
   EngineActionResult,
+  EngineCameraStill,
   EngineDiscovery,
   EngineHealth,
   HouseEngine,
@@ -218,11 +222,48 @@ export function applyHaEntityEvent(states: Map<string, RawHaState>, event: unkno
   return changed;
 }
 
+const HA_CAMERA_ENTITY_RE = /^camera\.[a-z0-9_]{1,180}$/;
+
+export type HaCameraStillFetcher = (
+  services: Services,
+  row: CatalogConnectionRow,
+  entityId: string,
+) => Promise<EngineCameraStill | null>;
+
+async function fetchHaCameraProxy(
+  services: Services,
+  row: CatalogConnectionRow,
+  entityId: string,
+): Promise<EngineCameraStill | null> {
+  const url = `${row.baseUrl.replace(/\/+$/, '')}/api/camera_proxy/${encodeURIComponent(entityId)}`;
+  const res = await externalEffect(
+    'house.image',
+    () =>
+      signedConnectionFetch(
+        services,
+        row,
+        {
+          method: 'GET',
+          url,
+          headers: { Accept: 'image/webp,image/png,image/jpeg' },
+        },
+        { maxBytes: IMAGE_MAX_BYTES, deadlineMs: IMAGE_DEADLINE_MS },
+      ),
+    { idempotent: true },
+  );
+  if (res.status < 200 || res.status >= 300 || res.body.length === 0) return null;
+  return {
+    bytes: res.body,
+    contentType: res.headers['content-type'] ?? null,
+  };
+}
+
 export interface HaBridgeCallbacks {
   onStateChanged?: (sourceId: string, entityIds: string[]) => void;
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string, health: EngineHealth) => void;
   onExclusionsChanged?: (sourceId: string, excluded: ExcludedEntityRecord[]) => void;
+  stillFetcher?: HaCameraStillFetcher;
   debounceMs?: number;
   /** Override for failure backoff after a failed `logbook/get_events` call (default 60 s). */
   logbookFailureBackoffMs?: number;
@@ -287,7 +328,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         excludedOversizedEntities: new Map(),
         testHealthOverride: false,
         answering: false,
-        downSince: this.services.clock(),
+        downSince: null,
         syncOnNextConnect: false,
         weatherEntityId: null,
         debounceTimer: null,
@@ -318,7 +359,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
   #recomputeAnswering(rt: SourceRuntime, downSinceHint?: Date | null): void {
     if (rt.testHealthOverride) return;
     const nextAnswering = rt.socketConnected;
-    const nextDownSince = nextAnswering ? null : (rt.downSince ?? downSinceHint ?? this.services.clock());
+    const nextDownSince = nextAnswering ? null : (rt.downSince ?? downSinceHint ?? null);
     const changed = rt.answering !== nextAnswering || rt.downSince?.getTime() !== nextDownSince?.getTime();
     rt.answering = nextAnswering;
     rt.downSince = nextDownSince;
@@ -679,7 +720,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         } else {
           this.#clearSplitGrace(rt);
           rt.syncOnNextConnect = true;
-          this.#recomputeAnswering(rt, h.downSince);
+          this.#recomputeAnswering(rt, h.downSince ?? this.services.clock());
         }
       }
     });
@@ -1148,6 +1189,32 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
       if (this.#logbookInFlight.get(cacheKey) === run) {
         this.#logbookInFlight.delete(cacheKey);
       }
+    }
+  }
+
+  /** Fetches a fresh camera still via Home Assistant's `/api/camera_proxy/<entity_id>`. */
+  async still(
+    sourceId: string,
+    lookup: {
+      connectionId: string | null;
+      externalId: string;
+      deviceExternalId: string | null;
+      entityId: string | null;
+    },
+  ): Promise<EngineCameraStill | null> {
+    const entityId = lookup.entityId;
+    if (!entityId || !HA_CAMERA_ENTITY_RE.test(entityId)) return null;
+    const rt = this.#sources.get(sourceId);
+    if (rt && !rt.answering) return null;
+    const connectionId = lookup.connectionId ?? rt?.connectionId ?? null;
+    if (!connectionId) return null;
+    const row = await this.#loadConnection(connectionId);
+    if (row?.catalogId !== 'homeassistant' || row.status !== 'active') return null;
+    const fetcher = this.callbacks.stillFetcher ?? fetchHaCameraProxy;
+    try {
+      return await fetcher(this.services, row, entityId);
+    } catch {
+      return null;
     }
   }
 

@@ -28,6 +28,7 @@ import { collectAgents } from './collect/agents';
 import { collectAutomations } from './collect/automations';
 import { collectConnections } from './collect/connections';
 import { collectFiles } from './collect/files';
+import { collectHouse } from './collect/house';
 import { collectMemories } from './collect/memories';
 import { collectMessages } from './collect/messages';
 import { collectRepositories } from './collect/repositories';
@@ -61,6 +62,7 @@ export const COLLECTORS: Record<BackupCategoryId, Collector> = {
   vault: collectVault,
   messages: collectMessages,
   servers: collectServers,
+  house: collectHouse,
   files: collectFiles,
   repositories: collectRepositories,
 };

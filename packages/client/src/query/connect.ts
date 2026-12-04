@@ -153,6 +153,11 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     // `channels.changed` and a channel's `conversation.unread` travel on `me` (Whombat members-channels.md).
     'channels.list',
     'channels.unread',
+    // `house.changed` travels on a member's `me` topic when House permissions change.
+    'house.status',
+    'house.overview',
+    'house.room',
+    'house.device',
     // `finance.changed` travels on the owner's `me` (Whombat finance.md): the Finance place's reads.
     'finance.status',
     'finance.administrationsList',
@@ -183,6 +188,7 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'finance.reportsVat',
     'finance.reportsComparison',
     'finance.reportsAccountant',
+    'finance.yearEnd',
     'finance.mailSourcesList',
   ],
   // The burrow's server events (contracts 0.80, CT-339): `hosts.server`, `hosts.guest`, `hosts.alert`, `hosts.task`,
@@ -199,7 +205,15 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'watch.list',
   ],
   // Live house updates (session minor 42): short-lived frames; a reconnect reads every House screen again.
-  house: ['house.status', 'house.overview', 'house.room', 'house.device', 'house.settings', 'house.devices'],
+  house: [
+    'house.status',
+    'house.overview',
+    'house.room',
+    'house.device',
+    'house.scenes',
+    'house.settings',
+    'house.devices',
+  ],
 };
 
 /** The open conversation's own reads, which its `conv` topic refetches for that conversation only. */

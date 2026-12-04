@@ -9,6 +9,7 @@ import {
   formatHouseRoomLine,
   formatHouseSourceNotAnswering,
   formatHouseSummaryParts,
+  formatHouseTechnicalName,
   formatHouseTechnicalNames,
   formatHouseTechnicalTileLines,
   formatHouseTemp,
@@ -265,6 +266,8 @@ export function HouseScreen() {
   );
   const techParts = houseTechnicalLineParts(overview.technical ?? [], overview.sourcesNotAnswering, locale);
   const techLine = techParts.join(' · ');
+  const techOwnName = formatHouseTechnicalName(overview, locale);
+  const techName = techOwnName ?? t('house.technical');
 
   const confirmCopy = confirmDoor
     ? formatHouseDoorConfirm(confirmDoor.name, confirmDoor.command, locale)
@@ -476,8 +479,6 @@ export function HouseScreen() {
                 if (tile.kind === 'technical') {
                   const lines = formatHouseTechnicalTileLines(tile, locale, { gridAnswering: !haDown });
                   const sub = lines.join(', ');
-                  // Named for all it holds (heating, solar, the battery…), as the section and the sheet are.
-                  const techTitle = t('house.technical');
                   const inner = (
                     <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
                       <View
@@ -510,12 +511,12 @@ export function HouseScreen() {
                             <Flame size={17} color={theme.colors.ink2} strokeWidth={1.8} />
                           </View>
                           <Text size={14} weight={600} lh={1.2} numberOfLines={2} style={{ flex: 1 }}>
-                            {techTitle}
+                            {techName}
                           </Text>
                         </View>
                         {editing ? (
                           <RemoveTileButton
-                            label={t('house.forYouRemove', { name: techTitle })}
+                            label={t('house.forYouRemove', { name: techName })}
                             onPress={() => void removeForYouTile(tile)}
                           />
                         ) : null}
@@ -550,7 +551,7 @@ export function HouseScreen() {
                           feedback="wash"
                           ringRadius={16}
                           accessibilityRole="button"
-                          accessibilityLabel={`${techTitle}${sub ? `, ${sub}` : ''}`}
+                          accessibilityLabel={`${techName}${sub ? `, ${sub}` : ''}`}
                           style={{ minHeight: 112, padding: 12 }}
                         >
                           {inner}
@@ -1029,6 +1030,7 @@ export function HouseScreen() {
         burrow={slug}
         visible={sheet?.kind === 'tech'}
         devices={overview.technical ?? []}
+        name={techOwnName}
         line={techParts[0] ?? ''}
         assistantName={assistantName}
         agent={agent}

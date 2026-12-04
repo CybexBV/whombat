@@ -22,6 +22,7 @@ import {
   type ClientMessage,
   decodeClientMessage,
   encodeSessionMessage,
+  HOUSE_ROOM_SCREENS_MINOR,
   MEMBERS_MINOR,
   negotiateCapabilities,
   negotiateVersion,
@@ -36,6 +37,7 @@ import { eventFor } from '../../automations/older-apps';
 import { principals } from '../../db/schema/index';
 import { hostsEventFor } from '../../hosts/older-apps';
 import { houseSetupSessionEnded } from '../../house/native-setup';
+import { loadRoomScreenByEndpoint } from '../../house/room-screens';
 import { houseServiceFor } from '../../house/service';
 import { presenceFor } from '../../realtime/presence-tracker';
 import type { SessionScope } from '../claim';
@@ -52,7 +54,7 @@ import {
   type StreamContext,
 } from '../resources';
 import type { ManagedRuntime } from '../runtime';
-import { isMemberSession, isScreenSession, type SessionPrincipal } from '../trust';
+import { isMemberSession, isRoomScreenSession, isScreenSession, type SessionPrincipal } from '../trust';
 import { CollabBudget } from './collab-decoder';
 import type { SessionWay } from './registry';
 import { CONNECTION_SEND_BUDGET, SendBudget, SessionStream } from './streams';
@@ -435,6 +437,9 @@ export class SessionConnection {
       direct: identity.endpoint ? (this.runtime.direct?.addresses() ?? null) : null,
       // Which edition this box is (CT-1300, HE-S205): every channel, so a page knows before it enrols.
       edition: this.runtime.edition,
+      ...(isScreenSession(identity) && identity.screenKind && version.minor >= HOUSE_ROOM_SCREENS_MINOR
+        ? { screenKind: identity.screenKind }
+        : {}),
     });
     return true;
   }
@@ -654,6 +659,8 @@ export class SessionConnection {
     }
     // A member's access as it is now: the owner may have changed it since the last request.
     if (check.member && this.principal) this.principal = { ...this.principal, member: check.member };
+    if ('screenKind' in check && this.principal)
+      this.principal = { ...this.principal, screenKind: check.screenKind };
     return this.principal;
   }
 
@@ -782,15 +789,84 @@ export class SessionConnection {
     const principal = await this.refreshPrincipal();
     if (!principal || !current()) return;
     if (isScreenSession(principal)) {
-      // A screen asks for its own state (`screen.state`); the person's topics are not for it.
-      forget();
-      await this.send(
-        this.errorMessage(undefined, {
-          code: 'forbidden',
-          message: 'A screen asks for its state; it follows nothing.',
-          details: { sub: msg.sub },
-        }),
+      if (!isRoomScreenSession(principal) || this.minor < HOUSE_ROOM_SCREENS_MINOR || !principal.endpoint) {
+        // A desk screen asks for its own state (`screen.state`); the person's topics are not for it.
+        forget();
+        await this.send(
+          this.errorMessage(undefined, {
+            code: 'forbidden',
+            message: 'A screen asks for its state; it follows nothing.',
+            details: { sub: msg.sub },
+          }),
+        );
+        return;
+      }
+      const roomScreen = await loadRoomScreenByEndpoint(this.runtime.services.db, principal.endpoint.id);
+      if (!current()) return;
+      if (!roomScreen) {
+        forget();
+        await this.send(
+          this.errorMessage(undefined, {
+            code: 'forbidden',
+            message: 'This room screen is no longer active.',
+            details: { sub: msg.sub },
+          }),
+        );
+        return;
+      }
+      const others = [...this.subscriptions.entries()].filter(([id, s]) => id !== msg.sub && s.close).length;
+      if (others >= SESSION_MAX_SUBSCRIPTIONS && !mine.close) {
+        forget();
+        await this.send(
+          this.errorMessage(undefined, {
+            code: 'too_many',
+            message: 'Too many subscriptions.',
+            details: { sub: msg.sub },
+          }),
+        );
+        return;
+      }
+      const prevHouseTopics = new Set(mine.houseTopics);
+      mine.close?.({ replacing: true });
+      mine.close = null;
+      const result = await this.runtime.events.subscribeRoomScreen(
+        {
+          generation: principal.authzGeneration,
+          protocolMinor: this.minor,
+          sessionKey: this.scope.presenceKey,
+          send: (e) => {
+            if (!current()) return false;
+            return this.sendEvent({
+              t: 'event',
+              ephemeral: true,
+              sub: e.subscription,
+              topic: e.topic,
+              event: e.event,
+            });
+          },
+          overflow: (sub, cursor) => {
+            if (!current()) return;
+            mine.close = null;
+            mine.houseTopics.clear();
+            this.subscriptions.delete(sub);
+            void this.send(this.snapshotRequired(sub, 'overflow', cursor));
+          },
+        },
+        roomScreen,
+        {
+          id: msg.sub,
+          topics: msg.topics,
+          previousHouseTopics: prevHouseTopics,
+        },
       );
+      if (!current()) {
+        const replaced = !this.closed && this.subscriptions.has(msg.sub);
+        result.close({ replacing: replaced });
+        return;
+      }
+      mine.close = result.close;
+      mine.houseTopics = new Set(result.grantedHouseTopics);
+      await this.send({ t: 'subscribed', sub: msg.sub, cursor: result.cursor, denied: result.denied });
       return;
     }
     if (!principal.account) {
@@ -838,6 +914,7 @@ export class SessionConnection {
         generation: principal.authzGeneration,
         protocolMinor: this.minor,
         sessionKey: this.scope.presenceKey,
+        ...(isScreenSession(principal) ? { roomScreen: true } : {}),
         send: (e) => {
           if (reg.dropped !== null || !current()) return false;
           if (e.ephemeral || e.cursor === null) {

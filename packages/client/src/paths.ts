@@ -89,6 +89,10 @@ export const BURROW_ROUTES = [
   '/finance',
   '/finance/$tab',
   '/finance/documents/$dossierId',
+  // Whombat House: the household's rooms, devices, people, and alerts (`?room=<roomId>` opens a room sheet), and the
+  // owner's setup.
+  '/house',
+  '/house/setup',
   // What's new: the plain-language changelog, from This Whombat → About and the notice after an update. Under Settings,
   // so it takes no name a burrow may already have.
   '/settings/whats-new',

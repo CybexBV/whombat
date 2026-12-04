@@ -48,9 +48,9 @@
 import { randomInt } from 'node:crypto';
 import type { MemberAccess } from '@whombat/core/domain';
 import { claimSecretHash, type DirectRoute, normalizeClaimSecret } from '@whombat/protocol/session';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '../db/client';
-import { accounts, applianceEndpoints, screens } from '../db/schema/index';
+import { accounts, applianceEndpoints, houseRoomScreens, principals, screens } from '../db/schema/index';
 import { ApiError } from '../lib/errors';
 import type { Services } from '../services';
 import { appendApplianceEvent } from './audit';
@@ -86,6 +86,12 @@ export interface SessionPrincipal {
    * checked again on its input (`member-guard.ts`), and follows only its own and the channels' topics.
    */
   member?: MemberSession | null;
+  /**
+   * Which screen binding a `display` endpoint has, resolved from the database (`house_room_screens` or `screens`):
+   * `'room'` for a House room screen, `'desk'` for a personal desk screen, or `null` when neither row exists
+   * (fails closed). Absent for non-display sessions.
+   */
+  screenKind?: 'desk' | 'room' | null;
   /**
    * The session's own key (its presence key), for what lasts only as long as the session: a native House setup left
    * open is cancelled when it closes. Absent outside a session.
@@ -130,17 +136,27 @@ export interface Identity {
 /** How a development enrolment is recorded (`enroll.dev`, HE-S187). */
 export const DEVELOPMENT_ENROLLED_VIA: EndpointRow['enrolledVia'] = 'dev';
 
-/** How a tablet or computer that became a screen is enrolled (desk-display.md DK-146). */
+/** How a tablet or computer that became a screen (desk screen or House room screen) is enrolled. */
 export const SCREEN_ENROLLED_VIA: EndpointRow['enrolledVia'] = 'display';
 
-/** A screen's endpoint: it sees only its own screen, and is never one of the person's devices. */
+/** Any display endpoint (desk screen or House room screen): acts for no account and is never a person's device. */
 export function isScreenEndpoint(row: Pick<EndpointRow, 'enrolledVia'> | null | undefined): boolean {
   return row?.enrolledVia === SCREEN_ENROLLED_VIA;
 }
 
-/** A session of a screen's endpoint. */
+/** A session of any display endpoint (desk screen, House room screen, or an orphaned display key). */
 export function isScreenSession(p: Pick<SessionPrincipal, 'endpoint'>): boolean {
   return isScreenEndpoint(p.endpoint);
+}
+
+/** A session of a personal desk screen (a `display` endpoint backed by a `screens` row). */
+export function isDeskScreenSession(p: Pick<SessionPrincipal, 'endpoint' | 'screenKind'>): boolean {
+  return isScreenEndpoint(p.endpoint) && p.screenKind === 'desk';
+}
+
+/** A session of a Whombat House room screen (a `display` endpoint backed by a `house_room_screens` row). */
+export function isRoomScreenSession(p: Pick<SessionPrincipal, 'endpoint' | 'screenKind'>): boolean {
+  return isScreenEndpoint(p.endpoint) && p.screenKind === 'room';
 }
 
 export const PAIRING_TTL_MS = 10 * 60_000;
@@ -219,6 +235,17 @@ export async function revokeEndpointIn(
     .where(eq(applianceEndpoints.id, row.id))
     .returning();
   await tx.delete(screens).where(eq(screens.endpointId, row.id));
+  const [roomScreen] = await tx
+    .select({ id: houseRoomScreens.id, principalId: houseRoomScreens.principalId })
+    .from(houseRoomScreens)
+    .where(eq(houseRoomScreens.endpointId, row.id));
+  if (roomScreen) {
+    await tx
+      .update(principals)
+      .set({ revokedAt: now })
+      .where(and(eq(principals.id, roomScreen.principalId), isNull(principals.revokedAt)));
+    await tx.delete(houseRoomScreens).where(eq(houseRoomScreens.id, roomScreen.id));
+  }
   const [bumped] = await tx
     .update(accounts)
     .set({ authzGeneration: nextGeneration })

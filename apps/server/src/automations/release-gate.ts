@@ -95,13 +95,13 @@ export const FINANCE_ROLES_SCHEMA = '0075_finance_roles_marker';
  * The first schema of a release carrying the native house service: native setup and attaching native sources wait
  * until the release a box would go back to recorded this migration or a later one in `runtime_releases`.
  */
-export const HOUSE_SERVICE_SCHEMA = '0081_house_service';
+export const HOUSE_SERVICE_SCHEMA = '0086_house_service';
 
 /**
  * The first schema of a release that runs automations on a device in House (`house` triggers and steps, written when a
  * device moves off Home Assistant): the release before it can't read their definitions, yet would go on with a run.
  */
-export const HOUSE_MOVING_SCHEMA = '0085_house_moving';
+export const HOUSE_MOVING_SCHEMA = '0089_house_moving';
 
 type Json = unknown;
 

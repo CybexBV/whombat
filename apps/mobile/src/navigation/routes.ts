@@ -396,7 +396,7 @@ export type Route =
   | { name: 'Search'; params: NonNullable<RootStackParamList['Search']> }
   | {
       name: 'Tabs';
-      params: { screen: 'NeedsYou' | 'ChatRoom' };
+      params: { screen: 'NeedsYou' | 'ChatRoom' | 'House' };
     };
 
 export interface SidebarLookup {
@@ -460,6 +460,8 @@ function conversationRoute(link: ConversationLink, sidebar: SidebarLookup | null
 export interface LinkFeatures {
   /** It records deploys (`deployments`, contracts 0.55). */
   deployments?: boolean;
+  /** The House tab is there (the owner's, once a house exists): only then does a House link open it. */
+  house?: boolean;
 }
 
 /**
@@ -539,6 +541,9 @@ export function routeForLink(
       };
     case 'canvas':
       return { name: 'Canvas', params: { slug: link.slug } };
+    case 'house':
+      // The phone's House tab has no room sheet to open, so a room's link opens House itself.
+      return features.house === true ? { name: 'Tabs', params: { screen: 'House' } } : null;
     case 'external':
       return null;
   }

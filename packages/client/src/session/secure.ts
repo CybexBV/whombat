@@ -281,6 +281,7 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
             channel: m.channel,
             direct: m.direct ?? null,
             edition: editionOf(m.edition),
+            screenKind: m.screenKind ?? null,
           },
           maxDataBytes: Math.min(m.limits.maxDataBytes, SESSION_MAX_DATA_BYTES),
           initialCredit: m.limits.initialStreamCredit ?? SESSION_INITIAL_STREAM_CREDIT,
@@ -1026,6 +1027,10 @@ export function createSecureSession(options: SecureSessionOptions): ApplianceSes
         sub.topics = list;
         // Also ends a wait to subscribe again after `snapshot_required`: the newest topics go now, from its cursor.
         if (conn) sendSubscribe(conn, sub);
+      },
+      resubscribe() {
+        if (subs.get(sub.id) !== sub) return;
+        if (conn && !conn.draining) sendSubscribe(conn, sub);
       },
       close() {
         if (subs.get(sub.id) !== sub) return;

@@ -5,7 +5,7 @@
  * expiry/drop-on-close/housekeeping sweep, secret receipt redaction (`command_receipts`), commit-pipeline
  * owner decisions (`house_inventory_decisions`) surviving refreshes, on-demand `search/related` merged
  * with Whombat automations (`automations` + `automation_versions`), 64 KiB session-safe paging, and
- * older-app (minor < 45) / non-owner gating over the encrypted session dispatcher.
+ * older-app (minor < 46) / non-owner gating over the encrypted session dispatcher.
  */
 import { createServer } from 'node:http';
 import {

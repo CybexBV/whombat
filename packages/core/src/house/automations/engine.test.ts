@@ -20,10 +20,10 @@ import {
   type HouseAutomationCapabilityInfo,
   HouseAutomationEntry,
   type HouseAutomationProgram,
+  type HouseAutomationSpot,
   type HouseHelperDefinition,
   type HouseHelperState,
   HouseSequenceDefinition,
-  type HouseSpot,
 } from './model.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -208,7 +208,7 @@ function createHarness(
   };
 }
 
-const OAKRIDGE: HouseSpot = { lat: 52.0, lon: 5.0, timeZone: 'Europe/Amsterdam' };
+const OAKRIDGE: HouseAutomationSpot = { lat: 52.0, lon: 5.0, timeZone: 'Europe/Amsterdam' };
 
 // ---------------------------------------------------------------------------------------------------------------
 // Triggers & Conditions

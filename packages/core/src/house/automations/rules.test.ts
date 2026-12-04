@@ -13,10 +13,10 @@ import {
   type HouseAutomationCapabilityInfo,
   HouseAutomationEntry,
   HouseAutomationProgram,
+  type HouseAutomationSpot,
   HouseHelperDefinition,
   type HouseSceneDefinition,
   HouseSequenceDefinition,
-  type HouseSpot,
   SIREN_MAX_RUN_SECONDS,
   validateHouseAutomationStructure,
   validateHouseSequenceStructure,
@@ -321,9 +321,9 @@ describe('house automation model & structural validation', () => {
 // ---------------------------------------------------------------------------------------------------------------
 
 describe('sun times and sun conditions for made-up places', () => {
-  const oakridge: HouseSpot = { lat: 52.0, lon: 5.0, timeZone: 'Europe/Amsterdam' };
-  const southbay: HouseSpot = { lat: -33.87, lon: 151.21, timeZone: 'Australia/Sydney' };
-  const northfjord: HouseSpot = { lat: 69.65, lon: 18.96, timeZone: 'Europe/Oslo' };
+  const oakridge: HouseAutomationSpot = { lat: 52.0, lon: 5.0, timeZone: 'Europe/Amsterdam' };
+  const southbay: HouseAutomationSpot = { lat: -33.87, lon: 151.21, timeZone: 'Australia/Sydney' };
+  const northfjord: HouseAutomationSpot = { lat: 69.65, lon: 18.96, timeZone: 'Europe/Oslo' };
 
   const minutesDiff = (actual: number | null, iso: string) =>
     actual === null ? Number.POSITIVE_INFINITY : Math.abs(actual - Date.parse(iso)) / 60_000;

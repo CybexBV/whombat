@@ -1,6 +1,6 @@
 {
-  "id": "0dcc2fd9-4d8c-4e20-91d2-b9500b31c02d",
-  "prevId": "389c2994-38ba-44c9-b024-8f90f16b8278",
+  "id": "eba8316d-72eb-42db-9a3b-47afa636dc89",
+  "prevId": "98f1f44a-36e9-4dd2-b2ca-928312b39b7d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18164,6 +18164,121 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.finance_year_ends": {
+      "name": "finance_year_ends",
+      "schema": "",
+      "columns": {
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fiscal_year": {
+          "name": "fiscal_year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answers": {
+          "name": "answers",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "handed_over_at": {
+          "name": "handed_over_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_by": {
+          "name": "updated_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "finance_year_ends_burrow_id_burrows_id_fk": {
+          "name": "finance_year_ends_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_year_ends",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_year_ends_admin_id_finance_administrations_id_fk": {
+          "name": "finance_year_ends_admin_id_finance_administrations_id_fk",
+          "tableFrom": "finance_year_ends",
+          "tableTo": "finance_administrations",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_year_ends_updated_by_principals_id_fk": {
+          "name": "finance_year_ends_updated_by_principals_id_fk",
+          "tableFrom": "finance_year_ends",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "updated_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_year_ends_admin_id_fiscal_year_pk": {
+          "name": "finance_year_ends_admin_id_fiscal_year_pk",
+          "columns": [
+            "admin_id",
+            "fiscal_year"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.findmy_places": {
       "name": "findmy_places",
       "schema": "",
@@ -21696,6 +21811,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "scene_id": {
+          "name": "scene_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "actor_id": {
           "name": "actor_id",
           "type": "text",
@@ -21906,345 +22027,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.house_alarms": {
-      "name": "house_alarms",
-      "schema": "",
-      "columns": {
-        "house_id": {
-          "name": "house_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_id": {
-          "name": "device_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "capability_id": {
-          "name": "capability_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "config": {
-          "name": "config",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'disarmed'"
-        },
-        "target_mode": {
-          "name": "target_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "previous_armed_mode": {
-          "name": "previous_armed_mode",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "state_changed_at": {
-          "name": "state_changed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "deadline_at": {
-          "name": "deadline_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "bypassed_sensors": {
-          "name": "bypassed_sensors",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "active_sensor_ids": {
-          "name": "active_sensor_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "trigger_info": {
-          "name": "trigger_info",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "changed_by": {
-          "name": "changed_by",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "siren_deadlines": {
-          "name": "siren_deadlines",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "house_alarms_house_id_houses_id_fk": {
-          "name": "house_alarms_house_id_houses_id_fk",
-          "tableFrom": "house_alarms",
-          "tableTo": "houses",
-          "columnsFrom": [
-            "house_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_alarms_burrow_id_burrows_id_fk": {
-          "name": "house_alarms_burrow_id_burrows_id_fk",
-          "tableFrom": "house_alarms",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "house_alarms_burrow_id_unique": {
-          "name": "house_alarms_burrow_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "burrow_id"
-          ]
-        },
-        "house_alarms_device_id_unique": {
-          "name": "house_alarms_device_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "device_id"
-          ]
-        },
-        "house_alarms_capability_id_unique": {
-          "name": "house_alarms_capability_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "capability_id"
-          ]
-        },
-        "house_alarms_source_id_unique": {
-          "name": "house_alarms_source_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "source_id"
-          ]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.house_bridge_hidden": {
-      "name": "house_bridge_hidden",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "house_id": {
-          "name": "house_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "move_id": {
-          "name": "move_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ha_source_id": {
-          "name": "ha_source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ha_device_id": {
-          "name": "ha_device_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ha_external_id": {
-          "name": "ha_external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ha_entity_id": {
-          "name": "ha_entity_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "permanent": {
-          "name": "permanent",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "house_bridge_hidden_source_idx": {
-          "name": "house_bridge_hidden_source_idx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ha_source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "house_bridge_hidden_move_idx": {
-          "name": "house_bridge_hidden_move_idx",
-          "columns": [
-            {
-              "expression": "move_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "house_bridge_hidden_house_id_houses_id_fk": {
-          "name": "house_bridge_hidden_house_id_houses_id_fk",
-          "tableFrom": "house_bridge_hidden",
-          "tableTo": "houses",
-          "columnsFrom": [
-            "house_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_bridge_hidden_move_id_house_moves_id_fk": {
-          "name": "house_bridge_hidden_move_id_house_moves_id_fk",
-          "tableFrom": "house_bridge_hidden",
-          "tableTo": "house_moves",
-          "columnsFrom": [
-            "move_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_bridge_hidden_ha_source_id_house_sources_id_fk": {
-          "name": "house_bridge_hidden_ha_source_id_house_sources_id_fk",
-          "tableFrom": "house_bridge_hidden",
-          "tableTo": "house_sources",
-          "columnsFrom": [
-            "ha_source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.house_capabilities": {
       "name": "house_capabilities",
       "schema": "",
@@ -22303,12 +22085,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "origin_ha_entity_id": {
-          "name": "origin_ha_entity_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "unregistered": {
           "name": "unregistered",
           "type": "boolean",
@@ -22335,6 +22111,12 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": true
+        },
+        "cold_watch": {
+          "name": "cold_watch",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
         },
         "paired_contact_id": {
           "name": "paired_contact_id",
@@ -22597,51 +22379,6 @@
           "type": "text",
           "primaryKey": false,
           "notNull": false
-        },
-        "ha_identifiers": {
-          "name": "ha_identifiers",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "ha_connections": {
-          "name": "ha_connections",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "ha_serial_number": {
-          "name": "ha_serial_number",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "origin_ha_source_id": {
-          "name": "origin_ha_source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "origin_ha_device_id": {
-          "name": "origin_ha_device_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "origin_ha_external_id": {
-          "name": "origin_ha_external_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "origin_ha_entity_ids": {
-          "name": "origin_ha_entity_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "unregistered": {
           "name": "unregistered",
@@ -22951,163 +22688,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.house_ha_automation_handoffs": {
-      "name": "house_ha_automation_handoffs",
-      "schema": "",
-      "columns": {
-        "house_id": {
-          "name": "house_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "move_id": {
-          "name": "move_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ha_source_id": {
-          "name": "ha_source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ha_automation_entity_id": {
-          "name": "ha_automation_entity_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ha_automation_name": {
-          "name": "ha_automation_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "replacement_automation_id": {
-          "name": "replacement_automation_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "replacement_on": {
-          "name": "replacement_on",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "status": {
-          "name": "status",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'waiting_replacement'"
-        },
-        "ha_context_id": {
-          "name": "ha_context_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "turned_off_at": {
-          "name": "turned_off_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "house_ha_automation_handoffs_house_ent_idx": {
-          "name": "house_ha_automation_handoffs_house_ent_idx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ha_automation_entity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "house_ha_automation_handoffs_house_id_houses_id_fk": {
-          "name": "house_ha_automation_handoffs_house_id_houses_id_fk",
-          "tableFrom": "house_ha_automation_handoffs",
-          "tableTo": "houses",
-          "columnsFrom": [
-            "house_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_ha_automation_handoffs_move_id_house_moves_id_fk": {
-          "name": "house_ha_automation_handoffs_move_id_house_moves_id_fk",
-          "tableFrom": "house_ha_automation_handoffs",
-          "tableTo": "house_moves",
-          "columnsFrom": [
-            "move_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_ha_automation_handoffs_ha_source_id_house_sources_id_fk": {
-          "name": "house_ha_automation_handoffs_ha_source_id_house_sources_id_fk",
-          "tableFrom": "house_ha_automation_handoffs",
-          "tableTo": "house_sources",
-          "columnsFrom": [
-            "ha_source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "house_ha_automation_handoffs_pk": {
-          "name": "house_ha_automation_handoffs_pk",
-          "columns": [
-            "move_id",
-            "ha_automation_entity_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.house_inventories": {
       "name": "house_inventories",
       "schema": "",
@@ -23348,264 +22928,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.house_moves": {
-      "name": "house_moves",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "house_id": {
-          "name": "house_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'prepared'"
-        },
-        "ha_source_id": {
-          "name": "ha_source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "native_source_id": {
-          "name": "native_source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "native_integration": {
-          "name": "native_integration",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sharing": {
-          "name": "sharing",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "device_ids": {
-          "name": "device_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "plan": {
-          "name": "plan",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "dependants": {
-          "name": "dependants",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "rollback_snapshot": {
-          "name": "rollback_snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "check_result": {
-          "name": "check_result",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rewritten_automation_ids": {
-          "name": "rewritten_automation_ids",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "created_by_id": {
-          "name": "created_by_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "switched_at": {
-          "name": "switched_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "confirmed_at": {
-          "name": "confirmed_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "rolled_back_at": {
-          "name": "rolled_back_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "house_moves_house_state_idx": {
-          "name": "house_moves_house_state_idx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "state",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "house_moves_native_source_idx": {
-          "name": "house_moves_native_source_idx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "native_source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "house_moves_house_id_houses_id_fk": {
-          "name": "house_moves_house_id_houses_id_fk",
-          "tableFrom": "house_moves",
-          "tableTo": "houses",
-          "columnsFrom": [
-            "house_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_moves_burrow_id_burrows_id_fk": {
-          "name": "house_moves_burrow_id_burrows_id_fk",
-          "tableFrom": "house_moves",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_moves_ha_source_id_house_sources_id_fk": {
-          "name": "house_moves_ha_source_id_house_sources_id_fk",
-          "tableFrom": "house_moves",
-          "tableTo": "house_sources",
-          "columnsFrom": [
-            "ha_source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_moves_native_source_id_house_sources_id_fk": {
-          "name": "house_moves_native_source_id_house_sources_id_fk",
-          "tableFrom": "house_moves",
-          "tableTo": "house_sources",
-          "columnsFrom": [
-            "native_source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_moves_created_by_id_principals_id_fk": {
-          "name": "house_moves_created_by_id_principals_id_fk",
-          "tableFrom": "house_moves",
-          "tableTo": "principals",
-          "columnsFrom": [
-            "created_by_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.house_people_map": {
       "name": "house_people_map",
       "schema": "",
@@ -23830,6 +23152,238 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.house_room_screens": {
+      "name": "house_room_screens",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "house_id": {
+          "name": "house_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "room_id": {
+          "name": "room_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "endpoint_id": {
+          "name": "endpoint_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "principal_id": {
+          "name": "principal_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "device": {
+          "name": "device",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "camera_device_id": {
+          "name": "camera_device_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "size": {
+          "name": "size",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_seen_at": {
+          "name": "last_seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "house_room_screens_house_idx": {
+          "name": "house_room_screens_house_idx",
+          "columns": [
+            {
+              "expression": "house_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "house_room_screens_room_idx": {
+          "name": "house_room_screens_room_idx",
+          "columns": [
+            {
+              "expression": "room_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"house_room_screens\".\"room_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "house_room_screens_endpoint_uidx": {
+          "name": "house_room_screens_endpoint_uidx",
+          "columns": [
+            {
+              "expression": "endpoint_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "house_room_screens_principal_uidx": {
+          "name": "house_room_screens_principal_uidx",
+          "columns": [
+            {
+              "expression": "principal_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "house_room_screens_house_id_houses_id_fk": {
+          "name": "house_room_screens_house_id_houses_id_fk",
+          "tableFrom": "house_room_screens",
+          "tableTo": "houses",
+          "columnsFrom": [
+            "house_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "house_room_screens_burrow_id_burrows_id_fk": {
+          "name": "house_room_screens_burrow_id_burrows_id_fk",
+          "tableFrom": "house_room_screens",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "house_room_screens_room_id_house_rooms_id_fk": {
+          "name": "house_room_screens_room_id_house_rooms_id_fk",
+          "tableFrom": "house_room_screens",
+          "tableTo": "house_rooms",
+          "columnsFrom": [
+            "room_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "house_room_screens_endpoint_id_appliance_endpoints_id_fk": {
+          "name": "house_room_screens_endpoint_id_appliance_endpoints_id_fk",
+          "tableFrom": "house_room_screens",
+          "tableTo": "appliance_endpoints",
+          "columnsFrom": [
+            "endpoint_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "house_room_screens_principal_id_principals_id_fk": {
+          "name": "house_room_screens_principal_id_principals_id_fk",
+          "tableFrom": "house_room_screens",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "principal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "house_room_screens_camera_device_id_house_devices_id_fk": {
+          "name": "house_room_screens_camera_device_id_house_devices_id_fk",
+          "tableFrom": "house_room_screens",
+          "tableTo": "house_devices",
+          "columnsFrom": [
+            "camera_device_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.house_rooms": {
       "name": "house_rooms",
       "schema": "",
@@ -23953,6 +23507,124 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.house_scenes": {
+      "name": "house_scenes",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "house_id": {
+          "name": "house_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "room_id": {
+          "name": "room_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "icon": {
+          "name": "icon",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "position": {
+          "name": "position",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "actions": {
+          "name": "actions",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "house_scenes_house_pos_idx": {
+          "name": "house_scenes_house_pos_idx",
+          "columns": [
+            {
+              "expression": "house_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "position",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "house_scenes_house_id_houses_id_fk": {
+          "name": "house_scenes_house_id_houses_id_fk",
+          "tableFrom": "house_scenes",
+          "tableTo": "houses",
+          "columnsFrom": [
+            "house_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "house_scenes_room_id_house_rooms_id_fk": {
+          "name": "house_scenes_room_id_house_rooms_id_fk",
+          "tableFrom": "house_scenes",
+          "tableTo": "house_rooms",
+          "columnsFrom": [
+            "room_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.house_sources": {
       "name": "house_sources",
       "schema": "",
@@ -23983,18 +23655,6 @@
         },
         "connection_id": {
           "name": "connection_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_instance_id": {
-          "name": "native_instance_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "native_integration": {
-          "name": "native_integration",
           "type": "text",
           "primaryKey": false,
           "notNull": false
@@ -24096,28 +23756,6 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        },
-        "house_sources_house_native_uidx": {
-          "name": "house_sources_house_native_uidx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "native_instance_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"house_sources\".\"native_instance_id\" is not null",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
         }
       },
       "foreignKeys": {
@@ -24216,6 +23854,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "spot": {
+          "name": "spot",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -24255,347 +23899,6 @@
           ]
         }
       },
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.house_ha_automation_imports": {
-      "name": "house_ha_automation_imports",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "house_id": {
-          "name": "house_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "item_kind": {
-          "name": "item_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ha_entity_id": {
-          "name": "ha_entity_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "ha_source_id": {
-          "name": "ha_source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "enabled": {
-          "name": "enabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "revision": {
-          "name": "revision",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "program": {
-          "name": "program",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "sequence": {
-          "name": "sequence",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "helper_definition": {
-          "name": "helper_definition",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "helper_state": {
-          "name": "helper_state",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "select_option_map": {
-          "name": "select_option_map",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "scene": {
-          "name": "scene",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "changes": {
-          "name": "changes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
-        },
-        "ha_enabled_last_seen": {
-          "name": "ha_enabled_last_seen",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
-        "both_on_since": {
-          "name": "both_on_since",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ha_switched_off_at": {
-          "name": "ha_switched_off_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "imported_at": {
-          "name": "imported_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "house_ha_automation_imports_source_entity_uidx": {
-          "name": "house_ha_automation_imports_source_entity_uidx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "source_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "item_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "ha_entity_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "house_ha_automation_imports_house_kind_idx": {
-          "name": "house_ha_automation_imports_house_kind_idx",
-          "columns": [
-            {
-              "expression": "house_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "item_kind",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "house_ha_automation_imports_house_id_houses_id_fk": {
-          "name": "house_ha_automation_imports_house_id_houses_id_fk",
-          "tableFrom": "house_ha_automation_imports",
-          "tableTo": "houses",
-          "columnsFrom": [
-            "house_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_ha_automation_imports_source_id_house_sources_id_fk": {
-          "name": "house_ha_automation_imports_source_id_house_sources_id_fk",
-          "tableFrom": "house_ha_automation_imports",
-          "tableTo": "house_sources",
-          "columnsFrom": [
-            "source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_ha_automation_imports_burrow_id_burrows_id_fk": {
-          "name": "house_ha_automation_imports_burrow_id_burrows_id_fk",
-          "tableFrom": "house_ha_automation_imports",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.house_ha_automation_snapshots": {
-      "name": "house_ha_automation_snapshots",
-      "schema": "",
-      "columns": {
-        "house_id": {
-          "name": "house_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "source_id": {
-          "name": "source_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "snapshot": {
-          "name": "snapshot",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "read_at": {
-          "name": "read_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "house_ha_automation_snapshots_house_id_houses_id_fk": {
-          "name": "house_ha_automation_snapshots_house_id_houses_id_fk",
-          "tableFrom": "house_ha_automation_snapshots",
-          "tableTo": "houses",
-          "columnsFrom": [
-            "house_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_ha_automation_snapshots_source_id_house_sources_id_fk": {
-          "name": "house_ha_automation_snapshots_source_id_house_sources_id_fk",
-          "tableFrom": "house_ha_automation_snapshots",
-          "tableTo": "house_sources",
-          "columnsFrom": [
-            "source_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "house_ha_automation_snapshots_burrow_id_burrows_id_fk": {
-          "name": "house_ha_automation_snapshots_burrow_id_burrows_id_fk",
-          "tableFrom": "house_ha_automation_snapshots",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "house_ha_automation_snapshots_pk": {
-          "name": "house_ha_automation_snapshots_pk",
-          "columns": [
-            "house_id",
-            "source_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
       "isRLSEnabled": false
@@ -27079,12 +26382,6 @@
           "notNull": true,
           "default": false
         },
-        "house_service_token_enc": {
-          "name": "house_service_token_enc",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",
@@ -28794,6 +28091,12 @@
         "system": {
           "name": "system",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -35914,6 +35217,344 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.house_alert_events": {
+      "name": "house_alert_events",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "house_id": {
+          "name": "house_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "alert_key": {
+          "name": "alert_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "check_id": {
+          "name": "check_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_id": {
+          "name": "subject_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "subject_name": {
+          "name": "subject_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "room_id": {
+          "name": "room_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "device_id": {
+          "name": "device_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "capability_id": {
+          "name": "capability_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "source_id": {
+          "name": "source_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "urgent": {
+          "name": "urgent",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "opened_at": {
+          "name": "opened_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_pushed_at": {
+          "name": "last_pushed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pushed_principal_ids": {
+          "name": "pushed_principal_ids",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'[]'::jsonb"
+        },
+        "push_group": {
+          "name": "push_group",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "house_alert_events_house_open_uidx": {
+          "name": "house_alert_events_house_open_uidx",
+          "columns": [
+            {
+              "expression": "house_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "alert_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"house_alert_events\".\"resolved_at\" is null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "house_alert_events_burrow_opened_idx": {
+          "name": "house_alert_events_burrow_opened_idx",
+          "columns": [
+            {
+              "expression": "burrow_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "opened_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "house_alert_events_house_id_houses_id_fk": {
+          "name": "house_alert_events_house_id_houses_id_fk",
+          "tableFrom": "house_alert_events",
+          "tableTo": "houses",
+          "columnsFrom": [
+            "house_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "house_alert_events_burrow_id_burrows_id_fk": {
+          "name": "house_alert_events_burrow_id_burrows_id_fk",
+          "tableFrom": "house_alert_events",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "house_alert_events_room_id_house_rooms_id_fk": {
+          "name": "house_alert_events_room_id_house_rooms_id_fk",
+          "tableFrom": "house_alert_events",
+          "tableTo": "house_rooms",
+          "columnsFrom": [
+            "room_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "house_alert_events_device_id_house_devices_id_fk": {
+          "name": "house_alert_events_device_id_house_devices_id_fk",
+          "tableFrom": "house_alert_events",
+          "tableTo": "house_devices",
+          "columnsFrom": [
+            "device_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "house_alert_events_capability_id_house_capabilities_id_fk": {
+          "name": "house_alert_events_capability_id_house_capabilities_id_fk",
+          "tableFrom": "house_alert_events",
+          "tableTo": "house_capabilities",
+          "columnsFrom": [
+            "capability_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "house_alert_events_source_id_house_sources_id_fk": {
+          "name": "house_alert_events_source_id_house_sources_id_fk",
+          "tableFrom": "house_alert_events",
+          "tableTo": "house_sources",
+          "columnsFrom": [
+            "source_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.house_presence": {
+      "name": "house_presence",
+      "schema": "",
+      "columns": {
+        "house_id": {
+          "name": "house_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "principal_id": {
+          "name": "principal_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sharing": {
+          "name": "sharing",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "reported_state": {
+          "name": "reported_state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state_changed_at": {
+          "name": "state_changed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "background_allowed": {
+          "name": "background_allowed",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "house_presence_house_id_houses_id_fk": {
+          "name": "house_presence_house_id_houses_id_fk",
+          "tableFrom": "house_presence",
+          "tableTo": "houses",
+          "columnsFrom": [
+            "house_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "house_presence_principal_id_principals_id_fk": {
+          "name": "house_presence_principal_id_principals_id_fk",
+          "tableFrom": "house_presence",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "principal_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "house_presence_pk": {
+          "name": "house_presence_pk",
+          "columns": [
+            "house_id",
+            "principal_id"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

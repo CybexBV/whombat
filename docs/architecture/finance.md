@@ -18,12 +18,12 @@ the web app.
 ## Where it lives
 
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes in
-  `finance-answers.ts`) and `packages/core/src/contracts/finance.ts`
+  `finance-answers.ts` and the year-end checklist's in `finance-year-end.ts`) and `packages/core/src/contracts/finance.ts`
   (`api.finance`, one endpoint per operation, To do's and the overview's in `finance-todo.ts`, quick answers and the
-  accountant's list in `finance-answers.ts`, and
+  accountant's list in `finance-answers.ts`, the year-end checklist in `finance-year-end.ts`, and
   `FINANCE_ERROR_CODES`). Pure helpers are in `packages/core/src/finance/`, including the chart template
-  `chart-template.ts` and quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and current-account
-  thresholds). The assistant's tools are in
+  `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and current-account
+  thresholds) and the year-end checklist's rules `year-end.ts`. The assistant's tools are in
   `packages/core/src/contracts/mcp-finance.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
@@ -50,9 +50,10 @@ the web app.
     (`suspense-clearing.ts`), the journal's reads, and the payment a
     document's page names (`payment.ts`);
   - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
-    `accountant-checks.ts`) and the CSV files;
+    `accountant-checks.ts`), the year-end checklist's reads (`year-end.ts`) and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
-  - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail.
+  - `commands/` and `routes/`, one file per area: settings, documents, booking, bank, imports, reports, mail, year
+    end.
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0062_finance`. That migration also adds the
   journal's triggers in hand-written SQL. `0063_finance_dossier_problem` adds a dossier's `problem`.
   `0064_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
@@ -66,13 +67,14 @@ the web app.
   and serves as the `runtime_releases` marker (`FINANCE_ROLES_SCHEMA`) for the release gate guarding new account roles.
   `0077_finance_accepted_twin_pairs` records accepted twin pairs for numberless and cross-kind documents.
   `0078_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
-  `c1_answers`), expand-only at baseline floors.
+  `c1_answers`), expand-only at baseline floors. `0081_finance_year_end` adds `finance_year_ends`, the owner's year-end
+  answers per business and fiscal year (expand-only, floors at the baseline).
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
 - The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
-  `financeFixtureAnswers.ts` and `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts`,
-  `en-finance-answers.ts`, `nl-finance.ts` and `nl-finance-answers.ts`.
+  `financeFixtureAnswers.ts`, `financeFixtureYearEnd.ts` and `financeFixtureWorld.ts`, and its words in
+  `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`, `en-finance-year-end.ts` and their `nl-` twins.
 
 ## The switch and the owner
 
@@ -150,7 +152,11 @@ months.
   change acts when it is saved, so a later day is refused). Leaving `kor` or `exempt` records the boundary day in
   `finance_admin_changes` so VAT-bearing drafts dated before that day wait in `look` (`vat_before_returns`). The base
   currency, the month the fiscal year starts in and the books' start date can't change once an entry exists (`in_use`,
-  with the `field`). Moving the start date earlier clears the looked-at mark on eligible `new` bank lines in the newly
+  with the `field`). The base currency and the month the fiscal year starts in also stay while a year-end checklist has
+  saved answers or went to the accountant, and the start date may then not move past such a year (`in_use`, `reason:
+  'year_end_saved'`, `refuseWhileYearEndSaved`, with the years in the way, `fiscalYears`, and whether some answers are
+  another legal form's, `otherForm`; the words name them and say to clear them in Reports → For your accountant first):
+  the answers are stored per fiscal year, their amounts in the books' currency. Moving the start date earlier clears the looked-at mark on eligible `new` bank lines in the newly
   open range (those with no rejected, posted or live draft) and hands them to matching in the same command
   (`reopenBankLinesForMatching`). The start date also stays while an opening import (`xaf` or `opening_csv`) hasn't
   finished: one running, or a part of the opening (its balances or its open items) an import posted only partly
@@ -1324,6 +1330,15 @@ relate when the line doesn't name another of the business's own bank accounts an
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
 fits.
 
+From `FINANCE_YEAR_END_MINOR` (48), outside staging, To do also returns `yearEnd`: one row per business (narrowed to the
+query's) and fiscal year whose year-end checklist is open and not yet handed to the accountant, with how many of its
+questions are answered (`reports/year-end.ts`, `yearEndTodo`). A checklist opens on the first day of its fiscal year's
+last three months (core's `yearEndWindow`) and stays until the owner hands it over, however many years roll over
+(`yearEndYearsOpen`): back to the fiscal year before the one the business came into Whombat in (its `created_at`, on
+the box's day), and every older year the owner saved answers for (a stored checklist without answers counts as nothing
+saved, `yearEndHasAnswers`, as in Settings), never before the books' first, at most the newest ten (`YEAR_END_OPEN_MAX`). The rows carry counts only, and the box's
+today comes from its clock in the burrow's time zone.
+
 **The overview** (`finance.overview`, `overview.ts`) gives each business's figures, by name, on the box's today:
 
 - the result from the fiscal year's start (or the books' first day, when later) to today, from the trial balance's
@@ -1417,6 +1432,49 @@ proposal; else none.
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
   last four digits, and normal invoice payments and balanced payroll are omitted. Also available as CSV (`accountant`)
   and through the assistant's `finance_report` (`kind: 'accountant'`).
+- **Year-end checklist** (`finance.yearEnd`, `finance.yearEndSave`, `reports/year-end.ts`, `commands/year-end.ts`, gated
+  on `FINANCE_YEAR_END_MINOR` 48): the facts an accountant asks once a year, stored per business and fiscal year in
+  `finance_year_ends` and shown above the list for your accountant. The questions follow the confirmed legal form (core's
+  `YEAR_END_TOPICS`): every form is asked about the car (none, the business's with private kilometres and a trip log, or
+  their own with business kilometres), a room at home (and whether it has its own entrance and toilet) and purchases of
+  €450 or more that last longer than a year (without the VAT the business can reclaim, so with it under the KOR or for
+  exempt work); an eenmanszaak or other form also about hours and whether the business
+  took more time than other work; a BV also about the director's gross salary, a dividend (its day, amount and whether
+  its return was filed) and whether a written loan agreement covers the current account. An unconfirmed form gets only
+  the questions every form gets. Each answer is optional; follow-ups are kept only under the answer that asks them
+  (`cleanYearEndAnswers`), and a free note goes with every form. For a BV the read adds the current account from the
+  posted journal (the account with role `current_account`, `yearEndCurrentAccount`), entry by entry in posting order
+  (date, an opening balance before anything else on its day, then entry number), with a reversed entry and its reversal both left out as on the list for your accountant:
+  the most owed each way after any entry of the fiscal year (opening balance included), and the balance at the end of
+  the 31 December inside the fiscal year once that day has ended on the box (`final`), else the balance so far on the
+  box's today (`balanceOn`; until the year's last day only entries to today count, `yearEndMeasure`), and none at all
+  (`balance` null, never zero) when that day comes before the books' first day (`balanceKnown`). In euros, that
+  gives two notes (`yearEndNotes`): the account above `CURRENT_ACCOUNT_INTEREST_NOTE_CENTS` (€17,500) either way at
+  any time of the year so far, and, once 31 December has ended, owing the BV more than that year's standard
+  excessive-borrowing limit on that day (from 2023, `currentAccountLimitForYear`). When the chart has no
+  current-account account, or the books start after that 31 December, a BV's checklist asks instead how the account stood on 31 December (`currentAccountEnd`:
+  owed the BV, owed by the BV, nothing) and how much (`currentAccountEndAmount`), only once that day has ended on the
+  box (`december31Ended`; a save giving either before then is refused, and the CSV has no row for it), and that
+  figure gives the same notes. The notes only prompt the question: the limit counts every debt to all the owner's and their
+  partner's BVs together, not netted, less a home loan (one from 2023 on only with a mortgage right), so one
+  business's figure can't decide it. No tax is computed. The read lists, newest first and in one snapshot, the open
+  checklists not yet handed over and those whose last quarter Reports' period reaches into (`yearEndInRange`, never
+  for a period turned round), handed over or not, each with the day it was handed over in the burrow's time zone
+  (`handedOverOn`), and the questions with answers still stored from another legal form the business had
+  (`otherFormTopics`, `yearEndOtherFormTopics`; left out when none). A save carries the fields to change (null clears
+  one, unknown fields are refused), the version read (0 before the first save), and the legal form, currency and fiscal
+  year's first day the owner saw (`expectedFormKind`, `expectedCurrency`, `expectedFrom`); another version, form,
+  currency or first day is refused as `stale` with the checklist as it is, before anything else is checked, so a year
+  moved in Settings answers with its new days. It may mark the checklist handed to the accountant or not yet
+  (`handed_over_at`). A stored checklist counts as saved only with answers in it or a handover (`yearEndHasAnswers`).
+  Only the legal form's own fields are taken from a save; stored answers outside them (another form's, a newer app's)
+  stay exactly as they were (`mergeYearEndAnswers`), unless the save clears another form's (`clearOtherForms`; a newer
+  app's always stay). The dividend's day is checked on the answers as they will be stored, so one left under a *No*
+  is dropped, and one that isn't a calendar day inside the fiscal year is refused (`yearEndDividendDayWrong`,
+  `bad_request`). A year not yet open is refused with the day it opens, a year before the books' first fiscal year with
+  the books' first day (`bad_request`). Both ops refuse an app below `FINANCE_YEAR_END_MINOR`
+  (`unavailable`). The command is the owner's only, with no assistant form, and the assistant's `finance_report`
+  doesn't carry the checklist.
 - **Comparison** (`comparison.ts`): per VAT rubric, Whombat's return against the accountant's
   (`finance_reference_vat`), each column the rubric has on its own row (`column`), in whole euros (in cents when the
   accountant's figure has cents). A rubric's main column (its VAT where it has one, else its base) is keyed by the
@@ -1450,7 +1508,9 @@ with the difference as it is now. `finance.referenceSetVat` replaces the account
 **CSV** (`csv.ts`): the journal, one account's ledger, the trial balance, profit and loss (each revenue and expense
 account, then the totals and the result), open items, the VAT return (including a `vat filing` row with its note when
 `vatFiling` is set or `vatCashScheme` is on, keeping the 7-column header), the comparison, and the list for your
-accountant (`accountant`, with masked tax references).
+accountant (`accountant`, with masked tax references, followed, for an app from `FINANCE_YEAR_END_MINOR` on, by a
+`year end` row per answer, figure and note of each checklist the report shows for the period, its fiscal year in the
+period column, and the day it went to the accountant in the burrow's time zone).
 Column names are English, amounts are decimals with a point, dates are `YYYY-MM-DD`, and formulas are neutralised. A
 file is whole or refused: everything in it is read in one snapshot, a ledger is read page after page (10,000 lines a
 page) to its end, the VAT return holds every line it waits on (`vatReturnWhole`), and a journal, ledger or list to
@@ -1752,7 +1812,8 @@ kind and code (`loggedError` in `log.ts`), never by its message, which can quote
 Finance tool's unexpected failure in the MCP server logs only its kind too (`mcp/failure-log.ts`).
 
 The dossier events are `finance.dossier_changed` (its version and status, and how many questions were asked and
-closed), `finance.dossier_routed` and `finance.question_answered`.
+closed), `finance.dossier_routed` and `finance.question_answered`. A year-end save signs `finance.year_end_saved` with
+the business, the fiscal year, how many questions are answered of how many and whether it went to the accountant.
 
 Every change publishes `finance.changed` on the owner's `me:` topic. It names the administration and which areas
 changed, for example `administrations`, `accounts`, `documents`, `dossiers` or `questions`. A change to the questions
@@ -1847,6 +1908,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   document's page (`?from=todo`), Bank, All bookings or the comparison. An answer about a dossier reads its version
   first; a refusal shows in the row, and every answer reads Finance again, so the row leaves. The Inbox links here with
   `?admin=<id|staging>&reason=…` or `?admin=<id>&only=bank`: only matching rows show, with *Show everything*.
+  From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
+  year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
+  fiscal year.
 - **Documents**: the list with a filter and search, and uploads by drag and drop, for the business the header picks.
   The list comes a page at a time with
   *Show more*; *To do* and the search are the box's, asked once typing rests, and the chips count every page. *Put
@@ -1927,7 +1991,32 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   draft's title tells an invoice (“Invoice from {party} · {number}”) from its payment (“Paid {party} · {number}”).
 - **Reports**: one business's (the header's, passed as `admin`), in seven segments (`report=`; six below minor 40):
   Profit and loss (the default), VAT return, Open invoices, Balances, All bookings, With your accountant, and For your
-  accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint); at phone width a
+  accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint, and from minor 44
+  the year-end checklists above it, `YearEnd.tsx`: one card per fiscal year with the form's questions as yes/no and
+  choice buttons pressed again to clear, number, amount, day and text fields, a BV's current account (so far, until
+  31 December has ended) with its notes, or the owner's own 31 December figure when the chart has no account for it or
+  the books start after that day, *Save* (off while nothing changed) and *Handed to my accountant* or *Not handed over
+  yet*; the dividend's day field offers only the fiscal year's days, and a day typed outside them is marked on it
+  (`badDividendDay`). Numbers stay as typed and are read in the page's notation (`yearEndForm.ts`): a count that isn't a
+  whole number in range, or an amount below zero, is an error on its field, and only fields on screen are checked or
+  sent (no follow-up its answer no longer asks). A save sends only the fields the owner changed, against the version,
+  legal form, currency and first day the form started from; its answer goes into the cached lists, but never over a
+  later version nor over a copy of its own version, which was read after it (`putFinanceYearEnd`), and the form then
+  stands on the newest checklist the lists hold (`afterYearEndSave`), with what the owner typed while the save was on
+  its way on top, still to be saved. From a press on the handover button until the list is read again after it
+  (`rereadFinanceYearEnd`) the inputs, *Save* and the handover button are locked, as that read can take the card off
+  the period. When another device saved first or Settings changed the form, currency or year, the form keeps the
+  owner's typing over the checklist as it is now (read tolerantly; a late refusal never over a later read) and shows
+  the stale notice. A currency or year changed that way is named with its old and new value, and the figures typed
+  before it wait on their fields until the owner types each again or keeps them (`moved`, `recheck`). A legal form
+  changed while the owner types is named on the card, which keeps that form's questions until the save; the answers
+  they changed that the new form doesn't ask are named (`leftOutEdits`) and stay on screen with their values and the
+  answer they follow until a save under it leaves them out. Answers still stored from an earlier legal form are named
+  with *Clear them*, a save of their own that keeps the typing. The list keeps its cards while another period is read,
+  and a card with unsaved typing whose checklist leaves the list stays and says why (the year moved or comes before
+  the books, then it can't be saved, or it went to the accountant). While nobody types it follows a newer checklist or
+  a changed legal form, currency or year, never the list from before a save); at
+  phone width a
   select. The periods
   to choose are every VAT period and fiscal year from the business's first day to today; Profit and loss starts on the
   fiscal year, the others on the last VAT period, and moving into or out of All bookings clears the period. Profit and
@@ -2037,6 +2126,22 @@ nothing new).
 `lists.int.test.ts` checks the work lists past one page: the document still to do behind 250 booked ones, the search
 by name, number and amount (in yen and in euros), the counts on the first page only, 250 questions each named on its
 own page, and the drafts' and the journal's totals.
+`year-end.int.test.ts` checks the year-end checklist: which years open and which questions each form gets, answers
+merged and cleared, a stale save by version, legal form, currency and fiscal year (also one moving the year past its
+opening day, stale before not open), a dividend's day outside the year or off the calendar and one under a *No* saved
+without it, a year not open and one before the books (each with its own words), a member, the assistant and an app below minor 44 refused, a BV's current account and its two notes from
+posted entries (a same-day draw and repayment, an opening balance imported after a booking on its day, reversals on a
+later day, within the year read before a later draw, and across a year end, the balance so far until 31 December has
+ended), the owner's own 31 December figure without a current-account account (refused and left out of the CSV until
+that day has ended) and when the books start after 31 December (no balance from them, on screen and in the CSV, the
+most owed kept), answers outside the form kept in the stored row across a form switch, To do's rows (only from
+minor 44) leaving once handed over and staying after the year rolls over until then while Reports keeps the year for
+its period, a saved year from before the business came in kept on both while an empty save or cleared answers keep
+none, the day it came in on the box's day, Settings
+refusing to move the years and currency saved answers belong to (naming the years and another form's answers), another
+form's answers named in the read and cleared by a save, the CSV rows as the report shows them with the
+owner's answers and none for an app below minor 44, the handover day in the burrow's time zone, and events with
+counts only.
 
 `apps/server/src/finance/finance.int.test.ts` drives the routes against Postgres. It covers:
 
@@ -2175,3 +2280,22 @@ the switch, the Inbox's link and the Import tab's choices through the whole app.
 open invoices count every page, that the page's field form and its rejection save against what they opened, and that a
 chart longer than Whombat reads says so where an account is chosen. `amounts.test.tsx` saves three-decimal amounts
 unchanged from the field form and a new entry in English and Dutch, and corrects an invoice's currency.
+`yearEnd.test.tsx` checks To do's year-end rows, the checklist's BV questions, a save of only the owner's changes with
+the version and legal form read and the handover, a save after another device saved first (refused, typing kept, the
+stale notice), a save held back with typing during it and the list's refresh held back after it (the saved answers
+and the typing stay, and the next save goes from the saved version), a save under a legal form changed elsewhere with
+and without a refresh (refused, typing kept, a salary an eenmanszaak isn't asked named and left out by the second
+save), a dividend amount changed under a saved *Yes* kept on screen across a legal-form change until the save that
+leaves it out, a currency or fiscal year changed elsewhere (named, the typed salary held until typed again or kept), a
+checklist leaving the list while typed in (a moved year, a handover elsewhere: kept and why), a late save's answer
+after a newer read of a later or the same version (the cache and the form keep the newer, also while typing), inputs
+and buttons locked while a handover and the read after it are held, another form's answers named and cleared,
+Settings naming the year whose answers keep it, a dividend day outside the year marked and one under a *No* not sent,
+no save while nothing changed, the form following a legal form changed
+elsewhere while nobody types,
+amounts it can't read or below zero, a Dutch “122,5” kept and refused as a count in kilometres, a hidden amount that
+doesn't block a save, the dividend's day bounded by the fiscal year, the owner's own 31 December figure asked only once
+that day has passed (and when the books start after it) and sent in minor units, and that an older box shows neither and is never asked; `yearEndForm.test.ts` the form's number reading, what a save
+sends, which edits another legal form leaves out, how a newer checklist (also by currency or year) keeps the owner's
+edits and an older one is never taken, and how a save's answer keeps what was typed while it was on its way and never
+goes back past a later checklist.

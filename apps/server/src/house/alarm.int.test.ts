@@ -1,8 +1,8 @@
 /**
  * Postgres integration tests for Whombat House alarm mode (milestone 7).
  *
- * Needs Postgres: exercises migration `0082_house_alarm`, `house_alarms` persistence and optimistic
- * revision checks through the commit pipeline, session protocol minor 45 gating (`house.alarm.get`,
+ * Needs Postgres: exercises migration `0087_house_alarm`, `house_alarms` persistence and optimistic
+ * revision checks through the commit pipeline, session protocol minor 52 gating (`house.alarm.get`,
  * `house.alarm.set`), `house_permissions` viewer visibility and `doors` / `alerts` enforcement,
  * `house.door` commit-then-act arming & disarming with open-sensor bypasses, signed audit log
  * entries (`events`), crash-surviving siren deadlines & restart recovery in every state, 24-hour
@@ -478,14 +478,14 @@ afterAll(() => {
 });
 
 describe('Whombat House alarm mode (Postgres integration)', () => {
-  it('gates house.alarm.get/set at minor 45, validates sensors/sirens/recipients, enforces owner-only, and persists via commit pipeline', async () => {
-    // Older app (minor 44) gets not_found for house.alarm.get.
+  it('gates house.alarm.get/set at its minor, validates sensors/sirens/recipients, enforces owner-only, and persists via commit pipeline', async () => {
+    // An older app gets not_found for house.alarm.get.
     const olderOwner = await m.client(ownerIdentity, { minor: HOUSE_ALARM_MINOR - 1 });
     const oldRes = await olderOwner.request('house.alarm.get', { params: B });
     expect(oldRes.t).toBe('error');
     olderOwner.close();
 
-    // Owner on minor 45 reads initial unconfigured alarm settings and candidate pickers.
+    // Owner on the alarm's minor reads initial unconfigured alarm settings and candidate pickers.
     const owner = await m.client(ownerIdentity, { minor: HOUSE_ALARM_MINOR });
     const initial = await okResult<HouseAlarmSettingsResponse>(owner, 'house.alarm.get', { params: B });
     expect(initial.houseId).toBe(houseId);
@@ -887,24 +887,30 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
     );
   });
 
-  it('keeps house.door owner-only for members on this branch, and Dusty arm-only / never-disarm', async () => {
-    // 1. Members are refused on house.door here, with or without doors: the members milestone brings their rules.
-    for (const memberId of [memberNoDoorsId, memberDoorsId]) {
-      for (const command of ['arm_home', 'disarm'] as const) {
-        await expect(
-          m.t.services.pipeline.commit(
-            houseDoor,
-            {
-              deviceId: alarmDeviceId,
-              capabilityId: alarmCapabilityId,
-              action: { kind: 'door', command },
-            },
-            { burrowId: TEST_BURROW_ID, actorId: memberId },
-          ),
-        ).rejects.toMatchObject({ code: 'forbidden' });
-      }
+  it('lets members with doors arm and disarm by the members rules, and Dusty arm-only / never-disarm', async () => {
+    const door = (actorId: string, command: 'arm_home' | 'disarm') =>
+      m.t.services.pipeline.commit(
+        houseDoor,
+        {
+          deviceId: alarmDeviceId,
+          capabilityId: alarmCapabilityId,
+          action: { kind: 'door', command },
+        },
+        { burrowId: TEST_BURROW_ID, actorId },
+      );
+    const alarmState = () => houseServiceFor(m.t.services).alarm.runtimeStateFor(TEST_BURROW_ID)?.state;
+
+    // 1. A member without doors is refused either way.
+    for (const command of ['arm_home', 'disarm'] as const) {
+      await expect(door(memberNoDoorsId, command)).rejects.toMatchObject({ code: 'forbidden' });
     }
-    expect(houseServiceFor(m.t.services).alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('disarmed');
+    expect(alarmState()).toBe('disarmed');
+
+    // 2. A member with doors arms and disarms in the app, like the owner.
+    await door(memberDoorsId, 'arm_home');
+    expect(alarmState()).toBe('armed_home');
+    await door(memberDoorsId, 'disarm');
+    expect(alarmState()).toBe('disarmed');
 
     // 3. Dusty in owner's turn: sees house_alarm_status and house_alarm_arm (NO disarm tool), arms without approval card.
     const ownerTurn = await createDustyTurn();
@@ -934,14 +940,16 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
     const refusedCall = await callTool(m.t.services, noDoorsTurn, 'house_alarm_arm', { mode: 'arm_home' });
     expect(refusedCall.isError).toBe(true);
 
-    // 5. Dusty in memberWithDoors's turn: the same as house.door for them, so not served on this branch either.
+    // 5. Dusty in memberWithDoors's turn: served and arms for them, as house.door lets them.
     const doorsTurn = await createDustyTurn(memberDoorsId);
     const doorsTools = (await mcpToolList(m.t.services, doorsTurn.agentId, doorsTurn.dispatchId)).map(
       (t) => t.name,
     );
-    expect(doorsTools).not.toContain('house_alarm_arm');
-    const refusedForMember = await callTool(m.t.services, doorsTurn, 'house_alarm_arm', { mode: 'arm_home' });
-    expect(refusedForMember.isError).toBe(true);
+    expect(doorsTools).toContain('house_alarm_arm');
+    expect(doorsTools.some((t) => t.includes('disarm'))).toBe(false);
+    const memberArm = await callTool(m.t.services, doorsTurn, 'house_alarm_arm', { mode: 'arm_home' });
+    expect(memberArm.isError).not.toBe(true);
+    expect(memberArm.structuredContent).toMatchObject({ status: 'ok', outcome: 'done', state: 'armed_home' });
 
     // 6. Dusty can NEVER disarm even if invoking houseDoor directly on the commit pipeline!
     await expect(

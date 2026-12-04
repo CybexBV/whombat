@@ -9,6 +9,7 @@ import {
   classifyCapability,
   DOOR_COVER_CLASSES,
   decodeHouseRoomCursor,
+  EMPTY_HOUSE_PERMISSIONS,
   type HouseAvailableSource,
   type HouseDeviceClass,
   type HouseDeviceDetail,
@@ -18,6 +19,7 @@ import {
   type HouseEngineKind,
   type HouseExcludedEntity,
   type HouseInsideSensorOption,
+  type HouseMemberPermissionRow,
   type HouseOverview,
   type HousePersonMapping,
   type HousePreviewGroup,
@@ -26,20 +28,26 @@ import {
   type HousePreviewRoom,
   type HousePreviewSource,
   type HouseRoomDetail,
+  type HouseScenesPageResponse,
   type HouseSettingsCounts,
   type HouseSettingsDeviceItem,
   type HouseSettingsResponse,
   type HouseSourceSummary,
   type HouseStatusResponse,
+  type HouseTemperatureCapabilityOption,
   type HouseTileRef,
+  houseThingId,
+  isColdWatchCapableSensor,
   matchesDoorWords,
   newId,
+  normalizeHousePermissions,
   projectDeviceDetail,
   projectOverview,
   projectRoom,
+  projectScenes,
   viewerPermissions,
 } from '@whombat/core';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import {
   catalogConnections,
@@ -48,17 +56,22 @@ import {
   houseForYou,
   houseGroups,
   housePeopleMap,
+  housePermissions,
   houseRooms,
   houseSources,
   houses,
+  principals,
 } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
 import {
   houseViewerFor,
   protocolKnowsHouse,
+  protocolKnowsHouseFor,
   protocolKnowsHouseMoving,
+  protocolKnowsHousePresenceAlerts,
   protocolKnowsHousePreview,
+  protocolKnowsHouseScenes,
   requireHouseOwner,
 } from './access';
 import { computeMoveOffersForHouse } from './moving';
@@ -80,7 +93,7 @@ export async function readHouseStatus(
   access: BurrowAccess,
   protocolMinor?: number,
 ): Promise<HouseStatusResponse> {
-  if (!protocolKnowsHouse(protocolMinor)) return { exists: false };
+  if (!protocolKnowsHouseFor(access.principal, protocolMinor)) return { exists: false };
   const viewer = await houseViewerFor(services.db, access, protocolMinor);
   if (!viewer) return { exists: false };
 
@@ -103,8 +116,9 @@ export async function readHouseOverview(
   services: Services,
   access: BurrowAccess,
   protocolMinor?: number,
+  opts?: { roomScreen?: boolean },
 ): Promise<HouseOverview> {
-  const viewer = await houseViewerFor(services.db, access, protocolMinor);
+  const viewer = await houseViewerFor(services.db, access, protocolMinor, opts);
   if (!viewer) throw notFound('House');
 
   const snapshot = await loadHouseSnapshot(services, access.burrow.id);
@@ -115,13 +129,50 @@ export async function readHouseOverview(
     .from(houseForYou)
     .where(and(eq(houseForYou.houseId, snapshot.houseId), eq(houseForYou.principalId, access.principal.id)));
 
-  const overview = projectOverview(snapshot, viewer, (forYouRow?.tiles ?? []) as HouseTileRef[]);
-  if (!overview) throw notFound('House');
-  if (!protocolKnowsHousePreview(protocolMinor) && overview.summary.outsideWeather) {
-    const { windBft: _omit, ...weather } = overview.summary.outsideWeather;
-    return { ...overview, summary: { ...overview.summary, outsideWeather: weather } };
+  let forYouRefs: HouseTileRef[];
+  if (forYouRow) {
+    forYouRefs = forYouRow.tiles as HouseTileRef[];
+  } else if (viewer.role === 'member') {
+    // Members start with the owner's chosen tiles until they save their own For you row.
+    const [permRow] = await services.db
+      .select({ defaultForYou: housePermissions.defaultForYou })
+      .from(housePermissions)
+      .where(
+        and(
+          eq(housePermissions.houseId, snapshot.houseId),
+          eq(housePermissions.principalId, access.principal.id),
+        ),
+      );
+    forYouRefs = (permRow?.defaultForYou ?? []) as HouseTileRef[];
+  } else {
+    forYouRefs = [];
   }
-  return overview;
+
+  const overview = projectOverview(snapshot, viewer, forYouRefs, opts);
+  if (!overview) throw notFound('House');
+  let shaped: HouseOverview = overview;
+  if (!protocolKnowsHousePresenceAlerts(protocolMinor)) {
+    const { people: _p, alerts: _a, ...rest } = shaped;
+    shaped = {
+      ...rest,
+      forYou: rest.forYou.map((tile) => {
+        if (tile.kind === 'room' || tile.kind === 'device' || tile.kind === 'door') {
+          const { alert: _ta, ...tileRest } = tile;
+          return tileRest;
+        }
+        return tile;
+      }),
+      groups: rest.groups.map((g) => ({
+        ...g,
+        rooms: g.rooms.map(({ alerts: _ra, ...roomRest }) => roomRest),
+      })),
+    };
+  }
+  if (!protocolKnowsHousePreview(protocolMinor) && shaped.summary.outsideWeather) {
+    const { windBft: _omit, ...weather } = shaped.summary.outsideWeather;
+    shaped = { ...shaped, summary: { ...shaped.summary, outsideWeather: weather } };
+  }
+  return shaped;
 }
 
 export async function readHouseRoom(
@@ -149,9 +200,58 @@ export async function readHouseRoom(
   const detail = projectRoom(snapshot, roomId, viewer, {
     cursor: page.cursor,
     limit: page.limit,
+    includeScenes: protocolKnowsHouseScenes(protocolMinor),
   });
   if (!detail) throw notFound('Room');
+  if (!protocolKnowsHousePresenceAlerts(protocolMinor)) {
+    const { alerts: _a, room, ...rest } = detail;
+    const { alerts: _ra, ...roomRest } = room;
+    return { ...rest, room: roomRest };
+  }
   return detail;
+}
+
+export async function readHouseScenes(
+  services: Services,
+  access: BurrowAccess,
+  query: { roomId?: string; includeBuiltIn?: boolean; cursor?: string; limit?: number } = {},
+  protocolMinor?: number,
+): Promise<HouseScenesPageResponse> {
+  if (!protocolKnowsHouseScenes(protocolMinor)) throw notFound('House');
+  const viewer = await houseViewerFor(services.db, access, protocolMinor);
+  if (!viewer) throw notFound('House');
+
+  if (query.cursor !== undefined && !/^\d+$/.test(query.cursor)) {
+    throw new ApiError('bad_request', 'Invalid scenes page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
+  }
+  const offset = query.cursor ? Number.parseInt(query.cursor, 10) : 0;
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    throw new ApiError('bad_request', 'Invalid scenes page cursor.', {
+      details: { code: 'invalid_cursor' },
+    });
+  }
+
+  const snapshot = await loadHouseSnapshot(services, access.burrow.id);
+  if (!snapshot) throw notFound('House');
+
+  const page = projectScenes(snapshot, viewer, {
+    roomId: query.roomId,
+    includeBuiltIn: query.includeBuiltIn,
+    offset,
+    limit: query.limit,
+  });
+  if (!page) throw notFound('House');
+  return {
+    houseId: snapshot.houseId,
+    revision: snapshot.revision,
+    liveVersion: snapshot.liveVersion ?? 0,
+    serverStartId: snapshot.serverStartId ?? '',
+    scenes: page.scenes,
+    totalScenes: page.totalScenes,
+    nextCursor: page.nextCursor,
+  };
 }
 
 export async function readHouseDevice(
@@ -184,14 +284,17 @@ export async function readHouseDevice(
     limit: page.limit,
   });
   if (!detail) throw notFound('Device');
+  let shown: typeof detail = detail;
+  if (!protocolKnowsHousePresenceAlerts(protocolMinor)) {
+    const { alerts: _a, ...rest } = detail;
+    shown = rest;
+  }
   if (viewer.role === 'owner' && protocolKnowsHouseMoving(protocolMinor)) {
     const offers = await computeMoveOffersForHouse(services, snapshot.houseId);
     const moveOffer = offers.byDeviceId.get(deviceId) ?? null;
-    if (moveOffer) {
-      return { ...detail, moveOffer };
-    }
+    if (moveOffer) return { ...shown, moveOffer };
   }
-  return detail;
+  return shown;
 }
 
 export function deviceNeedsClass(
@@ -233,6 +336,19 @@ export function buildSettingsDeviceItem(
   const pairedContactId = ordered.find((c) => c.pairedContactId)?.pairedContactId ?? null;
   const needsClass = deviceNeedsClass(dev, ordered, roomName, sourceReadOnly);
   const available = !dev.ambiguous && dev.missingSince === null && dev.goneAt === null;
+  const temperatureCapabilities: HouseTemperatureCapabilityOption[] = ordered
+    .filter((c) =>
+      isColdWatchCapableSensor({
+        kind: c.kind,
+        meta: c.meta,
+        state: { available: true, stale: false, lastChanged: null },
+      }),
+    )
+    .map((c) => ({
+      capabilityId: c.id,
+      name: c.name,
+      coldWatch: c.coldWatch ?? null,
+    }));
 
   return {
     id: dev.id,
@@ -256,6 +372,7 @@ export function buildSettingsDeviceItem(
     capabilityCount: ordered.length,
     primaryKinds,
     pairedContactId,
+    ...(temperatureCapabilities.length > 0 ? { temperatureCapabilities } : {}),
   };
 }
 
@@ -270,18 +387,40 @@ export async function readHouseSettings(
   const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, access.burrow.id));
   if (!house) throw notFound('House');
 
-  const [sourceRows, groupRows, roomRows, deviceRows, capRows, peopleRows, connRows] = await Promise.all([
-    services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
-    services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
-    services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
-    services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
-    services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
-    services.db.select().from(housePeopleMap).where(eq(housePeopleMap.houseId, house.id)),
-    services.db
-      .select()
-      .from(catalogConnections)
-      .where(and(eq(catalogConnections.burrowId, access.burrow.id), eq(catalogConnections.status, 'active'))),
-  ]);
+  const [sourceRows, groupRows, roomRows, deviceRows, capRows, peopleRows, connRows, memberRows, permRows] =
+    await Promise.all([
+      services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
+      services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
+      services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
+      services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
+      services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+      services.db.select().from(housePeopleMap).where(eq(housePeopleMap.houseId, house.id)),
+      services.db
+        .select()
+        .from(catalogConnections)
+        .where(
+          and(eq(catalogConnections.burrowId, access.burrow.id), eq(catalogConnections.status, 'active')),
+        ),
+      services.db
+        .select({
+          id: principals.id,
+          name: principals.name,
+          memberAccess: principals.memberAccess,
+          memberRole: principals.memberRole,
+        })
+        .from(principals)
+        .where(
+          and(
+            eq(principals.burrowId, access.burrow.id),
+            eq(principals.kind, 'person'),
+            isNull(principals.system),
+            isNotNull(principals.memberAccess),
+            isNull(principals.memberRemovedAt),
+          ),
+        )
+        .orderBy(asc(principals.createdAt), asc(principals.id)),
+      services.db.select().from(housePermissions).where(eq(housePermissions.houseId, house.id)),
+    ]);
 
   const svc = houseServiceFor(services);
   const deviceCountsBySource = new Map<string, number>();
@@ -292,7 +431,7 @@ export async function readHouseSettings(
   const activeConnIds = new Set(connRows.map((c) => c.id));
   const sources: HouseSourceSummary[] = sourceRows.map((s) => {
     const h = svc.sourceHealthFor(s.id, s.engine);
-    const needsConn = s.engine === 'homeassistant' || s.engine === 'victron';
+    const needsConn = s.engine === 'homeassistant' || s.engine === 'victron' || s.engine === 'protect';
     const connInactive = needsConn && (!s.connectionId || !activeConnIds.has(s.connectionId));
     const answering = connInactive ? false : h ? h.answering : true;
     const downSince = answering
@@ -425,6 +564,19 @@ export async function readHouseSettings(
     (a, b) => a.sourceId.localeCompare(b.sourceId) || a.entityId.localeCompare(b.entityId),
   );
 
+  const permByPrincipal = new Map(permRows.map((p) => [p.principalId, p]));
+  const members: HouseMemberPermissionRow[] = memberRows.map((m) => {
+    const perm = permByPrincipal.get(m.id);
+    return {
+      principalId: m.id,
+      name: m.name,
+      access: m.memberAccess as 'talk' | 'ask' | 'work',
+      role: m.memberRole === 'admin' ? 'admin' : 'member',
+      permissions: perm ? normalizeHousePermissions(perm.permissions) : { ...EMPTY_HOUSE_PERMISSIONS },
+      defaultForYou: (perm?.defaultForYou ?? []) as HouseTileRef[],
+    };
+  });
+
   return {
     houseId: house.id,
     name: house.name,
@@ -455,9 +607,12 @@ export async function readHouseSettings(
     insideSensorIds: house.insideSensorIds,
     insideSensorOptions,
     climateLimits: house.climateLimits ?? null,
+    ...(protocolKnowsHousePresenceAlerts(protocolMinor)
+      ? { spot: house.spot ?? null, houseThingId: houseThingId(house.id) }
+      : {}),
     peopleMapping,
     counts,
-    members: [],
+    members,
     excludedEntities,
   };
 }
@@ -646,6 +801,7 @@ export async function previewHouseSetup(
             deviceClass: 'everyday',
             ownerSetClass: false,
             entityDeviceClass: cap.meta.deviceClass,
+            doorKind: cap.meta.doorKind,
             haDomain: cap.meta.haDomain,
             name: cap.name,
             entityId: cap.entityId,

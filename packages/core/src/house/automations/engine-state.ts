@@ -9,9 +9,9 @@ import type { HouseAutomationNotice } from './engine-types.js';
 import type {
   HouseAlarmStatus,
   HouseAutomationCapabilityInfo,
+  HouseAutomationSpot,
   HouseAutomationTrigger,
   HouseSequenceId,
-  HouseSpot,
 } from './model.js';
 import { nextSunEventAfter } from './sun.js';
 
@@ -151,7 +151,7 @@ export function computeNextTimeTrigger(
   trigger: Extract<HouseAutomationTrigger, { kind: 'schedule' | 'sun' }>,
   afterMs: number,
   savedAnchor: number,
-  spot: HouseSpot | null,
+  spot: HouseAutomationSpot | null,
 ): number | null {
   if (trigger.kind === 'schedule') {
     const tz = trigger.timeZone ?? spot?.timeZone;
@@ -173,7 +173,7 @@ export function firstMissedTimeTrigger(
   trigger: HouseAutomationTrigger,
   lastActiveAt: number,
   now: number,
-  spot: HouseSpot | null,
+  spot: HouseAutomationSpot | null,
   savedAnchor?: number,
 ): number | null {
   if (trigger.kind !== 'schedule' && trigger.kind !== 'sun') return null;

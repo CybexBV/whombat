@@ -1,5 +1,5 @@
 /**
- * Whombat House REST & session contract (`api.house`, session minor 42).
+ * Whombat House REST & session contract (`api.house`, session minor 42; members minor 45).
  *
  * Every read stays under the 64 KiB session result limit (device lists and large device readings are paged).
  * Every House read reply (`house.overview`, `house.room`, `house.device`) and every `house.update` frame
@@ -16,9 +16,13 @@ import { Count, Cursor, Timestamp } from '../domain/common.js';
 import {
   HOUSE_ACTION_ERROR_CODES,
   HOUSE_FOR_YOU_MAX,
+  HOUSE_IMAGE_MAX_SIDE,
+  HOUSE_SCENE_ACTIONS_MAX,
   HouseActionResult,
+  HouseCameraImage,
   HouseCapabilityKind,
   HouseClimateLimits,
+  HouseColdWatch,
   HouseDeviceClass,
   HouseDeviceDetail,
   HouseDevicePlacement,
@@ -26,29 +30,28 @@ import {
   HouseEngineKind,
   HouseEverydayAction,
   HouseGroup,
+  HouseLiveVersion,
   HouseMemberPermissions,
-  HouseNameKey,
+  HouseMyPresence,
   HouseNameNumber,
   HouseOverview,
   HousePersonMapping,
+  HousePersonPresence,
   HousePosition,
+  HousePresenceReportState,
   HouseRoom,
   HouseRoomDetail,
+  HouseSceneAction,
+  HouseSceneRunResult,
+  HouseServerStartId,
   HouseSourceDownReason,
   HouseSourceSummary,
+  HouseSpot,
   HouseTempUnit,
   HouseTile,
   HouseTileRef,
+  ProjectedHouseScene,
 } from '../domain/house.js';
-import {
-  HouseHaAutomationDetailResponse,
-  HouseHaAutomationsReadResponse,
-  HouseHaImportRecord,
-  HouseHaItemKind,
-  HouseHaKindFilter,
-  HouseHaProposalSummaryCounts,
-  HouseHaStatusFilter,
-} from '../domain/house-ha-automations.js';
 import {
   HouseInventoryDecision,
   HouseInventoryItemKey,
@@ -62,12 +65,7 @@ import {
   HouseInventorySummary,
   HouseInventoryTakeoverFilter,
 } from '../domain/house-inventory.js';
-import {
-  HouseMoveMatchItem,
-  HouseMovePreview,
-  HouseMoveRecord,
-  HouseMoveScope,
-} from '../domain/house-moving.js';
+import { HouseNameKey } from '../domain/house-names.js';
 import {
   HouseDeviceRemoveOutcome,
   HouseIntegrationId,
@@ -77,11 +75,7 @@ import {
   HouseSetupTurn,
   HouseTextKey,
 } from '../domain/house-native.js';
-import { HouseAlarmConfig, HouseAlarmRuntimeState, HouseAlarmSafetyKind } from '../house/alarm/model.js';
-import {
-  HOUSE_HA_PROPOSAL_PAGE_DEFAULT,
-  HOUSE_HA_PROPOSAL_PAGE_MAX,
-} from '../house/ha-automations/proposal.js';
+import { MemberAccess, MemberRole } from '../domain/members.js';
 import { HOUSE_INVENTORY_PAGE_DEFAULT, HOUSE_INVENTORY_PAGE_MAX } from '../house/inventory.js';
 import { HouseServiceId } from '../house/service-contract.js';
 import {
@@ -90,13 +84,16 @@ import {
   HouseDeviceId,
   HouseGroupId,
   HouseId,
-  HouseMoveId,
   HousePersonMapId,
   HouseRoomId,
+  HouseSceneId,
   HouseSourceId,
   PrincipalId,
 } from '../ids.js';
-import { BurrowParam, endpoint, limitQuery } from './endpoint.js';
+import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import { houseAlarmEndpoints } from './house-alarm.js';
+import { houseHaAutomationsEndpoints } from './house-ha-automations.js';
+import { houseMoveEndpoints } from './house-moving.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
 export const HOUSE_DEVICES_MAX_LIMIT = 60;
@@ -104,6 +101,9 @@ export const HOUSE_ROOM_DEVICES_DEFAULT_LIMIT = 40;
 export const HOUSE_ROOM_DEVICES_MAX_LIMIT = 60;
 export const HOUSE_READINGS_DEFAULT_LIMIT = 60;
 export const HOUSE_READINGS_MAX_LIMIT = 100;
+export const HOUSE_SCENES_DEFAULT_LIMIT = 40;
+export const HOUSE_SCENES_MAX_LIMIT = 100;
+
 /** Largest raw file accepted inline inside `house.native.setupContinue` (stays safely below 64 KiB CONTROL limit). */
 export const HOUSE_SETUP_INLINE_FILE_MAX_BYTES = 32 * 1024;
 /** Largest setup file accepted via a chunked `house-setup-file` session upload stream (matches `HouseSetupStep.file`). */
@@ -130,6 +130,22 @@ export const HOUSE_ERROR_CODES = [
   'invalid_group',
   'room_required',
   'invalid_cursor',
+  'no_ha_source',
+  'source_unavailable',
+  'admin_token_rejected',
+  'admin_token_not_admin',
+  'invalid_target',
+  'room_screens_full',
+  'camera_invalid',
+  'room_not_assigned',
+  'screen_update_required',
+  'scene_limit',
+  'built_in_scene',
+  'duplicate_action',
+  'invalid_scene_action',
+  'not_sharing',
+  'invalid_timestamp',
+  'not_temperature_sensor',
   'release_gate_closed',
   'house_service_unavailable',
   'house_service_starting',
@@ -138,11 +154,6 @@ export const HOUSE_ERROR_CODES = [
   'use_upload_stream',
   'upload_busy',
   'native_instance_not_found',
-  'no_ha_source',
-  'source_unavailable',
-  'admin_token_rejected',
-  'admin_token_not_admin',
-  'invalid_target',
   'no_device_match',
   'ambiguous_device_match',
   'house_automations_required',
@@ -253,10 +264,27 @@ export type HouseSettingsCounts = z.infer<typeof HouseSettingsCounts>;
 export const HouseMemberPermissionRow = z.object({
   principalId: PrincipalId,
   name: z.string().min(1).max(120),
+  /** Dusty access (`talk`, `ask`, `work`) shown beside House permissions in Settings. */
+  access: MemberAccess,
+  /** Member role (`member` or `admin`); admins cannot manage House or set House permissions. */
+  role: MemberRole.default('member'),
   permissions: HouseMemberPermissions,
   defaultForYou: z.array(HouseTileRef).max(HOUSE_FOR_YOU_MAX),
 });
 export type HouseMemberPermissionRow = z.infer<typeof HouseMemberPermissionRow>;
+
+export const HousePermissionsSetBody = z.object({
+  principalId: PrincipalId,
+  permissions: HouseMemberPermissions,
+  /** Tiles this member's For you starts with (up to 8); omit to keep their current starting tiles. */
+  defaultForYou: z.array(HouseTileRef).max(HOUSE_FOR_YOU_MAX).optional(),
+});
+export type HousePermissionsSetBody = z.infer<typeof HousePermissionsSetBody>;
+
+export const HousePermissionsSetResponse = z.object({
+  member: HouseMemberPermissionRow,
+});
+export type HousePermissionsSetResponse = z.infer<typeof HousePermissionsSetResponse>;
 
 export const HouseExcludedEntity = z.object({
   sourceId: HouseSourceId,
@@ -281,6 +309,10 @@ export const HouseSettingsResponse = z.object({
   insideSensorIds: z.array(HouseCapabilityId),
   insideSensorOptions: z.array(HouseInsideSensorOption),
   climateLimits: HouseClimateLimits.nullable(),
+  /** House spot and geofence radius for People presence (separate from the weather town). */
+  spot: HouseSpot.nullable().optional(),
+  /** What Whombat watches thing id (`house:<houseId>`) for managing the house's alert checks. */
+  houseThingId: z.string().min(1).max(100).optional(),
   peopleMapping: z.array(HousePersonMapping),
   counts: HouseSettingsCounts,
   members: z.array(HouseMemberPermissionRow),
@@ -289,6 +321,13 @@ export type HouseSettingsResponse = z.infer<typeof HouseSettingsResponse>;
 
 export const HouseDevicesFilter = z.enum(['all', 'to_place', 'to_mark', 'gone']);
 export type HouseDevicesFilter = z.infer<typeof HouseDevicesFilter>;
+
+export const HouseTemperatureCapabilityOption = z.object({
+  capabilityId: HouseCapabilityId,
+  name: z.string().min(1).max(120),
+  coldWatch: HouseColdWatch.nullable(),
+});
+export type HouseTemperatureCapabilityOption = z.infer<typeof HouseTemperatureCapabilityOption>;
 
 export const HouseSettingsDeviceItem = z.object({
   id: HouseDeviceId,
@@ -312,6 +351,8 @@ export const HouseSettingsDeviceItem = z.object({
   capabilityCount: Count,
   primaryKinds: z.array(HouseCapabilityKind).max(8),
   pairedContactId: HouseCapabilityId.nullable(),
+  /** Temperature sensor capabilities on this device that may be marked as a freezer or fridge watch. */
+  temperatureCapabilities: z.array(HouseTemperatureCapabilityOption).optional(),
 });
 export type HouseSettingsDeviceItem = z.infer<typeof HouseSettingsDeviceItem>;
 
@@ -332,9 +373,9 @@ export type HouseSetupDeviceClassChoice = z.infer<typeof HouseSetupDeviceClassCh
 export const HouseSetupBody = z.object({
   name: z.string().trim().min(1).max(80),
   connectionIds: z.array(ConnectionId).max(20).default([]),
-  nativeInstanceIds: z.array(HouseNativeInstanceId).max(20).optional(),
   /** Optional owner classifications chosen during setup preview so those devices start marked. */
   deviceClasses: z.array(HouseSetupDeviceClassChoice).max(200).optional(),
+  nativeInstanceIds: z.array(HouseNativeInstanceId).max(20).optional(),
 });
 export type HouseSetupBody = z.infer<typeof HouseSetupBody>;
 
@@ -423,6 +464,8 @@ export const HouseRoomsSetBody = z.object({
   rooms: z.array(HouseRoomDraft).max(200),
   insideSensorIds: z.array(HouseCapabilityId).max(20).optional(),
   climateLimits: HouseClimateLimits.nullable().optional(),
+  /** House spot and geofence radius for People presence (null clears it). */
+  spot: HouseSpot.nullable().optional(),
   addConnectionIds: z.array(ConnectionId).max(20).optional(),
   addNativeInstanceIds: z.array(HouseNativeInstanceId).max(20).optional(),
   removeSourceIds: z.array(HouseSourceId).max(20).optional(),
@@ -437,6 +480,7 @@ export const HouseRoomsSetResponse = z.object({
   rooms: z.array(HouseRoom),
   insideSensorIds: z.array(HouseCapabilityId),
   climateLimits: HouseClimateLimits.nullable(),
+  spot: HouseSpot.nullable().optional(),
   sources: z.array(HouseSourceSummary),
 });
 export type HouseRoomsSetResponse = z.infer<typeof HouseRoomsSetResponse>;
@@ -456,6 +500,13 @@ export const HouseDevicesSetBody = z.object({
   hidden: z.boolean().optional(),
   /** Pairs a door contact capability with a pulse door capability on this device (null clears). */
   pairedContactId: HouseCapabilityId.nullable().optional(),
+  /** Marks or clears a temperature sensor on this device as a watched freezer or fridge. */
+  coldWatch: z
+    .object({
+      capabilityId: HouseCapabilityId,
+      watch: HouseColdWatch.nullable(),
+    })
+    .optional(),
   /** Removes a gone or unwanted device from the house. */
   remove: z.boolean().optional(),
 });
@@ -480,8 +531,139 @@ export const HousePeopleSetBody = z.object({
 });
 export type HousePeopleSetBody = z.infer<typeof HousePeopleSetBody>;
 
+export const HouseInventoryRefreshBody = z.object({
+  sourceId: HouseSourceId.optional(),
+});
+export type HouseInventoryRefreshBody = z.infer<typeof HouseInventoryRefreshBody>;
+
+export const HouseInventoryRefreshResponse = z.object({
+  sourceId: HouseSourceId,
+  readAt: Timestamp,
+  haVersion: z.string().max(64).nullable(),
+  readWithAdminToken: z.boolean(),
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+  missingParts: z.array(HouseInventoryMissingPart),
+  summary: HouseInventorySummary,
+});
+export type HouseInventoryRefreshResponse = z.infer<typeof HouseInventoryRefreshResponse>;
+
+export const HouseInventoryTokenBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  /** Long-lived Home Assistant admin token to store sealed for 24 hours, or null to drop any held token. */
+  token: z.string().trim().min(1).max(4096).nullable(),
+});
+export type HouseInventoryTokenBody = z.infer<typeof HouseInventoryTokenBody>;
+
+export const HouseInventoryTokenResponse = z.object({
+  sourceId: HouseSourceId,
+  hasAdminToken: z.boolean(),
+  adminTokenExpiresAt: Timestamp.nullable(),
+});
+export type HouseInventoryTokenResponse = z.infer<typeof HouseInventoryTokenResponse>;
+
+export const HouseInventoryDecideBody = z.object({
+  sourceId: HouseSourceId.optional(),
+  itemKind: HouseInventoryItemKind,
+  itemKey: HouseInventoryItemKey,
+  /** Owner choice (`keep_in_ha` or `drop`), or null to clear the decision. */
+  decision: HouseInventoryDecision.nullable(),
+  note: z.string().trim().max(240).nullable().optional(),
+});
+export type HouseInventoryDecideBody = z.infer<typeof HouseInventoryDecideBody>;
+
+export const HouseInventoryDecideResponse = z.object({
+  sourceId: HouseSourceId,
+  itemKind: HouseInventoryItemKind,
+  itemKey: HouseInventoryItemKey,
+  decision: HouseInventoryDecision.nullable(),
+  note: z.string().max(240).nullable(),
+  status: HouseInventoryStatus,
+  summary: HouseInventorySummary.nullable(),
+});
+export type HouseInventoryDecideResponse = z.infer<typeof HouseInventoryDecideResponse>;
+
+export const HouseScenesPageResponse = z.object({
+  houseId: HouseId,
+  revision: z.number().int().min(1),
+  liveVersion: HouseLiveVersion,
+  serverStartId: HouseServerStartId,
+  scenes: z.array(ProjectedHouseScene),
+  totalScenes: Count,
+  nextCursor: Cursor.nullable(),
+});
+export type HouseScenesPageResponse = z.infer<typeof HouseScenesPageResponse>;
+
+export const HouseSceneSetBody = z.object({
+  /** Omit to create a new scene; supply an existing stored scene id to update it. */
+  sceneId: HouseSceneId.optional(),
+  name: z.string().trim().min(1).max(120),
+  roomId: HouseRoomId.nullable().optional(),
+  icon: z.string().trim().min(1).max(40).nullable().optional(),
+  position: HousePosition.optional(),
+  actions: z.array(HouseSceneAction).min(1).max(HOUSE_SCENE_ACTIONS_MAX),
+});
+export type HouseSceneSetBody = z.infer<typeof HouseSceneSetBody>;
+
+export const HouseSceneSetResponse = z.object({
+  scene: ProjectedHouseScene,
+  revision: z.number().int().min(1),
+});
+export type HouseSceneSetResponse = z.infer<typeof HouseSceneSetResponse>;
+
+export const HouseSceneRemoveBody = z.object({
+  sceneId: HouseSceneId,
+});
+export type HouseSceneRemoveBody = z.infer<typeof HouseSceneRemoveBody>;
+
+export const HouseSceneRemoveResponse = z.object({
+  removed: z.literal(true),
+  sceneId: HouseSceneId,
+  revision: z.number().int().min(1),
+});
+export type HouseSceneRemoveResponse = z.infer<typeof HouseSceneRemoveResponse>;
+
+export const HouseSceneRunBody = z.object({
+  sceneId: HouseSceneId,
+});
+export type HouseSceneRunBody = z.infer<typeof HouseSceneRunBody>;
+
+export const HousePresenceResponse = z.object({
+  houseId: HouseId,
+  /** House spot and radius so the phone can evaluate the geofence locally; null until set by the owner. */
+  spot: HouseSpot.nullable(),
+  me: HouseMyPresence,
+  people: z.array(HousePersonPresence),
+});
+export type HousePresenceResponse = z.infer<typeof HousePresenceResponse>;
+
+/**
+ * Own-only presence update. Strict object: rejects any unexpected keys (including coordinates) so no
+ * person's location ever crosses the wire.
+ */
+export const HousePresenceSetBody = z
+  .strictObject({
+    sharing: z.boolean().optional(),
+    state: HousePresenceReportState.optional(),
+    seenAt: Timestamp.optional(),
+    backgroundAllowed: z.boolean().optional(),
+  })
+  .refine((v) => v.state === undefined || v.seenAt !== undefined, {
+    message: 'seenAt is required when reporting Home or Away.',
+    path: ['seenAt'],
+  })
+  .refine((v) => v.sharing !== undefined || v.state !== undefined || v.backgroundAllowed !== undefined, {
+    message: 'Provide sharing, state, or backgroundAllowed.',
+  });
+export type HousePresenceSetBody = z.infer<typeof HousePresenceSetBody>;
+
+export const HousePresenceSetResponse = z.object({
+  me: HouseMyPresence,
+});
+export type HousePresenceSetResponse = z.infer<typeof HousePresenceSetResponse>;
+
 // ---------------------------------------------------------------------------------------------------------------
-// Native integrations (house service, session minor 44)
+// Native integrations (house service, session minor 51)
 // ---------------------------------------------------------------------------------------------------------------
 
 export const HouseNativeIntegrationSummary = z.object({
@@ -549,95 +731,6 @@ export const HouseNativeInstanceRemoveBody = z.object({
 });
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
 
-// ---------------------------------------------------------------------------------------------------------------
-// Home Assistant inventory (session minor 46)
-// ---------------------------------------------------------------------------------------------------------------
-
-export const HouseInventoryRefreshBody = z.object({
-  sourceId: HouseSourceId.optional(),
-});
-export type HouseInventoryRefreshBody = z.infer<typeof HouseInventoryRefreshBody>;
-
-export const HouseInventoryRefreshResponse = z.object({
-  sourceId: HouseSourceId,
-  readAt: Timestamp,
-  haVersion: z.string().max(64).nullable(),
-  readWithAdminToken: z.boolean(),
-  hasAdminToken: z.boolean(),
-  adminTokenExpiresAt: Timestamp.nullable(),
-  missingParts: z.array(HouseInventoryMissingPart),
-  summary: HouseInventorySummary,
-});
-export type HouseInventoryRefreshResponse = z.infer<typeof HouseInventoryRefreshResponse>;
-
-export const HouseInventoryTokenBody = z.object({
-  sourceId: HouseSourceId.optional(),
-  /** Long-lived Home Assistant admin token to store sealed for 24 hours, or null to drop any held token. */
-  token: z.string().trim().min(1).max(4096).nullable(),
-});
-export type HouseInventoryTokenBody = z.infer<typeof HouseInventoryTokenBody>;
-
-export const HouseInventoryTokenResponse = z.object({
-  sourceId: HouseSourceId,
-  hasAdminToken: z.boolean(),
-  adminTokenExpiresAt: Timestamp.nullable(),
-});
-export type HouseInventoryTokenResponse = z.infer<typeof HouseInventoryTokenResponse>;
-
-export const HouseInventoryDecideBody = z.object({
-  sourceId: HouseSourceId.optional(),
-  itemKind: HouseInventoryItemKind,
-  itemKey: HouseInventoryItemKey,
-  /** Owner choice (`keep_in_ha` or `drop`), or null to clear the decision. */
-  decision: HouseInventoryDecision.nullable(),
-  note: z.string().trim().max(240).nullable().optional(),
-});
-export type HouseInventoryDecideBody = z.infer<typeof HouseInventoryDecideBody>;
-
-export const HouseInventoryDecideResponse = z.object({
-  sourceId: HouseSourceId,
-  itemKind: HouseInventoryItemKind,
-  itemKey: HouseInventoryItemKey,
-  decision: HouseInventoryDecision.nullable(),
-  note: z.string().max(240).nullable(),
-  status: HouseInventoryStatus,
-  summary: HouseInventorySummary.nullable(),
-});
-export type HouseInventoryDecideResponse = z.infer<typeof HouseInventoryDecideResponse>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Moving devices off Home Assistant (session minor 49)
-// ---------------------------------------------------------------------------------------------------------------
-
-export const HouseMoveMatchesResponse = z.object({
-  houseId: HouseId,
-  matches: z.array(HouseMoveMatchItem),
-});
-export type HouseMoveMatchesResponse = z.infer<typeof HouseMoveMatchesResponse>;
-
-export const HouseMovePrepareBody = z
-  .object({
-    scope: HouseMoveScope,
-    haSourceId: HouseSourceId.optional(),
-    nativeSourceId: HouseSourceId,
-    deviceId: HouseDeviceId.optional(),
-  })
-  .refine((v) => v.scope !== 'device' || v.deviceId !== undefined, {
-    message: 'deviceId is required for a single-device move',
-  });
-export type HouseMovePrepareBody = z.infer<typeof HouseMovePrepareBody>;
-
-export const HouseMoveListResponse = z.object({
-  houseId: HouseId,
-  moves: z.array(HouseMoveRecord),
-});
-export type HouseMoveListResponse = z.infer<typeof HouseMoveListResponse>;
-
-export const HouseMoveRecordResponse = z.object({
-  move: HouseMoveRecord,
-});
-export type HouseMoveRecordResponse = z.infer<typeof HouseMoveRecordResponse>;
-
 /** Removes one device of a native hub or controller from the house service, unpairing it where it can. */
 export const HouseNativeDeviceRemoveBody = z.object({
   deviceId: HouseDeviceId,
@@ -659,181 +752,6 @@ export const HouseNativeDeviceRemoveResponse = z.object({
   detail: z.string().max(300).nullable(),
 });
 export type HouseNativeDeviceRemoveResponse = z.infer<typeof HouseNativeDeviceRemoveResponse>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// House alarm mode (session minor 45)
-// ---------------------------------------------------------------------------------------------------------------
-
-export const HouseAlarmSensorOption = z.object({
-  deviceId: HouseDeviceId,
-  capabilityId: HouseCapabilityId,
-  name: z.string().min(1).max(120),
-  deviceName: z.string().min(1).max(120),
-  roomId: HouseRoomId.nullable(),
-  roomName: z.string().max(80).nullable(),
-  deviceClass: z.string().max(64).nullable(),
-  engine: HouseEngineKind,
-  safetyKind: HouseAlarmSafetyKind.nullable(),
-  available: z.boolean(),
-  active: z.boolean(),
-});
-export type HouseAlarmSensorOption = z.infer<typeof HouseAlarmSensorOption>;
-
-export const HouseAlarmSirenOption = z.object({
-  deviceId: HouseDeviceId,
-  capabilityId: HouseCapabilityId,
-  name: z.string().min(1).max(120),
-  deviceName: z.string().min(1).max(120),
-  roomId: HouseRoomId.nullable(),
-  roomName: z.string().max(80).nullable(),
-  engine: HouseEngineKind,
-  available: z.boolean(),
-});
-export type HouseAlarmSirenOption = z.infer<typeof HouseAlarmSirenOption>;
-
-export const HouseAlarmRecipientOption = z.object({
-  principalId: PrincipalId,
-  name: z.string().min(1).max(120),
-  role: z.enum(['owner', 'member']),
-  hasAlerts: z.boolean(),
-});
-export type HouseAlarmRecipientOption = z.infer<typeof HouseAlarmRecipientOption>;
-
-export const HouseAlarmSettingsResponse = z.object({
-  houseId: HouseId,
-  /** Stable ids of the house's built-in alarm capability once configured (null before first save). */
-  deviceId: HouseDeviceId.nullable(),
-  capabilityId: HouseCapabilityId.nullable(),
-  revision: z.number().int().min(0),
-  config: HouseAlarmConfig,
-  runtime: HouseAlarmRuntimeState,
-  sensorOptions: z.array(HouseAlarmSensorOption),
-  sirenOptions: z.array(HouseAlarmSirenOption),
-  recipientOptions: z.array(HouseAlarmRecipientOption),
-});
-export type HouseAlarmSettingsResponse = z.infer<typeof HouseAlarmSettingsResponse>;
-
-export const HouseAlarmSetBody = z.object({
-  /** Revision the owner last read (`0` before first save); a mismatch refuses with conflict (`details.code: 'stale'`). */
-  revision: z.number().int().min(0).optional(),
-  config: HouseAlarmConfig,
-});
-export type HouseAlarmSetBody = z.infer<typeof HouseAlarmSetBody>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Home Assistant automation migration (session minor 47)
-// ---------------------------------------------------------------------------------------------------------------
-
-export const HouseHaWhombatId = z
-  .string()
-  .regex(/^(aut|hsq|hhp|hsc)_[A-Za-z0-9_-]{1,64}$/, 'expected aut_, hsq_, hhp_ or hsc_ id');
-export type HouseHaWhombatId = z.infer<typeof HouseHaWhombatId>;
-
-export const HouseHaAutomationsRefreshBody = z.object({
-  sourceId: HouseSourceId.optional(),
-});
-export type HouseHaAutomationsRefreshBody = z.infer<typeof HouseHaAutomationsRefreshBody>;
-
-export const HouseHaAutomationsRefreshResponse = z.object({
-  sourceId: HouseSourceId,
-  readAt: Timestamp,
-  haVersion: z.string().max(64).nullable(),
-  readWithAdminToken: z.boolean(),
-  hasAdminToken: z.boolean(),
-  adminTokenExpiresAt: Timestamp.nullable(),
-  haWritable: z.boolean(),
-  missingParts: z.array(HouseInventoryMissingPart),
-  counts: HouseHaProposalSummaryCounts,
-});
-export type HouseHaAutomationsRefreshResponse = z.infer<typeof HouseHaAutomationsRefreshResponse>;
-
-export const HouseHaImportItemRef = z.object({
-  kind: HouseHaItemKind,
-  haEntityId: z.string().trim().min(1).max(256),
-});
-export type HouseHaImportItemRef = z.infer<typeof HouseHaImportItemRef>;
-
-export const HouseHaAutomationsImportBody = z.object({
-  sourceId: HouseSourceId.optional(),
-  items: z.array(HouseHaImportItemRef).min(1).max(50),
-  /** Also bring over any movable helpers, scenes or scripts these items depend on. */
-  includeDependencies: z.boolean().default(true),
-});
-export type HouseHaAutomationsImportBody = z.infer<typeof HouseHaAutomationsImportBody>;
-
-export const HouseHaAutomationsImportResponse = z.object({
-  sourceId: HouseSourceId,
-  imported: z.array(HouseHaImportRecord),
-  skipped: z
-    .array(
-      z.object({
-        kind: HouseHaItemKind,
-        haEntityId: z.string().min(1).max(256),
-        reason: z.enum(['already_imported']),
-      }),
-    )
-    .default([]),
-  counts: HouseHaProposalSummaryCounts,
-});
-export type HouseHaAutomationsImportResponse = z.infer<typeof HouseHaAutomationsImportResponse>;
-
-export const HouseHaAutomationSetEnabledBody = z.object({
-  whombatId: HouseHaWhombatId,
-  enabled: z.boolean(),
-  revision: z.number().int().min(1).optional(),
-});
-export type HouseHaAutomationSetEnabledBody = z.infer<typeof HouseHaAutomationSetEnabledBody>;
-
-export const HouseHaAutomationSetEnabledResponse = z.object({
-  record: HouseHaImportRecord,
-  bothOn: z.boolean(),
-  offerSwitchOffHa: z.boolean(),
-  haWritable: z.boolean(),
-  replacementEventEmitted: z.boolean(),
-  /**
-   * The Whombat one is off and Home Assistant's was switched off too: nothing runs the automation now. The screens
-   * warn and offer turning Home Assistant's back on (or this one on again).
-   */
-  nothingRunsIt: z.boolean(),
-});
-export type HouseHaAutomationSetEnabledResponse = z.infer<typeof HouseHaAutomationSetEnabledResponse>;
-
-export const HouseHaSwitchOffOutcome = z.enum([
-  'switched_off',
-  'already_off',
-  'manual_confirmed',
-  'ha_read_only',
-  'ha_access_denied',
-  'ha_unreachable',
-]);
-export type HouseHaSwitchOffOutcome = z.infer<typeof HouseHaSwitchOffOutcome>;
-
-export const HouseHaAutomationSwitchOffHaBody = z.object({
-  whombatId: HouseHaWhombatId,
-  /** Owner confirms they switched the Home Assistant automation off directly in Home Assistant. */
-  confirmManual: z.boolean().default(false),
-});
-export type HouseHaAutomationSwitchOffHaBody = z.infer<typeof HouseHaAutomationSwitchOffHaBody>;
-
-export const HouseHaAutomationSwitchOffHaResponse = z.object({
-  record: HouseHaImportRecord,
-  outcome: HouseHaSwitchOffOutcome,
-  bothOn: z.boolean(),
-  /** The Whombat one was turned off while Home Assistant's was being switched off: nothing runs it now. */
-  nothingRunsIt: z.boolean(),
-});
-export type HouseHaAutomationSwitchOffHaResponse = z.infer<typeof HouseHaAutomationSwitchOffHaResponse>;
-
-export const HouseHaAutomationRemoveBody = z.object({
-  whombatId: HouseHaWhombatId,
-});
-export type HouseHaAutomationRemoveBody = z.infer<typeof HouseHaAutomationRemoveBody>;
-
-export const HouseHaAutomationRemoveResponse = z.object({
-  removed: z.literal(true),
-  whombatId: HouseHaWhombatId,
-});
-export type HouseHaAutomationRemoveResponse = z.infer<typeof HouseHaAutomationRemoveResponse>;
 
 export const houseEndpoints = {
   status: endpoint({
@@ -1007,68 +925,14 @@ export const houseEndpoints = {
     response: z.object({ mappings: z.array(HousePersonMapping) }),
   }),
 
-  'native.found': endpoint({
-    id: 'house.native.found',
-    method: 'GET',
-    path: '/burrows/:burrow/house/native/found',
-    summary: 'Discover hubs and devices on the home network through the house service (owner only)',
+  'permissions.set': endpoint({
+    id: 'house.permissions.set',
+    method: 'PUT',
+    path: '/burrows/:burrow/house/permissions',
+    summary: 'Set a member’s House permissions and starting For you tiles (owner only)',
     params: z.object({ burrow: BurrowParam }),
-    query: z.object({
-      integration: HouseIntegrationId.optional(),
-    }),
-    response: HouseNativeFoundResponse,
-  }),
-
-  'native.setupBegin': endpoint({
-    id: 'house.native.setupBegin',
-    method: 'POST',
-    path: '/burrows/:burrow/house/native/setup/begin',
-    summary:
-      'Begin setting up a native integration instance from a found thing or typed address (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseNativeSetupBeginBody,
-    response: HouseSetupTurn,
-  }),
-
-  'native.setupContinue': endpoint({
-    id: 'house.native.setupContinue',
-    method: 'POST',
-    path: '/burrows/:burrow/house/native/setup/continue',
-    summary:
-      'Continue a native integration setup turn with an answer (owner only; large files use house-setup-file upload stream)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseNativeSetupContinueBody,
-    response: HouseSetupTurn,
-  }),
-
-  'native.setupCancel': endpoint({
-    id: 'house.native.setupCancel',
-    method: 'POST',
-    path: '/burrows/:burrow/house/native/setup/cancel',
-    summary: 'Cancel an active native integration setup session (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseNativeSetupCancelBody,
-    response: z.object({ cancelled: z.boolean() }),
-  }),
-
-  'native.instances': endpoint({
-    id: 'house.native.instances',
-    method: 'GET',
-    path: '/burrows/:burrow/house/native/instances',
-    summary: 'List native integration instances with health and house membership (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    response: HouseNativeInstancesResponse,
-  }),
-
-  'native.instanceRemove': endpoint({
-    id: 'house.native.instanceRemove',
-    method: 'POST',
-    path: '/burrows/:burrow/house/native/instances/remove',
-    summary:
-      'Remove a native integration instance from the house service and detach it from the house (owner only, never resent)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseNativeInstanceRemoveBody,
-    response: z.object({ removed: z.boolean() }),
+    body: HousePermissionsSetBody,
+    response: HousePermissionsSetResponse,
   }),
 
   'inventory.read': endpoint({
@@ -1134,109 +998,145 @@ export const houseEndpoints = {
     response: HouseInventoryRelatedResponse,
   }),
 
-  'move.matches': endpoint({
-    id: 'house.move.matches',
+  scenes: endpoint({
+    id: 'house.scenes',
     method: 'GET',
-    path: '/burrows/:burrow/house/move/matches',
-    summary:
-      'List strict hardware/protocol matches between Home Assistant devices and running native integrations (owner only)',
+    path: '/burrows/:burrow/house/scenes',
+    summary: 'Whombat scenes and built-in per-room All off scenes visible to this viewer (paged)',
     params: z.object({ burrow: BurrowParam }),
     query: z.object({
-      haSourceId: HouseSourceId.optional(),
-      nativeSourceId: HouseSourceId.optional(),
+      roomId: HouseRoomId.optional(),
+      includeBuiltIn: QueryBool.optional(),
+      cursor: Cursor.optional(),
+      limit: limitQuery(HOUSE_SCENES_DEFAULT_LIMIT, HOUSE_SCENES_MAX_LIMIT),
     }),
-    response: HouseMoveMatchesResponse,
+    response: HouseScenesPageResponse,
   }),
 
-  'move.preview': endpoint({
-    id: 'house.move.preview',
+  'scene.set': endpoint({
+    id: 'house.scene.set',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/set',
+    summary: 'Create or update a Whombat scene (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneSetBody,
+    response: HouseSceneSetResponse,
+  }),
+
+  'scene.remove': endpoint({
+    id: 'house.scene.remove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/remove',
+    summary: 'Remove a stored Whombat scene (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneRemoveBody,
+    response: HouseSceneRemoveResponse,
+  }),
+
+  'scene.run': endpoint({
+    id: 'house.scene.run',
+    method: 'POST',
+    path: '/burrows/:burrow/house/scenes/run',
+    summary: 'Run a Whombat scene or a room’s All off (commit-then-act receipt op, one record per action)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseSceneRunBody,
+    response: HouseSceneRunResult,
+  }),
+
+  presence: endpoint({
+    id: 'house.presence',
     method: 'GET',
-    path: '/burrows/:burrow/house/move/preview',
+    path: '/burrows/:burrow/house/presence',
+    summary: 'House geofence circle, the viewer’s own presence state, and People presence (viewers with see)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HousePresenceResponse,
+  }),
+
+  'presence.set': endpoint({
+    id: 'house.presence.set',
+    method: 'POST',
+    path: '/burrows/:burrow/house/presence',
     summary:
-      'Preview moving a device or whole take-over integration off Home Assistant, including capability diffs and dependants (owner only)',
+      'Update the viewer’s own presence sharing or report being home or away (never accepts coordinates)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HousePresenceSetBody,
+    response: HousePresenceSetResponse,
+  }),
+
+  image: endpoint({
+    id: 'house.image',
+    method: 'GET',
+    path: '/burrows/:burrow/house/cameras/:capabilityId/image',
+    summary: 'Fetch a sized, briefly cached still for one camera capability (viewers with cameras)',
+    params: z.object({ burrow: BurrowParam, capabilityId: HouseCapabilityId }),
+    query: z.object({
+      size: z.coerce.number().int().min(120).max(HOUSE_IMAGE_MAX_SIDE).optional(),
+    }),
+    response: HouseCameraImage,
+  }),
+
+  'native.found': endpoint({
+    id: 'house.native.found',
+    method: 'GET',
+    path: '/burrows/:burrow/house/native/found',
+    summary: 'Discover hubs and devices on the home network through the house service (owner only)',
     params: z.object({ burrow: BurrowParam }),
     query: z.object({
-      scope: HouseMoveScope,
-      haSourceId: HouseSourceId.optional(),
-      nativeSourceId: HouseSourceId,
-      deviceId: HouseDeviceId.optional(),
+      integration: HouseIntegrationId.optional(),
     }),
-    response: HouseMovePreview,
+    response: HouseNativeFoundResponse,
   }),
 
-  'move.list': endpoint({
-    id: 'house.move.list',
-    method: 'GET',
-    path: '/burrows/:burrow/house/moves',
-    summary: 'List saved device moves off Home Assistant (owner only)',
+  'native.setupBegin': endpoint({
+    id: 'house.native.setupBegin',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/setup/begin',
+    summary:
+      'Begin setting up a native integration instance from a found thing or typed address (owner only)',
     params: z.object({ burrow: BurrowParam }),
-    query: z.object({
-      activeOnly: z.coerce.boolean().optional(),
-    }),
-    response: HouseMoveListResponse,
+    body: HouseNativeSetupBeginBody,
+    response: HouseSetupTurn,
   }),
 
-  'move.get': endpoint({
-    id: 'house.move.get',
-    method: 'GET',
-    path: '/burrows/:burrow/house/moves/:moveId',
-    summary: 'Read one saved device move record (owner only)',
-    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
-    response: HouseMoveRecordResponse,
-  }),
-
-  'move.prepare': endpoint({
-    id: 'house.move.prepare',
+  'native.setupContinue': endpoint({
+    id: 'house.native.setupContinue',
     method: 'POST',
-    path: '/burrows/:burrow/house/move/prepare',
-    summary: 'Step 1 (prepare): save a verified move plan for a device or take-over integration (owner only)',
+    path: '/burrows/:burrow/house/native/setup/continue',
+    summary:
+      'Continue a native integration setup turn with an answer (owner only; large files use house-setup-file upload stream)',
     params: z.object({ burrow: BurrowParam }),
-    body: HouseMovePrepareBody,
-    status: 201,
-    response: HouseMoveRecordResponse,
+    body: HouseNativeSetupContinueBody,
+    response: HouseSetupTurn,
   }),
 
-  'move.switch': endpoint({
-    id: 'house.move.switch',
+  'native.setupCancel': endpoint({
+    id: 'house.native.setupCancel',
     method: 'POST',
-    path: '/burrows/:burrow/house/moves/:moveId/switch',
+    path: '/burrows/:burrow/house/native/setup/cancel',
+    summary: 'Cancel an active native integration setup session (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeSetupCancelBody,
+    response: z.object({ cancelled: z.boolean() }),
+  }),
+
+  'native.instances': endpoint({
+    id: 'house.native.instances',
+    method: 'GET',
+    path: '/burrows/:burrow/house/native/instances',
+    summary: 'List native integration instances with health and house membership (owner only)',
+    params: z.object({ burrow: BurrowParam }),
+    response: HouseNativeInstancesResponse,
+  }),
+
+  'native.instanceRemove': endpoint({
+    id: 'house.native.instanceRemove',
+    method: 'POST',
+    path: '/burrows/:burrow/house/native/instances/remove',
     summary:
-      'Step 2 (switch): switch device source mappings to native, hide HA bridge entities, and rewrite older Whombat automations in one commit (owner only, never resent)',
-    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
-    body: z.object({}),
-    response: HouseMoveRecordResponse,
-  }),
-
-  'move.check': endpoint({
-    id: 'house.move.check',
-    method: 'POST',
-    path: '/burrows/:burrow/house/moves/:moveId/check',
-    summary: 'Step 3 (check): verify live native state and responsiveness of moved devices (owner only)',
-    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
-    body: z.object({}),
-    response: HouseMoveRecordResponse,
-  }),
-
-  'move.confirm': endpoint({
-    id: 'house.move.confirm',
-    method: 'POST',
-    path: '/burrows/:burrow/house/moves/:moveId/confirm',
-    summary:
-      'Step 4 (confirm): finalize the move and keep the Home Assistant bridge entities permanently hidden (owner only, never resent)',
-    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
-    body: z.object({}),
-    response: HouseMoveRecordResponse,
-  }),
-
-  'move.rollback': endpoint({
-    id: 'house.move.rollback',
-    method: 'POST',
-    path: '/burrows/:burrow/house/moves/:moveId/rollback',
-    summary:
-      'Move back before confirm: restore Home Assistant source mappings, bridge visibility, and prior Whombat automation versions (owner only, never resent)',
-    params: z.object({ burrow: BurrowParam, moveId: HouseMoveId }),
-    body: z.object({}),
-    response: HouseMoveRecordResponse,
+      'Remove a native integration instance from the house service and detach it from the house (owner only, never resent)',
+    params: z.object({ burrow: BurrowParam }),
+    body: HouseNativeInstanceRemoveBody,
+    response: z.object({ removed: z.boolean() }),
   }),
 
   'native.deviceRemove': endpoint({
@@ -1250,108 +1150,11 @@ export const houseEndpoints = {
     response: HouseNativeDeviceRemoveResponse,
   }),
 
-  'alarm.get': endpoint({
-    id: 'house.alarm.get',
-    method: 'GET',
-    path: '/burrows/:burrow/house/alarm',
-    summary: 'Owner’s alarm mode configuration, current state, and sensor/siren/recipient options',
-    params: z.object({ burrow: BurrowParam }),
-    response: HouseAlarmSettingsResponse,
-  }),
+  ...houseMoveEndpoints,
 
-  'alarm.set': endpoint({
-    id: 'house.alarm.set',
-    method: 'PUT',
-    path: '/burrows/:burrow/house/alarm',
-    summary: 'Configure Whombat’s house alarm mode (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseAlarmSetBody,
-    response: HouseAlarmSettingsResponse,
-  }),
+  ...houseAlarmEndpoints,
 
-  'haAutomations.read': endpoint({
-    id: 'house.haAutomations.read',
-    method: 'GET',
-    path: '/burrows/:burrow/house/ha-automations',
-    summary: 'Paged Home Assistant automation, script, scene and helper migration proposal (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    query: z.object({
-      sourceId: HouseSourceId.optional(),
-      kind: HouseHaKindFilter.default('all'),
-      status: HouseHaStatusFilter.default('all'),
-      q: z.string().trim().max(80).optional(),
-      cursor: Cursor.optional(),
-      limit: limitQuery(HOUSE_HA_PROPOSAL_PAGE_DEFAULT, HOUSE_HA_PROPOSAL_PAGE_MAX),
-    }),
-    response: HouseHaAutomationsReadResponse,
-  }),
-
-  'haAutomations.detail': endpoint({
-    id: 'house.haAutomations.detail',
-    method: 'GET',
-    path: '/burrows/:burrow/house/ha-automations/detail',
-    summary: 'Full translation, changes, reasons and import state for one Home Assistant item (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    query: z.object({
-      sourceId: HouseSourceId.optional(),
-      kind: HouseHaItemKind,
-      haEntityId: z.string().trim().min(1).max(256),
-    }),
-    response: HouseHaAutomationDetailResponse,
-  }),
-
-  'haAutomations.refresh': endpoint({
-    id: 'house.haAutomations.refresh',
-    method: 'POST',
-    path: '/burrows/:burrow/house/ha-automations/refresh',
-    summary: 'Read Home Assistant automation, script, scene and helper configs again (owner only)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseHaAutomationsRefreshBody,
-    response: HouseHaAutomationsRefreshResponse,
-  }),
-
-  'haAutomations.import': endpoint({
-    id: 'house.haAutomations.import',
-    method: 'POST',
-    path: '/burrows/:burrow/house/ha-automations/import',
-    summary:
-      'Bring chosen Home Assistant automations, scripts, scenes and helpers into Whombat (off until turned on)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseHaAutomationsImportBody,
-    response: HouseHaAutomationsImportResponse,
-  }),
-
-  'haAutomations.setEnabled': endpoint({
-    id: 'house.haAutomations.setEnabled',
-    method: 'POST',
-    path: '/burrows/:burrow/house/ha-automations/enabled',
-    summary:
-      'Turn an imported Whombat house automation on or off; turning on offers to switch off Home Assistant',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseHaAutomationSetEnabledBody,
-    response: HouseHaAutomationSetEnabledResponse,
-  }),
-
-  'haAutomations.switchOffHa': endpoint({
-    id: 'house.haAutomations.switchOffHa',
-    method: 'POST',
-    path: '/burrows/:burrow/house/ha-automations/switch-off-ha',
-    summary:
-      'Switch off the original automation in Home Assistant or confirm it was switched off manually (never resent)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseHaAutomationSwitchOffHaBody,
-    response: HouseHaAutomationSwitchOffHaResponse,
-  }),
-
-  'haAutomations.remove': endpoint({
-    id: 'house.haAutomations.remove',
-    method: 'POST',
-    path: '/burrows/:burrow/house/ha-automations/remove',
-    summary: 'Remove a brought-over Whombat house automation, sequence, helper or scene (never resent)',
-    params: z.object({ burrow: BurrowParam }),
-    body: HouseHaAutomationRemoveBody,
-    response: HouseHaAutomationRemoveResponse,
-  }),
+  ...houseHaAutomationsEndpoints,
 } as const;
 
 export type HouseApiOpName = `house.${keyof typeof houseEndpoints & string}`;

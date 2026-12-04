@@ -105,6 +105,10 @@ export const LABELS_MESSAGES = splitPairs({
     { one: '{count} server', other: '{count} servers' },
     { one: '{count} server', other: '{count} servers' },
   ],
+  'restore.count.house': [
+    { one: '{count} house', other: '{count} houses' },
+    { one: '{count} huis', other: '{count} huizen' },
+  ],
   'restore.count.files': [
     { one: '{count} file', other: '{count} files' },
     { one: '{count} bestand', other: '{count} bestanden' },

@@ -23,6 +23,8 @@ export const BACKUP_CATEGORY_IDS = [
   'messages',
   /** 0.117 (CT-900, BF-13): the hosts service's own backup and Whombat's choices per server. */
   'servers',
+  /** Whombat House: rooms, groups, devices' rooms/classes/limits, For you, user mapping and members' permissions. */
+  'house',
   'files',
   'repositories',
 ] as const;
@@ -44,6 +46,7 @@ export const BACKUP_DEFAULT_CATEGORIES: readonly BackupCategoryId[] = Object.fre
   'vault',
   'messages',
   'servers',
+  'house',
 ]);
 
 export const BACKUP_CATEGORY_LABELS: Readonly<Record<BackupCategoryId, string>> = {
@@ -56,6 +59,7 @@ export const BACKUP_CATEGORY_LABELS: Readonly<Record<BackupCategoryId, string>> 
   vault: 'Your Vault',
   messages: 'Messages',
   servers: 'Servers',
+  house: 'House',
   files: 'Files',
   repositories: 'Repositories on this Whombat',
 };
@@ -138,7 +142,7 @@ export function backupCategoryMeta(facts: BackupCategoryFacts, locale?: string |
     const id = facts.id;
     if (id === 'settings') return tr.t('backup.meta.settings');
     if (facts.count === 0) return tr.t(`backup.meta.${id}.none`);
-    if (id === 'agents' || id === 'memories') return tr.t(`backup.meta.${id}`);
+    if (id === 'agents' || id === 'memories' || id === 'house') return tr.t(`backup.meta.${id}`);
     return tr.tp(`backup.meta.${id}`, facts.count, { count: facts.count.toLocaleString('nl-NL') });
   }
   const c = facts.count;
@@ -170,6 +174,8 @@ export function backupCategoryMeta(facts: BackupCategoryFacts, locale?: string |
       return c === 1
         ? '1 server, what Whombat may do on it and its history'
         : `${n(c)} servers, what Whombat may do on them and their history`;
+    case 'house':
+      return c === 0 ? 'No house set up yet' : 'Your rooms, devices, For you and who sees what';
     case 'files':
       if (c === 0) return 'No files yet';
       return c === 1 ? '1 file you or the agent saved' : `${n(c)} files you and the agent saved`;
