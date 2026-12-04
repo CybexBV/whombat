@@ -1,6 +1,7 @@
 /**
- * The House screen's later parts on the phone: the alarm card, scene tiles and rows, what needs a look, People, your own
- * sharing, and camera stills in a room. The words and rules are the client's, shared with the web.
+ * The House screen's later parts on the phone: the alarm card, scene tiles and rows, what needs a look, People, and
+ * camera stills in a room (your own sharing is `HouseMySharing.tsx`). The words and rules are the client's, shared with
+ * the web.
  */
 import { initialsFor, toneFor } from '@whombat/avatars';
 import {
@@ -9,7 +10,6 @@ import {
   houseAlarmTileDoor,
   houseAlarmWords,
   houseAlertLines,
-  houseMySharingStatus,
   housePeopleAvailable,
   housePeopleInOrder,
   housePeopleWords,
@@ -26,12 +26,7 @@ import {
   useHouseAlarmCardView,
   useHouseScenesList,
 } from '@whombat/client/house/react';
-import {
-  houseCameraDataUrl,
-  useHouseCameraImage,
-  useHousePresence,
-  useSessionProtocol,
-} from '@whombat/client/react';
+import { houseCameraDataUrl, useHouseCameraImage, useSessionProtocol } from '@whombat/client/react';
 import type {
   HouseDoorActionKind,
   HouseDoorSummary,
@@ -45,12 +40,10 @@ import type {
 import type { ReactNode } from 'react';
 import { Image, View } from 'react-native';
 import { HumanAvatar } from '../../avatars/Avatars';
-import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Camera, type LucideIcon, Moon, Power, Settings, ShieldCheck, Sparkles, Sun } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
-import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { doorIconComponent, HouseSectionLabel } from './HouseIcons';
 
@@ -462,64 +455,6 @@ export function HouseAlarmTile({
         ) : null}
       </View>
     </View>
-  );
-}
-
-/** The viewer’s own sharing: how it stands now, and why phones don’t share Home or Away yet. */
-export function HouseMySharingSheet({
-  burrow,
-  visible,
-  locale,
-  onClose,
-}: {
-  burrow: string;
-  visible: boolean;
-  locale: string;
-  onClose: () => void;
-}) {
-  const w = housePeopleWords(locale);
-  return (
-    <Sheet visible={visible} onClose={onClose} label={w.me.title}>
-      {visible ? <MySharingBody burrow={burrow} locale={locale} /> : null}
-    </Sheet>
-  );
-}
-
-function MySharingBody({ burrow, locale }: { burrow: string; locale: string }) {
-  const theme = useTheme();
-  const { t } = useMobileT();
-  const w = housePeopleWords(locale);
-  const presence = useHousePresence({ params: { burrow } });
-  const me = presence.data?.me ?? null;
-  const sharing = me ? houseMySharingStatus(me, locale) : null;
-  return (
-    <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
-      <View>
-        <Text size={22} weight={700}>
-          {w.me.title}
-        </Text>
-        <Text size={13} color={theme.colors.mut}>
-          {w.me.subtitle}
-        </Text>
-      </View>
-      {!me ? (
-        <Text size={14} color={theme.colors.mut}>
-          {presence.error ? w.errors.failed : t('house.loading')}
-        </Text>
-      ) : (
-        // No app reports Home or Away yet, so there is no switch to share it until one can.
-        <View>
-          <Text size={15} weight={600}>
-            {sharing?.status}
-          </Text>
-          {sharing?.why ? (
-            <Text size={13.5} color={theme.colors.mut}>
-              {sharing.why}
-            </Text>
-          ) : null}
-        </View>
-      )}
-    </SheetScrollView>
   );
 }
 

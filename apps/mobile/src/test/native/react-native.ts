@@ -77,3 +77,9 @@ export const Appearance = {
 };
 
 export const I18nManager = { isRTL: false, getConstants: () => ({ isRTL: false }) };
+
+/** The app stays in front for the whole test: nothing leaves or comes back. */
+export const AppState = {
+  currentState: 'active' as const,
+  addEventListener: () => ({ remove: () => {} }),
+};

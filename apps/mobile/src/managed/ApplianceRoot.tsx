@@ -85,6 +85,10 @@ import { LiveActivityBridge } from '../live/LiveActivityBridge';
 import { StatusWidgetBridge } from '../live/StatusWidgetBridge';
 import { RootNavigator } from '../navigation/RootNavigator';
 import { prefetchNavigation } from '../navigation/useNavigationPersistence';
+import { PresencePhoneContext } from '../presence/context';
+import { presenceTargetKey } from '../presence/model';
+import { managedPresencePhone, presenceEngine, startPresenceUpkeep } from '../presence/runtime';
+import { offerLivePresenceLink } from '../presence/send';
 import { phoneNotifications } from '../push/phoneNotifications';
 import { AccountThemeProvider } from '../settings/accountTheme';
 import { Text } from '../theme/Text';
@@ -309,6 +313,11 @@ export interface ApplianceRootProps {
    * registration, licence strip, passkey nudge or app-update check through control.
    */
   community?: boolean;
+  /**
+   * The phone's list of Whombats this one is in (the cloud account, or the community list): Home or Away reports reach
+   * the box through it when the app isn't open on it. Absent: this Whombat's sharing switch isn't offered.
+   */
+  presenceRegistry?: string;
 }
 
 export function ApplianceRoot(props: ApplianceRootProps) {
@@ -514,6 +523,42 @@ export function ApplianceRoot(props: ApplianceRootProps) {
     };
   }, [setup, opened, keepOwnAddress]);
 
+  // Home or Away from this phone (presence/): the switch's phone for this Whombat, the open connection for its reports,
+  // and the circles watched again as the app starts. Signing out stops every house's watch on this phone.
+  const presenceRegistry = props.presenceRegistry;
+  const community = props.community === true;
+  const presencePhone = useMemo(
+    () =>
+      presenceRegistry
+        ? managedPresencePhone({
+            key: presenceTargetKey(orgId, device),
+            orgId,
+            device,
+            peerId,
+            registry: presenceRegistry,
+            community,
+          })
+        : null,
+    [presenceRegistry, orgId, device, peerId, community],
+  );
+  useEffect(() => (presencePhone ? startPresenceUpkeep() : undefined), [presencePhone]);
+  useEffect(
+    () =>
+      presenceRegistry
+        ? callbacks.current.addSignOutTask(async () => {
+            await presenceEngine().stopAll();
+          })
+        : undefined,
+    [presenceRegistry],
+  );
+  useEffect(() => {
+    if (!setup || !presenceRegistry) return;
+    return offerLivePresenceLink(presenceTargetKey(orgId, device), {
+      open: () => setup.raw.state().status === 'open',
+      client: setup.client,
+    });
+  }, [setup, presenceRegistry, orgId, device]);
+
   if (!setup && state.status === 'closed')
     return (
       <MobileI18nProvider {...(cachedLocale && { locale: cachedLocale })}>
@@ -538,11 +583,13 @@ export function ApplianceRoot(props: ApplianceRootProps) {
           initialLocale={cachedLocale}
           persister={setup.persister}
         >
-          {state.status === 'closed' ? (
-            <Gate state={state} {...props} />
-          ) : (
-            <Shell setup={setup} state={state} keepOwnAddress={keepOwnAddress} {...props} />
-          )}
+          <PresencePhoneContext.Provider value={presencePhone}>
+            {state.status === 'closed' ? (
+              <Gate state={state} {...props} />
+            ) : (
+              <Shell setup={setup} state={state} keepOwnAddress={keepOwnAddress} {...props} />
+            )}
+          </PresencePhoneContext.Provider>
         </BoxI18nProvider>
       </WhombatClientProvider>
     </QueryClientProvider>

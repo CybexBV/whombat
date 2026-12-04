@@ -72,11 +72,11 @@ import {
   HouseAlarmCard,
   HouseAlarmTile,
   HouseAlertList,
-  HouseMySharingSheet,
   HousePeopleSection,
   HouseSceneTile,
 } from './HouseLater';
 import { HouseMovingNeedsWord } from './HouseMovingScreens';
+import { HouseMySharingSheet } from './HouseMySharing';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { type HouseSettingsPage, HouseSettingsSheet } from './HouseSettingsSheet';
@@ -1260,6 +1260,7 @@ export function HouseScreen() {
         burrow={slug}
         visible={sheet?.kind === 'mine'}
         locale={locale}
+        owner={!isMember}
         onClose={() => setSheet(null)}
       />
 

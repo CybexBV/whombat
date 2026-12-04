@@ -383,6 +383,7 @@ export function withHouseLaterFixtures(base: HouseFixtureBase): HouseFixtureBase
   let nextSceneNumber = 1;
   let people = initialPeople();
   let mySharing = true;
+  let myBackgroundAllowed = true;
   let spot: HouseSpot | null = { lat: 52.09, lon: 5.12, radiusM: 150, label: 'Thuis' };
   let freezerWatch: { kind: 'freezer' | 'fridge'; maxTemp: number; unit: 'C' | 'F' } | null = {
     kind: 'freezer',
@@ -409,12 +410,14 @@ export function withHouseLaterFixtures(base: HouseFixtureBase): HouseFixtureBase
 
   const me = (): HouseMyPresence => {
     const row = people.find((p) => p.principalId === ME);
+    const status = mySharing ? (row?.status ?? 'unknown') : 'not_sharing';
     return {
       sharing: mySharing,
-      status: mySharing ? (row?.status ?? 'unknown') : 'not_sharing',
+      status,
       seenAt: mySharing ? (row?.seenAt ?? null) : null,
       since: mySharing ? (row?.since ?? null) : null,
-      backgroundAllowed: true,
+      backgroundAllowed: myBackgroundAllowed,
+      unknownReason: status === 'unknown' ? 'no_report' : null,
     };
   };
 
@@ -691,16 +694,33 @@ export function withHouseLaterFixtures(base: HouseFixtureBase): HouseFixtureBase
 
     if (method === 'POST' && matchPath(api.house['presence.set'].path, path)) {
       const b = await body();
-      if (typeof b.sharing === 'boolean') {
-        mySharing = b.sharing;
-        people = people.map((p) =>
-          p.principalId === ME
-            ? b.sharing
-              ? { ...p, status: 'home', seenAt: new Date().toISOString(), since: localIso(17, 55) }
-              : { ...p, status: 'not_sharing', seenAt: null, since: null }
-            : p,
-        );
+      const sharing = typeof b.sharing === 'boolean' ? b.sharing : mySharing;
+      // Like the box: Home or Away only while sharing, and turning sharing on waits for the phone's first report.
+      if (!sharing && (b.state === 'home' || b.state === 'away')) {
+        return errJson(400, 'bad_request', 'Turn on presence sharing before reporting Home or Away.', {
+          code: 'not_sharing',
+        });
       }
+      if (typeof b.backgroundAllowed === 'boolean') myBackgroundAllowed = b.backgroundAllowed;
+      const turnedOn = sharing && !mySharing;
+      mySharing = sharing;
+      people = people.map((p) => {
+        if (p.principalId !== ME) return p;
+        if (!sharing) return { ...p, status: 'not_sharing', seenAt: null, since: null };
+        if (b.state === 'home' || b.state === 'away') {
+          const seenAt = typeof b.seenAt === 'string' ? b.seenAt : new Date().toISOString();
+          return {
+            ...p,
+            status: b.state,
+            seenAt,
+            since: p.status === b.state ? (p.since ?? seenAt) : seenAt,
+            unknownReason: null,
+          };
+        }
+        return turnedOn
+          ? { ...p, status: 'unknown', seenAt: null, since: null, unknownReason: 'no_report' }
+          : p;
+      });
       return json({ me: me() });
     }
 

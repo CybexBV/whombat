@@ -35,7 +35,9 @@ function ownText(node: ReactTestInstance): string {
  */
 export async function renderOnPhone(
   element: ReactNode = null,
-  options: { reply?: (url: string, answer: Response) => Response | Promise<Response> } = {},
+  options: {
+    reply?: (url: string, answer: Response, init?: RequestInit) => Response | Promise<Response>;
+  } = {},
 ) {
   const server = createFixtureServer({
     inner: async () => new Response(null, { status: 404 }),
@@ -45,7 +47,7 @@ export async function renderOnPhone(
   });
   const fetch = async (url: string, init?: RequestInit) => {
     const answer = await server.fetch(url, init);
-    return options.reply ? options.reply(url, answer) : answer;
+    return options.reply ? options.reply(url, answer, init) : answer;
   };
   const client = demoClient(fetch);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });

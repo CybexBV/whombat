@@ -4,13 +4,7 @@ import type { HouseDoorActionKind, HouseDoorSummary, HouseOverview, HouseTile } 
 import { act } from 'react-test-renderer';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderOnPhone } from '../../test/render';
-import {
-  HouseAlarmCard,
-  HouseAlarmTile,
-  HouseAlertList,
-  HouseMySharingSheet,
-  HousePeopleSection,
-} from './HouseLater';
+import { HouseAlarmCard, HouseAlarmTile, HouseAlertList, HousePeopleSection } from './HouseLater';
 
 const BURROW = 'thuis';
 const words = houseAlarmWords('en');
@@ -198,40 +192,5 @@ describe('alerts, people and your sharing on the phone', () => {
     expect(shown).toContain('Noor');
     const show = labels(screen).filter((label) => label.startsWith(`${w.alerts.show}: `));
     expect(show).toHaveLength((overview.alerts ?? []).filter((a) => a.roomId).length);
-  });
-
-  it('says your Home or Away isn’t known yet, why, and offers no sharing switch', async () => {
-    const screen = await renderOnPhone(
-      <HouseMySharingSheet burrow={BURROW} visible locale="en" onClose={() => {}} />,
-      {
-        // No phone has said Home or Away: what every box answers until an app can report it.
-        reply: async (url, answer) => {
-          if (!url.includes('/house/presence')) return answer;
-          const body = await answer.json();
-          return Response.json({
-            ...body,
-            me: { ...body.me, status: 'unknown', since: null, unknownReason: 'no_report' },
-          });
-        },
-      },
-    );
-    unmount = screen.unmount;
-    await screen.settle();
-    const w = housePeopleWords('en').me;
-    expect(screen.texts()).toEqual(expect.arrayContaining([w.title, w.notKnownYet, w.phonesDontTell]));
-    expect(screen.all('Switch')).toEqual([]);
-  });
-
-  it('says Home or Away the box has heard, without saying phones don’t tell it', async () => {
-    const screen = await renderOnPhone(
-      <HouseMySharingSheet burrow={BURROW} visible locale="en" onClose={() => {}} />,
-    );
-    unmount = screen.unmount;
-    await screen.settle();
-    const w = housePeopleWords('en').me;
-    const shown = screen.texts();
-    expect(shown.some((line) => line.startsWith(w.homeNow) || line.startsWith(w.awayNow))).toBe(true);
-    expect(shown).not.toContain(w.phonesDontTell);
-    expect(shown).not.toContain(w.notKnownYet);
   });
 });
