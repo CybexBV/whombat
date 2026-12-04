@@ -1260,7 +1260,13 @@ describe('runner placement (house service vs server)', () => {
             { kind: 'state', deviceId: 'hdv_own_alarm', capabilityId: 'hcp_own_alarm', to: 'armed_away' },
           ],
           steps: [
-            { kind: 'capability', deviceId: 'hdv_n1', capabilityId: 'hcp_n1', command: { kind: 'turn_off' } },
+            {
+              kind: 'capability',
+              deviceId: 'hdv_n1',
+              capabilityId: 'hcp_n1',
+              command: { kind: 'turn_off' },
+              onError: 'continue',
+            },
           ],
         }),
         lookup: withAlarm,
