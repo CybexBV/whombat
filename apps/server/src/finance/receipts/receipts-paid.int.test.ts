@@ -25,6 +25,7 @@ import {
 } from '../../db/schema/index';
 import { TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
+import { openItems } from '../booking/facts';
 import { startFinance } from '../start';
 import { askFor, receiptsWorld, typed } from './receipts-world';
 
@@ -134,6 +135,45 @@ beforeAll(async () => {
 afterAll(() => stop());
 
 describe('asking only when the bank didn’t pay', () => {
+  it('asks how a receipt in pounds was paid in the euros it was booked at, and settles those', async () => {
+    const out = await typeReceipt(
+      typed({
+        shop: 'Shop Example Ltd',
+        date: '2026-02-16',
+        total: 5000,
+        currency: 'GBP',
+        abroad: true,
+        vat: { kind: 'none' },
+      }),
+    );
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, out.dossier.id));
+    const ready = await call('POST', `/dossiers/${out.dossier.id}/act`, {
+      action: 'ready',
+      expectedVersion: row?.version,
+      fxRate: '1.17',
+    });
+    expect(ready.statusCode, ready.body).toBe(200);
+    const [draft] = await db()
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.dossierId, out.dossier.id), eq(financeProposals.status, 'draft')));
+    await approve({ id: draft?.id ?? '', version: draft?.version ?? 0 });
+
+    // £50.00 at 1.17: €58.50 open in the books, paid privately.
+    expect(await askOf(out.dossier.id)).toMatchObject({ open: 5850, currency: 'EUR' });
+    const paid = await answer(out.dossier.id, { answer: 'own_money' });
+    expect(paid.statusCode, paid.body).toBe(200);
+    const payment = paid.json().proposal;
+    expect(payment.lines.find((l: { itemRef: string | null }) => l.itemRef)?.debit).toBe(5850);
+    await approve(payment);
+    expect(await askOf(out.dossier.id)).toBeUndefined();
+    const [left] = await openItems(db(), [w.adminId], {
+      side: 'payable',
+      itemRefs: [payment.lines.find((l: { itemRef: string | null }) => l.itemRef)?.itemRef],
+    });
+    expect(left).toBeUndefined();
+  });
+
   it('points to a money-out line of its amount in its days instead of asking', async () => {
     const paid = await book({ shop: 'Papier Voorbeeld', date: '2026-02-10', total: 1452 });
     const lineId = await seedBankLine(-1452, '2026-02-12');
