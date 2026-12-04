@@ -4,6 +4,7 @@
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
+import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
 
 export const EN_FINANCE = {
   // The place, its header and tabs
@@ -83,6 +84,10 @@ export const EN_FINANCE = {
   'fin.err.role_account_type': 'This role doesn’t fit this kind of account.',
   'fin.err.role_not_for_form': 'This role isn’t used for this legal form.',
   'fin.err.other_business_account': 'This bank account belongs to another business on this Whombat.',
+  'fin.err.own_account_line':
+    'This payment is between this business’s own accounts. Reject this draft, then choose Own transfer or Not to book.',
+  'fin.err.own_account_line_answer':
+    'This payment is between this business’s own accounts. Choose Own transfer or Not to book.',
   'fin.err.missing_transit_role':
     'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
   'fin.err.invoice_not_booked':
@@ -245,6 +250,7 @@ export const EN_FINANCE = {
   'fin.dos.why.seller_vat_id': 'Why: the VAT id it’s from, {value}, is {business}’s.',
   'fin.dos.why.seller_registration_id': 'Why: the KVK number it’s from, {value}, is {business}’s.',
   'fin.dos.why.seller_legal_name_and_address': 'Why: the name and address it’s from are {business}’s.',
+  'fin.dos.why.buyer_address': 'Why: it’s sent to {business}’s address.',
   'fin.dos.why.mail_source': 'Why: it came in through a mailbox that reads only for {business}.',
   'fin.dos.why.person': 'Why: you chose {business}.',
   'fin.dos.why.assistant': 'Why: {assistant} chose {business}.',
@@ -709,6 +715,7 @@ export const EN_FINANCE = {
   'fin.set.accountsCount': { one: '1 account', other: '{n} accounts' },
   'fin.set.since': 'since {date}',
   'fin.set.template.nl_small_business': 'Small business (RGS)',
+  'fin.set.template.nl_eenmanszaak': 'Eenmanszaak (RGS)',
   'fin.set.template.empty': 'No accounts',
   'fin.set.bankAccounts': 'Bank accounts',
   'fin.set.bankLine': '{business} · {name} · books to {account}',
@@ -765,6 +772,14 @@ export const EN_FINANCE = {
   'fin.biz.addressFailed': 'Couldn’t look up the address just now.',
   'fin.biz.addressByHand': 'Type the address yourself',
   'fin.biz.addressByPostcode': 'Look it up by postcode',
+  'fin.biz.matchByAddress': 'Recognise invoices by address',
+  'fin.biz.matchByAddressHint':
+    'Invoices sent to one of these addresses go to {business}, also when they don’t name it.',
+  'fin.biz.matchByAddressHintNew':
+    'Invoices sent to one of these addresses go to this business, also when they don’t name it.',
+  'fin.biz.otherAddresses': 'Other addresses',
+  'fin.biz.otherAddress': 'Address {n}',
+  'fin.biz.addAddress': 'Add an address',
   'fin.biz.formerNames': 'Former names',
   'fin.biz.until': 'Until {date} · old invoices in this name still come here',
   'fin.biz.addFormer': 'Add a former name',
@@ -840,6 +855,8 @@ export const EN_FINANCE = {
   'fin.acc.role.transit': 'Transfers between own accounts',
   'fin.acc.role.vat_settlement': 'VAT to settle',
   'fin.acc.role.vpb_payable': 'Corporate tax (VPB)',
+  'fin.acc.role.private_withdrawals': 'Private withdrawals',
+  'fin.acc.role.private_deposits': 'Private deposits',
   'fin.acc.leftBehind': '{code} {name} still has a balance of {balance}.',
   'fin.acc.freedDrafts': {
     one: '1 waiting draft was freed so you can choose again.',
@@ -1108,9 +1125,9 @@ export const EN_FINANCE = {
   'fin.look.invoice_not_booked':
     'Book its invoice first: this credit note takes the rate its invoice is booked at.',
   'fin.look.own_account_line':
-    'This payment is to your own {account} account: reject it, then Make a booking or Not to book.',
+    'This payment is to your own {account} account: reject this draft, then choose Own transfer or Not to book.',
   'fin.look.own_account_line.fixIban':
-    'This payment is to your own {account} account: reject it, then Make a booking or Not to book, or correct its IBAN in Settings.',
+    'This payment is to your own {account} account: reject this draft, then choose Own transfer or Not to book, or correct its IBAN in Settings.',
   'fin.look.another_draft_first': 'Another draft takes this amount first.',
   'fin.look.two_documents': 'Two documents share this number: check which this pays.',
   'fin.look.many_documents': '{count} documents share this number: check which this pays.',
@@ -1219,6 +1236,7 @@ export const EN_FINANCE = {
     'Account 0700 still has a balance of {balance}: ask your accountant how to move it.',
   'fin.strip.rolesTitle': 'Accounts for {business}',
   'fin.strip.rolesLine': 'Pick which account each role uses, add the standard one, or skip it for now.',
+  'fin.strip.privateNote': 'The private accounts run on until your accountant closes them into equity.',
   'fin.strip.rolesNextUpdate': 'These roles come with the next update.',
   'fin.strip.rolePick': 'Use {code} {name}',
   'fin.strip.roleAddTemplate': 'Add {code} {name}',
@@ -1252,4 +1270,5 @@ export const EN_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
   ...EN_FINANCE_ANSWERS,
+  ...EN_FINANCE_YEAR_END,
 } as const;

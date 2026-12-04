@@ -2,6 +2,7 @@
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
+import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
 
 export const NL_FINANCE = {
   // De plek, de kop en de tabbladen
@@ -81,6 +82,10 @@ export const NL_FINANCE = {
   'fin.err.role_account_type': 'Deze rol past niet bij dit soort rekening.',
   'fin.err.role_not_for_form': 'Deze rol hoort niet bij deze rechtsvorm.',
   'fin.err.other_business_account': 'Deze bankrekening hoort bij een ander bedrijf op deze Whombat.',
+  'fin.err.own_account_line':
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken.',
+  'fin.err.own_account_line_answer':
+    'Deze betaling is tussen eigen rekeningen van dit bedrijf. Kies Eigen overboeking of Niet boeken.',
   'fin.err.missing_transit_role':
     'Geef eerst een rekening de rol “Kruisposten” bij Instellingen → Financiën → Grootboekrekeningen.',
   'fin.err.invoice_not_booked':
@@ -246,6 +251,7 @@ export const NL_FINANCE = {
   'fin.dos.why.seller_registration_id': 'Waarom: het KVK-nummer van de afzender, {value}, is van {business}.',
   'fin.dos.why.seller_legal_name_and_address':
     'Waarom: de naam en het adres van de afzender zijn van {business}.',
+  'fin.dos.why.buyer_address': 'Waarom: de factuur is gestuurd naar het adres van {business}.',
   'fin.dos.why.mail_source': 'Waarom: het kwam binnen via een mailbox die alleen voor {business} leest.',
   'fin.dos.why.person': 'Waarom: jij koos {business}.',
   'fin.dos.why.assistant': 'Waarom: {assistant} koos {business}.',
@@ -722,6 +728,7 @@ export const NL_FINANCE = {
   'fin.set.accountsCount': { one: '1 rekening', other: '{n} rekeningen' },
   'fin.set.since': 'sinds {date}',
   'fin.set.template.nl_small_business': 'Klein bedrijf (RGS)',
+  'fin.set.template.nl_eenmanszaak': 'Eenmanszaak (RGS)',
   'fin.set.template.empty': 'Geen rekeningen',
   'fin.set.bankAccounts': 'Bankrekeningen',
   'fin.set.bankLine': '{business} · {name} · boekt op {account}',
@@ -778,6 +785,14 @@ export const NL_FINANCE = {
   'fin.biz.addressFailed': 'Het adres kon nu niet worden opgezocht.',
   'fin.biz.addressByHand': 'Typ het adres zelf',
   'fin.biz.addressByPostcode': 'Zoek het op met de postcode',
+  'fin.biz.matchByAddress': 'Facturen herkennen aan het adres',
+  'fin.biz.matchByAddressHint':
+    'Facturen die naar een van deze adressen gaan, horen bij {business}, ook als de naam er niet op staat.',
+  'fin.biz.matchByAddressHintNew':
+    'Facturen die naar een van deze adressen gaan, horen bij dit bedrijf, ook als de naam er niet op staat.',
+  'fin.biz.otherAddresses': 'Andere adressen',
+  'fin.biz.otherAddress': 'Adres {n}',
+  'fin.biz.addAddress': 'Adres toevoegen',
   'fin.biz.formerNames': 'Vroegere namen',
   'fin.biz.until': 'Tot {date} · oude facturen op deze naam komen nog steeds hier',
   'fin.biz.addFormer': 'Vroegere naam toevoegen',
@@ -853,6 +868,8 @@ export const NL_FINANCE = {
   'fin.acc.role.transit': 'Kruisposten',
   'fin.acc.role.vat_settlement': 'Af te dragen btw',
   'fin.acc.role.vpb_payable': 'Vennootschapsbelasting (vpb)',
+  'fin.acc.role.private_withdrawals': 'Privé-opnamen',
+  'fin.acc.role.private_deposits': 'Privé-stortingen',
   'fin.acc.leftBehind': '{code} {name} heeft nog een saldo van {balance}.',
   'fin.acc.freedDrafts': {
     one: '1 wachtend concept is vrijgegeven zodat je opnieuw kunt kiezen.',
@@ -1130,9 +1147,9 @@ export const NL_FINANCE = {
   'fin.look.invoice_not_booked':
     'Boek eerst de factuur: deze creditnota krijgt de koers waartegen die factuur geboekt is.',
   'fin.look.own_account_line':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs het concept af, en kies daarna Boeking maken of Niet boeken.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken.',
   'fin.look.own_account_line.fixIban':
-    'Deze betaling gaat naar je eigen rekening {account}: wijs het concept af, en kies daarna Boeking maken of Niet boeken, of pas de IBAN aan bij Instellingen.',
+    'Deze betaling gaat naar je eigen rekening {account}: wijs dit concept af, en kies daarna Eigen overboeking of Niet boeken, of pas de IBAN aan bij Instellingen.',
   'fin.look.another_draft_first': 'Een ander concept neemt dit bedrag eerst.',
   'fin.look.two_documents': 'Twee documenten delen dit nummer: kijk welke deze betaalt.',
   'fin.look.many_documents': '{count} documenten delen dit nummer: kijk welke deze betaalt.',
@@ -1247,6 +1264,8 @@ export const NL_FINANCE = {
   'fin.strip.rolesTitle': 'Rekeningen voor {business}',
   'fin.strip.rolesLine':
     'Kies welke rekening elke rol krijgt, voeg de standaardrekening toe, of sla hem even over.',
+  'fin.strip.privateNote':
+    'De privérekeningen lopen door tot je accountant ze afsluit naar het eigen vermogen.',
   'fin.strip.rolesNextUpdate': 'Deze rollen komen met de volgende update.',
   'fin.strip.rolePick': 'Gebruik {code} {name}',
   'fin.strip.roleAddTemplate': 'Voeg {code} {name} toe',
@@ -1280,4 +1299,5 @@ export const NL_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'Je hebt “Kruisposten” overgeslagen: stel hem in bij Instellingen → Financiën → Grootboekrekeningen om eigen overboekingen te boeken.',
   ...NL_FINANCE_ANSWERS,
+  ...NL_FINANCE_YEAR_END,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

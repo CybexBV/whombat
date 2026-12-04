@@ -17,15 +17,19 @@ import type {
   FormKind,
   ProposalItemInfo,
   ProposalProblem,
+  RoutingRule,
   VatFiling,
 } from '@whombat/core';
 import {
+  FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_ECB_RATES_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
 import { asc, eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
@@ -53,6 +57,27 @@ export const readsFinanceForms = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads release C1's quick answers, accountant report, waiting reminder and look reasons. */
 export const readsFinanceAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads eenmanszaak's private roles, template and *Money to/from you* quick answers. */
+export const readsFinanceEenmanszaak = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_EENMANSZAAK_MINOR;
+
+/** Whether a session at `minor` reads a business's `matchByAddress` and the routing rule `buyer_address`. */
+export const readsAddressMatch = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_ADDRESS_MATCH_MINOR;
+
+/** A routing as a session at `minor` reads it: a rule it doesn't know is sent as none (the decision stays). */
+export function routingFor<R extends { rule: RoutingRule | null } | null>(
+  routing: R,
+  minor: number | undefined,
+): R {
+  if (!routing || readsAddressMatch(minor) || routing.rule !== 'buyer_address') return routing;
+  return { ...routing, rule: null };
+}
+
+/** Whether the caller reads the year-end checklist: To do's `yearEnd` (an internal call reads everything). */
+export const readsFinanceYearEnd = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_YEAR_END_MINOR;
 
 /** Whether a session at `minor` reads the ECB rates: a draft's `fxDate`, its `ecb_rate` note, a dossier's `ecbRate`. */
 export const readsEcbRates = (minor: number | undefined): boolean =>
@@ -153,6 +178,7 @@ export function toFinanceAdministration(
           skippedRoles: maskSkippedRoles(row.skippedRoles ?? [], protocolMinor),
         }
       : {}),
+    ...(readsAddressMatch(protocolMinor) ? { matchByAddress: row.matchByAddress ?? false } : {}),
     version: row.version,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),

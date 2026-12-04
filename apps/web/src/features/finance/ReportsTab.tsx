@@ -21,7 +21,12 @@ import type { ComparisonRow, FinanceAdministration, OpenItem, VatRubric } from '
 import { api, type FinanceCsvReport as CsvReports } from '@whombat/core/contracts';
 import { fiscalYearOf, fiscalYearRange, periodRange, rubricColumns } from '@whombat/core/finance';
 import { formatLocaleNumber } from '@whombat/core/i18n';
-import { FINANCE_ANSWERS_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_TODO_MINOR,
+  FINANCE_YEAR_END_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { Check, Ellipsis, Info } from 'lucide-react';
 import { Fragment, useState } from 'react';
 import type { z } from 'zod';
@@ -39,6 +44,7 @@ import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
 import { FINANCE_REPORTS, type FinanceReport, type FinanceSearch, STAGING } from './search';
 import { notEuro, VatReturn } from './VatReturn';
+import { YearEndChecklists } from './YearEnd';
 
 type Props = {
   burrow: string;
@@ -255,7 +261,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
           inside
         />
       ) : report === 'accountant' ? (
-        <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+        <>
+          {/* The year-end checklist sits above the list, from a box that has it. */}
+          {protocolAtLeast(protocol, FINANCE_YEAR_END_MINOR) ? (
+            <YearEndChecklists burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+          ) : null}
+          <AccountantReport burrow={burrow} admin={admin} from={range.from} to={range.to} fmt={fmt} />
+        </>
       ) : (
         <Compare burrow={burrow} admin={admin} period={period} fmt={fmt} />
       )}

@@ -81,8 +81,8 @@ export const FinanceAdministration = z.object({
   officialFiler: OfficialFiler,
   officialFilerNote: Text(200).nullable(),
   /**
-   * The chart template its accounts started from (`nl_small_business`), or null when the chart started empty or the
-   * box doesn't know. Free text, so an app knows a template a newer box adds by its code.
+   * The chart template its accounts started from (`nl_small_business`, `nl_eenmanszaak`), or null when the chart
+   * started empty or the box doesn't know. Free text, so an app knows a template a newer box adds by its code.
    */
   chartTemplate: Text(40).nullable().optional(),
   /** Confirmed legal form; null while not confirmed yet (omitted below FINANCE_FORMS_MINOR). */
@@ -96,6 +96,11 @@ export const FinanceAdministration = z.object({
     .array(z.lazy(() => AccountRole))
     .max(20)
     .optional(),
+  /**
+   * Whether an invoice sent to one of its addresses is its own, also when the invoice doesn't name it (off by default;
+   * omitted below FINANCE_ADDRESS_MATCH_MINOR).
+   */
+  matchByAddress: z.boolean().optional(),
   version: z.number().int().min(1),
   createdAt: z.string(),
   updatedAt: z.string(),
@@ -178,6 +183,9 @@ export const AccountRole = z.enum([
   'transit',
   'vat_settlement',
   'vpb_payable',
+  // Eenmanszaak private roles (from FINANCE_EENMANSZAAK_MINOR): private withdrawals and private deposits.
+  'private_withdrawals',
+  'private_deposits',
 ]);
 export type AccountRole = z.infer<typeof AccountRole>;
 
@@ -385,6 +393,8 @@ export const RoutingRule = z.enum([
   'seller_vat_id',
   'seller_registration_id',
   'seller_legal_name_and_address',
+  /** Sent to one of the business's addresses, which it lets decide (`matchByAddress`); minor 41 and later. */
+  'buyer_address',
   'mail_source',
   'person',
   'assistant',

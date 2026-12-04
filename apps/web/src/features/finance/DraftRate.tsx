@@ -60,7 +60,7 @@ export function DraftRateLine({
   base: string | undefined;
   /** The ECB rate the document takes now, offered in Change rate. */
   ecbRate: FinanceEcbRate | null;
-  /** Whether the box takes a new rate on the draft (session minor 44+). */
+  /** Whether the box takes a new rate on the draft (session minor 45+). */
   canChange: boolean;
 }) {
   const fmt = useFinanceFormat();

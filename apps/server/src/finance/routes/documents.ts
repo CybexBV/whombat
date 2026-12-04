@@ -4,7 +4,7 @@
  * shows it (`../shelf`); dossiers (staging included) with what the owner does with them and the payment Whombat sees for
  * one, and Finance's questions.
  */
-import { api } from '@whombat/core';
+import { api, type FinanceRouting } from '@whombat/core';
 import { asc, desc, eq } from 'drizzle-orm';
 import { financeDocumentSources, financeDossierDocuments, sessionUploads } from '../../db/schema/index';
 import { commitAs } from '../../routes/burrows';
@@ -18,11 +18,20 @@ import { dossierRates } from '../fx/page-rates';
 import { financeRoute } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
-import { readsEcbRates } from '../views';
+import { readsEcbRates, routingFor } from '../views';
 
 const F = api.finance;
 
 /** The most text one `documentsContent` answer carries; the rest is cut and the answer says so. */
+
+/** A dossier as a session at `minor` reads it: a routing rule it doesn't know is sent as none. */
+const dossierFor = <D extends { routing: FinanceRouting | null }>(
+  dossier: D,
+  minor: number | undefined,
+): D => ({
+  ...dossier,
+  routing: routingFor(dossier.routing, minor),
+});
 export const DOCUMENT_TEXT_MAX_CHARS = 400_000;
 
 export const financeDocumentRoutes: RouteDef[] = [
@@ -98,25 +107,31 @@ export const financeDocumentRoutes: RouteDef[] = [
   financeRoute(F.dossiersGet, async ({ access, services, params, protocolMinor }) => {
     const row = await dossierOf(services.db, access.burrow.id, params.dossierId);
     return {
-      dossier: await toFinanceDossier(services.db, row),
+      dossier: dossierFor(await toFinanceDossier(services.db, row), protocolMinor),
       payment: await dossierPayment(services.db, row, protocolMinor),
       ...(readsEcbRates(protocolMinor) ? await dossierRates(services.db, row) : {}),
     };
   }),
 
   financeRoute(F.dossiersUpdateFields, async (ctx) => ({
-    dossier: await commitAs(ctx, financeUpdateDossierFields, {
-      dossierId: ctx.params.dossierId,
-      ...ctx.body,
-    }),
+    dossier: dossierFor(
+      await commitAs(ctx, financeUpdateDossierFields, { dossierId: ctx.params.dossierId, ...ctx.body }),
+      ctx.protocolMinor,
+    ),
   })),
 
   financeRoute(F.dossiersRoute, async (ctx) => ({
-    dossier: await commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+    dossier: dossierFor(
+      await commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
+      ctx.protocolMinor,
+    ),
   })),
 
   financeRoute(F.dossiersAct, async (ctx) => ({
-    dossier: await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
+    dossier: dossierFor(
+      await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
+      ctx.protocolMinor,
+    ),
   })),
 
   financeRoute(F.questionsList, async ({ access, services, query, protocolMinor }) =>

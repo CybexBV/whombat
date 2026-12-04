@@ -352,6 +352,22 @@ export function evaluateDraftLook(
       const formKind = snapshot.adminVatByAdmin?.get(draft.adminId)?.formKind ?? null;
       if (!answerDraftStillFits(draft, formKind, adminChart)) addDraftOutdated();
     }
+    if (
+      line &&
+      draft.origin?.kind === 'answer' &&
+      (draft.origin.answer === 'money_to_you' || draft.origin.answer === 'money_from_you') &&
+      predicates.ownAccountLine
+    ) {
+      const own = predicates.ownAccountLine(draft, line, snapshot);
+      if (own) {
+        refusalReasons.push({
+          code: 'own_account_line',
+          bankAccountId: own.bankAccountId,
+          bankAccountName: own.bankAccountName,
+          hasStatements: own.hasStatements,
+        });
+      }
+    }
   }
 
   // 6. Reservation note (“Another draft takes this amount first”, never a refusal).

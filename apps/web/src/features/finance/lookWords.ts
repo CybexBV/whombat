@@ -289,6 +289,11 @@ export function draftOriginSubtitle(
             return wrap(withRef(label));
           }
           break;
+        case 'money_to_you':
+        case 'money_from_you': {
+          const label = [t(`fin.ans.${origin.answer}`), accountName].filter(Boolean).join(' · ');
+          return wrap(withRef(label));
+        }
         case 'current_account': {
           const label = [t('fin.ans.current_account'), accountName].filter(Boolean).join(' · ');
           return wrap(label);

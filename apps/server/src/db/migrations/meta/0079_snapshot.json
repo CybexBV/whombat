@@ -1,5 +1,5 @@
 {
-  "id": "5b60ff02-edf4-4a67-a4d2-d4febec858d8",
+  "id": "67590f13-4a26-4a06-803c-fdfa3560d69a",
   "prevId": "6a8f87cd-da5d-40c2-8054-81f1c5169520",
   "version": "7",
   "dialect": "postgresql",
@@ -13902,6 +13902,13 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "match_by_address": {
+          "name": "match_by_address",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "former_names": {
           "name": "former_names",
           "type": "jsonb",
@@ -17350,18 +17357,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "fx_date": {
-          "name": "fx_date",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "fx_from": {
-          "name": "fx_from",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "approved_snapshot": {
           "name": "approved_snapshot",
           "type": "jsonb",
@@ -18164,131 +18159,6 @@
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_fx_currencies": {
-      "name": "finance_fx_currencies",
-      "schema": "",
-      "columns": {
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "state": {
-          "name": "state",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "covered_through": {
-          "name": "covered_through",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "checked_at": {
-          "name": "checked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_fx_currencies_burrow_id_burrows_id_fk": {
-          "name": "finance_fx_currencies_burrow_id_burrows_id_fk",
-          "tableFrom": "finance_fx_currencies",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_fx_currencies_burrow_id_currency_pk": {
-          "name": "finance_fx_currencies_burrow_id_currency_pk",
-          "columns": [
-            "burrow_id",
-            "currency"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.finance_fx_rates": {
-      "name": "finance_fx_rates",
-      "schema": "",
-      "columns": {
-        "burrow_id": {
-          "name": "burrow_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "currency": {
-          "name": "currency",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "day": {
-          "name": "day",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "quote": {
-          "name": "quote",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "finance_fx_rates_burrow_id_burrows_id_fk": {
-          "name": "finance_fx_rates_burrow_id_burrows_id_fk",
-          "tableFrom": "finance_fx_rates",
-          "tableTo": "burrows",
-          "columnsFrom": [
-            "burrow_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "finance_fx_rates_burrow_id_currency_day_pk": {
-          "name": "finance_fx_rates_burrow_id_currency_day_pk",
-          "columns": [
-            "burrow_id",
-            "currency",
-            "day"
-          ]
-        }
-      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},

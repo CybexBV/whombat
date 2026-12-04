@@ -1006,6 +1006,9 @@ const TABLE = {
   'finance.reportsVat': READ,
   'finance.reportsComparison': READ,
   'finance.reportsAccountant': READ,
+  // The year-end checklist (session minor 48): reading it is safe; saving is the owner's own words, never resent.
+  'finance.yearEnd': READ,
+  'finance.yearEndSave': NEVER,
   'finance.differencesExplain': NEVER,
   'finance.referenceSetVat': NEVER,
   'finance.exportsCsv': READ,
@@ -1017,6 +1020,24 @@ const TABLE = {
   'finance.mailSourcesTrial': NEVER,
   'finance.mailSourcesTrialGet': READ,
   'finance.mailSourcesTrialStop': NEVER,
+
+  // Whombat House (session minor 42): reads are safe; everyday actions and settings edits use receipts; doors and
+  // removing the house are never resent automatically by an app; `house.watch` is session-ephemeral.
+  'house.status': READ,
+  'house.overview': READ,
+  'house.room': READ,
+  'house.device': READ,
+  'house.watch': NEVER,
+  'house.act': RECEIPT,
+  'house.door': DESTRUCTIVE_NEVER,
+  'house.forYou.set': RECEIPT,
+  'house.settings': READ,
+  'house.devices': READ,
+  'house.setup': RECEIPT,
+  'house.remove': DESTRUCTIVE_NEVER,
+  'house.rooms.set': RECEIPT,
+  'house.devices.set': RECEIPT,
+  'house.people.set': RECEIPT,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

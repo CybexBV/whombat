@@ -141,8 +141,8 @@ published automation details read their definition and publisher from one versio
   quiet and nothing ran or may have run yet (`stepsActed`). `automation_read` gives the UPS servers with core's
   `powerCutDefinition`, whose message says the power is out, then each server's own line.
 - **Smart home triggers** (`automations/home-triggers.ts`, `engine/home-waits.ts`): `SmartHomeTriggers` reads which
-  Home Assistant entities and states and which Protect events live automations name (`listenedHome`), keeps one
-  Home Assistant socket per such connection subscribed to those entity ids (`subscribe_entities`, `ha-socket.ts`) and
+  Home Assistant entities and states and which Protect events live automations name (`listenedHome`), shares one live
+  Home Assistant socket per connection with Whombat House (`ha-live.ts`, `ha-socket.ts`) via its own `subscribe_entities` subscription and
   signs only changes into or out of a named state as `home.state_changed`, with Home Assistant's `last_changed` (a change
   first heard in the snapshot after a reconnect only while under two minutes old by Home Assistant's own clock, from
   the `Date` of its answer to the socket, `clockAheadMs`); an entity Home Assistant removes (`r`) or leaves out of the

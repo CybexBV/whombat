@@ -87,6 +87,7 @@ import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeTodoEndpoints } from './finance-todo.js';
+import { financeYearEndEndpoints } from './finance-year-end.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
 
@@ -253,8 +254,8 @@ export type FinanceAdministrationDetail = z.infer<typeof FinanceAdministrationDe
 export const FinanceChartTemplateId = z.enum(CHART_TEMPLATE_IDS);
 
 export const FinanceAdministrationCreateBody = FinanceAdministrationInput.extend({
-  /** The chart to start from; `empty` starts without accounts. */
-  chart: z.union([FinanceChartTemplateId, z.literal('empty')]).default('nl_small_business'),
+  /** The chart to start from; `empty` starts without accounts; absent picks the template for `formKind`. */
+  chart: z.union([FinanceChartTemplateId, z.literal('empty')]).optional(),
 });
 export type FinanceAdministrationCreateBody = z.infer<typeof FinanceAdministrationCreateBody>;
 
@@ -1347,6 +1348,7 @@ export const financeEndpoints = {
   }),
   ...financePaysItemEndpoints,
   ...financeAnswerEndpoints,
+  ...financeYearEndEndpoints,
   bankAnswer: endpoint({
     id: 'finance.bankAnswer',
     method: 'POST',

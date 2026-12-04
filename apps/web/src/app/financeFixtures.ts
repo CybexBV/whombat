@@ -32,6 +32,7 @@ import {
   periodRange,
   profitAndLoss,
   searchedAmount,
+  templateForForm,
   VAT_NL_RUBRIC_COVERAGE,
   vatPeriodOf,
 } from '@whombat/core/finance';
@@ -39,6 +40,7 @@ import { burrow } from '@whombat/fixtures';
 import {
   fixtureAccountantReport,
   fixtureApplyBankAnswer,
+  fixtureApplyChartTemplate,
   fixtureBankAnswers,
   fixtureCanAnswer,
 } from './financeFixtureAnswers';
@@ -52,7 +54,6 @@ import {
   addProposal,
   archiveListOf,
   archiveTreeOf,
-  CHART,
   comparisonRows,
   dayOf,
   type FinanceFixtureKind,
@@ -70,6 +71,7 @@ import {
   TRADE,
   trialBalance,
 } from './financeFixtureWorld';
+import { fixtureYearEnd } from './financeFixtureYearEnd';
 
 export type { FinanceFixtureKind };
 
@@ -214,34 +216,22 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({ address });
       }
       case f.administrationsCreate.id: {
-        const { chart, ...input } = await body<FinanceAdministration & { chart: string }>(req);
+        const { chart, ...input } = await body<FinanceAdministration & { chart?: string }>(req);
         if (world.admins.some((a) => a.name === input.name)) return refuse(409, 'conflict', 'name_taken');
         const id = `fad_fxnew${world.next++}`;
         const at = new Date().toISOString();
+        const resolvedChart = chart === 'empty' ? null : templateForForm(input.formKind ?? null);
         const a: FinanceAdministration = {
           ...input,
           id,
           version: 1,
           ledgerOfRecord: { kind: 'whombat' },
-          chartTemplate: chart === 'empty' ? null : chart,
+          chartTemplate: resolvedChart,
           createdAt: at,
           updatedAt: at,
         };
         world.admins.push(a);
-        if (chart !== 'empty')
-          for (const [i, [code, name, type, role, vat]] of CHART.entries())
-            world.accounts.push({
-              id: `fac_fx${id.slice(6)}${i}`,
-              administrationId: id,
-              code,
-              name,
-              type,
-              rgsCode: null,
-              defaultVatCode: vat ?? null,
-              role: role ?? null,
-              activeFrom: null,
-              activeUntil: null,
-            });
+        if (resolvedChart) fixtureApplyChartTemplate(world, a, resolvedChart);
         return json({ administration: a }, 201);
       }
       case f.administrationsUpdate.id: {
@@ -274,11 +264,18 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (!a) return notFound();
         const b = await body<{
           expectedVersion: number;
+          template?: string;
           accounts?: Omit<FinanceAccount, 'id' | 'administrationId'>[];
         }>(req);
         if (b.expectedVersion !== a.version) return stale(a);
         // The answer names the accounts added or changed, as the box's does: never the whole chart.
-        const changed: FinanceAccount[] = [];
+        const resolvedTemplate = b.template ? templateForForm(a.formKind ?? null) : null;
+        const changed: FinanceAccount[] = resolvedTemplate
+          ? fixtureApplyChartTemplate(world, a, resolvedTemplate)
+          : [];
+        if (resolvedTemplate && changed.length > 0 && !a.chartTemplate) {
+          a.chartTemplate = resolvedTemplate;
+        }
         for (const input of b.accounts ?? []) {
           const kept = world.accounts.find((x) => x.administrationId === a.id && x.code === input.code);
           if (kept) changed.push(Object.assign(kept, input));
@@ -564,7 +561,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id:
-        return json(todoAnswer(world, query));
+        return json(todoAnswer(world, query, today()));
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();
@@ -1462,7 +1459,10 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.mailSourcesTrialStop.id:
         return json({ ok: true });
       default:
-        return refuse(501, 'not_implemented', 'not_built');
+        return (
+          (await fixtureYearEnd(world, ep.id, query, req, today())) ??
+          refuse(501, 'not_implemented', 'not_built')
+        );
     }
   }
 
