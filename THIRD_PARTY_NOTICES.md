@@ -241,6 +241,7 @@ CC0 1.0 Universal. The others:
 | Overseerr | Overseerr's `public/os_icon.svg` (<https://github.com/sct/overseerr>), its gradient drawn as one colour | MIT, Copyright (c) 2020 sct (the MIT License text under T3 Code above) |
 | Windows PC | Lucide `pc-case` (Microsoft’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Pipedrive | pipedrive.com's site mark (the “p” on its green circle) | Pipedrive’s brand, drawn as published |
+| Ponto | myponto.com's site icon, its `rel=icon` (<https://isabel-myponto.s3.amazonaws.com/uploads/group-8.svg>, fetched 3 December 2026): the dark mark on its yellow disc; Simple Icons 16.35.0 has no Ponto or Isabel | Isabel Group’s brand (Ponto), drawn as published |
 | Radarr | Radarr's logo (<https://github.com/Radarr/Radarr>, a GPL-3.0 project) as 24-unit path data; not from Simple Icons, which has no Radarr, and where the path data came from isn't recorded | not verified yet |
 | Rocky Linux | Simple Icons `rockylinux` (<https://github.com/rocky-linux/branding/blob/94e97dd30b87d909cc4f6a6838a2926f77f9ac47/logo/src/icon-black.svg>) | CC BY-SA 4.0 |
 | SABnzbd | SABnzbd's `icons/logo-arrow.svg` (<https://github.com/sabnzbd/sabnzbd>, commit b9210a280193): the arrow and its outline | GPL-2.0-or-later, by the SABnzbd team, carried under Whombat’s AGPL-3.0-only |

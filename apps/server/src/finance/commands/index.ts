@@ -1,9 +1,11 @@
 /**
  * Every Finance command, one list per part (`settings`, `periods`, `documents`, `booking`, `bank`, `imports`,
- * `reports`, `mail`, `year-end`), the ECB rates' store (`fx/rates.ts`), receipts' own (`../receipts`), re-matching
- * after bookings and the double check on costs, registered with the pipeline in `commands/index.ts`.
+ * `reports`, `mail`, `year-end`, `deadlines`, and the bank link's in `../bank-link`), the ECB rates' store
+ * (`fx/rates.ts`), receipts' own (`../receipts`), re-matching after bookings and the double check on costs,
+ * registered with the pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
+import { FINANCE_BANK_LINK_COMMANDS } from '../bank-link/commands';
 import { financePairPayments, financePurchasePair } from '../booking/pairs-command';
 import { financeRematchItems } from '../booking/rematch';
 import { financeStoreFxRates } from '../fx/rates';
@@ -37,4 +39,5 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   financeRematchItems,
   financePurchasePair,
   financePairPayments,
+  ...FINANCE_BANK_LINK_COMMANDS,
 ] as CommandDef[];

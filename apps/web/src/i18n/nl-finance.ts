@@ -3,6 +3,7 @@ import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
+import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
@@ -257,6 +258,7 @@ export const NL_FINANCE = {
   'fin.dos.why.seller_legal_name_and_address':
     'Waarom: de naam en het adres van de afzender zijn van {business}.',
   'fin.dos.why.buyer_address': 'Waarom: de factuur is gestuurd naar het adres van {business}.',
+  'fin.dos.why.buyer_legal_name': 'Waarom: de factuur staat op de volledige naam van {business}.',
   'fin.dos.why.mail_source': 'Waarom: het kwam binnen via een mailbox die alleen voor {business} leest.',
   'fin.dos.why.person': 'Waarom: jij koos {business}.',
   'fin.dos.why.assistant': 'Waarom: {assistant} koos {business}.',
@@ -1309,5 +1311,6 @@ export const NL_FINANCE = {
   ...NL_FINANCE_YEAR_END,
   ...NL_FINANCE_RECEIPTS,
   ...NL_FINANCE_VAT_SCHEME,
+  ...NL_FINANCE_LINK,
   ...NL_FINANCE_PAIRS,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

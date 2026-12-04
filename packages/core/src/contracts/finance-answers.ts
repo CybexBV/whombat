@@ -79,7 +79,7 @@ export const FinanceBankAnswerBody = z.discriminatedUnion('answer', [
     answer: z.literal('decide_later'),
     expectedDraft: ExpectedDraft,
   }),
-  // From session minor 66: the payment was a cost without a receipt. Without `accountCode`, the account this party's
+  // From session minor 68: the payment was a cost without a receipt. Without `accountCode`, the account this party's
   // bookings usually go to.
   z.strictObject({
     answer: z.literal('receipt_lost'),

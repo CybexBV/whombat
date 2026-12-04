@@ -1,0 +1,186 @@
+/**
+ * Invoices that wait for a business, looked at again when what routing reads changes (docs/architecture/finance.md):
+ * a business added, a business's names, legal form, ids, addresses or whether its address decides changed, or the
+ * businesses a mail folder reads for. Each waiting dossier is routed again over today's businesses, with the businesses
+ * its mail folder reads for today, by one short command signed by Finance's own signer, and goes where it would have
+ * gone had it come in now. One a person placed, set aside or called private, a duplicate or a booked one stays as it is.
+ */
+import { type DossierKind, FinanceDossierId, type FinanceRouting, type JsonObject } from '@whombat/core';
+import { routedAdministration } from '@whombat/core/finance';
+import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
+import { z } from 'zod';
+import type { ApplyContext } from '../../commit/types';
+import type { Db, Tx } from '../../db/client';
+import {
+  financeDocumentSources,
+  financeDossierDocuments,
+  financeDossiers,
+  financeMailSources,
+} from '../../db/schema/index';
+import type { Services } from '../../services';
+import { dayIn } from '../dates';
+import { loggedError } from '../log';
+import { financeCommand, financeEnabled } from '../module';
+import { financePrincipal } from '../principal';
+import { type RoutingAdministration, routeFor, routingAdministrations, sourceHints } from '../routing/facts';
+import { lockDossier, routed } from './commands';
+import { meantForDossier } from './intake';
+import { creditedInvoice, linkWaitingCreditNotes } from './plan';
+import { saveDossier } from './save';
+import type { DossierRow } from './views';
+
+/** The most waiting dossiers one round looks at, oldest first. */
+export const ROUTE_AGAIN_MAX = 2000;
+
+/** Statuses that never wait for a business: booked, a copy of another, or no invoice. */
+const SETTLED = ['booked', 'duplicate', 'not_invoice'];
+
+type Reader = Pick<Db | Tx, 'select'>;
+
+/** Whether a dossier still waits for routing to place it: in no business, asking, not set aside or private. */
+function waits(row: DossierRow): boolean {
+  return (
+    row.adminId === null &&
+    !SETTLED.includes(row.status) &&
+    row.setAsideAt === null &&
+    row.privateAt === null &&
+    row.routing?.decision === 'ask'
+  );
+}
+
+/**
+ * Where a dossier's documents came from, with each mail source's businesses as its mail folder has them today: the
+ * owner who adds a business to a folder means its waiting mail too. A folder Finance no longer reads keeps its list.
+ */
+async function sourcesToday(db: Reader, dossierId: string) {
+  const rows = (
+    await db
+      .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
+      .from(financeDossierDocuments)
+      .innerJoin(
+        financeDocumentSources,
+        eq(financeDocumentSources.documentId, financeDossierDocuments.documentId),
+      )
+      .where(eq(financeDossierDocuments.dossierId, dossierId))
+  ).filter(meantForDossier);
+  const folderIds = [
+    ...new Set(
+      rows.flatMap((r) =>
+        r.source === 'mail' && typeof r.sourceRef.mailSourceId === 'string' ? [r.sourceRef.mailSourceId] : [],
+      ),
+    ),
+  ];
+  if (folderIds.length === 0) return rows;
+  const folders = await db
+    .select({ id: financeMailSources.id, adminIds: financeMailSources.adminIds })
+    .from(financeMailSources)
+    .where(inArray(financeMailSources.id, folderIds));
+  return rows.map((r) => {
+    const folder = r.source === 'mail' ? folders.find((f) => f.id === r.sourceRef.mailSourceId) : undefined;
+    return folder ? { ...r, sourceRef: { ...r.sourceRef, adminIds: [...folder.adminIds] } as JsonObject } : r;
+  });
+}
+
+/** What routing makes of a waiting dossier now. */
+async function routingNow(
+  db: Reader,
+  row: DossierRow,
+  admins: readonly RoutingAdministration[],
+): Promise<FinanceRouting> {
+  return routeFor(row.kind as DossierKind, row.fields, admins, sourceHints(await sourcesToday(db, row.id)));
+}
+
+const same = (a: FinanceRouting | null, b: FinanceRouting | null) => JSON.stringify(a) === JSON.stringify(b);
+
+export const financeRouteAgain = financeCommand({
+  name: 'finance_route_again',
+  schema: z.object({ dossierId: FinanceDossierId }),
+  async apply(tx, ctx, input, { ownerId }): Promise<{ moved: boolean }> {
+    const row = await lockDossier(tx, ctx, input.dossierId);
+    if (!waits(row)) return { moved: false };
+    const routing = await routingNow(tx, row, await routingAdministrations(tx, ctx.burrow.id));
+    if (same(routing, row.routing)) return { moved: false };
+    const adminId = routedAdministration(routing);
+    let next: DossierRow = { ...row, adminId, routing, version: row.version + 1 };
+    if (adminId && !next.relatedDossierId)
+      next = { ...next, relatedDossierId: await creditedInvoice(tx, next) };
+    const saved = await saveDossier(tx, ctx, next, {
+      ownerId,
+      plan: { today: dayIn(ctx.now, ctx.burrow.timeZone), promote: true, duplicates: 'keep' },
+      settled: { by: null },
+      from: row.adminId,
+    });
+    if (!saved.row.adminId) return { moved: false };
+    await routed(ctx, saved.row);
+    await linkWaitingCreditNotes(tx, ctx, saved.row);
+    return { moved: true };
+  },
+});
+
+/**
+ * Routes the burrow's waiting dossiers again (oldest first, at most `ROUTE_AGAIN_MAX`), each that routing now sees
+ * otherwise by its own command; one that fails is logged and waits for the next change.
+ */
+export async function routeWaitingAgain(
+  services: Services,
+  burrowId: string,
+): Promise<{ looked: number; changed: number; moved: number }> {
+  const done = { looked: 0, changed: 0, moved: 0 };
+  if (!(await financeEnabled(services.db, burrowId))) return done;
+  const rows = await services.db
+    .select()
+    .from(financeDossiers)
+    .where(
+      and(
+        eq(financeDossiers.burrowId, burrowId),
+        isNull(financeDossiers.adminId),
+        isNull(financeDossiers.setAsideAt),
+        isNull(financeDossiers.privateAt),
+        notInArray(financeDossiers.status, SETTLED),
+        sql`${financeDossiers.routing}->>'decision' = 'ask'`,
+      ),
+    )
+    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+    .limit(ROUTE_AGAIN_MAX);
+  done.looked = rows.length;
+  if (rows.length === 0) return done;
+  const admins = await routingAdministrations(services.db, burrowId);
+  const actorId = await financePrincipal.ensure(services, burrowId);
+  for (const row of rows) {
+    try {
+      // Read first, so a round where nothing changed writes nothing; the command reads it again under its lock.
+      if (same(await routingNow(services.db, row, admins), row.routing)) continue;
+      const res = await services.pipeline.commit(
+        financeRouteAgain,
+        { dossierId: row.id },
+        { burrowId, actorId },
+      );
+      if (res.status !== 'ok') continue;
+      done.changed++;
+      if (res.result.moved) done.moved++;
+    } catch (err) {
+      services.log.warn(
+        { err: loggedError(err), dossierId: row.id },
+        'finance: a waiting dossier wasn’t routed again',
+      );
+    }
+  }
+  if (done.changed > 0) services.log.info(done, 'finance: waiting dossiers routed again');
+  return done;
+}
+
+/**
+ * After the change commits, routes the burrow's waiting dossiers again on Finance's serial lane. A round where nothing
+ * changed only reads, so a few changes in a row cost little.
+ */
+export function routeWaitingAgainAfter(ctx: Pick<ApplyContext, 'background' | 'services' | 'burrow'>): void {
+  const services = ctx.services;
+  const burrowId = ctx.burrow.id;
+  ctx.background(
+    'finance waiting dossiers routed again',
+    async () => {
+      await routeWaitingAgain(services, burrowId);
+    },
+    `finance-hook:${burrowId}`,
+  );
+}

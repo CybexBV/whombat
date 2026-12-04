@@ -42,7 +42,7 @@ export const NL_FINANCE_PAIRS = {
   'fin.acct.kind.cost_answer.no_receipt_kind': 'Kosten zonder bonnetje: daar is er geen voor',
   'fin.acct.note.changedByHand': 'Met de hand aangepast',
 
-  // Cost answers (session minor 66)
+  // Cost answers (session minor 68)
   'fin.ans.receipt_lost': 'Bonnetje kwijt',
   'fin.ans.no_receipt_kind': 'Hier hoort geen bonnetje bij',
   'fin.ans.receipt_lost.hint': 'Geboekt als kosten zonder btw, en op de lijst voor je accountant.',

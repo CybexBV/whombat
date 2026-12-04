@@ -1,5 +1,5 @@
 /**
- * The cost answers' account picker (session minor 66): its label names the list, it starts at the account the box
+ * The cost answers' account picker (session minor 68): its label names the list, it starts at the account the box
  * preselects and follows a new preselection after a refetch until the owner picks one, and it sends what is shown.
  * Facts (values, ids, calls), not sentences.
  */

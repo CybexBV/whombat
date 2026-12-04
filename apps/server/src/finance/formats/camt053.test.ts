@@ -285,6 +285,7 @@ describe('a statement’s times', () => {
       toDate: '2026-12-01',
       fromAt: '2026-11-30T07:00:00.000Z',
       toAt: '2026-12-01T23:59:59.000Z',
+      toLocal: false,
       problems: [],
     });
   });
@@ -391,6 +392,7 @@ describe('a statement’s times on its balances', () => {
       toDate: '2026-12-01',
       fromAt: '2026-12-01T00:00:00.000Z',
       toAt: '2026-12-01T11:59:59.000Z',
+      toLocal: true,
       problems: [],
     });
   });

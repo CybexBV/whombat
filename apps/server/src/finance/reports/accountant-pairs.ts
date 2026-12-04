@@ -1,5 +1,5 @@
 /**
- * *For your accountant*'s part of the double check on costs (from session minor 65), by the cost booking's day:
+ * *For your accountant*'s part of the double check on costs (from session minor 67), by the cost booking's day:
  *
  * - every pair the check holds now (a cost booking, pending or posted, and a document of the same party with exactly
  *   its amount, one of the two still a draft) and every such pair booked on both sides without the owner's

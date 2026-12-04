@@ -39,6 +39,8 @@ import { registerAnswerOnly, registerNeedsYouSource, type SourceCtx, sourceLocal
 import { type ServerMessageKey, tpServer, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
+import { BANK_LINK_SUFFIX, bankLinkGroups, financeBankLinkInboxItem } from './bank-link/inbox';
+import { bankLinkViews, readsBankLink } from './bank-link/views';
 import { dayIn } from './dates';
 import { loadBusinessDeadlines, loadOverdueSales } from './deadlines';
 import { financeEnabled } from './module';
@@ -453,13 +455,20 @@ export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
   if (!owner || owner.id !== ctx.personId) return [];
   if (!(await financeEnabled(ctx.db, ctx.burrowId))) return [];
   const { today, timeZone } = await burrowClock(ctx.db, ctx.burrowId, ctx.now);
-  const [groups, waiting, overdue, deadlines] = await Promise.all([
+  const [groups, waiting, overdue, deadlines, links] = await Promise.all([
     questionGroups(ctx.db, ctx.burrowId),
     waitingLineGroups(ctx.db, ctx.burrowId, ctx.now),
     overdueSalesGroups(ctx.db, ctx.burrowId, today),
     deadlineReminderGroups(ctx.db, ctx.burrowId, today),
+    bankLinkInboxGroups(ctx.db, ctx.burrowId, ctx.now),
   ]);
-  if (groups.length === 0 && waiting.length === 0 && overdue.length === 0 && deadlines.length === 0)
+  if (
+    groups.length === 0 &&
+    waiting.length === 0 &&
+    overdue.length === 0 &&
+    deadlines.length === 0 &&
+    links.length === 0
+  )
     return [];
   const locale = await sourceLocale(ctx);
   const clock = { timeZone, now: ctx.now };
@@ -468,7 +477,19 @@ export async function financeNeedsYou(ctx: SourceCtx): Promise<NeedsYouItem[]> {
     ...waiting.map((w) => financeWaitingInboxItem(w, locale)),
     ...overdue.map((o) => financeOverdueSalesInboxItem(o, locale, clock)),
     ...deadlines.map((d) => financeDeadlineInboxItem(d, locale, clock)),
+    ...links.map((l) => financeBankLinkInboxItem(l, locale)),
   ];
+}
+
+/** The bank link's items, per business: only when the box has a link. */
+async function bankLinkInboxGroups(db: SourceCtx['db'], burrowId: string, now: Date) {
+  const views = await bankLinkViews(db, burrowId, now);
+  if (views.length === 0) return [];
+  const admins = await db
+    .select({ id: financeAdministrations.id, name: financeAdministrations.name })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.burrowId, burrowId));
+  return bankLinkGroups(views, new Map(admins.map((a) => [a.id, a.name])), now);
 }
 
 /** Per business, what its Inbox items and its open Finance screens show of the time-driven reminders. */
@@ -513,10 +534,11 @@ const changedIds = (prev: ReadonlyMap<string, string>, next: ReadonlyMap<string,
  * (bank lines crossing 14 days, sales invoices passing their due date, filing dates entering their reminder window)
  * without any command running. The Inbox hears only when its items' content changes; open Finance screens (To do,
  * Overview, Settings) also hear once per local day while an overdue age or a countdown shows, so a row never keeps
- * yesterday's “1 day overdue”.
+ * yesterday's “1 day overdue”. The Inbox and Finance also hear when what the bank link needs of the owner changed (an
+ * account behind for a day, a consent that ends, a provider that hasn't answered for a day all come with time alone).
  */
 export function createWaitingReminderRefresher(): (services: Services) => Promise<void> {
-  const lastByBurrow = new Map<string, ReminderSignatures>();
+  const lastByBurrow = new Map<string, { reminders: ReminderSignatures; links: string }>();
   return async (services: Services) => {
     const allBurrows = await services.db.select({ id: burrows.id, timeZone: burrows.timeZone }).from(burrows);
     const now = services.clock();
@@ -526,21 +548,26 @@ export function createWaitingReminderRefresher(): (services: Services) => Promis
         continue;
       }
       const today = dayIn(now, b.timeZone);
-      const [waiting, overdue, deadlines] = await Promise.all([
+      const [waiting, overdue, deadlines, links] = await Promise.all([
         waitingLineGroups(services.db, b.id, now),
         overdueSalesGroups(services.db, b.id, today),
         deadlineReminderGroups(services.db, b.id, today),
+        bankLinkInboxGroups(services.db, b.id, now),
       ]);
-      const next = reminderSignatures(today, waiting, overdue, deadlines);
+      const next = {
+        reminders: reminderSignatures(today, waiting, overdue, deadlines),
+        links: links.map((l) => `${l.adminId}:${l.reason}:${l.count}`).join(','),
+      };
       const prev = lastByBurrow.get(b.id);
       lastByBurrow.set(b.id, next);
       if (prev === undefined) continue;
-      const inboxChanged = changedIds(prev.inbox, next.inbox);
-      const screensChanged = changedIds(prev.screens, next.screens);
-      if (inboxChanged.length === 0 && screensChanged.length === 0) continue;
+      const inboxChanged = changedIds(prev.reminders.inbox, next.reminders.inbox);
+      const screensChanged = changedIds(prev.reminders.screens, next.reminders.screens);
+      const linksChanged = prev.links !== next.links;
+      if (inboxChanged.length === 0 && screensChanged.length === 0 && !linksChanged) continue;
       const owner = await thePerson(services.db, b.id);
       if (!owner) continue;
-      if (inboxChanged.length > 0) {
+      if (inboxChanged.length > 0 || linksChanged) {
         services.bus.publish({
           topic: topics.me(owner.id),
           event: { type: 'home.changed', parts: ['needsYou'] },
@@ -562,6 +589,14 @@ export function createWaitingReminderRefresher(): (services: Services) => Promis
           outboxId: null,
         });
       }
+      if (linksChanged)
+        services.bus.publish({
+          topic: topics.me(owner.id),
+          event: { type: 'finance.changed', administrationId: null, areas: ['bank'] },
+          eventId: null,
+          at: now.toISOString(),
+          outboxId: null,
+        });
     }
   };
 }
@@ -650,6 +685,9 @@ function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
   };
 }
 
+const isBankLinkItem = (item: NeedsYouItem) =>
+  item.ref.kind === FINANCE_REF_KIND && item.ref.id.endsWith(BANK_LINK_SUFFIX);
+
 /**
  * `home.overview` as an app at `minor` reads it:
  * - below `FINANCE_MINOR`: no *Open* button and older-app guidance on every Finance item;
@@ -659,7 +697,9 @@ function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
  *   overdue sales open Reports → Open invoices, deadlines open Finance Overview;
  * - `FINANCE_ANSWERS_MINOR` .. below `FINANCE_DEADLINES_MINOR`: overdue sales open Reports → Open invoices,
  *   deadlines open Finance Overview;
- * - `FINANCE_DEADLINES_MINOR`+: unchanged (`only=overdue` and `only=deadlines`).
+ * - `FINANCE_DEADLINES_MINOR`+: unchanged (`only=overdue` and `only=deadlines`);
+ * - and below `FINANCE_BANK_LINK_MINOR`, a bank link item, which such an app has nowhere to show, gets no *Open* and the
+ *   older-app guidance.
  */
 export async function financeAnswerFor(
   services: Services,
@@ -667,21 +707,29 @@ export async function financeAnswerFor(
   body: unknown,
   minor: number | undefined,
 ): Promise<unknown> {
-  if (op !== 'home.overview' || readsDeadlinesFilter(minor) || !body || typeof body !== 'object') return body;
+  if (
+    op !== 'home.overview' ||
+    (readsDeadlinesFilter(minor) && readsBankLink(minor)) ||
+    !body ||
+    typeof body !== 'object'
+  )
+    return body;
   const overview = body as HomeOverview;
   const has = (list: unknown) =>
     Array.isArray(list) && (list as NeedsYouItem[]).some((i) => i.ref?.kind === FINANCE_REF_KIND);
   if (!has(overview.needsYou) && !has(overview.needsYouList)) return body;
-  const adapt = readsWaitingFilter(minor)
-    ? forPreDeadlines
-    : readsTodo(minor)
-      ? forWaitingToBankTab
-      : readsFinance(minor)
-        ? forQuestionsPage
-        : (
-            (words) => (i: NeedsYouItem) =>
-              forOlderApp(i, words)
-          )(tServer(await burrowLocale(services), 'finance.inbox.olderApp'));
+  const words = tServer(await burrowLocale(services), 'finance.inbox.olderApp');
+  const older = (i: NeedsYouItem) => forOlderApp(i, words);
+  const byMinor = readsDeadlinesFilter(minor)
+    ? (i: NeedsYouItem) => i
+    : readsWaitingFilter(minor)
+      ? forPreDeadlines
+      : readsTodo(minor)
+        ? forWaitingToBankTab
+        : readsFinance(minor)
+          ? forQuestionsPage
+          : older;
+  const adapt = (i: NeedsYouItem) => (isBankLinkItem(i) && !readsBankLink(minor) ? older(i) : byMinor(i));
   return {
     ...overview,
     ...(Array.isArray(overview.needsYou) ? { needsYou: overview.needsYou.map(adapt) } : {}),

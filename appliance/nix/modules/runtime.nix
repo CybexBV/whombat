@@ -34,6 +34,9 @@ let
     WHOMBAT_ADMIN_SOCKET = "/run/whombat/admin.sock";
     WHOMBAT_PROVIDER_PROFILES = "/nix/var/nix/profiles";
     DATABASE_URL = "postgresql://whombat@/whombat?host=/run/postgresql";
+    # Where the database's files and the master key's file are (postgres.nix, persist.nix): the bank link warns unless
+    # both are on an encrypted disk.
+    WHOMBAT_SECRETS_STORAGE = "${config.services.postgresql.dataDir}:${p}/secrets";
     # The server serves the runner's sign-in relay only on this socket (runtime MR-34): it creates it
     # 0666 in /run/whombat, which only its own user can write; the runner checks exactly that.
     WHOMBAT_SIGNIN_SOCKET = "/run/whombat/signin.sock";

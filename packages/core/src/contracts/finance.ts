@@ -81,6 +81,7 @@ import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
+import { financeBankLinkEndpoints } from './finance-bank-link.js';
 import { financeDeadlineEndpoints } from './finance-deadlines.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePackageEndpoints } from './finance-package.js';
@@ -304,6 +305,13 @@ export const FinancePeriodsList = z.object({
 export type FinancePeriodsList = z.infer<typeof FinancePeriodsList>;
 
 export const FinancePeriodReopenBody = z.strictObject({ reason: z.string().trim().min(1).max(300) });
+/**
+ * Closing a month (body optional; from session minor 65): `evenIfLinkBehind` closes it although a bank link hasn't
+ * brought in its last days yet, after the owner saw that (`bank_link_behind_month`). The body was ignored before, so
+ * other keys are left out rather than refused, and an app sends none unless it carries the confirmation.
+ */
+export const FinancePeriodCloseBody = z.object({ evenIfLinkBehind: z.boolean().optional() });
+export type FinancePeriodCloseBody = z.infer<typeof FinancePeriodCloseBody>;
 export const FinancePeriodAnswer = z.object({
   period: FinancePeriod,
   /** Proposals dated in the month that went back to draft (reopening only). */
@@ -1014,8 +1022,10 @@ export const financeEndpoints = {
     id: 'finance.periodsClose',
     method: 'POST',
     path: `${P}/administrations/:administrationId/periods/:period/close`,
-    summary: 'Close a month: nothing is booked in it any more until it is reopened.',
+    summary:
+      'Close a month: nothing is booked in it any more until it is reopened. Refused (`bank_link_behind_month`) while a bank link hasn’t brought in its last days, unless `evenIfLinkBehind`.',
     params: PER,
+    body: FinancePeriodCloseBody.optional(),
     response: FinancePeriodAnswer,
   }),
   periodsReopen: endpoint({
@@ -1402,6 +1412,9 @@ export const financeEndpoints = {
 
   // Tax, KVK and handover deadlines (session minor FINANCE_DEADLINES_MINOR).
   ...financeDeadlineEndpoints,
+
+  // The bank link (session minor 65).
+  ...financeBankLinkEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */

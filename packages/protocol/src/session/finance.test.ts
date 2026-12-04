@@ -9,6 +9,7 @@ import { API_OPERATIONS, createOperationAllowlist, EXPORT_READ_OPS, SECRET_API_O
 import {
   FINANCE_ADDRESS_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_BANK_LINK_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
@@ -59,8 +60,10 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
     expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
     expect(FINANCE_RECEIPTS_MINOR).toBe(62);
-    expect(FINANCE_REMATCH_MINOR).toBe(65);
-    expect(FINANCE_COST_ANSWERS_MINOR).toBe(66);
+    expect(FINANCE_REMATCH_MINOR).toBe(67);
+    expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
+    // The bank link came later; its number is whatever the landing order gave it.
+    expect(FINANCE_BANK_LINK_MINOR).toBeGreaterThan(FINANCE_ANSWERS_MINOR);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
     expect(FINANCE_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     // The year-end checklist came after the quick answers.
@@ -73,6 +76,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_VAT_SCHEME_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_REMATCH_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     expect(FINANCE_COST_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
+    expect(FINANCE_BANK_LINK_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
   });
 
   it('keeps every change out of receipts and never resends one by itself', () => {

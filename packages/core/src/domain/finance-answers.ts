@@ -154,7 +154,7 @@ export const BankAnswerChoice = z.discriminatedUnion('answer', [
     accountCode: AccountCode.nullable(),
     accountName: Name.nullable(),
   }),
-  // From session minor 66: a payment booked as a cost without a receipt.
+  // From session minor 68: a payment booked as a cost without a receipt.
   ReceiptLostChoice,
   NoReceiptKindChoice,
 ]);

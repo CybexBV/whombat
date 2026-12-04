@@ -14,6 +14,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors';
 import { storeDocument } from '../archive';
 import { FINANCE_DOSSIER_COMMANDS } from '../documents/commands';
 import { financeStoreExtraction } from '../documents/intake';
+import { financeRouteAgain } from '../documents/route-again';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 
 export type FinanceUploadRow = typeof financeUploads.$inferSelect;
@@ -124,5 +125,6 @@ export const FINANCE_DOCUMENT_COMMANDS = [
   financeReserveUpload,
   financeStoreUpload,
   financeStoreExtraction,
+  financeRouteAgain,
   ...FINANCE_DOSSIER_COMMANDS,
 ];

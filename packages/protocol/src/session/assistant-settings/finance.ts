@@ -86,4 +86,9 @@ export const FINANCE_SETTINGS = {
   'finance.deadlinesList': NONE,
   'finance.deadlinesSet': NONE,
   'finance.deadlineFilerSet': NONE,
+  'finance.bankLinks': NONE,
+  'finance.bankLinkSave': NONE,
+  'finance.bankLinkRead': NONE,
+  'finance.bankLinkRemove': NONE,
+  'finance.bankLinkAccountRemove': NONE,
 } as const satisfies Record<FinanceOpName, AssistantSetting>;

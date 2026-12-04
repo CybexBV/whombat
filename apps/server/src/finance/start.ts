@@ -4,6 +4,7 @@
  * - the listener that reads each stored document into a dossier, and the round that reads what a restart left unread;
  * - the cleanup of files abandoned uploads leave beside the archive;
  * - the mail intake, which reads the folders the owner picked;
+ * - the bank link's reader, which reads the owner's bank link after each of the provider's fetches from the bank;
  * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts,
  *   drafts the ready dossiers a restart left without one, matches the bank lines a restart or a failed hand-off
  *   left unmatched (at the start and every hour), drafts the payments that arrived before the invoice they name, and
@@ -17,6 +18,7 @@
 import type { Services } from '../services';
 import { onFinanceDocumentStored } from './archive';
 import { closeOwnAccountQuestions } from './bank/own-accounts';
+import { financeBankLinkReaderFor } from './bank-link/reader';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
 import { listenForBookedItems } from './booking/items-booked';
@@ -60,6 +62,7 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     listenForReadyDossiers(),
     listenForBankLines(),
     listenForRatesWanted(),
+    financeBankLinkReaderFor(services).start(),
     listenForBookedItems(),
   ];
   void draftStrandedDossiers(services)

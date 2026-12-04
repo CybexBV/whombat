@@ -107,6 +107,7 @@ implies no endorsement.
 | `pipedrive.svg` | Pipedrive | pipedrive.com's site mark (the “p” on its green circle) | Pipedrive brand |
 | `plausible.svg` | Plausible Analytics | Simple Icons `plausibleanalytics` (<https://github.com/plausible/docs/blob/be5c935484e075f1e0caf3c9b3351ddd62348139/static/img/logo.svg>) | CC0-1.0 |
 | `plex.svg` | Plex | Simple Icons `plex` (<https://brand.plex.tv>) | CC0-1.0 |
+| `ponto.svg` | Ponto | myponto.com's site icon, its `rel=icon` (<https://isabel-myponto.s3.amazonaws.com/uploads/group-8.svg>, fetched 3 December 2026): the dark mark on its yellow disc; Simple Icons 16.35.0 has no Ponto or Isabel | Isabel Group brand |
 | `popos.svg` | Pop!_OS | Simple Icons `popos` (<https://github.com/system76/brand/blob/7a31740b54f929b62a165baa61dfb0b5164261e8/Pop_OS%20branding/Pop_icon.svg>) | CC0-1.0 |
 | `portainer.svg` | Portainer | Simple Icons `portainer` (<https://www.portainer.io>) | CC0-1.0 |
 | `ps5.svg` | PlayStation | Simple Icons `playstation` (<https://www.playstation.com/>) | CC0-1.0 |

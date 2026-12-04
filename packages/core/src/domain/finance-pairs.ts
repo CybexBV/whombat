@@ -1,5 +1,5 @@
 /**
- * Finance's double check on costs (session minor 65, release C2's check): a payment booked as a cost and a purchase
+ * Finance's double check on costs (session minor 67, release C2's check): a payment booked as a cost and a purchase
  * document of the same party with exactly the same amount may be one purchase counted twice. Whombat holds the draft on
  * either side until the owner says *Different purchase* or *Same purchase*; an amount-only pair is a note on the
  * accountant's list, never a hold. Kept in a file of its own (imported by `finance.ts` and `finance-answers.ts`) so the
@@ -122,7 +122,7 @@ export const CostAnswerItem = z.object({
 });
 export type CostAnswerItem = z.infer<typeof CostAnswerItem>;
 
-/** An account a cost answer may book on (from session minor 66). */
+/** An account a cost answer may book on (from session minor 68). */
 export const CostAnswerAccount = z.object({ code: AccountCodeText, name: Text(200) });
 export type CostAnswerAccount = z.infer<typeof CostAnswerAccount>;
 
@@ -130,7 +130,7 @@ export type CostAnswerAccount = z.infer<typeof CostAnswerAccount>;
 export const COST_ANSWER_ACCOUNTS_MAX = 5000;
 
 /**
- * *Receipt lost* or *No receipt for this kind* among `finance.bankAnswers`'s choices (from session minor 66): every
+ * *Receipt lost* or *No receipt for this kind* among `finance.bankAnswers`'s choices (from session minor 68): every
  * account the owner may pick, and the one to start with (where this party's bookings usually go, always among them), or
  * none.
  */

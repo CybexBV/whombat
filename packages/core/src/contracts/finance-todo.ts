@@ -16,6 +16,7 @@ import {
   QuestionReason,
   TodoGroup,
 } from '../domain/finance.js';
+import { FINANCE_BANK_LINKS_MAX, FinanceTodoBankLink } from '../domain/finance-bank-link.js';
 import { FinanceTodoYearEnd, YEAR_END_OPEN_MAX } from '../domain/finance-year-end.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 
@@ -53,6 +54,8 @@ export const FinanceTodoList = z.object({
     .array(FinanceTodoYearEnd)
     .max(FINANCE_ADMINISTRATIONS_MAX * YEAR_END_OPEN_MAX)
     .optional(),
+  /** Bank links that need the owner: consent ending or ended, can't read, an account behind (from session minor 65). */
+  bankLinks: z.array(FinanceTodoBankLink).max(FINANCE_BANK_LINKS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;
 
