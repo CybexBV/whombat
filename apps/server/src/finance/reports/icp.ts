@@ -101,7 +101,15 @@ export async function readIcpReport(
   /** Counts a line in the year totals and the goods per month; returns its ICP day when it is an EU supply. */
   const ingest = (line: EnrichedRevenueLine) => {
     const lineYear = Number(line.entryDate.slice(0, 4));
-    if (line.vatCode !== null && line.vatCode !== 'review' && line.vatCode !== 'nl_private_use') {
+    // Interest, grants and what the owner says isn't a sale are no supplies (as the KOR reads them).
+    const notASale =
+      line.account?.sales === false && (line.vatCode === 'none' || line.vatCode === 'nl_exempt');
+    if (
+      line.vatCode !== null &&
+      line.vatCode !== 'review' &&
+      line.vatCode !== 'nl_private_use' &&
+      !notASale
+    ) {
       add(turnoverByYear, lineYear, line.amount);
     }
     if (line.vatCode !== 'eu_goods' && line.vatCode !== 'eu_services') return null;

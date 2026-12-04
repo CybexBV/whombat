@@ -16,7 +16,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { financeAdministrations, financeCounterparties } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
 import { TEST_BURROW_ID } from '../seed/test-world';
-import { salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
+import { receivableLine, saleLine, salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { readZipEntries } from '../test/zip';
@@ -337,6 +337,27 @@ describe('the ICP cadence', () => {
     expect(year.cadence.yearlyPermit).toMatchObject({ euSuppliesOk: false, eligible: false });
     expect((await icpOf(adminId, '2025-Q2')).cadence.yearlyPermit.eligible).toBe(false);
     expect(await packageFiles(adminId, '2025')).toEqual(['icp/icp-2025-Q2.csv', 'icp/icp-2025-Q4.csv']);
+  });
+
+  it('leaves interest and what the owner marked not a sale out of the permit’s €200,000', async () => {
+    const adminId = await business('IcpPermitTurnoverBiz', {
+      vatPeriod: 'year',
+      icpPeriod: 'year',
+      icpYearlyPermit: true,
+      icpYearlyPermitDue: '2026-03-31',
+    });
+    await revenueAccount(adminId, '8910', 'Subsidies', null, 'not_sale');
+    const party = await seedParty(adminId, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+    await postSale(adminId, '2025-03-10', taxedSale(19_000_000));
+    await postSale(adminId, '2025-06-10', goods(100_000, party), party);
+    // €10,000 of bank interest and a €10,000 grant would take the year past €200,000.
+    await postSale(adminId, '2025-09-10', [receivableLine(1_000_000), saleLine('8100', 1_000_000, 'none')]);
+    await postSale(adminId, '2025-10-10', [
+      receivableLine(1_000_000),
+      saleLine('8910', 1_000_000, 'nl_exempt'),
+    ]);
+    const { cadence } = await icpOf(adminId, '2025');
+    expect(cadence.yearlyPermit).toMatchObject({ turnoverOk: true, eligible: true });
   });
 
   it('finds the permit’s date entered in January for the year before', async () => {
