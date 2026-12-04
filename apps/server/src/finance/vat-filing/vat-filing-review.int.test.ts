@@ -561,6 +561,14 @@ describe('late purchase invoices: years, drafts from before and older apps', () 
       arrivedOn: '2026-01-28',
       bookingDay: '2025-12-15',
     });
+    // Keep aside: Q4 as filed, and nothing to get back from it; its reversal in Q4 changes nothing either.
+    expect(await setAside(admin)).toMatchObject({ vat: 500_000, vatRefund: 0 });
+    const [posted] = await db()
+      .select({ entryId: financeProposals.entryId })
+      .from(financeProposals)
+      .where(eq(financeProposals.id, drafted.result.id));
+    await kit.reverse(posted?.entryId as string, '2025-12-31');
+    expect(await setAside(admin)).toMatchObject({ vat: 500_000, vatRefund: 0 });
   });
 
   it('asks on the page when a late draft waits on a day already known, and the answer dates it again', async () => {

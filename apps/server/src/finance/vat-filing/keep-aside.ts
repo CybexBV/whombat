@@ -2,7 +2,8 @@
  * The VAT part of *Keep aside* (docs/architecture/finance.md, “Set aside”): each part counted on its own, and what is
  * to get back named apart, never taken off what is owed. The parts, as they stand today:
  * - each return marked filed: its filed 5g less what was paid for it, and apart from it what was booked in its period
- *   after it was filed (a correction) less what a later return took in of it when it was filed. Its days are its own:
+ *   after it was filed (a correction, but not a purchase that arrived the next fiscal year, whose VAT the accountant
+ *   places) less what a later return took in of it when it was filed. Its days are its own:
  *   their VAT counts there once, before the rest is grouped by the cadence of its day, so a later switch of cadence
  *   dated back over them never counts them again;
  * - each period not filed yet (the open one among them): its own VAT on the VAT accounts, with what the settlements
@@ -20,11 +21,19 @@ import type { FinanceDate, PeriodKey } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, lte, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financeEntries, financeLines, financePostings, financeProposals } from '../../db/schema/index';
+import {
+  burrows,
+  financeEntries,
+  financeLines,
+  financePostings,
+  financeProposals,
+} from '../../db/schema/index';
 import { openItems } from '../booking/facts';
 import { exactCents } from '../reports/balances';
 import type { AdministrationRow } from '../views';
+import { datingRules } from './arrival';
 import { BEFORE_BOOKS, type SettlementEntry, standsOn, vatSettlements } from './attribution';
+import { type DatingContext, laterYearEntries } from './documents';
 import {
   assessmentPaysReturn,
   type FilingAccount,
@@ -70,9 +79,25 @@ export async function vatToKeepAside(
   const periodOf = (day: FinanceDate): PeriodKey =>
     spans.find((f) => f.from <= day && f.to >= day)?.period ?? periodOn(day, cadenceOn);
 
+  // A purchase dated in a filed return that arrived the next fiscal year is no correction of it: the accountant places
+  // its VAT, as the return's panel and the accountant's list say.
+  let dating: DatingContext | undefined;
+  const laterYear = async (period: PeriodKey): Promise<ReadonlySet<string>> => {
+    const filing = filed.get(period);
+    if (!filing) return new Set();
+    if (!dating) {
+      const [burrow] = await db
+        .select({ timeZone: burrows.timeZone })
+        .from(burrows)
+        .where(eq(burrows.id, admin.burrowId));
+      dating = { timeZone: burrow?.timeZone ?? 'UTC', rules: await datingRules(db, admin, { cadenceOn }) };
+    }
+    return laterYearEntries(db, admin.id, dating, filing);
+  };
+
   const parts = new Map<string, number>();
   const [booked, onSettlement, paid] = await Promise.all([
-    vatByPeriod(db, admin.id, vatIds, all, filed, today, periodOf),
+    vatByPeriod(db, admin.id, vatIds, all, filed, today, periodOf, laterYear),
     settlementAccount(db, admin.id, settlementIds, today),
     taggedPayments(db, admin.id, settlementIds, today),
   ]);
@@ -144,7 +169,7 @@ export async function vatToKeepAside(
 /**
  * The VAT accounts today by the period each line is dated in, credit positive, imported opening balances under
  * `BEFORE_BOOKS`, leaving out the settlements (counted by `attribution.ts`) and their reversals; and per filed period
- * apart, what was booked in it after its cut-off.
+ * apart, what was booked in it after its cut-off, but the entries `laterYear` names for it.
  */
 async function vatByPeriod(
   db: Reader,
@@ -154,6 +179,7 @@ async function vatByPeriod(
   filed: ReadonlyMap<PeriodKey, { cutoffEntryNumber: number }>,
   today: FinanceDate,
   periodOf: (day: FinanceDate) => PeriodKey,
+  laterYear: (period: PeriodKey) => Promise<ReadonlySet<string>>,
 ): Promise<{ byPeriod: Map<string, number>; corrections: Map<PeriodKey, number> }> {
   const byPeriod = new Map<string, number>();
   const corrections = new Map<PeriodKey, number>();
@@ -189,7 +215,7 @@ async function vatByPeriod(
     ranges.length === 0
       ? Promise.resolve([])
       : db
-          .select({ period: sql<string>`r.key`, sum: credit })
+          .select({ period: sql<string>`r.key`, entryId: financeEntries.id, sum: credit })
           .from(financeLines)
           .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
           .innerJoin(
@@ -198,11 +224,14 @@ async function vatByPeriod(
               and not ${OPENING_IMPORT_SQL}`,
           )
           .where(where)
-          .groupBy(sql`1`),
+          .groupBy(sql`1`, sql`2`),
   ]);
   for (const r of months)
     add(byPeriod, r.opening ? BEFORE_BOOKS : periodOf(`${r.month}-01`), exactCents(r.sum));
-  for (const r of after) add(corrections, r.period, exactCents(r.sum));
+  const leaveOut = new Map<PeriodKey, ReadonlySet<string>>();
+  for (const period of new Set(after.map((r) => r.period))) leaveOut.set(period, await laterYear(period));
+  for (const r of after)
+    if (!leaveOut.get(r.period)?.has(r.entryId)) add(corrections, r.period, exactCents(r.sum));
   return { byPeriod, corrections };
 }
 
