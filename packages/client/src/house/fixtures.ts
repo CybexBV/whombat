@@ -36,8 +36,10 @@ import type {
 } from '@whombat/core';
 import { houseTechnicalGroupName } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
+import { type HouseFixtureBase, withHouseLaterFixtures } from './fixtures-later';
 
-export type HouseFixtureKind = 'off' | 'seeded' | 'down' | 'setup';
+/** `later`: the seeded house with scenes, People, alerts, a camera still and the alarm (`fixtures-later.ts`). */
+export type HouseFixtureKind = 'off' | 'seeded' | 'down' | 'setup' | 'later';
 
 export const HOUSE_FIXTURE_KEY = 'whombat:fixture-house';
 
@@ -781,7 +783,8 @@ function errJson(status: number, code: string, message: string, details?: Record
 }
 
 /** Creates an in-memory interactive House world serving all `api.house.*` endpoints. */
-export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
+export function createHouseFixtureWorld(options: HouseFixtureOptions = {}): HouseFixtureBase {
+  if (options.kind === 'later') return withHouseLaterFixtures(createHouseFixtureWorld({ kind: 'seeded' }));
   const kind: HouseFixtureKind = options.kind ?? 'off';
   let exists = kind === 'seeded' || kind === 'down';
   let haAnswering = kind !== 'down';

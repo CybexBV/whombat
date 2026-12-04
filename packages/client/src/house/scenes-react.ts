@@ -1,0 +1,120 @@
+/**
+ * React Query hooks for Whombat scenes (`@whombat/client/house/react`):
+ *
+ * - `useHouseScenesList`: every scene this viewer may see and run (`house.scenes`, read page by page to the end).
+ * - `useHouseSceneRun`: runs a scene or a room's All off (`house.scene.run`, never resent: one run per tap).
+ * - `useHouseSceneSave` and `useHouseSceneRemove`: the owner's editor (`house.scene.set`, `house.scene.remove`).
+ */
+import { type InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { api, type HouseSceneSetBody, type HouseScenesPageResponse } from '@whombat/core/contracts';
+import type { HouseSceneRunResult } from '@whombat/core/domain';
+import { useEffect } from 'react';
+import type { CommitResult, ResponseData } from '../http/types';
+import { invalidateHouseQueries } from '../query/house';
+import { endpointKey } from '../query/keys';
+import { useSessionProtocol, useWhombat } from '../react/context';
+import { houseScenesAvailable } from './scenes';
+
+const h = api.house;
+
+function okOrThrow<T>(result: CommitResult<T>): T {
+  if (result.status === 'ok') return result.data;
+  throw new Error(result.status === 'blocked' ? result.message : 'That needs an approval first.');
+}
+
+/**
+ * Every scene the viewer may see, read to the end: the owner's list leaves out each room's All off
+ * (`includeBuiltIn: false`); a room's own list passes `roomId`.
+ */
+export function useHouseScenesList(
+  burrow: string | null | undefined,
+  opts?: { roomId?: string | null; includeBuiltIn?: boolean; enabled?: boolean },
+) {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  const available = houseScenesAvailable(protocol);
+  const enabled = Boolean(burrow) && available && (opts?.enabled ?? true);
+  const params = { burrow: burrow ?? '' };
+  const baseQuery = {
+    ...(opts?.roomId ? { roomId: opts.roomId } : {}),
+    includeBuiltIn: opts?.includeBuiltIn ?? true,
+    limit: 100,
+  };
+  const query = useInfiniteQuery<
+    HouseScenesPageResponse,
+    Error,
+    InfiniteData<HouseScenesPageResponse, string | undefined>,
+    readonly unknown[],
+    string | undefined
+  >({
+    queryKey: [...endpointKey(h.scenes, { params, query: baseQuery }), 'pages'],
+    enabled,
+    retry: false,
+    staleTime: 30_000,
+    initialPageParam: undefined,
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
+    queryFn: async ({ pageParam, signal }) =>
+      okOrThrow(
+        await client.request(h.scenes, {
+          params,
+          query: { ...baseQuery, ...(pageParam ? { cursor: pageParam } : {}) },
+          signal,
+        }),
+      ),
+  });
+  // The list is short (a house keeps at most 100 scenes): read every page, so counts and the editor see them all.
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = query;
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage) void fetchNextPage({ cancelRefetch: false });
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage]);
+  const first = query.data?.pages[0] ?? null;
+  const scenes = query.data ? query.data.pages.flatMap((p) => p.scenes) : [];
+  return {
+    available,
+    scenes,
+    total: first?.totalScenes ?? scenes.length,
+    isLoading: query.isLoading,
+    error: query.error,
+    refetch: query.refetch,
+  };
+}
+
+/** Runs a scene (`house.scene.run`). One request per tap: the receipt answers a repeat, never the devices twice. */
+export function useHouseSceneRun(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<HouseSceneRunResult, Error, { sceneId: string }>({
+    retry: false,
+    mutationFn: async (body) => okOrThrow(await client.request(h['scene.run'], { params: { burrow }, body })),
+    onSettled: () => {
+      invalidateHouseQueries(qc, ['house.overview', 'house.room']);
+    },
+  });
+}
+
+/** Saves a scene (`house.scene.set`, owner only) and refreshes every place scenes show. */
+export function useHouseSceneSave(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<ResponseData<(typeof h)['scene.set']>, Error, HouseSceneSetBody>({
+    retry: false,
+    mutationFn: async (body) => okOrThrow(await client.request(h['scene.set'], { params: { burrow }, body })),
+    onSettled: () => {
+      invalidateHouseQueries(qc, ['house.scenes', 'house.overview', 'house.room']);
+    },
+  });
+}
+
+/** Deletes a scene (`house.scene.remove`, owner only); the box takes it off every For you row too. */
+export function useHouseSceneRemove(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<ResponseData<(typeof h)['scene.remove']>, Error, { sceneId: string }>({
+    retry: false,
+    mutationFn: async (body) =>
+      okOrThrow(await client.request(h['scene.remove'], { params: { burrow }, body })),
+    onSettled: () => {
+      invalidateHouseQueries(qc, ['house.scenes', 'house.overview', 'house.room']);
+    },
+  });
+}

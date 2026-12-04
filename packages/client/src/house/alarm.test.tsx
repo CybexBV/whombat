@@ -19,6 +19,8 @@ import {
   alarmSkippedNames,
   alarmStateKey,
   findAlarmDoor,
+  houseAlarmArmNotice,
+  houseAlarmCardView,
   houseAlarmSettingsAvailable,
   houseAlarmWords,
   isAlarmDisarmCommand,
@@ -395,5 +397,71 @@ describe('house alarm React hooks', () => {
       capabilityId: ALARM_CAP_ID,
       action: { kind: 'door', command: 'arm_away' },
     });
+  });
+});
+
+describe('houseAlarmCardView', () => {
+  const door = {
+    alarmState: 'disarmed' as const,
+    alarmDeadlineAt: null,
+    alarmBypassedNames: [] as string[],
+    alarmTriggerSensor: null,
+    alarmTriggerRoom: null,
+    actions: [
+      { kind: 'arm_home' as const, asksFirst: false },
+      { kind: 'arm_away' as const, asksFirst: false },
+      { kind: 'arm_night' as const, asksFirst: false },
+      { kind: 'disarm' as const, asksFirst: true },
+    ],
+    canAct: true,
+    stale: false,
+    available: true,
+  };
+
+  it('offers arming while disarmed and only disarm once armed', () => {
+    const off = houseAlarmCardView(door, 0, 'en');
+    expect(off.tone).toBe('calm');
+    expect(off.actions.map((a) => a.kind)).toEqual(['arm_away', 'arm_home', 'arm_night']);
+    const on = houseAlarmCardView(
+      { ...door, alarmState: 'armed_away', alarmBypassedNames: ['Raam'] },
+      0,
+      'en',
+    );
+    expect(on.actions).toEqual([expect.objectContaining({ kind: 'disarm', asksFirst: true })]);
+    expect(on.notes.join(' ')).toContain('Raam');
+  });
+
+  it('counts down the entry delay and names the sensor that set it off', () => {
+    const now = Date.parse('2026-12-03T18:00:00.000Z');
+    const pending = houseAlarmCardView(
+      {
+        ...door,
+        alarmState: 'pending',
+        alarmDeadlineAt: '2026-12-03T18:00:24.000Z',
+        alarmTriggerSensor: 'Achterdeur',
+        alarmTriggerRoom: 'Keuken',
+      },
+      now,
+      'en',
+    );
+    expect(pending.tone).toBe('warn');
+    expect(pending.secondsLeft).toBe(24);
+    expect(pending.line).toContain('24');
+    expect(pending.notes.join(' ')).toContain('Achterdeur');
+    expect(houseAlarmCardView({ ...door, alarmState: 'triggered' }, now, 'en').tone).toBe('bad');
+    expect(houseAlarmCardView({ ...door, stale: true }, now, 'en').disabled).toBe(true);
+  });
+
+  it('names what arming left out and what is not reporting', () => {
+    const notice = houseAlarmArmNotice(
+      [
+        { deviceId: 'd1', capabilityId: 'c1', name: 'Raam bijkeuken', roomName: null, reason: 'open' },
+        { deviceId: 'd2', capabilityId: 'c2', name: 'Schuurdeur', roomName: null, reason: 'offline' },
+      ],
+      'en',
+    );
+    expect(notice).toContain('Raam bijkeuken');
+    expect(notice).toContain('Schuurdeur');
+    expect(houseAlarmArmNotice([], 'en')).toBeNull();
   });
 });

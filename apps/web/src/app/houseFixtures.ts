@@ -16,7 +16,7 @@ import {
 
 export { HOUSE_FIXTURE_KEY, HOUSE_NATIVE_FIXTURE_KEY, type HouseFixtureKind, type HouseNativeFixtureKind };
 
-const KINDS: readonly HouseFixtureKind[] = ['off', 'seeded', 'down', 'setup'];
+const KINDS: readonly HouseFixtureKind[] = ['off', 'seeded', 'down', 'setup', 'later'];
 
 function isKind(value: unknown): value is HouseFixtureKind {
   return typeof value === 'string' && (KINDS as readonly string[]).includes(value);

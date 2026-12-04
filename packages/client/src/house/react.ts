@@ -30,6 +30,7 @@ import { HOUSE_PENDING_DELAY_MS, houseSetupPreviewAvailable } from './index';
 import { rememberHouseStatus } from './status';
 
 export * from './alarm-react';
+export * from './scenes-react';
 
 const h = api.house;
 const FRESH_MS = 30_000;

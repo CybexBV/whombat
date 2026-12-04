@@ -144,3 +144,102 @@ export function withSafetySensorCounted(
     },
   };
 }
+
+/** How the alarm's card on the House page looks and what it offers at this moment. */
+export interface HouseAlarmCardView {
+  state: HouseAlarmState;
+  /** Calm while disarmed or armed, warn while a delay runs, bad while it goes off. */
+  tone: 'calm' | 'warn' | 'bad';
+  /** The state line (“Armed away”, “Entry delay · 12 s to disarm”). */
+  line: string;
+  /** Extra lines: who set it off, what was left out at arming. */
+  notes: string[];
+  /** Seconds left on the running delay, for the live countdown; null when nothing runs. */
+  secondsLeft: number | null;
+  /** The buttons it shows now: arm while disarmed, Disarm otherwise. */
+  actions: Array<{ kind: HouseAlarmDoorCommand; label: string; asksFirst: boolean }>;
+  /** True while its source can't be reached: the buttons stay, switched off. */
+  disabled: boolean;
+}
+
+const ALARM_STATES: ReadonlySet<string> = new Set([
+  'disarmed',
+  'arming',
+  'armed_home',
+  'armed_away',
+  'armed_night',
+  'pending',
+  'triggered',
+]);
+
+function fill(template: string, vars: Record<string, string | number>): string {
+  return template.replace(/\{(\w+)\}/g, (_, k: string) => String(vars[k] ?? ''));
+}
+
+/**
+ * The alarm card for a door row of kind `alarm`: its state words with the live countdown, who set it off, what it
+ * left out at arming, and the buttons for this state (arming never asks; disarming always does).
+ */
+export function houseAlarmCardView(
+  door: Pick<
+    HouseDoorSummary,
+    | 'alarmState'
+    | 'alarmDeadlineAt'
+    | 'alarmBypassedNames'
+    | 'alarmTriggerSensor'
+    | 'alarmTriggerRoom'
+    | 'actions'
+    | 'canAct'
+    | 'stale'
+    | 'available'
+  >,
+  nowMs: number,
+  locale?: string | null,
+): HouseAlarmCardView {
+  const w = houseAlarmWords(locale);
+  const state = (ALARM_STATES.has(door.alarmState ?? '') ? door.alarmState : 'disarmed') as HouseAlarmState;
+  const secondsLeft =
+    state === 'arming' || state === 'pending' ? alarmRemainingSeconds(door.alarmDeadlineAt, nowMs) : null;
+  let line: string = w.states[state];
+  if (state === 'arming' && secondsLeft !== null) line = fill(w.card.leaving, { seconds: secondsLeft });
+  if (state === 'pending' && secondsLeft !== null) line = fill(w.card.entry, { seconds: secondsLeft });
+  const notes: string[] = [];
+  if ((state === 'pending' || state === 'triggered') && door.alarmTriggerSensor) {
+    notes.push(
+      door.alarmTriggerRoom
+        ? fill(w.triggeredBy.inRoom, { sensor: door.alarmTriggerSensor, room: door.alarmTriggerRoom })
+        : fill(w.triggeredBy.plain, { sensor: door.alarmTriggerSensor }),
+    );
+  }
+  const leftOut = door.alarmBypassedNames ?? [];
+  if (state !== 'disarmed' && leftOut.length > 0)
+    notes.push(fill(w.card.leftOut, { names: leftOut.join(', ') }));
+  const offered = new Map(door.actions.map((a) => [a.kind, a]));
+  const kinds: HouseAlarmDoorCommand[] =
+    state === 'disarmed' ? ['arm_away', 'arm_home', 'arm_night'] : ['disarm'];
+  const actions = kinds
+    .filter((kind) => offered.has(kind))
+    .map((kind) => ({ kind, label: w.actions[kind], asksFirst: isAlarmDisarmCommand(kind) }));
+  return {
+    state,
+    tone: state === 'triggered' ? 'bad' : state === 'pending' || state === 'arming' ? 'warn' : 'calm',
+    line,
+    notes,
+    secondsLeft,
+    actions,
+    disabled: !door.canAct || door.stale || !door.available,
+  };
+}
+
+/** What arming says when sensors were named: open ones left out, silent ones still listened for. */
+export function houseAlarmArmNotice(
+  bypassed: readonly HouseActionBypassedSensor[] | null | undefined,
+  locale?: string | null,
+): string | null {
+  const w = houseAlarmWords(locale);
+  const { open, offline } = alarmSkippedNames(bypassed);
+  const parts: string[] = [];
+  if (open.length > 0) parts.push(w.bypassed(open.length, { names: open.join(', ') }));
+  if (offline.length > 0) parts.push(w.bypassedOffline(offline.length, { names: offline.join(', ') }));
+  return parts.length > 0 ? parts.join(' ') : null;
+}

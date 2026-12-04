@@ -21,6 +21,8 @@ import { HOUSE_ALARM_WORDS } from './houseAlarm';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from './houseHaAutomations';
 import { HOUSE_MOVING_WORDS } from './houseMoving';
 import { HOUSE_NATIVE_WORDS } from './houseNative';
+import { HOUSE_PEOPLE_WORDS } from './housePeople';
+import { HOUSE_SCENES_WORDS } from './houseScenes';
 import { HOUSE_SETUP_WORDS } from './houseSetup';
 import { ACCOUNTS_WORDS, MANAGED_STATUS_WORDS } from './managedStatus';
 import { MEMBERS_WORDS } from './members';
@@ -63,6 +65,8 @@ const AREAS = [
   HOUSE_MOVING_WORDS,
   VAULT_ROW_WORDS,
   HOUSE_HA_AUTOMATIONS_WORDS,
+  HOUSE_SCENES_WORDS,
+  HOUSE_PEOPLE_WORDS,
   ...CHAT_WORK_AREAS,
   ...CONNECTIONS_HOSTS_AREAS,
   ...HOST_MANAGED_AREAS,
