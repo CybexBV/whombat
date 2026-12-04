@@ -232,6 +232,42 @@ describe('the bank link for the owner', () => {
     expect(october.statusCode, october.body).toBe(200);
   });
 
+  it('asks before closing a month whose last days no statement holds, though a later one is in', async () => {
+    const s = await w.setup('Closing gap');
+    await w.read(s, '2026-11-30T09:00:00.000Z');
+    const close = () => w.call('POST', `/administrations/${s.adminId}/periods/2026-11/close`);
+    // A file for 1 December alone leaves 26 to 30 November to nobody.
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Closing gap-DEC',
+        ['2026-12-01', '2026-12-01'],
+        ['1000.00', '1010.00'],
+        entry('10.00', 'CRDT', '2026-12-01', 'CG-1', 'December'),
+      ),
+    );
+    const refused = await close();
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details).toMatchObject({
+      code: 'bank_link_behind_month',
+      through: '2026-11-25',
+    });
+    // A file for those days fills the gap.
+    await w.importCamt(
+      s.adminId,
+      camt(
+        s.iban,
+        'Closing gap-END',
+        ['2026-11-26', '2026-11-30'],
+        ['1000.00', '1000.00'],
+        entry('10.00', 'CRDT', '2026-11-27', 'CG-2', 'In') + entry('10.00', 'DBIT', '2026-11-28', 'CG-3', 'Out'),
+      ),
+    );
+    const closed = await close();
+    expect(closed.statusCode, closed.body).toBe(200);
+  });
+
   it('takes an account Ponto no longer gives off the link, and with it off To do and the Inbox', async () => {
     const s = await w.setup('Forget gone');
     await w.read(s, '2026-11-30T09:00:00.000Z');

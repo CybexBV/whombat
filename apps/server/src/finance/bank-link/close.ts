@@ -3,9 +3,11 @@
  * the business whose last day in the books is before the month's end can still get late lines on those days, which are
  * stored but can't be booked in a closed month. Closing then asks the owner to confirm first; it never stops them.
  *
- * Only what is proved counts as in the books: the link's last settled day, the day it started from, or a statement
- * whose lines are all in (one the link stored, or a file whose import finished), through its last day when it runs to
- * that day's end and through the day before when it stops partway. A file half imported never counts.
+ * Only what is proved counts as in the books, and only without a gap: from the link's last settled day (or the day it
+ * started from) on, each statement whose lines are all in (one the link stored, or a file whose import finished) that
+ * starts by the day after the days counted so far, over its whole span: through its last day when it runs to that
+ * day's end, through the day before when it stops partway. A file half imported never counts, nor one after a day no
+ * statement holds: a December file doesn't make up for the end of November.
  */
 import type { FinanceDate } from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
@@ -18,13 +20,18 @@ import { wholeLastDay } from './settle';
 const latest = (...days: (string | null | undefined)[]) =>
   days.reduce<string | null>((a, d) => (d && (a === null || d > a) ? d : a), null);
 
-/** The last day a bank account's statements cover whole and proved (the newest 50 statements are enough to look at). */
-async function statementsReach(db: Db | Tx, bankAccountId: string): Promise<string | null> {
+/**
+ * The last day a bank account is in the books without a gap from `from` (the link's last proved day; without one, from
+ * the first of the statements looked at), by the spans of its finished statements (see the header). The newest 50
+ * statements are enough to look at.
+ */
+async function coveredUpTo(db: Db | Tx, bankAccountId: string, from: string | null): Promise<string | null> {
   const rows = await db
     .select({
       id: financeBankStatements.id,
       documentId: financeBankStatements.documentId,
       adminId: financeBankStatements.adminId,
+      fromDate: financeBankStatements.fromDate,
       toDate: financeBankStatements.toDate,
       toAt: financeBankStatements.toAt,
       toLocal: financeBankStatements.toAtLocal,
@@ -33,20 +40,28 @@ async function statementsReach(db: Db | Tx, bankAccountId: string): Promise<stri
     .where(eq(financeBankStatements.bankAccountId, bankAccountId))
     .orderBy(desc(financeBankStatements.toDate))
     .limit(50);
+  const spans: [string, string][] = [];
   for (const row of rows) {
     if (!(await complete(db, row))) continue;
     const toDate = row.toDate as FinanceDate;
-    return wholeLastDay({ toDate, toAt: row.toAt?.getTime() ?? null, toLocal: row.toLocal })
+    const end = wholeLastDay({ toDate, toAt: row.toAt?.getTime() ?? null, toLocal: row.toLocal })
       ? toDate
       : addDays(toDate, -1);
+    if (end >= row.fromDate) spans.push([row.fromDate, end]);
   }
-  return null;
+  spans.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+  let upTo = from;
+  for (const [lo, hi] of spans) {
+    if (upTo !== null && lo > addDays(upTo as FinanceDate, 1)) break;
+    if (upTo === null || hi > upTo) upTo = hi;
+  }
+  return upTo;
 }
 
 /**
  * The earliest day the business's linked accounts are in up to, when one of them is before `endsOn` (null when one
- * has no day yet); undefined when none is. An account is in up to its link's last settled day, the day the link
- * started from, or the last proved day of its statements (see the header), whichever is latest. Read under the write
+ * has no day yet); undefined when none is. An account is in up to its link's last settled day or the day the link
+ * started from, and on from there as far as its statements reach without a gap (see the header). Read under the write
  * lock when a month closes.
  */
 export async function linkBehindMonth(
@@ -88,7 +103,7 @@ export async function linkBehindMonth(
     if (!bank) continue;
     const linkDay = latest(a.through, a.startDay);
     const upTo = (
-      linkDay !== null && linkDay >= endsOn ? linkDay : latest(linkDay, await statementsReach(tx, bank.id))
+      linkDay !== null && linkDay >= endsOn ? linkDay : await coveredUpTo(tx, bank.id, linkDay)
     ) as FinanceDate | null;
     if (upTo !== null && upTo >= endsOn) continue;
     earliest =
