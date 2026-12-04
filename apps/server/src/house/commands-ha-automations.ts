@@ -398,7 +398,12 @@ export const houseHaAutomationsSetEnabled = defineCommand({
       return { record: importRecordOf(row), changed: false };
     }
     if (input.enabled) {
-      if (!houseHaAutomationRuntimeAvailable(ctx.services)) {
+      // The release gate first: while it says not yet, the Automations list would refuse it with its own words, which
+      // the Home Assistant page can't phrase.
+      if (
+        !houseHaAutomationRuntimeAvailable(ctx.services) ||
+        !(await ctx.services.newerAutomations.houseAutomationsReady())
+      ) {
         throw conflict('house_automations_unavailable', 'House automations can’t run on this Whombat yet.');
       }
       await turnOnBroughtOver(ctx, houseId, row);
