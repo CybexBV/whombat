@@ -13,8 +13,9 @@ import {
   type HouseInventoryTakeover,
 } from '@whombat/core';
 import { HOUSE_INVENTORY_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
-import { ApiError } from '../http/errors';
+import { ApiError, BlockedError, InvalidRequestError, NetworkError } from '../http/errors';
 import { queryKeys } from '../query/keys';
+import { OutcomeRedactedError } from '../session/types';
 
 export const HOUSE_INVENTORY_TAKEOVER_GROUPS: readonly HouseInventoryTakeover[] = [
   'native',
@@ -44,6 +45,23 @@ export function houseInventoryRefusal(err: unknown): HouseErrorCode | null {
   const code = directDetails?.code ?? bodyDetails?.code;
   if (typeof code !== 'string') return null;
   return (HOUSE_ERROR_CODES as readonly string[]).includes(code) ? (code as HouseErrorCode) : null;
+}
+
+/**
+ * A House write whose answer was lost (the session's `OutcomeUnknownError`, a closed session, an answer that couldn't
+ * be read): it may have happened, so the screen says so and reads the state again instead of sending it again. A
+ * refusal, or a request that never reached the Whombat, did not happen.
+ */
+export function houseOutcomeUnknown(err: unknown): boolean {
+  if (
+    err instanceof ApiError ||
+    err instanceof NetworkError ||
+    err instanceof InvalidRequestError ||
+    err instanceof BlockedError
+  )
+    return false;
+  if (err instanceof OutcomeRedactedError) return err.state !== 'rejected';
+  return true;
 }
 
 export interface HouseInventoryTakeoverGroup {

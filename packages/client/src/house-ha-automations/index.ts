@@ -6,18 +6,19 @@
  * React hooks live in `@whombat/client/house-ha-automations/react`.
  */
 import type { QueryClient } from '@tanstack/query-core';
-import type {
-  HouseAllowlistRefusalCode,
-  HouseErrorCode,
-  HouseHaChange,
-  HouseHaHelperCurrent,
-  HouseHaPlainSummary,
-  HouseHaProposalStatus,
-  HouseHaReason,
-  HouseHaSummaryCondition,
-  HouseHaSummaryStep,
-  HouseHaSummaryTrigger,
-  HouseHaSwitchOffOutcome,
+import {
+  cronWords,
+  type HouseAllowlistRefusalCode,
+  type HouseErrorCode,
+  type HouseHaChange,
+  type HouseHaHelperCurrent,
+  type HouseHaPlainSummary,
+  type HouseHaProposalStatus,
+  type HouseHaReason,
+  type HouseHaSummaryCondition,
+  type HouseHaSummaryStep,
+  type HouseHaSummaryTrigger,
+  type HouseHaSwitchOffOutcome,
 } from '@whombat/core';
 import { interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
@@ -106,7 +107,7 @@ function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
     case 'schedule':
       return t.scheduleKind === 'interval' && t.everyMinutes
         ? s.every(t.everyMinutes)
-        : interpolate(s.cron, { expr: t.expr ?? '' });
+        : (cronWords(t.expr ?? '', lang) ?? s.cron);
     case 'event':
       return t.eventKind
         ? interpolate(s.eventKind, { target: t.targetName, event: t.eventKind })

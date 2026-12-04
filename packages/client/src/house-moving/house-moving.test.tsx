@@ -15,14 +15,16 @@ import {
 import { HOUSE_MOVING_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
-import { ApiError } from '../http/errors';
+import { ApiError, NetworkError } from '../http/errors';
 import { WhombatClientProvider } from '../react/context';
+import { OutcomeUnknownError } from '../session/types';
 import { fakeClient } from '../test/session';
 import { createHouseMovingFixtureWorld } from './fixtures';
 import {
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
+  houseMoveHandoffRefusalText,
   houseMoveNext,
   houseMoveOutcomeUnknown,
   houseMoveProofText,
@@ -244,8 +246,57 @@ describe('house moving words', () => {
     expect(
       houseMoveRefusalText(conflict('automation_cannot_rewrite', { refusalCode: 'names_native_copy' })),
     ).toContain(houseMoveRewriteText('names_native_copy', 'en'));
-    expect(houseMoveOutcomeUnknown(new TypeError('Failed to fetch'))).toBe(true);
+    expect(houseMoveOutcomeUnknown(new OutcomeUnknownError('house.move.switch', 'req_1'))).toBe(true);
     expect(houseMoveOutcomeUnknown(conflict('move_invalid_state'))).toBe(false);
+    expect(houseMoveOutcomeUnknown(conflict('a_code_this_build_does_not_know'))).toBe(false);
+    expect(houseMoveOutcomeUnknown(new NetworkError('house.move.switch', new TypeError('offline')))).toBe(
+      false,
+    );
+  });
+
+  it('says what to do next after a refusal', () => {
+    for (const locale of ['en', 'nl']) {
+      const w = houseMovingWords(locale);
+      expect(houseMoveRefusalText(conflict('move_plan_stale'), locale)).toContain(w.next.move_plan_stale);
+      expect(houseMoveRefusalText(conflict('native_device_missing'), locale)).toContain(
+        w.next.native_device_missing,
+      );
+      expect(houseMoveRefusalText(conflict('source_unavailable'), locale)).toContain(
+        w.next.source_unavailable,
+      );
+      expect(houseMoveRefusalText(conflict('release_gate_closed'), locale)).toContain(
+        w.fixes.release_gate_closed,
+      );
+    }
+    // A refused “Get it ready” names what stops it, with its fix.
+    const refused = conflict('no_devices_to_move', {
+      blocks: [{ code: 'apple_home_bridge_required', deviceName: 'Leeslamp' }],
+    });
+    expect(houseMoveRefusalText(refused, 'en')).toContain('Leeslamp');
+    expect(houseMoveRefusalText(refused, 'en')).toContain(
+      houseMovingWords('en').fixes.apple_home_bridge_required,
+    );
+    expect(houseMoveOutcomeUnknown(refused)).toBe(false);
+    expect(
+      houseMoveBlockText({ code: 'native_source_not_answering' }, 'nl', { integration: 'Hue' }).text,
+    ).toContain('Hue');
+  });
+
+  it('phrases a refused switch-off of a Home Assistant automation a move holds', () => {
+    for (const code of [
+      'replacement_not_ready',
+      'move_invalid_state',
+      'source_unavailable',
+      'ha_read_only',
+    ]) {
+      expect(houseMoveHandoffRefusalText(conflict(code), 'en'), code).not.toBe(
+        houseMoveRefusalText(conflict('a_code_this_build_does_not_know'), 'en'),
+      );
+      expect(houseMoveHandoffRefusalText(conflict(code), 'nl'), code).not.toMatch(/[{}]|house/);
+    }
+    expect(houseMoveHandoffRefusalText(conflict('replacement_not_ready'), 'nl')).toBe(
+      houseMovingWords('nl').handoff.errors.replacement_not_ready,
+    );
   });
 
   it('names how Whombat knows two devices are one', () => {
@@ -316,12 +367,20 @@ describe('what a Home Assistant source can move', () => {
       record({ id: 'hmv_two', state: 'switched', devices: [plan], haAutomationHandoffs: [handoff] }),
       record({ id: 'hmv_three', state: 'checked', devices: [plan] }),
       record({ id: 'hmv_four', state: 'rolled_back', devices: [plan], haAutomationHandoffs: [handoff] }),
+      record({
+        id: 'hmv_five',
+        state: 'confirmed',
+        devices: [plan],
+        haAutomationHandoffs: [{ ...handoff, status: 'turning_off' }],
+      }),
     ]);
     expect(asks.map((a) => [a.moveId, a.kind])).toEqual([
       ['hmv_two', 'check'],
       ['hmv_two', 'switch_off'],
       ['hmv_three', 'confirm'],
+      ['hmv_five', 'turning_off'],
     ]);
+    expect(houseMoveAskText(asks[3] as (typeof asks)[number], 'en')).toContain('Reading lamp off');
     expect(houseMoveAskText(asks[0] as (typeof asks)[number], 'en')).toContain('Leeslamp');
     expect(houseMoveAskText(asks[1] as (typeof asks)[number], 'nl')).toContain('Reading lamp off');
   });

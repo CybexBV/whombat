@@ -23,6 +23,8 @@ import {
 import { interpolate } from '@whombat/core/i18n';
 import { HOUSE_MOVING_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { formatHouseError } from '../house/format';
+import { houseHaAutomationsText } from '../house-ha-automations/index';
+import { houseOutcomeUnknown } from '../house-inventory/index';
 import { integrationName } from '../houseNative/index';
 import { ApiError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
@@ -149,19 +151,24 @@ function refusalDetails(err: unknown): Record<string, unknown> {
   return direct ?? body ?? {};
 }
 
-/** What stops a move, in words, and what the owner can do about it (null when there's nothing to do). */
+/**
+ * What stops a move, in words, and what the owner can do about it (null when there's nothing to do). `integration` is
+ * the name of the integration the move goes to, for a block about it.
+ */
 export function houseMoveBlockText(
   block: Pick<
     HouseMoveBlock,
     'code' | 'deviceName' | 'automationName' | 'capabilityName' | 'refusalCode' | 'entityId'
   >,
   locale?: string | null,
+  opts?: { integration?: string | null },
 ): { text: string; reason: string | null; fix: string | null } {
   const w = movingWords(locale);
   const vars = {
     device: block.deviceName ?? '',
     automation: block.automationName ?? '',
     part: block.capabilityName ?? block.entityId ?? block.deviceName ?? '',
+    integration: opts?.integration || w.theIntegration,
   };
   const fix = Object.hasOwn(w.fixes, block.code) ? w.fixes[block.code as keyof Words['fixes']] : null;
   return {
@@ -176,25 +183,65 @@ export function houseMoveRewriteText(code: HouseMoveAutomationRefusalCode, local
   return movingWords(locale).rewrite[code];
 }
 
-/** A refused move op in words: the move's own words first, then House's, else “That didn't work”. */
+/** The first block a refused “Get it ready” named (`details.blocks`), or null. */
+function refusalBlock(w: Words, err: unknown): HouseMoveBlock | null {
+  const blocks = refusalDetails(err).blocks;
+  const first: unknown = Array.isArray(blocks) ? blocks[0] : null;
+  if (!first || typeof first !== 'object') return null;
+  const code = (first as { code?: unknown }).code;
+  return typeof code === 'string' && Object.hasOwn(w.blocks, code) ? (first as HouseMoveBlock) : null;
+}
+
+/** What to do after a refusal: the move's own next step, else the matching fix when it needs no name. */
+function nextStep(w: Words, code: HouseErrorCode): string | null {
+  if (Object.hasOwn(w.next, code)) return w.next[code as keyof Words['next']];
+  const fix = Object.hasOwn(w.fixes, code) ? w.fixes[code as keyof Words['fixes']] : null;
+  return fix && !/\{\w+\}/.test(fix) ? fix : null;
+}
+
+/**
+ * A refused move op in words, with what to do next: what stops it (the first block a refused “Get it ready” named),
+ * else the move's own words, then House's, else “That didn't work”.
+ */
 export function houseMoveRefusalText(err: unknown, locale?: string | null): string {
   const w = movingWords(locale);
+  const block = refusalBlock(w, err);
+  if (block) {
+    const t = houseMoveBlockText(block, locale);
+    return [t.text, t.reason, t.fix].filter(Boolean).join(' ');
+  }
   const code = houseMoveRefusal(err);
   if (!code) return formatHouseError(null, locale);
   const own = Object.hasOwn(w.errors, code) ? w.errors[code as keyof Words['errors']] : null;
   const text = own ?? formatHouseError(code, locale);
   const refusal = refusalDetails(err).refusalCode;
-  return typeof refusal === 'string' && Object.hasOwn(w.rewrite, refusal)
-    ? `${text} ${w.rewrite[refusal as HouseMoveAutomationRefusalCode]}`
-    : text;
+  const reason =
+    typeof refusal === 'string' && Object.hasOwn(w.rewrite, refusal)
+      ? w.rewrite[refusal as HouseMoveAutomationRefusalCode]
+      : null;
+  return [text, reason, nextStep(w, code)].filter(Boolean).join(' ');
 }
 
 /**
- * A step op that failed without a refusal (the answer was lost): it may have happened, so the screen says so and reads
- * the move again instead of sending it again (switch, confirm and Move back are never resent).
+ * A refused “Switch it off” for a Home Assistant automation a move holds, in words: the hand-off's own words first,
+ * then the move's, then the Home Assistant automations' (read-only, no access, …).
+ */
+export function houseMoveHandoffRefusalText(err: unknown, locale?: string | null): string {
+  const w = movingWords(locale);
+  const code = houseMoveRefusal(err);
+  if (code && Object.hasOwn(w.handoff.errors, code))
+    return w.handoff.errors[code as keyof Words['handoff']['errors']];
+  if (code && Object.hasOwn(w.errors, code)) return houseMoveRefusalText(err, locale);
+  return houseHaAutomationsText(locale).refusalText(err);
+}
+
+/**
+ * A step op whose answer was lost: it may have happened, so the screen says so and reads the move again instead of
+ * sending it again (switch, confirm and Move back are never resent). A refusal, or a request that never reached the
+ * Whombat, did not happen.
  */
 export function houseMoveOutcomeUnknown(err: unknown): boolean {
-  return houseMoveRefusal(err) === null;
+  return houseOutcomeUnknown(err);
 }
 
 /** How a move proved two devices are one (“its network address and its serial number”). */
@@ -300,12 +347,18 @@ export function houseMoveActive(move: Pick<HouseMoveRecord, 'state'>): boolean {
 /** Something a move waits for the owner to do. */
 export type HouseMoveAsk =
   | { kind: 'check' | 'confirm'; moveId: string; name: string }
-  | { kind: 'switch_off' | 'manual'; moveId: string; name: string; handoff: HouseHaAutomationHandoff };
+  | {
+      kind: 'switch_off' | 'manual' | 'turning_off';
+      moveId: string;
+      name: string;
+      handoff: HouseHaAutomationHandoff;
+    };
 
 /**
  * What the house's moves wait for the owner to do, for “Needs a word from you”: a switched move to check, a checked
  * one to say works, and a Home Assistant automation to switch off now that Whombat's copy runs it (or to say it's off
- * when Whombat couldn't do it there). A move that is only prepared waits for nobody.
+ * when Whombat couldn't do it there, or when Home Assistant never said whether it did). A move that is only prepared
+ * waits for nobody.
  */
 export function houseMoveAsks(
   moves: readonly Pick<HouseMoveRecord, 'id' | 'state' | 'devices' | 'deviceIds' | 'haAutomationHandoffs'>[],
@@ -322,6 +375,8 @@ export function houseMoveAsks(
         out.push({ kind: 'switch_off', moveId: move.id, name: h.haAutomationName, handoff: h });
       else if (h.status === 'manual_required')
         out.push({ kind: 'manual', moveId: move.id, name: h.haAutomationName, handoff: h });
+      else if (h.status === 'turning_off')
+        out.push({ kind: 'turning_off', moveId: move.id, name: h.haAutomationName, handoff: h });
     }
   }
   return out;
@@ -337,7 +392,9 @@ export function houseMoveAskText(ask: HouseMoveAsk, locale?: string | null): str
         ? w.confirm
         : ask.kind === 'switch_off'
           ? w.switchOff
-          : w.manual;
+          : ask.kind === 'turning_off'
+            ? w.turningOff
+            : w.manual;
   return interpolate(template, { name: ask.name });
 }
 

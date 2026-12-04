@@ -115,6 +115,23 @@ describe('house Home Assistant automations in the apps', () => {
     expect(nl.steps[0]).not.toBe(en.steps[0]);
     for (const line of [...nl.triggers, ...nl.conditions, ...nl.steps]) expect(line).not.toMatch(/\{\w+\}/);
   });
+
+  it('says when a schedule runs in words, never as its cron expression', () => {
+    const schedule = (expr: string) => ({
+      ...SUMMARY,
+      triggers: [{ kind: 'schedule' as const, scheduleKind: 'cron' as const, expr }],
+    });
+    const [weekdays] = houseHaAutomationsText('en').describeSummary(schedule('30 6 * * 1,2,3,4,5')).triggers;
+    expect(weekdays).toContain('weekday');
+    expect(weekdays).toContain('06:30');
+    const [nlDaily] = houseHaAutomationsText('nl').describeSummary(schedule('0 23 * * *')).triggers;
+    expect(nlDaily).toContain('23:00');
+    const [odd] = houseHaAutomationsText('en').describeSummary(schedule('*/10 6 * * *')).triggers;
+    const [nlOdd] = houseHaAutomationsText('nl').describeSummary(schedule('*/10 6 * * *')).triggers;
+    expect(odd).not.toContain('*/10');
+    expect(nlOdd).not.toContain('*/10');
+    expect(nlOdd).not.toBe(odd);
+  });
 });
 
 describe('placing what an automation needs', () => {

@@ -130,10 +130,16 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       moveBack: 'Move back',
       movingBack: 'Moving back…',
       moveBackTitle: 'Move {name} back?',
-      moveBackBody: 'Home Assistant runs it again, and your Whombat automations go back to how they were.',
+      moveBackBody:
+        'Home Assistant runs it again, and the Whombat automations this move updated go back to how they were. One you changed since keeps your change.',
       moveBackNetwork:
         'First turn {integration} back on in Home Assistant, so Home Assistant answers for these devices again.',
       keep: 'Keep it',
+      cancel: 'Cancel this move',
+      cancelling: 'Cancelling…',
+      cancelTitle: 'Cancel moving {name}?',
+      cancelBody: 'Nothing has changed yet, so Home Assistant just keeps running it.',
+      cancelled: 'Cancelled. Nothing changed.',
       noMoveBack: 'You said it works, so it stays with Whombat.',
       notSure:
         'Whombat didn’t answer in time, so this may have happened. Look at the move before you try again.',
@@ -155,7 +161,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       status: {
         waiting_replacement: 'Still runs in Home Assistant. Bring it over and turn it on first.',
         offer_turn_off: 'Whombat’s copy is on. Switch off the one in Home Assistant?',
-        turning_off: 'Switching it off in Home Assistant…',
+        turning_off:
+          'Whombat didn’t hear back from Home Assistant, so it may be off already. Switch it off again, or say you did it there.',
         turned_off: 'Off in Home Assistant.',
         manual_required: 'Switch it off in Home Assistant yourself, then tell Whombat.',
         manual_done: 'You switched it off in Home Assistant.',
@@ -163,6 +170,12 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       bringOver: 'Bring it over',
       switchOff: 'Switch it off',
       switchedByHand: 'I switched it off there',
+      errors: {
+        source_unavailable: 'Home Assistant didn’t answer. Try again in a moment.',
+        replacement_not_ready: 'Bring it over and turn Whombat’s copy on first, so something still runs it.',
+        move_invalid_state: 'That isn’t waiting to be switched off any more. Look at the move again.',
+        invalid_target: 'That automation isn’t part of this move any more. Look at the move again.',
+      },
     },
     needsWord: {
       title: 'Needs a word from you',
@@ -171,6 +184,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       confirm: 'Does {name} work? Say so, or move it back.',
       switchOff: 'Switch off “{name}” in Home Assistant: Whombat’s copy runs it now.',
       manual: 'Switch off “{name}” in Home Assistant yourself, then tell Whombat.',
+      turningOff: 'Whombat didn’t hear back from Home Assistant about “{name}”. Check that it’s off there.',
       bothOn: {
         one: '{count} automation runs twice: in Whombat and in Home Assistant.',
         other: '{count} automations run twice: in Whombat and in Home Assistant.',
@@ -185,7 +199,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       apple_home_bridge_required:
         'Apple Home sees {device} through Home Assistant, and Whombat’s own Apple Home isn’t on yet.',
       automation_cannot_rewrite: '“{automation}” uses this device in a way Whombat can’t update.',
-      native_source_not_answering: 'The device isn’t answering Whombat right now.',
+      native_source_not_answering: '{integration} isn’t answering Whombat right now.',
       ha_source_not_found: 'Whombat can’t find this Home Assistant any more.',
       native_source_not_found: 'Whombat can’t find the integration any more.',
       move_already_in_progress: '{device} is being moved already.',
@@ -229,7 +243,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         'Whombat can’t tell yet which of this device’s switches is which, so it can’t move it safely.',
       integration_device_unmatched:
         'Whombat can’t find every device of this integration yet, so it can’t take the whole network over.',
-      move_plan_stale: 'The device changed since you prepared this move. Prepare it again.',
+      move_plan_stale: 'The device changed since you got this move ready.',
       move_would_loosen_access: 'Members would get more of this device on Whombat than they have now.',
       move_check_failed: 'Not every part of the device answered through Whombat. Check again.',
       move_in_progress: 'This device is being moved. Finish the move or move it back first.',
@@ -237,27 +251,40 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         'Whombat can’t control this part of the device itself yet, so moving it would take that away.',
       unmatched_capability_in_use:
         'Something in Whombat uses a part of this device Whombat can’t read itself yet.',
-      native_source_not_answering: 'The device isn’t answering Whombat right now. Try again in a moment.',
+      native_source_not_answering: 'The device isn’t answering Whombat right now.',
       ha_not_answering_for_device:
         'Home Assistant doesn’t answer for this device yet. Turn its integration back on in Home Assistant first.',
       move_not_found: 'That move is gone. Look again.',
       move_invalid_state: 'That step isn’t next any more. Look at the move again.',
       move_already_confirmed: 'You said it works already, so it can’t move back.',
       move_already_in_progress: 'This device is being moved already.',
-      native_device_missing: 'The device is gone from its integration. Look again.',
+      native_device_missing: 'The device is gone from its integration.',
       device_already_moved: 'This device goes through Whombat already.',
       no_device_match: 'Whombat can’t find this device by itself yet.',
       ambiguous_device_match: 'Whombat found more than one device that could be this one, so it won’t guess.',
-      house_automations_required: 'Moving a whole network needs house automations. Update Whombat first.',
-      apple_home_bridge_required: 'Turn on Whombat’s own Apple Home first.',
+      house_automations_required:
+        'Moving a whole network needs house automations, and this Whombat can’t run them yet.',
+      apple_home_bridge_required:
+        'Apple Home sees this device through Home Assistant, and Whombat’s own Apple Home isn’t on yet.',
       automation_cannot_rewrite: 'A Whombat automation uses this device in a way Whombat can’t update.',
       release_gate_closed: 'This Whombat needs an update before it can move devices.',
       native_instance_not_found: 'Whombat can’t find the integration any more.',
       no_ha_source: 'This house has no Home Assistant.',
-      source_unavailable: 'Home Assistant didn’t answer. Try again in a moment.',
+      source_unavailable:
+        'Home Assistant or the integration is off or gone in House settings, so Whombat can’t switch.',
       replacement_not_ready: 'Turn Whombat’s copy on first, so something still runs it.',
       manual_turn_off_required: 'Switch it off in Home Assistant yourself, then tell Whombat.',
+      no_devices_to_move: 'There’s nothing here to move.',
     },
+    next: {
+      move_plan_stale: 'Cancel this move, then get it ready again.',
+      native_device_missing: 'Cancel this move, then get it ready again.',
+      source_unavailable: 'Turn it back on in House settings, or cancel this move.',
+      move_would_loosen_access: 'Check how it’s marked in House settings first.',
+      integration_device_unmatched: 'Make sure all its devices are on and in reach, then look again.',
+      native_instance_not_found: 'Set the integration up again in House settings.',
+    },
+    theIntegration: 'The integration',
     moveBack: {
       until_confirmed: 'You can move it back until you say it works.',
       needs_home_assistant: 'To move it back later, Home Assistant has to run this integration again first.',
@@ -390,10 +417,15 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       movingBack: 'Terugzetten…',
       moveBackTitle: '{name} terugzetten?',
       moveBackBody:
-        'Home Assistant doet het weer, en je Whombat-automatiseringen worden weer zoals ze waren.',
+        'Home Assistant doet het weer, en de Whombat-automatiseringen die deze verhuizing bijwerkte, worden weer zoals ze waren. Een die je sindsdien hebt aangepast, houdt jouw aanpassing.',
       moveBackNetwork:
         'Zet {integration} eerst weer aan in Home Assistant, zodat Home Assistant weer voor deze apparaten antwoordt.',
       keep: 'Laten staan',
+      cancel: 'Deze verhuizing annuleren',
+      cancelling: 'Annuleren…',
+      cancelTitle: 'Verhuizing van {name} annuleren?',
+      cancelBody: 'Er is nog niets veranderd, dus Home Assistant blijft het gewoon doen.',
+      cancelled: 'Geannuleerd. Er is niets veranderd.',
       noMoveBack: 'Je zei dat het werkt, dus het blijft bij Whombat.',
       notSure:
         'Whombat antwoordde niet op tijd, dus dit is misschien gebeurd. Kijk eerst naar de verhuizing voor je het opnieuw probeert.',
@@ -415,7 +447,8 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       status: {
         waiting_replacement: 'Draait nog in Home Assistant. Zet hem eerst over en zet hem aan.',
         offer_turn_off: 'De kopie in Whombat staat aan. Die in Home Assistant uitzetten?',
-        turning_off: 'Uitzetten in Home Assistant…',
+        turning_off:
+          'Whombat hoorde niets terug van Home Assistant, dus hij staat misschien al uit. Zet hem opnieuw uit, of laat weten dat je het daar hebt gedaan.',
         turned_off: 'Uit in Home Assistant.',
         manual_required: 'Zet hem zelf uit in Home Assistant, en laat het Whombat dan weten.',
         manual_done: 'Je hebt hem uitgezet in Home Assistant.',
@@ -423,6 +456,14 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       bringOver: 'Overzetten',
       switchOff: 'Uitzetten',
       switchedByHand: 'Ik heb hem daar uitgezet',
+      errors: {
+        source_unavailable: 'Home Assistant antwoordde niet. Probeer het zo opnieuw.',
+        replacement_not_ready:
+          'Zet hem eerst over en zet de kopie in Whombat aan, zodat iets het blijft doen.',
+        move_invalid_state: 'Die wacht niet meer op uitzetten. Kijk opnieuw naar de verhuizing.',
+        invalid_target:
+          'Die automatisering hoort niet meer bij deze verhuizing. Kijk opnieuw naar de verhuizing.',
+      },
     },
     needsWord: {
       title: 'Heeft jouw keuze nodig',
@@ -431,6 +472,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       confirm: 'Werkt {name}? Zeg het, of zet hem terug.',
       switchOff: 'Zet “{name}” uit in Home Assistant: de kopie in Whombat doet het nu.',
       manual: 'Zet “{name}” zelf uit in Home Assistant, en laat het Whombat dan weten.',
+      turningOff: 'Whombat hoorde niets terug van Home Assistant over “{name}”. Kijk of hij daar uit staat.',
       bothOn: {
         one: '{count} automatisering gaat dubbel: in Whombat en in Home Assistant.',
         other: '{count} automatiseringen gaan dubbel: in Whombat en in Home Assistant.',
@@ -446,7 +488,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         'Apple Home ziet {device} via Home Assistant, en de eigen Apple Home van Whombat staat nog niet aan.',
       automation_cannot_rewrite:
         '“{automation}” gebruikt dit apparaat op een manier die Whombat niet kan bijwerken.',
-      native_source_not_answering: 'Het apparaat antwoordt Whombat nu niet.',
+      native_source_not_answering: '{integration} antwoordt Whombat nu niet.',
       ha_source_not_found: 'Whombat kan deze Home Assistant niet meer vinden.',
       native_source_not_found: 'Whombat kan de integratie niet meer vinden.',
       move_already_in_progress: '{device} wordt al verhuisd.',
@@ -490,8 +532,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         'Whombat kan nog niet zien welke schakelaar van dit apparaat welke is, dus het kan hem niet veilig verhuizen.',
       integration_device_unmatched:
         'Whombat vindt nog niet elk apparaat van deze integratie, dus het kan het hele netwerk niet overnemen.',
-      move_plan_stale:
-        'Het apparaat is veranderd sinds je deze verhuizing voorbereidde. Bereid hem opnieuw voor.',
+      move_plan_stale: 'Het apparaat is veranderd sinds je deze verhuizing klaarzette.',
       move_would_loosen_access: 'Leden zouden op Whombat meer met dit apparaat kunnen dan nu.',
       move_check_failed:
         'Niet elk onderdeel van het apparaat antwoordde via Whombat. Controleer het opnieuw.',
@@ -500,29 +541,42 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         'Whombat kan dit onderdeel van het apparaat nog niet zelf bedienen, dus met de verhuizing raak je het kwijt.',
       unmatched_capability_in_use:
         'Iets in Whombat gebruikt een onderdeel van dit apparaat dat Whombat nog niet zelf kan lezen.',
-      native_source_not_answering: 'Het apparaat antwoordt Whombat nu niet. Probeer het zo opnieuw.',
+      native_source_not_answering: 'Het apparaat antwoordt Whombat nu niet.',
       ha_not_answering_for_device:
         'Home Assistant antwoordt nog niet voor dit apparaat. Zet de integratie eerst weer aan in Home Assistant.',
       move_not_found: 'Die verhuizing is er niet meer. Kijk opnieuw.',
       move_invalid_state: 'Die stap is niet meer aan de beurt. Kijk opnieuw naar de verhuizing.',
       move_already_confirmed: 'Je zei al dat het werkt, dus het kan niet meer terug.',
       move_already_in_progress: 'Dit apparaat wordt al verhuisd.',
-      native_device_missing: 'Het apparaat is weg uit de integratie. Kijk opnieuw.',
+      native_device_missing: 'Het apparaat is weg uit de integratie.',
       device_already_moved: 'Dit apparaat gaat al via Whombat.',
       no_device_match: 'Whombat kan dit apparaat nog niet zelf vinden.',
       ambiguous_device_match: 'Whombat vond meer dan één apparaat dat dit kan zijn, dus het gokt niet.',
       house_automations_required:
-        'Een heel netwerk verhuizen vraagt om huisautomatiseringen. Werk Whombat eerst bij.',
-      apple_home_bridge_required: 'Zet eerst de eigen Apple Home van Whombat aan.',
+        'Een heel netwerk verhuizen vraagt om huisautomatiseringen, en deze Whombat kan die nog niet doen.',
+      apple_home_bridge_required:
+        'Apple Home ziet dit apparaat via Home Assistant, en de eigen Apple Home van Whombat staat nog niet aan.',
       automation_cannot_rewrite:
         'Een Whombat-automatisering gebruikt dit apparaat op een manier die Whombat niet kan bijwerken.',
       release_gate_closed: 'Deze Whombat heeft een update nodig voor hij apparaten kan verhuizen.',
       native_instance_not_found: 'Whombat kan de integratie niet meer vinden.',
       no_ha_source: 'Dit huis heeft geen Home Assistant.',
-      source_unavailable: 'Home Assistant antwoordde niet. Probeer het zo opnieuw.',
+      source_unavailable:
+        'Home Assistant of de integratie staat uit of is weg in de huisinstellingen, dus Whombat kan niet omschakelen.',
       replacement_not_ready: 'Zet eerst de kopie in Whombat aan, zodat iets het blijft doen.',
       manual_turn_off_required: 'Zet hem zelf uit in Home Assistant, en laat het Whombat dan weten.',
+      no_devices_to_move: 'Hier valt niets te verhuizen.',
     },
+    next: {
+      move_plan_stale: 'Annuleer deze verhuizing en zet hem dan opnieuw klaar.',
+      native_device_missing: 'Annuleer deze verhuizing en zet hem dan opnieuw klaar.',
+      source_unavailable: 'Zet hem weer aan in de huisinstellingen, of annuleer deze verhuizing.',
+      move_would_loosen_access: 'Kijk eerst hoe het gemarkeerd is in de huisinstellingen.',
+      integration_device_unmatched:
+        'Zorg dat al zijn apparaten aan staan en binnen bereik zijn, en kijk dan opnieuw.',
+      native_instance_not_found: 'Zet de integratie opnieuw op in de huisinstellingen.',
+    },
+    theIntegration: 'De integratie',
     moveBack: {
       until_confirmed: 'Je kunt hem terugzetten tot je zegt dat het werkt.',
       needs_home_assistant:
