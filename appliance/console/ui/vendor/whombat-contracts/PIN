@@ -10,6 +10,7 @@ d607773685e8af4ac2d379cb618c5a6ee2d53b5b packages/core/src/domain/look-research.
 4a4db4b7ae39261dfd152d02d4d6707a06074f8c packages/core/src/domain/desk-screens.ts
 95cfbca68eb256832c6f7ea66530d53b53ad6852 packages/core/src/domain/weather.ts
 0b3ba864570f517f9d92daed95ab939ab9fa723a packages/core/src/i18n/messages/desk.ts
+c5d992e600eaf211acebe30c3dfe7b646ad1703e packages/core/src/i18n/messages/domain.ts
 3ccb7836cc2eaadde27ecb6948d5da6a11f45b46 packages/control-contracts/src/local/desk.ts
 5924d75c2d3a96a170e9972b961b9f3e1597f8bd packages/control-contracts/src/local/index.ts
 f79c3221ad1029a8768d62a8334e3377eb28e5c4 packages/protocol/src/claim/screen.ts

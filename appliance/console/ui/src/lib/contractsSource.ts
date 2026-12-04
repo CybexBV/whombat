@@ -67,10 +67,31 @@ export const deskScreensSource = readFileSync(
   new URL('../../vendor/whombat-contracts/desk-screens.ts', import.meta.url),
   'utf8',
 );
-/** Core's catalog of the desk's words (`@whombat/core` i18n/messages/desk.ts): the screen of widgets' `desk.screens.*`. */
-export const deskMessagesSource = readFileSync(
-  new URL('../../vendor/whombat-contracts/desk-messages.ts', import.meta.url),
-  'utf8',
+/**
+ * A core catalog's English words by key, as core writes them (`'key': ['English', 'Dutch']`, one line or several): a
+ * single-quoted word unescaped, a template's no-break space (`${NBSP}`) as the character.
+ */
+export function englishWords(source: string): Map<string, string> {
+  const words = new Map<string, string>();
+  for (const m of source.matchAll(/'([^']+)':\s*\[\s*(?:'((?:[^'\\]|\\.)*)'|`([^`]*)`)/g)) {
+    const [, key, quoted, template] = m;
+    if (!key) continue;
+    words.set(
+      key,
+      quoted !== undefined
+        ? quoted.replace(/\\(.)/g, '$1')
+        : (template ?? '').replaceAll('\u0024{NBSP}', '\u00a0'),
+    );
+  }
+  return words;
+}
+/** Core's catalog of the desk's words (`@whombat/core` i18n/messages/desk.ts): `desk.*`, the screens' `desk.screens.*`. */
+export const deskCatalog = englishWords(
+  readFileSync(new URL('../../vendor/whombat-contracts/desk-messages.ts', import.meta.url), 'utf8'),
+);
+/** Core's catalog of its domain's words (`@whombat/core` i18n/messages/domain.ts): remote help's `remoteHelp.*`. */
+export const domainCatalog = englishWords(
+  readFileSync(new URL('../../vendor/whombat-contracts/domain-messages.ts', import.meta.url), 'utf8'),
 );
 
 /** The weather (`@whombat/core` domain/weather.ts): the forecast's bounds and MET's symbol, for the weather view. */
