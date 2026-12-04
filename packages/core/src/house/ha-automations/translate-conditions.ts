@@ -26,11 +26,11 @@ import {
   lookupHelper,
   mapNumericAttribute,
   mapStateAttribute,
-  numericTemplateMatches,
   parseEntityIdList,
   parseHoldSeconds,
   parseStringOrList,
   resolveDeviceEntity,
+  resolveNumericTemplateBound,
   type TriggerConditionCollector,
 } from './translate-common.js';
 
@@ -361,20 +361,12 @@ function translateSimpleTemplateAsCondition(
       c,
     );
   }
-  if (!numericTemplateMatches(expr, c)) return null;
-  const isAbove = expr.op === '>' || expr.op === '>=';
-  if (expr.op === '>=' || expr.op === '<=') {
-    c.changes.push({
-      code: 'comparison_boundary_strict',
-      entityId: expr.entityId,
-      from: expr.op,
-      to: isAbove ? '>' : '<',
-    });
-  }
+  const bound = resolveNumericTemplateBound(expr, c);
+  if (!bound) return null;
   return translateNumericConditionForEntity(
     expr.entityId,
     {
-      ...(isAbove ? { above: expr.threshold } : { below: expr.threshold }),
+      ...(bound.side === 'above' ? { above: bound.threshold } : { below: bound.threshold }),
       ...(expr.attribute ? { attribute: expr.attribute } : {}),
     },
     c,

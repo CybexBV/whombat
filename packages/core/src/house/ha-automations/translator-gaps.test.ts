@@ -570,3 +570,137 @@ describe('HA automation translator gaps F1–F7', () => {
     ]);
   });
 });
+
+describe('HA automation translator gaps G1, G4, G5, C1', () => {
+  it('G1: translates | int(D) numeric template checks for non-negative whole thresholds and refuses negatives or passing defaults', () => {
+    const extraCaps = [
+      cap({
+        deviceId: 'hdv_wind',
+        capabilityId: 'hcp_wind',
+        deviceName: 'Example wind alarm',
+        entityId: 'binary_sensor.example_wind_alarm',
+        kind: 'binary',
+        readOnly: true,
+      }),
+      cap({
+        deviceId: 'hdv_roof',
+        capabilityId: 'hcp_roof',
+        deviceName: 'Example roof window',
+        entityId: 'cover.example_roof_window',
+        kind: 'cover',
+        ownerSetClass: true,
+        meta: meta({ deviceClass: 'window', supportsPosition: true }),
+      }),
+    ];
+
+    // Findings fixture: `(state_attr(..., 'current_position') | int(0)) > 0`
+    const fixture = translateOne(
+      {
+        triggers: [{ trigger: 'state', entity_id: 'binary_sensor.example_wind_alarm', to: 'on', id: 'wind' }],
+        actions: [
+          {
+            if: [
+              { condition: 'trigger', id: 'wind' },
+              {
+                condition: 'template',
+                value_template: "{{ (state_attr('cover.example_roof_window', 'current_position') | int(0)) > 0 }}",
+              },
+            ],
+            then: [
+              {
+                action: 'notify.notify',
+                data: { message: 'Wind: closing the roof window.' },
+              },
+            ],
+          },
+          {
+            action: 'cover.set_cover_position',
+            target: { entity_id: 'cover.example_roof_window' },
+            data: { position: 0 },
+          },
+        ],
+      },
+      extraCaps,
+    ).auto;
+    expect(fixture.status).toBe('can_move_with_changes');
+    expect(fixture.reasons).toEqual([]);
+    expect(fixture.program?.steps[0]).toMatchObject({
+      kind: 'if',
+      conditions: [
+        { kind: 'trigger', ids: ['wind'] },
+        {
+          kind: 'numeric',
+          deviceId: 'hdv_roof',
+          capabilityId: 'hcp_roof',
+          attribute: 'position',
+          above: 1,
+        },
+      ],
+    });
+    expect(fixture.changes.map((c) => c.code)).toContain('comparison_boundary_strict');
+
+    // All four comparison forms for non-negative whole thresholds:
+    const check = (value_template: string) =>
+      translateOne(
+        {
+          triggers: [{ trigger: 'sun', event: 'sunset' }],
+          conditions: [{ condition: 'template', value_template }],
+          actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_hall' } }],
+        },
+        extraCaps,
+      ).auto;
+
+    const gt = check("{{ states('sensor.example_shed_temperature') | int(0) > 5 }}");
+    expect(gt.status).toBe('can_move_with_changes');
+    expect(gt.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', above: 6 },
+    ]);
+    expect(gt.changes.map((c) => c.code)).toContain('comparison_boundary_strict');
+
+    const gte = check("{{ states('sensor.example_shed_temperature') | int(0) >= 5 }}");
+    expect(gte.status).toBe('can_move_with_changes');
+    expect(gte.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', above: 5 },
+    ]);
+    expect(gte.changes.map((c) => c.code)).toContain('comparison_boundary_strict');
+
+    const lt = check("{{ states('sensor.example_shed_temperature') | int(10) < 5 }}");
+    expect(lt.status).toBe('can_move');
+    expect(lt.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', below: 5 },
+    ]);
+    expect(lt.changes).toEqual([]);
+
+    const lte = check("{{ states('sensor.example_shed_temperature') | int(10) <= 5 }}");
+    expect(lte.status).toBe('can_move');
+    expect(lte.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', below: 6 },
+    ]);
+    expect(lte.changes).toEqual([]);
+
+    const lteZero = check("{{ states('sensor.example_shed_temperature') | int(1) <= 0 }}");
+    expect(lteZero.status).toBe('can_move');
+    expect(lteZero.program?.conditions).toEqual([
+      { kind: 'numeric', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', below: 1 },
+    ]);
+
+    // Refused: negative threshold, >= 0 / < 0, fractional threshold, and defaults that pass.
+    for (const [tmpl, detail] of [
+      ["{{ states('sensor.example_shed_temperature') | int(-10) > -1 }}", 'int'],
+      ["{{ states('sensor.example_shed_temperature') | int(0) < -5 }}", 'int'],
+      ["{{ states('sensor.example_shed_temperature') | int(-1) >= 0 }}", 'int'],
+      ["{{ states('sensor.example_shed_temperature') | int(1) < 0 }}", 'int'],
+      ["{{ states('sensor.example_shed_temperature') | int(0) > 2.5 }}", 'int'],
+      ["{{ states('sensor.example_shed_temperature') | int(1) > 0 }}", 'int(1)'],
+      ["{{ states('sensor.example_shed_temperature') | int(5) >= 5 }}", 'int(5)'],
+      ["{{ states('sensor.example_shed_temperature') | int(0) < 5 }}", 'int(0)'],
+      ["{{ states('sensor.example_shed_temperature') | int(0) <= 0 }}", 'int(0)'],
+    ] as const) {
+      const refused = check(tmpl);
+      expect(refused.status, tmpl).toBe('stays_in_ha');
+      expect(refused.reasons, tmpl).toEqual([
+        expect.objectContaining({ code: 'unsupported_template', detail }),
+      ]);
+    }
+  });
+});

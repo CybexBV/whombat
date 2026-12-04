@@ -230,14 +230,15 @@ function parseAccessor(raw: string): ParsedAccessor | null {
   let castDefault: number | undefined;
   for (let i = 1; i < pipeParts.length; i++) {
     const f = pipeParts[i] ?? '';
-    const num = /^(float|int)(?:\(\s*([+-]?\d+(?:\.\d+)?)\s*\))?$/i.exec(f);
+    const num = /^(float|int)(?:\(\s*(?:default\s*=\s*)?([+-]?\d+(?:\.\d+)?)\s*\))?$/i.exec(f);
     if (num) {
       const kind = (num[1] ?? '').toLowerCase() as 'float' | 'int';
-      if (kind === 'int' || cast === 'int') {
-        cast = 'int';
-      } else if (cast === 'none') {
-        cast = 'float';
+      if (cast === 'none') {
+        cast = kind;
         castDefault = num[2] !== undefined ? Number(num[2]) : undefined;
+      } else if (kind === 'int') {
+        cast = 'int';
+        if (castDefault !== undefined) castDefault = Math.trunc(castDefault);
       }
     } else if (/^string$/i.test(f)) {
       cast = 'none';

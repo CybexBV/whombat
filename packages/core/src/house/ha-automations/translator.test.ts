@@ -1439,7 +1439,9 @@ describe('what would behave differently in Whombat is refused or named', () => {
     expect(above.program?.conditions[0]).toMatchObject({ kind: 'numeric', above: 25 });
     for (const refused of [
       "{{ states('sensor.outdoor_temperature') | float(0) < 5 }}",
-      "{{ states('sensor.outdoor_temperature') | int > 25 }}",
+      "{{ states('sensor.outdoor_temperature') | int > -5 }}",
+      "{{ states('sensor.outdoor_temperature') | int > 25.5 }}",
+      "{{ states('sensor.outdoor_temperature') | int(30) > 25 }}",
       "{{ states('sensor.outdoor_temperature') > 25 }}",
     ]) {
       expect(
