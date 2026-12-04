@@ -291,6 +291,7 @@ let
     name = "whombat-kiosk-render";
     runtimeInputs = [
       pkgs.coreutils
+      pkgs.util-linux
       pkgs.jq
       pkgs.whombat-gpu-probe
     ];
@@ -799,7 +800,7 @@ let
           # NVIDIA: OpenGL through zink on NVK (nouveau's own OpenGL driver isn't there).
           [ "$drv" = nouveau ] && export MESA_LOADER_DRIVER_OVERRIDE=zink
           # A minute on the chip without a failure: it stays (cage's end ends this too).
-          (sleep 60 && whombat-kiosk-render ok "$key") &
+          (sleep 60 && whombat-kiosk-render ok "$key" "''${INVOCATION_ID:-none}") &
         fi
       ''}
       [ "$render" = gpu ] || export WLR_RENDERER=pixman
@@ -1236,7 +1237,8 @@ in
         # stop times out (90 s by default, tty1 dark) and the timeout fails the unit, so OnFailure= gives tty1 to the
         # text console. The kiosk keeps nothing worth a graceful exit (a fresh profile every start), so a stop kills
         # Chromium first and cage then ends at once; the short timeout is the backstop (NX-87).
-        ExecStop = [ "-${stopBrowser}" ] ++ lib.optional cfg.gpu "-${renderTool}/bin/whombat-kiosk-render stopping";
+        # With the chip, first whether someone asked for this stop: once Chromium is killed cage may end on its own.
+        ExecStop = lib.optional cfg.gpu "-${renderTool}/bin/whombat-kiosk-render stopping" ++ [ "-${stopBrowser}" ];
         # A start that failed on the graphics chip makes the next ones draw in software (NX-531).
         ExecStopPost = lib.mkIf cfg.gpu "-${renderTool}/bin/whombat-kiosk-render stopped";
         # What it learnt about the chip, kept across restarts and boots.

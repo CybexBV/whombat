@@ -505,6 +505,9 @@ in
           machine.wait_for_text("Claim this Whombat", timeout=60)
           machine.wait_for_text("KXQM", timeout=30)
           st = agree()
+          # The claim page's QR code comes with the letters (rows of # and .).
+          qr = st["claim"].pop("qr", None)
+          assert isinstance(qr, list) and qr and all(set(r) <= {"#", "."} for r in qr), st
           assert st["claim"] == {"state": "claimable", "code": "KXQM", "claimUrl": "dev.whombat.com/claim", "appUrl": "dev.whombat.com"}, st
           machine.screenshot("gui-claimable")
           kiosk_cpu("claim")

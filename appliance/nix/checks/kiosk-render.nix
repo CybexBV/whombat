@@ -7,11 +7,14 @@
   renderTool,
 }:
 let
-  # The probe: what FAKE_PROBE says ("fail", "hang" or the JSON it prints), and the driver override it saw.
+  # The probe: what FAKE_PROBE says ("fail", "hang" or the JSON it prints); it notes the driver override it saw and
+  # the chip's verdict while it ran.
   probe = writeShellScript "fake-gpu-probe" ''
     printf '%s\n' "''${MESA_LOADER_DRIVER_OVERRIDE:-}" > "$FAKE_SEEN"
+    cat "$WHOMBAT_RENDER_STATE"/gpu-* > "$FAKE_SEEN.verdict" 2>/dev/null || true
     case $FAKE_PROBE in
       fail) echo "whombat-gpu-probe: no GBM device (no driver for this chip)" >&2; exit 1 ;;
+      hang) trap "" TERM; echo "stuck" >&2; sleep 30 & wait; sleep 30 ;;
       *) printf '%s\n' "$FAKE_PROBE" ;;
     esac
   '';
@@ -28,6 +31,7 @@ runCommand "kiosk-render-check" { } ''
     export WHOMBAT_RENDER_SYSFS=$root/sys WHOMBAT_RENDER_DEV=$root/dev WHOMBAT_RENDER_DRIVERS=$root/drivers
     export WHOMBAT_RENDER_CMDLINE=$root/cmdline WHOMBAT_RENDER_STATE=$root/state WHOMBAT_RENDER_PROBE=${probe}
     export WHOMBAT_RENDER_KERNEL=7.2.7 WHOMBAT_RENDER_NOW=1000000 FAKE_SEEN=$root/seen FAKE_PROBE=$amd
+    export WHOMBAT_RENDER_PROBE_SECONDS=2
     mkdir -p $root/sys/class/drm $root/dev/dri $root/drivers/lib/gbm $root/drivers/share/glvnd/egl_vendor.d
     touch $root/drivers/lib/gbm/dri_gbm.so $root/drivers/share/glvnd/egl_vendor.d/50_mesa.json
     echo "BOOT_IMAGE=/boot/kernel quiet" > $root/cmdline
@@ -69,9 +73,12 @@ runCommand "kiosk-render-check" { } ''
   expect "gpu card1 renderD128 amdgpu * AMD Radeon 8050S Graphics (radeonsi*"
   want_verdict "trying *"
   [ -z "$(cat $FAKE_SEEN)" ]
-  key=$(cat $WHOMBAT_RENDER_STATE/current)
-  $render ok wrongkey; want_verdict "trying *"
-  $render ok "$key"; want_verdict ok
+  # "trying" was on the disk before the probe opened the chip.
+  grep -q '^trying ' $FAKE_SEEN.verdict
+  read -r key inv < $WHOMBAT_RENDER_STATE/current
+  [ "$inv" = none ]
+  $render ok wrongkey none; want_verdict "trying *"
+  $render ok "$key" none; want_verdict ok
   # A requested stop (MAINPID still set when ExecStop= runs) is no failure.
   MAINPID=42 $render stopping; SERVICE_RESULT=exit-code $render stopped; want_verdict ok
   expect "gpu card1 renderD128 amdgpu *"
@@ -92,6 +99,30 @@ runCommand "kiosk-render-check" { } ''
   expect "gpu card1 *"
   SERVICE_RESULT=exit-code $render stopped; want_verdict "failed *"
   expect "software (the chip failed before*"
+
+  echo "== an old start's timer can't approve a new start"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=first expect "gpu card1 *"
+  MAINPID=42 $render stopping; $render stopped
+  INVOCATION_ID=second expect "gpu card1 *"
+  $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" first; want_verdict "trying *"
+  $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" second; want_verdict ok
+
+  echo "== a kiosk that ended by itself, even with success: a failure"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  expect "gpu card1 *"
+  SERVICE_RESULT=success $render stopped; want_verdict "failed *"
+
+  echo "== a probe that ignores the time limit: killed, software"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  t0=$(date +%s)
+  FAKE_PROBE=hang expect "software (the chip didn't draw: amdgpu: stuck)"
+  [ $(($(date +%s) - t0)) -lt 15 ] || { echo "FAIL: the probe held the choice up"; exit 1; }
+  want_verdict "failed *"
+
+  echo "== displays on two chips: software, so none stays dark"
+  fresh; card 0 i915 1 renderD128 0x8086 eDP-1=connected; card 1 nouveau 0 renderD129 0x10de HDMI-A-1=connected
+  expect "software (displays on 2 graphics chips)"
 
   echo "== a clean stop while trying: the chip is tried again"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected

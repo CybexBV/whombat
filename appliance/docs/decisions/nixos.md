@@ -6850,11 +6850,12 @@ without drivers.
   nouveau, VMware and VirtualBox), Intel's HasVK, video decoding, OpenCL, X11. NVIDIA's own driver isn't in the image
   (unfree, a kernel module of its own); a card on nouveau draws through zink on NVK (Turing and newer), older ones in
   software.
-- **The choice, at every start** (`whombat-kiosk-render choose`, as the kiosk's user, before cage): the card with a
-  connected display (the boot display first; none connected: the boot display) must be on amdgpu, radeon, i915, xe,
-  nouveau or virtio_gpu and have a render node the kiosk opens; the drivers must be in `/run/opengl-driver`; and
-  `whombat-gpu-probe` (ours: GBM, EGL and GLES2 on that render node, a pixel drawn and read back, 15 s at most) must draw
-  with a driver that isn't a software renderer (llvmpipe and the like, virgl on a host without a chip) nor nouveau's.
+- **The choice, at every start** (`whombat-kiosk-render choose`, as the kiosk's user, before cage): the card with the
+  connected displays (none connected: the boot display; displays on two cards: software, else one card's would stay
+  dark) must be on amdgpu, radeon, i915, xe, nouveau or virtio_gpu and have a render node the kiosk opens; the drivers
+  must be in `/run/opengl-driver`; and `whombat-gpu-probe` (ours: GBM, EGL and GLES2 on that render node, a pixel drawn
+  and read back; 12 s, then killed) must draw with a driver that isn't a software renderer (llvmpipe and the like,
+  virgl on a host without a chip) nor nouveau's.
   Everything else (bochs, qxl, vmwgfx, hyperv_drm, vboxvideo, a BMC's ast, the firmware's framebuffers) draws in
   software without trying. The journal says which and why (“drawing with the graphics chip (…)” or “drawing in
   software (…)”).
@@ -6865,11 +6866,13 @@ without drivers.
   policy `HardwareAccelerationModeEnabled` is on wherever `gpu` is; software adds `--disable-software-rasterizer` to
   `--disable-gpu`, so Chromium doesn't fall back to SwiftShader.
 - **The fallback:** what happened is kept in `/var/lib/whombat-kiosk` (StateDirectory) per chip, driver build and
-  kernel: “trying” from a start on the chip until the screen ran a minute, then “ok”. A start that ends without
-  being asked to while “trying” (cage or Chromium failed), a “trying” found at the next start (the box froze and was
-  switched off), a probe that fails, or two failures a day apart or less once “ok”, make it “failed”: software from
-  then on, until the chip, the driver build or the kernel changes. ExecStop= tells a requested stop from one by
-  itself (systemd sets MAINPID only for the first); ExecStopPost= decides. With the chip `StartLimitBurst` is 4: the
+  kernel: “trying”, written and synced before the probe opens the chip, until the screen ran a minute in that start
+  of the unit (its INVOCATION_ID: a timer left from an earlier start counts for nothing), then “ok”. A start that ends
+  without being asked to while “trying” (cage or Chromium failed, or ended by themselves), a “trying” found at the
+  next start (the probe or the start froze the box and it was switched off), a probe that fails, or two failures a
+  day apart or less once “ok”, make it “failed”: software from then on, until the chip, the driver build or the kernel
+  changes. ExecStop= first tells a requested stop from one by itself (systemd sets MAINPID only for the first; before
+  Chromium is killed, after which cage may end on its own); ExecStopPost= decides; a lock keeps them in turn. With the chip `StartLimitBurst` is 4: the
   start that failed on the chip doesn't shorten the software starts before the text console takes tty1 (CG-05).
 - **By hand:** `whombat.kiosk.render=software` or `=gpu` on the kernel's command line, or that word in
   `/var/lib/whombat-kiosk/render` (support), overrides the choice; `gpu` ignores an earlier failure but not the probe.

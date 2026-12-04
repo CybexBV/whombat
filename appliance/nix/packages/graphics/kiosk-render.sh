@@ -1,11 +1,13 @@
 # whombat-kiosk-render: whether the kiosk draws with the graphics chip or in software (NX-531), and what it learnt.
 #
-#   choose    print "gpu <card> <render node> <driver> <key>" or "software <why>"; the launcher runs it before cage
-#   ok <key>  the chip has drawn the screen for a minute: keep using it
+#   choose        print "gpu <card> <render node> <driver> <key> <renderer>" or "software <why>"; the launcher runs it
+#                 before cage
+#   ok <key> <invocation>
+#                 the chip has drawn the screen for a minute in that start of the unit (INVOCATION_ID): keep using it
 #   stopping  from ExecStop=: a stop someone asked for (the main process is still there), not a failure
 #   stopped   from ExecStopPost=: a kiosk that failed on the chip draws in software from its next start
 #
-# The chip is used only when everything agrees: a real graphics chip's driver drives the display that is connected,
+# The chip is used only when everything agrees: a real graphics chip's driver drives the displays that are connected,
 # its render node is there, the drivers are installed, and whombat-gpu-probe draws with it (in a time limit) through
 # a driver that is neither a software renderer nor one Chromium refuses. What happened is kept per chip, driver build
 # and kernel (`key`) in the state directory: "trying" from the start until the screen ran a minute, then "ok"; a start
@@ -25,6 +27,8 @@ probe=${WHOMBAT_RENDER_PROBE:-whombat-gpu-probe}
 kernel=${WHOMBAT_RENDER_KERNEL:-$(uname -r)}
 state=${WHOMBAT_RENDER_STATE:-${STATE_DIRECTORY:-/var/lib/whombat-kiosk}}
 now=${WHOMBAT_RENDER_NOW:-$(date +%s)}
+probeSeconds=${WHOMBAT_RENDER_PROBE_SECONDS:-12}
+invocation=${INVOCATION_ID:-none}
 
 # The drivers of real graphics chips. virtio_gpu only draws with the chip when the host lends it one (virgl); the
 # probe tells. Everything else (bochs, qxl, cirrus, vmwgfx, hyperv_drm, vboxvideo, ast, mgag200, the firmware's
@@ -42,7 +46,13 @@ software() {
 }
 
 verdict() { if [ -f "$state/gpu-$1" ]; then head -c 200 "$state/gpu-$1"; fi; }
-setVerdict() { printf '%s\n' "$2" >"$state/gpu-$1.new" && mv -f "$state/gpu-$1.new" "$state/gpu-$1"; }
+# Written whole, and on the disk before anything goes on: a box that freezes right after must find it at its next start.
+setVerdict() {
+  printf '%s\n' "$2" >"$state/gpu-$1.new"
+  sync "$state/gpu-$1.new"
+  mv -f "$state/gpu-$1.new" "$state/gpu-$1"
+  sync "$state"
+}
 
 override() {
   local w=""
@@ -56,13 +66,13 @@ override() {
 }
 
 choose() {
-  mkdir -p "$state"
   rm -f "$state/current" "$state/stop-requested"
-  local force card="" boot="" c conn drv node key out vendor renderer v
+  local force card="" boot="" cards=0 c conn drv node key out vendor renderer v
   force=$(override)
   [ "$force" = software ] && software "(turned off with whombat.kiosk.render)"
 
-  # The card that drives the display: one with a connected output (the boot display first), else the boot display.
+  # The card that drives the displays: the one with connected outputs, else the boot display. Displays on two cards
+  # draw in software: cage on the chip uses one card, and the other's displays would stay dark.
   for c in "$sysfs"/class/drm/card[0-9]*; do
     [ -e "$c" ] || continue
     case ${c##*/} in *-*) continue ;; esac
@@ -71,10 +81,12 @@ choose() {
       [ -r "$s" ] && [ "$(cat "$s")" = connected ] && conn=1
     done
     if [ -n "$conn" ]; then
-      if [ "$(cat "$c/device/boot_vga" 2>/dev/null)" = 1 ] || [ -z "$card" ]; then card=${c##*/}; fi
+      card=${c##*/}
+      cards=$((cards + 1))
     fi
     [ "$(cat "$c/device/boot_vga" 2>/dev/null)" = 1 ] && boot=${c##*/}
   done
+  [ "$cards" -le 1 ] || software "(displays on $cards graphics chips)"
   [ -n "$card" ] || card=$boot
   [ -n "$card" ] || software "(no connected display on a graphics chip)"
 
@@ -107,13 +119,19 @@ choose() {
     esac
   fi
 
+  # From here on the chip is in use: "trying" on the disk first, so a probe or a start that freezes the box is a
+  # failure at the next start. A chip that was fine stays "ok" (its failures count from there).
+  case $v in ok*) ;; *) setVerdict "$key" "trying $now" ;; esac
+
   # NVIDIA: its own OpenGL driver isn't in the image (Chromium refuses it); zink draws OpenGL through NVK (Turing and
-  # newer), and on older cards the probe fails.
+  # newer), and on older cards the probe fails. The probe's output goes to files, so a child it leaves behind can't
+  # hold this up, and a probe that ignores the time limit is killed.
   if [ "$drv" = nouveau ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink; fi
-  if ! out=$(timeout 15 "$probe" "$dev/dri/$node" 2>"$state/probe.err"); then
+  if ! timeout -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" 2>"$state/probe.err"; then
     setVerdict "$key" "failed $now"
     software "(the chip didn't draw: $drv: $(tail -n 1 "$state/probe.err" | head -c 200))"
   fi
+  out=$(head -c 4096 "$state/probe.out")
   vendor=$(printf '%s' "$out" | jq -r '.vendor // ""' 2>/dev/null || true)
   renderer=$(printf '%s' "$out" | jq -r '.renderer // ""' 2>/dev/null || true)
   case "${vendor,,} ${renderer,,}" in
@@ -130,30 +148,36 @@ choose() {
       software "(the probe didn't name the driver)"
       ;;
   esac
-  case $v in ok*) ;; *) setVerdict "$key" "trying $now" ;; esac
-  printf '%s\n' "$key" >"$state/current"
+  printf '%s %s\n' "$key" "$invocation" >"$state/current"
   echo "gpu $card $node $drv $key $renderer"
 }
+
+# One at a time: a choice, an ok and a stop never interleave.
+mkdir -p "$state"
+exec 9>"$state/lock"
+flock 9
 
 case ${1:-} in
   choose) choose ;;
   ok)
-    # Only the start that is still running on the chip (a sleeper that outlived its kiosk changes nothing).
-    key=${2:-}
-    [ -n "$key" ] && [ "$(cat "$state/current" 2>/dev/null)" = "$key" ] || exit 0
-    case $(verdict "$key") in trying*) setVerdict "$key" ok ;; esac
+    # Only the start that is still running on the chip: a sleeper that outlived its kiosk (the session's processes
+    # may stay) names another start of the unit and changes nothing.
+    [ -n "${2:-}" ] && [ "$(cat "$state/current" 2>/dev/null)" = "${2:-} ${3:-}" ] || exit 0
+    case $(verdict "$2") in trying*) setVerdict "$2" ok ;; esac
     ;;
   stopping)
     # ExecStop= runs after a requested stop and after the main process exited by itself; systemd unsets MAINPID in
-    # the second case.
+    # the second case. This runs before anything is killed, so the main process is still there for a requested stop.
     [ -n "${MAINPID:-}" ] && : >"$state/stop-requested"
     exit 0
     ;;
   stopped)
-    key=$(cat "$state/current" 2>/dev/null || true)
+    key=""
+    if [ -f "$state/current" ]; then read -r key _ <"$state/current" || true; fi
     [ -n "$key" ] || exit 0
+    # Only a stop someone asked for is clean: a kiosk that ended by itself, even with 0, didn't keep the screen.
     clean=""
-    [ -e "$state/stop-requested" ] || [ "${SERVICE_RESULT:-}" = success ] && clean=1
+    [ -e "$state/stop-requested" ] && clean=1
     rm -f "$state/current" "$state/stop-requested"
     v=$(verdict "$key")
     if [ -n "$clean" ]; then
@@ -171,7 +195,7 @@ case ${1:-} in
     echo "whombat-kiosk: the kiosk stopped on the graphics chip (${SERVICE_RESULT:-?}); it is now: $(verdict "$key")" >&2
     ;;
   *)
-    echo "usage: whombat-kiosk-render choose | ok <key> | stopping | stopped" >&2
+    echo "usage: whombat-kiosk-render choose | ok <key> <invocation> | stopping | stopped" >&2
     exit 2
     ;;
 esac
