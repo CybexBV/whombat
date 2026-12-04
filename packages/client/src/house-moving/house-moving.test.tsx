@@ -9,6 +9,7 @@ import {
   HOUSE_ERROR_CODES,
   HOUSE_MOVE_AUTOMATION_REFUSAL_CODES,
   HOUSE_MOVE_BLOCK_CODES,
+  HOUSE_MOVE_STAYING_REASONS,
   type HouseMoveMatchItem,
   type HouseMoveRecord,
   type HouseMoveStayingEntity,
@@ -22,6 +23,7 @@ import { OutcomeUnknownError } from '../session/types';
 import { fakeClient } from '../test/session';
 import { createHouseMovingFixtureWorld } from './fixtures';
 import {
+  HOUSE_MOVE_STAYING_ORDER,
   houseMoveAnswersLine,
   houseMoveAsks,
   houseMoveAskText,
@@ -188,6 +190,39 @@ describe('parts that stay with Home Assistant', () => {
       ['not_in_project', ['attic', 'porch']],
     ]);
     expect(houseMoveStayingGroups({ staying: [] })).toEqual([]);
+  });
+
+  it('shows a part that stays with its device right after the thermostat that keeps it, and every reason once', () => {
+    expect([...HOUSE_MOVE_STAYING_ORDER].sort()).toEqual([...HOUSE_MOVE_STAYING_REASONS].sort());
+    const groups = houseMoveStayingGroups({
+      staying: [
+        part('connected', 'ha_connection'),
+        part('bedroom_temperature', 'with_its_device'),
+        part('lamp', 'made_in_ha_ui'),
+        part('bedroom_thermostat', 'setpoint_shift'),
+      ],
+    });
+    expect(groups.map((g) => g.reason)).toEqual([
+      'made_in_ha_ui',
+      'setpoint_shift',
+      'with_its_device',
+      'ha_connection',
+    ]);
+  });
+
+  it('says Home Assistant keeps running a network for the parts that stay, in English and Dutch', () => {
+    for (const locale of ['en', 'nl']) {
+      const w = houseMovingWords(locale);
+      for (const line of [
+        w.preview.leadNetworkStaying(7, { integration: 'KNX' }),
+        w.preview.haKeepsNetworkStaying(7, { integration: 'KNX' }),
+      ]) {
+        expect(line).toContain('7');
+        expect(line).toContain('KNX');
+        expect(line).not.toMatch(/\{\w+\}/);
+      }
+      expect(w.preview.leadNetworkStaying(1, { integration: 'KNX' })).not.toContain('{count}');
+    }
   });
 });
 
