@@ -282,6 +282,16 @@ function buildCapabilityMeta(input: {
     ...(input.entityCategory ? { entityCategory: input.entityCategory.slice(0, 32) } : {}),
   };
 
+  // What Home Assistant keeps statistics for, and what it marks as a diagnostic or a setting: House keeps the history
+  // of the first and never of the second.
+  if (input.kind === 'sensor' || input.kind === 'energy') {
+    const stateClass = str(a.state_class) ?? str(caps.state_class);
+    if (stateClass === 'measurement' || stateClass === 'total' || stateClass === 'total_increasing') {
+      meta.stateClass = stateClass;
+    }
+  }
+  if (input.entityCategory === 'diagnostic' || input.entityCategory === 'config') meta.diagnostic = true;
+
   if (input.kind === 'light') {
     const supportsBrightness =
       colorModes.some((m) => m !== 'onoff' && m !== 'unknown') || num(a.brightness) !== null;

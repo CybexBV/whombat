@@ -1,5 +1,6 @@
 // Running Nibe heat pump integration instances for NibeGW (UDP push + active poll) and Modbus TCP (paced poll).
 import type { HouseCapabilityState } from '@whombat/core';
+import { ActionTooLateError, notSent } from '../deadline.js';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -294,7 +295,8 @@ async function startNibeGwInstance(
       }
 
       try {
-        const reply = await client.writeRegister(reg.id, checked.raw, reg.size, requestTimeoutMs);
+        // The write waits its turn behind reads and a cooldown; the client sends it only before the action's deadline.
+        const reply = await client.writeRegister(reg.id, checked.raw, reg.size, requestTimeoutMs, req);
         if (!reply.accepted) {
           return { outcome: 'failed', errorCode: 'refused', detail: null };
         }
@@ -303,6 +305,7 @@ async function startNibeGwInstance(
         events.state(config.deviceKey, req.capabilityKey, updated);
         return { outcome: 'done', errorCode: null, detail: null };
       } catch (err) {
+        if (err instanceof ActionTooLateError) return notSent();
         if (err instanceof NibeGwError && err.reason === 'timeout') {
           return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null };
         }
@@ -573,15 +576,17 @@ async function startModbusTcpInstance(
         return { outcome: 'failed', errorCode: 'not_answering', detail: null };
       }
 
+      // Connecting may have taken a while, and the write then waits its turn behind reads: the client sends it only
+      // before the action's deadline.
       try {
         if (reg.registerType === 'coil') {
-          await activeClient.writeSingleCoil(reg.id, checked.raw !== 0);
+          await activeClient.writeSingleCoil(reg.id, checked.raw !== 0, req);
         } else if (reg.registerType === 'holding') {
           const words = encodeModbusWords(checked.raw, reg.size, config.writeWordOrder);
           if (words.length === 1) {
-            await activeClient.writeSingleRegister(reg.id, words[0] ?? 0);
+            await activeClient.writeSingleRegister(reg.id, words[0] ?? 0, req);
           } else {
-            await activeClient.writeMultipleRegisters(reg.id, words);
+            await activeClient.writeMultipleRegisters(reg.id, words, req);
           }
         } else {
           return { outcome: 'failed', errorCode: 'read_only', detail: null };
@@ -592,6 +597,7 @@ async function startModbusTcpInstance(
         events.state(config.deviceKey, req.capabilityKey, updated);
         return { outcome: 'done', errorCode: null, detail: null };
       } catch (err) {
+        if (err instanceof ActionTooLateError) return notSent();
         if (err instanceof ModbusError) {
           if (err.reason === 'exception') {
             return {

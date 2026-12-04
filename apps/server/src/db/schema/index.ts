@@ -43,6 +43,7 @@ export * from './hermes';
 export * from './home';
 export * from './house';
 export * from './house-ha-automations';
+export * from './house-history';
 export * from './incidents';
 export * from './kept-sites';
 export * from './looks-ahead';

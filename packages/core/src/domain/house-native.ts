@@ -106,6 +106,8 @@ export const HouseSetupStep = z.discriminatedUnion('kind', [
     kind: z.literal('form'),
     stepKey: HouseTextKey,
     fields: z.array(HouseSetupField).min(1).max(12),
+    /** How long the service may take with the answer (a Matter pairing): its turn gets these and a margin. */
+    seconds: z.number().int().min(5).max(HOUSE_SETUP_STEP_MAX_SECONDS).optional(),
   }),
   /** Press a button on the hub, then continue (Hue's link button); the service keeps trying until `seconds` pass. */
   z.object({

@@ -1118,6 +1118,13 @@ const TABLE = {
   'house.appleHome.fromHa': READ,
   'house.appleHome.unpair': DESTRUCTIVE_NEVER,
   'house.appleHome.reset': DESTRUCTIVE_NEVER,
+
+  // Whombat House history, energy, and HA statistics import (session minor `HOUSE_HISTORY_MINOR`): reads are safe; starting a
+  // resumable import deduplicates active jobs and is covered by its commit receipt.
+  'house.history': READ,
+  'house.energy': READ,
+  'house.history.import': RECEIPT,
+  'house.history.imports': READ,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

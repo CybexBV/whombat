@@ -16,11 +16,17 @@ import {
 
 describe('house service socket contract', () => {
   it('gives a setup turn the time its step lets the person take, and the server a little longer', () => {
-    // A pairing window of ten minutes: the turn may take those ten minutes and a margin, never a fixed minute.
-    const window = { kind: 'pairing_window', seconds: 600 };
-    expect(houseSetupTurnLimitMs(window)).toBeGreaterThan(600_000);
+    // A pairing window of four and a half minutes: the turn may take all of it and a margin, never a fixed minute.
+    const window = { kind: 'pairing_window', seconds: 270 };
+    expect(houseSetupTurnLimitMs(window)).toBeGreaterThan(270_000);
     expect(houseServerSetupTurnWaitMs(window)).toBeGreaterThan(houseSetupTurnLimitMs(window));
     expect(houseSetupTurnLimitMs({ kind: 'press_button', seconds: 30 })).toBeGreaterThan(30_000);
+    // A form whose answer takes the service a while (a Matter pairing) says so, and its turn follows.
+    expect(houseSetupTurnLimitMs({ kind: 'form', seconds: 90 })).toBeGreaterThan(90_000);
+    // No step makes a turn wait more than 270 s and its margin.
+    expect(houseSetupTurnLimitMs({ kind: 'pairing_window', seconds: 600 })).toBe(
+      houseSetupTurnLimitMs(window),
+    );
     // Anything else (a form, a file) gets a minute.
     expect(houseSetupTurnLimitMs({ kind: 'form' })).toBe(60_000);
     expect(houseSetupTurnLimitMs(null)).toBe(60_000);

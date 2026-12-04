@@ -68,6 +68,7 @@ import {
 } from './commands-moving';
 import { registerHouseHaReplacementListener } from './ha-automations-hook';
 import { houseMoveGatesFor } from './move-gates';
+import { importMovedDevicesHistory } from './move-history';
 
 export {
   type HouseMoveGates,
@@ -1110,13 +1111,15 @@ export async function switchHouseMove(
     .filter((d) => wanted.has(d.key))
     .map((d) => ({ key: d.key, name: d.name, capabilities: d.capabilities }));
 
-  return ok(
+  const switched = ok(
     await services.pipeline.commit(
       houseMoveSwitch,
       { moveId: move.id, nativeDevices },
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+  await importMovedDevicesHistory(services, switched.move);
+  return switched;
 }
 
 /** Refuses a switch while the release the box would go back to can't read what a move writes. */
@@ -1236,13 +1239,15 @@ export async function confirmHouseMove(
   if (!protocolKnowsHouseMoving(protocolMinor)) throw notFound('House move');
   await requireHouseOwner(services.db, access);
 
-  return ok(
+  const confirmed = ok(
     await services.pipeline.commit(
       houseMoveConfirm,
       { moveId },
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+  await importMovedDevicesHistory(services, confirmed.move);
+  return confirmed;
 }
 
 export async function rollbackHouseMove(

@@ -42,6 +42,13 @@ import { AppleHomeFeeder } from './apple-home-feeder';
 import { haSubscriptionsForSource, loadHouseSubscriptionContext } from './base-capabilities';
 import type { EngineHealth, HouseEngine } from './engine';
 import { type ExcludedEntityRecord, type HaCameraStillFetcher, HomeAssistantBridgeEngine } from './ha-bridge';
+import {
+  type HouseDeviceMovedEvent,
+  type ImportHaStatisticsOptions,
+  importHaStatistics,
+  onHouseDeviceMoved,
+} from './history-import';
+import { houseHistoryRecorderFor } from './history-recorder';
 import { NativeHouseEngine } from './native-engine';
 import { ProtectHouseEngine, type ProtectReader, type ProtectStillFetcher } from './protect-engine';
 import { clearHouseStillCache } from './stills';
@@ -163,6 +170,11 @@ export class HouseService {
   readonly #sourceBurrows = new Map<string, string>();
   /** Sources whose connection is currently missing or inactive so re-enabling/re-attaching triggers a sync. */
   readonly #disconnectedSources = new Set<string>();
+  /**
+   * sourceId → the Home Assistant entities followed only to keep their history (a meter in no room House shows live):
+   * a change of only those, outside every room someone has open, is recorded and sends nobody a live update.
+   */
+  readonly #historyOnlyEntities = new Map<string, Set<string>>();
   readonly #frameThrottleMs: number;
 
   #syncHandler: ((sourceId: string) => Promise<void>) | null = null;
@@ -203,7 +215,17 @@ export class HouseService {
       exclusionRetryMs: options.exclusionRetryMs,
       stillFetcher: options.haStillFetcher,
       onStateChanged: (sourceId, entityIds) => {
+        houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.ha, entityIds);
         options.onStateChanged?.(sourceId);
+        // A room someone opens after the set was made shows its readings live, so the open rooms are asked now.
+        const historyOnly = this.#historyOnlyEntities.get(sourceId);
+        if (
+          historyOnly &&
+          entityIds.length > 0 &&
+          entityIds.every((id) => historyOnly.has(id) && !this.ha.inWatchedRoom(sourceId, id))
+        ) {
+          return;
+        }
         void this.#onSourceStateChanged(sourceId, entityIds).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
@@ -222,13 +244,17 @@ export class HouseService {
         });
       },
     });
-    this.victron = new VictronHouseEngine(services, options.victronReader);
+    this.victron = new VictronHouseEngine(services, options.victronReader, (sourceId) => {
+      houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.victron);
+      void this.#onSourceStateChanged(sourceId).catch(() => undefined);
+    });
     this.native = new NativeHouseEngine(services, {
       socketPath: options.nativeSocketPath,
       reconnectFirstMs: options.nativeReconnectFirstMs,
       reconnectMaxMs: options.nativeReconnectMaxMs,
       startWaitMs: options.nativeStartWaitMs,
       onStateChanged: (sourceId, capabilityIds) => {
+        houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.native, capabilityIds);
         void this.#onSourceStateChanged(sourceId, capabilityIds).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {
@@ -308,6 +334,26 @@ export class HouseService {
     if (kind === 'native') return this.native;
     if (kind === 'protect') return this.protect;
     return null;
+  }
+
+  /**
+   * Unified live-state notification entry point for any House engine (including Protect or device
+   * engines): records numeric-with-unit readings into the bounded history accumulator and schedules
+   * a throttled live update frame.
+   */
+  notifyEngineStateChanged(sourceId: string, engine: HouseEngine, changedIds?: readonly string[]): void {
+    houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, engine, changedIds);
+    void this.#onSourceStateChanged(sourceId, changedIds).catch(() => undefined);
+  }
+
+  /** Convenience entry point for importing Home Assistant long-term hourly statistics for a device. */
+  importHaStatistics(deviceId: string, haEntityIds?: readonly string[], options?: ImportHaStatisticsOptions) {
+    return importHaStatistics(this.services, deviceId, haEntityIds, options);
+  }
+
+  /** Device-move hook: schedules Home Assistant long-term statistics import for a moved device. */
+  onDeviceMoved(event: HouseDeviceMovedEvent) {
+    return onHouseDeviceMoved(this.services, event);
   }
 
   async #onConnectionLifecycle(type: 'removed' | 'credential', connectionId: string): Promise<void> {
@@ -391,8 +437,10 @@ export class HouseService {
       if (w.burrowId === burrowId) watchedRoomIds.add(w.roomId);
     }
 
+    const recorder = houseHistoryRecorderFor(this.services);
     for (const src of sources) {
       this.#sourceBurrows.set(src.id, burrowId);
+      recorder.invalidateSource(src.id);
       if (src.engine === 'homeassistant') {
         if (!src.connectionId) {
           this.#disconnectedSources.add(src.id);
@@ -417,18 +465,20 @@ export class HouseService {
           excludedEntities: src.excludedEntities,
         });
 
-        const { baseEntities, roomEntities: roomEntityMap } = haSubscriptionsForSource(
-          subs,
-          src,
-          watchedRoomIds,
-        );
+        const {
+          baseEntities,
+          roomEntities: roomEntityMap,
+          historyOnly,
+        } = haSubscriptionsForSource(subs, src, watchedRoomIds);
         const weatherEid = this.ha.weatherEntityIdOf(src.id) ?? src.weatherEntityId;
         if (weatherEid) baseEntities.unshift(weatherEid);
 
         const alarmEntities = await this.alarm.subscribedEntityIdsForSource(house.id, src.id);
         for (const eid of alarmEntities) baseEntities.push(eid);
+        for (const eid of alarmEntities) historyOnly.delete(eid);
 
         this.ha.setBaseEntities(src.id, conn, baseEntities);
+        this.#historyOnlyEntities.set(src.id, historyOnly);
 
         // Sync watched room subscriptions independently.
         for (const roomId of watchedRoomIds) {
@@ -500,10 +550,12 @@ export class HouseService {
       .select({ id: houseSources.id, engine: houseSources.engine })
       .from(houseSources)
       .where(eq(houseSources.burrowId, burrowId));
+    const recorder = houseHistoryRecorderFor(this.services);
     for (const s of sources) {
       this.#sourceBurrows.delete(s.id);
       this.#disconnectedSources.delete(s.id);
       this.#cancelSyncRetry?.(s.id);
+      recorder.forgetSource(s.id);
       if (s.engine === 'homeassistant') this.ha.detachSource(s.id);
       else if (s.engine === 'victron') this.victron.detachSource(s.id);
       else if (s.engine === 'native') this.native.detachSource(s.id);

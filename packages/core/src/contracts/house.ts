@@ -94,6 +94,7 @@ import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { houseAlarmEndpoints } from './house-alarm.js';
 import { houseAppleHomeEndpoints } from './house-apple-home.js';
 import { houseHaAutomationsEndpoints } from './house-ha-automations.js';
+import { houseHistoryEndpoints } from './house-history.js';
 import { houseMoveEndpoints } from './house-moving.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
@@ -147,6 +148,8 @@ export const HOUSE_ERROR_CODES = [
   'not_sharing',
   'invalid_timestamp',
   'not_temperature_sensor',
+  'invalid_range',
+  'no_matching_sensors',
   'release_gate_closed',
   'house_service_unavailable',
   'house_service_starting',
@@ -1158,6 +1161,8 @@ export const houseEndpoints = {
   ...houseHaAutomationsEndpoints,
 
   ...houseAppleHomeEndpoints,
+
+  ...houseHistoryEndpoints,
 } as const;
 
 export type HouseApiOpName = `house.${keyof typeof houseEndpoints & string}`;

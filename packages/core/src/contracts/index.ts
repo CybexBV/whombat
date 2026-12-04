@@ -116,6 +116,7 @@ export * from './house.js';
 export * from './house-alarm.js';
 export * from './house-apple-home.js';
 export * from './house-ha-automations.js';
+export * from './house-history.js';
 export * from './house-moving.js';
 export * from './kept-sites.js';
 export * from './live-activity.js';

@@ -252,6 +252,8 @@ them. How the split was made: `docs.md`.
 - `house-moving.md` — moving a device off Home Assistant onto the house's own integrations: matching, the steps, the
   rewritten automations, moving back, and Home Assistant's automations.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
+- `house-history.md` — the history of House's readings and its energy figures: the tables, the recorder, reads, and
+  Home Assistant's statistics brought along.
 - `house-alarm.md` — Whombat's own alarm mode: its states and delays, sensors and sirens, who may arm or disarm, and
   restarts.
 - `house-setup-screens.md` — setting up the house's own integrations in the apps: where, the step screens, words,

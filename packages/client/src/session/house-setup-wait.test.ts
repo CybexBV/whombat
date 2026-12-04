@@ -1,5 +1,9 @@
 // A House setup turn's wait follows the step the previous turn answered.
-import { HOUSE_CLIENT_MIN_TURN_WAIT_MS, houseSetupTurnLimitMs } from '@whombat/core';
+import {
+  HOUSE_CLIENT_MIN_TURN_WAIT_MS,
+  houseClientSetupTurnWaitMs,
+  houseSetupTurnLimitMs,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { createHouseSetupWaits } from './house-setup-wait';
 
@@ -9,7 +13,7 @@ const turn = (body: unknown) => ({ status: 200, body, requestId: 'req_x' });
 const continueWire = (setupId: string) => ({ body: { setupId, answer: { kind: 'pairing_open' } } });
 
 describe('house setup waits', () => {
-  it('waits a long pairing window’s own time and a minute, never less than usual', () => {
+  it('waits at least a pairing window’s own time and a minute, never less than usual', () => {
     const waits = createHouseSetupWaits();
     expect(waits.optionsFor(BEGIN, { body: {} }, {}).acceptedWaitMs).toBe(HOUSE_CLIENT_MIN_TURN_WAIT_MS);
     // Nothing known about the setup yet: the usual wait.
@@ -17,11 +21,11 @@ describe('house setup waits', () => {
       HOUSE_CLIENT_MIN_TURN_WAIT_MS,
     );
 
-    const pairing = { kind: 'pairing_window', stepKey: 'zigbee.permit_join', seconds: 600 };
+    const pairing = { kind: 'pairing_window', stepKey: 'zigbee.permit_join', seconds: 270 };
     waits.remember(BEGIN, turn({ kind: 'step', setupId: 'hst_a', step: pairing, state: null }));
     const longWait = waits.optionsFor(CONTINUE, continueWire('hst_a'), {}).acceptedWaitMs ?? 0;
-    expect(longWait).toBe(houseSetupTurnLimitMs(pairing) + 60_000);
-    expect(longWait).toBeGreaterThan(HOUSE_CLIENT_MIN_TURN_WAIT_MS);
+    expect(longWait).toBe(houseClientSetupTurnWaitMs(pairing));
+    expect(longWait).toBeGreaterThanOrEqual(houseSetupTurnLimitMs(pairing) + 60_000);
 
     // A short step keeps the usual wait; a finished setup is forgotten.
     waits.remember(

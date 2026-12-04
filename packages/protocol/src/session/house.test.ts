@@ -24,6 +24,7 @@ import {
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
+  HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
@@ -140,6 +141,9 @@ const HOUSE_APPLE_HOME_API_OPS = [
   'house.appleHome.unpair',
   'house.appleHome.reset',
 ] as const;
+
+const HOUSE_HISTORY_MEMBER_OPS = ['house.history', 'house.energy'] as const;
+const HOUSE_HISTORY_OWNER_OPS = ['house.history.import', 'house.history.imports'] as const;
 
 describe('Whombat House protocol surface (minors 42 to 48, alarm 52)', () => {
   it('registers all House API ops and the ephemeral house.watch session op', () => {
@@ -512,5 +516,29 @@ describe('Whombat House room screens protocol surface (minor 49)', () => {
     expect(API_OPERATIONS.get('house.appleHome')?.secret).toBe(true);
     expect(API_OPERATIONS.get('house.appleHome.reset')?.secret).toBe(true);
     expect(API_OPERATIONS.get('house.appleHome.set')?.secret).toBe(false);
+  });
+
+  it('registers House history and energy ops at minor 56 with member read access and owner-only import', () => {
+    expect(HOUSE_HISTORY_MINOR).toBe(56);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_HISTORY_MINOR);
+
+    const allowlist = createOperationAllowlist();
+    for (const op of [...HOUSE_HISTORY_MEMBER_OPS, ...HOUSE_HISTORY_OWNER_OPS]) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+      expect(assistantSetting(op), op).toEqual({ access: 'none' });
+      expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
+    }
+
+    for (const op of HOUSE_HISTORY_MEMBER_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(true);
+    }
+    for (const op of HOUSE_HISTORY_OWNER_OPS) {
+      expect(allowlist.resolve(op, { enrolled: true, member: true }).ok, op).toBe(false);
+    }
+
+    expect(OPERATION_SAFETY['house.history']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.energy']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.history.import']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.history.imports']).toEqual({ destructive: false, retry: 'safe' });
   });
 });
