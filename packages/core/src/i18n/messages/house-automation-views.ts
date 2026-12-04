@@ -11,6 +11,7 @@ export const HOUSE_AUTOMATION_VIEWS = splitPairs({
   'houseAutomation.state.turning_off': ['Turning off…', 'Wordt uitgezet…'],
   'houseAutomation.state.moving_to_house': ['Moving to the house…', 'Gaat naar het huis…'],
   'houseAutomation.state.moving_to_server': ['Moving to Whombat…', 'Gaat naar Whombat…'],
+  'houseAutomation.state.waiting_for_house': ['Waiting for the house…', 'Wacht op het huis…'],
 
   // Why it runs there: the first reason placement gave
   'houseAutomation.reason.all_native': [

@@ -105,6 +105,15 @@ describe('houseAutomationWhere', () => {
     }
   });
 
+  it('says it waits for the house until the house has its newest revision', () => {
+    const waiting = houseAutomationWhere(house({ revision: 4, houseAckRevision: 3 }));
+    expect(waiting.row).toEqual(['In the house', 'Waiting for the house…']);
+    expect(houseAutomationWhere(house({ revision: 1, houseAckRevision: null }), 'nl-NL').state).toBe(
+      'Wacht op het huis…',
+    );
+    expect(houseAutomationWhere(house({ revision: 4, houseAckRevision: 4 })).state).toBeNull();
+  });
+
   it('speaks Dutch', () => {
     const where = houseAutomationWhere(
       house({ state: 'moving_to_server', placementReasons: ['needs_dusty'] }),

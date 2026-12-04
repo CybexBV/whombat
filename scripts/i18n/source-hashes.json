@@ -9610,6 +9610,7 @@
   "core:houseAutomation.state.moving_to_house": "113efa241f49d617",
   "core:houseAutomation.state.moving_to_server": "8df9ed75ee899996",
   "core:houseAutomation.state.turning_off": "4c94ff6dbf781c0b",
+  "core:houseAutomation.state.waiting_for_house": "2c8fbc4eabeac9f8",
   "core:houseAutomation.theAssistant": "eae1b7ed6b029122",
   "core:houseAutomation.watch.note": "88a5dfab00f7501e",
   "core:houseAutomation.watch.title": "8f54b0d019ee15c0",

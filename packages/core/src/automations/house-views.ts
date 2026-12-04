@@ -30,7 +30,10 @@ const isReason = (code: string): code is HousePlacementReasonCode => Object.hasO
 export interface HouseAutomationWhere {
   /** “In the house” or “In Whombat”: where it runs now; while off or a draft, where it would run. */
   place: string;
-  /** What is under way: “Turning off…”, “Moving to the house…”, “Moving to Whombat…”; null once settled. */
+  /**
+   * What is under way: “Turning off…”, “Moving to the house…”, “Moving to Whombat…”, “Waiting for the house…”; null
+   * once settled.
+   */
   state: string | null;
   /** Why it runs there, one short sentence from the first reason placement gave; null when none is known. */
   reason: string | null;
@@ -70,10 +73,14 @@ export function houseAutomationWhere(
 ): HouseAutomationWhere {
   const tr = coreTranslator(locale);
   const place = tr.t(PLACE[placeOf(house)]);
+  // The house runs an older revision until it confirms the newest one (it was away, or is still taking it).
+  const waiting = house.state === 'running_in_house' && (house.houseAckRevision ?? 0) < house.revision;
   const state =
     house.state === 'turning_off' || house.state === 'moving_to_house' || house.state === 'moving_to_server'
       ? tr.t(`houseAutomation.state.${house.state}`)
-      : null;
+      : waiting
+        ? tr.t('houseAutomation.state.waiting_for_house')
+        : null;
   const code = house.placementReasons.find(isReason);
   const reason = code
     ? tr.t(REASON[code], { agent: agent?.trim() || tr.t('houseAutomation.theAssistant') })
