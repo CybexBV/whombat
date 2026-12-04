@@ -5,10 +5,17 @@
   runCommand,
   stdenv,
   libgbm,
+  patchelf,
+  vulkan-loader,
   whombat-graphics,
   whombat-gpu-probe,
 }:
-runCommand "graphics-load-check" { nativeBuildInputs = [ stdenv.cc ]; } ''
+runCommand "graphics-load-check" {
+  nativeBuildInputs = [
+    stdenv.cc
+    patchelf
+  ];
+} ''
   set -euo pipefail
   cat > load.c <<'C'
   #include <dlfcn.h>
@@ -33,6 +40,12 @@ runCommand "graphics-load-check" { nativeBuildInputs = [ stdenv.cc ]; } ''
   g=${whombat-graphics}
   ./load +${libgbm}/lib/libgbm.so.1 $g/lib/gbm/dri_gbm.so $g/lib/libEGL_mesa.so.0 $g/lib/libgallium-*.so \
     $g/lib/libvulkan_radeon.so $g/lib/libvulkan_intel.so $g/lib/libvulkan_nouveau.so
+  # zink opens libvulkan.so.1 only when it draws (NVIDIA): libgallium finds it on its own path.
+  for l in $g/lib/libgallium-*.so; do
+    patchelf --print-rpath "$l" | tr ':' '\n' | grep -qx '${vulkan-loader}/lib' || { echo "FAIL: $l has no Vulkan loader"; exit 1; }
+    test -e ${vulkan-loader}/lib/libvulkan.so.1
+  done
+  echo "ok: libgallium finds libvulkan.so.1"
   # The ICD manifests name libraries that are there.
   for js in $g/share/vulkan/icd.d/*.json $g/share/glvnd/egl_vendor.d/*.json; do
     lib=$(sed -n 's/.*"library_path" *: *"\([^"]*\)".*/\1/p' "$js")

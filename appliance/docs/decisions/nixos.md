@@ -6890,16 +6890,18 @@ without drivers.
   ends the choice and its probe (the launcher passes the signal on), a choice whose start was stopped meanwhile changes
   nothing, and one whose probe answer can't have the lock leaves no trace.
   **The watcher** (`whombat-kiosk-gpu-watch`, root, bound to each start on the chip, so nothing of it outlives the
-  start; the kiosk is `Type=exec`, so its state directory is there first) marks the minute once Chromium's GPU process
-  has had the driver mapped for 45 s, and fails the start when the kernel's log since that start says its chip (its
-  device, such as 0000:c4:00.0) was reset as a whole (amdgpu, radeon, i915, xe) or hung on one of the kiosk's own jobs
-  (i915's and xe's hang lines and nouveau's job timeouts name the process; speech's hangs on the same chip aren't the
-  screen's; on NVIDIA every channel fault, as nothing else uses it), when the GPU process is seen twice in a row without
-  the chip, or when Chromium has run 3 minutes without drawing with it (while the console sleeps there is no Chromium,
-  and that counts nothing). One failure as above (the start is cleared on the disk before it counts, so its stop can't
-  count it again), then a restart of the kiosk outside its start limit, unless a stop is already under way or
-  `whombat.kiosk.render=gpu` holds the chip on. It times itself by the time since boot and reads the kernel's log
-  through a descriptor of its own, reopened should journalctl end.
+  start; the kiosk is `Type=exec`, so its state directory is there first; an automatic restart, which systemd makes
+  directly and so doesn't pass on to what is bound to the kiosk, starts the next one from the kiosk's ExecStartPost=,
+  and the last one ends once it sees a new start) marks the minute once Chromium's GPU process has had the driver mapped
+  for 45 s, and fails the start when the kernel's log since that start says its chip (its device, such as 0000:c4:00.0)
+  was reset as a whole (amdgpu, radeon, i915, xe) or hung on one of the kiosk's own jobs (i915's and xe's hang lines
+  name the process; speech's hangs on the same chip aren't the screen's; on NVIDIA every job timeout and channel fault,
+  as nothing else uses it), when the GPU process is seen twice in a row without the chip, or when Chromium has run 3
+  minutes without drawing with it (while the console sleeps there is no Chromium, and that counts nothing). One failure
+  as above (the start is cleared on the disk before it counts, so its stop can't count it again), then a restart of the
+  kiosk outside its start limit, unless a stop is already under way or `whombat.kiosk.render=gpu` holds the chip on. It
+  times itself by the time since boot and reads the kernel's log through a descriptor of its own, reopened should
+  journalctl end; it sees no devices and can't read the kernel's ring buffer itself (the journal has it).
   In software, cage and Chromium see no drivers (`GBM_BACKENDS_PATH` and the EGL vendor folder empty), as on a box
   without them: Chromium's browser process opens render nodes through GBM even with `--disable-gpu`.
   With the chip `StartLimitBurst` is 4: the start that failed on the chip doesn't shorten the software starts before

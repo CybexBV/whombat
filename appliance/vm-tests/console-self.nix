@@ -805,6 +805,19 @@ in
               machine.succeed("systemctl start whombat-kiosk-gpu-watch")
               machine.wait_until_succeeds("journalctl -u whombat-kiosk-gpu-watch --no-pager | grep -q 'watching the graphics chip 0000:00:0f.0'", timeout=30)
               return inv
+          # A crash restarts the kiosk directly, which doesn't restart what is bound to it: the old watcher ends and the
+          # new start's ExecStartPost= starts a watcher of its own.
+          inv = watch_chip()
+          w = sh(machine, "systemctl show -P InvocationID whombat-kiosk-gpu-watch")
+          wpid = sh(machine, "systemctl show -P MainPID whombat-kiosk-gpu-watch")
+          machine.succeed("pkill -SEGV -u whombat-kiosk -f 'chromium.*--app='")
+          machine.wait_until_succeeds("grep -q '^failed ' /var/lib/whombat-kiosk/gpu-k1", timeout=30)
+          machine.wait_until_succeeds(f"[ \"$(systemctl show -P InvocationID whombat-kiosk)\" != {inv} ]", timeout=30)
+          machine.wait_until_succeeds(f"[ \"$(systemctl show -P InvocationID whombat-kiosk-gpu-watch)\" != {w} ]", timeout=30)
+          machine.wait_until_succeeds(f"! kill -0 {wpid}", timeout=30)
+          machine.succeed("rm /var/lib/whombat-kiosk/gpu-k1")
+          machine.wait_until_succeeds("pgrep -u whombat-kiosk -f 'type=renderer'", timeout=90)
+          machine.wait_until_succeeds("! systemctl is-active -q whombat-kiosk-gpu-watch", timeout=30)
           inv = watch_chip()
           # Another device's reset is not this chip's.
           machine.succeed("echo 'amdgpu 0000:00:0e.0: amdgpu: GPU reset begin!' > /dev/kmsg")

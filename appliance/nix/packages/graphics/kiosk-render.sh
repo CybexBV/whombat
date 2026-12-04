@@ -59,9 +59,9 @@ software() {
 verdict() { if [ -f "$state/gpu-$1" ]; then head -c 200 "$state/gpu-$1"; fi; }
 # Written whole, and on the disk before anything goes on: a box that freezes right after must find it at its next start.
 setFile() {
-  printf '%s\n' "$2" >"$state/$1.new"
-  sync "$state/$1.new"
-  mv -f "$state/$1.new" "$state/$1"
+  printf '%s\n' "$2" >"$state/$1.$$.new"
+  sync "$state/$1.$$.new"
+  mv -f "$state/$1.$$.new" "$state/$1"
   sync "$state"
 }
 setVerdict() { setFile "gpu-$1" "$2"; }
@@ -294,7 +294,7 @@ case ${1:-} in
   stopping)
     # ExecStop= runs after a requested stop and after the main process exited by itself; systemd unsets MAINPID in
     # the second case. This runs before anything is killed, so the main process is still there for a requested stop.
-    if [ -n "${MAINPID:-}" ]; then printf '%s' "$invocation" >"$state/stop-requested"; fi
+    if [ -n "${MAINPID:-}" ]; then setFile stop-requested "$invocation"; fi
     exit 0
     ;;
   stopped)

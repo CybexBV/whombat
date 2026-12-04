@@ -32,15 +32,19 @@ guilty() {
 hung() {
   local device=$1 drv=$2 line=$3
   case $line in *"$device"*) ;; *) return 1 ;; esac
+  # nouveau: every timeout and channel fault, as nothing else here uses NVIDIA's chip (speech is AMD's and Intel's).
+  if [ "$drv" = nouveau ]; then
+    case $line in
+      *"job timeout"* | *"rc scheduled"* | *"fifo: fault"* | *"gsp: rc engn"* | *"mmu fault"* | *"channel "*" killed"*) return 0 ;;
+    esac
+  fi
   case $line in
     # The whole chip, whoever caused it: amdgpu, radeon, i915, xe.
     *"GPU reset begin"* | *"GPU lockup"* | *"Resetting chip"* | *"reset started"* | *"reset failed"* | *"wedged"*)
       return 0
       ;;
-    # One job: only the kiosk's own (i915, xe, nouveau).
-    *"GPU HANG"* | *"Timedout job"* | *"job timeout"*) guilty "$line" ;;
-    # nouveau's channel faults: nothing else here uses NVIDIA's chip (speech is AMD's and Intel's).
-    *"rc scheduled"* | *"fifo: fault"* | *"gsp: rc engn"* | *"mmu fault"* | *"channel "*" killed"*) [ "$drv" = nouveau ] ;;
+    # One job: only the kiosk's own (i915 and xe name the process).
+    *"GPU HANG"* | *"Timedout job"*) guilty "$line" ;;
     *) return 1 ;;
   esac
 }
@@ -65,13 +69,15 @@ uptimeS() {
 gpuPid=""
 gpuProcess() {
   local cmd
-  gpuPid=$(pgrep -u "$user" -f 'type=gpu-process' | head -n 1 || true)
+  local maps
+  gpuPid=$(pgrep -n -u "$user" -f 'type=gpu-process' || true)
   [ -n "$gpuPid" ] || return 1
   cmd=$(tr '\0' ' ' <"$proc/$gpuPid/cmdline" 2>/dev/null) || return 1
   [ -n "$cmd" ] || return 1
+  # Gone in between: not there, rather than there without the chip.
+  maps=$(cat "$proc/$gpuPid/maps" 2>/dev/null) || return 1
   case " $cmd " in *swiftshader* | *" --disable-gpu "* | *"--use-gl=disabled"* | *" --disable-gpu-compositing "*) return 2 ;; esac
-  grep -q 'libgallium' "$proc/$gpuPid/maps" 2>/dev/null || return 2
-  return 0
+  case $maps in *libgallium*) return 0 ;; *) return 2 ;; esac
 }
 # How long the GPU process has run, in seconds (its start in clock ticks since boot, /proc/<pid>/stat field 22).
 gpuAge() {
@@ -136,6 +142,9 @@ ok="" without=0 noDraw=0
 last=$(uptimeS)
 next=$last
 while :; do
+  # An automatic restart of the kiosk (RestartMode=direct) doesn't stop this watcher; its ExecStartPost= starts the
+  # next one, and this one ends.
+  [ "$(invocation)" = "$inv" ] || exit 0
   if IFS= read -r -t 10 line <&"$klog"; then
     ts=${line%% *}
     ts=${ts%.*}
