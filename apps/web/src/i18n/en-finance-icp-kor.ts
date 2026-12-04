@@ -107,13 +107,17 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.thr.kor.statusNear': 'Close to €20,000',
   'fin.thr.kor.statusExceeded': 'Over €20,000',
   'fin.thr.kor.exemptCounted': {
-    one: 'Counted: 1 exempt sale ({amount}). Rent and financial services count, other exempt sales such as care or lessons don’t. Check it.',
+    one: 'Counted: 1 exempt sale on a rent account ({amount}).',
+    other: 'Counted: {n} exempt sales on a rent account ({amount}).',
+  },
+  'fin.thr.kor.exemptToCheck': {
+    one: 'Not counted yet: 1 exempt sale ({amount}). Rent and financial or insurance services count for KOR, other exempt sales such as care or lessons don’t. Check it.',
     other:
-      'Counted: {n} exempt sales ({amount}). Rent and financial services count, other exempt sales such as care or lessons don’t. Check them.',
+      'Not counted yet: {n} exempt sales ({amount}). Rent and financial or insurance services count for KOR, other exempt sales such as care or lessons don’t. Check them.',
   },
   'fin.thr.kor.excluded': 'Left out: {items}.',
   'fin.thr.kor.exAbroad': 'sales taxed abroad {amount}',
-  'fin.thr.kor.exNoneStandard': 'sales without VAT outside KOR {amount}',
+  'fin.thr.kor.exNoneStandard': 'income without VAT that isn’t KOR turnover, such as interest {amount}',
   'fin.thr.kor.needsVat': {
     one: '1 sale without VAT after KOR ended ({amount}). It needs VAT.',
     other: '{n} sales without VAT after KOR ended ({amount}). They need VAT.',
@@ -124,7 +128,7 @@ export const EN_FINANCE_ICP_KOR = {
   },
   'fin.thr.kor.crossing':
     'Booking {entry} on {date} ({amount}) takes {year} turnover past €20,000. From that sale on you charge VAT and file returns.',
-  'fin.thr.kor.crossingUntaxed': 'That sale has no VAT yet: add it.',
+  'fin.thr.kor.crossingUntaxed': 'Some of its lines have no VAT set yet: set it first.',
   'fin.thr.kor.ended': 'KOR no longer applies from {date}: you charge VAT and file returns.',
   'fin.thr.kor.endBtn': 'End KOR from {date}',
   'fin.thr.kor.endConfirmTitle': 'End KOR from {date}?',
@@ -133,14 +137,15 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.thr.kor.endConfirmYes': 'End KOR',
   'fin.thr.kor.endDone': 'KOR ended on {dayBefore}. You charge VAT from {date}.',
   'fin.thr.kor.endRedrafted': {
-    one: '1 sales draft was made again with VAT.',
-    other: '{n} sales drafts were made again with VAT.',
+    one: '1 purchase draft was made again with the VAT you can claim back.',
+    other: '{n} purchase drafts were made again with the VAT you can claim back.',
   },
   'fin.thr.kor.endFuture': 'That sale is dated after today ({date}). End KOR on or after that day.',
 
   'fin.thr.euKor.title': 'EU-KOR (€100,000)',
   'fin.thr.euKor.off': 'Off for this business. Turn it on in Settings if you take part in EU-KOR.',
   'fin.thr.euKor.startsOn': 'EU-KOR applies from {date}.',
+  'fin.thr.euKor.endedNote': 'EU-KOR no longer applies. The reports of the quarters it applied in stay here.',
   'fin.thr.euKor.exceeded':
     'Turnover in the EU passed €100,000: EU-KOR ends from that sale. Tell the tax office within 15 days.',
   'fin.thr.euKor.quarter': 'Quarter',
@@ -158,7 +163,7 @@ export const EN_FINANCE_ICP_KOR = {
     other: '{n} EU sales ({amount}) can’t be placed in a country. Add the customers’ country or VAT id.',
   },
 
-  'fin.thr.dist.title': 'Goods sent to private customers in the EU (€10,000)',
+  'fin.thr.dist.title': 'Sales to private customers in the EU (€10,000)',
   'fin.thr.dist.foreignVat': 'You charge the customer’s country’s VAT on these sales.',
   'fin.thr.dist.opted':
     'You chose to charge the customer’s country’s VAT below €10,000 from {date}. That choice lasts at least two years.',
@@ -166,11 +171,12 @@ export const EN_FINANCE_ICP_KOR = {
     'Sales to private customers in other EU countries passed €10,000. From the sale that passed it you charge the customer’s country’s VAT.',
   'fin.thr.dist.near': 'Sales to private customers in other EU countries are close to €10,000.',
   'fin.thr.dist.ok': 'Below €10,000: Dutch VAT applies to these sales.',
-  'fin.thr.dist.none': 'No goods sent to private customers in other EU countries in {year}.',
+  'fin.thr.dist.none':
+    'No goods or digital services sold to private customers in other EU countries in {year}.',
   'fin.thr.dist.toCheck': {
-    one: '1 sale to a customer elsewhere in the EU without a VAT id isn’t marked as goods ({amount}). Check whether it counts.',
+    one: 'Check 1 sale to a customer elsewhere in the EU ({amount}): add the VAT id if it’s a business. A service counts here only when it’s digital.',
     other:
-      '{n} sales to customers elsewhere in the EU without a VAT id aren’t marked as goods ({amount}). Check whether they count.',
+      'Check {n} sales to customers elsewhere in the EU ({amount}): add the VAT id where it’s a business. A service counts here only when it’s digital.',
   },
 
   // Overview: notes about the limits
@@ -179,8 +185,12 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.ov.thr.kor.prevExceeded':
     'Turnover last year passed {limit}: check whether KOR still applies in {year}.',
   'fin.ov.thr.eu_kor.near': 'EU-KOR turnover in {year} is {amount} of {limit}.',
+  'fin.ov.thr.eu_kor.prevExceeded':
+    'Turnover in the EU passed {limit} last year, so EU-KOR doesn’t apply in {year}.',
   'fin.ov.thr.eu_kor.exceeded':
     'EU-KOR turnover in {year} passed {limit} ({amount}). Tell the tax office within 15 days.',
+  'fin.ov.thr.distance_sales.prevExceeded':
+    'Sales to private customers in other EU countries passed {limit} last year: charge the customer’s country’s VAT in {year}.',
   'fin.ov.thr.distance_sales.near':
     'Goods sent to private customers in other EU countries: {amount} of {limit} in {year}.',
   'fin.ov.thr.distance_sales.exceeded':
@@ -197,17 +207,17 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.look.kor_threshold_crossed.taxed':
     'This sale takes {year} KOR turnover past {limit} ({before} + {sale}). End KOR from {date} first, then book it.',
   'fin.look.kor_threshold_crossed.untaxed':
-    'This sale takes {year} KOR turnover past {limit} ({before} + {sale}), so it needs VAT. Add the VAT first.',
+    'This sale takes {year} KOR turnover past {limit} ({before} + {sale}), so normal VAT rules apply. Set the VAT on each line first: a rate, reverse charge, 0% or exempt.',
   'fin.look.kor_threshold_crossed.after_taxed':
     'KOR turnover passed {limit} on {date}. End KOR from that day first, then book this sale.',
   'fin.look.kor_threshold_crossed.after_untaxed':
-    'KOR turnover passed {limit} on {date}, so this later sale needs VAT. Add the VAT first.',
+    'KOR turnover passed {limit} on {date}, so normal VAT rules apply to this later sale. Set the VAT on each line first.',
   'fin.look.kor_threshold_crossed.later':
     'With this sale, booking {entry} on {date} takes KOR turnover past {limit}. Check the VAT on that sale.',
   'fin.look.kor_threshold_crossed.laterDraft':
     'With this sale, a sale on {date} takes KOR turnover past {limit}. Check the VAT on that sale.',
   'fin.look.kor_ended_no_vat':
-    'KOR no longer applies from {date}, so this sale needs VAT. Add the VAT first.',
+    'KOR no longer applies from {date}, so normal VAT rules apply to this sale. Set the VAT on each line first.',
 
   // Refusals of End KOR
   'fin.err.kor_end_refused': 'KOR can’t end from that day.',
@@ -222,10 +232,10 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.biz.icpPeriod': 'File the Opgaaf ICP',
   'fin.biz.icpPeriodDefault': 'Quarterly (default)',
   'fin.biz.icpPeriodHint':
-    'Every quarter, or every month. Goods to EU businesses above €50,000 in a quarter mean filing every month.',
+    'Every quarter, or every month. Goods to EU businesses above €50,000 in a quarter mean filing every month. A change counts from the first quarter that starts on or after its date.',
   'fin.biz.icpYearlyPermit': 'I have a permit to file the Opgaaf ICP once a year',
   'fin.biz.icpYearlyPermitHint':
-    'From the tax office, with yearly VAT returns, turnover at most €200,000 and EU supplies at most €15,000.',
+    'From the tax office, with yearly VAT returns, turnover at most €200,000 and EU supplies at most €15,000. It covers a whole year: a year it doesn’t cover from start to end is filed per quarter.',
   'fin.biz.icpYearlyPermitDue': 'Filing date on the permit',
   'fin.biz.icpYearlyPermitDueHint': 'As it says on the permit. Whombat asks for it while it’s empty.',
   'fin.biz.euKor': 'I take part in EU-KOR',

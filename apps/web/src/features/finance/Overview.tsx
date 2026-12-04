@@ -563,17 +563,18 @@ function ThresholdNoteLine({
   const amount = fmt.money(note.amount, currency);
   const limit = fmt.money(note.limit, currency);
   const quarter = note.exceededQuarter ?? note.quarter;
-  const text =
-    note.kind === 'kor' && note.previousYearExceeded && note.amount <= note.limit
-      ? t('fin.ov.thr.kor.prevExceeded', { limit, year: note.year ?? '' })
-      : note.kind === 'icp_goods' && note.exceededQuarter
-        ? t('fin.ov.thr.icp_goods.earlier', { limit, quarter: fmt.period(note.exceededQuarter) })
-        : t(`fin.ov.thr.${note.kind}.${note.status}` as never, {
-            amount,
-            limit,
-            year: note.year ?? '',
-            quarter: quarter ? fmt.period(quarter) : '',
-          });
+  // A yearly limit's note set off by last year, not this year's turnover, says so.
+  const byLastYear = note.kind !== 'icp_goods' && note.previousYearExceeded && note.amount <= note.limit;
+  const text = byLastYear
+    ? t(`fin.ov.thr.${note.kind}.prevExceeded` as never, { limit, year: note.year ?? '' })
+    : note.kind === 'icp_goods' && note.exceededQuarter
+      ? t('fin.ov.thr.icp_goods.earlier', { limit, quarter: fmt.period(note.exceededQuarter) })
+      : t(`fin.ov.thr.${note.kind}.${note.status}` as never, {
+          amount,
+          limit,
+          year: note.year ?? '',
+          quarter: quarter ? fmt.period(quarter) : '',
+        });
   const toIcp = note.kind === 'icp_goods';
   return (
     <p

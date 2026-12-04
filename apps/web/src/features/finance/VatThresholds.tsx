@@ -7,7 +7,7 @@
  */
 import { useFinanceCsv, useFinanceThresholdsReport } from '@whombat/client/finance/react';
 import type { FinanceAdministration, QuarterKey, ThresholdBookings } from '@whombat/core';
-import { monthOf, quarterOfPeriod } from '@whombat/core/finance';
+import { monthOf, periodKind, quarterOfPeriod } from '@whombat/core/finance';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { saveBlob } from '../../lib/saveBlob';
@@ -31,7 +31,7 @@ export function VatThresholds({
   const year = Number(period.slice(0, 4));
   // The EU-KOR report has a quarter of its own, picked here; it starts at the VAT period's quarter.
   const [picked, setPicked] = useState<QuarterKey | null>(null);
-  const quarter: QuarterKey = picked?.startsWith(`${year}-`) ? picked : quarterOfPeriod(period);
+  const quarter: QuarterKey = picked?.startsWith(`${year}-`) ? picked : euKorFirstQuarter(period, day);
   const query = useFinanceThresholdsReport({
     params: { burrow },
     query: { administrationId: admin.id, year, quarter },
@@ -48,11 +48,12 @@ export function VatThresholds({
   const cur = admin.baseCurrency;
   const prevYear = report.year - 1;
   const quarterReport = euKor.quarterReport;
-  // Quarters of this year up to today's, from the day EU-KOR applies.
-  const quarters = (['Q1', 'Q2', 'Q3', 'Q4'] as const)
-    .map((q) => `${report.year}-${q}` as QuarterKey)
-    .filter((q) => q <= quarterOfPeriod(monthOf(day)) || q === quarter)
-    .filter((q) => !euKor.startsOn || q >= quarterOfPeriod(monthOf(euKor.startsOn)) || q === quarter);
+  // EU-KOR shows while it applies and, after it ends, for the quarters it applied in: their reports stay reachable.
+  const euKorShown = euKor.enabled || euKor.appliedQuarters.length > 0;
+  // The quarters of this year it applied in, up to today's.
+  const quarters = euKor.appliedQuarters.filter((q) => q <= quarterOfPeriod(monthOf(day)) || q === quarter);
+  if (!quarters.includes(quarter)) quarters.push(quarter);
+  quarters.sort();
 
   const excludedParts: string[] = [];
   if (kor.abroadExcluded !== 0)
@@ -75,6 +76,18 @@ export function VatThresholds({
       setCsvFailed(true);
     }
   };
+
+  // “None sold” only when nothing waits on the list to check either.
+  const distanceNote =
+    distanceSales.optedForeign && distanceSales.optedFrom
+      ? 'opted'
+      : distanceSales.foreignVat
+        ? 'foreignVat'
+        : distanceSales.status !== 'ok'
+          ? distanceSales.status
+          : distanceSales.thisYear === 0 && distanceSales.toCheck.count === 0
+            ? 'none'
+            : 'ok';
 
   const crossing = kor.crossingSale;
   const canEndKorNow = kor.korActiveOnCrossing && crossing !== null && crossing.entryDate <= day;
@@ -112,6 +125,14 @@ export function VatThresholds({
                 {counted('fin.thr.kor.exemptCounted', kor.exemptCounted)}
               </small>
               <BookingLinks admin={admin} bookings={kor.exemptCounted} fmt={fmt} />
+            </>
+          ) : null}
+          {kor.exemptToCheck.count > 0 ? (
+            <>
+              <small className={fin.warnText} data-kor-exempt-to-check={kor.exemptToCheck.count}>
+                {counted('fin.thr.kor.exemptToCheck', kor.exemptToCheck)}
+              </small>
+              <BookingLinks admin={admin} bookings={kor.exemptToCheck} fmt={fmt} />
             </>
           ) : null}
           {excludedParts.length > 0 ? (
@@ -177,13 +198,13 @@ export function VatThresholds({
       </div>
 
       {/* EU-KOR (€100,000) and the quarterly turnover report */}
-      <div className={fin.row} data-threshold-eu-kor={euKor.enabled ? euKor.status : 'off'}>
+      <div className={fin.row} data-threshold-eu-kor={euKorShown ? euKor.status : 'off'}>
         <div className={fin.tx}>
           <div className={fin.stateLine}>
-            <Dot tone={!euKor.enabled ? 'off' : euKor.status === 'ok' ? 'ok' : 'warn'} />
+            <Dot tone={!euKorShown ? 'off' : euKor.status === 'ok' ? 'ok' : 'warn'} />
             <b>{t('fin.thr.euKor.title')}</b>
           </div>
-          {!euKor.enabled ? (
+          {!euKorShown ? (
             <small>{t('fin.thr.euKor.off')}</small>
           ) : (
             <>
@@ -194,7 +215,9 @@ export function VatThresholds({
                   ? ` · ${t('fin.thr.kor.prevYear', { year: prevYear })}: ${fmt.money(euKor.previousYear, cur)}`
                   : ''}
               </small>
-              {euKor.startsOn ? (
+              {!euKor.enabled ? (
+                <small data-eu-kor-ended="">{t('fin.thr.euKor.endedNote')}</small>
+              ) : euKor.startsOn ? (
                 <small>{t('fin.thr.euKor.startsOn', { date: fmt.day(euKor.startsOn) })}</small>
               ) : null}
               {euKor.thisYearExceeded || euKor.previousYearExceeded ? (
@@ -224,7 +247,7 @@ export function VatThresholds({
             </>
           )}
         </div>
-        {euKor.enabled ? (
+        {euKorShown ? (
           <div className={cx(fin.fg, fin.inline)}>
             <span data-eu-kor-quarter="">
               <PlainSelect
@@ -248,7 +271,7 @@ export function VatThresholds({
         ) : null}
       </div>
 
-      {euKor.enabled && quarterReport.required ? (
+      {euKorShown && quarterReport.required ? (
         <div className={fin.tableWrap} data-eu-kor-quarter-table={quarterReport.quarter}>
           <table className={fin.tbl}>
             <thead>
@@ -289,18 +312,15 @@ export function VatThresholds({
               ? ` · ${t('fin.thr.kor.prevYear', { year: prevYear })}: ${fmt.money(distanceSales.previousYear, cur)}`
               : ''}
           </small>
-          <small className={distanceSales.status === 'ok' ? undefined : fin.warnText}>
-            {distanceSales.optedForeign && distanceSales.optedFrom
-              ? t('fin.thr.dist.opted', { date: fmt.day(distanceSales.optedFrom) })
-              : distanceSales.foreignVat
-                ? t('fin.thr.dist.foreignVat')
-                : distanceSales.status === 'exceeded'
-                  ? t('fin.thr.dist.exceeded')
-                  : distanceSales.status === 'near'
-                    ? t('fin.thr.dist.near')
-                    : distanceSales.thisYear === 0
-                      ? t('fin.thr.dist.none', { year: report.year })
-                      : t('fin.thr.dist.ok')}
+          <small
+            className={distanceSales.status === 'ok' ? undefined : fin.warnText}
+            data-distance-note={distanceNote}
+          >
+            {distanceNote === 'opted'
+              ? t('fin.thr.dist.opted', { date: fmt.day(distanceSales.optedFrom ?? '') })
+              : distanceNote === 'none'
+                ? t('fin.thr.dist.none', { year: report.year })
+                : t(`fin.thr.dist.${distanceNote}`)}
           </small>
           {distanceSales.byCountry.length > 0 ? (
             <small>
@@ -330,6 +350,19 @@ export function VatThresholds({
       ) : null}
     </section>
   );
+}
+
+/**
+ * The quarter the EU-KOR report opens on: the VAT period's. For a year (a yearly filer), the latest quarter of it that
+ * has ended by today: Q1 while none has, Q4 for a past year.
+ */
+export function euKorFirstQuarter(period: string, day: string): QuarterKey {
+  if (periodKind(period) !== 'year') return quarterOfPeriod(period);
+  const today = quarterOfPeriod(monthOf(day));
+  if (today.slice(0, 4) < period) return `${period}-Q1` as QuarterKey;
+  if (today.slice(0, 4) > period) return quarterOfPeriod(period);
+  const n = Number(today.slice(-1));
+  return `${period}-Q${Math.max(1, n - 1)}` as QuarterKey;
 }
 
 /** The bookings a limit asks the owner to check, each opening its month in All bookings. */

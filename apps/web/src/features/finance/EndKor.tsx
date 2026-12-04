@@ -18,7 +18,7 @@ export interface KorEnded {
   dayBefore: string;
   /** The first day with VAT: the crossing sale's day. */
   date: string;
-  /** Sales drafts made again with VAT. */
+  /** Purchase drafts made again with the VAT that can now be claimed back. */
   redrafted: number;
 }
 

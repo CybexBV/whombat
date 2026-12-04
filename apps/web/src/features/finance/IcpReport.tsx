@@ -97,7 +97,7 @@ export function IcpReport({
         <div>
           <div className={fin.label}>{t('fin.icp.hero.total')}</div>
           <div className={pg.big}>{fmt.whole(box3b.icpTotalWhole)}</div>
-          <div className={pg.heroSub} data-icp-due={cadence.due ?? ''}>
+          <div className={pg.heroSub} data-icp-due={(report.hasSupplies && cadence.due) || ''}>
             {dueText}
           </div>
           <div
@@ -178,7 +178,9 @@ export function IcpReport({
             </div>
           </div>
         ) : null}
-        {cadence.filings.length > 0 ? (
+        {/* An empty period that is its own filing has nothing to file by; a month inside a larger filing still says
+            where the other months go. */}
+        {cadence.filings.length > 0 && (report.hasSupplies || !cadence.periodIsFiling) ? (
           <div className={fin.row} data-icp-filings={cadence.filings.length}>
             <div className={fin.tx}>
               <b>{fmt.tp('fin.icp.filings.title', cadence.filings.length)}</b>

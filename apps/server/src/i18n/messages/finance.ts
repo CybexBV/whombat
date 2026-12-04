@@ -249,24 +249,24 @@ export const FINANCE = splitPairs({
     'Met deze verkoop komt je omzet voor de KOR dit jaar boven {limit}. Stop eerst de KOR vanaf {date} en boek hem daarna.',
   ],
   'finance.card.look.kor_threshold_crossed.untaxed': [
-    'This sale takes this year’s KOR turnover past {limit}, so it needs VAT. Add the VAT first.',
-    'Met deze verkoop komt je omzet voor de KOR dit jaar boven {limit}, dus er hoort btw op. Zet eerst de btw erop.',
+    'This sale takes this year’s KOR turnover past {limit}, so normal VAT rules apply. Set the VAT on each line first.',
+    'Met deze verkoop komt je omzet voor de KOR dit jaar boven {limit}, dus gelden de gewone btw-regels. Zet eerst op elke regel de btw.',
   ],
   'finance.card.look.kor_threshold_crossed.after_taxed': [
     'KOR turnover passed {limit} on {date}. End KOR from that day first, then book this sale.',
     'Je omzet voor de KOR kwam op {date} boven {limit}. Stop eerst de KOR vanaf die dag en boek deze verkoop daarna.',
   ],
   'finance.card.look.kor_threshold_crossed.after_untaxed': [
-    'KOR turnover passed {limit} on {date}, so this later sale needs VAT. Add the VAT first.',
-    'Je omzet voor de KOR kwam op {date} boven {limit}, dus op deze latere verkoop hoort btw. Zet eerst de btw erop.',
+    'KOR turnover passed {limit} on {date}, so normal VAT rules apply to this later sale. Set the VAT on each line first.',
+    'Je omzet voor de KOR kwam op {date} boven {limit}, dus voor deze latere verkoop gelden de gewone btw-regels. Zet eerst op elke regel de btw.',
   ],
   'finance.card.look.kor_threshold_crossed.later': [
     'With this sale, booking {entry} on {date} takes KOR turnover past {limit}. Check the VAT on that sale.',
     'Met deze verkoop komt je omzet voor de KOR met boeking {entry} op {date} boven {limit}. Kijk de btw op die verkoop na.',
   ],
   'finance.card.look.kor_ended_no_vat': [
-    'KOR no longer applies from {date}, so this sale needs VAT. Add the VAT first.',
-    'Vanaf {date} geldt de KOR niet meer, dus op deze verkoop hoort btw. Zet eerst de btw erop.',
+    'KOR no longer applies from {date}, so normal VAT rules apply to this sale. Set the VAT on each line first.',
+    'Vanaf {date} geldt de KOR niet meer, dus voor deze verkoop gelden de gewone btw-regels. Zet eerst op elke regel de btw.',
   ],
   'finance.card.reject.title': [
     'Reject a draft booking for {business}',

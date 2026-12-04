@@ -105,7 +105,8 @@ export function DossierScreen({
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
   const totals = proposal ? bookingTotals(proposal.lines) : null;
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
-  // A taxed sale held at the KOR limit can end KOR from the crossing day here; one without VAT gets its VAT first.
+  // A sale held at the KOR limit whose every sales line has its VAT treatment (VAT, reverse charge, 0%, exempt) can end
+  // KOR from the crossing day here; one with a line without VAT gets it first.
   const korCrossingReason = lookReasons.find(
     (r): r is Extract<typeof r, { code: 'kor_threshold_crossed' }> =>
       r.code === 'kor_threshold_crossed' && r.taxed && r.crossing !== 'later',

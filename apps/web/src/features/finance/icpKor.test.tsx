@@ -19,6 +19,7 @@ import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { lookReasonText } from './lookWords';
+import { euKorFirstQuarter } from './VatThresholds';
 
 pinMockDate();
 
@@ -110,6 +111,25 @@ describe('Reports → Opgaaf ICP', () => {
     await waitFor(() =>
       expect(document.querySelector('[data-icp-hero]')?.getAttribute('data-icp-period')).toBe('2026-Q3'),
     );
+  });
+
+  it('gives an empty period no date to file by', async () => {
+    open(`/finance/reports?admin=${TRADE}&report=icp&period=2026-Q1`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/reports/icp')) {
+          const data = (await res.clone().json()) as { hasSupplies: boolean; cadence: object };
+          return jsonAnswer({
+            ...data,
+            hasSupplies: false,
+            cadence: { ...data.cadence, periodIsFiling: true, due: '2026-04-30' },
+          });
+        }
+        return res;
+      },
+    });
+    await waitFor(() => expect(document.querySelector('[data-icp-hero]')).toBeTruthy());
+    expect(document.querySelector('[data-icp-due]')?.getAttribute('data-icp-due')).toBe('');
+    expect(document.querySelector('[data-icp-filings]')).toBeNull();
   });
 });
 
@@ -207,6 +227,76 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
     // The VAT return itself stays on its own period.
     expect(document.querySelector('[data-vat-thresholds]')?.getAttribute('data-vat-thresholds')).toBe('2026');
   });
+
+  it('keeps the quarters EU-KOR applied in after it ends, with their reports', async () => {
+    open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q2`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/reports/thresholds')) {
+          const data = (await res.clone().json()) as VatThresholdsReport;
+          return jsonAnswer({
+            ...data,
+            euKor: {
+              ...data.euKor,
+              enabled: false,
+              appliedQuarters: ['2026-Q1', '2026-Q2'],
+              quarterReport: { ...data.euKor.quarterReport, required: true },
+            },
+          });
+        }
+        return res;
+      },
+    });
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-eu-kor-quarter-table]')?.getAttribute('data-eu-kor-quarter-table'),
+      ).toBe('2026-Q2'),
+    );
+    expect(document.querySelector('[data-eu-kor-ended]')).toBeTruthy();
+    expect(document.querySelector('[data-eu-kor-csv]')).toBeTruthy();
+    const options = [...document.querySelectorAll('[data-eu-kor-quarter] option')].map((o) =>
+      o.getAttribute('value'),
+    );
+    expect(options).toEqual(['2026-Q1', '2026-Q2']);
+  });
+
+  it('opens a yearly filer’s EU-KOR report on the latest quarter that has ended', () => {
+    expect(euKorFirstQuarter('2026', '2026-09-23')).toBe('2026-Q2');
+    expect(euKorFirstQuarter('2026', '2026-02-10')).toBe('2026-Q1');
+    expect(euKorFirstQuarter('2025', '2026-09-23')).toBe('2025-Q4');
+    expect(euKorFirstQuarter('2026-08', '2026-09-23')).toBe('2026-Q3');
+  });
+
+  it('lists exempt sales and EU sales to check, and doesn’t say none were sold while some wait', async () => {
+    const toCheck = {
+      count: 1,
+      amount: 180_000,
+      entries: [{ entryId: 'fen_fx98', entryNumber: 41, entryDate: '2026-02-11', amount: 180_000 }],
+    };
+    open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q1`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/reports/thresholds')) {
+          const data = (await res.clone().json()) as VatThresholdsReport;
+          return jsonAnswer({
+            ...data,
+            kor: { ...data.kor, exemptToCheck: toCheck },
+            distanceSales: {
+              ...data.distanceSales,
+              thisYear: 0,
+              status: 'ok',
+              optedForeign: false,
+              foreignVat: false,
+              byCountry: [],
+              toCheck,
+            },
+          });
+        }
+        return res;
+      },
+    });
+    await waitFor(() => expect(document.querySelector('[data-kor-exempt-to-check="1"]')).toBeTruthy());
+    expect(document.querySelector('[data-distance-to-check="1"]')).toBeTruthy();
+    expect(document.querySelector('[data-distance-note]')?.getAttribute('data-distance-note')).toBe('ok');
+  });
 });
 
 describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', () => {
@@ -219,6 +309,36 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
     expect(link('distance_sales')).toContain('report=vat');
     expect(link('icp_goods')).toContain('report=icp');
     expect(link('icp_goods')).toContain('period=2026-Q3');
+  });
+
+  it('says when last year set off an EU-KOR or €10,000 note', async () => {
+    open('/finance', {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/finance/overview')) {
+          const data = (await res.clone().json()) as { businesses: { thresholds?: unknown[] }[] };
+          const lastYear = { status: 'exceeded', amount: 0, year: 2026, previousYearExceeded: true };
+          return jsonAnswer({
+            ...data,
+            businesses: data.businesses.map((b) =>
+              b.thresholds
+                ? {
+                    ...b,
+                    thresholds: [
+                      { kind: 'eu_kor', limit: 10_000_000, ...lastYear },
+                      { kind: 'distance_sales', limit: 1_000_000, ...lastYear },
+                    ],
+                  }
+                : b,
+            ),
+          });
+        }
+        return res;
+      },
+    });
+    await waitFor(() => expect(document.querySelector('[data-overview-threshold="eu_kor"]')).toBeTruthy());
+    const text = (kind: string) => document.querySelector(`[data-overview-threshold="${kind}"]`)?.textContent;
+    expect(text('eu_kor')).toContain('last year');
+    expect(text('distance_sales')).toContain('last year');
   });
 
   it('hides ICP/EU-KOR fields in Settings below FINANCE_ICP_MINOR and saves them at FINANCE_ICP_MINOR', async () => {
