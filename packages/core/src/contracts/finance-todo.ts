@@ -54,7 +54,7 @@ export const FinanceTodoList = z.object({
     .array(FinanceTodoYearEnd)
     .max(FINANCE_ADMINISTRATIONS_MAX * YEAR_END_OPEN_MAX)
     .optional(),
-  /** Bank links that need the owner: consent ending or ended, can't read, an account behind (from session minor 53). */
+  /** Bank links that need the owner: consent ending or ended, can't read, an account behind (from session minor 62). */
   bankLinks: z.array(FinanceTodoBankLink).max(FINANCE_BANK_LINKS_MAX).optional(),
 });
 export type FinanceTodoList = z.infer<typeof FinanceTodoList>;

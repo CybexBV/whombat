@@ -90,7 +90,7 @@ the web app.
   `finance_deadline_filers` (per-obligation filer overrides), `finance_opening_item_dates` (due dates carried from
   CSV and XAF opening receivable imports, kept per import and item) and the nullable
   `finance_imports.opening_dates_revision`, expand-only at baseline floors.
-  `0090_finance_bank_link` adds the bank links (`finance_bank_links`, with the sealed client ID and secret) and the
+  `0097_finance_bank_link` adds the bank links (`finance_bank_links`, with the sealed client ID and secret) and the
   accounts each gives (`finance_bank_link_accounts`, with Ponto's last fetch, the day the link started from and why it
   last waited), a bank line's `provider_tx_id` and `provider_ref`, whether a statement's end time came without a zone
   (`finance_bank_statements.to_at_local`), and the pilot switch (`finance_module.bank_link_pilot`), all
@@ -591,7 +591,7 @@ business (`counts`). `proposalsList` and `entriesList` give their total on the f
   `resolveBusinessDeadlines` (14-day lead for monthly/quarterly VAT and handover; 30-day lead for yearly VAT, IB, VPB
   and KVK; untouched standard VAT dates stop reminding 14 days after due so historical periods stay quiet, while
   owner-entered dates stay reminded until marked done or cleared);
-- from minor 53, one bank link item per business whose link needs the owner (see The bank link).
+- from minor 62, one bank link item per business whose link needs the owner (see The bank link).
 
 Each item:
 
@@ -1176,7 +1176,7 @@ it was filed under must name that period and one of the business's VAT ids in it
 
 ## The bank link
 
-From session minor 53 (`FINANCE_BANK_LINK_MINOR`) the bank's lines come in by themselves through the owner's own
+From session minor 62 (`FINANCE_BANK_LINK_MINOR`) the bank's lines come in by themselves through the owner's own
 Ponto integration, as statements through the same import path as a CAMT file. The owner links the banks on Ponto's
 site and makes a custom integration there (“AIS only”, so it may only read), then gives the box its client ID and
 secret. Nothing else is registered: no redirect, no client certificate and no public address; the box only calls
@@ -1325,11 +1325,11 @@ link brought for it stays.
 because the link can't read it whole, `too_many` or `unreadable`, counts only while it is stalled too, since statement
 files fill its days and importing them clears it), a consent that
 ends or ended, or a link that can't read (Ponto not answering, or its reads failing, only after a day) needs the owner: To do's list carries
-it from minor 53 on its first page (`bankLinks`, `linkNeeds` in `views.ts`), only for the business asked about, each
+it from minor 62 on its first page (`bankLinks`, `linkNeeds` in `views.ts`), only for the business asked about, each
 account behind with its own business, and the Inbox has one owner-only item per business
 (`finance:<administration id>:bank_link`, opening `/finance/todo?admin=<id>&only=bank`; `inbox.ts` in `bank-link/`),
 with the business's short name and no amount, IBAN or account name, its time never later than now (for an ended
-consent, when the first account's ended). An app below minor 53 gets it without *Open*, with words saying to update the
+consent, when the first account's ended). An app below minor 62 gets it without *Open*, with words saying to update the
 app. A link's changes refresh the apps through `finance.changed`'s `bank` area, a quiet day that moves an account's last
 day on included: *Read now* and a new link publish it even when nothing changed, and the hourly round
 (`createWaitingReminderRefresher` in `inbox.ts`) publishes it, and the Inbox's change, when a link's needs changed.
@@ -1340,7 +1340,7 @@ Proved runs from the link's last settled day or the day it started from, on thro
 all in (one the link stored, or a file whose import finished), each from its first day to its last whole day, up to
 the first day none holds; days between two statements count when the later one opens at the earlier one's closing (a
 quiet weekend the bank wrote no file for). A half-imported file never counts. Settings asks, and closes it anyway with `evenIfLinkBehind`; the app sends a body only with that
-confirmation, so a box at minor 52 takes the close as before. The assistant's close-month card says when the link is
+confirmation, so a box at minor 61 takes the close as before. The assistant's close-month card says when the link is
 behind and to which day (in its facts, so a yes after the link moved on is asked again), and the owner's yes to it is
 the confirmation. Lines the link brings in later are kept, but can't be booked in a closed month.
 

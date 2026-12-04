@@ -1024,7 +1024,7 @@ const TABLE = {
   'finance.deadlinesList': READ,
   'finance.deadlinesSet': NEVER,
   'finance.deadlineFilerSet': NEVER,
-  // The bank link (session minor 53): reading the provider again changes nothing it holds.
+  // The bank link (session minor 62): reading the provider again changes nothing it holds.
   'finance.bankLinks': READ,
   'finance.bankLinkSave': NEVER,
   'finance.bankLinkRead': NEVER,

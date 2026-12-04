@@ -166,10 +166,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
  * helpers, sequences, presence and house automation watch checks; owner only); minor 61 is dated VAT schemes
  * (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT reporting;
- * minor 53 is Finance's bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`,
+ * minor 62 is Finance's bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`,
  * `finance.bankLinkRemove`, `finance.bankLinkAccountRemove` and To do's `bankLinks`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 61 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 62 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -416,7 +416,7 @@ export const FINANCE_VAT_SCHEME_MINOR = 61;
  * link only there; below it To do leaves `bankLinks` out and a bank-link Inbox item, which such an app has nowhere to
  * show, comes without *Open* and with the words for an older app.
  */
-export const FINANCE_BANK_LINK_MINOR = 53;
+export const FINANCE_BANK_LINK_MINOR = 62;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

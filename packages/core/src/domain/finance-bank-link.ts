@@ -1,5 +1,5 @@
 /**
- * Finance's bank link (session minor 53, stage 1b): the owner's own read-only Ponto integration brings each bank
+ * Finance's bank link (session minor 62, stage 1b): the owner's own read-only Ponto integration brings each bank
  * account's booked lines in by itself, one statement per settled day, through the same import path as a CAMT file.
  * Kept in a file of its own so `domain/finance.ts` stays under the file-size cap. Pure.
  *
@@ -146,7 +146,7 @@ export const FinanceBankLinks = z.object({
 export type FinanceBankLinks = z.infer<typeof FinanceBankLinks>;
 
 /**
- * A link that needs the owner, as To do shows it (from session minor 53): its consent ends soon or ended, it can't
+ * A link that needs the owner, as To do shows it (from session minor 62): its consent ends soon or ended, it can't
  * read, or an account it should cover is behind. Names the accounts by their IBAN and name, never an amount.
  */
 export const FinanceTodoBankLink = z.object({

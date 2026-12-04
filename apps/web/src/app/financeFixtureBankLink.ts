@@ -1,5 +1,5 @@
 /**
- * The bank link in fixture mode (Whombat finance.md, “The bank link”, session minor 53): one Ponto link for both
+ * The bank link in fixture mode (Whombat finance.md, “The bank link”, session minor 62): one Ponto link for both
  * businesses' current accounts and a savings account that isn't in the books. Holding's account is in the books up to
  * its last settled day; Trading's is behind (its lines and the bank's balance don't add up) and its bank's consent ends
  * soon, so To do, the Bank tab and Settings → Finance each show the link's every state. The box is in the pilot and

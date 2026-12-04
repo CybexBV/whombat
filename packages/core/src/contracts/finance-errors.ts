@@ -50,13 +50,13 @@ export const FINANCE_ERROR_CODES = [
   // *Book all* stopped on a draft that now has a live `look` reason (`details.reason`, `details.reasons`): show the
   // reason on that row and carry on with the rest. Any approval of a draft its VAT holds gets it too.
   'needs_look',
-  // A bank link's provider refused its client ID and secret, or the integration may start payments (session minor 53).
+  // A bank link's provider refused its client ID and secret, or the integration may start payments (session minor 62).
   'bank_link_refused',
   'bank_link_can_pay',
-  // A box links another integration only in the bank link's pilot, and the same integration only once (session minor 53).
+  // A box links another integration only in the bank link's pilot, and the same integration only once (session minor 62).
   'bank_link_pilot_off',
   'bank_link_twice',
-  // Closing a month whose last days a bank link hasn't brought in yet waits for the owner to confirm (session minor 53).
+  // Closing a month whose last days a bank link hasn't brought in yet waits for the owner to confirm (session minor 62).
   'bank_link_behind_month',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];

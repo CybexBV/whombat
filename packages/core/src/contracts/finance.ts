@@ -305,7 +305,7 @@ export type FinancePeriodsList = z.infer<typeof FinancePeriodsList>;
 
 export const FinancePeriodReopenBody = z.strictObject({ reason: z.string().trim().min(1).max(300) });
 /**
- * Closing a month (body optional; from session minor 53): `evenIfLinkBehind` closes it although a bank link hasn't
+ * Closing a month (body optional; from session minor 62): `evenIfLinkBehind` closes it although a bank link hasn't
  * brought in its last days yet, after the owner saw that (`bank_link_behind_month`). The body was ignored before, so
  * other keys are left out rather than refused, and an app sends none unless it carries the confirmation.
  */
@@ -1451,7 +1451,7 @@ export const financeEndpoints = {
   // Tax, KVK and handover deadlines (session minor FINANCE_DEADLINES_MINOR).
   ...financeDeadlineEndpoints,
 
-  // The bank link (session minor 53).
+  // The bank link (session minor 62).
   ...financeBankLinkEndpoints,
 } as const;
 

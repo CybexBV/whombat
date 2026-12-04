@@ -1,8 +1,8 @@
 /**
- * Closing a month from an app on session minor 53 on a box of the minor before (the bank link added an optional body to
+ * Closing a month from an app on session minor 62 on a box of the minor before (the bank link added an optional body to
  * `finance.periodsClose`, which took none before): without the owner's confirmation the app sends no body at all, so
  * the older box's input check, which refuses any body there, takes the call as it did before. With the confirmation the
- * body goes along, as only a box at minor 53 asks for it.
+ * body goes along, as only a box at minor 62 asks for it.
  */
 import { api, NoBody } from '@whombat/core/contracts';
 import { apiOperationInput } from '@whombat/protocol/session';
@@ -17,7 +17,7 @@ afterEach(() => {
 });
 
 /** The minor before's endpoint: closing a month took no body. */
-const close52 = { ...api.finance.periodsClose, body: NoBody };
+const close61 = { ...api.finance.periodsClose, body: NoBody };
 
 function box() {
   const inputs: unknown[] = [];
@@ -42,7 +42,7 @@ describe('closing a month on a box of the minor before', () => {
     await client.finance.periodsClose({ params }).catch(() => {});
     expect(inputs).toHaveLength(1);
     expect((inputs[0] as { body?: unknown }).body).toBeUndefined();
-    expect(apiOperationInput(close52).safeParse(inputs[0]).success).toBe(true);
+    expect(apiOperationInput(close61).safeParse(inputs[0]).success).toBe(true);
   });
 
   it('sends the confirmation when the owner gave it', async () => {
