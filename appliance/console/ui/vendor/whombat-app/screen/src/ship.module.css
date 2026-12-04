@@ -68,7 +68,6 @@
 .pipe[data-state="live"] .dot {
   background: var(--ok);
   box-shadow: 0 0 8px var(--ok);
-  animation: pipe-pulse 1.6s ease-in-out infinite;
 }
 
 .pipe[data-state="done"] .dot {
@@ -82,18 +81,6 @@
 
 .pipe[data-state="wait"] .dot {
   background: var(--warn);
-}
-
-@keyframes pipe-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.42;
-    transform: scale(0.84);
-  }
 }
 
 .pipeName {
@@ -179,23 +166,9 @@
   transition: width 0.7s ease;
 }
 
-.track[data-state="live"] .fill::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    90deg,
-    transparent 0%,
-    color-mix(in srgb, var(--on-solid) 48%, transparent) 50%,
-    transparent 100%
-  );
-  transform: translateX(-100%);
-  animation: bar-shimmer 2.1s ease-in-out infinite;
-}
-
 .track[data-unknown] .fill {
   width: 36%;
-  animation: bar-indeterminate 1.8s ease-in-out infinite;
+  margin-left: 32%;
 }
 
 .track[data-state="done"] .fill {
@@ -211,24 +184,6 @@
 .track[data-state="idle"] .fill {
   background: var(--line2);
   box-shadow: none;
-}
-
-@keyframes bar-shimmer {
-  0% {
-    transform: translateX(-120%);
-  }
-  100% {
-    transform: translateX(220%);
-  }
-}
-
-@keyframes bar-indeterminate {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(300%);
-  }
 }
 
 .pipeSecondary {
@@ -389,22 +344,8 @@
   white-space: nowrap;
 }
 
-/* Reduced motion & editor preview */
-:global([data-flows][data-still]) .dot,
-:global([data-flows][data-still]) .fill,
-:global([data-flows][data-still]) .fill::after {
-  animation: none;
-}
-
+/* Reduced motion & software fallback */
 @media (prefers-reduced-motion: reduce) {
-  .dot,
-  .fill,
-  .fill::after {
-    animation: none;
-  }
-  .track[data-state="live"] .fill::after {
-    display: none;
-  }
   .pipe[data-state="live"] .dot,
   .pipe[data-state="bad"] .dot,
   .pipe[data-state="bad"],

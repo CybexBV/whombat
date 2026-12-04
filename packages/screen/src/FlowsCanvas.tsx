@@ -1,18 +1,20 @@
 /**
- * GPU-accelerated HiDPI `<canvas>` renderers for the Software page:
- * - `FlowRiverCanvas`: 60 fps cubic Bézier token streams, glowing comets, drifting spark particles and radial arrival
- *   flares connecting AI models to T3 Code threads, Whombat and the Council Chamber.
- * - `SparkCanvas`: smooth 60-minute area sparkline with live tip dot on each AI model card.
- * - `ScopeCanvas`: wide 1-hour dual-trace CPU/Memory oscilloscope on each server card.
+ * GPU-accelerated HiDPI `<canvas>` renderers for the Software page, tuned for low CPU/GPU/power draw on always-on
+ * appliances (including high-refresh panels like 180 Hz displays):
+ * - `FlowRiverCanvas`: cropped tightly to `RIVER_BOX` (`136 × 490`, 13.5× fewer pixels than the full stage), capped at
+ *   30 fps, pre-baking static Bézier ribbons and maker radial-glow sprite stamps into offscreen canvases so each frame
+ *   does minimal drawImage blits with zero per-frame gradient allocations, and pausing when streams are empty or the
+ *   document is hidden.
+ * - `SparkCanvas`: smooth 60-minute area sparkline drawn once per data change (no animation loop, no `shadowBlur`).
+ * - `ScopeCanvas`: wide 1-hour dual-trace CPU/Memory oscilloscope drawn once per data change (no animation loop, no
+ *   `shadowBlur`).
  *
  * Every colour is read at runtime from `@whombat/tokens` CSS custom properties (`--maker-*`, `--chart1`, `--chart4`,
- * `--line`, `--on-solid`, `--bg`), so dark and light themes stay true to the token system with no literal colours.
- * Under `prefers-reduced-motion: reduce` (software rendering on VMs) or `editing` (Settings preview), animation loops
- * do not run and a single crisp static frame is drawn instead.
+ * `--line2`, `--on-solid`, `--bg`), so dark and light themes stay true to the token system with no literal colours.
  */
 
-import { useEffect, useMemo, useRef } from 'react';
-import { evalCubic, FLOWS_STAGE, type FlowStream } from './flowsLayout';
+import { memo, useEffect, useMemo, useRef } from 'react';
+import { evalCubic, type FlowStream, RIVER_BOX } from './flowsLayout';
 import type { DeskFlowMakerId } from './types';
 
 export type Spotlight =
@@ -29,6 +31,10 @@ interface Rgb {
 }
 
 const FALLBACK_RGB: Rgb = { r: 160, g: 150, b: 140 };
+/** Cap flow river animation to 30 fps so 120–180 Hz panels don't burn 4–6× excess GPU/power. */
+const FRAME_INTERVAL_MS = 1000 / 30;
+/** Size of each pre-baked radial glow stamp in pixels. */
+const STAMP_PX = 48;
 
 /** Parses a computed CSS token string (`#rrggbb` or `rgb(r, g, b)`) into RGB channels. */
 function parseRgb(raw: string): Rgb {
@@ -53,22 +59,56 @@ export function prefersReducedMotion(): boolean {
 
 interface Palette {
   makers: Record<DeskFlowMakerId, Rgb>;
+  makerCss: Record<DeskFlowMakerId, string>;
   bright: Rgb;
+  brightCss: string;
   light: boolean;
+  stamps: Record<DeskFlowMakerId, HTMLCanvasElement>;
+}
+
+/** Pre-bakes one soft radial glow sprite per maker so animation frames never call `createRadialGradient`. */
+function makeGlowStamp(col: Rgb, bright: Rgb): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = STAMP_PX;
+  c.height = STAMP_PX;
+  const gctx = c.getContext('2d');
+  if (gctx) {
+    const half = STAMP_PX / 2;
+    const g = gctx.createRadialGradient(half, half, 0.8, half, half, half);
+    g.addColorStop(0, rgbStr(bright));
+    g.addColorStop(0.36, rgbStr(col));
+    g.addColorStop(1, rgba(col, 0));
+    gctx.fillStyle = g;
+    gctx.fillRect(0, 0, STAMP_PX, STAMP_PX);
+  }
+  return c;
 }
 
 function readPalette(el: HTMLElement): Palette {
   const cs = getComputedStyle(el);
   const bg = parseRgb(cs.getPropertyValue('--bg'));
   const light = isLightRgb(bg);
+  const makers: Record<DeskFlowMakerId, Rgb> = {
+    claude: parseRgb(cs.getPropertyValue('--maker-claude')),
+    openai: parseRgb(cs.getPropertyValue('--maker-openai')),
+    gemini: parseRgb(cs.getPropertyValue('--maker-gemini')),
+  };
+  const bright = light ? parseRgb(cs.getPropertyValue('--ink')) : parseRgb(cs.getPropertyValue('--on-solid'));
   return {
-    makers: {
-      claude: parseRgb(cs.getPropertyValue('--maker-claude')),
-      openai: parseRgb(cs.getPropertyValue('--maker-openai')),
-      gemini: parseRgb(cs.getPropertyValue('--maker-gemini')),
+    makers,
+    makerCss: {
+      claude: rgbStr(makers.claude),
+      openai: rgbStr(makers.openai),
+      gemini: rgbStr(makers.gemini),
     },
-    bright: light ? parseRgb(cs.getPropertyValue('--ink')) : parseRgb(cs.getPropertyValue('--on-solid')),
+    bright,
+    brightCss: rgbStr(bright),
     light,
+    stamps: {
+      claude: makeGlowStamp(makers.claude, bright),
+      openai: makeGlowStamp(makers.openai, bright),
+      gemini: makeGlowStamp(makers.gemini, bright),
+    },
   };
 }
 
@@ -81,24 +121,40 @@ interface Particle {
 
 interface PreparedStream {
   stream: FlowStream;
+  /** Local coordinates inside `RIVER_BOX` (`0..RIVER_BOX.width`, `0..RIVER_BOX.height`). */
+  p0: { x: number; y: number };
+  p1: { x: number; y: number };
+  p2: { x: number; y: number };
+  p3: { x: number; y: number };
   speed: number;
   cometCount: number;
   particles: Particle[];
 }
 
 function prepareStreams(streams: readonly FlowStream[]): PreparedStream[] {
+  const ox = RIVER_BOX.x;
+  const oy = RIVER_BOX.y;
   return streams.map((stream, idx) => {
     const speed = 0.36 + stream.intensity * 0.32;
     const rate = stream.rate ?? 40;
     const cometCount = rate > 220 ? 2 : 1;
-    const count = Math.round(4 + stream.intensity * 10);
+    const count = Math.round(3 + stream.intensity * 7);
     const particles: Particle[] = Array.from({ length: count }, (_, k) => ({
       phase: (k / count + idx * 0.17 + stream.phase * 0.43) % 1,
       speed: speed * (0.78 + ((k * 37) % 100) / 220),
-      radius: 1.2 + ((k * 19) % 10) * 0.14,
-      jitter: (((k * 29) % 11) - 5) * 0.42,
+      radius: 1.2 + ((k * 19) % 10) * 0.13,
+      jitter: (((k * 29) % 11) - 5) * 0.4,
     }));
-    return { stream, speed, cometCount, particles };
+    return {
+      stream,
+      p0: { x: stream.p0.x - ox, y: stream.p0.y - oy },
+      p1: { x: stream.p1.x - ox, y: stream.p1.y - oy },
+      p2: { x: stream.p2.x - ox, y: stream.p2.y - oy },
+      p3: { x: stream.p3.x - ox, y: stream.p3.y - oy },
+      speed,
+      cometCount,
+      particles,
+    };
   });
 }
 
@@ -111,9 +167,71 @@ function streamDimmed(stream: FlowStream, spotlight: Spotlight): boolean {
   return false;
 }
 
+/** Structural key so identical snapshots across 2–10 s polls never rebuild offscreen layers or reset animation phase. */
+function streamsSignature(streams: readonly FlowStream[]): string {
+  return streams
+    .map(
+      (s) =>
+        `${s.key}:${s.p0.y.toFixed(1)}:${s.p3.y.toFixed(1)}:${s.intensity.toFixed(2)}:${(s.rate ?? -1).toFixed(0)}`,
+    )
+    .join('|');
+}
+
+function spotlightSignature(s: Spotlight): string {
+  if (!s) return '';
+  return 'id' in s ? `${s.type}:${s.id}` : s.type;
+}
+
+/** Pre-bakes the static ambient ribbon glow + crisp filament guide curves onto an offscreen canvas. */
+function bakeStaticLayer(
+  prepared: readonly PreparedStream[],
+  spotlight: Spotlight,
+  palette: Palette,
+  dpr: number,
+  useGpu: boolean,
+): HTMLCanvasElement {
+  const layer = document.createElement('canvas');
+  layer.width = RIVER_BOX.width * dpr;
+  layer.height = RIVER_BOX.height * dpr;
+  const ctx = layer.getContext('2d');
+  if (!ctx || prepared.length === 0) return layer;
+
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const additive = useGpu && !palette.light;
+
+  for (const item of prepared) {
+    const { stream: r, p0, p1, p2, p3 } = item;
+    const colCss = palette.makerCss[r.who];
+    const alphaScale = streamDimmed(r, spotlight) ? 0.12 : 1;
+
+    if (useGpu) {
+      ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
+      ctx.beginPath();
+      ctx.moveTo(p0.x, p0.y);
+      ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+      ctx.strokeStyle = colCss;
+      ctx.globalAlpha = (palette.light ? 0.08 : 0.1 + r.intensity * 0.11) * alphaScale;
+      ctx.lineWidth = 5.5 + r.intensity * 5;
+      ctx.lineCap = 'round';
+      ctx.stroke();
+    }
+
+    ctx.globalCompositeOperation = 'source-over';
+    ctx.beginPath();
+    ctx.moveTo(p0.x, p0.y);
+    ctx.bezierCurveTo(p1.x, p1.y, p2.x, p2.y, p3.x, p3.y);
+    ctx.strokeStyle = colCss;
+    ctx.globalAlpha = (palette.light ? 0.34 : 0.28 + r.intensity * 0.16) * alphaScale;
+    ctx.lineWidth = 1.25;
+    ctx.lineCap = 'round';
+    ctx.stroke();
+  }
+  return layer;
+}
+
 /* 1. GPU Flow River Canvas ---------------------------------------------------------------------------------------- */
 
-export function FlowRiverCanvas({
+export const FlowRiverCanvas = memo(function FlowRiverCanvas({
   streams,
   spotlight,
   still,
@@ -121,167 +239,256 @@ export function FlowRiverCanvas({
 }: {
   streams: readonly FlowStream[];
   spotlight: Spotlight;
-  /** True while editing or under reduced motion: no 60 fps loop. */
+  /** True while editing or under reduced motion: no animation loop. */
   still: boolean;
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const prepared = useMemo(() => prepareStreams(streams), [streams]);
+  const streamKey = useMemo(() => streamsSignature(streams), [streams]);
+  const spotKey = spotlightSignature(spotlight);
 
+  // Keep latest scene data in refs so updating streams never tears down the canvas backing store or jumps comet phase.
+  const sceneRef = useRef<{
+    streamKey: string;
+    spotKey: string;
+    prepared: PreparedStream[];
+    spotlight: Spotlight;
+    staticLayer: HTMLCanvasElement | null;
+    palette: Palette | null;
+  }>({ streamKey: '', spotKey: '', prepared: [], spotlight: null, staticLayer: null, palette: null });
+
+  // Sync refs, pre-bake the static ribbon layer when streams/spotlight change, and draw immediately when static.
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const sc = sceneRef.current;
+    const reduced = still || prefersReducedMotion();
+    if (!sc.palette) sc.palette = readPalette(canvas);
+    if (sc.streamKey === streamKey && sc.spotKey === spotKey && sc.staticLayer) return;
+    sc.streamKey = streamKey;
+    sc.spotKey = spotKey;
+    sc.prepared = prepared;
+    sc.spotlight = spotlight;
+    sc.staticLayer = bakeStaticLayer(prepared, spotlight, sc.palette, 2, !reduced);
+
+    if (!reduced && prepared.length > 0) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const targetW = RIVER_BOX.width * 2;
+    const targetH = RIVER_BOX.height * 2;
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, targetW, targetH);
+    if (sc.staticLayer) {
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
+      ctx.drawImage(sc.staticLayer, 0, 0);
+    }
+    if (prepared.length === 0) return;
+    ctx.setTransform(2, 0, 0, 2, 0, 0);
+    ctx.lineCap = 'round';
+    for (const item of prepared) {
+      const { stream: r, p0, p1, p2, p3, cometCount } = item;
+      const colCss = sc.palette.makerCss[r.who];
+      const alphaScale = streamDimmed(r, spotlight) ? 0.12 : 1;
+      for (let c = 0; c < cometCount; c++) {
+        const t = (r.phase + c / cometCount + 0.35) % 1;
+        const tailLen = 0.15 + r.intensity * 0.09;
+        for (let s = 0; s < 4; s++) {
+          const u0 = t - (s / 4) * tailLen;
+          const u1 = t - ((s + 1) / 4) * tailLen;
+          if (u0 < 0 || u1 > 1) continue;
+          const a = evalCubic(p0, p1, p2, p3, Math.max(0, u1));
+          const b = evalCubic(p0, p1, p2, p3, Math.min(1, u0));
+          const fade = (1 - s / 4) ** 1.65;
+          ctx.beginPath();
+          ctx.moveTo(a.x, a.y);
+          ctx.lineTo(b.x, b.y);
+          ctx.strokeStyle = colCss;
+          ctx.globalAlpha = fade * (0.78 + r.intensity * 0.2) * alphaScale;
+          ctx.lineWidth = (1.8 + r.intensity * 1.7) * (0.45 + 0.55 * fade);
+          ctx.stroke();
+        }
+      }
+      ctx.fillStyle = colCss;
+      ctx.globalAlpha = 0.85 * alphaScale;
+      ctx.beginPath();
+      ctx.arc(p3.x, p3.y, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }, [prepared, spotlight, still, streamKey, spotKey]);
+
+  // Persistent animation loop: only active while GPU mode is on and there is at least one flowing stream.
+  const hasStreams = prepared.length > 0;
   useEffect(() => {
     const canvas = ref.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(2, window.devicePixelRatio || 2);
-    canvas.width = FLOWS_STAGE.width * dpr;
-    canvas.height = FLOWS_STAGE.height * dpr;
+    const dpr = 2;
+    const targetW = RIVER_BOX.width * dpr;
+    const targetH = RIVER_BOX.height * dpr;
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
 
     const reduced = still || prefersReducedMotion();
     const palette = readPalette(canvas);
+    sceneRef.current.palette = palette;
+    sceneRef.current.staticLayer = bakeStaticLayer(
+      sceneRef.current.prepared,
+      sceneRef.current.spotlight,
+      palette,
+      dpr,
+      !reduced,
+    );
 
     const draw = (nowSec: number) => {
-      ctx.save();
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, FLOWS_STAGE.width, FLOWS_STAGE.height);
-
+      const { prepared: items, spotlight: spot, staticLayer, palette: pal } = sceneRef.current;
+      if (!pal) return;
       const useGpu = !reduced;
-      const additive = useGpu && !palette.light;
+      const additive = useGpu && !pal.light;
 
-      for (const item of prepared) {
-        const { stream: r, speed, cometCount, particles } = item;
-        const col = palette.makers[r.who];
-        const colCss = rgbStr(col);
-        const dim = streamDimmed(r, spotlight);
-        const alphaScale = dim ? 0.12 : 1;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, targetW, targetH);
+      if (items.length === 0) return;
 
-        // 1. Soft wide GPU ambient ribbon glow
-        if (useGpu) {
-          ctx.save();
-          ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
-          ctx.beginPath();
-          ctx.moveTo(r.p0.x, r.p0.y);
-          ctx.bezierCurveTo(r.p1.x, r.p1.y, r.p2.x, r.p2.y, r.p3.x, r.p3.y);
-          ctx.strokeStyle = colCss;
-          ctx.globalAlpha = (palette.light ? 0.08 : 0.1 + r.intensity * 0.11) * alphaScale;
-          ctx.lineWidth = 5.5 + r.intensity * 5;
-          ctx.lineCap = 'round';
-          ctx.stroke();
-          ctx.restore();
-        }
+      if (staticLayer) {
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.globalAlpha = 1;
+        ctx.drawImage(staticLayer, 0, 0);
+      }
 
-        // 2. Crisp thin filament guide
-        ctx.save();
-        ctx.beginPath();
-        ctx.moveTo(r.p0.x, r.p0.y);
-        ctx.bezierCurveTo(r.p1.x, r.p1.y, r.p2.x, r.p2.y, r.p3.x, r.p3.y);
-        ctx.strokeStyle = colCss;
-        ctx.globalAlpha = (palette.light ? 0.34 : 0.28 + r.intensity * 0.16) * alphaScale;
-        ctx.lineWidth = 1.25;
-        ctx.stroke();
-        ctx.restore();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
+      ctx.lineCap = 'round';
 
-        // 3. Traveling comets + drifting particles + arrival flare
-        ctx.save();
-        ctx.globalCompositeOperation = additive ? 'lighter' : 'source-over';
+      for (const item of items) {
+        const { stream: r, p0, p1, p2, p3, speed, cometCount, particles } = item;
+        const colCss = pal.makerCss[r.who];
+        const stamp = pal.stamps[r.who];
+        const alphaScale = streamDimmed(r, spot) ? 0.12 : 1;
 
+        // 1. Traveling comets (6 smooth segments + pre-baked radial head stamp)
         for (let c = 0; c < cometCount; c++) {
           const rawT = (nowSec * speed + r.phase + c / cometCount) % 1;
           const t = useGpu ? rawT : (r.phase + c / cometCount + 0.35) % 1;
           const tailLen = 0.15 + r.intensity * 0.09;
-          const steps = useGpu ? 15 : 6;
+          const steps = useGpu ? 6 : 4;
           for (let s = 0; s < steps; s++) {
             const u0 = t - (s / steps) * tailLen;
             const u1 = t - ((s + 1) / steps) * tailLen;
             if (u0 < 0 || u1 > 1) continue;
-            const a = evalCubic(r.p0, r.p1, r.p2, r.p3, Math.max(0, u1));
-            const b = evalCubic(r.p0, r.p1, r.p2, r.p3, Math.min(1, u0));
+            const a = evalCubic(p0, p1, p2, p3, Math.max(0, u1));
+            const b = evalCubic(p0, p1, p2, p3, Math.min(1, u0));
             const fade = (1 - s / steps) ** 1.65;
             ctx.beginPath();
             ctx.moveTo(a.x, a.y);
             ctx.lineTo(b.x, b.y);
-            ctx.strokeStyle = s < 3 && additive ? rgbStr(palette.bright) : colCss;
-            ctx.globalAlpha = fade * (0.76 + r.intensity * 0.22) * alphaScale;
-            ctx.lineWidth = (1.7 + r.intensity * 1.7) * (0.45 + 0.55 * fade);
-            ctx.lineCap = 'round';
+            ctx.strokeStyle = s === 0 && additive ? pal.brightCss : colCss;
+            ctx.globalAlpha = fade * (0.78 + r.intensity * 0.2) * alphaScale;
+            ctx.lineWidth = (1.8 + r.intensity * 1.7) * (0.45 + 0.55 * fade);
             ctx.stroke();
           }
           if (useGpu && t > 0.01 && t < 0.99) {
-            const head = evalCubic(r.p0, r.p1, r.p2, r.p3, t);
+            const head = evalCubic(p0, p1, p2, p3, t);
             const radius = 8 + r.intensity * 5;
-            const g = ctx.createRadialGradient(head.x, head.y, 0.5, head.x, head.y, radius);
-            g.addColorStop(0, rgbStr(palette.bright));
-            g.addColorStop(0.35, colCss);
-            g.addColorStop(1, rgba(col, 0));
-            ctx.fillStyle = g;
-            ctx.globalAlpha = (palette.light ? 0.6 : 0.85) * alphaScale;
-            ctx.beginPath();
-            ctx.arc(head.x, head.y, radius, 0, Math.PI * 2);
-            ctx.fill();
+            ctx.globalAlpha = (pal.light ? 0.6 : 0.85) * alphaScale;
+            ctx.drawImage(stamp, head.x - radius, head.y - radius, radius * 2, radius * 2);
           }
         }
 
+        // 2. Drifting spark particles
         if (useGpu) {
+          ctx.fillStyle = colCss;
           for (const p of particles) {
             const u = (nowSec * p.speed + p.phase) % 1;
-            const pt = evalCubic(r.p0, r.p1, r.p2, r.p3, u);
+            const pt = evalCubic(p0, p1, p2, p3, u);
             const edgeFade = Math.sin(u * Math.PI);
             const perp = Math.sin(nowSec * 3.1 + p.phase * 14) * p.jitter;
+            ctx.globalAlpha = edgeFade * (0.45 + r.intensity * 0.38) * alphaScale;
             ctx.beginPath();
             ctx.arc(pt.x, pt.y + perp, p.radius, 0, Math.PI * 2);
-            ctx.fillStyle = colCss;
-            ctx.globalAlpha = edgeFade * (0.45 + r.intensity * 0.38) * alphaScale;
             ctx.fill();
           }
         }
 
-        // Arrival flare where stream enters the card's left accent bar
+        // 3. Arrival flare where stream enters the card's left accent bar
         const pulse = useGpu ? 0.72 + 0.28 * Math.sin(nowSec * 3.4 + r.phase * 12) : 0.75;
         if (useGpu) {
           const flareR = 9 + r.intensity * 4;
-          const rg = ctx.createRadialGradient(r.p3.x, r.p3.y, 0.8, r.p3.x, r.p3.y, flareR);
-          rg.addColorStop(0, rgbStr(palette.bright));
-          rg.addColorStop(0.38, colCss);
-          rg.addColorStop(1, rgba(col, 0));
-          ctx.fillStyle = rg;
-          ctx.globalAlpha = (palette.light ? 0.52 : 0.75) * pulse * alphaScale;
-          ctx.beginPath();
-          ctx.arc(r.p3.x, r.p3.y, flareR, 0, Math.PI * 2);
-          ctx.fill();
+          ctx.globalAlpha = (pal.light ? 0.52 : 0.75) * pulse * alphaScale;
+          ctx.drawImage(stamp, p3.x - flareR, p3.y - flareR, flareR * 2, flareR * 2);
         } else {
           ctx.fillStyle = colCss;
           ctx.globalAlpha = 0.85 * alphaScale;
           ctx.beginPath();
-          ctx.arc(r.p3.x, r.p3.y, 2.8, 0, Math.PI * 2);
+          ctx.arc(p3.x, p3.y, 2.8, 0, Math.PI * 2);
           ctx.fill();
         }
-
-        ctx.restore();
       }
-      ctx.restore();
+      ctx.globalCompositeOperation = 'source-over';
+      ctx.globalAlpha = 1;
     };
 
-    // Draw an immediate first frame at a lively non-zero phase so first paint and screenshots always show active flows.
+    // Immediate first frame at a lively non-zero phase so first paint and screenshots always show active flows.
     const startMs = performance.now();
     draw(1.24);
-    if (reduced || prepared.length === 0) return;
+    if (reduced || !hasStreams) return;
 
-    let raf = 0;
-    const tick = (ts: number) => {
-      draw(1.24 + (ts - startMs) / 1000);
-      raf = requestAnimationFrame(tick);
+    // Drive at 30 fps with setInterval rather than requestAnimationFrame so high-refresh displays (120–180 Hz) don't
+    // wake Chromium's BeginMainFrame and Wayland compositor 4–6× faster than needed.
+    let timer = 0;
+    const start = () => {
+      if (timer || document.hidden) return;
+      timer = window.setInterval(() => {
+        if (!document.hidden) draw(1.24 + (performance.now() - startMs) / 1000);
+      }, FRAME_INTERVAL_MS);
     };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [still, prepared, spotlight]);
+    const stop = () => {
+      if (!timer) return;
+      window.clearInterval(timer);
+      timer = 0;
+    };
+    const onVis = () => {
+      if (document.hidden) stop();
+      else {
+        draw(1.24 + (performance.now() - startMs) / 1000);
+        start();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+    start();
+    return () => {
+      document.removeEventListener('visibilitychange', onVis);
+      stop();
+    };
+  }, [still, hasStreams]);
 
-  return <canvas ref={ref} className={className} />;
-}
+  return (
+    <canvas
+      ref={ref}
+      className={className}
+      style={{
+        left: RIVER_BOX.x,
+        top: RIVER_BOX.y,
+        width: RIVER_BOX.width,
+        height: RIVER_BOX.height,
+      }}
+    />
+  );
+});
 
 /* 2. Smooth 60-minute Provider Sparkline Canvas ------------------------------------------------------------------- */
 
-export function SparkCanvas({
+export const SparkCanvas = memo(function SparkCanvas({
   values,
   who,
   live,
@@ -295,17 +502,23 @@ export function SparkCanvas({
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const sliced = values.length > 60 ? values.slice(-60) : values;
+  const sig = sliced.join(',');
 
   useEffect(() => {
     const canvas = ref.current;
-    if (!canvas || values.length < 2) return;
+    if (!canvas || !sig) return;
+    const nums = sig.split(',').map(Number);
+    if (nums.length < 2) return;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     const w = 396;
     const h = 68;
-    canvas.width = w;
-    canvas.height = h;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
     ctx.clearRect(0, 0, w, h);
 
     const cs = getComputedStyle(canvas);
@@ -316,17 +529,18 @@ export function SparkCanvas({
       : parseRgb(cs.getPropertyValue('--on-solid'));
     const useGlow = live && !still && !prefersReducedMotion();
 
-    const max = Math.max(1, ...values) * 1.12;
+    const max = Math.max(1, ...nums) * 1.12;
     const padY = 8;
-    const pts: [number, number][] = values.map((v, i) => [
-      (i / (values.length - 1)) * (w - 14) + 2,
+    const pts: [number, number][] = nums.map((v, i) => [
+      (i / (nums.length - 1)) * (w - 14) + 2,
       h - padY - (Math.max(0, v) / max) * (h - padY * 2),
     ]);
 
+    const first = pts[0];
+    const last = pts[pts.length - 1];
+    if (!first || !last) return;
+
     const strokeSmooth = () => {
-      const first = pts[0];
-      const last = pts[pts.length - 1];
-      if (!first || !last) return;
       ctx.moveTo(first[0], first[1]);
       for (let i = 1; i < pts.length; i++) {
         const prev = pts[i - 1] ?? first;
@@ -335,10 +549,6 @@ export function SparkCanvas({
       }
       ctx.lineTo(last[0], last[1]);
     };
-
-    const first = pts[0];
-    const last = pts[pts.length - 1];
-    if (!first || !last) return;
 
     // Area gradient
     const grad = ctx.createLinearGradient(0, 0, 0, h);
@@ -361,27 +571,30 @@ export function SparkCanvas({
     ctx.lineJoin = 'round';
     ctx.stroke();
 
-    // Glowing live tip dot
+    // Glowing live tip dot (fast radial gradient halo instead of expensive shadowBlur)
     if (live) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(last[0], last[1], 4.5, 0, Math.PI * 2);
-      ctx.fillStyle = rgbStr(bright);
       if (useGlow) {
-        ctx.shadowColor = rgbStr(col);
-        ctx.shadowBlur = 11;
+        const halo = ctx.createRadialGradient(last[0], last[1], 1.5, last[0], last[1], 13);
+        halo.addColorStop(0, rgba(col, 0.72));
+        halo.addColorStop(1, rgba(col, 0));
+        ctx.fillStyle = halo;
+        ctx.beginPath();
+        ctx.arc(last[0], last[1], 13, 0, Math.PI * 2);
+        ctx.fill();
       }
+      ctx.beginPath();
+      ctx.arc(last[0], last[1], 4.2, 0, Math.PI * 2);
+      ctx.fillStyle = rgbStr(bright);
       ctx.fill();
-      ctx.restore();
     }
-  }, [values, who, live, still]);
+  }, [sig, who, live, still]);
 
   return <canvas ref={ref} className={className} />;
-}
+});
 
 /* 3. Wide 1-Hour Dual-Trace Server Oscilloscope Canvas ------------------------------------------------------------ */
 
-export function ScopeCanvas({
+export const ScopeCanvas = memo(function ScopeCanvas({
   cpu,
   memory,
   still,
@@ -393,6 +606,8 @@ export function ScopeCanvas({
   className?: string;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
+  const cpuSig = cpu.join(',');
+  const memSig = memory.join(',');
 
   useEffect(() => {
     const canvas = ref.current;
@@ -400,10 +615,16 @@ export function ScopeCanvas({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
+    const cpuArr = cpuSig ? cpuSig.split(',').map(Number) : [];
+    const memArr = memSig ? memSig.split(',').map(Number) : [];
+
     const w = 780;
     const h = 148;
-    canvas.width = w;
-    canvas.height = h;
+    if (canvas.width !== w || canvas.height !== h) {
+      canvas.width = w;
+      canvas.height = h;
+    }
+    ctx.clearRect(0, 0, w, h);
 
     const cs = getComputedStyle(canvas);
     const cpuRgb = parseRgb(cs.getPropertyValue('--chart1'));
@@ -413,99 +634,86 @@ export function ScopeCanvas({
     const tipRgb = light ? cpuRgb : parseRgb(cs.getPropertyValue('--on-solid'));
     const reduced = still || prefersReducedMotion();
 
-    const draw = (phase: number) => {
-      ctx.clearRect(0, 0, w, h);
+    // Subtle dashed 25 / 50 / 75 % reference grid lines
+    ctx.save();
+    ctx.strokeStyle = rgba(lineRgb, light ? 0.35 : 0.42);
+    ctx.lineWidth = 1;
+    ctx.setLineDash([5, 7]);
+    for (const frac of [0.25, 0.5, 0.75]) {
+      const y = Math.round(h * frac) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(0, y);
+      ctx.lineTo(w, y);
+      ctx.stroke();
+    }
+    ctx.restore();
 
-      // Subtle dashed 25 / 50 / 75 % reference grid lines
-      ctx.save();
-      ctx.strokeStyle = rgba(lineRgb, light ? 0.35 : 0.42);
-      ctx.lineWidth = 1;
-      ctx.setLineDash([5, 7]);
-      for (const frac of [0.25, 0.5, 0.75]) {
-        const y = Math.round(h * frac) + 0.5;
-        ctx.beginPath();
-        ctx.moveTo(0, y);
-        ctx.lineTo(w, y);
-        ctx.stroke();
-      }
-      ctx.restore();
+    const drawTrace = (arr: readonly number[], rgb: Rgb, fill: boolean, dashed: boolean) => {
+      if (arr.length < 2) return;
+      const pad = 10;
+      const pts: [number, number][] = arr.map((v, i) => {
+        const clamped = Math.max(0, Math.min(100, v));
+        return [(i / (arr.length - 1)) * (w - 16) + 4, h - pad - (clamped / 100) * (h - pad * 2)];
+      });
+      const first = pts[0];
+      const last = pts[pts.length - 1];
+      if (!first || !last) return;
 
-      const drawTrace = (arr: readonly number[], rgb: Rgb, fill: boolean, dashed: boolean) => {
-        if (arr.length < 2) return;
-        const pad = 10;
-        const pts: [number, number][] = arr.map((v, i) => {
-          const clamped = Math.max(0, Math.min(100, v));
-          return [(i / (arr.length - 1)) * (w - 16) + 4, h - pad - (clamped / 100) * (h - pad * 2)];
-        });
-        const first = pts[0];
-        const last = pts[pts.length - 1];
-        if (!first || !last) return;
-
-        const pathSmooth = () => {
-          ctx.moveTo(first[0], first[1]);
-          for (let i = 1; i < pts.length; i++) {
-            const prev = pts[i - 1] ?? first;
-            const curr = pts[i] ?? last;
-            ctx.quadraticCurveTo(prev[0], prev[1], (prev[0] + curr[0]) / 2, (prev[1] + curr[1]) / 2);
-          }
-          ctx.lineTo(last[0], last[1]);
-        };
-
-        if (fill) {
-          const g = ctx.createLinearGradient(0, 0, 0, h);
-          g.addColorStop(0, rgba(rgb, light ? 0.22 : 0.34));
-          g.addColorStop(1, rgba(rgb, 0));
-          ctx.beginPath();
-          pathSmooth();
-          ctx.lineTo(last[0], h);
-          ctx.lineTo(first[0], h);
-          ctx.closePath();
-          ctx.fillStyle = g;
-          ctx.fill();
+      const pathSmooth = () => {
+        ctx.moveTo(first[0], first[1]);
+        for (let i = 1; i < pts.length; i++) {
+          const prev = pts[i - 1] ?? first;
+          const curr = pts[i] ?? last;
+          ctx.quadraticCurveTo(prev[0], prev[1], (prev[0] + curr[0]) / 2, (prev[1] + curr[1]) / 2);
         }
-
-        ctx.save();
-        ctx.beginPath();
-        pathSmooth();
-        ctx.strokeStyle = rgbStr(rgb);
-        ctx.lineWidth = dashed ? 2.2 : 3;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        if (dashed) ctx.setLineDash([8, 6]);
-        ctx.stroke();
-        ctx.restore();
-
-        if (!dashed) {
-          const pulse = reduced ? 1 : 0.85 + 0.15 * Math.sin(phase * 2.6);
-          ctx.save();
-          ctx.beginPath();
-          ctx.arc(last[0], last[1], 4.6 * pulse, 0, Math.PI * 2);
-          ctx.fillStyle = rgbStr(tipRgb);
-          if (!reduced) {
-            ctx.shadowColor = rgbStr(rgb);
-            ctx.shadowBlur = 14;
-          }
-          ctx.fill();
-          ctx.restore();
-        }
+        ctx.lineTo(last[0], last[1]);
       };
 
-      drawTrace(memory, memRgb, false, true);
-      drawTrace(cpu, cpuRgb, true, false);
+      if (fill) {
+        const g = ctx.createLinearGradient(0, 0, 0, h);
+        g.addColorStop(0, rgba(rgb, light ? 0.22 : 0.34));
+        g.addColorStop(1, rgba(rgb, 0));
+        ctx.beginPath();
+        pathSmooth();
+        ctx.lineTo(last[0], h);
+        ctx.lineTo(first[0], h);
+        ctx.closePath();
+        ctx.fillStyle = g;
+        ctx.fill();
+      }
+
+      ctx.save();
+      ctx.beginPath();
+      pathSmooth();
+      ctx.strokeStyle = rgbStr(rgb);
+      ctx.lineWidth = dashed ? 2.2 : 3;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      if (dashed) ctx.setLineDash([8, 6]);
+      ctx.stroke();
+      ctx.restore();
+
+      // Luminous tip dot drawn once per 10 s sample (zero continuous rAF loop)
+      if (!dashed) {
+        if (!reduced) {
+          const halo = ctx.createRadialGradient(last[0], last[1], 1.5, last[0], last[1], 15);
+          halo.addColorStop(0, rgba(rgb, 0.78));
+          halo.addColorStop(1, rgba(rgb, 0));
+          ctx.fillStyle = halo;
+          ctx.beginPath();
+          ctx.arc(last[0], last[1], 15, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.beginPath();
+        ctx.arc(last[0], last[1], 4.5, 0, Math.PI * 2);
+        ctx.fillStyle = rgbStr(tipRgb);
+        ctx.fill();
+      }
     };
 
-    draw(0);
-    if (reduced || (cpu.length < 2 && memory.length < 2)) return;
-
-    let raf = 0;
-    const startMs = performance.now();
-    const tick = (ts: number) => {
-      draw((ts - startMs) / 1000);
-      raf = requestAnimationFrame(tick);
-    };
-    raf = requestAnimationFrame(tick);
-    return () => cancelAnimationFrame(raf);
-  }, [cpu, memory, still]);
+    drawTrace(memArr, memRgb, false, true);
+    drawTrace(cpuArr, cpuRgb, true, false);
+  }, [cpuSig, memSig, still]);
 
   return <canvas ref={ref} className={className} />;
-}
+});
