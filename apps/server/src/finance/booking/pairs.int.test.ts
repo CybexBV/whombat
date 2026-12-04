@@ -28,11 +28,12 @@ import {
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
 } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import {
   accounts as authAccounts,
   financeAccounts,
+  financeAdministrations,
   financeBankLines,
   financeBankStatements,
   financeCounterparties,
@@ -57,6 +58,7 @@ import {
 import { normalizeCounterpartyName } from '../counterparties';
 import { financeUpdateDossierFields } from '../documents/commands';
 import { financeSigner } from '../principal';
+import { accountantReport } from '../reports/accountant';
 import { purchasePairItems } from '../reports/accountant-pairs';
 import { readBankLineAnswers } from './answers-read';
 import { listenForBookedItems } from './items-booked';
@@ -94,6 +96,8 @@ const SAVINGS_IBAN = 'NL93BANK0777222333';
 const SISTER_IBAN = 'NL15BANK0777333444';
 const RIDGE_IBAN = 'NL34BANK0777444555';
 const TAX_OFFICE_IBAN = 'NL04RABO0200112244';
+const FERN_IBAN = 'NL54BANK0778899001';
+const DELTA_IBAN = 'NL77BANK0779900112';
 const NIMBUS_IBAN = 'NL12BANK0123456789';
 const THISTLE_IBAN = 'NL08BANK0888999000';
 const WEBSHOP_IBAN = 'NL04BANK0246813579';
@@ -424,7 +428,7 @@ async function costAnswerDraft(lineId: string, amount: number, entryDate: string
       description: 'Receipt lost',
       lines: [
         pLine('1100', 0, amount, { bankLineId: lineId, vatCode: 'none' }),
-        pLine(expenseCode, amount, 0, { bankLineId: lineId, vatCode: 'none' }),
+        pLine(expenseCode, amount, 0, { vatCode: 'none' }),
       ],
       madeBy: 'person',
       origin: { kind: 'answer', answer: 'receipt_lost' },
@@ -1489,6 +1493,160 @@ describe('the cost answers', () => {
     expect(draft.lookReasons).toContainEqual(
       expect.objectContaining({ code: 'document_unbooked', dossierId: doc }),
     );
+  });
+
+  it('gives C1’s note way only to the check’s own hold, an invoice with only an amount due among them', async () => {
+    const cp = await counterparty('Fern Supplies', [FERN_IBAN]);
+    const pays = (amount: number, bookingDate: string, description: string) =>
+      bankLine({
+        amount: -amount,
+        bookingDate,
+        counterpartyName: 'Fern Supplies',
+        counterpartyIban: FERN_IBAN,
+        description,
+      });
+    const bookDueOnly = async (amount: number, number: string, issueDate: string) => {
+      const doc = await dossier({
+        cpId: cp,
+        name: 'Fern Supplies',
+        totalGross: amount,
+        amountDueOnly: true,
+        issueDate,
+        invoiceNumber: number,
+      });
+      expect((await approve(await documentDraft(doc, cp, number, amount, issueDate))).status).toBe('ok');
+      return doc;
+    };
+    // Booked and open, in the check's window: the check holds the answer, and C1's note gives way to it.
+    const dated = await bookDueOnly(4257, 'FS-4257', '2026-08-03');
+    const held = await view(
+      (
+        await answer(await pays(4257, '2026-08-10', 'FS-4257'), {
+          answer: 'receipt_lost',
+          accountCode: expenseCode,
+        })
+      ).proposal.id,
+    );
+    expect(held.lookReasons?.find((r) => r.code === 'same_purchase')).toMatchObject({ dossierId: dated });
+    expect(held.lookReasons?.some((r) => r.code === 'invoice_booked_use_pays')).toBe(false);
+
+    // Booked without a date of its own, so the check dates it by the day it came, long after the payment: the check
+    // doesn't reach it, and C1's note stays.
+    const undated = await bookDueOnly(4268, 'FS-4268', '2026-08-04');
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, undated));
+    if (!row) throw new Error('no dossier');
+    await db()
+      .update(financeDossiers)
+      .set({ fields: { ...row.fields, issueDate: null } })
+      .where(eq(financeDossiers.id, undated));
+    const noted = await view(
+      (
+        await answer(await pays(4268, '2026-08-11', 'FS-4268'), {
+          answer: 'receipt_lost',
+          accountCode: expenseCode,
+        })
+      ).proposal.id,
+    );
+    expect(noted.lookReasons?.some((r) => r.code === 'same_purchase')).toBe(false);
+    expect(noted.lookReasons).toContainEqual(
+      expect.objectContaining({ code: 'invoice_booked_use_pays', dossierId: undated }),
+    );
+  });
+
+  it('links a posted cost answer to an invoice booked after it, when the check doesn’t pair them', async () => {
+    const cp = await counterparty('Delta Paper', [DELTA_IBAN]);
+    const pays = (amount: number, bookingDate: string, description: string) =>
+      bankLine({
+        amount: -amount,
+        bookingDate,
+        counterpartyName: 'Delta Paper',
+        counterpartyIban: DELTA_IBAN,
+        description,
+      });
+    const late = await pays(9691, '2026-09-26', 'Invoice DP-77311');
+    expect(
+      (await approve((await answer(late, { answer: 'receipt_lost', accountCode: expenseCode })).proposal))
+        .status,
+    ).toBe('ok');
+    // The invoice, dated 77 days before the payment, turns up and is booked.
+    const lateRef = await openItem(cp, 'DP-77311', 9691, '2026-07-11');
+
+    // Within the check's window the pair is the check's: the owner answered it, and this note never repeats it.
+    const inWindow = await pays(9702, '2026-09-20', 'Invoice DP-77322');
+    expect(
+      (await approve((await answer(inWindow, { answer: 'receipt_lost', accountCode: expenseCode })).proposal))
+        .status,
+    ).toBe('ok');
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Delta Paper',
+      totalGross: 9702,
+      issueDate: '2026-09-15',
+      invoiceNumber: 'DP-77322',
+    });
+    const docDraft = await documentDraft(doc, cp, 'DP-77322', 9702, '2026-09-15');
+    const hold = await heldBy(docDraft.id);
+    if (!hold) throw new Error('not held');
+    expect((await pairAnswer(hold, 'different')).status).toBe('ok');
+    expect((await approve(docDraft)).status).toBe('ok');
+
+    const [admin] = await db()
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, adminId));
+    if (!admin) throw new Error('no administration');
+    const fits = async (line: string, minor?: number) =>
+      (
+        await accountantReport(db(), TEST_BURROW_ID, admin, '2026-09-01', '2026-09-30', '2026-10-15', minor)
+      ).items.find((i) => i.kind === 'answer_fits_document' && i.bankLineId === line);
+    expect(await fits(late)).toMatchObject({ answer: 'receipt_lost', itemRef: lateRef });
+    // An app below the double check's minor doesn't know the answer's name.
+    expect(await fits(late, FINANCE_REMATCH_MINOR - 1)).toMatchObject({ answer: null, itemRef: lateRef });
+    expect(await fits(inWindow)).toBeUndefined();
+  });
+
+  it('lets a cost answer post only while its account can take a cost', async () => {
+    const saveAccount = async (type: 'expense' | 'liability') => {
+      const adm = (await call('GET', `/administrations/${adminId}`)).json().administration as {
+        version: number;
+      };
+      const res = await call('PUT', `/administrations/${adminId}/accounts`, {
+        expectedVersion: adm.version,
+        accounts: [{ code: '4995', name: 'Proefkosten', type, role: null }],
+      });
+      expect(res.statusCode, res.body).toBe(200);
+    };
+    const pays = (amount: number) =>
+      bankLine({
+        amount: -amount,
+        bookingDate: '2026-09-08',
+        counterpartyName: 'Kiosk Example',
+        counterpartyIban: null,
+      });
+    await saveAccount('expense');
+    // The account became a liability after the answer, by a way that left the draft: look and approval refuse it.
+    const first = await answer(await pays(1311), { answer: 'receipt_lost', accountCode: '4995' });
+    await db()
+      .update(financeAccounts)
+      .set({ type: 'liability' })
+      .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.code, '4995')));
+    expect((await view(first.proposal.id)).lookReasons).toContainEqual(
+      expect.objectContaining({ code: 'draft_outdated' }),
+    );
+    await expect(approve(first.proposal)).rejects.toMatchObject({
+      extra: { details: { code: 'draft_outdated' } },
+    });
+    await db()
+      .update(financeAccounts)
+      .set({ type: 'expense' })
+      .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.code, '4995')));
+
+    // Made a liability in Settings: the waiting answer is put aside and its line waits again, as every answer's does.
+    const line = await pays(1322);
+    const second = await answer(line, { answer: 'no_receipt_kind', accountCode: '4995' });
+    await saveAccount('liability');
+    expect((await view(second.proposal.id)).status).toBe('superseded');
+    expect((await lineRow(line)).status).toBe('new');
   });
 });
 

@@ -3,7 +3,8 @@
  * (docs/architecture/finance.md):
  * - Document rule both ways: `document_unbooked` on answer & `bank_fee` drafts; `invoice_booked_use_pays` on unedited
  *   answer drafts when a live booked document's open item fits the line (on a cost answer only for a document the
- *   double check on costs doesn't hold it against, such as one paid after its window);
+ *   double check on costs doesn't hold it against, such as one paid after its window: the check's own hold for the
+ *   draft decides, so the two never disagree); a document comes to its total, else its amount due;
  * - VAT 5g comparison on *VAT* answers: `vat_unconfirmed`, `vat_no_returns_answer`, `vat_not_eur`,
  *   `vat_period_before_start`, `vat_incomplete`, `vat_already_paid`, `vat_amount_differs`;
  * - Current-account balance before/after (`current_account_balance` readyNote with €17,500 interest note) and
@@ -20,10 +21,9 @@ import {
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
   documentFitsBankLine,
+  documentGross,
   isCostAnswer,
-  type PairLineFacts,
   periodRange,
-  purchasePairOf,
 } from '@whombat/core/finance';
 import { and, asc, eq, inArray, isNull, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
@@ -247,22 +247,12 @@ export function evaluateAnswerLook(
     endToEndId: line.endToEndId,
   };
 
-  // A cost answer's document of the same party with its amount, in C1's window, is the double check's (`pairs.ts`),
-  // which holds the draft until the owner answers; any other document that fits keeps C1's note.
-  const costAnswer = isAnswer && isCostAnswer(origin.answer);
-  const pairLine: PairLineFacts = { ...lineInput, endToEndId: line.endToEndId ?? null };
-  const checkHolds = (doc: LookFittingDocument): boolean =>
-    costAnswer &&
-    purchasePairOf(pairLine, {
-      kind: doc.kind,
-      totalGross: doc.totalGross,
-      currency: doc.currency,
-      date: doc.issueDate ?? doc.createdAt.slice(0, 10),
-      counterpartyName: doc.counterpartyName,
-      counterpartyIbans: doc.counterpartyIbans,
-      invoiceNumber: doc.invoiceNumber,
-      paymentReference: doc.paymentReference,
-    }) === 'party';
+  // The document the double check on costs (`pairs.ts`) holds a cost answer's draft against is the check's: it waits
+  // for the owner's answer there. Only the check's own hold says so, as it reads the document's facts; any other
+  // document that fits keeps C1's note.
+  const pairHold =
+    isAnswer && isCostAnswer(origin.answer) ? snapshot.purchasePairs?.get(draft.id) : undefined;
+  const checkHolds = (doc: LookFittingDocument): boolean => pairHold?.dossierId === doc.id;
 
   // 1. Document rule: unbooked document fitting this bank line (answers and `bank_fee` drafts).
   const unbookedDocs = ansSnap.unbookedDocsByAdmin.get(draft.adminId) ?? [];
@@ -471,7 +461,7 @@ async function loadUnbookedDocs(
         ...(f.supplier?.iban ? [f.supplier.iban] : []),
         ...(f.buyer?.iban ? [f.buyer.iban] : []),
       ],
-      totalGross: f.totalGross ?? null,
+      totalGross: documentGross(f),
       currency: f.currency ?? null,
       issueDate: f.issueDate ?? null,
       paymentReference: f.paymentReference ?? null,
@@ -534,7 +524,7 @@ async function loadBookedOpenDocs(
         ...(f.supplier?.iban ? [f.supplier.iban] : []),
         ...(f.buyer?.iban ? [f.buyer.iban] : []),
       ],
-      totalGross: f.totalGross ?? Math.abs(item.original),
+      totalGross: documentGross(f) ?? Math.abs(item.original),
       currency: f.currency ?? item.currency,
       issueDate: f.issueDate ?? item.documentDate ?? item.entryDate,
       paymentReference: f.paymentReference ?? item.paymentReference ?? null,
