@@ -7,10 +7,11 @@
  *
  * A copy is the person's when they said so (they answered “Yes, a copy”, or marked it a copy on its page): it stays as
  * they left it. Every other copy is Finance's own. One Finance settled follows its original: it moves with it, points
- * past it when the original becomes a copy itself, and asks when the original no longer says the same; it never goes
- * live by itself. One that only asks (Finance's open guess) is planned again from today's facts and goes live when
- * nothing is its twin. Finance's decision is kept as its own answer to the copy question (withdrawn, with `automatic`
- * and why), so the two can't be confused later; a person's is an answered question.
+ * past it when the original becomes a copy that doesn't ask, and asks when the original no longer says the same; it
+ * never goes live by itself. One that only asks (Finance's open guess) follows its original too while the two say the
+ * same as twins compare them, so a purchase is never booked twice; once they don't, it is planned again from today's
+ * facts and goes live when nothing is its twin. Finance's decision is kept as its own answer to the copy question
+ * (withdrawn, with `automatic` and why), so the two can't be confused later; a person's is an answered question.
  */
 import {
   type DossierStatus,

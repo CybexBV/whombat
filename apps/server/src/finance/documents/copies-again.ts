@@ -2,11 +2,11 @@
  * Finance's own copies planned again by the hourly round (docs/architecture/finance.md), first soon after a start, so a
  * box puts itself right after an update: copies an older release left pointing to an invoice that is no longer their
  * twin become live again, and those it can now tell for sure settle without a question. Copies that ask come first,
- * then those Finance settled, each walked with a cursor of its own so every copy is reached in a bounded number of
- * rounds; a round looks at no more than a batch, oldest first, and saves each change by one short command signed by
- * Finance's own signer. A payment receipt's turn takes its mail's invoice first, so the pair settles in one round. A copy
- * is first planned with reads only, so a round where nothing changes writes nothing. A copy a person called one is
- * never touched.
+ * leaving those Finance settled at least one place, each walked with a cursor of its own so every copy is reached in a
+ * bounded number of rounds; a round looks at no more than a batch, oldest first, and saves each change by one short
+ * command signed by Finance's own signer. A payment receipt's turn takes its mail's invoice first, so the pair settles
+ * in one round. A copy is first planned with reads only, so a round where nothing changes writes nothing. A copy a
+ * person called one is never touched.
  */
 import { FinanceDossierId } from '@whombat/core';
 import { and, asc, eq, isNotNull, type SQL, sql } from 'drizzle-orm';
