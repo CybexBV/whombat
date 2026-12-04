@@ -494,6 +494,8 @@ export type HouseHistoryImportBody = z.infer<typeof HouseHistoryImportBody>;
 
 export const HouseHistoryImportsResponse = z.object({
   imports: z.array(HouseHistoryImportJobView),
+  /** More imports past this page (the reply stays under 48 KiB). */
+  nextCursor: Cursor.nullable(),
 });
 export type HouseHistoryImportsResponse = z.infer<typeof HouseHistoryImportsResponse>;
 
@@ -836,6 +838,7 @@ export const houseEndpoints = {
     params: z.object({ burrow: BurrowParam }),
     query: z.object({
       deviceId: HouseDeviceId.optional(),
+      cursor: Cursor.optional(),
       limit: limitQuery(HOUSE_HISTORY_IMPORTS_DEFAULT_LIMIT, HOUSE_HISTORY_IMPORTS_MAX_LIMIT),
     }),
     response: HouseHistoryImportsResponse,

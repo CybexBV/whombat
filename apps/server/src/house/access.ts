@@ -3,17 +3,15 @@
  *
  * In milestone 1a only the box's owner uses House and apps below `HOUSE_MINOR` (42) receive no House.
  */
-import { type HouseViewer, normalizeHousePermissions } from '@whombat/core';
+import type { HouseViewer } from '@whombat/core';
 import {
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MINOR,
   HOUSE_NATIVE_MINOR,
 } from '@whombat/protocol/session';
-import { and, eq } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import type { Db, Tx } from '../db/client';
-import { housePermissions, houses } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { thePerson } from '../domain/the-person';
 import type { PrincipalRow } from '../read/principals';
@@ -24,9 +22,7 @@ export type HouseAccessSubject =
   | BurrowAccess
   | {
       burrow: { id: string };
-      principal: Pick<PrincipalRow, 'id' | 'kind' | 'memberAccess' | 'system'> & {
-        memberRemovedAt?: Date | null;
-      };
+      principal: Pick<PrincipalRow, 'id' | 'kind' | 'memberAccess' | 'system'>;
     };
 
 /** True when the asking app knows House (or when called outside a versioned session). */
@@ -50,8 +46,8 @@ export function protocolKnowsHouseHistory(protocolMinor?: number): boolean {
 }
 
 /**
- * Resolves a viewer for House history and energy reads: the box owner, or a non-removed member whose
- * `house_permissions` grants `see`. Returns null when the app is below `HOUSE_HISTORY_MINOR` or has no access.
+ * The viewer of House history and energy reads: House's own (`houseViewerFor`), so history never shows anyone more
+ * than House does, and members see it when House's members part lets them see House. Null below `HOUSE_HISTORY_MINOR`.
  */
 export async function houseHistoryViewerFor(
   db: Db | Tx,
@@ -59,25 +55,7 @@ export async function houseHistoryViewerFor(
   protocolMinor?: number,
 ): Promise<HouseViewer | null> {
   if (!protocolKnowsHouseHistory(protocolMinor)) return null;
-  const p = access.principal;
-  if (p.kind !== 'person' || p.system !== null) return null;
-  if (p.memberAccess === null) {
-    const owner = await thePerson(db, access.burrow.id);
-    return owner?.id === p.id ? { role: 'owner' } : null;
-  }
-  if (p.memberRemovedAt) return null;
-  const [house] = await db
-    .select({ id: houses.id })
-    .from(houses)
-    .where(eq(houses.burrowId, access.burrow.id));
-  if (!house) return null;
-  const [permRow] = await db
-    .select({ permissions: housePermissions.permissions })
-    .from(housePermissions)
-    .where(and(eq(housePermissions.houseId, house.id), eq(housePermissions.principalId, p.id)));
-  if (!permRow) return null;
-  const permissions = normalizeHousePermissions(permRow.permissions);
-  return permissions.see ? { role: 'member', permissions } : null;
+  return houseViewerFor(db, access);
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

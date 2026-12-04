@@ -12,10 +12,10 @@
  */
 import {
   aggregateHouseEnergy,
+  bucketStartMs,
   buildEnergyPeriodSpec,
   classifyCapability,
   classifyCapabilityStatKind,
-  computeHistorySummary,
   convertHistoryPointForDisplay,
   detectVictronFlowPowerFallback,
   displayUnitForHistory,
@@ -23,11 +23,13 @@ import {
   type EnergyRow,
   energyGroupFormat,
   HOUSE_HISTORY_HOURLY_BUCKET_MS,
+  HOUSE_HISTORY_MAX_BYTES,
   HOUSE_HISTORY_SHORT_BUCKET_MS,
   HOUSE_HISTORY_SHORT_RETENTION_MS,
   type HouseCapabilityHistoryResponse,
   type HouseEnergyPeriod,
   type HouseEnergyResponse,
+  type HouseHaEnergyPrefs,
   type HouseHistoryImportJobView,
   type HouseHistoryImportsResponse,
   type HouseHistoryPoint,
@@ -35,20 +37,22 @@ import {
   type HouseHistoryResolution,
   type HouseHistoryResolutionQuery,
   type HouseHistoryStatKind,
+  type HouseHistorySummary,
+  type HouseTempUnit,
   type HouseViewer,
   houseTimeZoneOrUtc,
   selectEnergyCapabilities,
   trimHistoryPointsToByteBudget,
   viewerCanSeeCapability,
 } from '@whombat/core';
-import { and, asc, desc, eq, gt, gte, inArray, isNull, lt, sql } from 'drizzle-orm';
+import { utf8ByteLength } from '@whombat/core/text/utf8';
+import { and, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import type { Db } from '../db/client';
 import {
   burrows,
   houseCapabilities,
   houseDevices,
-  houseHistoryHourly,
   houseHistoryImports,
   houseHistoryShort,
   houseRooms,
@@ -59,6 +63,7 @@ import { ApiError, notFound } from '../lib/errors';
 import type { MemberSession } from '../managed/trust';
 import type { Services } from '../services';
 import { houseHistoryViewerFor, protocolKnowsHouseHistory, requireHouseOwner } from './access';
+import { hourlyWithLiveRows, tsParam } from './history-sql';
 
 const HOUR_MS = HOUSE_HISTORY_HOURLY_BUCKET_MS;
 const DAY_MS = 24 * HOUR_MS;
@@ -207,10 +212,10 @@ function groupingLiteral(value: string) {
   return sql.raw(`'${value}'`);
 }
 
-type HistoryRow = {
-  bucketStart: Date;
-  statKind: HouseHistoryStatKind;
-  unit: string;
+type RawPointRow = {
+  bucket_start?: Date | string;
+  start?: Date | string;
+  end?: Date | string;
   mean: number | null;
   min: number | null;
   max: number | null;
@@ -218,99 +223,127 @@ type HistoryRow = {
   state: number | null;
   change: number | null;
   samples: number;
+  origin?: string;
+  origins?: string;
 };
 
-function toPoint(r: HistoryRow, widthMs: number, origin: HouseHistoryPoint['origin']): HouseHistoryPoint {
-  return {
-    start: r.bucketStart.toISOString(),
-    end: new Date(r.bucketStart.getTime() + widthMs).toISOString(),
-    mean: r.mean,
-    min: r.min,
-    max: r.max,
-    sum: r.sum,
-    state: r.state,
-    change: r.change,
-    samples: r.samples,
-    origin,
-  };
+const nullable = (v: number | string | null | undefined): number | null => {
+  if (v === null || v === undefined) return null;
+  const n = Number(v);
+  return Number.isFinite(n) ? n : null;
+};
+
+/**
+ * The rows a chart reads, as a subquery with the columns of `house_history_hourly`: the 5-minute rows, or the hourly
+ * ones with the hours not written yet made from their 5-minute rows (so a chart always reaches now).
+ */
+function historySource(short: boolean, capabilityId: string, from: Date, to: Date, liveFrom: Date) {
+  if (!short) return hourlyWithLiveRows([capabilityId], from, to, liveFrom);
+  return sql`(
+    SELECT house_id, capability_id, bucket_start, stat_kind, unit, mean, min, max, sum, state, change, samples,
+           covered_ms, 'whombat'::text AS origin
+      FROM house_history_short
+     WHERE capability_id = ${capabilityId} AND bucket_start >= ${tsParam(from)} AND bucket_start < ${tsParam(to)}
+  )`;
 }
 
 /**
- * Local days of the hourly rows in `[from, to)`, after `cursor` (a point's start), at most `limit + 1`, rolled up by
- * Postgres: the mean weighted by the time each hour covered, the day's min and max, the change added up, the last state
- * and sum of the day. A day's start and end are its local midnights.
+ * Figures over a whole range, whatever page is shown: the mean weighted by the time each row covered, the lowest and
+ * highest, the change added up, the newest state, and how many points the range has at its resolution.
  */
-async function readDailyPoints(
+async function readRangeSummary(
   db: Db,
-  capabilityId: string,
-  from: Date,
-  to: Date,
-  cursor: Date | null,
-  limit: number,
-  timeZone: string,
-): Promise<{ points: HouseHistoryPoint[]; statKind: HouseHistoryStatKind | null; unit: string | null }> {
-  const t = houseHistoryHourly;
-  const zone = groupingLiteral(timeZone);
-  const day = sql`date_trunc('day', ${t.bucketStart} AT TIME ZONE ${zone})`;
-  const weight = sql`GREATEST(${t.coveredMs}, 1)`;
-  const conds = [eq(t.capabilityId, capabilityId), gte(t.bucketStart, from), lt(t.bucketStart, to)];
-  if (cursor) conds.push(sql`${day} > date_trunc('day', ${cursor} AT TIME ZONE ${zone})`);
-  const rows = await db
-    .select({
-      start: sql<Date>`(${day}) AT TIME ZONE ${zone}`.mapWith((v: string | Date) => new Date(v)),
-      end: sql<Date>`(${day} + interval '1 day') AT TIME ZONE ${zone}`.mapWith(
-        (v: string | Date) => new Date(v),
-      ),
-      statKind: sql<HouseHistoryStatKind>`(array_agg(${t.statKind} ORDER BY ${t.bucketStart} DESC))[1]`,
-      unit: sql<string>`(array_agg(${t.unit} ORDER BY ${t.bucketStart} DESC))[1]`,
-      mean: sql<
-        number | null
-      >`sum(${t.mean} * ${weight}) FILTER (WHERE ${t.mean} IS NOT NULL) / NULLIF(sum(${weight}) FILTER (WHERE ${t.mean} IS NOT NULL), 0)`.mapWith(
-        Number,
-      ),
-      min: sql<number | null>`min(${t.min})`.mapWith(Number),
-      max: sql<number | null>`max(${t.max})`.mapWith(Number),
-      sum: sql<
-        number | null
-      >`(array_agg(${t.sum} ORDER BY ${t.bucketStart} DESC) FILTER (WHERE ${t.sum} IS NOT NULL))[1]`.mapWith(
-        Number,
-      ),
-      state: sql<
-        number | null
-      >`(array_agg(${t.state} ORDER BY ${t.bucketStart} DESC) FILTER (WHERE ${t.state} IS NOT NULL))[1]`.mapWith(
-        Number,
-      ),
-      change: sql<number | null>`sum(${t.change})`.mapWith(Number),
-      samples: sql<number>`sum(${t.samples})`.mapWith(Number),
-      origins: sql<string>`string_agg(DISTINCT ${t.origin}, ',')`,
-    })
-    .from(t)
-    .where(and(...conds))
-    .groupBy(day)
-    .orderBy(day)
-    .limit(limit + 1);
-
-  const last = rows.at(-1);
-  const nullable = (v: number | null) => (v === null || Number.isNaN(v) ? null : v);
+  src: ReturnType<typeof sql>,
+  statKind: HouseHistoryStatKind,
+  unit: string,
+  daily: ReturnType<typeof sql> | null,
+): Promise<HouseHistorySummary> {
+  const rows = await db.execute<{
+    mean: number | null;
+    min: number | null;
+    max: number | null;
+    total_change: number | null;
+    latest_state: number | null;
+    points: number;
+  }>(sql`
+    SELECT sum(r.mean * GREATEST(r.covered_ms, 1)) FILTER (WHERE r.mean IS NOT NULL)
+             / NULLIF(sum(GREATEST(r.covered_ms, 1)) FILTER (WHERE r.mean IS NOT NULL), 0) AS mean,
+           min(r.min) AS min,
+           max(r.max) AS max,
+           sum(r.change) AS total_change,
+           (array_agg(r.state ORDER BY r.bucket_start DESC) FILTER (WHERE r.state IS NOT NULL))[1] AS latest_state,
+           ${daily ? sql`count(DISTINCT ${daily})::int` : sql`count(*)::int`} AS points
+      FROM ${src} r
+     WHERE r.stat_kind = ${statKind} AND r.unit = ${unit}`);
+  const r = rows[0];
+  const measurement = statKind === 'measurement';
   return {
-    statKind: last?.statKind ?? null,
-    unit: last?.unit ?? null,
-    points: rows.map((r) => ({
-      start: r.start.toISOString(),
-      end: r.end.toISOString(),
-      mean: nullable(r.mean),
-      min: nullable(r.min),
-      max: nullable(r.max),
-      sum: nullable(r.sum),
-      state: nullable(r.state),
-      change: nullable(r.change),
-      samples: r.samples,
-      origin: r.origins.includes(',') ? 'mixed' : r.origins === 'ha_import' ? 'ha_import' : 'whombat',
-    })),
+    mean: measurement ? nullable(r?.mean) : null,
+    min: measurement ? nullable(r?.min) : null,
+    max: measurement ? nullable(r?.max) : null,
+    totalChange: measurement ? null : nullable(r?.total_change),
+    latestState: nullable(r?.latest_state),
+    pointCount: Number(r?.points ?? 0),
   };
 }
 
-/** `house.history`: a capability's history for a range, in pages. */
+/** A summary in the unit the house shows (a stored °C mean in °F), rounded like the points. */
+function summaryForDisplay(
+  summary: HouseHistorySummary,
+  storedUnit: string | null,
+  houseTempUnit: HouseTempUnit,
+): HouseHistorySummary {
+  const p = convertHistoryPointForDisplay(
+    {
+      start: new Date(0).toISOString(),
+      end: new Date(0).toISOString(),
+      mean: summary.mean,
+      min: summary.min,
+      max: summary.max,
+      sum: null,
+      state: summary.latestState,
+      change: summary.totalChange,
+      samples: 0,
+      origin: 'whombat',
+    },
+    storedUnit,
+    houseTempUnit,
+  );
+  return {
+    mean: p.mean,
+    min: p.min,
+    max: p.max,
+    totalChange: p.change,
+    latestState: p.state,
+    pointCount: summary.pointCount,
+  };
+}
+
+function originOf(r: RawPointRow): HouseHistoryPoint['origin'] {
+  if (r.origins !== undefined) {
+    return r.origins.includes(',') ? 'mixed' : r.origins === 'ha_import' ? 'ha_import' : 'whombat';
+  }
+  return r.origin === 'ha_import' ? 'ha_import' : 'whombat';
+}
+
+function toPoint(r: RawPointRow, widthMs: number): HouseHistoryPoint {
+  const startMs = new Date(r.start ?? r.bucket_start ?? 0).getTime();
+  const endMs = r.end !== undefined ? new Date(r.end).getTime() : startMs + widthMs;
+  return {
+    start: new Date(startMs).toISOString(),
+    end: new Date(endMs).toISOString(),
+    mean: nullable(r.mean),
+    min: nullable(r.min),
+    max: nullable(r.max),
+    sum: nullable(r.sum),
+    state: nullable(r.state),
+    change: nullable(r.change),
+    samples: Number(r.samples ?? 0),
+    origin: originOf(r),
+  };
+}
+
+/** `house.history`: a capability's history for a range, in pages, with figures over the whole range. */
 export async function readHouseCapabilityHistory(
   services: Services,
   access: BurrowAccess,
@@ -334,6 +367,7 @@ export async function readHouseCapabilityHistory(
   const cursorDate = parseTimestampCursor(query.cursor);
   const now = services.clock();
   const { from, to } = resolveHistoryRange(query, now);
+  const liveFrom = new Date(bucketStartMs(now.getTime(), HOUR_MS) - HOUR_MS);
   const classifiedStat = classifyCapabilityStatKind({
     kind: cap.kind,
     meta: cap.meta,
@@ -365,60 +399,72 @@ export async function readHouseCapabilityHistory(
     resolution = spanMs <= AUTO_HOURLY_MAX_SPAN_MS ? '1h' : '1d';
   }
 
-  let storedUnit: string | null = classifiedStat?.canonicalUnit ?? null;
-  let statKind: HouseHistoryStatKind = classifiedStat?.statKind ?? 'measurement';
-  let rawPoints: HouseHistoryPoint[];
-  let hasMore: boolean;
-
-  if (resolution === '1d') {
-    const daily = await readDailyPoints(
-      services.db,
-      cap.id,
-      from,
-      to,
-      cursorDate,
-      query.limit,
-      await houseTimeZone(services.db, access.burrow.id),
-    );
-    hasMore = daily.points.length > query.limit;
-    rawPoints = daily.points.slice(0, query.limit);
-    if (daily.unit) storedUnit = daily.unit;
-    if (daily.statKind) statKind = daily.statKind;
-  } else {
-    const short = resolution === '5m';
-    const t = short ? houseHistoryShort : houseHistoryHourly;
-    const conds = [eq(t.capabilityId, cap.id), gte(t.bucketStart, from), lt(t.bucketStart, to)];
-    if (cursorDate) conds.push(gt(t.bucketStart, cursorDate));
-    const rows: (HistoryRow & { origin?: 'whombat' | 'ha_import' })[] = short
-      ? await services.db
-          .select()
-          .from(houseHistoryShort)
-          .where(and(...conds))
-          .orderBy(asc(houseHistoryShort.bucketStart))
-          .limit(query.limit + 1)
-      : await services.db
-          .select()
-          .from(houseHistoryHourly)
-          .where(and(...conds))
-          .orderBy(asc(houseHistoryHourly.bucketStart))
-          .limit(query.limit + 1);
-    hasMore = rows.length > query.limit;
-    const page = rows.slice(0, query.limit);
-    const newest = page.at(-1);
-    if (newest) {
-      storedUnit = newest.unit;
-      statKind = newest.statKind;
-    }
-    // After a unit or kind change the newest rows decide; older rows of the other unit don't belong in this chart.
-    rawPoints = page
-      .filter((r) => r.unit === storedUnit && r.statKind === statKind)
-      .map((r) => toPoint(r, short ? HOUSE_HISTORY_SHORT_BUCKET_MS : HOUR_MS, r.origin ?? 'whombat'));
-  }
-
-  if (!classifiedStat && rawPoints.length === 0) {
+  const source = historySource(resolution === '5m', cap.id, from, to, liveFrom);
+  // After a unit or kind change the newest rows decide; older rows of the other unit don't belong in this chart.
+  const [newest] = await services.db.execute<{ stat_kind: HouseHistoryStatKind; unit: string }>(
+    sql`SELECT r.stat_kind, r.unit FROM ${source} r ORDER BY r.bucket_start DESC LIMIT 1`,
+  );
+  const storedUnit: string | null = newest?.unit ?? classifiedStat?.canonicalUnit ?? null;
+  const statKind: HouseHistoryStatKind = newest?.stat_kind ?? classifiedStat?.statKind ?? 'measurement';
+  if (!classifiedStat && !newest) {
     throw new ApiError('bad_request', 'This capability keeps no history.', {
       details: { code: 'invalid_target' },
     });
+  }
+
+  let rawPoints: HouseHistoryPoint[] = [];
+  let hasMore = false;
+  let summary: HouseHistorySummary = {
+    mean: null,
+    min: null,
+    max: null,
+    totalChange: null,
+    latestState: null,
+    pointCount: 0,
+  };
+  if (newest) {
+    const kindUnit = sql`r.stat_kind = ${statKind} AND r.unit = ${newest.unit}`;
+    if (resolution === '1d') {
+      // Local days, rolled up by Postgres: the mean weighted by covered time, the day's min and max, the change added
+      // up, the last state and sum of the day. A day's start and end are its local midnights.
+      const zone = groupingLiteral(await houseTimeZone(services.db, access.burrow.id));
+      const day = sql`date_trunc('day', r.bucket_start AT TIME ZONE ${zone})`;
+      const after = cursorDate
+        ? sql`AND ${day} > date_trunc('day', ${tsParam(cursorDate)} AT TIME ZONE ${zone})`
+        : sql``;
+      const rows = await services.db.execute<RawPointRow>(sql`
+        SELECT (${day}) AT TIME ZONE ${zone} AS start,
+               (${day} + interval '1 day') AT TIME ZONE ${zone} AS "end",
+               sum(r.mean * GREATEST(r.covered_ms, 1)) FILTER (WHERE r.mean IS NOT NULL)
+                 / NULLIF(sum(GREATEST(r.covered_ms, 1)) FILTER (WHERE r.mean IS NOT NULL), 0) AS mean,
+               min(r.min) AS min,
+               max(r.max) AS max,
+               (array_agg(r.sum ORDER BY r.bucket_start DESC) FILTER (WHERE r.sum IS NOT NULL))[1] AS sum,
+               (array_agg(r.state ORDER BY r.bucket_start DESC) FILTER (WHERE r.state IS NOT NULL))[1] AS state,
+               sum(r.change) AS change,
+               sum(r.samples)::int AS samples,
+               string_agg(DISTINCT r.origin, ',') AS origins
+          FROM ${source} r
+         WHERE ${kindUnit} ${after}
+         GROUP BY ${day}
+         ORDER BY ${day}
+         LIMIT ${query.limit + 1}`);
+      hasMore = rows.length > query.limit;
+      rawPoints = [...rows].slice(0, query.limit).map((r) => toPoint(r, DAY_MS));
+      summary = await readRangeSummary(services.db, source, statKind, newest.unit, day);
+    } else {
+      const widthMs = resolution === '5m' ? HOUSE_HISTORY_SHORT_BUCKET_MS : HOUR_MS;
+      const after = cursorDate ? sql`AND r.bucket_start > ${tsParam(cursorDate)}` : sql``;
+      const rows = await services.db.execute<RawPointRow>(sql`
+        SELECT r.bucket_start, r.mean, r.min, r.max, r.sum, r.state, r.change, r.samples, r.origin
+          FROM ${source} r
+         WHERE ${kindUnit} ${after}
+         ORDER BY r.bucket_start
+         LIMIT ${query.limit + 1}`);
+      hasMore = rows.length > query.limit;
+      rawPoints = [...rows].slice(0, query.limit).map((r) => toPoint(r, widthMs));
+      summary = await readRangeSummary(services.db, source, statKind, newest.unit, null);
+    }
   }
 
   const converted = rawPoints.map((p) => convertHistoryPointForDisplay(p, storedUnit, house.temperatureUnit));
@@ -434,18 +480,10 @@ export async function readHouseCapabilityHistory(
     resolution,
     rangeStart: from.toISOString(),
     rangeEnd: to.toISOString(),
-    summary: computeHistorySummary(converted, statKind),
+    summary: summaryForDisplay(summary, storedUnit, house.temperatureUnit),
   };
   const trimmed = trimHistoryPointsToByteBudget(base, converted, hasMore);
-  return {
-    ...base,
-    summary:
-      trimmed.points.length === converted.length
-        ? base.summary
-        : computeHistorySummary(trimmed.points, statKind),
-    points: trimmed.points,
-    nextCursor: trimmed.nextCursor,
-  };
+  return { ...base, points: trimmed.points, nextCursor: trimmed.nextCursor };
 }
 
 /** `house.energy`: the house's energy for a local day, week, month or year. */
@@ -476,6 +514,11 @@ export async function readHouseEnergy(
   ]);
 
   const enabledSourceById = new Map(sourceRows.filter((s) => s.enabled).map((s) => [s.id, s]));
+  // A Home Assistant source with an energy setup of its own is read the way Home Assistant reads it.
+  const prefsBySource = new Map<string, HouseHaEnergyPrefs>();
+  for (const s of enabledSourceById.values()) {
+    if (s.engine === 'homeassistant' && s.energyPrefs) prefsBySource.set(s.id, s.energyPrefs);
+  }
   const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
   const deviceById = new Map(deviceRows.map((d) => [d.id, d]));
   const hasHouseFlow = viewer.role === 'owner' || viewer.permissions.technical;
@@ -510,6 +553,7 @@ export async function readHouseEnergy(
     candidates.push({
       capabilityId: cap.id,
       deviceId: dev.id,
+      sourceId: dev.sourceId,
       deviceName: dev.name,
       deviceNameKey: dev.ownerSetName ? null : (dev.nameKey ?? null),
       deviceNameNumber: dev.ownerSetName ? null : (dev.nameNumber ?? null),
@@ -530,7 +574,7 @@ export async function readHouseEnergy(
     });
   }
 
-  const selected = selectEnergyCapabilities(candidates);
+  const selected = selectEnergyCapabilities(candidates, prefsBySource);
   const powerFallbacks = hasHouseFlow ? detectVictronFlowPowerFallback(candidates) : [];
   const queryCapIds = [
     ...new Set([
@@ -543,39 +587,40 @@ export async function readHouseEnergy(
 
   const rows: EnergyRow[] = [];
   if (queryCapIds.length > 0) {
-    const t = houseHistoryHourly;
     const format = energyGroupFormat(spec.bucketResolution);
+    const nowMs = services.clock().getTime();
+    const src = hourlyWithLiveRows(
+      queryCapIds,
+      new Date(spec.rangeStartMs),
+      new Date(spec.rangeEndMs),
+      new Date(bucketStartMs(nowMs, HOUR_MS) - HOUR_MS),
+    );
     // A day's hours stay apart (a DST day has an hour twice); longer periods are grouped by local day or month.
     const group = format
-      ? sql`to_char(${t.bucketStart} AT TIME ZONE ${groupingLiteral(spec.timeZone)}, ${groupingLiteral(format)})`
-      : sql`${t.bucketStart}`;
-    const dbRows = await services.db
-      .select({
-        capabilityId: t.capabilityId,
-        group: sql<string | Date>`${group}`,
-        change: sql<number | null>`sum(${t.change})`.mapWith(Number),
-        positiveMeanSum: sql<number | null>`sum(GREATEST(${t.mean}, 0))`.mapWith(Number),
-        negativeMeanSum: sql<number | null>`sum(LEAST(${t.mean}, 0))`.mapWith(Number),
-      })
-      .from(t)
-      .where(
-        and(
-          eq(t.houseId, house.id),
-          inArray(t.capabilityId, queryCapIds),
-          gte(t.bucketStart, new Date(spec.rangeStartMs)),
-          lt(t.bucketStart, new Date(spec.rangeEndMs)),
-        ),
-      )
-      .groupBy(t.capabilityId, group);
-    const nullable = (v: number | null) => (v === null || Number.isNaN(v) ? null : v);
+      ? sql`to_char(r.bucket_start AT TIME ZONE ${groupingLiteral(spec.timeZone)}, ${groupingLiteral(format)})`
+      : sql`r.bucket_start`;
+    const dbRows = await services.db.execute<{
+      capability_id: string;
+      grp: string | Date;
+      change: number | null;
+      positive_wh: number | null;
+      negative_wh: number | null;
+    }>(sql`
+      SELECT r.capability_id, ${group} AS grp,
+             sum(r.change) AS change,
+             -- A power reading's energy is its mean times the time it covered, whatever part of the hour that was.
+             sum(GREATEST(r.mean, 0) * r.covered_ms) / 3600000.0 AS positive_wh,
+             sum(LEAST(r.mean, 0) * r.covered_ms) / 3600000.0 AS negative_wh
+        FROM ${src} r
+       GROUP BY r.capability_id, ${group}`);
     for (const r of dbRows) {
       rows.push({
-        capabilityId: r.capabilityId,
-        labelKey: format ? String(r.group) : null,
-        bucketStartMs: format ? null : new Date(r.group).getTime(),
+        capabilityId: r.capability_id,
+        labelKey: format ? String(r.grp) : null,
+        bucketStartMs: format ? null : new Date(r.grp).getTime(),
         change: nullable(r.change),
-        positiveMeanSum: nullable(r.positiveMeanSum),
-        negativeMeanSum: nullable(r.negativeMeanSum),
+        positiveWh: nullable(r.positive_wh),
+        negativeWh: nullable(r.negative_wh),
       });
     }
   }
@@ -617,15 +662,16 @@ export function toHistoryImportJobView(
   };
 }
 
-/** `house.history.imports`: the owner's imports, newest first. */
+/** `house.history.imports`: the owner's imports, newest first, in pages under 48 KiB. */
 export async function readHouseHistoryImports(
   services: Services,
   access: BurrowAccess,
-  query: { deviceId?: string; limit: number },
+  query: { deviceId?: string; cursor?: string; limit: number },
   protocolMinor?: number,
 ): Promise<HouseHistoryImportsResponse> {
   if (!protocolKnowsHouseHistory(protocolMinor)) throw notFound('House');
   await requireHouseOwner(services.db, access);
+  const offset = parseOffsetCursor(query.cursor);
   const [house] = await services.db
     .select({ id: houses.id })
     .from(houses)
@@ -637,7 +683,22 @@ export async function readHouseHistoryImports(
     .select()
     .from(houseHistoryImports)
     .where(and(...conds))
-    .orderBy(desc(houseHistoryImports.createdAt))
-    .limit(query.limit);
-  return { imports: rows.map(toHistoryImportJobView) };
+    .orderBy(desc(houseHistoryImports.createdAt), desc(houseHistoryImports.id))
+    .offset(offset)
+    .limit(query.limit + 1);
+  const imports: HouseHistoryImportJobView[] = [];
+  let used = utf8ByteLength(JSON.stringify({ imports: [], nextCursor: '999999' }));
+  let truncated = false;
+  for (const row of rows.slice(0, query.limit)) {
+    const view = toHistoryImportJobView(row);
+    const bytes = utf8ByteLength(JSON.stringify(view)) + (imports.length > 0 ? 1 : 0);
+    if (imports.length > 0 && used + bytes > HOUSE_HISTORY_MAX_BYTES) {
+      truncated = true;
+      break;
+    }
+    imports.push(view);
+    used += bytes;
+  }
+  const more = truncated || rows.length > query.limit;
+  return { imports, nextCursor: more ? String(offset + imports.length) : null };
 }
