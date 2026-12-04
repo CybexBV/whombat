@@ -9,6 +9,16 @@ import { type Foreground, foregroundStore } from './stores';
 
 const OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
 
+/**
+ * The keystore without the wait: a refusal (the iPhone is locked) is the answer. For work the phone wakes the app for
+ * in the background (a Home or Away report), which can't wait for the app to come to the foreground.
+ */
+export const secureStoreNow: SecretStore = {
+  get: (key) => SecureStore.getItemAsync(key, OPTIONS),
+  set: (key, value) => SecureStore.setItemAsync(key, value, OPTIONS),
+  remove: (key) => SecureStore.deleteItemAsync(key, OPTIONS),
+};
+
 const appForeground: Foreground = {
   active: () => AppState.currentState === 'active',
   next: () =>
@@ -26,11 +36,4 @@ const appForeground: Foreground = {
     }),
 };
 
-export const secureStore: SecretStore = foregroundStore(
-  {
-    get: (key) => SecureStore.getItemAsync(key, OPTIONS),
-    set: (key, value) => SecureStore.setItemAsync(key, value, OPTIONS),
-    remove: (key) => SecureStore.deleteItemAsync(key, OPTIONS),
-  },
-  appForeground,
-);
+export const secureStore: SecretStore = foregroundStore(secureStoreNow, appForeground);
