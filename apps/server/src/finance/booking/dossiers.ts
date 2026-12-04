@@ -16,7 +16,13 @@
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
  * draft gets it when the server starts and when Finance is turned on (`draftStrandedDossiers`).
  */
-import type { FinanceDate, ProposalLine, VatFiling } from '@whombat/core';
+import type {
+  BookingAccountRole,
+  FinanceDate,
+  FinanceNoDraftReason,
+  ProposalLine,
+  VatFiling,
+} from '@whombat/core';
 import {
   type BookingMissing,
   buildInvoiceProposal,
@@ -100,6 +106,9 @@ export type DossierDraft =
       tooSmall?: true;
       /** It waits for the ECB's rate (`takesEcbRate`): booking asks for its currency's rates. */
       wantsEcbRate?: true;
+      /** When `fx_rate` is missing: the document's currency and the business's base currency. */
+      currency?: string;
+      baseCurrency?: string;
     };
 
 /** Why a dossier got no draft (`DossierDraft`'s refusal without its flag). */
@@ -139,7 +148,8 @@ export async function dossierDraft(
   try {
     atOwnersRate = fx && foreign && gross !== null ? inBooks(fx.rate) : undefined;
   } catch (err) {
-    if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
+    if (err instanceof MoneyRangeError)
+      return { ok: false, missing: ['fx_rate'], tooLarge: true, currency, baseCurrency: books };
     throw err;
   }
   // A credit note's link decides which invoice it reduces; one that can't settle safely is never drafted on the number
@@ -155,9 +165,10 @@ export async function dossierDraft(
   // A document that comes to nothing at the rate it takes (a few won at the ECB's, say) makes no draft, nor asks again.
   try {
     if (rate && foreign && gross && inBooks(rate.rate) === 0)
-      return { ok: false, missing: ['fx_rate'], tooSmall: true };
+      return { ok: false, missing: ['fx_rate'], tooSmall: true, currency, baseCurrency: books };
   } catch (err) {
-    if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
+    if (err instanceof MoneyRangeError)
+      return { ok: false, missing: ['fx_rate'], tooLarge: true, currency, baseCurrency: books };
     throw err;
   }
   const learned = await bookingCounterparty(tx, chart, dossier.counterpartyId);
@@ -202,17 +213,25 @@ export async function dossierDraft(
     });
   } catch (err) {
     // A rate whose amounts pass what a number holds makes no draft: the owner's question stays.
-    if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
+    if (err instanceof MoneyRangeError)
+      return { ok: false, missing: ['fx_rate'], tooLarge: true, currency, baseCurrency: books };
     throw err;
   }
   if (!built.ok) {
     // An ECB rate the box doesn't have yet would draft it; a credit note whose invoice is booked at none waits for the
     // owner's instead.
-    const waits = built.missing.includes('fx_rate') && !!own?.ecbHelps;
-    return { ok: false, missing: built.missing, ...(waits ? { wantsEcbRate: true as const } : {}) };
+    const fxMissing = built.missing.includes('fx_rate');
+    const waits = fxMissing && !!own?.ecbHelps;
+    return {
+      ok: false,
+      missing: built.missing,
+      ...(waits ? { wantsEcbRate: true as const } : {}),
+      ...(fxMissing ? { currency, baseCurrency: books } : {}),
+    };
   }
   // Lines a rate leaves out make a draft of less than a booking: that rate can't be meant.
-  if (rate && foreign && built.lines.length < 2) return { ok: false, missing: ['fx_rate'], tooSmall: true };
+  if (rate && foreign && built.lines.length < 2)
+    return { ok: false, missing: ['fx_rate'], tooSmall: true, currency, baseCurrency: books };
   let lines = built.lines;
   if (built.notes.includes('fallback_account') && !(receipt && dossier.receipt?.deductible === false)) {
     // On the suspense account the owner still has to choose where it goes, and its VAT with it; a typed receipt
@@ -532,4 +551,98 @@ export function listenForReadyDossiers(): () => void {
   return onFinanceHook('dossiersReady', async (services, event) => {
     await draftReadyDossiers(services, event);
   });
+}
+
+const BOOKING_ACCOUNT_ROLES: ReadonlySet<BookingAccountRole> = new Set([
+  'receivables',
+  'payables',
+  'vat_payable',
+  'vat_receivable',
+  'vat_reverse_charge',
+  'suspense',
+]);
+
+/** Turns a `dossierDraft` refusal into the structured reason To do shows for a `ready` dossier without a draft. */
+export function noDraftReasonFromMissing(
+  refusal: Extract<DossierDraft, { ok: false }>,
+  fallbackCurrency: string | null = null,
+): FinanceNoDraftReason {
+  if (refusal.missing.includes('fx_rate')) {
+    return {
+      code: 'fx_rate',
+      currency: refusal.currency ?? fallbackCurrency ?? 'EUR',
+      baseCurrency: refusal.baseCurrency ?? 'EUR',
+      ...(refusal.wantsEcbRate ? { wantsEcb: true } : {}),
+      ...(refusal.tooLarge
+        ? { rateProblem: 'too_large' as const }
+        : refusal.tooSmall
+          ? { rateProblem: 'too_small' as const }
+          : {}),
+    };
+  }
+  const missingRole = refusal.missing.find((m) => m.startsWith('role:'));
+  if (missingRole) {
+    const role = missingRole.slice('role:'.length) as BookingAccountRole;
+    if (BOOKING_ACCOUNT_ROLES.has(role)) return { code: 'missing_role', role };
+  }
+  if (refusal.missing.includes('account')) return { code: 'missing_role', role: 'suspense' };
+  if (refusal.missing.includes('credit_link')) return { code: 'credit_link' };
+  if (refusal.missing.includes('kind')) return { code: 'kind' };
+  if (refusal.missing.includes('issue_date')) return { code: 'issue_date' };
+  return { code: 'amounts' };
+}
+
+/**
+ * Why each `ready` dossier in `dossierIds` currently has no draft booking, for Finance's To do: evaluates the same
+ * `dossierDraft` checks booking uses, and when drafting would succeed checks whether the last proposal was rejected or
+ * its booking was reversed. Read-only, run only for `ready` dossiers on the requested To do page.
+ */
+export async function readyDossierNoDraftReasons(
+  db: Db | Tx,
+  burrowId: string,
+  dossierIds: readonly string[],
+): Promise<Map<string, FinanceNoDraftReason>> {
+  const out = new Map<string, FinanceNoDraftReason>();
+  if (dossierIds.length === 0) return out;
+  const rows = await db
+    .select()
+    .from(financeDossiers)
+    .where(
+      and(
+        eq(financeDossiers.burrowId, burrowId),
+        eq(financeDossiers.status, 'ready'),
+        inArray(financeDossiers.id, [...dossierIds]),
+      ),
+    );
+  if (rows.length === 0) return out;
+  const readyIds = rows.map((r) => r.id);
+  const proposals = await db
+    .select({ dossierId: financeProposals.dossierId, status: financeProposals.status })
+    .from(financeProposals)
+    .where(inArray(financeProposals.dossierId, readyIds))
+    .orderBy(desc(financeProposals.createdAt), desc(financeProposals.id));
+  const lastStatus = new Map<string, string>();
+  for (const p of proposals) {
+    if (p.dossierId && !lastStatus.has(p.dossierId)) lastStatus.set(p.dossierId, p.status);
+  }
+  for (const dossier of rows) {
+    if (hasUnconfirmedAiFields(dossier)) {
+      out.set(dossier.id, { code: 'ai_unconfirmed' });
+      continue;
+    }
+    if (!dossier.adminId) {
+      out.set(dossier.id, { code: 'kind' });
+      continue;
+    }
+    const draft = await dossierDraft(db, burrowId, dossier);
+    if (!draft.ok) {
+      out.set(dossier.id, noDraftReasonFromMissing(draft, dossier.fields.currency));
+      continue;
+    }
+    const prev = lastStatus.get(dossier.id);
+    if (prev === 'rejected') out.set(dossier.id, { code: 'rejected' });
+    else if (prev === 'posted') out.set(dossier.id, { code: 'reversed' });
+    else out.set(dossier.id, { code: 'drafting' });
+  }
+  return out;
 }

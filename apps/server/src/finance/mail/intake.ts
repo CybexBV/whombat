@@ -42,7 +42,8 @@ import type { Services } from '../../services';
 import { financeArchive, type StagedDocument } from '../archive';
 import { dayStartMs, financeMailRecord, financeMailSetState, MAIL_DOCUMENTS_MAX } from '../commands/mail';
 import { anyPrivateSupplier, fromAllMail, leavesAlone, mailSourceRow } from '../documents/leave-alone';
-import { knownBusinesses, type ReadDeps, readDocumentBytes } from '../documents/read';
+import { forgetExtraction, rememberExtraction } from '../documents/process';
+import { type Extraction, knownBusinesses, type ReadDeps, readDocumentBytes } from '../documents/read';
 import type { KnownBusiness } from '../formats/pdf-parties';
 import { loggedError } from '../log';
 import { routingAdministrations } from '../routing/facts';
@@ -114,8 +115,8 @@ interface Run {
   waitedMs: number;
 }
 
-/** A staged document with the attachment it came from. */
-type Staged = StagedDocument & { attachmentId: string };
+/** A staged document with the attachment it came from, and any reading already done to decide whether to keep it. */
+type Staged = StagedDocument & { attachmentId: string; read?: Extraction | null };
 
 /** The run stops: the source changed or went, or Finance went off. Nothing is wrong. */
 class StopRun extends Error {}
@@ -592,19 +593,19 @@ export class FinanceMailIntake {
       }
       const name = (a.name || 'document').slice(0, 255);
       const one = await archive.stage([bytes], name);
-      let leave: boolean;
+      let checked: { leave: boolean; read: Extraction | null };
       try {
-        leave = await ask(one, bytes);
+        checked = await ask(one, bytes);
       } catch (err) {
         await archive.discard(one);
         throw err;
       }
-      if (leave) {
+      if (checked.leave) {
         await archive.discard(one);
         leftAlone++;
         continue;
       }
-      staged.push({ ...one, attachmentId: attachmentId.slice(0, 2048) });
+      staged.push({ ...one, attachmentId: attachmentId.slice(0, 2048), read: checked.read });
     }
     if (left > 0)
       this.services.log.warn(
@@ -622,7 +623,7 @@ export class FinanceMailIntake {
   /**
    * Whether Finance leaves one of a message's documents alone (`documents/leave-alone.ts`). Reading it costs a PDF read,
    * so it is read only when the answer may be yes: from the inbox or all received mail, or once the owner called any
-   * supplier's invoice private. It is read again after it is stored, into its dossier.
+   * supplier's invoice private. When kept, the reading is handed over to `documents/process.ts` so the file is read once.
    */
   private leaveAlone(run: Run, sender: string | null) {
     const db = this.services.db;
@@ -634,15 +635,18 @@ export class FinanceMailIntake {
       run.anyPrivate ??= await anyPrivateSupplier(db, run.burrowId);
       return allMail || run.anyPrivate;
     };
-    return async (file: StagedDocument, bytes: Uint8Array): Promise<boolean> => {
+    return async (
+      file: StagedDocument,
+      bytes: Uint8Array,
+    ): Promise<{ leave: boolean; read: Extraction | null }> => {
       worthReading ??= worth();
-      if (!(await worthReading)) return false;
+      if (!(await worthReading)) return { leave: false, read: null };
       run.known ??= knownBusinesses(await routingAdministrations(db, run.burrowId));
       const read = await readDocumentBytes({ mediaType: file.mediaType, originalName: file.name }, bytes, {
         ...this.readDeps,
         known: run.known,
       });
-      return (await leavesAlone(db, run.burrowId, sources, read)) !== null;
+      return { leave: (await leavesAlone(db, run.burrowId, sources, read)) !== null, read };
     };
   }
 
@@ -659,6 +663,14 @@ export class FinanceMailIntake {
     staged: Staged[] = [],
   ): Promise<void> {
     const now = this.services.clock();
+    const remembered: string[] = [];
+    for (const s of staged) {
+      if (s.read) {
+        rememberExtraction(this.services, run.burrowId, s.staged.sha256, s.read);
+        remembered.push(s.staged.sha256);
+      }
+    }
+    let used = false;
     try {
       const res = await this.services.pipeline.commit(
         financeMailRecord,
@@ -683,8 +695,12 @@ export class FinanceMailIntake {
         },
         { burrowId: run.burrowId, actorId: run.actorId },
       );
+      used = res.status === 'ok' && res.result.status !== 'no_source' && res.result.used;
       if (res.status === 'ok' && res.result.status === 'no_source') throw new StopRun();
     } finally {
+      if (!used) {
+        for (const sha256 of remembered) forgetExtraction(this.services, run.burrowId, sha256);
+      }
       // Stored files were moved into the archive; what wasn't used goes.
       await this.discard(staged);
     }

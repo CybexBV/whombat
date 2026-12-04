@@ -17,10 +17,75 @@ import { loggedError } from '../log';
 import { financeEnabled } from '../module';
 import { financePrincipal } from '../principal';
 import { DROPPED_UPLOAD, financeStoreExtraction, meantForDossier } from './intake';
-import { type Extraction, type ReadDeps, readFinanceDocument } from './read';
+import {
+  documentFormat,
+  type Extraction,
+  type ReadDeps,
+  readFinanceDocument,
+  withEvidenceDocumentId,
+} from './read';
 
 /** How many unread documents one catch-up round reads, oldest first. */
 export const CATCH_UP_BATCH = 100;
+
+/** How long a pre-storage extraction waits in memory for its stored-document handler to pick it up. */
+const EXTRACTION_CACHE_TTL_MS = 60_000;
+/** At most this many pre-storage extractions wait per server instance. */
+const EXTRACTION_CACHE_MAX = 64;
+
+interface CachedExtraction {
+  extraction: Extraction;
+  expiresAt: number;
+}
+
+const extractionCache = new WeakMap<Services, Map<string, CachedExtraction>>();
+
+const cacheKey = (burrowId: string, sha256: string) => `${burrowId}:${sha256}`;
+
+/**
+ * Keeps an extraction that intake already ran before storing a document, so `readIntoDossier` reuses it instead of
+ * reading the same PDF or XML twice. Bounded and short-lived; never persists across restarts.
+ */
+export function rememberExtraction(
+  services: Services,
+  burrowId: string,
+  sha256: string,
+  extraction: Extraction,
+): void {
+  const now = services.clock().getTime();
+  let map = extractionCache.get(services);
+  if (!map) {
+    map = new Map();
+    extractionCache.set(services, map);
+  }
+  const key = cacheKey(burrowId, sha256);
+  map.delete(key);
+  for (const [k, entry] of map) {
+    if (entry.expiresAt <= now) map.delete(k);
+  }
+  while (map.size >= EXTRACTION_CACHE_MAX) {
+    const oldest = map.keys().next().value;
+    if (oldest === undefined) break;
+    map.delete(oldest);
+  }
+  map.set(key, { extraction, expiresAt: now + EXTRACTION_CACHE_TTL_MS });
+}
+
+/** Drops a remembered extraction when storing didn't happen or the document needs no dossier reading. */
+export function forgetExtraction(services: Services, burrowId: string, sha256: string): void {
+  extractionCache.get(services)?.delete(cacheKey(burrowId, sha256));
+}
+
+/** Takes and removes a fresh remembered extraction for a stored document, or null when absent or expired. */
+export function takeExtraction(services: Services, burrowId: string, sha256: string): Extraction | null {
+  const map = extractionCache.get(services);
+  if (!map) return null;
+  const key = cacheKey(burrowId, sha256);
+  const entry = map.get(key);
+  if (!entry) return null;
+  map.delete(key);
+  return entry.expiresAt > services.clock().getTime() ? entry.extraction : null;
+}
 
 export type ReadOutcome = 'stored' | 'skipped' | 'off' | 'failed';
 
@@ -42,13 +107,23 @@ export async function readIntoDossier(
     .from(financeDossierDocuments)
     .where(eq(financeDossierDocuments.documentId, documentId))
     .limit(1);
-  if (inDossier) return 'skipped';
+  if (inDossier) {
+    forgetExtraction(services, burrowId, row.sha256);
+    return 'skipped';
+  }
   const sources = await services.db
     .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
     .from(financeDocumentSources)
     .where(eq(financeDocumentSources.documentId, documentId));
-  if (!sources.some(meantForDossier)) return 'skipped';
-  const extraction = await readFinanceDocument(services, row, deps);
+  if (!sources.some(meantForDossier)) {
+    forgetExtraction(services, burrowId, row.sha256);
+    return 'skipped';
+  }
+  const cached = takeExtraction(services, burrowId, row.sha256);
+  const extraction =
+    cached && cached.format === documentFormat(row)
+      ? withEvidenceDocumentId(cached, row.id)
+      : await readFinanceDocument(services, row, deps);
   const actorId = await financePrincipal.ensure(services, burrowId);
   const store = (input: Extraction) =>
     services.pipeline.commit(financeStoreExtraction, { documentId, ...input }, { burrowId, actorId });

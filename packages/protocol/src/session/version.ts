@@ -185,9 +185,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
  * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
  * minor 74 is the same answer for a supplier's other invoices that wait for “Which business?”
- * (`FINANCE_SAME_SUPPLIER_MINOR`: `finance.dossiersSameSupplier` and `sameSupplier` on a dossier's answer).
+ * (`FINANCE_SAME_SUPPLIER_MINOR`: `finance.dossiersSameSupplier` and `sameSupplier` on a dossier's answer); minor
+ * 75 adds optional `noDraftReason` on Finance's To do items for a `ready` dossier without a draft
+ * (`FINANCE_NO_DRAFT_REASON_MINOR`), omitted below it.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 74 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 75 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -519,6 +521,13 @@ export const FINANCE_ICP_MINOR = 73;
  * offers nothing.
  */
 export const FINANCE_SAME_SUPPLIER_MINOR = 74;
+
+/**
+ * Session protocol minor (major 5) for Finance To do's `noDraftReason` on a `ready` dossier without a draft: explains
+ * why booking drafted nothing (exchange rate, missing account role, rejected draft, reversed booking, …) instead of
+ * saying a check failed. Omitted below this minor so older apps keep their existing line.
+ */
+export const FINANCE_NO_DRAFT_REASON_MINOR = 75;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

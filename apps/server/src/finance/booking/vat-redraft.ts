@@ -9,7 +9,7 @@
  */
 import type { FinanceDate, ProposalLine, VatFiling, VatSchemePeriod } from '@whombat/core';
 import { isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
-import { and, eq, inArray, isNotNull } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, type SQL } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeProposals } from '../../db/schema/index';
@@ -23,12 +23,15 @@ import { creditedInvoiceCandidates } from './facts';
 import { keptFxDate, keptFxFrom } from './fx-change';
 
 const PURCHASE_KINDS = ['purchase_invoice', 'receipt'] as const;
+const PURCHASE_SIDE_KINDS = ['purchase_invoice', 'purchase_credit_note', 'receipt'] as const;
+const SALE_SIDE_KINDS = ['sales_invoice', 'sales_credit_note'] as const;
 
 /** The pending drafts a rule made from documents of these kinds that nobody changed since, with their dossiers. */
 async function untouchedDocumentDrafts(
   tx: Tx,
   adminId: string,
   kinds: readonly DossierRow['kind'][],
+  extra?: SQL,
 ): Promise<{ proposal: UntouchedDraft; dossier: DossierRow }[]> {
   const rows = await tx
     .select({
@@ -51,6 +54,7 @@ async function untouchedDocumentDrafts(
         isNotNull(financeProposals.dossierId),
         eq(financeDossiers.status, 'proposed'),
         inArray(financeDossiers.kind, [...kinds]),
+        ...(extra ? [extra] : []),
       ),
     );
   return rows.map((r) => ({
@@ -187,5 +191,43 @@ export async function redraftAllCreditNotes(
   for (const item of await untouchedDocumentDrafts(tx, adminId, ['purchase_credit_note']))
     if (await redraft(tx, ctx, item)) made++;
   if (made > 0) publishFinanceChanged(ctx, ownerId, adminId, ['proposals']);
+  return made;
+}
+
+/**
+ * After an approval changed a counterparty's learned account or VAT code in a business: makes again that counterparty's
+ * other untouched rule-made drafts on the same side in that business through the draft builder, so waiting drafts
+ * (for example on the suspense account) follow what was just learned while keeping every VAT, scheme and currency rule.
+ * Drafts a person or the assistant made or changed stay untouched. Returns how many were made again.
+ */
+export async function redraftForLearnedDefaults(
+  tx: Tx,
+  ctx: ApplyContext,
+  ownerId: string,
+  adminId: string,
+  counterpartyId: string,
+  side: 'sale' | 'purchase',
+): Promise<number> {
+  const kinds = side === 'sale' ? SALE_SIDE_KINDS : PURCHASE_SIDE_KINDS;
+  let made = 0;
+  const redrafted: string[] = [];
+  for (const item of await untouchedDocumentDrafts(
+    tx,
+    adminId,
+    kinds,
+    eq(financeDossiers.counterpartyId, counterpartyId),
+  )) {
+    if (await redraft(tx, ctx, item)) {
+      made++;
+      redrafted.push(item.dossier.id);
+    }
+  }
+  const following = await followingReceipts(tx, redrafted);
+  for (const id of following) await followReceiptPayment(tx, ctx, id, ownerId);
+  if (made > 0)
+    publishFinanceChanged(ctx, ownerId, adminId, [
+      'proposals',
+      ...(following.length > 0 ? (['bank'] as const) : []),
+    ]);
   return made;
 }

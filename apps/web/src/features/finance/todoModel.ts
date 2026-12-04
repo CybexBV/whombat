@@ -8,6 +8,7 @@ import type {
   FinanceAdministration,
   FinanceBankLine,
   FinanceDossierSummary,
+  FinanceNoDraftReason,
   FinanceProposal,
   FinancePurchasePairBody,
   FinanceTodoItem,
@@ -77,6 +78,8 @@ export type TodoAction =
   | { kind: 'duplicate'; dossierId: string; of: string }
   | { kind: 'not_duplicate'; dossierId: string }
   | { kind: 'ready'; dossierId: string }
+  | { kind: 'propose_dossier'; dossierId: string }
+  | { kind: 'settings'; administrationId: string }
   | { kind: 'propose'; bankLineId: string }
   | { kind: 'own_transfer'; bankLineId: string; expectedDraft: { id: string; version: number } | null }
   | { kind: 'ignore'; bankLineId: string }
@@ -599,6 +602,16 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         ...(item.dossier.typeFirst ? [] : [{ kind: 'ready' as const, dossierId: item.dossier.id }]),
         ...openAction,
       ]);
+    if (item.dossier.status === 'ready' && item.noDraftReason) {
+      const { line, actions } = noDraftRow(
+        item.noDraftReason,
+        item.dossier.id,
+        item.administrationId,
+        t,
+        openAction,
+      );
+      return row(line, actions);
+    }
     return row(item.dossier.status === 'error' ? t('fin.todo.unread') : t('fin.todo.checkFails'), openAction);
   }
   if (item.kind === 'bank_line' && item.bankLine) {
@@ -698,4 +711,53 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     return row(line, openAction);
   }
   return row('', openAction);
+}
+
+/** What a `ready` dossier without a draft says in To do, and the action that settles it when there is one. */
+function noDraftRow(
+  reason: FinanceNoDraftReason,
+  dossierId: string,
+  administrationId: string | null,
+  t: TodoContext['t'],
+  openAction: readonly TodoAction[],
+): { line: string; actions: TodoAction[] } {
+  const propose: TodoAction[] = [{ kind: 'propose_dossier', dossierId }, ...openAction];
+  switch (reason.code) {
+    case 'fx_rate': {
+      const line =
+        reason.rateProblem === 'too_small'
+          ? t('fin.todo.noDraft.fxTooSmall')
+          : reason.rateProblem === 'too_large'
+            ? t('fin.todo.noDraft.fxTooLarge')
+            : t(reason.wantsEcb ? 'fin.todo.noDraft.fxEcb' : 'fin.todo.noDraft.fxRate', {
+                currency: reason.currency,
+                base: reason.baseCurrency,
+              });
+      return { line, actions: [...openAction] };
+    }
+    case 'missing_role':
+      return {
+        line: t('fin.todo.noDraft.missingRole', { role: t(`fin.acc.role.${reason.role}`) }),
+        actions: [
+          ...(administrationId ? [{ kind: 'settings' as const, administrationId }] : []),
+          ...openAction,
+        ],
+      };
+    case 'rejected':
+      return { line: t('fin.todo.noDraft.rejected'), actions: propose };
+    case 'reversed':
+      return { line: t('fin.todo.noDraft.reversed'), actions: propose };
+    case 'credit_link':
+      return { line: t('fin.todo.noDraft.creditLink'), actions: [...openAction] };
+    case 'kind':
+      return { line: t('fin.todo.noDraft.kind'), actions: [...openAction] };
+    case 'amounts':
+      return { line: t('fin.todo.noDraft.amounts'), actions: [...openAction] };
+    case 'issue_date':
+      return { line: t('fin.todo.noDraft.issueDate'), actions: [...openAction] };
+    case 'ai_unconfirmed':
+      return { line: t('fin.todo.noDraft.aiUnconfirmed'), actions: [...openAction] };
+    case 'drafting':
+      return { line: t('fin.todo.noDraft.drafting'), actions: propose };
+  }
 }

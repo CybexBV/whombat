@@ -697,12 +697,13 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
       case 'duplicate':
       case 'not_duplicate':
       case 'private':
-      case 'ready': {
+      case 'ready':
+      case 'propose_dossier': {
         const expectedVersion = await version(a.dossierId);
         const body =
           a.kind === 'duplicate'
             ? { action: 'duplicate' as const, expectedVersion, of: a.of }
-            : { action: a.kind, expectedVersion };
+            : { action: a.kind === 'propose_dossier' ? ('ready' as const) : a.kind, expectedVersion };
         const reply = ok(
           await client.request(f.dossiersAct, { params: { burrow, dossierId: a.dossierId }, body }),
         );
@@ -774,6 +775,7 @@ function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupp
       case 'add_receipt':
       case 'type_receipt':
       case 'quick_answer':
+      case 'settings':
       case 'open':
         return;
     }
@@ -862,6 +864,10 @@ function TodoRowView({
         return t('fin.todo.dupNo');
       case 'ready':
         return t('fin.todo.looksRight');
+      case 'propose_dossier':
+        return t('fin.dos.propose');
+      case 'settings':
+        return t('fin.todo.noDraft.goSettings');
       case 'propose':
         return t('fin.todo.makeBooking');
       case 'own_transfer':
@@ -877,6 +883,14 @@ function TodoRowView({
   const button = (a: TodoAction, i: number) =>
     a.kind === 'open' ? (
       <TargetLink key={`open-${i}`} target={a.target} className={cx(fin.btn, fin.small)}>
+        {label(a)}
+      </TargetLink>
+    ) : a.kind === 'settings' ? (
+      <TargetLink
+        key={`settings-${i}`}
+        target={{ settingsAdminId: a.administrationId }}
+        className={cx(fin.btn, fin.small)}
+      >
         {label(a)}
       </TargetLink>
     ) : (
