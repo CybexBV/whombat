@@ -211,6 +211,9 @@ describe('Whombat House on the phone', () => {
     expect(houseTileWidth(343, 1.12)).toBe(166);
     expect(houseTileWidth(343, 1.35)).toBe(343);
     expect(houseTileWidth(0, 1.35)).toBe('100%');
+    // Before the row is measured the page's width less its padding decides, so the first frame keeps its columns.
+    expect(houseTileWidth(0, 1.12, 375)).toBe(houseTileWidth(375 - 32, 1.12));
+    expect(houseTileWidth(0, 1.35, 375)).toBe(houseTileWidth(375 - 32, 1.35));
     const src = readFileSync(new URL('./HouseScreen.tsx', import.meta.url), 'utf8');
     expect(src).not.toMatch(/flexGrow: 1/);
     expect(src.match(/width: tileWidth/g)?.length).toBe(5);

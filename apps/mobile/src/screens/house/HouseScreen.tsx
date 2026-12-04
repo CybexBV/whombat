@@ -48,6 +48,7 @@ import { Screen } from '../../ui/headers';
 import { Flame, Plus, Settings, X } from '../../ui/icons';
 import { Button, ErrorState } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
+import { usePageFrame } from '../../ui/screenShape';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
@@ -57,7 +58,7 @@ import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { HouseSettingsSheet } from './HouseSettingsSheet';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
-import { HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
+import { HOUSE_PAGE_GUTTER, HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
 type OpenSheet =
   | { kind: 'room'; roomId: string; groupName?: string }
@@ -130,7 +131,8 @@ export function HouseScreen() {
   const taps = useHouseTapState();
   const [tileRowWidth, setTileRowWidth] = useState(0);
   const { fontScale } = useWindowDimensions();
-  const tileWidth = houseTileWidth(tileRowWidth, fontScale);
+  const page = usePageFrame();
+  const tileWidth = houseTileWidth(tileRowWidth, fontScale, page.right - page.left);
 
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -280,7 +282,7 @@ export function HouseScreen() {
       <ScrollView
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={() => void onRefresh()} />}
         contentContainerStyle={{
-          paddingHorizontal: 16,
+          paddingHorizontal: HOUSE_PAGE_GUTTER,
           paddingTop: 12,
           paddingBottom: 28 + bottomRoom,
           gap: 22,
