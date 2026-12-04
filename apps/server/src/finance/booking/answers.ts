@@ -1,7 +1,8 @@
 /**
  * Quick-answer and own-transfer drafts following the chart (docs/architecture/finance.md):
  * - Checks whether an unedited answer or paired own-transfer draft still fits the business's legal form and chart
- *   (used both by approval's `checkDraftFits` and when the form or chart changes).
+ *   (used by live `look`, approval's `checkDraftFits` and when the form or chart changes); a cost answer fits while
+ *   the account the owner picked can still take a cost.
  * - Resolves the single open account a role points to on a day (`uniqueOpenRoleAccount`).
  * - Supersedes unedited pending answer/own-transfer drafts that no longer fit, freeing their bank lines back to `new`
  *   and refreshing Bank, Proposals and Inbox.
@@ -14,6 +15,7 @@ import type {
   FinanceLeftBehindBalance,
   FormKind,
 } from '@whombat/core';
+import { isCostAnswer, isCostAnswerAccount } from '@whombat/core/finance';
 import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
@@ -107,7 +109,10 @@ export function uniqueOpenRoleAccount<A extends AnswerChartAccount>(
   return matches.length === 1 ? (matches[0] as A) : null;
 }
 
-/** Whether a draft is an unedited quick-answer or paired own-transfer draft whose target follows the chart. */
+/**
+ * Whether a draft is an unedited quick-answer or paired own-transfer draft whose target follows the chart. A cost answer
+ * (*Receipt lost*, *No receipt for this kind*) books on the account the owner picked, which must stay a cost account.
+ */
 export function isChartBoundAnswerDraft(draft: Pick<ProposalRow, 'origin' | 'edited' | 'version'>): boolean {
   if (!isUnedited(draft)) return false;
   const kind = draft.origin?.kind;
@@ -163,6 +168,9 @@ export function expectedAnswerAccountCode(
     case 'for_accountant':
     case 'decide_later':
       return uniqueOpenRoleAccount(accounts, 'suspense', day, ['asset', 'liability'])?.code ?? null;
+    case 'receipt_lost':
+    case 'no_receipt_kind':
+      return null;
     case 'payroll': {
       const part = origin.payroll?.part;
       if (!part) return null;
@@ -191,6 +199,15 @@ export function answerDraftStillFits(
   accounts: readonly AnswerChartAccount[],
 ): boolean {
   if (!isChartBoundAnswerDraft(draft) || !draft.origin) return true;
+  if (draft.origin.kind === 'answer' && isCostAnswer(draft.origin.answer)) {
+    // The owner's pick follows no role, but a chart change must not leave a cost on a balance account.
+    const counter = draft.lines.filter((l) => l.bankLineId === null);
+    const account =
+      counter.length === 1 ? accounts.find((a) => a.code === counter[0]?.accountCode) : undefined;
+    return (
+      account?.type !== undefined && isCostAnswerAccount({ ...account, type: account.type }, draft.entryDate)
+    );
+  }
   const expected = expectedAnswerAccountCode(draft.origin, formKind, accounts, draft.entryDate);
   if (!expected) return false;
   // A receipt's payment has no bank line: its counter-line is the one not on the receipt's item.

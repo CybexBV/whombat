@@ -1261,6 +1261,40 @@ export const financeVatSchemes = pgTable(
 );
 
 /**
+ * The owner's answer to Finance's double check on costs: a payment booked as a cost (`bank_line_id`) and a purchase
+ * document (`dossier_id`) of the same party with exactly the same amount are two purchases (`different`), or one booked
+ * twice (`same`, after which the cost booking was undone). Either answer ends the hold on both sides for good. The
+ * versions the owner saw are kept with the answer.
+ */
+export const financePurchasePairs = pgTable(
+  'finance_purchase_pairs',
+  {
+    dossierId: text('dossier_id')
+      .notNull()
+      .references(() => financeDossiers.id),
+    bankLineId: text('bank_line_id')
+      .notNull()
+      .references(() => financeBankLines.id),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    answer: text('answer').$type<'different' | 'same'>().notNull(),
+    dossierVersion: integer('dossier_version').notNull(),
+    costProposalId: text('cost_proposal_id').notNull(),
+    costVersion: integer('cost_version').notNull(),
+    /** What *Different purchase* answered: both sides' facts as the owner saw them (`pairFactsKey`). */
+    factsKey: text('facts_key').notNull(),
+    createdAt: ts('created_at').notNull(),
+    createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_purchase_pairs_pk', columns: [t.dossierId, t.bankLineId] }),
+    index('finance_purchase_pairs_line_idx').on(t.bankLineId),
+  ],
+);
+
+/**
  * A VAT return the owner or the accountant marked *Filed* (Whombat files nothing): its figures as they stood then,
  * frozen with the journal's cut-off, and the settlement drafted for it. A row is never deleted: taking *Filed* back sets
  * `withdrawn_at`, and at most one row per period is live.

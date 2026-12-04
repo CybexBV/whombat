@@ -2,7 +2,9 @@
  * Live `look` evaluation and batched snapshot loader for release C1's quick answers and document rule
  * (docs/architecture/finance.md):
  * - Document rule both ways: `document_unbooked` on answer & `bank_fee` drafts; `invoice_booked_use_pays` on unedited
- *   answer drafts when a live booked document's open item fits the line;
+ *   answer drafts when a live booked document's open item fits the line (on a cost answer only for a document the
+ *   double check on costs doesn't hold it against, such as one paid after its window: the check's own hold for the
+ *   draft decides, so the two never disagree); a document comes to its total, else its amount due;
  * - VAT 5g comparison on *VAT* answers: `vat_unconfirmed`, `vat_no_returns_answer`, `vat_not_eur`,
  *   `vat_period_before_start`, `vat_incomplete`, `vat_already_paid`, `vat_amount_differs`;
  * - Current-account balance before/after (`current_account_balance` readyNote with €17,500 interest note) and
@@ -26,6 +28,8 @@ import {
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
   documentFitsBankLine,
+  documentGross,
+  isCostAnswer,
   isNoVatScheme,
   periodRange,
   rangeFilesRegularReturn,
@@ -281,10 +285,20 @@ export function evaluateAnswerLook(
     endToEndId: line.endToEndId,
   };
 
+  // The document the double check on costs (`pairs.ts`) holds a cost answer's draft against is the check's: it waits
+  // for the owner's answer there. So is one the owner answered *Different purchase* for: offering to book the payment
+  // on it would ask again what they answered. Only the check says so, as it reads the document's facts; any other
+  // document that fits keeps C1's note.
+  const costAnswer = isAnswer && isCostAnswer(origin.answer);
+  const pairHold = costAnswer ? snapshot.purchasePairs?.get(draft.id) : undefined;
+  const different = costAnswer ? snapshot.differentPurchases?.get(draft.id) : undefined;
+  const checkHolds = (doc: LookFittingDocument): boolean =>
+    pairHold?.dossierId === doc.id || different?.has(doc.id) === true;
+
   // 1. Document rule: unbooked document fitting this bank line (answers and `bank_fee` drafts).
   const unbookedDocs = ansSnap.unbookedDocsByAdmin.get(draft.adminId) ?? [];
   for (const doc of unbookedDocs) {
-    if (documentFitsBankLine(lineInput, doc, { ownIbans })) {
+    if (!checkHolds(doc) && documentFitsBankLine(lineInput, doc, { ownIbans })) {
       notes.push({
         code: 'document_unbooked',
         dossierId: doc.id,
@@ -302,7 +316,7 @@ export function evaluateAnswerLook(
       if (!doc.openItem) continue;
       const settles = doc.openItem.side === 'receivable' ? line.amount : -line.amount;
       if (settles === 0 || Math.sign(settles) !== Math.sign(doc.openItem.open)) continue;
-      if (documentFitsBankLine(lineInput, doc, { ownIbans, allowBooked: true })) {
+      if (!checkHolds(doc) && documentFitsBankLine(lineInput, doc, { ownIbans, allowBooked: true })) {
         notes.push({
           code: 'invoice_booked_use_pays',
           itemRef: doc.openItem.itemRef,
@@ -499,7 +513,7 @@ async function loadUnbookedDocs(
         ...(f.supplier?.iban ? [f.supplier.iban] : []),
         ...(f.buyer?.iban ? [f.buyer.iban] : []),
       ],
-      totalGross: f.totalGross ?? null,
+      totalGross: documentGross(f),
       currency: f.currency ?? null,
       issueDate: f.issueDate ?? null,
       paymentReference: f.paymentReference ?? null,
@@ -562,7 +576,7 @@ async function loadBookedOpenDocs(
         ...(f.supplier?.iban ? [f.supplier.iban] : []),
         ...(f.buyer?.iban ? [f.buyer.iban] : []),
       ],
-      totalGross: f.totalGross ?? Math.abs(item.original),
+      totalGross: documentGross(f) ?? Math.abs(item.original),
       currency: f.currency ?? item.currency,
       issueDate: f.issueDate ?? item.documentDate ?? item.entryDate,
       paymentReference: f.paymentReference ?? item.paymentReference ?? null,

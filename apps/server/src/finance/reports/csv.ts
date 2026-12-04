@@ -337,7 +337,9 @@ export function formatAccountantCsv(
   return toCsv([
     header,
     ...noteRows,
-    ...rep.items.map((item) => accountantItemCsvRow(item, money)),
+    ...rep.items.flatMap((item) =>
+      item.kind === 'cost_answer' ? costAnswerCsvRows(item, money) : [accountantItemCsvRow(item, money)],
+    ),
     ...yearEnd,
   ]);
 }
@@ -628,8 +630,33 @@ async function csvOf(
   return { csv: toCsv(rows), fileName: `finance-${name}.csv` };
 }
 
+/** A cost without a receipt: a row for each line of its posting but the bank's. */
+function costAnswerCsvRows(
+  item: Extract<AccountantReportItem, { kind: 'cost_answer' }>,
+  money: (n: number | null) => string | null,
+): Cell[][] {
+  const words = `${
+    item.answer === 'receipt_lost'
+      ? 'Booked as a cost: the receipt is lost.'
+      : 'Booked as a cost: this kind of payment comes without a receipt.'
+  }${item.edited ? ' Changed by hand.' : ''}`;
+  return item.lines.map((line) => [
+    item.answer === 'receipt_lost' ? 'cost without receipt (lost)' : 'cost without receipt (none given)',
+    item.entryDate,
+    item.entryNumber,
+    `${line.accountCode} ${line.accountName}`,
+    null,
+    money(line.debit),
+    money(line.credit),
+    null,
+    null,
+    item.counterpartyName ?? item.description,
+    words,
+  ]);
+}
+
 function accountantItemCsvRow(
-  item: AccountantReportItem,
+  item: Exclude<AccountantReportItem, { kind: 'cost_answer' }>,
   money: (n: number | null) => string | null,
 ): Cell[] {
   switch (item.kind) {
@@ -911,6 +938,26 @@ function accountantItemCsvRow(
         item.date,
         item.shop,
         `Check: ${item.checks.join(', ')}.`,
+      ];
+    case 'possibly_same_purchase':
+      return [
+        item.partyMatch ? 'possibly the same purchase' : 'same amount as a purchase',
+        item.entryDate,
+        item.entryNumber,
+        null,
+        null,
+        null,
+        null,
+        money(item.amount),
+        item.invoiceNumber,
+        item.counterpartyName ?? item.lineCounterpartyName,
+        item.partyMatch
+          ? item.held
+            ? 'Held until the owner says whether it is the same purchase.'
+            : 'Booked as a cost and as a document of the same supplier: check it isn’t counted twice.'
+          : item.partiesDiffer
+            ? 'A cost with exactly the amount of a document of another supplier.'
+            : 'Only the amount is the same as a document’s: check whether it is one purchase.',
       ];
   }
 }

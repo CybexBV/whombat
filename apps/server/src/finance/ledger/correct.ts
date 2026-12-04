@@ -9,7 +9,15 @@
  * The copy is a proposal of the owner's, posted at once: its dossier and bank line stay booked, now by it, so the
  * entry's trail and the document's payment lead to the copy. The entry's month must be open (`closed_period`).
  */
-import { type JsonObject, newId, type ProposalKind, type ProposalLine, type VatCode } from '@whombat/core';
+import {
+  type DraftOrigin,
+  type JsonObject,
+  newId,
+  type ProposalKind,
+  type ProposalLine,
+  type VatCode,
+} from '@whombat/core';
+import { isCostAnswer } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
@@ -170,6 +178,7 @@ export async function setEntryVat(
   // What the entry booked: its proposal's dossier, bank line, counterparty and invoice number go with the copy. Its
   // origin stays only when the original was posted unedited at its first version (read from the posting, since approval
   // bumps the draft's version), so a draft edited onto something else and then corrected isn't listed under its old origin.
+  // A cost without a receipt stays one however it was changed: the copy keeps that origin, and counts as changed.
   const [source] = entry.postingId
     ? await tx
         .select({ proposal: financeProposals, proposalVersion: financePostings.proposalVersion })
@@ -178,8 +187,12 @@ export async function setEntryVat(
         .where(eq(financePostings.id, entry.postingId))
     : [];
   const original = source?.proposal ?? null;
+  const answered = original?.origin as DraftOrigin | null | undefined;
+  const costAnswer = answered?.kind === 'answer' && isCostAnswer(answered.answer);
   const copyOrigin =
-    original?.origin && source?.proposalVersion === 1 && !original.edited ? original.origin : null;
+    original?.origin && (costAnswer || (source?.proposalVersion === 1 && !original.edited))
+      ? original.origin
+      : null;
 
   const reversal = await reverseEntry(
     tx,
@@ -222,7 +235,7 @@ export async function setEntryVat(
     lines: changed.lines,
     madeBy: 'person',
     origin: copyOrigin,
-    edited: false,
+    edited: costAnswer,
     linesBy: 'person',
     approvedSnapshot: snapshot as unknown as JsonObject,
     approvedAt: ctx.now,

@@ -90,7 +90,12 @@ async function routingNow(
   return routeFor(row.kind as DossierKind, row.fields, admins, sourceHints(await sourcesToday(db, row.id)));
 }
 
-const same = (a: FinanceRouting | null, b: FinanceRouting | null) => JSON.stringify(a) === JSON.stringify(b);
+/** A routing as compared: what it says, in one order (the database keeps an object's keys in an order of its own). */
+const said = (r: FinanceRouting | null) =>
+  r
+    ? JSON.stringify([r.decision, r.rule, r.reason, r.candidates, r.evidence.map((e) => [e.field, e.value])])
+    : null;
+const same = (a: FinanceRouting | null, b: FinanceRouting | null) => said(a) === said(b);
 
 export const financeRouteAgain = financeCommand({
   name: 'finance_route_again',

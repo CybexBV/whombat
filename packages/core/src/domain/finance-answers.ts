@@ -29,6 +29,12 @@ import {
   ReceiptCheck,
   VatFiling,
 } from './finance.js';
+import {
+  CostAnswerItem,
+  NoReceiptKindChoice,
+  PossiblySamePurchaseItem,
+  ReceiptLostChoice,
+} from './finance-pairs.js';
 import { VatAccountBalance, VatFilingCorrection, VatLateDocument } from './finance-vat-filing.js';
 
 const Name = z.string().trim().min(1).max(200);
@@ -149,6 +155,9 @@ export const BankAnswerChoice = z.discriminatedUnion('answer', [
     accountCode: AccountCode.nullable(),
     accountName: Name.nullable(),
   }),
+  // From session minor 68: a payment booked as a cost without a receipt.
+  ReceiptLostChoice,
+  NoReceiptKindChoice,
 ]);
 export type BankAnswerChoice = z.infer<typeof BankAnswerChoice>;
 
@@ -452,6 +461,9 @@ export const AccountantReportItem = z.discriminatedUnion('kind', [
     total: MinorAmount,
     checks: z.array(ReceiptCheck).min(1).max(10),
   }),
+  // A cost booking and a purchase document with the same amount, and the cost answers (from FINANCE_REMATCH_MINOR).
+  PossiblySamePurchaseItem,
+  CostAnswerItem,
 ]);
 export type AccountantReportItem = z.infer<typeof AccountantReportItem>;
 

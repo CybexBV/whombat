@@ -171,11 +171,15 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may
  * turn one on; minor 65 is Finance's bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`,
  * `finance.bankLinkRemove`, `finance.bankLinkAccountRemove` and To do's `bankLinks`); minor 66 is a business
- * recognised by its full legal name alone (the routing rule `buyer_legal_name`); minor 62 is a VAT return marked
- * filed, its settlement and payment, and *Set aside* (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`,
- * `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`, `finance.dossierArrivalSet`).
+ * recognised by its full legal name alone (the routing rule `buyer_legal_name`);
+ * minor 67 is re-matching payments after their invoice is booked and the double check on costs
+ * (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason, refusal and list items, and the cost
+ * answers' names in a draft's origin); minor 68 is the cost answers *Receipt lost* and *No receipt for this kind*
+ * (`FINANCE_COST_ANSWERS_MINOR`); minor 62 is a VAT return marked filed, its settlement and payment, and *Set aside*
+ * (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `finance.taxAssessments`,
+ * `finance.taxAssessmentSet`, `finance.dossierArrival`, `finance.dossierArrivalSet`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 66 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 68 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -450,6 +454,21 @@ export const FINANCE_BANK_LINK_MINOR = 65;
  * the invoice was sent: the routing rule `buyer_legal_name`. Below it the rule is sent as none.
  */
 export const FINANCE_NAME_MATCH_MINOR = 66;
+
+/**
+ * Session protocol minor (major 5) for re-matching payments once their invoice is booked and Finance's double check on
+ * costs: `finance.purchasePair`, the `same_purchase` `look` reason and refusal, the accountant's `possibly_same_purchase`
+ * and `cost_answer` items, and the cost answers (`receipt_lost`, `no_receipt_kind`) in a draft's origin. Below it each is
+ * left out (a held draft stays in `look`) and the apps send no pair answer.
+ */
+export const FINANCE_REMATCH_MINOR = 67;
+
+/**
+ * Session protocol minor (major 5) for the cost answers on a money-out bank line, *Receipt lost* and *No receipt for this
+ * kind*: their choices in `finance.bankAnswers` (with the cost accounts to pick from) and their bodies in
+ * `finance.bankAnswer`. Below it the choices are left out and the apps send neither.
+ */
+export const FINANCE_COST_ANSWERS_MINOR = 68;
 
 /**
  * Session protocol minor (major 5) for a VAT return marked *Filed* (`finance.vatFiling`, `finance.vatFile`,

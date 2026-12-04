@@ -5,6 +5,7 @@ import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
 import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
+import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
 import { NL_FINANCE_VAT_FILING } from './nl-finance-vat-filing';
 import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
@@ -1325,5 +1326,6 @@ export const NL_FINANCE = {
   ...NL_FINANCE_RECEIPTS,
   ...NL_FINANCE_VAT_SCHEME,
   ...NL_FINANCE_LINK,
+  ...NL_FINANCE_PAIRS,
   ...NL_FINANCE_VAT_FILING,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

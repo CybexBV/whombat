@@ -14,6 +14,7 @@ import {
   FinanceDeadlineSummary,
   FinanceOverdueInvoice,
 } from './finance-deadlines.js';
+import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import { FinanceSetAside } from './finance-set-aside.js';
 import {
@@ -55,6 +56,8 @@ import {
 } from './finance-types.js';
 
 export * from './finance-imports.js';
+export * from './finance-limits.js';
+export * from './finance-pairs.js';
 export * from './finance-receipt-types.js';
 export * from './finance-set-aside.js';
 export * from './finance-types.js';
@@ -625,6 +628,10 @@ export const DraftAnswer = z.enum([
   'current_account',
   'for_accountant',
   'decide_later',
+  // The cost answers (offered from FINANCE_COST_ANSWERS_MINOR; known from FINANCE_REMATCH_MINOR, so a box gone back
+  // one release reads them).
+  'receipt_lost',
+  'no_receipt_kind',
 ]);
 export type DraftAnswer = z.infer<typeof DraftAnswer>;
 
@@ -857,6 +864,9 @@ export const DraftLookReason = z.discriminatedUnion('code', [
     code: z.literal('vat_credit_note_booking'),
     why: z.enum(['booked_with_vat', 'booked_without_vat', 'vat_due']),
   }),
+  // A cost booking and a document of the same party with the same amount: held until the owner says whether they are
+  // the same purchase (from FINANCE_REMATCH_MINOR; `finance-pairs.ts`).
+  SamePurchaseReason,
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
 export type DraftLookReasonCode = DraftLookReason['code'];
@@ -1486,14 +1496,3 @@ export const FinanceBusinessFigures = z.object({
   setAside: FinanceSetAside.nullable().optional(),
 });
 export type FinanceBusinessFigures = z.infer<typeof FinanceBusinessFigures>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Limits
-// ---------------------------------------------------------------------------------------------------------------
-
-/** The largest file the finance archive takes (an invoice, a statement, an audit file). */
-export const FINANCE_DOCUMENT_MAX_BYTES = 50 * 1024 * 1024;
-/** Administrations on one Whombat. */
-export const FINANCE_ADMINISTRATIONS_MAX = 50;
-/** Rows a list answers at once. */
-export const FINANCE_LIST_MAX = 200;

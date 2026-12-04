@@ -6,9 +6,9 @@
  * - the mail intake, which reads the folders the owner picked;
  * - the bank link's reader, which reads the owner's bank link after each of the provider's fetches from the bank;
  * - booking, which listens for dossiers that became ready and bank lines an import stored, and makes their drafts,
- *   drafts the ready dossiers a restart left without one, and matches the bank lines a restart or a failed hand-off
- *   left unmatched (at the start and every hour), and once makes again the purchase drafts an older release made before
- *   dated VAT schemes;
+ *   drafts the ready dossiers a restart left without one, matches the bank lines a restart or a failed hand-off
+ *   left unmatched (at the start and every hour), drafts the payments that arrived before the invoice they name, and
+ *   once makes again the purchase drafts an older release made before dated VAT schemes;
  * - the ECB's reference rates for invoices in another currency, every hour when one is due and soon after booking
  *   found a document waiting for one;
  * - imports that were running when the server stopped, which go on from their next chunk.
@@ -21,6 +21,7 @@ import { closeOwnAccountQuestions } from './bank/own-accounts';
 import { financeBankLinkReaderFor } from './bank-link/reader';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
+import { listenForBookedItems } from './booking/items-booked';
 import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
@@ -62,6 +63,7 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     listenForBankLines(),
     listenForRatesWanted(),
     financeBankLinkReaderFor(services).start(),
+    listenForBookedItems(),
   ];
   void draftStrandedDossiers(services)
     .then((n) => n && services.log.info({ dossiers: n }, 'finance drafts ready dossiers a restart left'))

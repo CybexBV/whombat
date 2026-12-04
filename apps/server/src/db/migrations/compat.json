@@ -604,7 +604,13 @@
       "writers": "0000_baseline",
       "note": "Whombat Finance's bank link (docs/decisions/finance.md): finance_bank_links (the owner's sealed read-only provider credentials) and finance_bank_link_accounts (each account the provider gives, how far its settled days are in, the provider's last fetch, where the link started and why a read last waited), nullable finance_bank_lines.provider_tx_id and provider_ref, nullable finance_bank_statements.to_at_local (whether a file wrote its end time without a zone), and finance_module.bank_link_pilot (not null, default false). The link writes no finance_imports row, so the release before it lists only imports it can read. The release before it never reads or writes the two tables, reads and writes past the three columns, and inserts finance_module rows that take the pilot column's default. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0099_finance_vat_filings": {
+    "0099_finance_purchase_pairs": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_purchase_pairs, the owner's answers to the double check on costs (a payment booked as a cost and a purchase document with the same party and amount) with a key of the facts each answer was given on, serving as the release gate's marker in runtime_releases for the cost answers. The release before it never reads or writes this table. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0100_finance_vat_filings": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",

@@ -99,6 +99,7 @@ import {
   financeDraftOnBatchLine,
   matchDraftOtherCounterpartyIban,
 } from './match';
+import { purchasePairHolds } from './pairs';
 import {
   type ItemSide,
   itemReservationKey,
@@ -541,6 +542,10 @@ export function evaluateDraftLook(
 
   // 12. The ECB rate a document's draft holds (`ecb_rate`).
   readyNotes.push(...ecbRateNotes(draft));
+
+  // 13. The double check on costs: a cost and a document of the same party and amount wait for the owner's answer.
+  const pair = snapshot.purchasePairs?.get(draft.id);
+  if (pair) refusalReasons.push(pair);
 
   return {
     refuses: refusalReasons.length > 0,
@@ -1352,9 +1357,12 @@ async function readLookSnapshot(
       })
     : undefined;
   const openers = await loadItemOpeners(db, burrowId, drafts, journalItems);
+  const { holds: purchasePairs, different: differentPurchases } = await purchasePairHolds(db, drafts);
 
   return {
     ...openers,
+    ...(purchasePairs.size > 0 ? { purchasePairs } : {}),
+    ...(differentPurchases.size > 0 ? { differentPurchases } : {}),
     baseCurrencyByAdmin,
     accountRolesByAdmin,
     adminVatByAdmin,

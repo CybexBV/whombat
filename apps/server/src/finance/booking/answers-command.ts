@@ -1,8 +1,9 @@
 /**
  * Quick-answer command implementation (`financeBankAnswer`, docs/architecture/finance.md, release C1 + eenmanszaak):
  * handles `own_transfer`, `vat`, `vpb`, `payroll` (with optional €1 rounding on `payroll_tax`),
- * `money_to_you`, `money_from_you`, `current_account`, `for_accountant` and `decide_later` inside the bank line's
- * write lock.
+ * `money_to_you`, `money_from_you`, `current_account`, `for_accountant`, `decide_later` and the cost answers
+ * (`receipt_lost`, `no_receipt_kind`, money out only, on an account `answers-cost.ts` allows, once the release gate
+ * does) inside the bank line's write lock.
  *
  * - Supersedes unedited `fallback` (or pre-A1 2-line fallback placeholder) in the same transaction;
  * - Allows `for_accountant` / `decide_later` on a bank line with an open `paid_by_other` question (leaving the
@@ -39,12 +40,13 @@ import {
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { badRequest, conflict, notFound } from '../../lib/errors';
-import { otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
+import { isOwnAccountLine, otherOwnAccount, ownBankAccounts } from '../bank/own-accounts';
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { endLineHold } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { uniqueOpenRoleAccount } from './answers';
+import { costAnswerAccount, readCostAnswerSetup } from './answers-cost';
 import {
   PAYROLL_TAX_ROUNDING_MAX_CENTS,
   type PayrollChartAccount,
@@ -54,6 +56,9 @@ import { isReplaceableFallbackForAnswer } from './answers-read';
 import { storeDraftProposal } from './drafts';
 import { dayBlockedReason, postingBounds } from './facts';
 import { withProblems } from './proposals';
+
+/** What the owner is told while the release the box would go back to doesn't have the double check on costs yet. */
+export const COST_ANSWERS_LATER = 'Costs without a receipt come with the next update.';
 
 const PAYROLL_PART_LABEL: Record<PayrollPart, string> = {
   net_salary: 'Net salary',
@@ -193,25 +198,11 @@ export async function applyBankLineAnswer(
 
   switch (input.body.answer) {
     case 'own_transfer': {
-      const counterpartyIban = normalizeIban(line.counterpartyIban);
-      if (counterpartyIban) {
-        const [otherBiz] = await tx
-          .select({ adminId: financeBankAccounts.adminId })
-          .from(financeBankAccounts)
-          .where(
-            and(
-              eq(financeBankAccounts.burrowId, ctx.burrow.id),
-              ne(financeBankAccounts.adminId, line.adminId),
-              eq(financeBankAccounts.iban, counterpartyIban),
-            ),
-          )
-          .limit(1);
-        if (otherBiz) {
-          throw financeError('in_use', 'That bank account belongs to another business on this Whombat.', {
-            reason: 'other_business_account',
-            bankLineId: line.id,
-          });
-        }
+      if (await isOtherBusinessPayment(tx, ctx.burrow.id, line)) {
+        throw financeError('in_use', 'That bank account belongs to another business on this Whombat.', {
+          reason: 'other_business_account',
+          bankLineId: line.id,
+        });
       }
       const transit = uniqueOpenRoleAccount(chart, 'transit', line.bookingDate);
       if (!transit) {
@@ -395,6 +386,30 @@ export async function applyBankLineAnswer(
       break;
     }
 
+    case 'receipt_lost':
+    case 'no_receipt_kind': {
+      if (line.amount >= 0) throw badRequest('A cost without a receipt is only for money that went out.');
+      if (isTaxOfficeIban(line.counterpartyIban)) {
+        throw conflict('A payment to the tax office is a tax, not a cost without a receipt.');
+      }
+      if (await isOwnAccountPayment(tx, line)) {
+        throw conflict('This is a transfer between your own accounts, not a cost.');
+      }
+      if (await isOtherBusinessPayment(tx, ctx.burrow.id, line)) {
+        throw conflict('Money between your own businesses goes to your accountant, not to costs.');
+      }
+      if (!(await ctx.services.newerAutomations.financeCostAnswersReady())) {
+        throw conflict(COST_ANSWERS_LATER);
+      }
+      const setup = await readCostAnswerSetup(tx, ctx.burrow.id, line.adminId, line, chart);
+      const account = costAnswerAccount(setup, input.body.accountCode);
+      if (!description) description = 'Cost without a receipt';
+      // Without a receipt there is no VAT to deduct: the whole payment is the cost.
+      lines = twoLines(bankAccount.accountCode, account.code, line, description);
+      origin = { kind: 'answer', answer: input.body.answer };
+      break;
+    }
+
     case 'for_accountant':
     case 'decide_later': {
       const suspenseAcc = uniqueOpenRoleAccount(chart, 'suspense', line.bookingDate, ['asset', 'liability']);
@@ -459,6 +474,30 @@ export async function applyBankLineAnswer(
   }
   publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return { line: updatedLine, proposal };
+}
+
+/** Whether the line's IBAN is a bank account of another business on this Whombat. */
+async function isOtherBusinessPayment(tx: Tx, burrowId: string, line: BankLineRow): Promise<boolean> {
+  const iban = normalizeIban(line.counterpartyIban);
+  if (!iban) return false;
+  const [other] = await tx
+    .select({ adminId: financeBankAccounts.adminId })
+    .from(financeBankAccounts)
+    .where(
+      and(
+        eq(financeBankAccounts.burrowId, burrowId),
+        ne(financeBankAccounts.adminId, line.adminId),
+        eq(financeBankAccounts.iban, iban),
+      ),
+    )
+    .limit(1);
+  return other !== undefined;
+}
+
+/** Whether the line moves money to or from another of the business's own bank accounts. */
+async function isOwnAccountPayment(tx: Tx, line: BankLineRow): Promise<boolean> {
+  const own = (await ownBankAccounts(tx, [line.adminId])).get(line.adminId) ?? [];
+  return isOwnAccountLine(line, own);
 }
 
 function twoLines(
