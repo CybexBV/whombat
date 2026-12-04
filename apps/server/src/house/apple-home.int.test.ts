@@ -468,10 +468,22 @@ describe('Whombat House Apple Home on the server', () => {
     lamp.capabilityId = handed.find((d) => d.id === lamp.deviceId)?.capabilities[0]?.id as string;
     lock.capabilityId = handed.find((d) => d.id === lock.deviceId)?.capabilities[0]?.id as string;
 
-    // The owner's read carries the setup code and the QR payload.
-    const page = okOut<HouseAppleHomeResponse>(await owner.request('house.appleHome', { params: B }));
+    // An ordinary read never asks the bridge for the setup code; only showing the code does.
+    const statusReads = () => fake.calls.filter((c) => c.method === 'homekit.status');
+    const before = statusReads().length;
+    const plain = okOut<HouseAppleHomeResponse>(await owner.request('house.appleHome', { params: B }));
+    expect(plain.bridge.pairing).toBeNull();
+    expect(
+      statusReads()
+        .slice(before)
+        .map((c) => c.params.withPairing),
+    ).toEqual([false]);
+    const page = okOut<HouseAppleHomeResponse>(
+      await owner.request('house.appleHome', { params: B, query: { code: true } }),
+    );
     expect(page.bridge.pairing?.setupCode).toMatch(/^\d{3}-\d{2}-\d{3}$/);
     expect(page.bridge.pairing?.setupUri).toMatch(/^X-HM:\/\//);
+    expect(statusReads().at(-1)?.params.withPairing).toBe(true);
   });
 
   it('runs a write from Apple Home as the Apple Home signer through house.act', async () => {

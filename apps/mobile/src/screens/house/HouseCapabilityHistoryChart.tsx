@@ -6,6 +6,7 @@
  */
 import {
   buildCapabilityChartModel,
+  formatHistoryCount,
   formatHistoryTick,
   formatHistoryValue,
   HOUSE_HISTORY_RANGE_OPTIONS,
@@ -39,7 +40,7 @@ export interface HouseCapabilityHistoryChartProps {
 
 type PresetRange = Exclude<HouseHistoryRange, 'custom'>;
 
-const STOP_KEY = {
+export const HOUSE_HISTORY_STOP_KEY = {
   source_unavailable: 'houseHistory.importUnavailable',
   access_denied: 'houseHistory.importDenied',
   nothing_to_import: 'houseHistory.importNothing',
@@ -82,6 +83,19 @@ export function HouseCapabilityHistoryChart({
     enabled: canImportFromHa,
     requestError: importMutation.error,
   });
+  const status = imported.status;
+  const importedHours = (n: number) =>
+    tp('houseHistory.importDone', n, { count: formatHistoryCount(n, locale) });
+  const importLine =
+    status.kind === 'done'
+      ? importedHours(status.importedHours)
+      : status.kind === 'partial'
+        ? `${importedHours(status.importedHours)} · ${tp('houseHistory.importMissed', status.missedSensors)}`
+        : status.kind === 'upToDate'
+          ? t('houseHistory.importUpToDate')
+          : status.kind === 'failed'
+            ? t(status.reason ? HOUSE_HISTORY_STOP_KEY[status.reason] : 'houseHistory.importFailed')
+            : null;
   const importing = importMutation.isPending || imported.status.kind === 'running';
 
   const model = useMemo(
@@ -89,14 +103,17 @@ export function HouseCapabilityHistoryChart({
     [data, locale, timeZone],
   );
 
-  const count = data?.points.length ?? 0;
+  // One slot per stretch of time across the range: empty slots are gaps.
+  const count = model?.values.length ?? 0;
   const picked = selected !== null && selected < count ? selected : null;
   const unit = data?.unit ?? null;
   const swatch: ChartSwatch = model?.isTotal ? 'chart3' : 'chart1';
+  // The readout starts on the last slot that has a value: the newest few minutes may have none yet.
+  const lastValue = model && model.lastIndex >= 0 ? model.lastIndex : count - 1;
 
   const readout: HostReadout | null = useMemo(() => {
     if (!model || !data || count === 0) return null;
-    const idx = picked ?? count - 1;
+    const idx = picked ?? lastValue;
     const val = model.values[idx] ?? null;
     return {
       title: model.pointLabels[idx] ?? '',
@@ -108,11 +125,11 @@ export function HouseCapabilityHistoryChart({
         },
       ],
     };
-  }, [count, data, locale, model, picked, swatch, t, unit]);
+  }, [count, data, lastValue, locale, model, picked, swatch, t, unit]);
 
   const stride = Math.max(1, Math.round(count / 24));
   const step = (delta: number) =>
-    setSelected((s) => Math.max(0, Math.min(count - 1, (s ?? count - 1) + delta * stride)));
+    setSelected((s) => Math.max(0, Math.min(count - 1, (s ?? lastValue) + delta * stride)));
 
   const spoken = t('houseHistory.chartLabel', { name, range: t(RANGE_KEY[range]) });
 
@@ -276,13 +293,19 @@ export function HouseCapabilityHistoryChart({
                 {importing ? t('houseHistory.importing') : t('houseHistory.importButton')}
               </Text>
             </Pressable>
-            {imported.status.kind === 'done' ? (
-              <Text size={12.5} color={theme.colors.ok} accessibilityLiveRegion="polite">
-                {tp('houseHistory.importDone', imported.status.importedHours)}
-              </Text>
-            ) : imported.status.kind === 'failed' ? (
-              <Text size={12.5} color={theme.colors.bad} accessibilityLiveRegion="polite">
-                {t(imported.status.reason ? STOP_KEY[imported.status.reason] : 'houseHistory.importFailed')}
+            {importLine ? (
+              <Text
+                size={12.5}
+                color={
+                  status.kind === 'failed'
+                    ? theme.colors.bad
+                    : status.kind === 'partial'
+                      ? theme.colors.warnText
+                      : theme.colors.ok
+                }
+                accessibilityLiveRegion="polite"
+              >
+                {importLine}
               </Text>
             ) : null}
           </View>

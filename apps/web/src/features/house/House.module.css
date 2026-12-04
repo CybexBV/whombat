@@ -129,6 +129,10 @@
   padding: 0;
 }
 
+.btnSm.btnSq {
+  width: 32px;
+}
+
 .btnDanger {
   color: var(--bad);
 }
@@ -580,6 +584,11 @@
   padding: 10px 14px;
 }
 
+/* A choice that belongs to the row above it: indented, its control still on the right edge. */
+.ctlSub {
+  padding-left: 14px;
+}
+
 .ctlTx {
   min-width: 0;
   flex: 1;
@@ -613,6 +622,17 @@
   background: var(--sel);
 }
 
+/* A reading that opens its history is a button among the readings' rows: it keeps its line under the row before. */
+.ctl + .ctlRowBtn[data-house-history-row] {
+  border-top: 1px solid var(--line);
+}
+
+/* The arrow the phone draws after a reading that opens its history. */
+.rowArrow {
+  color: var(--mut);
+  flex: none;
+}
+
 .ctlTx small.why {
   color: var(--lit-ink);
 }
@@ -623,6 +643,12 @@
   gap: 6px;
   align-items: center;
   flex: none;
+}
+
+/* The word beside one of two switches on one row. */
+.swLabel {
+  font-size: 12.5px;
+  color: var(--mut);
 }
 
 .sw {
@@ -718,6 +744,11 @@
 .asknote:hover {
   border-color: var(--line2);
   color: var(--ink);
+}
+
+/* Energy follows the ask note at the end of Technical, once the house has recorded some. */
+.asknote + * {
+  margin-top: 16px;
 }
 
 .rlist {
@@ -839,6 +870,23 @@
   margin-top: 8px;
 }
 
+/* A setting's number field under its row (HouseSettingRow): short, the unit and buttons beside it. */
+.settingForm {
+  margin-top: 0;
+  padding: 0 0 10px;
+  flex-wrap: wrap;
+}
+
+.settingInput {
+  width: 112px;
+  height: 34px;
+  font-family: var(--font-mono);
+}
+
+.ctlTx small.settingProblem {
+  color: var(--bad);
+}
+
 .fieldCol {
   display: grid;
   gap: 6px;
@@ -863,7 +911,10 @@
   border-radius: 12px;
   font-size: 14px;
   font-weight: 600;
-  white-space: nowrap;
+  /* One line when it fits; a long notice wraps inside the screen instead of running off it on a phone. */
+  width: max-content;
+  max-width: calc(100vw - 32px);
+  text-align: center;
   box-shadow: var(--shadow-toast);
 }
 
@@ -1175,4 +1226,72 @@
 .nativeHealth[data-health="not_answering"]::before,
 .nativeHealth[data-health="auth_revoked"]::before {
   background: var(--bad);
+}
+
+/* Moving devices off Home Assistant and bringing its automations over. */
+.moveSteps {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+}
+
+.moveNow {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.moveChips {
+  margin-top: 6px;
+}
+
+.moveLines {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.moveFilters {
+  margin-top: 12px;
+}
+
+.moveAsks {
+  display: grid;
+  gap: 8px;
+}
+
+.moveAsks .sh {
+  margin-bottom: 2px;
+  flex-wrap: wrap;
+  row-gap: 2px;
+}
+
+/* The Home Assistant source with Move to Whombat beside Connection: its buttons go under its name when it is narrow. */
+.moveSourceRow {
+  flex-wrap: wrap;
+  row-gap: 6px;
+}
+
+.moveSourceRow .ctlTx {
+  min-width: 180px;
+}
+
+/* Room screens' page in House settings: the six letters, and a field's own note or problem under it. */
+.lettersInput {
+  display: block;
+  width: 168px;
+  font-family: var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.fieldLabel small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.fieldLabel small.fieldProblem {
+  color: var(--bad);
 }

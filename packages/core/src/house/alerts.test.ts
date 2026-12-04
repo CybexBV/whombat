@@ -544,6 +544,10 @@ describe('House alert checks, evaluation, projection and formatting', () => {
     expect(en.detail).toContain('15:00');
     expect(nl.detail).toContain('−4°C');
     expect(nl.detail).not.toBe(en.detail);
+    // A decimal reading in the reader's own way of writing numbers.
+    const colder = { ...coldAlert, temperature: -4.46 };
+    expect(formatHouseAlert(colder, 'nl-NL', { timeZone: 'Europe/Amsterdam' }).detail).toContain('−4,5°C');
+    expect(formatHouseAlert(colder, 'en', { timeZone: 'Europe/Amsterdam' }).detail).toContain('−4.5°C');
 
     expect(formatHouseAlertCheckName('house.leak', 'en')).not.toBe(
       formatHouseAlertCheckName('house.leak', 'nl'),

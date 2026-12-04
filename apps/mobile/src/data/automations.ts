@@ -11,6 +11,7 @@
 import {
   ApiError,
   type AutomationListRow,
+  type AutomationState,
   automationActionText,
   automationWaitingText,
   decisionWaiting,
@@ -510,4 +511,26 @@ export function runStepsView(
       steps: tail,
     },
   };
+}
+
+/**
+ * The lines beside an automation's On/Off switch: first what a house automation is still waiting for (“Turning off…”,
+ * “Waiting for the house…”), where the owner just switched it; then its last run and its next while it is on, its
+ * last run (or that it doesn't run) while off, and nothing more while something waits (that shows on its own line with
+ * Open).
+ */
+export function automationStateCardLines(
+  state: AutomationState,
+  waiting: boolean,
+  underWay: string | null,
+): string[] {
+  const lines =
+    state.runs === 'on'
+      ? [state.last, state.next].filter((l): l is string => !!l)
+      : state.runs === 'off'
+        ? [state.line === state.last ? state.last : state.line]
+        : waiting
+          ? []
+          : [state.line];
+  return underWay ? [underWay, ...lines] : lines;
 }

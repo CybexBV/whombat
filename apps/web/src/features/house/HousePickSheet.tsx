@@ -10,10 +10,13 @@ import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 import { CloseGlyph } from './HouseIcons';
+import { HousePickScenes } from './HouseLater';
 import { useDialogFocus } from './useDialogFocus';
 
 export interface HousePickSheetProps {
   burrow: string;
+  /** A member pins rooms, doors and Technical: the list of every device is the owner's. */
+  member?: boolean;
   overview: HouseOverview;
   onPin: (ref: HouseTileRef) => void;
   onClose: () => void;
@@ -29,11 +32,11 @@ const KIND_WORD = {
   technical: 'house.kindTechnical',
 } as const satisfies Record<HouseForYouOptionKind, string>;
 
-export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSheetProps) {
+export function HousePickSheet({ burrow, member = false, overview, onPin, onClose }: HousePickSheetProps) {
   const { t, tag: locale } = useWebI18n();
   const [query, setQuery] = useState('');
   // The box pages its devices and searches them itself, so a house of hundreds can still pin any light.
-  const devices = useHouseDevicesPages(burrow, 'all', query);
+  const devices = useHouseDevicesPages(burrow, 'all', query, { enabled: !member });
   // A house that fits on one page lists everything at once, as the reference does; a larger one gets a search.
   const searchable = devices.hasMore || query.trim() !== '';
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -117,6 +120,13 @@ export function HousePickSheet({ burrow, overview, onPin, onClose }: HousePickSh
               </div>
             ))
           )}
+          <HousePickScenes
+            burrow={burrow}
+            overview={overview}
+            query={query}
+            atLimit={atLimit}
+            onPin={onPin}
+          />
           {devices.hasMore ? (
             <div className={styles.fieldRow}>
               <button

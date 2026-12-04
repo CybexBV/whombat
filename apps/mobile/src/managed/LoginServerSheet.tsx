@@ -8,12 +8,12 @@
 
 import { readLoginServer, tailscaleErrorText, tailscaleText } from '@whombat/client';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { useI18n } from '../i18n';
 import { Text } from '../theme/Text';
 import { useTheme } from '../theme/theme';
 import { Button } from '../ui/primitives';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { ErrorLine, Field, Note } from './ui';
 
 export function LoginServerSheet({
@@ -58,10 +58,7 @@ export function LoginServerSheet({
   };
   return (
     <Sheet visible={visible} onClose={onClose} label={T.changeTitle} closeLabel={tClient('reports.cancel')}>
-      <ScrollView
-        keyboardShouldPersistTaps="handled"
-        contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}
-      >
+      <SheetScrollView contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}>
         <View style={{ gap: 4 }}>
           <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
             {T.changeTitle}
@@ -98,7 +95,7 @@ export function LoginServerSheet({
           />
           <Button label={T.save} busy={busy} onPress={() => void save()} style={{ flex: 1 }} />
         </View>
-      </ScrollView>
+      </SheetScrollView>
     </Sheet>
   );
 }

@@ -3,6 +3,7 @@
  * connections, then everything Whombat can set up with its maker's mark) and an integration's own page (health,
  * devices, adding and removing a device, setting it up again, removing it).
  */
+import type { BrandMarkName } from '@whombat/brand';
 import { formatHouseName, formatHouseTime } from '@whombat/client/house';
 import {
   addSourceFailureText,
@@ -11,6 +12,7 @@ import {
   deviceRemoveAsk,
   deviceRemoveText,
   foundInOrder,
+  houseEngineMark,
   houseNativeFailureText,
   houseNativeWords,
   instanceHealth,
@@ -38,10 +40,11 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
 import { HouseSectionLabel } from './HouseIcons';
-import { IntegrationMarkTile, MoreDetail } from './HouseNativeSetup';
+import { IntegrationMarkTile, MarkTile, MoreDetail } from './HouseNativeSetup';
 
-function Row({
+export function Row({
   mark,
+  brand,
   title,
   line,
   lineColor,
@@ -49,6 +52,8 @@ function Row({
   first = false,
 }: {
   mark?: HouseIntegrationId;
+  /** A connection's maker, when the row isn't one of the house's own integrations. */
+  brand?: BrandMarkName | null;
   title: string;
   line?: string | null;
   lineColor?: string;
@@ -67,7 +72,7 @@ function Row({
         borderTopColor: theme.colors.line,
       }}
     >
-      {mark ? <IntegrationMarkTile id={mark} /> : null}
+      {mark ? <IntegrationMarkTile id={mark} /> : brand ? <MarkTile mark={brand} /> : null}
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text size={15} weight={600}>
           {title}
@@ -195,6 +200,7 @@ export function HouseNativeAddSource({
               <Row
                 key={src.connectionId}
                 first={idx === 0}
+                brand={houseEngineMark(src.engine)}
                 title={src.name}
                 line={src.readOnly ? t('house.settings.sourceReadOnlyGeneric') : src.engine}
                 end={
@@ -248,7 +254,7 @@ export function HouseNativeAddSource({
 }
 
 /** A question asked in place, before something is removed. */
-function AskBox({
+export function AskBox({
   title,
   body,
   busyLine,
@@ -305,12 +311,15 @@ export function HouseNativeInstancePage({
   rooms,
   onSetUp,
   onRemoved,
+  fromHa,
 }: {
   burrow: string;
   instanceId: string;
   rooms: HouseSettingsResponse['rooms'];
   onSetUp: (begin: BeginHouseSetup) => void;
   onRemoved: (message: string) => void;
+  /** Its devices that still go through Home Assistant, shown under its own devices once it is in the house. */
+  fromHa?: (source: { sourceId: string; integration: HouseIntegrationId }) => ReactNode;
 }) {
   const { rawLocale } = useI18n();
   const locale = rawLocale ?? 'en';
@@ -498,6 +507,7 @@ export function HouseNativeInstancePage({
           />
         ) : null}
       </View>
+      {inst.sourceId && fromHa ? fromHa({ sourceId: inst.sourceId, integration: inst.integration }) : null}
 
       <View style={{ gap: 6 }}>
         <HouseSectionLabel>{w.instance.manage}</HouseSectionLabel>

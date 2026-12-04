@@ -30,10 +30,11 @@ import {
   type HouseHaAutomationsRefreshBody,
   type HouseHaAutomationsRefreshResponse,
 } from '@whombat/core/contracts';
+import { HOUSE_HA_AUTOMATIONS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { invalidateHouseMoves } from '../house-moving/index';
 import type { CallInput, CommitResult } from '../http/types';
 import { infiniteEndpointKey } from '../query/keys';
-import { useWhombat } from '../react/context';
+import { useSessionProtocol, useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import { invalidateHouseHaAutomations } from './index';
 
@@ -48,6 +49,13 @@ const haRemove = api.house['haAutomations.remove'];
 function okOrThrow<T>(res: CommitResult<T>): T {
   if (res.status !== 'ok') throw new Error(`Unexpected ${res.status} response from house automations`);
   return res.data;
+}
+
+/** Whether this box knows bringing Home Assistant's automations over (session minor 56); REST answers for itself. */
+export function useHouseHaAutomationsSupported(): boolean {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  return !client.session || protocolAtLeast(protocol, HOUSE_HA_AUTOMATIONS_MINOR);
 }
 
 const useReadRaw = queryHook(haRead);
@@ -149,26 +157,32 @@ export function useImportHouseHaAutomations(burrow: string) {
   });
 }
 
-/** Turns a brought-over automation on or off; the reply says whether to offer switching Home Assistant’s off. */
+/**
+ * Turns a brought-over automation on or off; the reply says whether to offer switching Home Assistant’s off. A move
+ * waiting for Whombat's copy offers that next, so the moves are read again too, also after a lost answer.
+ */
 export function useSetHouseHaAutomationEnabled(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   return useMutation<HouseHaAutomationSetEnabledResponse, Error, HouseHaAutomationSetEnabledBody>({
     mutationFn: async (body) => okOrThrow(await client.request(haSetEnabled, { params: { burrow }, body })),
-    onSuccess: () => invalidateHouseHaAutomations(qc),
+    onSettled: () => {
+      invalidateHouseHaAutomations(qc);
+      invalidateHouseMoves(qc);
+    },
   });
 }
 
 /**
  * Switches Home Assistant’s original off (`confirmManual: true` when the owner did it there). A move that holds the
- * automation records it too, so its moves are read again.
+ * automation records it too, so its moves are read again, also after a refusal or a lost answer.
  */
 export function useSwitchOffHaAutomation(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   return useMutation<HouseHaAutomationSwitchOffHaResponse, Error, HouseHaAutomationSwitchOffHaBody>({
     mutationFn: async (body) => okOrThrow(await client.request(haSwitchOff, { params: { burrow }, body })),
-    onSuccess: () => {
+    onSettled: () => {
       invalidateHouseHaAutomations(qc);
       invalidateHouseMoves(qc);
     },

@@ -4,14 +4,15 @@
  * - Subscribes to the read-only `house:<burrowId>` topic and merges live `house.update` frames via
  *   `applyRoomScreenLiveUpdate`, reloading automatically on sequence gaps, revision changes,
  *   server restarts, `house.reset`, or snapshot-required notices.
- * - Exposes `act` (`screen.house.act`) and `loadCameraImage` (`screen.house.image` with export fallback).
+ * - Exposes `act` (`screen.house.act`) and `loadCameraImage` (`screen.house.image` with export fallback), reading the
+ *   room again for a fresh picture link before the old one ages out, and once more when the box refuses a link.
  * - Clears state and tears down immediately when the screen's endpoint is revoked.
  */
 import type { HouseRoomScreenActResult, HouseRoomScreenState } from '@whombat/core/domain';
 import type { ScreenHouseActInput, ScreenImage } from '@whombat/protocol/session';
 import { applyRoomScreenLiveUpdate, type HouseRoomScreenLiveUpdate } from '@whombat/screen';
 import type { z } from 'zod';
-import { sessionOps } from './managed-ops';
+import { OperationError, sessionOps } from './managed-ops';
 import type { ApplianceSession, CallOptions, SessionEvent, SessionSubscription } from './types';
 
 export type RoomScreenStatus = 'loading' | 'ready' | 'reconnecting' | 'revoked' | 'error';
@@ -25,7 +26,15 @@ export interface RoomScreenSnapshot {
 export interface RoomScreenControllerOptions {
   /** Reported viewport size (used by owner settings to show the screen's dimensions). */
   size?: { width: number; height: number };
+  /** The clock (tests). */
+  now?: () => number;
 }
+
+/**
+ * How old the room's state may be before a camera still reads it again for a new picture link. The box signs a
+ * link for a day, and live updates never renew it, so a screen that stays connected renews it well before then.
+ */
+export const ROOM_SCREEN_CAMERA_LINK_RENEW_MS = 6 * 3600_000;
 
 function asRecord(v: unknown): Record<string, unknown> | null {
   return v !== null && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
@@ -60,6 +69,8 @@ export class RoomScreenController {
   private loadSeq = 0;
   private closed = false;
   private revoked = false;
+  /** When the room's state was last read whole (its camera link signed then); null before the first read. */
+  private stateAt: number | null = null;
 
   constructor(
     private readonly session: ApplianceSession,
@@ -119,6 +130,7 @@ export class RoomScreenController {
         this.options.size ? { size: this.options.size } : {},
       );
       if (this.closed || this.revoked || seq !== this.loadSeq) return null;
+      this.stateAt = this.now();
       this.setSnap({ status: 'ready', state: next, error: null });
       this.ensureSubscription(next.burrowId);
       return next;
@@ -135,11 +147,32 @@ export class RoomScreenController {
     return sessionOps.screenHouseAct(this.session, input, options);
   }
 
-  /** Loads the optional owner-picked camera still when configured on this room screen. */
-  loadCameraImage(options?: { signal?: AbortSignal }): Promise<ScreenImage | null> {
+  /**
+   * Loads the optional owner-picked camera still when configured on this room screen: null when there is none. Reads
+   * the room again first when its picture link is getting old, and once more when the box refuses the link (expired,
+   * or the camera changed meanwhile), then tries again with the new one. A failure on the retry is thrown.
+   */
+  async loadCameraImage(options?: { signal?: AbortSignal }): Promise<ScreenImage | null> {
+    if (this.stateAt !== null && this.now() - this.stateAt >= ROOM_SCREEN_CAMERA_LINK_RENEW_MS) {
+      await this.refresh();
+    }
+    try {
+      return await this.cameraImageNow(options);
+    } catch (err) {
+      if (!(err instanceof OperationError) || options?.signal?.aborted) throw err;
+      await this.refresh();
+      return this.cameraImageNow(options);
+    }
+  }
+
+  private cameraImageNow(options?: { signal?: AbortSignal }): Promise<ScreenImage | null> {
     const cam = this.snap.state?.camera;
     if (!cam?.imageRef) return Promise.resolve(null);
     return sessionOps.screenHouseImage(this.session, { deviceId: cam.deviceId, ref: cam.imageRef }, options);
+  }
+
+  private now(): number {
+    return this.options.now?.() ?? Date.now();
   }
 
   /** Stops listening and closes the room subscription. */

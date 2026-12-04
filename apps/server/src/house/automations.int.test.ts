@@ -9,7 +9,9 @@
  */
 import {
   type AgentHouseContext,
+  AutomationDefinition,
   type AutomationDefinitionInput,
+  definitionHash,
   encodeNativeCapabilityId,
   type HouseCapabilityState,
   type HouseServiceAutomationsSyncResult,
@@ -17,13 +19,19 @@ import {
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
-import { publishAutomationDraft, saveAutomationDraft, setAutomationEnabled } from '../automations/commands';
+import {
+  publishAutomationDraft,
+  runAutomationNow,
+  saveAutomationDraft,
+  setAutomationEnabled,
+} from '../automations/commands';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { loadAutomationRow, toAutomation } from '../automations/store';
 import {
   automationRunSteps,
   automationRuns,
   automations,
+  automationVersions,
   events,
   houseAutomationDeadlines,
   houseAutomations,
@@ -332,18 +340,70 @@ describe('house automations', () => {
     expect(view.house).toMatchObject({ state: 'running_in_house', targetRunner: 'house' });
   });
 
-  it('tells a whole-integration move that automations run only once brought-over ones can run too', async () => {
+  it('refuses Run now and a test run of a house automation and of one a house device starts', async () => {
+    const refused = async (automationId: string) => {
+      for (const test of [true, false]) {
+        const err = await w
+          .commit(IDS.mara, runAutomationNow, { automationId, test })
+          .catch((e: unknown) => e);
+        expect(err).toMatchObject({ code: 'conflict' });
+      }
+      const runs = await w.services.db
+        .select()
+        .from(automationRuns)
+        .where(eq(automationRuns.automationId, automationId));
+      expect(runs).toEqual([]);
+    };
+    await refused(await w.publish(def(program(HALL.device, HALL.cap)), { name: 'Hall at sunset, tried' }));
+
+    // An older automation whose device moved to House: a house trigger, a step of its own, a start by hand too.
+    const id = await w.publish(
+      {
+        version: 1,
+        conversationId: IDS.general,
+        triggers: [{ kind: 'manual' }],
+        steps: [{ id: 'tell', kind: 'post_message', text: 'Hello' }],
+      } as AutomationDefinitionInput,
+      { name: 'Hall light on, tell me' },
+    );
+    const definition = AutomationDefinition.parse({
+      version: 1,
+      conversationId: IDS.general,
+      triggers: [
+        { kind: 'manual' },
+        {
+          kind: 'house',
+          deviceName: 'Hall',
+          trigger: { kind: 'state', deviceId: HALL.device, capabilityId: HALL.cap, to: 'on' },
+        },
+      ],
+      steps: [{ id: 'tell', kind: 'post_message', text: 'The hall light is on.' }],
+    });
+    await w.services.db.insert(automationVersions).values({
+      automationId: id,
+      n: 2,
+      definition,
+      definitionHash: definitionHash(definition),
+      publishedById: IDS.mara,
+      publishedAt: w.now(),
+    });
+    await w.services.db.update(automations).set({ currentVersion: 2 }).where(eq(automations.id, id));
+    await refused(id);
+  });
+
+  it('tells a whole-integration move that automations run, brought-over ones too, and not without them', async () => {
+    // The service runs brought-over Home Assistant automations itself, so moves may go ahead.
     await svc.sweep();
-    expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(false);
-    setHouseHaAutomationRuntime(w.services, { changed: () => undefined });
+    expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(true);
+    setHouseHaAutomationRuntime(w.services, null);
     try {
       await svc.sweep();
-      expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(true);
+      expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(false);
     } finally {
-      setHouseHaAutomationRuntime(w.services, null);
+      setHouseHaAutomationRuntime(w.services, { changed: () => undefined });
     }
     await svc.sweep();
-    expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(false);
+    expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(true);
   });
 
   it('sends a new version as a newer revision', async () => {

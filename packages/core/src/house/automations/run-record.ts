@@ -56,6 +56,7 @@ export class HouseRunRecorder {
                   ? 'uncertain'
                   : 'failed',
             refusalCode: null,
+            ...(event.errorCode ? { errorCode: event.errorCode } : {}),
             at: event.at,
           });
         if (event.outcome === 'failed') record.status = 'failed';

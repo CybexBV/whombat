@@ -1,4 +1,4 @@
-import { ADMIN_SESSION_OPS, MEMBER_SESSION_OPS } from '@whombat/protocol/session';
+import { ADMIN_SESSION_OPS, HOUSE_MEMBER_SCENES_MINOR, MEMBER_SESSION_OPS } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import type { Services } from '../services';
 import { ADMIN_GUARD_RULES, guardMemberOp, MEMBER_GUARD_RULES } from './member-guard';
@@ -37,6 +37,20 @@ describe('the member guard', () => {
       await expect(guardMemberOp(services, admin, { op, channel: 'app' }, {}), op).rejects.toMatchObject({
         code: 'not_found',
       });
+  });
+
+  it('runs scenes only from a member’s app that knows them, and never changes one', async () => {
+    const input = { params: { burrow: 'burrow-hq' }, body: { sceneId: 'hsc_evening' } };
+    for (const op of ['house.scenes', 'house.scene.run'])
+      await expect(
+        guardMemberOp(services, member, { op, channel: 'app' }, input, HOUSE_MEMBER_SCENES_MINOR - 1),
+        op,
+      ).rejects.toMatchObject({ code: 'not_found' });
+    for (const op of ['house.scene.set', 'house.scene.remove'])
+      await expect(
+        guardMemberOp(services, admin, { op, channel: 'app' }, input, HOUSE_MEMBER_SCENES_MINOR),
+        op,
+      ).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('refuses an op that isn’t a member’s, whatever its input', async () => {

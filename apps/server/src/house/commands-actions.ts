@@ -44,6 +44,7 @@ import { type ApplyContext, defineCommand } from '../commit/types';
 import { callTarget } from '../connections/call-target';
 import type { Db, Tx } from '../db/client';
 import {
+  automations,
   catalogConnections,
   houseActions,
   houseAlarms,
@@ -146,9 +147,28 @@ async function resolveAlarmActorAndCheck(
   const actorRow = await loadPrincipalRow(db, params.actorId);
   if (actorRow?.burrowId !== params.burrowId) throw ownerOnlyError('House is for household members only.');
 
-  // An automation running on the server (its own signer, or the house's smart home signer) may arm, the safe
-  // direction, and may never disarm.
-  if (actorRow.kind === 'system' && (isAutomationPrincipal(actorRow) || smartHomePrincipal.is(actorRow))) {
+  // An automation's own signer may arm here, named in the log. A house automation turns the alarm off only through the
+  // server's engine, which checks the automation's own step; nothing else needs to disarm through this op.
+  if (actorRow.kind === 'system' && isAutomationPrincipal(actorRow)) {
+    if (command === 'disarm') {
+      throw taggedError('forbidden', 'not_allowed', 'Only a person in the app can disarm the alarm here.');
+    }
+    const [automation] = await db
+      .select({ id: automations.id, name: automations.name })
+      .from(automations)
+      .where(eq(automations.principalId, actorRow.id));
+    return {
+      command,
+      alarmActor: {
+        kind: 'automation',
+        principalId: null,
+        name: automation?.name ?? actorRow.name,
+        ...(automation ? { automationId: automation.id } : {}),
+      },
+    };
+  }
+  // The house's smart home signer only ever arms, the safe direction.
+  if (actorRow.kind === 'system' && smartHomePrincipal.is(actorRow)) {
     if (command === 'disarm') {
       throw taggedError('forbidden', 'not_allowed', 'Only a person in the app can disarm the alarm.');
     }

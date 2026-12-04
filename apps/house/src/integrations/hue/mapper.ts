@@ -666,6 +666,8 @@ export class HueResourceStore {
       const capabilities: NativeCapability[] = [];
 
       // Lights and Hue Smart Plugs.
+      // Home Assistant 2026.12.0 (`homeassistant/components/hue/v2/entity.py`, `HueBaseEntity`) sets
+      // `_attr_unique_id = resource.id` (the CLIP v2 resource UUID) on every entity.
       const deviceLights = collectForDevice(device, 'light', this.#lights, lightsByOwner);
       for (const light of deviceLights) {
         const capKey = `light:${light.id}`;
@@ -677,6 +679,7 @@ export class HueResourceStore {
             name: capName,
             readOnly: false,
             meta: { deviceClass: 'outlet', matter: true },
+            haUniqueIds: [light.id],
           };
           capabilities.push(cap);
           registerState(
@@ -725,6 +728,7 @@ export class HueResourceStore {
               : {}),
             matter: true,
           },
+          haUniqueIds: [light.id],
         };
         capabilities.push(cap);
 
@@ -776,6 +780,7 @@ export class HueResourceStore {
           name: deviceName,
           readOnly: true,
           meta: { deviceClass: 'opening', isContact: true, matter: true },
+          haUniqueIds: [contact.id],
         };
         capabilities.push(cap);
         const reportState = contact.contact_report?.state;
@@ -813,6 +818,7 @@ export class HueResourceStore {
           name: 'Motion',
           readOnly: true,
           meta: { deviceClass: 'motion', matter: true, nameKey: 'motion' },
+          haUniqueIds: [motion.id],
         };
         capabilities.push(cap);
         const report = motion.motion?.motion_report;
@@ -854,6 +860,7 @@ export class HueResourceStore {
           name: 'Temperature',
           readOnly: true,
           meta: { deviceClass: 'temperature', unit: '°C', matter: true, nameKey: 'temperature' },
+          haUniqueIds: [temp.id],
         };
         capabilities.push(cap);
         const report = temp.temperature?.temperature_report;
@@ -903,6 +910,7 @@ export class HueResourceStore {
           name: 'Light level',
           readOnly: true,
           meta: { deviceClass: 'illuminance', unit: 'lx', matter: true, nameKey: 'illuminance' },
+          haUniqueIds: [ll.id],
         };
         capabilities.push(cap);
         const report = ll.light?.light_level_report;
@@ -956,6 +964,7 @@ export class HueResourceStore {
             matter: true,
             ...(isMulti ? { nameKey: 'button' as const, nameNumber: btnNumber } : {}),
           },
+          haUniqueIds: [btn.id],
         };
         capabilities.push(cap);
         const lastPressedAt = normalizeIsoTimestamp(btn.button?.button_report?.updated);
@@ -998,6 +1007,7 @@ export class HueResourceStore {
             matter: false,
             nameKey: 'battery',
           },
+          haUniqueIds: [dp.id],
         };
         capabilities.push(cap);
         registerState(
@@ -1139,6 +1149,7 @@ export class HueResourceStore {
               : {}),
             matter: true,
           },
+          haUniqueIds: [gl.id],
         };
         capabilities.push(cap);
 
@@ -1175,6 +1186,7 @@ export class HueResourceStore {
           name: trimName(scene.metadata?.name, 'Scene'),
           readOnly: false,
           meta: { deviceClass: null, matter: true },
+          haUniqueIds: [scene.id],
         };
         capabilities.push(cap);
         const active = scene.status?.active;

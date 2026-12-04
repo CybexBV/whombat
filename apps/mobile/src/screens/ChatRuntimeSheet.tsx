@@ -54,7 +54,7 @@ import {
   modelEffortCopy,
 } from '@whombat/core';
 import { useCallback, useMemo, useRef, useState } from 'react';
-import { ScrollView, Switch, View } from 'react-native';
+import { Switch, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import { useTheAgentHere } from '../data/useAgent';
 import { useI18n, useMobileT } from '../i18n';
@@ -64,7 +64,7 @@ import { useTheme } from '../theme/theme';
 import { ChatRuntimeIcon, FastBolt, NoAiIcon, ProviderMark } from '../ui/chatRuntime';
 import { FormField } from '../ui/formField';
 import { Button } from '../ui/primitives';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { Touchable } from '../ui/Touchable';
 import { hitSlopFor } from '../ui/touchTarget';
 import { showNotice } from './feedback';
@@ -265,7 +265,7 @@ export function ChatRuntimeSheet({
       surface="sf"
       maxHeight="90%"
     >
-      <ScrollView contentContainerStyle={{ paddingBottom: 4 }}>
+      <SheetScrollView contentContainerStyle={{ paddingBottom: 4 }}>
         <Text
           size={18}
           weight={700}
@@ -397,7 +397,7 @@ export function ChatRuntimeSheet({
             </Text>
           </Touchable>
         ) : null}
-      </ScrollView>
+      </SheetScrollView>
     </Sheet>
   );
 }

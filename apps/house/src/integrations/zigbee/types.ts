@@ -143,6 +143,7 @@ export type ZigbeeConfig = z.infer<typeof zigbeeConfigSchema>;
 export interface ZigbeeEndpointLike {
   ID: number;
   deviceIeeeAddress?: string;
+  readonly inputClusters?: readonly number[];
   read?(
     cluster: string | number,
     attributes: (string | number)[],

@@ -3,6 +3,7 @@
  * (fields, a button to press, a code, a file, a pairing window, a choice, the question whether to set it up again), the
  * waiting in between and the end. Leaving the sheet or going back cancels the setup (the hook tells the box).
  */
+import type { BrandMarkName } from '@whombat/brand';
 import {
   type FormValue,
   fieldLabel,
@@ -34,7 +35,7 @@ import type { HouseIntegrationId, HouseSetupAnswer, HouseSetupStep, HouseSetupWo
 import { interpolate } from '@whombat/core/i18n';
 import * as DocumentPicker from 'expo-document-picker';
 import { type Context, useEffect, useMemo, useRef, useState } from 'react';
-import { Clipboard, FlatList, ScrollView, Switch, TextInput, View } from 'react-native';
+import { Clipboard, FlatList, Platform, ScrollView, Switch, TextInput, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { expoFileApi } from '../../managed/expoFiles';
 import { fileChunkSource } from '../../managed/files';
@@ -42,6 +43,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BrandMark } from '../../ui/BrandMark';
 import { Button } from '../../ui/primitives';
+import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { type PickedFileKeeper, pickedFileKeeper } from './pickedFile';
 
@@ -54,6 +56,11 @@ export interface PickedSetupFile {
 }
 
 export function IntegrationMarkTile({ id }: { id: HouseIntegrationId }) {
+  return <MarkTile mark={integrationMark(id)} />;
+}
+
+/** A maker's mark on its small tile, as the setup and the source rows show it. */
+export function MarkTile({ mark }: { mark: BrandMarkName }) {
   const theme = useTheme();
   return (
     <View
@@ -68,7 +75,7 @@ export function IntegrationMarkTile({ id }: { id: HouseIntegrationId }) {
         justifyContent: 'center',
       }}
     >
-      <BrandMark mark={integrationMark(id)} size={24} />
+      <BrandMark mark={mark} size={24} />
     </View>
   );
 }
@@ -421,13 +428,18 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
                         </Text>
                       ) : null}
                     </View>
-                    <Switch
-                      style={{ minHeight: 44 }}
-                      value={value === true}
-                      disabled={Boolean(busy)}
-                      accessibilityLabel={label}
-                      onValueChange={(on) => set(on)}
-                    />
+                    <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                      <Switch
+                        value={value === true}
+                        disabled={Boolean(busy)}
+                        accessibilityLabel={label}
+                        onValueChange={(on) => set(on)}
+                        accessibilityRole="switch"
+                        {...switchColors(theme, value === true)}
+                        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                      />
+                    </View>
                   </View>
                 ) : (
                   <>

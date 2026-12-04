@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { AutomationDefinition } from '../domain/automation.js';
 import { coreTranslator } from '../i18n/catalog.js';
-import { houseAutomationGlance, houseProgramPostsToChat, houseStepSummary } from './house-program.js';
+import {
+  houseAutomationGlance,
+  houseProgramCanDisarm,
+  houseProgramPostsToChat,
+  houseStepSummary,
+} from './house-program.js';
+import { automationFlow, planSections } from './plan.js';
 import { validateDefinition } from './validate.js';
 
 const program = {
@@ -102,5 +108,53 @@ describe('house automation definitions', () => {
     expect(summary.detail).toContain(houseStepSummary(LAMP_ON as never, 'Dusty', tr).title);
     const glance = houseAutomationGlance(definition, { conversationTitle: () => 'Home' } as never, tr);
     expect(glance.does.map((d) => d.id)).toEqual(expect.arrayContaining(['act', 'post']));
+  });
+
+  it('says plainly that an automation can turn the alarm off, wherever the step is', () => {
+    const DISARM = {
+      kind: 'capability',
+      deviceId: 'hdv_alarm',
+      capabilityId: 'hcp_alarm',
+      command: { kind: 'door', command: 'disarm' },
+    };
+    const definition = AutomationDefinition.parse(nested(DISARM));
+    const house = definition.house;
+    if (!house) throw new Error('no program');
+    expect(houseProgramCanDisarm(house)).toBe(true);
+    expect(houseProgramCanDisarm(program as never)).toBe(false);
+    // A named sequence that disarms counts too, when the caller can read it.
+    const viaSequence = { steps: [{ kind: 'sequence', sequenceId: 'hsq_home' }] } as never;
+    expect(houseProgramCanDisarm(viaSequence)).toBe(false);
+    expect(houseProgramCanDisarm(viaSequence, () => ({ steps: [DISARM as never] }))).toBe(true);
+
+    const tr = coreTranslator('en');
+    const said = tr.t('houseAuto.canDisarm');
+    const names = { conversationTitle: () => 'Home', agent: 'Dusty' } as never;
+    const lines = planSections(definition, [], names, 'en').flatMap((s) => s.lines.map((l) => l.text));
+    expect(lines).toContain(said);
+    const flow = automationFlow(definition, [], names, 'en');
+    const first = flow[0];
+    expect(first && 'details' in first ? first.details : []).toContain(said);
+    const marks = flow.flatMap((i) => ('marks' in i ? (i.marks ?? []) : [])).map((m) => m.label);
+    expect(marks).toContain(tr.t('houseAuto.mark.disarms'));
+    expect(houseStepSummary(DISARM as never, 'Dusty', tr).title).toBe(tr.t('houseAuto.step.disarm'));
+  });
+
+  it('says so for a sequence that turns the alarm off when the server says it does', () => {
+    const definition = AutomationDefinition.parse(nested({ kind: 'sequence', sequenceId: 'hsq_home' }));
+    const said = coreTranslator('en').t('houseAuto.canDisarm');
+    const names = { conversationTitle: () => 'Home', agent: 'Dusty' } as never;
+    const told = { ...(names as object), houseCanDisarm: true } as never;
+    const planLines = (n: never) =>
+      planSections(definition, [], n, 'en').flatMap((s) => s.lines.map((l) => l.text));
+    const flowDetails = (n: never) => {
+      const first = automationFlow(definition, [], n, 'en')[0];
+      return first && 'details' in first ? first.details : [];
+    };
+    // The app can't read the house's sequences: without the server's word it says nothing.
+    expect(planLines(names)).not.toContain(said);
+    expect(flowDetails(names)).not.toContain(said);
+    expect(planLines(told)).toContain(said);
+    expect(flowDetails(told)).toContain(said);
   });
 });
