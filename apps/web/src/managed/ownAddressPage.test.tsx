@@ -173,10 +173,14 @@ describe('an unclaimed box at its own address', () => {
     window.history.replaceState(null, '', '/connect/microsoft?code=ms-code&state=oas_ms');
     render(<BoxRoot env={{ ...world.box(), secure: () => true } as unknown as BoxEnvironment} />);
     expect(window.location.search).toBe('');
-    await vi.waitFor(() => expect(window.location.search).toContain('connected=microsoft'), {
-      timeout: 5_000,
-    });
-    expect(window.location.pathname).toBe('/settings');
+    // It comes back to Settings' Connections tab, which moves on to the Connections page with the outcome kept.
+    await vi.waitFor(
+      () => {
+        expect(window.location.search).toContain('connected=microsoft');
+        expect(window.location.pathname).toBe('/connections');
+      },
+      { timeout: 5_000 },
+    );
     expect(world.faults.microsoftFinishes('dev_4WNBX8QA')).toEqual([
       { code: 'ms-code', state: 'oas_ms', error: null },
     ]);
