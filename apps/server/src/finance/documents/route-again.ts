@@ -3,7 +3,9 @@
  * a business added, a business's names, legal form, ids, addresses or whether its address decides changed, or the
  * businesses a mail folder reads for. Each waiting dossier is routed again over today's businesses, with the businesses
  * its mail folder reads for today, by one short command signed by Finance's own signer, and goes where it would have
- * gone had it come in now. One a person placed, set aside or called private, a duplicate or a booked one stays as it is.
+ * gone had it come in now. One a person placed, set aside or called private, a duplicate or a booked one stays as it is,
+ * and so does one whose fields the assistant changed: routing never moves a dossier on the assistant's word. The hourly
+ * round does the same for every box, so an update whose routing places more reaches the invoices already waiting.
  */
 import { type DossierKind, FinanceDossierId, type FinanceRouting, type JsonObject } from '@whombat/core';
 import { routedAdministration } from '@whombat/core/finance';
@@ -16,6 +18,7 @@ import {
   financeDossierDocuments,
   financeDossiers,
   financeMailSources,
+  financeModule,
 } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { dayIn } from '../dates';
@@ -44,7 +47,8 @@ function waits(row: DossierRow): boolean {
     !SETTLED.includes(row.status) &&
     row.setAsideAt === null &&
     row.privateAt === null &&
-    row.routing?.decision === 'ask'
+    row.routing?.decision === 'ask' &&
+    !Object.values(row.evidence).some((e) => e.source === 'assistant')
   );
 }
 
@@ -144,6 +148,7 @@ export async function routeWaitingAgain(
         isNull(financeDossiers.privateAt),
         notInArray(financeDossiers.status, SETTLED),
         sql`${financeDossiers.routing}->>'decision' = 'ask'`,
+        sql`not exists (select 1 from jsonb_each(${financeDossiers.evidence}) e where e.value->>'source' = 'assistant')`,
       ),
     )
     .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
@@ -173,6 +178,20 @@ export async function routeWaitingAgain(
   }
   if (done.changed > 0) services.log.info(done, 'finance: waiting dossiers routed again');
   return done;
+}
+
+/** Routes the waiting dossiers of every box with Finance on again: the hourly round, first soon after a start. */
+export async function routeWaitingAgainEverywhere(services: Services, signal?: AbortSignal): Promise<number> {
+  const boxes = await services.db
+    .select({ burrowId: financeModule.burrowId })
+    .from(financeModule)
+    .where(eq(financeModule.enabled, true));
+  let moved = 0;
+  for (const { burrowId } of boxes) {
+    if (signal?.aborted) break;
+    moved += (await routeWaitingAgain(services, burrowId)).moved;
+  }
+  return moved;
 }
 
 /**

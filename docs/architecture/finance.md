@@ -514,8 +514,10 @@ the pages' text and works out the dossier:
    `buyer_address`), unless a name on the invoice points to another business or two such businesses share the
    address. An app below minor 41 gets that rule as none and never sees the field. An invoice billed to a business's
    full legal name with its legal form (the form the name carries, else the business's legal form) is that business's
-   wherever it was sent (rule `buyer_legal_name`), also to another business's address (two businesses in one building);
-   a name without its form, or with another, still asks. An app below minor 66 gets that rule as none.
+   wherever it was sent (rule `buyer_legal_name`), also to another business's address (two businesses in one building).
+   A company's legal name written without any form (`Voorbeeld Holding`) is that company's too, unless the address is
+   another business's; never a sole trader's (`eenmanszaak`), whose name is a person's, and never a business whose form
+   isn't known. A name with another form (`C.V.` for a `B.V.`) still asks. An app below minor 66 gets that rule as none.
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
@@ -560,7 +562,10 @@ that wait for a business are routed again after that change commits, on Finance'
 most 2,000 a round: in no business, routing asking, not set aside or private, not a duplicate or booked. A document
 that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
-intake plans a new one, so it may become ready; a round where nothing changed only reads.
+intake plans a new one, so it may become ready; a round where nothing changed only reads. One whose fields the
+assistant changed stays: routing never moves a dossier on the assistant's word. The hourly round (first soon after a
+start) does the same for every box with Finance on, so an update whose routing places more reaches the invoices that
+already wait.
 
 **Read again** (`documents/read-again.ts`). A dossier an older PDF reader made (`extractor_version` another
 `pdf-text-…` than today's) is read again from its archived file by the hourly round, oldest first and at most 100 a

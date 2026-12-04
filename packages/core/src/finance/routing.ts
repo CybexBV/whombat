@@ -12,11 +12,14 @@
  *   (postcode, and the house number when both have one), unique.
  * - an address of an administration that lets its address decide (`matchByAddress`), unique, when no name on the
  *   document points to another administration: the owner chose that invoices sent there are its own.
- * - the full legal name with its legal form (`Voorbeeld B.V.`, never `Voorbeeld C.V.` or a bare `Voorbeeld`), or a
- *   former name the administration still had then, unique, wherever the invoice was sent: suppliers often send a
- *   business's invoices to its owner's home, or to another of the owner's businesses in the same building.
- * Weak, so the owner is asked: a trade name, a former name past its end date, a name without its legal form and
- * without an address, an address without a name.
+ * - the full legal name with its legal form (`Voorbeeld B.V.`, never `Voorbeeld C.V.`), or a former name the
+ *   administration still had then, unique, wherever the invoice was sent: suppliers often send a business's invoices
+ *   to its owner's home, or to another of the owner's businesses in the same building;
+ * - the legal name written without any form (`Voorbeeld`), unique, of a company (never a sole trader, whose name is a
+ *   person's), unless the address is another administration's: mail that reaches the owner under one of their
+ *   companies' names is that company's.
+ * Weak, so the owner is asked: a trade name, a former name past its end date, a name with another legal form, an
+ * address without a name.
  *
  * An address matches by its postcode and house number, the letter after the number too when both write one (`12G` is
  * not `12H`); without a postcode, by street, number and city.
@@ -177,12 +180,16 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
       return assigned('buyer_address', a, evidence);
     }
     // The full name with its legal form, sent elsewhere: the owner's home, or a sister business's unit in the same
-    // building. The name is whom the invoice is to; the address only where the supplier sent it.
+    // building. The name is whom the invoice is to; the address only where the supplier sent it. A company's name
+    // without any form counts too, but gives way to another business's address.
     const form = legalFormOf(block.name);
-    const byName = form
-      ? admins.filter((a) => isFullName(nameOf(a)) && formOfName(name, a, date) === form)
-      : [];
-    if (byName.length === 1) {
+    const byName = admins.filter((a) => {
+      if (!isFullName(nameOf(a))) return false;
+      const own = formOfName(name, a, date);
+      return form ? own === form : own !== null && own !== SOLE_TRADER;
+    });
+    const addressed = admins.filter((a) => addressMatches(block.address, a.addresses));
+    if (byName.length === 1 && (form || addressed.every((a) => a === byName[0]))) {
       const a = byName[0] as RoutingAdministration;
       noteName(a);
       return assigned('buyer_legal_name', a, evidence);
@@ -192,6 +199,9 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
   for (const a of weak) noteName(a);
   return weak.length > 0 ? ask('weak_only', ids(weak), evidence) : ask('no_evidence', all, evidence);
 }
+
+/** A sole trader's legal form as compared: its name is its owner's, which their personal bills carry too. */
+const SOLE_TRADER = 'eenmanszaak';
 
 function isFullName(match: NameMatch): boolean {
   return match === 'legal' || match === 'former';
