@@ -6858,8 +6858,9 @@ without drivers.
   drawn with a small shader and a pixel read back, so the driver's shader compiler runs too; 12 s, then killed) must
   draw with a driver that isn't a software renderer (llvmpipe and the like, virgl on a host without a chip) nor
   nouveau's, and on NVIDIA only NVK on Turing or newer (`TU`, `GA`, `AD`, `GB`: older cards run NVK without their
-  clocks, slower than software). The launcher gives the whole choice 40 s; past that, or when another choice holds its
-  lock for 10 s, it draws in software.
+  clocks, slower than software; zink is pinned to NVK's manifest, so an NVIDIA display never draws through another
+  chip's Vulkan). The launcher gives the whole choice 40 s; past that, or when another choice holds its lock for 10 s,
+  it draws in software.
   Everything else (bochs, qxl, vmwgfx, hyperv_drm, vboxvideo, a BMC's ast, the firmware's framebuffers) draws in
   software without trying. The journal says which and why (“drawing with the graphics chip (…)” or “drawing in
   software (…)”).
