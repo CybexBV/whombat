@@ -35,6 +35,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/CybexBV/whombat/appliance/helper/pkg/trust"
@@ -73,9 +74,16 @@ type Config struct {
 	Git, Remote, Branch string
 	// MaxFile defaults to MaxFileBytes (tests make it small).
 	MaxFile int64
-	// Retries and Backoff for GitHub's 5xx and 429 answers (default 3, 2 s).
+	// Retries and Backoff for GitHub's 5xx and rate-limit answers (default 3, 2 s).
 	Retries int
 	Backoff time.Duration
+	// Workers is how many blob buckets are checked and uploaded at once (default 8). Each release has a few hundred
+	// buckets, nearly all of them complete already, so one at a time spends minutes on round trips; GitHub's limits
+	// allow a few requests at once from one token, and its rate-limit answers make every worker wait (RateLimitWait).
+	Workers int
+	// RateLimitWait is how long every request waits after GitHub says it is going too fast without saying how long
+	// (default 60 s, what GitHub asks for its secondary rate limits).
+	RateLimitWait time.Duration
 	// PushTries and PushWait for a push of the metadata that GitHub fails on its own side (default 30 tries in all,
 	// 30 s apart: such a failure has lasted up to a quarter of an hour).
 	PushTries int
@@ -87,6 +95,10 @@ type Config struct {
 // Publisher publishes to one GitHub repository.
 type Publisher struct {
 	cfg Config
+
+	// holdUntil is when requests may go again after GitHub's rate limit (all workers wait for it).
+	holdMu    sync.Mutex
+	holdUntil time.Time
 }
 
 // New checks the configuration.
@@ -124,8 +136,21 @@ func New(cfg Config) (*Publisher, error) {
 	if cfg.PushWait == 0 {
 		cfg.PushWait = 30 * time.Second
 	}
+	if cfg.Workers <= 0 {
+		cfg.Workers = 8
+	}
+	if cfg.RateLimitWait == 0 {
+		cfg.RateLimitWait = time.Minute
+	}
 	if cfg.Log == nil {
 		cfg.Log = func(string, ...any) {}
+	}
+	// Uploads run on several workers: their lines go to the caller's log one at a time.
+	log, logMu := cfg.Log, &sync.Mutex{}
+	cfg.Log = func(format string, a ...any) {
+		logMu.Lock()
+		defer logMu.Unlock()
+		log(format, a...)
 	}
 	return &Publisher{cfg: cfg}, nil
 }
@@ -1105,23 +1130,85 @@ func (p *Publisher) Upload(ctx context.Context, files []devtuf.ReleaseFile, res 
 		}
 	}
 	byTag := map[string][]devtuf.ReleaseFile{}
-	var tags []string
+	var buckets, rest []string
 	for _, f := range files {
 		if _, ok := byTag[f.Tag]; !ok {
-			tags = append(tags, f.Tag)
+			if strings.HasPrefix(f.Tag, "nar-") {
+				buckets = append(buckets, f.Tag)
+			} else {
+				rest = append(rest, f.Tag)
+			}
 		}
 		byTag[f.Tag] = append(byTag[f.Tag], f)
 	}
-	// Blob buckets first, then the rest (the release's own tag last of all).
-	sort.SliceStable(tags, func(i, j int) bool {
-		return strings.HasPrefix(tags[i], "nar-") && !strings.HasPrefix(tags[j], "nar-")
+	// Every blob bucket complete first (several at once), then the rest one after the other: the release's own tag
+	// goes up only once all its blobs are there, and none goes up after a failure.
+	if err := p.uploadTags(ctx, buckets, byTag, p.cfg.Workers, res); err != nil {
+		return err
+	}
+	return p.uploadTags(ctx, rest, byTag, 1, res)
+}
+
+// uploadTags runs uploadTag for each tag on at most workers at once. Each tag reports into its own Result, added to
+// res in the tags' order whatever the order they finish in (also when one failed: what went up is reported).
+func (p *Publisher) uploadTags(ctx context.Context, tags []string, byTag map[string][]devtuf.ReleaseFile, workers int, res *Result) error {
+	parts := make([]Result, len(tags))
+	err := forEach(ctx, len(tags), workers, func(ctx context.Context, i int) error {
+		return p.uploadTag(ctx, tags[i], byTag[tags[i]], &parts[i])
 	})
-	for _, tag := range tags {
-		if err := p.uploadTag(ctx, tag, byTag[tag], res); err != nil {
-			return err
+	for _, part := range parts {
+		res.Present += part.Present
+		res.Uploaded = append(res.Uploaded, part.Uploaded...)
+		res.UploadedBytes += part.UploadedBytes
+	}
+	return err
+}
+
+// forEach calls fn for 0…n-1 on at most workers goroutines. The first error stops the rest (their context is
+// cancelled and no new item starts) and is the one returned, once every running call has returned.
+func forEach(ctx context.Context, n, workers int, fn func(ctx context.Context, i int) error) error {
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > n {
+		workers = n
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var (
+		wg    sync.WaitGroup
+		once  sync.Once
+		first error
+	)
+	next := make(chan int)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				if ctx.Err() != nil {
+					continue
+				}
+				if err := fn(ctx, i); err != nil {
+					once.Do(func() { first = err; cancel() })
+				}
+			}
+		}()
+	}
+feed:
+	for i := 0; i < n; i++ {
+		select {
+		case next <- i:
+		case <-ctx.Done():
+			break feed
 		}
 	}
-	return nil
+	close(next)
+	wg.Wait()
+	if first != nil {
+		return first
+	}
+	return ctx.Err()
 }
 
 type ghRelease struct {
@@ -1203,6 +1290,9 @@ func (p *Publisher) api(ctx context.Context, method, u string, body any, content
 			case <-time.After(p.cfg.Backoff * time.Duration(attempt)):
 			}
 		}
+		if err := p.waitHold(ctx); err != nil {
+			return 0, err
+		}
 		var rd io.Reader
 		switch b := body.(type) {
 		case []byte:
@@ -1234,7 +1324,15 @@ func (p *Publisher) api(ctx context.Context, method, u string, body any, content
 		}
 		data, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 		resp.Body.Close()
-		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+		if wait, limited := rateLimited(resp, data, p.cfg.RateLimitWait); limited {
+			last = fmt.Errorf("ghpublish: %s %s: HTTP %d (GitHub's rate limit)", method, u, resp.StatusCode)
+			if wait > maxRateLimitWait {
+				return resp.StatusCode, fmt.Errorf("%w: it lifts in %s, too long to wait", last, wait.Round(time.Second))
+			}
+			p.hold(wait)
+			continue
+		}
+		if resp.StatusCode >= 500 {
 			last = fmt.Errorf("ghpublish: %s %s: HTTP %d", method, u, resp.StatusCode)
 			continue
 		}
@@ -1253,6 +1351,65 @@ func (p *Publisher) api(ctx context.Context, method, u string, body any, content
 		return resp.StatusCode, nil
 	}
 	return 0, last
+}
+
+// maxRateLimitWait is the longest a rate limit is waited out; a longer one (the hourly limit used up) fails the call.
+const maxRateLimitWait = 5 * time.Minute
+
+// rateLimited reports whether an answer is GitHub's rate limit and how long to wait: a 429, or a 403 that says so
+// (its Retry-After, an empty X-RateLimit-Remaining or its message). The wait is Retry-After's, else until
+// X-RateLimit-Reset when the limit is used up, else fallback.
+func rateLimited(resp *http.Response, body []byte, fallback time.Duration) (time.Duration, bool) {
+	h := resp.Header
+	switch resp.StatusCode {
+	case http.StatusTooManyRequests:
+	case http.StatusForbidden:
+		if h.Get("Retry-After") == "" && h.Get("X-RateLimit-Remaining") != "0" &&
+			!strings.Contains(strings.ToLower(string(body)), "rate limit") {
+			return 0, false
+		}
+	default:
+		return 0, false
+	}
+	if s, err := strconv.Atoi(strings.TrimSpace(h.Get("Retry-After"))); err == nil && s >= 0 {
+		return time.Duration(s) * time.Second, true
+	}
+	if h.Get("X-RateLimit-Remaining") == "0" {
+		if reset, err := strconv.ParseInt(h.Get("X-RateLimit-Reset"), 10, 64); err == nil {
+			return max(time.Until(time.Unix(reset, 0)), 0) + time.Second, true
+		}
+	}
+	return fallback, true
+}
+
+// hold makes every request of this publisher wait d from now (the longest hold wins).
+func (p *Publisher) hold(d time.Duration) {
+	p.holdMu.Lock()
+	defer p.holdMu.Unlock()
+	if until := time.Now().Add(d); until.After(p.holdUntil) {
+		if d > 0 {
+			p.cfg.Log("GitHub asks to slow down: waiting %s", d.Round(time.Second))
+		}
+		p.holdUntil = until
+	}
+}
+
+// waitHold waits out a hold.
+func (p *Publisher) waitHold(ctx context.Context) error {
+	p.holdMu.Lock()
+	d := time.Until(p.holdUntil)
+	p.holdMu.Unlock()
+	if d <= 0 {
+		return nil
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
 }
 
 func (p *Publisher) repoURL(rest string) string {
@@ -1295,8 +1452,10 @@ func (p *Publisher) Verify(ctx context.Context, files []devtuf.ReleaseFile) erro
 	for _, f := range files {
 		byTag[f.Tag] = append(byTag[f.Tag], f)
 	}
-	var bad []string
-	for _, tag := range keysOf(byTag) {
+	tags := keysOf(byTag)
+	badByTag := make([][]string, len(tags))
+	err := forEach(ctx, len(tags), p.cfg.Workers, func(ctx context.Context, i int) error {
+		tag := tags[i]
 		have := map[string]ghAsset{}
 		rel, err := p.findRelease(ctx, tag)
 		if err != nil {
@@ -1313,9 +1472,17 @@ func (p *Publisher) Verify(ctx context.Context, files []devtuf.ReleaseFile) erro
 		}
 		for _, f := range byTag[tag] {
 			if a, ok := have[f.Name]; !ok || !a.whole(f) {
-				bad = append(bad, tag+"/"+f.Name)
+				badByTag[i] = append(badByTag[i], tag+"/"+f.Name)
 			}
 		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	var bad []string
+	for _, b := range badByTag {
+		bad = append(bad, b...)
 	}
 	if len(bad) > 0 {
 		if len(bad) > 5 {
