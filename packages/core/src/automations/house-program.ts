@@ -19,8 +19,8 @@ import {
 } from '../house/automations/model.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
 import type { GlanceNames } from './glance.js';
-import type { AutomationFlowIcon, AutomationFlowItem, PlanNames } from './plan.js';
 import { houseNumberWords, houseStateWords } from './house.js';
+import type { AutomationFlowIcon, AutomationFlowItem, PlanNames } from './plan.js';
 import { describeSchedule } from './schedule.js';
 
 function clip(text: string, max = 300): string {
