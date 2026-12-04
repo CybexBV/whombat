@@ -1518,10 +1518,10 @@ describe('the cost answers', () => {
       return doc;
     };
     // Booked and open, in the check's window: the check holds the answer, and C1's note gives way to it.
-    const dated = await bookDueOnly(4257, 'FS-4257', '2026-08-03');
+    const dated = await bookDueOnly(4257, 'FRN-4257', '2026-08-03');
     const held = await view(
       (
-        await answer(await pays(4257, '2026-08-10', 'FS-4257'), {
+        await answer(await pays(4257, '2026-08-10', 'FRN-4257'), {
           answer: 'receipt_lost',
           accountCode: expenseCode,
         })
@@ -1532,7 +1532,7 @@ describe('the cost answers', () => {
 
     // Booked without a date of its own, so the check dates it by the day it came, long after the payment: the check
     // doesn't reach it, and C1's note stays.
-    const undated = await bookDueOnly(4268, 'FS-4268', '2026-08-04');
+    const undated = await bookDueOnly(4268, 'FRN-4268', '2026-08-04');
     const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, undated));
     if (!row) throw new Error('no dossier');
     await db()
@@ -1541,7 +1541,7 @@ describe('the cost answers', () => {
       .where(eq(financeDossiers.id, undated));
     const noted = await view(
       (
-        await answer(await pays(4268, '2026-08-11', 'FS-4268'), {
+        await answer(await pays(4268, '2026-08-11', 'FRN-4268'), {
           answer: 'receipt_lost',
           accountCode: expenseCode,
         })
