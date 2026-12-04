@@ -2,9 +2,11 @@ import type { FinanceProposal, ProposalLine } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { VatLine } from './model';
 import {
+  actLeavesTodo,
   bookedLines,
   canSayNoVat,
   checkChips,
+  choosingLeavesTodo,
   draftParty,
   draftTitle,
   enterIsThePages,
@@ -14,6 +16,7 @@ import {
   todoDocuments,
   vatHero,
 } from './pageModel';
+import { forgetTodoOrder, keptTodoOrder } from './todoOrder';
 
 const line = (accountCode: string, amount: number, extra: Partial<ProposalLine> = {}): ProposalLine => ({
   accountCode,
@@ -142,13 +145,61 @@ describe('To do’s stepper', () => {
   it('steps through the documents in To do’s order, each once', () => {
     const ids = todoDocuments(items);
     expect(ids).toEqual(['fds_a', 'fds_b', 'fds_c']);
-    expect(stepOf(ids, 'fds_b')).toEqual({ at: 2, total: 3, prev: 'fds_a', next: 'fds_c', after: 'fds_c' });
+    expect(stepOf(ids, ids, 'fds_b')).toEqual({
+      at: 2,
+      total: 3,
+      prev: 'fds_a',
+      next: 'fds_c',
+      after: 'fds_c',
+    });
   });
 
   it('after the last one goes to the first left, and with none left back to To do', () => {
-    expect(stepOf(['fds_a', 'fds_b'], 'fds_b').after).toBe('fds_a');
-    expect(stepOf(['fds_b'], 'fds_b').after).toBeNull();
-    expect(stepOf(['fds_a'], 'fds_x')).toMatchObject({ at: null, after: 'fds_a' });
+    expect(stepOf(['fds_a', 'fds_b'], ['fds_a', 'fds_b'], 'fds_b').after).toBe('fds_a');
+    expect(stepOf(['fds_b'], ['fds_b'], 'fds_b').after).toBeNull();
+    expect(stepOf(['fds_a'], ['fds_a'], 'fds_x')).toMatchObject({ at: null, after: 'fds_a' });
+  });
+
+  it('keeps its order when a decision moves a document in To do, and skips what left it', () => {
+    const order = ['fds_a', 'fds_b', 'fds_c', 'fds_d'];
+    // B was answered and went first; C was put aside.
+    expect(stepOf(order, ['fds_b', 'fds_a', 'fds_d'], 'fds_b')).toEqual({
+      at: 2,
+      total: 4,
+      prev: 'fds_a',
+      next: 'fds_d',
+      after: 'fds_d',
+    });
+    expect(stepOf(order, ['fds_a', 'fds_d'], 'fds_d')).toMatchObject({ at: 4, prev: 'fds_a', next: null });
+    // A document that came in since comes after them; with nothing after, approving goes to the first left.
+    expect(stepOf(order, ['fds_a', 'fds_d', 'fds_e'], 'fds_d')).toMatchObject({ total: 5, next: 'fds_e' });
+    expect(stepOf(order, ['fds_a'], 'fds_d')).toMatchObject({ next: null, after: 'fds_a' });
+  });
+
+  it('keeps To do’s order from the first document opened until To do opens again', () => {
+    forgetTodoOrder();
+    // A read being read again isn't kept.
+    expect(keptTodoOrder('s', ['fds_a', 'fds_b'], 'fds_a', false)).toEqual(['fds_a', 'fds_b']);
+    expect(keptTodoOrder('s', ['fds_b', 'fds_a'], 'fds_a', true)).toEqual(['fds_b', 'fds_a']);
+    expect(keptTodoOrder('s', ['fds_a', 'fds_b'], 'fds_b', true)).toEqual(['fds_b', 'fds_a']);
+    // Gone from To do: still the kept order. Opened afresh while in To do: To do's order now.
+    expect(keptTodoOrder('s', ['fds_a'], 'fds_x', true)).toEqual(['fds_b', 'fds_a']);
+    expect(keptTodoOrder('s', ['fds_c', 'fds_b'], 'fds_c', true)).toEqual(['fds_c', 'fds_b']);
+    // Another business's To do keeps its own.
+    expect(keptTodoOrder('t', ['fds_z'], 'fds_z', true)).toEqual(['fds_z']);
+    forgetTodoOrder();
+    expect(keptTodoOrder('s', ['fds_a', 'fds_c'], 'fds_c', true)).toEqual(['fds_a', 'fds_c']);
+  });
+
+  it('moves on after the decisions that take a document out of To do', () => {
+    expect(
+      ['private', 'not_invoice', 'duplicate', 'ready', 'not_duplicate', 'reopen'].filter(actLeavesTodo),
+    ).toEqual(['private', 'not_invoice', 'duplicate']);
+    // Choosing a business leaves To do only when To do showed none yet, or another business.
+    expect(choosingLeavesTodo(undefined, 'fad_a')).toBe(false);
+    expect(choosingLeavesTodo('fad_a', 'fad_a')).toBe(false);
+    expect(choosingLeavesTodo('fad_b', 'fad_a')).toBe(true);
+    expect(choosingLeavesTodo('staging', 'fad_a')).toBe(true);
   });
 
   it('leaves Enter to fields, buttons and rows that take it', () => {

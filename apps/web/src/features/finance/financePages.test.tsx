@@ -3,16 +3,17 @@
  * checks, To do's stepper and Enter approving and moving on, profit and loss first, the VAT return's answer with its
  * empty boxes folded and “No VAT on it” only where a box takes it, and drafts that tell an invoice from its payment.
  */
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceBankLine, FinanceDossierSummary, FinanceTodoItem } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { FINANCE_TODO_MINOR } from '@whombat/protocol/session';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { recordingWorld } from '../../test/recordingWorld';
 import { fixtureServices, mockedServices, renderApp } from '../../test/renderApp';
+import { forgetTodoOrder } from './todoOrder';
 
 const f = api.finance;
 const BURROW = 'burrow-hq';
@@ -82,6 +83,9 @@ async function todoOf(services: AppServices, ids: string[]) {
 }
 
 describe('a document', () => {
+  // As To do opening does: each test starts its own stepping.
+  beforeEach(() => forgetTodoOrder());
+
   it('says what gets booked, the payment that waits for it and its checks, and names the business', async () => {
     renderApp('/finance/documents/fds_fxacme', fixtureServices({ finance: 'seeded' }));
     // The chart names the lines and tells the open item by its account.
@@ -125,7 +129,76 @@ describe('a document', () => {
     await user.click(await waitForStep('prev'));
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
   });
+
+  it('keeps To do’s order while a decision moves the document in To do or takes it out', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    let list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    answer(services, { [f.todo.id]: () => list() });
+    const { location } = renderApp('/finance/documents/fds_fxacme?from=todo', services);
+    await waitForStepAt(2, 3);
+    // A decision on it puts it first in To do, as the box reads To do again after a save.
+    list = await todoOf(services, ['fds_fxacme', 'fds_fxenergy', 'fds_fxdup']);
+    await readAgain(services);
+    expect(stepAt()).toEqual({ at: '2', total: '3' });
+    // Another takes it out of To do: the arrows stay, and next is still the one after it.
+    list = await todoOf(services, ['fds_fxenergy', 'fds_fxdup']);
+    await readAgain(services);
+    expect(stepAt()).toEqual({ at: '2', total: '3' });
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+    await waitForStepAt(3, 3);
+    // Back skips what is handled: the one before it still open.
+    await user.click(await waitForStep('prev'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxenergy'));
+  });
+
+  it('opens the next document after a decision that takes this one out of To do', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    let list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    answer(services, { [f.todo.id]: () => list() });
+    const { location } = renderApp('/finance/documents/fds_fxacme?from=todo', services);
+    await waitForStepAt(2, 3);
+    list = await todoOf(services, ['fds_fxenergy', 'fds_fxdup']);
+    await user.click(document.querySelector('[data-not-invoice]') as HTMLElement);
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+    expect(location()).toContain('from=todo');
+  });
+
+  it('opens the next document after choosing the business of one in To do’s business filter', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    let list = await todoOf(services, ['fds_fxcloud', 'fds_fxtel', 'fds_fxprint']);
+    answer(services, { [f.todo.id]: () => list() });
+    const { location } = renderApp('/finance/documents/fds_fxtel?from=todo&admin=staging', services);
+    await waitForStepAt(2, 3);
+    const ask = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-finance-ask]');
+      expect(el).not.toBeNull();
+      return el as HTMLElement;
+    });
+    await user.click(ask.querySelector('input[type="radio"]') as HTMLElement);
+    list = await todoOf(services, ['fds_fxcloud', 'fds_fxprint']);
+    await user.click(ask.querySelector('[data-choose]') as HTMLElement);
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxprint'));
+    expect(location()).toContain('admin=staging');
+  });
 });
+
+function stepAt() {
+  const el = document.querySelector<HTMLElement>('[data-step-at]');
+  return el ? { at: el.dataset.stepAt, total: el.dataset.stepTotal } : null;
+}
+
+async function waitForStepAt(at: number, total: number) {
+  await waitFor(() => expect(stepAt()).toEqual({ at: String(at), total: String(total) }));
+}
+
+/** What every save does: Finance's reads are read again, and the page draws what they say now. */
+async function readAgain(services: AppServices) {
+  await act(() => services.queryClient.refetchQueries({ type: 'active' }));
+}
 
 async function waitForStep(way: 'prev' | 'next') {
   let button: HTMLElement | null = null;

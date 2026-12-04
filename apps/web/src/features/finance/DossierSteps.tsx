@@ -1,8 +1,9 @@
 /**
  * A document's way back and on (Whombat finance.md; the redesign's document page): “‹ To do” when it was opened from
  * To do, else “‹ Documents”. From To do the page says where it is in To do's documents (“3 of 12”) with arrows to the
- * one before and after, and approving opens the next one, or To do when none is left. Enter approves when nothing that
- * takes Enter itself has the focus.
+ * one before and after still in To do, in the order To do had when the document was opened, and approving (or another
+ * decision that takes the document out of To do) opens the next one, or To do when none is left. Enter approves when
+ * nothing that takes Enter itself has the focus.
  */
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useFinanceTodo } from '@whombat/client/finance/react';
@@ -19,10 +20,12 @@ import { enterIsThePages, type Step, stepOf, todoDocuments } from './pageModel';
 import { fin } from './parts';
 import type { FinanceSearch } from './search';
 import { todoFilter } from './TodoTab';
+import { keptTodoOrder } from './todoOrder';
 
 /**
  * Where this document is in To do's documents, read from To do's first page in its own order, for the business To do
- * showed (the address keeps it).
+ * showed (the address keeps it). The order is the one To do had when stepping began: a save reads To do again, and
+ * the document it changed may have moved or left.
  */
 export function useTodoSteps(burrow: string, dossierId: string, search: FinanceSearch): Step | null {
   const protocol = useSessionProtocol();
@@ -31,7 +34,9 @@ export function useTodoSteps(burrow: string, dossierId: string, search: FinanceS
     on ? { params: { burrow }, query: { limit: FINANCE_LIST_MAX, ...todoFilter(search.admin) } } : null,
   );
   if (!on || !todo.data) return null;
-  return stepOf(todoDocuments(todo.data.items), dossierId);
+  const open = todoDocuments(todo.data.items);
+  const order = keptTodoOrder(`${burrow}|${search.admin ?? ''}`, open, dossierId, !todo.isFetching);
+  return stepOf(order, open, dossierId);
 }
 
 /** Opens another document of To do, or To do itself, keeping the business the address names. */

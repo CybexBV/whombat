@@ -32,7 +32,7 @@ import {
   FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
@@ -62,6 +62,7 @@ import {
   type TodoTarget,
   todoRow,
 } from './todoModel';
+import { forgetTodoOrder } from './todoOrder';
 import { YearEndTodo } from './YearEndTodo';
 
 const f = api.finance;
@@ -101,6 +102,8 @@ export function TodoTab({
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
   const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
+  // A document opened from here steps through To do as it is now, not as it was the last time.
+  useEffect(() => forgetTodoOrder(), []);
   // Where Book all stopped and which rows it passed over for needing a look, kept here across refetches.
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
