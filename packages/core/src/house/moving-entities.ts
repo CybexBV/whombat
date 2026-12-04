@@ -316,9 +316,10 @@ function stayingReason(
   const isHeld = (ga: string) => heldTokens.has(`integration_uid:${integration ?? 'knx'}:${ga}`);
   if (!shape.addresses.some(isHeld)) return 'not_in_project';
   if (cap.kind !== 'climate') return 'read_differently';
-  // Home Assistant's climate id ends in its setpoint shift address, or `None`.
+  // Home Assistant's climate id ends in its setpoint shift address, or `None`. With a shift Home Assistant sets the
+  // temperature through it, which Whombat doesn't do yet, so such a thermostat never pairs.
   const shift = cap.meta.haUniqueId?.trim().split('_')[3];
-  if (shift && isGroupAddress(shift) && !isHeld(shift)) return 'setpoint_shift';
+  if (shift && isGroupAddress(shift)) return 'setpoint_shift';
   return 'setpoint_differs';
 }
 

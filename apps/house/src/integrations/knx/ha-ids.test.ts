@@ -28,24 +28,17 @@ describe('Home Assistant KNX unique ids', () => {
     expect(ids('cover', { positionStatusGa: ref('2/1/4', '5.001') })).toEqual([]);
   });
 
-  it('builds a climate from its temperature and setpoint addresses, with and without its setpoint shift', () => {
+  it('builds a climate from its temperature and setpoint addresses, never with a setpoint shift', () => {
     const sp = { temperatureGa: ref('3/1/1', '9.001'), setpointGa: ref('3/1/2', '9.001') };
     expect(ids('climate', { ...sp, setpointStatusGa: ref('3/1/3', '9.001') })).toEqual([
       '3/1/1_3/1/3_3/1/2_None',
     ]);
     // One setpoint address: Home Assistant reads its state there too.
     expect(ids('climate', sp)).toEqual(['3/1/1_3/1/2_3/1/2_None']);
-    // Both write the absolute setpoint, so Home Assistant's id with the shift pairs too.
-    expect(ids('climate', { ...sp, setpointShiftGa: ref('3/1/6', '6.010') })).toEqual([
-      '3/1/1_3/1/2_3/1/2_None',
-      '3/1/1_3/1/2_3/1/2_3/1/6',
-    ]);
     // Whombat only reads this setpoint: it pairs only with a Home Assistant thermostat that only reads it too.
-    const readOnly = { temperatureGa: ref('3/1/1', '9.001'), setpointStatusGa: ref('3/1/3', '9.001') };
-    expect(ids('climate', readOnly)).toEqual(['3/1/1_3/1/3_None_None']);
-    expect(ids('climate', { ...readOnly, setpointShiftGa: ref('3/1/6', '6.010') })).toEqual([
-      '3/1/1_3/1/3_None_None',
-    ]);
+    expect(
+      ids('climate', { temperatureGa: ref('3/1/1', '9.001'), setpointStatusGa: ref('3/1/3', '9.001') }),
+    ).toEqual(['3/1/1_3/1/3_None_None']);
     // Home Assistant needs both the temperature and a setpoint.
     expect(ids('climate', { setpointGa: ref('3/1/2', '9.001') })).toEqual([]);
     expect(ids('climate', { temperatureGa: ref('3/1/1', '9.001'), modeGa: ref('3/1/4', '20.102') })).toEqual(
@@ -116,46 +109,6 @@ describe('KNX devices reported to the house', () => {
         groupPath: ['Sensors', 'Hall'],
         description: null,
       },
-      {
-        id: null,
-        address: '3/1/1',
-        name: 'Study thermostat temperature',
-        dpt: '9.001',
-        groupPath: ['Heating', 'Study'],
-        description: null,
-      },
-      {
-        id: null,
-        address: '3/1/2',
-        name: 'Study thermostat setpoint',
-        dpt: '9.001',
-        groupPath: ['Heating', 'Study'],
-        description: null,
-      },
-      {
-        id: null,
-        address: '3/1/3',
-        name: 'Study thermostat setpoint status',
-        dpt: '9.001',
-        groupPath: ['Heating', 'Study'],
-        description: null,
-      },
-      {
-        id: null,
-        address: '3/1/6',
-        name: 'Study thermostat setpoint shift',
-        dpt: '6.010',
-        groupPath: ['Heating', 'Study'],
-        description: null,
-      },
-      {
-        id: null,
-        address: '3/1/7',
-        name: 'Study thermostat setpoint shift status',
-        dpt: '6.010',
-        groupPath: ['Heating', 'Study'],
-        description: null,
-      },
     ],
     functions: [],
   };
@@ -169,15 +122,6 @@ describe('KNX devices reported to the house', () => {
     expect(capOf('sensor:4/0/1')?.haUniqueIds).toEqual(['4/0/1']);
     const light = native.find((d) => d.capabilities.some((c) => c.key === 'light:1/2/3'));
     expect(light?.identifiers?.groupAddresses).toEqual(['1/2/3', '1/2/4']);
-  });
-
-  it('keeps a thermostat’s setpoint shift from the project, so Home Assistant’s id with it pairs', () => {
-    const climate = native.flatMap((d) => d.capabilities).find((c) => c.kind === 'climate');
-    expect(climate?.haUniqueIds).toEqual(['3/1/1_3/1/3_3/1/2_None', '3/1/1_3/1/3_3/1/2_3/1/6']);
-    const thermostat = native.find((d) => d.capabilities.some((c) => c.kind === 'climate'));
-    expect(thermostat?.identifiers?.groupAddresses).toEqual(['3/1/1', '3/1/2', '3/1/3', '3/1/6']);
-    // The shift isn't a reading of its own.
-    expect(native.flatMap((d) => d.capabilities).some((c) => c.key.endsWith('3/1/7'))).toBe(false);
   });
 
   it('lists each address of a device once', () => {

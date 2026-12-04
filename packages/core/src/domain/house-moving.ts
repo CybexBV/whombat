@@ -213,8 +213,8 @@ export type HouseMoveBackRule = z.infer<typeof HouseMoveBackRule>;
  * entities move one by one): made in Home Assistant's screens (a random id, no group address in it), given its own id
  * in Home Assistant's settings, its group address isn't in the project Whombat has, Whombat reads that address as
  * something else, Home Assistant's own readings about its connection, it pairs but its Home Assistant device has
- * other entities that stay (the device stays whole), or a thermostat sets its temperature through a setpoint shift
- * Whombat can't find in the project, or through other addresses than Whombat's.
+ * other entities that stay (the device stays whole), or a thermostat sets its temperature through a setpoint shift,
+ * which Whombat doesn't do yet, or through other addresses than Whombat's.
  */
 export const HOUSE_MOVE_STAYING_REASONS = [
   'made_in_ha_ui',

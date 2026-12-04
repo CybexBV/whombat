@@ -693,6 +693,8 @@ describe('what stops a KNX take-over', () => {
   it('names a climate control that would stay and two entities that claim one capability', async () => {
     // New Home Assistant entities after the confirmed move: a thermostat Whombat doesn't find, two on one address.
     await entity('attic', 'climate', '9/1/1_9/1/3_9/1/2_None', 'Example attic');
+    // Home Assistant sets this one's temperature through a setpoint shift, which Whombat doesn't do yet.
+    await entity('study', 'climate', '3/1/1_3/1/3_3/1/2_3/1/6', 'Example study');
     await entity('door_a', 'switch', '6/0/1', 'Example door');
     await entity('door_b', 'switch', '6/0/1', 'Example door 2');
     const door: HouseServiceNativeDevice = {
@@ -715,6 +717,12 @@ describe('what stops a KNX take-over', () => {
       });
       expect(p.blocks).toContainEqual(
         expect.objectContaining({ code: 'move_unmatched_control', deviceId: ids.attic }),
+      );
+      expect(p.blocks).toContainEqual(
+        expect.objectContaining({ code: 'move_unmatched_control', deviceId: ids.study }),
+      );
+      expect(p.entities?.staying).toContainEqual(
+        expect.objectContaining({ deviceId: ids.study, reason: 'setpoint_shift' }),
       );
       const unclear = p.blocks.filter((b) => b.code === 'ambiguous_capability_match').map((b) => b.deviceId);
       expect(unclear.sort()).toEqual([ids.door_a, ids.door_b].sort());

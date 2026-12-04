@@ -177,12 +177,15 @@ describe('matchHaEntitiesByUniqueId', () => {
     const result = matchHaEntitiesByUniqueId(
       [
         entity('shift', 'climate', '3/1/1_3/1/3_None_3/1/6'),
+        // Its shift address is one Whombat knows, as a reading: still Home Assistant sets the temperature through it.
+        entity('known_shift', 'climate', '3/1/1_3/1/3_3/1/2_3/1/9'),
         entity('readonly', 'climate', '3/1/1_3/1/2_None_None'),
       ],
       [thermostat],
     );
     expect(result.staying.map((s) => [s.deviceId, s.reason])).toEqual([
       ['hdv_shift', 'setpoint_shift'],
+      ['hdv_known_shift', 'setpoint_shift'],
       ['hdv_readonly', 'setpoint_differs'],
     ]);
   });
