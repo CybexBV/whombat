@@ -699,18 +699,28 @@ interface PairHold {
 }
 
 /**
+ * The check's reading of some drafts: the hold of each draft that has one, and for each cost draft the documents the
+ * owner said *Different purchase* for, while the facts answered stand.
+ */
+interface PairReading {
+  holds: Map<string, PairHold>;
+  different: Map<string, Set<string>>;
+}
+
+/**
  * The hold of each draft that has one, by draft id: a pending draft that carries its bank line and books it as a cost
  * while a live purchase document of the same party has its amount (a booked one only while it still waits for its
  * payment), and a pending draft of such a document while a payment's cost booking stands, unless the owner said
  * *Different purchase* for that cost booking and those facts. A draft that carries both the document and the line is
  * that document's booking, never held against it.
  */
-async function pairHoldsOf(db: Reader, drafts: readonly PairDraft[]): Promise<Map<string, PairHold>> {
+async function pairHoldsOf(db: Reader, drafts: readonly PairDraft[]): Promise<PairReading> {
   const out = new Map<string, PairHold>();
+  const different = new Map<string, Set<string>>();
   const pending = drafts.filter((d) => (PENDING as readonly string[]).includes(d.status));
   const lineDrafts = pending.filter((d) => d.bankLineId);
   const docDrafts = pending.filter((d) => d.dossierId);
-  if (lineDrafts.length === 0 && docDrafts.length === 0) return out;
+  if (lineDrafts.length === 0 && docDrafts.length === 0) return { holds: out, different };
   const adminIds = [...new Set(pending.map((d) => d.adminId))];
   const [charts, bounds, ownLines, ownDocRows] = await Promise.all([
     loadPairCharts(db, adminIds),
@@ -798,6 +808,10 @@ async function pairHoldsOf(db: Reader, drafts: readonly PairDraft[]): Promise<Ma
         side: 'cost',
         item: items.get(doc.id) ?? null,
       });
+    const answered = docsForCosts.filter(
+      (d) => d.adminId === line.adminId && !isOwnDocument(d, cost) && isCleared(cleared, d, line.id, cost),
+    );
+    if (answered.length > 0) different.set(draft.id, new Set(answered.map((d) => d.id)));
   }
   for (const draft of docDrafts) {
     if (out.has(draft.id)) continue;
@@ -814,15 +828,19 @@ async function pairHoldsOf(db: Reader, drafts: readonly PairDraft[]): Promise<Ma
       break;
     }
   }
-  return out;
+  return { holds: out, different };
 }
 
-/** The `same_purchase` hold of each draft that has one, by draft id (`pairHoldsOf`): one reading for `look` and approval. */
+/**
+ * The `same_purchase` hold of each draft that has one, by draft id (`pairHoldsOf`), and the documents each cost draft
+ * was answered *Different purchase* for, which C1's notes leave alone too: one reading for `look`.
+ */
 export async function purchasePairHolds(
   db: Reader,
   drafts: readonly PairDraft[],
-): Promise<Map<string, SamePurchaseReason>> {
-  return new Map([...(await pairHoldsOf(db, drafts))].map(([id, hold]) => [id, hold.reason]));
+): Promise<{ holds: Map<string, SamePurchaseReason>; different: Map<string, Set<string>> }> {
+  const { holds, different } = await pairHoldsOf(db, drafts);
+  return { holds: new Map([...holds].map(([id, hold]) => [id, hold.reason])), different };
 }
 
 /** Words of the refusal; the apps show their own from the reason. */
@@ -831,7 +849,7 @@ const HELD =
 
 /** Approval's part: a held draft is refused with its reason (`same_purchase`). */
 export async function checkPurchasePair(db: Reader, row: PairDraft): Promise<void> {
-  const held = (await pairHoldsOf(db, [row])).get(row.id);
+  const held = (await pairHoldsOf(db, [row])).holds.get(row.id);
   if (held) throw financeError('same_purchase', HELD, { reason: held.reason as unknown as JsonObject });
 }
 
@@ -846,7 +864,7 @@ export async function olderPairRefusal(
   protocolMinor: number | undefined,
 ): Promise<ApiError> {
   const [row] = await db.select().from(financeProposals).where(eq(financeProposals.id, proposalId));
-  const hold = row ? (await pairHoldsOf(db, [row])).get(row.id) : undefined;
+  const hold = row ? (await pairHoldsOf(db, [row])).holds.get(row.id) : undefined;
   let reason: DraftLookReason | null = null;
   if (hold?.side === 'cost' && readsFinanceAnswers(protocolMinor)) {
     const r = hold.reason;

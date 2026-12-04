@@ -248,11 +248,14 @@ export function evaluateAnswerLook(
   };
 
   // The document the double check on costs (`pairs.ts`) holds a cost answer's draft against is the check's: it waits
-  // for the owner's answer there. Only the check's own hold says so, as it reads the document's facts; any other
+  // for the owner's answer there. So is one the owner answered *Different purchase* for: offering to book the payment
+  // on it would ask again what they answered. Only the check says so, as it reads the document's facts; any other
   // document that fits keeps C1's note.
-  const pairHold =
-    isAnswer && isCostAnswer(origin.answer) ? snapshot.purchasePairs?.get(draft.id) : undefined;
-  const checkHolds = (doc: LookFittingDocument): boolean => pairHold?.dossierId === doc.id;
+  const costAnswer = isAnswer && isCostAnswer(origin.answer);
+  const pairHold = costAnswer ? snapshot.purchasePairs?.get(draft.id) : undefined;
+  const different = costAnswer ? snapshot.differentPurchases?.get(draft.id) : undefined;
+  const checkHolds = (doc: LookFittingDocument): boolean =>
+    pairHold?.dossierId === doc.id || different?.has(doc.id) === true;
 
   // 1. Document rule: unbooked document fitting this bank line (answers and `bank_fee` drafts).
   const unbookedDocs = ansSnap.unbookedDocsByAdmin.get(draft.adminId) ?? [];

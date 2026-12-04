@@ -178,6 +178,8 @@ export interface LookSnapshot {
   itemOpeners?: ReadonlyMap<string, string> | undefined;
   /** The double check on costs' holds, by draft id (`pairs.ts`). */
   purchasePairs?: ReadonlyMap<string, SamePurchaseReason> | undefined;
+  /** The documents the owner answered *Different purchase* for, by cost draft id (`pairs.ts`). */
+  differentPurchases?: ReadonlyMap<string, ReadonlySet<string>> | undefined;
 }
 
 /**

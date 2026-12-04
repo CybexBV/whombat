@@ -113,6 +113,7 @@ const WEBSHOP_IBAN = 'NL04BANK0246813579';
 const MOLLIE_IBAN = 'NL50BANK0135792468';
 const RENT_IBAN = 'NL69BANK0112233445';
 const LUMEN_IBAN = 'NL61BANK0556677889';
+const ASPEN_IBAN = 'NL79BANK0889900113';
 
 const call = (method: string, path: string, payload?: unknown) =>
   t.api.inject({
@@ -1353,6 +1354,36 @@ describe('the cost answers', () => {
       dossierId: doc,
       canSame: true,
     });
+  });
+
+  it('quiets C1’s note on the document the owner answered Different purchase for, before and after it is booked', async () => {
+    const cp = await counterparty('Aspen Supplies', [ASPEN_IBAN]);
+    const doc = await dossier({
+      cpId: cp,
+      name: 'Aspen Supplies',
+      totalGross: 6215,
+      issueDate: '2026-09-08',
+      invoiceNumber: 'ASP-6215',
+    });
+    const line = await bankLine({
+      amount: -6215,
+      bookingDate: '2026-09-14',
+      counterpartyName: 'Aspen Supplies',
+      counterpartyIban: ASPEN_IBAN,
+    });
+    const out = await answer(line, { answer: 'receipt_lost', accountCode: expenseCode });
+    const hold = await heldBy(out.proposal.id);
+    expect(hold?.dossierId).toBe(doc);
+    if (!hold) throw new Error('not held');
+    expect((await pairAnswer(hold, 'different')).status).toBe('ok');
+    const codes = async () => (await view(out.proposal.id)).lookReasons?.map((r) => r.code) ?? [];
+    expect(await codes()).not.toContain('same_purchase');
+    expect(await codes()).not.toContain('document_unbooked');
+
+    // Booked, with its item open: no *Pays an invoice* for it either.
+    expect((await approve(await documentDraft(doc, cp, 'ASP-6215', 6215, '2026-09-08'))).status).toBe('ok');
+    expect(await codes()).not.toContain('same_purchase');
+    expect(await codes()).not.toContain('invoice_booked_use_pays');
   });
 
   it('offers only cost accounts, and finds the party’s usual account by name when nobody holds its IBAN', async () => {

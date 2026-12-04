@@ -1375,11 +1375,12 @@ async function readLookSnapshot(
       })
     : undefined;
   const openers = await loadItemOpeners(db, burrowId, drafts, journalItems);
-  const purchasePairs = await purchasePairHolds(db, drafts);
+  const { holds: purchasePairs, different: differentPurchases } = await purchasePairHolds(db, drafts);
 
   return {
     ...openers,
     ...(purchasePairs.size > 0 ? { purchasePairs } : {}),
+    ...(differentPurchases.size > 0 ? { differentPurchases } : {}),
     baseCurrencyByAdmin,
     accountRolesByAdmin,
     adminVatByAdmin,
