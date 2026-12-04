@@ -52,7 +52,13 @@ import { HOUSE_NATIVE_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NewerAutomationsGate } from '../automations/release-gate';
-import { applianceState, houseSources, principals, sessionUploads } from '../db/schema/index';
+import {
+  applianceState,
+  houseCapabilities,
+  houseSources,
+  principals,
+  sessionUploads,
+} from '../db/schema/index';
 import { filesDir } from '../files/service';
 import { AdminSocket } from '../managed/admin-socket';
 import { startStandInManager } from '../managed/dev-standins';
@@ -104,6 +110,8 @@ interface RecordedAct {
   kind: string;
   action: HouseActionCommand;
   notAfter: number;
+  /** The switch-off time handed over with an automation's valve or siren turned on. */
+  deadline: unknown;
   receivedAt: number;
 }
 
@@ -593,6 +601,7 @@ class FakeHouseSocketServer {
           kind: req.params.kind,
           action: req.params.action,
           notAfter: req.params.notAfter,
+          deadline: req.params.deadline,
           receivedAt: Date.now(),
         });
         if (this.dropNextAct) {
@@ -1109,6 +1118,40 @@ describe('Whombat House native engine & session ops', () => {
     expect((lampAct?.notAfter ?? 0) - (lampAct?.receivedAt ?? 0)).toBeGreaterThan(
       HOUSE_SERVICE_ACT_MS - 2_000,
     );
+    expect(lampAct?.deadline).toBeUndefined();
+
+    // An automation turning something on with a time limit: its switch-off time goes along with the action, so the
+    // house service switches it off at that time even when the server is gone by then.
+    const [lampCap] = await m.t.services.db
+      .select()
+      .from(houseCapabilities)
+      .where(eq(houseCapabilities.id, lampCapId));
+    const handedOver = {
+      id: 'hdl_native_handover',
+      kind: 'watering' as const,
+      deviceId: lampDeviceId,
+      capabilityId: lampCapId,
+      automationId: null,
+      runId: null,
+      startedAt: Date.now(),
+      deadlineAt: Date.now() + 60_000,
+      shutoffCommand: { kind: 'turn_off' as const },
+    };
+    expect(lampCap).toBeDefined();
+    const timed = await houseServiceFor(m.t.services).native.act({
+      sourceId: lampCap?.sourceId as string,
+      connectionId: null,
+      expectedCallTarget: null,
+      entityId: null,
+      externalId: lampCap?.externalId as string,
+      capabilityKind: 'light',
+      doorKind: null,
+      name: 'Lamp',
+      action: { kind: 'turn_on' },
+      deadline: handedOver as never,
+    });
+    expect(timed.outcome).toBe('done');
+    expect(fakeHouse.acts.at(-1)?.deadline).toEqual(handedOver);
 
     const liveUpdate = await owner.waitFor(
       (msg) =>
@@ -1165,6 +1208,19 @@ describe('Whombat House native engine & session ops', () => {
     const tempAct = fakeHouse.acts.find((a) => a.action.kind === 'set_temperature');
     // 70 °F = 21.111... °C -> rounded to nearest 0.5 °C step = 21 °C.
     expect(tempAct?.action).toEqual({ kind: 'set_temperature', temperature: 21 });
+  });
+
+  it('lists one integration’s own devices when house.devices names its source', async () => {
+    type Page = { devices: { id: string; sourceId: string }[]; total: number };
+    const ownList = okOut<Page>(
+      await owner.request('house.devices', { params: B, query: { sourceId: hueSourceId } }),
+    );
+    expect(ownList.devices.map((d) => d.id)).toEqual(expect.arrayContaining([lampDeviceId, thermoDeviceId]));
+    expect(ownList.devices.every((d) => d.sourceId === hueSourceId)).toBe(true);
+    const otherSource = okOut<Page>(
+      await owner.request('house.devices', { params: B, query: { sourceId: 'hsr_nosuchsource1' } }),
+    );
+    expect(otherSource.total).toBe(0);
   });
 
   it('refuses oversized inline setup files with use_upload_stream and accepts large files over house-setup-file upload stream', async () => {

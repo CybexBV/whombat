@@ -6,6 +6,7 @@
  * in that room from Whombat's action records (exact HA context id match) or cached HA logbook entries.
  */
 import {
+  alarmRuntimeToCapabilityState,
   classifyCapability,
   evaluateHouseAlerts,
   type HouseCapability,
@@ -25,6 +26,7 @@ import {
   burrows,
   catalogConnections,
   houseActions,
+  houseAlarms,
   houseCapabilities,
   houseDevices,
   houseGroups,
@@ -36,6 +38,7 @@ import {
   principals,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import { alarmRuntimeOfRow } from './alarm-runtime';
 import { filterHouseAlertsByWatch } from './alerts';
 import { loadHousePeoplePresence } from './presence';
 import { houseServiceFor } from './service';
@@ -57,6 +60,11 @@ export async function loadHouseSnapshot(
     resolveCausesForRoomId?: string | null;
     resolveCausesForRoomIds?: readonly string[];
     includeAlerts?: boolean;
+    /**
+     * Only these devices, without the outside weather: for a reader that needs a few devices, such as Apple Home,
+     * which follows the picked devices on every change and checks one device for each write.
+     */
+    deviceIds?: readonly string[];
   } = {},
 ): Promise<HouseSnapshot | null> {
   const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
@@ -67,15 +75,36 @@ export async function loadHouseSnapshot(
     .from(burrows)
     .where(eq(burrows.id, burrowId));
 
-  const [sources, groupRows, roomRows, deviceRows, capRows, sceneRows, people] = await Promise.all([
-    services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
-    services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
-    services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
-    services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
-    services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
-    services.db.select().from(houseScenes).where(eq(houseScenes.houseId, house.id)),
-    loadHousePeoplePresence(services.db, burrowId, house.id),
-  ]);
+  const only = options.deviceIds ? [...new Set(options.deviceIds)] : null;
+  const [sources, groupRows, roomRows, deviceRows, capRows, sceneRows, people, alarmRows] = await Promise.all(
+    [
+      services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
+      services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
+      services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
+      only?.length === 0
+        ? []
+        : services.db
+            .select()
+            .from(houseDevices)
+            .where(
+              and(eq(houseDevices.houseId, house.id), only ? inArray(houseDevices.id, only) : undefined),
+            ),
+      only?.length === 0
+        ? []
+        : services.db
+            .select()
+            .from(houseCapabilities)
+            .where(
+              and(
+                eq(houseCapabilities.houseId, house.id),
+                only ? inArray(houseCapabilities.deviceId, only) : undefined,
+              ),
+            ),
+      services.db.select().from(houseScenes).where(eq(houseScenes.houseId, house.id)),
+      loadHousePeoplePresence(services.db, burrowId, house.id),
+      services.db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
+    ],
+  );
 
   const svc = houseServiceFor(services);
   const enabledSources = sources.filter((s) => s.enabled);
@@ -212,10 +241,14 @@ export async function loadHouseSnapshot(
         roomName,
         readOnly: cap.readOnly || src.readOnly,
         needsCode: cap.meta.needsCode,
+        needsClass: cap.meta.needsClass,
+        entityCategory: cap.meta.entityCategory,
       });
 
+      // Home Assistant's unique id only pairs channels when a device moves; the apps never need it.
+      const { haUniqueId: _haUniqueId, ...sentMeta } = cap.meta;
       const meta = {
-        ...cap.meta,
+        ...sentMeta,
         doorKind: classification.doorKind,
         isContact: classification.isContact,
         needsClass: classification.needsClass,
@@ -309,19 +342,79 @@ export async function loadHouseSnapshot(
     });
   }
 
+  // Append Whombat's built-in house alarm mode as a door-gated `alarm` capability when enabled.
+  const alarmRow = alarmRows[0];
+  if (alarmRow?.config.enabled && (!only || only.includes(alarmRow.deviceId))) {
+    const liveAlarm = svc.alarm.runtimeStateFor(burrowId) ?? alarmRuntimeOfRow(alarmRow);
+    const alarmSource = {
+      engine: 'native' as const,
+      sourceId: alarmRow.sourceId,
+      externalId: 'whombat:alarm',
+      deviceExternalId: 'whombat:alarm',
+      entityId: null,
+      unregistered: false,
+      ambiguous: false,
+    };
+    assembledDevices.push({
+      id: alarmRow.deviceId,
+      placement: 'room',
+      roomId: null,
+      position: 0,
+      name: alarmRow.config.name,
+      deviceClass: 'door',
+      ownerSetClass: true,
+      hidden: false,
+      available: true,
+      stale: false,
+      ambiguous: false,
+      missingSince: null,
+      gone: false,
+      climateLimits: null,
+      source: alarmSource,
+      capabilities: [
+        {
+          id: alarmRow.capabilityId,
+          deviceId: alarmRow.deviceId,
+          kind: 'alarm',
+          name: alarmRow.config.name,
+          available: true,
+          readOnly: false,
+          seenWith: 'doors',
+          actedWith: 'doors',
+          meta: {
+            deviceClass: 'alarm',
+            unit: null,
+            min: null,
+            max: null,
+            step: null,
+            doorKind: 'alarm',
+            needsCode: false,
+            supportsArmNight: true,
+            isWhombatAlarm: true,
+            matter: true,
+          },
+          source: alarmSource,
+          state: alarmRuntimeToCapabilityState(liveAlarm),
+        },
+      ],
+    });
+  }
+
   // Resolve "Why it's on" for lit lights in the currently requested open room only.
   if (pendingCauses.length > 0) {
     await attachLightCauses(services, house.id, pendingCauses);
   }
 
-  const outsideWeather = await outsideWeatherForHouse(
-    services,
-    {
-      place: (burrow?.place ?? null) as PlaceInput | null,
-      timeZone: burrow?.timeZone ?? 'UTC',
-    },
-    () => svc.haWeatherFor(enabledSources),
-  );
+  const outsideWeather = only
+    ? null
+    : await outsideWeatherForHouse(
+        services,
+        {
+          place: (burrow?.place ?? null) as PlaceInput | null,
+          timeZone: burrow?.timeZone ?? 'UTC',
+        },
+        () => svc.haWeatherFor(enabledSources),
+      );
 
   const groups: HouseGroup[] = groupRows.map((g) => ({
     id: g.id,

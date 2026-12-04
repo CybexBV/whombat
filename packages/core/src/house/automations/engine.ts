@@ -4,6 +4,7 @@
  */
 import type {
   HouseActionCommand,
+  HouseActionOutcome,
   HouseCapabilityState,
   HouseClimateLimits,
   HouseTempUnit,
@@ -15,8 +16,17 @@ import {
   type HouseAllowlistCheckContext,
 } from './allowlist.js';
 import { DeadlineController } from './engine-deadlines.js';
-import { type ActiveRun, executeAutomationStep, type RunFrame } from './engine-executor.js';
+import { type ActiveRun, executeAutomationStep, type HouseActionStep } from './engine-executor.js';
+import { driveHouseRun, type HouseRunDriverDeps } from './engine-flow.js';
 import { recoverInterruptedAction, restorePersistedHelpers } from './engine-recovery.js';
+import {
+  clearScheduleAnchors,
+  clearSchedules,
+  forgetChangedAnchors,
+  planSchedules,
+  type ScheduledTrigger,
+} from './engine-schedules.js';
+import { executeSoundAlarmSiren, type SoundAlarmSirenRequest } from './engine-siren.js';
 import {
   ActionContextRegistry,
   capKey,
@@ -58,6 +68,7 @@ import type {
   HouseRemoteHelperUpdate,
   HouseStateChangeInput,
 } from './engine-types.js';
+import { HouseWaitingRuns } from './engine-waits.js';
 import { evaluateHouseConditions, type HouseConditionEvalContext } from './evaluate.js';
 import { applyHelperOperationTransition, type HouseHelperTimerEvent } from './helpers.js';
 import {
@@ -66,11 +77,11 @@ import {
   EVENT_FRESHNESS_MS,
   type HouseAlarmStatus,
   type HouseAutomationCapabilityInfo,
+  type HouseAutomationCondition,
   type HouseAutomationEntry,
   type HouseAutomationMode,
   type HouseAutomationSpot,
   type HouseAutomationStep,
-  type HouseAutomationTrigger,
   type HouseDeadlineId,
   type HouseHelperDefinition,
   type HouseHelperId,
@@ -93,15 +104,6 @@ const MAX_TIMEOUT_MS = 1_000_000_000;
 const DEFAULT_CONTEXT_TTL_MS = 5 * 60_000;
 const DEFAULT_DEADLINE_RETRY_MS = 30_000;
 
-interface ScheduledTrigger {
-  key: string;
-  automationId: string;
-  automationRevision: number;
-  triggerIndex: number;
-  nextFireAt: number | null;
-  anchor: number;
-}
-
 export class HouseAutomationEngine {
   private readonly clock: HouseEngineClock;
   private readonly timers: HouseEngineTimers;
@@ -115,6 +117,7 @@ export class HouseAutomationEngine {
   private readonly rateLimiter: RunRateLimiter;
   private readonly offlineNotices = new OfflineNoticeBuffer();
   private readonly deadlines: DeadlineController;
+  private readonly runDeps: HouseRunDriverDeps;
 
   private started = false;
   private wakeHandle: HouseEngineTimerHandle | null = null;
@@ -126,6 +129,8 @@ export class HouseAutomationEngine {
   private explicitAlarmStatus: HouseAlarmStatus | null = null;
   private alarmFiringStartedAt: number | null = null;
   private serverConnected = true;
+  /** Trigger starts held until the newest revisions arrive (`holdTriggers`): `automationId\0triggerKind`. */
+  private heldStarts: Set<string> | null = null;
 
   private readonly automations = new Map<string, HouseAutomationEntry>();
   private readonly sequences = new Map<HouseSequenceId, HouseSequenceDefinition>();
@@ -137,6 +142,14 @@ export class HouseAutomationEngine {
   private readonly presence = new Map<string, HousePresenceState>();
 
   private readonly activeRuns = new Map<string, ActiveRun>();
+  /** Runs waiting in a `wait_for`, by the id of their stand-in trigger entry. */
+  private readonly waits = new HouseWaitingRuns({
+    now: () => this.clock.now(),
+    conditionContext: () => this.buildConditionContext(),
+    forgetHolds: (entryId) => this.clearHoldsForAutomation(entryId),
+    resume: (run) => this.trackTask(this.driveRun(run)),
+    rescheduleWakeup: () => this.rescheduleWakeup(),
+  });
   private readonly holds = new Map<string, PendingHold>();
   private readonly schedules = new Map<string, ScheduledTrigger>();
   private readonly scheduleAnchors = new Map<string, number>();
@@ -169,6 +182,19 @@ export class HouseAutomationEngine {
       emitEvent: (ev) => this.emitEvent(ev),
       rescheduleWakeup: () => this.rescheduleWakeup(),
     });
+    this.runDeps = {
+      maxStepsPerRun: this.maxStepsPerRun,
+      now: () => this.clock.now(),
+      checkRunRevisionFresh: (run) => this.checkRunRevisionFresh(run),
+      checksHold: (run, conditions) => this.checksHold(run, conditions),
+      beginWaitFor: (run, step, stepIndex) => this.waits.begin(run, step, stepIndex),
+      executeStep: (run, step, stepIndex) => this.executeStep(run, step, stepIndex),
+      emitEvent: (ev) => this.emitEvent(ev),
+      completeRun: (run) => this.completeRun(run),
+      finishCancelledRun: (run) => this.finishCancelledRun(run),
+      releaseWait: (run) => this.waits.release(run),
+      rescheduleWakeup: () => this.rescheduleWakeup(),
+    };
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -321,6 +347,8 @@ export class HouseAutomationEngine {
       run.cancelled = true;
       run.cancelReason = 'stopped';
       run.waitUntil = null;
+      // A run waiting in a `wait_for` ends with the engine like one in a `wait`: nothing resumes it at the next start.
+      run.waitFor = null;
       this.emitEvent({
         kind: 'run_stopped',
         runId: run.runId,
@@ -331,6 +359,7 @@ export class HouseAutomationEngine {
       });
     }
     this.activeRuns.clear();
+    this.waits.clear();
     this.holds.clear();
   }
 
@@ -365,11 +394,98 @@ export class HouseAutomationEngine {
     this.handleAlarmTransition(prev, this.clock.now(), this.started);
   }
 
+  /**
+   * Sounds a configured siren for the house alarm mode through this engine's crash-surviving deadline
+   * tracker (strictly capped at `SIREN_MAX_RUN_SECONDS` = 5 minutes per alarm firing).
+   */
+  soundAlarmSiren(req: SoundAlarmSirenRequest): Promise<HouseActionOutcome> {
+    return executeSoundAlarmSiren(
+      {
+        clock: this.clock,
+        deadlines: this.deadlines,
+        capabilities: this.capabilities,
+        soundedSirens: this.soundedSirens,
+        currentAlarmStatus: () => this.currentAlarmStatus(),
+        getAlarmFiringStartedAt: () => this.alarmFiringStartedAt,
+        nextId: (prefix) => this.nextId(prefix),
+        registerContext: (automationId, sequenceId) => this.registerContext(automationId, sequenceId),
+        registerExternalContext: (contextId) =>
+          this.contexts.register(contextId, null, null, this.clock.now()),
+        safeExecuteCapability: (execReq) => this.safeExecuteCapability(execReq),
+      },
+      req,
+    );
+  }
+
+  /** Immediately switches off every siren capability and clears active siren deadlines. */
+  async silenceAlarmSirens(reason: 'alarm_disarmed' | 'alarm_stopped' = 'alarm_disarmed'): Promise<void> {
+    this.soundedSirens.clear();
+    await this.deadlines.shutOffAllSirens(reason, this.capabilities);
+  }
+
+  /**
+   * A new cause while the alarm already sounds (a fire during a break-in alarm) is a firing of its own: the sirens'
+   * five minutes start again from it, also for a siren still sounding from the first one.
+   */
+  restartAlarmFiring(firingStartedAt: number): void {
+    if (!this.currentAlarmStatus().firing) return;
+    this.alarmFiringStartedAt = Math.min(firingStartedAt, this.clock.now());
+    if (this.started) {
+      this.trackSafeCall(() => this.host.onAlarmFiringChanged?.(this.alarmFiringStartedAt));
+    }
+  }
+
+  /** Drops the deadlines of sirens that left the house with their source; nothing can switch them any more. */
+  async forgetSirenDeadlines(sirens: readonly { deviceId: string; capabilityId: string }[]): Promise<void> {
+    for (const s of sirens) {
+      this.soundedSirens.delete(capKey(s.deviceId, s.capabilityId));
+      await this.deadlines.clearIfActive(s.deviceId, s.capabilityId, 'removed');
+    }
+  }
+
   setServerConnected(connected: boolean): void {
     this.serverConnected = connected;
     if (connected && this.offlineNotices.size > 0) {
       this.trackTask(this.flushOfflineNoticesSafe());
     }
+  }
+
+  /**
+   * Holds every trigger start (state, events, schedules, sun, intervals, timers) until released, then starts each held
+   * automation once if it is still the same revision. A restarted or reconnected engine holds until it has the newest
+   * revisions, so an older copy never runs once more, nor starts a changed one at its own time. Starting one by hand
+   * isn't held.
+   */
+  holdTriggers(held: boolean): void {
+    if (held) {
+      this.heldStarts ??= new Set();
+      return;
+    }
+    const pending = this.heldStarts;
+    this.heldStarts = null;
+    if (!pending || !this.started) return;
+    for (const key of pending) {
+      const [id = '', kind = '', revision = ''] = key.split('\0');
+      const entry = this.automations.get(id);
+      // Only the copy whose trigger fired starts: a changed one has its own triggers and times.
+      if (
+        entry?.enabled &&
+        String(entry.program.revision) === revision &&
+        entry.program.triggers.some((t) => t.kind === kind)
+      )
+        this.maybeStartAutomation(entry, kind);
+    }
+    this.rescheduleWakeup();
+  }
+
+  /** A valve's or siren's switch-off time the other engine set when it turned it on here (`DeadlineController.adopt`). */
+  adoptDeadline(deadline: HouseAutomationDeadline, confirmed: boolean): Promise<void> {
+    return this.deadlines.adopt(deadline, confirmed);
+  }
+
+  /** Drops an adopted switch-off time once the engine that set it cleared it. */
+  dropDeadline(deadlineId: HouseDeadlineId): Promise<void> {
+    return this.deadlines.clearById(deadlineId, 'cleared_elsewhere');
   }
 
   pendingNotices(): HouseAutomationNotice[] {
@@ -462,8 +578,8 @@ export class HouseAutomationEngine {
             helperId: remote.helperId,
             event: timerEvent,
             originAutomationId: null,
-            automations: this.automations.values(),
-            startAutomation: (entry, kind) => this.maybeStartAutomation(entry, kind),
+            automations: this.triggerEntries(),
+            startAutomation: (entry, kind) => this.onTriggerFired(entry, kind),
           });
         }
       } else {
@@ -474,7 +590,7 @@ export class HouseAutomationEngine {
           originAutomationId: null,
           now: this.clock.now(),
           holds: this.holds,
-          automations: this.automations.values(),
+          automations: this.triggerEntries(),
           cb: this.triggerCallbacks(),
         });
       }
@@ -552,10 +668,15 @@ export class HouseAutomationEngine {
 
     if (this.started && scheduleRelevantChange) {
       if (existing) {
-        this.pruneChangedScheduleAnchors(entry.id, existing.program.triggers, entry.program.triggers);
+        forgetChangedAnchors(
+          this.scheduleAnchors,
+          entry.id,
+          existing.program.triggers,
+          entry.program.triggers,
+        );
       }
       if (entry.enabled) this.rebuildSchedulesForAutomation(entry);
-      else this.clearSchedulesForAutomation(entry.id);
+      else clearSchedules(this.schedules, entry.id);
       this.rescheduleWakeup();
     }
     return true;
@@ -565,8 +686,8 @@ export class HouseAutomationEngine {
     this.automations.delete(automationId);
     this.rateLimiter.clear(runOwnerKey(automationId, null));
     this.clearHoldsForAutomation(automationId);
-    this.clearSchedulesForAutomation(automationId);
-    this.clearScheduleAnchorsForAutomation(automationId);
+    clearSchedules(this.schedules, automationId);
+    clearScheduleAnchors(this.scheduleAnchors, automationId);
     this.stopActiveRunForOwner(runOwnerKey(automationId, null), 'removed');
     if (this.started) this.rescheduleWakeup();
   }
@@ -617,9 +738,10 @@ export class HouseAutomationEngine {
       originAutomationId: origin?.automationId ?? null,
       now,
       holds: this.holds,
-      automations: this.automations.values(),
+      automations: this.triggerEntries(),
       cb: this.triggerCallbacks(),
     });
+    this.waits.settle(change.deviceId, change.capabilityId);
     this.rescheduleWakeup();
   }
 
@@ -632,8 +754,8 @@ export class HouseAutomationEngine {
       now,
       eventFreshnessMs: this.eventFreshnessMs,
       originAutomationId: origin?.automationId ?? null,
-      automations: this.automations.values(),
-      startAutomation: (entry, kind) => this.maybeStartAutomation(entry, kind),
+      automations: this.triggerEntries(),
+      startAutomation: (entry, kind) => this.onTriggerFired(entry, kind),
     });
     this.rescheduleWakeup();
   }
@@ -648,7 +770,7 @@ export class HouseAutomationEngine {
       next: this.presence,
       now: this.clock.now(),
       holds: this.holds,
-      automations: this.automations.values(),
+      automations: this.triggerEntries(),
       cb: this.triggerCallbacks(),
     });
     this.rescheduleWakeup();
@@ -736,8 +858,8 @@ export class HouseAutomationEngine {
             helperId,
             event: 'finished',
             originAutomationId: null,
-            automations: this.automations.values(),
-            startAutomation: (entry, kind) => this.maybeStartAutomation(entry, kind),
+            automations: this.triggerEntries(),
+            startAutomation: (entry, kind) => this.onTriggerFired(entry, kind),
           });
         }
       }
@@ -747,6 +869,11 @@ export class HouseAutomationEngine {
       for (const [holdKey, hold] of [...this.holds]) {
         if (hold.dueAt > now) continue;
         this.holds.delete(holdKey);
+        const waiting = this.waits.get(hold.automationId);
+        if (waiting) {
+          if (holdStillValid(hold, world)) this.waits.finish(waiting, false);
+          continue;
+        }
         const entry = this.automations.get(hold.automationId);
         if (!entry?.enabled || entry.program.revision !== hold.automationRevision) continue;
         if (!holdStillValid(hold, world)) continue;
@@ -757,6 +884,10 @@ export class HouseAutomationEngine {
 
       for (const run of [...this.activeRuns.values()]) {
         if (run.cancelled || run.running || run.waitUntil === null || run.waitUntil > now) continue;
+        if (run.waitFor) {
+          this.waits.finish(run, true);
+          continue;
+        }
         run.waitUntil = null;
         this.trackTask(this.driveRun(run));
       }
@@ -795,6 +926,12 @@ export class HouseAutomationEngine {
     }
   }
 
+  /** Whether a run is still going and not told to stop (a step waiting on a person ends its wait when it isn't). */
+  isRunLive(runId: string): boolean {
+    for (const run of this.activeRuns.values()) if (run.runId === runId) return !run.cancelled;
+    return false;
+  }
+
   snapshotDeadlines(): HouseAutomationDeadline[] {
     return this.deadlines.snapshot();
   }
@@ -807,6 +944,11 @@ export class HouseAutomationEngine {
 
   activeRunIds(): string[] {
     return [...this.activeRuns.values()].filter((r) => !r.cancelled).map((r) => r.runId);
+  }
+
+  /** The runs waiting in a `wait_for`, also ones nothing would resume any more. */
+  waitingRunIds(): string[] {
+    return this.waits.runIds();
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -854,7 +996,7 @@ export class HouseAutomationEngine {
     return {
       setHold: (hold: PendingHold) => this.holds.set(hold.key, hold),
       deleteHold: (key: string) => this.holds.delete(key),
-      startAutomation: (entry: HouseAutomationEntry, kind: string) => this.maybeStartAutomation(entry, kind),
+      startAutomation: (entry: HouseAutomationEntry, kind: string) => this.onTriggerFired(entry, kind),
     };
   }
 
@@ -994,60 +1136,11 @@ export class HouseAutomationEngine {
     };
   }
 
-  private pruneChangedScheduleAnchors(
-    automationId: string,
-    prevTriggers: readonly HouseAutomationTrigger[],
-    nextTriggers: readonly HouseAutomationTrigger[],
-  ): void {
-    const maxLen = Math.max(prevTriggers.length, nextTriggers.length);
-    for (let i = 0; i < maxLen; i++) {
-      const prev = prevTriggers[i];
-      const next = nextTriggers[i];
-      if (!prev || !next || JSON.stringify(prev) !== JSON.stringify(next)) {
-        this.scheduleAnchors.delete(`${automationId}:${i}`);
-      }
-    }
-  }
-
   private rebuildSchedulesForAutomation(entry: HouseAutomationEntry): void {
-    this.clearSchedulesForAutomation(entry.id);
-    const now = this.clock.now();
-    entry.program.triggers.forEach((trigger, triggerIndex) => {
-      if (trigger.kind !== 'schedule' && trigger.kind !== 'sun') return;
-      const key = `${entry.id}:${triggerIndex}`;
-      let anchor = now;
-      if (trigger.kind === 'schedule' && trigger.schedule.kind === 'interval') {
-        const existingAnchor = this.scheduleAnchors.get(key);
-        anchor = trigger.schedule.anchor ?? existingAnchor ?? now;
-        if (existingAnchor !== anchor) {
-          this.scheduleAnchors.set(key, anchor);
-          if (this.host.onScheduleAnchorSet) {
-            this.trackSafeCall(() => this.host.onScheduleAnchorSet?.(key, anchor));
-          }
-        }
-      }
-      this.schedules.set(key, {
-        key,
-        automationId: entry.id,
-        automationRevision: entry.program.revision,
-        triggerIndex,
-        nextFireAt: computeNextTimeTrigger(trigger, now, anchor, this.spot),
-        anchor,
-      });
+    planSchedules(this.schedules, this.scheduleAnchors, entry, this.clock.now(), this.spot, (key, anchor) => {
+      if (this.host.onScheduleAnchorSet)
+        this.trackSafeCall(() => this.host.onScheduleAnchorSet?.(key, anchor));
     });
-  }
-
-  private clearSchedulesForAutomation(automationId: string): void {
-    for (const [key, sched] of this.schedules) {
-      if (sched.automationId === automationId) this.schedules.delete(key);
-    }
-  }
-
-  private clearScheduleAnchorsForAutomation(automationId: string): void {
-    const prefix = `${automationId}:`;
-    for (const key of [...this.scheduleAnchors.keys()]) {
-      if (key.startsWith(prefix)) this.scheduleAnchors.delete(key);
-    }
   }
 
   private clearHoldsForAutomation(automationId: string): void {
@@ -1067,7 +1160,7 @@ export class HouseAutomationEngine {
     run.cancelled = true;
     run.cancelReason = reason;
     if (run.waitUntil !== null) {
-      run.waitUntil = null;
+      this.waits.release(run);
       this.activeRuns.delete(owner);
       this.emitEvent({
         kind: 'run_stopped',
@@ -1086,6 +1179,10 @@ export class HouseAutomationEngine {
     skipConditions = false,
   ): boolean {
     if (!entry.enabled) return false;
+    if (this.heldStarts && triggerKind !== 'manual') {
+      this.heldStarts.add(`${entry.id}\0${triggerKind}\0${entry.program.revision}`);
+      return false;
+    }
     if (!skipConditions && !evaluateHouseConditions(entry.program.conditions, this.buildConditionContext())) {
       return false;
     }
@@ -1146,7 +1243,7 @@ export class HouseAutomationEngine {
     if (existing && !existing.cancelled) {
       existing.cancelled = true;
       existing.cancelReason = 'restarted';
-      existing.waitUntil = null;
+      this.waits.release(existing);
       this.emitEvent({
         kind: 'run_stopped',
         runId: existing.runId,
@@ -1166,6 +1263,7 @@ export class HouseAutomationEngine {
       triggeredByAlarm: input.triggeredByAlarm,
       frames: [
         {
+          kind: 'root',
           steps: input.steps,
           index: 0,
           sequenceId: input.sequenceId,
@@ -1174,6 +1272,9 @@ export class HouseAutomationEngine {
       ],
       stepCounter: 0,
       waitUntil: null,
+      waitFor: null,
+      waitTimedOut: null,
+      endedBy: null,
       cancelled: false,
       cancelReason: null,
       running: false,
@@ -1203,7 +1304,7 @@ export class HouseAutomationEngine {
       run.cancelled = true;
       run.cancelReason = newRevision === Number.POSITIVE_INFINITY ? 'removed' : 'revision_changed';
       if (run.waitUntil !== null) {
-        run.waitUntil = null;
+        this.waits.release(run);
         this.activeRuns.delete(owner);
         this.emitEvent({
           kind: 'run_stopped',
@@ -1234,74 +1335,45 @@ export class HouseAutomationEngine {
     return 'ok';
   }
 
-  private async driveRun(run: ActiveRun): Promise<void> {
-    if (run.running) return;
-    run.running = true;
+  private driveRun(run: ActiveRun): Promise<void> {
+    return driveHouseRun(this.runDeps, run);
+  }
 
-    try {
-      while (run.frames.length > 0) {
-        if (run.cancelled) {
-          this.finishCancelledRun(run);
-          return;
-        }
-        const freshness = this.checkRunRevisionFresh(run);
-        if (freshness !== 'ok') {
-          run.cancelled = true;
-          run.cancelReason = freshness;
-          this.finishCancelledRun(run);
-          return;
-        }
+  private completeRun(run: ActiveRun): void {
+    if (this.activeRuns.get(run.ownerKey)?.runId === run.runId) this.activeRuns.delete(run.ownerKey);
+    this.emitEvent({
+      kind: 'run_completed',
+      runId: run.runId,
+      automationId: run.automationId,
+      sequenceId: run.sequenceId,
+      ...(run.endedBy ? { endedBy: run.endedBy } : {}),
+      at: this.clock.now(),
+    });
+  }
 
-        const top = run.frames[run.frames.length - 1] as RunFrame;
-        if (top.index >= top.steps.length) {
-          run.frames.pop();
-          continue;
-        }
+  /** Whether every check holds now, for this run (a `wait_timed_out` check reads the run's latest wait). */
+  private checksHold(run: ActiveRun, conditions: readonly HouseAutomationCondition[]): boolean {
+    return evaluateHouseConditions(conditions, {
+      ...this.buildConditionContext(),
+      waitTimedOut: run.waitTimedOut,
+    });
+  }
 
-        if (run.stepCounter >= this.maxStepsPerRun) {
-          run.cancelled = true;
-          run.cancelReason = 'step_budget_exceeded';
-          this.finishCancelledRun(run);
-          return;
-        }
+  /** The automations, then a stand-in entry for each run waiting in a `wait_for` on triggers (fixed for one change). */
+  private triggerEntries(): HouseAutomationEntry[] {
+    return [...this.automations.values(), ...this.waits.entries()];
+  }
 
-        const step = top.steps[top.index] as HouseAutomationStep;
-        top.index += 1;
-        const stepIndex = run.stepCounter;
-        run.stepCounter += 1;
-
-        if (step.kind === 'wait') {
-          run.waitUntil = this.clock.now() + step.seconds * 1000;
-          this.rescheduleWakeup();
-          return;
-        }
-
-        const shouldContinue = await this.executeStep(run, step, stepIndex);
-        if (!shouldContinue) {
-          run.cancelled = true;
-          run.cancelReason = 'step_error';
-          this.finishCancelledRun(run);
-          return;
-        }
-      }
-
-      if (this.activeRuns.get(run.ownerKey)?.runId === run.runId) this.activeRuns.delete(run.ownerKey);
-      this.emitEvent({
-        kind: 'run_completed',
-        runId: run.runId,
-        automationId: run.automationId,
-        sequenceId: run.sequenceId,
-        at: this.clock.now(),
-      });
-    } catch {
-      run.cancelled = true;
-      run.cancelReason = 'step_error';
-      run.waitUntil = null;
-      this.finishCancelledRun(run);
-    } finally {
-      run.running = false;
-      this.rescheduleWakeup();
+  /** A trigger fired: a waiting run's stand-in entry ends that run's wait, anything else may start an automation. */
+  private onTriggerFired(entry: HouseAutomationEntry, triggerKind: string): boolean {
+    const waiting = this.waits.get(entry.id);
+    if (waiting) {
+      this.waits.finish(waiting, false);
+      return true;
     }
+    // A wait dropped while its trigger was being matched (its run restarted by the same change) starts nothing.
+    if (this.automations.get(entry.id) !== entry) return false;
+    return this.maybeStartAutomation(entry, triggerKind);
   }
 
   private finishCancelledRun(run: ActiveRun): void {
@@ -1318,11 +1390,7 @@ export class HouseAutomationEngine {
     }
   }
 
-  private executeStep(
-    run: ActiveRun,
-    step: Exclude<HouseAutomationStep, { kind: 'wait' }>,
-    stepIndex: number,
-  ): Promise<boolean> {
+  private executeStep(run: ActiveRun, step: HouseActionStep, stepIndex: number): Promise<boolean> {
     return executeAutomationStep(
       {
         clock: this.clock,
@@ -1397,8 +1465,8 @@ export class HouseAutomationEngine {
         helperId,
         event: timerEvent,
         originAutomationId,
-        automations: this.automations.values(),
-        startAutomation: (entry, kind) => this.maybeStartAutomation(entry, kind),
+        automations: this.triggerEntries(),
+        startAutomation: (entry, kind) => this.onTriggerFired(entry, kind),
       });
     } else {
       processHelperStateChange({
@@ -1408,7 +1476,7 @@ export class HouseAutomationEngine {
         originAutomationId,
         now,
         holds: this.holds,
-        automations: this.automations.values(),
+        automations: this.triggerEntries(),
         cb: this.triggerCallbacks(),
       });
     }

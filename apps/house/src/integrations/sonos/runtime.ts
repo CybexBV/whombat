@@ -4,6 +4,7 @@
 // State follows UPnP GENA push with pre-registered pending callback paths, SEQ deduplication, non-destructive
 // initial-event watchdogs, serialized reconciliation, automatic polling fallback, and backoff reconnect.
 import type { HouseCapabilityState } from '@whombat/core';
+import { actionSignal, notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -1338,16 +1339,19 @@ export async function startSonosInstance(
       return { outcome: 'failed', errorCode: 'no_entity', detail: null };
     }
 
+    // Each action is one request with no wait before it: too late now means nothing goes out.
+    if (tooLate(req, ctx.now())) return notSent();
+    const signal = actionSignal(req, ctx.signal);
     const coord = coordinatorOf(room.uuid) ?? room;
     const roomEp: SonosEndpoint = { host: room.host, port: room.port };
     const coordEp: SonosEndpoint = { host: coord.host, port: coord.port };
     const action = req.action;
 
     const runTransport = async (cmd: 'play' | 'pause' | 'next' | 'previous'): Promise<void> => {
-      if (cmd === 'play') await play(ctx, coordEp);
-      else if (cmd === 'pause') await pause(ctx, coordEp);
-      else if (cmd === 'next') await nextTrack(ctx, coordEp);
-      else await previousTrack(ctx, coordEp);
+      if (cmd === 'play') await play(ctx, coordEp, signal);
+      else if (cmd === 'pause') await pause(ctx, coordEp, signal);
+      else if (cmd === 'next') await nextTrack(ctx, coordEp, signal);
+      else await previousTrack(ctx, coordEp, signal);
 
       if (stopped) return;
       if (cmd === 'play' || cmd === 'pause') {
@@ -1382,7 +1386,7 @@ export async function startSonosInstance(
             if (vol === null) {
               return { outcome: 'failed', errorCode: 'out_of_range', detail: null };
             }
-            await setVolume(ctx, roomEp, vol);
+            await setVolume(ctx, roomEp, vol, signal);
             if (!stopped) {
               const st = ensureRoomVolumeState(room.uuid);
               st.available = true;
@@ -1394,7 +1398,7 @@ export async function startSonosInstance(
           }
           if (action.command === 'mute' || action.command === 'unmute') {
             const muted = action.command === 'mute';
-            await setMute(ctx, roomEp, muted);
+            await setMute(ctx, roomEp, muted, signal);
             if (!stopped) {
               const st = ensureRoomVolumeState(room.uuid);
               st.available = true;

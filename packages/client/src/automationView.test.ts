@@ -321,6 +321,31 @@ describe('an automation’s page (automation-page.md AP-6331…AP-6335)', () => 
     expect(notOn.flow).not.toBeNull();
   });
 
+  it('offers no Try it for a house automation: it would switch real devices', () => {
+    const program = {
+      revision: 1,
+      triggers: [],
+      conditions: [],
+      steps: [],
+      mode: 'restart',
+      maxRunsPerHour: 60,
+    };
+    const house = { ...tracker, house: program } as unknown as AutomationDefinition;
+    const page = automationPage(automation({ definition: house }), {
+      now,
+      timeZone: zone,
+      names,
+      viewer: you,
+    });
+    expect(page.run).toBeNull();
+    const draft = automationPage(automation({ definition: null, draft: house, currentVersion: null }), {
+      now,
+      timeZone: zone,
+      names,
+    });
+    expect(draft.run).toBeNull();
+  });
+
   it('says the summary when there is no definition to read', () => {
     const page = automationPage(automation({ definition: null, description: '  ' }), {
       now,

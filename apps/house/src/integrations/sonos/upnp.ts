@@ -526,7 +526,11 @@ export async function getMediaInfo(
   };
 }
 
-export async function play(ctx: IntegrationContext, endpoint: SonosEndpoint): Promise<void> {
+export async function play(
+  ctx: IntegrationContext,
+  endpoint: SonosEndpoint,
+  signal?: AbortSignal,
+): Promise<void> {
   await soapCall(
     ctx,
     endpoint,
@@ -534,10 +538,16 @@ export async function play(ctx: IntegrationContext, endpoint: SonosEndpoint): Pr
     SONOS_SERVICES.avTransport.urn,
     'Play',
     { InstanceID: 0, Speed: 1 },
+    DEFAULT_TIMEOUT_MS,
+    signal,
   );
 }
 
-export async function pause(ctx: IntegrationContext, endpoint: SonosEndpoint): Promise<void> {
+export async function pause(
+  ctx: IntegrationContext,
+  endpoint: SonosEndpoint,
+  signal?: AbortSignal,
+): Promise<void> {
   await soapCall(
     ctx,
     endpoint,
@@ -545,10 +555,16 @@ export async function pause(ctx: IntegrationContext, endpoint: SonosEndpoint): P
     SONOS_SERVICES.avTransport.urn,
     'Pause',
     { InstanceID: 0 },
+    DEFAULT_TIMEOUT_MS,
+    signal,
   );
 }
 
-export async function nextTrack(ctx: IntegrationContext, endpoint: SonosEndpoint): Promise<void> {
+export async function nextTrack(
+  ctx: IntegrationContext,
+  endpoint: SonosEndpoint,
+  signal?: AbortSignal,
+): Promise<void> {
   await soapCall(
     ctx,
     endpoint,
@@ -556,10 +572,16 @@ export async function nextTrack(ctx: IntegrationContext, endpoint: SonosEndpoint
     SONOS_SERVICES.avTransport.urn,
     'Next',
     { InstanceID: 0 },
+    DEFAULT_TIMEOUT_MS,
+    signal,
   );
 }
 
-export async function previousTrack(ctx: IntegrationContext, endpoint: SonosEndpoint): Promise<void> {
+export async function previousTrack(
+  ctx: IntegrationContext,
+  endpoint: SonosEndpoint,
+  signal?: AbortSignal,
+): Promise<void> {
   await soapCall(
     ctx,
     endpoint,
@@ -567,6 +589,8 @@ export async function previousTrack(ctx: IntegrationContext, endpoint: SonosEndp
     SONOS_SERVICES.avTransport.urn,
     'Previous',
     { InstanceID: 0 },
+    DEFAULT_TIMEOUT_MS,
+    signal,
   );
 }
 
@@ -605,6 +629,7 @@ export async function setVolume(
   ctx: IntegrationContext,
   endpoint: SonosEndpoint,
   volume: number,
+  signal?: AbortSignal,
 ): Promise<void> {
   const clamped = Math.round(Math.max(0, Math.min(100, volume)));
   await soapCall(
@@ -614,6 +639,8 @@ export async function setVolume(
     SONOS_SERVICES.renderingControl.urn,
     'SetVolume',
     { InstanceID: 0, Channel: 'Master', DesiredVolume: clamped },
+    DEFAULT_TIMEOUT_MS,
+    signal,
   );
 }
 
@@ -633,6 +660,7 @@ export async function setMute(
   ctx: IntegrationContext,
   endpoint: SonosEndpoint,
   muted: boolean,
+  signal?: AbortSignal,
 ): Promise<void> {
   await soapCall(
     ctx,
@@ -641,6 +669,8 @@ export async function setMute(
     SONOS_SERVICES.renderingControl.urn,
     'SetMute',
     { InstanceID: 0, Channel: 'Master', DesiredMute: muted ? 1 : 0 },
+    DEFAULT_TIMEOUT_MS,
+    signal,
   );
 }
 

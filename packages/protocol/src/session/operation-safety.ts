@@ -1082,8 +1082,62 @@ const TABLE = {
   'house.native.setupCancel': NEVER,
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+
+  // Whombat House device moving (session minor `HOUSE_MOVING_MINOR`): reads are safe; prepare and check are covered
+  // by their commit receipt; switch, confirm and rollback change the controlling source and are never resent
+  // automatically. Switching off a Home Assistant automation a move holds is `house.haAutomations.switchOffHa`.
+  'house.move.matches': READ,
+  'house.move.preview': READ,
+  'house.move.list': READ,
+  'house.move.get': READ,
+  'house.move.prepare': RECEIPT,
+  'house.move.switch': DESTRUCTIVE_NEVER,
+  'house.move.check': RECEIPT,
+  'house.move.confirm': DESTRUCTIVE_NEVER,
+  'house.move.rollback': DESTRUCTIVE_NEVER,
+
+  // Whombat House automations supporting ops (session minor `HOUSE_AUTOMATIONS_MINOR`): reads are safe; helper, sequence,
+  // presence and watch updates commit cleanly through receipts.
+  'house.automations.helpers': READ,
+  'house.automations.helperSet': RECEIPT,
+  'house.automations.sequences': READ,
+  'house.automations.sequenceSet': RECEIPT,
+  'house.automations.presenceSet': RECEIPT,
+  'house.automations.watch': READ,
+  'house.automations.setWatch': RECEIPT,
   // Removing one native device may unpair it from its hub or controller: destructive, never resent.
   'house.native.deviceRemove': DESTRUCTIVE_NEVER,
+
+  // Whombat House alarm mode (session minor `HOUSE_ALARM_MINOR`): owner settings ops; arming/disarming uses `house.door`.
+  'house.alarm.get': READ,
+  'house.alarm.set': RECEIPT,
+
+  // Home Assistant automation migration (session minor `HOUSE_HA_AUTOMATIONS_MINOR`): reads are safe; refresh, import
+  // and enable/disable use receipts; switching off Home Assistant's automation and removing an imported item are never
+  // resent.
+  'house.haAutomations.read': READ,
+  'house.haAutomations.detail': READ,
+  'house.haAutomations.refresh': RECEIPT,
+  'house.haAutomations.import': RECEIPT,
+  'house.haAutomations.setEnabled': RECEIPT,
+  'house.haAutomations.switchOffHa': DESTRUCTIVE_NEVER,
+  'house.haAutomations.remove': DESTRUCTIVE_NEVER,
+
+  // Whombat House's Apple Home bridge (session minor `HOUSE_APPLE_HOME_MINOR`): reads are safe; saving the picks uses
+  // receipts; unpairing and a new bridge cut Apple devices off, so they are never resent.
+  'house.appleHome': READ,
+  'house.appleHome.set': RECEIPT,
+  'house.appleHome.devices': READ,
+  'house.appleHome.fromHa': READ,
+  'house.appleHome.unpair': DESTRUCTIVE_NEVER,
+  'house.appleHome.reset': DESTRUCTIVE_NEVER,
+
+  // Whombat House history, energy, and HA statistics import (session minor `HOUSE_HISTORY_MINOR`): reads are safe; starting a
+  // resumable import deduplicates active jobs and is covered by its commit receipt.
+  'house.history': READ,
+  'house.energy': READ,
+  'house.history.import': RECEIPT,
+  'house.history.imports': READ,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

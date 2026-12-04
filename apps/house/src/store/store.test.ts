@@ -79,7 +79,7 @@ describe('HouseStore (node:sqlite)', () => {
     const store = new HouseStore({ stateDir: dir, sealingKey: key });
     expect(store.storeVersion).toBe(HOUSE_STORE_VERSION);
     expect(store.storeFloor).toBe(HOUSE_STORE_FLOOR);
-    expect(store.appliedMigrations).toEqual(['0001_initial']);
+    expect(store.appliedMigrations).toEqual(['0001_initial', '0002_service_kv', '0003_automations']);
 
     // Bind service token on first hello; keep only its SHA-256 hash.
     const token = `whh_${'a'.repeat(40)}`;
@@ -151,16 +151,17 @@ describe('HouseStore (node:sqlite)', () => {
     reopened.close();
 
     // Opening a store migrated with a higher floor than this binary refuses cleanly.
+    const nextVersion = HOUSE_STORE_VERSION + 1;
     const futureStore = new HouseStore({
       stateDir: dir,
       sealingKey: key,
       migrations: [
         ...STORE_MIGRATIONS,
-        { version: 2, name: '0002_future_breaking', floor: 2, sql: 'SELECT 1;' },
+        { version: nextVersion, name: '0004_future_breaking', floor: nextVersion, sql: 'SELECT 1;' },
       ],
     });
-    expect(futureStore.storeVersion).toBe(2);
-    expect(futureStore.storeFloor).toBe(2);
+    expect(futureStore.storeVersion).toBe(nextVersion);
+    expect(futureStore.storeFloor).toBe(nextVersion);
     futureStore.close();
 
     expect(() => new HouseStore({ stateDir: dir, sealingKey: key })).toThrow(IncompatibleStoreError);
@@ -505,6 +506,46 @@ describe('HouseStore (node:sqlite)', () => {
     } finally {
       watch.mockRestore();
     }
+    store.close();
+  });
+
+  it('keeps the service’s own values sealed per scope and key, and its port apart from the integrations’', () => {
+    const stateDir = makeDir('house-service-kv-');
+    const key = randomBytes(32);
+    const store = new HouseStore({ stateDir, sealingKey: key });
+    const bridge = store.serviceStore('apple_home');
+    const other = store.serviceStore('other_part');
+
+    bridge.set('identity', '{"pincode":"031-45-154"}');
+    bridge.set('accessoryInfo', '{"signSk":"secret"}');
+    expect(bridge.get('identity')).toBe('{"pincode":"031-45-154"}');
+    expect(bridge.keys()).toEqual(['accessoryInfo', 'identity']);
+    expect(other.get('identity')).toBeNull();
+
+    // Nothing readable on disk, and a value moved to another scope or key no longer opens.
+    const raw = new DatabaseSync(join(stateDir, 'house.db'));
+    const rows = raw.prepare('SELECT scope, key, sealed_value FROM service_kv').all() as {
+      scope: string;
+      key: string;
+      sealed_value: string;
+    }[];
+    expect(
+      rows.every((r) => !r.sealed_value.includes('031-45-154') && !r.sealed_value.includes('secret')),
+    ).toBe(true);
+    const sealedIdentity = rows.find((r) => r.key === 'identity')?.sealed_value ?? '';
+    raw.prepare("UPDATE service_kv SET key = 'moved' WHERE key = 'identity'").run();
+    raw.close();
+    expect(() => bridge.get('moved')).toThrow();
+    expect(sealedIdentity.length).toBeGreaterThan(0);
+
+    bridge.delete('accessoryInfo');
+    expect(bridge.keys()).toEqual(['moved']);
+    expect(() => store.serviceStore('Bad Scope')).toThrow(/Invalid service store scope/);
+
+    const range = { first: 21001, last: 21003 };
+    expect(store.ensureIntegrationPorts('shelly', 1, range)).toEqual([21001]);
+    expect(store.ensureIntegrationPorts('service:apple_home', 1, range)).toEqual([21002]);
+    expect(store.ensureIntegrationPorts('service:apple_home', 1, range)).toEqual([21002]);
     store.close();
   });
 });

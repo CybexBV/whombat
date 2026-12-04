@@ -11,6 +11,7 @@ import {
   HouseDeviceId,
   HouseGroupId,
   HouseId,
+  HouseMoveId,
   HousePersonMapId,
   HouseRoomId,
   HouseRoomScreenId,
@@ -22,7 +23,7 @@ import { Cursor, Timestamp } from './common.js';
 import { DeskScreenSize } from './desk-screens.js';
 import { displayLine } from './display-text.js';
 import { HouseNameKey } from './house-names.js';
-import { HouseIntegrationId } from './house-native.js';
+import { HouseIntegrationId, HouseIntegrationSharing } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -416,6 +417,7 @@ export const HouseDoorActionKind = z.enum([
   'stop',
   'arm_home',
   'arm_away',
+  'arm_night',
   'disarm',
 ]);
 export type HouseDoorActionKind = z.infer<typeof HouseDoorActionKind>;
@@ -437,6 +439,10 @@ export const HouseCause = z.object({
 });
 export type HouseCause = z.infer<typeof HouseCause>;
 
+/** Home Assistant's state classes: a reading that goes up and down, or a counter. */
+export const HouseStateClass = z.enum(['measurement', 'total', 'total_increasing']);
+export type HouseStateClass = z.infer<typeof HouseStateClass>;
+
 export const HouseCapabilityMeta = z.object({
   deviceClass: z.string().max(64).nullable().default(null),
   unit: z.string().max(32).nullable().default(null),
@@ -453,16 +459,27 @@ export const HouseCapabilityMeta = z.object({
   supportsStop: z.boolean().optional(),
   hvacModes: z.array(z.string().max(40)).optional(),
   needsCode: z.boolean().optional(),
+  /** True when an alarm capability supports arming in night mode (`arm_night`). */
+  supportsArmNight: z.boolean().optional(),
+  /** True when this capability is Whombat's own built-in house alarm mode. */
+  isWhombatAlarm: z.boolean().optional(),
   doorKind: HouseDoorKind.nullable().optional(),
   pairedContactId: HouseCapabilityId.nullable().optional(),
   haDomain: z.string().max(48).nullable().optional(),
   /** True for the primary readings shown on a room or technical card; false for More detail only. */
   matter: z.boolean().optional(),
+  /** Home Assistant's entity category (`config`, `diagnostic`): a setting or readout, never a door control. */
+  entityCategory: z.string().max(32).nullable().optional(),
   isContact: z.boolean().optional(),
   /** True for a switch, button or cover waiting on the owner to mark it everyday, door or owner. */
   needsClass: z.boolean().optional(),
   /** Options for select-style owner settings. */
   options: z.array(z.string().max(120)).optional(),
+  /**
+   * Home Assistant's `unique_id` of a bridged entity: built by its integration from the device's own ids (a Shelly's
+   * `…-switch:0`), so it tells two channels of one device apart when the device moves. Never sent to the apps.
+   */
+  haUniqueId: z.string().max(255).nullable().optional(),
   /** Key for a reading Whombat named itself (such as Victron flow and GX readings). */
   nameKey: HouseNameKey.nullable().optional(),
   /** Optional number beside `nameKey` (such as AC input 1 or 2). */
@@ -471,6 +488,10 @@ export const HouseCapabilityMeta = z.object({
   phase: HousePhase.nullable().optional(),
   /** Owner-marked freezer or fridge temperature watch on this sensor capability. */
   coldWatch: HouseColdWatch.nullable().optional(),
+  /** Home Assistant's `state_class` of a reading: the readings Home Assistant keeps long-term statistics for. */
+  stateClass: HouseStateClass.nullable().optional(),
+  /** A diagnostic or configuration reading (battery level, signal strength, link quality): House keeps no history. */
+  diagnostic: z.boolean().optional(),
 });
 export type HouseCapabilityMeta = z.infer<typeof HouseCapabilityMeta>;
 
@@ -490,6 +511,20 @@ export const HouseRgb = z.tuple([
 ]);
 export type HouseRgb = z.infer<typeof HouseRgb>;
 
+export const HouseAlarmArmedMode = z.enum(['armed_home', 'armed_away', 'armed_night']);
+export type HouseAlarmArmedMode = z.infer<typeof HouseAlarmArmedMode>;
+
+export const HouseAlarmState = z.enum([
+  'disarmed',
+  'arming',
+  'armed_home',
+  'armed_away',
+  'armed_night',
+  'pending',
+  'triggered',
+]);
+export type HouseAlarmState = z.infer<typeof HouseAlarmState>;
+
 export const HouseCapabilityState = z.object({
   available: z.boolean(),
   stale: z.boolean().default(false),
@@ -507,6 +542,16 @@ export const HouseCapabilityState = z.object({
   hvacAction: z.string().max(40).nullable().optional(),
   lockState: HouseLockState.nullable().optional(),
   alarmState: z.string().max(40).nullable().optional(),
+  /** Target armed mode while in `arming` (or prior armed mode while `pending`/`triggered`). */
+  alarmTargetMode: HouseAlarmArmedMode.nullable().optional(),
+  /** Deadline timestamp while `arming` (exit delay), `pending` (entry delay), or `triggered`. */
+  alarmDeadlineAt: Timestamp.nullable().optional(),
+  /** Names of sensors open at arming that are bypassed until they close. */
+  alarmBypassedNames: z.array(z.string().max(120)).max(32).optional(),
+  /** Name of the sensor that tripped the current `pending` or `triggered` sequence. */
+  alarmTriggerSensor: z.string().max(120).nullable().optional(),
+  /** Room name of the sensor that tripped the current `pending` or `triggered` sequence. */
+  alarmTriggerRoom: z.string().max(80).nullable().optional(),
   contactOpen: z.boolean().nullable().optional(),
   value: z
     .union([z.number(), z.string().max(200), z.boolean()])
@@ -1008,6 +1053,17 @@ export const HouseActionRecord = z.object({
 });
 export type HouseActionRecord = z.infer<typeof HouseActionRecord>;
 
+/** Sensor left out when arming Whombat's alarm mode (rejoins automatically once it reports closed). */
+export const HouseActionBypassedSensor = z.object({
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  name: z.string().min(1).max(120),
+  roomName: z.string().max(80).nullable(),
+  /** `open` (also when absent): left out until it closes; `offline`: not reporting, still watched. */
+  reason: z.enum(['open', 'offline']).optional(),
+});
+export type HouseActionBypassedSensor = z.infer<typeof HouseActionBypassedSensor>;
+
 /** Receipt payload for `house.act` and `house.door`: outcome, action id and structured error code only. */
 export const HouseActionResult = z.object({
   actionId: HouseActionId,
@@ -1015,6 +1071,8 @@ export const HouseActionResult = z.object({
   errorCode: HouseActionErrorCode.nullable().optional(),
   /** Optional refusal text returned by the source itself (shown under More detail). */
   detail: z.string().max(300).nullable().optional(),
+  /** Present on `house.door` alarm arming when sensors were open or silent and left out until they close. */
+  bypassedSensors: z.array(HouseActionBypassedSensor).max(128).optional(),
 });
 export type HouseActionResult = z.infer<typeof HouseActionResult>;
 
@@ -1129,6 +1187,12 @@ export const HouseDoorSummary = z.object({
   open: z.boolean().nullable(),
   locked: z.boolean().nullable(),
   alarmState: z.string().max(40).nullable(),
+  alarmTargetMode: HouseAlarmArmedMode.nullable().optional(),
+  alarmDeadlineAt: Timestamp.nullable().optional(),
+  alarmBypassedNames: z.array(z.string().max(120)).max(32).optional(),
+  alarmTriggerSensor: z.string().max(120).nullable().optional(),
+  alarmTriggerRoom: z.string().max(80).nullable().optional(),
+  isWhombatAlarm: z.boolean().optional(),
   needsCode: z.boolean(),
   available: z.boolean(),
   stale: z.boolean(),
@@ -1212,6 +1276,22 @@ export const HouseWatchedRoomUpdate = z.object({
 });
 export type HouseWatchedRoomUpdate = z.infer<typeof HouseWatchedRoomUpdate>;
 
+/**
+ * Shown on a Home Assistant device's detail screen and inventory row only when an unambiguous
+ * hardware/protocol identifier match exists against a running native integration.
+ */
+export const HouseDeviceMoveOffer = z.object({
+  haSourceId: HouseSourceId,
+  nativeSourceId: HouseSourceId,
+  nativeIntegration: HouseIntegrationId,
+  nativeDeviceKey: z.string().min(1).max(200),
+  nativeDeviceName: z.string().min(1).max(120),
+  sharing: HouseIntegrationSharing,
+  scope: z.enum(['device', 'integration']),
+  activeMoveId: HouseMoveId.nullable(),
+});
+export type HouseDeviceMoveOffer = z.infer<typeof HouseDeviceMoveOffer>;
+
 export const HouseDeviceDetail = z.object({
   houseId: HouseId,
   /** Monotonic per-house live version for merging live `house.update` frames without cancelling reads. */
@@ -1225,6 +1305,8 @@ export const HouseDeviceDetail = z.object({
   /** Active alerts on this device; null when the viewer does not hold `alerts`. */
   alerts: z.array(HouseAlert).nullable().optional(),
   sourcesNotAnswering: z.array(HouseSourceNotAnswering),
+  /** Present for owners when this Home Assistant device has an unambiguous native match. */
+  moveOffer: HouseDeviceMoveOffer.nullable().optional(),
 });
 export type HouseDeviceDetail = z.infer<typeof HouseDeviceDetail>;
 

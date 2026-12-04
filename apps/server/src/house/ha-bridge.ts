@@ -2,7 +2,7 @@
  * Home Assistant bridge engine for Whombat House, built on the shared live WebSocket pool (`ha-live.ts`).
  *
  * Keeps one shared 4 MiB live socket per Home Assistant connection alongside smart-home triggers:
- * - reads the 4 registries, `config/entity_registry/get_entries`, `get_states`, and `get_config` on a
+ * - reads the 4 registries, `config/entity_registry/get_entries`, `get_states`, `get_config` and `energy/get_prefs` on a
  *   short-lived 32 MiB read socket (`withReadSocket`), never stalling triggers or marking the live socket down;
  * - follows `area_registry_updated`, `device_registry_updated` and `entity_registry_updated`, debouncing
  *   before triggering a registry re-read, and schedules a re-read after every socket reconnect;
@@ -13,7 +13,7 @@
  *   `last_changed` context id exists (sending only `start_time`, `end_time`, and `context_id` and
  *   filtering by `entity_id` in code), backing off after a failed read instead of hammering Home Assistant.
  */
-import { type HouseSummaryLine, type HouseTempUnit, parseTempUnit } from '@whombat/core';
+import { type HouseSummaryLine, type HouseTempUnit, parseHaEnergyPrefs, parseTempUnit } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { externalEffect } from '../commit/scope';
 import { signedConnectionFetch } from '../connections/http';
@@ -49,6 +49,8 @@ import { type HaLogbookEntry, LOGBOOK_PAD_MS, LogbookCauseCache, withinRecorderW
 
 const REGISTRY_DEBOUNCE_MS = 2_000;
 const REGISTRY_CALL_TIMEOUT_MS = 20_000;
+/** The energy setup is a nicety: a Home Assistant slow to give it doesn't hold the registry read for long. */
+const ENERGY_PREFS_TIMEOUT_MS = 5_000;
 const GET_ENTRIES_BATCH_SIZE = 500;
 const LOGBOOK_FAILURE_BACKOFF_MS = 60_000;
 const LOGBOOK_FAILURE_MAX = 400;
@@ -892,6 +894,14 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     this.#reconcileScope(rt, scope, valid);
   }
 
+  /** Whether a room someone has open on this source shows `entityId`. */
+  inWatchedRoom(sourceId: string, entityId: string): boolean {
+    const rt = this.#sources.get(sourceId);
+    if (!rt) return false;
+    for (const scope of rt.roomScopes.values()) if (scope.desiredEntities.has(entityId)) return true;
+    return false;
+  }
+
   /** Removes a watched-room subscription and drops its non-base live entries so old values never read current. */
   unwatchRoom(sourceId: string, roomId: string): void {
     const rt = this.#sources.get(sourceId);
@@ -999,6 +1009,13 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
           states: rawStates,
           temperatureUnit: tempUnit,
         });
+
+        // Home Assistant's own energy setup says which counters are the grid's, the sun's and the battery's. One it
+        // doesn't have (or an energy integration it doesn't run) is none; one it didn't answer stays as it was.
+        const prefsRes = await ha.call('energy/get_prefs', {}, ENERGY_PREFS_TIMEOUT_MS);
+        if (prefsRes.success) discovery.energyPrefs = parseHaEnergyPrefs(prefsRes.result);
+        else if (prefsRes.code === 'not_found' || prefsRes.code === 'unknown_command')
+          discovery.energyPrefs = null;
 
         // Update metadata on already-attached runtimes without creating new ones for tentative setups,
         // and prune any excluded entities that are genuinely gone from Home Assistant while keeping
@@ -1248,6 +1265,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         isOwner: req.isOwner ?? false,
         targetTemperatureUnit: houseUnit,
         temperatureUnit: sourceUnit,
+        entityCategory: req.capabilityMeta?.entityCategory,
       });
 
       const res = await haLivePoolFor(this.services).callService(

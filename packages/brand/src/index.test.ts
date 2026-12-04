@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { CATALOG_CONNECTABLE, HOST_OS_MARKS } from '@whombat/core';
+import { CATALOG_CONNECTABLE, HOST_OS_MARKS, HOUSE_INTEGRATIONS } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { buildLogo, isBrandMark, isSmallSymbol, renderLogoSvg, SYMBOL_SMALL_PATH } from './index.js';
 
@@ -26,5 +26,9 @@ describe('marks', () => {
 
   it('draw every connections catalog entry (MK-02)', () => {
     expect(CATALOG_CONNECTABLE.map((e) => e.id).filter((id) => !isBrandMark(id))).toEqual([]);
+  });
+
+  it('draw every native house integration', () => {
+    expect(HOUSE_INTEGRATIONS.filter((id) => !isBrandMark(id))).toEqual([]);
   });
 });

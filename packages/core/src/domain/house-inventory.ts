@@ -7,8 +7,9 @@
  */
 import { z } from 'zod';
 import { ConnectionId, HouseDeviceId, HouseId, HouseSourceId } from '../ids.js';
-import { AutomationId } from './automation.js';
+import { AutomationId } from './automation-common.js';
 import { Count, Cursor, Timestamp } from './common.js';
+import { HouseDeviceMoveOffer } from './house.js';
 import { HouseIntegrationId } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -134,6 +135,12 @@ export const HouseInventoryDevice = z.object({
   entityIds: z.array(z.string().min(1).max(256)),
   entityCount: Count,
   disabled: z.boolean(),
+  /** Home Assistant device registry `[domain, id]` identifier tuples for strict native matching. */
+  identifiers: z.array(z.tuple([z.string().min(1).max(120), z.string().min(1).max(200)])).default([]),
+  /** Home Assistant device registry `[type, value]` connection tuples (e.g. `['mac', 'aa:bb:cc:dd:ee:ff']`). */
+  connections: z.array(z.tuple([z.string().min(1).max(80), z.string().min(1).max(200)])).default([]),
+  /** Home Assistant device registry `serial_number` when reported. */
+  serialNumber: z.string().max(160).nullable().default(null),
 });
 export type HouseInventoryDevice = z.infer<typeof HouseInventoryDevice>;
 
@@ -335,6 +342,8 @@ export const HouseInventoryDeviceView = z.object({
   /** True when the displayed decision comes from the parent integration rather than a per-device override. */
   decisionInherited: z.boolean(),
   note: z.string().max(240).nullable(),
+  /** Present when an unambiguous hardware/protocol match exists against a native integration. */
+  moveOffer: HouseDeviceMoveOffer.nullable().optional(),
 });
 export type HouseInventoryDeviceView = z.infer<typeof HouseInventoryDeviceView>;
 

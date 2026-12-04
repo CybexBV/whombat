@@ -16,6 +16,8 @@ import {
   type HouseSequenceId,
   MAX_EXPANDED_STEPS,
   MAX_SEQUENCE_DEPTH,
+  nestedStepLists,
+  stepOwnConditions,
 } from './model.js';
 
 export type HouseAutomationRunner = 'house' | 'server';
@@ -241,6 +243,44 @@ function inspectStep(
   }
   if (step.kind === 'foreign') {
     return { serverReasons: ['uses_server_feature'], refusals: [], expandedSteps: 1, subDepth: 0 };
+  }
+  if (step.kind === 'wait_for' || step.kind === 'condition') {
+    // What a step checks or waits on runs where its devices are, like an automation's own triggers and conditions.
+    const sr = new Set<HousePlacementReasonCode>();
+    const rf = new Set<HousePlacementRefusalCode>();
+    for (const { condition } of stepOwnConditions(step)) inspectCondition(condition, lookup, sr, rf);
+    if (step.kind === 'wait_for') {
+      for (const t of step.triggers ?? []) {
+        if (t.kind === 'state' || t.kind === 'numeric' || t.kind === 'event') {
+          classifyCapabilityEngine(t.deviceId, t.capabilityId, lookup, sr, rf);
+        }
+      }
+    }
+    return { serverReasons: [...sr], refusals: [...rf], expandedSteps: 1, subDepth: 0 };
+  }
+  if (step.kind === 'if' || step.kind === 'choose' || step.kind === 'repeat') {
+    const sr = new Set<HousePlacementReasonCode>();
+    const rf = new Set<HousePlacementRefusalCode>();
+    if (currentDepth + 1 > MAX_SEQUENCE_DEPTH) rf.add('sequence_depth_exceeded');
+    for (const { condition } of stepOwnConditions(step)) inspectCondition(condition, lookup, sr, rf);
+    let inner = 0;
+    let subDepth = 1;
+    for (const list of nestedStepLists(step)) {
+      for (const child of list.steps) {
+        const res = inspectStep(child, lookup, visiting, memo, currentDepth + 1);
+        for (const r of res.serverReasons) sr.add(r);
+        for (const f of res.refusals) rf.add(f);
+        inner = Math.min(MAX_EXPANDED_STEPS + 1, inner + res.expandedSteps);
+        if (res.subDepth + 1 > subDepth) subDepth = res.subDepth + 1;
+      }
+    }
+    const rounds = step.kind === 'repeat' && step.count !== undefined ? step.count : 1;
+    return {
+      serverReasons: [...sr],
+      refusals: [...rf],
+      expandedSteps: Math.min(MAX_EXPANDED_STEPS + 1, 1 + inner * rounds),
+      subDepth,
+    };
   }
   if (step.kind === 'sequence') {
     if (visiting.has(step.sequenceId)) {

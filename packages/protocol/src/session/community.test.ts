@@ -66,9 +66,15 @@ import {
   FINANCE_TODO_MINOR,
   FINANCE_YEAR_END_MINOR,
   HELPDESK_MINOR,
+  HOUSE_ALARM_MINOR,
+  HOUSE_APPLE_HOME_MINOR,
+  HOUSE_AUTOMATIONS_MINOR,
+  HOUSE_HA_AUTOMATIONS_MINOR,
+  HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
+  HOUSE_MOVING_MINOR,
   HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
@@ -119,7 +125,13 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_PERIOD_PACKAGE_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_AUTOMATIONS_MINOR });
+    expect(HOUSE_AUTOMATIONS_MINOR).toBe(60);
+    expect(HOUSE_HISTORY_MINOR).toBe(59);
+    expect(HOUSE_APPLE_HOME_MINOR).toBe(58);
+    expect(HOUSE_MOVING_MINOR).toBe(57);
+    expect(HOUSE_HA_AUTOMATIONS_MINOR).toBe(56);
+    expect(HOUSE_ALARM_MINOR).toBe(55);
     expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
     expect(HOUSE_NATIVE_MINOR).toBe(53);
     expect(FINANCE_DEADLINES_MINOR).toBe(52);

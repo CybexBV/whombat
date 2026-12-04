@@ -939,3 +939,240 @@
     width: 100%;
   }
 }
+
+/* The house's own integrations in House settings: Add a source, a setup's steps, an integration's page. */
+.nativeMark {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--sf);
+  border: 1px solid var(--line);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.nativeHead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin: 14px 0 4px;
+}
+
+.sheet h3.nativeTitle {
+  margin: 0;
+  font: 600 17px var(--font-sans);
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.nativeWait {
+  display: grid;
+  gap: 2px;
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--sf);
+  border: 1px solid var(--line);
+}
+
+.nativeWait b {
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.nativeWait small {
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.nativeStep {
+  display: grid;
+  gap: 4px;
+}
+
+.nativeLead {
+  margin: 12px 0 4px;
+  font-size: 14.5px;
+}
+
+.nativeProblemBox {
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line2);
+  background: var(--sf);
+}
+
+.nativeProblem {
+  margin: 0;
+  font-size: 13.5px;
+  color: var(--bad);
+}
+
+.nativeProblemBox .hint {
+  margin-top: 4px;
+}
+
+.nativeDetail {
+  margin-top: 6px;
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.nativeDetail summary {
+  cursor: pointer;
+}
+
+.nativeDetail p {
+  margin: 4px 0 0;
+  font: 400 12.5px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.nativeFieldHint {
+  font-size: 12.5px;
+  color: var(--mut);
+}
+
+.nativeFieldProblem {
+  font-size: 12.5px;
+  color: var(--bad);
+}
+
+.nativeCode {
+  font: 500 16px var(--font-mono);
+  letter-spacing: 0.08em;
+}
+
+.nativeCopyValue {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  display: flex;
+  align-items: center;
+  border-radius: 10px;
+  border: 1px dashed var(--line2);
+  background: var(--sf2);
+  font: 500 14px var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+.nativeToggle {
+  margin-top: 6px;
+}
+
+.nativeSelect {
+  height: 38px;
+  width: 100%;
+}
+
+.nativeFileBtn {
+  position: relative;
+  cursor: pointer;
+}
+
+.nativeFileInput {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.nativeFileBtn:focus-within {
+  outline: 2px solid var(--brand);
+}
+
+.nativeChooseBar {
+  justify-content: space-between;
+}
+
+.nativeChoices {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 320px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--sf);
+}
+
+.nativeChoices li + li {
+  border-top: 1px solid var(--line);
+}
+
+.nativeChoices label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 40px;
+  padding: 0 12px;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.nativeChoices label span {
+  flex: 1;
+  min-width: 0;
+}
+
+.nativeChoices input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--btn);
+}
+
+.nativeActions {
+  margin-top: 16px;
+}
+
+.nativeFoot {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: var(--mut);
+  text-align: right;
+}
+
+.nativeDone {
+  margin-top: 12px;
+  padding: 14px 16px;
+  border-radius: 14px;
+  background: var(--sf);
+  border: 1px solid var(--line);
+}
+
+.nativeDone b {
+  display: block;
+  font-size: 15px;
+}
+
+.nativeDone p {
+  margin: 4px 0 12px;
+  font-size: 13.5px;
+  color: var(--mut);
+}
+
+.nativeHealth::before {
+  content: "";
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--mut);
+  vertical-align: 1px;
+}
+
+.nativeHealth[data-health="answering"]::before {
+  background: var(--ok);
+}
+
+.nativeHealth[data-health="not_answering"]::before,
+.nativeHealth[data-health="auth_revoked"]::before {
+  background: var(--bad);
+}

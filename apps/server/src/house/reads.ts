@@ -68,11 +68,13 @@ import {
   houseViewerFor,
   protocolKnowsHouse,
   protocolKnowsHouseFor,
+  protocolKnowsHouseMoving,
   protocolKnowsHousePresenceAlerts,
   protocolKnowsHousePreview,
   protocolKnowsHouseScenes,
   requireHouseOwner,
 } from './access';
+import { computeMoveOffersForHouse } from './moving';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -282,11 +284,17 @@ export async function readHouseDevice(
     limit: page.limit,
   });
   if (!detail) throw notFound('Device');
+  let shown: typeof detail = detail;
   if (!protocolKnowsHousePresenceAlerts(protocolMinor)) {
     const { alerts: _a, ...rest } = detail;
-    return rest;
+    shown = rest;
   }
-  return detail;
+  if (viewer.role === 'owner' && protocolKnowsHouseMoving(protocolMinor)) {
+    const offers = await computeMoveOffersForHouse(services, snapshot.houseId);
+    const moveOffer = offers.byDeviceId.get(deviceId) ?? null;
+    if (moveOffer) return { ...shown, moveOffer };
+  }
+  return shown;
 }
 
 export function deviceNeedsClass(
@@ -312,6 +320,8 @@ export function deviceNeedsClass(
         roomName,
         readOnly: c.readOnly || sourceReadOnly,
         needsCode: c.meta.needsCode,
+        needsClass: c.meta.needsClass,
+        entityCategory: c.meta.entityCategory,
       }).needsClass,
   );
 }
@@ -611,7 +621,7 @@ export async function readHouseSettings(
 export async function readHouseDevices(
   services: Services,
   access: BurrowAccess,
-  query: { filter: HouseDevicesFilter; q?: string; cursor?: string; limit: number },
+  query: { filter: HouseDevicesFilter; q?: string; sourceId?: string; cursor?: string; limit: number },
   protocolMinor?: number,
 ): Promise<HouseDevicesPageResponse> {
   if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
@@ -661,6 +671,7 @@ export async function readHouseDevices(
     if (query.filter === 'to_place' && !(item.placement === 'unplaced' || item.ambiguous)) continue;
     if (query.filter === 'to_mark' && !item.needsClass) continue;
     if (query.filter === 'gone' && !item.gone) continue;
+    if (query.sourceId && dev.sourceId !== query.sourceId) continue;
     if (search && !item.name.toLowerCase().includes(search) && !roomName?.toLowerCase().includes(search)) {
       continue;
     }
@@ -798,6 +809,7 @@ export async function previewHouseSetup(
             roomName,
             readOnly: cap.readOnly || readOnly,
             needsCode: cap.meta.needsCode,
+            entityCategory: cap.meta.entityCategory,
           });
           if (res.needsClass) {
             flaggedKind = cap.kind;

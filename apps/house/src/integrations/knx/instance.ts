@@ -1,6 +1,8 @@
 // Running KNX integration instance: listens on the bus, runs paced GroupValue_Read requests at start
 // (and after reconnect) for unknown status addresses, tracks live state, and executes actions cleanly.
+
 import type { HouseCapabilityState } from '@whombat/core';
+import { tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -359,9 +361,18 @@ export async function startKnxInstance(
         return { outcome: 'failed', errorCode: plan.errorCode, detail: null };
       }
 
+      // Once one telegram of the action went out, a later one that can't is "not confirmed": part of it happened.
+      let sentAny = false;
+      const failed = (reason: 'not_reached' | 'refused', detail: string | null): NativeActionResult =>
+        sentAny
+          ? { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail }
+          : { outcome: 'failed', errorCode: reason, detail };
+
       if (config.mode === 'routing') {
         let allConfirmed = true;
         for (const write of plan.writes) {
+          // Checked before each telegram: the wait for the previous one's status may have taken the action past it.
+          if (tooLate(req, ctx.now())) return failed('not_reached', null);
           const confirmGa = statusAddressForWrite(cap, write.ga);
           const waiter = confirmGa ? waitForRoutingStatusConfirm(confirmGa) : null;
           const res = await client.sendGroupTelegram({
@@ -371,11 +382,13 @@ export async function startKnxInstance(
             payload: write.payload,
             retry: false,
             expectConfirm: false,
+            deadline: req,
           });
           if (res.outcome === 'failed') {
             waiter?.cancel();
-            return { outcome: 'failed', errorCode: res.reason, detail: res.detail };
+            return failed(res.reason, res.detail);
           }
+          sentAny = true;
           if (!waiter) {
             allConfirmed = false;
           } else {
@@ -389,6 +402,8 @@ export async function startKnxInstance(
       }
 
       for (const write of plan.writes) {
+        // The tunnel sends one telegram at a time; the client drops this one unsent if the action's deadline passes
+        // while it waits for its turn.
         const res = await client.sendGroupTelegram({
           destinationAddress: write.ga,
           apci: ApciType.GROUP_VALUE_WRITE,
@@ -396,13 +411,15 @@ export async function startKnxInstance(
           payload: write.payload,
           retry: !plan.isDoor,
           expectConfirm: true,
+          deadline: req,
         });
         if (res.outcome === 'not_confirmed') {
           return { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: res.detail };
         }
         if (res.outcome === 'failed') {
-          return { outcome: 'failed', errorCode: res.reason, detail: res.detail };
+          return failed(res.reason, res.detail);
         }
+        sentAny = true;
       }
 
       return { outcome: 'done', errorCode: null, detail: null };

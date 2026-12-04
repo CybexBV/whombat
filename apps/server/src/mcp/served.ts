@@ -17,6 +17,7 @@ import {
   DELEGATE_TOOL_NAMES,
   FEEDBACK_ONLY_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
+  HOUSE_ALARM_TOOL_NAMES,
   HOUSE_TOOL_NAMES,
   HOUSE_WRITE_TOOL_NAMES,
   inputJsonSchema,
@@ -680,6 +681,11 @@ export interface ServedSelection {
    */
   finance?: boolean;
   /**
+   * The house alarm is enabled and the person asking holds `doors` permission: serves `house_alarm_status` and
+   * `house_alarm_arm` (never disarm). Absent: no.
+   */
+  houseAlarm?: boolean;
+  /**
    * A house exists and the asker has House access (`houseToolsAccessForDispatch`): serves the House read tools when
    * `see` is on, `house_act` when `see` is on (running directly within House permissions or asking on a card beyond),
    * `house_scene_run` when `use` is on, and `house_door` when `doors` is on. Absent: no.
@@ -776,6 +782,12 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
   if (
     (FINANCE_TOOL_NAMES as readonly string[]).includes(name) &&
     (!sel.finance || sel.automationStep || sel.memberAsked || sel.turn.answer)
+  )
+    return false;
+  // House alarm status and arming: only when the alarm is enabled and the person asking has Doors permission.
+  if (
+    (HOUSE_ALARM_TOOL_NAMES as readonly string[]).includes(name) &&
+    (!sel.houseAlarm || sel.automationStep || sel.turn.answer)
   )
     return false;
   // Whombat House: only when a house exists and the asker has House access, never in automation steps; write tools

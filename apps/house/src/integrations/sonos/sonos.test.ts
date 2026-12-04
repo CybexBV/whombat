@@ -3221,3 +3221,72 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
     }
   });
 });
+
+describe('Sonos action deadlines', () => {
+  it('sends nothing once the action is late or given up, and ends a sent request with the action', async () => {
+    const living: MockSpeakerConfig = {
+      uuid: LIVING_UUID,
+      host: LIVING_HOST,
+      roomName: 'Living Room',
+      modelName: 'Sonos One',
+      householdId: HOUSEHOLD_A,
+      transportState: 'PLAYING',
+      volume: 40,
+      muted: false,
+    };
+    const ctx = buildSonosTestHarness({
+      speakers: [living],
+      topology: () =>
+        zoneGroupStateXml([
+          {
+            coordinator: LIVING_UUID,
+            members: [{ uuid: LIVING_UUID, host: LIVING_HOST, roomName: 'Living Room' }],
+          },
+        ]),
+      genaEnabled: false,
+    });
+    const inst = await startSonosInstance(
+      ctx,
+      { householdId: HOUSEHOLD_A, speakers: [{ uuid: LIVING_UUID, host: LIVING_HOST, port: 1400 }] },
+      recordEvents(),
+    );
+    const signals: (AbortSignal | null | undefined)[] = [];
+    const origFetch = ctx.fetch;
+    ctx.fetch = (url, init) => {
+      signals.push(init?.signal);
+      return origFetch(url, init);
+    };
+    const pause = { kind: 'set_media', command: 'pause' } as const;
+    const media = { deviceKey: LIVING_UUID, capabilityKey: MEDIA_CAPABILITY_KEY, kind: 'media' } as const;
+    const soapActions = () => ctx.requests.filter((r) => r.soapAction !== null).length;
+
+    try {
+      const before = soapActions();
+      expect(await inst.act(actionRequest({ ...media, action: pause, notAfter: ctx.now() }))).toEqual({
+        outcome: 'failed',
+        errorCode: 'not_reached',
+        detail: null,
+      });
+      const given = new AbortController();
+      given.abort();
+      expect(await inst.act(actionRequest({ ...media, action: pause, signal: given.signal }))).toEqual({
+        outcome: 'failed',
+        errorCode: 'not_reached',
+        detail: null,
+      });
+      expect(soapActions()).toBe(before);
+      expect(living.transportState).toBe('PLAYING');
+
+      const action = new AbortController();
+      signals.length = 0;
+      expect(
+        (await inst.act(actionRequest({ ...media, action: pause, signal: action.signal }))).outcome,
+      ).toBe('done');
+      expect(signals).toHaveLength(1);
+      action.abort();
+      expect(signals[0]?.aborted).toBe(true);
+    } finally {
+      await inst.stop();
+    }
+  });
+});

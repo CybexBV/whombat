@@ -156,9 +156,17 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `overdueSalesCount`);
  * minor 53 is Whombat House's native house service setup (`house.native.*` ops and the `house-setup-file` upload
  * target for large setup file imports; owner only); minor 54 is the streamed period package for the accountant
- * (`finance.exportsPackage`).
+ * (`finance.exportsPackage`); minor 55 is Whombat House's alarm mode (`house.alarm.get`, `house.alarm.set`,
+ * `arm_night`); minor 56 is moving Home Assistant automations, scripts, scenes and helpers into Whombat
+ * (`house.haAutomations.*`, owner only); minor 57 is moving devices off Home Assistant (`house.move.*` ops, `moveOffer`
+ * on device detail and inventory, and `kind: 'house'` automation triggers and steps; owner only); minor 58 is Whombat
+ * House's Apple Home bridge (`house.appleHome*` ops; owner only); minor 59 is House history, energy figures, and
+ * importing Home Assistant's long-term hourly statistics (`house.history`, `house.energy`, `house.history.import`,
+ * `house.history.imports`); minor 60 wires house automations into Whombat's one Automations list
+ * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
+ * helpers, sequences, presence and house automation watch checks; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 54 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 60 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -348,6 +356,46 @@ export const HOUSE_NATIVE_MINOR = 53;
  * ZIP export stream per quarter or year). Below it the web hides the period package action and the op is absent.
  */
 export const FINANCE_PERIOD_PACKAGE_MINOR = 54;
+
+/**
+ * Session protocol minor (major 5) for Whombat House alarm mode (`house.alarm.get`, `house.alarm.set`,
+ * and `arm_night` on `house.door`). Older apps below this minor do not receive alarm settings ops.
+ */
+export const HOUSE_ALARM_MINOR = 55;
+
+/**
+ * Session protocol minor (major 5) with moving Home Assistant automations, scripts, scenes and helpers into Whombat
+ * (`house.haAutomations.*`, owner only). Older apps below this minor get `not_found`.
+ */
+export const HOUSE_HA_AUTOMATIONS_MINOR = 56;
+
+/**
+ * Session protocol minor (major 5) with moving devices off Home Assistant (`house.move.*` ops, `moveOffer` on device
+ * detail/inventory, and `kind: 'house'` automation triggers and steps). Older apps below this minor get `not_found`
+ * from move ops and do not receive `kind: 'house'` automation definitions.
+ */
+export const HOUSE_MOVING_MINOR = 57;
+
+/**
+ * Session protocol minor (major 5) with Whombat House's Apple Home bridge (`house.appleHome`, `house.appleHome.set`,
+ * `house.appleHome.devices`, `house.appleHome.fromHa`, `house.appleHome.unpair`, `house.appleHome.reset`; owner only).
+ * Apps below it get `not_found` from these ops.
+ */
+export const HOUSE_APPLE_HOME_MINOR = 58;
+
+/**
+ * Session protocol minor (major 5) with Whombat House history, energy figures, and Home Assistant long-term statistics
+ * import (`house.history`, `house.energy`, `house.history.import`, `house.history.imports`). Older apps below this
+ * minor get `not_found` from those ops.
+ */
+export const HOUSE_HISTORY_MINOR = 59;
+
+/**
+ * Session protocol minor (major 5) with wired house automations (`AutomationDefinition.house`,
+ * `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for helpers, sequences,
+ * presence and house automation watch checks). Older apps below this minor do not receive house definitions.
+ */
+export const HOUSE_AUTOMATIONS_MINOR = 60;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

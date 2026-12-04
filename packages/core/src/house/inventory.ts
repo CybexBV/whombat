@@ -47,6 +47,14 @@ export interface HouseInventoryMovedContext {
   whombatDeviceByHaDeviceId: ReadonlyMap<string, string>;
   /** Mapping from HA entity id to Whombat `HouseDeviceId`. */
   whombatDeviceByEntityId: ReadonlyMap<string, string>;
+  /** HA automation entity ids replaced by an enabled Whombat automation with HA switched off. */
+  movedAutomationEntityIds?: ReadonlySet<string>;
+  /** HA script entity ids brought over as Whombat sequences. */
+  movedScriptEntityIds?: ReadonlySet<string>;
+  /** HA scene entity ids brought over as Whombat scenes. */
+  movedSceneEntityIds?: ReadonlySet<string>;
+  /** HA helper entity ids brought over as Whombat house helpers. */
+  movedHelperEntityIds?: ReadonlySet<string>;
 }
 
 export const EMPTY_INVENTORY_MOVED_CONTEXT: HouseInventoryMovedContext = {
@@ -367,9 +375,10 @@ function projectAll(
     integrations.push({ full, allDevices: deviceViews });
   }
 
-  const projectSimple = <T extends { key: string }>(
+  const projectSimple = <T extends { key: string; entityId?: string | null }>(
     items: readonly T[],
     kind: HouseInventoryItemKind,
+    movedEntityIds?: ReadonlySet<string>,
   ): {
     views: (T & {
       status: HouseInventoryStatus;
@@ -381,8 +390,10 @@ function projectAll(
     const counts = emptyStatusCounts();
     const views = items.map((item) => {
       const dec = decisionMap.get(decisionMapKey(kind, item.key)) ?? null;
-      const status: HouseInventoryStatus = dec ? 'decided' : 'blocking';
-      addStatusCount(counts, status, dec?.decision ?? null);
+      const eid = typeof item.entityId === 'string' ? item.entityId.toLowerCase() : null;
+      const isMoved = eid !== null && movedEntityIds?.has(eid) === true;
+      const status: HouseInventoryStatus = isMoved ? 'moved' : dec ? 'decided' : 'blocking';
+      addStatusCount(counts, status, isMoved ? null : (dec?.decision ?? null));
       return {
         ...item,
         status,
@@ -393,10 +404,10 @@ function projectAll(
     return { views, counts };
   };
 
-  const automationsRes = projectSimple(snapshot.automations, 'automation');
-  const scriptsRes = projectSimple(snapshot.scripts, 'script');
-  const scenesRes = projectSimple(snapshot.scenes, 'scene');
-  const helpersRes = projectSimple(snapshot.helpers, 'helper');
+  const automationsRes = projectSimple(snapshot.automations, 'automation', moved.movedAutomationEntityIds);
+  const scriptsRes = projectSimple(snapshot.scripts, 'script', moved.movedScriptEntityIds);
+  const scenesRes = projectSimple(snapshot.scenes, 'scene', moved.movedSceneEntityIds);
+  const helpersRes = projectSimple(snapshot.helpers, 'helper', moved.movedHelperEntityIds);
   const notificationsRes = projectSimple(snapshot.notifications, 'notification');
   const appleHomeRes = projectSimple(snapshot.appleHomeBridges, 'apple_home');
 

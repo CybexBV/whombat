@@ -71,6 +71,8 @@ export interface HouseForeignStepRequest {
 
 export interface HouseForeignStepResult {
   outcome: HouseActionOutcome;
+  /** The server refused the step when it was about to run it (it reaches for a house device, or isn't allowed). */
+  refusalCode?: HouseAllowlistRefusalCode;
 }
 
 export interface HouseAutomationNotice {
@@ -103,7 +105,11 @@ export type HouseDeadlineClearReason =
   | 'alarm_stopped'
   | 'device_enforced'
   | 'failed_start'
-  | 'replaced';
+  | 'replaced'
+  /** The device left the house (its source was removed): nothing can switch it any more. */
+  | 'removed'
+  /** The other engine, which set it, cleared it. */
+  | 'cleared_elsewhere';
 
 export interface HouseAutomationPendingAction {
   runId: string;
@@ -126,7 +132,9 @@ export type HouseRunStopReason =
   | 'removed'
   | 'stopped'
   | 'step_error'
-  | 'step_budget_exceeded';
+  | 'step_budget_exceeded'
+  /** A `while` or `until` loop ran its most rounds without its check letting it go. */
+  | 'repeat_limit_reached';
 
 export type HouseAutomationRunEvent =
   | {
@@ -143,6 +151,8 @@ export type HouseAutomationRunEvent =
       runId: string;
       automationId: string | null;
       sequenceId: HouseSequenceId | null;
+      /** Set when the run ended quietly before its last step: a check that didn't hold, a wait that gave up. */
+      endedBy?: 'condition' | 'wait_timeout';
       at: number;
     }
   | {

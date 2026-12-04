@@ -25,6 +25,7 @@ import { FINANCE } from './messages/finance';
 import { GUIDES } from './messages/guides';
 import { HOME } from './messages/home';
 import { HOSTS } from './messages/hosts';
+import { HOUSE } from './messages/house';
 import { MAIL } from './messages/mail';
 import { MANAGED } from './messages/managed';
 import { PHRASES } from './messages/phrases';
@@ -51,6 +52,7 @@ export const EN = {
   ...APPS.en,
   ...AUTOMATIONS.en,
   ...FINANCE.en,
+  ...HOUSE.en,
 };
 
 export type ServerMessageKey = keyof typeof EN & string;
@@ -73,6 +75,7 @@ export const NL: { [K in ServerMessageKey]: MessageValue } = {
   ...APPS.nl,
   ...AUTOMATIONS.nl,
   ...FINANCE.nl,
+  ...HOUSE.nl,
 };
 
 export type ServerTranslator = Translator<typeof EN>;

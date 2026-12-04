@@ -79,4 +79,59 @@ export const AUTOMATIONS = splitPairs({
     'Whombat stopped partway through this, so it may not have happened; check, then say what happened.',
     'Whombat stopte halverwege, dus misschien is het niet gebeurd; kijk het na en zeg wat er gebeurde.',
   ],
+
+  // House automations: what an automation says in Chat, and the lines of What Whombat watches.
+  'automations.house.turningOffStalled': [
+    '“{name}” is still turning off: the house isn’t answering. It stops as soon as the house is back.',
+    '“{name}” gaat nog uit: het huis antwoordt niet. Hij stopt zodra het huis er weer is.',
+  ],
+  'automations.house.notAllowedAnyMore': [
+    '“{name}” is off now: one of its devices may no longer be used by automations. It switches back on by itself once that’s allowed again.',
+    '“{name}” staat nu uit: een van de apparaten mag niet meer door automatiseringen worden gebruikt. Hij gaat vanzelf weer aan zodra dat weer mag.',
+  ],
+  'automations.house.allowedAgain': [
+    '“{name}” is on again: its devices may be used by automations again.',
+    '“{name}” staat weer aan: de apparaten mogen weer door automatiseringen worden gebruikt.',
+  ],
+  'automations.house.askAgent': ['Over to you, from “{name}”.', 'Aan jou, van “{name}”.'],
+  'automations.house.approvalAction': ['continue “{name}”', 'verdergaan met “{name}”'],
+  'automations.house.approvalExplainer': [
+    '“{name}” is a house automation. It waits here until you say yes.',
+    '“{name}” is een huisautomatisering. Hij wacht hier tot je ja zegt.',
+  ],
+  'automations.house.approvalCard': ['Before I go on: {title}', 'Voordat ik verderga: {title}'],
+  'automations.house.approvalAsked': [
+    'Asked you to say yes before going on',
+    'Vroeg je om ja te zeggen voordat hij verdergaat',
+  ],
+  'automations.house.delayedNotice': [
+    'At {time}, while Whombat was away: {message}',
+    'Om {time}, toen Whombat weg was: {message}',
+  ],
+  'automations.house.watch.failed.title': [
+    'A house automation didn’t work',
+    'Een huisautomatisering werkte niet',
+  ],
+  'automations.house.watch.failed.body': [
+    '“{name}” didn’t finish its last run.',
+    '“{name}” maakte de laatste keer niet af wat hij moest doen.',
+  ],
+  'automations.house.watch.refused.title': [
+    'A house automation was stopped',
+    'Een huisautomatisering werd tegengehouden',
+  ],
+  'automations.house.watch.refused.body': [
+    '“{name}” tried something automations may not do, so Whombat stopped it.',
+    '“{name}” probeerde iets wat automatiseringen niet mogen, dus Whombat hield hem tegen.',
+  ],
+  'automations.house.watch.deadline.title': [
+    'A watering valve or siren is still on',
+    'Een sproeiklep of sirene staat nog aan',
+  ],
+  'automations.house.watch.deadline.body': [
+    '{device} didn’t switch off when its time was up. Switch it off now.',
+    '{device} ging niet uit toen de tijd om was. Zet hem nu uit.',
+  ],
+  'automations.house.watch.deadline.someDevice': ['A watering valve or siren', 'Een sproeiklep of sirene'],
+  'automations.house.watch.someAutomation': ['A house automation', 'Een huisautomatisering'],
 });
