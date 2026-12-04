@@ -367,7 +367,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
               </div>
               {/* Only a box that counts them also lists them (`house.devices`' doors and technical lists). */}
               {settings.counts.doors !== undefined ? (
-                <div className={styles.ctl}>
+                <div className={styles.ctl} data-house-settings-list="doors">
                   <div className={styles.ctlTx}>
                     <b>{t('house.doors')}</b>
                     <small>{shownCount(settings.counts.doors)}</small>
@@ -385,7 +385,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                 </div>
               ) : null}
               {settings.counts.technical !== undefined ? (
-                <div className={styles.ctl}>
+                <div className={styles.ctl} data-house-settings-list="technical">
                   <div className={styles.ctlTx}>
                     <b>{technicalName}</b>
                     <small>{shownCount(settings.counts.technical)}</small>
@@ -593,8 +593,10 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                     try {
                       await devicesSet.mutateAsync(input);
                       onToast(t('house.settings.saved'));
+                      return true;
                     } catch (err) {
                       handleSaveError(err);
+                      return false;
                     }
                   }}
                 />

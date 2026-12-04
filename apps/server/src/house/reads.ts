@@ -348,6 +348,7 @@ export function buildSettingsDeviceItem(
     pairedContactId,
     door,
     doorChoice,
+    position: dev.position,
     ...(temperatureCapabilities.length > 0 ? { temperatureCapabilities } : {}),
   };
 }

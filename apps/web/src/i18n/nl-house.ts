@@ -153,6 +153,8 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
     'Eén regel onderaan Huis, voor jou en wie je het laat zien. Alleen jij kunt ze bedienen.',
   'house.settings.takeOut': 'Haal eruit',
   'house.settings.takeOutHint': 'Wat je eruit haalt, wacht onder apparaten om te plaatsen.',
+  'house.settings.moveUp': '{name} omhoog',
+  'house.settings.moveDown': '{name} omlaag',
   'house.settings.addTechnical': 'Apparaat toevoegen',
   // Setup page
   'house.setup.title': 'Huis instellen',

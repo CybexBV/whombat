@@ -4,7 +4,7 @@
  * always shows), then the switches, buttons and covers the owner may mark as a door. Technical lists its devices in
  * the page's order, each to take out (it then waits to be placed), then the devices that may go in.
  */
-import { formatHouseName } from '@whombat/client/house';
+import { formatHouseName, houseMoveInList } from '@whombat/client/house';
 import { useHouseDevicesPages, type useHouseDevicesSet } from '@whombat/client/house/react';
 import { houseTechnicalGroupName } from '@whombat/core';
 import type {
@@ -12,12 +12,20 @@ import type {
   HouseSettingsDeviceItem,
   HouseSettingsResponse,
 } from '@whombat/core/contracts';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 
 type DeviceUpdate = Parameters<ReturnType<typeof useHouseDevicesSet>['mutateAsync']>[0];
+
+/** Where a row sits in its list: its place, the rows loaded, and whether that is the whole list. */
+interface RowPlace {
+  index: number;
+  devices: readonly HouseSettingsDeviceItem[];
+  complete: boolean;
+}
 
 /** The Technical part's name: the house's own for it, else “Technical”. */
 export function useTechnicalName(groups: HouseSettingsResponse['groups'] | undefined): string {
@@ -59,7 +67,7 @@ function DeviceList({
   filter: HouseDevicesFilter;
   q?: string;
   empty: string;
-  row: (dev: HouseSettingsDeviceItem, name: string) => ReactNode;
+  row: (dev: HouseSettingsDeviceItem, name: string, at: RowPlace) => ReactNode;
 }) {
   const { t, tag } = useWebI18n();
   const query = useHouseDevicesPages(burrow, filter, q);
@@ -67,8 +75,12 @@ function DeviceList({
   return (
     <>
       {query.devices.length === 0 ? <p className={styles.hint}>{empty}</p> : null}
-      {query.devices.map((dev) =>
-        row(dev, formatHouseName(dev.name, dev.nameKey, dev.nameNumber, null, tag)),
+      {query.devices.map((dev, index) =>
+        row(dev, formatHouseName(dev.name, dev.nameKey, dev.nameNumber, null, tag), {
+          index,
+          devices: query.devices,
+          complete: !query.hasMore,
+        }),
       )}
       {query.hasMore ? (
         <div className={styles.fieldRow}>
@@ -108,7 +120,8 @@ export function DoorsSubView({
   burrow: string;
   settings: HouseSettingsResponse;
   busy: boolean;
-  onUpdate: (input: DeviceUpdate) => Promise<void>;
+  /** Saves one change; false when it was refused (the sheet says why). */
+  onUpdate: (input: DeviceUpdate) => Promise<boolean>;
 }) {
   const { t } = useWebI18n();
   const whereOf = useWhereOf(settings);
@@ -174,7 +187,8 @@ export function TechnicalSubView({
   burrow: string;
   settings: HouseSettingsResponse;
   busy: boolean;
-  onUpdate: (input: DeviceUpdate) => Promise<void>;
+  /** Saves one change; false when it was refused (the sheet says why). */
+  onUpdate: (input: DeviceUpdate) => Promise<boolean>;
 }) {
   const { t } = useWebI18n();
   const technical = useTechnicalName(settings.groups);
@@ -182,6 +196,21 @@ export function TechnicalSubView({
   const [q, setQ] = useState('');
   const sourceOf = (dev: HouseSettingsDeviceItem) =>
     settings.sources.find((s) => s.id === dev.sourceId)?.name ?? whereOf(dev);
+  // A move saves the new place of every device it shifts, one after another, as House orders Technical by them.
+  const move = async (devices: readonly HouseSettingsDeviceItem[], id: string, step: -1 | 1) => {
+    for (const change of houseMoveInList(devices, id, step)) if (!(await onUpdate(change))) return;
+  };
+  const moveButton = (dev: HouseSettingsDeviceItem, name: string, at: RowPlace, step: -1 | 1) => (
+    <button
+      type="button"
+      className={cx(styles.btn, styles.btnSm, styles.btnSq)}
+      disabled={busy || (step < 0 ? at.index === 0 : at.index === at.devices.length - 1)}
+      aria-label={t(step < 0 ? 'house.settings.moveUp' : 'house.settings.moveDown', { name })}
+      onClick={() => void move(at.devices, dev.id, step)}
+    >
+      {step < 0 ? <ChevronUp size={16} strokeWidth={1.8} /> : <ChevronDown size={16} strokeWidth={1.8} />}
+    </button>
+  );
   return (
     <>
       <h3>{technical}</h3>
@@ -190,22 +219,31 @@ export function TechnicalSubView({
         burrow={burrow}
         filter="technical"
         empty={t('house.settings.shownNone')}
-        row={(dev, name) => (
+        row={(dev, name, at) => (
           <DeviceRow
             key={dev.id}
             name={name}
             line={sourceOf(dev)}
             end={
-              // Taken out, it waits under devices to place, where the owner picks its room.
-              <button
-                type="button"
-                className={cx(styles.btn, styles.btnSm)}
-                disabled={busy}
-                aria-label={`${t('house.settings.takeOut')}: ${name}`}
-                onClick={() => void onUpdate({ deviceId: dev.id, placement: 'unplaced', roomId: null })}
-              >
-                {t('house.settings.takeOut')}
-              </button>
+              <>
+                {/* Moving needs the whole list: a device on a later page would keep a place among these. */}
+                {at.complete && at.devices.length > 1 ? (
+                  <>
+                    {moveButton(dev, name, at, -1)}
+                    {moveButton(dev, name, at, 1)}
+                  </>
+                ) : null}
+                {/* Taken out, it waits under devices to place, where the owner picks its room. */}
+                <button
+                  type="button"
+                  className={cx(styles.btn, styles.btnSm)}
+                  disabled={busy}
+                  aria-label={`${t('house.settings.takeOut')}: ${name}`}
+                  onClick={() => void onUpdate({ deviceId: dev.id, placement: 'unplaced', roomId: null })}
+                >
+                  {t('house.settings.takeOut')}
+                </button>
+              </>
             }
           />
         )}

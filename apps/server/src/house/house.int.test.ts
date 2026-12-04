@@ -1627,6 +1627,17 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     expect(technical.every((d) => d.placement === 'technical')).toBe(true);
     const techOverview = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
     expect((techOverview.technical ?? []).map((d) => d.deviceId)).toEqual(technical.map((d) => d.id));
+    // The owner orders Technical by its devices' positions; the list and the House page follow them.
+    expect(technical.length).toBeGreaterThanOrEqual(2);
+    const reversed = [...technical].reverse();
+    for (const [position, d] of reversed.entries()) {
+      await okResult(owner, 'house.devices.set', { params: B, body: { deviceId: d.id, position } });
+    }
+    const reordered = await list('technical');
+    expect(reordered.map((d) => d.id)).toEqual(reversed.map((d) => d.id));
+    expect(reordered.map((d) => d.position)).toEqual(reversed.map((_, i) => i));
+    const reorderedOverview = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
+    expect((reorderedOverview.technical ?? []).map((d) => d.deviceId)).toEqual(reversed.map((d) => d.id));
     const techChoices = await list('technical_choices');
     expect(techChoices.some((d) => d.id === lightDeviceId)).toBe(true);
     expect(techChoices.some((d) => d.placement === 'technical')).toBe(false);

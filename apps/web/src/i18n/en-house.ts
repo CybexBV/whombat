@@ -153,6 +153,8 @@ export const EN_HOUSE = {
     'One row at the bottom of House, for you and the people you show it to. Only you can work them.',
   'house.settings.takeOut': 'Take out',
   'house.settings.takeOutHint': 'A device you take out waits under devices to place.',
+  'house.settings.moveUp': 'Move {name} up',
+  'house.settings.moveDown': 'Move {name} down',
   'house.settings.addTechnical': 'Add a device',
   // Setup page (#setup-1)
   'house.setup.title': 'Set up House',

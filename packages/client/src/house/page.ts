@@ -281,3 +281,22 @@ export function houseDoorButtons(door: DoorLike): { actions: HouseDoorAction[]; 
     ? { actions: [{ kind, asksFirst: kind === 'open' || kind === 'unlock' }], disabled: true }
     : { actions: [], disabled: true };
 }
+
+/**
+ * The positions to save when the owner moves one device a step up or down a list kept in position order (Technical's
+ * devices): every device numbered by its new place, and only those whose number changes. Devices that never had an
+ * order of their own (all at 0) get one with the first move. Nothing to save when the move would leave the list.
+ */
+export function houseMoveInList(
+  devices: readonly { id: string; position?: number | undefined }[],
+  id: string,
+  step: -1 | 1,
+): { deviceId: string; position: number }[] {
+  const from = devices.findIndex((d) => d.id === id);
+  const to = from + step;
+  if (from < 0 || to < 0 || to >= devices.length) return [];
+  const order = [...devices];
+  const [moved] = order.splice(from, 1);
+  if (moved) order.splice(to, 0, moved);
+  return order.flatMap((d, i) => (d.position === i ? [] : [{ deviceId: d.id, position: i }]));
+}

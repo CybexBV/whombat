@@ -10,6 +10,7 @@ import {
   houseDeviceTileLit,
   houseDeviceTileQuick,
   houseDoorButtons,
+  houseMoveInList,
   houseTechnicalLineParts,
 } from './page';
 import { houseForYouOptions } from './sheet';
@@ -194,5 +195,33 @@ describe('House page rows', () => {
       expect(tech.map((o) => o.kind)).toEqual(['technical']);
     }
     expect(all.length).toBeGreaterThan(keuken.length);
+  });
+});
+
+describe('houseMoveInList', () => {
+  const list = (...positions: number[]) => positions.map((position, i) => ({ id: `d${i}`, position }));
+
+  it('numbers the list by its new order and saves only what changes', () => {
+    expect(houseMoveInList(list(0, 1, 2), 'd2', -1)).toEqual([
+      { deviceId: 'd2', position: 1 },
+      { deviceId: 'd1', position: 2 },
+    ]);
+    expect(houseMoveInList(list(0, 1, 2), 'd0', 1)).toEqual([
+      { deviceId: 'd1', position: 0 },
+      { deviceId: 'd0', position: 1 },
+    ]);
+  });
+
+  it('gives devices that all sat at 0 an order of their own on the first move', () => {
+    expect(houseMoveInList(list(0, 0, 0), 'd1', -1)).toEqual([
+      { deviceId: 'd0', position: 1 },
+      { deviceId: 'd2', position: 2 },
+    ]);
+  });
+
+  it('saves nothing for a move off either end or for a device not in the list', () => {
+    expect(houseMoveInList(list(0, 1), 'd0', -1)).toEqual([]);
+    expect(houseMoveInList(list(0, 1), 'd1', 1)).toEqual([]);
+    expect(houseMoveInList(list(0, 1), 'dx', 1)).toEqual([]);
   });
 });

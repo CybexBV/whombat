@@ -602,8 +602,10 @@ export function HouseSettingsSheet({
                     try {
                       await devicesSet.mutateAsync(body);
                       onToast(t('house.settings.saved'));
+                      return true;
                     } catch (err) {
                       handleSaveError(err);
+                      return false;
                     }
                   }}
                 />

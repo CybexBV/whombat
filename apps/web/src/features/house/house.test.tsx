@@ -194,6 +194,18 @@ describe('Whombat House on the web', () => {
     await user.click(await within(sheet).findByRole('button', { name: 'Take out: Warmtepomp' }));
     await user.click(await within(sheet).findByRole('button', { name: 'Add: Warmtepomp' }));
     expect(await within(sheet).findByRole('button', { name: 'Take out: Warmtepomp' })).toBeTruthy();
+
+    // And change its order: the first can't go up, and moving it down puts it after the next one.
+    const order = () =>
+      within(sheet)
+        .getAllByRole('button', { name: /^Take out: / })
+        .map((b) => b.getAttribute('aria-label')?.replace('Take out: ', ''));
+    await waitFor(() => expect(order().slice(0, 2)).toEqual(['Warmtepomp', 'Vloerverwarming']));
+    expect(
+      (within(sheet).getByRole('button', { name: 'Move Warmtepomp up' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    await user.click(within(sheet).getByRole('button', { name: 'Move Warmtepomp down' }));
+    await waitFor(() => expect(order().slice(0, 2)).toEqual(['Vloerverwarming', 'Warmtepomp']));
   });
 
   it('never offers Set up House when a member opens /house', async () => {

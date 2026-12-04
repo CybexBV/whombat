@@ -394,6 +394,11 @@ export const HouseSettingsDeviceItem = z.object({
    * doesn't). False for a lock or an alarm, which always do, and for a device with nothing that could open.
    */
   doorChoice: z.boolean().optional(),
+  /**
+   * Its place among the devices it shows with (its room's, or Technical's), lowest first; ties go by name. The owner
+   * orders Technical by setting it with `house.devices.set`.
+   */
+  position: HousePosition.optional(),
   /** Temperature sensor capabilities on this device that may be marked as a freezer or fridge watch. */
   temperatureCapabilities: z.array(HouseTemperatureCapabilityOption).optional(),
 });

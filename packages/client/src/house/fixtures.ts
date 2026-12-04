@@ -864,8 +864,14 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
   // House settings' Doors and gates and Technical: doors the owner marked everyday, Technical devices taken out.
   const unmarkedDoors = new Set<string>();
   const takenOutOfTechnical = new Set<string>();
+  // Technical's order, as the owner sets it: lowest first, as listed at the start.
+  const technicalPosition = new Map(technical.map((td, i) => [td.deviceId, i]));
+  const technicalInOrder = () =>
+    [...technical].sort(
+      (a, b) => (technicalPosition.get(a.deviceId) ?? 0) - (technicalPosition.get(b.deviceId) ?? 0),
+    );
   const shownDoors = () => doors.filter((d) => !unmarkedDoors.has(d.deviceId));
-  const shownTechnical = () => technical.filter((td) => !takenOutOfTechnical.has(td.deviceId));
+  const shownTechnical = () => technicalInOrder().filter((td) => !takenOutOfTechnical.has(td.deviceId));
   const peopleMapping = buildInitialPeople();
   let forYouRefs: HouseTileRef[] = [
     { kind: 'room', roomId: 'hrm_ksam' },
@@ -1461,12 +1467,13 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
         }),
       );
     }
-    for (const td of technical) {
+    for (const td of technicalInOrder()) {
       const out = takenOutOfTechnical.has(td.deviceId);
       items.push(
         settingsItem({
           id: td.deviceId,
           name: td.name,
+          position: technicalPosition.get(td.deviceId) ?? 0,
           placement: out ? 'unplaced' : 'technical',
           roomId: null,
           deviceClass: 'owner',
@@ -1887,6 +1894,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
         else if (door && (body.deviceClass === 'everyday' || body.deviceClass === 'owner')) {
           if (door.doorKind !== 'lock' && door.doorKind !== 'alarm') unmarkedDoors.add(deviceId);
         }
+        if (tech && typeof body.position === 'number') technicalPosition.set(deviceId, body.position);
         if (tech && body.placement === 'technical') takenOutOfTechnical.delete(deviceId);
         else if (tech && (body.placement === 'room' || body.placement === 'unplaced'))
           takenOutOfTechnical.add(deviceId);
