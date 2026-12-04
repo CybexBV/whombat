@@ -281,9 +281,10 @@ function storedForBalance(
   period: string,
 ): DifferenceRow | undefined {
   const same = candidates.filter((d) => d.key === f.key);
-  const now = same.find((d) => explainsFigures(d, f));
+  const theirs = f.theirs;
+  const now = theirs === null ? undefined : same.find((d) => explainsFigures(d, f));
   // Shown as explained in both CSVs, however Compare left its status and figures.
-  if (now) return { ...now, status: 'explained', ours: f.ours, theirs: f.theirs };
+  if (now && theirs !== null) return { ...now, status: 'explained', ours: f.ours, theirs };
   const earlier = same
     .filter((d) => d.explanation)
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
