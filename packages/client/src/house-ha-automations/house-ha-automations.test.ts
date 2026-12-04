@@ -451,6 +451,16 @@ describe('placing what an automation needs', () => {
           helperName: 'Wake time',
           operation: { op: 'datetime_set' as const, value: '07:30' },
         },
+        {
+          kind: 'notify' as const,
+          message: 'opened',
+          parts: [
+            { kind: 'trigger_device' as const, field: 'name' as const },
+            { kind: 'text' as const, text: ' in ' },
+            { kind: 'trigger_device' as const, field: 'room' as const },
+            { kind: 'text' as const, text: ' opened' },
+          ],
+        },
       ],
       helperCurrent: { kind: 'schedule' as const, on: true, blockCount: 5 },
     };
@@ -477,6 +487,14 @@ describe('placing what an automation needs', () => {
       expect(out.steps[1]).toContain('“Away”');
       expect(out.steps[2]).toContain('Daily note');
       expect(out.steps[3]).toContain('07:30');
+      if (locale === 'en') {
+        expect(out.steps[4]).toContain('the device that started it');
+        expect(out.steps[4]).toContain('the room of the device that started it');
+      } else {
+        expect(out.steps[4]).toContain('het apparaat dat dit startte');
+        expect(out.steps[4]).toContain('de kamer van het apparaat dat dit startte');
+        expect(out.steps[4]).not.toContain('the device that started it');
+      }
       expect(out.helperNow).toContain('5');
       for (const line of [...out.triggers, ...out.conditions, ...out.steps, out.helperNow ?? '']) {
         expect(line).not.toMatch(/\{\w+\}/);

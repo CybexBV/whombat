@@ -3,14 +3,23 @@
  * into Whombat's `HouseHelperDefinition` + current `HouseHelperState`, and explains why
  * unsupported helper kinds stay in Home Assistant.
  */
-import type { HouseHaChange, HouseHaReason, RawHaStoredHelper } from '../../domain/house-ha-automations.js';
+import type {
+  HouseHaChange,
+  HouseHaPlainSummary,
+  HouseHaReason,
+  RawHaStoredHelper,
+} from '../../domain/house-ha-automations.js';
 import { evaluateScheduleHelper, normalizeHelperDatetimeValue } from '../automations/helpers.js';
 import {
+  HOUSE_SCHEDULE_MAX_BLOCKS,
+  HOUSE_SELECT_MAX_OPTIONS,
+  HOUSE_TEXT_HELPER_MAX_LEN,
   type HouseDatetimeHelperMode,
   type HouseHelperDefinition,
   HouseHelperDefinition as HouseHelperDefinitionSchema,
   type HouseHelperId,
   type HouseHelperState,
+  HouseHelperState as HouseHelperStateSchema,
   type HouseScheduleHelperBlock,
   type HouseWeekday,
   MAX_DURATION_SECONDS,
@@ -88,7 +97,7 @@ function parseScheduleBlocksFromAttrs(
   changes: HouseHaChange[],
   haEntityId: string,
   name: string,
-): HouseScheduleHelperBlock[] | null {
+): { ok: true; blocks: HouseScheduleHelperBlock[] } | { ok: false; reason: 'missing' | 'too_many_blocks' } {
   const source =
     attrs.schedule && typeof attrs.schedule === 'object' && !Array.isArray(attrs.schedule)
       ? (attrs.schedule as Record<string, unknown>)
@@ -99,14 +108,16 @@ function parseScheduleBlocksFromAttrs(
     if (!(dayName in source)) continue;
     sawAnyDay = true;
     const rawList = source[dayName];
-    if (!Array.isArray(rawList)) return null;
+    if (!Array.isArray(rawList)) return { ok: false, reason: 'missing' };
     for (const item of rawList) {
-      if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+      if (!item || typeof item !== 'object' || Array.isArray(item)) return { ok: false, reason: 'missing' };
       const rec = item as Record<string, unknown>;
       const from = parseScheduleClock(rec.from);
       const to = parseScheduleClock(rec.to);
-      if (!from || !to) return null;
-      if (parseScheduleClockMinutes(from.hhmm) >= parseScheduleClockMinutes(to.hhmm)) return null;
+      if (!from || !to) return { ok: false, reason: 'missing' };
+      if (parseScheduleClockMinutes(from.hhmm) >= parseScheduleClockMinutes(to.hhmm)) {
+        return { ok: false, reason: 'missing' };
+      }
       if (from.rounded || to.rounded) {
         changes.push({
           code: 'time_seconds_rounded',
@@ -117,10 +128,11 @@ function parseScheduleBlocksFromAttrs(
         });
       }
       blocks.push({ day: dayNum, from: from.hhmm, to: to.hhmm });
+      if (blocks.length > HOUSE_SCHEDULE_MAX_BLOCKS) return { ok: false, reason: 'too_many_blocks' };
     }
   }
-  if (!sawAnyDay || blocks.length > 168) return null;
-  return blocks;
+  if (!sawAnyDay) return { ok: false, reason: 'missing' };
+  return { ok: true, blocks };
 }
 
 function extractDatetimeInitial(
@@ -171,6 +183,51 @@ function allocateHelperId(ctx: HouseHaTranslationContext, haEntityId: string): H
   return stablePreviewId('hhp', haEntityId) as HouseHelperId;
 }
 
+function parseHelperOrStay(
+  rawDef: unknown,
+  rawState: unknown,
+  meta: {
+    haEntityId: string;
+    haSourceId: string | null;
+    name: string;
+    changes: HouseHaChange[];
+    helperKind: HouseHaPlainSummary['helperKind'];
+    rawHelperState: string | null;
+  },
+):
+  | { ok: true; definition: HouseHelperDefinition; initialState: HouseHelperState }
+  | { ok: false; translated: TranslatedHaHelper } {
+  const parsedDef = HouseHelperDefinitionSchema.safeParse(rawDef);
+  const parsedState = HouseHelperStateSchema.safeParse(rawState);
+  if (parsedDef.success && parsedState.success) {
+    return { ok: true, definition: parsedDef.data, initialState: parsedState.data };
+  }
+  return {
+    ok: false,
+    translated: {
+      kind: 'helper',
+      haEntityId: meta.haEntityId,
+      haSourceId: meta.haSourceId,
+      name: meta.name,
+      status: 'stays_in_ha',
+      changes: meta.changes,
+      reasons: [{ code: 'invalid_helper_bounds', entityId: meta.haEntityId, targetName: meta.name }],
+      definition: null,
+      initialState: null,
+      selectOptionMap: null,
+      summary: {
+        triggers: [],
+        conditions: [],
+        steps: [],
+        helperKind: meta.helperKind,
+        helperCurrent: meta.rawHelperState
+          ? { kind: 'state', state: meta.rawHelperState.slice(0, 200) }
+          : null,
+      },
+    },
+  };
+}
+
 /** Translates one Home Assistant helper snapshot into a Whombat house helper (with its current value). */
 export function translateHaHelper(
   helper: RawHaStoredHelper,
@@ -181,17 +238,24 @@ export function translateHaHelper(
   const attrs = helper.attributes ?? {};
   const changes: HouseHaChange[] = [];
   const reasons: HouseHaReason[] = [];
+  const metaOf = (helperKind: HouseHaPlainSummary['helperKind']) => ({
+    haEntityId,
+    haSourceId: helper.entryId,
+    name,
+    changes,
+    helperKind,
+    rawHelperState: helper.state,
+  });
 
   if (helper.kind === 'input_boolean') {
     const id = allocateHelperId(ctx, haEntityId);
     const isOn = helper.state?.trim().toLowerCase() === 'on';
-    const def = HouseHelperDefinitionSchema.parse({
-      kind: 'mode',
-      id,
-      name,
-      initial: isOn,
-    });
-    const state: HouseHelperState = { kind: 'mode', on: isOn, changedAt: ctx.nowMs };
+    const validated = parseHelperOrStay(
+      { kind: 'mode', id, name, initial: isOn },
+      { kind: 'mode', on: isOn, changedAt: ctx.nowMs },
+      metaOf('mode'),
+    );
+    if (!validated.ok) return validated.translated;
     return {
       kind: 'helper',
       haEntityId,
@@ -200,8 +264,8 @@ export function translateHaHelper(
       status: 'can_move',
       changes,
       reasons,
-      definition: def,
-      initialState: state,
+      definition: validated.definition,
+      initialState: validated.initialState,
       selectOptionMap: null,
       summary: {
         triggers: [],
@@ -250,17 +314,21 @@ export function translateHaHelper(
       });
       current = clamped;
     }
-    const def = HouseHelperDefinitionSchema.parse({
-      kind: 'number',
-      id,
-      name,
-      min,
-      max,
-      ...(step !== undefined ? { step } : {}),
-      ...(unit !== undefined ? { unit } : {}),
-      initial: current,
-    });
-    const state: HouseHelperState = { kind: 'number', value: current, changedAt: ctx.nowMs };
+    const validated = parseHelperOrStay(
+      {
+        kind: 'number',
+        id,
+        name,
+        min,
+        max,
+        ...(step !== undefined ? { step } : {}),
+        ...(unit !== undefined ? { unit } : {}),
+        initial: current,
+      },
+      { kind: 'number', value: current, changedAt: ctx.nowMs },
+      metaOf('number'),
+    );
+    if (!validated.ok) return validated.translated;
     return {
       kind: 'helper',
       haEntityId,
@@ -269,8 +337,8 @@ export function translateHaHelper(
       status: changes.length > 0 ? 'can_move_with_changes' : 'can_move',
       changes,
       reasons,
-      definition: def,
-      initialState: state,
+      definition: validated.definition,
+      initialState: validated.initialState,
       selectOptionMap: null,
       summary: {
         triggers: [],
@@ -307,12 +375,6 @@ export function translateHaHelper(
       };
     }
     const defaultDurationSeconds = durParsed.seconds;
-    const def = HouseHelperDefinitionSchema.parse({
-      kind: 'timer',
-      id,
-      name,
-      defaultDurationSeconds,
-    });
 
     const rawStatus = helper.state?.trim().toLowerCase() ?? 'idle';
     let state: HouseHelperState;
@@ -354,6 +416,13 @@ export function translateHaHelper(
       };
     }
 
+    const validated = parseHelperOrStay(
+      { kind: 'timer', id, name, defaultDurationSeconds },
+      state,
+      metaOf('timer'),
+    );
+    if (!validated.ok) return validated.translated;
+
     return {
       kind: 'helper',
       haEntityId,
@@ -362,8 +431,8 @@ export function translateHaHelper(
       status: 'can_move',
       changes,
       reasons,
-      definition: def,
-      initialState: state,
+      definition: validated.definition,
+      initialState: validated.initialState,
       selectOptionMap: null,
       summary: {
         triggers: [],
@@ -381,8 +450,15 @@ export function translateHaHelper(
           .filter((o): o is string => typeof o === 'string' && o.trim().length > 0)
           .map((o) => o.trim().slice(0, 120))
       : [];
-    const uniqueOptions = [...new Set(rawOptions)];
-    if (uniqueOptions.length < 2 || uniqueOptions.length > 64) {
+    const seenOptions = new Set<string>();
+    const uniqueOptions: string[] = [];
+    for (const opt of rawOptions) {
+      const lower = opt.toLowerCase();
+      if (seenOptions.has(lower)) continue;
+      seenOptions.add(lower);
+      uniqueOptions.push(opt);
+    }
+    if (uniqueOptions.length < 2 || uniqueOptions.length > HOUSE_SELECT_MAX_OPTIONS) {
       reasons.push({
         code: 'helper_select_multi_option',
         entityId: haEntityId,
@@ -417,14 +493,12 @@ export function translateHaHelper(
         uniqueOptions.find((o) => o === rawCurrent) ??
         uniqueOptions.find((o) => o.toLowerCase() === rawCurrent.toLowerCase()) ??
         (uniqueOptions[0] as string);
-      const def = HouseHelperDefinitionSchema.parse({
-        kind: 'select',
-        id,
-        name,
-        options: uniqueOptions,
-        initial: matched,
-      });
-      const state: HouseHelperState = { kind: 'select', option: matched, changedAt: ctx.nowMs };
+      const validated = parseHelperOrStay(
+        { kind: 'select', id, name, options: uniqueOptions, initial: matched },
+        { kind: 'select', option: matched, changedAt: ctx.nowMs },
+        metaOf('select'),
+      );
+      if (!validated.ok) return validated.translated;
       return {
         kind: 'helper',
         haEntityId,
@@ -433,8 +507,8 @@ export function translateHaHelper(
         status: 'can_move',
         changes,
         reasons,
-        definition: def,
-        initialState: state,
+        definition: validated.definition,
+        initialState: validated.initialState,
         selectOptionMap: null,
         summary: {
           triggers: [],
@@ -457,13 +531,12 @@ export function translateHaHelper(
       from: optionMap.off,
       to: optionMap.on,
     });
-    const def: HouseHelperDefinition = HouseHelperDefinitionSchema.parse({
-      kind: 'mode',
-      id,
-      name,
-      initial: isOn,
-    });
-    const state: HouseHelperState = { kind: 'mode', on: isOn, changedAt: ctx.nowMs };
+    const validated = parseHelperOrStay(
+      { kind: 'mode', id, name, initial: isOn },
+      { kind: 'mode', on: isOn, changedAt: ctx.nowMs },
+      metaOf('mode'),
+    );
+    if (!validated.ok) return validated.translated;
     return {
       kind: 'helper',
       haEntityId,
@@ -472,8 +545,8 @@ export function translateHaHelper(
       status: 'can_move_with_changes',
       changes,
       reasons,
-      definition: def,
-      initialState: state,
+      definition: validated.definition,
+      initialState: validated.initialState,
       selectOptionMap: optionMap,
       summary: {
         triggers: [],
@@ -526,16 +599,12 @@ export function translateHaHelper(
       });
       current = clamped;
     }
-    const def = HouseHelperDefinitionSchema.parse({
-      kind: 'number',
-      id,
-      name,
-      min,
-      max,
-      step,
-      initial,
-    });
-    const state: HouseHelperState = { kind: 'number', value: current, changedAt: ctx.nowMs };
+    const validated = parseHelperOrStay(
+      { kind: 'number', id, name, min, max, step, initial },
+      { kind: 'number', value: current, changedAt: ctx.nowMs },
+      metaOf('number'),
+    );
+    if (!validated.ok) return validated.translated;
     return {
       kind: 'helper',
       haEntityId,
@@ -544,8 +613,8 @@ export function translateHaHelper(
       status: changes.length > 0 ? 'can_move_with_changes' : 'can_move',
       changes,
       reasons,
-      definition: def,
-      initialState: state,
+      definition: validated.definition,
+      initialState: validated.initialState,
       selectOptionMap: null,
       summary: {
         triggers: [],
@@ -580,8 +649,11 @@ export function translateHaHelper(
         summary: { triggers: [], conditions: [], steps: [], helperKind: null, helperCurrent: null },
       };
     }
-    const minLength = Math.max(0, Math.min(255, Math.trunc(finiteNum(attrs.min) ?? 0)));
-    const maxLength = Math.max(1, Math.min(255, Math.trunc(finiteNum(attrs.max) ?? 100)));
+    const minLength = Math.max(0, Math.min(HOUSE_TEXT_HELPER_MAX_LEN, Math.trunc(finiteNum(attrs.min) ?? 0)));
+    const maxLength = Math.max(
+      1,
+      Math.min(HOUSE_TEXT_HELPER_MAX_LEN, Math.trunc(finiteNum(attrs.max) ?? 100)),
+    );
     if (minLength > maxLength) {
       reasons.push({ code: 'invalid_helper_bounds', entityId: haEntityId, targetName: name });
       return {
@@ -603,26 +675,37 @@ export function translateHaHelper(
       typeof helper.state === 'string' && helper.state !== 'unknown' && helper.state !== 'unavailable'
         ? helper.state
         : '';
-    const current = rawState.slice(0, maxLength);
-    const def = HouseHelperDefinitionSchema.parse({
-      kind: 'text',
-      id,
-      name,
-      minLength,
-      maxLength,
-      initial: current,
-    });
-    const state: HouseHelperState = { kind: 'text', value: current, changedAt: ctx.nowMs };
+    let current = rawState;
+    if (current.length > maxLength) {
+      const clamped = current.slice(0, maxLength);
+      changes.push({
+        code: 'helper_current_value_clamped',
+        entityId: haEntityId,
+        targetName: name,
+        from: current.slice(0, 80),
+        to: clamped.slice(0, 80),
+      });
+      current = clamped;
+    }
+    // Home Assistant allows an input_text to hold an empty or shorter starting value than `min`;
+    // lower the imported minLength to fit rather than inventing characters or dropping the helper.
+    const effectiveMinLength = Math.min(minLength, current.length);
+    const validated = parseHelperOrStay(
+      { kind: 'text', id, name, minLength: effectiveMinLength, maxLength, initial: current },
+      { kind: 'text', value: current, changedAt: ctx.nowMs },
+      metaOf('text'),
+    );
+    if (!validated.ok) return validated.translated;
     return {
       kind: 'helper',
       haEntityId,
       haSourceId: helper.entryId,
       name,
-      status: 'can_move',
+      status: changes.length > 0 ? 'can_move_with_changes' : 'can_move',
       changes,
       reasons,
-      definition: def,
-      initialState: state,
+      definition: validated.definition,
+      initialState: validated.initialState,
       selectOptionMap: null,
       summary: {
         triggers: [],
@@ -671,14 +754,12 @@ export function translateHaHelper(
     }
     const id = allocateHelperId(ctx, haEntityId);
     const initial = extractDatetimeInitial(mode, helper.state, attrs);
-    const def = HouseHelperDefinitionSchema.parse({
-      kind: 'datetime',
-      id,
-      name,
-      mode,
-      initial,
-    });
-    const state: HouseHelperState = { kind: 'datetime', value: initial, changedAt: ctx.nowMs };
+    const validated = parseHelperOrStay(
+      { kind: 'datetime', id, name, mode, initial },
+      { kind: 'datetime', value: initial, changedAt: ctx.nowMs },
+      metaOf('datetime'),
+    );
+    if (!validated.ok) return validated.translated;
     return {
       kind: 'helper',
       haEntityId,
@@ -687,8 +768,8 @@ export function translateHaHelper(
       status: 'can_move',
       changes,
       reasons,
-      definition: def,
-      initialState: state,
+      definition: validated.definition,
+      initialState: validated.initialState,
       selectOptionMap: null,
       summary: {
         triggers: [],
@@ -701,15 +782,24 @@ export function translateHaHelper(
   }
 
   if (helper.kind === 'schedule') {
-    const blocks = parseScheduleBlocksFromAttrs(attrs, changes, haEntityId, name);
-    if (!blocks) {
-      reasons.push({
-        code: 'unsupported_helper_kind',
-        entityId: haEntityId,
-        targetName: name,
-        platform: helper.kind,
-        detail: 'schedule_blocks_missing',
-      });
+    const parsedBlocks = parseScheduleBlocksFromAttrs(attrs, changes, haEntityId, name);
+    if (!parsedBlocks.ok) {
+      reasons.push(
+        parsedBlocks.reason === 'too_many_blocks'
+          ? {
+              code: 'invalid_helper_bounds',
+              entityId: haEntityId,
+              targetName: name,
+              detail: 'schedule_too_many_blocks',
+            }
+          : {
+              code: 'unsupported_helper_kind',
+              entityId: haEntityId,
+              targetName: name,
+              platform: helper.kind,
+              detail: 'schedule_blocks_missing',
+            },
+      );
       return {
         kind: 'helper',
         haEntityId,
@@ -730,13 +820,8 @@ export function translateHaHelper(
         },
       };
     }
+    const blocks = parsedBlocks.blocks;
     const id = allocateHelperId(ctx, haEntityId);
-    const def = HouseHelperDefinitionSchema.parse({
-      kind: 'schedule',
-      id,
-      name,
-      blocks,
-    });
     const rawState = helper.state?.trim().toLowerCase();
     const isOn =
       rawState === 'on'
@@ -744,7 +829,12 @@ export function translateHaHelper(
         : rawState === 'off'
           ? false
           : evaluateScheduleHelper({ blocks }, ctx.nowMs, ctx.timeZone);
-    const state: HouseHelperState = { kind: 'schedule', on: isOn, changedAt: ctx.nowMs };
+    const validated = parseHelperOrStay(
+      { kind: 'schedule', id, name, blocks },
+      { kind: 'schedule', on: isOn, changedAt: ctx.nowMs },
+      metaOf('schedule'),
+    );
+    if (!validated.ok) return validated.translated;
     return {
       kind: 'helper',
       haEntityId,
@@ -753,8 +843,8 @@ export function translateHaHelper(
       status: changes.length > 0 ? 'can_move_with_changes' : 'can_move',
       changes,
       reasons,
-      definition: def,
-      initialState: state,
+      definition: validated.definition,
+      initialState: validated.initialState,
       selectOptionMap: null,
       summary: {
         triggers: [],

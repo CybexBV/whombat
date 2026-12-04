@@ -334,6 +334,16 @@ const SummaryChecks = z.array(HouseHaSummaryCondition).max(32);
  * One line of what an automation does, in order. Branches and loops are a head line (`branch`, `otherwise`,
  * `repeat`) followed by their steps one `depth` deeper.
  */
+/** Structured part of a summarized alert message so apps phrase `trigger_device` in the viewer's language. */
+export const HouseHaSummaryNotifyPart = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('text'), text: z.string().max(240) }),
+  z.object({
+    kind: z.literal('trigger_device'),
+    field: z.enum(['name', 'room', 'name_and_room']),
+  }),
+]);
+export type HouseHaSummaryNotifyPart = z.infer<typeof HouseHaSummaryNotifyPart>;
+
 export const HouseHaSummaryStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('capability'),
@@ -368,6 +378,7 @@ export const HouseHaSummaryStep = z.discriminatedUnion('kind', [
     depth: SummaryDepth,
     title: z.string().max(120).optional(),
     message: z.string().max(240),
+    parts: z.array(HouseHaSummaryNotifyPart).max(24).optional(),
   }),
   /** “Only go on if …”: the run (or the script it is in) ends quietly here when a check doesn't hold. */
   z.object({

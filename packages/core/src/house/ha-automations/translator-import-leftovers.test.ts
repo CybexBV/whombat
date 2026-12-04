@@ -4,6 +4,7 @@ import type {
   HouseHaMigrationSnapshot,
   RawHaStoredAutomation,
   RawHaStoredHelper,
+  RawHaStoredScript,
 } from '../../domain/house-ha-automations.js';
 import {
   HouseAutomationEngine,
@@ -104,13 +105,14 @@ function makeEngine(initialNow = NOW) {
 function makeSnapshot(
   automations: RawHaStoredAutomation[],
   helpers: RawHaStoredHelper[] = [],
+  scripts: RawHaStoredScript[] = [],
 ): HouseHaMigrationSnapshot {
   return {
     haVersion: '2026.11.0',
     readWithAdminToken: true,
     missingParts: [],
     automations,
-    scripts: [],
+    scripts,
     scenes: [],
     helpers,
     areaNames: { kitchen: 'Kitchen' },
@@ -147,6 +149,7 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
     actedWith: 'none',
     meta: meta({
       haDomain: 'event',
+      haUniqueId: 'hue-btn-1-uuid',
       eventTypes: ['initial_press', 'short_release', 'double_short_release', 'long_press', 'long_release'],
     }),
   });
@@ -161,8 +164,48 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
     actedWith: 'none',
     meta: meta({
       haDomain: 'event',
+      haUniqueId: 'hue-btn-4-uuid',
       eventTypes: ['initial_press', 'short_release', 'double_short_release', 'long_press', 'long_release'],
     }),
+  });
+  const shellyInput0 = makeCap('shelly_input_0', 'event.hall_shelly_input_0', {
+    deviceId: 'hdv_shelly_wall',
+    capabilityId: 'hcp_shelly_in_0',
+    deviceName: 'Hall Shelly',
+    capabilityName: 'Input 0',
+    roomName: 'Hall',
+    kind: 'button',
+    readOnly: true,
+    actedWith: 'none',
+    meta: meta({
+      haDomain: 'event',
+      eventTypes: ['single_push', 'double_push', 'triple_push', 'long_push'],
+    }),
+  });
+  const shellyInput1 = makeCap('shelly_input_1', 'event.hall_shelly_input_1', {
+    deviceId: 'hdv_shelly_wall',
+    capabilityId: 'hcp_shelly_in_1',
+    deviceName: 'Hall Shelly',
+    capabilityName: 'Input 1',
+    roomName: 'Hall',
+    kind: 'button',
+    readOnly: true,
+    actedWith: 'none',
+    meta: meta({
+      haDomain: 'event',
+      eventTypes: ['single_push', 'double_push', 'triple_push', 'long_push'],
+    }),
+  });
+  const zhaIdentify = makeCap('zha_identify', 'button.zha_dimmer_identify', {
+    deviceId: 'hdv_zha_dimmer',
+    capabilityId: 'hcp_zha_identify',
+    deviceName: 'ZHA dimmer',
+    capabilityName: 'Identify',
+    roomName: 'Kitchen',
+    kind: 'button',
+    readOnly: false,
+    actedWith: 'use',
+    meta: meta({ haDomain: 'button' }),
   });
   const lamp = makeCap('kitchen_lamp', 'light.kitchen_lamp', {
     deviceName: 'Kitchen lamp',
@@ -178,12 +221,24 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
   });
 
   const baseCtx = (): HouseHaTranslationContext => ({
-    capabilities: [hueOnBtn, hueOffBtn, lamp, frontDoor],
+    capabilities: [hueOnBtn, hueOffBtn, shellyInput0, shellyInput1, zhaIdentify, lamp, frontDoor],
     devices: [
       {
         deviceId: 'hdv_hue_dimmer',
         roomId: 'hrm_kitchen',
         deviceExternalId: 'ha_dev_hue_dimmer',
+        entityId: null,
+      },
+      {
+        deviceId: 'hdv_shelly_wall',
+        roomId: 'hrm_kitchen',
+        deviceExternalId: 'ha_dev_shelly_wall',
+        entityId: null,
+      },
+      {
+        deviceId: 'hdv_zha_dimmer',
+        roomId: 'hrm_kitchen',
+        deviceExternalId: 'ha_dev_zha_dimmer',
         entityId: null,
       },
       {
@@ -195,22 +250,32 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
     ],
     rooms: [{ id: 'hrm_kitchen', groupId: 'hgr_ground', name: 'Kitchen', externalAreaId: 'kitchen' }],
     groups: [{ id: 'hgr_ground', name: 'Ground floor', externalFloorId: 'ground' }],
-    people: [],
+    people: [
+      {
+        haUserId: 'user_sam',
+        haPersonEntityId: 'person.sam',
+        haName: 'Sam',
+        principalId: 'pri_sam',
+        principalName: 'Sam',
+        confirmed: true,
+      },
+    ],
     houseClimateLimits: null,
     houseTempUnit: 'C',
     timeZone: 'UTC',
     nowMs: NOW,
   });
 
-  it('translates a Hue dimmer button device trigger + trigger_device notification and renders it on run', async () => {
-    const auto = makeAuto('dimmer_alert', 'Dimmer double press alert', {
+  it('translates a real Hue v2 button device trigger + trigger_device notification and renders it on run', async () => {
+    const auto = makeAuto('dimmer_alert', 'Dimmer short release alert', {
       triggers: [
         {
           trigger: 'device',
           device_id: 'ha_dev_hue_dimmer',
           domain: 'hue',
-          type: 'remote_button_double_press',
-          subtype: 'turn_off',
+          type: 'short_release',
+          subtype: 1,
+          unique_id: 'hue-btn-1-uuid',
         },
       ],
       actions: [
@@ -230,10 +295,27 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
       {
         kind: 'event',
         deviceId: 'hdv_hue_dimmer',
-        capabilityId: 'hcp_hue_btn_4',
-        eventKind: 'double_short_release',
+        capabilityId: 'hcp_hue_btn_1',
+        eventKind: 'short_release',
       },
     ]);
+    // Translated step.message never bakes English placeholder prose; summary carries structured parts.
+    const notifyStep = tr?.program?.steps[0];
+    expect(notifyStep?.kind).toBe('notify');
+    if (notifyStep?.kind === 'notify') {
+      expect(notifyStep.message).not.toContain('the device that started it');
+      expect(notifyStep.message).not.toContain('the room');
+    }
+    const summaryNotify = tr?.summary.steps[0];
+    expect(summaryNotify).toMatchObject({
+      kind: 'notify',
+      parts: [
+        { kind: 'trigger_device', field: 'name' },
+        { kind: 'text', text: ' in ' },
+        { kind: 'trigger_device', field: 'room' },
+        { kind: 'text', text: ' pressed' },
+      ],
+    });
 
     // Execute translated program in the real engine and verify rendered alert text
     const h = makeEngine();
@@ -249,13 +331,258 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
 
     h.engine.onEvent({
       deviceId: 'hdv_hue_dimmer',
-      capabilityId: 'hcp_hue_btn_4',
-      eventKind: 'double_short_release',
+      capabilityId: 'hcp_hue_btn_1',
+      eventKind: 'short_release',
       at: NOW,
     });
     await h.engine.flush();
     expect(h.notices).toHaveLength(1);
     expect(h.notices[0]?.message).toBe('Kitchen dimmer in Kitchen pressed');
+  });
+
+  it('maps Shelly channel 1 to input_0, keeps ZHA Identify-only dimmer in HA, and refuses unsupported button event kinds', () => {
+    const snapshot = makeSnapshot([
+      makeAuto('shelly_ch1', 'Shelly channel 1 single click', {
+        triggers: [
+          {
+            trigger: 'event',
+            event_type: 'shelly.click',
+            event_data: { device_id: 'ha_dev_shelly_wall', channel: 1, click_type: 'single' },
+          },
+        ],
+        actions: [{ action: 'light.turn_on', target: { entity_id: 'light.kitchen_lamp' } }],
+      }),
+      makeAuto('zha_identify_only', 'ZHA dimmer press', {
+        triggers: [
+          {
+            trigger: 'device',
+            device_id: 'ha_dev_zha_dimmer',
+            domain: 'zha',
+            type: 'remote_button_short_press',
+            subtype: 'turn_on',
+          },
+        ],
+        actions: [{ action: 'light.turn_on', target: { entity_id: 'light.kitchen_lamp' } }],
+      }),
+      makeAuto('hue_unsupported_kind', 'Hue quadruple press', {
+        triggers: [
+          {
+            trigger: 'device',
+            device_id: 'ha_dev_hue_dimmer',
+            domain: 'hue',
+            type: 'remote_button_quadruple_press',
+            subtype: 1,
+            unique_id: 'hue-btn-1-uuid',
+          },
+        ],
+        actions: [{ action: 'light.turn_on', target: { entity_id: 'light.kitchen_lamp' } }],
+      }),
+    ]);
+    const bundle = translateHaMigrationSnapshot(snapshot, baseCtx());
+
+    const shelly = bundle.automationByEntityId.get('automation.shelly_ch1');
+    expect(shelly?.status).toBe('can_move');
+    expect(shelly?.program?.triggers).toEqual([
+      {
+        kind: 'event',
+        deviceId: 'hdv_shelly_wall',
+        capabilityId: 'hcp_shelly_in_0',
+        eventKind: 'single_push',
+      },
+    ]);
+
+    const zha = bundle.automationByEntityId.get('automation.zha_identify_only');
+    expect(zha?.status).toBe('stays_in_ha');
+    expect(zha?.reasons.map((r) => r.code)).toEqual(['button_press_not_brought_over']);
+
+    const quad = bundle.automationByEntityId.get('automation.hue_unsupported_kind');
+    expect(quad?.status).toBe('stays_in_ha');
+    expect(quad?.reasons.map((r) => r.code)).toEqual(['button_press_not_brought_over']);
+
+    // Never match a button trigger on internal capabilityId alone.
+    const capIdOnlyCtx: HouseHaTranslationContext = {
+      ...baseCtx(),
+      capabilities: [
+        makeCap('mystery_a', 'event.mystery_alpha', {
+          deviceId: 'hdv_mystery',
+          capabilityId: 'hcp_button_1',
+          deviceName: 'Mystery switch',
+          capabilityName: 'Alpha',
+          kind: 'button',
+          readOnly: true,
+          actedWith: 'none',
+          meta: meta({ haDomain: 'event', eventTypes: ['short_release'] }),
+        }),
+        makeCap('mystery_b', 'event.mystery_beta', {
+          deviceId: 'hdv_mystery',
+          capabilityId: 'hcp_button_2',
+          deviceName: 'Mystery switch',
+          capabilityName: 'Beta',
+          kind: 'button',
+          readOnly: true,
+          actedWith: 'none',
+          meta: meta({ haDomain: 'event', eventTypes: ['short_release'] }),
+        }),
+        lamp,
+      ],
+      devices: [
+        {
+          deviceId: 'hdv_mystery',
+          roomId: 'hrm_kitchen',
+          deviceExternalId: 'ha_dev_mystery',
+          entityId: null,
+        },
+      ],
+    };
+    const capIdBundle = translateHaMigrationSnapshot(
+      makeSnapshot([
+        makeAuto('cap_id_guess', 'Guess by cap id', {
+          triggers: [
+            {
+              trigger: 'device',
+              device_id: 'ha_dev_mystery',
+              domain: 'hue',
+              type: 'short_release',
+              subtype: 2,
+            },
+          ],
+          actions: [{ action: 'light.turn_on', target: { entity_id: 'light.kitchen_lamp' } }],
+        }),
+      ]),
+      capIdOnlyCtx,
+    );
+    expect(capIdBundle.automationByEntityId.get('automation.cap_id_guess')?.status).toBe('stays_in_ha');
+    expect(
+      capIdBundle.automationByEntityId.get('automation.cap_id_guess')?.reasons.map((r) => r.code),
+    ).toEqual(['button_press_not_brought_over']);
+  });
+
+  it('keeps trigger_device notify templates in HA for mixed person+door automations and for scripts', () => {
+    const snapshot = makeSnapshot(
+      [
+        makeAuto('person_and_door', 'Person or door alert', {
+          triggers: [
+            { trigger: 'state', entity_id: 'person.sam', to: 'home' },
+            { trigger: 'state', entity_id: 'binary_sensor.front_door', to: 'on' },
+          ],
+          actions: [
+            {
+              action: 'notify.mobile_app_sam',
+              data: { message: '{{ trigger.to_state.name }} changed' },
+            },
+          ],
+        }),
+      ],
+      [],
+      [
+        {
+          entityId: 'script.notify_trigger',
+          alias: 'Notify trigger',
+          configReadable: true,
+          config: {
+            alias: 'Notify trigger',
+            sequence: [
+              {
+                action: 'notify.mobile_app_sam',
+                data: { message: '{{ trigger.to_state.name }} triggered' },
+              },
+            ],
+          },
+        },
+      ],
+    );
+    const bundle = translateHaMigrationSnapshot(snapshot, baseCtx());
+
+    const mixed = bundle.automationByEntityId.get('automation.person_and_door');
+    expect(mixed?.status).toBe('stays_in_ha');
+    expect(mixed?.reasons.map((r) => r.code)).toContain('unsupported_template');
+
+    const script = bundle.scriptByEntityId.get('script.notify_trigger');
+    expect(script?.status).toBe('stays_in_ha');
+    expect(script?.reasons.map((r) => r.code)).toContain('unsupported_template');
+  });
+
+  it('handles unusual helpers cleanly without aborting snapshot translation', () => {
+    const manyBlocks = Array.from({ length: 120 }, (_, i) => {
+      const hh = String(Math.floor((i * 10) / 60) % 24).padStart(2, '0');
+      const mm = String((i * 10) % 60).padStart(2, '0');
+      const endMin = ((i * 10) % (24 * 60)) + 5;
+      const eh = String(Math.floor(endMin / 60)).padStart(2, '0');
+      const em = String(endMin % 60).padStart(2, '0');
+      return { from: `${hh}:${mm}:00`, to: `${eh}:${em}:00` };
+    });
+    const helpers: RawHaStoredHelper[] = [
+      {
+        entityId: 'input_select.case_dupes_two',
+        kind: 'input_select',
+        entryId: null,
+        name: 'Case dupes two',
+        state: 'home',
+        attributes: { options: ['Home', 'home', 'Away'] },
+      },
+      {
+        entityId: 'input_select.case_dupes_three',
+        kind: 'input_select',
+        entryId: null,
+        name: 'Case dupes three',
+        state: 'away',
+        attributes: { options: ['Home', 'home', 'Away', 'Night'] },
+      },
+      {
+        entityId: 'schedule.too_many_blocks',
+        kind: 'schedule',
+        entryId: null,
+        name: 'Busy schedule',
+        state: 'off',
+        attributes: { schedule: { monday: manyBlocks } },
+      },
+      {
+        entityId: 'input_text.short_start',
+        kind: 'input_text',
+        entryId: null,
+        name: 'Short start',
+        state: 'hi',
+        attributes: { min: 5, max: 40, mode: 'text' },
+      },
+      {
+        entityId: 'input_boolean.still_moves',
+        kind: 'input_boolean',
+        entryId: null,
+        name: 'Still moves',
+        state: 'on',
+        attributes: {},
+      },
+    ];
+
+    const bundle = translateHaMigrationSnapshot(makeSnapshot([], helpers), baseCtx());
+
+    const dupTwo = bundle.helperByEntityId.get('input_select.case_dupes_two');
+    expect(dupTwo?.definition).toMatchObject({ kind: 'mode', initial: false });
+    expect(dupTwo?.selectOptionMap).toEqual({ off: 'Home', on: 'Away', first: 'Home' });
+
+    const dupThree = bundle.helperByEntityId.get('input_select.case_dupes_three');
+    expect(dupThree?.definition).toMatchObject({
+      kind: 'select',
+      options: ['Home', 'Away', 'Night'],
+      initial: 'Away',
+    });
+
+    const tooMany = bundle.helperByEntityId.get('schedule.too_many_blocks');
+    expect(tooMany?.status).toBe('stays_in_ha');
+    expect(tooMany?.reasons.map((r) => r.code)).toEqual(['invalid_helper_bounds']);
+
+    const shortText = bundle.helperByEntityId.get('input_text.short_start');
+    expect(shortText?.definition).toMatchObject({
+      kind: 'text',
+      minLength: 2,
+      maxLength: 40,
+      initial: 'hi',
+    });
+
+    expect(bundle.helperByEntityId.get('input_boolean.still_moves')?.definition).toMatchObject({
+      kind: 'mode',
+      initial: true,
+    });
   });
 
   it('translates event.* state trigger with attribute event_type and keeps ambiguous multi-button triggers in HA', () => {

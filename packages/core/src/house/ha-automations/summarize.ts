@@ -7,6 +7,7 @@ import type {
   HouseHaPlainSummary,
   HouseHaSummaryCondition,
   HouseHaSummaryConditionLeaf,
+  HouseHaSummaryNotifyPart,
   HouseHaSummaryStep,
   HouseHaSummaryTrigger,
 } from '../../domain/house-ha-automations.js';
@@ -441,12 +442,38 @@ function stepLine(step: HouseAutomationStep, index: HouseHaLookupIndex): HouseHa
     }
     case 'wait':
       return { kind: 'wait', seconds: step.seconds };
-    case 'notify':
+    case 'notify': {
+      let summaryParts: HouseHaSummaryNotifyPart[] | undefined;
+      if (step.parts?.some((p) => p.kind === 'trigger_device')) {
+        const out: HouseHaSummaryNotifyPart[] = [];
+        const pushText = (text: string) => {
+          if (!text) return;
+          const prev = out[out.length - 1];
+          if (prev && prev.kind === 'text') {
+            prev.text = `${prev.text}${text}`.slice(0, 240);
+          } else {
+            out.push({ kind: 'text', text: text.slice(0, 240) });
+          }
+        };
+        for (const p of step.parts) {
+          if (p.kind === 'text') pushText(p.text);
+          else if (p.kind === 'trigger_device') out.push({ kind: 'trigger_device', field: p.field });
+          else if (p.kind === 'reading') {
+            pushText(p.label ?? capabilityLabel(index, p.deviceId, p.capabilityId));
+          } else {
+            pushText(p.label ?? index.helperById.get(p.helperId)?.name ?? p.helperId);
+          }
+          if (out.length >= 24) break;
+        }
+        if (out.length > 0) summaryParts = out;
+      }
       return {
         kind: 'notify',
         ...(step.title ? { title: step.title } : {}),
         message: step.message.slice(0, 240),
+        ...(summaryParts ? { parts: summaryParts } : {}),
       };
+    }
     case 'condition':
       return { kind: 'condition', conditions: checks(step.conditions) };
     case 'wait_for':

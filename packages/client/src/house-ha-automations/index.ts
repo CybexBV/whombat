@@ -24,7 +24,7 @@ import {
   houseKnownStateWords,
   houseStateKey,
 } from '@whombat/core';
-import { interpolate, resolveLanguage } from '@whombat/core/i18n';
+import { coreTranslator, interpolate, resolveLanguage } from '@whombat/core/i18n';
 import { HOUSE_HA_AUTOMATIONS_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { houseErrorWords } from '../house/format';
 import { houseInventoryRefusal } from '../house-inventory/index';
@@ -497,8 +497,22 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep, ctx: CheckCo
     }
     case 'wait':
       return interpolate(s.wait, { duration: durationText(w, step.seconds) });
-    case 'notify':
-      return interpolate(s.notify, { message: step.message });
+    case 'notify': {
+      const message = step.parts?.length
+        ? step.parts
+            .map((p) => {
+              if (p.kind === 'text') return p.text;
+              const tr = coreTranslator(lang);
+              if (p.field === 'room') return tr.t('houseAuto.step.triggerRoom');
+              if (p.field === 'name_and_room') return tr.t('houseAuto.step.triggerDeviceAndRoom');
+              return tr.t('houseAuto.step.triggerDevice');
+            })
+            .join('')
+            .replace(/ {2,}/g, ' ')
+            .trim()
+        : step.message;
+      return interpolate(s.notify, { message });
+    }
     case 'condition':
       return interpolate(s.onlyGoOnIf, { checks: checksText(w, lang, step.conditions, ctx) });
     case 'wait_for': {

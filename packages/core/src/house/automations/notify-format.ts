@@ -153,17 +153,18 @@ export function renderNotifyMessage(step: HouseNotifyAction, lookup: NotifyReadi
     } else if (part.kind === 'trigger_device') {
       const dev = lookup.triggerDevice;
       if (!dev) {
-        chunks.push('unknown');
       } else if (part.field === 'room') {
-        chunks.push(dev.roomName?.trim() || 'unknown');
+        const room = dev.roomName?.trim();
+        if (room) chunks.push(room);
       } else if (part.field === 'name_and_room') {
-        chunks.push(dev.roomName?.trim() ? `${dev.deviceName} (${dev.roomName.trim()})` : dev.deviceName);
+        const room = dev.roomName?.trim();
+        chunks.push(room ? `${dev.deviceName} (${room})` : dev.deviceName);
       } else {
         chunks.push(dev.deviceName);
       }
     }
   }
-  const rendered = chunks.join('').trim();
+  const rendered = chunks.join('').replace(/ {2,}/g, ' ').trim();
   if (!rendered) return step.message;
   return rendered.length <= MAX_NOTIFY_MESSAGE_LEN
     ? rendered

@@ -106,7 +106,15 @@ const CAPS: HouseAutomationCapabilityInfo[] = [
     readOnly: true,
     meta: meta({ deviceClass: 'temperature', unit: '°C' }),
   }),
-  cap('kitchen_remote', 'event.kitchen_remote', { kind: 'button', actedWith: 'none', readOnly: true }),
+  cap('kitchen_remote', 'event.kitchen_remote', {
+    kind: 'button',
+    actedWith: 'none',
+    readOnly: true,
+    meta: meta({
+      haDomain: 'event',
+      eventTypes: ['initial_press', 'short_release', 'long_press', 'long_release'],
+    }),
+  }),
   cap('coffee_maker', 'switch.coffee_maker', { kind: 'switch', meta: meta({ deviceClass: 'outlet' }) }),
   // A switch the owner keeps to themselves.
   cap('mystery_switch', 'switch.mystery', {

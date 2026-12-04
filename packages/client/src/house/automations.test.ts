@@ -151,6 +151,29 @@ describe('house automations helpers and sequences client helpers', () => {
     expect(fallback).toHaveLength(2);
     expect(fallback[0]?.text).not.toContain('hdv_');
     expect(fallback[1]?.text).toContain('Guests');
+
+    // Notify steps with trigger_device parts render in Dutch without English placeholders on sequence screens.
+    const notifySeq: HouseSequenceDefinition = {
+      id: 'hsq_notify',
+      name: 'Door alert',
+      revision: 1,
+      mode: 'ignore',
+      maxRunsPerHour: 60,
+      steps: [
+        {
+          kind: 'notify',
+          severity: 'info',
+          message: 'opened',
+          parts: [
+            { kind: 'trigger_device', field: 'name' },
+            { kind: 'text', text: ' opened' },
+          ],
+        },
+      ],
+    };
+    const nlLines = houseSequenceStepLines(notifySeq, undefined, 'nl');
+    expect(nlLines[0]?.text).toContain('het apparaat dat dit startte');
+    expect(nlLines[0]?.text).not.toContain('the device that started it');
   });
 
   it('serves stateful helpers and sequences in the later House fixture world', async () => {

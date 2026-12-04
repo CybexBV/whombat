@@ -200,8 +200,11 @@ function translateNotifyMessageParts(
       continue;
     }
     if (part.kind === 'trigger_device') {
+      if (!c.allowTriggerDevice) {
+        c.reasons.push({ code: 'unsupported_template', service });
+        return null;
+      }
       parts.push({ kind: 'trigger_device', field: part.field });
-      previewChunks.push(part.field === 'room' ? 'the room' : 'the device that started it');
       continue;
     }
     const eid = part.entityId;
@@ -268,12 +271,13 @@ function translateNotifyMessageParts(
     });
     previewChunks.push(label);
   }
-  const preview = previewChunks.join('').trim();
-  if (!preview) {
+  const preview = previewChunks.join('').replace(/ {2,}/g, ' ').trim();
+  const hasTriggerDevice = parts.some((p) => p.kind === 'trigger_device');
+  if (!preview && !hasTriggerDevice) {
     c.reasons.push({ code: 'unsupported_service', service });
     return null;
   }
-  return { preview: preview.slice(0, 500), parts };
+  return { preview: (preview || '—').slice(0, 500), parts };
 }
 
 function buildLightTurnOnCommand(
