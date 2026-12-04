@@ -48,6 +48,7 @@ import { HaLivePool, setHaLivePoolForTest } from '../things/kinds/ha-live';
 import { houseAlarmSet } from './alarm-commands';
 import { houseForYouSet } from './commands';
 import { houseInventoryDecide } from './commands-inventory';
+import { houseEnergyPicksSet } from './energy-picks';
 import { readHouseCapabilityHistory } from './history-reads';
 import { readHouseSettings } from './reads';
 import { houseServiceFor } from './service';
@@ -471,6 +472,93 @@ describe('what still needs Home Assistant', () => {
     } finally {
       await db().delete(screens).where(eq(screens.id, screenId));
       await db().delete(widgets).where(eq(widgets.id, widgetId));
+    }
+  });
+
+  it('lists an energy meter picked on Home Assistant until the owner changes it in Energy or leaves its device behind', async () => {
+    const now = w.now();
+    const meter = { id: newId('houseDevice'), cap: newId('houseCapability') };
+    await db().insert(houseDevices).values({
+      id: meter.id,
+      houseId,
+      sourceId: haSourceId,
+      engine: 'homeassistant',
+      placement: 'room',
+      roomId,
+      name: 'Grid meter',
+      deviceClass: 'everyday',
+      externalId: 'ha-device-grid',
+      deviceExternalId: 'ha-device-grid',
+      createdAt: now,
+      updatedAt: now,
+    });
+    await db()
+      .insert(houseCapabilities)
+      .values({
+        id: meter.cap,
+        houseId,
+        deviceId: meter.id,
+        sourceId: haSourceId,
+        kind: 'energy',
+        name: 'Import',
+        externalId: 'sensor.grid_import',
+        deviceExternalId: 'ha-device-grid',
+        entityId: 'sensor.grid_import',
+        readOnly: true,
+        meta: meta({
+          deviceClass: 'energy',
+          unit: 'kWh',
+          stateClass: 'total_increasing',
+          haDomain: 'sensor',
+        }),
+        position: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
+    const picked = {
+      gridIn: [meter.cap],
+      gridOut: [],
+      solar: [],
+      batteryIn: [],
+      batteryOut: [],
+      devices: [],
+    };
+    const energyItems = async () =>
+      (await readHouseHaNeeds(w.services, access, { sourceId: haSourceId })).items.filter(
+        (i) => i.refKind === 'energy_prefs',
+      );
+    try {
+      await w.ok(IDS.mara, houseEnergyPicksSet, { picks: picked });
+      expect(await energyItems()).toEqual([
+        expect.objectContaining({
+          refId: meter.cap,
+          name: 'Grid meter · Import',
+          todo: 'change',
+          deviceId: meter.id,
+        }),
+      ]);
+      // Changed in Energy, it lets Home Assistant go.
+      await w.ok(IDS.mara, houseEnergyPicksSet, { picks: { ...picked, gridIn: [] } });
+      expect(await energyItems()).toEqual([]);
+      // Picked again, leaving the meter's device behind lets it go too.
+      await w.ok(IDS.mara, houseEnergyPicksSet, { picks: picked });
+      expect(await energyItems()).toHaveLength(1);
+      await w.ok(IDS.mara, houseInventoryDecide, {
+        sourceId: haSourceId,
+        itemKind: 'device',
+        itemKey: 'dev:ha-device-grid',
+        decision: 'drop',
+      });
+      expect(await energyItems()).toEqual([]);
+    } finally {
+      await w.ok(IDS.mara, houseInventoryDecide, {
+        sourceId: haSourceId,
+        itemKind: 'device',
+        itemKey: 'dev:ha-device-grid',
+        decision: null,
+      });
+      await db().update(houses).set({ energyPicks: null }).where(eq(houses.id, houseId));
+      await db().delete(houseDevices).where(eq(houseDevices.id, meter.id));
     }
   });
 

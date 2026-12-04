@@ -215,17 +215,29 @@ export function haImportInventoryKey(
   return itemKind === 'helper' ? `helper:ent:${haEntityId}` : `${itemKind}:${haEntityId}`;
 }
 
+/**
+ * The owner's decision for a Home Assistant device by its inventory key: its own, else its integration's (from the
+ * saved read); null when neither was decided.
+ */
+export function haDeviceDecisionOf(
+  snapshot: HouseInventoryStoredSnapshot | null,
+  decisions: readonly HouseInventoryDecisionRecord[],
+): (key: string) => HouseInventoryDecision | null {
+  const decisionOf = decisionLookup(decisions);
+  const integrationOf = integrationOfDevice(snapshot);
+  return (key) =>
+    decisionOf('device', key) ??
+    (integrationOf.has(key) ? decisionOf('integration', integrationOf.get(key) as string) : null);
+}
+
 /** Counts and lists what still needs Home Assistant. */
 export function computeHouseHaNeeds(input: HaNeedsInput): HaNeeds {
   const decisionOf = decisionLookup(input.decisions);
-  const integrationOf = integrationOfDevice(input.snapshot);
   const haNames = snapshotDeviceNames(input.snapshot);
   const items: HouseHaNeedItem[] = [];
 
   // A device's own decision wins over its integration's; the owner's drop of either lets its entities go.
-  const deviceDecision = (key: string): HouseInventoryDecision | null =>
-    decisionOf('device', key) ??
-    (integrationOf.has(key) ? decisionOf('integration', integrationOf.get(key) as string) : null);
+  const deviceDecision = haDeviceDecisionOf(input.snapshot, input.decisions);
 
   // Entities, one by one; what still needs Home Assistant is listed by its device.
   const entities = emptyTally();

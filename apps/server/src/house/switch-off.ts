@@ -26,6 +26,7 @@ import {
   type HouseInventoryDecisionRecord,
   HouseSourceId,
   type HouseTileRef,
+  haDeviceDecisionOf,
   haNeedsEntitiesOf,
   houseHaBlockers,
   newId,
@@ -68,8 +69,9 @@ import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
 import { protocolKnowsHouseSwitchOff, requireHouseOwner } from './access';
+import { houseEnergyPicksOnSources } from './energy-picks';
 import { adoptedImportIds } from './ha-automations-adopt';
-import { haEntitiesLeftBehind } from './ha-left-behind';
+import { haEntitiesLeftBehind, haInventoryKey } from './ha-left-behind';
 import { refreshHouseInventory } from './inventory-reads';
 import { houseServiceFor } from './service';
 
@@ -95,6 +97,8 @@ export interface HaNeedsScope {
   haDevices: ReadonlyMap<string, string>;
   /** Capabilities still on the Home Assistant source, by id: their device and entity. */
   haCapabilities: ReadonlyMap<string, { deviceId: string; entityId: string | null }>;
+  /** Capabilities on the Home Assistant source whose device (or its integration) the owner leaves behind. */
+  droppedCapabilities: ReadonlySet<string>;
 }
 
 /**
@@ -372,33 +376,30 @@ const deskWidgetsProvider: HaReferenceProvider = {
   },
 };
 
-/** Home Assistant's own energy setup, while it picks meters still on Home Assistant. */
+/**
+ * Whombat's energy picks (what the owner chose in Energy, or what Whombat picked for them) on meters still on Home
+ * Assistant: each is changed in Energy. A meter on a device the owner leaves behind doesn't hold Home Assistant up.
+ */
 const energyProvider: HaReferenceProvider = {
   refKind: 'energy_prefs',
   async find(scope) {
-    const prefs = scope.source.energyPrefs;
-    if (!prefs) return [];
-    const picked = new Set(
-      [
-        ...prefs.gridIn,
-        ...prefs.gridOut,
-        ...prefs.solar,
-        ...prefs.batteryIn,
-        ...prefs.batteryOut,
-        ...prefs.devices,
-      ].map((s) => s.toLowerCase()),
-    );
-    for (const cap of scope.haCapabilities.values()) {
-      if (cap.entityId && picked.has(cap.entityId.toLowerCase())) {
-        return [reference(scope, 'energy_prefs', scope.source.id, 'Energy', cap.deviceId)];
-      }
+    const picks = await houseEnergyPicksOnSources(scope.db, scope.houseId, scope.source.id);
+    const out: HouseHaNeedItem[] = [];
+    const seen = new Set<string>();
+    for (const pick of picks) {
+      if (seen.has(pick.capabilityId) || scope.droppedCapabilities.has(pick.capabilityId)) continue;
+      seen.add(pick.capabilityId);
+      const name =
+        pick.capabilityName && pick.capabilityName !== pick.deviceName
+          ? `${pick.deviceName} · ${pick.capabilityName}`
+          : pick.deviceName;
+      out.push(reference(scope, 'energy_prefs', pick.capabilityId, name, pick.deviceId));
     }
-    return [];
+    return out;
   },
 };
 
-/** Every provider of Whombat things that can still use Home Assistant. */
-export const HA_REFERENCE_PROVIDERS: HaReferenceProvider[] = [
+const HA_REFERENCE_PROVIDERS: HaReferenceProvider[] = [
   automationsProvider,
   sequencesProvider,
   scenesProvider,
@@ -555,8 +556,6 @@ export async function computeHaNeedsFor(
     haOff: !r.haEnabledLastSeen || r.haSwitchedOffAt !== null,
   }));
 
-  const scope: HaNeedsScope = { db, burrowId: input.burrowId, houseId, source, haDevices, haCapabilities };
-  const found = await Promise.all([...HA_REFERENCE_PROVIDERS.map((p) => p.find(scope)), openWork(scope)]);
   const decisions: HouseInventoryDecisionRecord[] = decisionRows.map((d) => ({
     itemKind: d.itemKind,
     itemKey: d.itemKey,
@@ -565,6 +564,25 @@ export async function computeHaNeedsFor(
     updatedAt: d.updatedAt.toISOString(),
   }));
   const inv = invRows[0];
+  const deviceDecision = haDeviceDecisionOf(inv?.snapshot ?? null, decisions);
+  const droppedCapabilities = new Set<string>();
+  for (const c of capRows) {
+    const dev = devById.get(c.deviceId);
+    if (c.sourceId !== source.id || !dev || !c.entityId) continue;
+    if (deviceDecision(haInventoryKey(c.deviceExternalId ?? dev.deviceExternalId, c.entityId)) === 'drop')
+      droppedCapabilities.add(c.id);
+  }
+
+  const scope: HaNeedsScope = {
+    db,
+    burrowId: input.burrowId,
+    houseId,
+    source,
+    haDevices,
+    haCapabilities,
+    droppedCapabilities,
+  };
+  const found = await Promise.all([...HA_REFERENCE_PROVIDERS.map((p) => p.find(scope)), openWork(scope)]);
   const needs = computeHouseHaNeeds({
     snapshot: inv?.snapshot ?? null,
     decisions,
