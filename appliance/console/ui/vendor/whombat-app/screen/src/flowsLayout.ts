@@ -80,6 +80,13 @@ export const MACHINE_W = Math.floor((STAGE_W - MACHINE_GAP) / 2);
 /** Where streams leave the makers' right edge and arrive at the middle column's left edge. */
 export const X0 = LEFT + MAKER_W;
 export const XT = CODE_X;
+/** Tight bounding box covering the flow river channel plus 16 px headroom for arrival flares and glows. */
+export const RIVER_BOX = {
+  x: X0 - 16,
+  y: UPPER_Y - 16,
+  width: RIVER_W + 32,
+  height: UPPER_H + 32,
+} as const;
 /** Horizontal separation between stacked ports leaving a maker card or arriving at a target card. */
 export const PORT_STEP = 9;
 /** Duration of one dash cycle in static/reduced-motion CSS mode. */
