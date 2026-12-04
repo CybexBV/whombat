@@ -1105,7 +1105,11 @@ describe('Whombat House members (milestone 1b)', () => {
       'house.act',
       {
         params: B,
-        body: { deviceId: ids.miscSwitch.dev, capabilityId: ids.miscSwitch.cap, action: { kind: 'turn_off' } },
+        body: {
+          deviceId: ids.miscSwitch.dev,
+          capabilityId: ids.miscSwitch.cap,
+          action: { kind: 'turn_off' },
+        },
       },
       'not_found',
     );
