@@ -6,6 +6,7 @@ export * from './automations/index.js';
 export * from './classify.js';
 export * from './color.js';
 export * from './doors.js';
+export * from './energy-picks.js';
 export * from './ha-automations/index.js';
 export * from './history-energy.js';
 export * from './history-rollup.js';

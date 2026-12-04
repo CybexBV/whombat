@@ -1164,6 +1164,12 @@ const TABLE = {
   'house.energy': READ,
   'house.history.import': RECEIPT,
   'house.history.imports': READ,
+
+  // Whombat House energy meter picks (session minor `HOUSE_ENERGY_PICKS_MINOR`, owner only): reads are safe; saving
+  // picks or resetting to suggestions uses receipts.
+  'house.energy.picks': READ,
+  'house.energy.candidates': READ,
+  'house.energy.picks.set': RECEIPT,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

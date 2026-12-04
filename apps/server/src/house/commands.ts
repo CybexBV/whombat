@@ -121,6 +121,7 @@ import {
   SetupSourceInput,
   upsertDiscoveredPeople,
 } from './commands-sync';
+import { seedHouseEnergyPicksTx } from './energy-picks';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
 import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
@@ -361,6 +362,8 @@ export const houseSetup = defineCommand({
       });
       await upsertDiscoveredPeople(tx, houseId, src.sourceId, src.discovery.people, ctx.now);
     }
+
+    await seedHouseEnergyPicksTx(tx, houseId, ctx.now);
 
     await ctx.emit({
       type: 'house.setup',
@@ -838,6 +841,7 @@ export const houseRoomsSet = defineCommand({
         });
         await upsertDiscoveredPeople(tx, house.id, src.sourceId, src.discovery.people, ctx.now);
       }
+      await seedHouseEnergyPicksTx(tx, house.id, ctx.now);
     }
 
     await ctx.emit({

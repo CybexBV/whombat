@@ -183,9 +183,13 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
  * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
- * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section.
+ * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
+ * minor 77 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
+ * `house.energy.candidates`, `house.energy.picks.set`; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 73 };
+export const HOUSE_ENERGY_PICKS_MINOR = 77;
+
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_ENERGY_PICKS_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

@@ -63,6 +63,7 @@ import {
   houseSceneSet,
   houseSetup,
 } from './commands';
+import { readHouseEnergyCandidates, readHouseEnergyPicks, setHouseEnergyPicks } from './energy-picks';
 import {
   importHouseHaAutomations,
   readHouseHaAutomationDetail,
@@ -657,5 +658,17 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['history.imports'], async ({ services, access, query, protocolMinor }) => {
     return readHouseHistoryImports(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['energy.picks'], async ({ services, access, protocolMinor }) => {
+    return readHouseEnergyPicks(services, access, protocolMinor);
+  }),
+
+  route(api.house['energy.candidates'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseEnergyCandidates(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['energy.picks.set'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseEnergyPicks(services, access, body, protocolMinor);
   }),
 ];

@@ -18,6 +18,7 @@ import {
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
+  HOUSE_ENERGY_PICKS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
@@ -152,6 +153,11 @@ export function protocolKnowsAppleHome(protocolMinor?: number): boolean {
 /** True when the asking app knows House history and energy (`HOUSE_HISTORY_MINOR`). */
 export function protocolKnowsHouseHistory(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_HISTORY_MINOR;
+}
+
+/** True when the asking app knows Whombat House energy meter picks (`HOUSE_ENERGY_PICKS_MINOR`). */
+export function protocolKnowsHouseEnergyPicks(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_ENERGY_PICKS_MINOR;
 }
 
 /**

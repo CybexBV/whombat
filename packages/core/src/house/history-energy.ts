@@ -11,6 +11,8 @@ import type {
   HouseEnergyBucketResolution,
   HouseEnergyDeviceConsumption,
   HouseEnergyPeriod,
+  HouseEnergyPicks,
+  HouseEnergyPicksSetting,
   HouseEnergyResponse,
   HouseEnergyRole,
   HouseEnergyTotals,
@@ -254,6 +256,10 @@ export interface EnergyCapabilityCandidate {
   capPhase?: HousePhase | null;
   externalId: string;
   entityId: string | null;
+  /** Originating Home Assistant source id when moved onto a native engine. */
+  originHaSourceId?: string | null;
+  /** Originating Home Assistant entity id when moved onto a native engine. */
+  originHaEntityId?: string | null;
   deviceClass: string | null;
   statKind: HouseHistoryStatKind;
   canonicalUnit: string;
@@ -482,39 +488,95 @@ function dedupeGuessed(list: ClassifiedEnergyCapability[]): ClassifiedEnergyCapa
 }
 
 /**
- * The energy counters that make up the house's figures, each with its role. A Home Assistant source with an energy
- * setup of its own (`prefsBySource`) is read as Home Assistant reads it: its grid, solar and battery counters and its
- * listed devices exactly, nothing guessed beside them (a device it lists for a flow is never also a consumer; devices
- * are guessed only when it lists none). Every other source is guessed from names, so that one physical meter never
- * counts twice: an overall counter over its phases or tariffs, a lifetime counter over a daily one.
+ * The energy counters that make up the house's figures, each with its role.
+ *
+ * Precedence:
+ * 1. Whombat's own house picks (`energyPicks`, keyed by capability id): flow and device picks apply exactly as saved,
+ *    surviving device moves and Home Assistant pauses. When seeded from Home Assistant with an empty `devices` list
+ *    (`origin: 'ha_seed'`), non-flow device meters are still guessed by name; owner-saved picks are exact for every role.
+ * 2. Home Assistant's energy setup (`prefsBySource`, keyed by source and entity id): flow counters and listed devices
+ *    apply exactly, guessing non-flow devices only when it lists none.
+ * 3. Name-based guesses with duplicate-meter deduplication (overall over phase/tariff, lifetime over daily).
  */
 export function selectEnergyCapabilities(
   candidates: readonly EnergyCapabilityCandidate[],
   prefsBySource?: ReadonlyMap<string, HouseHaEnergyPrefs>,
+  energyPicks?: HouseEnergyPicksSetting | HouseEnergyPicks | null,
 ): ClassifiedEnergyCapability[] {
+  const kwhTotals = candidates.filter((c) => c.statKind === 'total' && c.canonicalUnit === 'kWh');
+
+  if (energyPicks) {
+    const setting: HouseEnergyPicksSetting =
+      'picks' in energyPicks ? energyPicks : { picks: energyPicks, origin: 'owner' };
+    const pickedRoles = new Map<string, HouseEnergyRole>();
+    for (const id of setting.picks.devices) pickedRoles.set(id, 'device');
+    for (const id of setting.picks.batteryIn) pickedRoles.set(id, 'battery_in');
+    for (const id of setting.picks.batteryOut) pickedRoles.set(id, 'battery_out');
+    for (const id of setting.picks.solar) pickedRoles.set(id, 'solar');
+    for (const id of setting.picks.gridOut) pickedRoles.set(id, 'grid_out');
+    for (const id of setting.picks.gridIn) pickedRoles.set(id, 'grid_in');
+
+    const flowDevices = new Set<string>();
+    for (const c of kwhTotals) {
+      const role = pickedRoles.get(c.capabilityId);
+      if (role && role !== 'device') flowDevices.add(c.deviceId);
+    }
+
+    const guessUnlistedDevices = setting.origin === 'ha_seed' && setting.picks.devices.length === 0;
+    const explicit: ClassifiedEnergyCapability[] = [];
+    const byDeviceRole = new Map<string, ClassifiedEnergyCapability[]>();
+    for (const c of kwhTotals) {
+      const picked = pickedRoles.get(c.capabilityId);
+      if (picked) {
+        explicit.push({ ...c, role: picked });
+        continue;
+      }
+      if (!guessUnlistedDevices || flowDevices.has(c.deviceId)) continue;
+      if (classifyEnergyCapability(c) !== 'device') continue;
+      const key = `${c.deviceId}:device`;
+      const list = byDeviceRole.get(key) ?? [];
+      list.push({ ...c, role: 'device' });
+      byDeviceRole.set(key, list);
+    }
+
+    const selected = [...explicit];
+    for (const list of byDeviceRole.values()) selected.push(...dedupeGuessed(list));
+    return selected;
+  }
+
   const rolesBySource = new Map<string, Map<string, HouseEnergyRole>>();
   for (const [sourceId, prefs] of prefsBySource ?? [])
     rolesBySource.set(sourceId, rolesFromHaEnergyPrefs(prefs));
 
-  const kwhTotals = candidates.filter((c) => c.statKind === 'total' && c.canonicalUnit === 'kWh');
+  const haLookupFor = (c: EnergyCapabilityCandidate): { sourceId: string; entityId: string } | null => {
+    if (c.entityId && rolesBySource.has(c.sourceId)) return { sourceId: c.sourceId, entityId: c.entityId };
+    if (c.originHaEntityId && c.originHaSourceId && rolesBySource.has(c.originHaSourceId)) {
+      return { sourceId: c.originHaSourceId, entityId: c.originHaEntityId };
+    }
+    return null;
+  };
+
   const flowDevices = new Set<string>();
   for (const c of kwhTotals) {
-    const role = c.entityId ? rolesBySource.get(c.sourceId)?.get(c.entityId) : undefined;
+    const ref = haLookupFor(c);
+    const role = ref ? rolesBySource.get(ref.sourceId)?.get(ref.entityId) : undefined;
     if (role && role !== 'device') flowDevices.add(c.deviceId);
   }
 
   const explicit: ClassifiedEnergyCapability[] = [];
   const byDeviceRole = new Map<string, ClassifiedEnergyCapability[]>();
   for (const c of kwhTotals) {
-    const roles = rolesBySource.get(c.sourceId);
+    const ref = haLookupFor(c);
+    const roles = ref ? rolesBySource.get(ref.sourceId) : rolesBySource.get(c.sourceId);
     let role: HouseEnergyRole | null;
     if (roles) {
-      const named = c.entityId ? roles.get(c.entityId) : undefined;
+      const named = ref ? roles.get(ref.entityId) : undefined;
       if (named) {
         explicit.push({ ...c, role: named });
         continue;
       }
-      const listsDevices = prefsBySource?.get(c.sourceId)?.devices.length ?? 0;
+      const prefSourceId = ref?.sourceId ?? c.sourceId;
+      const listsDevices = prefsBySource?.get(prefSourceId)?.devices.length ?? 0;
       const guessed = classifyEnergyCapability(c);
       role = guessed === 'device' && listsDevices === 0 && !flowDevices.has(c.deviceId) ? 'device' : null;
     } else {
