@@ -752,9 +752,11 @@ Decisions: [house-members.md](../decisions/house-members.md) (the category, memb
   nothing replaced), records `held_since`, and seals each added instance's settings and keys under its own key with the
   same id. A copy whose data doesn't unpack, or that wrote nothing, leaves a box that wasn't held as it was. A
   key-value scope comes back only where it has none.
-- The `later` pass links `insideSensorIds`, `pairedContactId` and the Apple Home picks: each picked device by its id
-  here, a device that didn't come back no longer picked, and a door shown only with its own rule (two file doors that
-  are one device here keep the stricter). Every restored native source whose instance the house service doesn't run,
+- The `later` pass links `insideSensorIds`, `pairedContactId` and the Apple Home picks
+  (`apps/server/src/backups/restore/house-apple-home.ts`): each picked device and each door's own rule by its id here
+  (looked up in the restore map too, as a rule names its device by key), a device that didn't come back no longer
+  picked, and each door here with the strictest rule of every file door that became it (its own, else the default),
+  kept as its own when one had its own or it is stricter than the default. Every restored native source whose instance the house service doesn't run,
   and Apple Home on without its `apple_home` scope taken back, is noted by name as `sign_in_left_out` under House. Once
   `house` commits the restore turns the house service marker on as the houses need, refreshes the engines, sets Apple
   Home up again (held, the bridge stays paused) and emits `house.reset` and `house.changed` (again after connection
