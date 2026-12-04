@@ -107,7 +107,7 @@ run(
   [
     task,
     '--no-daemon',
-    '--max-workers=4',
+    '--max-workers=12',
     `-PreactNativeArchitectures=${architectures}`,
     `-PreactNativeDevServerPort=${metroPort}`,
   ],
