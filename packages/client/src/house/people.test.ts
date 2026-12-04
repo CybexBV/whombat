@@ -11,6 +11,7 @@ import {
   housePersonLine,
   housePersonName,
   houseRoomAlertNote,
+  houseRoomLineWithAlert,
   houseSpotFromInput,
   houseSpotLine,
   houseSpotRadiusStep,
@@ -93,8 +94,18 @@ describe('alerts', () => {
     expect(line?.roomId).toBe('hrm_bijkeuken');
     expect(line?.title.length).toBeGreaterThan(0);
     expect(line?.detail).toContain('14:20');
+    expect(line?.capabilityId).toBe('hcp_freezer');
     expect(houseRoomAlertNote([FREEZER_ALERT], 'en')?.length).toBeGreaterThan(0);
     expect(houseRoomAlertNote([], 'en')).toBeNull();
+  });
+
+  it('puts a room’s alert where “Lights off” goes, and after the lights when some are on', () => {
+    const note = 'Freezer is warm';
+    const dark = { temperature: '18.9°', roomLine: 'Lights off', lightsOn: 0 };
+    expect(houseRoomLineWithAlert(dark, note)).toBe('18.9° · Freezer is warm');
+    expect(houseRoomLineWithAlert(dark, null)).toBe('18.9° · Lights off');
+    const lit = { temperature: null, roomLine: '2 lights on', lightsOn: 2 };
+    expect(houseRoomLineWithAlert(lit, note)).toBe('2 lights on · Freezer is warm');
   });
 
   it('lists temperature sensors for freezer and fridge, watched first, and keeps limits in range', () => {

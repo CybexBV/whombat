@@ -3,17 +3,18 @@
  *
  * - `useHouseScenesList`: every scene this viewer may see and run (`house.scenes`, read page by page to the end).
  * - `useHouseSceneRun`: runs a scene or a room's All off (`house.scene.run`, never resent: one run per tap).
+ * - `useHouseSceneRunner`: runs scenes one tap at a time on a page and says how each run went.
  * - `useHouseSceneSave` and `useHouseSceneRemove`: the owner's editor (`house.scene.set`, `house.scene.remove`).
  */
 import { type InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, type HouseSceneSetBody, type HouseScenesPageResponse } from '@whombat/core/contracts';
 import type { HouseSceneRunResult } from '@whombat/core/domain';
-import { useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { CommitResult, ResponseData } from '../http/types';
 import { invalidateHouseQueries } from '../query/house';
 import { endpointKey } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
-import { houseScenesAvailable } from './scenes';
+import { houseSceneErrorMessage, houseSceneOutcomeMessage, houseScenesAvailable } from './scenes';
 
 const h = api.house;
 
@@ -91,6 +92,37 @@ export function useHouseSceneRun(burrow: string) {
     },
   });
 }
+
+/**
+ * Runs scenes from a page's tiles and rows: a scene already on its way ignores another tap, and each run ends in one
+ * short message for the page's toast.
+ */
+export function useHouseSceneRunner(burrow: string, locale: string, onMessage: (message: string) => void) {
+  const run = useHouseSceneRun(burrow);
+  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const start = useCallback(
+    async (sceneId: string, name: string) => {
+      if (busy.has(sceneId)) return;
+      setBusy((prev) => new Set(prev).add(sceneId));
+      try {
+        const result = await run.mutateAsync({ sceneId });
+        onMessage(houseSceneOutcomeMessage(result, name, locale).message);
+      } catch (err) {
+        onMessage(houseSceneErrorMessage(err, locale));
+      } finally {
+        setBusy((prev) => {
+          const next = new Set(prev);
+          next.delete(sceneId);
+          return next;
+        });
+      }
+    },
+    [busy, run, onMessage, locale],
+  );
+  return { run: start, busy: (sceneId: string) => busy.has(sceneId) };
+}
+
+export type HouseSceneRunner = ReturnType<typeof useHouseSceneRunner>;
 
 /** Saves a scene (`house.scene.set`, owner only) and refreshes every place scenes show. */
 export function useHouseSceneSave(burrow: string) {

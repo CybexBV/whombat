@@ -19,11 +19,21 @@ import {
   alarmSkippedNames,
   alarmStateKey,
   findAlarmDoor,
+  HOUSE_ALARM_DELAY_STEPS,
   houseAlarmArmNotice,
   houseAlarmCardView,
+  houseAlarmErrorWord,
+  houseAlarmSensorLine,
   houseAlarmSettingsAvailable,
+  houseAlarmStep,
   houseAlarmWords,
   isAlarmDisarmCommand,
+  withAlarmAllRecipients,
+  withAlarmExtraSafetySensor,
+  withAlarmRecipient,
+  withAlarmSensorInstant,
+  withAlarmSensorMode,
+  withAlarmSiren,
   withSafetySensorCounted,
 } from './index';
 import { useHouseAlarmCommand, useHouseAlarmSave, useHouseAlarmSettings } from './react';
@@ -272,6 +282,75 @@ describe('sensors left out at arming and safety sensors the owner leaves out', (
     expect(leftOut.safetySensors.excludedSensorIds).toEqual([leak]);
     expect(alarmSafetySensorRows(options, leftOut).map((r) => r.counts)).toEqual([false]);
     expect(withSafetySensorCounted(leftOut, leak, true).safetySensors.excludedSensorIds).toEqual([]);
+  });
+});
+
+describe('changing the alarm settings', () => {
+  it('adds a sensor with one mode, toggles its modes and drops it when none is left', () => {
+    const settings = sampleSettings();
+    const option = settings.sensorOptions[0];
+    if (!option) throw new Error('no sensor option');
+    const other = { deviceId: newId('houseDevice'), capabilityId: newId('houseCapability') };
+
+    const added = withAlarmSensorMode(settings.config, other, 'armed_home');
+    expect(added.sensors.find((s) => s.capabilityId === other.capabilityId)).toMatchObject({
+      modes: ['armed_home'],
+      instant: false,
+    });
+
+    const homeToo = withAlarmSensorMode(settings.config, option, 'armed_home');
+    expect(homeToo.sensors[0]?.modes).toEqual(['armed_away', 'armed_night', 'armed_home']);
+
+    const noAway = withAlarmSensorMode(settings.config, option, 'armed_away');
+    const none = withAlarmSensorMode(noAway, option, 'armed_night');
+    expect(none.sensors).toEqual([]);
+
+    expect(withAlarmSensorInstant(settings.config, option.capabilityId).sensors[0]?.instant).toBe(true);
+  });
+
+  it('adds and removes sirens, people and extra safety sensors', () => {
+    const { config } = sampleSettings();
+    const siren = { deviceId: newId('houseDevice'), capabilityId: newId('houseCapability') };
+    const withSiren = withAlarmSiren(config, siren);
+    expect(withSiren.sirens).toEqual([{ ...siren, durationSeconds: 300 }]);
+    expect(withAlarmSiren(withSiren, siren).sirens).toEqual([]);
+
+    const mara = newId('principal');
+    const tijn = newId('principal');
+    const options = [
+      { principalId: mara, hasAlerts: true },
+      { principalId: tijn, hasAlerts: false },
+    ];
+    // Picking starts from everyone who gets alerts now, so nobody is dropped by the switch itself.
+    const picked = withAlarmAllRecipients(config, options, false);
+    expect(picked.notifyPrincipalIds).toEqual([mara]);
+    expect(withAlarmRecipient(picked, mara).notifyPrincipalIds).toEqual([]);
+    expect(withAlarmRecipient(picked, tijn).notifyPrincipalIds).toEqual([mara, tijn]);
+    expect(withAlarmAllRecipients(picked, options, true).notifyPrincipalIds).toBeNull();
+
+    const extra = withAlarmExtraSafetySensor(config, SENSOR_CAP_ID);
+    expect(extra.safetySensors.extraSensorIds).toEqual([SENSOR_CAP_ID]);
+    expect(withAlarmExtraSafetySensor(extra, SENSOR_CAP_ID).safetySensors.extraSensorIds).toEqual([]);
+  });
+
+  it('steps delays within the list and names sensors and errors in both languages', () => {
+    expect(houseAlarmStep(HOUSE_ALARM_DELAY_STEPS, 30, 1)).toBe(45);
+    expect(houseAlarmStep(HOUSE_ALARM_DELAY_STEPS, 30, -1)).toBe(20);
+    expect(houseAlarmStep(HOUSE_ALARM_DELAY_STEPS, 0, -1)).toBe(0);
+    expect(houseAlarmStep(HOUSE_ALARM_DELAY_STEPS, 600, 1)).toBe(600);
+    // A value between two steps goes to the nearest step that way.
+    expect(houseAlarmStep(HOUSE_ALARM_DELAY_STEPS, 25, 1)).toBe(30);
+
+    const option = sampleSettings().sensorOptions[0];
+    if (!option) throw new Error('no sensor option');
+    for (const locale of ['en', 'nl']) {
+      expect(houseAlarmSensorLine(option, locale)).toContain('Hallway');
+      expect(houseAlarmSensorLine({ ...option, available: false }, locale)).toContain('Hallway');
+      expect(houseAlarmSensorLine({ ...option, roomName: null }, locale)).toBe('Front door');
+      const stale = new ApiError(409, 'conflict', 'Stale', {}, 'house.alarm.set', {}, { code: 'stale' });
+      expect(houseAlarmErrorWord(stale, locale)).toBe(houseAlarmWords(locale).errors.stale);
+      expect(houseAlarmErrorWord(new Error('x'), locale)).toBe(houseAlarmWords(locale).errors.failed);
+    }
   });
 });
 

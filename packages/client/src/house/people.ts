@@ -145,6 +145,8 @@ export function houseNeedsLookLine(count: number | null | undefined, locale?: st
 
 export interface HouseAlertLine {
   id: string;
+  /** The control it is about, so a room's reading can carry its own line. */
+  capabilityId: string | null;
   title: string;
   detail: string;
   /** The short note a room or tile line carries (“−8° · warm”). */
@@ -165,6 +167,7 @@ export function houseAlertLines(
     const words = formatHouseAlert(alert, locale, opts);
     return {
       id: alert.id,
+      capabilityId: alert.capabilityId ?? null,
       title: words.title,
       detail: words.detail,
       note: words.note,
@@ -176,14 +179,26 @@ export function houseAlertLines(
   });
 }
 
-/** The note a room's tile or row carries for its most urgent alert, or null when all is well there. */
+/** What a room's tile or row says for its most urgent alert (“Freezer is warm”), or null when all is well there. */
 export function houseRoomAlertNote(
   alerts: readonly HouseAlert[] | null | undefined,
   locale?: string | null,
   opts?: { timeZone?: string },
 ): string | null {
   const first = alerts?.[0];
-  return first ? formatHouseAlert(first, locale, opts).note : null;
+  return first ? formatHouseAlert(first, locale, opts).title : null;
+}
+
+/**
+ * A room's line with its alert, as the reference writes “18.9° · Freezer is warm”: the alert takes the place of
+ * “Lights off”, and follows the lights when some are on.
+ */
+export function houseRoomLineWithAlert(
+  parts: { temperature: string | null; roomLine: string | null; lightsOn: number },
+  alertNote: string | null,
+): string {
+  const roomLine = alertNote && parts.lightsOn === 0 ? null : parts.roomLine;
+  return [parts.temperature, roomLine, alertNote].filter(Boolean).join(' · ');
 }
 
 /** A temperature sensor that can watch a freezer or a fridge, with its device and room for the list. */

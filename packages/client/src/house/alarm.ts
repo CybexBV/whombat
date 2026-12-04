@@ -6,7 +6,9 @@ import type {
   HouseActionBypassedSensor,
   HouseAlarmArmedMode,
   HouseAlarmConfig,
+  HouseAlarmRecipientOption,
   HouseAlarmSensorOption,
+  HouseAlarmSirenOption,
   HouseAlarmState,
   HouseDoorActionKind,
   HouseDoorSummary,
@@ -143,6 +145,138 @@ export function withSafetySensorCounted(
         : [...rest, capabilityId as HouseAlarmConfig['sensors'][number]['capabilityId']],
     },
   };
+}
+
+type AlarmSensor = HouseAlarmConfig['sensors'][number];
+type AlarmSiren = HouseAlarmConfig['sirens'][number];
+type AlarmRecipientId = NonNullable<HouseAlarmConfig['notifyPrincipalIds']>[number];
+
+/** The armed modes in the order the settings show them. */
+export const HOUSE_ALARM_MODES: readonly HouseAlarmArmedMode[] = ['armed_away', 'armed_home', 'armed_night'];
+/** Exit and entry delays the owner steps through, in seconds. */
+export const HOUSE_ALARM_DELAY_STEPS: readonly number[] = [0, 10, 20, 30, 45, 60, 90, 120, 180, 300, 600];
+/** How long a set-off alarm keeps sounding, in seconds. */
+export const HOUSE_ALARM_TRIGGER_STEPS: readonly number[] = [30, 60, 120, 180, 300, 600, 900, 1800, 3600];
+
+/** The next step up or down from a value, staying on the list's ends. */
+export function houseAlarmStep(steps: readonly number[], value: number, direction: 1 | -1): number {
+  if (direction > 0) return steps.find((s) => s > value) ?? steps[steps.length - 1] ?? value;
+  return [...steps].reverse().find((s) => s < value) ?? steps[0] ?? value;
+}
+
+/**
+ * The settings with one armed mode switched on or off for a sensor. A sensor with no mode left guards nothing, so it
+ * leaves the list; a new one starts with that mode and waits for the entry delay.
+ */
+export function withAlarmSensorMode(
+  config: HouseAlarmConfig,
+  option: Pick<HouseAlarmSensorOption, 'deviceId' | 'capabilityId'>,
+  mode: HouseAlarmArmedMode,
+): HouseAlarmConfig {
+  const current = config.sensors.find((s) => s.capabilityId === option.capabilityId);
+  if (!current) {
+    const added: AlarmSensor = {
+      deviceId: option.deviceId as AlarmSensor['deviceId'],
+      capabilityId: option.capabilityId as AlarmSensor['capabilityId'],
+      modes: [mode],
+      instant: false,
+    };
+    return { ...config, sensors: [...config.sensors, added] };
+  }
+  const modes = current.modes.includes(mode)
+    ? current.modes.filter((m) => m !== mode)
+    : [...current.modes, mode];
+  return {
+    ...config,
+    sensors:
+      modes.length === 0
+        ? config.sensors.filter((s) => s.capabilityId !== option.capabilityId)
+        : config.sensors.map((s) => (s.capabilityId === option.capabilityId ? { ...s, modes } : s)),
+  };
+}
+
+/** The settings with a sensor set off the alarm at once, or waiting for the entry delay again. */
+export function withAlarmSensorInstant(config: HouseAlarmConfig, capabilityId: string): HouseAlarmConfig {
+  return {
+    ...config,
+    sensors: config.sensors.map((s) => (s.capabilityId === capabilityId ? { ...s, instant: !s.instant } : s)),
+  };
+}
+
+/** The settings with a siren added (sounding five minutes) or taken off. */
+export function withAlarmSiren(
+  config: HouseAlarmConfig,
+  option: Pick<HouseAlarmSirenOption, 'deviceId' | 'capabilityId'>,
+): HouseAlarmConfig {
+  if (config.sirens.some((s) => s.capabilityId === option.capabilityId)) {
+    return { ...config, sirens: config.sirens.filter((s) => s.capabilityId !== option.capabilityId) };
+  }
+  const added: AlarmSiren = {
+    deviceId: option.deviceId as AlarmSiren['deviceId'],
+    capabilityId: option.capabilityId as AlarmSiren['capabilityId'],
+    durationSeconds: 300,
+  };
+  return { ...config, sirens: [...config.sirens, added] };
+}
+
+/**
+ * The settings telling everyone with house alerts (`all`), or picked people starting from everyone who has them now,
+ * so switching to picking takes nobody away until the owner does.
+ */
+export function withAlarmAllRecipients(
+  config: HouseAlarmConfig,
+  options: readonly Pick<HouseAlarmRecipientOption, 'principalId' | 'hasAlerts'>[],
+  all: boolean,
+): HouseAlarmConfig {
+  return {
+    ...config,
+    notifyPrincipalIds: all
+      ? null
+      : options.filter((r) => r.hasAlerts).map((r) => r.principalId as AlarmRecipientId),
+  };
+}
+
+/** The settings with one picked person told or not. */
+export function withAlarmRecipient(config: HouseAlarmConfig, principalId: string): HouseAlarmConfig {
+  const current = config.notifyPrincipalIds ?? [];
+  const next = current.includes(principalId as AlarmRecipientId)
+    ? current.filter((id) => id !== principalId)
+    : [...current, principalId as AlarmRecipientId];
+  return { ...config, notifyPrincipalIds: next };
+}
+
+/** The settings with a door, window or motion sensor also watched while the alarm is off, or not. */
+export function withAlarmExtraSafetySensor(config: HouseAlarmConfig, capabilityId: string): HouseAlarmConfig {
+  const extra = config.safetySensors.extraSensorIds;
+  const has = extra.some((id) => id === capabilityId);
+  return {
+    ...config,
+    safetySensors: {
+      ...config.safetySensors,
+      extraSensorIds: has
+        ? extra.filter((id) => id !== capabilityId)
+        : [...extra, capabilityId as (typeof extra)[number]],
+    },
+  };
+}
+
+/** A sensor's second line in the settings: its device and room, or that it isn't reporting. */
+export function houseAlarmSensorLine(
+  option: Pick<HouseAlarmSensorOption, 'available' | 'deviceName' | 'roomName'>,
+  locale?: string | null,
+): string {
+  const w = houseAlarmWords(locale);
+  if (!option.available) return w.sensorOffline.replace('{name}', option.roomName ?? option.deviceName);
+  return option.roomName
+    ? w.sensorRoom.replace('{name}', option.deviceName).replace('{room}', option.roomName)
+    : option.deviceName;
+}
+
+/** The words for an error from saving the alarm or pressing one of its buttons. */
+export function houseAlarmErrorWord(err: unknown, locale?: string | null): string {
+  const w = houseAlarmWords(locale);
+  const code = alarmErrorKey(err).split('.').pop() ?? 'failed';
+  return (w.errors as Record<string, string>)[code] ?? w.errors.failed;
 }
 
 /** How the alarm's card on the House page looks and what it offers at this moment. */
