@@ -129,6 +129,7 @@ export * from './house-apple-home.js';
 export * from './house-ha-automations.js';
 export * from './house-history.js';
 export * from './house-moving.js';
+export * from './house-switch-off.js';
 export * from './kept-sites.js';
 export * from './live-activity.js';
 export * from './looks-ahead.js';

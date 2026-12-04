@@ -275,6 +275,8 @@ them. How the split was made: `docs.md`.
 - `house-ha-automations.md` — Home Assistant's automations, scripts, scenes and helpers brought over: the translator,
   the proposal, turning the brought-over one on (it becomes the box's own) and the original off, and what Whombat does
   when Home Assistant turns the original back on.
+- `house-switch-off.md` — switching Home Assistant off: what still needs it (counted per entity, Whombat's own uses
+  too), pausing it, and removing it with the devices that never moved kept.
 - `house-wiring.md` — Whombat House subsystem wiring: Whombat scenes in automations and moves, standalone adoption of
   brought-over Home Assistant scenes/scripts/helpers and scene lock splitting, re-import via `originHa*`, phone
   presence feeding automations, Dusty's real source names in errors, and "why it's on" for native lights.

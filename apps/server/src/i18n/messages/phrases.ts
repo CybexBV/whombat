@@ -52,6 +52,11 @@ export const PHRASES = splitPairs({
   'phrase.stopping': ['Stopping', 'Stopt'],
   'phrase.starting': ['Starting', 'Start op'],
   'phrase.paused': ['Paused', 'Gepauzeerd'],
+  'phrase.pausedInHouse': ['Paused in House', 'Gepauzeerd in Huis'],
+  'phrase.pausedInHouseVerdict': [
+    'Paused in House. Whombat doesn’t use Home Assistant until you resume it.',
+    'Gepauzeerd in Huis. Whombat gebruikt Home Assistant niet tot je het hervat.',
+  ],
   'phrase.failed': ['Failed', 'Mislukt'],
   'phrase.failing': ['Failing', 'Mislukt steeds'],
   'phrase.waiting': ['Waiting', 'Wacht'],

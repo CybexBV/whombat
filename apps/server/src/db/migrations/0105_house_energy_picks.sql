@@ -1,1 +1,0 @@
-ALTER TABLE "houses" ADD COLUMN "energy_picks" jsonb;

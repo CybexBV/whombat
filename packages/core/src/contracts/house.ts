@@ -109,6 +109,7 @@ import { houseAppleHomeEndpoints } from './house-apple-home.js';
 import { houseHaAutomationsEndpoints } from './house-ha-automations.js';
 import { houseHistoryEndpoints } from './house-history.js';
 import { houseMoveEndpoints } from './house-moving.js';
+import { houseSwitchOffEndpoints } from './house-switch-off.js';
 
 export const HOUSE_DEVICES_DEFAULT_LIMIT = 30;
 export const HOUSE_DEVICES_MAX_LIMIT = 60;
@@ -222,6 +223,9 @@ export const HOUSE_ERROR_CODES = [
   'device_not_writable',
   'uses_scene',
   'automation_acts_on_source',
+  'ha_still_needed',
+  'ha_not_read',
+  'source_paused',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;
@@ -1441,6 +1445,8 @@ export const houseEndpoints = {
   ...houseAppleHomeEndpoints,
 
   ...houseHistoryEndpoints,
+
+  ...houseSwitchOffEndpoints,
 } as const;
 
 export type HouseApiOpName = `house.${keyof typeof houseEndpoints & string}`;

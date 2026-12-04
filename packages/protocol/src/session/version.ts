@@ -41,6 +41,13 @@ export const HOUSE_PHONE_PRESENCE_MINOR = 81;
 export const HOUSE_WALL_SCREENS_MINOR = 76;
 
 /**
+ * Session protocol minor (major 5) with Whombat House without Home Assistant: `house.ha.needs`, `house.ha.pause` and
+ * `house.ha.remove` (owner only), a House source's `paused` and `retired`, and a removed Home Assistant's kept source in
+ * the settings' sources. Apps below it get `not_found` from these ops and never see a kept source.
+ */
+export const HOUSE_SWITCH_OFF_MINOR = 74;
+
+/**
  * This package's session protocol version: major 5 since contracts 4.0 (Whombat report-trackers.md): one tracker's
  * operations, kinds and tools became every report tracker's (`tracker.item`, `tracker.update`, `tracker.decide`, the
  * `tracker` trigger and steps, `tracker_item` and `tracker_read`), and the feedback's connected-system source went
@@ -206,6 +213,9 @@ export const HOUSE_WALL_SCREENS_MINOR = 76;
  * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
  * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
+ * minor 74 (`HOUSE_SWITCH_OFF_MINOR`) is House without Home Assistant: what still needs it (`house.ha.needs`), pausing
+ * it (`house.ha.pause`), removing it safely (`house.ha.remove`), a source's `paused` and `retired`, and the inventory's
+ * device left partly in Home Assistant by a move;
  * minor 75 is Whombat House wiring (`HOUSE_WIRING_MINOR`: lock actions moved out of imported Home Assistant scenes into
  * automation steps, `scene_locks_to_steps` and `scene_locks_not_allowed`);
  * minor 76 (`HOUSE_WALL_SCREENS_MINOR`) is room screens with the owner's doors, whole-house scenes and calendar, a

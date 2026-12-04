@@ -1176,6 +1176,12 @@ const TABLE = {
   'house.history.import': RECEIPT,
   'house.history.imports': READ,
 
+  // Whombat House without Home Assistant (session minor `HOUSE_SWITCH_OFF_MINOR`): the list is a read; pausing and
+  // resuming use receipts; removing Home Assistant from House is never resent.
+  'house.ha.needs': READ,
+  'house.ha.pause': RECEIPT,
+  'house.ha.remove': DESTRUCTIVE_NEVER,
+
   // Whombat House energy meter picks (session minor `HOUSE_ENERGY_PICKS_MINOR`, owner only): reads are safe; saving
   // picks or resetting to suggestions uses receipts.
   'house.energy.picks': READ,

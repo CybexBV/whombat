@@ -38,6 +38,7 @@ import { thePerson } from '../domain/the-person';
 import { callServerOf, SERVERS_CATALOG } from '../hosts/asks';
 import { knownServer } from '../hosts/self';
 import { type HostsChange, type HostsService, hostsFor } from '../hosts/service';
+import { haConnectionPaused, haPausedReason } from '../house/ha-paused';
 import { isEnglish, tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import type { Services } from '../services';
@@ -273,6 +274,9 @@ export async function planDirectAction(
     };
   if (!onServer && conn.catalogId !== 'homeassistant')
     return { ok: false, reason: t('automations.direct.onlyHome'), fatal: true };
+  // Paused in House: the step reaches nothing, and its line says why.
+  if (!onServer && (await haConnectionPaused(db, conn.id)))
+    return { ok: false, reason: haPausedReason(locale), fatal: false };
   if (conn.status !== 'active')
     return {
       ok: false,

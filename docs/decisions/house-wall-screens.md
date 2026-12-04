@@ -5,7 +5,7 @@ what the owner put on them by hand: doors, gates and locks from any room, whole-
 calendars and a camera from any engine. House also shows on the screens without Home Assistant, with widgets of its
 own. Changes HOU-342, HOU-344 and HOU-345 in part (marked there).
 
-Session protocol minor: **76** (`HOUSE_WALL_SCREENS_MINOR`). Migration: **`0104_house_wall_screens`**.
+Session protocol minor: **76** (`HOUSE_WALL_SCREENS_MINOR`). Migration: **`0103_house_without_ha`**.
 
 ## Room screens
 

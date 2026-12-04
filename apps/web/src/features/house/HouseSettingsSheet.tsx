@@ -35,6 +35,7 @@ import {
   useHouseNativeInstances,
   useHouseNativeRelease,
 } from '@whombat/client/house-native/react';
+import { houseSwitchOffAvailable, houseSwitchOffWords } from '@whombat/client/house-switch-off';
 import { useBootstrap, useSessionProtocol, useTheAgent } from '@whombat/client/react';
 import type { HouseSettingsResponse } from '@whombat/core';
 import { Fragment, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
@@ -85,6 +86,7 @@ import {
 } from './HouseSettingsPages';
 import { HouseSetupFlow } from './HouseSetupSteps';
 import { HouseSourceHistoryRow } from './HouseSourceHistory';
+import { HaNeedsSourceRow, HouseHaNeedsSubView, KeptHaSourceRow } from './HouseSwitchOffScreens';
 import { UnsavedContext } from './settingsGuard';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -102,6 +104,7 @@ type SettingsSubView =
   | 'people'
   | 'member'
   | 'inventory'
+  | 'haNeeds'
   | 'energyPicks'
   | 'appleHome'
   | 'roomScreen'
@@ -161,6 +164,7 @@ export function HouseSettingsSheet({
   const inventoryBack: InventoryBack = useRef(null);
   const protocol = useSessionProtocol();
   const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const switchOff = houseSwitchOffAvailable({ protocol, owner: true });
   const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
   const energyPicks = houseEnergyPicksAvailable({ protocol, owner: true });
   // What the open Apple Home page does with Back and Escape first (close its question).
@@ -198,6 +202,7 @@ export function HouseSettingsSheet({
   const nativeEscape: NativeEscape = useRef(null);
   const nw = houseNativeWords(locale);
   const movingWords = houseMovingWords(locale);
+  const switchOffWords = houseSwitchOffWords(locale);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -504,8 +509,20 @@ export function HouseSettingsSheet({
                   />
                 ) : null}
                 {settings.sources.map((src) => {
-                  const line =
-                    !src.answering && src.downSince
+                  if (src.retired) {
+                    return switchOff ? (
+                      <KeptHaSourceRow
+                        key={src.id}
+                        burrow={burrow}
+                        source={src}
+                        onToast={onToast}
+                        onError={setErrorMsg}
+                      />
+                    ) : null;
+                  }
+                  const line = src.paused
+                    ? switchOffWords.pausedLine
+                    : !src.answering && src.downSince
                       ? t('house.settings.sourceNotAnswering', {
                           when: formatHouseTime(src.downSince, { locale }),
                         })
@@ -528,7 +545,7 @@ export function HouseSettingsSheet({
                         </div>
                         {src.connectionId ? (
                           <div className={styles.ctlEnd}>
-                            {src.engine === 'homeassistant' && moveMatches.isSuccess ? (
+                            {src.engine === 'homeassistant' && moveMatches.isSuccess && !src.paused ? (
                               <button
                                 type="button"
                                 className={cx(styles.btn, styles.btnSm)}
@@ -560,7 +577,18 @@ export function HouseSettingsSheet({
                           </div>
                         ) : null}
                       </div>
-                      {inventory && src.engine === 'homeassistant' ? (
+                      {switchOff && src.engine === 'homeassistant' ? (
+                        <HaNeedsSourceRow
+                          burrow={burrow}
+                          sourceId={src.id}
+                          onOpen={() => {
+                            setErrorMsg(null);
+                            setInventorySource(src.id);
+                            setSub('haNeeds');
+                          }}
+                        />
+                      ) : null}
+                      {inventory && src.engine === 'homeassistant' && !src.paused ? (
                         <InventorySourceRow
                           burrow={burrow}
                           sourceId={src.id}
@@ -1036,6 +1064,16 @@ export function HouseSettingsSheet({
                 backRef={inventoryBack}
                 onToast={onToast}
                 onPage={toTop}
+              />
+            ) : sub === 'haNeeds' && inventorySource ? (
+              <HouseHaNeedsSubView
+                burrow={burrow}
+                sourceId={inventorySource}
+                onToast={onToast}
+                onRemoved={() => {
+                  setInventorySource(null);
+                  setSub('main');
+                }}
               />
             ) : sub === 'roomScreen' ? (
               <HouseRoomScreenPage

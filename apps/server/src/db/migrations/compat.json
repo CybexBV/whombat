@@ -628,23 +628,11 @@
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): eight nullable columns on finance_administrations for Dutch ICP cadence and yearly permit (icp_period, icp_yearly_permit, icp_yearly_permit_due), EU-KOR participation and countries (eu_kor, eu_kor_countries), charging the customer's country's VAT on goods sent to private customers elsewhere in the EU (distance_sales_foreign_vat), choosing that below €10,000 (distance_sales_opted_foreign) and the day KOR ended from the sale that passed €20,000 (kor_ended_on), and nullable finance_accounts.revenue_kind for what a revenue account holds as the owner said. The release before it reads and writes past them, leaving them null (an account it saves keeps its revenue_kind, as it updates only the fields it knows), which this release reads as quarterly ICP without a yearly permit, EU-KOR off, Dutch VAT on those sales, KOR ended only where the dated schemes say so and an account that doesn't say what it holds. Floors stay at the baseline: a rollback stays read-write."
     },
-    "0104_house_wall_screens": {
+    "0103_house_without_ha": {
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat House room screens (docs/decisions/house-wall-screens.md): house_room_screens.picks (jsonb, not null, default no doors, no scenes and no calendar), the doors, whole-house scenes and calendar the owner put on a room screen. The release before it reads and writes past the column, and its inserts take the default. Floors stay at the baseline: a rollback stays read-write."
-    },
-    "0105_house_energy_picks": {
-      "class": "expand",
-      "readers": "0000_baseline",
-      "writers": "0000_baseline",
-      "note": "Whombat House energy meter picks (docs/decisions/house-energy-picks.md): nullable houses.energy_picks holding the owner's or seeded energy meter capability picks per role. The release before it never reads or writes it and its inserts leave it null. Floors stay at the baseline: a rollback stays read-write."
-    },
-    "0112_house_presence_keys": {
-      "class": "expand",
-      "readers": "0000_baseline",
-      "writers": "0000_baseline",
-      "note": "Whombat House Home or Away from a locked phone (docs/decisions/house-presence-alerts.md): a new house_presence_keys table of presence-only keys, apart from appliance_endpoints. The release before it never reads it: a phone's presence-only key is an unknown key there and gets only the enrolment channel, like any new key, so it can't act as a device; the phone reports with its own key while unlocked. Its rows are deleted with their house, person or device. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat House without Home Assistant. house_sources gets two nullable timestamps (docs/decisions/house-switch-off.md): paused_at (the owner paused that Home Assistant; the row is also switched off with enabled false) and retired_at (Home Assistant was removed and the row keeps the devices that never moved, with their history, never enabled and with no connection); the release before it sees a paused source as one switched off and a kept one as a switched-off Home Assistant source without a connection. house_room_screens.picks (jsonb, not null, default no doors, no scenes and no calendar) holds what the owner put on a room screen (house-wall-screens.md); the release before it reads and writes past it and its inserts take the default. Nullable houses.energy_picks holds the energy meter picks per role (house-energy-picks.md); the release before it never reads it. A new house_presence_keys table holds the phones' presence-only keys, apart from appliance_endpoints (house-presence-alerts.md); the release before it never reads it, so such a key is an unknown key there that gets only the enrolment channel and can't act as a device, and its rows go with their house, person or device. The rows the release before it inserts leave every new column null or at its default. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

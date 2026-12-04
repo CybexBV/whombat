@@ -726,22 +726,8 @@
     {
       "idx": 103,
       "version": "7",
-      "when": 1796410622926,
-      "tag": "0104_house_wall_screens",
-      "breakpoints": true
-    },
-    {
-      "idx": 105,
-      "version": "7",
-      "when": 1796410897734,
-      "tag": "0105_house_energy_picks",
-      "breakpoints": true
-    },
-    {
-      "idx": 112,
-      "version": "7",
-      "when": 1796413572670,
-      "tag": "0112_house_presence_keys",
+      "when": 1796424711698,
+      "tag": "0103_house_without_ha",
       "breakpoints": true
     }
   ]

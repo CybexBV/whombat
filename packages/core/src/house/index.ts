@@ -20,3 +20,4 @@ export * from './project.js';
 export * from './room-screen.js';
 export * from './scenes.js';
 export * from './service-contract.js';
+export * from './switch-off.js';

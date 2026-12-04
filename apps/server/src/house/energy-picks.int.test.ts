@@ -6,7 +6,7 @@
  * suggestions, candidates pagination/validation/access control, and the source-usage helper for
  * switching Home Assistant off.
  *
- * Needs Postgres: the `houses.energy_picks` jsonb column (migration `0105_house_energy_picks`),
+ * Needs Postgres: the `houses.energy_picks` jsonb column (migration `0103_house_without_ha`),
  * real move switches (`houseMovePrepare` / `houseMoveSwitch`), energy rollups over
  * `house_history_hourly`, and the encrypted session routes.
  */

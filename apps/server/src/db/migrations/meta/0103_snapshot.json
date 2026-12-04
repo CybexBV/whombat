@@ -1,5 +1,5 @@
 {
-  "id": "a0860faf-aa4e-40af-b68f-d50ad9b286e3",
+  "id": "a9caa63f-87d3-49df-92ff-510069247440",
   "prevId": "dc639285-e061-4158-b3a4-10ba66590391",
   "version": "7",
   "dialect": "postgresql",
@@ -26480,6 +26480,13 @@
           "primaryKey": false,
           "notNull": false
         },
+        "picks": {
+          "name": "picks",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{\"doors\":[],\"scenes\":[],\"calendar\":null}'::jsonb"
+        },
         "size": {
           "name": "size",
           "type": "jsonb",
@@ -26994,6 +27001,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "paused_at": {
+          "name": "paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "retired_at": {
+          "name": "retired_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -27172,6 +27191,12 @@
         },
         "apple_home": {
           "name": "apple_home",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "energy_picks": {
+          "name": "energy_picks",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
