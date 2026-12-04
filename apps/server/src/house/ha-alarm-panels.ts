@@ -250,7 +250,7 @@ export const houseHaAlarmPanelSet = defineCommand({
       .for('update');
     if (input.usesWhombatAlarm && !alarm?.config.enabled) {
       throw new ApiError('conflict', 'Set up Whombat’s alarm and switch it on first.', {
-        details: { code: 'alarm_off' },
+        details: { code: 'alarm_disabled' },
       });
     }
     if (!alarm) return { sourceId: src.id, updated: 0 };
@@ -262,7 +262,7 @@ export const houseHaAlarmPanelSet = defineCommand({
       : others;
     if (haPanels.length > 8) {
       throw new ApiError('bad_request', 'Whombat’s alarm can stand in for at most 8 alarm panels.', {
-        details: { code: 'too_many' },
+        details: { code: 'invalid_target' },
       });
     }
     const config: HouseAlarmConfig = { ...alarm.config, haPanels };

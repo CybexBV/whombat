@@ -17,12 +17,14 @@ import {
 } from '@whombat/client/house-ha-automations';
 import {
   type HouseHaAutomationTarget,
+  useHouseHaAlarmPanelSupported,
   useHouseHaAutomationDetail,
   useHouseHaAutomations,
   useHouseHaAutomationsInfinite,
   useImportHouseHaAutomations,
   useRefreshHouseHaAutomations,
   useRemoveHouseHaAutomation,
+  useSetHouseHaAlarmPanel,
   useSetHouseHaAutomationEnabled,
   useSwitchOffHaAutomation,
 } from '@whombat/client/house-ha-automations/react';
@@ -30,6 +32,7 @@ import { houseOutcomeUnknown } from '@whombat/client/house-inventory';
 import { useSetHouseInventoryToken } from '@whombat/client/house-inventory/react';
 import { invalidateHouseMoves } from '@whombat/client/house-moving';
 import type {
+  HouseHaAlarmPanel,
   HouseHaKindFilter,
   HouseHaProposalItemSummary,
   HouseHaProposalStatus,
@@ -186,6 +189,65 @@ function HaGroup({
 }
 
 /** House settings → Moving from Home Assistant → Automations: what can come over, in three groups. */
+/**
+ * Home Assistant's alarm panels on this source, each with a switch that makes Whombat's alarm stand in for it in what
+ * is brought over. Off while Whombat's alarm is off: there is nothing to stand in yet.
+ */
+function AlarmPanels({
+  burrow,
+  sourceId,
+  panels,
+  alarmOn,
+  w,
+  onFailure,
+}: {
+  burrow: string;
+  sourceId: string | null;
+  panels: readonly HouseHaAlarmPanel[];
+  alarmOn: boolean;
+  w: Words;
+  onFailure: (err: unknown) => void;
+}) {
+  const setPanel = useSetHouseHaAlarmPanel(burrow);
+  if (panels.length === 0) return null;
+  return (
+    <>
+      {panels.map((panel) => (
+        <Row
+          key={panel.entityId}
+          title={panel.name}
+          line={
+            !alarmOn && !panel.usesWhombatAlarm
+              ? w.alarmPanel.alarmOff
+              : panel.usesWhombatAlarm
+                ? w.alarmPanel.on
+                : w.alarmPanel.off
+          }
+          end={
+            <button
+              type="button"
+              role="switch"
+              className={styles.sw}
+              aria-checked={panel.usesWhombatAlarm}
+              aria-label={w.alarmPanelLabel(panel.name)}
+              disabled={setPanel.isPending || (!alarmOn && !panel.usesWhombatAlarm)}
+              onClick={() =>
+                void setPanel
+                  .mutateAsync({
+                    ...(sourceId ? { sourceId } : {}),
+                    entityId: panel.entityId,
+                    usesWhombatAlarm: !panel.usesWhombatAlarm,
+                  })
+                  .catch(onFailure)
+              }
+            />
+          }
+        />
+      ))}
+    </>
+  );
+}
+
 export function HouseHaAutomationsPage({
   burrow,
   sourceId,
@@ -207,6 +269,7 @@ export function HouseHaAutomationsPage({
   const info = head.data;
   const source = info?.sources.find((s) => s.sourceId === (sourceId ?? info.sourceId)) ?? null;
   const needsToken = Boolean(info && !info.readWithAdminToken && !info.hasAdminToken);
+  const panelsSupported = useHouseHaAlarmPanelSupported();
 
   // A lost answer may have gone through: say so and read the list again, never claim it failed.
   const failed = (err: unknown) => {
@@ -268,6 +331,20 @@ export function HouseHaAutomationsPage({
           }
         />
       )}
+
+      {info?.alarmPanels && panelsSupported ? (
+        <AlarmPanels
+          burrow={burrow}
+          sourceId={sourceId}
+          panels={info.alarmPanels}
+          alarmOn={info.whombatAlarmOn === true}
+          w={w}
+          onFailure={(err) => {
+            setFailure(null);
+            failed(err);
+          }}
+        />
+      ) : null}
 
       {needsToken ? (
         <div className={styles.fieldCol}>

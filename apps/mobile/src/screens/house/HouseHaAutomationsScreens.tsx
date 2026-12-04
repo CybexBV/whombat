@@ -14,12 +14,14 @@ import {
 } from '@whombat/client/house-ha-automations';
 import {
   type HouseHaAutomationTarget,
+  useHouseHaAlarmPanelSupported,
   useHouseHaAutomationDetail,
   useHouseHaAutomations,
   useHouseHaAutomationsInfinite,
   useImportHouseHaAutomations,
   useRefreshHouseHaAutomations,
   useRemoveHouseHaAutomation,
+  useSetHouseHaAlarmPanel,
   useSetHouseHaAutomationEnabled,
   useSwitchOffHaAutomation,
 } from '@whombat/client/house-ha-automations/react';
@@ -28,6 +30,7 @@ import { useSetHouseInventoryToken } from '@whombat/client/house-inventory/react
 import { houseMovingWords, invalidateHouseMoves } from '@whombat/client/house-moving';
 import { houseNativeWords } from '@whombat/client/house-native';
 import type {
+  HouseHaAlarmPanel,
   HouseHaKindFilter,
   HouseHaProposalItemSummary,
   HouseHaProposalStatus,
@@ -193,6 +196,76 @@ function HaGroup({
 }
 
 /** House settings → Moving from Home Assistant → Automations: what can come over, in three groups. */
+/**
+ * Home Assistant's alarm panels on this source, each with a switch that makes Whombat's alarm stand in for it in what
+ * is brought over. Off while Whombat's alarm is off: there is nothing to stand in yet.
+ */
+function AlarmPanels({
+  burrow,
+  sourceId,
+  panels,
+  alarmOn,
+  w,
+  onFailure,
+}: {
+  burrow: string;
+  sourceId: string | null;
+  panels: readonly HouseHaAlarmPanel[];
+  alarmOn: boolean;
+  w: ReturnType<typeof houseHaAutomationsText>;
+  onFailure: (err: unknown) => void;
+}) {
+  const theme = useTheme();
+  const setPanel = useSetHouseHaAlarmPanel(burrow);
+  if (panels.length === 0) return null;
+  return (
+    <View>
+      {panels.map((panel) => {
+        const blocked = !alarmOn && !panel.usesWhombatAlarm;
+        return (
+          <View
+            key={panel.entityId}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 12, minHeight: 44, paddingVertical: 6 }}
+          >
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text size={15} weight={600}>
+                {panel.name}
+              </Text>
+              <Text size={12.5} color={theme.colors.mut}>
+                {blocked
+                  ? w.alarmPanel.alarmOff
+                  : panel.usesWhombatAlarm
+                    ? w.alarmPanel.on
+                    : w.alarmPanel.off}
+              </Text>
+            </View>
+            <View style={{ minHeight: 44, justifyContent: 'center' }}>
+              <Switch
+                value={panel.usesWhombatAlarm}
+                disabled={setPanel.isPending || blocked}
+                accessibilityLabel={w.alarmPanelLabel(panel.name)}
+                accessibilityRole="switch"
+                onValueChange={(usesWhombatAlarm) =>
+                  void setPanel
+                    .mutateAsync({
+                      ...(sourceId ? { sourceId } : {}),
+                      entityId: panel.entityId,
+                      usesWhombatAlarm,
+                    })
+                    .catch(onFailure)
+                }
+                {...switchColors(theme, panel.usesWhombatAlarm)}
+                // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+              />
+            </View>
+          </View>
+        );
+      })}
+    </View>
+  );
+}
+
 export function HouseHaAutomationsPage({
   burrow,
   sourceId,
@@ -216,6 +289,7 @@ export function HouseHaAutomationsPage({
   const info = head.data;
   const source = info?.sources.find((s) => s.sourceId === (sourceId ?? info.sourceId)) ?? null;
   const needsToken = Boolean(info && !info.readWithAdminToken && !info.hasAdminToken);
+  const panelsSupported = useHouseHaAlarmPanelSupported();
 
   // A lost answer may have gone through: say so and read the list again, never claim it failed.
   const failed = (err: unknown) => {
@@ -272,6 +346,20 @@ export function HouseHaAutomationsPage({
           }
         />
       )}
+
+      {info?.alarmPanels && panelsSupported ? (
+        <AlarmPanels
+          burrow={burrow}
+          sourceId={sourceId}
+          panels={info.alarmPanels}
+          alarmOn={info.whombatAlarmOn === true}
+          w={w}
+          onFailure={(err) => {
+            setFailure(null);
+            failed(err);
+          }}
+        />
+      ) : null}
 
       {needsToken ? (
         <View style={{ gap: 8 }}>

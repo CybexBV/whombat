@@ -955,6 +955,20 @@ function AlarmEditor({
           />
         }
       />
+      {/* A box from before the trial run sends none, and has nothing to switch. */}
+      {data.config.trial !== undefined ? (
+        <Row
+          title={w.trialLabel}
+          line={w.trialHint}
+          action={
+            <OnOff
+              on={config.trial === true}
+              label={w.trialLabel}
+              onChange={() => setConfig((p) => ({ ...p, trial: !p.trial }))}
+            />
+          }
+        />
+      ) : null}
 
       <View style={{ gap: 6 }}>
         <HouseSectionLabel>{w.sections.sensors}</HouseSectionLabel>

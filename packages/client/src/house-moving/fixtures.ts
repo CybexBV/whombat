@@ -542,6 +542,8 @@ export function createHouseMovingFixtureWorld(
   const kind = options.kind ?? 'off';
   const devices = seededDevices();
   const haItems = seededHaItems();
+  // The household's alarm panel in Home Assistant, which the owner can say is Whombat's alarm.
+  const alarmPanels = [{ entityId: 'alarm_control_panel.alarmo', name: 'Alarmo', usesWhombatAlarm: false }];
   let seq = 1;
   const now = () => new Date().toISOString();
 
@@ -693,6 +695,8 @@ export function createHouseMovingFixtureWorld(
       hasAdminToken: false,
       adminTokenExpiresAt: null,
       missingParts: [],
+      alarmPanels: alarmPanels.map((p) => ({ ...p })),
+      whombatAlarmOn: true,
       counts: summaryCounts(haItems),
       items: items.map(itemSummary),
       nextCursor: null,
@@ -922,6 +926,13 @@ export function createHouseMovingFixtureWorld(
         bothOn: false,
         nothingRunsIt: false,
       });
+    }
+    if (method === 'POST' && matchPath(h['haAutomations.alarmPanel'].path, path)) {
+      const b = await body();
+      const panel = alarmPanels.find((p) => p.entityId === b.entityId);
+      if (!panel) return errJson(404, 'not_found', 'Not found', { code: 'panel_not_found' });
+      panel.usesWhombatAlarm = b.usesWhombatAlarm === true;
+      return json({ sourceId: HA_SOURCE, alarmPanels: alarmPanels.map((p) => ({ ...p })), updated: 1 });
     }
     if (method === 'POST' && matchPath(h['haAutomations.remove'].path, path)) {
       const b = await body();

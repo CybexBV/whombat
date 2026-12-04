@@ -9,6 +9,7 @@
  * - `useSetHouseHaAutomationEnabled`: turns a brought-over automation on or off.
  * - `useSwitchOffHaAutomation`: switches Home Assistant’s original off, or records the owner did it there.
  * - `useRemoveHouseHaAutomation`: removes a brought-over item.
+ * - `useHouseHaAlarmPanelSupported` / `useSetHouseHaAlarmPanel`: says a Home Assistant alarm panel is Whombat's alarm.
  */
 import { type InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import type {
@@ -19,6 +20,8 @@ import type {
 } from '@whombat/core';
 import {
   api,
+  type HouseHaAlarmPanelBody,
+  type HouseHaAlarmPanelResponse,
   type HouseHaAutomationRemoveBody,
   type HouseHaAutomationRemoveResponse,
   type HouseHaAutomationSetEnabledBody,
@@ -30,9 +33,14 @@ import {
   type HouseHaAutomationsRefreshBody,
   type HouseHaAutomationsRefreshResponse,
 } from '@whombat/core/contracts';
-import { HOUSE_HA_AUTOMATIONS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  HOUSE_ALARM_MOVE_MINOR,
+  HOUSE_HA_AUTOMATIONS_MINOR,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { invalidateHouseMoves } from '../house-moving/index';
 import type { CallInput, CommitResult } from '../http/types';
+import { invalidateHouseQueries } from '../query/house';
 import { infiniteEndpointKey } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
@@ -45,6 +53,7 @@ const haImport = api.house['haAutomations.import'];
 const haSetEnabled = api.house['haAutomations.setEnabled'];
 const haSwitchOff = api.house['haAutomations.switchOffHa'];
 const haRemove = api.house['haAutomations.remove'];
+const haAlarmPanel = api.house['haAutomations.alarmPanel'];
 
 function okOrThrow<T>(res: CommitResult<T>): T {
   if (res.status !== 'ok') throw new Error(`Unexpected ${res.status} response from house automations`);
@@ -196,5 +205,28 @@ export function useRemoveHouseHaAutomation(burrow: string) {
   return useMutation<HouseHaAutomationRemoveResponse, Error, HouseHaAutomationRemoveBody>({
     mutationFn: async (body) => okOrThrow(await client.request(haRemove, { params: { burrow }, body })),
     onSuccess: () => invalidateHouseHaAutomations(qc),
+  });
+}
+
+/** Whether this box can stand Whombat's alarm in for a Home Assistant alarm panel (`HOUSE_ALARM_MOVE_MINOR`). */
+export function useHouseHaAlarmPanelSupported(): boolean {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  return !client.session || protocolAtLeast(protocol, HOUSE_ALARM_MOVE_MINOR);
+}
+
+/**
+ * Says whether Whombat's alarm stands in for a Home Assistant alarm panel. The list is read again (items follow the
+ * panel), and so are the alarm's settings, which keep the panels.
+ */
+export function useSetHouseHaAlarmPanel(burrow: string) {
+  const { client } = useWhombat();
+  const qc = useQueryClient();
+  return useMutation<HouseHaAlarmPanelResponse, Error, HouseHaAlarmPanelBody>({
+    mutationFn: async (body) => okOrThrow(await client.request(haAlarmPanel, { params: { burrow }, body })),
+    onSettled: () => {
+      invalidateHouseHaAutomations(qc);
+      invalidateHouseQueries(qc, ['house.alarm.get'], { cancelRefetch: false });
+    },
   });
 }

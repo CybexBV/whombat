@@ -296,6 +296,8 @@ function initialAlarmConfig(): HouseAlarmConfig {
     disarmAfterTrigger: false,
     sirens: [{ deviceId: 'hdv_sirene_hal', capabilityId: 'hcp_sirene_hal', durationSeconds: 300 }],
     notifyPrincipalIds: null,
+    trial: false,
+    haPanels: [],
     safetySensors: {
       smoke: true,
       carbonMonoxide: false,

@@ -749,7 +749,7 @@ describe('house automations and Whombat’s own alarm', () => {
         { sourceId: HA_SRC, entityId: 'alarm_control_panel.alarmo', usesWhombatAlarm: true },
         HOUSE_ALARM_MOVE_MINOR,
       ),
-    ).rejects.toMatchObject({ code: 'conflict', extra: { details: { code: 'alarm_off' } } });
+    ).rejects.toMatchObject({ code: 'conflict', extra: { details: { code: 'alarm_disabled' } } });
     await w.ok(IDS.mara, houseAlarmSet, { config: { ...row.config, enabled: true } } as never);
     await houseServiceFor(w.services).alarm.startBurrow(w.burrowId);
   });
