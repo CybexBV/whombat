@@ -1,7 +1,8 @@
 /**
  * Finance's background parts, started once with the server's other services (`index.ts`, docs/architecture/finance.md):
  * - the Inbox source for Finance's questions;
- * - the listener that reads each stored document into a dossier, and the round that reads what a restart left unread;
+ * - the listener that reads each stored document into a dossier, the round that reads what a restart left unread, and
+ *   the round that reads again what an older PDF reader read and nobody touched;
  * - the cleanup of files abandoned uploads leave beside the archive;
  * - the mail intake, which reads the folders the owner picked;
  * - the bank link's reader, which reads the owner's bank link after each of the provider's fetches from the bank;
@@ -26,6 +27,7 @@ import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
+import { readStoredAgain } from './documents/read-again';
 import { listenForRatesWanted, refreshAllFxRates } from './fx/refresh';
 import { resumeFinanceImports } from './imports/runner';
 import { createWaitingReminderRefresher, registerFinanceInboxSource } from './inbox';
@@ -45,6 +47,12 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
       'finance documents to read',
       FINANCE_ROUND_MS,
       (signal) => readWaitingDocuments(services, deps, signal),
+      { first: 'tick' },
+    ),
+    services.housekeeping.add(
+      'finance documents to read again',
+      FINANCE_ROUND_MS,
+      (signal) => readStoredAgain(services, deps, signal),
       { first: 'tick' },
     ),
     services.housekeeping.add('finance leftover uploads', FINANCE_ROUND_MS, () =>
