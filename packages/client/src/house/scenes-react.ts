@@ -2,6 +2,7 @@
  * React Query hooks for Whombat scenes (`@whombat/client/house/react`):
  *
  * - `useHouseScenesList`: every scene this viewer may see and run (`house.scenes`, read page by page to the end).
+ * - `useHouseScenesAvailable`: whether this box lets this viewer list and run scenes (a member's from a later box).
  * - `useHouseSceneRun`: runs a scene or a room's All off (`house.scene.run`, never resent: one run per tap).
  * - `useHouseSceneRunner`: runs scenes one tap at a time on a page and says how each run went.
  * - `useHouseSceneSave` and `useHouseSceneRemove`: the owner's editor (`house.scene.set`, `house.scene.remove`).
@@ -9,11 +10,12 @@
 import { type InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { api, type HouseSceneSetBody, type HouseScenesPageResponse } from '@whombat/core/contracts';
 import type { HouseSceneRunResult } from '@whombat/core/domain';
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommitResult, ResponseData } from '../http/types';
 import { invalidateHouseQueries } from '../query/house';
 import { endpointKey } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
+import { useMyRole } from '../react/members';
 import { houseSceneErrorMessage, houseSceneOutcomeMessage, houseScenesAvailable } from './scenes';
 
 const h = api.house;
@@ -32,8 +34,7 @@ export function useHouseScenesList(
   opts?: { roomId?: string | null; includeBuiltIn?: boolean; enabled?: boolean },
 ) {
   const { client } = useWhombat();
-  const protocol = useSessionProtocol();
-  const available = houseScenesAvailable(protocol);
+  const available = useHouseScenesAvailable(burrow);
   const enabled = Boolean(burrow) && available && (opts?.enabled ?? true);
   const params = { burrow: burrow ?? '' };
   const baseQuery = {
@@ -80,6 +81,13 @@ export function useHouseScenesList(
   };
 }
 
+/** Whether this viewer may list and run scenes on this box: false until their role is known. */
+export function useHouseScenesAvailable(burrow: string | null | undefined): boolean {
+  const protocol = useSessionProtocol();
+  const role = useMyRole(burrow);
+  return role.known && houseScenesAvailable(protocol, role.role);
+}
+
 /** Runs a scene (`house.scene.run`). One request per tap: the receipt answers a repeat, never the devices twice. */
 export function useHouseSceneRun(burrow: string) {
   const { client } = useWhombat();
@@ -99,27 +107,29 @@ export function useHouseSceneRun(burrow: string) {
  */
 export function useHouseSceneRunner(burrow: string, locale: string, onMessage: (message: string) => void) {
   const run = useHouseSceneRun(burrow);
+  const available = useHouseScenesAvailable(burrow);
+  // The ref answers a second tap that lands before the page draws again; the state redraws the busy button.
+  const running = useRef<Set<string>>(new Set());
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const { mutateAsync } = run;
   const start = useCallback(
     async (sceneId: string, name: string) => {
-      if (busy.has(sceneId)) return;
-      setBusy((prev) => new Set(prev).add(sceneId));
+      if (running.current.has(sceneId)) return;
+      running.current.add(sceneId);
+      setBusy(new Set(running.current));
       try {
-        const result = await run.mutateAsync({ sceneId });
+        const result = await mutateAsync({ sceneId });
         onMessage(houseSceneOutcomeMessage(result, name, locale).message);
       } catch (err) {
         onMessage(houseSceneErrorMessage(err, locale));
       } finally {
-        setBusy((prev) => {
-          const next = new Set(prev);
-          next.delete(sceneId);
-          return next;
-        });
+        running.current.delete(sceneId);
+        setBusy(new Set(running.current));
       }
     },
-    [busy, run, onMessage, locale],
+    [mutateAsync, onMessage, locale],
   );
-  return { run: start, busy: (sceneId: string) => busy.has(sceneId) };
+  return { available, run: start, busy: (sceneId: string) => busy.has(sceneId) };
 }
 
 export type HouseSceneRunner = ReturnType<typeof useHouseSceneRunner>;

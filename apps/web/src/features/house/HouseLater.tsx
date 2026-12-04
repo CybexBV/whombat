@@ -383,7 +383,7 @@ export function HouseRoomScenes({
   disabled: boolean;
   runner: HouseSceneRunner;
 }) {
-  if (!scenes || scenes.length === 0) return null;
+  if (!runner.available || !scenes || scenes.length === 0) return null;
   const w = houseScenesWords(locale);
   return (
     <>

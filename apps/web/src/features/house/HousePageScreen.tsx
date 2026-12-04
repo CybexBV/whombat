@@ -392,7 +392,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                         tile={tile}
                         locale={locale}
                         editing={editing}
-                        stale={haDown}
+                        stale={haDown || !scenes.available}
                         busy={scenes.busy(tile.sceneId)}
                         onRun={() => void scenes.run(tile.sceneId, tile.name)}
                         onRemove={() => void removeForYouTile(tile)}

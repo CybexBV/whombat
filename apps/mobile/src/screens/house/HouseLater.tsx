@@ -477,7 +477,7 @@ export function HouseRoomScenes({
   runner: HouseSceneRunner;
 }) {
   const theme = useTheme();
-  if (!scenes || scenes.length === 0) return null;
+  if (!runner.available || !scenes || scenes.length === 0) return null;
   const w = houseScenesWords(locale);
   return (
     <View style={{ gap: 6 }}>

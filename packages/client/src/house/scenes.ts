@@ -15,7 +15,12 @@ import type {
   ProjectedHouseScene,
 } from '@whombat/core';
 import { HOUSE_SCENE_ACTIONS_MAX } from '@whombat/core';
-import { HOUSE_SCENES_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
+import {
+  HOUSE_MEMBER_SCENES_MINOR,
+  HOUSE_SCENES_MINOR,
+  type ProtocolVersion,
+  protocolAtLeast,
+} from '@whombat/protocol/session';
 import { ApiError } from '../http/errors';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_SCENES_WORDS } from '../i18n/messages/houseScenes';
@@ -30,9 +35,15 @@ export function houseScenesWords(locale?: string | null) {
   return clientTree(locale, HOUSE_SCENES_WORDS);
 }
 
-/** True when this box knows Whombat scenes (`house.scenes`, `house.scene.*`). */
-export function houseScenesAvailable(protocol: ProtocolVersion | null | undefined): boolean {
-  return protocolAtLeast(protocol, HOUSE_SCENES_MINOR);
+/**
+ * True when this box lets the viewer list and run Whombat scenes (`house.scenes`, `house.scene.run`): the owner's from
+ * an earlier box than a member's.
+ */
+export function houseScenesAvailable(
+  protocol: ProtocolVersion | null | undefined,
+  role: 'owner' | 'member' = 'owner',
+): boolean {
+  return protocolAtLeast(protocol, role === 'owner' ? HOUSE_SCENES_MINOR : HOUSE_MEMBER_SCENES_MINOR);
 }
 
 interface SceneLike {
