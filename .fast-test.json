@@ -72,26 +72,59 @@
       "run": "node scripts/ci/vitest-dependents.mjs {files}"
     },
     {
-      "name": "server-int",
+      "name": "server-dependents-typecheck",
+      "inFull": true,
+      "about": "Cross-cutting server source changed: typecheck the two workspaces that import `@whombat/server` (`@whombat/cli` and `@whombat/package`) locally for fast fail-fast.",
+      "when": [
+        "apps/server/src/{db,commit,auth,approvals,vault,managed,runtime,test,seed}/**",
+        "apps/server/src/{app,index,host-api,services,config}.ts"
+      ],
+      "unless": ["**/*.test.ts", "**/*.int.test.ts", "**/*.md"],
+      "coveredBy": ["dependents-typecheck"],
+      "run": "pnpm --filter @whombat/cli --filter @whombat/package --parallel typecheck",
+      "retry": false
+    },
+    {
+      "name": "mobile-unit-all",
+      "inFull": true,
+      "about": "Mobile test helper or native stand-in changed: every @whombat/mobile test locally, without triggering a full run across web and server.",
+      "when": ["apps/mobile/src/test/**"],
+      "unless": ["**/*.test.ts", "**/*.test.tsx", "**/*.md"],
+      "run": "pnpm --filter @whombat/mobile test",
+      "retry": false
+    },
+    {
+      "name": "web-unit-all",
+      "inFull": true,
       "where": "beast",
-      "about": "The Postgres integration tests next to the changed server files (a throwaway database per file), on the build server with a Postgres of the run's own (scripts/ci/fast-test-postgres.sh): many worktrees testing at once neither load the development machine nor fill the shared dev Postgres's 100 connections.",
+      "about": "Web test helper changed: every @whombat/web test on the build server, without triggering a full run across server, mobile and appliance.",
+      "when": ["apps/web/src/test/**"],
+      "unless": ["**/*.test.ts", "**/*.test.tsx", "**/*.md"],
+      "run": "pnpm --filter @whombat/web test",
+      "retry": false
+    },
+    {
+      "name": "server-int",
+      "inFull": true,
+      "about": "The Postgres integration tests next to the changed server files (a throwaway database per file), on the development machine with a throwaway Postgres container of the run's own (fast-test with-postgres) when agent-resource is available: finishes in under a minute without waiting in the build server's queue or touching the shared dev Postgres's 100 connections.",
       "when": ["apps/server/src/**/*.ts"],
-      "unless": ["apps/server/src/{db,commit,test,seed}/**"],
       "coveredBy": ["server-int-all"],
-      "run": "cd apps/server && set --; for d in {dirs}; do d=${d#./apps/server/}; for t in \"$d\"/*.int.test.ts; do [ -f \"$t\" ] && set -- \"$@\" \"$t\"; done; done; if [ $# -eq 0 ]; then echo 'No integration tests next to these files.'; exit 0; fi; ../../scripts/ci/fast-test-postgres.sh pnpm exec vitest run --config vitest.int.config.ts --maxWorkers=4 \"$@\"",
+      "run": "cd apps/server && set --; for d in {dirs}; do d=${d#./apps/server/}; for t in \"$d\"/*.int.test.ts; do [ -f \"$t\" ] && set -- \"$@\" \"$t\"; done; done; if [ $# -eq 0 ]; then echo 'No integration tests next to these files.'; exit 0; fi; if command -v agent-resource >/dev/null 2>&1; then fast-test with-postgres --user whombat --password whombat --db whombat -- pnpm exec vitest run --config vitest.int.config.ts --maxWorkers=4 \"$@\"; else pnpm exec vitest run --config vitest.int.config.ts --maxWorkers=4 \"$@\"; fi",
       "retry": false
     },
     {
       "name": "server-int-all",
-      "about": "Every server integration test, when the database, commit pipeline or test harness changed: on the build server, with a throwaway Postgres inside the run's container (scripts/ci/fast-test-postgres.sh), so it neither waits for nor fails on the connections other suites hold in the shared one (which allows 100).",
+      "about": "Every server unit and Postgres integration test (plus `@whombat/cli` and `@whombat/package` unit tests), when cross-cutting server code, the database, commit pipeline, migrations or test harness changed: on the build server in an ordinary 12-CPU container with a throwaway Postgres (scripts/ci/fast-test-postgres.sh), without dragging `@whombat/web`, `@whombat/mobile` or `appliance` into a full run.",
       "when": [
-        "apps/server/src/{db,commit,test,seed}/**",
+        "apps/server/src/{db,commit,auth,approvals,vault,managed,runtime,test,seed}/**",
+        "apps/server/src/{app,index,host-api,services,config}.ts",
         "apps/server/vitest.int.config.ts",
         "apps/server/drizzle/**"
       ],
+      "unless": ["**/*.test.ts", "**/*.int.test.ts", "**/*.md"],
       "timeout": 20,
       "where": "beast",
-      "run": "scripts/ci/fast-test-postgres.sh pnpm test:server",
+      "run": "pnpm --filter @whombat/server test && pnpm --filter @whombat/cli --filter @whombat/package --parallel test && scripts/ci/fast-test-postgres.sh pnpm test:server",
       "retry": false
     },
     {
@@ -108,7 +141,23 @@
         "contracts/**",
         "packages/{core,protocol,fixtures,canvas-schema,secure-channel,control-contracts,release}/src/**"
       ],
-      "run": "pnpm contracts:gen:check && pnpm contracts:test:go"
+      "unless": ["contracts/**/*.md", "**/*.md"],
+      "run": "pnpm contracts:gen:check && pnpm contracts:test:go",
+      "retry": false
+    },
+    {
+      "name": "contracts-conformance",
+      "inFull": true,
+      "about": "Generated contract vectors/schemas or conformance sources changed: typecheck `@whombat/conformance` and run the conformance tests plus the two vector-reading tests in web and secure-channel, locally without triggering a full run.",
+      "when": [
+        "contracts/conformance/src/**",
+        "contracts/vectors/**",
+        "contracts/schema/**",
+        "contracts/go/testdata/**"
+      ],
+      "unless": ["**/*.md"],
+      "run": "pnpm --filter @whombat/conformance typecheck && pnpm --filter @whombat/conformance test && pnpm exec vitest run --project @whombat/web --project @whombat/secure-channel apps/web/src/managed/recovery-ceremony.test.ts packages/secure-channel/test/identity-auth.test.ts",
+      "retry": false
     },
     {
       "name": "i18n",
@@ -286,10 +335,6 @@
     "apps/*/package.json",
     "apps/*/vitest*.ts",
     "apps/*/tsconfig*.json",
-    "apps/server/src/{db,commit,auth,approvals,vault,managed,runtime,test,seed}/**",
-    "apps/server/src/{app,index,host-api,services,config}.ts",
-    "apps/web/src/test/**",
-    "apps/mobile/src/test/**",
     "appliance/go.mod",
     "appliance/go.sum",
     "appliance/internal/**",
@@ -307,6 +352,11 @@
     "packages/*/src/**",
     "packages/*/scripts/**",
     "packages/**/*.md",
+    "contracts/vectors/**",
+    "contracts/schema/**",
+    "contracts/go/testdata/**",
+    "contracts/conformance/src/**",
+    "contracts/**/*.md",
     "scripts/**/*.md",
     "scripts/i18n/source-hashes.json"
   ],

@@ -29,7 +29,8 @@ elif [ -n "${FAST_TEST_BASE:-}" ] && changed=$(git diff --name-only "$FAST_TEST_
     ! grep -qE '^(appliance|contracts/go)/' <<<"$changed" || parts+=(appliance)
     ! grep -q '^hosts/' <<<"$changed" || parts+=(hosts)
     # The recipe's server-int-all and server-int steps, which a wide change leaves to this run.
-    if grep -qE '^apps/server/(src/(db|commit|test|seed)/|vitest\.int\.config\.ts$|drizzle/)' <<<"$changed"; then
+    if grep -qE '^apps/server/(vitest\.int\.config\.ts$|drizzle/|src/(app|index|host-api|services|config)\.ts$)' <<<"$changed" ||
+      grep -E '^apps/server/src/(db|commit|auth|approvals|vault|managed|runtime|test|seed)/' <<<"$changed" | grep -qvE '\.(int\.)?test\.ts$|\.md$'; then
       parts+=(server-int)
     elif grep -qE '^apps/server/src/.*\.ts$' <<<"$changed"; then
       parts+=(server-int); server_all=0
