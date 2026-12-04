@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Switches, buttons and covers now start as everyday, so setting up a house no longer asks about each one; you can
+  change any of them later in House settings.
 - A screen set to turn its pages when touched now stays on the page you chose, instead of going back to the first
   page by itself.
 - The Software page shows where your AI tokens go: into each coding thread, the council, your Whombat and other
