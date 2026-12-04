@@ -499,6 +499,28 @@ function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollecto
     c.reasons.push({ code: 'unsupported_trigger', platform: 'unknown' });
     return [];
   }
+  let triggerId: string | undefined;
+  if (raw.id !== undefined && raw.id !== null) {
+    if (typeof raw.id === 'string') {
+      if (hasTemplateSyntax(raw.id)) {
+        c.reasons.push({ code: 'unsupported_template', platform: 'trigger_id' });
+        return [];
+      }
+      const trimmed = raw.id.trim();
+      if (trimmed) triggerId = trimmed.slice(0, 64);
+    } else if (typeof raw.id === 'number' && Number.isFinite(raw.id)) {
+      triggerId = String(raw.id);
+    }
+  }
+  const translated = translateSingleTriggerBody(raw, c);
+  if (!triggerId) return translated;
+  return translated.map((t) => ({ ...t, id: triggerId }));
+}
+
+function translateSingleTriggerBody(
+  raw: Record<string, unknown>,
+  c: TriggerConditionCollector,
+): HouseAutomationTrigger[] {
   const platformRaw = raw.trigger ?? raw.platform;
   const platform = typeof platformRaw === 'string' ? platformRaw.trim().toLowerCase() : '';
 

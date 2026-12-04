@@ -56,6 +56,7 @@ export function capabilitiesForDomain(
     return caps.filter((cap) => cap.kind === dom);
   }
   if (dom === 'media_player') return caps.filter((cap) => cap.kind === 'media');
+  if (dom === 'motion_blinds') return caps.filter((cap) => cap.kind === 'cover');
   if (dom === 'alarm_control_panel') return caps.filter((cap) => cap.kind === 'alarm');
   if (dom === 'siren') {
     return caps.filter(
@@ -135,19 +136,21 @@ export function resolveActionTargets(
   };
 
   for (const eid of entityParsed.ids) {
+    // `homeassistant.turn_on`/`turn_off`/`toggle` handles helpers, scripts and scenes on its own path so a bridged
+    // helper entity (such as `input_boolean.*`) never goes to the House switch capability.
+    if (
+      domain === 'homeassistant' &&
+      (eid.startsWith('input_') ||
+        eid.startsWith('timer.') ||
+        eid.startsWith('script.') ||
+        eid.startsWith('scene.'))
+    ) {
+      continue;
+    }
     const cap = c.index.byEntityId.get(eid);
     if (cap) {
       addCap(cap);
-    } else if (
-      // `homeassistant.turn_on` handles helpers, scripts and scenes itself; anywhere else they are unknown.
-      domain !== 'homeassistant' ||
-      !(
-        eid.startsWith('input_') ||
-        eid.startsWith('timer.') ||
-        eid.startsWith('script.') ||
-        eid.startsWith('scene.')
-      )
-    ) {
+    } else {
       c.reasons.push({
         code: 'unmapped_entity',
         entityId: eid,

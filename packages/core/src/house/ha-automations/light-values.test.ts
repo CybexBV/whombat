@@ -39,10 +39,25 @@ describe('light values from Home Assistant', () => {
       [{ hs_color: [400, 50] }, 'hs_color'],
       [{ xy_color: [0.3] }, 'xy_color'],
       [{ rgb_color: 'red' }, 'rgb_color'],
+      [{ rgbw_color: [255, 0, 0] }, 'rgbw_color'],
+      [{ rgbw_color: [255, 0, 0, 300] }, 'rgbw_color'],
+      [{ rgbww_color: [255, 0, 0, 10] }, 'rgbww_color'],
       [{ color_name: 'not-a-colour' }, 'color_name:not-a-colour'],
     ] as const) {
       expect(readHaLightValues(data, 'call'), JSON.stringify(data)).toEqual({ ok: false, detail });
     }
+    expect(readHaLightValues({ brightness_pct: 60, rgbw_color: [255, 0, 128, 40] }, 'call')).toMatchObject({
+      ok: true,
+      values: { brightness: 60, rgb: [255, 0, 128], white: 40 },
+    });
+    expect(readHaLightValues({ rgbww_color: [255, 80, 0, 20, 160] }, 'call')).toMatchObject({
+      ok: true,
+      values: { rgb: [255, 80, 0], white: 160, fromRgbww: true },
+    });
+    expect(readHaLightValues({ rgbww_color: [255, 80, 0, 20, 160] }, 'call', { allowRgbww: false })).toEqual({
+      ok: false,
+      detail: 'rgbww_color',
+    });
     // A scene keeps every form of its colour side by side.
     expect(
       readHaLightValues(

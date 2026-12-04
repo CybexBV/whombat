@@ -95,7 +95,7 @@ function translateSceneEntity(
       return { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_off' } };
     }
     if (rawState === 'on' || (rawState === null && rec !== null)) {
-      const read = readHaLightValues(rec ?? {}, 'scene');
+      const read = readHaLightValues(rec ?? {}, 'scene', { allowRgbww: cap.meta.supportsWhite === true });
       if (!read.ok) {
         reasons.push({
           code: 'scene_unsupported_state',
@@ -105,11 +105,12 @@ function translateSceneEntity(
         });
         return null;
       }
-      const { brightness, rounded, colorTempK, rgb } = read.values;
+      const { brightness, rounded, colorTempK, rgb, white } = read.values;
       const cmd: Extract<HouseActionCommand, { kind: 'turn_on' }> = { kind: 'turn_on' };
       if (brightness !== undefined) cmd.brightness = brightness;
       if (colorTempK !== undefined) cmd.colorTempK = colorTempK;
       if (rgb) cmd.rgb = rgb;
+      if (white !== undefined) cmd.white = white;
       if (rounded)
         changes.push({ code: 'brightness_rounded', entityId, targetName: cap.deviceName, ...rounded });
 

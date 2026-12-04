@@ -9,12 +9,14 @@ import type {
   HouseAutomationAction,
   HouseAutomationCapabilityInfo,
   HouseHelperOperation,
+  HouseNotifyMessagePart,
+  HouseNotifyReadingAttribute,
 } from '../automations/model.js';
 import { MAX_DURATION_SECONDS } from '../automations/model.js';
 import { parseHaDurationSeconds } from './duration.js';
 import { readHaLightValues } from './light-values.js';
-import { hasTemplateSyntax } from './templates.js';
-import { resolveDeviceEntity } from './translate-common.js';
+import { hasTemplateSyntax, parseNotifyMessageTemplate } from './templates.js';
+import { isHelperEntityId, lookupHelper, resolveDeviceEntity } from './translate-common.js';
 import { capabilitiesForDomain, resolveActionTargets } from './translate-targets.js';
 import { asRecord, parseEntityIdList, type TriggerConditionCollector } from './translate-triggers.js';
 
@@ -34,6 +36,8 @@ const SERVICE_DATA_KEYS: Readonly<Record<string, readonly string[]>> = {
     'kelvin',
     'color_temp',
     'rgb_color',
+    'rgbw_color',
+    'rgbww_color',
     'hs_color',
     'xy_color',
     'color_name',
@@ -47,6 +51,10 @@ const SERVICE_DATA_KEYS: Readonly<Record<string, readonly string[]>> = {
   'light.toggle': ['transition'],
   'cover.set_cover_position': ['position'],
   'cover.set_cover_tilt_position': ['tilt_position'],
+  'motion_blinds.set_absolute_position': ['absolute_position'],
+  'media_player.select_source': ['source'],
+  'media_player.volume_set': ['volume_level'],
+  'media_player.volume_mute': ['is_volume_muted'],
   'climate.set_temperature': ['temperature', 'hvac_mode'],
   'climate.set_hvac_mode': ['hvac_mode'],
   'siren.turn_on': ['duration'],
@@ -141,12 +149,129 @@ function recordDep(c: TriggerConditionCollector, kind: HouseHaItemKind, haEntity
   c.dependencies.set(`${kind}:${haEntityId}`, { kind, haEntityId });
 }
 
+function mapNotifyReadingAttribute(
+  raw: string,
+  capKind: HouseAutomationCapabilityInfo['kind'],
+): { ok: true; attr?: HouseNotifyReadingAttribute } | { ok: false; name: string } {
+  const a = raw.trim().toLowerCase();
+  if (a === 'state') return { ok: true };
+  if (a === 'current_temperature') return { ok: true, attr: 'temperature' };
+  if (a === 'temperature') return { ok: true, attr: capKind === 'climate' ? 'targetTemp' : 'temperature' };
+  if (a === 'hvac_mode') return { ok: true, attr: 'hvacMode' };
+  if (a === 'hvac_action') return { ok: true, attr: 'hvacAction' };
+  if (a === 'current_position' || a === 'position') return { ok: true, attr: 'position' };
+  if (a === 'current_tilt_position' || a === 'tilt_position' || a === 'tilt')
+    return { ok: true, attr: 'tilt' };
+  if (a === 'brightness_pct') return { ok: true, attr: 'brightness' };
+  if (a === 'color_temp_kelvin' || a === 'kelvin') return { ok: true, attr: 'colorTempK' };
+  if (a === 'power') return { ok: true, attr: 'powerW' };
+  if (a === 'energy') return { ok: true, attr: 'energyKwh' };
+  if (a === 'source') return { ok: true, attr: 'mediaSource' };
+  if (a === 'media_title') return { ok: true, attr: 'mediaTitle' };
+  if (a === 'media_artist') return { ok: true, attr: 'mediaArtist' };
+  if (a === 'media_state') return { ok: true, attr: 'mediaState' };
+  if (a === 'is_volume_muted') return { ok: true, attr: 'muted' };
+  if (a === 'unit_of_measurement') return { ok: true, attr: 'unit' };
+  return { ok: false, name: a };
+}
+
+function translateNotifyMessageParts(
+  rawMsg: string,
+  service: string,
+  c: TriggerConditionCollector,
+): { preview: string; parts: HouseNotifyMessagePart[] } | null {
+  const parsed = parseNotifyMessageTemplate(rawMsg);
+  if (!parsed.ok) {
+    c.reasons.push({ code: 'unsupported_template', service });
+    return null;
+  }
+  const parts: HouseNotifyMessagePart[] = [];
+  const previewChunks: string[] = [];
+  for (const part of parsed.parts) {
+    if (part.kind === 'text') {
+      parts.push({ kind: 'text', text: part.text });
+      previewChunks.push(part.text);
+      continue;
+    }
+    const eid = part.entityId;
+    if (isHelperEntityId(eid)) {
+      if (part.attribute) {
+        c.reasons.push({
+          code: 'unsupported_attribute',
+          service,
+          entityId: eid,
+          detail: part.attribute,
+        });
+        return null;
+      }
+      const found = lookupHelper(c, eid);
+      if (!found) {
+        c.reasons.push({ code: 'unmapped_entity', entityId: eid, service });
+        return null;
+      }
+      if (found.blocked) return null;
+      parts.push({
+        kind: 'reading_helper',
+        helperId: found.def.id,
+        label: found.helper.name,
+        ...(part.round !== undefined ? { round: part.round } : {}),
+        ...(part.asInt ? { asInt: true } : {}),
+      });
+      previewChunks.push(`[${found.helper.name}]`);
+      continue;
+    }
+    const cap = c.index.byEntityId.get(eid);
+    if (!cap) {
+      c.reasons.push({
+        code: 'unmapped_entity',
+        entityId: eid,
+        targetName: c.index.ctx.snapshotMeta?.entityNames?.[eid] ?? eid,
+        service,
+      });
+      return null;
+    }
+    let mappedAttr: HouseNotifyReadingAttribute | undefined;
+    if (part.attribute) {
+      const attrRes = mapNotifyReadingAttribute(part.attribute, cap.kind);
+      if (!attrRes.ok) {
+        c.reasons.push({
+          code: 'unsupported_attribute',
+          entityId: eid,
+          targetName: cap.deviceName,
+          detail: attrRes.name,
+          service,
+        });
+        return null;
+      }
+      mappedAttr = attrRes.attr;
+    }
+    const label = cap.deviceName;
+    parts.push({
+      kind: 'reading',
+      deviceId: cap.deviceId,
+      capabilityId: cap.capabilityId,
+      ...(mappedAttr ? { attribute: mappedAttr } : {}),
+      label,
+      ...(part.round !== undefined ? { round: part.round } : {}),
+      ...(part.asInt ? { asInt: true } : {}),
+    });
+    previewChunks.push(`[${label}]`);
+  }
+  const preview = previewChunks.join('').trim();
+  if (!preview) {
+    c.reasons.push({ code: 'unsupported_service', service });
+    return null;
+  }
+  return { preview: preview.slice(0, 500), parts };
+}
+
 function buildLightTurnOnCommand(
   data: Record<string, unknown>,
-  entityId: string | undefined,
-  targetName: string,
+  cap: HouseAutomationCapabilityInfo,
   c: TriggerConditionCollector,
 ): HouseActionCommand | null {
+  const entityId = cap.entityId ?? undefined;
+  const targetName = cap.deviceName;
   if (hasTemplateSyntax(data)) {
     c.reasons.push({ code: 'unsupported_template', service: 'light.turn_on', entityId });
     return null;
@@ -183,7 +308,7 @@ function buildLightTurnOnCommand(
     return null;
   }
 
-  const read = readHaLightValues(data, 'call');
+  const read = readHaLightValues(data, 'call', { allowRgbww: cap.meta.supportsWhite === true });
   if (!read.ok) {
     c.reasons.push({
       code: 'unsupported_service_option',
@@ -194,11 +319,12 @@ function buildLightTurnOnCommand(
     });
     return null;
   }
-  const { brightness, rounded, colorTempK, rgb } = read.values;
+  const { brightness, rounded, colorTempK, rgb, white } = read.values;
   const cmd: Extract<HouseActionCommand, { kind: 'turn_on' }> = { kind: 'turn_on' };
   if (brightness !== undefined) cmd.brightness = brightness;
   if (colorTempK !== undefined) cmd.colorTempK = colorTempK;
   if (rgb) cmd.rgb = rgb;
+  if (white !== undefined) cmd.white = white;
   if (rounded) c.changes.push({ code: 'brightness_rounded', entityId, targetName, ...rounded });
 
   if (data.transition !== undefined && data.transition !== null) {
@@ -330,6 +456,17 @@ function translateCapabilityService(
   c: TriggerConditionCollector,
 ): HouseAutomationAction[] {
   const fullService = `${domain}.${service}`;
+  if (domain === 'media_player' && service === 'play_media') {
+    for (const cap of caps) {
+      c.reasons.push({
+        code: 'media_play_media_not_brought_over',
+        service: fullService,
+        entityId: cap.entityId ?? undefined,
+        targetName: cap.deviceName,
+      });
+    }
+    return [];
+  }
   if (hasTemplateSyntax(data)) {
     c.reasons.push({ code: 'unsupported_template', service: fullService });
     return [];
@@ -341,6 +478,7 @@ function translateCapabilityService(
     const eid = cap.entityId ?? undefined;
     let command: HouseActionCommand | null = null;
     let durationSeconds: number | undefined;
+    let specificRefusal = false;
 
     const effectiveService =
       domain === 'homeassistant' ? `${domainOfKind(cap.kind)}.${service}` : fullService;
@@ -375,18 +513,103 @@ function translateCapabilityService(
     }
 
     if (domain === 'light' || (domain === 'homeassistant' && cap.kind === 'light')) {
-      if (service === 'turn_on') command = buildLightTurnOnCommand(data, eid, cap.deviceName, c);
-      else if (service === 'turn_off') command = { kind: 'turn_off' };
+      if (service === 'turn_on') {
+        command = buildLightTurnOnCommand(data, cap, c);
+        if (!command) specificRefusal = true;
+      } else if (service === 'turn_off') command = { kind: 'turn_off' };
       else if (service === 'toggle') command = { kind: 'toggle' };
     } else if (
       domain === 'switch' ||
       domain === 'fan' ||
-      domain === 'media_player' ||
-      (domain === 'homeassistant' && (cap.kind === 'switch' || cap.kind === 'fan' || cap.kind === 'media'))
+      (domain === 'homeassistant' && (cap.kind === 'switch' || cap.kind === 'fan'))
     ) {
       if (service === 'turn_on') command = { kind: 'turn_on' };
       else if (service === 'turn_off') command = { kind: 'turn_off' };
       else if (service === 'toggle') command = { kind: 'toggle' };
+    } else if (domain === 'media_player' || (domain === 'homeassistant' && cap.kind === 'media')) {
+      if (service === 'turn_on') command = { kind: 'turn_on' };
+      else if (service === 'turn_off') command = { kind: 'turn_off' };
+      else if (service === 'toggle') command = { kind: 'toggle' };
+      else if (service === 'media_play') command = { kind: 'set_media', command: 'play' };
+      else if (service === 'media_pause') command = { kind: 'set_media', command: 'pause' };
+      else if (service === 'media_next_track') command = { kind: 'set_media', command: 'next' };
+      else if (service === 'media_previous_track') command = { kind: 'set_media', command: 'previous' };
+      else if (service === 'volume_set') {
+        const lvl = finiteNum(data.volume_level);
+        if (lvl !== null && lvl >= 0 && lvl <= 1) {
+          command = { kind: 'set_media', volume: Math.round(lvl * 100) };
+        } else {
+          c.reasons.push({
+            code: 'unsupported_service_option',
+            service: fullService,
+            entityId: eid,
+            targetName: cap.deviceName,
+            detail: 'volume_level',
+          });
+          specificRefusal = true;
+        }
+      } else if (service === 'volume_mute') {
+        const rawMute = data.is_volume_muted;
+        const muted =
+          typeof rawMute === 'boolean'
+            ? rawMute
+            : rawMute === 'true'
+              ? true
+              : rawMute === 'false'
+                ? false
+                : null;
+        if (muted !== null) {
+          command = { kind: 'set_media', command: muted ? 'mute' : 'unmute' };
+        } else {
+          c.reasons.push({
+            code: 'unsupported_service_option',
+            service: fullService,
+            entityId: eid,
+            targetName: cap.deviceName,
+            detail: 'is_volume_muted',
+          });
+          specificRefusal = true;
+        }
+      } else if (service === 'select_source') {
+        const source = typeof data.source === 'string' ? data.source.trim() : '';
+        if (!source) {
+          c.reasons.push({
+            code: 'unsupported_service_option',
+            service: fullService,
+            entityId: eid,
+            targetName: cap.deviceName,
+            detail: 'source',
+          });
+          specificRefusal = true;
+        } else if (!cap.meta.mediaSources?.includes(source)) {
+          c.reasons.push({
+            code: 'unsupported_media_source',
+            service: fullService,
+            entityId: eid,
+            targetName: cap.deviceName,
+            detail: source.slice(0, 80),
+          });
+          specificRefusal = true;
+        } else {
+          command = { kind: 'set_media', source };
+        }
+      }
+    } else if (domain === 'motion_blinds') {
+      if (service === 'set_absolute_position') {
+        const pos = finiteNum(data.absolute_position);
+        if (pos !== null && pos >= 0 && pos <= 100) {
+          command = { kind: 'set_cover', position: Math.round(pos) };
+        } else {
+          c.reasons.push({
+            code: 'unsupported_service_option',
+            service: fullService,
+            entityId: eid,
+            targetName: cap.deviceName,
+            detail: 'absolute_position',
+          });
+          specificRefusal = true;
+        }
+      }
     } else if (domain === 'cover' || (domain === 'homeassistant' && cap.kind === 'cover')) {
       if (service === 'open_cover' || service === 'turn_on') {
         command =
@@ -481,8 +704,7 @@ function translateCapabilityService(
     }
 
     if (!command) {
-      // Only push unsupported_service if buildLightTurnOnCommand didn't already push a specific refusal.
-      if (!(domain === 'light' && service === 'turn_on')) {
+      if (!specificRefusal) {
         c.reasons.push({
           code: 'unsupported_service',
           service: fullService,
@@ -616,10 +838,6 @@ export function translateServiceAction(
   const domain = clean.slice(0, dot);
   const service = clean.slice(dot + 1);
   const data = asRecord(raw.data) ?? asRecord(raw.data_template) ?? {};
-  if ('data_template' in raw && hasTemplateSyntax(raw.data_template)) {
-    c.reasons.push({ code: 'unsupported_template', service: clean });
-    return [];
-  }
 
   // Notifications -> Whombat House alert notice (`HouseNotifyAction`)
   if (
@@ -627,20 +845,29 @@ export function translateServiceAction(
     (domain === 'persistent_notification' && service === 'create') ||
     (domain === 'telegram_bot' && service === 'send_message')
   ) {
-    if (hasTemplateSyntax(data)) {
+    const { message: rawMessage, ...otherData } = data;
+    if (hasTemplateSyntax(otherData)) {
       c.reasons.push({ code: 'unsupported_template', service: clean });
       return [];
     }
-    const msg = typeof data.message === 'string' ? data.message.trim() : '';
+    const msgRaw = typeof rawMessage === 'string' ? rawMessage.trim() : '';
     const title = typeof data.title === 'string' ? data.title.trim() : undefined;
-    if (!msg) {
+    if (!msgRaw) {
       c.reasons.push({ code: 'unsupported_service', service: clean });
       return [];
+    }
+    let preview = msgRaw;
+    let parts: HouseNotifyMessagePart[] | undefined;
+    if (hasTemplateSyntax(msgRaw)) {
+      const parsed = translateNotifyMessageParts(msgRaw, clean, c);
+      if (!parsed) return [];
+      preview = parsed.preview;
+      parts = parsed.parts;
     }
     const notifyCheck =
       domain === 'telegram_bot' && raw.target !== undefined && raw.target !== null
         ? { ok: false as const, detail: 'target' }
-        : checkNotifyData(domain, msg, data);
+        : checkNotifyData(domain, preview, data);
     if (!notifyCheck.ok) {
       c.reasons.push({
         code: 'unsupported_service_option',
@@ -660,10 +887,16 @@ export function translateServiceAction(
       {
         kind: 'notify',
         ...(title ? { title: title.slice(0, 120) } : {}),
-        message: msg.slice(0, 500),
+        message: preview.slice(0, 500),
+        ...(parts ? { parts } : {}),
         severity: 'alert',
       },
     ];
+  }
+
+  if ('data_template' in raw && hasTemplateSyntax(raw.data_template)) {
+    c.reasons.push({ code: 'unsupported_template', service: clean });
+    return [];
   }
 
   // Script calls: `script.turn_on` or direct `script.<slug>`
@@ -794,10 +1027,25 @@ export function translateServiceAction(
   ) {
     const resolved = resolveActionTargets(raw, data, domain, c);
     const out: HouseAutomationAction[] = [];
-    if (resolved.capabilities.length > 0) {
-      out.push(...translateCapabilityService(domain, service, resolved.capabilities, data, c));
+    const deviceCaps: HouseAutomationCapabilityInfo[] = [];
+    const expandedHelperEids: string[] = [];
+    for (const cap of resolved.capabilities) {
+      const capEid = cap.entityId?.toLowerCase();
+      if (capEid?.startsWith('input_boolean.')) {
+        expandedHelperEids.push(capEid);
+      } else {
+        deviceCaps.push(cap);
+      }
     }
-    const helperEids = resolved.rawEntityIds.filter((id) => id.startsWith('input_boolean.'));
+    if (deviceCaps.length > 0) {
+      out.push(...translateCapabilityService(domain, service, deviceCaps, data, c));
+    }
+    const helperEids = [
+      ...new Set([
+        ...resolved.rawEntityIds.filter((id) => id.startsWith('input_boolean.')),
+        ...expandedHelperEids,
+      ]),
+    ];
     if (helperEids.length > 0) {
       out.push(...translateHelperService('input_boolean', service, helperEids, data, c));
     }
@@ -812,7 +1060,7 @@ export function translateServiceAction(
     // Whatever else it names (another helper kind, or a script or scene with turn_off/toggle) has no house
     // action; leaving it out silently would change what the automation does.
     for (const eid of resolved.rawEntityIds) {
-      if (c.index.byEntityId.has(eid) || eid.startsWith('input_boolean.')) continue;
+      if (eid.startsWith('input_boolean.')) continue;
       if ((eid.startsWith('script.') || eid.startsWith('scene.')) && service === 'turn_on') continue;
       if (
         eid.startsWith('input_') ||
@@ -835,6 +1083,7 @@ export function translateServiceAction(
     'switch',
     'fan',
     'cover',
+    'motion_blinds',
     'climate',
     'media_player',
     'lock',

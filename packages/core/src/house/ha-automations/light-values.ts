@@ -12,6 +12,9 @@ export interface HaLightValues {
   rounded?: { from: string; to: string };
   colorTempK?: number;
   rgb?: [number, number, number];
+  white?: number;
+  /** True when the colour came from `rgbww_color` (warm + cold white collapsed to one white level). */
+  fromRgbww?: boolean;
 }
 
 export type HaLightRead = { ok: true; values: HaLightValues } | { ok: false; detail: string };
@@ -131,7 +134,46 @@ function readColorTemp(
 
 function readColor(
   data: Record<string, unknown>,
-): { ok: true; rgb?: [number, number, number] } | { ok: false; detail: string } {
+  allowRgbww: boolean,
+):
+  | { ok: true; rgb?: [number, number, number]; white?: number; fromRgbww?: boolean }
+  | { ok: false; detail: string } {
+  if (present(data.rgbw_color)) {
+    const rgbw = numberList(
+      data.rgbw_color,
+      [
+        [0, 255],
+        [0, 255],
+        [0, 255],
+        [0, 255],
+      ],
+      true,
+    );
+    return rgbw
+      ? { ok: true, rgb: [rgbw[0] as number, rgbw[1] as number, rgbw[2] as number], white: rgbw[3] as number }
+      : { ok: false, detail: 'rgbw_color' };
+  }
+  if (present(data.rgbww_color) && allowRgbww) {
+    const rgbww = numberList(
+      data.rgbww_color,
+      [
+        [0, 255],
+        [0, 255],
+        [0, 255],
+        [0, 255],
+        [0, 255],
+      ],
+      true,
+    );
+    return rgbww
+      ? {
+          ok: true,
+          rgb: [rgbww[0] as number, rgbww[1] as number, rgbww[2] as number],
+          white: Math.max(rgbww[3] as number, rgbww[4] as number),
+          fromRgbww: true,
+        }
+      : { ok: false, detail: 'rgbww_color' };
+  }
   if (present(data.rgb_color)) {
     const rgb = numberList(
       data.rgb_color,
@@ -143,6 +185,9 @@ function readColor(
       true,
     );
     return rgb ? { ok: true, rgb: rgb as [number, number, number] } : { ok: false, detail: 'rgb_color' };
+  }
+  if (present(data.rgbww_color)) {
+    return { ok: false, detail: 'rgbww_color' };
   }
   if (present(data.hs_color)) {
     const hs = numberList(
@@ -183,7 +228,11 @@ function readColor(
  * Reads a light's settings: a `light.turn_on` call's data (`call`: Home Assistant refuses a call with two colours or
  * two brightnesses) or a scene's stored light (which keeps every form of its colour side by side).
  */
-export function readHaLightValues(data: Record<string, unknown>, from: 'call' | 'scene'): HaLightRead {
+export function readHaLightValues(
+  data: Record<string, unknown>,
+  from: 'call' | 'scene',
+  opts?: { allowRgbww?: boolean },
+): HaLightRead {
   const call = from === 'call';
   if (call && COLOR_KEYS.filter((key) => present(data[key])).length > 1)
     return { ok: false, detail: 'color' };
@@ -201,9 +250,11 @@ export function readHaLightValues(data: Record<string, unknown>, from: 'call' | 
   if (!temp.ok) return temp;
   if (temp.k !== undefined) values.colorTempK = temp.k;
 
-  const color = readColor(data);
+  const color = readColor(data, opts?.allowRgbww ?? true);
   if (!color.ok) return color;
   if (color.rgb) values.rgb = color.rgb;
+  if (color.white !== undefined) values.white = color.white;
+  if (color.fromRgbww) values.fromRgbww = true;
   return { ok: true, values };
 }
 

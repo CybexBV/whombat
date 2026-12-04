@@ -25,10 +25,12 @@ function capabilityLabel(index: HouseHaLookupIndex, deviceId: string, capability
 }
 
 function summarizeTrigger(trigger: HouseAutomationTrigger, index: HouseHaLookupIndex): HouseHaSummaryTrigger {
+  const idField = trigger.id ? { triggerId: trigger.id } : {};
   switch (trigger.kind) {
     case 'state':
       return {
         kind: 'state',
+        ...idField,
         targetName: capabilityLabel(index, trigger.deviceId, trigger.capabilityId),
         to: trigger.to,
         ...(trigger.from ? { from: trigger.from } : {}),
@@ -37,6 +39,7 @@ function summarizeTrigger(trigger: HouseAutomationTrigger, index: HouseHaLookupI
     case 'numeric':
       return {
         kind: 'numeric',
+        ...idField,
         targetName: capabilityLabel(index, trigger.deviceId, trigger.capabilityId),
         ...(trigger.above !== undefined ? { above: trigger.above } : {}),
         ...(trigger.below !== undefined ? { below: trigger.below } : {}),
@@ -45,12 +48,14 @@ function summarizeTrigger(trigger: HouseAutomationTrigger, index: HouseHaLookupI
     case 'sun':
       return {
         kind: 'sun',
+        ...idField,
         event: trigger.event,
         offsetMinutes: trigger.offsetMinutes,
       };
     case 'schedule':
       return {
         kind: 'schedule',
+        ...idField,
         scheduleKind: trigger.schedule.kind,
         ...(trigger.schedule.kind === 'cron'
           ? { expr: trigger.schedule.expr }
@@ -59,12 +64,14 @@ function summarizeTrigger(trigger: HouseAutomationTrigger, index: HouseHaLookupI
     case 'event':
       return {
         kind: 'event',
+        ...idField,
         targetName: capabilityLabel(index, trigger.deviceId, trigger.capabilityId),
         ...(trigger.eventKind ? { eventKind: trigger.eventKind } : {}),
       };
     case 'presence':
       return {
         kind: 'presence',
+        ...idField,
         event: trigger.event,
         ...(trigger.personId
           ? { personName: index.personById.get(trigger.personId) ?? trigger.personId }
@@ -74,17 +81,19 @@ function summarizeTrigger(trigger: HouseAutomationTrigger, index: HouseHaLookupI
     case 'helper': {
       const h = index.helperById.get(trigger.helperId);
       const helperName = h?.name ?? trigger.helperId;
-      if (trigger.change === 'mode') return { kind: 'helper', helperName, change: 'mode', to: trigger.to };
+      if (trigger.change === 'mode')
+        return { kind: 'helper', ...idField, helperName, change: 'mode', to: trigger.to };
       if (trigger.change === 'numeric') {
         return {
           kind: 'helper',
+          ...idField,
           helperName,
           change: 'numeric',
           ...(trigger.above !== undefined ? { above: trigger.above } : {}),
           ...(trigger.below !== undefined ? { below: trigger.below } : {}),
         };
       }
-      return { kind: 'helper', helperName, change: 'timer', event: trigger.event };
+      return { kind: 'helper', ...idField, helperName, change: 'timer', event: trigger.event };
     }
   }
 }
@@ -124,6 +133,7 @@ function summarizeCondition(
         ...(cond.after ? { after: cond.after } : {}),
         ...(cond.before ? { before: cond.before } : {}),
         ...(cond.days ? { days: cond.days } : {}),
+        ...(cond.months ? { months: cond.months } : {}),
       };
     case 'sun': {
       if ('is' in cond) return { kind: 'sun', is: cond.is };
@@ -149,15 +159,24 @@ function summarizeCondition(
     }
     case 'wait_timed_out':
       return { kind: 'wait_timed_out' };
+    case 'trigger':
+      return { kind: 'trigger', ids: cond.ids };
     case 'all':
       return { kind: 'logic', operator: 'all', count: cond.conditions.length };
     case 'any':
       return { kind: 'logic', operator: 'any', count: cond.conditions.length };
     case 'not': {
       if (cond.condition.kind === 'wait_timed_out') return { kind: 'wait_timed_out', negated: true };
-      // One device check turned round reads as that check (“the hall light isn’t on”), not as a check that fails.
+      // One device, trigger or time check turned round reads as that check turned round, not as a check that fails.
       const check = summarizeCondition(cond.condition, index);
-      if (check.kind === 'state' || check.kind === 'numeric') return { ...check, negated: !check.negated };
+      if (
+        check.kind === 'state' ||
+        check.kind === 'numeric' ||
+        check.kind === 'trigger' ||
+        check.kind === 'time'
+      ) {
+        return { ...check, negated: !check.negated };
+      }
       return { kind: 'logic', operator: 'not', count: 1 };
     }
   }
