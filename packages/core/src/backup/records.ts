@@ -46,9 +46,11 @@ import { FeedbackAssessmentMode, FeedbackIntake } from '../domain/feedback.js';
 import { HostAsksFirst } from '../domain/hosts.js';
 import {
   HOUSE_FOR_YOU_MAX,
+  HOUSE_SCENE_ACTIONS_MAX,
   HouseCapabilityKind,
   HouseCapabilityMeta,
   HouseClimateLimits,
+  HouseColdWatch,
   HouseDeviceClass,
   HouseDevicePlacement,
   HouseEngineKind,
@@ -56,9 +58,13 @@ import {
   HouseMemberPermissions,
   HouseNameNumber,
   HousePosition,
+  HouseSceneAction,
+  HouseSpot,
   HouseTempUnit,
 } from '../domain/house.js';
+import { HouseHistoryStatKind, HouseHistoryStoredOrigin } from '../domain/house-history.js';
 import { HouseNameKey } from '../domain/house-names.js';
+import { HouseIntegrationId } from '../domain/house-native.js';
 import { LOCAL_MODEL_KEY_MAX, LOCAL_MODEL_LABEL_MAX, LOCAL_MODEL_URL_MAX } from '../domain/local-model.js';
 import {
   AssistantListens,
@@ -73,6 +79,14 @@ import { AgentEffort, ModelId } from '../domain/models.js';
 import { ScheduleWhen } from '../domain/schedules.js';
 import { ConnectionToolLimits } from '../domain/tool-limits.js';
 import { WEB_SEARCH_KEY_MAX, WebSearchProvider } from '../domain/web-search.js';
+import { HouseAlarmConfig } from '../house/alarm/model.js';
+import { HouseAppleHomeSettings } from '../house/apple-home.js';
+import {
+  HouseHelperDefinition,
+  HouseHelperState,
+  HouseSequenceDefinition,
+} from '../house/automations/model.js';
+import { HouseServiceId } from '../house/service-contract.js';
 import {
   AccountId,
   AgentScheduleId,
@@ -141,9 +155,13 @@ import { BackupFileError } from './errors.js';
  * rather than open every picked channel to everyone or make an admin a member. A file with no picked channel and no
  * admin is still written as 7 (or 6). 9 with Whombat Finance (Whombat finance.md): the Finance mark on a message, a
  * file or a Hermes home; a reader of 8 refuses the file rather than drop the mark and let search and memory have what
- * Finance gave back. A file without the mark is still written as 8 (or 7, or 6).
+ * Finance gave back. A file without the mark is still written as 8 (or 7, or 6). 10 with Whombat House (the `house`
+ * category). 11 with the whole house (Whombat house-backup-file.md): native sources tied to the house service's
+ * instances, scenes, the alarm's settings, helpers, sequences and hourly history in `house.jsonl`, and the house
+ * service's own copy under `house/service.tar`; a reader of 10 refuses the file rather than drop them and mark every
+ * native device missing. A file without a house is still written as 9 or below.
  */
-export const BACKUP_SCHEMA_VERSION = 10;
+export const BACKUP_SCHEMA_VERSION = 11;
 /** The schema version before members and channels, what a file without either is still written as. */
 export const BACKUP_SCHEMA_BEFORE_MEMBERS = 6;
 /** The schema version before who sees which channel, what a file without a picked channel or an admin is written as. */
@@ -152,9 +170,11 @@ export const BACKUP_SCHEMA_BEFORE_CHANNEL_ACCESS = 7;
 export const BACKUP_SCHEMA_BEFORE_FINANCE = 8;
 /** The schema version before Whombat House, what a file without a house is written as. */
 export const BACKUP_SCHEMA_BEFORE_HOUSE = 9;
+/** The schema version of a house without its native sources' instances, scenes, alarm, helpers or history. */
+export const BACKUP_SCHEMA_BEFORE_WHOLE_HOUSE = 10;
 
 /**
- * The schema version a new file is written as: 10 only when it holds a house, 9 when it holds the Finance mark,
+ * The schema version a new file is written as: 11 only when it holds a house, 9 when it holds the Finance mark,
  * 8 when it holds a picked channel or an admin, 7 when it holds a channel or a member, else 6.
  */
 export function backupSchemaVersionFor(holds: {
@@ -1080,16 +1100,25 @@ export const BackupHouseRecord = rec('house', {
   temperatureUnit: HouseTempUnit.default('C'),
   insideSensorIds: z.array(HouseCapabilityId).max(100).default([]),
   climateLimits: HouseClimateLimits.nullable().default(null),
+  /** The house's spot and radius for People presence (schema 11). */
+  spot: HouseSpot.nullable().default(null),
+  /** Whether Whombat's Apple Home bridge is on and what it shows (schema 11); its pairing is the house service's. */
+  appleHome: HouseAppleHomeSettings.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
 export type BackupHouseRecord = z.infer<typeof BackupHouseRecord>;
 
-/** One source attached to the house; matched on restore by its connection (unmatched stays disconnected). */
+/**
+ * One source attached to the house; matched on restore by its connection (unmatched stays disconnected), a native one by
+ * its house service instance (schema 11), which comes back with the house service's copy.
+ */
 export const BackupHouseSourceRecord = rec('house_source', {
   id: HouseSourceId,
   engine: HouseEngineKind,
   connectionId: ConnectionId.nullable().default(null),
+  nativeInstanceId: HouseServiceId.nullable().default(null),
+  nativeIntegration: HouseIntegrationId.nullable().default(null),
   name: z.string().min(1).max(120),
   readOnly: z.boolean().default(false),
   enabled: z.boolean().default(true),
@@ -1142,6 +1171,11 @@ export const BackupHouseDeviceRecord = rec('house_device', {
   deviceExternalId: z.string().min(1).max(256).nullable().default(null),
   entityId: z.string().min(1).max(256).nullable().default(null),
   unregistered: z.boolean().default(false),
+  /** Where a device that moved off Home Assistant came from (schema 11), so an import still finds it. */
+  originHaSourceId: HouseSourceId.nullable().default(null),
+  originHaDeviceId: z.string().min(1).max(256).nullable().default(null),
+  originHaExternalId: z.string().min(1).max(256).nullable().default(null),
+  originHaEntityIds: z.array(z.string().min(1).max(256)).max(500).default([]),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -1161,6 +1195,9 @@ export const BackupHouseCapabilityRecord = rec('house_capability', {
   meta: HouseCapabilityMeta,
   pairedContactId: HouseCapabilityId.nullable().default(null),
   position: HousePosition.default(0),
+  /** A freezer or fridge watch on this temperature sensor (schema 11). */
+  coldWatch: HouseColdWatch.nullable().default(null),
+  originHaEntityId: z.string().min(1).max(256).nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });
@@ -1203,6 +1240,85 @@ export const BackupHousePermissionRecord = rec('house_permission', {
 });
 export type BackupHousePermissionRecord = z.infer<typeof BackupHousePermissionRecord>;
 
+/** A Whombat scene (schema 11): its room and the actions it runs, by device and capability. */
+export const BackupHouseSceneRecord = rec('house_scene', {
+  id: HouseSceneId,
+  roomId: HouseRoomId.nullable().default(null),
+  name: z.string().min(1).max(120),
+  icon: z.string().min(1).max(40).nullable().default(null),
+  position: HousePosition.default(0),
+  actions: z.array(HouseSceneAction).max(HOUSE_SCENE_ACTIONS_MAX).default([]),
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type BackupHouseSceneRecord = z.infer<typeof BackupHouseSceneRecord>;
+
+/**
+ * The alarm's settings (schema 11) with the ids of its own panel (device, capability, source), which automations and
+ * For you name. Never its state: a restored alarm starts disarmed.
+ */
+export const BackupHouseAlarmRecord = rec('house_alarm', {
+  deviceId: HouseDeviceId,
+  capabilityId: HouseCapabilityId,
+  sourceId: HouseSourceId,
+  config: HouseAlarmConfig,
+  createdAt: Timestamp,
+  updatedAt: Timestamp,
+});
+export type BackupHouseAlarmRecord = z.infer<typeof BackupHouseAlarmRecord>;
+
+/** A helper (schema 11): a mode switch, a number or a timer, with its value (a running timer comes back stopped). */
+export const BackupHouseHelperRecord = rec('house_helper', {
+  definition: HouseHelperDefinition,
+  state: HouseHelperState,
+  changedAtMs: z.number().int().nonnegative(),
+  updatedAt: Timestamp,
+});
+export type BackupHouseHelperRecord = z.infer<typeof BackupHouseHelperRecord>;
+
+/** A named sequence of house actions (schema 11). */
+export const BackupHouseSequenceRecord = rec('house_sequence', {
+  definition: HouseSequenceDefinition,
+  updatedAt: Timestamp,
+});
+export type BackupHouseSequenceRecord = z.infer<typeof BackupHouseSequenceRecord>;
+
+/** Most hours in one `house_history` record (31 days). */
+export const BACKUP_HOUSE_HISTORY_HOURS_MAX = 744;
+
+const HistoryValue = z.number().finite().nullable();
+/**
+ * One hour of a capability's history: hours after the record's `from`, then mean, min, max, sum, state, change, the
+ * samples and the milliseconds a known value covered.
+ */
+export const BackupHouseHistoryHour = z.tuple([
+  z.number().int().min(0).max(1_000_000),
+  HistoryValue,
+  HistoryValue,
+  HistoryValue,
+  HistoryValue,
+  HistoryValue,
+  HistoryValue,
+  z.number().int().min(0),
+  z.number().int().min(0).max(3_600_000),
+]);
+export type BackupHouseHistoryHour = z.infer<typeof BackupHouseHistoryHour>;
+
+/**
+ * Hourly history of one capability (schema 11), up to 31 days of hours of the same kind, unit and origin per record.
+ * Short-term (5-minute) history stays out: it is gone after 10 days anyway.
+ */
+export const BackupHouseHistoryRecord = rec('house_history', {
+  capability: HouseCapabilityId,
+  statKind: HouseHistoryStatKind,
+  unit: z.string().max(64),
+  origin: HouseHistoryStoredOrigin.default('whombat'),
+  /** The first hour's start; each hour says how many hours after it it starts. */
+  from: Timestamp,
+  hours: z.array(BackupHouseHistoryHour).min(1).max(BACKUP_HOUSE_HISTORY_HOURS_MAX),
+});
+export type BackupHouseHistoryRecord = z.infer<typeof BackupHouseHistoryRecord>;
+
 export const BackupHouseLine = z.discriminatedUnion('type', [
   BackupHouseRecord,
   BackupHouseSourceRecord,
@@ -1213,6 +1329,11 @@ export const BackupHouseLine = z.discriminatedUnion('type', [
   BackupHouseForYouRecord,
   BackupHousePersonMapRecord,
   BackupHousePermissionRecord,
+  BackupHouseSceneRecord,
+  BackupHouseAlarmRecord,
+  BackupHouseHelperRecord,
+  BackupHouseSequenceRecord,
+  BackupHouseHistoryRecord,
 ]);
 export type BackupHouseLine = z.infer<typeof BackupHouseLine>;
 

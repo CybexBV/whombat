@@ -114,6 +114,7 @@ const HOUSE_NATIVE_API_OPS = [
   'house.native.instances',
   'house.native.instanceRemove',
   'house.native.deviceRemove',
+  'house.native.release',
 ] as const;
 
 const HOUSE_HA_AUTOMATIONS_API_OPS = [
@@ -500,6 +501,7 @@ describe('Whombat House room screens protocol surface (minor 50)', () => {
     expect(OPERATION_SAFETY['house.native.setupContinue']).toEqual({ destructive: false, retry: 'never' });
     expect(OPERATION_SAFETY['house.native.setupCancel']).toEqual({ destructive: false, retry: 'never' });
     expect(OPERATION_SAFETY['house.native.instanceRemove']).toEqual({ destructive: true, retry: 'never' });
+    expect(OPERATION_SAFETY['house.native.release']).toEqual({ destructive: false, retry: 'never' });
     expect(resendAfterNotFound('house.native.instanceRemove')).toBe(false);
     expect(OPERATION_SAFETY['house.native.deviceRemove']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.native.deviceRemove')).toBe(false);

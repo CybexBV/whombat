@@ -1108,6 +1108,8 @@ const TABLE = {
   'house.native.setupCancel': NEVER,
   'house.native.instances': READ,
   'house.native.instanceRemove': DESTRUCTIVE_NEVER,
+  // Starting a house brought back from a backup file: the owner presses again if the answer is lost.
+  'house.native.release': NEVER,
 
   // Whombat House device moving (session minor `HOUSE_MOVING_MINOR`): reads are safe; prepare and check are covered
   // by their commit receipt; switch, confirm and rollback change the controlling source and are never resent
