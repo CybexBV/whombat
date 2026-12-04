@@ -2297,7 +2297,8 @@ double check also after *Same purchase*, C1's note kept on a payment after the c
 check's own hold (an invoice with only an amount due) and to *Different purchase* (before and after the document is
 booked, and while its payment is drafted), a posted answer linked to an invoice booked after it, and an account reclassified before approval);
 `rematch.test.ts` and core's `pairs.test.ts` check the pure rules, a refund invoice among them, and `answers-cost.test.ts`
-a chart with more cost accounts than the picker once showed. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
+a chart with more than 300 cost accounts, the preferred one past the 300th, and one past the most a choice carries,
+the preferred account kept among them. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
 
