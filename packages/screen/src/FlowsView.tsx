@@ -264,8 +264,7 @@ function Ribbons({ ribbons }: { ribbons: readonly Ribbon[] }) {
                   data-to={r.at}
                   data-leaving={r.leaving || undefined}
                 >
-                  <path d={r.d} className={f.glow} style={{ ...path, strokeWidth: r.width + 7 }} />
-                  <path d={r.d} className={f.casing} style={{ ...path, strokeWidth: r.width + 3 }} />
+                  <path d={r.d} className={f.casing} style={{ ...path, strokeWidth: r.width + 2 }} />
                   <path d={r.d} className={f.body} pathLength={1} style={{ ...path, strokeWidth: r.width }} />
                   <path
                     d={r.d}
@@ -275,7 +274,7 @@ function Ribbons({ ribbons }: { ribbons: readonly Ribbon[] }) {
                     style={
                       {
                         ...path,
-                        strokeWidth: r.width + 1,
+                        strokeWidth: r.width,
                         '--dur': `${r.seconds}s`,
                         '--steps': Math.max(2, Math.round(r.seconds * PULSE_STEPS_A_SECOND)),
                       } as CSSProperties

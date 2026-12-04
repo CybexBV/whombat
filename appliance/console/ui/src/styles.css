@@ -92,10 +92,12 @@ input::placeholder {
   white-space: nowrap;
 }
 
+/* The kiosk asks for reduced motion when it draws in software, and then nothing moves, except the screens' Software
+   page: its flow is what it shows, so it moves in steps of its own, about 20 a second, which keep it cheap there. */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
+  :not([data-flows] *),
+  :not([data-flows] *)::before,
+  :not([data-flows] *)::after {
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat component styles */
     animation-duration: 0.01ms !important;
     /* biome-ignore lint/complexity/noImportantStyles: reduced motion must beat component styles */

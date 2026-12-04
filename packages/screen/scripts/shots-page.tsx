@@ -508,6 +508,8 @@ export const SHOTS: Record<string, () => ReactNode> = {
   'f-limits': () => <Limits />,
   'f-software': () => software(FIXTURE_FLOWS_VIEW),
   'f-software-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
+  // The box's own screen (Home's: 1280 × 800, its 8 × 5 grid), the page filling its height.
+  'f-software-box': () => box(FIXTURE_SOFTWARE_GRID, { ...art }, { width: 1280, height: 800 }),
   'f-software-quiet': () => software(FIXTURE_FLOWS_VIEW_QUIET),
   /** Gemini and ChatGPT send no tokens while their thread and seats are at work: no stream runs to them. */
   'f-software-idle': () =>

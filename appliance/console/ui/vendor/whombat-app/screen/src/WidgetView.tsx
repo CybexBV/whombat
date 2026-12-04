@@ -1604,13 +1604,17 @@ function useTouch(props: WidgetViewProps): { label: string; onPress: () => void 
   return env.onBig ? { label, onPress: () => env.onBig?.(widget.id) } : null;
 }
 
+/** A widget that is a page of its own: its drawing has the whole box, edge to edge. */
+const WHOLE: CSSProperties = { border: 0, borderRadius: 0 };
+
 function WidgetViewInner(props: WidgetViewProps) {
   const { widget, view } = props;
   const touch = useTouch(props);
   const bare = BARE.has(widget.type);
   const tone = bare ? null : viewTone(view);
   // A picture fills its card: a camera's still, a photo view's picture (not its empty or problem form).
-  // The Software page is a page of cards of its own: no card around it.
+  // The Software page is a page of cards of its own: no card around it, and no border or rounded corner of one to cut
+  // off the edges of its own cards, which it scales to the whole box.
   const page = view?.kind === 'flows' && !view.problem;
   const flush =
     page ||
@@ -1623,7 +1627,7 @@ function WidgetViewInner(props: WidgetViewProps) {
       data-widget={widget.id}
       data-type={widget.type}
       data-view={view?.kind}
-      style={props.style ?? { position: 'absolute', inset: 0 }}
+      style={{ ...(props.style ?? { position: 'absolute', inset: 0 }), ...(page ? WHOLE : {}) }}
     >
       {touch && <button type="button" className={s.hit} aria-label={touch.label} onClick={touch.onPress} />}
       <Body {...props} />

@@ -128,10 +128,15 @@ describe('an unclaimed box at its own address', () => {
     render(<BoxRoot env={{ ...world.box(), secure: () => true } as unknown as BoxEnvironment} />);
     // Out of the address at once: the code goes only to the box.
     expect(window.location.search).toBe('');
-    await vi.waitFor(() => expect(window.location.search).toContain('connected=cloudflare'), {
-      timeout: 5_000,
-    });
-    expect(window.location.pathname).toBe('/settings');
+    // It comes back to Settings' Connections tab, which moves on to the Connections page with the outcome kept: wait
+    // for that, so no move is left running when the test ends.
+    await vi.waitFor(
+      () => {
+        expect(window.location.search).toContain('connected=cloudflare');
+        expect(window.location.pathname).toBe('/connections');
+      },
+      { timeout: 5_000 },
+    );
     expect(world.faults.oauthFinishes('dev_4WNBX8QA')).toEqual([
       { code: 'abc123', state: 'oas_back', iss: 'https://mcp.cloudflare.com' },
     ]);

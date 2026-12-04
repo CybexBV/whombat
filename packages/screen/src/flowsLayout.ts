@@ -49,8 +49,9 @@ export const LANES_Y = 70;
 export const LANES_H = 432;
 export const LANE_GAP = 8;
 export const MAKER_W = 196;
-export const CODE_X = 270;
-export const CODE_W = 710;
+/** The threads start a little away from the makers' cards, so the ribbons between them curve gently. */
+export const CODE_X = 300;
+export const CODE_W = 680;
 export const ROW_H = 42;
 export const ROW_GAP = 4;
 export const SINK_H = 24;
@@ -65,7 +66,8 @@ export const SHIP_W = RIGHT - SHIP_X;
 /** The council and the machines, side by side under it all. */
 export const BAND_LABEL_Y = 518;
 export const BAND_Y = 540;
-export const BAND_H = FLOWS_STAGE.height - BAND_Y;
+/** The cards end a little above the stage's edge, as they keep from its sides, so no edge of theirs is ever cut. */
+export const BAND_H = FLOWS_STAGE.height - 4 - BAND_Y;
 export const CARD_W = 452;
 export const MACHINE_X = [474, 944] as const;
 export const COUNCIL_HEAD = 64;
@@ -85,13 +87,13 @@ export const ELDER = 112;
 export const X0 = LEFT + MAKER_W;
 export const XT = CODE_X;
 /**
- * A maker's ribbon to the council runs down the gap between the cards in its own channel, then along the space between
- * the lanes and the council (`ALONG`) to above its elder, and down into the card.
+ * A maker's ribbon to the council runs down the gap between the cards in its own channel and, from just above the
+ * lanes' end (`SWEEP_Y`), sweeps on one curve to above its elder and into the card.
  */
-export const channelX = (who: DeskFlowMakerId) => X0 + 14 + 13 * MAKERS.indexOf(who);
-export const ALONG = LANES_Y + LANES_H + 17;
-/** How round a ribbon's corners are. */
-export const BEND = 12;
+export const channelX = (who: DeskFlowMakerId) => X0 + 18 + 16 * MAKERS.indexOf(who);
+export const SWEEP_Y = LANES_Y + LANES_H - 12;
+/** A cubic's control points at this share of a quarter turn's radius draw it as a circle's quarter. */
+const QUARTER = 0.5523;
 /** Ribbons side by side where they leave a card or reach one, this far apart. */
 export const STACK_GAP = 1.5;
 /** The pulses: three on a ribbon (its length counted as 300), each a short bright stretch. */
@@ -104,8 +106,8 @@ export const LEAVE_MS = 900;
 
 /** A ribbon's width from its tokens a second: 2 px for a trickle, wider with the log of it, at most 9 px. */
 export function ribbonWidth(rate: number | undefined): number {
-  if (rate === undefined) return 2.5;
-  return Math.round(Math.min(9, 2 + 2 * Math.log10(1 + Math.max(0, rate))) * 2) / 2;
+  if (rate === undefined) return 1.5;
+  return Math.round(Math.min(5, 1.5 + 1.2 * Math.log10(1 + Math.max(0, rate))) * 2) / 2;
 }
 
 /** How fast a ribbon's pulses run, in the stage's pixels a second: faster with the log of its tokens. */
@@ -122,28 +124,29 @@ export function ribbonPath(x0: number, y0: number, x1: number, y1: number): stri
 }
 
 /**
- * A ribbon to the council: level out of its maker's card, a quarter turn into its channel, down the channel past the
- * lanes, along under them to above its elder and down into the council's card, each corner rounded. The same five
- * parts whatever the distances, so a ribbon that moves eases from one place to the next.
+ * A ribbon to the council, as Bézier curves: level out of its maker's card, a quarter turn down into its channel, down
+ * the channel past the lanes, then one smooth S down to above its elder, arriving straight down into the council's
+ * card. The same parts whatever the distances, so a ribbon that moves eases from one place to the next.
  */
 export function councilPath(x0: number, y0: number, channel: number, x1: number, y1: number): string {
   const r = channel - x0;
-  const side = Math.sign(x1 - channel);
-  const b = Math.min(BEND, Math.abs(x1 - channel) / 2, (y1 - ALONG) / 1.5);
+  const top = Math.max(y0 + r, SWEEP_Y);
+  const k = (y1 - top) * 0.6;
   return (
-    `M ${x0} ${r1(y0)} Q ${channel} ${r1(y0)} ${channel} ${r1(y0 + r)} ` +
-    `L ${channel} ${r1(ALONG - b)} Q ${channel} ${ALONG} ${r1(channel + side * b)} ${ALONG} ` +
-    `L ${r1(x1 - side * b)} ${ALONG} Q ${r1(x1)} ${ALONG} ${r1(x1)} ${r1(ALONG + b)} L ${r1(x1)} ${y1}`
+    `M ${x0} ${r1(y0)} C ${r1(x0 + QUARTER * r)} ${r1(y0)} ${channel} ${r1(y0 + r - QUARTER * r)} ${channel} ${r1(y0 + r)} ` +
+    `L ${channel} ${r1(top)} C ${channel} ${r1(top + k)} ${r1(x1)} ${r1(y1 - k)} ${r1(x1)} ${y1}`
   );
 }
 
-/** A council ribbon's length: its first quarter turn, down, along, and down into the card. */
+/** A council ribbon's length: its quarter turn, down the channel, and its sweep into the card. */
 export function councilLength(y0: number, channel: number, x1: number, y1: number): number {
+  const r = channel - X0;
+  const top = Math.max(y0 + r, SWEEP_Y);
+  const k = (y1 - top) * 0.6;
   return (
-    (Math.PI / 2) * (channel - X0) +
-    Math.max(0, ALONG - y0 - (channel - X0)) +
-    Math.abs(x1 - channel) +
-    (y1 - ALONG)
+    (Math.PI / 2) * r +
+    (top - y0 - r) +
+    cubicLength({ x: channel, y: top }, { x: channel, y: top + k }, { x: x1, y: y1 - k }, { x: x1, y: y1 })
   );
 }
 
