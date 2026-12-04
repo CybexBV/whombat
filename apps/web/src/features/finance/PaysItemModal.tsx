@@ -40,7 +40,8 @@ export function PaysItemModal({
   const q = search.trim();
   const read = useFinanceBankPayItems({
     params: { burrow, bankLineId: bankLine.id },
-    query: q ? { q } : {},
+    // The item the owner came for goes with the read, so the box lists it whatever its rank.
+    query: { ...(q ? { q } : {}), ...(itemRef ? { itemRef } : {}) },
   });
   const pay = useFinanceChange(burrow, api.finance.bankPayItem);
   const data = read.data;
