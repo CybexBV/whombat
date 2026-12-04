@@ -200,7 +200,8 @@ function SetupFailed({
   );
 }
 
-function MoreDetail({ detail, label }: { detail: string | null; label: string }) {
+/** The device's or integration's own words, folded away (they are English and only sometimes useful). */
+export function MoreDetail({ detail, label }: { detail: string | null; label: string }) {
   if (!detail) return null;
   return (
     <details className={styles.nativeDetail}>

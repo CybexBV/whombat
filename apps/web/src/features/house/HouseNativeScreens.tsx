@@ -7,6 +7,8 @@ import { BrandMark } from '@whombat/brand/react';
 import { formatHouseName, formatHouseTime } from '@whombat/client/house';
 import {
   againSetup,
+  canSetUpAgain,
+  deviceRemoveAsk,
   deviceRemoveText,
   foundInOrder,
   houseNativeFailureText,
@@ -27,12 +29,14 @@ import {
   useHouseNativeInstanceRemove,
   useHouseNativeInstances,
 } from '@whombat/client/house-native/react';
-import type { HouseDeviceRemoveOutcome, HouseSettingsResponse } from '@whombat/core';
+import type { HouseSettingsResponse } from '@whombat/core';
+import type { HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
-import { type ReactNode, useRef, useState } from 'react';
+import { type MutableRefObject, type ReactNode, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
+import { MoreDetail } from './HouseSetupSteps';
 import { useDialogFocus } from './useDialogFocus';
 
 function MarkTile({ mark }: { mark: Parameters<typeof BrandMark>[0]['mark'] }) {
@@ -215,6 +219,12 @@ export function HouseNativeAddSource({
   );
 }
 
+/**
+ * What Escape does on a page first: true when the page took it (closed its question, or kept a removal that runs from
+ * being lost), false when the sheet may go back.
+ */
+export type NativeEscape = MutableRefObject<(() => boolean) | null>;
+
 /** One set-up integration's own page in House settings. */
 export function HouseNativeInstancePage({
   burrow,
@@ -222,7 +232,9 @@ export function HouseNativeInstancePage({
   rooms,
   onSetUp,
   onRemoved,
+  escapeRef,
 }: {
+  escapeRef?: NativeEscape;
   burrow: string;
   instanceId: string;
   rooms: HouseSettingsResponse['rooms'];
@@ -242,12 +254,37 @@ export function HouseNativeInstancePage({
   const addToHouse = useHouseNativeAddToHouse(burrow);
   const [askDevice, setAskDevice] = useState<{ id: string; name: string } | null>(null);
   const [askRemove, setAskRemove] = useState(false);
-  const [outcome, setOutcome] = useState<{ text: string; kind: HouseDeviceRemoveOutcome } | null>(null);
+  const [outcome, setOutcome] = useState<{
+    text: string;
+    detail: string | null;
+    kind: HouseNativeDeviceRemoveOutcome;
+  } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
   const deviceDialog = useRef<HTMLDivElement>(null);
   const removeDialog = useRef<HTMLDivElement>(null);
   useDialogFocus(Boolean(askDevice), deviceDialog);
   useDialogFocus(askRemove, removeDialog);
+
+  // Escape closes an open question first; while a removal runs it does nothing, so its outcome isn't lost.
+  const removing = removeDevice.isPending || removeInstance.isPending;
+  useEffect(() => {
+    if (!escapeRef) return;
+    escapeRef.current = () => {
+      if (removing) return true;
+      if (askDevice) {
+        setAskDevice(null);
+        return true;
+      }
+      if (askRemove) {
+        setAskRemove(false);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      escapeRef.current = null;
+    };
+  }, [escapeRef, removing, askDevice, askRemove]);
 
   if (!inst) {
     return (
@@ -261,7 +298,9 @@ export function HouseNativeInstancePage({
   const health = instanceHealth(inst);
   const name = integrationName(inst.integration);
   const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name ?? null;
+  const setUpAgain = canSetUpAgain(inst.integration, summary);
   const again = () => onSetUp({ ...againSetup(inst, found.data?.found), purpose: 'again' });
+  const askNames = askDevice ? { device: askDevice.name, integration: inst.integration } : null;
 
   return (
     <section aria-label={inst.title}>
@@ -286,7 +325,7 @@ export function HouseNativeInstancePage({
             : w.instance.deviceCount(inst.deviceCount)
         }
         end={
-          health === 'auth_revoked' ? (
+          health === 'auth_revoked' && setUpAgain ? (
             <button type="button" className={cx(styles.btn, styles.btnSm, styles.btnPrimary)} onClick={again}>
               {w.instance.setUpAgain}
             </button>
@@ -311,12 +350,16 @@ export function HouseNativeInstancePage({
 
       <h3>{w.instance.devices}</h3>
       {outcome ? (
-        <p
-          className={outcome.kind === 'refused' ? styles.errorNote : styles.hint}
-          role={outcome.kind === 'refused' ? 'alert' : 'status'}
-        >
-          {outcome.text}
-        </p>
+        <div role={outcome.kind === 'refused' || outcome.kind === 'not_confirmed' ? 'alert' : 'status'}>
+          <p
+            className={
+              outcome.kind === 'refused' || outcome.kind === 'not_confirmed' ? styles.errorNote : styles.hint
+            }
+          >
+            {outcome.text}
+          </p>
+          <MoreDetail detail={outcome.detail} label={w.setup.moreDetail} />
+        </div>
       ) : null}
       {failure ? (
         <p className={styles.errorNote} role="alert">
@@ -376,7 +419,7 @@ export function HouseNativeInstancePage({
       ) : null}
 
       <h3>{w.instance.manage}</h3>
-      {health !== 'auth_revoked' ? (
+      {health !== 'auth_revoked' && setUpAgain ? (
         <Row
           title={w.instance.setUpAgain}
           line={w.instance.setUpAgainLine}
@@ -417,7 +460,12 @@ export function HouseNativeInstancePage({
             aria-label={interpolate(w.instance.deviceRemoveTitle, { name: askDevice.name })}
           >
             <h2>{interpolate(w.instance.deviceRemoveTitle, { name: askDevice.name })}</h2>
-            <p>{interpolate(w.instance.deviceRemoveBody, { integration: name })}</p>
+            <p>{askNames ? deviceRemoveAsk(askNames, locale).body : null}</p>
+            {removeDevice.isPending && askNames ? (
+              <p className={styles.hint} role="status">
+                {deviceRemoveAsk(askNames, locale).removing}
+              </p>
+            ) : null}
             <div className={cx(styles.rowEnd, styles.fieldRow)}>
               <button
                 type="button"
@@ -437,7 +485,7 @@ export function HouseNativeInstancePage({
                     const res = await removeDevice.mutateAsync({ deviceId: target.id });
                     setOutcome({
                       kind: res.outcome,
-                      text: deviceRemoveText(
+                      ...deviceRemoveText(
                         res,
                         { device: target.name, integration: inst.integration },
                         locale,

@@ -269,10 +269,11 @@ describe('the house’s own integrations in House settings', () => {
     }
   });
 
-  const services = () => fixtureServices({ house: 'seeded', houseNative: 'seeded', houseNativeWaitMs: 0 });
+  const services = (waitMs = 0) =>
+    fixtureServices({ house: 'seeded', houseNative: 'seeded', houseNativeWaitMs: waitMs });
 
-  async function openSettings(user: ReturnType<typeof userEvent.setup>) {
-    renderApp('/house', services());
+  async function openSettings(user: ReturnType<typeof userEvent.setup>, waitMs = 0) {
+    renderApp('/house', services(waitMs));
     await screen.findByRole('heading', { name: 'House', level: 1 });
     await user.click(screen.getByRole('button', { name: 'House settings' }));
     return screen.findByRole('dialog', { name: 'House settings' });
@@ -345,13 +346,16 @@ describe('the house’s own integrations in House settings', () => {
     await within(sheet).findByText(/Reset the device too/);
     await waitFor(() => expect(within(sheet).queryByText('Hall motion')).toBeNull());
 
-    // Refused: the device stays and the integration says why.
+    // Refused: the device stays; the integration's own English reason waits under More detail.
     await user.click(
       within(rowOf(within(sheet).getByText('Front door lock'))).getByRole('button', { name: 'Remove' }),
     );
     const ask2 = await screen.findByRole('alertdialog', { name: 'Remove Front door lock?' });
     await user.click(within(ask2).getByRole('button', { name: 'Remove' }));
-    await within(sheet).findByText(/Remove it there\./);
+    const kept = await within(sheet).findByText('Matter kept Front door lock.');
+    expect(kept.textContent).not.toMatch(/Remove it there/);
+    const reason = within(sheet).getByText(/Remove it there\./);
+    expect(reason.closest('details')).toBeTruthy();
     expect(within(sheet).getByText('Front door lock')).toBeTruthy();
 
     // Unpaired.
@@ -361,6 +365,59 @@ describe('the house’s own integrations in House settings', () => {
     const ask3 = await screen.findByRole('alertdialog', { name: 'Remove Espresso plug?' });
     await user.click(within(ask3).getByRole('button', { name: 'Remove' }));
     await within(sheet).findByText('Espresso plug is removed.');
+  });
+
+  it('asks for a Z-Wave device’s button while removing it, and offers no setting up again', async () => {
+    const user = userEvent.setup();
+    const sheet = await openSettings(user);
+    const zwave = await within(sheet).findByText('Z-Wave');
+    await user.click(within(rowOf(zwave)).getByRole('button', { name: 'Open' }));
+    await within(sheet).findByText('Garden valve');
+    // A single integration has no way to set it up again: a new setup adds a device to it.
+    expect(within(sheet).queryByRole('button', { name: 'Set up again' })).toBeNull();
+    expect(within(sheet).getByRole('button', { name: 'Add a device' })).toBeTruthy();
+
+    await user.click(
+      within(rowOf(within(sheet).getByText('Garden valve'))).getByRole('button', { name: 'Remove' }),
+    );
+    const ask = await screen.findByRole('alertdialog', { name: 'Remove Garden valve?' });
+    expect(within(ask).getByText(/press the button on Garden valve/)).toBeTruthy();
+    await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+    const kept = await within(sheet).findByText(/Z-Wave kept Garden valve/);
+    expect(kept.textContent).toMatch(/press its button/);
+    expect(kept.textContent).not.toMatch(/exclusion mode/);
+    expect(
+      within(sheet)
+        .getByText(/exclusion mode/)
+        .closest('details'),
+    ).toBeTruthy();
+  });
+
+  it('closes a remove question with Escape first, and keeps the page while a removal runs', async () => {
+    const user = userEvent.setup();
+    const sheet = await openSettings(user, 300);
+    const zwave = await within(sheet).findByText('Z-Wave');
+    await user.click(within(rowOf(zwave)).getByRole('button', { name: 'Open' }));
+    await within(sheet).findByText('Bathroom floor');
+
+    await user.click(
+      within(rowOf(within(sheet).getByText('Bathroom floor'))).getByRole('button', { name: 'Remove' }),
+    );
+    await screen.findByRole('alertdialog', { name: 'Remove Bathroom floor?' });
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    expect(within(sheet).getByText('Bathroom floor')).toBeTruthy();
+
+    await user.click(
+      within(rowOf(within(sheet).getByText('Bathroom floor'))).getByRole('button', { name: 'Remove' }),
+    );
+    const ask = await screen.findByRole('alertdialog', { name: 'Remove Bathroom floor?' });
+    await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+    await within(ask).findByText('Press the button on Bathroom floor now…');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('alertdialog', { name: 'Remove Bathroom floor?' })).toBeTruthy();
+    await within(sheet).findByText('Bathroom floor is removed.');
+    expect(within(sheet).getByText('Garden valve')).toBeTruthy();
   });
 
   it('says when a hub refused its key and sets it up again', async () => {

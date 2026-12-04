@@ -16,6 +16,7 @@ import type {
   HouseSourceSummary,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
+import { removeAsksDevice } from './index';
 
 /** `seeded`: integrations set up and found; `starting`: the house service answers “starting” a few times first. */
 export type HouseNativeFixtureKind = 'off' | 'seeded' | 'starting';
@@ -53,7 +54,7 @@ interface FixtureDevice {
   roomId: string | null;
   primary: HouseSettingsDeviceItem['primaryKinds'];
   /** What the integration answers when the owner removes it. */
-  remove: { outcome: 'unpaired' | 'forgotten' | 'refused'; detail: string | null };
+  remove: { outcome: 'unpaired' | 'forgotten' | 'refused' | 'not_confirmed'; detail: string | null };
 }
 
 interface FixtureInstance extends HouseNativeInstanceSummary {
@@ -127,7 +128,12 @@ function seededInstances(): FixtureInstance[] {
           name: 'Garden valve',
           roomId: 'hrm_tuinhuis',
           primary: ['switch'],
-          remove: UNPAIRED,
+          // Nobody pressed its button while Z-Wave waited (the integration's own English).
+          remove: {
+            outcome: 'refused',
+            detail:
+              'Put the device into exclusion mode while removing it, or disconnect it so it can be forgotten',
+          },
         },
       ],
     },
@@ -845,7 +851,9 @@ export function createHouseNativeFixtureWorld(
       for (const inst of instances) {
         const d = inst.devices.find((x) => x.id === b.deviceId);
         if (!d) continue;
-        const removed = d.remove.outcome !== 'refused';
+        // Like Z-Wave: the integration waits for the device's own button.
+        if (removeAsksDevice(inst.integration) && waitMs > 0) await new Promise((r) => setTimeout(r, waitMs));
+        const removed = d.remove.outcome === 'unpaired' || d.remove.outcome === 'forgotten';
         if (removed) inst.devices = inst.devices.filter((x) => x !== d);
         return json({ removed, ...d.remove });
       }

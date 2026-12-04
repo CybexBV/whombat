@@ -24,7 +24,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
-import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
+import { HouseNativeAddSource, HouseNativeInstancePage, type NativeEscape } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseSetupSteps';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -74,6 +74,8 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
     [],
   );
   const nativeInstances = useHouseNativeInstances(burrow);
+  // What the open integration page does with Escape first (close its question, keep a removal that runs).
+  const nativeEscape: NativeEscape = useRef(null);
   const nw = houseNativeWords(locale);
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [removeTyped, setRemoveTyped] = useState('');
@@ -87,6 +89,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (confirmRemove) setConfirmRemove(false);
+        else if (native.length > 0 && nativeEscape.current?.()) return;
         else if (native.length > 0) popNative();
         else if (sub !== 'main') setSub('main');
         else onClose();
@@ -244,6 +247,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
               burrow={burrow}
               instanceId={nativeTop.instanceId}
               rooms={settings.rooms}
+              escapeRef={nativeEscape}
               onSetUp={(begin) => pushNative({ kind: 'setup', begin })}
               onRemoved={(message) => {
                 onToast(message);

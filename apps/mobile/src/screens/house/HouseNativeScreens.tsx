@@ -6,6 +6,8 @@
 import { formatHouseName, formatHouseTime } from '@whombat/client/house';
 import {
   againSetup,
+  canSetUpAgain,
+  deviceRemoveAsk,
   deviceRemoveText,
   foundInOrder,
   houseNativeFailureText,
@@ -25,7 +27,8 @@ import {
   useHouseNativeInstanceRemove,
   useHouseNativeInstances,
 } from '@whombat/client/house-native/react';
-import type { HouseDeviceRemoveOutcome, HouseIntegrationId, HouseSettingsResponse } from '@whombat/core';
+import type { HouseIntegrationId, HouseSettingsResponse } from '@whombat/core';
+import type { HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
@@ -34,7 +37,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Button } from '../../ui/primitives';
 import { HouseSectionLabel } from './HouseIcons';
-import { IntegrationMarkTile } from './HouseNativeSetup';
+import { IntegrationMarkTile, MoreDetail } from './HouseNativeSetup';
 
 function Row({
   mark,
@@ -247,6 +250,7 @@ export function HouseNativeAddSource({
 function AskBox({
   title,
   body,
+  busyLine,
   confirm,
   cancel,
   busy,
@@ -255,6 +259,8 @@ function AskBox({
 }: {
   title: string;
   body: string;
+  /** What the person does while it runs (press the device's button). */
+  busyLine?: string | null;
   confirm: string;
   cancel: string;
   busy: boolean;
@@ -280,6 +286,11 @@ function AskBox({
       <Text size={14} color={theme.colors.mut}>
         {body}
       </Text>
+      {busy && busyLine ? (
+        <Text size={14} weight={600} accessibilityLiveRegion="polite">
+          {busyLine}
+        </Text>
+      ) : null}
       <Button label={confirm} busy={busy} onPress={onConfirm} />
       <Button label={cancel} variant="secondary" disabled={busy} onPress={onCancel} />
     </View>
@@ -314,7 +325,11 @@ export function HouseNativeInstancePage({
   const addToHouse = useHouseNativeAddToHouse(burrow);
   const [askDevice, setAskDevice] = useState<{ id: string; name: string } | null>(null);
   const [askRemove, setAskRemove] = useState(false);
-  const [outcome, setOutcome] = useState<{ text: string; kind: HouseDeviceRemoveOutcome } | null>(null);
+  const [outcome, setOutcome] = useState<{
+    text: string;
+    detail: string | null;
+    kind: HouseNativeDeviceRemoveOutcome;
+  } | null>(null);
   const [failure, setFailure] = useState<string | null>(null);
 
   if (!inst) {
@@ -329,7 +344,11 @@ export function HouseNativeInstancePage({
   const health = instanceHealth(inst);
   const name = integrationName(inst.integration);
   const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name ?? null;
+  const setUpAgain = canSetUpAgain(inst.integration, summary);
   const again = () => onSetUp({ ...againSetup(inst, found.data?.found), purpose: 'again' });
+  const ask = askDevice
+    ? deviceRemoveAsk({ device: askDevice.name, integration: inst.integration }, locale)
+    : null;
   const list = inst.sourceId ? (devices.data ?? []) : [];
 
   return (
@@ -360,7 +379,9 @@ export function HouseNativeInstancePage({
           }
           lineColor={health === 'answering' ? theme.colors.mut : theme.colors.warnText}
         />
-        {health === 'auth_revoked' ? <Button label={w.instance.setUpAgain} onPress={again} /> : null}
+        {health === 'auth_revoked' && setUpAgain ? (
+          <Button label={w.instance.setUpAgain} onPress={again} />
+        ) : null}
         {!inst.sourceId ? (
           <Row
             title={w.instance.notInHouse}
@@ -379,23 +400,31 @@ export function HouseNativeInstancePage({
       <View style={{ gap: 6 }}>
         <HouseSectionLabel>{w.instance.devices}</HouseSectionLabel>
         {outcome ? (
-          <Text
-            size={13.5}
-            color={outcome.kind === 'refused' ? theme.colors.bad : theme.colors.mut}
-            accessibilityLiveRegion="polite"
-          >
-            {outcome.text}
-          </Text>
+          <View style={{ gap: 4 }}>
+            <Text
+              size={13.5}
+              color={
+                outcome.kind === 'refused' || outcome.kind === 'not_confirmed'
+                  ? theme.colors.bad
+                  : theme.colors.mut
+              }
+              accessibilityLiveRegion="polite"
+            >
+              {outcome.text}
+            </Text>
+            <MoreDetail detail={outcome.detail} locale={locale} />
+          </View>
         ) : null}
         {failure ? (
           <Text size={13.5} color={theme.colors.bad} accessibilityLiveRegion="polite">
             {failure}
           </Text>
         ) : null}
-        {askDevice ? (
+        {askDevice && ask ? (
           <AskBox
             title={interpolate(w.instance.deviceRemoveTitle, { name: askDevice.name })}
-            body={interpolate(w.instance.deviceRemoveBody, { integration: name })}
+            body={ask.body}
+            busyLine={ask.removing}
             confirm={removeDevice.isPending ? w.instance.deviceRemoving : w.instance.remove}
             cancel={w.setup.cancel}
             busy={removeDevice.isPending}
@@ -406,7 +435,7 @@ export function HouseNativeInstancePage({
                 const res = await removeDevice.mutateAsync({ deviceId: target.id });
                 setOutcome({
                   kind: res.outcome,
-                  text: deviceRemoveText(res, { device: target.name, integration: inst.integration }, locale),
+                  ...deviceRemoveText(res, { device: target.name, integration: inst.integration }, locale),
                 });
               } catch (err) {
                 setFailure(houseNativeFailureText(err, locale));
@@ -471,7 +500,7 @@ export function HouseNativeInstancePage({
 
       <View style={{ gap: 6 }}>
         <HouseSectionLabel>{w.instance.manage}</HouseSectionLabel>
-        {health !== 'auth_revoked' ? (
+        {health !== 'auth_revoked' && setUpAgain ? (
           <Row
             first
             title={w.instance.setUpAgain}
@@ -500,7 +529,7 @@ export function HouseNativeInstancePage({
           />
         ) : (
           <Row
-            first={health === 'auth_revoked'}
+            first={health === 'auth_revoked' || !setUpAgain}
             title={w.instance.remove}
             line={w.instance.removeLine}
             lineColor={theme.colors.mut}

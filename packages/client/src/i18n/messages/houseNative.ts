@@ -125,10 +125,17 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       gone: 'Gone',
       deviceRemoveTitle: 'Remove {name}?',
       deviceRemoveBody: 'Whombat asks {integration} to let go of it first. This can take half a minute.',
+      deviceRemoveBodyPress:
+        'Choose Remove, then press the button on {name} that you used to add it. Whombat waits half a minute for it.',
       deviceRemoving: 'Removing…',
+      deviceRemovingPress: 'Press the button on {name} now…',
       unpaired: '{name} is removed.',
       forgotten: '{name} is removed from Whombat. Reset the device too, so it can be paired again.',
-      refused: '{integration} kept {name}: {reason}',
+      refused: '{integration} kept {name}.',
+      refusedPress:
+        '{integration} kept {name}: the device didn’t answer in time. Remove it again and press its button while Whombat waits.',
+      notConfirmed:
+        'Whombat didn’t hear back about {name} in time, so it stays in House for now. Remove it again to finish.',
       refusedNoReason: '{integration} kept {name}. It goes with its hub: remove the hub instead.',
       notInHouse: 'Set up, but not in House yet.',
       manage: 'Manage',
@@ -254,11 +261,18 @@ export const HOUSE_NATIVE_WORDS = treeCatalogs(
       deviceRemoveTitle: '{name} verwijderen?',
       deviceRemoveBody:
         'Whombat vraagt {integration} eerst om het los te laten. Dat kan een halve minuut duren.',
+      deviceRemoveBodyPress:
+        'Kies Verwijderen en druk daarna op de knop van {name} waarmee je het hebt toegevoegd. Whombat wacht er een halve minuut op.',
       deviceRemoving: 'Verwijderen…',
+      deviceRemovingPress: 'Druk nu op de knop van {name}…',
       unpaired: '{name} is verwijderd.',
       forgotten:
         '{name} is uit Whombat verwijderd. Zet het apparaat ook terug naar de fabrieksinstellingen, zodat je het opnieuw kunt koppelen.',
-      refused: '{integration} hield {name} vast: {reason}',
+      refused: '{integration} hield {name} vast.',
+      refusedPress:
+        '{integration} hield {name} vast: het apparaat reageerde niet op tijd. Verwijder het opnieuw en druk op de knop terwijl Whombat wacht.',
+      notConfirmed:
+        'Whombat kreeg niet op tijd antwoord over {name}, dus het blijft voorlopig in Huis. Verwijder het nog een keer om het af te maken.',
       refusedNoReason: '{integration} hield {name} vast. Het hoort bij de hub: verwijder dan de hub.',
       notInHouse: 'Ingesteld, maar nog niet in Huis.',
       manage: 'Beheren',

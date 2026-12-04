@@ -18,6 +18,8 @@ import { fakeClient } from '../test/session';
 import { createHouseNativeFixtureWorld, type HouseNativeFixtureKind } from './fixtures';
 import {
   againSetup,
+  canSetUpAgain,
+  deviceRemoveAsk,
   deviceRemoveText,
   fieldLabel,
   fileProblem,
@@ -34,6 +36,7 @@ import {
   instanceHealthText,
   integrationsByName,
   optionLabel,
+  removeAsksDevice,
   secondsLeft,
   setupDoneText,
   setupErrorText,
@@ -41,7 +44,7 @@ import {
   setupProblemLines,
   stepText,
 } from './index';
-import { useHouseNativeFound, useHouseNativeSetup } from './react';
+import { useHouseNativeDeviceRemove, useHouseNativeFound, useHouseNativeSetup } from './react';
 
 const field = (f: Partial<HouseSetupField> & Pick<HouseSetupField, 'key' | 'kind'>): HouseSetupField => ({
   labelKey: 'hue.host',
@@ -213,15 +216,62 @@ describe('waits, files, health and outcomes', () => {
 
   it('tells what removing a device came to; forgotten asks to reset the device too', () => {
     const names = { device: 'Hall motion', integration: 'matter' as const };
-    expect(deviceRemoveText({ outcome: 'unpaired', detail: null }, names, 'en')).toContain('Hall motion');
-    expect(deviceRemoveText({ outcome: 'forgotten', detail: null }, names, 'en')).toMatch(/Reset/);
-    expect(deviceRemoveText({ outcome: 'forgotten', detail: null }, names, 'nl')).toMatch(
+    expect(deviceRemoveText({ outcome: 'unpaired', detail: null }, names, 'en').text).toContain(
+      'Hall motion',
+    );
+    expect(deviceRemoveText({ outcome: 'forgotten', detail: null }, names, 'en').text).toMatch(/Reset/);
+    expect(deviceRemoveText({ outcome: 'forgotten', detail: null }, names, 'nl').text).toMatch(
       /fabrieksinstellingen/,
     );
-    expect(
-      deviceRemoveText({ outcome: 'refused', detail: 'Shared from another app.' }, names, 'en'),
-    ).toContain('Shared from another app.');
-    expect(deviceRemoveText({ outcome: 'refused', detail: null }, names, 'en')).toContain('Matter');
+    expect(deviceRemoveText({ outcome: 'refused', detail: null }, names, 'en').text).toContain('Matter');
+    // Not heard back: it stays, and removing it again finishes it.
+    const unheard = deviceRemoveText({ outcome: 'not_confirmed', detail: null }, names, 'en');
+    expect(unheard.text).toContain('Hall motion');
+    expect(unheard.text).not.toBe(
+      deviceRemoveText({ outcome: 'not_confirmed', detail: null }, names, 'nl').text,
+    );
+  });
+
+  it('keeps the integration’s English reason out of the sentence, under More detail', () => {
+    const names = { device: 'Front door lock', integration: 'matter' as const };
+    const reason = 'Shared from another app.';
+    for (const locale of ['en', 'nl']) {
+      const refused = deviceRemoveText({ outcome: 'refused', detail: ` ${reason} ` }, names, locale);
+      expect(refused.text).not.toContain(reason);
+      expect(refused.text).toContain('Front door lock');
+      expect(refused.detail).toBe(reason);
+    }
+  });
+
+  it('offers setting up again only where there is a way to (not on Matter, Zigbee or Z-Wave)', () => {
+    expect(canSetUpAgain('shelly')).toBe(true);
+    expect(canSetUpAgain('hue')).toBe(true);
+    for (const id of ['matter', 'zigbee', 'zwave'] as const) expect(canSetUpAgain(id), id).toBe(false);
+    // The box's own word wins.
+    expect(canSetUpAgain('hue', { single: true })).toBe(false);
+  });
+
+  it('asks for the device’s own button where removing waits for it (Z-Wave)', () => {
+    const zwave = { device: 'Garden valve', integration: 'zwave' as const };
+    const matter = { device: 'Hall motion', integration: 'matter' as const };
+    expect(removeAsksDevice('zwave')).toBe(true);
+    expect(removeAsksDevice('matter')).toBe(false);
+    expect(removeAsksDevice('zigbee')).toBe(false);
+    for (const locale of ['en', 'nl']) {
+      const ask = deviceRemoveAsk(zwave, locale);
+      const plain = deviceRemoveAsk(matter, locale);
+      expect(ask.body).toContain('Garden valve');
+      expect(ask.removing).toContain('Garden valve');
+      expect(ask.body).not.toBe(plain.body);
+      expect(plain.removing).not.toContain('Hall motion');
+    }
+    expect(deviceRemoveAsk(zwave, 'en').removing).toMatch(/button/);
+    expect(deviceRemoveAsk(zwave, 'nl').removing).toMatch(/knop/);
+    // A refusal tells them to press it while Whombat waits; the integration's words stay under More detail.
+    const refused = deviceRemoveText({ outcome: 'refused', detail: 'Exclusion window closed' }, zwave, 'en');
+    expect(refused.text).toMatch(/button/);
+    expect(refused.detail).toBe('Exclusion window closed');
+    expect(deviceRemoveText({ outcome: 'refused', detail: null }, zwave, 'nl').text).toMatch(/knop/);
   });
 
   it('closes with the right words after setting up, setting up again, or adding a device', () => {
@@ -504,6 +554,18 @@ describe('a setup, turn by turn', () => {
     const roomsSet = calls.find((c) => c.path.endsWith('/house/rooms') && c.method === 'PUT');
     expect(roomsSet?.body?.addNativeInstanceIds).toEqual([done.instanceId]);
     expect(setupDoneText(done, done.purpose, 'en').title).not.toMatch(/again/);
+  });
+});
+
+describe('removing a device', () => {
+  it('waits while Z-Wave waits for the device’s button, past the session’s usual deadline', async () => {
+    const { wrapper } = nativeWorld('seeded', { waitMs: 300, deadlineMs: 150 });
+    const { result } = renderHook(() => useHouseNativeDeviceRemove('thuis'), { wrapper });
+    let answer: Awaited<ReturnType<typeof result.current.mutateAsync>> | null = null;
+    await act(async () => {
+      answer = await result.current.mutateAsync({ deviceId: 'hdv_fx_bathfloor' });
+    });
+    expect(answer).toMatchObject({ removed: true, outcome: 'unpaired' });
   });
 });
 

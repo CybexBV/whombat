@@ -223,6 +223,20 @@ function WaitBox({ title, line }: { title: string; line: string | null }) {
   );
 }
 
+/** The device's or integration's own words, behind a button (they are English and only sometimes useful). */
+export function MoreDetail({ detail, locale }: { detail: string | null; locale: string }) {
+  const theme = useTheme();
+  const [open, setOpen] = useState(false);
+  if (!detail) return null;
+  return open ? (
+    <Text size={12.5} mono color={theme.colors.mut}>
+      {detail}
+    </Text>
+  ) : (
+    <Button label={houseNativeWords(locale).setup.moreDetail} variant="quiet" onPress={() => setOpen(true)} />
+  );
+}
+
 function ProblemBox({
   text,
   hint,
@@ -235,8 +249,6 @@ function ProblemBox({
   locale: string;
 }) {
   const theme = useTheme();
-  const [open, setOpen] = useState(false);
-  const w = houseNativeWords(locale).setup;
   return (
     <View
       accessibilityLiveRegion="polite"
@@ -257,15 +269,7 @@ function ProblemBox({
           {hint}
         </Text>
       ) : null}
-      {detail ? (
-        open ? (
-          <Text size={12.5} mono color={theme.colors.mut}>
-            {detail}
-          </Text>
-        ) : (
-          <Button label={w.moreDetail} variant="quiet" onPress={() => setOpen(true)} />
-        )
-      ) : null}
+      <MoreDetail detail={detail} locale={locale} />
     </View>
   );
 }

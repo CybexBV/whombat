@@ -10,7 +10,6 @@ import {
   HOUSE_SERVER_REMOVE_WAIT_MS,
   HOUSE_SERVER_SETUP_BEGIN_WAIT_MS,
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
-  type HouseDeviceRemoveOutcome,
   type HouseIntegrationId,
   type HouseNativeFound,
   type HouseNativeInstanceSummary,
@@ -24,7 +23,7 @@ import {
   type HouseSetupWords,
   houseServerSetupTurnWaitMs,
 } from '@whombat/core';
-import { api } from '@whombat/core/contracts';
+import { api, type HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
 import { SESSION_MAX_DEADLINE_MS } from '@whombat/protocol';
@@ -43,21 +42,38 @@ export interface HouseIntegrationMeta {
   mark: BrandMarkName;
   /** Whether the integration runs one instance per box that adds devices, for boxes that don't say so yet. */
   single: boolean;
+  /**
+   * Whether removing one device waits for the person to press its button (Z-Wave opens a removal window and only a
+   * device that hears it leaves).
+   */
+  removeAsksDevice: boolean;
 }
 
 export const HOUSE_INTEGRATION_META: Readonly<Record<HouseIntegrationId, HouseIntegrationMeta>> = {
-  doorbird: { id: 'doorbird', name: 'DoorBird', mark: 'doorbird', single: false },
-  esphome: { id: 'esphome', name: 'ESPHome', mark: 'esphome', single: false },
-  homewizard: { id: 'homewizard', name: 'HomeWizard', mark: 'homewizard', single: false },
-  hue: { id: 'hue', name: 'Philips Hue', mark: 'hue', single: false },
-  knx: { id: 'knx', name: 'KNX', mark: 'knx', single: false },
-  matter: { id: 'matter', name: 'Matter', mark: 'matter', single: true },
-  motionblinds: { id: 'motionblinds', name: 'Motion Blinds', mark: 'motionblinds', single: false },
-  nibe: { id: 'nibe', name: 'Nibe', mark: 'nibe', single: false },
-  shelly: { id: 'shelly', name: 'Shelly', mark: 'shelly', single: false },
-  sonos: { id: 'sonos', name: 'Sonos', mark: 'sonos', single: false },
-  zigbee: { id: 'zigbee', name: 'Zigbee', mark: 'zigbee', single: true },
-  zwave: { id: 'zwave', name: 'Z-Wave', mark: 'zwave', single: true },
+  doorbird: { id: 'doorbird', name: 'DoorBird', mark: 'doorbird', single: false, removeAsksDevice: false },
+  esphome: { id: 'esphome', name: 'ESPHome', mark: 'esphome', single: false, removeAsksDevice: false },
+  homewizard: {
+    id: 'homewizard',
+    name: 'HomeWizard',
+    mark: 'homewizard',
+    single: false,
+    removeAsksDevice: false,
+  },
+  hue: { id: 'hue', name: 'Philips Hue', mark: 'hue', single: false, removeAsksDevice: false },
+  knx: { id: 'knx', name: 'KNX', mark: 'knx', single: false, removeAsksDevice: false },
+  matter: { id: 'matter', name: 'Matter', mark: 'matter', single: true, removeAsksDevice: false },
+  motionblinds: {
+    id: 'motionblinds',
+    name: 'Motion Blinds',
+    mark: 'motionblinds',
+    single: false,
+    removeAsksDevice: false,
+  },
+  nibe: { id: 'nibe', name: 'Nibe', mark: 'nibe', single: false, removeAsksDevice: false },
+  shelly: { id: 'shelly', name: 'Shelly', mark: 'shelly', single: false, removeAsksDevice: false },
+  sonos: { id: 'sonos', name: 'Sonos', mark: 'sonos', single: false, removeAsksDevice: false },
+  zigbee: { id: 'zigbee', name: 'Zigbee', mark: 'zigbee', single: true, removeAsksDevice: false },
+  zwave: { id: 'zwave', name: 'Z-Wave', mark: 'zwave', single: true, removeAsksDevice: true },
 };
 
 export function integrationName(id: HouseIntegrationId): string {
@@ -74,6 +90,17 @@ export function isSingleIntegration(
   summary?: Pick<HouseNativeIntegrationSummary, 'single'> | null,
 ): boolean {
   return summary?.single ?? HOUSE_INTEGRATION_META[id].single;
+}
+
+/**
+ * Whether an integration's page offers “Set up again”. A single integration (Matter, Zigbee, Z-Wave) has no way to:
+ * a new setup there adds a device to the one that runs.
+ */
+export function canSetUpAgain(
+  id: HouseIntegrationId,
+  summary?: Pick<HouseNativeIntegrationSummary, 'single'> | null,
+): boolean {
+  return !isSingleIntegration(id, summary);
 }
 
 /** True when the box speaks the native setup ops (`house.native.*`). */
@@ -302,18 +329,43 @@ export function instanceHealthText(health: HouseNativeHealth, locale?: string | 
   }
 }
 
-/** What the person reads after removing one device. `forgotten` tells them to reset the device too. */
-export function deviceRemoveText(
-  result: { outcome: HouseDeviceRemoveOutcome; detail: string | null },
+/** Whether removing one of the integration's devices waits for the person to press the device's button. */
+export function removeAsksDevice(id: HouseIntegrationId): boolean {
+  return HOUSE_INTEGRATION_META[id].removeAsksDevice;
+}
+
+/** The question before removing one device, and the line while it is removed: a press of its button when it needs one. */
+export function deviceRemoveAsk(
   names: { device: string; integration: HouseIntegrationId },
   locale?: string | null,
-): string {
+): { body: string; removing: string } {
   const w = houseNativeWords(locale).instance;
   const vars = { name: names.device, integration: integrationName(names.integration) };
-  if (result.outcome === 'unpaired') return interpolate(w.unpaired, vars);
-  if (result.outcome === 'forgotten') return interpolate(w.forgotten, vars);
-  const reason = result.detail?.trim();
-  return reason ? interpolate(w.refused, { ...vars, reason }) : interpolate(w.refusedNoReason, vars);
+  return removeAsksDevice(names.integration)
+    ? { body: interpolate(w.deviceRemoveBodyPress, vars), removing: interpolate(w.deviceRemovingPress, vars) }
+    : { body: interpolate(w.deviceRemoveBody, vars), removing: w.deviceRemoving };
+}
+
+/**
+ * What the person reads after removing one device. `forgotten` tells them to reset the device too; `not_confirmed`
+ * that it stays until they remove it again. The integration's own reason is English: it goes under More detail
+ * (`detail`), never into the sentence.
+ */
+export function deviceRemoveText(
+  result: { outcome: HouseNativeDeviceRemoveOutcome; detail: string | null },
+  names: { device: string; integration: HouseIntegrationId },
+  locale?: string | null,
+): { text: string; detail: string | null } {
+  const w = houseNativeWords(locale).instance;
+  const vars = { name: names.device, integration: integrationName(names.integration) };
+  if (result.outcome === 'unpaired') return { text: interpolate(w.unpaired, vars), detail: null };
+  if (result.outcome === 'forgotten') return { text: interpolate(w.forgotten, vars), detail: null };
+  if (result.outcome === 'not_confirmed') return { text: interpolate(w.notConfirmed, vars), detail: null };
+  const reason = result.detail?.trim() || null;
+  if (removeAsksDevice(names.integration)) return { text: interpolate(w.refusedPress, vars), detail: reason };
+  return reason
+    ? { text: interpolate(w.refused, vars), detail: reason }
+    : { text: interpolate(w.refusedNoReason, vars), detail: null };
 }
 
 /** The house service is still starting (the first Add a source on a box): wait and ask again, it's no error. */
