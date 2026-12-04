@@ -568,7 +568,7 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
           },
           FINANCE_AI_READING_MINOR,
         );
-        expect(current.administration.skippedRoles).toEqual(['vat_settlement']);
+        expect(current.administration.skippedRoles).toEqual(['vat_settlement', 'private_withdrawals']);
       },
       'finance.bankAnswers': async () => {
         // Seed a bank account + line on `adminId` and remove `vat_settlement` role so VAT's `missingRole` is checked.

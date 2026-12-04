@@ -30,6 +30,7 @@ import {
   vaultNetworks,
 } from '../../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
+import { BUSY_POOL_SIZE } from '../../test/db';
 import { FakeFusebox } from '../../test/fusebox';
 import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
@@ -41,7 +42,9 @@ import { startFinance } from '../start';
 import { financeUploadTarget } from '../uploads';
 import { financeReadAttachment } from './turn';
 
-const t = useTestServer({ seed: true, app: true, listen: true });
+// One connection holds the network list locked while the relay waits behind it, and the server answers meanwhile with
+// reads that run side by side: three connections can leave one of those reads queued behind the waiting relay.
+const t = useTestServer({ seed: true, app: true, listen: true, poolSize: BUSY_POOL_SIZE });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
 const fusebox = new FakeFusebox();
 const HOST = 'gateway.home.test';
