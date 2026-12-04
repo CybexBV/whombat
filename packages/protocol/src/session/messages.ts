@@ -163,7 +163,7 @@ export const Welcome = z.object({
    */
   edition: Edition.optional(),
   /**
-   * Present on `app` sessions belonging to a display endpoint at minor 49+: `desk` for a personal desk screen,
+   * Present on `app` sessions belonging to a display endpoint at minor 50+: `desk` for a personal desk screen,
    * `room` for a Whombat House room screen. Absent for normal person endpoints and older boxes.
    */
   screenKind: z.enum(['desk', 'room']).optional(),

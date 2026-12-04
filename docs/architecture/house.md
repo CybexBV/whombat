@@ -42,14 +42,14 @@ state and people's coordinates never enter Postgres.
   House read reply (`overview`, `room`, `device`) carries the server's `serverStartId` and monotonic per-house
   `liveVersion`.
 - Contracts and session protocol (owner from session minor 42, `HOUSE_MINOR`; members and backup `house` category from
-  session minor 45, `HOUSE_MEMBERS_MINOR`; scenes from session minor 47, `HOUSE_SCENES_MINOR`; presence, alerts, and
-  stills from session minor 48, `HOUSE_PRESENCE_ALERTS_MINOR`; room screens from session minor 49,
-  `HOUSE_ROOM_SCREENS_MINOR`; setup preview, setup `deviceClasses` and Beaufort wind `windBft` from session minor 50,
-  `HOUSE_SETUP_PREVIEW_MINOR`; the house service's own integrations from 51, `HOUSE_NATIVE_MINOR`; alarm mode from 52,
-  `HOUSE_ALARM_MINOR`; Home Assistant automations from 53, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 54,
-  `HOUSE_MOVING_MINOR`; Apple Home from 55, `HOUSE_APPLE_HOME_MINOR`; history and energy from 56,
+  session minor 46, `HOUSE_MEMBERS_MINOR`; scenes from session minor 48, `HOUSE_SCENES_MINOR`; presence, alerts, and
+  stills from session minor 49, `HOUSE_PRESENCE_ALERTS_MINOR`; room screens from session minor 50,
+  `HOUSE_ROOM_SCREENS_MINOR`; setup preview, setup `deviceClasses` and Beaufort wind `windBft` from session minor 51,
+  `HOUSE_SETUP_PREVIEW_MINOR`; the house service's own integrations from 53, `HOUSE_NATIVE_MINOR`; alarm mode from 54,
+  `HOUSE_ALARM_MINOR`; Home Assistant automations from 55, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 56,
+  `HOUSE_MOVING_MINOR`; Apple Home from 57, `HOUSE_APPLE_HOME_MINOR`; history and energy from 58,
   `HOUSE_HISTORY_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
-  `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 47+, `house.device`
+  `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
   `houseThingId`, and active members' House permissions alongside Dusty access, `house.devices`, `house.preview`,
@@ -163,12 +163,13 @@ state and people's coordinates never enter Postgres.
   shapes, `applyRoomScreenLiveUpdate`, `roomScreenWidgets`, and fixtures) and `packages/client/src/session/room-screen.ts`
   (`RoomScreenController` plus `sessionOps` wrappers for `house.roomScreens.*` and `screen.house.*`).
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house`,
-  `0082_house_inventory`, `0083_house_scenes`, `0084_house_presence_alerts`, `0085_house_room_screens`,
-  `0086_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
-  `house_sources.native_integration`), `0087_house_alarm`, `0088_house_ha_automations`, `0089_house_moving`, `0090_house_apple_home`,
-  `0091_house_history` and `0092_house_automations`: `houses` (including `spot` and, from `0090_house_apple_home`, `apple_home`), `house_sources`
-  (including `excluded_entities` with timestamps and, from `0091_house_history`, `energy_prefs`), `house_groups`,
-  `house_rooms`, `house_devices` (including `name_number`, and from `0089_house_moving` the Home Assistant registry ids
+  `0083_house_inventory`, `0084_house_scenes`, `0085_house_presence_alerts`, `0086_house_room_screens`,
+  `0088_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
+  `house_sources.native_integration`), `0089_house_alarm`, `0090_house_ha_automations`, `0091_house_moving`,
+  `0092_house_apple_home`, `0093_house_history` and `0094_house_automations`: `houses` (including `spot` and, from
+  `0092_house_apple_home`, `apple_home`), `house_sources` (including `excluded_entities` with timestamps and, from
+  `0093_house_history`, `energy_prefs`), `house_groups`,
+  `house_rooms`, `house_devices` (including `name_number`, and from `0091_house_moving` the Home Assistant registry ids
   `ha_identifiers`, `ha_connections`, `ha_serial_number` and a moved device's `origin_ha_*` columns),
   `house_capabilities` (including `phase`, `cold_watch` and a moved capability's `origin_ha_entity_id`),
   `house_scenes`, `house_for_you`, `house_people_map`, `house_permissions`, `house_actions` (with nullable
@@ -176,11 +177,11 @@ state and people's coordinates never enter Postgres.
   `house_inventory_decisions` (owner decisions per inventory part), `house_presence`, `house_alert_events`,
   `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`), `principals.revoked_at`,
   `house_alarms` (one alarm mode per house: settings, state, deadlines and siren deadlines), from
-  `0088_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
-  and `house_ha_automation_imports` (see “Home Assistant automations” below), and from `0089_house_moving`
+  `0090_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
+  and `house_ha_automation_imports` (see “Home Assistant automations” below), and from `0091_house_moving`
   `house_moves`, `house_bridge_hidden` and `house_ha_automation_handoffs` (see “Moving a device off Home Assistant”),
-  from `0091_house_history` (`apps/server/src/db/schema/house-history.ts`) the history tables (see “History and
-  energy”), and from `0092_house_automations` (`apps/server/src/db/schema/house-automations.ts`) `house_automations`,
+  from `0093_house_history` (`apps/server/src/db/schema/house-history.ts`) the history tables (see “History and
+  energy”), and from `0094_house_automations` (`apps/server/src/db/schema/house-automations.ts`) `house_automations`,
   `house_helpers`, `house_sequences`, `house_automation_deadlines`, `house_automation_state`
   and `house_automation_alerts`.
 - Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
@@ -245,7 +246,7 @@ state and people's coordinates never enter Postgres.
   plus the push events, `homekit_act` and `homekit_status` among them). Line limits are 16 KiB before authentication and 16 MiB after;
   setup files cross in 1 MiB pieces. Every `act` carries `notAfter` (the box's clock + 10 s for a door, + 20 s
   otherwise): the house service starts it only before then and otherwise answers `not_reached`.
-- **Server native engine and setup ops (session minor `51`, owner only)**:
+- **Server native engine and setup ops (session minor `53`, owner only)**:
   - `NativeHouseEngine` (`apps/server/src/house/native-engine.ts`) implements `HouseEngine` over `WHOMBAT_HOUSE_SOCKET`
     using the sealed token in `appliance_state.house_service_token_enc` (or `WHOMBAT_HOUSE_TOKEN_FILE`), reconnects
     with exponential backoff, reports a socket outage once across its native sources in `sourcesNotAnswering` with a
@@ -281,7 +282,7 @@ state and people's coordinates never enter Postgres.
     `house_service_starting`); every start and sync turns it on while any house has a native source and never off; it
     goes off only when an instance removal leaves the house service with no instance, no setup open and no house with a
     native source.
-  - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0086_house_service` from `runtime_releases` and
+  - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0088_house_service` from `runtime_releases` and
     refuses `house.native.setupBegin`, `house.native.setupContinue`, `house-setup-file` uploads, and native source
     attachment with `release_gate_closed` while the rollback target predates it.
   - **Checkpoints and restore quarantine**: `AdminSocket` `POST /drain` (`reason: 'backup'` or full update drain) triggers
@@ -358,12 +359,12 @@ state and people's coordinates never enter Postgres.
   `house.automation_deadline_failed` starts on; open problems are `house_automation_alerts` rows shown in Needs You
   (source `house-automations`). A valve or siren left on is logged once, when its alert opens, and the alert settles
   when its switch-off time clears in any way (switched off at its time, by someone else, replaced).
-- **Ops (session minor 57, `HOUSE_AUTOMATIONS_MINOR`, owner only):** `house.automations.helpers`, `helperSet`, `sequences`,
+- **Ops (session minor 59, `HOUSE_AUTOMATIONS_MINOR`, owner only):** `house.automations.helpers`, `helperSet`, `sequences`,
   `sequenceSet`, `presenceSet`, `watch` and `setWatch`. `Automation.house` carries the ownership view for the list and
   the automation's page on web and phone, which show Waiting for the house while the house hasn't taken the
   newest revision and offer no Try it. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
-  `NewerAutomationsGate.houseAutomationsReady()` reads `0092_house_automations` from `runtime_releases`; apps below
-  minor 57 get house automations without their program (`automations/older-apps.ts`).
+  `NewerAutomationsGate.houseAutomationsReady()` reads `0094_house_automations` from `runtime_releases`; apps below
+  minor 59 get house automations without their program (`automations/older-apps.ts`).
 
 ## Discovery, mapping, and outages
 
@@ -509,7 +510,7 @@ form:
 ## Access, older apps, and live updates
 
 - The box owner accesses House from session minor 42 (`HOUSE_MINOR`), and active members granted `see` in
-  `house_permissions` access House from session minor 45 (`HOUSE_MEMBERS_MINOR`), enforced by one check
+  `house_permissions` access House from session minor 46 (`HOUSE_MEMBERS_MINOR`), enforced by one check
   (`houseViewerFor`, with `roomScreen: true` for room-screen sessions so People is always omitted) across House reads,
   `house:` topic subscriptions, live frame delivery, `house.watch`, `house.forYou.set`, `house.presence`, `house.image`,
   and actions. Management ops (`house.settings`, `house.devices`, `house.setup`, `house.remove`,
@@ -524,7 +525,7 @@ form:
   Apps below their required minor receive `{ exists: false }` from `house.status`, `not_found` from other House ops,
   `not_found` when subscribing to `house:<burrowId>`, no `house.changed` events, and `{ type: 'external', url: '/inbox' }`
   on `push.resolve` for a `HouseLink` (member sessions receive `not_found` unless they hold `see` and `alerts`); apps
-  at minors 42–47 receive no `people` or `alerts` fields, receive `{ type: 'external', url: houseRoomHref(roomId) }` on
+  at minors 42–48 receive no `people` or `alerts` fields, receive `{ type: 'external', url: houseRoomHref(roomId) }` on
   `push.resolve`, and cannot call `house.presence`, `house.presence.set`, or `house.image`. Read cursors on `house.room`,
   `house.device`, and `house.devices` are validated before loading snapshots or device rows, and every pre-commit House
   refusal carries a declared `HouseErrorCode` in `details.code`.
@@ -644,7 +645,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
 `apps/server/src/house/inventory-reads.ts`, and `@whombat/client/house-inventory` (with React hooks in
 `@whombat/client/house-inventory/react`). Decisions are recorded in [house-inventory.md](../decisions/house-inventory.md).
 
-- **Ops and access (`HOUSE_INVENTORY_MINOR`, minor 46)**: `house.inventory.read`,
+- **Ops and access (`HOUSE_INVENTORY_MINOR`, minor 47)**: `house.inventory.read`,
   `house.inventory.refresh`, `house.inventory.token`, `house.inventory.decide`, and `house.inventory.related` are owner
   only, excluded from Dusty's settings tools (`NONE`) and members' allowlists, and answer `not_found` to apps below the
   minor. `house.inventory.token` is in `SECRET_API_OPS` with `retry: 'never'`, so its input stays out of receipts,
@@ -807,7 +808,7 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   only for an everyday pick or a picked door whose policy allows the command (`appleHomeActionAllowed`). `house.act`
   and `house.door` refuse an action past its `notAfter` (`not_reached`) at commit and again before sending. Having Apple Home on keeps the house
   service's manager marker on (turning it off lets the marker go when nothing else uses the house service), and the release gate that guards native setup guards turning it on.
-- **Owner-only ops (session minor `55`, `HOUSE_APPLE_HOME_MINOR`)**: `house.appleHome` (on/off, picks, bridge status with the setup code, QR
+- **Owner-only ops (session minor `57`, `HOUSE_APPLE_HOME_MINOR`)**: `house.appleHome` (on/off, picks, bridge status with the setup code, QR
   payload and paired controllers; a secret op), `house.appleHome.set` (on/off and picks, receipt),
   `house.appleHome.devices` (paged candidates with how each would show and what is picked),
   `house.appleHome.fromHa` (picks suggested from Home Assistant's HomeKit Bridge: `readHaAppleHomeBridges` reads
@@ -974,7 +975,7 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
 - **Gates (`move-gates.ts`)**: take-over integrations need `registerHouseAutomationsReady` and devices in Home
   Assistant's Apple Home bridge need `registerHouseAppleHomeBridgeReady`, which `AppleHomeFeeder` sets while Whombat's
   own bridge is `running`; both start closed until the part that provides them registers.
-- **Access**: every `house.move.*` op is the owner's, at session minor 54 (`HOUSE_MOVING_MINOR`), never an MCP tool;
+- **Access**: every `house.move.*` op is the owner's, at session minor 56 (`HOUSE_MOVING_MINOR`), never an MCP tool;
   `switch`, `confirm` and `rollback` are never resent. The apps use
   `@whombat/client/house-moving` and its React hooks.
 
@@ -989,7 +990,7 @@ The house's history of its readings, its energy figures and the import of Home A
 `apps/web/src/features/house/` and `apps/mobile/src/screens/house/` (`HouseCapabilityHistoryChart`,
 `HouseEnergySection`). Decisions are recorded in [house-history.md](../decisions/house-history.md).
 
-- **Tables (migration `0091_house_history`)**: `house_history_hourly` (kept for good, with `origin`
+- **Tables (migration `0093_house_history`)**: `house_history_hourly` (kept for good, with `origin`
   `whombat` or `ha_import`), `house_history_short` (5-minute rows, deleted after ten days by the daily
   `house prune history` housekeeping, in batches), `house_history_imports` (import jobs with one checkpoint per sensor
   in `mappings`, the move's time and when a job may run again) and `house_history_forget` (removed capabilities whose
@@ -1016,7 +1017,7 @@ The house's history of its readings, its energy figures and the import of Home A
   (`counterBaselinesStatement`: one row per counter from the end of its key index). The Home Assistant bridge's base
   subscription includes every reading that keeps history; a change of only such history-only entities is recorded
   without a live update, unless a room someone has open shows one of them (`HaBridge.inWatchedRoom`).
-- **Reading (`HOUSE_HISTORY_MINOR`, session minor 56)**: both reads take hourly rows with the hours not written yet
+- **Reading (`HOUSE_HISTORY_MINOR`, session minor 58)**: both reads take hourly rows with the hours not written yet
   made from their 5-minute rows (`hourlyWithLiveRows`), so they reach now. `house.history` returns one capability's
   points for a preset or custom range (5-minute, hourly, or daily rolled up by Postgres per local day; `auto` picks by
   span and what exists), converted to the house's temperature unit, paged by the last point's start and trimmed to

@@ -1,5 +1,5 @@
 /**
- * React hooks for moving a device off Home Assistant (`house.move.*`, minor 49), owner only. Works in both
+ * React hooks for moving a device off Home Assistant (`house.move.*`, minor 56), owner only. Works in both
  * React DOM (web) and React Native (phone).
  *
  * - `useHouseMoveMatches`: devices Home Assistant and a native integration both report, matched by identifiers only.

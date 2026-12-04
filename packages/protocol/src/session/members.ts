@@ -195,7 +195,7 @@ export const MEMBER_SESSION_OPS = [
   'personalPasskey.link',
   'passkeys.list',
   'passkey.remove',
-  // Whombat House for members (session minor 45): only what the owner granted them; everything else answers not found.
+  // Whombat House for members (session minor 46): only what the owner granted them; everything else answers not found.
   'house.status',
   'house.overview',
   'house.room',
@@ -204,11 +204,11 @@ export const MEMBER_SESSION_OPS = [
   'house.act',
   'house.door',
   'house.forYou.set',
-  // Presence, alerts and camera stills (session minor 48): their own Home/Away, and what their permissions show.
+  // Presence, alerts and camera stills (session minor 49): their own Home/Away, and what their permissions show.
   'house.presence',
   'house.presence.set',
   'house.image',
-  // Whombat House history and energy reads (session minor 56): guarded per capability and permission.
+  // Whombat House history and energy reads (session minor 58): guarded per capability and permission.
   'house.history',
   'house.energy',
 ] as const satisfies readonly OperationName[];

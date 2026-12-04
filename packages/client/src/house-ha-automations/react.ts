@@ -1,5 +1,5 @@
 /**
- * React hooks for bringing Home Assistant’s automations into Whombat (`house.haAutomations.*`, minor 47).
+ * React hooks for bringing Home Assistant’s automations into Whombat (`house.haAutomations.*`, minor 55).
  * Works in both React DOM (web) and React Native (phone).
  *
  * - `useHouseHaAutomations` / `useHouseHaAutomationsInfinite`: the proposal, paged, with counts.

@@ -4,6 +4,7 @@
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
+import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
 
 export const EN_FINANCE = {
@@ -90,6 +91,8 @@ export const EN_FINANCE = {
     'This payment is between this business’s own accounts. Choose Own transfer or Not to book.',
   'fin.err.missing_transit_role':
     'Give an account the role “Transfers between own accounts” in Settings → Finance → Accounts first.',
+  'fin.err.invoice_not_booked':
+    'Book its invoice first: a credit note in another currency takes the rate its invoice is booked at.',
   'fin.err.in_use': 'That can’t change any more: something is booked already.',
   'fin.err.has_draft': 'This invoice has a booking draft. Reject the draft first.',
   'fin.err.account_in_closed_month':
@@ -109,6 +112,14 @@ export const EN_FINANCE = {
     'This import can’t run: its preview found a problem. Look at the problems first.',
   'fin.err.import_unfinished':
     'An import of the opening balance hasn’t finished. Run it again to the end first, in Finance → Import.',
+  'fin.err.fx_not_a_rate': 'The rate must be a number above zero.',
+  'fin.err.fx_no_foreign_lines': 'This draft has no amounts in another currency.',
+  'fin.err.fx_currencies':
+    'This draft has amounts in more than one other currency, so one rate can’t convert it.',
+  'fin.err.fx_too_small': 'At this rate a line would come to nothing. Check the rate.',
+  'fin.err.fx_too_large': 'At this rate the amounts would be too large. Check the rate.',
+  'fin.err.fx_not_faithful':
+    'Whombat can’t convert this draft exactly: amounts in it were changed by hand, or a line would book differently at this rate. Reject the draft, then propose the booking again with your rate.',
   'fin.err.not_found': 'This isn’t here any more.',
   'fin.err.invalid': 'Something in it isn’t right. Check the fields.',
   'fin.err.failed': 'That didn’t work. Try again.',
@@ -307,6 +318,25 @@ export const EN_FINANCE = {
   'fin.dos.propose': 'Propose a booking',
   'fin.dos.fxNeeded': 'This invoice is in {currency}. Give the exchange rate to book it in {base}.',
   'fin.dos.fxRate': '{base} for 1 {currency}',
+  'fin.dos.fx.ecbNoDraft':
+    'This invoice is in {currency}. Whombat books it at the ECB’s rate of {date}: {rate} {base} for 1 {currency}.',
+  'fin.dos.fx.invoiceNoDraft':
+    'This credit note is in {currency}. Whombat books it at its invoice’s rate: {rate} {base} for 1 {currency}.',
+  'fin.dos.fx.atEcb': 'At the ECB’s rate of {date}: {rate} {base} for 1 {currency}.',
+  'fin.dos.fx.atOwn': 'At your own rate: {rate} {base} for 1 {currency}.',
+  'fin.dos.fx.at': 'At {rate} {base} for 1 {currency}.',
+  'fin.dos.fx.change': 'Change rate',
+  'fin.dos.fx.title': 'Exchange rate',
+  'fin.dos.fx.why': 'Every amount in {currency} is converted again at this rate.',
+  'fin.dos.fx.ecbIs': 'The ECB’s rate of {date} is {rate} {base} for 1 {currency}.',
+  'fin.dos.fx.useEcb': 'Use the ECB’s rate',
+  'fin.dos.fx.ownAfterReject': 'Rather use your own rate? Type it here before you propose the booking.',
+  'fin.dos.fx.withQuestion':
+    'When you say it looks right, it’s booked at this rate. Leave it empty for the rate Whombat would use.',
+  'fin.dos.fx.autoTooSmall':
+    'This document is in {currency}, and at the rate Whombat would use it comes to less than a cent. Give the exchange rate to book it in {base}.',
+  'fin.dos.fx.autoTooLarge':
+    'This document is in {currency}, and at the rate Whombat would use its amounts are too large to book. Give the exchange rate to book it in {base}.',
   'fin.dos.booked': 'Booked as entry {n}.',
   'fin.dos.sameAsTitle': 'Which document is this the same as?',
   'fin.dos.sameAsNone': 'No other document of this business to choose.',
@@ -1093,6 +1123,8 @@ export const EN_FINANCE = {
     'This draft doesn’t book the bank line as the statement has it: choose again.',
   'fin.look.draft_outdated': 'This draft no longer fits: choose again.',
   'fin.look.dossier_not_ready': 'Answer this document’s questions first.',
+  'fin.look.invoice_not_booked':
+    'Book its invoice first: this credit note takes the rate its invoice is booked at.',
   'fin.look.own_account_line':
     'This payment is to your own {account} account: reject this draft, then choose Own transfer or Not to book.',
   'fin.look.own_account_line.fixIban':
@@ -1113,6 +1145,7 @@ export const EN_FINANCE = {
   'fin.readyNote.unseen_supplier_from': 'Paid from an account this supplier hasn’t used before',
   'fin.readyNote.unseen_customer_from': 'Paid from an account this customer hasn’t used before',
   'fin.readyNote.unseen_customer_to': 'Paid to an account this customer hasn’t used before',
+  'fin.readyNote.ecb_rate': 'At the ECB’s rate of {date}: {rate} EUR for 1 {currency}',
   'fin.pays.action': 'Pays an invoice',
   'fin.pays.title': 'Pays an invoice',
   'fin.pays.search': 'Search by supplier, customer, number or amount',
@@ -1238,5 +1271,6 @@ export const EN_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
   ...EN_FINANCE_ANSWERS,
+  ...EN_FINANCE_DEADLINES,
   ...EN_FINANCE_YEAR_END,
 } as const;

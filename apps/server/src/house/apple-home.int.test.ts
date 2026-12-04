@@ -1,5 +1,5 @@
 /**
- * Postgres integration tests for Whombat's Apple Home bridge on the server: migration `0090_house_apple_home`
+ * Postgres integration tests for Whombat's Apple Home bridge on the server: migration `0092_house_apple_home`
  * (`houses.apple_home`), `house.appleHome.set` through the commit pipeline, and every write from Apple Home running as
  * the Apple Home signer through `house.act` / `house.door` with its deadline, the picks and door rules checked again
  * inside the commit. The house service is a fake on a socket (the bridge's own wiring is tested in `apps/house`).

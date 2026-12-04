@@ -426,6 +426,7 @@ export const financeCreateAdministration = financeCommand({
       payload: { administrationId: row.id, version: row.version, created: true, accounts: accounts.length },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations', 'accounts']);
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return row;
   },
 });
@@ -550,7 +551,15 @@ export const financeUpdateAdministration = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
-    if (changed.startDate) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    if (
+      changed.startDate ||
+      changed.vatFiling ||
+      changed.vatPeriod ||
+      changed.formKind ||
+      changed.officialFiler
+    ) {
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    }
     return { administration: updated, freedAnswerDrafts };
   },
 });

@@ -2,7 +2,7 @@
  * The house automation session ops as an app calls them: the owner reads and changes helpers, sequences, presence
  * and watch checks; an app from before house automations and a member don't see them.
  *
- * Needs Postgres: the ops commit through the pipeline into migration `0092_house_automations`'s tables and the watch
+ * Needs Postgres: the ops commit through the pipeline into migration `0094_house_automations`'s tables and the watch
  * rows, behind a real session.
  */
 import { HOUSE_AUTOMATIONS_MINOR } from '@whombat/protocol/session';

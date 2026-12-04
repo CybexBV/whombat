@@ -1,7 +1,7 @@
 /**
  * Postgres integration tests for Whombat House scenes, built-in room All off, and Dusty's House MCP tools.
  *
- * Needs Postgres: exercises migration `0083_house_scenes` (`house_scenes` + `house_actions.scene_id`),
+ * Needs Postgres: exercises migration `0084_house_scenes` (`house_scenes` + `house_actions.scene_id`),
  * commit-then-act `house.scene.run` with session command receipts, per-action `house_actions` records and
  * "Why it's on" attribution, dynamic member capability rules, Dusty's 6 House MCP tools (serving rules,
  * direct taps for Ask/capped members within House permissions, approval cards for doors and out-of-bounds
@@ -1103,7 +1103,7 @@ describe('Whombat House scenes & Dusty house tools (Postgres)', () => {
     await ha?.close();
   });
 
-  it('gates scene ops and HouseRoomDetail.scenes behind session minor 47', async () => {
+  it('gates scene ops and HouseRoomDetail.scenes behind session minor 48', async () => {
     const older = await m.client(mara, { minor: HOUSE_SCENES_MINOR - 1 });
     const current = await m.client(mara, { minor: HOUSE_SCENES_MINOR });
     try {

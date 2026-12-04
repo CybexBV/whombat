@@ -1,5 +1,5 @@
 /**
- * Whombat House REST & session contract (`api.house`, session minor 42; members minor 45).
+ * Whombat House REST & session contract (`api.house`, session minor 42; members minor 46).
  *
  * Every read stays under the 64 KiB session result limit (device lists and large device readings are paged).
  * Every House read reply (`house.overview`, `house.room`, `house.device`) and every `house.update` frame
@@ -679,7 +679,7 @@ export const HousePresenceSetResponse = z.object({
 export type HousePresenceSetResponse = z.infer<typeof HousePresenceSetResponse>;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Native integrations (house service, session minor 51)
+// Native integrations (house service, session minor 53)
 // ---------------------------------------------------------------------------------------------------------------
 
 export const HouseNativeIntegrationSummary = z.object({
@@ -748,7 +748,7 @@ export const HouseNativeInstanceRemoveBody = z.object({
 export type HouseNativeInstanceRemoveBody = z.infer<typeof HouseNativeInstanceRemoveBody>;
 
 // ---------------------------------------------------------------------------------------------------------------
-// House automations supporting state: helpers, sequences, presence, watch checks (session minor 57, `HOUSE_AUTOMATIONS_MINOR`)
+// House automations supporting state: helpers, sequences, presence, watch checks (session minor 59, `HOUSE_AUTOMATIONS_MINOR`)
 // ---------------------------------------------------------------------------------------------------------------
 
 export const HOUSE_AUTOMATION_WATCH_CHECK_IDS = [

@@ -52,6 +52,73 @@ export const FINANCE = splitPairs({
     { one: '1 payment is waiting for you', other: '{count} payments are waiting for you' },
     { one: 'Er wacht 1 betaling op je', other: 'Er wachten {count} betalingen op je' },
   ],
+  'finance.inbox.overdue_sales': [
+    {
+      one: '1 sales invoice is past its due date',
+      other: '{count} sales invoices are past their due date',
+    },
+    {
+      one: '1 verkoopfactuur is over de betaaltermijn',
+      other: '{count} verkoopfacturen zijn over de betaaltermijn',
+    },
+  ],
+  'finance.inbox.deadline.many': [
+    {
+      one: '1 tax or filing date needs attention (due {date})',
+      other: '{count} tax or filing dates need attention (first {date})',
+    },
+    {
+      one: '1 belasting- of deponeringsdatum vraagt aandacht (uiterlijk {date})',
+      other: '{count} belasting- of deponeringsdatums vragen aandacht (eerste {date})',
+    },
+  ],
+  'finance.inbox.deadline.manyWeekend': [
+    {
+      one: '1 tax or filing date needs attention (due {date}) — pay VAT before the weekend (by {payBy})',
+      other:
+        '{count} tax or filing dates need attention (first {date}) — pay VAT before the weekend (by {payBy})',
+    },
+    {
+      one: '1 belasting- of deponeringsdatum vraagt aandacht (uiterlijk {date}) — betaal de btw vóór het weekend (uiterlijk {payBy})',
+      other:
+        '{count} belasting- of deponeringsdatums vragen aandacht (eerste {date}) — betaal de btw vóór het weekend (uiterlijk {payBy})',
+    },
+  ],
+  'finance.inbox.deadline.vat': ['VAT return due {date}', 'Btw-aangifte uiterlijk {date}'],
+  'finance.inbox.deadline.vatWeekend': [
+    'VAT return due {date} — pay before the weekend (by {payBy})',
+    'Btw-aangifte uiterlijk {date} — betaal vóór het weekend (uiterlijk {payBy})',
+  ],
+  'finance.inbox.deadline.handover': [
+    'Handover to your accountant due {date}',
+    'Aanleveren bij je accountant uiterlijk {date}',
+  ],
+  'finance.inbox.deadline.ib': ['Income tax due {date}', 'Inkomstenbelasting uiterlijk {date}'],
+  'finance.inbox.deadline.vpb': ['Corporate tax due {date}', 'Vennootschapsbelasting uiterlijk {date}'],
+  'finance.inbox.deadline.kvk': [
+    'KVK annual accounts due {date}',
+    'Jaarrekening deponeren bij KVK uiterlijk {date}',
+  ],
+  'finance.inbox.deadline.vatOverdue': [
+    'VAT return was due {date}',
+    'Btw-aangifte moest uiterlijk {date} binnen zijn',
+  ],
+  'finance.inbox.deadline.handoverOverdue': [
+    'Handover to your accountant was due {date}',
+    'Aanleveren bij je accountant moest uiterlijk {date} binnen zijn',
+  ],
+  'finance.inbox.deadline.ibOverdue': [
+    'Income tax was due {date}',
+    'Inkomstenbelasting moest uiterlijk {date} binnen zijn',
+  ],
+  'finance.inbox.deadline.vpbOverdue': [
+    'Corporate tax was due {date}',
+    'Vennootschapsbelasting moest uiterlijk {date} binnen zijn',
+  ],
+  'finance.inbox.deadline.kvkOverdue': [
+    'KVK annual accounts were due {date}',
+    'Jaarrekening bij KVK moest uiterlijk {date} binnen zijn',
+  ],
   'finance.inbox.forBusiness': ['For {business}.', 'Voor {business}.'],
   'finance.inbox.whichBusiness': [
     'Whombat can’t tell which business they’re for.',

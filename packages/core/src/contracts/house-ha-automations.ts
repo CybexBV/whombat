@@ -1,5 +1,5 @@
 /**
- * Bringing Home Assistant automations, scripts, scenes and helpers over (`api.house.haAutomations.*`, session minor 53, owner only).
+ * Bringing Home Assistant automations, scripts, scenes and helpers over (`api.house.haAutomations.*`, session minor 55, owner only).
  */
 import { z } from 'zod';
 import { Cursor, Timestamp } from '../domain/common.js';

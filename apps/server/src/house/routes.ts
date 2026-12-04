@@ -1,5 +1,5 @@
 /**
- * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 45, Home Assistant inventory minor 46,
+ * Route handlers for all `api.house.*` endpoints (owner minor 42, members minor 46, Home Assistant inventory minor 47,
  * native setup `HOUSE_NATIVE_MINOR`, the alarm `HOUSE_ALARM_MINOR`, bringing Home Assistant automations over
  * `HOUSE_HA_AUTOMATIONS_MINOR`, moving devices off Home Assistant `HOUSE_MOVING_MINOR`, Apple Home
  * `HOUSE_APPLE_HOME_MINOR` and history and energy `HOUSE_HISTORY_MINOR`).

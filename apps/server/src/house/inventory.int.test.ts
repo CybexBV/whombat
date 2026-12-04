@@ -5,7 +5,7 @@
  * expiry/drop-on-close/housekeeping sweep, secret receipt redaction (`command_receipts`), commit-pipeline
  * owner decisions (`house_inventory_decisions`) surviving refreshes, on-demand `search/related` merged
  * with Whombat automations (`automations` + `automation_versions`), 64 KiB session-safe paging, and
- * older-app (minor < 46) / non-owner gating over the encrypted session dispatcher.
+ * older-app (minor < 47) / non-owner gating over the encrypted session dispatcher.
  */
 import { createServer } from 'node:http';
 import {
@@ -714,7 +714,7 @@ describe('Whombat House Home Assistant inventory end-to-end', () => {
     expect(initial.hasAdminToken).toBe(false);
     expect(initial.summary).toBeNull();
 
-    // Older app (< minor 46) still sees House status, but gets not_found on every inventory op.
+    // Older app (< minor 47) still sees House status, but gets not_found on every inventory op.
     const olderStatus = await okResult<HouseStatusResponse>(older, 'house.status', { params: B });
     expect(olderStatus.exists).toBe(true);
     for (const [op, input] of [

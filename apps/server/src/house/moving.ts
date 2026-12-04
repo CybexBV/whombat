@@ -1,6 +1,6 @@
 /**
  * Orchestrators for moving devices off Home Assistant onto Whombat's native integrations
- * (session minor 49, owner only):
+ * (session minor 56, owner only):
  * - Strict hardware/protocol matching (`house.move.matches` and `moveOffer` on device detail/inventory)
  * - Preview with capability diffs, HA `search/related` + indirect targets, and Whombat dependants
  * - Four-step durable move flow (`prepare`, `switch`, `check`, `confirm`) + `rollback` ("Move back")

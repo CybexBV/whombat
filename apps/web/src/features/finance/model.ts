@@ -23,30 +23,31 @@ import type {
   ProposalLine,
   QuestionReason,
   VatCode,
-  VatFiling,
   VatPeriod,
   VatRubric,
   VatRubricRow,
 } from '@whombat/core';
 import { QuestionReason as Reasons, VatRubric as Rubrics, VatCode as VatCodes } from '@whombat/core';
-import { FINANCE_ERROR_CODES, type FinanceErrorCode } from '@whombat/core/contracts';
+import {
+  FINANCE_ERROR_CODES,
+  FINANCE_FX_REFUSALS,
+  type FinanceErrorCode,
+  type FinanceFxRefusal,
+} from '@whombat/core/contracts';
 import {
   type AmountNotation,
   addDays,
   currencyExponent,
   decimalToMinor,
   fiscalYearOf,
-  hidesVatDueDate,
   isReverseCharge,
   minorToDecimal,
   parseAmount,
   parseDecimalText,
-  periodKind,
   periodRange,
   proposalLine,
   type ReverseChargeMissing,
   reverseChargePair,
-  vatDueDate,
   vatPeriodOf,
   withReverseChargeVat,
 } from '@whombat/core/finance';
@@ -196,6 +197,26 @@ export function periodsSince(kind: VatPeriod, day: string, since: string): strin
     at = addDays(from, -1);
   }
   return out;
+}
+
+/**
+ * The VAT report's periods, newest first: the business's periods begun by `day`, as the box lists them by the cadence
+ * in force for each (`reportPeriods`), so an annual return from before a switch to quarters is there and a business on
+ * KOR still opens its later periods; without them (an older box, or none begun yet), the periods of today's cadence.
+ */
+export function vatReportPeriods(
+  datedPeriods: readonly string[] | undefined,
+  kind: VatPeriod,
+  day: string,
+  since: string,
+): string[] {
+  const begun = (datedPeriods ?? []).filter((p) => periodRange(p).from <= day);
+  return begun.length > 0 ? begun : periodsSince(kind, day, since);
+}
+
+/** The period a report opens on without a choice (newest first): the last one that is over, else the newest. */
+export function lastFinishedPeriod(periods: readonly string[], day: string): string | undefined {
+  return periods.find((p) => periodRange(p).to < day) ?? periods[0];
 }
 
 /** The fiscal years to choose from, newest first: the one `day` is in back to the one the first day is in. */
@@ -481,7 +502,8 @@ export type VatChoiceMissing = ReverseChargeMissing | 'unchanged';
  * is the purchase's, chosen on it or on the VAT line beside it: it goes onto the purchase line alone, whose VAT is
  * worked out there, and the supplier's VAT line keeps waiting for the owner (that VAT isn't the buyer's to deduct). A
  * choice that would leave the draft as it is (a VAT line whose purchase doesn't wait for its VAT) is `unchanged`, so
- * nothing is saved that looks like an answer.
+ * nothing is saved that looks like an answer. A purchase in another currency than the books' (`baseCurrency`) gets its
+ * pair in that currency too, at the purchase's rate, so a new rate on the draft converts the pair with it.
  */
 export function chooseVatLines(
   lines: readonly ProposalLine[],
@@ -489,8 +511,9 @@ export function chooseVatLines(
   code: VatCode,
   accounts: readonly FinanceAccount[],
   rate: string | null,
+  baseCurrency: string | null = null,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: VatChoiceMissing[] } {
-  const out = chosenVatLines(lines, index, code, accounts, rate);
+  const out = chosenVatLines(lines, index, code, accounts, rate, baseCurrency);
   if (out.ok && JSON.stringify(out.lines) === JSON.stringify(lines))
     return { ok: false, missing: ['unchanged'] };
   return out;
@@ -502,10 +525,11 @@ function chosenVatLines(
   code: VatCode,
   accounts: readonly FinanceAccount[],
   rate: string | null,
+  baseCurrency: string | null,
 ): { ok: true; lines: ProposalLine[] } | { ok: false; missing: ReverseChargeMissing[] } {
   const target = lines[index];
   if (!target || !isReverseCharge(code))
-    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate });
+    return withReverseChargeVat(chooseVat(lines, index, code), index, { accounts, rate, baseCurrency });
   const roles = new Map(accounts.map((a) => [a.code, a.role]));
   const onVat = (l: ProposalLine) => VAT_ACCOUNT_ROLES.includes(roles.get(l.accountCode));
   const base = (l: ProposalLine) => (l.vatBase === null ? null : Math.abs(l.vatBase));
@@ -519,7 +543,7 @@ function chosenVatLines(
   const chosen = lines.map((l, i) =>
     i === main ? { ...l, vatCode: code, vatRate: rateFor(code, l.vatRate) } : l,
   );
-  return withReverseChargeVat(chosen, main, { accounts, rate });
+  return withReverseChargeVat(chosen, main, { accounts, rate, baseCurrency });
 }
 
 /* A draft's lines, changed by the owner --------------------------------------------------------------------------- */
@@ -752,7 +776,8 @@ function vatPairKeys(rows: readonly DraftRow[], key: number, accounts: readonly 
  * as rows right after it, at the line's rate or else the general 21%, for the owner to see and change; the VAT the
  * supplier charged on it goes to review. The rows of an earlier reverse-charge code go: another such code makes them
  * again from the line as it is now, any other code leaves them out. A row that can't be read yet (a blank one, an
- * amount half typed) takes no part and keeps nothing out.
+ * amount half typed) takes no part and keeps nothing out. A row still in another currency than the books'
+ * (`baseCurrency`) gets its VAT rows in that currency too.
  */
 export function rowsWithVat(
   rows: readonly DraftRow[],
@@ -761,6 +786,7 @@ export function rowsWithVat(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  baseCurrency: string | null = null,
 ): DraftRow[] {
   const pair = vatPairKeys(rows, key, accounts);
   const next = rows
@@ -776,7 +802,7 @@ export function rowsWithVat(
   const out = withReverseChargeVat(
     readable.map((x) => x.line),
     index,
-    { accounts, rate: '21' },
+    { accounts, rate: '21', baseCurrency },
   );
   if (!out.ok) return next;
   const added = out.lines.length - readable.length;
@@ -813,6 +839,7 @@ export function rowsWithAmount(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  baseCurrency: string | null = null,
 ): DraftRow[] {
   return rowsWithVatAgain(
     rows.map((r) => (r.key === key ? { ...r, ...amount } : r)),
@@ -820,6 +847,7 @@ export function rowsWithAmount(
     accounts,
     locale,
     exponent,
+    baseCurrency,
   );
 }
 
@@ -835,6 +863,7 @@ export function rowsWithAccount(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent = 2,
+  baseCurrency: string | null = null,
 ): DraftRow[] {
   return rowsWithVatAgain(
     rows.map((r) => (r.key === key ? { ...r, account } : r)),
@@ -842,6 +871,7 @@ export function rowsWithAccount(
     accounts,
     locale,
     exponent,
+    baseCurrency,
   );
 }
 
@@ -851,9 +881,12 @@ function rowsWithVatAgain(
   accounts: readonly FinanceAccount[],
   locale: string,
   exponent: number,
+  baseCurrency: string | null,
 ): DraftRow[] {
   const code = rows.find((r) => r.key === key)?.vatCode;
-  return code && isReverseCharge(code) ? rowsWithVat(rows, key, code, accounts, locale, exponent) : rows;
+  return code && isReverseCharge(code)
+    ? rowsWithVat(rows, key, code, accounts, locale, exponent, baseCurrency)
+    : rows;
 }
 
 /* Reports --------------------------------------------------------------------------------------------------------- */
@@ -1010,16 +1043,6 @@ export function comparisonSources(
   return found.length > 0 ? found : null;
 }
 
-/**
- * The last day a return for this period is due, by core's rule (the end of the month after a month or a quarter,
- * 31 March after a year), or null when the period isn't a return period of the cadence the business files now or when
- * the business files in a fiscal unity, is on KOR or is wholly exempt.
- */
-export function vatDueOf(period: string, cadence: VatPeriod, vatFiling?: VatFiling | null): string | null {
-  if (hidesVatDueDate(vatFiling)) return null;
-  return periodKind(period) === cadence ? vatDueDate(period) : null;
-}
-
 /* Months ---------------------------------------------------------------------------------------------------------- */
 
 /** The month to close next: the first one not closed whose last day is past. */
@@ -1036,6 +1059,7 @@ export function lastClosed(periods: readonly FinancePeriod[]): FinancePeriod | n
 
 export type RefusalKey =
   | `fin.err.${FinanceErrorCode}`
+  | `fin.err.${FinanceFxRefusal}`
   | 'fin.err.look_timeout'
   | 'fin.err.before_start'
   | 'fin.err.closed_month'
@@ -1049,6 +1073,9 @@ export type RefusalKey =
   | 'fin.err.own_account_line'
   | 'fin.err.own_account_line_answer'
   | 'fin.err.missing_transit_role'
+  | 'fin.err.vat_period_mismatch'
+  | 'fin.err.obligation_not_applicable'
+  | 'fin.err.invoice_not_booked'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
@@ -1063,6 +1090,12 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   other_business_account: 'fin.err.other_business_account',
   own_account_line: 'fin.err.own_account_line',
   missing_transit_role: 'fin.err.missing_transit_role',
+  vat_period_mismatch: 'fin.err.vat_period_mismatch',
+  obligation_not_applicable: 'fin.err.obligation_not_applicable',
+  // A credit note in another currency waits until its invoice is booked.
+  invoice_not_booked: 'fin.err.invoice_not_booked',
+  // Why a rate the owner gave was refused.
+  ...Object.fromEntries(FINANCE_FX_REFUSALS.map((r) => [r, `fin.err.${r}` as const])),
 };
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */

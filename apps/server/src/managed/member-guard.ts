@@ -341,7 +341,7 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'house.image': async (g, i) => {
     await g.house(params(i).burrow);
   },
-  // House history and energy reads (session minor 56): require House `see` permission, and `house.history`
+  // House history and energy reads (session minor 58): require House `see` permission, and `house.history`
   // further verifies the member may see the named capability (answering `not_found` otherwise).
   'house.history': async (g, i) => {
     const capId = str(params(i).capabilityId);

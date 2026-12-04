@@ -274,7 +274,7 @@ describe('sensors left out at arming and safety sensors the owner leaves out', (
 });
 
 describe('house alarm React hooks', () => {
-  it('gates useHouseAlarmSettings on minor 45 and owner role', async () => {
+  it('gates useHouseAlarmSettings on the alarm minor and owner role', async () => {
     const alarmUrls: string[] = [];
     const fetchFn = vi.fn(async (url: string) => {
       if (String(url).includes('/house/alarm')) alarmUrls.push(String(url));
@@ -298,7 +298,7 @@ describe('house alarm React hooks', () => {
     expect(oldHook.result.current.available).toBe(false);
     expect(alarmUrls).toEqual([]);
 
-    // 2. Member on minor 45: does not fetch owner settings.
+    // 2. Member on the alarm minor: does not fetch owner settings.
     const memberClient = fakeClient(fetchFn, { fake: { protocolMinor: HOUSE_ALARM_MINOR } });
     await openSession(memberClient);
     const qcMember = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -312,7 +312,7 @@ describe('house alarm React hooks', () => {
     expect(memberHook.result.current.available).toBe(false);
     expect(alarmUrls).toEqual([]);
 
-    // 3. Owner on minor 45: loads alarm settings cleanly.
+    // 3. Owner on the alarm minor: loads alarm settings cleanly.
     const ownerClient = fakeClient(fetchFn, { fake: { protocolMinor: HOUSE_ALARM_MINOR } });
     await openSession(ownerClient);
     const qcOwner = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });

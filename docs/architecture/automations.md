@@ -164,7 +164,7 @@ published automation details read their definition and publisher from one versio
   `forSeconds` wait is checked against `HouseTriggers.current` at
   its time. A `house` step is marked running, then commits `house.act` as the publisher outside the transaction; one
   found running after a restart is marked not confirmed, never sent again; a test run skips it. None of this runs until the
-  release a box would go back to knows `0089_house_moving` (`houseMovingReady`).
+  release a box would go back to knows `0091_house_moving` (`houseMovingReady`).
 - **Runs** are leased and fenced; each step's effect commits with its new state. External effects (calls, pull
   requests, comments) are marked first and reconciled, or set `uncertain` for the person, after a crash or a restart:
   a pull request or merge the mirror doesn't show is looked up on GitHub, and done then when GitHub hasn't got it. An

@@ -370,7 +370,7 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
   }),
   /**
    * Content-free signal on a member's own `me` topic when their House access is granted, changed, or revoked
-   * (session minor 45). Carries no house or permission fields: clients clear House caches and re-read
+   * (session minor 46). Carries no house or permission fields: clients clear House caches and re-read
    * `house.status` and `house.overview`.
    */
   ev('house.changed', {}),

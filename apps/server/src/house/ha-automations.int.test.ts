@@ -1,7 +1,7 @@
 /**
  * Postgres integration tests for bringing Home Assistant automations into Whombat House.
  *
- * Needs Postgres: exercises migration `0088_house_ha_automations`, the commit pipeline (snapshot, import, turning on
+ * Needs Postgres: exercises migration `0090_house_ha_automations`, the commit pipeline (snapshot, import, turning on
  * and off, switching Home Assistant's original off, removing), the `house.remove` refusal, owner-only gating over the
  * encrypted session dispatcher and the older-app (minor < 55) `not_found`.
  */

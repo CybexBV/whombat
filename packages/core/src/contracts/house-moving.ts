@@ -1,5 +1,5 @@
 /**
- * Moving devices off Home Assistant (`api.house.move.*`, session minor 54, owner only).
+ * Moving devices off Home Assistant (`api.house.move.*`, session minor 56, owner only).
  */
 import { z } from 'zod';
 import {

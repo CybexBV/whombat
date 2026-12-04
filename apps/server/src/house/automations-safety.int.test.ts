@@ -7,7 +7,7 @@
  * automation switched off when its device stays off-limits and back on once it isn't.
  *
  * Needs Postgres: the commit pipeline keeps ownership, kept switch-off times, alerts, runs, approvals, dispatches and
- * messages in migration `0092_house_automations`'s tables and the shared ones. The house service is a stand-in that
+ * messages in migration `0094_house_automations`'s tables and the shared ones. The house service is a stand-in that
  * answers like the real one, so no device is ever touched.
  */
 import {

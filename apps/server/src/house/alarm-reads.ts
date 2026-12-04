@@ -1,5 +1,5 @@
 /**
- * Owner read builder for `house.alarm.get` (session minor 45).
+ * Owner read builder for `house.alarm.get` (session minor 54).
  *
  * Returns the house's alarm configuration, live runtime state, all available binary sensors
  * (with safety class & live active status), writable siren options, and household recipient options.

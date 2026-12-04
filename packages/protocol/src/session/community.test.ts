@@ -52,6 +52,8 @@ import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ADDRESS_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
+  FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FILES_MINOR,
   FINANCE_FORMS_MINOR,
@@ -123,19 +125,21 @@ describe('the edition (CT-1300, CT-1301)', () => {
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_AUTOMATIONS_MINOR });
-    expect(HOUSE_AUTOMATIONS_MINOR).toBe(57);
-    expect(HOUSE_HISTORY_MINOR).toBe(56);
-    expect(HOUSE_APPLE_HOME_MINOR).toBe(55);
-    expect(HOUSE_MOVING_MINOR).toBe(54);
-    expect(HOUSE_HA_AUTOMATIONS_MINOR).toBe(53);
-    expect(HOUSE_ALARM_MINOR).toBe(52);
-    expect(HOUSE_NATIVE_MINOR).toBe(51);
-    expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(50);
-    expect(HOUSE_ROOM_SCREENS_MINOR).toBe(49);
-    expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(48);
-    expect(HOUSE_SCENES_MINOR).toBe(47);
-    expect(HOUSE_INVENTORY_MINOR).toBe(46);
-    expect(HOUSE_MEMBERS_MINOR).toBe(45);
+    expect(HOUSE_AUTOMATIONS_MINOR).toBe(59);
+    expect(HOUSE_HISTORY_MINOR).toBe(58);
+    expect(HOUSE_APPLE_HOME_MINOR).toBe(57);
+    expect(HOUSE_MOVING_MINOR).toBe(56);
+    expect(HOUSE_HA_AUTOMATIONS_MINOR).toBe(55);
+    expect(HOUSE_ALARM_MINOR).toBe(54);
+    expect(HOUSE_NATIVE_MINOR).toBe(53);
+    expect(FINANCE_DEADLINES_MINOR).toBe(52);
+    expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);
+    expect(HOUSE_ROOM_SCREENS_MINOR).toBe(50);
+    expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(49);
+    expect(HOUSE_SCENES_MINOR).toBe(48);
+    expect(HOUSE_INVENTORY_MINOR).toBe(47);
+    expect(HOUSE_MEMBERS_MINOR).toBe(46);
+    expect(FINANCE_ECB_RATES_MINOR).toBe(45);
     expect(FINANCE_YEAR_END_MINOR).toBe(44);
     expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
     expect(HOUSE_MINOR).toBe(42);

@@ -33,6 +33,7 @@ import {
 } from '@whombat/core/finance';
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
+  FINANCE_DEADLINES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   protocolAtLeast,
@@ -42,6 +43,7 @@ import { type FormEvent, type ReactNode, useEffect, useId, useRef, useState } fr
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
+import { BusinessDeadlines } from './BusinessDeadlines';
 import stripCss from './BusinessStrip.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { ChoiceList, ChoiceOption, EmptyCard, fin, Notice, Refusal, today } from './parts';
@@ -178,6 +180,7 @@ export function BusinessForm({ burrow, adminId }: { burrow: string; adminId: str
   const { t } = fmt;
   const fresh = adminId === 'new';
   const detail = useFinanceAdministration(fresh ? null : { params: { burrow, administrationId: adminId } });
+  const deadlinesOn = protocolAtLeast(useSessionProtocol(), FINANCE_DEADLINES_MINOR);
   const [stale, setStale] = useState(false);
   const admin = detail.data?.administration;
   return (
@@ -192,7 +195,12 @@ export function BusinessForm({ burrow, adminId }: { burrow: string; adminId: str
         <Form burrow={burrow} admin={null} fmt={fmt} onStale={() => setStale(true)} />
       ) : admin ? (
         // A new version (saved here, or the current one after a stale refusal) starts the form again from it.
-        <Form key={admin.version} burrow={burrow} admin={admin} fmt={fmt} onStale={() => setStale(true)} />
+        <>
+          <Form key={admin.version} burrow={burrow} admin={admin} fmt={fmt} onStale={() => setStale(true)} />
+          {deadlinesOn ? (
+            <BusinessDeadlines burrow={burrow} admin={admin} changes={detail.data?.changes} fmt={fmt} />
+          ) : null}
+        </>
       ) : detail.isError ? (
         <EmptyCard title={t('fin.loadFailed')} />
       ) : null}

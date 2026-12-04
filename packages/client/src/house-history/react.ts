@@ -1,6 +1,6 @@
 /**
  * React hooks for Whombat House history, energy figures, and Home Assistant long-term statistics
- * imports (provisional minor 53). Works in both React DOM (web) and React Native (phone).
+ * imports (minor 58). Works in both React DOM (web) and React Native (phone).
  */
 import {
   type InfiniteData,

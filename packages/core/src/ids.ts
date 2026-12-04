@@ -178,6 +178,8 @@ export const ID_PREFIXES = {
   financeUpload: 'fup',
   /** One change to an administration's settings that affects bookings, kept with its effective date. */
   financeAdminChange: 'fch',
+  /** A filing or accountant-handover deadline entry for an administration and period. */
+  financeDeadline: 'fdl',
   // Whombat House: household, sources, rooms, groups, devices, capabilities, scenes, actions, user mappings, room screens.
   house: 'hse',
   houseSource: 'hsr',

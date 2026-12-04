@@ -462,15 +462,15 @@ describe('Whombat House native service gate', () => {
   };
 
   it('waits until the release a box would go back to recorded HOUSE_SERVICE_SCHEMA', async () => {
-    expect(HOUSE_SERVICE_SCHEMA).toBe('0086_house_service');
-    expect(schemaKnowsHouseService('0085_house_room_screens')).toBe(false);
+    expect(HOUSE_SERVICE_SCHEMA).toBe('0088_house_service');
+    expect(schemaKnowsHouseService('0087_finance_deadlines')).toBe(false);
     expect(schemaKnowsHouseService(null)).toBe(false);
     expect(schemaKnowsHouseService(HOUSE_SERVICE_SCHEMA)).toBe(true);
-    expect(schemaKnowsHouseService('0087_later')).toBe(true);
-    expect(await gate('0085_house_room_screens').houseServiceReady()).toBe(false);
+    expect(schemaKnowsHouseService('0089_later')).toBe(true);
+    expect(await gate('0087_finance_deadlines').houseServiceReady()).toBe(false);
     expect(await gate(null).houseServiceReady()).toBe(false);
     expect(await gate(HOUSE_SERVICE_SCHEMA).houseServiceReady()).toBe(true);
-    expect(await gate('0087_later').houseServiceReady()).toBe(true);
+    expect(await gate('0089_later').houseServiceReady()).toBe(true);
     expect(
       await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).houseServiceReady(),
     ).toBe(true);
@@ -507,10 +507,10 @@ describe('automations on a device moved into House', () => {
   });
 
   it('wait until the release a box would go back to recorded HOUSE_MOVING_SCHEMA', async () => {
-    expect(HOUSE_MOVING_SCHEMA).toBe('0089_house_moving');
+    expect(HOUSE_MOVING_SCHEMA).toBe('0091_house_moving');
     expect(schemaKnowsHouseMoving(HOUSE_SERVICE_SCHEMA)).toBe(false);
     expect(schemaKnowsHouseMoving(null)).toBe(false);
-    expect(schemaKnowsHouseMoving('0089_later')).toBe(true);
+    expect(schemaKnowsHouseMoving('0091_later')).toBe(true);
     // A release that knows automations acting without AI, but not House ones, holds them.
     const before = gate(HOUSE_SERVICE_SCHEMA);
     expect(await before.directReady()).toBe(true);

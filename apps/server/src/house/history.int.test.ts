@@ -1,7 +1,7 @@
 /**
  * Postgres integration tests for House history, energy and the Home Assistant statistics import.
  *
- * Needs Postgres: the history tables and their merging upserts (migration `0090_house_history`), a recorder restart
+ * Needs Postgres: the history tables and their merging upserts (migration `0093_house_history`), a recorder restart
  * that reads its counters back from the stored rows, daily and energy roll-ups grouped by Postgres in the house's time
  * zone, the members' guard and House permissions over the encrypted session, and the import's checkpoints committed
  * with each page so a stop midway carries on where it was.
