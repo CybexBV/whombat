@@ -274,15 +274,18 @@ export function receiptKeyOf(field: keyof ReceiptForm): string {
 
 /**
  * A receipt suggestion that arrived while the form was open, filled into `keys` only (those the person hasn't typed
- * in): the rest of the form stays as they have it. *Hotel* goes through the form's own kind change. Says which keys it
- * filled (a hotel bill's VAT isn't one), and which keys' values that change cleared (`vat`: the whole bill's VAT).
+ * in): the rest of the form stays as they have it. The kind that will show is settled first (the person's choice wins
+ * over AI's), so the VAT filled is the one that kind takes: never the whole bill's under *Hotel*. *Hotel* goes through
+ * the form's own kind change. Says which keys it filled (a hotel bill's VAT isn't one), and which keys' values that
+ * change cleared (`vat`: the whole bill's VAT).
  */
 export function receiptFormFilled(
   form: ReceiptForm,
   suggestion: ReceiptSuggestion,
   keys: readonly string[],
 ): { form: ReceiptForm; keys: string[]; cleared: string[] } {
-  const all = receiptFormWith(form, suggestion);
+  const bought = keys.includes('bought') ? (suggestion.bought ?? form.bought) : form.bought;
+  const all = receiptFormWith(form, { ...suggestion, bought });
   const next: ReceiptForm = { ...form };
   const put = <K extends keyof ReceiptForm>(field: K) => {
     next[field] = all.form[field];
@@ -290,7 +293,6 @@ export function receiptFormFilled(
   const filled = keys.filter((key) => all.aiFields.has(key));
   for (const key of filled)
     if (key !== 'bought') for (const field of RECEIPT_KEY_FIELDS[key] ?? []) put(field);
-  const bought = filled.includes('bought') ? all.form.bought : form.bought;
   const out = changeReceiptForm(next, bought !== form.bought ? { bought } : {});
   const cleared = next.vat !== '' && out.vat === '' ? ['vat'] : [];
   return { form: out, keys: filled.filter((k) => !cleared.includes(k)), cleared };

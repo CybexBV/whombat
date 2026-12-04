@@ -13,7 +13,7 @@ import {
   whereLineSpec,
   withAiShown,
 } from './aiReadingModel';
-import { receiptFormFrom } from './receiptModel';
+import { changeReceiptForm, receiptFormFrom } from './receiptModel';
 
 const MODELS: FinanceAiModelChoice[] = [
   {
@@ -230,6 +230,27 @@ describe('aiReadingModel', () => {
     expect(late.form).toMatchObject({ bought: 'hotel', vat: '', vatWholeBill: false });
     expect(late.keys).toContain('bought');
     expect(late.cleared).toEqual(['vat']);
+  });
+
+  it('fills a late VAT for the kind the owner chose: the whole bill’s never lands in Hotel’s room VAT', () => {
+    // €92.60: a €60.50 room, €12.10 drinks and a €20 deposit, with €12.60 VAT on the whole bill.
+    const chosen = changeReceiptForm({ ...receiptFormFrom({}), currency: 'EUR' }, { bought: 'hotel' });
+    const late = receiptSuggestionArrived(
+      chosen,
+      {
+        shop: 'Hotel Voorbeeld',
+        date: '2026-09-21',
+        total: 9260,
+        vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1260 }] },
+        bought: 'other',
+        currency: 'EUR',
+        fields: ['shop', 'date', 'total', 'vat', 'bought', 'currency'],
+      },
+      { typed: new Set(['bought']) },
+    );
+    expect(late.form).toMatchObject({ bought: 'hotel', total: '92.60', vat: '', vatWholeBill: false });
+    expect(late.keys).not.toContain('vat');
+    expect(late.keys).not.toContain('bought');
   });
 
   it('on a bank line keeps the line’s amount and day, unless the receipt is in another currency', () => {
