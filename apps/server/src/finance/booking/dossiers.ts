@@ -16,7 +16,7 @@
  * owner or the assistant made is never replaced by a rule's. A ready dossier a restart (or the switch) left without its
  * draft gets it when the server starts and when Finance is turned on (`draftStrandedDossiers`).
  */
-import type { ProposalLine, VatFiling } from '@whombat/core';
+import type { FinanceDate, ProposalLine, VatFiling } from '@whombat/core';
 import {
   type BookingMissing,
   buildInvoiceProposal,
@@ -118,6 +118,8 @@ export async function dossierDraft(
   burrowId: string,
   dossier: DossierRow,
   fx: (FxChoice & { date?: string | null }) | null = null,
+  /** The day whose VAT scheme drafts it: its document's day, unless it books on another (a late purchase). */
+  schemeDay: FinanceDate | null = null,
 ): Promise<DossierDraft> {
   if (!dossier.adminId) return { ok: false, missing: ['kind'] };
   const chart = await bookingChart(tx, burrowId, dossier.adminId);
@@ -160,7 +162,7 @@ export async function dossierDraft(
     loadAdminVatSchemes(tx, chart.administration),
     dossier.kind === 'purchase_credit_note' ? creditedInvoiceBooking(tx, dossier) : Promise.resolve(null),
   ]);
-  const issueDay = dossier.fields.issueDate;
+  const issueDay = schemeDay ?? dossier.fields.issueDate;
   const schemeOnIssue = issueDay
     ? vatSchemeOn(schemes, issueDay, (chart.administration.vatFiling as VatFiling | null) ?? null)
     : null;
@@ -213,8 +215,8 @@ export async function dossierDraft(
   const fxDate =
     rate?.source === 'ecb' && lines.some((l) => l.fxSource === 'ecb') ? (rate.date ?? null) : null;
   const fxFrom = own?.rate && lines.some((l) => l.fxRate) ? own.rate.from : null;
-  // A purchase's VAT is drafted by the scheme of its document's day: a later change of that day's scheme, or a move of
-  // the draft to a day of another, leaves a draft that no longer fits.
+  // A purchase's VAT is drafted by the scheme of its document's day (or of the day a late one books on): a later change
+  // of that day's scheme, or a move of the draft to a day of another, leaves a draft that no longer fits.
   const vatSetUnder =
     issueDay && PURCHASE_KINDS.has(dossier.kind) ? { scheme: schemeOnIssue, day: issueDay } : null;
   return { ok: true, built, lines, fxDate, fxFrom, vatSetUnder, administration: chart.administration };
@@ -231,21 +233,35 @@ export async function buildDossierDraft(
   madeBy: ProposalRow['madeBy'],
   fx: FxChoice | null = null,
 ): Promise<{ draft: DraftProposalInput } | NoDossierDraft> {
-  const draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx);
+  let draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx);
   if (!draft.ok) {
     const { ok: _, ...why } = draft;
     return why;
   }
-  const { built, lines } = draft;
   // A purchase that arrived after its period counts in the period it was received in; asked, its draft waits for the
-  // day (`arrivalWait`).
+  // day (`arrivalWait`). It is drafted by the VAT scheme of that day: arriving under KOR or an exemption, its VAT is a
+  // cost, as every draft of that day has it.
   const entryDate = await lateInvoiceEntryDate(
     tx,
     ctx.burrow.timeZone,
     draft.administration,
     dossier,
-    built.entryDate,
+    draft.built.entryDate,
   );
+  const filing = (draft.administration.vatFiling as VatFiling | null) ?? null;
+  if (
+    draft.vatSetUnder !== null &&
+    entryDate !== draft.vatSetUnder.day &&
+    vatSchemeOn(await loadAdminVatSchemes(tx, draft.administration), entryDate, filing) !==
+      draft.vatSetUnder.scheme
+  ) {
+    draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx, entryDate);
+    if (!draft.ok) {
+      const { ok: _, ...why } = draft;
+      return why;
+    }
+  }
+  const { built, lines } = draft;
   return {
     draft: {
       burrowId: ctx.burrow.id,

@@ -727,6 +727,28 @@ describe('late purchase invoices: years, drafts from before and older apps', () 
     });
   });
 
+  it('drafts an invoice that arrives on a KOR day as that day’s drafts have it', async () => {
+    const { admin } = await covered('Kor late BV');
+    await kit.update(admin, {
+      vatSchemes: [
+        { startsOn: '2025-01-01', endsOn: '2025-03-31', scheme: 'standard' },
+        { startsOn: '2025-04-01', endsOn: null, scheme: 'kor' },
+      ],
+    });
+    const mailed = new Date('2025-04-05T08:00:00Z');
+    const late = await purchaseDossier(admin, '2025-03-28', mailed, 'ready', mailed);
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: late });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    expect(drafted.result.entryDate).toBe('2025-04-05');
+    const [row] = await db()
+      .select()
+      .from(financeProposals)
+      .where(eq(financeProposals.id, drafted.result.id));
+    // No VAT to reclaim under KOR: it is part of the cost.
+    expect(row?.vatSetUnder).toEqual({ scheme: 'kor', day: '2025-04-05' });
+    expect(row?.lines.map((l) => l.accountCode)).not.toContain('1520');
+  });
+
   it('leaves a reversed booking out of a late invoice’s booking day', async () => {
     const { admin } = await covered('Reversed late BV');
     const mailed = new Date('2025-04-05T08:00:00Z');
