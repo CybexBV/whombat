@@ -40,7 +40,7 @@ import { ok } from '../routes/define';
 import type { Services } from '../services';
 import { protocolKnowsHouseNative, requireHouseOwner } from './access';
 import { houseDetachNativeSource, houseDevicesSet } from './commands';
-import { moveHoldOnRemoval, moveHoldOnSources } from './commands-moving';
+import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
 import { HouseServiceRpcError } from './native-engine';
 import { releaseHouseServiceIfUnused, wantHouseService } from './native-marker';
 import { houseServiceFor } from './service';
@@ -578,6 +578,7 @@ export async function removeHouseNativeDevice(
       id: houseDevices.id,
       sourceId: houseDevices.sourceId,
       externalId: houseDevices.externalId,
+      deviceExternalId: houseDevices.deviceExternalId,
       originHaEntityIds: houseDevices.originHaEntityIds,
       originHaExternalId: houseDevices.originHaExternalId,
     })

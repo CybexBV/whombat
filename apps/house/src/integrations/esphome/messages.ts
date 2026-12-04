@@ -1113,6 +1113,7 @@ export function encodeLightCommand(cmd: {
   colorMode?: number;
   colorBrightness?: number;
   rgb?: [number, number, number];
+  white?: number;
   colorTemperature?: number;
   coldWhite?: number;
   warmWhite?: number;
@@ -1126,6 +1127,9 @@ export function encodeLightCommand(cmd: {
   }
   if (cmd.rgb !== undefined) {
     w.bool(6, true).float(7, cmd.rgb[0], true).float(8, cmd.rgb[1], true).float(9, cmd.rgb[2], true);
+  }
+  if (cmd.white !== undefined) {
+    w.bool(10, true).float(11, cmd.white, true);
   }
   if (cmd.colorTemperature !== undefined) {
     w.bool(12, true).float(13, cmd.colorTemperature, true);

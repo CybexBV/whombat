@@ -76,6 +76,7 @@ import { WatchSettings } from '../things/quiet/WatchSettings';
 import styles from './House.module.css';
 import { CloseGlyph } from './HouseIcons';
 import later from './HouseLater.module.css';
+import { sameDraft, useUnsavedChanges } from './settingsGuard';
 import { useDialogFocus } from './useDialogFocus';
 
 /** The House settings pages this file draws. */
@@ -119,13 +120,22 @@ function SmallButton({
   children,
   onClick,
   disabled,
+  label,
 }: {
   children: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  /** What a screen reader says, when the word alone doesn't say which row it changes. */
+  label?: string;
 }) {
   return (
-    <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={onClick} disabled={disabled}>
+    <button
+      type="button"
+      className={cx(styles.btn, styles.btnSm)}
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+    >
       {children}
     </button>
   );
@@ -183,7 +193,14 @@ export function HouseLaterSettingsRows({
           <SettingsRow
             title={scenes.total > 0 ? sw.settings.count(scenes.total) : sw.settings.none}
             line={sw.settings.line}
-            action={<SmallButton onClick={() => onOpen('scenes')}>{sw.settings.change}</SmallButton>}
+            action={
+              <SmallButton
+                onClick={() => onOpen('scenes')}
+                label={`${sw.settings.change}: ${sw.settings.row}`}
+              >
+                {sw.settings.change}
+              </SmallButton>
+            }
           />
         </>
       ) : null}
@@ -193,7 +210,11 @@ export function HouseLaterSettingsRows({
           <SettingsRow
             title={aw.row.title}
             line={config?.enabled ? aw.row.on(config.sensors.length) : aw.row.off}
-            action={<SmallButton onClick={() => onOpen('alarm')}>{aw.row.change}</SmallButton>}
+            action={
+              <SmallButton onClick={() => onOpen('alarm')} label={`${aw.row.change}: ${aw.row.title}`}>
+                {aw.row.change}
+              </SmallButton>
+            }
           />
         </>
       ) : null}
@@ -203,7 +224,11 @@ export function HouseLaterSettingsRows({
           <SettingsRow
             title={pw.alerts.row}
             line={pw.alerts.rowLine}
-            action={<SmallButton onClick={() => onOpen('alerts')}>{sw.settings.change}</SmallButton>}
+            action={
+              <SmallButton onClick={() => onOpen('alerts')} label={`${sw.settings.change}: ${pw.alerts.row}`}>
+                {sw.settings.change}
+              </SmallButton>
+            }
           />
         </>
       ) : null}
@@ -221,7 +246,11 @@ export function HouseSpotRow({ settings, onOpen }: { settings: HouseSettingsResp
     <SettingsRow
       title={w.spot.row}
       line={houseSpotLine(settings.spot, locale)}
-      action={<SmallButton onClick={onOpen}>{houseScenesWords(locale).settings.change}</SmallButton>}
+      action={
+        <SmallButton onClick={onOpen} label={`${houseScenesWords(locale).settings.change}: ${w.spot.row}`}>
+          {houseScenesWords(locale).settings.change}
+        </SmallButton>
+      }
     />
   );
 }
@@ -359,6 +388,9 @@ function SceneEditor({
   const room = useHouseRoomPages(burrow, pickRoomId || null);
   const candidates = houseSceneCandidates(room.devices, draft, locale, unit);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // The scene as the editor opened it: Back asks before it drops changes to it.
+  const [opened] = useState(draft);
+  useUnsavedChanges(!sameDraft(draft, opened));
   const full = draft.actions.length >= 60;
 
   const submit = async () => {
@@ -712,7 +744,9 @@ function AlarmEditor({
   const w = houseAlarmWords(locale);
   const save = useHouseAlarmSave(burrow);
   // Picks that left the lists (a person without Alerts, a siren that went read-only) would stop every Save.
-  const [config, setConfig] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
+  const [initial] = useState<HouseAlarmConfig>(() => houseAlarmConfigForOptions(data));
+  const [config, setConfig] = useState<HouseAlarmConfig>(initial);
+  useUnsavedChanges(!sameDraft(config, initial));
   const intruders = data.sensorOptions.filter((o) => o.safetyKind === null);
   const safetyRows = alarmSafetySensorRows(data.sensorOptions, config);
   const sensorModes = (capabilityId: string) => config.sensors.find((s) => s.capabilityId === capabilityId);
@@ -1015,6 +1049,17 @@ function SpotEditor({
   const [radius, setRadius] = useState(spot?.radiusM ?? 150);
   const [locating, setLocating] = useState(false);
   const [note, setNote] = useState<string | null>(null);
+  useUnsavedChanges(
+    !sameDraft(
+      { lat, lon, label, radius },
+      {
+        lat: spot ? String(spot.lat) : '',
+        lon: spot ? String(spot.lon) : '',
+        label: spot?.label ?? '',
+        radius: spot?.radiusM ?? 150,
+      },
+    ),
+  );
 
   const useHere = () => {
     setNote(null);
@@ -1173,7 +1218,11 @@ function AlertSettings({
       <SettingsRow
         title={w.cold.row}
         line={watched > 0 ? w.cold.count(watched) : w.cold.none}
-        action={<SmallButton onClick={onCold}>{houseScenesWords(locale).settings.change}</SmallButton>}
+        action={
+          <SmallButton onClick={onCold} label={`${houseScenesWords(locale).settings.change}: ${w.cold.row}`}>
+            {houseScenesWords(locale).settings.change}
+          </SmallButton>
+        }
       />
     </>
   );

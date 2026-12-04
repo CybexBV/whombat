@@ -1,5 +1,5 @@
 /**
- * What the VAT return's panel and dialog share (a box at session minor 70): typed whole euros, and which statement
+ * What the VAT return's panel and dialog share (a box at session minor 71): typed whole euros, and which statement
  * blocks the owner can clear by confirming an account had no movement. Kept apart so the panel and its dialog import
  * it without importing each other.
  */

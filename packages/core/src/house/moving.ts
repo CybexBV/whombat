@@ -314,6 +314,11 @@ export function extractNativeDeviceIdentifiers(native: NativeDeviceMatchCandidat
       const clean = uid.trim().toLowerCase();
       if (clean) addToken(tokens, 'integration_uid', `${native.nativeIntegration}:${clean}`);
     }
+    // A KNX device is the group addresses it uses: the same addresses Home Assistant builds its entities' ids from.
+    for (const ga of ids.groupAddresses ?? []) {
+      const clean = ga.trim();
+      if (clean) addToken(tokens, 'integration_uid', `${native.nativeIntegration}:${clean}`);
+    }
   }
 
   // Also parse structured hardware/protocol keys from `deviceKey` itself (never from `deviceName`).

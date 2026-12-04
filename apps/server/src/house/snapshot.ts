@@ -245,8 +245,8 @@ export async function loadHouseSnapshot(
         entityCategory: cap.meta.entityCategory,
       });
 
-      // Home Assistant's unique id only pairs channels when a device moves; the apps never need it.
-      const { haUniqueId: _haUniqueId, ...sentMeta } = cap.meta;
+      // Home Assistant's unique id and integration only pair entities when a device moves; the apps never need them.
+      const { haUniqueId: _haUniqueId, haPlatform: _haPlatform, ...sentMeta } = cap.meta;
       const meta = {
         ...sentMeta,
         doorKind: classification.doorKind,

@@ -270,24 +270,65 @@ export function resolveDeviceEntity(
 }
 
 /**
- * Whether a numeric template comparison means the same as Whombat's numeric check. Whombat's check is false while
- * the value isn't a number; Home Assistant's `| float(D)` uses D then, `| int` rounds toward zero first, and a bare
- * `states(...)` is text that never compares to a number. Those are refused unless they come out the same.
+ * Converts a numeric template comparison to Whombat's strict `above`/`below` bound when it means the same thing,
+ * or records an `unsupported_template` reason and returns `null`.
+ *
+ * Whombat's check is false while the value isn't a number. Home Assistant's `| float(D)` and `| int(D)` fall back
+ * to `D` then, so any `D` that passes the comparison is refused. Home Assistant's `| int` cuts toward zero, so for
+ * non-negative whole thresholds `N`:
+ * - `int(v) > N`  <=> `v >= N + 1`
+ * - `int(v) >= N` <=> `v >= N`     (N >= 1)
+ * - `int(v) < N`  <=> `v < N`      (N >= 1)
+ * - `int(v) <= N` <=> `v < N + 1`
+ * Negative or fractional `| int` thresholds, `| int >= 0` or `< 0`, and bare `states(...)` stay refused.
  */
-export function numericTemplateMatches(
+export function resolveNumericTemplateBound(
   expr: SimpleTemplateNumericCmp,
   c: TriggerConditionCollector,
-): boolean {
+): { side: 'above' | 'below'; threshold: number } | null {
   const refuse = (detail: string) => {
     c.reasons.push({ code: 'unsupported_template', entityId: expr.entityId, detail });
-    return false;
+    return null;
   };
-  if (expr.cast === 'int') return refuse('int');
-  if (expr.cast === 'none') return expr.attribute ? true : refuse('text');
-  if (expr.castDefault === undefined) return true;
-  const d = expr.castDefault;
-  const t = expr.threshold;
-  const defaultPasses =
-    expr.op === '>' ? d > t : expr.op === '>=' ? d >= t : expr.op === '<' ? d < t : d <= t;
-  return defaultPasses ? refuse(`float(${d})`) : true;
+
+  if (expr.cast === 'none' && !expr.attribute) return refuse('text');
+
+  let effOp = expr.op;
+  let effThreshold = expr.threshold;
+
+  if (expr.cast === 'int') {
+    if (!Number.isInteger(expr.threshold) || expr.threshold < 0) return refuse('int');
+    if ((expr.op === '>=' || expr.op === '<') && expr.threshold < 1) return refuse('int');
+    if (expr.castDefault !== undefined) {
+      const d = expr.castDefault;
+      const t = expr.threshold;
+      const defaultPasses =
+        expr.op === '>' ? d > t : expr.op === '>=' ? d >= t : expr.op === '<' ? d < t : d <= t;
+      if (defaultPasses) return refuse(`int(${d})`);
+    }
+    if (expr.op === '>') {
+      effOp = '>=';
+      effThreshold = expr.threshold + 1;
+    } else if (expr.op === '<=') {
+      effOp = '<';
+      effThreshold = expr.threshold + 1;
+    }
+  } else if (expr.cast === 'float' && expr.castDefault !== undefined) {
+    const d = expr.castDefault;
+    const t = expr.threshold;
+    const defaultPasses =
+      expr.op === '>' ? d > t : expr.op === '>=' ? d >= t : expr.op === '<' ? d < t : d <= t;
+    if (defaultPasses) return refuse(`float(${d})`);
+  }
+
+  const side = effOp === '>' || effOp === '>=' ? 'above' : 'below';
+  if (effOp === '>=' || effOp === '<=') {
+    c.changes.push({
+      code: 'comparison_boundary_strict',
+      entityId: expr.entityId,
+      from: expr.op,
+      to: side === 'above' ? '>' : '<',
+    });
+  }
+  return { side, threshold: effThreshold };
 }

@@ -48,7 +48,12 @@ import {
 } from './ha-automations-adopt';
 import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
 import { usesBroughtOverId } from './ha-automations-follow';
-import { houseHaAutomationRuntimeAvailable, notifyHouseHaAutomationRuntime } from './ha-automations-hook';
+import {
+  followHouseHaOriginalsAgain,
+  houseHaAutomationRuntimeAvailable,
+  notifyHouseHaAutomationRuntime,
+} from './ha-automations-hook';
+import { recordAfterSeen } from './ha-automations-originals';
 
 const OWNER_ONLY_MSG = 'Bringing Home Assistant automations over is for the owner of this Whombat only.';
 
@@ -196,19 +201,11 @@ export const houseHaAutomationsSaveSnapshot = defineCommand({
       if (row.itemKind !== 'automation') continue;
       const seen = enabledByEntity.get(row.haEntityId.toLowerCase());
       if (seen === undefined) continue;
-      const haSwitchedOffAt = seen ? null : row.haSwitchedOffAt;
-      const bothOn = row.enabled && seen;
-      const bothOnSince = bothOn ? (row.bothOnSince ?? ctx.now) : null;
-      if (
-        seen === row.haEnabledLastSeen &&
-        haSwitchedOffAt === row.haSwitchedOffAt &&
-        (bothOnSince?.getTime() ?? null) === (row.bothOnSince?.getTime() ?? null)
-      ) {
-        continue;
-      }
+      const update = recordAfterSeen(row, seen, ctx.now);
+      if (!update) continue;
       await tx
         .update(houseHaAutomationImports)
-        .set({ haEnabledLastSeen: seen, haSwitchedOffAt, bothOnSince, updatedAt: ctx.now })
+        .set({ ...update, updatedAt: ctx.now })
         .where(eq(houseHaAutomationImports.id, row.id));
     }
 
@@ -365,6 +362,7 @@ export const houseHaAutomationsImport = defineCommand({
     const whombatIds = inserted.map((r) => r.id);
     ctx.after(async () => {
       await notifyHouseHaAutomationRuntime(services, { burrowId, houseId, whombatIds });
+      await followHouseHaOriginalsAgain(services, burrowId);
     });
 
     return { sourceId, imported: inserted.map(importRecordOf), skipped, counts };
@@ -501,6 +499,7 @@ export const houseHaAutomationsRemove = defineCommand({
     const burrowId = ctx.burrow.id;
     ctx.after(async () => {
       await notifyHouseHaAutomationRuntime(services, { burrowId, houseId, whombatIds: [row.id] });
+      await followHouseHaOriginalsAgain(services, burrowId);
     });
     return { removed: true as const, whombatId: row.id };
   },

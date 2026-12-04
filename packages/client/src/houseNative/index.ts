@@ -29,7 +29,7 @@ import { interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
 import { SESSION_MAX_DEADLINE_MS } from '@whombat/protocol';
 import { HOUSE_NATIVE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
-import { houseErrorWords, houseRefusal } from '../house/index';
+import { formatHouseError, houseErrorWords, houseRefusal } from '../house/index';
 import type { WhombatClient } from '../http/client';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_NATIVE_WORDS } from '../i18n/messages/houseNative';
@@ -593,7 +593,11 @@ function refusalLine(code: string | null | undefined, locale?: string | null): s
 
 /** A refused request in the person's words (the box's own message is English and for the logs). */
 export function houseNativeFailureText(err: unknown, locale?: string | null): string {
-  return refusalLine(houseRefusal(err)?.code, locale) ?? houseNativeWords(locale).setup.failed;
+  const refusal = houseRefusal(err);
+  // A part of a moved native device names the device it belongs to.
+  if (refusal?.code === 'device_is_part')
+    return formatHouseError(refusal.code, locale, { deviceName: refusal.deviceName ?? null });
+  return refusalLine(refusal?.code, locale) ?? houseNativeWords(locale).setup.failed;
 }
 
 /** Why Add a source couldn't look: a restored box that waits, else a plain “try again”. */

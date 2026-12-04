@@ -202,6 +202,8 @@ export const HOUSE_WORDS = treeCatalogs(
       move_invalid_state: 'That can’t be done at this step of the move.',
       move_already_confirmed: 'This move is already confirmed.',
       device_already_moved: 'This device is already moved to Whombat.',
+      device_is_part: 'This is part of another device Whombat runs itself. Remove that device instead.',
+      device_is_part_named: 'This is part of {device}, which Whombat runs itself. Remove {device} instead.',
       native_device_missing: 'Whombat can’t find its own copy of this device any more.',
       replacement_not_ready: 'Its Whombat replacement isn’t on yet. Turn it on first.',
       manual_turn_off_required: 'Switch it off in Home Assistant yourself first.',
@@ -639,6 +641,10 @@ export const HOUSE_WORDS = treeCatalogs(
       move_invalid_state: 'Dat kan niet bij deze stap van de verhuizing.',
       move_already_confirmed: 'Deze verhuizing is al bevestigd.',
       device_already_moved: 'Dit apparaat is al naar Whombat verhuisd.',
+      device_is_part:
+        'Dit is een onderdeel van een ander apparaat dat Whombat zelf bedient. Verwijder dat apparaat.',
+      device_is_part_named:
+        'Dit is een onderdeel van {device}, dat Whombat zelf bedient. Verwijder {device}.',
       native_device_missing: 'Whombat vindt zijn eigen versie van dit apparaat niet meer.',
       replacement_not_ready: 'De vervanger in Whombat staat nog niet aan. Zet die eerst aan.',
       manual_turn_off_required: 'Zet het eerst zelf uit in Home Assistant.',

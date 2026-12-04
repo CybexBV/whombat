@@ -108,6 +108,12 @@ function useInputStyle() {
   } as const;
 }
 
+/** The page's header line: once it is brought over, whether Whombat's copy is on, not whether it can move. */
+function headLine(w: Words, item: HouseHaProposalItemSummary): string {
+  const rec = item.imported;
+  return `${w.kind[item.kind]} · ${rec ? (rec.enabled ? w.broughtOverOn : w.broughtOverOff) : w.status[item.status]}`;
+}
+
 /** One row's second line: its kind, then what the owner most wants to know about it. */
 function itemLine(w: Words, item: HouseHaProposalItemSummary): string {
   const parts: string[] = [w.kind[item.kind]];
@@ -490,11 +496,7 @@ export function HouseHaAutomationPage({
 
   return (
     <View style={{ gap: 16 }}>
-      <MovingHead
-        integration="homeassistant"
-        title={item.name}
-        sub={`${w.kind[item.kind]} · ${w.status[item.status]}`}
-      />
+      <MovingHead integration="homeassistant" title={item.name} sub={headLine(w, item)} />
       {item.haEnabled === false && !rec ? <Note>{w.haOff}</Note> : null}
 
       {rec ? (

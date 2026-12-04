@@ -45,6 +45,7 @@ import { loadPrincipalRow } from '../read/principals';
 import type { DiscoveredCapability, DiscoveredDevice, DiscoveredPerson, EngineDiscovery } from './engine';
 import { type DeviceLifecycleChange, diffSourceDiscovery, initialClassForDevice } from './ha-mapper';
 import { keepMovedStrictness } from './move-plan';
+import { splitNativeParts } from './native-parts';
 import { houseServiceFor } from './service';
 
 export const INSERT_CHUNK_SIZE = 250;
@@ -469,6 +470,8 @@ export const houseSyncSource = defineCommand({
       }
       effectiveDiscovery = { ...effectiveDiscovery, devices: filteredDevices };
     }
+    if (src.engine === 'native')
+      effectiveDiscovery = splitNativeParts(effectiveDiscovery, existingDevices, allSourceCaps);
 
     const roomById = new Map(roomRows.map((r) => [r.id, r]));
     const roomByAreaId = new Map<string, { id: string; name: string }>();

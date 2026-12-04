@@ -37,7 +37,8 @@ export function toneColor(theme: ReturnType<typeof useTheme>, tone: Tone | null 
 export interface ButtonProps {
   label: string;
   onPress: () => void;
-  variant?: 'primary' | 'secondary' | 'quiet';
+  /** `danger`: a risky step (take out, remove), outlined in the warning red. */
+  variant?: 'primary' | 'secondary' | 'quiet' | 'danger';
   /** `md`: 44dp, radius 12, 15px (inbox). `lg`: 52dp, radius 14, 16px (sticky footers). */
   size?: 'md' | 'lg';
   disabled?: boolean;
@@ -70,7 +71,14 @@ export function Button({
   const theme = useTheme();
   const lg = size === 'lg';
   const primary = variant === 'primary';
-  const color = primary ? theme.colors.btnfg : variant === 'quiet' ? theme.colors.mut : theme.colors.ink;
+  const danger = variant === 'danger';
+  const color = primary
+    ? theme.colors.btnfg
+    : variant === 'quiet'
+      ? theme.colors.mut
+      : danger
+        ? theme.colors.bad
+        : theme.colors.ink;
   return (
     <Touchable
       onPress={onPress}
@@ -89,7 +97,7 @@ export function Button({
           paddingHorizontal: 12,
           backgroundColor: primary ? theme.colors.btn : 'transparent',
           borderWidth: primary ? 0 : 1,
-          borderColor: theme.colors.line2,
+          borderColor: danger && !disabled ? theme.colors.bad : theme.colors.line2,
           opacity: disabled ? 0.45 : 1,
         },
         style,

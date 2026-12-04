@@ -7,6 +7,11 @@
   color: var(--warn-text);
 }
 
+.sumBad {
+  color: var(--bad);
+  font-weight: 600;
+}
+
 .tileLnWarn {
   color: var(--warn-text);
 }

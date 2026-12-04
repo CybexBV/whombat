@@ -271,7 +271,7 @@ describe('house automations', () => {
     expect(within(where).getByText(/restarts/)).toBeTruthy();
     const watch = await screen.findByRole('region', { name: 'WHAT WHOMBAT WATCHES' });
     expect(within(watch).getAllByRole('switch')).toHaveLength(3);
-    const refused = within(watch).getByRole('switch', { name: 'House automation action refused' });
+    const refused = within(watch).getByRole('switch', { name: /was stopped/ });
     expect(refused.getAttribute('aria-checked')).toBe('false');
     await user.click(refused);
     await waitFor(() => expect(refused.getAttribute('aria-checked')).toBe('true'));

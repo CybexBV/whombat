@@ -7,6 +7,15 @@
  * returns `{ ok: false }` so the automation stays in Home Assistant.
  */
 
+/** Every Home Assistant `alarm_control_panel` state that starts with `armed_`. */
+export const HA_ALARM_ARMED_STATES = [
+  'armed_away',
+  'armed_home',
+  'armed_night',
+  'armed_vacation',
+  'armed_custom_bypass',
+] as const;
+
 export type SimpleTemplateExpr =
   | {
       kind: 'state_eq';
@@ -14,6 +23,15 @@ export type SimpleTemplateExpr =
       attribute?: string;
       values: string[];
       negated: boolean;
+      /** True for forms (such as `startswith('armed_')`) that translate as a condition but not a state trigger. */
+      conditionOnly?: true;
+    }
+  | {
+      kind: 'entity_list_state';
+      entityIds: string[];
+      value: string;
+      wantNone: boolean;
+      expanded: boolean;
     }
   | {
       kind: 'numeric_cmp';
@@ -24,6 +42,16 @@ export type SimpleTemplateExpr =
       /** How the value was made a number first: not at all (`none`), `| float` (with its default) or `| int`. */
       cast: 'none' | 'float' | 'int';
       castDefault?: number;
+    }
+  | {
+      kind: 'trigger_id';
+      ids: string[];
+      negated: boolean;
+    }
+  | {
+      kind: 'month_in';
+      months: number[];
+      negated: boolean;
     }
   | {
       kind: 'and';
@@ -153,22 +181,54 @@ function splitTopLevelKeyword(expr: string, keyword: 'and' | 'or'): string[] {
   return parts;
 }
 
+function parseQuotedStringList(raw: string): string[] | null {
+  const s = raw.trim();
+  if (!((s.startsWith('[') && s.endsWith(']')) || (s.startsWith('(') && s.endsWith(')')))) return null;
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return null;
+  const out: string[] = [];
+  for (const part of inner.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const val = unquote(trimmed);
+    if (val === null) return null;
+    out.push(val);
+  }
+  return out.length > 0 && out.length <= 16 ? out : null;
+}
+
 function parseQuotedStringOrList(raw: string): string[] | null {
   const s = raw.trim();
   const single = unquote(s);
   if (single !== null) return [single];
-  if (s.startsWith('[') && s.endsWith(']')) {
-    const inner = s.slice(1, -1).trim();
-    if (!inner) return null;
-    const out: string[] = [];
-    for (const part of inner.split(',')) {
-      const val = unquote(part);
-      if (val === null) return null;
-      out.push(val);
+  return parseQuotedStringList(s);
+}
+
+function parseMonthNumber(raw: string): number | null {
+  const t = raw.trim();
+  if (!/^\d{1,2}$/.test(t)) return null;
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null;
+}
+
+function parseMonthList(raw: string): number[] | null {
+  const s = raw.trim();
+  if (!((s.startsWith('[') && s.endsWith(']')) || (s.startsWith('(') && s.endsWith(')')))) return null;
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return null;
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const part of inner.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const m = parseMonthNumber(trimmed);
+    if (m === null) return null;
+    if (!seen.has(m)) {
+      seen.add(m);
+      out.push(m);
     }
-    return out.length > 0 && out.length <= 16 ? out : null;
   }
-  return null;
+  return out.length > 0 && out.length <= 12 ? out : null;
 }
 
 interface ParsedAccessor {
@@ -188,14 +248,21 @@ function parseAccessor(raw: string): ParsedAccessor | null {
   let castDefault: number | undefined;
   for (let i = 1; i < pipeParts.length; i++) {
     const f = pipeParts[i] ?? '';
-    const num = /^(float|int)(?:\(\s*([+-]?\d+(?:\.\d+)?)\s*\))?$/i.exec(f);
+    const num = /^(float|int)(?:\(\s*(?:default\s*=\s*)?([+-]?\d+(?:\.\d+)?)\s*\))?$/i.exec(f);
     if (num) {
       const kind = (num[1] ?? '').toLowerCase() as 'float' | 'int';
-      if (kind === 'int' || cast === 'int') {
+      const nextDefault = num[2] !== undefined ? Number(num[2]) : undefined;
+      if (cast === 'none') {
+        cast = kind;
+        castDefault = nextDefault;
+      } else if (kind === 'int') {
+        const truncPrev = castDefault !== undefined ? Math.trunc(castDefault) : undefined;
+        // On `nan`/`inf`, an earlier `float` succeeds and a later `int(D2)` falls back to `D2`.
+        if (cast === 'float' && nextDefault !== undefined && nextDefault !== truncPrev) {
+          return null;
+        }
         cast = 'int';
-      } else if (cast === 'none') {
-        cast = 'float';
-        castDefault = num[2] !== undefined ? Number(num[2]) : undefined;
+        castDefault = truncPrev;
       }
     } else if (/^string$/i.test(f)) {
       cast = 'none';
@@ -226,6 +293,124 @@ function parseAccessor(raw: string): ParsedAccessor | null {
   return null;
 }
 
+function parseLiteralEntityList(raw: string, expanded: boolean): string[] | null {
+  const s = raw.trim();
+  if (!s.startsWith('[') || !s.endsWith(']')) return null;
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return null;
+  const parts = inner.split(',');
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (let i = 0; i < parts.length; i++) {
+    const trimmed = (parts[i] ?? '').trim();
+    if (!trimmed) {
+      // Allow a single trailing comma, never an empty slot in the middle.
+      if (i === parts.length - 1) continue;
+      return null;
+    }
+    const val = unquote(trimmed)?.toLowerCase();
+    if (!val || !ENTITY_RE.test(val) || val.startsWith('group.') || (expanded && val.startsWith('zone.'))) {
+      return null;
+    }
+    if (!seen.has(val)) {
+      seen.add(val);
+      out.push(val);
+    }
+  }
+  return out.length > 0 && out.length <= 32 ? out : null;
+}
+
+/** Splits `expr` on top-level `|` outside quotes and parentheses/brackets. */
+function splitTopLevelPipe(expr: string): string[] {
+  const parts: string[] = [];
+  let depth = 0;
+  let inQuote: string | null = null;
+  let start = 0;
+  for (let i = 0; i < expr.length; i++) {
+    const ch = expr[i];
+    if (inQuote) {
+      if (ch === inQuote) inQuote = null;
+      continue;
+    }
+    if (ch === "'" || ch === '"') {
+      inQuote = ch;
+      continue;
+    }
+    if (ch === '(' || ch === '[') {
+      depth++;
+      continue;
+    }
+    if (ch === ')' || ch === ']') {
+      depth--;
+      continue;
+    }
+    if (depth === 0 && ch === '|') {
+      parts.push(expr.slice(start, i).trim());
+      start = i + 1;
+    }
+  }
+  parts.push(expr.slice(start).trim());
+  return parts;
+}
+
+/**
+ * Matches only literal entity-list state-count checks:
+ * - `expand([...entity ids...]) | selectattr('state', 'eq', 'on') | list | count == 0` (and `!= 0` / `> 0`)
+ * - `[...entity ids...] | select('is_state', 'on') | list | count == 0` (and `!= 0` / `> 0`)
+ * Rejects `expand` of a group, an area, or any non-literal list, and any threshold other than 0.
+ */
+function parseEntityListStateCount(s: string, negated: boolean): SimpleTemplateExpr | null {
+  let rawPipeline: string;
+  let zeroMatch: boolean;
+
+  const trailing = /^([\s\S]+?)\s*(?<![<>!=])(==|!=|>)\s*0$/.exec(s);
+  const leading = !trailing ? /^0\s*(==|!=|<(?!=))\s*([\s\S]+)$/.exec(s) : null;
+  if (trailing) {
+    rawPipeline = (trailing[1] ?? '').trim();
+    zeroMatch = trailing[2] === '==';
+  } else if (leading) {
+    rawPipeline = (leading[2] ?? '').trim();
+    zeroMatch = leading[1] === '==';
+  } else {
+    return null;
+  }
+
+  const pipeParts = splitTopLevelPipe(stripBalancedParens(rawPipeline));
+  if (pipeParts.length !== 4) return null;
+  const [sourcePart, filterPart, listPart, countPart] = pipeParts as [string, string, string, string];
+  if (!/^list$/i.test(listPart) || !/^(?:count|length)$/i.test(countPart)) return null;
+
+  const wantNone = negated ? !zeroMatch : zeroMatch;
+
+  const expandMatch = /^expand\(\s*(\[[\s\S]*\])\s*\)$/.exec(sourcePart);
+  if (expandMatch) {
+    const entityIds = parseLiteralEntityList(expandMatch[1] ?? '', true);
+    if (!entityIds) return null;
+    const sel = /^selectattr\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(
+      filterPart,
+    );
+    if (!sel) return null;
+    const attr = unquote(sel[1] ?? '');
+    const testOp = unquote(sel[2] ?? '');
+    const value = unquote(sel[3] ?? '');
+    if (attr !== 'state' || (testOp !== 'eq' && testOp !== 'equalto' && testOp !== '==')) return null;
+    if (value === null || value.length === 0) return null;
+    return { kind: 'entity_list_state', entityIds, value, wantNone, expanded: true };
+  }
+
+  const entityIds = parseLiteralEntityList(sourcePart, false);
+  if (entityIds) {
+    const sel = /^select\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(filterPart);
+    if (!sel) return null;
+    const testName = unquote(sel[1] ?? '');
+    const value = unquote(sel[2] ?? '');
+    if (testName !== 'is_state' || value === null || value.length === 0) return null;
+    return { kind: 'entity_list_state', entityIds, value, wantNone, expanded: false };
+  }
+
+  return null;
+}
+
 function parseAtomic(raw: string): SimpleTemplateExpr | null {
   let s = stripBalancedParens(raw);
   let negated = false;
@@ -233,6 +418,26 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
     negated = true;
     s = stripBalancedParens(s.replace(/^not\s+/i, ''));
   }
+
+  // `states('alarm_control_panel.x').startswith('armed_')` (and its `not` twin)
+  const startswithMatch = /^states\(\s*(['"][^'"]+['"])\s*\)\.startswith\(\s*(['"][^'"]+['"])\s*\)$/.exec(s);
+  if (startswithMatch) {
+    const eid = unquote(startswithMatch[1] ?? '')?.toLowerCase();
+    const prefix = unquote(startswithMatch[2] ?? '');
+    if (!eid || !ENTITY_RE.test(eid) || !eid.startsWith('alarm_control_panel.') || prefix !== 'armed_') {
+      return null;
+    }
+    return {
+      kind: 'state_eq',
+      entityId: eid,
+      values: [...HA_ALARM_ARMED_STATES],
+      negated,
+      conditionOnly: true,
+    };
+  }
+
+  const listCount = parseEntityListStateCount(s, negated);
+  if (listCount) return listCount;
 
   // `is_state('entity.id', 'on')` or `is_state('entity.id', ['a', 'b'])`
   const isStateMatch = /^is_state\(\s*(['"][^'"]+['"])\s*,\s*(.+)\s*\)$/.exec(s);
@@ -266,13 +471,54 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
     return null;
   }
 
-  // Equality / inequality: `<accessor> == 'val'` or `'val' == <accessor>` (and `!=`)
+  // `trigger.id in [...]` / `trigger.id not in [...]`
+  const trigInMatch = /^trigger\.id\s+(not\s+in|in)\s+(.+)$/i.exec(s);
+  if (trigInMatch) {
+    const isNotIn = /^not\s+in$/i.test(trigInMatch[1] ?? '');
+    const ids = parseQuotedStringList(trigInMatch[2] ?? '');
+    if (!ids) return null;
+    return { kind: 'trigger_id', ids, negated: isNotIn ? !negated : negated };
+  }
+
+  // `now().month in [...]` / `now().month not in [...]`
+  const monthInMatch = /^now\(\s*\)\.month\s+(not\s+in|in)\s+(.+)$/i.exec(s);
+  if (monthInMatch) {
+    const isNotIn = /^not\s+in$/i.test(monthInMatch[1] ?? '');
+    const months = parseMonthList(monthInMatch[2] ?? '');
+    if (!months) return null;
+    return { kind: 'month_in', months, negated: isNotIn ? !negated : negated };
+  }
+
+  // Equality / inequality: `<accessor> == 'val'` or `'val' == <accessor>` (and `!=`),
+  // `trigger.id == 'x'`, and `now().month == N`
   const eqMatch = /^(.+?)\s*(==|!=)\s*(.+)$/.exec(s);
   if (eqMatch) {
     const lhs = eqMatch[1] ?? '';
     const op = eqMatch[2] as '==' | '!=';
     const rhs = eqMatch[3] ?? '';
     const effNeg = op === '!=' ? !negated : negated;
+    const lhsClean = stripBalancedParens(lhs);
+    const rhsClean = stripBalancedParens(rhs);
+    if (lhsClean === 'trigger.id') {
+      const id = unquote(rhsClean);
+      if (id !== null && id.trim().length > 0) return { kind: 'trigger_id', ids: [id], negated: effNeg };
+      return null;
+    }
+    if (rhsClean === 'trigger.id') {
+      const id = unquote(lhsClean);
+      if (id !== null && id.trim().length > 0) return { kind: 'trigger_id', ids: [id], negated: effNeg };
+      return null;
+    }
+    if (/^now\(\s*\)\.month$/i.test(lhsClean)) {
+      const m = parseMonthNumber(rhsClean);
+      if (m !== null) return { kind: 'month_in', months: [m], negated: effNeg };
+      return null;
+    }
+    if (/^now\(\s*\)\.month$/i.test(rhsClean)) {
+      const m = parseMonthNumber(lhsClean);
+      if (m !== null) return { kind: 'month_in', months: [m], negated: effNeg };
+      return null;
+    }
     const accL = parseAccessor(lhs);
     const strR = unquote(rhs);
     if (accL && strR !== null && accL.cast === 'none') {
@@ -389,4 +635,116 @@ export function parseSimpleHaTemplate(raw: string): ParseSimpleTemplateResult {
   const expr = parseCompound(inner, 0);
   if (!expr) return { ok: false };
   return { ok: true, expr };
+}
+
+export type ParsedNotifyTemplatePart =
+  | { kind: 'text'; text: string }
+  | {
+      kind: 'reading';
+      entityId: string;
+      attribute?: string;
+      round?: number;
+      asInt?: boolean;
+    };
+
+export type ParseNotifyMessageTemplateResult =
+  | { ok: true; parts: ParsedNotifyTemplatePart[] }
+  | { ok: false };
+
+function parseNotifyReadingExpr(raw: string): Extract<ParsedNotifyTemplatePart, { kind: 'reading' }> | null {
+  const s = stripBalancedParens(raw);
+  if (!s) return null;
+  const pipeParts = s.split('|').map((p) => p.trim());
+  const base = stripBalancedParens(pipeParts[0] ?? '');
+
+  let entityId: string | undefined;
+  let attribute: string | undefined;
+
+  const statesMatch = /^states\(\s*(['"][^'"]+['"])\s*\)$/.exec(base);
+  if (statesMatch) {
+    const eid = unquote(statesMatch[1] ?? '')?.toLowerCase();
+    if (!eid || !ENTITY_RE.test(eid)) return null;
+    entityId = eid;
+  } else {
+    const attrMatch = /^state_attr\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(base);
+    if (!attrMatch) return null;
+    const eid = unquote(attrMatch[1] ?? '')?.toLowerCase();
+    const attr = unquote(attrMatch[2] ?? '');
+    if (!eid || !ENTITY_RE.test(eid) || !attr || !ATTR_RE.test(attr)) return null;
+    entityId = eid;
+    attribute = attr;
+  }
+
+  let round: number | undefined;
+  let asInt = false;
+  let seenFloat = false;
+  for (let i = 1; i < pipeParts.length; i++) {
+    const f = pipeParts[i] ?? '';
+    if (/^float$/i.test(f)) {
+      if (seenFloat || round !== undefined || asInt) return null;
+      seenFloat = true;
+      continue;
+    }
+    const roundMatch = /^round(?:\(\s*(\d)\s*\))?$/i.exec(f);
+    if (roundMatch) {
+      if (round !== undefined || asInt) return null;
+      const digits = roundMatch[1] !== undefined ? Number(roundMatch[1]) : 0;
+      if (!Number.isInteger(digits) || digits < 0 || digits > 6) return null;
+      round = digits;
+      continue;
+    }
+    if (/^int$/i.test(f)) {
+      if (round !== undefined || asInt) return null;
+      asInt = true;
+      continue;
+    }
+    return null;
+  }
+
+  return {
+    kind: 'reading',
+    entityId,
+    ...(attribute ? { attribute } : {}),
+    ...(round !== undefined ? { round } : {}),
+    ...(asInt ? { asInt: true } : {}),
+  };
+}
+
+/**
+ * Parses a notify message template containing plain `states('entity.id')` or `state_attr('entity.id', 'attr')`
+ * expressions (optionally piped through `| float`, `| round(n)` or `| int`). Anything more expressive returns
+ * `{ ok: false }` so the automation stays in Home Assistant.
+ */
+export function parseNotifyMessageTemplate(raw: string): ParseNotifyMessageTemplateResult {
+  if (raw.includes('{%') || raw.includes('{#')) return { ok: false };
+  const parts: ParsedNotifyTemplatePart[] = [];
+  let cursor = 0;
+  let readingCount = 0;
+
+  while (cursor < raw.length) {
+    const open = raw.indexOf('{{', cursor);
+    const strayClose = raw.indexOf('}}', cursor);
+    if (strayClose !== -1 && (open === -1 || strayClose < open)) return { ok: false };
+    if (open === -1) {
+      const tail = raw.slice(cursor);
+      if (tail.length > 0) parts.push({ kind: 'text', text: tail });
+      break;
+    }
+    if (open > cursor) {
+      parts.push({ kind: 'text', text: raw.slice(cursor, open) });
+    }
+    const close = raw.indexOf('}}', open + 2);
+    if (close === -1) return { ok: false };
+    const inner = raw.slice(open + 2, close);
+    if (inner.includes('{{')) return { ok: false };
+    const reading = parseNotifyReadingExpr(inner);
+    if (!reading) return { ok: false };
+    readingCount += 1;
+    if (readingCount > 8) return { ok: false };
+    parts.push(reading);
+    cursor = close + 2;
+  }
+
+  if (readingCount === 0 || parts.length === 0 || parts.length > 17) return { ok: false };
+  return { ok: true, parts };
 }

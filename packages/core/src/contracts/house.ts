@@ -181,6 +181,7 @@ export const HOUSE_ERROR_CODES = [
   'move_invalid_state',
   'move_already_confirmed',
   'device_already_moved',
+  'device_is_part',
   'native_device_missing',
   'replacement_not_ready',
   'manual_turn_off_required',
@@ -348,7 +349,8 @@ export type HouseSettingsResponse = z.infer<typeof HouseSettingsResponse>;
 /**
  * Which devices `house.devices` lists: all of them, those to place, to mark or gone; those that show under Doors and
  * gates (`doors`) and those the owner may mark as one (`door_choices`); those in Technical (`technical`, in the
- * order House shows them) and those the owner may put there (`technical_choices`).
+ * order House shows them) and those the owner may put there (`technical_choices`: not doors and gates, which have
+ * their own part).
  */
 export const HouseDevicesFilter = z.enum([
   'all',

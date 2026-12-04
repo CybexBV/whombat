@@ -222,7 +222,7 @@ export function HousePeopleSection({
         <Text size={16.5} weight={700} accessibilityRole="header">
           {w.people}
         </Text>
-        <Button label={w.yourSharing} variant="quiet" onPress={onOpenMine} />
+        <Button label={w.yourSharing} variant="secondary" onPress={onOpenMine} />
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         {housePeopleInOrder(people, meId).map((person) => {
