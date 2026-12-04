@@ -273,6 +273,11 @@ export class NativeHouseEngine implements HouseEngine {
   readonly #devices = new Map<string, HouseServiceNativeDevice[]>();
   /** Per-instance health reported by `@whombat/house`. */
   readonly #instanceHealth = new Map<string, InstanceHealthCache>();
+  /**
+   * Instances a source names that the house service says it doesn't run (one a restore couldn't take back), since
+   * when: their sources answer nothing until the owner sets them up again.
+   */
+  readonly #absentSince = new Map<string, Date>();
 
   #socket: Socket | null = null;
   /** The pieces of a line not ended yet, and their size in bytes. */
@@ -425,6 +430,25 @@ export class NativeHouseEngine implements HouseEngine {
     if (!this.#started && this.isConfigured) {
       this.start();
     }
+    // A source added while the house service runs (a new house, one restored from a backup file) learns now whether
+    // the house service has its instance, not at the next reconnect or sync.
+    if (this.connected && !this.#instanceHealth.has(instanceId) && !this.#absentSince.has(instanceId)) {
+      void this.#checkInstance(instanceId);
+    }
+  }
+
+  /** Reads one instance from the house service: its devices and health, or that the house service doesn't have it. */
+  async #checkInstance(instanceId: string): Promise<void> {
+    try {
+      const res = await this.request('devices', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
+      const entry = res.instances.find((i) => i.instanceId === instanceId);
+      if (entry) this.#cacheInstanceDevices(entry);
+      else this.#markAbsent(instanceId);
+    } catch {
+      // Not answering just now: its next hello reads every instance again.
+      return;
+    }
+    for (const sourceId of this.#instanceSources.get(instanceId) ?? []) this.#onStateChanged?.(sourceId);
   }
 
   /** Unbinds a removed `house_sources` row. */
@@ -484,6 +508,7 @@ export class NativeHouseEngine implements HouseEngine {
       const res = await this.request('devices', { instanceId }, DEFAULT_RPC_TIMEOUT_MS);
       const entry = res.instances.find((i) => i.instanceId === instanceId);
       if (!entry) {
+        this.#markAbsent(instanceId);
         return { complete: false, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' };
       }
       this.#cacheInstanceDevices(entry);
@@ -522,6 +547,17 @@ export class NativeHouseEngine implements HouseEngine {
       };
     }
     const inst = this.#instanceHealth.get(meta.instanceId);
+    const absent = inst ? undefined : this.#absentSince.get(meta.instanceId);
+    if (absent) {
+      return {
+        sourceId,
+        engine: 'native',
+        connectionId: null,
+        name: meta.name,
+        answering: false,
+        downSince: absent,
+      };
+    }
     if (inst && !inst.answering) {
       return {
         sourceId,
@@ -1087,6 +1123,11 @@ export class NativeHouseEngine implements HouseEngine {
     this.#setPaused(st.paused);
     this.#heldSince = st.heldSince ?? null;
     this.#instanceHealth.clear();
+    const listed = new Set(st.instances.map((i) => i.id));
+    for (const src of this.#sources.values()) {
+      if (listed.has(src.instanceId)) this.#absentSince.delete(src.instanceId);
+      else this.#markAbsent(src.instanceId);
+    }
     for (const inst of st.instances) {
       const answering = inst.enabled && inst.answering && !st.paused;
       this.#instanceHealth.set(inst.id, {
@@ -1103,7 +1144,12 @@ export class NativeHouseEngine implements HouseEngine {
     }
   }
 
+  #markAbsent(instanceId: string): void {
+    if (!this.#absentSince.has(instanceId)) this.#absentSince.set(instanceId, this.services.clock());
+  }
+
   #cacheInstanceDevices(entry: HouseServiceInstanceDevices): void {
+    this.#absentSince.delete(entry.instanceId);
     this.#devices.set(
       entry.instanceId,
       entry.devices.map(({ states: _states, ...rest }) => rest),
@@ -1219,6 +1265,7 @@ export class NativeHouseEngine implements HouseEngine {
         return;
       }
       case 'health_changed': {
+        this.#absentSince.delete(push.instanceId);
         this.#instanceHealth.set(push.instanceId, {
           answering: push.answering,
           downSince: push.downSince ? new Date(push.downSince) : null,
