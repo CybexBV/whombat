@@ -116,6 +116,29 @@ export function energyPicksWithin(
   });
 }
 
+/**
+ * Picks made elsewhere (a backup file) on the capabilities here: each id through `here` (a capability that didn't come
+ * back has no entry and is dropped), with the same origin. Null when the picks named meters and none came back, so the
+ * house picks as it does with nothing saved rather than with an empty choice nobody made.
+ */
+export function remapHouseEnergyPicks(
+  setting: HouseEnergyPicksSetting,
+  here: ReadonlyMap<string, string>,
+): HouseEnergyPicksSetting | null {
+  const map = (ids: readonly string[]) => ids.flatMap((id) => here.get(id) ?? []);
+  const { picks } = setting;
+  const mapped = normalizeHouseEnergyPicks({
+    gridIn: map(picks.gridIn),
+    gridOut: map(picks.gridOut),
+    solar: map(picks.solar),
+    batteryIn: map(picks.batteryIn),
+    batteryOut: map(picks.batteryOut),
+    devices: map(picks.devices),
+  });
+  if (!energyPicksHasAny(mapped) && energyPicksHasAny(picks)) return null;
+  return { picks: mapped, origin: setting.origin };
+}
+
 /** Assigns `capabilityId` to `role` (removing it from any other role), or clears it when `role` is null. */
 export function setEnergyPickRole(
   picks: HouseEnergyPicks,

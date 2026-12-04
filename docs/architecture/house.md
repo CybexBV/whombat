@@ -801,7 +801,8 @@ Decisions: [house-members.md](../decisions/house-members.md) (the category, memb
   file holding a house, and preserve a previously saved `house` entry when saving backup defaults).
 - Files containing `house.jsonl` write `schemaVersion: 11` (`BACKUP_SCHEMA_VERSION`); files without `house` stay at
   schema version 9 or below and strip `house` from `settings.jsonl`'s `backupDefaults` so older releases parse them.
-  `house.jsonl` records house settings (with the spot, the Apple Home settings and cold watches), sources (with
+  `house.jsonl` records house settings (with the spot, the Apple Home settings, the energy meter picks as a JSON object
+  the restore checks, and cold watches), sources (with
   `nativeInstanceId` and `nativeIntegration`, and a paused Home Assistant's `pausedAt` or a kept source's `retiredAt`),
   groups, rooms, non-gone devices and the gone ones a kept source holds, and their capabilities (rooms, classes,
   climate limits, paired contacts), Whombat scenes with their actions and tiles (a room's All off tile names its room),
@@ -842,7 +843,9 @@ Decisions: [house-members.md](../decisions/house-members.md) (the category, memb
   nothing replaced), records `held_since`, and seals each added instance's settings and keys under its own key with the
   same id. A copy whose data doesn't unpack, or that wrote nothing, leaves a box that wasn't held as it was. A
   key-value scope comes back only where it has none.
-- The `later` pass links `insideSensorIds`, `pairedContactId` and the Apple Home picks
+- The `later` pass links `insideSensorIds`, `pairedContactId`, the energy meter picks (each capability id through the
+  restore's map, one that didn't come back dropped, `remapHouseEnergyPicks`; written where the house has none or on
+  replace, and left alone when none came back) and the Apple Home picks
   (`apps/server/src/backups/restore/house-apple-home.ts`): each picked device and each door's own rule by its id here
   (looked up in the restore map too, as a rule names its device by key), a device that didn't come back no longer
   picked, and each door here with the strictest rule of every file door that became it (its own, else the default),

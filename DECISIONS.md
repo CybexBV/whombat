@@ -225,6 +225,7 @@ decision gets a row in the section it belongs to.
 | HOU-785 | Dusty's House approval error messages name the failing device's or scene's real source instead of always blaming Home Assistant. (`house-wiring.md`) |
 | HOU-786 | "Why it's on" also resolves lights on native sources from Whombat's own action records and house automation runs within a tight time window. (`house-wiring.md`) |
 | HOU-810…HOU-816 | Whombat owns energy meter picks in `houses.energy_picks`, seeded once from Home Assistant, kept across moves and pauses, with an owner picker. (`house-energy-picks.md`) |
+| HOU-817 | A backup file carries the energy meter picks; a restore puts them on the meters that came back and drops the rest. (`house-energy-picks.md`) |
 | HOU-820…HOU-826 | Move all matched for shared hubs, KNX setpoint shift and UI entities, Nibe coil matching, guided handover and read-only NibeGW relay. (`house-heating-moves.md`) |
 | HOU-840 | Protect state changes reach House live from the WebSocket stream and polls, feeding automations, the alarm, Apple Home, and history. (`house-protect.md`) |
 | HOU-841 | Protect rings and smart detections fire once per event id; newer live overlays beat stale polls, and synthetic press triggers are skipped. (`house-protect.md`) |

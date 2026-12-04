@@ -11,6 +11,7 @@
  * - resolves cross-capability links (`insideSensorIds`, `pairedContactId`) and Apple Home's picks in the `later` phase.
  */
 import {
+  allEnergyPickIds,
   allOffSceneId,
   type BackupHouseHistoryRecord,
   type BackupHouseLine,
@@ -20,6 +21,7 @@ import {
   HouseAlarmConfig,
   HouseAppleHomeSettings,
   type HouseClimateLimits,
+  type HouseEnergyPicksSetting,
   HouseHelperDefinition,
   type HouseHelperState,
   type HouseSceneAction,
@@ -29,6 +31,8 @@ import {
   type JsonValue,
   newId,
   normalizeHousePermissions,
+  parseHouseEnergyPicksSetting,
+  remapHouseEnergyPicks,
 } from '@whombat/core';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { AnyPgColumn } from 'drizzle-orm/pg-core';
@@ -1204,9 +1208,38 @@ async function remapAppleHome(
   return remapAppleHomePicks(read.data, here);
 }
 
+/** The energy meter picks on the capabilities here; one that didn't come back is no longer picked. */
+async function remapEnergyPicks(
+  run: RestoreRun,
+  houseId: string,
+  stored: unknown,
+): Promise<HouseEnergyPicksSetting | null> {
+  const setting = parseHouseEnergyPicksSetting(stored);
+  if (!setting) return null;
+  const here = new Map<string, string>();
+  for (const fileId of allEnergyPickIds(setting.picks)) {
+    const id = await resolved(run, fileId);
+    if (id) here.set(fileId, id);
+  }
+  if (here.size > 0) {
+    const present = await run.db
+      .select({ id: houseCapabilities.id })
+      .from(houseCapabilities)
+      .where(
+        and(
+          eq(houseCapabilities.houseId, houseId),
+          inArray(houseCapabilities.id, [...new Set(here.values())]),
+        ),
+      );
+    const ids = new Set(present.map((c) => c.id));
+    for (const [fileId, id] of here) if (!ids.has(id)) here.delete(fileId);
+  }
+  return remapHouseEnergyPicks(setting, here);
+}
+
 /**
- * Second pass (`phase === 'later'`) after all capabilities are restored: links `houses.insideSensorIds`
- * and `house_capabilities.paired_contact_id` onto the restored capability ids and bumps house revision.
+ * Second pass (`phase === 'later'`) after all capabilities are restored: links `houses.insideSensorIds`, the energy
+ * meter picks and `house_capabilities.paired_contact_id` onto the restored capability ids and bumps house revision.
  */
 export async function restoreHouseLater(run: RestoreRun, record: BackupHouseLine): Promise<void> {
   const house = await targetHouse(run);
@@ -1234,11 +1267,17 @@ export async function restoreHouseLater(run: RestoreRun, record: BackupHouseLine
     if (record.appleHome && (house.appleHome === null || run.onDifferent === 'replace')) {
       appleHome = await remapAppleHome(run, house.id, record.appleHome);
     }
+    // The energy meter picks likewise; none coming back leaves what is here.
+    let energyPicks: HouseEnergyPicksSetting | null = null;
+    if (record.energyPicks && (house.energyPicks === null || run.onDifferent === 'replace')) {
+      energyPicks = await remapEnergyPicks(run, house.id, record.energyPicks);
+    }
     await run.tx
       .update(houses)
       .set({
         ...(shouldWriteSensors ? { insideSensorIds: validIds } : {}),
         ...(appleHome ? { appleHome } : {}),
+        ...(energyPicks ? { energyPicks } : {}),
         revision: sql`${houses.revision} + 1`,
         updatedAt: run.ctx.now,
       })

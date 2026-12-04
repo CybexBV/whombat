@@ -11,6 +11,7 @@ import {
   mapHaEnergyPrefsToPicks,
   normalizeHouseEnergyPicks,
   parseHouseEnergyPicksSetting,
+  remapHouseEnergyPicks,
   sameHouseEnergyPicks,
   setEnergyPickRole,
   suggestEnergyPicks,
@@ -73,6 +74,30 @@ describe('energy picks helpers', () => {
     const b: HouseEnergyPicks = { ...EMPTY_HOUSE_ENERGY_PICKS, devices: ['hcp_1', 'hcp_2'] };
     expect(sameHouseEnergyPicks(a, b)).toBe(true);
     expect(energyPicksWithin(a, new Set(['hcp_2'])).devices).toEqual(['hcp_2']);
+  });
+
+  it('puts picks from a backup file on the capabilities here, dropping the ones that didn’t come back', () => {
+    const file = {
+      picks: { ...EMPTY_HOUSE_ENERGY_PICKS, gridIn: ['hcp_grid'], solar: ['hcp_sun'], devices: ['hcp_oven'] },
+      origin: 'owner' as const,
+    };
+    const here = new Map([
+      ['hcp_grid', 'hcp_grid_here'],
+      ['hcp_oven', 'hcp_oven_here'],
+    ]);
+    expect(remapHouseEnergyPicks(file, here)).toEqual({
+      picks: { ...EMPTY_HOUSE_ENERGY_PICKS, gridIn: ['hcp_grid_here'], devices: ['hcp_oven_here'] },
+      origin: 'owner',
+    });
+    // Two file meters that became one here keep it once, in the flow role.
+    const merged = remapHouseEnergyPicks(file, new Map([...here, ['hcp_sun', 'hcp_oven_here']]));
+    expect(merged?.picks.solar).toEqual(['hcp_oven_here']);
+    expect(merged?.picks.devices).toEqual([]);
+    // None came back: nothing is saved, so the house picks as it would with none.
+    expect(remapHouseEnergyPicks(file, new Map())).toBeNull();
+    // An owner who picked nothing keeps that choice.
+    const none = { picks: EMPTY_HOUSE_ENERGY_PICKS, origin: 'owner' as const };
+    expect(remapHouseEnergyPicks(none, new Map())).toEqual(none);
   });
 
   it('maps HA energy_prefs to capability ids across live and moved capabilities, and paused HA sources', () => {

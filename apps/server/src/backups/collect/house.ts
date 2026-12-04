@@ -351,6 +351,7 @@ export async function collectHouse(scope: CollectScope, out: CategoryOut, all: C
     climateLimits: normalizeLimits(house.climateLimits, house.temperatureUnit),
     spot: house.spot ?? null,
     appleHome: house.appleHome ?? null,
+    energyPicks: (house.energyPicks ?? null) as JsonObject | null,
     createdAt: iso(house.createdAt),
     updatedAt: iso(house.updatedAt),
   });

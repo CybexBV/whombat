@@ -1099,6 +1099,11 @@ export const BackupHouseRecord = rec('house', {
   spot: HouseSpot.nullable().default(null),
   /** Whether Whombat's Apple Home bridge is on and what it shows (schema 11); its pairing is the house service's. */
   appleHome: HouseAppleHomeSettings.nullable().default(null),
+  /**
+   * The energy meter picks (`houses.energy_picks`: `{ picks, origin }`, capability ids), as a JSON object the restore
+   * checks against today's shape, so a newer form never costs the house record.
+   */
+  energyPicks: JsonObject.nullable().default(null),
   createdAt: Timestamp,
   updatedAt: Timestamp,
 });

@@ -1274,4 +1274,57 @@ describe('House backup files', () => {
     const settings = await ok<HouseSettingsResponse>(owner, 'house.settings', { params: { burrow: slug } });
     expect(settings.sources.find((s) => s.id === paused?.id)?.answering).toBe(true);
   });
+
+  it('carries the energy meter picks and puts them on the meters that came back', async () => {
+    const db = m.t.services.db;
+    // One picked meter came back; the other was gone before the file was made.
+    const goneCapId = newId('houseCapability');
+    await db
+      .update(houses)
+      .set({
+        energyPicks: {
+          picks: {
+            gridIn: [srcTempCapId],
+            gridOut: [],
+            solar: [goneCapId],
+            batteryIn: [],
+            batteryOut: [],
+            devices: [],
+          },
+          origin: 'owner',
+        },
+      })
+      .where(eq(houses.id, srcHouseId));
+
+    const { bytes } = await createAndDownload(owner, ['house']);
+    const fresh = await createBurrow(m.t.services, mara.accountId, 'Energy Target', { besideOwn: true });
+    const [bRow] = await db.select().from(burrows).where(eq(burrows.id, fresh.burrowId));
+    const slug = bRow?.slug as string;
+    const upload = await uploadToBurrow(fresh.burrowId, slug, fresh.principalId, bytes);
+    const started = await ok<{ restore: BackupRestoreView }>(owner, 'backups.restore', {
+      params: { burrow: slug, stagedBackupId: upload.id },
+      body: { password: PASSWORD, categories: ['house'], onDifferent: 'keep' },
+    });
+    await backupsFor(m.t.services).settle();
+    const done = await ok<{ restore: BackupRestoreView }>(owner, 'backups.getRestore', {
+      params: { burrow: slug, restoreId: started.restore.id },
+    });
+    expect(done.restore.status).toBe('done');
+
+    const [house] = await db.select().from(houses).where(eq(houses.burrowId, fresh.burrowId));
+    const [temp] = await db
+      .select({ id: houseCapabilities.id })
+      .from(houseCapabilities)
+      .where(
+        and(
+          eq(houseCapabilities.houseId, house?.id ?? ''),
+          eq(houseCapabilities.entityId, 'sensor.kitchen_temp'),
+        ),
+      );
+    expect(temp).toBeDefined();
+    expect(house?.energyPicks).toEqual({
+      picks: { gridIn: [temp?.id], gridOut: [], solar: [], batteryIn: [], batteryOut: [], devices: [] },
+      origin: 'owner',
+    });
+  });
 });
