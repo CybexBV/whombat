@@ -287,6 +287,17 @@ describe('keep aside', () => {
     expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
   });
 
+  it('counts a filed quarter once after a switch to months from its first day, before and after paying it', async () => {
+    const where = await covered('Switched Aside BV');
+    const { admin } = where;
+    await sale(admin, '2025-01-20', 21_000);
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    await kit.update(admin, { vatPeriod: 'month' }, '2025-01-01');
+    expect(await setAside(admin)).toMatchObject({ vat: 21_000, vatRefund: 0 });
+    await payVat(where, '2025-04-28', 21_000, '2025-Q1');
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
+
   it('doesn’t count a settlement dated after today yet', async () => {
     // Q1 filed; March and April closed, so its settlement is booked on 1 May. On 20 April it isn't in the books yet.
     const { admin } = await covered('Later BV');

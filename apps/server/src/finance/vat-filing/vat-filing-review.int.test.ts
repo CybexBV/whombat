@@ -812,6 +812,22 @@ describe('keep aside', () => {
     ]);
     expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
   });
+
+  it('takes a partial credit note’s VAT off once under the cash scheme', async () => {
+    // €1,210 billed, €605 credited and nothing paid: all of the €105 VAT left is still unpaid.
+    const { admin } = await covered('Cash Credit BV', { vatCashScheme: true });
+    await postImported(admin, '2025-02-01', [
+      line('1300', 121_000, 0, { itemRef: 'VF-CASH-2' }),
+      line('8000', 0, 100_000, vat('nl_high', 100_000)),
+      line('1500', 0, 21_000, vat('nl_high', 100_000)),
+    ]);
+    await postImported(admin, '2025-02-10', [
+      line('1300', 0, 60_500, { itemRef: 'VF-CASH-2' }),
+      line('8000', 50_000, 0, vat('nl_high', -50_000)),
+      line('1500', 10_500, 0, vat('nl_high', -50_000)),
+    ]);
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
 });
 
 describe('years and the package', () => {

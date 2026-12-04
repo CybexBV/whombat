@@ -2,7 +2,8 @@
  * The VAT part of *Keep aside* (docs/architecture/finance.md, “Set aside”): each part counted on its own, and what is
  * to get back named apart, never taken off what is owed. The parts, as they stand today:
  * - each return marked filed: its filed 5g less what was paid for it, and apart from it what was booked in its period
- *   after it was filed (a correction);
+ *   after it was filed (a correction). Its days are its own: their VAT counts there once, before the rest is grouped by
+ *   the cadence of its day, so a later switch of cadence dated back over them never counts them again;
  * - each period not filed yet (the open one among them): its own VAT on the VAT accounts, with what the settlements
  *   counted for it moved (`attribution.ts`: a settlement and its reversal stay with the period it settled) and what was
  *   paid for it; under the cash scheme the VAT of sales invoices not paid yet doesn't count, as it is owed only once
@@ -29,7 +30,7 @@ import {
   REVERSED_SQL,
   VAT_ACCOUNT_ROLES,
 } from './facts';
-import { type CadenceOn, periodOn, vatCadence } from './movement';
+import { periodOn, vatCadence } from './movement';
 
 type Reader = Db | Tx;
 
@@ -60,10 +61,14 @@ export async function vatToKeepAside(
   /** The part a period's amounts count in: a period before the books counts with the balance from before them. */
   const partOf = (bucket: string) =>
     bucket !== BEFORE_BOOKS && periodRange(bucket).to < admin.startDate ? BEFORE_BOOKS : bucket;
+  // A day a filed return holds is that return's; any other day goes with the period of its cadence.
+  const spans = [...filed.keys()].map((period) => ({ period, ...periodRange(period) }));
+  const periodOf = (day: FinanceDate): PeriodKey =>
+    spans.find((f) => f.from <= day && f.to >= day)?.period ?? periodOn(day, cadenceOn);
 
   const parts = new Map<string, number>();
   const [booked, onSettlement, paid] = await Promise.all([
-    vatByPeriod(db, admin.id, vatIds, all, filed, today, cadenceOn),
+    vatByPeriod(db, admin.id, vatIds, all, filed, today, periodOf),
     settlementAccount(db, admin.id, settlementIds, today),
     taggedPayments(db, admin.id, settlementIds, today),
   ]);
@@ -93,7 +98,7 @@ export async function vatToKeepAside(
 
   // Under the cash scheme the VAT of a sales invoice is owed once it is paid.
   if (admin.vatCashScheme) {
-    for (const [period, vat] of await unpaidSalesVat(db, admin.id, chart, today, cadenceOn))
+    for (const [period, vat] of await unpaidSalesVat(db, admin.id, chart, today, periodOf))
       if (!filed.has(partOf(period))) add(parts, partOf(period), -vat);
   }
 
@@ -130,7 +135,7 @@ async function vatByPeriod(
   settlements: readonly SettlementEntry[],
   filed: ReadonlyMap<PeriodKey, { cutoffEntryNumber: number }>,
   today: FinanceDate,
-  cadenceOn: CadenceOn,
+  periodOf: (day: FinanceDate) => PeriodKey,
 ): Promise<{ byPeriod: Map<string, number>; corrections: Map<PeriodKey, number> }> {
   const byPeriod = new Map<string, number>();
   const corrections = new Map<PeriodKey, number>();
@@ -178,7 +183,7 @@ async function vatByPeriod(
           .groupBy(sql`1`),
   ]);
   for (const r of months)
-    add(byPeriod, r.opening ? BEFORE_BOOKS : periodOn(`${r.month}-01`, cadenceOn), exactCents(r.sum));
+    add(byPeriod, r.opening ? BEFORE_BOOKS : periodOf(`${r.month}-01`), exactCents(r.sum));
   for (const r of after) add(corrections, r.period, exactCents(r.sum));
   return { byPeriod, corrections };
 }
@@ -246,13 +251,17 @@ async function taggedPayments(
   return out;
 }
 
-/** The VAT of sales invoices not paid yet today, in the share still open, by the period of the invoice. */
+/**
+ * The VAT of sales invoices not paid yet today, in the share still open, by the period of the invoice. The share is of
+ * what was billed less the credit notes on it, which took their VAT off already: a €1,210 invoice with a €605 credit note
+ * and nothing paid still owes all of its €105 VAT.
+ */
 async function unpaidSalesVat(
   db: Reader,
   adminId: string,
   chart: readonly FilingAccount[],
   today: FinanceDate,
-  cadenceOn: CadenceOn,
+  periodOf: (day: FinanceDate) => PeriodKey,
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const payable = chart.filter((a) => a.role === 'vat_payable').map((a) => a.id);
@@ -261,18 +270,26 @@ async function unpaidSalesVat(
     (i) => i.open > 0 && i.original > 0,
   );
   if (open.length === 0) return out;
+  // What each entry on an open item moved on it, up to today.
   const items = await db
-    .selectDistinct({ itemRef: financeLines.itemRef, entryId: financeLines.entryId })
+    .select({
+      itemRef: financeLines.itemRef,
+      entryId: financeLines.entryId,
+      moved: sql<string>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::text`,
+    })
     .from(financeLines)
+    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
     .where(
       and(
         eq(financeLines.adminId, adminId),
+        lte(financeEntries.entryDate, today),
         inArray(
           financeLines.itemRef,
           open.map((i) => i.itemRef),
         ),
       ),
-    );
+    )
+    .groupBy(financeLines.itemRef, financeLines.entryId);
   const entryIds = [...new Set(items.map((i) => i.entryId))];
   const perEntry =
     entryIds.length === 0
@@ -287,11 +304,18 @@ async function unpaidSalesVat(
           .groupBy(financeLines.entryId);
   const vatOfEntry = new Map(perEntry.map((r) => [r.entryId, exactCents(r.vat)]));
   const vatOf = new Map<string, number>();
-  for (const i of items) if (i.itemRef) add(vatOf, i.itemRef, vatOfEntry.get(i.entryId) ?? 0);
+  // Billed less credited: what the entries carrying VAT (the invoice and its credit notes) moved on the item.
+  const billed = new Map<string, number>();
+  for (const i of items) {
+    if (!i.itemRef || !vatOfEntry.has(i.entryId)) continue;
+    add(vatOf, i.itemRef, vatOfEntry.get(i.entryId) ?? 0);
+    add(billed, i.itemRef, exactCents(i.moved));
+  }
   for (const item of open) {
     const vat = vatOf.get(item.itemRef) ?? 0;
-    if (vat <= 0) continue;
-    add(out, periodOn(item.entryDate, cadenceOn), Math.round((vat * item.open) / item.original));
+    const net = billed.get(item.itemRef) ?? 0;
+    if (vat <= 0 || net <= 0) continue;
+    add(out, periodOf(item.entryDate), Math.round((vat * Math.min(item.open, net)) / net));
   }
   return out;
 }
