@@ -15,6 +15,8 @@ import {
   formatHouseTemp,
   HOUSE_SETUP_PATH,
   houseAlarmArmNotice,
+  houseAlarmUrgent,
+  houseAlarmWords,
   houseDeviceTileLit,
   houseDeviceTileQuick,
   houseDoorButtons,
@@ -39,6 +41,7 @@ import { useBootstrap, useMyRole, useSubscription, useTheAgent } from '@whombat/
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
+  type HouseDoorSummary,
   type HouseTile,
   type HouseTileRef,
   topics,
@@ -101,6 +104,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const navigate = useNavigateHref();
   const myRole = useMyRole(burrow);
   const isMember = myRole.known && myRole.role !== 'owner';
+  const isOwner = myRole.known && myRole.role === 'owner';
   const overviewQuery = useHouseOverview(isMember ? null : { params: { burrow } });
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   // Subscribe to the burrow's live House frames only while a House screen is open.
@@ -197,6 +201,24 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const downSource = overview.sourcesNotAnswering[0] ?? null;
   const downWords = downSource ? formatHouseSourceNotAnswering(downSource, locale) : null;
   const haDown = overview.sourcesNotAnswering.some((s) => s.engine === 'homeassistant');
+
+  const doors = overview.doors ?? [];
+  const urgentAlarms = doors.filter(houseAlarmUrgent);
+  const calmDoors = doors.filter((door) => !houseAlarmUrgent(door));
+  const alarmCard = (door: HouseDoorSummary) => (
+    <HouseAlarmCard
+      key={door.capabilityId}
+      burrow={burrow}
+      door={door}
+      locale={locale}
+      busy={taps.busy(`door:${door.capabilityId}`)}
+      canChangeSettings={isOwner && door.isWhombatAlarm === true}
+      onCommand={(command, asksFirst) =>
+        onDoorPress(door.deviceId, door.capabilityId, door.name, command, asksFirst)
+      }
+      onSettings={() => setSheet({ kind: 'settings', sub: 'alarm' })}
+    />
+  );
 
   const sendDoorCommand = async (target: DoorConfirmState) => {
     // Once per door until the box answers: a quick second press never sends the command twice.
@@ -315,6 +337,13 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
               {downWords.settingsButton}
             </button>
           </div>
+        ) : null}
+
+        {urgentAlarms.length > 0 ? (
+          // While it sounds or counts down, the alarm sits at the top where nobody can miss it.
+          <section aria-label={houseAlarmWords(locale).title}>
+            <div className={styles.doors}>{urgentAlarms.map(alarmCard)}</div>
+          </section>
         ) : null}
 
         <section aria-labelledby="house-foryou-heading">
@@ -673,28 +702,14 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           ))}
         </section>
 
-        {overview.doors && overview.doors.length > 0 ? (
+        {calmDoors.length > 0 ? (
           <section aria-labelledby="house-doors-heading">
             <div className={styles.sh}>
               <h2 id="house-doors-heading">{t('house.doors')}</h2>
             </div>
             <div className={styles.doors}>
-              {overview.doors.map((door) => {
-                if (door.doorKind === 'alarm') {
-                  return (
-                    <HouseAlarmCard
-                      key={door.capabilityId}
-                      door={door}
-                      locale={locale}
-                      busy={taps.busy(`door:${door.capabilityId}`)}
-                      canChangeSettings={door.isWhombatAlarm === true}
-                      onCommand={(command, asksFirst) =>
-                        onDoorPress(door.deviceId, door.capabilityId, door.name, command, asksFirst)
-                      }
-                      onSettings={() => setSheet({ kind: 'settings', sub: 'alarm' })}
-                    />
-                  );
-                }
+              {calmDoors.map((door) => {
+                if (door.doorKind === 'alarm') return alarmCard(door);
                 const stateText = formatHouseDoorState(door, locale);
                 const isOpen = door.open === true || door.locked === false;
                 const buttons = houseDoorButtons(door);

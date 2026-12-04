@@ -28,6 +28,7 @@ import {
   type HouseAlarmDoorCommand,
   houseAlarmCardState,
   houseAlarmCardView,
+  houseAlarmDelayLength,
   houseAlarmSettingsAvailable,
 } from './alarm';
 
@@ -128,12 +129,19 @@ function subscribeNotReporting(listener: () => void): () => void {
 
 /**
  * The alarm card's view at this moment. While the time to leave or to disarm runs it re-renders once a second, so the
- * countdown moves; otherwise it doesn't tick at all. Sensors that weren't reporting at arming stay named on it until
+ * countdown moves (never past the delay's full length); otherwise it doesn't tick at all. Sensors that weren't reporting at arming stay named on it until
  * the alarm is disarmed, and a change of state refreshes the alarm settings' “Now” line.
  */
-export function useHouseAlarmCardView(door: HouseDoorSummary, locale?: string | null): HouseAlarmCardView {
+export function useHouseAlarmCardView(
+  door: HouseDoorSummary,
+  locale?: string | null,
+  burrow?: string | null,
+): HouseAlarmCardView {
   const qc = useQueryClient();
   const waiting = door.alarmState === 'arming' || door.alarmState === 'pending';
+  // The owner's settings say how long the running delay is; read only while one runs.
+  const settings = useHouseAlarmSettings(waiting && door.isWhombatAlarm === true ? burrow : null);
+  const delaySeconds = houseAlarmDelayLength(door, settings.data);
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     if (!waiting) return;
@@ -169,5 +177,5 @@ export function useHouseAlarmCardView(door: HouseDoorSummary, locale?: string | 
     }
   }, [state, capabilityId, qc]);
 
-  return houseAlarmCardView(door, waiting ? now : Date.now(), locale, { notReporting: silent });
+  return houseAlarmCardView(door, waiting ? now : Date.now(), locale, { notReporting: silent, delaySeconds });
 }

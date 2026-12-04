@@ -71,6 +71,11 @@ describe('Whombat House: alarm, scenes, people and alerts on the web', () => {
     renderApp('/house', mockedServices(house.fetch));
     await screen.findByRole('heading', { name: 'House', level: 1 });
     expect(await screen.findByText(/Achterdeur/, { selector: 'small' })).toBeTruthy();
+    // While it goes off it sits above For you, out of Doors and gates.
+    const top = screen.getByRole('region', { name: 'Alarm' });
+    const forYou = screen.getByRole('heading', { name: 'For you' });
+    expect(top.compareDocumentPosition(forYou) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(top).getByRole('button', { name: 'Disarm' })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Disarm' }));
     const confirm = await screen.findByRole('alertdialog');

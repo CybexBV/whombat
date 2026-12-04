@@ -14,6 +14,8 @@ import {
   formatHouseTechnicalTileLines,
   formatHouseTemp,
   houseAlarmArmNotice,
+  houseAlarmUrgent,
+  houseAlarmWords,
   houseDeviceTileLit,
   houseDoorButtons,
   houseNeedsLookLine,
@@ -32,10 +34,11 @@ import {
   useHouseTapState,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
-import { useBootstrap, useSubscription } from '@whombat/client/react';
+import { useBootstrap, useMyRole, useSubscription } from '@whombat/client/react';
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
+  type HouseDoorSummary,
   type HouseTile,
   type HouseTileRef,
   topics,
@@ -141,6 +144,8 @@ export function HouseScreen() {
   const doorMutation = useHouseDoor(slug);
   const forYouSet = useHouseForYouSet(slug);
   const taps = useHouseTapState();
+  const myRole = useMyRole(slug);
+  const isOwner = myRole.known && myRole.role === 'owner';
   const [tileRowWidth, setTileRowWidth] = useState(0);
   const tileWidth = houseTileWidth(tileRowWidth);
 
@@ -212,6 +217,23 @@ export function HouseScreen() {
   const downSource = overview.sourcesNotAnswering[0] ?? null;
   const downWords = downSource ? formatHouseSourceNotAnswering(downSource, locale) : null;
   const haDown = Boolean(downSource);
+  const doors = overview.doors ?? [];
+  const urgentAlarms = doors.filter(houseAlarmUrgent);
+  const calmDoors = doors.filter((door) => !houseAlarmUrgent(door));
+  const alarmCard = (door: HouseDoorSummary) => (
+    <HouseAlarmCard
+      key={`${door.deviceId}:${door.capabilityId}`}
+      burrow={slug}
+      door={door}
+      locale={locale}
+      busy={taps.busy(`door:${door.capabilityId}`)}
+      canChangeSettings={isOwner && door.isWhombatAlarm === true}
+      onCommand={(command, asksFirst) =>
+        onDoorPress(door.deviceId, door.capabilityId, door.name, command, asksFirst)
+      }
+      onSettings={() => setSheet({ kind: 'settings', sub: 'alarm' })}
+    />
+  );
   const summaryParts = formatHouseSummaryParts(overview.summary, { compact: true, locale });
   const needsLook = houseNeedsLookLine(overview.summary.needsLookCount, locale);
   // Alerts say their times in the house's own time zone.
@@ -382,6 +404,13 @@ export function HouseScreen() {
               variant="secondary"
               onPress={() => setSheet({ kind: 'settings' })}
             />
+          </View>
+        ) : null}
+
+        {/* While it sounds or counts down, the alarm sits at the top where nobody can miss it. */}
+        {urgentAlarms.length > 0 ? (
+          <View style={{ gap: 8 }} accessibilityLabel={houseAlarmWords(locale).title}>
+            {urgentAlarms.map(alarmCard)}
           </View>
         ) : null}
 
@@ -969,28 +998,14 @@ export function HouseScreen() {
         </View>
 
         {/* Doors and gates (one card per door matching #samphone-1) */}
-        {overview.doors && overview.doors.length > 0 ? (
+        {calmDoors.length > 0 ? (
           <View style={{ gap: 10 }}>
             <Text size={16.5} weight={700} accessibilityRole="header">
               {t('house.doors')}
             </Text>
             <View style={{ gap: 8 }}>
-              {overview.doors.map((door) => {
-                if (door.doorKind === 'alarm') {
-                  return (
-                    <HouseAlarmCard
-                      key={`${door.deviceId}:${door.capabilityId}`}
-                      door={door}
-                      locale={locale}
-                      busy={taps.busy(`door:${door.capabilityId}`)}
-                      canChangeSettings={door.isWhombatAlarm === true}
-                      onCommand={(command, asksFirst) =>
-                        onDoorPress(door.deviceId, door.capabilityId, door.name, command, asksFirst)
-                      }
-                      onSettings={() => setSheet({ kind: 'settings', sub: 'alarm' })}
-                    />
-                  );
-                }
+              {calmDoors.map((door) => {
+                if (door.doorKind === 'alarm') return alarmCard(door);
                 const DoorIcon = doorIconComponent(door.doorKind, door.open);
                 const statusLabel = formatHouseDoorState(door, locale);
                 const openWarn = door.open === true || door.locked === false;

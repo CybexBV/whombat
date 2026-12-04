@@ -23,11 +23,13 @@ import {
   HOUSE_ALARM_DELAY_STEPS,
   houseAlarmArmNotice,
   houseAlarmCardView,
+  houseAlarmDelayLength,
   houseAlarmDuration,
   houseAlarmErrorWord,
   houseAlarmSensorLine,
   houseAlarmSettingsAvailable,
   houseAlarmStep,
+  houseAlarmUrgent,
   houseAlarmWords,
   isAlarmDisarmCommand,
   withAlarmAllRecipients,
@@ -623,6 +625,48 @@ describe('houseAlarmCardView', () => {
       'Aqara deur',
     );
     expect(houseAlarmSensorLine({ ...sensor, roomName: null, available: false }, 'en')).toBe('Not reporting');
+  });
+
+  it('never counts down from more than the delay’s full length', () => {
+    // The phone's clock runs two minutes behind the box's.
+    const now = Date.parse('2026-12-03T17:58:00.000Z');
+    const arming = {
+      ...door,
+      alarmState: 'arming',
+      alarmTargetMode: 'armed_away' as const,
+      alarmDeadlineAt: '2026-12-03T18:00:30.000Z',
+      isWhombatAlarm: true,
+    };
+    const settings = sampleSettings();
+    expect(houseAlarmDelayLength(arming, null)).toBe(600);
+    expect(houseAlarmDelayLength(arming, settings)).toBe(30);
+    const exact = {
+      ...settings,
+      runtime: {
+        ...settings.runtime,
+        stateChangedAt: '2026-12-03T18:00:10.000Z',
+        deadlineAt: arming.alarmDeadlineAt,
+      },
+    };
+    expect(houseAlarmDelayLength(arming, exact)).toBe(20);
+    expect(houseAlarmDelayLength({ ...arming, isWhombatAlarm: false }, settings)).toBeNull();
+    const view = houseAlarmCardView(arming, now, 'en', { delaySeconds: 30 });
+    expect(view.secondsLeft).toBe(30);
+    expect(houseAlarmCardView(arming, now, 'en').secondsLeft).toBe(150);
+  });
+
+  it('puts an alarm at the top only while it sounds or counts down', () => {
+    for (const [alarmState, urgent] of [
+      ['arming', true],
+      ['pending', true],
+      ['triggered', true],
+      ['armed_away', false],
+      ['disarmed', false],
+      [null, false],
+    ] as const) {
+      expect(houseAlarmUrgent({ doorKind: 'alarm', alarmState }), String(alarmState)).toBe(urgent);
+    }
+    expect(houseAlarmUrgent({ doorKind: 'lock', alarmState: 'triggered' })).toBe(false);
   });
 
   it('keeps silent sensors named on the card until the alarm is off', () => {

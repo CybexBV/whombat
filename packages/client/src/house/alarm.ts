@@ -8,6 +8,7 @@ import type {
   HouseAlarmConfig,
   HouseAlarmRecipientOption,
   HouseAlarmSensorOption,
+  HouseAlarmSettingsResponse,
   HouseAlarmSirenOption,
   HouseAlarmState,
   HouseDoorActionKind,
@@ -54,6 +55,37 @@ export function alarmRemainingSeconds(deadlineAt: string | null | undefined, now
   const target = Date.parse(deadlineAt);
   if (Number.isNaN(target)) return null;
   return Math.max(0, Math.ceil((target - nowMs) / 1000));
+}
+
+/**
+ * The full length of the delay running now, in seconds: a device clock that runs behind can't show more time than
+ * the delay has. From the owner's alarm settings when the page has them, else the longest delay the settings allow;
+ * null for an alarm Whombat doesn't run, whose delays it doesn't know.
+ */
+export function houseAlarmDelayLength(
+  door: Pick<HouseDoorSummary, 'alarmState' | 'alarmTargetMode' | 'alarmDeadlineAt' | 'isWhombatAlarm'>,
+  settings?: Pick<HouseAlarmSettingsResponse, 'config' | 'runtime'> | null,
+): number | null {
+  if (door.isWhombatAlarm !== true) return null;
+  const longest = HOUSE_ALARM_DELAY_STEPS[HOUSE_ALARM_DELAY_STEPS.length - 1] ?? 600;
+  if (!settings) return longest;
+  const { runtime, config } = settings;
+  if (runtime.deadlineAt && runtime.deadlineAt === door.alarmDeadlineAt && runtime.stateChangedAt) {
+    const ms = Date.parse(runtime.deadlineAt) - Date.parse(runtime.stateChangedAt);
+    if (Number.isFinite(ms) && ms >= 0) return Math.ceil(ms / 1000);
+  }
+  const mode = door.alarmTargetMode;
+  if (mode && door.alarmState === 'arming') return config.exitDelaySeconds[mode];
+  if (mode && door.alarmState === 'pending') return config.entryDelaySeconds[mode];
+  return longest;
+}
+
+/** True while an alarm needs someone now: going off, or counting down to leave or to disarm. */
+export function houseAlarmUrgent(door: Pick<HouseDoorSummary, 'doorKind' | 'alarmState'>): boolean {
+  return (
+    door.doorKind === 'alarm' &&
+    (door.alarmState === 'arming' || door.alarmState === 'pending' || door.alarmState === 'triggered')
+  );
 }
 
 /** True when an alarm action requires explicit confirmation before firing (`disarm` always asks first). */
@@ -373,13 +405,18 @@ export function houseAlarmCardView(
   >,
   nowMs: number,
   locale?: string | null,
-  /** Sensors the arm answer said weren't reporting: only that answer names them. */
-  extra?: { notReporting?: readonly string[] },
+  /**
+   * Sensors the arm answer said weren't reporting (only that answer names them), and the running delay's full length,
+   * which caps the countdown.
+   */
+  extra?: { notReporting?: readonly string[]; delaySeconds?: number | null },
 ): HouseAlarmCardView {
   const w = houseAlarmWords(locale);
   const state = houseAlarmCardState(door.alarmState);
-  const secondsLeft =
+  const remaining =
     state === 'arming' || state === 'pending' ? alarmRemainingSeconds(door.alarmDeadlineAt, nowMs) : null;
+  const cap = extra?.delaySeconds ?? null;
+  const secondsLeft = remaining !== null && cap !== null ? Math.min(remaining, cap) : remaining;
   let line: string = w.states[state];
   if (state === 'arming' && secondsLeft !== null)
     line = fill(w.card.leaving, { time: houseAlarmDuration(secondsLeft, locale) });

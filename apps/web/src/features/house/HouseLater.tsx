@@ -204,6 +204,7 @@ export function HousePeopleSection({
 
 /** The alarm on the House page: its state with a live countdown, what set it off, and the buttons it offers now. */
 export function HouseAlarmCard({
+  burrow,
   door,
   locale,
   busy,
@@ -211,6 +212,7 @@ export function HouseAlarmCard({
   onCommand,
   onSettings,
 }: {
+  burrow: string;
   door: HouseDoorSummary;
   locale: string;
   busy: boolean;
@@ -219,7 +221,7 @@ export function HouseAlarmCard({
   onSettings: () => void;
 }) {
   const waiting = door.alarmState === 'arming' || door.alarmState === 'pending';
-  const view = useHouseAlarmCardView(door, locale);
+  const view = useHouseAlarmCardView(door, locale, burrow);
   const w = houseAlarmWords(locale);
   return (
     <div

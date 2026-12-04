@@ -269,6 +269,7 @@ export function HousePeopleSection({
 
 /** The alarm on the House screen: its state with a live countdown, what set it off, and the buttons it offers now. */
 export function HouseAlarmCard({
+  burrow,
   door,
   locale,
   busy,
@@ -276,6 +277,7 @@ export function HouseAlarmCard({
   onCommand,
   onSettings,
 }: {
+  burrow: string;
   door: HouseDoorSummary;
   locale: string;
   busy: boolean;
@@ -284,7 +286,7 @@ export function HouseAlarmCard({
   onSettings: () => void;
 }) {
   const theme = useTheme();
-  const view = useHouseAlarmCardView(door, locale);
+  const view = useHouseAlarmCardView(door, locale, burrow);
   const w = houseAlarmWords(locale);
   const edge =
     view.tone === 'bad' ? theme.colors.bad : view.tone === 'warn' ? theme.colors.warn : theme.colors.line2;
