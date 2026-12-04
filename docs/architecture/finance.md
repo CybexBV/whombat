@@ -74,8 +74,9 @@ the web app.
   `0078_finance_quick_answers` adds nullable `waiting_since` on `finance_bank_lines` and `finance_milestones` (seeding
   `c1_answers`), expand-only at baseline floors.
   `0090_finance_bank_link` adds the bank links (`finance_bank_links`, with the sealed client ID and secret) and the
-  accounts each gives (`finance_bank_link_accounts`, with Ponto's last fetch and the day the link started from), a
-  bank line's `provider_tx_id` and `provider_ref`, and the pilot switch (`finance_module.bank_link_pilot`), all
+  accounts each gives (`finance_bank_link_accounts`, with Ponto's last fetch, the day the link started from and why it
+  last waited), a bank line's `provider_tx_id` and `provider_ref`, whether a statement's end time came without a zone
+  (`finance_bank_statements.to_at_local`), and the pilot switch (`finance_module.bank_link_pilot`), all
   expand-only.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
@@ -1032,7 +1033,8 @@ Ponto's site: the screens say to delete the integration under Integrations.
 them is encrypted (`disk.ts`, `allEncrypted`): the appliance names Postgres' data folder and the secrets folder in
 `WHOMBAT_SECRETS_STORAGE`, and each is followed through its mount to the block devices under it, read from `/sys`,
 since the server runs without the box's `/dev`. A mount stands on its own device or, for btrfs, on every device of the
-volume it was mounted from (`/sys/fs/btrfs/<volume>/devices`), its source found by its device-mapper or block name in
+volume it was mounted from (`/sys/fs/btrfs/<volume>/devices`, and only when they match the kernel's member list in
+`devinfo/` with none `missing`, since a missing member leaves no entry under `devices/`), its source found by its device-mapper or block name in
 `/sys/class/block`. A device is encrypted when it is dm-crypt or built only on dm-crypt devices, and a volume only when
 every device under it is. `true` only when all of it is; `null` when it can't tell, also when not every device can be
 found. The apps warn unless it is `true`.
@@ -1057,7 +1059,7 @@ used them and write nothing when the owner changed them since.
 page whose next link can't be read, or a booked line without an id or a day Whombat can read, makes the answer
 incomplete and the account behind (`unreadable`); a list longer than 200 pages makes it behind with a reason of its own
 (`too_many`), and statement files fill its days. Pages Ponto fetched again while they were read (their fetch times
-differ) prove nothing, and the account stays where it was. Each account is matched to the books by its IBAN and
+differ) prove nothing, and the account waits (`page_time`). Each account is matched to the books by its IBAN and
 currency.
 
 **Which days settle.** Ponto looks back four days for lines a bank books late, so a day is settled once Ponto's last
@@ -1065,9 +1067,13 @@ successful fetch is five days after it (Brussels days; `schedule.ts`, `settledTh
 (`settle.ts`):
 
 - the feed opens after the last statement in the books, a file's or the link's, once its import finished
-  (`opening.ts`); while it is still being imported, or its import stopped, the account is behind (`unfinished`). After
-  a statement that ends partway through its last day (its file's end time before that day's last minute in Brussels)
-  the rest of the day would belong to nobody, so the link doesn't join and the account is behind (`partial`);
+  (`opening.ts`); while it is still being imported, or its import stopped, the account is behind (`unfinished`). A
+  statement's last day is whole only when its file's end is at 23:59:59 or later in Brussels time, or at midnight of
+  the next day (`wholeLastDay`); an end without a zone is read in Brussels time (`to_at_local`), and an end stored
+  before that was kept counts as whole only when both readings agree. After a statement that ends partway through
+  its last day the rest of the day would belong to nobody, so the link doesn't join, and once the link would settle
+  that day the account is behind (`partial`). While every statement ends before the day the link started from, the
+  feed keeps that start, so an older month imported later doesn't move the link's first day back;
 - without a statement the link invents no opening: the bank's balance proves the closing of the last settled day, so
   that day is where the feed starts (kept on the account as its start), nothing is stored for it, and the days after it
   come in at later reads. The days before come from a statement file; the apps name the first day (`from`) until a
@@ -1075,16 +1081,19 @@ successful fetch is five days after it (Brussels days; `schedule.ts`, `settledTh
 - after a statement file, a line on the feed's first day that may be one the file holds on its last day (the same
   amount and nothing to tell them apart, `bank/mixed-sources.ts`) makes the account behind (`overlap`). It is weighed
   before the balance, so a line held twice is named as such;
-- the balance and the lines are weighed only when they meet at one time: the balance's time is Ponto's
-  `currentBalanceReferenceDate`, the lines must come from the same run (fetched within the hour of it), and no line may
-  be dated after it. Otherwise the account waits (`cutoff`);
+- the balance and the lines are weighed only when they are one snapshot: the balance's time is Ponto's
+  `currentBalanceReferenceDate` (without it the account waits, `balance_time`), the booked lines must be fetched at
+  or after it and within the hour (`lines_time` without a fetch time, `cutoff` otherwise, with the minutes between),
+  and no line may be dated after it (`line_after`);
 - a day goes in only when the opening plus the day's lines reach the bank's booked balance at the last settled day's
   end: its current balance less every line booked after that day. Lines not booked yet need no execution date and are
   only ever summed: a bank in `PENDING_IN_BALANCE` counts them in its balance, so their sum is taken off; one in
-  `PENDING_OUT_OF_BALANCE` leaves them out; every other bank is unknown, and while it holds any (or they can't be read
-  whole) nothing is proved and the account waits (`pending`). Both lists are empty until a month beside statement
-  files shows a bank. A balance that doesn't add up stores nothing and the account is behind (`balance`);
-- a wait stores nothing and counts no day as checked; one that goes on makes the account stalled (below);
+  `PENDING_OUT_OF_BALANCE` leaves them out; every other bank is unknown, and while it holds any nothing is proved and the account waits (`pending`). When the
+  sum counts, the pending list must be read whole (`pending_unread`) and come from the same fetch as the booked lines
+  (`pending_time`). Both lists are empty until a month beside statement files shows a bank. A balance that doesn't add up stores nothing and the account is behind (`balance`);
+- a wait stores nothing and counts no day as checked; one that goes on makes the account stalled (below). The
+  account keeps its last wait's reason and when it was seen (`last_wait`, also when the store finds the opening
+  moved, `moved`), and the read logs them;
 - only booked lines are stored; each day with lines is one statement with the fixed reference `ponto:<day>`, its
   lines in Ponto's execution-date order, each with Ponto's transaction id (`provider_tx_id`) and Ponto's
   `internalReference` (`provider_ref`), not the bank's reference, since whether it is the bank's `AcctSvcrRef` isn't
@@ -1106,27 +1115,33 @@ reference, `bank/mixed-sources.ts` refuses what it can't tell apart, in the prev
 over the link's days or within a day of them while a line there has no bank reference, and, where a file's days and
 the link's meet, a line on one side's last day and the other's first with the same amount and nothing to tell them
 apart. The link's days run from the day after the later of the last file before them and the day the link started from
-(`linkCover`), so a file of older days imported after a start leaves the start where it was; the lines are read by
+(`linkCover`), so a file of older days imported after a start leaves the start where it was, in the reader and
+under the store's lock; the lines are read by
 date range. The link stops for such an account (`overlap`); a file gets the problem's code in its preview, and a file
 the link met while it was being imported is refused when its chunk is stored.
 
 **Consent, a stopped feed and staleness.** Each account carries the date Ponto expects its bank's consent to end. From
 15 days before (when Ponto emails the owner) it is `ending`, after it `ended`; an authorisation error on its lines'
 fetch ends it earlier, until Ponto fetched again since or the expected end changed, so a renewed consent reads again,
-also when Ponto gives no date. The reader weighs the consent by the clock as the read goes: before it asks for an
-account's lines, before its pending lines and before each store. A read that stops partway still keeps each ended
-consent it found, without counting the accounts it didn't reach as gone. Once ended the box asks Ponto for none of its
+also when Ponto gives no date. The reader weighs the consent by the clock as the read goes: before each page of an
+account's lines and of its pending lines, and before each store; the store weighs the known end again under the lock.
+A page whose fetch says the bank ended it stops the list there, and that end is kept even when a later page fails. A
+read that stops partway still keeps each ended consent it found, without counting the accounts it didn't reach as
+gone. Once ended the box asks Ponto for none of its
 lines and writes nothing for it; the account is behind (`consent`) until the owner renews it on Ponto's site, and the
 apps say it ended without a date when the bank ended it before the expected one. Ponto's last fetch older than two
 days, or a failed one, makes the account behind (`stale`) once what is settled is in. An account in the books whose
 last day (the link's last settled day, its start, or its last statement) hasn't moved two days past when a working feed
-would have moved on from it (the start of the sixth day after it), and never sooner than two days after the link first
-saw it, is behind (`stalled`) whatever the reason: `views.ts` works it out from what is stored, so it holds while the
+would have moved on from it (the start of the sixth day after it), and never sooner than two days after the later of the
+link first seeing it and the business adding it, is behind (`stalled`) whatever the reason, one waiting for its first
+read in the books too: `views.ts` works it out from what is stored, so it holds while the
 reader writes nothing, and storing a day keeps an account's reason and its timer. An account Ponto stopped giving after
 the link brought days for it stays as `gone` until Ponto gives it again or the owner takes it off the link; what the
 link brought for it stays.
 
-**Needing the owner.** An account in the books behind for more than a day (`BEHIND_SAYS_AFTER_MS`), a consent that
+**Needing the owner.** An account in the books behind for more than a day (`BEHIND_SAYS_AFTER_MS`; one behind only
+because the link can't read it whole, `too_many` or `unreadable`, counts only while it is stalled too, since statement
+files fill its days and importing them clears it), a consent that
 ends or ended, or a link that can't read (Ponto not answering, or its reads failing, only after a day) needs the owner: To do's list carries
 it from minor 53 on its first page (`bankLinks`, `linkNeeds` in `views.ts`), only for the business asked about, each
 account behind with its own business, and the Inbox has one owner-only item per business
@@ -1139,15 +1154,15 @@ day on included: *Read now* and a new link publish it even when nothing changed,
 
 **Closing a month.** `finance.periodsClose` refuses a month while a linked account in the books is proved in it only up
 to a day before the month's end (`close.ts`, `bank_link_behind_month`, with that day), read under the write lock.
-Proved is the link's last settled day, the day it started from, or a statement whose lines are all in (one the link
-stored, or a file whose import finished) through its last day, or the day before when it stops partway; a half-imported
-file never counts. Settings asks, and closes it anyway with `evenIfLinkBehind`; the app sends a body only with that
+Proved runs from the link's last settled day or the day it started from, on through the statements whose lines are
+all in (one the link stored, or a file whose import finished), each from its first day to its last whole day, up to
+the first day none holds; a half-imported file never counts. Settings asks, and closes it anyway with `evenIfLinkBehind`; the app sends a body only with that
 confirmation, so a box at minor 52 takes the close as before. The assistant's close-month card says when the link is
 behind and to which day (in its facts, so a yes after the link moved on is asked again), and the owner's yes to it is
 the confirmation. Lines the link brings in later are kept, but can't be booked in a closed month.
 
-**What it counts.** The root socket's `GET /finance/bank-links` shows each link's state, its accounts' state, the
-last store's counts (a whole read's, written once) and whether the box is in the pilot, and per month the lines the
+**What it counts.** The root socket's `GET /finance/bank-links` shows each link's state, its accounts' state and last
+wait (`wait`: the reason, the minutes apart for `cutoff`, and when), the last store's counts (a whole read's, written once) and whether the box is in the pilot, and per month the lines the
 link brought, how many are booked, and how many paid an invoice whose journal entry was posted after the line came in
 (`counts.ts`): counts only, never an amount.
 
