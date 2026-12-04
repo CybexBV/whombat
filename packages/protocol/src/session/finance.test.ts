@@ -21,6 +21,7 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_PRIVATE_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -55,6 +56,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_DEADLINES_MINOR).toBe(52);
     expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
     expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
+    expect(FINANCE_RECEIPTS_MINOR).toBe(62);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
     expect(FINANCE_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     // The year-end checklist came after the quick answers.

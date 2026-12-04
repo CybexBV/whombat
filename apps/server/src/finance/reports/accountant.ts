@@ -54,13 +54,14 @@ import { openItems } from '../booking/facts';
 import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspense-clearing';
 import { inSnapshot } from '../ledger/snapshot';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import type { AdministrationRow } from '../views';
+import { type AdministrationRow, readsFinanceReceipts } from '../views';
 import {
   checkAccountantBalances,
   checkAccountantDocsAnomaliesAndGaps,
   checkAccountantTransitAndIgnored,
   monthEndsInSpan,
 } from './accountant-checks';
+import { receiptCheckItems } from './accountant-receipts';
 import { exactCents } from './balances';
 
 type Reader = Db | Tx;
@@ -120,13 +121,14 @@ async function readAccountantReport(
     activeUntil: a.activeUntil,
   }));
 
-  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, vatSchemes] =
+  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, receiptItems, vatSchemes] =
     await Promise.all([
       loadSuspenseClearing(db, admin.id),
       classifyBankLineEntries(db, admin, chart, from, to),
       checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
       checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
       checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
+      readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
       loadAdminVatSchemes(db, admin),
     ]);
 
@@ -208,7 +210,7 @@ async function readAccountantReport(
     (e) => e.clearedOn !== null && e.entryDate >= from && e.entryDate <= to,
   );
 
-  items.push(...bankLineItems, ...balanceItems, ...transitItems, ...docAnomalyGapItems);
+  items.push(...bankLineItems, ...balanceItems, ...transitItems, ...docAnomalyGapItems, ...receiptItems);
 
   return {
     administrationId: admin.id,

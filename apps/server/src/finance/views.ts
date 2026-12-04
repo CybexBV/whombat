@@ -6,6 +6,7 @@ import type {
   AccountRole,
   DraftLookReason,
   DraftLookReasonCode,
+  DraftOrigin,
   DraftReadyNote,
   FinanceAccount,
   FinanceAdministration,
@@ -32,6 +33,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
@@ -90,6 +92,10 @@ export const readsEcbRates = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads Finance overdue sales invoices and tax/KVK/handover deadlines. */
 export const readsFinanceDeadlines = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_DEADLINES_MINOR;
+
+/** Whether a session at `minor` reads stage 1c's receipts with their payment and own money. */
+export const readsFinanceReceipts = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_RECEIPTS_MINOR;
 
 /** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-61 VAT look/ready notes. */
 export const readsFinanceVatScheme = (minor: number | undefined): boolean =>
@@ -151,7 +157,16 @@ export function filterLookReasonsForMinor(
   const knowsAnswers = readsFinanceAnswers(protocolMinor);
   const knowsEcb = readsEcbRates(protocolMinor);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
-  if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsEcb && knowsVatScheme)
+  const knowsReceipts = readsFinanceReceipts(protocolMinor);
+  if (
+    knowsPaysItem &&
+    knowsNumberless &&
+    knowsForms &&
+    knowsAnswers &&
+    knowsEcb &&
+    knowsVatScheme &&
+    knowsReceipts
+  )
     return [...reasons];
   const out: DraftLookReason[] = [];
   let hasVatNoReturns = false;
@@ -182,9 +197,20 @@ export function filterLookReasonsForMinor(
       continue;
     }
     if (r.code === 'vat_no_returns') hasVatNoReturns = true;
+    // What the receipts' own question waits for is unknown below them.
+    if (!knowsReceipts && r.code === 'item_not_in_books' && r.waitsFor !== undefined) {
+      const { waitsFor: _, ...rest } = r;
+      out.push(rest);
+      continue;
+    }
     out.push(r);
   }
   return out;
+}
+
+/** A draft's origin as a caller's session minor reads it: an own-money answer is unknown below receipts. */
+export function originForMinor(origin: DraftOrigin | null, protocolMinor?: number): DraftOrigin | null {
+  return origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor) ? null : origin;
 }
 
 /** Filters `DraftReadyNote` items down to what a caller's session minor knows. */
@@ -351,7 +377,7 @@ export function toFinanceProposal(
     madeBy: row.madeBy,
     ...(guards
       ? {
-          origin: row.origin,
+          origin: originForMinor(row.origin, protocolMinor),
           edited: row.edited,
           ...(readsEcbRates(protocolMinor) ? { fxDate: row.fxDate } : {}),
           ...(look

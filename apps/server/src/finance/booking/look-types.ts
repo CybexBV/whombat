@@ -188,6 +188,8 @@ export interface LookSnapshot {
   /** A credit note's draft's link as approval checks it (its own euros and rate), by draft id; else its dossier's. */
   draftCreditItems?: ReadonlyMap<string, CreditItem> | undefined;
   links: LookLinkFacts;
+  /** Pending document drafts that open items bank drafts pay before the journal has them (`look-receipts.ts`). */
+  itemOpeners?: ReadonlyMap<string, string> | undefined;
 }
 
 /**

@@ -109,6 +109,11 @@
   font-size: 14.5px;
 }
 
+/* The same row inside a form lines up with the form's fields. */
+.waits.inForm {
+  padding: 0;
+}
+
 /* The same row inside a dialog, whose body has its own padding. */
 .waitsFlush {
   padding: 0;

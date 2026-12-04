@@ -336,11 +336,18 @@ export const PRIVATE_ACCOUNT_ROLES = [
   'private_deposits',
 ] as const satisfies readonly AccountRole[];
 
+/** The receipts release's role that is never a purchase's base: the business's cash box (from FINANCE_RECEIPTS_MINOR). */
+export const RECEIPT_NON_PURCHASE_ROLES = ['cash'] as const satisfies readonly AccountRole[];
+
 /** Role names reserved for future releases that are never a purchase base or reverse-charge purchase. */
 export const FUTURE_NON_PURCHASE_ROLES = [] as const;
 
 /** Every non-purchase role (both shipped in `AccountRole` and reserved for later releases). */
-export const ALL_NON_PURCHASE_ROLES = [...NON_PURCHASE_ACCOUNT_ROLES, ...FUTURE_NON_PURCHASE_ROLES] as const;
+export const ALL_NON_PURCHASE_ROLES = [
+  ...NON_PURCHASE_ACCOUNT_ROLES,
+  ...RECEIPT_NON_PURCHASE_ROLES,
+  ...FUTURE_NON_PURCHASE_ROLES,
+] as const;
 
 const NON_PURCHASE_ROLE_SET: ReadonlySet<string> = new Set(ALL_NON_PURCHASE_ROLES);
 

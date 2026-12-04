@@ -37,6 +37,7 @@ import {
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_RECEIPTS_MINOR,
   FINANCE_TODO_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
@@ -53,6 +54,7 @@ import { fxRateOf } from './model';
 import { PaysItemModal } from './PaysItemModal';
 import { draftTitle, titleWords } from './pageModel';
 import { DossierLink, EmptyCard, fin, Refusal, StatusChip, TabLink } from './parts';
+import { ReceiptModal } from './ReceiptModal';
 import { type FinanceSearch, STAGING } from './search';
 
 export function BankTab({
@@ -87,6 +89,7 @@ export function BankTab({
   const paysItemOn = protocolAtLeast(protocol, FINANCE_PAYS_ITEM_MINOR);
   const formsOn = protocolAtLeast(protocol, FINANCE_FORMS_MINOR);
   const answersOn = protocolAtLeast(protocol, FINANCE_ANSWERS_MINOR);
+  const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
   const { words: agentWords } = useTheAgent(burrow);
   const todo = useFinanceTodo(
     todoOn ? { params: { burrow }, query: { ...scope, group: 'look', limit: FINANCE_LIST_MAX } } : null,
@@ -110,6 +113,7 @@ export function BankTab({
     paysItemOn,
     formsOn,
     answersOn,
+    receiptsOn,
     assistant: agentWords.name,
     fmt,
   };
@@ -201,6 +205,7 @@ type RowProps = {
   paysItemOn: boolean;
   formsOn: boolean;
   answersOn: boolean;
+  receiptsOn: boolean;
   assistant: string;
   fmt: FinanceFormat;
 };
@@ -215,6 +220,7 @@ function BankRows({
   paysItemOn,
   formsOn,
   answersOn,
+  receiptsOn,
   assistant,
   fmt,
   pages,
@@ -241,6 +247,7 @@ function BankRows({
               paysItemOn={paysItemOn}
               formsOn={formsOn}
               answersOn={answersOn}
+              receiptsOn={receiptsOn}
               assistant={assistant}
               fmt={fmt}
             />
@@ -353,6 +360,7 @@ function BankRow({
   paysItemOn,
   formsOn,
   answersOn,
+  receiptsOn,
   assistant,
   fmt,
 }: {
@@ -370,6 +378,7 @@ function BankRow({
   paysItemOn: boolean;
   formsOn: boolean;
   answersOn: boolean;
+  receiptsOn: boolean;
   assistant: string;
   fmt: FinanceFormat;
 }) {
@@ -384,6 +393,7 @@ function BankRow({
   const [editing, setEditing] = useState<FinanceProposal | null>(null);
   const [paying, setPaying] = useState(false);
   const [answering, setAnswering] = useState(false);
+  const [receipting, setReceipting] = useState(false);
   const ignored = line.status === 'ignored';
   const refused = proposal?.refuses === true;
   const ready = !!proposal && proposal.status === 'draft' && proposal.problems.length === 0 && !refused;
@@ -583,6 +593,16 @@ function BankRow({
                 onClick={() => setPaying(true)}
               >
                 {t('fin.pays.action')}
+              </button>
+            ) : null}
+            {receiptsOn && paysItemOn && line.canPaysItem && line.amount < 0 ? (
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-receipt-open=""
+                onClick={() => setReceipting(true)}
+              >
+                {t('fin.rc.add')}
               </button>
             ) : null}
             {answersOn && line.canAnswer ? (
@@ -785,6 +805,15 @@ function BankRow({
         ) : null}
         {answering ? (
           <BankAnswerModal burrow={burrow} bankLine={line} fmt={fmt} onClose={() => setAnswering(false)} />
+        ) : null}
+        {receipting ? (
+          <ReceiptModal
+            burrow={burrow}
+            bankLine={line}
+            admin={admin}
+            fmt={fmt}
+            onClose={() => setReceipting(false)}
+          />
         ) : null}
       </td>
     </tr>

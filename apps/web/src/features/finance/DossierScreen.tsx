@@ -27,7 +27,7 @@ import type {
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
-import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_PRIVATE_MINOR, FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
@@ -59,6 +59,7 @@ import {
   SourceMarker,
   StatusChip,
 } from './parts';
+import { ReceiptModal } from './ReceiptModal';
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
 import { WhatGetsBooked } from './WhatGetsBooked';
@@ -97,7 +98,10 @@ export function DossierScreen({
   const approve = useApproveProposal(burrow);
   // The owner's choice that settles a draft held for VAT put in the cost on a KOR or exempt day.
   const keepVat = useFinanceChange(burrow, f.proposalsUpdate);
-  const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
+  const protocol = useSessionProtocol();
+  const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
+  const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
+  const [typing, setTyping] = useState(false);
   const error = act.error ?? route.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
@@ -141,6 +145,12 @@ export function DossierScreen({
       </div>
     );
   if (!dossier) return <div className={fin.body} aria-busy="true" />;
+  // *Type receipt*: a receipt not booked, with no draft or only Whombat's own.
+  const canType =
+    receiptsOn &&
+    dossier.kind === 'receipt' &&
+    !['booked', 'not_invoice', 'duplicate'].includes(dossier.status) &&
+    (!proposal || proposal.madeBy === 'rule');
 
   const reason = dossier.questions.find((q) => q.status === 'open')?.reason ?? null;
   const chip = dossierChip(dossier, reason);
@@ -207,6 +217,16 @@ export function DossierScreen({
                   onClick={() => doAct({ action: 'not_invoice', expectedVersion: dossier.version })}
                 >
                   {t('fin.dos.notInvoice')}
+                </button>
+              ) : null}
+              {canType ? (
+                <button
+                  type="button"
+                  className={cx(fin.btn, canApprove ? pg.ghost : fin.primary)}
+                  data-type-receipt=""
+                  onClick={() => setTyping(true)}
+                >
+                  {t('fin.rc.type')}
                 </button>
               ) : null}
               <MoreChoices
@@ -338,6 +358,7 @@ export function DossierScreen({
               onLooksRight={(fxRate) =>
                 doAct({ action: 'ready', expectedVersion: dossier.version, ...(fxRate ? { fxRate } : {}) })
               }
+              onTypeReceipt={canType ? () => setTyping(true) : null}
             />
           )}
           <section className={fin.card} data-finance-fields="">
@@ -383,7 +404,21 @@ export function DossierScreen({
           {asking || dossier.setAside ? null : business}
         </div>
       </div>
-      {editing ? <EditFields burrow={burrow} dossier={dossier} onClose={() => setEditing(false)} /> : null}
+      {editing ? (
+        <EditFields
+          burrow={burrow}
+          dossier={dossier}
+          onClose={() => setEditing(false)}
+          onTypeReceipt={
+            canType
+              ? () => {
+                  setEditing(false);
+                  setTyping(true);
+                }
+              : null
+          }
+        />
+      ) : null}
       {sameAs ? (
         <SameAs
           burrow={burrow}
@@ -398,6 +433,16 @@ export function DossierScreen({
       ) : null}
       {rejecting && proposal ? (
         <RejectProposal burrow={burrow} proposal={proposal} onClose={() => setRejecting(false)} />
+      ) : null}
+      {typing ? (
+        <ReceiptModal
+          burrow={burrow}
+          dossierId={dossier.id}
+          admin={admin ?? undefined}
+          admins={admins}
+          fmt={fmt}
+          onClose={() => setTyping(false)}
+        />
       ) : null}
     </div>
   );
@@ -455,7 +500,8 @@ function MoreChoices({
     });
   if (dossier.status !== 'booked')
     choices.push({ key: 'same_as', label: t('fin.dos.sameAs'), run: onSameAs });
-  if (dossier.status === 'needs_review')
+  // A receipt the owner added is checked by typing it: the box refuses *The fields are right* for it.
+  if (dossier.status === 'needs_review' && !dossier.typeFirst)
     choices.push({
       key: 'ready',
       label: t('fin.dos.ready'),
@@ -814,10 +860,13 @@ function EditFields({
   burrow,
   dossier: given,
   onClose,
+  onTypeReceipt,
 }: {
   burrow: string;
   dossier: FinanceDossier;
   onClose: () => void;
+  /** Opens *Type receipt*, where a typed receipt's amounts change. */
+  onTypeReceipt: (() => void) | null;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
@@ -829,6 +878,8 @@ function EditFields({
   const amount = (c: number | null) =>
     c === null ? '' : decimalText(c, fmt.locale, currencyExponent(fields.currency));
   const [kind, setKind] = useState<DossierKind>(dossier.kind);
+  // A typed receipt's amounts and currency are the receipt form's: here they stay as typed while it is a receipt.
+  const typedAmounts = Boolean(dossier.receipt) && kind === 'receipt';
   const [form, setForm] = useState({
     currency: fields.currency ?? '',
     supplier: fields.supplier.name ?? '',
@@ -898,7 +949,11 @@ function EditFields({
     );
   };
 
-  const input = (id: keyof typeof form, label: string, opts: { type?: string; mono?: boolean } = {}) => (
+  const input = (
+    id: keyof typeof form,
+    label: string,
+    opts: { type?: string; mono?: boolean; disabled?: boolean } = {},
+  ) => (
     <div className={fin.fld}>
       <label htmlFor={`fin-edit-${id}`}>{label}</label>
       <input
@@ -906,6 +961,7 @@ function EditFields({
         className={cx(fin.inp, opts.mono && fin.inpMono)}
         type={opts.type ?? 'text'}
         value={form[id]}
+        disabled={opts.disabled}
         onChange={set(id)}
       />
     </div>
@@ -951,6 +1007,7 @@ function EditFields({
               id="fin-edit-currency"
               className={cx(fin.inp, fin.inpMono)}
               value={form.currency}
+              disabled={typedAmounts}
               onChange={(e) => setCurrency(e.target.value)}
             >
               {currencies.map((code) => (
@@ -960,9 +1017,19 @@ function EditFields({
               ))}
             </select>
           </div>
-          {input('net', t('fin.f.net'), { mono: true })}
-          {input('vat', t('fin.f.vat'), { mono: true })}
-          {input('total', t('fin.f.total'), { mono: true })}
+          {input('net', t('fin.f.net'), { mono: true, disabled: typedAmounts })}
+          {input('vat', t('fin.f.vat'), { mono: true, disabled: typedAmounts })}
+          {input('total', t('fin.f.total'), { mono: true, disabled: typedAmounts })}
+          {typedAmounts ? (
+            <div className={cx(fin.full, pg.waits, pg.inForm)} data-typed-amounts="">
+              <p>{t('fin.rc.typedAmounts')}</p>
+              {onTypeReceipt ? (
+                <button type="button" className={cx(fin.btn, fin.small)} onClick={onTypeReceipt}>
+                  {t('fin.rc.type')}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
           {input('iban', t('fin.f.iban'), { mono: true })}
           {input('reference', t('fin.f.reference'), { mono: true })}
         </div>

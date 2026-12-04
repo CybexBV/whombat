@@ -5,8 +5,8 @@
  * rest) and the picker takes its own row under them.
  */
 import { useNavigate } from '@tanstack/react-router';
-import { blobChunkSource } from '@whombat/client';
 import { FINANCE_TABS, type FinanceTab, type FinanceView } from '@whombat/client/finance';
+import { financeFileSource } from '@whombat/client/finance/photo';
 import { useFinanceUpload } from '@whombat/client/finance/react';
 import { FINANCE_DOCUMENT_MAX_BYTES, type FinanceAdministration, type FinanceStatus } from '@whombat/core';
 import { ChevronDown, Plus } from 'lucide-react';
@@ -266,10 +266,12 @@ function AddMenu({
         failed(t('fin.err.too_large'));
         continue;
       }
-      upload(blobChunkSource(file), { purpose: 'dossier', administrationId: business }).then(
-        () => setState((s) => (s ? { ...s, sending: s.sending - 1, sent: s.sent + 1 } : s)),
-        (error) => failed(refusal(error)),
-      );
+      financeFileSource(file)
+        .then((source) => upload(source, { purpose: 'dossier', administrationId: business }))
+        .then(
+          () => setState((s) => (s ? { ...s, sending: s.sending - 1, sent: s.sent + 1 } : s)),
+          (error) => failed(refusal(error)),
+        );
     }
   };
 
