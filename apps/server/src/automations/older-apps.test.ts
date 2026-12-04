@@ -1002,8 +1002,10 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
       haEntityId: 'automation.or_demo',
       haSourceId: 'or_demo',
       name: 'Or demo',
+      haEnabled: true,
       status: 'can_move' as const,
       topReasonCode: null,
+      topAllowlistCode: null,
       changeCount: 0,
       reasonCount: 0,
       summary: {
