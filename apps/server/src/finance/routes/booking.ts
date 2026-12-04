@@ -12,6 +12,7 @@ import { ApiError, notFound } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { HandlerContext, RouteDef } from '../../routes/define';
 import { countEntries, entryWithTrail, listEntries } from '../booking/entries';
+import { olderPairRefusal } from '../booking/pairs';
 import { listProposals, proposalView } from '../booking/proposals';
 import {
   financeApproveProposal,
@@ -24,7 +25,7 @@ import {
 import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute, staleError } from '../module';
 import { countProposals } from '../reads';
-import { loadEntries, toFinanceProposal } from '../views';
+import { loadEntries, readsFinanceRematch, toFinanceProposal } from '../views';
 
 const F = api.finance;
 
@@ -100,6 +101,12 @@ export const financeBookingRoutes: RouteDef[] = [
         idempotencyKey: ctx.body.idempotencyKey,
         ...(ctx.body.bookAll ? { bookAll: ctx.body.bookAll } : {}),
         ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
+      }).catch(async (error: unknown) => {
+        // An app below the double check's minor can't answer the hold: it gets a refusal it knows, and the hold stays.
+        const code =
+          error instanceof ApiError ? (error.extra.details as { code?: unknown } | undefined)?.code : null;
+        if (code !== 'same_purchase' || readsFinanceRematch(ctx.protocolMinor)) throw error;
+        throw await olderPairRefusal(ctx.services.db, ctx.params.proposalId, ctx.protocolMinor);
       }),
     );
     const [entry] = await loadEntries(ctx.services.db, [out.entryId]);

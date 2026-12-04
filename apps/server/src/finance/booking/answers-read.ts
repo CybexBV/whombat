@@ -65,8 +65,9 @@ import { exactCents } from '../reports/balances';
 import { vatReport } from '../reports/vat';
 import { maskAccountRole } from '../roles';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import { type ProposalRow, readsFinanceEenmanszaak } from '../views';
+import { type ProposalRow, readsFinanceCostAnswers, readsFinanceEenmanszaak } from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
+import { costAnswerChoice, readCostAnswerSetup } from './answers-cost';
 import {
   hasRecentPayroll,
   NOT_REVERSED_ENTRY_SQL,
@@ -361,6 +362,8 @@ export async function readBankLineAnswers(
   bankLineId: string,
   todayOverride?: FinanceDate,
   protocolMinor?: number,
+  /** Whether the release gate allows the cost answers; they are offered only to a session that reads them too. */
+  costAnswers = false,
 ): Promise<FinanceBankAnswers> {
   const today = todayOverride ?? dayIn(new Date(), 'Europe/Amsterdam');
 
@@ -532,23 +535,33 @@ export async function readBankLineAnswers(
     const lastFilesReturns = vatFiling !== 'unity' && rangeFilesRegularReturn(lastScheme);
 
     // Run independent reads for VAT 5g match, payroll eligibility/rooms, and current-account balance in parallel.
-    const [vatMatchInfo, payrollActive, payrollOptions, currentAccountPreview] = await Promise.all([
+    const offersCosts =
+      costAnswers &&
+      readsFinanceCostAnswers(protocolMinor) &&
       !isOwnAccount &&
-      lastFilesReturns &&
-      admin.baseCurrency.toUpperCase() === 'EUR' &&
-      lastSpan.from >= admin.startDate
-        ? checkLastEndedVat5gMatch(snap, burrowId, admin, lastEndedVat, line, lastScheme === 'changed')
-        : Promise.resolve({ matched: false, amount: null as number | null }),
-      !isOwnAccount && line.amount < 0
-        ? hasRecentPayroll(snap, admin.id, refDay, chart)
-        : Promise.resolve(false),
-      !isOwnAccount && line.amount < 0
-        ? readPayrollPartOptions(snap, burrowId, admin, chart, line)
-        : Promise.resolve(null),
-      !isOwnAccount && formKind === 'bv'
-        ? loadCurrentAccountPreview(snap, burrowId, admin, chart, line)
-        : Promise.resolve(null),
-    ]);
+      !isOtherBusiness &&
+      !isTaxOffice &&
+      line.amount < 0;
+    const [vatMatchInfo, payrollActive, payrollOptions, currentAccountPreview, costSetup] = await Promise.all(
+      [
+        !isOwnAccount &&
+        lastFilesReturns &&
+        admin.baseCurrency.toUpperCase() === 'EUR' &&
+        lastSpan.from >= admin.startDate
+          ? checkLastEndedVat5gMatch(snap, burrowId, admin, lastEndedVat, line, lastScheme === 'changed')
+          : Promise.resolve({ matched: false, amount: null as number | null }),
+        !isOwnAccount && line.amount < 0
+          ? hasRecentPayroll(snap, admin.id, refDay, chart)
+          : Promise.resolve(false),
+        !isOwnAccount && line.amount < 0
+          ? readPayrollPartOptions(snap, burrowId, admin, chart, line)
+          : Promise.resolve(null),
+        !isOwnAccount && formKind === 'bv'
+          ? loadCurrentAccountPreview(snap, burrowId, admin, chart, line)
+          : Promise.resolve(null),
+        offersCosts ? readCostAnswerSetup(snap, burrowId, admin.id, line, chart) : Promise.resolve(null),
+      ],
+    );
 
     const hasPayroll = payrollActive && Boolean(payrollOptions);
     const payrollRoomMatched = hasPayroll && Boolean(payrollOptions?.matchedPart);
@@ -563,6 +576,7 @@ export async function readBankLineAnswers(
       hasPayroll,
       vat5gMatched: vatMatchInfo.matched,
       payrollRoomMatched,
+      costAnswers: costSetup !== null,
     });
 
     const roleChoice = (
@@ -657,6 +671,10 @@ export async function readBankLineAnswers(
           break;
         case 'decide_later':
           choices.push({ answer: 'decide_later', ...roleChoice('suspense', ['asset', 'liability']) });
+          break;
+        case 'receipt_lost':
+        case 'no_receipt_kind':
+          if (costSetup) choices.push(costAnswerChoice(answer, costSetup));
           break;
         default:
           break;

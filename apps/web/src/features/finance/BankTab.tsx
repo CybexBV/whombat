@@ -51,7 +51,13 @@ import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkLine, useBankLinks } from './BankLink';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
-import { bankLineNoteText, draftOriginSubtitle, lookReasonText, readyNoteText } from './lookWords';
+import {
+  bankLineNoteText,
+  draftOriginSubtitle,
+  lookReasonText,
+  lookWordFormat,
+  readyNoteText,
+} from './lookWords';
 import { fxRateOf } from './model';
 import { PaysItemModal } from './PaysItemModal';
 import { draftTitle, titleWords } from './pageModel';
@@ -392,7 +398,7 @@ function BankRow({
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
-  const wordFmt = { money: fmt.money, period: fmt.period };
+  const wordFmt = lookWordFormat(fmt);
   const act = useFinanceChange(burrow, api.finance.bankAct);
   const bankAnswer = useFinanceChange(burrow, api.finance.bankAnswer);
   const approve = useApproveProposal(burrow);

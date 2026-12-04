@@ -280,7 +280,10 @@ export interface BankAnswerSpec {
   direction: 'both' | 'out' | 'in';
   /** Legal forms that offer this answer; `'all'` means form-neutral (offered even before `formKind` is confirmed). */
   forms: 'all' | readonly FormKind[];
-  /** Chart role the answer books to (`null` for `payroll`, which resolves per part via `payrollAccount`). */
+  /**
+   * Chart role the answer books to (`null` for `payroll`, which resolves per part via `payrollAccount`, and for the cost
+   * answers, which book on the account the owner picks).
+   */
   role: AccountRole | null;
   /** Whether the answer is shipped in this release. */
   enabled: boolean;
@@ -306,6 +309,9 @@ export const BANK_ANSWER_SPECS: readonly BankAnswerSpec[] = [
     enabled: true,
   },
   { answer: 'current_account', direction: 'both', forms: ['bv'], role: 'current_account', enabled: true },
+  // A payment booked as a cost without a receipt (from release C2's answers): on the account the owner picks.
+  { answer: 'receipt_lost', direction: 'out', forms: 'all', role: null, enabled: true },
+  { answer: 'no_receipt_kind', direction: 'out', forms: 'all', role: null, enabled: true },
   { answer: 'for_accountant', direction: 'both', forms: 'all', role: 'suspense', enabled: true },
   { answer: 'decide_later', direction: 'both', forms: 'all', role: 'suspense', enabled: true },
 ];
@@ -325,6 +331,11 @@ export interface OrderBankAnswersInput {
   hasPayroll: boolean;
   vat5gMatched: boolean;
   payrollRoomMatched: boolean;
+  /**
+   * Whether the cost answers (*Receipt lost*, *No receipt for this kind*) may be offered: the session reads them and the
+   * release the box would go back to knows the double check on costs. Off when left out.
+   */
+  costAnswers?: boolean;
 }
 
 /**
@@ -338,6 +349,8 @@ export interface OrderBankAnswersInput {
  * - Order boosts: exact 5g match puts *VAT* first; payroll-room match puts *Payroll* first; tax-office IBAN puts
  *   *Money to you* / *Money from you* first for an eenmanszaak (then the tax answers), and tax answers first (with
  *   *Current account with you* beside them) for a BV.
+ * - *Receipt lost* and *No receipt for this kind* (money out, with `costAnswers`, never to the tax office or another
+ *   business on the box) come right before *For my accountant* / *Decide later*.
  */
 export function orderBankAnswers(input: OrderBankAnswersInput): DraftAnswer[] {
   const suspense = suspenseAnswerFor(input.officialFiler);
@@ -352,6 +365,13 @@ export function orderBankAnswers(input: OrderBankAnswersInput): DraftAnswer[] {
     if (spec.answer === 'decide_later' && suspense !== 'decide_later') continue;
     if (spec.answer === 'own_transfer' && input.isOtherBusiness) continue;
     if (spec.answer === 'payroll' && !input.hasPayroll) continue;
+    // A payment to the tax office is a tax, and money to another of the owner's businesses goes to the accountant:
+    // neither is a cost without a receipt.
+    if (
+      (spec.answer === 'receipt_lost' || spec.answer === 'no_receipt_kind') &&
+      (!input.costAnswers || input.isTaxOffice || input.isOtherBusiness)
+    )
+      continue;
     if (spec.direction !== 'both' && spec.direction !== direction) continue;
     if (spec.forms !== 'all' && (!input.formKind || !spec.forms.includes(input.formKind))) continue;
     eligible.add(spec.answer);
@@ -384,6 +404,8 @@ export function orderBankAnswers(input: OrderBankAnswersInput): DraftAnswer[] {
     push('money_to_you');
     push('money_from_you');
     push('current_account');
+    push('receipt_lost');
+    push('no_receipt_kind');
     push(suspense);
   }
 

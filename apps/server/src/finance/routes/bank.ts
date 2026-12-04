@@ -35,7 +35,12 @@ import { inSnapshot } from '../ledger/snapshot';
 import { financeRoute } from '../module';
 import { queryBankLinePage, waitingBankLines } from '../reads';
 import { exactCents } from '../reports/balances';
-import { readsFinanceAnswers, readsFinanceGuards, readsFinancePaysItem } from '../views';
+import {
+  readsFinanceAnswers,
+  readsFinanceCostAnswers,
+  readsFinanceGuards,
+  readsFinancePaysItem,
+} from '../views';
 
 const F = api.finance;
 
@@ -385,8 +390,15 @@ export const financeBankRoutes: RouteDef[] = [
     });
   }),
 
-  financeRoute(F.bankAnswers, ({ access, services, params, protocolMinor }) =>
-    readBankLineAnswers(services.db, access.burrow.id, params.bankLineId, undefined, protocolMinor),
+  financeRoute(F.bankAnswers, async ({ access, services, params, protocolMinor }) =>
+    readBankLineAnswers(
+      services.db,
+      access.burrow.id,
+      params.bankLineId,
+      undefined,
+      protocolMinor,
+      readsFinanceCostAnswers(protocolMinor) && (await services.newerAutomations.financeCostAnswersReady()),
+    ),
   ),
 
   financeRoute(F.bankAnswer, async (ctx) => {
