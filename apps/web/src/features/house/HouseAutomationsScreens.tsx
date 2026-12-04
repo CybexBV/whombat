@@ -201,7 +201,7 @@ function HelperRow({
               type="button"
               className={cx(styles.btn, styles.btnSm)}
               disabled={busy}
-              onClick={() => onOperate(def.id, def.name, { op: 'number_reset' })}
+              onClick={() => onOperate(def.id, def.name, { op: 'number_set', value: def.initial })}
             >
               {c.reset}
             </button>

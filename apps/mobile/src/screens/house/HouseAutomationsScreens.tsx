@@ -278,7 +278,7 @@ function HelperRow({
                 label={c.reset}
                 variant="secondary"
                 disabled={busy}
-                onPress={() => onOperate(def.id, def.name, { op: 'number_reset' })}
+                onPress={() => onOperate(def.id, def.name, { op: 'number_set', value: def.initial })}
               />
             ) : null}
           </View>

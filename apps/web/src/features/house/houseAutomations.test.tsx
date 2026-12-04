@@ -73,7 +73,8 @@ describe('Whombat House: helpers and sequences screens on the web', () => {
         house.sent.some(
           (s) =>
             s.path.endsWith('/house/automations/helpers') &&
-            (s.body as { operation?: { op?: string } })?.operation?.op === 'number_reset',
+            (s.body as { operation?: { op?: string; value?: number } })?.operation?.op === 'number_set' &&
+            (s.body as { operation?: { op?: string; value?: number } })?.operation?.value === 0,
         ),
       ).toBe(true),
     );

@@ -200,8 +200,14 @@ decision gets a row in the section it belongs to.
 | HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
-| HOU-870…HOU-873 | Button events keep their kind on the server, alerts can name the triggering device, five helper kinds join the model, and House settings adds Helpers and Sequences screens. (`house-automations.md`) |
-| HOU-874…HOU-877 | Home Assistant button triggers, trigger-device alert templates, five more helper kinds and `or`-group summary checks come over, gated and downgraded at minor 82. (`house-ha-automations.md`) |
+| HOU-870 | Button events keep their real kind on the server path, mapping HA `event.*` to read-only buttons deduplicated across unavailable blips. (`house-automations.md`) |
+| HOU-871 | Alerts can name the triggering device and room via `trigger_device` parts, omitting the part cleanly when unknown at runtime. (`house-automations.md`) |
+| HOU-872 | House helpers add `select`, `text`, `datetime`, `schedule`, `number_reset` and `numeric.equals`, falling back to the burrow time zone without a place. (`house-automations.md`) |
+| HOU-873 | House settings adds owner-only Helpers and Sequences screens on web and phone, sending `number_set` for Reset so older boxes accept it. (`house-automations.md`) |
+| HOU-874 | HA press-reporting button triggers map to `HouseEventTrigger` by `unique_id` or known integration numbering (Shelly, Hue), refusing unknown kinds. (`house-ha-automations.md`) |
+| HOU-875 | HA trigger-device alert templates translate only when every trigger is a device trigger, phrased from summary parts in EN and NL. (`house-ha-automations.md`) |
+| HOU-876 | HA helper import adds `select` (3+ options), `counter`, non-password `input_text`, `input_datetime` and `schedule`, isolating invalid helpers. (`house-ha-automations.md`) |
+| HOU-877 | `or`-group summaries carry inner `checks` at minor 82+; older apps omit unsupported helper steps and strip minor-82 summary fields cleanly. (`house-ha-automations.md`) |
 
 ## Conversations and behaviour
 
