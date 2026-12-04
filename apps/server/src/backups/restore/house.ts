@@ -18,7 +18,6 @@ import {
   type BackupHouseTileRef,
   HOUSE_FOR_YOU_MAX,
   HouseAlarmConfig,
-  type HouseAppleHomeDoorPolicy,
   HouseAppleHomeSettings,
   type HouseClimateLimits,
   HouseHelperDefinition,
@@ -51,6 +50,7 @@ import {
   houses,
   principals,
 } from '../../db/schema/index';
+import { appleHomePickIds, remapAppleHomePicks } from './house-apple-home';
 import type { RecordOutcome, RestoreRun } from './run';
 
 /**
@@ -1158,16 +1158,9 @@ export async function restoreHouse(run: RestoreRun, record: BackupHouseLine): Pr
   }
 }
 
-const DOOR_POLICY_RANK: Record<HouseAppleHomeDoorPolicy, number> = {
-  read_only: 0,
-  safe_only: 1,
-  allow_act: 2,
-};
-
 /**
- * Apple Home's picks on the devices here: each picked device and each door's own rule by its id here; a device that
- * didn't come back is no longer picked. A door never ends up with a looser rule than the file gave it: one whose rule
- * can't come with it isn't shown, and two file doors that are one device here keep the stricter rule.
+ * Apple Home's picks on the devices here: each picked device and door rule by its id here, a device that didn't come
+ * back no longer picked, and no door with a looser rule than the file gave it (`./house-apple-home.ts`).
  */
 async function remapAppleHome(
   run: RestoreRun,
@@ -1176,14 +1169,11 @@ async function remapAppleHome(
 ): Promise<HouseAppleHomeSettings | null> {
   const read = HouseAppleHomeSettings.safeParse(stored);
   if (!read.success) return null;
-  const { picks } = read.data;
-  const fileIds = [
-    ...picks.exposedDeviceIds,
-    ...picks.doors.exposedDeviceIds,
-    ...Object.keys(picks.doors.devicePolicies),
-  ];
+  const fileIds = appleHomePickIds(read.data.picks);
+  // A door's own rule names its device as an object key, which the batch's look-up of the restore map doesn't see.
+  await run.preload(fileIds);
   const here = new Map<string, string>();
-  for (const fileId of new Set(fileIds)) {
+  for (const fileId of fileIds) {
     const id = await resolved(run, fileId);
     if (id) here.set(fileId, id);
   }
@@ -1195,32 +1185,7 @@ async function remapAppleHome(
     const ids = new Set(present.map((d) => d.id));
     for (const [fileId, id] of here) if (!ids.has(id)) here.delete(fileId);
   }
-  const devicePolicies: Record<string, HouseAppleHomeDoorPolicy> = {};
-  for (const [fileId, policy] of Object.entries(picks.doors.devicePolicies)) {
-    const id = here.get(fileId);
-    if (!id) continue;
-    const have = devicePolicies[id];
-    devicePolicies[id] = have && DOOR_POLICY_RANK[have] < DOOR_POLICY_RANK[policy] ? have : policy;
-  }
-  const doors = picks.doors.exposedDeviceIds.flatMap((fileId) => {
-    const id = here.get(fileId);
-    // Its own rule stayed behind: shown under the default, it could do more than the file allowed.
-    if (!id || (picks.doors.devicePolicies[fileId] !== undefined && devicePolicies[id] === undefined))
-      return [];
-    return [id];
-  });
-  const parsed = HouseAppleHomeSettings.safeParse({
-    enabled: read.data.enabled,
-    picks: {
-      exposedDeviceIds: [...new Set(picks.exposedDeviceIds.flatMap((fileId) => here.get(fileId) ?? []))],
-      doors: {
-        exposedDeviceIds: [...new Set(doors)],
-        actionPolicy: picks.doors.actionPolicy,
-        devicePolicies,
-      },
-    },
-  });
-  return parsed.success ? parsed.data : null;
+  return remapAppleHomePicks(read.data, here);
 }
 
 /**
