@@ -1,14 +1,17 @@
 /**
  * Whether the owner paused a Home Assistant connection in House. Paused, nothing of Whombat talks to that connection:
- * House's bridge, Dusty's tools, older automations (following it and their action steps), widgets, desk screens, the
- * health pass and the connection's own controls. Each refuses with the same plain reason. Kept free of House's service
+ * House's bridge, Dusty's tools (their listing too), older automations (following it and their action steps), widgets,
+ * desk screens, the service test, the health pass, Check again and the connection's own controls. Each refuses with
+ * the same plain reason. Kept free of House's service
  * so the connections, automations and desk code can ask it without loading House.
  */
 import { type AnyColumn, and, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import { houseSources } from '../db/schema/index';
 import { tServer } from '../i18n/catalog';
+import { burrowLocale } from '../i18n/locale';
 import { ApiError } from '../lib/errors';
+import type { Services } from '../services';
 
 /** Why nothing reaches a paused Home Assistant, in the reader's language (English when unknown). */
 export function haPausedReason(locale?: string | null): string {
@@ -39,6 +42,26 @@ export async function pausedHaConnectionAmong(
 /** The refusal of anything that would reach a paused Home Assistant: a conflict with the plain reason. */
 export function haPausedError(locale?: string | null): ApiError {
   return new ApiError('conflict', haPausedReason(locale), { details: { code: 'source_paused' } });
+}
+
+/** Whether this connection is a Home Assistant paused in House; asks nothing for any other kind of connection. */
+export async function isPausedHa(db: Db | Tx, row: { id: string; catalogId: string }): Promise<boolean> {
+  return row.catalogId === 'homeassistant' && haConnectionPaused(db, row.id);
+}
+
+/** Throws the paused refusal, in the owner's language, when this connection is a Home Assistant paused in House. */
+export async function refuseIfPausedHa(
+  services: Services,
+  row: { id: string; catalogId: string; burrowId: string },
+): Promise<void> {
+  if (await isPausedHa(services.db, row)) throw haPausedError(await burrowLocale(services, row.burrowId));
+}
+
+/** Whether an error is the paused refusal: a Home Assistant paused in House, asked nothing. */
+export function isHaPausedError(err: unknown): boolean {
+  return (
+    err instanceof ApiError && (err.extra.details as { code?: unknown } | undefined)?.code === 'source_paused'
+  );
 }
 
 /** Whether this Home Assistant connection is paused in House. */

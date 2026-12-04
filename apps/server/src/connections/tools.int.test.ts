@@ -875,6 +875,75 @@ describe('a Home Assistant paused in House', () => {
     expect(toolCalls()).toBe(before + 1);
     await dusty.mcp.close();
   });
+
+  it('lists its stored tools an hour after the last listing without asking Home Assistant, and lists again once resumed', async () => {
+    await syncTools(t.services, ha);
+    const hourAgo = new Date(t.services.clock().getTime() - 2 * 60 * 60 * 1000);
+    await t.services.db
+      .update(catalogConnections)
+      .set({ toolsSyncedAt: hourAgo })
+      .where(eq(catalogConnections.id, ha));
+    const resume = await pauseInHouse(ha);
+    const sent = home.seen.length;
+    const dusty = await turn(IDS.dusty, IDS.billing);
+    try {
+      const listed = await call(dusty.mcp, 'connection_tools', { connection: 'homeassistant' });
+      expect(listed.body.status).toBe('ok');
+      expect((listed.body.tools as { name: string }[]).map((x) => x.name)).toContain('GetLiveContext');
+      const read = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'GetLiveContext',
+        arguments: {},
+      });
+      expect(JSON.stringify(read.body)).toContain('paused in House');
+      const write = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'HassTurnOn',
+        arguments: { name: 'shed-lamp' },
+      });
+      expect(write.body.status).not.toBe('pending_approval');
+      // Not one request of any kind: no listing, no setting up, no call.
+      expect(home.seen.length).toBe(sent);
+      const [row] = await t.services.db
+        .select()
+        .from(catalogConnections)
+        .where(eq(catalogConnections.id, ha));
+      expect(row?.toolsSyncedAt?.getTime()).toBe(hourAgo.getTime());
+    } finally {
+      await resume();
+    }
+    // Resumed, the first use lists the tools again.
+    expect((await call(dusty.mcp, 'connection_tools', { connection: 'homeassistant' })).body.status).toBe(
+      'ok',
+    );
+    expect(home.seen.length).toBeGreaterThan(sent);
+    await dusty.mcp.close();
+  });
+
+  it('fails a write asked before the pause and approved during it, and Home Assistant hears nothing', async () => {
+    const dusty = await turn(IDS.dusty, IDS.billing);
+    const res = await call(dusty.mcp, 'connection_call', {
+      connection: 'homeassistant',
+      tool: 'HassTurnOn',
+      arguments: { name: 'gate-lamp' },
+    });
+    await dusty.mcp.close();
+    expect(res.body.status).toBe('pending_approval');
+    const number = Number(res.body.approvalNumber);
+    const resume = await pauseInHouse(ha);
+    const sent = home.seen.length;
+    try {
+      expect((await t.commit(IDS.mara, decideApproval, { number, decision: 'approve' })).status).toBe('ok');
+      const executionOf = async () =>
+        (await t.services.db.select().from(approvals).where(eq(approvals.number, number)))[0]?.execution;
+      await expect.poll(async () => (await executionOf())?.state, { timeout: 10_000 }).toBe('failed');
+      expect((await executionOf())?.error).toContain('paused in House');
+      expect(home.seen.length).toBe(sent);
+    } finally {
+      await resume();
+    }
+    expect(home.seen.filter((s) => s.body.includes('gate-lamp')).length).toBe(0);
+  });
 });
 
 describe('the request tool (CX-33)', () => {
