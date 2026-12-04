@@ -279,11 +279,7 @@ function receiptOf(dossier: {
  * The open receipts and purchase invoices that ask now (see the header), in every business of the box (To do scopes
  * them) or as `filter` says.
  */
-export async function loadItemAsks(
-  db: Reader,
-  burrowId: string,
-  filter: AskFilter,
-): Promise<ItemAskFound[]> {
+export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilter): Promise<ItemAskFound[]> {
   const admins = await db
     .select({
       id: financeAdministrations.id,
@@ -366,7 +362,14 @@ export async function loadItemAsks(
       !itemAsksNow({ documentKind, documentDate, dueDate: item.dueDate }, coverage, until, today)
     )
       continue;
-    asking.push({ item, open, documentDate, covered: coverage.through, unbounded: coverage.unbounded, until });
+    asking.push({
+      item,
+      open,
+      documentDate,
+      covered: coverage.through,
+      unbounded: coverage.unbounded,
+      until,
+    });
   }
   if (asking.length === 0) return [];
 

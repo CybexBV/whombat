@@ -60,8 +60,8 @@ import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
-import { SALES_KINDS, toFinanceQuestion } from './documents/views';
 import { dayIn } from './dates';
+import { SALES_KINDS, toFinanceQuestion } from './documents/views';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
 import { loadItemAsks } from './receipts/asks';
@@ -525,7 +525,10 @@ async function buildTodoStrips(
 
 /** Today in the box's own time zone. */
 async function burrowToday(db: Db | Tx, burrowId: string): Promise<string> {
-  const [burrow] = await db.select({ timeZone: burrows.timeZone }).from(burrows).where(eq(burrows.id, burrowId));
+  const [burrow] = await db
+    .select({ timeZone: burrows.timeZone })
+    .from(burrows)
+    .where(eq(burrows.id, burrowId));
   return dayIn(new Date(), burrow?.timeZone ?? 'UTC');
 }
 

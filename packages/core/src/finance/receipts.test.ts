@@ -95,7 +95,11 @@ describe('receiptParts', () => {
   });
 
   it('refuses a hotel bill whose food and drink wasn’t said, and takes zero as none', () => {
-    const bill = typed({ bought: 'hotel', total: 8_340, vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1_050 }] } });
+    const bill = typed({
+      bought: 'hotel',
+      total: 8_340,
+      vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1_050 }] },
+    });
     expect(receiptParts(bill)).toEqual({ ok: false, reason: 'food_needed' });
     const room = receiptParts({ ...bill, hotelFood: 1_090 });
     // The room's VAT alone: €10.50, with the city tax a part without VAT and the breakfast apart.
@@ -343,7 +347,12 @@ describe('accounts, days and the own-money question', () => {
     expect(itemAsksNow(receipt, cover('2027-04-30'), until, '2027-12-31')).toBe(false);
     expect(itemAsksNow(receipt, cover('2027-05-03'), until, '2027-12-31')).toBe(true);
     // Statements imported per quarter already reach past the card's month: *Later* still puts it off.
-    const quarterly = itemLaterUntil({ ...receipt, ...open, documentDate: '2027-01-10', covered: '2027-03-31' });
+    const quarterly = itemLaterUntil({
+      ...receipt,
+      ...open,
+      documentDate: '2027-01-10',
+      covered: '2027-03-31',
+    });
     expect(quarterly).toBe('2027-04-01');
     expect(
       itemAsksNow({ ...receipt, documentDate: '2027-01-10' }, cover('2027-03-31'), quarterly, '2027-12-31'),

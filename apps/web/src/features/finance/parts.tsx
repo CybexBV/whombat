@@ -296,9 +296,16 @@ export function Refusal({ error, problems }: { error: unknown; problems?: boolea
       <p className={forms.formError}>{words(error)}</p>
       {holder ? (
         <p className={forms.hint}>
-          <DossierLink id={holder.dossierId} className={styles.linkish} data-refusal-holder={holder.dossierId}>
+          <DossierLink
+            id={holder.dossierId}
+            className={styles.linkish}
+            data-refusal-holder={holder.dossierId}
+          >
             {holder.date
-              ? t('fin.rc.openHolderOn', { shop: holder.shop ?? t('fin.docs.unnamed'), date: fmt.dayShort(holder.date) })
+              ? t('fin.rc.openHolderOn', {
+                  shop: holder.shop ?? t('fin.docs.unnamed'),
+                  date: fmt.dayShort(holder.date),
+                })
               : t('fin.rc.openHolder', { shop: holder.shop ?? t('fin.docs.unnamed') })}
           </DossierLink>
         </p>

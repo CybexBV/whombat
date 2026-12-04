@@ -153,7 +153,10 @@ export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): bool
  * below the receipts minor.
  */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
-  if ((dossier.receipt === undefined && dossier.typeFirst === undefined) || readsFinanceReceipts(protocolMinor))
+  if (
+    (dossier.receipt === undefined && dossier.typeFirst === undefined) ||
+    readsFinanceReceipts(protocolMinor)
+  )
     return dossier;
   const { receipt: _, typeFirst: __, ...rest } = dossier;
   return rest;

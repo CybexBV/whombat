@@ -334,7 +334,14 @@ describe('one receipt, one payment', () => {
 
 describe('a line a receipt holds', () => {
   const pounds = (date: string) =>
-    typed({ shop: 'Shop Example Ltd', date, total: 4200, currency: 'GBP', abroad: true, vat: { kind: 'none' } });
+    typed({
+      shop: 'Shop Example Ltd',
+      date,
+      total: 4200,
+      currency: 'GBP',
+      abroad: true,
+      vat: { kind: 'none' },
+    });
 
   it('lets the receipt go when its line is set aside, and the line brought back takes another', async () => {
     const lineId = await seedBankLine(-1694, '2026-03-21');
@@ -347,7 +354,10 @@ describe('a line a receipt holds', () => {
     expect((await dossier(held.dossier.id))?.receipt?.bankLineId).toBeUndefined();
     expect((await act('restore')).json().line.status).toBe('new');
 
-    const next = await typeReceipt({ ...receipt, date: '2026-03-21' }, { bankLineId: lineId, expectedDraft: null });
+    const next = await typeReceipt(
+      { ...receipt, date: '2026-03-21' },
+      { bankLineId: lineId, expectedDraft: null },
+    );
     expect(next.payment).toMatchObject({ bankLineId: lineId });
   });
 
@@ -367,7 +377,10 @@ describe('a line a receipt holds', () => {
     expect(reversed.statusCode, reversed.body).toBe(200);
     const [line] = await db().select().from(financeBankLines).where(eq(financeBankLines.id, lineId));
     expect(line?.status).toBe('new');
-    const next = await typeRaw({ ...receipt, date: '2026-03-22' }, { bankLineId: lineId, expectedDraft: null });
+    const next = await typeRaw(
+      { ...receipt, date: '2026-03-22' },
+      { bankLineId: lineId, expectedDraft: null },
+    );
     expect(next.statusCode, next.body).toBe(200);
   });
 
@@ -714,7 +727,8 @@ describe('an app before minor 45', () => {
   const OLD = FINANCE_RECEIPTS_MINOR - 1;
   const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
   /** Receipts' own words: none may reach an app that can't decode them. */
-  const NEWER = /"receipt":|"waitsFor"|"item_answer"|"receipt_check"|"bookAfter"|"itemAsk"|"paidBy"|"typeFirst"/;
+  const NEWER =
+    /"receipt":|"waitsFor"|"item_answer"|"receipt_check"|"bookAfter"|"itemAsk"|"paidBy"|"typeFirst"/;
   /** A draft's origin as the minor before receipts knows it: every kind but an own-money or cash answer. */
   const OLD_ORIGIN = DraftOrigin.nullable().refine((o) => o?.kind !== 'item_answer', 'item_answer');
   const OLD_PROPOSAL = z.object({ origin: OLD_ORIGIN });
@@ -795,9 +809,13 @@ describe('an app before minor 45', () => {
     const todoQuery = { query: { administrationId: w.adminId } };
     const rowOf = (list: { items: { dossier: { id: string; typeFirst?: boolean } | null }[] }, id: string) =>
       list.items.find((i) => i.dossier?.id === id)?.dossier;
-    expect((await latest('finance.dossiersGet', { params: { dossierId: own } })).dossier.typeFirst).toBe(true);
+    expect((await latest('finance.dossiersGet', { params: { dossierId: own } })).dossier.typeFirst).toBe(
+      true,
+    );
     expect(rowOf(await latest('finance.todo', todoQuery), own)).toMatchObject({ typeFirst: true });
-    expect(JSON.stringify(await older('finance.dossiersGet', { params: { dossierId: own } }))).not.toMatch(NEWER);
+    expect(JSON.stringify(await older('finance.dossiersGet', { params: { dossierId: own } }))).not.toMatch(
+      NEWER,
+    );
 
     // A receipt added in Documents may be checked as it was read, as the box allows.
     const documents = await readReceipt({ ...fields, issueDate: '2026-03-27' }, 'dossier');
