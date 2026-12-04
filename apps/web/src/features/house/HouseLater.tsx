@@ -296,6 +296,7 @@ export function HouseMySharingSheet({ burrow, onClose }: { burrow: string; onClo
   }, [onClose]);
 
   const me = presence.data?.me ?? null;
+  const sharing = me ? houseMySharingStatus(me, locale) : null;
 
   return (
     <>
@@ -330,8 +331,8 @@ export function HouseMySharingSheet({ burrow, onClose }: { burrow: string; onClo
               {/* No app reports Home or Away yet, so there is no switch to share it until one can. */}
               <div className={styles.ctl}>
                 <div className={styles.ctlTx}>
-                  <b>{houseMySharingStatus(me, locale)}</b>
-                  <small>{w.me.phonesDontTell}</small>
+                  <b>{sharing?.status}</b>
+                  {sharing?.why ? <small>{sharing.why}</small> : null}
                 </div>
               </div>
             </>

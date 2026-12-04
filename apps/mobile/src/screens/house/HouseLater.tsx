@@ -398,6 +398,7 @@ function MySharingBody({ burrow, locale }: { burrow: string; locale: string }) {
   const w = housePeopleWords(locale);
   const presence = useHousePresence({ params: { burrow } });
   const me = presence.data?.me ?? null;
+  const sharing = me ? houseMySharingStatus(me, locale) : null;
   return (
     <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
       <View>
@@ -416,11 +417,13 @@ function MySharingBody({ burrow, locale }: { burrow: string; locale: string }) {
         // No app reports Home or Away yet, so there is no switch to share it until one can.
         <View>
           <Text size={15} weight={600}>
-            {houseMySharingStatus(me, locale)}
+            {sharing?.status}
           </Text>
-          <Text size={13.5} color={theme.colors.mut}>
-            {w.me.phonesDontTell}
-          </Text>
+          {sharing?.why ? (
+            <Text size={13.5} color={theme.colors.mut}>
+              {sharing.why}
+            </Text>
+          ) : null}
         </View>
       )}
     </ScrollView>

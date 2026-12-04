@@ -9,6 +9,7 @@ import {
   houseMySharingStatus,
   houseNeedsLookLine,
   housePeopleInOrder,
+  housePeopleWords,
   housePersonLine,
   housePersonName,
   houseRoomAlertNote,
@@ -65,15 +66,21 @@ describe('People', () => {
     ).toContain('12');
   });
 
-  it('says Not known yet in Your sharing until a phone has said Home or Away', () => {
+  it('says Not known yet in Your sharing, and why, until a phone has said Home or Away', () => {
     for (const me of [
       { sharing: false, status: 'not_sharing' as const, since: null },
       { sharing: true, status: 'unknown' as const, since: null, unknownReason: 'no_report' as const },
     ]) {
-      expect(houseMySharingStatus(me, 'en')).toBe('Not known yet');
-      expect(houseMySharingStatus(me, 'nl')).toBe('Nog niet bekend');
+      for (const locale of ['en', 'nl']) {
+        const w = housePeopleWords(locale).me;
+        expect(houseMySharingStatus(me, locale)).toEqual({ status: w.notKnownYet, why: w.phonesDontTell });
+      }
     }
-    expect(houseMySharingStatus({ sharing: true, status: 'away', since: null }, 'en')).toBe('Away');
+    // Once the box has heard Home or Away, that is what it says, without a reason that would no longer be true.
+    expect(houseMySharingStatus({ sharing: true, status: 'away', since: null }, 'en')).toEqual({
+      status: 'Away',
+      why: null,
+    });
   });
 
   it('reads and steps the house’s circle', () => {
