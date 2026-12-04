@@ -5,6 +5,7 @@
 #   scripts/ci/fast-test-prepare.sh go           Go, for a step that runs Go
 #   scripts/ci/fast-test-prepare.sh appliance    Go, jq, dbus-daemon and the packages of the harness and the console page
 #   scripts/ci/fast-test-prepare.sh hosts        Go and make for the hosts service
+#   scripts/ci/fast-test-prepare.sh postgres     Postgres 17, for scripts/ci/fast-test-postgres.sh
 #
 # Only the first runs before every command. A step that needs more asks for it itself (scripts/ci/full.sh, the
 # hosts-hub step), so a run that touches neither folder pays nothing for them. Everything here can run twice.
@@ -43,6 +44,15 @@ packages() {
   [ -z "$missing" ] || { apt-get update -qq && apt-get install -y -qq $missing >/dev/null; }
 }
 
+postgres() {
+  [ ! -x /usr/lib/postgresql/17/bin/postgres ] || return 0
+  # The packages are kept between runs where the build server gives the repository a folder for that.
+  archives=${FAST_TEST_CACHE_DIR:-/var/cache/apt}/apt-archives
+  mkdir -p "$archives/partial"
+  apt-get update -qq
+  apt-get install -y -qq --no-install-recommends -o Dir::Cache::archives="$archives" postgresql-17 >/dev/null
+}
+
 case ${1:-} in
   "") workspace ;;
   go) go_toolchain ;;
@@ -57,5 +67,6 @@ case ${1:-} in
     go_toolchain
     packages make
     ;;
-  *) echo "fast-test-prepare: unknown part $1 (go, appliance or hosts)" >&2; exit 2 ;;
+  postgres) postgres ;;
+  *) echo "fast-test-prepare: unknown part $1 (go, appliance, hosts or postgres)" >&2; exit 2 ;;
 esac
