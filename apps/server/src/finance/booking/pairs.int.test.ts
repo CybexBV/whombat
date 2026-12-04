@@ -201,7 +201,7 @@ async function bankLine(opts: {
 async function dossier(opts: {
   cpId: string;
   name: string;
-  kind?: 'purchase_invoice' | 'receipt';
+  kind?: 'purchase_invoice' | 'receipt' | 'purchase_credit_note';
   totalGross: number;
   issueDate: string;
   invoiceNumber?: string | null;
@@ -210,12 +210,16 @@ async function dossier(opts: {
   /** Only an amount due: no total with VAT, as some invoices print it. */
   amountDueOnly?: boolean;
   supplierIban?: string;
+  /** A credit note's invoice: its number, and the document it is linked to. */
+  credits?: { invoiceNumber: string; dossierId: string };
 }): Promise<string> {
   const id = newId('financeDossier');
   const fields: InvoiceFields = {
     ...emptyInvoiceFields(),
-    documentType: opts.kind === 'receipt' ? 'receipt' : 'invoice',
+    documentType:
+      opts.kind === 'receipt' ? 'receipt' : opts.kind === 'purchase_credit_note' ? 'credit_note' : 'invoice',
     invoiceNumber: opts.invoiceNumber ?? null,
+    creditedInvoiceNumber: opts.credits?.invoiceNumber ?? null,
     paymentReference: opts.paymentReference ?? null,
     issueDate: opts.issueDate,
     currency: 'EUR',
@@ -234,6 +238,7 @@ async function dossier(opts: {
       kind: opts.kind ?? 'purchase_invoice',
       status: opts.status ?? 'ready',
       counterpartyId: opts.cpId,
+      relatedDossierId: opts.credits?.dossierId ?? null,
       fields,
       checks: [],
       version: 1,
@@ -244,7 +249,7 @@ async function dossier(opts: {
 }
 
 async function create(input: {
-  kind: 'bank' | 'purchase' | 'memorial';
+  kind: 'bank' | 'purchase' | 'credit_note' | 'memorial';
   entryDate: string;
   lines: ProposalLine[];
   bankLineId?: string;
@@ -1636,6 +1641,115 @@ describe('the double check and re-matching, kept to the facts', () => {
         partiesDiffer: false,
         bankLineId: line,
       }),
+    );
+  });
+});
+
+describe('the double check and re-matching, kept to their own facts', () => {
+  it('keeps a booked document with no item of its own in the check: a receipt booked without one, a credit note on its invoice', async () => {
+    const bakery = await counterparty('Corner Bakery');
+    const bakeryLine = (amount: number, bookingDate: string) =>
+      bankLine({ amount, bookingDate, counterpartyName: 'Corner Bakery', counterpartyIban: null });
+    // A receipt booked as an earlier runtime booked one without a number: its payable has no item.
+    const receipt = await dossier({
+      cpId: bakery,
+      name: 'Corner Bakery',
+      kind: 'receipt',
+      totalGross: 7611,
+      issueDate: '2026-10-02',
+    });
+    const booking = await create({
+      kind: 'purchase',
+      entryDate: '2026-10-02',
+      dossierId: receipt,
+      counterpartyId: bakery,
+      lines: [
+        pLine(expenseCode, 7611, 0, { vatCode: 'none' }),
+        pLine(payablesCode, 0, 7611, { counterpartyId: bakery }),
+      ],
+    });
+    expect((await approve(booking)).status).toBe('ok');
+    const cost = await costDraft(await bakeryLine(-7611, '2026-10-05'), 7611, '2026-10-05');
+    expect(await heldBy(cost.id)).toMatchObject({ dossierId: receipt, documentBooked: true });
+    await expect(approve(cost)).rejects.toMatchObject({ extra: { details: { code: 'same_purchase' } } });
+
+    // A receipt booked with its own payment has it: another payment of its amount at the shop is another purchase.
+    const paid = await dossier({
+      cpId: bakery,
+      name: 'Corner Bakery',
+      kind: 'receipt',
+      totalGross: 7622,
+      issueDate: '2026-10-08',
+    });
+    const paidLine = await bakeryLine(-7622, '2026-10-08');
+    const withPayment = await create({
+      kind: 'bank',
+      entryDate: '2026-10-08',
+      bankLineId: paidLine,
+      dossierId: paid,
+      lines: [
+        pLine('1100', 0, 7622, { bankLineId: paidLine }),
+        pLine(expenseCode, 7622, 0, { bankLineId: paidLine, vatCode: 'none' }),
+      ],
+    });
+    expect((await approve(withPayment)).status).toBe('ok');
+    const next = await costDraft(await bakeryLine(-7622, '2026-10-12'), 7622, '2026-10-12');
+    expect(await heldBy(next.id)).toBeNull();
+
+    // A credit note booked on the invoice it corrects: the item is the invoice's, the refund booked as a cost is held.
+    const lamps = await counterparty('Harbor Lamps');
+    const invoice = await dossier({
+      cpId: lamps,
+      name: 'Harbor Lamps',
+      totalGross: 20000,
+      issueDate: '2026-10-10',
+      invoiceNumber: 'HL-2026-0310',
+    });
+    expect(
+      (await approve(await documentDraft(invoice, lamps, 'HL-2026-0310', 20000, '2026-10-10'))).status,
+    ).toBe('ok');
+    const note = await dossier({
+      cpId: lamps,
+      name: 'Harbor Lamps',
+      kind: 'purchase_credit_note',
+      totalGross: 7633,
+      issueDate: '2026-10-14',
+      invoiceNumber: 'HL-CN-0310',
+      credits: { invoiceNumber: 'HL-2026-0310', dossierId: invoice },
+    });
+    const noteBooking = await create({
+      kind: 'credit_note',
+      entryDate: '2026-10-14',
+      dossierId: note,
+      counterpartyId: lamps,
+      invoiceNumber: 'HL-CN-0310',
+      lines: [
+        pLine(payablesCode, 7633, 0, { counterpartyId: lamps, itemRef: itemRefFor(lamps, 'HL-2026-0310') }),
+        pLine(expenseCode, 0, 7633, { vatCode: 'none' }),
+      ],
+    });
+    expect((await approve(noteBooking)).status).toBe('ok');
+    const refundLine = await bankLine({
+      amount: 7633,
+      bookingDate: '2026-10-20',
+      counterpartyName: 'Harbor Lamps',
+      counterpartyIban: null,
+    });
+    const refund = await create({
+      kind: 'bank',
+      entryDate: '2026-10-20',
+      bankLineId: refundLine,
+      lines: [
+        pLine('1100', 7633, 0, { bankLineId: refundLine }),
+        pLine(expenseCode, 0, 7633, { bankLineId: refundLine, vatCode: 'none' }),
+      ],
+    });
+    expect(await heldBy(refund.id)).toMatchObject({ dossierId: note, documentBooked: true });
+    expect(await purchasePairItems(db(), adminId, '2026-10-01', '2026-10-31')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'possibly_same_purchase', held: true, dossierId: receipt }),
+        expect.objectContaining({ kind: 'possibly_same_purchase', held: true, dossierId: note }),
+      ]),
     );
   });
 });
