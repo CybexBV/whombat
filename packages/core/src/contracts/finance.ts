@@ -43,7 +43,6 @@ import {
   FinanceDifferenceId,
   FinanceDocument,
   FinanceDocumentId,
-  FinanceUploadId,
   FinanceDossier,
   FinanceDossierId,
   FinanceDossierSummary,
@@ -60,6 +59,7 @@ import {
   FinanceQuestion,
   FinanceStatementId,
   FinanceStatus,
+  FinanceUploadId,
   FxRate,
   Iban,
   ImportKind,
@@ -91,7 +91,6 @@ import { financeTodoEndpoints } from './finance-todo.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
 
-/** Kept here too for code that takes an upload's id with the contracts. */
 export { FinanceUploadId };
 export const FinanceAdminChangeId = idSchema('fch');
 

@@ -59,8 +59,8 @@ import { FINANCE_AI_READ_MAX_MS } from './limits';
 import { disposeReadScan } from './scan-cache';
 import { aiReadOfTurn } from './turn';
 
-export { FINANCE_AI_READ_MAX_MS } from './limits';
 export { dossierNeedsAutoAiRead } from './consent';
+export { FINANCE_AI_READ_MAX_MS } from './limits';
 export { governingAdminIdOf, readableDocumentOf };
 
 /** What a turn hears when it calls `finance_document_report` outside a `finance_read` turn. */
