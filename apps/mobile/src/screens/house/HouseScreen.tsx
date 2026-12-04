@@ -38,6 +38,7 @@ import {
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshControl, ScrollView, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
+import { useIsOwner } from '../../data/role';
 import { showToast } from '../../data/toast';
 import { useAgentWords } from '../../data/useAgent';
 import { useI18n, useMobileT } from '../../i18n';
@@ -111,6 +112,8 @@ export function HouseScreen() {
   const assistantName = useAgentWords().Name;
 
   const overviewQuery = useHouseOverview({ params: { burrow: slug } });
+  // Only the owner moves devices off Home Assistant, so only the owner is asked about it.
+  const owner = useIsOwner();
   const { data: bootstrap } = useBootstrap({ params: { burrow: slug } });
   const agent = bootstrap?.principals.find((p) => p.kind === 'agent');
   const focused = useIsFocused();
@@ -353,7 +356,7 @@ export function HouseScreen() {
 
         {/* What a move off Home Assistant waits for; the owner's only (the ops refuse anyone else). */}
         <HouseMovingNeedsWord
-          burrow={slug}
+          burrow={owner ? slug : null}
           onOpenMove={(moveId) => setSheet({ kind: 'settings', page: { kind: 'move', moveId } })}
           onOpenAutomations={() =>
             setSheet({ kind: 'settings', page: { kind: 'haAutomations', sourceId: null } })

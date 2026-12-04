@@ -30,7 +30,7 @@ export function HousePlaceButtons({
   const { t } = useMobileT();
   return (
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>
-      {rooms.slice(0, 6).map((r) => (
+      {rooms.map((r) => (
         <Button
           key={r.id}
           label={r.name}
