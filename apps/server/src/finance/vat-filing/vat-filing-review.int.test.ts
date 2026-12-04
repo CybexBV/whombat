@@ -1,0 +1,561 @@
+/**
+ * A filed VAT return kept true to the books (docs/architecture/finance.md, “VAT return: filed, settled, paid”): one
+ * settlement per return, one filing per stretch of days, late purchases by the day they arrived, statements read in the
+ * Bank tab's order, settlements by hand for the period they settled, the found day of a correction, and *Keep aside*
+ * apart from refunds. Needs Postgres: each case runs settlements, reversals, closed months and settings changes
+ * through the commit pipeline and reads them back from the journal.
+ */
+import type { ProposalLine } from '@whombat/core';
+import { betalingskenmerkCheckDigit, VAT_NL_RUBRIC_COVERAGE } from '@whombat/core/finance';
+import { eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { financeBankStatements, financeProposals, financeVatFilings } from '../../db/schema/index';
+import { IDS } from '../../seed/test-world';
+import { draftDay, draftDossier, line, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
+import { useTestServer } from '../../test/harness';
+import { financeApproveProposal } from '../commands/booking';
+import { financeClosePeriod } from '../commands/settings';
+import { financeTaxAssessmentSet } from './commands';
+import { vatFilingPackageSection } from './package';
+
+const t = useTestServer({ seed: true });
+const kit = vatFilingKit(t);
+const {
+  db,
+  apiCall,
+  post,
+  createBv,
+  addBank,
+  statement,
+  purchaseDossier,
+  view,
+  file,
+  refused,
+  balance,
+  approve,
+} = kit;
+
+beforeAll(() => kit.init());
+
+let ibans = 0;
+/** A made-up Dutch IBAN with a valid check: one per bank account the tests add. */
+function iban(): string {
+  ibans += 1;
+  const account = `01234${String(56000 + ibans).padStart(5, '0')}`;
+  const numeric = `${[...'EXMP'].map((c) => c.charCodeAt(0) - 55).join('')}${account}232100`;
+  const check = 98 - Number(BigInt(numeric) % 97n);
+  return `NL${String(check).padStart(2, '0')}EXMP${account}`;
+}
+
+const baseOf = (vatCents: number) => Math.round(vatCents / 0.21);
+
+/** A sale with VAT at 21%, on account. */
+function sale(admin: string, day: string, vatCents: number) {
+  const base = baseOf(vatCents);
+  return post(admin, day, [
+    line('1300', base + vatCents, 0),
+    line('8000', 0, base, vat('nl_high', base)),
+    line('1500', 0, vatCents, vat('nl_high', base)),
+  ]);
+}
+
+/** A purchase with VAT at 21%, on account. */
+function purchase(admin: string, day: string, vatCents: number) {
+  const base = baseOf(vatCents);
+  return post(admin, day, [
+    line('4200', base, 0, vat('nl_high', base)),
+    line('1520', vatCents, 0, vat('nl_high', base)),
+    line('1600', 0, base + vatCents),
+  ]);
+}
+
+/** An entry as Whombat reads it from an imported file, whose links are the file's own. */
+async function postImported(admin: string, day: string, lines: ProposalLine[]) {
+  const r = await t.commit(IDS.mara, postWith, {
+    adminId: admin,
+    entryDate: day,
+    kind: 'memorial',
+    lines,
+    origin: null,
+    imported: true,
+  });
+  if (r.status !== 'ok') throw new Error(JSON.stringify(r));
+  return r.result;
+}
+
+/** A settlement booked by hand: VAT owed moved to `vat_settlement`, coded `none`. */
+const handSettlement = (admin: string, day: string, vatCents: number) =>
+  post(admin, day, [line('1500', vatCents, 0, vat('none', 0)), line('1540', 0, vatCents, vat('none', 0))]);
+
+/** A business with a bank account whose statement covers every day the tests use. */
+async function covered(name: string, over: Record<string, unknown> = {}) {
+  const admin = await createBv(name, over);
+  const bank = await addBank(admin, iban());
+  const statementId = await statement(admin, bank, '2025-01-01', '2026-06-30');
+  return { admin, bank, statementId };
+}
+
+/** Marks the period filed at the 5g the books give, and says the settlement draft it made (or null). */
+async function fileAsComputed(admin: string, period: string): Promise<string | null> {
+  const v = await view(admin, period);
+  const filed = await file(admin, period, v.fiveGWhole, v.figuresKey);
+  if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+  return filed.result.settlementProposalId as string | null;
+}
+
+/** What a preview or settlement moves on one account, debit positive. */
+const net = (lines: { accountCode: string; debit: number; credit: number }[], code: string) =>
+  lines.filter((l) => l.accountCode === code).reduce((s, l) => s + l.debit - l.credit, 0);
+
+const setAside = async (admin: string) =>
+  (await apiCall('finance.overview', { query: { administrationId: admin } })).businesses[0].setAside;
+
+describe('the settlement of a filed return', () => {
+  it('posts once: a settlement by hand withdraws the waiting draft, and approving it is checked again', async () => {
+    const { admin } = await covered('Once BV');
+    await sale(admin, '2025-02-10', 21_000);
+    const draftId = await fileAsComputed(admin, '2025-Q1');
+    if (!draftId) throw new Error('no settlement drafted');
+
+    // The accountant settles the same €210 by hand while the draft waits.
+    await handSettlement(admin, '2025-03-31', 21_000);
+    const [old] = await db().select().from(financeProposals).where(eq(financeProposals.id, draftId));
+    expect(old?.status).toBe('superseded');
+    const after = await view(admin, '2025-Q1');
+    expect(after.filing.settlement.proposalId).toBeNull();
+    expect(after.filing.settled).toBe(false);
+
+    // A draft that stayed waiting all the same is refused as it is approved, so the books hold one settlement.
+    await db().update(financeProposals).set({ status: 'draft' }).where(eq(financeProposals.id, draftId));
+    await db()
+      .update(financeVatFilings)
+      .set({ settlementProposalId: draftId })
+      .where(eq(financeVatFilings.adminId, admin));
+    await refused(
+      t.commit(IDS.mara, financeApproveProposal, {
+        proposalId: draftId,
+        expectedVersion: old?.version ?? 0,
+        idempotencyKey: `approve-${draftId}`,
+      }),
+      'draft_outdated',
+    );
+    expect(await balance(admin, '1500')).toBe(0);
+    expect(await balance(admin, '1540')).toBe(-21_000);
+  });
+
+  it('moves a waiting settlement to the first open day when its month is closed', async () => {
+    const { admin } = await covered('Closed BV');
+    await sale(admin, '2025-05-10', 21_000);
+    const draftId = await fileAsComputed(admin, '2025-Q2');
+    const closed = await t.commit(IDS.mara, financeClosePeriod, {
+      administrationId: admin,
+      period: '2025-06',
+    });
+    expect(closed.status).toBe('ok');
+    const moved = await kit.settlementOf(admin, '2025-Q2');
+    expect(moved?.id).not.toBe(draftId);
+    expect(moved?.entryDate).toBe('2025-07-01');
+    await approve(moved?.id as string);
+    expect(await balance(admin, '1500')).toBe(0);
+    expect(await balance(admin, '1540')).toBe(-21_000);
+  });
+
+  it('keeps it out of suspense pairing, so a typed 5g’s difference stays on the accountant’s list', async () => {
+    const { admin, statementId } = await covered('Suspense BV');
+    await sale(admin, '2025-02-01', 21_000);
+    // A line on suspense from a statement's file, €10 the other way from the difference the settlement puts there.
+    const [held] = await db()
+      .select({ documentId: financeBankStatements.documentId })
+      .from(financeBankStatements)
+      .where(eq(financeBankStatements.id, statementId));
+    await postImported(admin, '2025-03-01', [
+      line('1100', 1_000, 0),
+      line('1990', 0, 1_000, { documentId: held?.documentId ?? null }),
+    ]);
+    const v = await view(admin, '2025-Q1');
+    const filed = await file(admin, '2025-Q1', 22_000, v.figuresKey);
+    if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+    await approve(filed.result.settlementProposalId as string);
+    expect(await balance(admin, '1990')).toBe(0);
+    const report = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: admin, from: '2025-01-01', to: '2025-03-31' },
+    });
+    const kinds = report.items.map((i: { kind: string }) => i.kind);
+    expect(kinds).toContain('suspense_open');
+    expect(kinds).toContain('vat_settlement_difference');
+    expect(kinds).not.toContain('suspense_unpaired_memorial');
+  });
+
+  it('counts a settlement by hand for the period it settled, dated after it or not', async () => {
+    const { admin } = await covered('Hand BV');
+    await sale(admin, '2025-02-01', 100_000);
+    await handSettlement(admin, '2025-04-30', 100_000);
+    await sale(admin, '2025-05-10', 50_000);
+
+    // Nothing filed yet: Q2 is the first, with nothing left over from before.
+    const firstQ2 = await view(admin, '2025-Q2');
+    expect(firstQ2.openingBalance).toBeNull();
+
+    const q1 = await view(admin, '2025-Q1');
+    expect(q1.handSettlements.map((h: { entryDate: string }) => h.entryDate)).toEqual(['2025-04-30']);
+    expect(q1.preview.kind).toBe('nothing');
+    expect(await fileAsComputed(admin, '2025-Q1')).toBeNull();
+    const q2 = await view(admin, '2025-Q2');
+    expect(q2.handSettlements).toEqual([]);
+    expect(net(q2.preview.lines, '1500')).toBe(50_000);
+
+    // Q4's VAT settled by hand in January.
+    await sale(admin, '2025-11-10', 30_000);
+    await handSettlement(admin, '2026-01-20', 30_000);
+    await sale(admin, '2026-02-10', 10_000);
+    const q4 = await view(admin, '2025-Q4');
+    expect(q4.handSettlements.map((h: { entryDate: string }) => h.entryDate)).toEqual(['2026-01-20']);
+    expect(q4.preview.kind).toBe('nothing');
+    const next = await view(admin, '2026-Q1');
+    expect(next.handSettlements).toEqual([]);
+    expect(net(next.preview.lines, '1500')).toBe(10_000);
+  });
+
+  it('follows the journal in force: reversals unsettle and unpay, and an unknown 5g isn’t “nothing to pay”', async () => {
+    const { admin, bank, statementId } = await covered('Reversed BV');
+    await sale(admin, '2025-02-01', 21_000);
+    const hand = await handSettlement(admin, '2025-03-31', 21_000);
+    expect(await fileAsComputed(admin, '2025-Q1')).toBeNull();
+
+    // Paid through a real bank line the owner answers with VAT for the quarter.
+    const lineId = await kit.bankLine(admin, bank, statementId, '2025-04-28', -21_000, 'Omzetbelasting');
+    const answered = await apiCall('finance.bankAnswer', {
+      params: { bankLineId: lineId },
+      body: { answer: 'vat', vatPeriod: '2025-Q1', expectedDraft: null },
+    });
+    await approve(answered.proposal.id);
+    const paid = await view(admin, '2025-Q1');
+    expect(paid.filing).toMatchObject({ paid: 21_000, payment: 'paid', settled: true });
+
+    // The settlement by hand is taken back: the quarter's VAT is owed again, and a settlement is drafted for it.
+    await kit.reverse(hand, '2025-05-15');
+    const unsettled = await view(admin, '2025-Q1');
+    expect(unsettled.filing.settled).toBe(false);
+    expect(unsettled.filing.settlement.state).toBe('draft');
+    await approve(unsettled.filing.settlement.proposalId);
+    expect((await view(admin, '2025-Q1')).filing.settled).toBe(true);
+
+    // The payment is taken back: open again.
+    const [payment] = await db()
+      .select({ entryId: financeProposals.entryId })
+      .from(financeProposals)
+      .where(eq(financeProposals.id, answered.proposal.id));
+    await kit.reverse(payment?.entryId as string, '2025-05-20');
+    expect((await view(admin, '2025-Q1')).filing).toMatchObject({ paid: 0, payment: 'open', settled: false });
+
+    // A return filed without its 5g has no payment Whombat can know.
+    const q2 = await view(admin, '2025-Q2');
+    const filed = await file(admin, '2025-Q2', null, q2.figuresKey);
+    expect(filed.status).toBe('ok');
+    expect((await view(admin, '2025-Q2')).filing).toMatchObject({ payment: 'unknown', settled: false });
+  });
+});
+
+describe('which return a filing is for', () => {
+  it('files one return per stretch of days, and keeps a filed return in view after the settings change', async () => {
+    const { admin } = await covered('Cadence BV');
+    await sale(admin, '2025-01-20', 21_000);
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+
+    await kit.update(admin, { vatPeriod: 'month' }, '2025-01-01');
+    const january = await view(admin, '2025-01');
+    expect(january.unavailable).toBe('overlaps');
+    await refused(file(admin, '2025-01', 0, january.figuresKey), 'not_ready');
+    expect((await view(admin, '2025-04')).unavailable).toBeNull();
+    const q1 = await view(admin, '2025-Q1');
+    expect(q1.unavailable).not.toBeNull();
+    expect(q1.filing).toMatchObject({ fiveG: 21_000, settled: false });
+
+    await kit.update(admin, { vatCashScheme: true });
+    const cash = await view(admin, '2025-Q1');
+    expect(cash.unavailable).toBe('cash_scheme');
+    expect(cash.filing).toMatchObject({ fiveG: 21_000 });
+  });
+
+  it('offers Filed only for a whole period of standard VAT, and lists every partial box to check', async () => {
+    const admin = await createBv('Kor BV');
+    await kit.update(admin, {
+      vatSchemes: [
+        { startsOn: '2025-01-01', endsOn: '2025-02-14', scheme: 'kor' },
+        { startsOn: '2025-02-15', endsOn: null, scheme: 'standard' },
+      ],
+    });
+    expect((await view(admin, '2025-Q1')).unavailable).toBe('no_regular_return');
+    const q2 = await view(admin, '2025-Q2');
+    expect(q2.unavailable).toBeNull();
+    const partial = Object.entries(VAT_NL_RUBRIC_COVERAGE)
+      .filter(([, coverage]) => coverage === 'partial')
+      .map(([rubric]) => rubric);
+    expect(partial.length).toBeGreaterThan(0);
+    expect([...q2.checkYourself].sort()).toEqual(partial.sort());
+  });
+
+  it('shows VAT balances from before that cancel out, each account on its own', async () => {
+    const { admin } = await covered('Opening BV');
+    const opened = await t.commit(IDS.mara, postWith, {
+      adminId: admin,
+      entryDate: '2025-01-01',
+      kind: 'opening',
+      lines: [line('1500', 0, 50_000), line('1520', 50_000, 0)],
+      origin: null,
+      imported: true,
+    });
+    expect(opened.status).toBe('ok');
+    const v = await view(admin, '2025-Q1');
+    expect(v.openingBalance).toMatchObject({
+      balance: 0,
+      accounts: [
+        { accountCode: '1500', balance: -50_000 },
+        { accountCode: '1520', balance: 50_000 },
+      ],
+    });
+  });
+
+  it('dates a correction by the first booking that changed the filed figures, and keeps that day', async () => {
+    const { admin } = await covered('Found BV');
+    await sale(admin, '2025-02-01', 21_000);
+    await kit.at('2025-04-20T09:00:00Z', async () => {
+      const v = await view(admin, '2025-Q1');
+      const filed = await file(admin, '2025-Q1', v.fiveGWhole, v.figuresKey, { filedOn: '2025-04-20' });
+      if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+      await approve(filed.result.settlementProposalId as string);
+    });
+    // 1 May: a transfer dated in the quarter that leaves its VAT alone.
+    await kit.at('2025-05-01T09:00:00Z', () =>
+      post(admin, '2025-03-15', [line('1100', 5_000, 0), line('1300', 0, 5_000)]),
+    );
+    expect((await view(admin, '2025-Q1')).correction).toBeNull();
+    // 10 July: a €1,300 VAT error is found and booked; a later change keeps that day.
+    await kit.at('2025-07-10T09:00:00Z', () => sale(admin, '2025-03-20', 130_000));
+    await kit.at('2025-08-01T09:00:00Z', () => sale(admin, '2025-03-21', 1_000));
+    expect((await view(admin, '2025-Q1')).correction).toMatchObject({
+      difference: 131_000,
+      rule: 'suppletie',
+      foundOn: '2025-07-10',
+      deadline: '2025-09-04',
+    });
+    const [row] = await db().select().from(financeVatFilings).where(eq(financeVatFilings.adminId, admin));
+    expect(row?.changeFoundOn).toBe('2025-07-10');
+  });
+});
+
+describe('late purchase invoices', () => {
+  it('books an invoice that arrived after its quarter on the day it arrived, before the quarter is filed', async () => {
+    const { admin } = await covered('Late BV');
+    const mailed = new Date('2025-04-05T08:00:00Z');
+    const late = await purchaseDossier(admin, '2025-03-28', mailed, 'ready', mailed);
+    const q1 = await view(admin, '2025-Q1');
+    expect(q1.blocks).toEqual([]);
+    expect(q1.lateDocuments).toMatchObject([
+      { dossierId: late, arrivedOn: '2025-04-05', asked: false, entryDate: '2025-04-05' },
+    ]);
+    expect((await view(admin, '2025-Q2')).blocks).toEqual([{ kind: 'documents', count: 1 }]);
+
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: late });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    expect(drafted.result.entryDate).toBe('2025-04-05');
+    // The made-up invoice has no lines a rule can place: the owner picks the accounts, as on the draft's page.
+    await db()
+      .update(financeProposals)
+      .set({
+        edited: true,
+        lines: [
+          line('4200', 100_000, 0, vat('nl_high', 100_000)),
+          line('1520', 21_000, 0, vat('nl_high', 100_000)),
+          line('1600', 0, 121_000),
+        ],
+      })
+      .where(eq(financeProposals.id, drafted.result.id));
+    await approve(drafted.result.id);
+    expect((await view(admin, '2025-Q2')).blocks).toEqual([]);
+    expect(await balance(admin, '1520')).toBe(21_000);
+
+    const report = await apiCall('finance.reportsAccountant', {
+      query: { administrationId: admin, from: '2025-04-01', to: '2025-06-30' },
+    });
+    expect(
+      report.items.find((i: { kind: string; dossierId?: string }) => i.dossierId === late),
+    ).toMatchObject({
+      kind: 'vat_late_document',
+      period: '2025-Q1',
+      issueDate: '2025-03-28',
+      arrivedOn: '2025-04-05',
+      entryDate: '2025-04-05',
+    });
+  });
+
+  it('asks the day a catch-up upload arrived, and never books it on the day it was stored', async () => {
+    const { admin } = await covered('Catch-up BV');
+    await sale(admin, '2025-02-01', 21_000);
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    const uploaded = await purchaseDossier(admin, '2025-02-10', new Date('2025-06-15T09:00:00Z'));
+
+    const day = await t.commit(IDS.mara, draftDay, { dossierId: uploaded });
+    expect(day.status === 'ok' && day.result).toBe('missing:arrival');
+    const asked = await apiCall('finance.dossierArrival', { query: { dossierId: uploaded } });
+    expect(asked).toMatchObject({ applies: true, state: 'ask', suggested: '2025-06-15', bookingDay: null });
+    expect((await view(admin, '2025-Q2')).blocks).toEqual([{ kind: 'documents', count: 1 }]);
+    expect((await view(admin, '2025-Q1')).lateDocuments).toMatchObject([
+      { dossierId: uploaded, asked: true, entryDate: null },
+    ]);
+
+    // It came in on time and was forgotten: booked on its invoice date, in the filed quarter.
+    const set = await apiCall('finance.dossierArrivalSet', {
+      body: { dossierId: uploaded, arrivedOn: '2025-02-12' },
+    });
+    expect(set).toMatchObject({
+      state: 'on_time',
+      byOwner: true,
+      arrivedOn: '2025-02-12',
+      bookingDay: '2025-02-10',
+    });
+    expect((await view(admin, '2025-Q2')).blocks).toEqual([]);
+    expect((await view(admin, '2025-Q1')).lateDocuments).toEqual([]);
+    // A day before its invoice date or after today is refused.
+    await expect(
+      apiCall('finance.dossierArrivalSet', { body: { dossierId: uploaded, arrivedOn: '2025-02-01' } }),
+    ).rejects.toThrow();
+  });
+});
+
+describe('bank statements for every day', () => {
+  it('reads an extract inside a longer statement as covered', async () => {
+    const admin = await createBv('Extract BV');
+    const bank = await addBank(admin, iban());
+    await statement(admin, bank, '2025-01-01', '2025-01-31', { opening: 0, closing: 10_000 });
+    await statement(admin, bank, '2025-02-01', '2025-03-31', { opening: 10_000, closing: 30_000 });
+    await statement(admin, bank, '2025-02-15', '2025-02-28', { opening: 15_000, closing: 20_000 });
+    expect((await view(admin, '2025-Q1')).blocks).toEqual([]);
+  });
+
+  it('orders two statements of one day by the bank’s times, not the order they came in', async () => {
+    const admin = await createBv('Same Day BV');
+    const bank = await addBank(admin, iban());
+    await statement(admin, bank, '2025-01-01', '2025-02-09', { opening: 0, closing: 10_000 });
+    // The afternoon's export is imported before the morning's.
+    await statement(admin, bank, '2025-02-10', '2025-02-10', {
+      opening: 15_000,
+      closing: 20_000,
+      fromAt: new Date('2025-02-10T12:00:00Z'),
+      toAt: new Date('2025-02-10T17:00:00Z'),
+    });
+    await statement(admin, bank, '2025-02-10', '2025-02-10', {
+      opening: 10_000,
+      closing: 15_000,
+      fromAt: new Date('2025-02-10T07:00:00Z'),
+      toAt: new Date('2025-02-10T11:00:00Z'),
+    });
+    await statement(admin, bank, '2025-02-11', '2025-03-31', { opening: 20_000, closing: 20_000 });
+    expect((await view(admin, '2025-Q1')).blocks).toEqual([]);
+  });
+
+  it('lets the owner confirm a quiet savings account, keeps that with the filing, and never a missing statement', async () => {
+    const admin = await createBv('Savings BV');
+    const bank = await addBank(admin, iban());
+    const savings = await addBank(admin, iban());
+    await statement(admin, bank, '2025-01-01', '2025-06-30');
+    await statement(admin, savings, '2025-01-01', '2025-01-31', { opening: 5_000_000, closing: 5_000_000 });
+    const q1 = await view(admin, '2025-Q1');
+    expect(q1.blocks).toMatchObject([
+      { kind: 'statements', bankAccountId: savings, gap: 'after', after: '2025-01-31', confirmable: true },
+    ]);
+    await refused(file(admin, '2025-Q1', 0, q1.figuresKey), 'not_ready');
+    const filed = await file(admin, '2025-Q1', 0, q1.figuresKey, { quietAccounts: [savings] });
+    expect(filed.status).toBe('ok');
+    expect((await view(admin, '2025-Q1')).filing.quietAccounts).toMatchObject([
+      { bankAccountId: savings, lastDay: '2025-01-31' },
+    ]);
+
+    // Balances that don't meet mean a statement is missing: that is for an import, not for the owner to confirm.
+    await statement(admin, savings, '2025-04-01', '2025-04-30', { opening: 5_000_000, closing: 5_000_000 });
+    await statement(admin, savings, '2025-05-15', '2025-06-30', { opening: 4_000_000, closing: 4_000_000 });
+    const q2 = await view(admin, '2025-Q2');
+    expect(q2.blocks).toMatchObject([{ kind: 'statements', gap: 'between', confirmable: false }]);
+    await refused(file(admin, '2025-Q2', 0, q2.figuresKey, { quietAccounts: [savings] }), 'not_ready');
+  });
+});
+
+describe('keep aside', () => {
+  it('keeps a filed return’s VAT apart from a refund to come', async () => {
+    // Q1 filed and settled at €5,000 to pay; on 15 April a machine with €3,150 input VAT.
+    const { admin } = await covered('Machine BV');
+    await sale(admin, '2025-02-01', 500_000);
+    await approve((await fileAsComputed(admin, '2025-Q1')) as string);
+    await purchase(admin, '2025-04-15', 315_000);
+    expect(await setAside(admin)).toMatchObject({ vat: 500_000, vatRefund: 315_000 });
+  });
+
+  it('never nets an unpaid return against another quarter’s refund, approved or not', async () => {
+    const { admin } = await covered('Refund BV');
+    await sale(admin, '2025-02-01', 70_000);
+    // Q1's settlement still waits for approval; Q2's is approved.
+    await fileAsComputed(admin, '2025-Q1');
+    await purchase(admin, '2025-05-01', 50_000);
+    await approve((await fileAsComputed(admin, '2025-Q2')) as string);
+    expect(await setAside(admin)).toMatchObject({ vat: 70_000, vatRefund: 50_000 });
+
+    // The 5g as filed counts, also above the books' own before its settlement is approved.
+    const { admin: typed } = await covered('Typed BV');
+    await sale(typed, '2025-02-01', 100_000);
+    const v = await view(typed, '2025-Q1');
+    expect((await file(typed, '2025-Q1', 150_000, v.figuresKey)).status).toBe('ok');
+    expect(await setAside(typed)).toMatchObject({ vat: 150_000, vatRefund: 0 });
+  });
+
+  it('leaves unpaid sales out under the cash scheme', async () => {
+    const { admin } = await covered('Cash Aside BV', { vatCashScheme: true });
+    const base = baseOf(21_000);
+    await postImported(admin, '2025-02-01', [
+      line('1300', base + 21_000, 0, { itemRef: 'VF-CASH-1' }),
+      line('8000', 0, base, vat('nl_high', base)),
+      line('1500', 0, 21_000, vat('nl_high', base)),
+    ]);
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
+});
+
+describe('years and the package', () => {
+  it('lists every year with a saved assessment, and the year a corporate tax reference names', async () => {
+    const admin = await createBv('Years BV');
+    const set = await t.commit(IDS.mara, financeTaxAssessmentSet, {
+      administrationId: admin,
+      kind: 'vpb',
+      from: '2021-01-01',
+      to: '2021-12-31',
+      amount: 100_000,
+    });
+    expect(set.status).toBe('ok');
+    const listed = await apiCall('finance.taxAssessments', { query: { administrationId: admin } });
+    expect(listed.years).toContainEqual({ from: '2021-01-01', to: '2021-12-31' });
+
+    // Next year's provisional assessment paid in December: corporate tax (80), the year's last digit 6.
+    const bank = await addBank(admin, iban());
+    const statementId = await statement(admin, bank, '2025-12-01', '2025-12-31');
+    const body = '253586668001230';
+    const reference = `${betalingskenmerkCheckDigit(body)}${body}`;
+    const lineId = await kit.bankLine(
+      admin,
+      bank,
+      statementId,
+      '2025-12-15',
+      -100_000,
+      `Betalingskenmerk ${reference}`,
+    );
+    const answers = await apiCall('finance.bankAnswers', { params: { bankLineId: lineId } });
+    const vpb = answers.choices.find((c: { answer: string }) => c.answer === 'vpb');
+    expect(vpb.defaultFiscalYear).toEqual({ from: '2026-01-01', to: '2026-12-31' });
+    expect(vpb.fiscalYears).toContainEqual(vpb.defaultFiscalYear);
+  });
+
+  it('notes an empty VAT section in the package’s own language', () => {
+    const en = vatFilingPackageSection('en').note;
+    const nl = vatFilingPackageSection('nl').note;
+    expect(nl).toMatch(/btw-aangifte/);
+    expect(nl).not.toBe(en);
+  });
+});

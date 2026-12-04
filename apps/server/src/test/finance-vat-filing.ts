@@ -13,6 +13,8 @@ import { expect } from 'vitest';
 import { z } from 'zod';
 import {
   accounts as authAccounts,
+  financeAdministrations,
+  financeBankLines,
   financeBankStatements,
   financeCounterparties,
   financeDocumentSources,
@@ -22,9 +24,9 @@ import {
   financeProposals,
   principals,
 } from '../db/schema/index';
-import { buildDossierDraft } from '../finance/booking/dossiers';
+import { buildDossierDraft, draftFromDossier } from '../finance/booking/dossiers';
 import { storeDraftProposal } from '../finance/booking/drafts';
-import { financeApproveProposal } from '../finance/commands/booking';
+import { financeApproveProposal, financeReverseEntry } from '../finance/commands/booking';
 import { financeSetEnabled } from '../finance/commands/settings';
 import { normalizeCounterpartyName } from '../finance/counterparties';
 import { approveAndPost } from '../finance/ledger/approve';
@@ -122,6 +124,18 @@ export const draftDay = financeCommand({
     if (!dossier) throw new Error('missing dossier');
     const built = await buildDossierDraft(tx, ctx, dossier, 'rule');
     return 'draft' in built ? built.draft.entryDate : `missing:${built.missing.join(',')}`;
+  },
+});
+
+/** Drafts a dossier as intake would, and says the draft's day or why none could be made. */
+export const draftDossier = financeCommand({
+  name: 'test_vat_filing_draft_dossier',
+  schema: z.object({ dossierId: z.string() }),
+  async apply(tx, ctx, input) {
+    const [dossier] = await tx.select().from(financeDossiers).where(eq(financeDossiers.id, input.dossierId));
+    if (!dossier) throw new Error('missing dossier');
+    const out = await draftFromDossier(tx, ctx, dossier, 'rule');
+    return 'proposal' in out ? { id: out.proposal.id, entryDate: out.proposal.entryDate } : null;
   },
 });
 
@@ -334,7 +348,13 @@ export function vatFilingKit(t: TestServer) {
     const documentId = await storedDocument(receivedAt, mailedAt);
     await db()
       .insert(financeDossierDocuments)
-      .values({ burrowId: TEST_BURROW_ID, dossierId: id, documentId, role: 'original', createdAt: new Date() });
+      .values({
+        burrowId: TEST_BURROW_ID,
+        dossierId: id,
+        documentId,
+        role: 'original',
+        createdAt: new Date(),
+      });
     return id;
   }
 
@@ -359,6 +379,73 @@ export function vatFilingKit(t: TestServer) {
       figuresKey,
       ...(more.quietAccounts ? { quietAccounts: more.quietAccounts } : {}),
     });
+  }
+
+  /** A bank line on a statement, as an import stores it. */
+  async function bankLine(
+    adminId: string,
+    bankAccountId: string,
+    statementId: string,
+    bookingDate: string,
+    amount: number,
+    description = 'Test',
+  ): Promise<string> {
+    const id = newId('financeBankLine');
+    await db()
+      .insert(financeBankLines)
+      .values({
+        id,
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        bankAccountId,
+        statementId,
+        bookingDate,
+        valueDate: bookingDate,
+        amount,
+        currency: 'EUR',
+        counterpartyName: 'Belastingdienst',
+        counterpartyIban: 'NL04RABO0200112244',
+        description,
+        endToEndId: null,
+        lineHash: randomBytes(16).toString('hex'),
+        status: 'new',
+        proposalId: null,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    return id;
+  }
+
+  /** Reverses a posted entry through the owner's own command. */
+  async function reverse(entryId: string, entryDate: string) {
+    const r = await t.commit(IDS.mara, financeReverseEntry, {
+      entryId,
+      entryDate,
+      reason: 'Test',
+      idempotencyKey: `reverse-${entryId}`,
+    });
+    if (r.status !== 'ok') throw new Error(`reverse failed: ${JSON.stringify(r)}`);
+  }
+
+  /** Changes a business's settings as the owner does in Settings. */
+  async function update(adminId: string, changes: Record<string, unknown>, effectiveFrom?: string) {
+    const [row] = await db()
+      .select({ version: financeAdministrations.version })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, adminId));
+    return apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: { expectedVersion: row?.version, changes, ...(effectiveFrom ? { effectiveFrom } : {}) },
+    });
+  }
+
+  /** The proposal a filed return's settlement waits in, as stored now. */
+  async function settlementOf(adminId: string, period: string) {
+    const v = await view(adminId, period);
+    const id = v.filing?.settlement.proposalId as string | null;
+    if (!id) return null;
+    const [p] = await db().select().from(financeProposals).where(eq(financeProposals.id, id));
+    return p ?? null;
   }
 
   /** A refused command: the pipeline throws the error a client would get. */
@@ -407,6 +494,10 @@ export function vatFilingKit(t: TestServer) {
     purchaseDossier,
     view,
     file,
+    bankLine,
+    reverse,
+    update,
+    settlementOf,
     refused,
     balance,
     approve,
