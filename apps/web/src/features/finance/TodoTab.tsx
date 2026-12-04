@@ -170,11 +170,11 @@ export function TodoTab({
       (search.only === 'deadlines' && i.kind === 'deadline'));
   const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
   // A document opened from here steps through To do's documents in the order shown here, not as they were the last time.
-  const shown = loaded ? todoDocuments(GROUPS.flatMap(({ group }) => items(group))).join(' ') : null;
+  const shown = loaded ? JSON.stringify(GROUPS.map(({ group }) => todoDocuments(items(group)))) : null;
   const scope = todoOrderScope(burrow, search.admin);
   useEffect(() => forgetTodoOrder(), []);
   useEffect(() => {
-    if (shown !== null) keepTodoOrder(scope, shown ? shown.split(' ') : []);
+    if (shown !== null) keepTodoOrder(scope, JSON.parse(shown) as string[][]);
   }, [scope, shown]);
 
   if (all.some((s) => s.error) && !loaded)

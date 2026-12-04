@@ -183,32 +183,57 @@ describe('To do’s stepper', () => {
   it('keeps To do’s order from the first document opened until To do opens again', () => {
     forgetTodoOrder();
     // A read being read again isn't kept.
-    expect(keptTodoOrder('s', ['fds_a', 'fds_b'], 'fds_a', false)).toEqual(['fds_a', 'fds_b']);
-    expect(keptTodoOrder('s', ['fds_b', 'fds_a'], 'fds_a', true)).toEqual(['fds_b', 'fds_a']);
-    expect(keptTodoOrder('s', ['fds_a', 'fds_b'], 'fds_b', true)).toEqual(['fds_b', 'fds_a']);
+    expect(keptTodoOrder('s', [['fds_a', 'fds_b']], 'fds_a', false)).toEqual(['fds_a', 'fds_b']);
+    expect(keptTodoOrder('s', [['fds_b'], ['fds_a']], 'fds_a', true)).toEqual(['fds_b', 'fds_a']);
+    expect(keptTodoOrder('s', [['fds_a', 'fds_b']], 'fds_b', true)).toEqual(['fds_b', 'fds_a']);
     // Gone from To do: still the kept order. Opened afresh while in To do: To do's order now.
-    expect(keptTodoOrder('s', ['fds_a'], 'fds_x', true)).toEqual(['fds_b', 'fds_a']);
-    expect(keptTodoOrder('s', ['fds_c', 'fds_b'], 'fds_c', true)).toEqual(['fds_c', 'fds_b']);
+    expect(keptTodoOrder('s', [['fds_a']], 'fds_x', true)).toEqual(['fds_b', 'fds_a']);
+    expect(keptTodoOrder('s', [['fds_c', 'fds_b']], 'fds_c', true)).toEqual(['fds_c', 'fds_b']);
     // Another business's To do keeps its own.
-    expect(keptTodoOrder('t', ['fds_z'], 'fds_z', true)).toEqual(['fds_z']);
+    expect(keptTodoOrder('t', [['fds_z']], 'fds_z', true)).toEqual(['fds_z']);
     forgetTodoOrder();
-    expect(keptTodoOrder('s', ['fds_a', 'fds_c'], 'fds_c', true)).toEqual(['fds_a', 'fds_c']);
+    expect(keptTodoOrder('s', [['fds_a', 'fds_c']], 'fds_c', true)).toEqual(['fds_a', 'fds_c']);
   });
 
   it('takes the order To do showed, before the page has read To do itself', () => {
     forgetTodoOrder();
     expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
-    keepTodoOrder('s', ['fds_a', 'fds_b', 'fds_c']);
+    keepTodoOrder('s', [['fds_a', 'fds_b'], ['fds_c']]);
     expect(keptTodoOrder('s', null, 'fds_b', false)).toEqual(['fds_a', 'fds_b', 'fds_c']);
-    // The page's own read, after a decision moved B first, doesn't replace it.
-    expect(keptTodoOrder('s', ['fds_b', 'fds_a', 'fds_c'], 'fds_b', true)).toEqual([
+    // The page's own read, after a decision moved B to another section, doesn't move it.
+    expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c']], 'fds_b', true)).toEqual([
       'fds_a',
       'fds_b',
       'fds_c',
     ]);
     // To do showing another business's documents forgets this one's.
-    keepTodoOrder('t', ['fds_z']);
+    keepTodoOrder('t', [['fds_z']]);
     expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
+  });
+
+  it('adds the documents past To do’s shown rows from the page’s first read, each in its own section, once', () => {
+    forgetTodoOrder();
+    // To do showed the first rows of each section; the page reads more of each.
+    keepTodoOrder('s', [['fds_a', 'fds_b'], ['fds_c'], []]);
+    const first = [['fds_a', 'fds_b', 'fds_b2'], ['fds_c', 'fds_c2'], ['fds_d']];
+    expect(keptTodoOrder('s', first, 'fds_b', false)).toEqual(['fds_a', 'fds_b', 'fds_c']);
+    expect(keptTodoOrder('s', first, 'fds_b', true)).toEqual([
+      'fds_a',
+      'fds_b',
+      'fds_b2',
+      'fds_c',
+      'fds_c2',
+      'fds_d',
+    ]);
+    // A later read adds nothing: what came into To do since waits for To do.
+    expect(keptTodoOrder('s', [['fds_new', 'fds_a'], ['fds_c'], ['fds_d']], 'fds_b2', true)).toEqual([
+      'fds_a',
+      'fds_b',
+      'fds_b2',
+      'fds_c',
+      'fds_c2',
+      'fds_d',
+    ]);
   });
 
   it('moves on after the decisions that take a document out of To do', () => {

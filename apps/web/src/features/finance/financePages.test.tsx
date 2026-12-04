@@ -207,6 +207,29 @@ describe('a document', () => {
     page.release();
   });
 
+  it('steps on to a document To do shows in a later section, past To do’s first 200', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    const list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    // 200 ready payments without a document come first in To do: one read of To do's first 200 holds nothing else.
+    const payments = Array.from({ length: 200 }, (_, i) =>
+      item({ key: `l:fbl_${i}`, group: 'ready', kind: 'bank_line' }),
+    );
+    answer(services, {
+      [f.todo.id]: (q) =>
+        q.group
+          ? { ...list(), items: list().items.filter((i) => i.group === q.group) }
+          : { ...list(), items: payments, nextCursor: 'more' },
+    });
+    const { location } = renderApp('/finance/todo', services);
+    await user.click(await waitForRow('fds_fxacme'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+    await waitForStepAt(2, 3);
+    await readAgain(services);
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+  });
+
   it('opens the next document after choosing the business of one in To do’s business filter', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
@@ -237,15 +260,15 @@ function held() {
 }
 
 /**
- * To do's answer for its sections (each its own group) and, held back by `page`, for the document page's read of To do
- * (no group), each with the list as it is when it answers.
+ * To do's answer for each section (its group) with the list as it is when it answers; the document page's reads of To
+ * do (up to 200, To do's own sections read 50 at a time) are held back by `page`.
  */
 async function byGroup(
   list: () => ReturnType<ReturnType<typeof todo>>,
   q: Record<string, unknown>,
   page: ReturnType<typeof held>,
 ) {
-  if (!q.group) await page.until;
+  if (Number(q.limit) !== 50) await page.until;
   const all = list();
   return { ...all, items: all.items.filter((i) => !q.group || i.group === q.group) };
 }

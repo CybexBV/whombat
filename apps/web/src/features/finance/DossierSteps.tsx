@@ -8,7 +8,7 @@
 import { Link, useNavigate } from '@tanstack/react-router';
 import { useFinanceTodo } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
-import { FINANCE_LIST_MAX } from '@whombat/core';
+import { FINANCE_LIST_MAX, type TodoGroup } from '@whombat/core';
 import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -20,24 +20,31 @@ import { enterIsThePages, type Step, stepOf, todoDocuments } from './pageModel';
 import { fin } from './parts';
 import type { FinanceSearch } from './search';
 import { todoFilter } from './TodoTab';
-import { keptTodoOrder, todoOrderScope } from './todoOrder';
+import { keptTodoOrder, todoFlat, todoOrderScope } from './todoOrder';
 
 /**
- * Where this document is in To do's documents, read from To do's first page in its own order, for the business To do
- * showed (the address keeps it). The order is the one To do showed when stepping began (`todoOrder.ts`): a save reads
- * To do again, and the document it changed may have moved or left.
+ * Where this document is in To do's documents, for the business To do showed (the address keeps it). The page reads To
+ * do section by section as To do does, the first 200 of each, so every document To do shows is in it. The order is the
+ * one To do showed when stepping began (`todoOrder.ts`): a save reads To do again, and the document it changed may have
+ * moved or left.
  */
 export function useTodoSteps(burrow: string, dossierId: string, search: FinanceSearch): Step | null {
   const protocol = useSessionProtocol();
   const on = search.from === 'todo' && protocolAtLeast(protocol, FINANCE_TODO_MINOR);
-  const todo = useFinanceTodo(
-    on ? { params: { burrow }, query: { limit: FINANCE_LIST_MAX, ...todoFilter(search.admin) } } : null,
-  );
+  const read = (group: TodoGroup) =>
+    on
+      ? { params: { burrow }, query: { limit: FINANCE_LIST_MAX, group, ...todoFilter(search.admin) } }
+      : null;
+  const ready = useFinanceTodo(read('ready'));
+  const choice = useFinanceTodo(read('choice'));
+  const look = useFinanceTodo(read('look'));
   if (!on) return null;
+  const sections = [ready, choice, look];
   // Until the page has read To do itself, the documents To do showed are taken as still open.
-  const open = todo.data ? todoDocuments(todo.data.items) : null;
-  const order = keptTodoOrder(todoOrderScope(burrow, search.admin), open, dossierId, !todo.isFetching);
-  return order ? stepOf(order, open ?? order, dossierId) : null;
+  const now = sections.every((q) => q.data) ? sections.map((q) => todoDocuments(q.data?.items ?? [])) : null;
+  const settled = sections.every((q) => !q.isFetching);
+  const order = keptTodoOrder(todoOrderScope(burrow, search.admin), now, dossierId, settled);
+  return order ? stepOf(order, now ? todoFlat(now) : order, dossierId) : null;
 }
 
 /** Opens another document of To do, or To do itself, keeping the business the address names. */
