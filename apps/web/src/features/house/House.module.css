@@ -1393,3 +1393,46 @@
     grid-template-columns: 1fr;
   }
 }
+
+.setupSubBlock {
+  margin-top: 14px;
+}
+
+.setupMoreWrap {
+  margin-top: 12px;
+}
+
+.setupMoreList {
+  margin-top: 10px;
+}
+
+.takeoverSection {
+  display: grid;
+  gap: 8px;
+}
+
+.takeoverSection .sh {
+  margin-bottom: 0;
+}
+
+.takeoverSection .hint {
+  margin-top: 0;
+}
+
+.takeoverStep {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.takeoverStep b {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--mut);
+}
+
+.takeoverStep .hint {
+  margin-top: 0;
+}

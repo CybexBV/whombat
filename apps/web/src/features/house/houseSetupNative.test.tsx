@@ -1,0 +1,184 @@
+import { screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { clearRememberedHouseStatus } from '@whombat/client/house/status';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { fixtureServices, renderApp } from '../../test/renderApp';
+
+afterEach(() => {
+  clearRememberedHouseStatus();
+  try {
+    localStorage.removeItem('whombat:house-status:v1');
+  } catch {
+    // ignore
+  }
+});
+
+describe('Native-first House setup (web)', () => {
+  it('leads with Whombat integrations and found hubs, sets up a found Hue bridge inline, and submits nativeInstanceIds with optional HA off', async () => {
+    const user = userEvent.setup();
+    const s = fixtureServices({ house: 'setup', houseNative: 'seeded', houseNativeWaitMs: 0 });
+    let submittedBody: unknown = null;
+    const origCall = s.client.session.call.bind(s.client.session);
+    vi.spyOn(s.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id === 'house.setup') submittedBody = (input as { body?: unknown })?.body;
+      return origCall(ep, input, options);
+    });
+
+    renderApp('/house/setup', s);
+
+    await screen.findByRole('heading', { name: 'Directly on Whombat' });
+    // Catalog connections are optional imports and start OFF.
+    const haSwitch = await screen.findByRole('switch', { name: 'Import from Home Assistant · Thuis' });
+    expect(haSwitch.getAttribute('aria-checked')).toBe('false');
+
+    // Found on network shows Hue Bridge (192.0.2.21) with Set up button.
+    const setUpHue = await screen.findByRole('button', { name: 'Set up: Hue Bridge' });
+    await user.click(setUpHue);
+
+    // Inline setup dialog runs the existing native step renderer (host form -> press link button).
+    const dialog = await screen.findByRole('dialog', { name: 'Set up Hue Bridge' });
+    await user.click(await within(dialog).findByRole('button', { name: 'Continue' }));
+    await within(dialog).findByText(/Press the round link button/i);
+    await user.click(within(dialog).getByRole('button', { name: 'Continue' }));
+
+    // Completing setup closes the dialog, refreshes preview, and selects the new Hue instance.
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Hue's rooms appear in the preview while Home Assistant stays off.
+    expect(await screen.findByText('Woonkamer')).toBeTruthy();
+    expect(screen.getByText('Keuken')).toBeTruthy();
+    expect(
+      screen.getByRole('switch', { name: 'Import from Home Assistant · Thuis' }).getAttribute('aria-checked'),
+    ).toBe('false');
+
+    // Expand "Set up another integration" and confirm all native integrations are available.
+    await user.click(screen.getByRole('button', { name: 'Set up another integration' }));
+    expect(await screen.findByRole('button', { name: 'Set up: Sonos' })).toBeTruthy();
+
+    // Submit House setup: connectionIds is empty and nativeInstanceIds carries the selected native hubs.
+    await user.click(screen.getByRole('button', { name: 'Set up House' }));
+    await waitFor(() => expect(submittedBody).not.toBeNull());
+    expect(submittedBody).toMatchObject({
+      connectionIds: [],
+      nativeInstanceIds: expect.arrayContaining(['hin_fx_hue', expect.stringMatching(/^hin_fx_new_/)]),
+    });
+  });
+
+  it('keeps catalog-only setup layout when native setup preview is absent', async () => {
+    const s = fixtureServices({ house: 'setup', houseNative: 'off' });
+    renderApp('/house/setup', s);
+
+    await screen.findByRole('heading', { name: 'Sources' });
+    expect(screen.queryByRole('heading', { name: 'Directly on Whombat' })).toBeNull();
+    const haSwitch = await screen.findByRole('switch', { name: 'Home Assistant · Thuis' });
+    expect(haSwitch.getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('renders native-first setup in Dutch', async () => {
+    const s = fixtureServices({
+      house: 'setup',
+      houseNative: 'seeded',
+      houseNativeWaitMs: 0,
+      preferences: { locale: 'nl' },
+    });
+    renderApp('/house/setup', s);
+
+    await screen.findByRole('heading', { name: 'Direct op Whombat' });
+    expect(
+      (await screen.findByRole('switch', { name: 'Importeren uit Home Assistant · Thuis' })).getAttribute(
+        'aria-checked',
+      ),
+    ).toBe('false');
+  });
+});
+
+describe('Let Whombat take over card and guided flow (web)', () => {
+  it('shows the calm take-over card for the owner and guides setup into Move all matched', async () => {
+    const user = userEvent.setup();
+    const s = fixtureServices({
+      house: 'seeded',
+      houseNative: 'seeded',
+      houseNativeWaitMs: 0,
+      houseMoving: 'seeded',
+    });
+
+    renderApp('/house', s);
+
+    const heading = await screen.findByRole('heading', { name: 'Let Whombat take over' });
+    const section = heading.closest('section') as HTMLElement;
+
+    // Offers both the ready Hue bridge (Review and move) and the found Hue bridge (Take over); never Zigbee or down Shelly.
+    expect(await within(section).findByRole('button', { name: 'Review and move: Hue Bridge' })).toBeTruthy();
+    const takeOverFound = within(section).getByRole('button', { name: 'Take over: Hue Bridge' });
+    expect(within(section).queryByText(/Zigbee/i)).toBeNull();
+    expect(within(section).queryByText(/Shelly/i)).toBeNull();
+
+    // Start the 2-step take-over on the found Hue bridge.
+    await user.click(takeOverFound);
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+    expect(await within(sheet).findByText('Step 1 of 2 · Connect Hue Bridge')).toBeTruthy();
+
+    // Complete Hue bridge setup (host -> press link button).
+    await user.click(await within(sheet).findByRole('button', { name: 'Continue' }));
+    await within(sheet).findByText(/Press the round link button/i);
+    await user.click(within(sheet).getByRole('button', { name: 'Continue' }));
+
+    // Automatically hands into Step 2: Move all matched preview (`scope: 'matched'`) showing Zolder lamp moving.
+    expect(await within(sheet).findByText('Step 2 of 2 · Move matched devices')).toBeTruthy();
+    expect(await within(sheet).findByText('Zolder lamp')).toBeTruthy();
+
+    // Nothing moves without the owner's yes: proceed through Get it ready -> Switch -> Check -> It works.
+    await user.click(await within(sheet).findByRole('button', { name: 'Get it ready' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Switch to Whombat' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Check it' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'It works' }));
+    const doneStatus = await within(sheet).findByRole('status');
+    expect(doneStatus.textContent).toMatch(/Moved/i);
+  });
+
+  it('opens Move all matched directly for an already connected Hue bridge with staying devices explained', async () => {
+    const user = userEvent.setup();
+    const s = fixtureServices({
+      house: 'seeded',
+      houseNative: 'seeded',
+      houseNativeWaitMs: 0,
+      houseMoving: 'seeded',
+    });
+
+    renderApp('/house', s);
+
+    const reviewBtn = await screen.findByRole('button', { name: 'Review and move: Hue Bridge' });
+    await user.click(reviewBtn);
+
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+    expect(await within(sheet).findByText('Eettafel')).toBeTruthy();
+    expect(within(sheet).getByText('Keuken spots')).toBeTruthy();
+    expect(within(sheet).getByRole('button', { name: 'Get it ready' })).toBeTruthy();
+  });
+
+  it('hides the take-over card for members', async () => {
+    const s = fixtureServices({
+      house: 'seeded',
+      houseNative: 'seeded',
+      houseMoving: 'seeded',
+      channels: 'member',
+    });
+
+    renderApp('/house', s);
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.queryByRole('heading', { name: 'Let Whombat take over' })).toBeNull();
+  });
+
+  it('renders the take-over card in Dutch', async () => {
+    const s = fixtureServices({
+      house: 'seeded',
+      houseNative: 'seeded',
+      houseMoving: 'seeded',
+      preferences: { locale: 'nl' },
+    });
+
+    renderApp('/house', s);
+    expect(await screen.findByRole('heading', { name: 'Laat Whombat het overnemen' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Overnemen: Hue Bridge' })).toBeTruthy();
+  });
+});

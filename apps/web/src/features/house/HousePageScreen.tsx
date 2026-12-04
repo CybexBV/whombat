@@ -88,6 +88,7 @@ import { HouseMovingNeedsWord } from './HouseMovingScreens';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { type HouseSettingsPage, HouseSettingsSheet } from './HouseSettingsSheet';
+import { HouseTakeoverCard } from './HouseTakeoverScreens';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -713,6 +714,11 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
               setSheet({ kind: 'room', roomId: line.roomId, groupName: groupNameOfRoom(line.roomId) });
             }
           }}
+        />
+
+        <HouseTakeoverCard
+          burrow={isMember ? null : burrow}
+          onTakeOver={(offer) => setSheet({ kind: 'settings', page: { kind: 'takeover', offer } })}
         />
 
         <HousePeopleSection

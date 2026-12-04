@@ -23,7 +23,7 @@ import {
   houseInventoryWords,
 } from '@whombat/client/house-inventory';
 import { useHouseInventory } from '@whombat/client/house-inventory/react';
-import { houseMovingWords } from '@whombat/client/house-moving';
+import { houseMovingWords, type HouseTakeoverOffer } from '@whombat/client/house-moving';
 import {
   type HouseMovePreviewQuery,
   useHouseMoveMatches,
@@ -71,6 +71,7 @@ import {
 } from './HouseSettingsPages';
 import { HouseSetupFlow } from './HouseSetupSteps';
 import { HouseSourceHistoryRow } from './HouseSourceHistory';
+import { HouseTakeoverFlow } from './HouseTakeoverScreens';
 import { UnsavedContext } from './settingsGuard';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -99,13 +100,14 @@ type NativeView =
   | { kind: 'moveSource'; haSourceId: string }
   | { kind: 'movePreview'; query: HouseMovePreviewQuery }
   | { kind: 'move'; moveId: string }
+  | { kind: 'takeover'; offer: HouseTakeoverOffer }
   | { kind: 'haAutomations'; sourceId: string | null }
   | { kind: 'haAutomation'; target: HouseHaAutomationTarget };
 
 /** A page House settings can open on, such as a move the House page asks about. */
 export type HouseSettingsPage = Extract<
   NativeView,
-  { kind: 'move' | 'moveSource' | 'haAutomations' | 'haAutomation' }
+  { kind: 'move' | 'moveSource' | 'takeover' | 'haAutomations' | 'haAutomation' }
 >;
 
 export interface HouseSettingsSheetProps {
@@ -163,11 +165,12 @@ export function HouseSettingsSheet({
     [],
   );
   const nativeInstances = useHouseNativeInstances(burrow);
-  // A move's preview gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
+  // A move's preview or take-over gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
   const openMove = useCallback(
     (moveId: string) =>
       setNative((stack) => {
-        const rest = stack[stack.length - 1]?.kind === 'movePreview' ? stack.slice(0, -1) : stack;
+        const lastKind = stack[stack.length - 1]?.kind;
+        const rest = lastKind === 'movePreview' || lastKind === 'takeover' ? stack.slice(0, -1) : stack;
         return [...rest, { kind: 'move', moveId }];
       }),
     [],
@@ -453,6 +456,15 @@ export function HouseSettingsSheet({
                 moveId={nativeTop.moveId}
                 escapeRef={nativeEscape}
                 onOpenHaAutomation={(target) => pushNative({ kind: 'haAutomation', target })}
+              />
+            ) : nativeTop?.kind === 'takeover' ? (
+              <HouseTakeoverFlow
+                key={nativeTop.offer.key}
+                burrow={burrow}
+                offer={nativeTop.offer}
+                onPrepared={openMove}
+                onOpenMove={openMove}
+                onClose={popNative}
               />
             ) : nativeTop?.kind === 'haAutomations' ? (
               <HouseHaAutomationsPage

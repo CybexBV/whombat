@@ -40,39 +40,66 @@ import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './House.module.css';
 
-/** A setup from its first step to done, inside House settings. `onBack` closes it (cancelled, refused or finished). */
+/** A setup from its first step to done, inside House settings or House setup. `onBack` closes it (cancelled, refused or finished). */
 export function HouseSetupFlow({
   burrow,
   begin,
   onBack,
   onOpenInstance,
+  addToHouse: shouldAddToHouse = true,
+  onDone,
 }: {
   burrow: string;
   begin: BeginHouseSetup;
   onBack: () => void;
   onOpenInstance?: (instanceId: string) => void;
+  /** False during initial House setup before a house exists, so finishing does not call `house.settings`. */
+  addToHouse?: boolean;
+  /** Called once when the setup reaches `done`. */
+  onDone?: (result: {
+    instanceId: string;
+    title: string;
+    inHouse: boolean;
+    sourceId: string | null;
+  }) => void;
 }) {
   const { tag } = useWebI18n();
   const locale = tag ?? 'en';
   const w = houseNativeWords(locale);
-  const setup = useHouseNativeSetup(burrow);
+  const setup = useHouseNativeSetup(burrow, { addToHouse: shouldAddToHouse });
   const addToHouse = useHouseNativeAddToHouse(burrow);
   const [inHouseNow, setInHouseNow] = useState(false);
   const view = setup.view;
   const start = useRef(setup.begin);
   start.current = setup.begin;
+  const doneRef = useRef(onDone);
+  doneRef.current = onDone;
+  const notifiedInstance = useRef<string | null>(null);
   // Idle after it was under way means cancelled or declined: the flow closes.
   const wasActive = useRef(false);
   if (view.phase !== 'idle') wasActive.current = true;
 
   useEffect(() => {
     // Strict mode mounts twice; the hook cancels the first setup when it unmounts, so this starts one again.
+    notifiedInstance.current = null;
     void start.current(begin);
   }, [begin]);
 
   useEffect(() => {
     if (wasActive.current && view.phase === 'idle') onBack();
   }, [view.phase, onBack]);
+
+  useEffect(() => {
+    if (view.phase !== 'done' || !doneRef.current) return;
+    if (notifiedInstance.current === view.instanceId) return;
+    notifiedInstance.current = view.instanceId;
+    doneRef.current({
+      instanceId: view.instanceId,
+      title: view.title,
+      inHouse: view.inHouse,
+      sourceId: view.sourceId ?? null,
+    });
+  }, [view]);
 
   const name = integrationName(begin.integration);
 
@@ -114,7 +141,7 @@ export function HouseSetupFlow({
               <b>{text.title}</b>
               <p>{text.line}</p>
               <div className={styles.rowEnd}>
-                {!inHouse ? (
+                {shouldAddToHouse && !inHouse ? (
                   <button
                     type="button"
                     className={cx(styles.btn, styles.btnSm)}
