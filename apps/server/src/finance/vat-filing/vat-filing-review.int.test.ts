@@ -626,29 +626,49 @@ describe('bank statements for every day', () => {
     expect((await view(admin, '2025-Q1')).blocks).toEqual([]);
   });
 
-  it('finds €30 missing between a morning’s and an afternoon’s statement', async () => {
-    const admin = await createBv('Same Day Gap BV');
-    const bank = await addBank(admin, iban());
-    await statement(admin, bank, '2025-01-01', '2025-02-09', { opening: 0, closing: 10_000 });
-    await statement(admin, bank, '2025-02-10', '2025-02-10', {
-      opening: 10_000,
-      closing: 15_000,
-      fromAt: new Date('2025-02-10T07:00:00Z'),
-      toAt: new Date('2025-02-10T11:00:00Z'),
-    });
-    await statement(admin, bank, '2025-02-10', '2025-02-10', {
-      opening: 18_000,
-      closing: 23_000,
-      fromAt: new Date('2025-02-10T12:00:00Z'),
-      toAt: new Date('2025-02-10T17:00:00Z'),
-    });
-    await statement(admin, bank, '2025-02-11', '2025-03-31', { opening: 23_000, closing: 23_000 });
-    const q1 = await view(admin, '2025-Q1');
-    expect(q1.blocks).toMatchObject([
-      { kind: 'statements', bankAccountId: bank, gap: 'between', confirmable: false },
-    ]);
-    await refused(file(admin, '2025-Q1', 0, q1.figuresKey), 'not_ready');
-  });
+  it.each([
+    ['last', '2025-03-31'],
+    ['first', '2025-01-01'],
+  ])(
+    'finds €30 missing between a morning’s and an afternoon’s statement on the return’s %s day',
+    async (_, day) => {
+      const admin = await createBv(`Same Day Gap ${day} BV`);
+      const bank = await addBank(admin, iban());
+      if (day > '2025-01-01')
+        await statement(admin, bank, '2025-01-01', '2025-03-30', { opening: 0, closing: 10_000 });
+      const opening = day > '2025-01-01' ? 10_000 : 0;
+      await statement(admin, bank, day, day, {
+        opening,
+        closing: opening + 5_000,
+        fromAt: new Date(`${day}T07:00:00Z`),
+        toAt: new Date(`${day}T11:00:00Z`),
+      });
+      // The afternoon opens €30 above the morning's close.
+      await statement(admin, bank, day, day, {
+        opening: opening + 8_000,
+        closing: opening + 13_000,
+        fromAt: new Date(`${day}T12:00:00Z`),
+        toAt: new Date(`${day}T17:00:00Z`),
+      });
+      const next = day > '2025-01-01' ? ['2025-04-01', '2025-06-30'] : ['2025-01-02', '2025-03-31'];
+      await statement(admin, bank, next[0] as string, next[1] as string, {
+        opening: opening + 13_000,
+        closing: opening + 13_000,
+      });
+      const q1 = await view(admin, '2025-Q1');
+      expect(q1.blocks).toMatchObject([
+        {
+          kind: 'statements',
+          bankAccountId: bank,
+          gap: 'between',
+          after: day,
+          before: day,
+          confirmable: false,
+        },
+      ]);
+      await refused(file(admin, '2025-Q1', 0, q1.figuresKey), 'not_ready');
+    },
+  );
 
   it('keeps the period’s own last day for an account confirmed quiet whose statements start after it', async () => {
     const admin = await createBv('Later Savings BV');

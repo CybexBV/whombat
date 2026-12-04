@@ -21,6 +21,7 @@ import { exactCents } from '../reports/balances';
 import { vatReturnWhole } from '../reports/vat';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
+import { byFirstDay } from './cadence';
 import { lateDocuments } from './documents';
 import { closedMonths, filingChart, liveFilings, REVERSED_SQL } from './facts';
 import { periodOn, periodVatMovement, vatCadence, vatOpeningBalance } from './movement';
@@ -55,9 +56,7 @@ export async function vatAccountantItems(
     closedMonths(db, admin.id),
   ]);
   const timeZone = zone[0]?.timeZone ?? 'UTC';
-  const ordered = [...filings.values()].sort((a, b) =>
-    periodRange(a.periodKey).from < periodRange(b.periodKey).from ? -1 : 1,
-  );
+  const ordered = [...filings.values()].sort((a, b) => byFirstDay(a.periodKey, b.periodKey));
 
   // 1. What the VAT accounts held from before the first period filed, listed with that period.
   const first = ordered[0];
@@ -176,9 +175,7 @@ async function settlementDifferences(
 
   const items: AccountantReportItem[] = [];
   const listed = new Set<string>();
-  const ordered = [...filings].sort((a, b) =>
-    periodRange(a.periodKey).from < periodRange(b.periodKey).from ? -1 : 1,
-  );
+  const ordered = [...filings].sort((a, b) => byFirstDay(a.periodKey, b.periodKey));
   for (const filing of ordered) {
     const p = proposalOf.get(filing.proposalId as string);
     if (!p || listed.has(p.id)) continue;

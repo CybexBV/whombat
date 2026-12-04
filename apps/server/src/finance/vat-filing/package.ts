@@ -10,6 +10,7 @@ import { tServer } from '../../i18n/catalog';
 import type { PeriodPackageSection } from '../reports/package';
 import { vatReturnWhole } from '../reports/vat';
 import { utf8Source } from '../reports/zip-stream';
+import { byFirstDay } from './cadence';
 import { closedMonths, type FilingRow, filingChart, liveFilings, paidOnPeriod } from './facts';
 import { vatCadence } from './movement';
 import { filedSettlementPlan } from './plan';
@@ -47,9 +48,7 @@ async function filedReturns(
     filings.map((f) => f.periodKey),
   );
   const out: FiledReturn[] = [];
-  for (const f of filings.sort((a, b) =>
-    periodRange(a.periodKey).from < periodRange(b.periodKey).from ? -1 : 1,
-  )) {
+  for (const f of filings.sort((a, b) => byFirstDay(a.periodKey, b.periodKey))) {
     // Only a return a booking changed since it was filed is read again; the others keep their frozen figures.
     const live =
       f.changeFoundOn === null

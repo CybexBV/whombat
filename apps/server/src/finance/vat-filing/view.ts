@@ -30,6 +30,7 @@ import { type VatReviewLine, vatReturnWhole } from '../reports/vat';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
+import { byFirstDay } from './cadence';
 import { statementGaps } from './coverage';
 import { type DatingContext, lateDocuments, unbookedDocumentCount } from './documents';
 import {
@@ -372,9 +373,7 @@ async function readFilingView(
     accountantReport(db, ctx.burrowId, admin, from, to, ctx.today, ctx.protocolMinor),
   ]);
   // The balance from before the first period filed shows until a period before this one is filed.
-  const firstFiled = [...filings.keys()].sort((a, b) =>
-    periodRange(a).from < periodRange(b).from ? -1 : 1,
-  )[0];
+  const firstFiled = [...filings.keys()].sort(byFirstDay)[0];
   const showOpening = firstFiled === undefined || periodRange(firstFiled).from >= from;
   const opening = showOpening
     ? await vatOpeningBalance(db, admin.id, facts.chart, period, facts.movement.settlements)

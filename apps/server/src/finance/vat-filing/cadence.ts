@@ -92,7 +92,14 @@ export function vatPeriodsBack(
     .sort((a, b) => {
       const x = periodRange(a);
       const y = periodRange(b);
-      return x.to < y.to ? 1 : x.to > y.to ? -1 : x.from < y.from ? 1 : -1;
+      return compare(y.to, x.to) || compare(y.from, x.from);
     })
     .slice(0, max);
 }
+
+/** -1, 0 or 1 as `a` sorts before, with or after `b`: never `NaN`, and 0 only when they are equal. */
+export const compare = <T extends string | number>(a: T, b: T): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** Periods by their first day, earliest first. */
+export const byFirstDay = (a: PeriodKey, b: PeriodKey): number =>
+  compare(periodRange(a).from, periodRange(b).from) || compare(periodRange(a).to, periodRange(b).to);

@@ -14,6 +14,7 @@
  */
 import type { FinanceDate } from '@whombat/core';
 import { type Bounds, endsBefore, firstOf, lastOf } from '../bank/order';
+import { compare } from './cadence';
 
 export type StatementGap =
   | { kind: 'no_statements'; confirmable: true }
@@ -29,12 +30,9 @@ interface Run<T> {
 }
 
 function runsOf<T extends Bounds>(statements: readonly T[]): Run<T>[] {
-  const sorted = [...statements].sort((a, b) =>
-    a.fromDate !== b.fromDate
-      ? a.fromDate < b.fromDate
-        ? -1
-        : 1
-      : (a.fromAt ?? Number.NEGATIVE_INFINITY) - (b.fromAt ?? Number.NEGATIVE_INFINITY),
+  // By day, then by the bank's time of day; a statement without a time comes first, as it may start that morning.
+  const sorted = [...statements].sort(
+    (a, b) => compare(a.fromDate, b.fromDate) || compare(a.fromAt ?? -1, b.fromAt ?? -1),
   );
   const runs: Run<T>[] = [];
   for (const s of sorted) {
@@ -82,8 +80,13 @@ export function statementGaps<T extends Bounds>(
   for (let i = 1; i < runs.length; i++) {
     const prev = runs[i - 1] as Run<T>;
     const next = runs[i] as Run<T>;
-    // Only a join that touches the period's days counts for it.
-    if (prev.toDate >= to || next.fromDate <= from) continue;
+    // Only a join that touches the period's days counts for it: two statements of one day follow each other within
+    // that day, so their join counts when the day is one of the period's, its first and last included.
+    const outside =
+      prev.toDate === next.fromDate
+        ? prev.toDate < from || prev.toDate > to
+        : prev.toDate >= to || next.fromDate <= from;
+    if (outside) continue;
     if (joins(prev, next)) continue;
     gaps.push({ kind: 'between', after: prev.toDate, before: next.fromDate, confirmable: false });
   }
