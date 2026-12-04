@@ -93,6 +93,30 @@ export const AUTOMATIONS = splitPairs({
     '“{name}” is on again: its devices may be used by automations again.',
     '“{name}” staat weer aan: de apparaten mogen weer door automatiseringen worden gebruikt.',
   ],
+  'automations.house.haBackOn.restart': [
+    'Home Assistant turned “{name}” back on after a restart, so I switched it off there again.',
+    'Home Assistant zette “{name}” na een herstart weer aan, dus ik heb hem daar weer uitgezet.',
+  ],
+  'automations.house.haBackOn.restartHint': [
+    'Removing “initial_state: true” from it in Home Assistant stops this.',
+    'Haal “initial_state: true” er in Home Assistant uit, dan gebeurt dit niet meer.',
+  ],
+  'automations.house.haBackOn.itself': [
+    'Something in Home Assistant turned “{name}” back on, so I switched it off there again.',
+    'Iets in Home Assistant zette “{name}” weer aan, dus ik heb hem daar weer uitgezet.',
+  ],
+  'automations.house.haBackOn.person': [
+    'Someone turned “{name}” back on in Home Assistant, so it runs twice now: there and in Whombat. Switch one of them off.',
+    'Iemand zette “{name}” in Home Assistant weer aan, dus hij draait nu twee keer: daar en in Whombat. Zet er één uit.',
+  ],
+  'automations.house.haBackOn.couldNot': [
+    'Home Assistant turned “{name}” back on and I couldn’t switch it off there, so it runs twice now. Switch one of them off.',
+    'Home Assistant zette “{name}” weer aan en ik kon hem daar niet uitzetten, dus hij draait nu twee keer. Zet er één uit.',
+  ],
+  'automations.house.haBackOn.keepsComingBack': [
+    'Home Assistant keeps turning “{name}” back on, so I stopped switching it off there. It runs twice now: switch one of them off.',
+    'Home Assistant zet “{name}” steeds weer aan, dus ik zet hem daar niet meer uit. Hij draait nu twee keer: zet er één uit.',
+  ],
   'automations.house.askAgent': ['Over to you, from “{name}”.', 'Aan jou, van “{name}”.'],
   'automations.house.approvalAction': ['continue “{name}”', 'verdergaan met “{name}”'],
   'automations.house.approvalExplainer': [

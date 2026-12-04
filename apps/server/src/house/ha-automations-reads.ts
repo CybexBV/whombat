@@ -451,6 +451,27 @@ async function movesHoldingHaAutomation(services: Services, houseId: string, haE
 }
 
 /**
+ * Asks Home Assistant to switch one original off (one `automation.turn_off`, never resent): the call behind “Switch off
+ * in Home Assistant”, which Whombat also makes itself when Home Assistant turns an original back on while Whombat's
+ * copy runs (`ha-automations-originals-watch.ts`).
+ */
+export async function switchOffOriginalInHa(
+  services: Services,
+  burrowId: string,
+  houseId: string,
+  row: { sourceId: string; haEntityId: string },
+): Promise<SwitchOffHaInHaOutcome> {
+  const [source] = await services.db
+    .select({ connectionId: houseSources.connectionId })
+    .from(houseSources)
+    .where(and(eq(houseSources.id, row.sourceId), eq(houseSources.houseId, houseId)));
+  const conn = await connectionRow(services, source?.connectionId ?? null);
+  if (conn?.catalogId !== 'homeassistant' || conn.status !== 'active') return 'ha_unreachable';
+  const tok = await heldToken(services, burrowId, houseId, row.sourceId);
+  return switchOffHaAutomationInHa(services, conn, { adminToken: tok.token, haEntityId: row.haEntityId });
+}
+
+/**
  * Switches Home Assistant's original off, or records that the owner did it there. Refused while the Whombat
  * replacement is off: nothing would run the automation then.
  */
@@ -556,16 +577,9 @@ export async function switchOffHouseHaAutomationInHa(
     };
   }
 
-  const source = haSources.find((s) => s.id === row.sourceId);
-  const conn = await connectionRow(services, source?.connectionId ?? null);
-  if (!source || !conn || conn.catalogId !== 'homeassistant' || conn.status !== 'active') {
-    return { record, outcome: 'ha_unreachable', bothOn: record.bothOn, nothingRunsIt: false };
-  }
-  const tok = await heldToken(services, access.burrow.id, houseId, source.id);
-  const outcome = await switchOffHaAutomationInHa(services, conn, {
-    adminToken: tok.token,
-    haEntityId: row.haEntityId,
-  });
+  const outcome = haSources.some((s) => s.id === row.sourceId)
+    ? await switchOffOriginalInHa(services, access.burrow.id, houseId, row)
+    : 'ha_unreachable';
   if (outcome !== 'switched_off') return { record, outcome, bothOn: record.bothOn, nothingRunsIt: false };
   const done = await commitOff('switched_off');
   return {

@@ -16,7 +16,7 @@ import {
   type HouseTempUnit,
   parseTempUnit,
 } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { and, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   burrows,
@@ -191,4 +191,19 @@ export async function loadImportRows(db: Db | Tx, houseId: string, sourceId?: st
     .from(houseHaAutomationImports)
     .where(eq(houseHaAutomationImports.houseId, houseId));
   return sourceId ? rows.filter((r) => r.sourceId === sourceId) : rows;
+}
+
+/** The entity ids of Home Assistant's own copies of the automations brought over from one source: followed live. */
+export async function haOriginalEntityIds(db: Db | Tx, houseId: string, sourceId: string): Promise<string[]> {
+  const rows = await db
+    .select({ haEntityId: houseHaAutomationImports.haEntityId })
+    .from(houseHaAutomationImports)
+    .where(
+      and(
+        eq(houseHaAutomationImports.houseId, houseId),
+        eq(houseHaAutomationImports.sourceId, sourceId),
+        eq(houseHaAutomationImports.itemKind, 'automation'),
+      ),
+    );
+  return rows.map((r) => r.haEntityId.toLowerCase());
 }

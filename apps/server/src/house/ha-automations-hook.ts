@@ -7,8 +7,12 @@
  * - **The runtime**: what actually runs house automations registers itself here and hears about every change to the
  *   brought-over items. Until one is registered, turning a brought-over automation on is refused: the owner must
  *   never switch Home Assistant's original off while nothing runs its replacement.
+ * - **The originals' follower**: Home Assistant's own copies of brought-over automations are followed live
+ *   (`ha-automations-originals-watch.ts`); the bridge hands it what it sees, and an import or removal asks it to
+ *   follow the new set.
  */
 import type { Services } from '../services';
+import type { HaOriginalSeen } from './ha-automations-originals';
 
 export interface HouseHaReplacementEvent {
   burrowId: string;
@@ -101,6 +105,46 @@ export async function notifyHouseHaAutomationRuntime(
     services.log.warn(
       { houseId: change.houseId, err: err instanceof Error ? err.message : String(err) },
       'house automation runtime refused a change',
+    );
+  }
+}
+
+/** Follows Home Assistant's own copies of brought-over automations (registered by the house service). */
+export interface HouseHaOriginalsFollower {
+  /** The bridge saw originals on or off. */
+  seen(sourceId: string, seen: readonly HaOriginalSeen[]): void;
+  /** The brought-over automations of a burrow changed: follow their originals as they are now. */
+  followAgain(burrowId: string): void | Promise<void>;
+}
+
+const followerByServices = new WeakMap<Services, HouseHaOriginalsFollower>();
+
+/** Registers the originals' follower (null removes it). */
+export function setHouseHaOriginalsFollower(
+  services: Services,
+  follower: HouseHaOriginalsFollower | null,
+): void {
+  if (follower === null) followerByServices.delete(services);
+  else followerByServices.set(services, follower);
+}
+
+/** Hands the follower what the bridge saw. */
+export function houseHaOriginalsSeen(
+  services: Services,
+  sourceId: string,
+  seen: readonly HaOriginalSeen[],
+): void {
+  followerByServices.get(services)?.seen(sourceId, seen);
+}
+
+/** After an import or removal: the follower follows the originals the burrow has now. Its failure is only logged. */
+export async function followHouseHaOriginalsAgain(services: Services, burrowId: string): Promise<void> {
+  try {
+    await followerByServices.get(services)?.followAgain(burrowId);
+  } catch (err) {
+    services.log.warn(
+      { burrowId, err: err instanceof Error ? err.message : String(err) },
+      'house could not follow Home Assistant’s originals again',
     );
   }
 }
