@@ -3,6 +3,8 @@ import {
   formatHouseName,
   formatHouseTemp,
   formatHouseTime,
+  houseAppleHomeAvailable,
+  houseAppleHomeWords,
   houseRefusal,
   isHouseStaleRefusal,
 } from '@whombat/client/house';
@@ -31,6 +33,7 @@ import { ChevronLeft } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomePage } from './HouseAppleHomeScreens';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseInventoryPage, type InventoryBack, InventorySourceRow } from './HouseInventoryScreens';
 import { HouseMemberPage, HouseMemberRows } from './HouseMembersScreens';
@@ -52,6 +55,7 @@ type SettingsSubView =
   | 'people'
   | 'member'
   | 'inventory'
+  | 'appleHome'
   | 'remove';
 
 export interface HouseSettingsSheetProps {
@@ -88,6 +92,8 @@ export function HouseSettingsSheet({
   const inventoryBack: InventoryBack = useRef(null);
   const protocol = useSessionProtocol();
   const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
+  const appleHomeBack: AppleHomeBack = useRef(null);
   const assistantName = useTheAgentHere()?.name ?? '';
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -213,6 +219,7 @@ export function HouseSettingsSheet({
           setErrorMsg(null);
           // The inventory goes back a page of its own first.
           if (!nativeTop && sub === 'inventory' && inventoryBack.current?.()) return;
+          if (!nativeTop && sub === 'appleHome' && appleHomeBack.current?.()) return;
           if (nativeTop) popNative();
           else setSub('main');
         }}
@@ -273,6 +280,8 @@ export function HouseSettingsSheet({
           backHeader(t('house.settings.people'))
         ) : sub === 'inventory' ? (
           backHeader(houseInventoryWords(locale).title)
+        ) : sub === 'appleHome' ? (
+          backHeader(houseAppleHomeWords(locale).title)
         ) : (
           backHeader(t('house.settings.removeHouse'))
         )}
@@ -507,6 +516,16 @@ export function HouseSettingsSheet({
               </View>
             </View>
 
+            {appleHome ? (
+              <AppleHomeSettingsRow
+                burrow={burrow}
+                onOpen={() => {
+                  setErrorMsg(null);
+                  setSub('appleHome');
+                }}
+              />
+            ) : null}
+
             <View style={{ gap: 6 }}>
               <HouseSectionLabel>{t('house.settings.thisHouse')}</HouseSectionLabel>
               <View>
@@ -693,6 +712,15 @@ export function HouseSettingsSheet({
               ) : null;
             })()
           : null}
+
+        {settings && !nativeTop && sub === 'appleHome' ? (
+          <HouseAppleHomePage
+            burrow={burrow}
+            rooms={settings.rooms}
+            backRef={appleHomeBack}
+            onToast={onToast}
+          />
+        ) : null}
 
         {settings && !nativeTop && sub === 'inventory' && inventorySource ? (
           <HouseInventoryPage

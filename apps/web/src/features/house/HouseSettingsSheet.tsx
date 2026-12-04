@@ -3,6 +3,7 @@ import {
   formatHouseName,
   formatHouseTemp,
   formatHouseTime,
+  houseAppleHomeAvailable,
   houseRefusal,
   isHouseStaleRefusal,
 } from '@whombat/client/house';
@@ -29,6 +30,7 @@ import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
+import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomeSubView } from './HouseAppleHomeScreens';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
 import { HouseInventorySubView, type InventoryBack } from './HouseInventoryScreens';
 import { HouseMemberRows, HouseMemberSubView } from './HouseMembersScreens';
@@ -47,7 +49,8 @@ type SettingsSubView =
   | 'limits'
   | 'people'
   | 'member'
-  | 'inventory';
+  | 'inventory'
+  | 'appleHome';
 
 /** A page of the house's own integrations, on top of the sub-view it was opened from. */
 type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
@@ -77,6 +80,9 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   const inventoryBack: InventoryBack = useRef(null);
   const protocol = useSessionProtocol();
   const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const appleHome = houseAppleHomeAvailable({ protocol, owner: true });
+  // What the open Apple Home page does with Back and Escape first (close its question).
+  const appleHomeBack: AppleHomeBack = useRef(null);
   const assistantName = useTheAgent(burrow).words.name;
   const [native, setNative] = useState<readonly NativeView[]>([]);
   const nativeTop = native[native.length - 1] ?? null;
@@ -110,6 +116,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
         else if (native.length > 0 && nativeEscape.current?.()) return;
         else if (native.length > 0) popNative();
         else if (sub === 'inventory' && inventoryBack.current?.()) return;
+        else if (sub === 'appleHome' && appleHomeBack.current?.()) return;
         else if (sub !== 'main') setSub('main');
         else onClose();
       }
@@ -223,6 +230,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                 setErrorMsg(null);
                 if (nativeTop) popNative();
                 else if (sub === 'inventory' && inventoryBack.current?.()) return;
+                else if (sub === 'appleHome' && appleHomeBack.current?.()) return;
                 else setSub('main');
               }}
               aria-label={t('common.back')}
@@ -528,6 +536,16 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                 }}
               />
 
+              {appleHome ? (
+                <AppleHomeSettingsRow
+                  burrow={burrow}
+                  onOpen={() => {
+                    setErrorMsg(null);
+                    setSub('appleHome');
+                  }}
+                />
+              ) : null}
+
               <h3>{t('house.settings.thisHouse')}</h3>
               <div className={styles.ctl}>
                 <div className={styles.ctlTx}>
@@ -647,6 +665,13 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                 />
               ) : null;
             })()
+          ) : sub === 'appleHome' ? (
+            <HouseAppleHomeSubView
+              burrow={burrow}
+              rooms={settings.rooms}
+              backRef={appleHomeBack}
+              onToast={onToast}
+            />
           ) : sub === 'inventory' && inventorySource ? (
             <HouseInventorySubView
               burrow={burrow}
