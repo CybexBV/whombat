@@ -168,7 +168,12 @@ assert lib.all (n: hidden n [ "-/persist/house" ]) [
 assert
   lib.elem "whombat-runtime.target" svc.whombat-house-check.wantedBy
   && lib.elem "whombat-house.service" svc.whombat-house-check.after;
-assert dev.systemd.paths.whombat-house-marker.pathConfig.PathChanged == "/var/lib/whombat/house-native";
+# The marker, and the end of a restore's quarantine, start it.
+assert
+  dev.systemd.paths.whombat-house-marker.pathConfig.PathChanged == [
+    "/var/lib/whombat/house-native"
+    "/persist/backup/quarantine.json"
+  ];
 # The network: its uid's chain first, its rules in order, the input side from the home network.
 assert ordered [
   "meta skuid 974 jump house_out"
