@@ -20,7 +20,7 @@ import { enterIsThePages, type Step, stepOf, todoDocuments } from './pageModel';
 import { fin } from './parts';
 import type { FinanceSearch } from './search';
 import { todoFilter } from './TodoTab';
-import { keptTodoOrder, todoFlat, todoOrderScope } from './todoOrder';
+import { keptTodoOrder, todoOpen, todoOrderScope } from './todoOrder';
 
 /**
  * Where this document is in To do's documents, for the business To do showed (the address keeps it). The order is the
@@ -39,11 +39,12 @@ export function useTodoSteps(burrow: string, dossierId: string, search: FinanceS
   const look = useFinanceTodo(read('look'));
   if (!on) return null;
   const sections = [ready, choice, look];
-  // Until the page has read To do itself, the documents To do showed are taken as still open.
+  // Until the page has read To do itself, the documents To do showed are taken as still open (`todoOpen`).
   const now = sections.every((q) => q.data) ? sections.map((q) => todoDocuments(q.data?.items ?? [])) : null;
   const settled = sections.every((q) => !q.isFetching);
-  const order = keptTodoOrder(todoOrderScope(burrow, search.admin), now, dossierId, settled);
-  return order ? stepOf(order, now ? todoFlat(now) : order, dossierId) : null;
+  const scope = todoOrderScope(burrow, search.admin);
+  const order = keptTodoOrder(scope, now, dossierId, settled);
+  return order ? stepOf(order, todoOpen(scope, order, now), dossierId) : null;
 }
 
 /** Opens another document of To do, or To do itself, keeping the business the address names. */

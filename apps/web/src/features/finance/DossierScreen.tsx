@@ -80,6 +80,7 @@ import {
 import { ReceiptModal } from './ReceiptModal';
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
+import { finishTodoDocument, todoOrderScope } from './todoOrder';
 import { WhatGetsBooked } from './WhatGetsBooked';
 
 const f = api.finance;
@@ -159,7 +160,11 @@ export function DossierScreen({
   const moveOn = () => {
     const before = step;
     return {
-      onSuccess: () => (fromTodo ? openFromTodo((before ?? latestStep.current)?.after ?? null) : undefined),
+      onSuccess: () => {
+        if (!fromTodo) return;
+        finishTodoDocument(todoOrderScope(burrow, search.admin), dossierId);
+        openFromTodo((before ?? latestStep.current)?.after ?? null);
+      },
     };
   };
   const approveNow = () => {

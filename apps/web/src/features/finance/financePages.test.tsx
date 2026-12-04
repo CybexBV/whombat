@@ -237,6 +237,25 @@ describe('a document', () => {
     expect(stepAt()).toEqual(first);
   });
 
+  it('steps on to a row To do shows past a section’s first 200', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    // To do's rows, after Show more, reach past the section's first 200, which end at Acme.
+    const shown = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    const first200 = await todoOf(services, ['fds_fxenergy', 'fds_fxacme']);
+    const page = held();
+    answer(services, { [f.todo.id]: (q) => byGroup(Number(q.limit) === 50 ? shown : first200, q, page) });
+    const { location } = renderApp('/finance/todo', services);
+    const row = await waitForRow('fds_fxacme');
+    await settle(services);
+    await user.click(row);
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+    await waitForStepAt(2, 3);
+    await readAgain(services);
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+  });
+
   it('steps on to a document To do shows in a later section, past To do’s first 200', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });

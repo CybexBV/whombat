@@ -16,7 +16,14 @@ import {
   todoDocuments,
   vatHero,
 } from './pageModel';
-import { forgetTodoOrder, keepTodoOrder, keptTodoOrder, todoOrderOf } from './todoOrder';
+import {
+  finishTodoDocument,
+  forgetTodoOrder,
+  keepTodoOrder,
+  keptTodoOrder,
+  todoOpen,
+  todoOrderOf,
+} from './todoOrder';
 
 const line = (accountCode: string, amount: number, extra: Partial<ProposalLine> = {}): ProposalLine => ({
   accountCode,
@@ -239,6 +246,21 @@ describe('To do’s stepper', () => {
         true,
       ),
     ).toEqual(['fds_a', 'fds_b', 'fds_c']);
+  });
+
+  it('takes a row shown past a section’s first 200 as still in To do until this page finished it', () => {
+    forgetTodoOrder();
+    const order = ['fds_a', 'fds_b', 'fds_c'];
+    // C was shown past the first 200 (Show more): no read of the page sees it.
+    keepTodoOrder('s', order, ['fds_a', 'fds_b']);
+    expect(keptTodoOrder('s', [['fds_a', 'fds_b']], 'fds_b', true)).toEqual(order);
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']])).toEqual(order);
+    // B was read before and isn't any more: it left To do.
+    expect(todoOpen('s', order, [['fds_a']])).toEqual(['fds_a', 'fds_c']);
+    finishTodoDocument('s', 'fds_c');
+    expect(todoOpen('s', order, [['fds_a']])).toEqual(['fds_a']);
+    // Before the page has read To do, only what it finished is out.
+    expect(todoOpen('s', order, null)).toEqual(['fds_a', 'fds_b']);
   });
 
   it('moves on after the decisions that take a document out of To do', () => {

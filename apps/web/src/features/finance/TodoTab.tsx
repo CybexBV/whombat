@@ -188,17 +188,22 @@ export function TodoTab({
   // A document opened from here steps through To do's documents in To do's order now, not as they were the last time.
   // Kept from the moment rows show: the rows shown, each section's first 200 once read (a cached read being read again
   // waits for its answer), so a row clicked at once already has its place.
+  const read = wholeSections.map((w) =>
+    w.data && !w.isFetching ? todoDocuments(w.data.items.filter(shows)) : [],
+  );
   const order = all.some((s) => s.loaded)
     ? todoOrderOf(
         GROUPS.map(({ group }) => (sections[group].loaded ? todoDocuments(items(group)) : [])),
-        wholeSections.map((w) => (w.data && !w.isFetching ? todoDocuments(w.data.items.filter(shows)) : [])),
+        read,
       ).join(' ')
     : null;
+  const readIds = read.flat().join(' ');
   const scope = todoOrderScope(burrow, search.admin);
   useEffect(() => forgetTodoOrder(), []);
   useEffect(() => {
-    if (order !== null) keepTodoOrder(scope, order ? order.split(' ') : []);
-  }, [scope, order]);
+    const split = (ids: string) => (ids ? ids.split(' ') : []);
+    if (order !== null) keepTodoOrder(scope, split(order), split(readIds));
+  }, [scope, order, readIds]);
 
   if (all.some((s) => s.error) && !loaded)
     return (
