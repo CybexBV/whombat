@@ -162,7 +162,7 @@ export function WhatGetsBooked({
           <h3>{t('fin.dos.gets')}</h3>
           {proposeButton ? <div className={fin.chRight}>{proposeButton}</div> : null}
         </div>
-        {waits && onTypeReceipt && dossier.kind === 'receipt' && !dossier.receipt ? (
+        {waits && onTypeReceipt && dossier.typeFirst ? (
           <div className={pg.waits}>
             <p>{t('fin.rc.typeFirst')}</p>
             <button

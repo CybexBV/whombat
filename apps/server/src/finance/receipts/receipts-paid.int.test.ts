@@ -15,6 +15,7 @@ import type { NewerAutomationsGate } from '../../automations/release-gate';
 import {
   financeAccounts,
   financeAdminChanges,
+  financeBankStatements,
   financeDossiers,
   financeEntries,
   financeItemWaits,
@@ -25,7 +26,7 @@ import {
 import { TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { startFinance } from '../start';
-import { receiptsWorld, typed } from './receipts-world';
+import { askFor, receiptsWorld, typed } from './receipts-world';
 
 const t = useTestServer({ seed: true, app: true });
 const {
@@ -401,12 +402,37 @@ describe('each bank account’s own days', () => {
     });
     expect(savings.statusCode, savings.body).toBe(200);
     // Its first statement opens at zero in September: it was opened then, and has nothing to say about August.
-    await statement('2026-09-01', '2026-09-30', savings.json().bankAccount.id);
+    await statement('2026-09-01', '2026-09-30', savings.json().bankAccount.id, 'new');
     const august = await book({ shop: 'Tafel Voorbeeld', date: '2026-08-10', total: 1089 });
     expect(await askOf(august)).toBeTruthy();
   });
 
-  it('asks once every account closed with its statements, and *Later* puts it off to a real day', async () => {
+  it('holds the question for an account that had money before its first statement, whatever the file says it opens at', async () => {
+    await setup({ name: 'OudCo', iban: 'NL37TRIO0123456704' });
+    await statement('2026-05-01', '2026-08-31');
+    expect((await upsertAccount('1110', { name: 'Spaarrekening', type: 'asset' })).statusCode).toBe(200);
+    const savings = await call('PUT', `/administrations/${w.adminId}/bank-accounts`, {
+      name: 'Savings',
+      iban: 'NL17RABO0123456790',
+      currency: 'EUR',
+      accountCode: '1110',
+    });
+    expect(savings.statusCode, savings.body).toBe(200);
+    const savingsId = savings.json().bankAccount.id as string;
+    // Its first statement opens with the balance it had: it may have paid August's receipt.
+    const first = await statement('2026-09-01', '2026-09-30', savingsId);
+    const august = await book({ shop: 'Tafel Voorbeeld', date: '2026-08-11', total: 1331 });
+    expect(await askOf(august)).toBeUndefined();
+    // A file without an opening balance is kept as opening at zero, but its lines don't add up to its closing balance
+    // from there: still an account that existed before.
+    await db()
+      .update(financeBankStatements)
+      .set({ openingBalance: 0, closingBalance: 250_000, linesInFile: 2, linesTotal: -4_000 })
+      .where(eq(financeBankStatements.id, first));
+    expect(await askOf(august)).toBeUndefined();
+  });
+
+  it('asks once every account closed with its statements, and *Later* pressed late puts it off from that day', async () => {
     await setup({ name: 'DichtCo', iban: 'NL91TRIO0123456702' });
     // Their last days (3 May) run past the last statement: only the account's closing says nothing more comes.
     const receipt = await book({ shop: 'Kast Voorbeeld', date: '2026-04-29', total: 2662 });
@@ -422,16 +448,40 @@ describe('each bank account’s own days', () => {
       .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.code, '1100')));
     expect(await askOf(receipt)).toBeTruthy();
     expect(await askOf(invoice)).toBeTruthy();
-    for (const dossierId of [receipt, invoice]) {
-      const res = await answer(dossierId, { answer: 'later' });
-      expect(res.statusCode, res.body).toBe(200);
+    // Pressed on 4 July, past the days the last statement gives (3 June, 14 May): counted from that day instead.
+    const realClock = t.services.clock;
+    t.services.clock = () => new Date('2026-07-04T10:00:00Z');
+    try {
+      for (const dossierId of [receipt, invoice]) {
+        const res = await answer(dossierId, { answer: 'later' });
+        expect(res.statusCode, res.body).toBe(200);
+      }
+    } finally {
+      t.services.clock = realClock;
     }
     const waits = await db().select().from(financeItemWaits).where(eq(financeItemWaits.adminId, w.adminId));
-    // Real days past the last statement (the receipt's card month, the invoice's two weeks), never one far ahead.
-    expect(waits.map((x) => x.until).sort()).toEqual(['2026-05-14', '2026-06-03']);
-    // No statement comes any more: the day itself brings the question back (both have passed).
-    expect(await askOf(receipt)).toMatchObject({ putOff: true });
-    expect(await askOf(invoice)).toMatchObject({ putOff: true });
+    expect(waits.map((x) => x.until).sort()).toEqual(['2026-07-18', '2026-09-03']);
+    // The rows go, and the day itself brings each back: no statement comes any more.
+    expect(await askOf(receipt, '2026-07-04')).toBeUndefined();
+    expect(await askOf(invoice, '2026-07-17')).toBeUndefined();
+    expect(await askOf(invoice, '2026-07-18')).toMatchObject({ putOff: true });
+    expect(await askOf(receipt, '2026-09-02')).toBeUndefined();
+    expect(await askOf(receipt, '2026-09-03')).toMatchObject({ putOff: true });
+
+    // To do counts the business's own day by the box's clock: half past midnight in Amsterdam on 3 September is still
+    // 2 September in UTC.
+    const todoAt = async (at: string) => {
+      t.services.clock = () => new Date(at);
+      try {
+        const res = await call('GET', `/todo?administrationId=${w.adminId}&limit=100`);
+        expect(res.statusCode, res.body).toBe(200);
+        return askFor(res.json().items, receipt)?.itemAsk;
+      } finally {
+        t.services.clock = realClock;
+      }
+    };
+    expect(await todoAt('2026-09-02T21:30:00Z')).toBeUndefined();
+    expect(await todoAt('2026-09-02T22:30:00Z')).toMatchObject({ putOff: true });
   });
 });
 

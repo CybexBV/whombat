@@ -149,12 +149,13 @@ const isRestart = (m: number) => m >= 0xd0 && m <= 0xd7;
 /**
  * The application segments a JPEG keeps: JFIF (APP0), its colour profile (APP2 `ICC_PROFILE`) and Adobe's colour
  * transform (APP14), which the pixels need to show right. Every other application segment and every comment goes, so
- * metadata in a segment nobody listed can't slip through.
+ * metadata in a segment nobody listed can't slip through; so does a JFXX thumbnail (APP0), a picture of its own that can
+ * carry its own Exif.
  */
 function keepsSegment(marker: number, payload: Uint8Array): boolean {
   if (marker === 0xfe) return false;
   if (marker < 0xe0 || marker > 0xef) return true;
-  if (marker === 0xe0) return startsWith(payload, 'JFIF\0') || startsWith(payload, 'JFXX\0');
+  if (marker === 0xe0) return startsWith(payload, 'JFIF\0');
   if (marker === 0xe2) return startsWith(payload, 'ICC_PROFILE\0');
   if (marker === 0xee) return startsWith(payload, 'Adobe');
   return false;

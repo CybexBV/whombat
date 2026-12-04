@@ -55,6 +55,7 @@ import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/
 import { type BankLineRow, toFinanceBankLine } from '../bank/views';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError, publishFinanceChanged, staleError } from '../module';
+import { heldRefusal, lineHolder } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { bankLineFacts } from './bank-lines';
 import { isUnedited, storeDraftProposal } from './drafts';
@@ -333,7 +334,8 @@ function matchesSearch(
  * 2. Computes each item's remaining open amount after pending drafts (`reservations`) and `exactRemainingCount`.
  * 3. Applies optional search `q` (supplier/customer, invoice number, payment reference or amount).
  * 4. Ranks by matcher score (text/IBAN pointing to the item first), then equal amounts, then due date.
- * 5. Caps at 20 and evaluates pre-tap `lookReasons` and `readyNotes` on the returned rows.
+ * 5. Caps at 20, the item the owner came for (`itemRef`) first when it is eligible, and evaluates pre-tap
+ *    `lookReasons` and `readyNotes` on the returned rows.
  */
 export function buildBankPayItemChoices(input: {
   line: BankLineFacts;
@@ -345,6 +347,8 @@ export function buildBankPayItemChoices(input: {
   q?: string | undefined;
   /** *Add receipt*: only receipts whose open amount after pending drafts is what the line pays. */
   receipts?: boolean | undefined;
+  /** The item the owner came for (To do's invoice): listed first whatever its rank, while it can be picked. */
+  itemRef?: string | undefined;
 }): { items: BankPayItemChoice[]; total: number } {
   const { line, reservations } = input;
   const lineCurr = line.currency.toUpperCase();
@@ -431,7 +435,11 @@ export function buildBankPayItemChoices(input: {
     return a.item.itemRef < b.item.itemRef ? -1 : a.item.itemRef > b.item.itemRef ? 1 : 0;
   });
 
-  const top = filtered.slice(0, PAYS_ITEM_PICKER_LIMIT);
+  // The item the owner came for is always listed, ahead of the cap, so the one To do named can't fall off the list.
+  const wanted = input.itemRef ? filtered.find((c) => c.item.itemRef === input.itemRef) : undefined;
+  const top = wanted
+    ? [wanted, ...filtered.filter((c) => c !== wanted).slice(0, PAYS_ITEM_PICKER_LIMIT - 1)]
+    : filtered.slice(0, PAYS_ITEM_PICKER_LIMIT);
   const items: BankPayItemChoice[] = top.map((c) => {
     const { item, remaining, settles, takenByDraft } = c;
     let applied = 0;
@@ -552,7 +560,7 @@ export async function readBankPayItems(
   db: Db,
   burrowId: string,
   bankLineId: string,
-  query: { q?: string | undefined; receipts?: boolean | undefined } = {},
+  query: { q?: string | undefined; receipts?: boolean | undefined; itemRef?: string | undefined } = {},
 ): Promise<FinanceBankPayItems> {
   return inSnapshot(db, async (snap) => {
     const [line] = await snap
@@ -637,6 +645,10 @@ export async function readBankPayItems(
       suspenseAccountCodes: suspenseCodes,
     });
 
+    // One line, one receipt: a line a receipt holds lists only that receipt's own item, or says which receipt it is.
+    const holder = await lineHolder(snap, burrowId, line.id, null);
+    const listable = holder ? rawOpenItems.filter((i) => i.dossierId === holder.dossierId) : rawOpenItems;
+
     const reservations = await loadItemReservations(snap, burrowId, rawOpenItems, {
       exceptBankLineId: line.id,
     });
@@ -656,13 +668,15 @@ export async function readBankPayItems(
     const { items, total } = buildBankPayItemChoices({
       line: bankLineFacts(line),
       currency: admin.baseCurrency,
-      openItems: rawOpenItems,
+      openItems: listable,
       reservations,
       holdersByIban,
       allCounterparties: counterpartyRows,
       q: query.q,
       receipts: query.receipts,
+      itemRef: query.itemRef,
     });
+    if (holder && items.length === 0) throw heldRefusal(holder);
 
     return {
       bankLineId: line.id,
@@ -847,6 +861,9 @@ export async function payBankLineItem(
     input.bankLineId,
     input.replacesDraft,
   );
+  // One line, one receipt: a line a receipt holds pays only that receipt.
+  const holder = await lineHolder(tx, ctx.burrow.id, line.id, input.dossierId);
+  if (holder) throw heldRefusal(holder);
 
   // Re-read the chosen item and its reservations under the write lock.
   const rawItems = await openItems(tx, [line.adminId], { side: input.side, itemRefs: [input.itemRef] });

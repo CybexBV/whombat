@@ -27,6 +27,7 @@ import type {
   ReceiptRate,
   VatFiling,
 } from '../domain/finance.js';
+import { evidencedCountry } from './booking.js';
 import { addDays, addMonths, daysInMonth } from './periods.js';
 
 /** The most a simplified invoice may come to, VAT included, for its VAT to be deductible (€100). */
@@ -77,8 +78,11 @@ export interface ReceiptPart {
 
 export type ReceiptPartsResult =
   | { ok: true; parts: ReceiptPart[] }
-  /** `vat_over_total`: the VAT is more than the total allows; `food_over_total`: a hotel's food is more than its bill. */
-  | { ok: false; reason: 'vat_over_total' | 'food_over_total' };
+  /**
+   * `vat_over_total`: the VAT is more than the total allows; `food_over_total`: a hotel's food is more than its bill;
+   * `food_needed`: a hotel bill whose food and drink wasn't said (zero when there was none).
+   */
+  | { ok: false; reason: 'vat_over_total' | 'food_over_total' | 'food_needed' };
 
 /** `a ÷ b` rounded half up, for non-negative integers. */
 function divHalfUp(a: number, b: number): number {
@@ -87,11 +91,13 @@ function divHalfUp(a: number, b: number): number {
 
 /**
  * What a receipt prints, split per rate (see the decisions): per rate the VAT typed, its base worked out from it; or
- * only a rate, its VAT worked out from the total; or none. A hotel's food is a part of its own without deduction.
+ * only a rate, its VAT worked out from the total; or none. A hotel's food is a part of its own without deduction, and
+ * must be said: a bill whose food was left out would count the meals' VAT as the room's.
  */
 export function receiptParts(
   typed: Pick<FinanceReceiptTyped, 'total' | 'vat' | 'bought' | 'hotelFood'>,
 ): ReceiptPartsResult {
+  if (typed.bought === 'hotel' && typed.hotelFood === undefined) return { ok: false, reason: 'food_needed' };
   const food = typed.bought === 'hotel' ? (typed.hotelFood ?? 0) : 0;
   if (food > typed.total) return { ok: false, reason: 'food_over_total' };
   const gross = typed.total - food;
@@ -130,6 +136,20 @@ export function receiptParts(
   return kept([...parts, ...(rest > 0 ? [{ rate: null, base: rest, vat: 0 }] : []), ...foodPart]);
 }
 
+/**
+ * Where the receipt's own evidence places its shop: the VAT id read or typed on it, else its address's country, as
+ * for any supplier (`evidencedCountry`); null when it says nothing. A shop saved under the same name doesn't count: a
+ * receipt's shop is found by its name alone, so another shop's record would decide.
+ */
+export function receiptShopCountry(fields: Pick<InvoiceFields, 'supplier'>): string | null {
+  return evidencedCountry(fields.supplier, null);
+}
+
+/** The receipt's own evidence places its shop outside the Netherlands. */
+export function shopAbroadByEvidence(country: string | null): boolean {
+  return country !== null && country !== 'NL';
+}
+
 /** What decides whether a receipt's VAT is deducted. */
 export interface ReceiptDecision {
   deductible: boolean;
@@ -141,7 +161,8 @@ export interface ReceiptDecision {
 /**
  * Whether the receipt's VAT is deducted, and what it leaves to the accountant. `vatFiling` null (not confirmed yet)
  * drafts with VAT, as for any document, and waits for the owner to confirm. `foreign`: the receipt is in another
- * currency than the books', so its shop is abroad.
+ * currency than the books', or its own evidence places the shop abroad (`receiptShopCountry`), so its VAT isn't Dutch
+ * whatever the owner ticked.
  *
  * The accountant's checks are recorded apart from the deduction: a receipt over €100, a gift and a staff stay are listed
  * whatever the owner chose, since the safe default may leave out VAT the accountant can still claim; none is listed
@@ -344,25 +365,34 @@ export function itemAskDay(item: {
   return item.dueDate ?? addDays(item.documentDate, INVOICE_DUE_DAYS);
 }
 
+/** A card paid monthly: the last day of the month after `day`'s, plus three days. */
+function cardDay(day: FinanceDate): FinanceDate {
+  const next = addMonths(day.slice(0, 7), 1);
+  const [year, month] = next.split('-').map(Number) as [number, number];
+  return addDays(`${next}-${String(daysInMonth(year, month)).padStart(2, '0')}`, RECEIPT_ASK_AFTER_DAYS);
+}
+
 /**
  * Until when *Later* puts the question off: a receipt (a card paid monthly) until the last day of the month after its
  * date plus three days; an invoice until fourteen days after the day statements cover now. Always past what statements
  * cover now (`covered`, a real day: `StatementsCoverage.through`), so the question goes until a later statement comes in.
+ * When every account closed (`unbounded`) no statement comes and the day itself brings the question back, so a day
+ * already past `today` (the business's) counts from today instead: the end of the month after it plus three days for a
+ * receipt, fourteen days for an invoice.
  */
 export function itemLaterUntil(item: {
   documentKind: 'receipt' | 'purchase_invoice';
   documentDate: FinanceDate;
   covered: FinanceDate;
+  unbounded: boolean;
+  today: FinanceDate;
 }): FinanceDate {
-  if (item.documentKind === 'purchase_invoice') return addDays(item.covered, INVOICE_LATER_DAYS);
-  const next = addMonths(item.documentDate.slice(0, 7), 1);
-  const [year, month] = next.split('-').map(Number) as [number, number];
-  const card = addDays(
-    `${next}-${String(daysInMonth(year, month)).padStart(2, '0')}`,
-    RECEIPT_ASK_AFTER_DAYS,
-  );
+  const invoice = item.documentKind === 'purchase_invoice';
   const past = addDays(item.covered, 1);
-  return card > past ? card : past;
+  const card = cardDay(item.documentDate);
+  const until = invoice ? addDays(item.covered, INVOICE_LATER_DAYS) : card > past ? card : past;
+  if (!item.unbounded || until > item.today) return until;
+  return invoice ? addDays(item.today, INVOICE_LATER_DAYS) : cardDay(item.today);
 }
 
 /**

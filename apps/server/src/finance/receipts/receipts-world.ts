@@ -164,8 +164,22 @@ export function receiptsWorld(t: TestServer) {
     return id;
   }
 
-  async function statement(fromDate: string, toDate: string, bankAccountId = w.bankAccountId) {
+  /**
+   * A statement of the account between these days. `opening`: the balance it opens with, one the account had before
+   * (by default), so it doesn't read as newly opened; `'new'`: it opens at zero and its one line brings the money in, as
+   * a new account's first statement does.
+   */
+  async function statement(
+    fromDate: string,
+    toDate: string,
+    bankAccountId = w.bankAccountId,
+    opening: number | 'new' = 250_000,
+  ) {
     const id = newId('financeStatement');
+    const balances =
+      opening === 'new'
+        ? { openingBalance: 0, closingBalance: 10_000, linesInFile: 1, linesTotal: 10_000 }
+        : { openingBalance: opening, closingBalance: opening, linesInFile: 0, linesTotal: 0 };
     await db()
       .insert(financeBankStatements)
       .values({
@@ -177,8 +191,7 @@ export function receiptsWorld(t: TestServer) {
         statementRef: `STMT-${randomBytes(4).toString('hex')}`,
         fromDate,
         toDate,
-        openingBalance: 0,
-        closingBalance: 0,
+        ...balances,
         currency: 'EUR',
         createdAt: new Date(),
       });
@@ -193,11 +206,12 @@ export function receiptsWorld(t: TestServer) {
     return row;
   }
 
-  const todo = (minor?: number) =>
-    financeTodo(db(), TEST_BURROW_ID, { administrationId: w.adminId, limit: 100 }, minor);
+  /** To do as an app of `minor` reads it, on the business's day `today` (default: the real one). */
+  const todo = (minor?: number, today?: string) =>
+    financeTodo(db(), TEST_BURROW_ID, { administrationId: w.adminId, limit: 100 }, minor, true, today);
 
-  async function askOf(dossierId: string) {
-    return askFor((await todo()).items, dossierId)?.itemAsk;
+  async function askOf(dossierId: string, today?: string) {
+    return askFor((await todo(undefined, today)).items, dossierId)?.itemAsk;
   }
 
   async function answer(dossierId: string, body: Record<string, unknown>) {

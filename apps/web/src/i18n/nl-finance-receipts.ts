@@ -68,6 +68,8 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.rc.outcome.no_vat': 'Er is geen btw om af te trekken.',
   'fin.rc.outcome.no_returns': 'Dit bedrijf trekt geen btw af.',
   'fin.rc.outcome.abroad': 'Btw die je in het buitenland betaalde, trek je hier niet af.',
+  'fin.rc.outcome.shop_abroad':
+    'Op het bonnetje staat een winkel buiten Nederland, dus je trekt de btw hier niet af. Klopt dat niet? Verbeter dan het btw-nummer of het adres van de winkel op de pagina van het bonnetje.',
   'fin.rc.outcome.over_100':
     'Boven € 100 is een bonnetje niet genoeg om btw af te trekken: voeg de volledige factuur toe bij Documenten.',
   'fin.rc.outcome.no_address': 'Zonder het adres van de winkel kun je de btw niet aftrekken.',
@@ -121,6 +123,8 @@ export const NL_FINANCE_RECEIPTS = {
     'Dit bestand staat al in Financiën, als bonnetje dat is ingevuld of betaald. Open het daar.',
   'fin.err.not_a_receipt': 'Dit document is geen bonnetje. Verander eerst de soort, of boek het als factuur.',
   'fin.err.untyped_receipt': 'Vul dit bonnetje eerst in: wat erop staat, bepaalt de btw.',
+  'fin.rc.openHolder': 'Open het bonnetje van {shop}',
+  'fin.rc.openHolderOn': 'Open het bonnetje van {shop} ({date})',
   'fin.err.line_has_receipt': 'Er staat al een ander bonnetje op deze bankregel. Open dat eerst.',
   'fin.err.receipt_on_other_line': 'Dit bonnetje staat al op een andere bankregel. Open het vanaf die regel.',
   'fin.err.line_other_business': 'Die bankregel hoort bij een ander bedrijf.',
@@ -129,6 +133,7 @@ export const NL_FINANCE_RECEIPTS = {
   'fin.err.vat_over_total': 'De btw is hoger dan het totaal toelaat. Kijk de bedragen op het bonnetje na.',
   'fin.err.food_over_total':
     'Het eten en drinken is meer dan de hele rekening. Kijk de bedragen op de rekening na.',
+  'fin.err.food_needed': 'Vul het eten en drinken op de rekening in, of vink aan dat er niets op staat.',
   'fin.err.currency_needed': 'Kies de valuta die op het bonnetje staat.',
   'fin.err.paid_by_line':
     'De bank laat rond die dag een betaling van dit bedrag zien. Koppel het aan die betaling.',

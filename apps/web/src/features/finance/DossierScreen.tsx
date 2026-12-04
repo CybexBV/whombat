@@ -467,7 +467,8 @@ function MoreChoices({
     });
   if (dossier.status !== 'booked')
     choices.push({ key: 'same_as', label: t('fin.dos.sameAs'), run: onSameAs });
-  if (dossier.status === 'needs_review')
+  // A receipt the owner added is checked by typing it: the box refuses *The fields are right* for it.
+  if (dossier.status === 'needs_review' && !dossier.typeFirst)
     choices.push({
       key: 'ready',
       label: t('fin.dos.ready'),

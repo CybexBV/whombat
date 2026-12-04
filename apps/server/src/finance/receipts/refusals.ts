@@ -35,6 +35,8 @@ const REFUSALS = {
     'bad_request',
     'The food and drink is more than the whole bill. Check the amounts on the bill.',
   ],
+  /** A hotel bill without its food and drink said (zero when there was none): never read as none. */
+  food_needed: ['bad_request', 'Say what the food and drink on the bill came to, or that there was none.'],
   /** Finance didn't read the receipt's currency and the owner didn't say it. */
   currency_needed: ['bad_request', 'Say which currency the receipt is printed in.'],
   /** A bank line of the amount may be the payment: it is paired with that line instead. */

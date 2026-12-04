@@ -94,6 +94,26 @@ describe('receiptParts', () => {
     });
   });
 
+  it('refuses a hotel bill whose food and drink wasn’t said, and takes zero as none', () => {
+    const bill = typed({
+      bought: 'hotel',
+      total: 8_340,
+      vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1_050 }] },
+    });
+    expect(receiptParts(bill)).toEqual({ ok: false, reason: 'food_needed' });
+    const room = receiptParts({ ...bill, hotelFood: 1_090 });
+    // The room's VAT alone: €10.50, with the city tax a part without VAT and the breakfast apart.
+    expect(room).toEqual({
+      ok: true,
+      parts: [
+        { rate: '21', base: 5_000, vat: 1_050 },
+        { rate: null, base: 1_200, vat: 0 },
+        { rate: null, base: 1_090, vat: 0 },
+      ],
+    });
+    expect(receiptParts({ ...bill, total: 6_050, hotelFood: 0 })).toMatchObject({ ok: true });
+  });
+
   it('books no empty part for a hotel bill that is all food and drink', () => {
     const kinds: FinanceReceiptTyped['vat'][] = [
       { kind: 'rate', rate: '21' },
@@ -286,7 +306,8 @@ describe('accounts, days and the own-money question', () => {
     expect(itemAsksNow(receipt, coverage, null, '2027-02-10')).toBe(true);
     // *Later* puts it off to a real day past what the statements reach; no statement comes any more, so that day
     // brings it back.
-    const until = itemLaterUntil({ ...receipt, covered: coverage?.through ?? '' });
+    const closedOn = { covered: coverage?.through ?? '', unbounded: true };
+    const until = itemLaterUntil({ ...receipt, ...closedOn, today: '2027-02-10' });
     expect(until).toBe('2027-03-03');
     expect(itemAsksNow(receipt, coverage, until, '2027-03-02')).toBe(false);
     expect(itemAsksNow(receipt, coverage, until, '2027-03-03')).toBe(true);
@@ -295,7 +316,13 @@ describe('accounts, days and the own-money question', () => {
       documentDate: '2027-01-10',
       dueDate: '2027-02-09',
     };
-    expect(itemLaterUntil({ ...invoice, covered: coverage?.through ?? '' })).toBe('2027-02-14');
+    expect(itemLaterUntil({ ...invoice, ...closedOn, today: '2027-02-10' })).toBe('2027-02-14');
+    // Pressed after that day, it counts from today: the row goes, and comes back on a day still to come.
+    const late = itemLaterUntil({ ...receipt, ...closedOn, today: '2027-07-04' });
+    expect(late).toBe('2027-09-03');
+    expect(itemAsksNow(receipt, coverage, late, '2027-07-04')).toBe(false);
+    expect(itemAsksNow(receipt, coverage, late, '2027-09-03')).toBe(true);
+    expect(itemLaterUntil({ ...invoice, ...closedOn, today: '2027-07-04' })).toBe('2027-07-18');
     const newAccount = {
       ranges: [{ from: '2027-02-01', to: '2027-03-31' }],
       openedFrom: '2027-02-01',
@@ -314,18 +341,24 @@ describe('accounts, days and the own-money question', () => {
     expect(itemAsksNow(receipt, cover('2027-03-06'), null, '2027-12-31')).toBe(false);
     expect(itemAsksNow(receipt, cover('2027-03-07'), null, '2027-12-31')).toBe(true);
     expect(itemAsksNow(receipt, null, null, '2027-12-31')).toBe(false);
-    const until = itemLaterUntil({ ...receipt, covered: '2027-03-10' });
+    const open = { unbounded: false, today: '2027-12-31' };
+    const until = itemLaterUntil({ ...receipt, ...open, covered: '2027-03-10' });
     expect(until).toBe('2027-05-03');
     expect(itemAsksNow(receipt, cover('2027-04-30'), until, '2027-12-31')).toBe(false);
     expect(itemAsksNow(receipt, cover('2027-05-03'), until, '2027-12-31')).toBe(true);
     // Statements imported per quarter already reach past the card's month: *Later* still puts it off.
-    const quarterly = itemLaterUntil({ ...receipt, documentDate: '2027-01-10', covered: '2027-03-31' });
+    const quarterly = itemLaterUntil({
+      ...receipt,
+      ...open,
+      documentDate: '2027-01-10',
+      covered: '2027-03-31',
+    });
     expect(quarterly).toBe('2027-04-01');
     expect(
       itemAsksNow({ ...receipt, documentDate: '2027-01-10' }, cover('2027-03-31'), quarterly, '2027-12-31'),
     ).toBe(false);
     const invoice = { documentKind: 'purchase_invoice' as const, documentDate: '2027-03-04', dueDate: null };
     expect(itemAskDay(invoice)).toBe('2027-04-03');
-    expect(itemLaterUntil({ ...invoice, covered: '2027-04-05' })).toBe('2027-04-19');
+    expect(itemLaterUntil({ ...invoice, ...open, covered: '2027-04-05' })).toBe('2027-04-19');
   });
 });

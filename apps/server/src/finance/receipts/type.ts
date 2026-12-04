@@ -14,9 +14,11 @@ import {
   receiptDecision,
   receiptFields,
   receiptParts,
+  receiptShopCountry,
   receiptVatGroups,
+  shopAbroadByEvidence,
 } from '@whombat/core/finance';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDocuments, financeDossierDocuments, financeDossiers } from '../../db/schema/index';
@@ -34,6 +36,7 @@ import { financeCommand, publishFinanceChanged } from '../module';
 import type { ProposalRow } from '../views';
 import { ensureReceiptAccount } from './accounts';
 import { followReceiptPayment, paymentWaitsOn } from './follow';
+import { heldRefusal, lineHolder, lineStillOpen } from './holds';
 import { placedByOwner } from './intake';
 import { receiptRefusal } from './refusals';
 
@@ -88,28 +91,6 @@ async function receiptDossier(
   };
 }
 
-/** Whether another receipt holds the bank line: it was added to it, and its payment follows it. */
-async function lineHeldByReceipt(
-  tx: Tx,
-  burrowId: string,
-  lineId: string,
-  dossierId: string,
-): Promise<boolean> {
-  const [held] = await tx
-    .select({ id: financeDossiers.id })
-    .from(financeDossiers)
-    .where(
-      and(
-        eq(financeDossiers.burrowId, burrowId),
-        eq(financeDossiers.kind, 'receipt'),
-        sql`${financeDossiers.receipt} ->> 'bankLineId' = ${lineId}`,
-        ne(financeDossiers.id, dossierId),
-      ),
-    )
-    .limit(1);
-  return Boolean(held);
-}
-
 export const financeReceiptType = financeCommand({
   name: 'finance_receipt_type',
   schema: FinanceReceiptTypeBody,
@@ -127,14 +108,15 @@ export const financeReceiptType = financeCommand({
       const { line } = await lockPaysItemLine(tx, ctx, input.bankLineId, input.expectedDraft ?? null);
       if (line.adminId !== adminId) throw receiptRefusal('line_other_business');
       if (line.amount >= 0) throw receiptRefusal('line_money_in');
-      // One line, one receipt: a receipt saved on it keeps it from then on, also while its payment waits for its draft.
-      if (await lineHeldByReceipt(tx, ctx.burrow.id, line.id, row.id))
-        throw receiptRefusal('line_has_receipt');
-      // A receipt added to another line, or another line is paying already, stays with that line.
+      // One line, one receipt: a live receipt saved on it keeps it, also while its payment waits for its draft.
+      const holder = await lineHolder(tx, ctx.burrow.id, line.id, row.id);
+      if (holder) throw heldRefusal(holder);
+      // A receipt added to another line that can still pay it, or another line is paying already, stays with it.
+      const other = row.receipt?.bankLineId;
       if (
         !create &&
-        row.receipt?.bankLineId !== line.id &&
-        (row.receipt?.bankLineId || (await paymentWaitsOn(tx, ctx.burrow.id, row)))
+        other !== line.id &&
+        ((other && (await lineStillOpen(tx, other))) || (await paymentWaitsOn(tx, ctx.burrow.id, row)))
       )
         throw receiptRefusal('receipt_on_other_line');
     }
@@ -149,7 +131,10 @@ export const financeReceiptType = financeCommand({
     const parts = receiptParts(typed);
     if (!parts.ok) throw receiptRefusal(parts.reason);
     const base = chart.administration.baseCurrency;
-    const decision = receiptDecision(typed, chart.administration.vatFiling ?? null, currency !== base);
+    // A shop the receipt itself places abroad (its VAT id or address) charged no Dutch VAT, whatever was ticked; the
+    // owner corrects what was read on the receipt's page when that is wrong.
+    const abroad = currency !== base || shopAbroadByEvidence(receiptShopCountry(row.fields));
+    const decision = receiptDecision(typed, chart.administration.vatFiling ?? null, abroad);
     const fields = receiptFields(
       row.fields,
       typed,

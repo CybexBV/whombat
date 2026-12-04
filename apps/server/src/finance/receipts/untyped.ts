@@ -4,19 +4,22 @@
  * accountant checks) always decide its VAT. A full invoice added as a receipt goes through Documents once its kind is
  * changed.
  */
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, sql } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import { financeDocumentSources, financeDossierDocuments } from '../../db/schema/index';
 import type { DossierRow } from '../documents/views';
 
-/** Whether the dossier is a receipt the owner added that nobody typed yet. */
-export async function untypedReceiptUpload(
-  tx: Pick<Tx, 'select'>,
-  row: Pick<DossierRow, 'id' | 'kind' | 'receipt'>,
-): Promise<boolean> {
-  if (row.kind !== 'receipt' || row.receipt !== null) return false;
-  const [hit] = await tx
-    .select({ one: sql`1` })
+type Row = Pick<DossierRow, 'id' | 'kind' | 'receipt'>;
+
+/** Of these dossiers, the receipts the owner added that nobody typed yet, by id. */
+export async function untypedReceiptUploads(
+  db: Pick<Tx, 'select'>,
+  rows: readonly Row[],
+): Promise<Set<string>> {
+  const ids = rows.filter((r) => r.kind === 'receipt' && r.receipt === null).map((r) => r.id);
+  if (ids.length === 0) return new Set();
+  const hits = await db
+    .select({ id: financeDossierDocuments.dossierId })
     .from(financeDossierDocuments)
     .innerJoin(
       financeDocumentSources,
@@ -24,11 +27,15 @@ export async function untypedReceiptUpload(
     )
     .where(
       and(
-        eq(financeDossierDocuments.dossierId, row.id),
+        inArray(financeDossierDocuments.dossierId, ids),
         eq(financeDocumentSources.source, 'upload'),
         sql`${financeDocumentSources.sourceRef} ->> 'purpose' = 'receipt'`,
       ),
-    )
-    .limit(1);
-  return Boolean(hit);
+    );
+  return new Set(hits.map((h) => h.id));
+}
+
+/** Whether the dossier is a receipt the owner added that nobody typed yet. */
+export async function untypedReceiptUpload(db: Pick<Tx, 'select'>, row: Row): Promise<boolean> {
+  return (await untypedReceiptUploads(db, [row])).has(row.id);
 }

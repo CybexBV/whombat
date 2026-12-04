@@ -343,10 +343,18 @@ describe('how a receipt was paid', () => {
     const draft = tap.json().proposal as { id: string; version: number; lines: { accountCode: string }[] };
     expect(draft.lines.map((l) => l.accountCode)).toContain('0700');
     // The owner paid it from the cash box after all: another payment, so the fuel step goes with the edit.
-    const lines = draft.lines.map((l) => (l.accountCode === '0700' ? { ...l, accountCode: '1000' } : l));
+    const [cashBox] = await db()
+      .select({ code: financeAccounts.code })
+      .from(financeAccounts)
+      .where(and(eq(financeAccounts.adminId, w.adminId), eq(financeAccounts.role, 'cash')));
+    expect(cashBox).toBeTruthy();
+    const lines = draft.lines.map((l) =>
+      l.accountCode === '0700' ? { ...l, accountCode: cashBox?.code ?? '' } : l,
+    );
     const edited = await call('PATCH', `/proposals/${draft.id}`, { expectedVersion: draft.version, lines });
     expect(edited.statusCode, edited.body).toBe(200);
-    expect(edited.json().proposal.origin).toEqual({ kind: 'item_answer', answer: 'own_money' });
+    // It says what it is now: paid from the cash box, no longer own money.
+    expect(edited.json().proposal.origin).toEqual({ kind: 'item_answer', answer: 'cash' });
     await approve(edited.json().proposal);
     expect((await bookedLines(fuelCash)).some((l) => l.vatCode === 'nl_high')).toBe(true);
     const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, fuelCash));
