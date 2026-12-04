@@ -19,17 +19,19 @@ import {
 } from '@whombat/core';
 import { SESSION_MAX_RESULT_BYTES } from '@whombat/protocol';
 import { HOUSE_HISTORY_MINOR } from '@whombat/protocol/session';
-import { and, asc, eq, gte, lt } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lt, sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
 import {
   accounts,
   houseCapabilities,
   houseDevices,
+  houseHistoryForget,
   houseHistoryHourly,
   houseHistoryImports,
   houseHistoryShort,
   housePermissions,
+  houseSources,
   principals,
 } from '../db/schema/index';
 import { IDS, TEST_BURROW_ID, TEST_TZ } from '../seed/test-world';
@@ -37,6 +39,7 @@ import { insertConnection } from '../test/connections';
 import { useManagedRuntime } from '../test/managed';
 import { HaLivePool, haLivePoolFor, setHaLivePoolForTest } from '../things/kinds/ha-live';
 import { bufferMessages, haSession, type OpenHomeAssistantOptions } from '../things/kinds/ha-socket';
+import type { HouseEngine } from './engine';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity, RawHaFullState } from './ha-mapper';
 import {
   closeHistoryImportWorkers,
@@ -44,8 +47,9 @@ import {
   setHistoryImportOptionsForTest,
   waitForHistoryImportsForTest,
 } from './history-import';
-import { HouseHistoryRecorder, houseHistoryRecorderFor } from './history-recorder';
-import { bindHouseService, closeHouseService } from './index';
+import { HISTORY_DELETE_BATCH, HouseHistoryRecorder, houseHistoryRecorderFor } from './history-recorder';
+import { hourlyWithLiveRows } from './history-sql';
+import { bindHouseService, closeHouseService, syncHouseSource } from './index';
 import { HouseService, houseServiceFor, setHouseServiceForTest } from './service';
 
 const B = { burrow: 'burrow-hq' };
@@ -140,6 +144,8 @@ function convertForFake(value: number, from: string, to: string): number {
 }
 
 interface StatsRequest {
+  /** When it arrived (to see the pause between pages). */
+  at: number;
   statisticIds: string[];
   period: string;
   startMs: number;
@@ -159,6 +165,8 @@ async function startFakeHa() {
   let droppedStatsCalls = 0;
   let statsInFlight = 0;
   let maxStatsInFlight = 0;
+  /** Home Assistant's energy setup (`energy/get_prefs`); null: none set up. */
+  let energyPrefs: unknown = null;
 
   const floors = [{ floor_id: 'begane_grond', name: 'Begane grond', level: 0 }];
   const areas: RawHaArea[] = [
@@ -188,8 +196,11 @@ async function startFakeHa() {
     sensor('sensor.p1_power', 'ha_dev_p1', 'Vermogen'),
     sensor('sensor.pv_energy', 'ha_dev_pv', 'Opbrengst'),
     sensor('sensor.wasmachine_energy', 'ha_dev_plug', 'Energie'),
+    // A diagnostic, and a reading Home Assistant keeps no statistics for: House keeps no history of either.
+    { ...sensor('sensor.thermo_batterij', 'ha_dev_thermo', 'Batterij'), entity_category: 'diagnostic' },
+    sensor('sensor.p1_spanning', 'ha_dev_p1', 'Spanning'),
   ];
-  const classes: Record<string, { dc: string; sc: string; unit: string; value: string }> = {
+  const classes: Record<string, { dc: string; sc: string | null; unit: string; value: string }> = {
     'sensor.woonkamer_temperatuur': { dc: 'temperature', sc: 'measurement', unit: '°C', value: '20.5' },
     'sensor.woonkamer_vochtigheid': { dc: 'humidity', sc: 'measurement', unit: '%', value: '48' },
     'sensor.p1_energy_import': { dc: 'energy', sc: 'total_increasing', unit: 'kWh', value: '1000.0' },
@@ -197,6 +208,8 @@ async function startFakeHa() {
     'sensor.p1_power': { dc: 'power', sc: 'measurement', unit: 'W', value: '450' },
     'sensor.pv_energy': { dc: 'energy', sc: 'total_increasing', unit: 'kWh', value: '3000.0' },
     'sensor.wasmachine_energy': { dc: 'energy', sc: 'total_increasing', unit: 'Wh', value: '52000' },
+    'sensor.thermo_batterij': { dc: 'battery', sc: 'measurement', unit: '%', value: '80' },
+    'sensor.p1_spanning': { dc: 'voltage', sc: null, unit: 'V', value: '230' },
   };
   const extendedEntities: Record<string, RawHaExtendedEntity> = {};
   const states: Record<string, { s: string; a: Record<string, unknown>; lc: number; c: { id: string } }> = {};
@@ -208,14 +221,14 @@ async function startFakeHa() {
       id: e.id,
       entity_id: eid,
       original_device_class: cls.dc,
-      capabilities: { state_class: cls.sc },
+      capabilities: cls.sc ? { state_class: cls.sc } : {},
     };
     states[eid] = {
       s: cls.value,
       a: {
         friendly_name: String(e.name),
         device_class: cls.dc,
-        state_class: cls.sc,
+        ...(cls.sc ? { state_class: cls.sc } : {}),
         unit_of_measurement: cls.unit,
       },
       lc: Math.floor(Date.now() / 1000) - 60,
@@ -229,6 +242,13 @@ async function startFakeHa() {
     'sensor.pv_energy': totalStatistic('kWh', 'energy', 0.3, 2500),
     // A statistic without a unit class (an older or external one): Home Assistant answers in its own unit.
     'sensor.old_wasmachine_energy': totalStatistic('Wh', null, 250, 40_000),
+    // An old smart meter with six counters, each counting its own amount an hour.
+    'sensor.oude_meter_energie_tarief_1': totalStatistic('kWh', 'energy', 0.11, 100),
+    'sensor.oude_meter_energie_tarief_2': totalStatistic('kWh', 'energy', 0.12, 200),
+    'sensor.oude_meter_teruglevering_tarief_1': totalStatistic('kWh', 'energy', 0.13, 300),
+    'sensor.oude_meter_teruglevering_tarief_2': totalStatistic('kWh', 'energy', 0.14, 400),
+    'sensor.oude_meter_energie_totaal': totalStatistic('kWh', 'energy', 0.23, 500),
+    'sensor.oude_meter_teruglevering_totaal': totalStatistic('kWh', 'energy', 0.27, 600),
     // Older Home Assistant: `has_mean`.
     'sensor.p1_power': {
       meta: {
@@ -270,7 +290,15 @@ async function startFakeHa() {
       Array.isArray(m.types) ? (m.types as string[]) : ['change', 'max', 'mean', 'min', 'state', 'sum'],
     );
     const units = (m.units as Record<string, string> | undefined) ?? null;
-    statsRequests.push({ statisticIds: ids, period, startMs, endMs, types: [...types], units });
+    statsRequests.push({
+      at: Date.now(),
+      statisticIds: ids,
+      period,
+      startMs,
+      endMs,
+      types: [...types],
+      units,
+    });
 
     const result: Record<string, unknown[]> = {};
     for (const sid of ids) {
@@ -392,6 +420,9 @@ async function startFakeHa() {
         case 'ping':
           ws.send(JSON.stringify({ id, type: 'pong' }));
           return;
+        case 'energy/get_prefs':
+          if (!energyPrefs) return refuse('not_found', 'No prefs');
+          return reply(energyPrefs);
         case 'recorder/list_statistic_ids':
           listCalls += 1;
           if (denyStatistics) return refuse('unauthorized', 'Unauthorized');
@@ -438,6 +469,9 @@ async function startFakeHa() {
     },
     setDenyStatistics(v: boolean) {
       denyStatistics = v;
+    },
+    setEnergyPrefs(v: unknown) {
+      energyPrefs = v;
     },
     dropNextStatsCalls(n: number) {
       dropNextStatsCalls = n;
@@ -488,7 +522,7 @@ beforeAll(async () => {
   setHaLivePoolForTest(m.t.services, pool);
   setHouseServiceForTest(m.t.services, new HouseService(m.t.services, { debounceMs: 20 }));
   bindHouseService(m.t.services);
-  setHistoryImportOptionsForTest(m.t.services, { pageSpanMs: 3 * DAY, retryFirstMs: 20 });
+  setHistoryImportOptionsForTest(m.t.services, { pageSpanMs: 3 * DAY, pagePauseMs: 0, retryFirstMs: 20 });
 
   haConnId = await insertConnection(m.t.services, {
     catalogId: 'homeassistant',
@@ -554,7 +588,32 @@ describe('House history, energy and the Home Assistant statistics import', () =>
   const caps: Record<string, string> = {};
   const devices: Record<string, string> = {};
 
-  const capRows = (capabilityId: string, from: number, to: number) =>
+  /** A capability's hours as House reads them: the stored ones, and an hour not written yet made from its 5-minute rows. */
+  const capRows = async (capabilityId: string, from: number, to: number) => {
+    const rows = await m.t.services.db.execute<Record<string, unknown>>(sql`
+      SELECT (extract(epoch FROM r.bucket_start) * 1000)::float8 AS start_ms, r.stat_kind, r.unit, r.mean, r.min,
+             r.max, r.sum, r.state, r.change, r.samples, r.covered_ms, r.origin
+        FROM ${hourlyWithLiveRows([capabilityId], new Date(from), new Date(to), new Date(from))} r
+       ORDER BY r.bucket_start`);
+    const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+    return [...rows].map((r) => ({
+      bucketStart: new Date(Number(r.start_ms)),
+      statKind: String(r.stat_kind),
+      unit: String(r.unit),
+      mean: num(r.mean),
+      min: num(r.min),
+      max: num(r.max),
+      sum: num(r.sum),
+      state: num(r.state),
+      change: num(r.change),
+      samples: Number(r.samples),
+      coveredMs: Number(r.covered_ms),
+      origin: String(r.origin),
+    }));
+  };
+
+  /** Only the hourly rows written to the database. */
+  const storedRows = (capabilityId: string, from: number, to: number) =>
     m.t.services.db
       .select()
       .from(houseHistoryHourly)
@@ -687,6 +746,8 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     const plugRows = await capRows(plugCap, NOW_HOUR_MS - HOUR, NOW_HOUR_MS + 2 * HOUR);
     expect(plugRows.at(-1)?.unit).toBe('kWh');
     expect(await sumChange(plugCap)).toBeCloseTo(0.25, 6);
+    // The hour that isn't over has 5-minute rows only; its hourly row is written once it is.
+    expect(await storedRows(importCap, NOW_HOUR_MS, NOW_HOUR_MS + HOUR)).toHaveLength(0);
 
     // A restart: the old recorder writes what it holds and stops; the meter moves while nobody records; the new
     // recorder reads its baseline back from the stored rows, so the kilowatt-hours in between still count.
@@ -701,6 +762,71 @@ describe('House history, energy and the Home Assistant statistics import', () =>
       expect(newest?.state).toBe(1002);
     } finally {
       await restarted.close();
+    }
+  });
+
+  it('keeps history only of what Home Assistant keeps statistics for, and a history-only reading sends no live update', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const batteryCap = caps['sensor.thermo_batterij'] ?? '';
+    const voltageCap = caps['sensor.p1_spanning'] ?? '';
+    const humidityCap = caps['sensor.woonkamer_vochtigheid'] ?? '';
+    expect(batteryCap).not.toBe('');
+    expect(voltageCap).not.toBe('');
+
+    // An engine with a reading for all three: only the humidity, which has a state class, keeps history.
+    const withReadings = new Set([
+      'sensor.thermo_batterij',
+      'sensor.p1_spanning',
+      'sensor.woonkamer_vochtigheid',
+    ]);
+    const engine = {
+      stateOf: (_sourceId: string, cap: { entityId: string | null }) =>
+        cap.entityId && withReadings.has(cap.entityId)
+          ? { state: { available: true, stale: false, value: 7 } }
+          : null,
+    } as unknown as HouseEngine;
+    const rec = new HouseHistoryRecorder(m.t.services);
+    try {
+      rec.recordSourceStates(haSourceId, engine);
+      await waitFor(() => rec.pendingCount > 0);
+      await rec.flush();
+    } finally {
+      await rec.close();
+    }
+    const shortOf = (capabilityId: string) =>
+      m.t.services.db
+        .select()
+        .from(houseHistoryShort)
+        .where(eq(houseHistoryShort.capabilityId, capabilityId));
+    expect(await shortOf(batteryCap)).toHaveLength(0);
+    expect(await shortOf(voltageCap)).toHaveLength(0);
+    expect((await shortOf(humidityCap)).length).toBeGreaterThan(0);
+
+    // The washer's meter is followed for its history only (nobody has the kitchen open): its change is recorded and
+    // sends nobody a live update; the living room's temperature, which House shows, does.
+    const recorder = houseHistoryRecorderFor(m.t.services);
+    const seen: string[] = [];
+    const record = recorder.recordSourceStates.bind(recorder);
+    recorder.recordSourceStates = (sourceId, eng, changedIds) => {
+      seen.push(...(changedIds ?? []));
+      record(sourceId, eng, changedIds);
+    };
+    let updates = 0;
+    const schedule = svc.scheduleUpdate.bind(svc);
+    svc.scheduleUpdate = (burrowId: string) => {
+      updates += 1;
+      schedule(burrowId);
+    };
+    try {
+      fakeHa.pushEntityUpdate('sensor.wasmachine_energy', '52260');
+      await waitFor(() => seen.includes('sensor.wasmachine_energy'));
+      expect(updates).toBe(0);
+      fakeHa.pushEntityUpdate('sensor.woonkamer_temperatuur', '21.5');
+      await waitFor(() => seen.includes('sensor.woonkamer_temperatuur'));
+      expect(updates).toBeGreaterThan(0);
+    } finally {
+      recorder.recordSourceStates = record;
+      svc.scheduleUpdate = schedule;
     }
   });
 
@@ -719,7 +845,8 @@ describe('House history, energy and the Home Assistant statistics import', () =>
       temp(24, h + 60 * MIN);
       await rec.flush();
 
-      const [hour] = await capRows(tempCap, h, h + HOUR);
+      // The hour is over, so its row was written with the flush.
+      const [hour] = await storedRows(tempCap, h, h + HOUR);
       expect(hour?.mean).toBeCloseTo(21, 9);
       expect(hour?.min).toBe(20);
       expect(hour?.max).toBe(24);
@@ -753,9 +880,10 @@ describe('House history, energy and the Home Assistant statistics import', () =>
           atMs: p + s * 1000,
         });
       }
-      expect(rec.pendingCount).toBe(13);
+      expect(rec.pendingCount).toBe(12);
+      // Twelve 5-minute rows and the hour's row.
       expect(await rec.flush()).toBe(13);
-      const [busy] = await capRows(powerCap, p, p + HOUR);
+      const [busy] = await storedRows(powerCap, p, p + HOUR);
       expect(busy?.samples).toBe(3600);
       expect(busy?.mean).toBeCloseTo(500, 0);
       expect(busy?.min).toBe(400);
@@ -782,10 +910,81 @@ describe('House history, energy and the Home Assistant statistics import', () =>
         .from(houseHistoryShort)
         .where(lt(houseHistoryShort.bucketStart, new Date(NOW_HOUR_MS - 10 * DAY)));
       expect(leftShort).toHaveLength(0);
-      expect(await capRows(tempCap, old - HOUR, old + HOUR)).toHaveLength(1);
+      expect(await storedRows(tempCap, old - HOUR, old + HOUR)).toHaveLength(1);
     } finally {
       await rec.close();
     }
+  });
+
+  it('records nothing in read-only mode, waits a minute after the database refused a flush, and prunes in batches', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
+    const sample = (value: number, atMs: number) => ({
+      houseId,
+      capabilityId: tempCap,
+      statKind: 'measurement' as const,
+      unit: '°C',
+      value,
+      atMs,
+    });
+
+    // Read-only: nothing could ever be written, so nothing is held either.
+    const readOnly = new HouseHistoryRecorder({ ...m.t.services, schemaAccess: 'read-only' });
+    readOnly.recordSample(sample(19, NOW_HOUR_MS - 70 * HOUR));
+    readOnly.recordSourceStates(haSourceId, svc.ha);
+    expect(readOnly.pendingCount).toBe(0);
+    expect(await readOnly.tick()).toBe(0);
+    await readOnly.close();
+
+    // The database refuses a flush: the readings stay, and no flush tries again before the next minute.
+    const rec = new HouseHistoryRecorder(m.t.services, { flushIntervalMs: 60_000 });
+    const pipeline = m.t.services.pipeline;
+    const transact = pipeline.transactAccount;
+    let attempts = 0;
+    pipeline.transactAccount = (async () => {
+      attempts += 1;
+      throw new Error('database refused');
+    }) as typeof transact;
+    try {
+      rec.recordSample(sample(19, NOW_HOUR_MS - 70 * HOUR));
+      await expect(rec.flush()).rejects.toThrow('database refused');
+      expect(await rec.flush()).toBe(0);
+      expect(await rec.flush()).toBe(0);
+      expect(attempts).toBe(1);
+    } finally {
+      pipeline.transactAccount = transact;
+    }
+    expect(rec.pendingCount).toBe(1);
+    expect(await rec.flush({ force: true })).toBeGreaterThan(0);
+    await rec.close();
+
+    // More old 5-minute rows than one batch: the prune counts them as it deletes, a batch at a time.
+    const oldStart = NOW_HOUR_MS - 40 * DAY;
+    const count = HISTORY_DELETE_BATCH + 500;
+    const rows = Array.from({ length: count }, (_, i) => ({
+      ...sample(18, 0),
+      bucketStart: new Date(oldStart + i * 5 * MIN),
+      mean: 18,
+      min: 18,
+      max: 18,
+      sum: null,
+      state: 18,
+      change: null,
+      samples: 1,
+      coveredMs: 5 * MIN,
+      updatedAt: new Date(),
+    }));
+    for (let i = 0; i < rows.length; i += 1000) {
+      await m.t.services.db
+        .insert(houseHistoryShort)
+        .values(rows.slice(i, i + 1000).map(({ atMs: _at, value: _v, ...r }) => r));
+    }
+    expect(await houseHistoryRecorderFor(m.t.services).pruneShortHistory()).toBeGreaterThanOrEqual(count);
+    const left = await m.t.services.db
+      .select()
+      .from(houseHistoryShort)
+      .where(lt(houseHistoryShort.bucketStart, new Date(NOW_HOUR_MS - 10 * DAY)));
+    expect(left).toHaveLength(0);
   });
 
   it('pages a capability’s history under the reply limit, rolls days up in the house’s time zone and hides it from older apps', async () => {
@@ -886,6 +1085,87 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     }
   });
 
+  it('shows 24 hours, 30 days and a year up to now, with figures over the whole range', async () => {
+    const owner = await m.client(mara);
+    const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
+
+    // Sixty quiet hours a week back, and a warm hour two hours ago: more than a page of 50, the warm hour on the
+    // last page.
+    const quiet = Array.from({ length: 60 }, (_, i) => NOW_HOUR_MS - (170 - i) * HOUR);
+    await m.t.services.db.insert(houseHistoryHourly).values(
+      [...quiet, NOW_HOUR_MS - 2 * HOUR].map((at, i) => ({
+        houseId,
+        capabilityId: tempCap,
+        bucketStart: new Date(at),
+        statKind: 'measurement' as const,
+        unit: '°C',
+        mean: i === quiet.length ? 30 : 20,
+        min: 20,
+        max: i === quiet.length ? 35 : 21,
+        sum: null,
+        state: 20,
+        change: null,
+        samples: 12,
+        coveredMs: HOUR,
+        origin: 'whombat' as const,
+        updatedAt: new Date(),
+      })),
+    );
+    const rec = new HouseHistoryRecorder(m.t.services);
+    const nowMs = Date.now();
+    try {
+      rec.recordSample({
+        houseId,
+        capabilityId: tempCap,
+        statKind: 'measurement',
+        unit: '°C',
+        value: 21.5,
+        atMs: nowMs,
+      });
+      await rec.flush();
+    } finally {
+      await rec.close();
+    }
+
+    const readAll = async (range: string) => {
+      const pages: HouseCapabilityHistoryResponse[] = [];
+      let cursor: string | null = null;
+      do {
+        const page: HouseCapabilityHistoryResponse = await okResult<HouseCapabilityHistoryResponse>(
+          owner,
+          'house.history',
+          {
+            params: { ...B, capabilityId: tempCap },
+            query: { range, limit: 50, ...(cursor ? { cursor } : {}) },
+          },
+        );
+        pages.push(page);
+        cursor = page.nextCursor;
+      } while (cursor && pages.length < 30);
+      return { first: pages[0], points: pages.flatMap((p) => p.points), pages: pages.length };
+    };
+
+    const day = await readAll('24h');
+    expect(day.first?.resolution).toBe('5m');
+    expect(day.points.at(-1)?.start).toBe(new Date(Math.floor(nowMs / (5 * MIN)) * 5 * MIN).toISOString());
+
+    const month = await readAll('30d');
+    expect(month.first?.resolution).toBe('1h');
+    expect(month.pages).toBeGreaterThan(1);
+    expect(month.points.at(-1)?.start).toBe(new Date(Math.floor(nowMs / HOUR) * HOUR).toISOString());
+    // The first page's figures are the whole range's: the warm hour is on the last page.
+    expect(month.first?.points.some((p) => p.max === 35)).toBe(false);
+    expect(month.first?.summary.max).toBe(35);
+    expect(month.first?.summary.pointCount).toBe(month.points.length);
+
+    const year = await readAll('1y');
+    expect(year.first?.resolution).toBe('1d');
+    expect(year.points.at(-1)?.start).toBe(
+      new Date(localDay(localDateKeyInZone(new Date(nowMs), TEST_TZ)).startMs).toISOString(),
+    );
+    expect(year.first?.summary.max).toBe(35);
+  });
+
   /** Day D's meters, every 15 minutes: grid 0.1 kWh per step all day, export 11–13, sun 10–14, the washer 18–20. */
   async function recordDayD(): Promise<void> {
     const rec = new HouseHistoryRecorder(m.t.services);
@@ -975,9 +1255,144 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     expect(year.buckets.find((b) => b.labelKey === D_KEY.slice(0, 7))?.solarKwh).toBeGreaterThanOrEqual(3.2);
   });
 
-  it('shows members the history of what House shows them, and the house’s grid and sun only with technical', async () => {
+  /** A device with capabilities of its own on the Home Assistant source, made for one test and removed after it. */
+  async function addTestDevice(
+    name: string,
+    capabilities: { name: string; externalId: string; kind: string; meta: Record<string, unknown> }[],
+  ): Promise<{ deviceId: string; capIds: string[] }> {
+    const now = new Date();
+    const deviceId = newId('houseDevice');
+    await m.t.services.db.insert(houseDevices).values({
+      id: deviceId,
+      houseId,
+      sourceId: haSourceId,
+      engine: 'homeassistant',
+      placement: 'technical',
+      name,
+      externalId: `test:${deviceId}`,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const capIds: string[] = [];
+    for (const [i, c] of capabilities.entries()) {
+      const id = newId('houseCapability');
+      capIds.push(id);
+      await m.t.services.db.insert(houseCapabilities).values({
+        id,
+        houseId,
+        deviceId,
+        sourceId: haSourceId,
+        kind: c.kind as typeof houseCapabilities.$inferInsert.kind,
+        name: c.name,
+        externalId: c.externalId,
+        meta: c.meta as typeof houseCapabilities.$inferInsert.meta,
+        position: i,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    return { deviceId, capIds };
+  }
+
+  /** Removes a test device; housekeeping then deletes its history. */
+  async function removeTestDevice(deviceId: string, capIds: readonly string[]): Promise<void> {
+    await m.t.services.db.delete(houseDevices).where(eq(houseDevices.id, deviceId));
+    await houseHistoryRecorderFor(m.t.services).forgetRemovedHistory();
+    const left = await m.t.services.db
+      .select({ id: houseHistoryHourly.capabilityId })
+      .from(houseHistoryHourly)
+      .where(inArray(houseHistoryHourly.capabilityId, [...capIds]));
+    expect(left).toHaveLength(0);
+  }
+
+  it('counts a Victron power reading by the time it covered, not as a whole hour', async () => {
+    const owner = await m.client(mara);
+    const { deviceId, capIds } = await addTestDevice('Batterij', [
+      {
+        name: 'Vermogen',
+        externalId: 'victron:flow:battery',
+        kind: 'sensor',
+        meta: { deviceClass: 'power', unit: 'W', stateClass: 'measurement' },
+      },
+    ]);
+    const capId = capIds[0] ?? '';
+    // Six days back at two in the afternoon: 2 kW charging from 14:10 to 14:20, nothing recorded for the rest.
+    const eKey = localDateKeyInZone(new Date(NOW_HOUR_MS - 6 * DAY), TEST_TZ);
+    const e = localDay(eKey);
+    let two = e.startMs;
+    while (wallHourOf(two) !== 14) two += HOUR;
+    await m.t.services.db.insert(houseHistoryHourly).values({
+      houseId,
+      capabilityId: capId,
+      bucketStart: new Date(two),
+      statKind: 'measurement',
+      unit: 'W',
+      mean: 2000,
+      min: 2000,
+      max: 2000,
+      sum: null,
+      state: 2000,
+      change: null,
+      samples: 2,
+      coveredMs: 10 * MIN,
+      origin: 'whombat',
+      updatedAt: new Date(),
+    });
+    try {
+      const day = await okResult<HouseEnergyResponse>(owner, 'house.energy', {
+        params: B,
+        query: { period: 'day', date: eKey },
+      });
+      // 2 kW for ten minutes is a third of a kilowatt-hour (figures come rounded to watt-hours), not the hour's 2.
+      expect(day.totals.batteryInKwh).toBeCloseTo(0.333, 6);
+      expect(day.buckets.find((b) => b.labelKey.endsWith('T14'))?.batteryInKwh).toBeCloseTo(0.333, 6);
+    } finally {
+      await removeTestDevice(deviceId, capIds);
+    }
+  });
+
+  it('reads Home Assistant’s own energy setup, and guesses from the names only without one', async () => {
+    const owner = await m.client(mara);
+    const dayD = () =>
+      okResult<HouseEnergyResponse>(owner, 'house.energy', {
+        params: B,
+        query: { period: 'day', date: D_KEY },
+      });
+    const storedPrefs = async () => {
+      const [src] = await m.t.services.db
+        .select({ energyPrefs: houseSources.energyPrefs })
+        .from(houseSources)
+        .where(eq(houseSources.id, haSourceId));
+      return src?.energyPrefs ?? null;
+    };
+
+    // Home Assistant's setup has the grid's import and the sun, and no export: the export meter isn't the grid's.
+    fakeHa.setEnergyPrefs({
+      energy_sources: [
+        { type: 'grid', flow_from: [{ stat_energy_from: 'sensor.p1_energy_import' }], flow_to: [] },
+        { type: 'solar', stat_energy_from: 'sensor.pv_energy' },
+      ],
+      device_consumption: [],
+    });
+    try {
+      await syncHouseSource(m.t.services, haSourceId);
+      expect((await storedPrefs())?.gridIn).toEqual(['sensor.p1_energy_import']);
+      const withPrefs = await dayD();
+      expect(withPrefs.totals.gridInKwh).toBeCloseTo(D_GRID_IN, 6);
+      expect(withPrefs.totals.solarKwh).toBeCloseTo(3.2, 6);
+      expect(withPrefs.totals.gridOutKwh).toBeNull();
+      // It names no devices, so the washer is still found by its name.
+      expect(withPrefs.devices.find((d) => d.deviceId === devices.Wasmachine)?.energyKwh).toBeCloseTo(0.2, 6);
+    } finally {
+      fakeHa.setEnergyPrefs(null);
+      await syncHouseSource(m.t.services, haSourceId);
+    }
+    expect(await storedPrefs()).toBeNull();
+    expectDayD(await dayD(), true);
+  });
+
+  it('keeps history and energy for whoever House is open to: the owner, and no member before House has its members part', async () => {
     const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
-    const powerCap = caps['sensor.p1_power'] ?? '';
     const { principalId, accountId } = await addMember('robin-history');
     const member = await m.client(await m.enroll(principalId));
     const setPermissions = async (permissions: HouseMemberPermissions) => {
@@ -991,47 +1406,18 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     };
     const none = { see: false, use: false, doors: false, cameras: false, alerts: false, technical: false };
     try {
-      // Without `see` nothing of House exists for them.
-      await setPermissions(none);
-      for (const [op, input] of [
-        ['house.history', { params: { ...B, capabilityId: tempCap }, query: {} }],
-        ['house.energy', { params: B, query: { period: 'day', date: D_KEY } }],
-      ] as const) {
-        const ans = await member.request(op, input);
-        expect(ans.t).toBe('error');
-        if (ans.t === 'error') expect(ans.code).toBe('not_found');
+      // House answers members with "not found" whatever their permissions say, and so does its history.
+      for (const permissions of [none, { ...none, see: true }, { ...none, see: true, technical: true }]) {
+        await setPermissions(permissions);
+        for (const [op, input] of [
+          ['house.history', { params: { ...B, capabilityId: tempCap }, query: {} }],
+          ['house.energy', { params: B, query: { period: 'day', date: D_KEY } }],
+        ] as const) {
+          const ans = await member.request(op, input);
+          expect(ans.t).toBe('error');
+          if (ans.t === 'error') expect(ans.code).toBe('not_found');
+        }
       }
-
-      // With `see`: the living room's thermometer, not the meter cupboard's power (in no room: the owner's).
-      await setPermissions({ ...none, see: true });
-      const temp = await okResult<HouseCapabilityHistoryResponse>(member, 'house.history', {
-        params: { ...B, capabilityId: tempCap },
-        query: { range: '24h' },
-      });
-      expect(temp.points.length).toBeGreaterThan(0);
-      const power = await member.request('house.history', {
-        params: { ...B, capabilityId: powerCap },
-        query: {},
-      });
-      expect(power.t).toBe('error');
-      if (power.t === 'error') expect(power.code).toBe('not_found');
-      expectDayD(
-        await okResult<HouseEnergyResponse>(member, 'house.energy', {
-          params: B,
-          query: { period: 'day', date: D_KEY },
-        }),
-        false,
-      );
-
-      // With `technical` too: the grid, the sun and the home's use.
-      await setPermissions({ ...none, see: true, technical: true });
-      expectDayD(
-        await okResult<HouseEnergyResponse>(member, 'house.energy', {
-          params: B,
-          query: { period: 'day', date: D_KEY },
-        }),
-        true,
-      );
 
       // Importing and listing imports are the owner's: members don't even have the ops.
       for (const [op, input] of [
@@ -1135,7 +1521,18 @@ describe('House history, energy and the Home Assistant statistics import', () =>
         .map((r) => r.startMs);
     const importPages = pagesFor('sensor.p1_energy_import');
     expect(new Set(importPages).size).toBe(importPages.length);
-    expect([...importPages].sort((a, b) => a - b)).toEqual(importPages);
+    // Newest page first, back to where Home Assistant's history starts.
+    expect([...importPages].sort((a, b) => b - a)).toEqual(importPages);
+    // Where it starts is found by reading: one monthly read after the first empty page, not one back to 2000 first.
+    const meterReads = fakeHa.statsRequests
+      .slice(requestsBefore)
+      .filter((r) => r.statisticIds.includes('sensor.p1_energy_import'));
+    expect(meterReads[0]?.period).toBe('hour');
+    const probes = meterReads.filter((r) => r.period === 'month');
+    expect(probes).toHaveLength(1);
+    expect(probes[0]?.startMs).toBe(Date.parse('2000-01-01T00:00:00.000Z'));
+    expect(probes[0]?.endMs).toBe(Math.min(...importPages) + HOUR);
+    expect(meterReads.at(-1)?.period).toBe('month');
     // Every read asked for the units Whombat keeps.
     const unitsFor = (sid: string) =>
       fakeHa.statsRequests.slice(requestsBefore).find((r) => r.statisticIds.includes(sid))?.units;
@@ -1199,9 +1596,13 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     fakeHa.dropNextStatsCalls(1);
     const dropsBefore = fakeHa.droppedStatsCalls;
 
+    // It moved twenty minutes into the hour five hours ago; its old entity's id isn't on the device any more, and
+    // the device has one counter, so that one is the match.
+    const moveHour = NOW_HOUR_MS - 5 * HOUR;
     const job = await houseServiceFor(m.t.services).onDeviceMoved({
       deviceId: devices.Wasmachine ?? '',
       haEntityIds: ['sensor.old_wasmachine_energy'],
+      movedAt: new Date(moveHour + 20 * MIN),
     });
     expect(job?.state).toBe('pending');
     const jobId = job?.id ?? '';
@@ -1214,11 +1615,163 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     expect(done.mappings).toHaveLength(1);
     expect(done.mappings[0]?.haEntityId).toBe('sensor.old_wasmachine_energy');
     expect(done.mappings[0]?.haUnit).toBe('Wh');
-    expect(done.importedHours).toBe(HA_HOURS - own);
+    // Every hour before the move's, and the part of the move's hour before the move.
+    expect(done.importedHours).toBe(HA_HOURS - 5 - own + 1);
+    expect(done.mappings[0]?.moveHourDone).toBe(true);
 
     const prevRows = await capRows(plugCap, PREV.startMs, PREV.endMs);
     expect(prevRows.every((r) => r.origin === 'ha_import' && r.unit === 'kWh')).toBe(true);
     expect(prevRows.every((r) => r.change !== null && Math.abs(r.change - 0.25) < 1e-9)).toBe(true);
+    const [moved] = await capRows(plugCap, moveHour, moveHour + HOUR);
+    expect(moved?.origin).toBe('ha_import');
+    expect(moved?.change).toBeCloseTo(0.25, 9);
+    expect(moved?.coveredMs).toBe(20 * MIN);
+    // After the move the device's history is its own: nothing came from Home Assistant.
+    const after = await capRows(plugCap, moveHour + HOUR, NOW_HOUR_MS);
+    expect(after.filter((r) => r.origin === 'ha_import')).toHaveLength(0);
+  });
+
+  it('moves a meter with six counters: only the pairs the move recorded, and the part of the move’s hour before it', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const [p1] = await m.t.services.db
+      .select()
+      .from(houseCapabilities)
+      .where(eq(houseCapabilities.id, caps['sensor.p1_energy_import'] ?? ''));
+    if (!p1) throw new Error('no p1 capability');
+    const names = [
+      'Energie tarief 1',
+      'Energie tarief 2',
+      'Teruglevering tarief 1',
+      'Teruglevering tarief 2',
+      'Energie totaal',
+      'Teruglevering totaal',
+    ];
+    const { deviceId, capIds } = await addTestDevice(
+      'Nieuwe meter',
+      names.map((name, i) => ({ name, externalId: `test:meter:${i}`, kind: p1.kind, meta: { ...p1.meta } })),
+    );
+    const [tariff1, tariff2, back1, back2, total, backTotal] = capIds as [
+      string,
+      string,
+      string,
+      string,
+      string,
+      string,
+    ];
+    // It moved 25 minutes into the hour six hours ago and counted 0.4 kWh on tariff 1 in the rest of that hour.
+    const moveHour = NOW_HOUR_MS - 6 * HOUR;
+    const movedAt = moveHour + 25 * MIN;
+    const rec = new HouseHistoryRecorder(m.t.services);
+    try {
+      for (const [value, atMs] of [
+        [500, movedAt + MIN],
+        [500.4, movedAt + 30 * MIN],
+      ] as const) {
+        rec.recordSample({ houseId, capabilityId: tariff1, statKind: 'total', unit: 'kWh', value, atMs });
+      }
+      await rec.flush();
+    } finally {
+      await rec.close();
+    }
+
+    try {
+      // The move paired two counters; the four it couldn't pair would each fit four counters, so none is guessed.
+      const job = await svc.onDeviceMoved({
+        deviceId,
+        pairs: [
+          { haEntityId: 'sensor.oude_meter_energie_tarief_1', capabilityId: tariff1 },
+          { haEntityId: 'sensor.oude_meter_teruglevering_tarief_1', capabilityId: back1 },
+        ],
+        haEntityIds: [
+          'sensor.oude_meter_energie_tarief_2',
+          'sensor.oude_meter_teruglevering_tarief_2',
+          'sensor.oude_meter_energie_totaal',
+          'sensor.oude_meter_teruglevering_totaal',
+        ],
+        movedAt: new Date(movedAt),
+      });
+      const jobId = job?.id ?? '';
+      await waitFor(async () => (await jobRow(jobId)).state === 'done', 10_000);
+      const done = await jobRow(jobId);
+      expect(Object.fromEntries(done.mappings.map((mp) => [mp.capabilityId, mp.haEntityId]))).toEqual({
+        [tariff1]: 'sensor.oude_meter_energie_tarief_1',
+        [back1]: 'sensor.oude_meter_teruglevering_tarief_1',
+      });
+      for (const capId of [tariff2, back2, total, backTotal]) {
+        expect(await capRows(capId, HA_FIRST_HOUR_MS, NOW_HOUR_MS + HOUR)).toHaveLength(0);
+      }
+
+      // The hours before the move are Home Assistant's, each counter its own.
+      const [before] = await capRows(tariff1, moveHour - HOUR, moveHour);
+      expect(before?.origin).toBe('ha_import');
+      expect(before?.change).toBeCloseTo(0.11, 9);
+      const [backBefore] = await capRows(back1, moveHour - HOUR, moveHour);
+      expect(backBefore?.change).toBeCloseTo(0.13, 9);
+
+      // The move's hour: what Home Assistant counted before the move added to what Whombat counted after it.
+      const [moved] = await capRows(tariff1, moveHour, moveHour + HOUR);
+      expect(moved?.origin).toBe('whombat');
+      expect(moved?.change).toBeCloseTo(0.4 + 0.11, 9);
+      const [backMoved] = await capRows(back1, moveHour, moveHour + HOUR);
+      expect(backMoved?.origin).toBe('ha_import');
+      expect(backMoved?.change).toBeCloseTo(0.13, 9);
+      expect(backMoved?.coveredMs).toBe(25 * MIN);
+
+      // A later flush of that hour keeps the part before the move.
+      const again = new HouseHistoryRecorder(m.t.services);
+      try {
+        again.recordSample({
+          houseId,
+          capabilityId: tariff1,
+          statKind: 'total',
+          unit: 'kWh',
+          value: 500.4,
+          atMs: movedAt + 34 * MIN,
+        });
+        await again.flush();
+      } finally {
+        await again.close();
+      }
+      const [still] = await capRows(tariff1, moveHour, moveHour + HOUR);
+      expect(still?.change).toBeCloseTo(0.4 + 0.11, 9);
+
+      // Nothing after the move's hour came from Home Assistant.
+      for (const capId of [tariff1, back1]) {
+        const after = await capRows(capId, moveHour + HOUR, NOW_HOUR_MS + HOUR);
+        expect(after.filter((r) => r.origin === 'ha_import')).toHaveLength(0);
+      }
+    } finally {
+      await removeTestDevice(deviceId, capIds);
+    }
+  });
+
+  it('waits for Home Assistant to write the move’s hour, while other imports go on', async () => {
+    const owner = await m.client(mara);
+    const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
+    // A move just now: its hour isn't over, so Home Assistant hasn't written it yet.
+    const job = await houseServiceFor(m.t.services).onDeviceMoved({
+      deviceId: devices.Thermometer ?? '',
+      pairs: [{ haEntityId: 'sensor.woonkamer_temperatuur', capabilityId: tempCap }],
+      movedAt: new Date(),
+    });
+    const jobId = job?.id ?? '';
+    try {
+      await waitFor(async () => (await jobRow(jobId)).notBefore !== null, 10_000);
+      const waiting = await jobRow(jobId);
+      expect(waiting.state).toBe('pending');
+      expect(waiting.notBefore?.getTime()).toBe(NOW_HOUR_MS + HOUR + 10 * MIN);
+      expect(waiting.mappings.every((mp) => mp.done && !mp.moveHourDone)).toBe(true);
+
+      // Another device's import on the same Home Assistant runs meanwhile.
+      const meter = await okResult<HouseHistoryImportJobView>(owner, 'house.history.import', {
+        params: B,
+        body: { deviceId: devices['Slimme meter'] },
+      });
+      await waitFor(async () => (await jobRow(meter.id)).state === 'done', 10_000);
+      expect((await jobRow(jobId)).state).toBe('pending');
+    } finally {
+      await m.t.services.db.delete(houseHistoryImports).where(eq(houseHistoryImports.id, jobId));
+    }
   });
 
   it('ends an import Home Assistant refuses, says why, and carries on when asked again', async () => {
@@ -1239,13 +1792,28 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     expect(listed.imports[0]?.errorCode).toBe('access_denied');
 
     fakeHa.setDenyStatistics(false);
-    const again = await okResult<HouseHistoryImportJobView>(owner, 'house.history.import', {
-      params: B,
-      body: { deviceId: devices.Omvormer },
-    });
-    expect(again.id).toBe(first.id);
-    await waitFor(async () => (await jobRow(first.id)).state === 'done');
+    // With a pause between pages, as on a real box, so a long import never keeps Home Assistant busy.
+    setHistoryImportOptionsForTest(m.t.services, { pagePauseMs: 40 });
+    const requestsBefore = fakeHa.statsRequests.length;
+    try {
+      const again = await okResult<HouseHistoryImportJobView>(owner, 'house.history.import', {
+        params: B,
+        body: { deviceId: devices.Omvormer },
+      });
+      expect(again.id).toBe(first.id);
+      await waitFor(async () => (await jobRow(first.id)).state === 'done');
+    } finally {
+      setHistoryImportOptionsForTest(m.t.services, { pagePauseMs: 0 });
+    }
     expect((await jobRow(first.id)).importedHours).toBe(HA_HOURS - own);
+    const pageTimes = fakeHa.statsRequests
+      .slice(requestsBefore)
+      .filter((r) => r.period === 'hour' && r.statisticIds.includes('sensor.pv_energy'))
+      .map((r) => r.at);
+    expect(pageTimes.length).toBeGreaterThan(1);
+    for (let i = 1; i < pageTimes.length; i++) {
+      expect((pageTimes[i] ?? 0) - (pageTimes[i - 1] ?? 0)).toBeGreaterThanOrEqual(35);
+    }
   });
 
   it('counts the imported hours in the energy figures and keeps day D as Whombat recorded it', async () => {
@@ -1269,5 +1837,127 @@ describe('House history, energy and the Home Assistant statistics import', () =>
       hours * 0.25,
       6,
     );
+  });
+
+  it('lists imports in replies of at most 48 KiB', async () => {
+    const owner = await m.client(mara);
+    const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
+    const now = new Date();
+    // Thirty finished jobs of a hundred sensors each, every sensor with its reason: far more than one reply holds.
+    const ids = Array.from({ length: 30 }, () => newId('houseHistoryImport'));
+    await m.t.services.db.insert(houseHistoryImports).values(
+      ids.map((id, i) => ({
+        id,
+        houseId,
+        burrowId: TEST_BURROW_ID,
+        sourceId: haSourceId,
+        deviceId: devices.Thermometer ?? '',
+        state: 'done' as const,
+        mappings: Array.from({ length: 100 }, (_, k) => ({
+          capabilityId: tempCap,
+          haEntityId: `sensor.example_${k}`,
+          statKind: 'measurement' as const,
+          targetUnit: '°C',
+          haUnit: null,
+          rangeStart: null,
+          rangeEnd: null,
+          cursorAt: null,
+          importedHours: 0,
+          skippedOverlapHours: 0,
+          done: true,
+          error: 'not_found' as const,
+        })),
+        importedHours: 0,
+        skippedOverlapHours: 0,
+        attempts: 0,
+        errorCode: null,
+        errorDetail: null,
+        startedAt: now,
+        completedAt: now,
+        createdAt: new Date(now.getTime() - i * 1000),
+        updatedAt: now,
+      })),
+    );
+    try {
+      const seen: string[] = [];
+      let cursor: string | null = null;
+      let pages = 0;
+      do {
+        const page: { imports: HouseHistoryImportJobView[]; nextCursor: string | null } = await okResult(
+          owner,
+          'house.history.imports',
+          { params: B, query: { limit: 50, ...(cursor ? { cursor } : {}) } },
+        );
+        expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(48 * 1024);
+        seen.push(...page.imports.map((j) => j.id));
+        cursor = page.nextCursor;
+        pages += 1;
+      } while (cursor && pages < 30);
+      expect(pages).toBeGreaterThan(1);
+      for (const id of ids) expect(seen).toContain(id);
+      expect(new Set(seen).size).toBe(seen.length);
+    } finally {
+      await m.t.services.db.delete(houseHistoryImports).where(inArray(houseHistoryImports.id, ids));
+    }
+  });
+
+  it('removes the house without deleting its history in the commit, and housekeeping deletes it in batches', async () => {
+    const owner = await m.client(mara);
+    const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
+    // Twelve thousand more hours, about a year and a half.
+    const start = NOW_HOUR_MS - 30_000 * HOUR;
+    for (let i = 0; i < 12_000; i += 1000) {
+      await m.t.services.db.insert(houseHistoryHourly).values(
+        Array.from({ length: 1000 }, (_, k) => ({
+          houseId,
+          capabilityId: tempCap,
+          bucketStart: new Date(start + (i + k) * HOUR),
+          statKind: 'measurement' as const,
+          unit: '°C',
+          mean: 20,
+          min: 20,
+          max: 20,
+          sum: null,
+          state: 20,
+          change: null,
+          samples: 12,
+          coveredMs: HOUR,
+          origin: 'whombat' as const,
+          updatedAt: new Date(),
+        })),
+      );
+    }
+    const historyOfHouse = async () => {
+      const [h] = await m.t.services.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(houseHistoryHourly)
+        .where(eq(houseHistoryHourly.houseId, houseId));
+      const [s] = await m.t.services.db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(houseHistoryShort)
+        .where(eq(houseHistoryShort.houseId, houseId));
+      return (h?.n ?? 0) + (s?.n ?? 0);
+    };
+    expect(await historyOfHouse()).toBeGreaterThan(12_000);
+
+    await okResult(owner, 'house.remove', { params: B, body: { name: 'Thuis' } });
+
+    // The removal only marked its capabilities: their history is still there, waiting for housekeeping.
+    expect(await historyOfHouse()).toBeGreaterThan(12_000);
+    const marked = await m.t.services.db
+      .select({ id: houseHistoryForget.capabilityId })
+      .from(houseHistoryForget)
+      .where(inArray(houseHistoryForget.capabilityId, Object.values(caps)));
+    expect(marked).toHaveLength(Object.values(caps).length);
+
+    const recorder = houseHistoryRecorderFor(m.t.services);
+    let deleted = 0;
+    for (let run = 0; run < 5; run++) {
+      const n = await recorder.forgetRemovedHistory();
+      deleted += n;
+      if (n === 0) break;
+    }
+    expect(deleted).toBeGreaterThan(12_000);
+    expect(await historyOfHouse()).toBe(0);
   });
 });
