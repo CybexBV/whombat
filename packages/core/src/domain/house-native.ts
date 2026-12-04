@@ -41,6 +41,12 @@ export type HouseTextKey = z.infer<typeof HouseTextKey>;
  * Hardware and protocol identifiers reported by a native integration for a device so Whombat can
  * match it strictly against an existing Home Assistant device without ever guessing by name.
  */
+/**
+ * The most group addresses a KNX device reports. Far above any real device (a thermostat with every reading uses a few
+ * dozen), so an address Whombat leaves out never makes an entity look as if it weren't in the project.
+ */
+export const KNX_DEVICE_GROUP_ADDRESSES_MAX = 1024;
+
 export const HouseNativeDeviceIdentifiers = z.object({
   /** Normalized or raw MAC addresses reported by the device or hub. */
   macs: z.array(z.string().min(1).max(64)).max(16).optional(),
@@ -57,7 +63,7 @@ export const HouseNativeDeviceIdentifiers = z.object({
   /** Additional integration-specific unique ids matching Home Assistant's device registry identifiers. */
   uniqueIds: z.array(z.string().min(1).max(200)).max(32).optional(),
   /** KNX group addresses (`1/2/3`) the device uses: what Home Assistant's YAML entity ids are built from. */
-  groupAddresses: z.array(z.string().min(5).max(16)).max(64).optional(),
+  groupAddresses: z.array(z.string().min(5).max(16)).max(KNX_DEVICE_GROUP_ADDRESSES_MAX).optional(),
   /** Optional transport/protocol variant when an integration supports both shared and takeover modes (e.g. `modbus` vs `nibegw` for Nibe). */
   protocol: z.string().min(1).max(40).nullable().optional(),
 });

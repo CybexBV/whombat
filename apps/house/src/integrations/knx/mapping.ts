@@ -1,5 +1,10 @@
 // Grouping ETS group addresses into logical KNX devices and mapping datapoint types to Whombat's house model.
-import { type HouseCapabilityMeta, HouseNameKey, matchesDoorWords } from '@whombat/core';
+import {
+  type HouseCapabilityMeta,
+  HouseNameKey,
+  KNX_DEVICE_GROUP_ADDRESSES_MAX,
+  matchesDoorWords,
+} from '@whombat/core';
 import { z } from 'zod';
 import type { NativeCapability, NativeDevice } from '../integration.js';
 import { dptMainType, isSupportedDpt, normalizeDpt } from './dpt.js';
@@ -1103,7 +1108,7 @@ export function toNativeDevices(devices: readonly KnxDeviceConfig[]): NativeDevi
     model: null,
     suggestedRoom: dev.suggestedRoom,
     // The group addresses are what identifies a KNX device to Home Assistant's YAML entities, which mostly have none.
-    identifiers: { groupAddresses: knxGroupAddressesOf(dev).slice(0, 64) },
+    identifiers: { groupAddresses: knxGroupAddressesOf(dev).slice(0, KNX_DEVICE_GROUP_ADDRESSES_MAX) },
     capabilities: dev.capabilities.map(toNativeCapability),
   }));
 }

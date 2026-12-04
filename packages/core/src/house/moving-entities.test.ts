@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { HouseCapabilityKind } from '../domain/house.js';
 import type { HouseCapabilityMatch } from '../domain/house-moving.js';
+import { HouseNativeDeviceIdentifiers, KNX_DEVICE_GROUP_ADDRESSES_MAX } from '../domain/house-native.js';
 import {
   type EntityMatchHaDevice,
   type EntityMatchNativeDevice,
@@ -184,6 +185,21 @@ describe('matchHaEntitiesByUniqueId', () => {
       ['hdv_shift', 'setpoint_shift'],
       ['hdv_readonly', 'setpoint_differs'],
     ]);
+  });
+
+  it('knows every group address of a big KNX device, up to the cap', () => {
+    const addresses = Array.from(
+      { length: KNX_DEVICE_GROUP_ADDRESSES_MAX },
+      (_, i) => `${Math.floor(i / 256)}/0/${i % 256}`,
+    );
+    expect(HouseNativeDeviceIdentifiers.safeParse({ groupAddresses: addresses }).success).toBe(true);
+    expect(HouseNativeDeviceIdentifiers.safeParse({ groupAddresses: [...addresses, '7/0/0'] }).success).toBe(
+      false,
+    );
+    const big = nativeDevice('fn:big', [{ key: 'climate:0/0/1', kind: 'climate', ids: [] }], addresses);
+    // Its last address is a reading Home Assistant has: Whombat knows the address, just not as a reading.
+    const result = matchHaEntitiesByUniqueId([entity('last', 'sensor', addresses.at(-1) ?? null)], [big]);
+    expect(result.staying.map((s) => s.reason)).toEqual(['read_differently']);
   });
 
   it('moves neither of two entities that claim the same native capability', () => {
