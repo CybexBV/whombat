@@ -65,12 +65,15 @@ export function copyFactsOf(d: FinanceDossier): CopyFacts {
 /** Statuses of a document that is no invoice of its own: another one may take its number. */
 const NOT_LIVE: readonly string[] = ['duplicate', 'not_invoice'];
 
-/** Whether the two are from different suppliers, by id where both have one, else by name. */
+/**
+ * Whether the two are from different suppliers, by id where both have one, else by name. One without a supplier can't
+ * be said to share it: the box compares suppliers only where both have one.
+ */
 function otherSupplier(a: CopyFacts, b: CopyFacts): boolean {
   if (a.counterpartyId && b.counterpartyId) return a.counterpartyId !== b.counterpartyId;
   if (a.counterpartyName && b.counterpartyName)
     return evenName(a.counterpartyName) !== evenName(b.counterpartyName);
-  return false;
+  return true;
 }
 
 /**

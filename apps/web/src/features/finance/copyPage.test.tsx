@@ -23,8 +23,11 @@ vi.mock('../messaging/pdf', () => ({
 const COPY = 'fds_fxacme';
 const ORIGINAL = 'fds_original';
 
-/** Opens the seeded document as a copy Finance settled, waiting for a business, of an original in `status`. */
-function openCopy(original: FinanceDossier['status']) {
+/**
+ * Opens the seeded document as a copy Finance settled, waiting for a business, of an original in `status`; `'fails'`
+ * when the original can't be loaded, `'none'` when the copy points to no original.
+ */
+function openCopy(original: FinanceDossier['status'] | 'fails' | 'none') {
   const { fetch } = recordingWorld({ finance: 'seeded' }, async (call, res) => {
     if (call.method !== 'GET' || !call.path.includes(`/dossiers/${COPY}`)) return res;
     const data = (await res.clone().json()) as { dossier: FinanceDossier };
@@ -33,7 +36,9 @@ function openCopy(original: FinanceDossier['status']) {
       status: 'duplicate',
       administrationId: null,
       routing: null,
-      duplicateOf: ORIGINAL,
+      duplicateOf: original === 'none' ? null : ORIGINAL,
+      // One supplier for both, as the box knows it: only then does it compare their numbers.
+      counterpartyId: data.dossier.counterpartyId ?? 'fcp_fxacme',
       proposalId: null,
       questions: [],
     };
@@ -43,11 +48,18 @@ function openCopy(original: FinanceDossier['status']) {
   const withOriginal: typeof globalThis.fetch = async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     if (url.includes(`/dossiers/${ORIGINAL}`)) {
+      if (original === 'fails') return new Response('{}', { status: 500 });
       const res = await fetch(url.replace(ORIGINAL, COPY), init);
       const data = (await res.json()) as { dossier: FinanceDossier };
       return jsonAnswer({
         ...data,
-        dossier: { ...data.dossier, id: ORIGINAL, status: original, duplicateOf: null, questions: [] },
+        dossier: {
+          ...data.dossier,
+          id: ORIGINAL,
+          status: original as FinanceDossier['status'],
+          duplicateOf: null,
+          questions: [],
+        },
       });
     }
     return fetch(input, init);
@@ -88,6 +100,21 @@ describe('a copy’s page', () => {
     const offered = await choices();
     expect(offered).not.toContain('not_duplicate');
     expect(offered).not.toContain('reopen');
+  });
+
+  it('says it is a copy and offers them, without a link, when the other one can’t be loaded', async () => {
+    openCopy('fails');
+    await waitFor(() => expect(document.querySelector('[data-copy-kept]')).toBeTruthy());
+    expect(document.querySelector(`a[href*="${ORIGINAL}"]`)).toBeNull();
+    const offered = await choices();
+    expect(offered).toContain('not_duplicate');
+    expect(offered).toContain('reopen');
+  });
+
+  it('offers Reopen when it points to no other one', async () => {
+    openCopy('none');
+    await waitFor(() => expect(document.querySelector('[data-copy-kept]')).toBeTruthy());
+    expect(await choices()).toContain('reopen');
   });
 
   it('offers them once the other one is no invoice of its own', async () => {

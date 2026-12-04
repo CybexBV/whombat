@@ -202,8 +202,10 @@ export function DossierScreen({
     original && original.id === dossier.duplicateOf
       ? copyQuestion(copyFactsOf(dossier), copyFactsOf(original), fmt)
       : null;
-  // The other document couldn't be loaded: *Not a duplicate* and *Reopen* show, and the box decides.
-  const keepBoth = offersKeepBoth(copy, !!dossier.duplicateOf && originalQuery.isError);
+  // The other document couldn't be loaded, or the copy points to none: *Not a duplicate* and *Reopen* show, and the box
+  // decides.
+  const otherMissing = !dossier.duplicateOf || originalQuery.isError;
+  const keepBoth = offersKeepBoth(copy, otherMissing);
   const asksCopy = dossier.questions.some((q) => q.status === 'open' && q.reason === 'possible_duplicate');
   const doc = shownDocument(dossier.documents);
   // What AI read shows in the fields that are still empty, marked AI's: Confirm fields confirms exactly these.
@@ -349,16 +351,22 @@ export function DossierScreen({
             </span>
           </Notice>
         ) : null}
-        {isCopy && original ? (
+        {/* A copy says so also when its other document can't be loaded; the link shows once it is. */}
+        {isCopy && (original || otherMissing) ? (
           <Notice>
             {asksCopy && copy ? (
               <span data-copy-line="">{t(copy.key, copy.values)}</span>
             ) : (
               <span data-copy-kept="">{t('fin.dos.copyKept')}</span>
-            )}{' '}
-            <DossierLink id={original.id} search={search} className={fin.linkish}>
-              {t('fin.dos.openOther')}
-            </DossierLink>
+            )}
+            {original ? (
+              <>
+                {' '}
+                <DossierLink id={original.id} search={search} className={fin.linkish}>
+                  {t('fin.dos.openOther')}
+                </DossierLink>
+              </>
+            ) : null}
           </Notice>
         ) : null}
         {dossier.problem ? (

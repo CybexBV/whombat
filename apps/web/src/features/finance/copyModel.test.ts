@@ -41,6 +41,19 @@ describe('a copy’s page', () => {
     ).toMatchObject({ key: 'fin.todo.dupLineMaybe', keepBoth: true });
   });
 
+  it('counts a side without a supplier as another supplier', () => {
+    const original = page({ id: 'fds_0', status: 'ready' });
+    const nobody = { counterpartyId: null };
+    for (const [copy, other] of [
+      [page(nobody), original],
+      [page(), page({ ...original, ...nobody })],
+    ] as const)
+      expect(copyQuestion(copyFactsOf(copy), copyFactsOf(other), fmt)).toMatchObject({
+        key: 'fin.todo.dupLineMaybe',
+        keepBoth: true,
+      });
+  });
+
   it('offers Not a duplicate and Reopen when the other one can’t be loaded: the box decides', () => {
     expect(offersKeepBoth(null, true)).toBe(true);
     // Still loading: nothing yet.
