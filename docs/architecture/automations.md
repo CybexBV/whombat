@@ -157,10 +157,11 @@ published automation details read their definition and publisher from one versio
   release a box would go back to knows `0047_direct_automations`, such automations aren't made or run and nothing is
   followed (`directReady`); a session below minor 22 gets them as `older-apps.ts` says.
 - **House triggers and steps** (`house/house-triggers.ts`, `automations/house-step.ts`, `steps/house.ts`): an automation
-  rewritten when its device moved off Home Assistant has `house` triggers and steps. `HouseTriggers` signs changes of
-  the followed capabilities' state as `house.state_changed`, read by the trigger scan like `home.state_changed`; a
-  `forSeconds` wait is checked against `HouseTriggers.current` at its time. A `house` step is marked running, then
-  commits `house.act` as the publisher outside the transaction; a test run skips it. None of this runs until the
+  rewritten when its device moved off Home Assistant has `house` triggers and steps. `HouseTriggers` signs a followed
+  capability's change into or out of a state a trigger names as `house.state_changed`, read by the trigger scan like
+  `home.state_changed` (numbers compare as numbers); a `forSeconds` wait is checked against `HouseTriggers.current` at
+  its time. A `house` step is marked running, then commits `house.act` as the publisher outside the transaction; one
+  found running after a restart is marked not confirmed, never sent again; a test run skips it. None of this runs until the
   release a box would go back to knows `0088_house_moving` (`houseMovingReady`).
 - **Runs** are leased and fenced; each step's effect commits with its new state. External effects (calls, pull
   requests, comments) are marked first and reconciled, or set `uncertain` for the person, after a crash or a restart:
