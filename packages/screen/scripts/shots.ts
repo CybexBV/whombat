@@ -67,6 +67,7 @@ const SHOTS: Record<string, { width: number; height: number; act?: (page: Page) 
   'f-software': { width: 1440, height: 900 },
   'f-software-light': { width: 1440, height: 900 },
   'f-software-quiet': { width: 1440, height: 900 },
+  'f-software-idle': { width: 1440, height: 900 },
   'f-software-locked': { width: 1440, height: 900 },
   'f-software-down': { width: 1440, height: 900 },
   'f-software-empty': { width: 1440, height: 900 },

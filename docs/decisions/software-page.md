@@ -7,7 +7,8 @@ models and the threads; the council as the council card's painted elders; one la
 crowd): “Build this fully, apply it as the second page on the Home appliance as well.” The same day, after seeing it on
 Home: “The council is hidden when there is no council at work, please keep them visible”, “Improve the flow of the
 tokens visually (also show where the tokens actually flow to)” and “Try to improve so we can see in a glance what is
-actually happening / active” (SWP-12…14).
+actually happening / active” (SWP-12…14). Then: “When there are 0 tokens send to a thread it should not show the flow
+lines” (SWP-15).
 
 | Id | Decision | Why |
 | --- | --- | --- |
@@ -25,3 +26,4 @@ actually happening / active” (SWP-12…14).
 | SWP-12 | **Where the tokens go**: each request in Fusebox's log says who asked. A Whombat's own client key (`whombat-…`) is that Whombat, a coding agent's program (Claude Code, Codex, Gemini CLI) is the coding agents, anything else goes by its client's name or its program's. A maker's stream to the coding agents runs into its threads and seats (SWP-04); what went to Whombat and other programs, and the coding agents' share of a maker with no thread or seat at work here, runs into *Elsewhere*, a row under the threads naming each place with its tokens a second (three shown, the rest counted). A Fusebox that doesn't say who asked sends everything to the threads, as before. On a locked screen another program goes unnamed. | John: “also show where the tokens actually flow to”. A client's name in Fusebox may be someone's device. |
 | SWP-13 | **The council stays on its bench**: while no council sits, the three makers' elders rest there, dozing (`resting`, the council card's picture), each under its maker's name, saying “Resting”; no stream runs to them. | John: “The council is hidden when there is no council at work, please keep them visible.” |
 | SWP-14 | **At a glance, what is at work is lit and what is quiet is dimmed**: a maker whose tokens flow is edged in its colour, a quiet one dimmed; a thread its maker's tokens flow into is edged and tinted in that colour; a build station where something runs is edged green with a blinking light and its stop on the track filled, a quiet one (nothing running, failed or waiting) dimmed. The section names say the tokens a second now and how many build steps run. | John: “see in a glance what is actually happening / active.” |
+| SWP-15 | **No stream without tokens**: a thread or a thinking seat gets a stream only while its maker sends the coding agents at least half a token a second (what the page shows as 1 or more); at 0 its row and seat stay unlit. Where nothing measures the tokens (no Fusebox), a calm line still runs to what is at work. | John: “When there are 0 tokens send to a thread it should not show the flow lines.” A stream claims tokens flow there. |

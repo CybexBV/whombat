@@ -549,6 +549,27 @@ describe('the Software page', () => {
     expect(still).not.toContain('stroke-dasharray');
   });
 
+  it('draws no stream to a thread or elder whose maker sends the coding agents no tokens now', () => {
+    const quiet = page({
+      ...FIXTURE_FLOWS_VIEW,
+      makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
+        m.id === 'claude' ? { ...m, to: m.to?.filter((o) => o.to !== 'code') } : { ...m, rate: 0, to: [] },
+      ),
+    });
+    expect(dashes(quiet, 'openai')).toBe(0);
+    expect(dashes(quiet, 'gemini')).toBe(0);
+    // Claude still sends to Whombat and the laptop: that one stream to Elsewhere, none to its threads or Opus.
+    expect(dashes(quiet, 'claude')).toBe(1);
+    expect(quiet).not.toContain('data-fed=');
+    // Nothing measures the tokens (no Fusebox): the calm line stays.
+    const unmeasured = page({
+      ...FIXTURE_FLOWS_VIEW,
+      makers: FIXTURE_FLOWS_VIEW.makers.map(({ rate: _rate, to: _to, ...m }) => m),
+    });
+    expect(dashes(unmeasured, 'openai')).toBe(1);
+    expect(dashes(unmeasured, 'gemini')).toBe(1);
+  });
+
   it('shows where else the tokens go, each place with its tokens a second', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
     expect(html).toContain(SCREEN_WORDS.flows.elsewhere);
