@@ -15,6 +15,7 @@
  *   day, not to an own account);
  * - the line takes no more than is open, is not a CAMT batch, is dated on or after the item, is in the books' currency
  *   in an open month on or after the first day, names none of the business's own accounts and has no open question;
+ * - no receipt holds the line but the item's own document (one bank line, one receipt);
  * - the item has one document (two documents on one item wait for the owner) and no earlier draft of the line named it
  *   (the owner rejected it, put another in its place, or reversed it);
  * - the line waits without a draft, or with only Finance's unedited *For my accountant* or *Decide later* answer, which
@@ -44,6 +45,7 @@ import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/
 import { emitFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
+import { lineHolders } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { type BankLineRow, bankLineFacts, ledgerCodeForBankAccount } from './bank-lines';
 import { isUnedited, storeDraftProposal } from './drafts';
@@ -290,7 +292,7 @@ export const financeRematchItems = financeCommand({
     ]);
     if (lines.length === 0) return { proposalIds };
     const lineIds = lines.map((l) => l.id);
-    const [chart, boundsByAdmin, ownByAdmin, asked, proposals] = await Promise.all([
+    const [chart, boundsByAdmin, ownByAdmin, asked, proposals, holders] = await Promise.all([
       bookingChart(tx, burrowId, input.adminId),
       postingBounds(tx, [input.adminId]),
       ownBankAccounts(tx, [input.adminId]),
@@ -299,6 +301,7 @@ export const financeRematchItems = financeCommand({
         .from(financeQuestions)
         .where(and(inArray(financeQuestions.bankLineId, lineIds), eq(financeQuestions.status, 'open'))),
       tx.select().from(financeProposals).where(inArray(financeProposals.bankLineId, lineIds)),
+      lineHolders(tx, burrowId, lineIds),
     ]);
     const bounds = boundsByAdmin.get(input.adminId);
     const own: OwnBankAccount[] = ownByAdmin.get(input.adminId) ?? [];
@@ -346,10 +349,16 @@ export const financeRematchItems = financeCommand({
       const day = itemDay(item);
       const named = (line: BankLineRow) =>
         (earlier.get(line.id) ?? []).some((p) => p.lines.some((pl) => pl.itemRef === item.itemRef));
+      // One bank line, one receipt: a line a receipt holds pays only that receipt.
+      const heldForOther = (line: BankLineRow) => {
+        const holder = holders.get(line.id);
+        return holder !== undefined && holder.dossierId !== item.dossierId;
+      };
       const picks = lines.filter(
         (line) =>
           line.bookingDate >= day &&
           eligible(line) &&
+          !heldForOther(line) &&
           !named(line) &&
           takesNoMoreThanOpen(line, item) &&
           standsOutByReference(facts.get(line.id) as BankLineFacts, item, items),

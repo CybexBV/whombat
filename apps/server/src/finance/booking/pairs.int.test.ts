@@ -20,7 +20,13 @@
  * the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
-import { type FinanceProposal, type InvoiceFields, newId, type ProposalLine } from '@whombat/core';
+import {
+  type FinanceProposal,
+  type FinanceReceiptFacts,
+  type InvoiceFields,
+  newId,
+  type ProposalLine,
+} from '@whombat/core';
 import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
@@ -401,6 +407,22 @@ async function pairAnswerAtRoute(reason: Parameters<typeof pairAnswer>[0], answe
     },
     FINANCE_REMATCH_MINOR,
   );
+}
+
+/** A receipt the owner added to a line (*Add receipt*), still to be typed: it holds the line without a payment draft. */
+async function receiptHolding(
+  lineId: string,
+  cpId: string,
+  name: string,
+  totalGross: number,
+  issueDate: string,
+) {
+  const id = await dossier({ cpId, name, kind: 'receipt', totalGross, issueDate, status: 'needs_review' });
+  await db()
+    .update(financeDossiers)
+    .set({ receipt: { bankLineId: lineId } as unknown as FinanceReceiptFacts })
+    .where(eq(financeDossiers.id, id));
+  return id;
 }
 
 /** A payment booked by a cost answer, as the owner's answer drafts it (`origin` `receipt_lost`, Finance's lines). */
@@ -1751,5 +1773,52 @@ describe('the double check and re-matching, kept to their own facts', () => {
         expect.objectContaining({ kind: 'possibly_same_purchase', held: true, dossierId: note }),
       ]),
     );
+  });
+
+  it('drafts no payment on a line a receipt holds, by re-matching or by a remembered Same purchase', async () => {
+    const shop = await counterparty('Webshop Example');
+    const line = await bankLine({
+      amount: -7644,
+      bookingDate: '2026-10-21',
+      counterpartyName: 'Webshop Example',
+      counterpartyIban: null,
+      description: 'Factuur WS-2026-104411',
+    });
+    // The owner added the webshop's receipt to the line; it waits to be typed, so the line has no payment draft yet.
+    await receiptHolding(line, shop, 'Webshop Example', 7644, '2026-10-20');
+    const ref = await openItem(shop, 'WS-2026-104411', 7644, '2026-10-20');
+    expect(await rematchCandidateLines(db(), TEST_BURROW_ID, adminId, [ref])).toEqual([line]);
+    expect(await rematch([ref])).toEqual([]);
+    expect(await lineRow(line)).toMatchObject({ status: 'new', proposalId: null });
+
+    // Same purchase on a receipt not booked yet; before it is booked, the owner adds another receipt to the line.
+    const cafe = await counterparty('Lantern Cafe');
+    const first = await dossier({
+      cpId: cafe,
+      name: 'Lantern Cafe',
+      kind: 'receipt',
+      totalGross: 7655,
+      issueDate: '2026-10-22',
+    });
+    const cafeLine = await bankLine({
+      amount: -7655,
+      bookingDate: '2026-10-22',
+      counterpartyName: 'Lantern Cafe',
+      counterpartyIban: null,
+    });
+    const hold = await heldBy((await costDraft(cafeLine, 7655, '2026-10-22')).id);
+    if (!hold) throw new Error('not held');
+    expect((await pairAnswer(hold, 'same')).status).toBe('ok');
+    await receiptHolding(cafeLine, cafe, 'Lantern Cafe', 7655, '2026-10-22');
+    const stop = listenForBookedItems();
+    try {
+      expect((await approve(await documentDraft(first, cafe, 'LC-7655', 7655, '2026-10-22'))).status).toBe(
+        'ok',
+      );
+      await t.services.background.settle();
+    } finally {
+      stop();
+    }
+    expect(await lineRow(cafeLine)).toMatchObject({ status: 'new', proposalId: null });
   });
 });

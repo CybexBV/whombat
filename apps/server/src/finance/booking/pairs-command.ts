@@ -35,6 +35,7 @@ import type { Services } from '../../services';
 import { reverseEntry } from '../ledger/approve';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
+import { lineHolder } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { bankLineFacts } from './bank-lines';
 import { openItems } from './facts';
@@ -62,7 +63,8 @@ function cantUndoWords(hold: SamePurchaseReason, snag: PairCostBooking['snag']):
 
 /**
  * After *Same purchase*: the line's payment of the booked document, when what is open (less what pending drafts take)
- * takes all of it, the right way. `waits` when the document has nothing open for it: the line waits for the owner.
+ * takes all of it, the right way, and no other receipt holds the line. `waits` when the document has nothing open for
+ * it: the line waits for the owner.
  * `remembered`: drafted later from the stored answer, so as A2 never a line whose earlier draft of that item the owner
  * rejected, replaced or reversed.
  */
@@ -83,6 +85,8 @@ async function draftDocumentPayment(
     throw error;
   }
   const { line, chart, bankAccountCode } = locked;
+  // One bank line, one receipt: a line another receipt holds pays only that receipt, and waits for it.
+  if (await lineHolder(tx, ctx.burrow.id, line.id, dossierId)) return null;
   const item = (await openItems(tx, [line.adminId])).find((i) => i.dossierId === dossierId && i.open !== 0);
   if (!item) return 'waits';
   if (remembered) {
