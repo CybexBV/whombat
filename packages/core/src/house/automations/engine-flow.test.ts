@@ -13,6 +13,7 @@ import {
   type HouseEngineTimerHandle,
   type HouseEngineTimers,
 } from './engine.js';
+import { REPEAT_ROUND_PAUSE_MS } from './engine-flow.js';
 import {
   type HouseAutomationCapabilityInfo,
   HouseAutomationEntry,
@@ -20,7 +21,9 @@ import {
   type HouseAutomationStep,
   HouseSequenceDefinition,
   MAX_BLOCK_DEPTH,
+  MAX_REPEAT_ROUNDS,
   validateHouseAutomationStructure,
+  validateHouseSequenceStructure,
 } from './model.js';
 import { decideHouseAutomationPlacement } from './placement.js';
 
@@ -163,7 +166,10 @@ function lookup() {
   return { getCapability: (d: string, c: string) => byKey.get(`${d}:${c}`) };
 }
 
-function harness(steps: unknown[], opts: { doorOpen?: boolean; sequences?: unknown[] } = {}) {
+function harness(
+  steps: unknown[],
+  opts: { doorOpen?: boolean; sequences?: unknown[]; program?: Record<string, unknown> } = {},
+) {
   const clock = new FakeClock();
   const calls: string[] = [];
   const events: HouseAutomationRunEvent[] = [];
@@ -188,7 +194,9 @@ function harness(steps: unknown[], opts: { doorOpen?: boolean; sequences?: unkno
   );
   engine.syncHelpers([{ kind: 'mode', id: 'hhp_guest', name: 'Guest mode', initial: false }]);
   engine.syncSequences((opts.sequences ?? []).map((s) => HouseSequenceDefinition.parse(s)));
-  engine.syncAutomations([HouseAutomationEntry.parse({ id: 'aut_flow', program: program(steps) })]);
+  engine.syncAutomations([
+    HouseAutomationEntry.parse({ id: 'aut_flow', program: program(steps, opts.program) }),
+  ]);
   const flush = () => engine.flush();
   return {
     clock,
@@ -270,6 +278,30 @@ describe('model: branches, waits and loops', () => {
         options: Array.from({ length: 11 }, () => ({ conditions: [doorIs('on')], steps: [lampOn] })),
       }),
     ).toBe(true);
+    // A wait that ends the whole run when its time runs out can't also go on.
+    const endsRun = {
+      kind: 'wait_for',
+      triggers: [doorBecomes('on')],
+      timeoutSeconds: 60,
+      onTimeout: 'end_run',
+    };
+    expect(refused(endsRun)).toBe(true);
+    expect(refused({ ...endsRun, continueOnTimeout: false })).toBe(false);
+  });
+
+  it('refuses a wait check among the checks before any step', () => {
+    const before = (condition: unknown) =>
+      validateHouseAutomationStructure(program([lampOn], { conditions: [condition] }));
+    expect(before({ kind: 'wait_timed_out' })).toEqual([
+      { code: 'wait_check_before_steps', path: 'conditions[0]' },
+    ]);
+    expect(
+      before({
+        kind: 'any',
+        conditions: [doorIs('on'), { kind: 'not', condition: { kind: 'wait_timed_out' } }],
+      }),
+    ).toEqual([{ code: 'wait_check_before_steps', path: 'conditions[0]' }]);
+    expect(before(doorIs('on'))).toEqual([]);
   });
 
   it('limits how deep branches nest, alone and together with named sequences', () => {
@@ -298,6 +330,19 @@ describe('model: branches, waits and loops', () => {
       'sequence_depth_exceeded',
     );
     expect(validateHouseAutomationStructure(program([deepCall(4)]), () => seq)).toEqual([]);
+
+    // A named sequence counts its own branches: five deep inside it, it sits one level too deep when called.
+    const fiveDeep = HouseSequenceDefinition.parse({
+      id: 'hsq_five',
+      name: 'Five',
+      revision: 1,
+      steps: [nest(MAX_BLOCK_DEPTH)],
+    });
+    const fourDeep = HouseSequenceDefinition.parse({ ...fiveDeep, steps: [nest(MAX_BLOCK_DEPTH - 1)] });
+    expect(validateHouseSequenceStructure(fiveDeep, () => fiveDeep).map((p) => p.code)).toEqual([
+      'sequence_depth_exceeded',
+    ]);
+    expect(validateHouseSequenceStructure(fourDeep, () => fourDeep)).toEqual([]);
   });
 
   it('checks step ids and check depth inside branches, and counts a repeat as often as it runs', () => {
@@ -346,6 +391,41 @@ describe('engine: branches', () => {
     await open.fire();
     expect(open.calls).toEqual(['hdv_lamp:turn_on', 'hdv_fan:turn_on']);
     expect(open.ends().map((e) => e.kind)).toEqual(['run_completed']);
+  });
+
+  it('runs only the first of two choose options that both hold', async () => {
+    const h = harness(
+      [
+        {
+          kind: 'choose',
+          options: [
+            { conditions: [doorIs('on')], steps: [lampOn] },
+            { conditions: [doorIs('on')], steps: [fanOn] },
+          ],
+          default: [lampOff],
+        },
+      ],
+      { doorOpen: true },
+    );
+    await h.engine.start();
+    await h.fire();
+    expect(h.calls).toEqual(['hdv_lamp:turn_on']);
+  });
+
+  it('stops the run at a branch that would sit too deep while running', async () => {
+    // Saved alone the sequence is fine; called from an automation its fifth branch sits one level too deep.
+    const nest = (depth: number): unknown =>
+      depth === 0 ? lampOn : ifStep([doorIs('off')], [nest(depth - 1)]);
+    const h = harness([{ kind: 'sequence', sequenceId: 'hsq_deep' }, fanOn], {
+      sequences: [{ id: 'hsq_deep', name: 'Deep', revision: 1, steps: [nest(MAX_BLOCK_DEPTH)] }],
+    });
+    await h.engine.start();
+    await h.fire();
+    expect(h.calls).toEqual([]);
+    expect(h.events).toContainEqual(
+      expect.objectContaining({ kind: 'step_refused', code: 'sequence_depth_exceeded' }),
+    );
+    expect(h.ends()).toEqual([expect.objectContaining({ kind: 'run_stopped', reason: 'step_error' })]);
   });
 
   it('goes on after a choose with no option and no default, and after an if without else', async () => {
@@ -429,6 +509,33 @@ describe('engine: wait_for', () => {
     ]);
   });
 
+  it('ends the whole run, also from inside a named sequence, when a wait meant to last for good runs out', async () => {
+    const h = harness([{ kind: 'sequence', sequenceId: 'hsq_wait' }, lampOff], {
+      sequences: [
+        {
+          id: 'hsq_wait',
+          name: 'Wait',
+          revision: 1,
+          steps: [
+            {
+              kind: 'wait_for',
+              triggers: [doorBecomes('on')],
+              timeoutSeconds: 86_400,
+              continueOnTimeout: false,
+              onTimeout: 'end_run',
+            },
+            lampOn,
+          ],
+        },
+      ],
+    });
+    await h.engine.start();
+    await h.fire();
+    await h.clock.advance(86_401_000, h.flush);
+    expect(h.calls).toEqual([]);
+    expect(h.ends()).toEqual([expect.objectContaining({ kind: 'run_completed', endedBy: 'wait_timeout' })]);
+  });
+
   it('waits for a held trigger the whole hold, and only for changes after it started', async () => {
     const h = harness(
       [{ kind: 'wait_for', triggers: [doorBecomes('on', 30)], timeoutSeconds: 600 }, lampOn],
@@ -487,8 +594,55 @@ describe('engine: wait_for', () => {
     await h.fire();
     await h.fire();
     expect(h.engine.activeRunIds()).toHaveLength(1);
+    expect(h.engine.waitingRunIds()).toEqual(h.engine.activeRunIds());
     await h.door(true);
     expect(h.calls).toEqual(['hdv_lamp:turn_on']);
+    expect(h.engine.waitingRunIds()).toEqual([]);
+  });
+
+  it('starts nothing for a wait whose run the same change restarted', async () => {
+    const h = harness([{ kind: 'wait_for', triggers: [doorBecomes('on')], timeoutSeconds: 600 }, lampOn], {
+      program: { mode: 'restart', triggers: [doorBecomes('on')] },
+    });
+    await h.engine.start();
+    await h.door(true, '2026-06-21T10:00:01Z');
+    await h.door(false, '2026-06-21T10:00:02Z');
+    await h.door(true, '2026-06-21T10:00:03Z');
+    const started = h.events.filter((e) => e.kind === 'run_started');
+    expect(started.map((e) => e.automationId)).toEqual(['aut_flow', 'aut_flow']);
+    expect(h.ends()).toEqual([expect.objectContaining({ kind: 'run_stopped', reason: 'restarted' })]);
+    expect(h.engine.activeRunIds()).toHaveLength(1);
+    expect(h.engine.waitingRunIds()).toEqual(h.engine.activeRunIds());
+  });
+
+  it('forgets a wait when its automation changes and when the engine stops', async () => {
+    const steps = [{ kind: 'wait_for', triggers: [doorBecomes('on')], timeoutSeconds: 600 }, lampOn];
+    const changed = harness(steps);
+    await changed.engine.start();
+    await changed.fire();
+    expect(changed.engine.waitingRunIds()).toHaveLength(1);
+    changed.engine.upsertAutomation(
+      HouseAutomationEntry.parse({ id: 'aut_flow', program: { ...program([lampOff]), revision: 2 } }),
+    );
+    expect(changed.engine.waitingRunIds()).toEqual([]);
+    expect(changed.ends()).toEqual([expect.objectContaining({ reason: 'revision_changed' })]);
+
+    const inSequence = harness([{ kind: 'sequence', sequenceId: 'hsq_wait' }, fanOn], {
+      sequences: [{ id: 'hsq_wait', name: 'Wait', revision: 1, steps }],
+    });
+    await inSequence.engine.start();
+    await inSequence.fire();
+    expect(inSequence.engine.waitingRunIds()).toHaveLength(1);
+    inSequence.engine.upsertSequence(
+      HouseSequenceDefinition.parse({ id: 'hsq_wait', name: 'Wait', revision: 2, steps: [lampOff] }),
+    );
+    expect(inSequence.engine.waitingRunIds()).toEqual([]);
+
+    const stopped = harness(steps);
+    await stopped.engine.start();
+    await stopped.fire();
+    stopped.engine.stop();
+    expect(stopped.engine.waitingRunIds()).toEqual([]);
   });
 });
 
@@ -528,6 +682,30 @@ describe('engine: repeat', () => {
     await untilClosed.engine.start();
     await untilClosed.fire();
     expect(untilClosed.calls).toEqual(['hdv_lamp:turn_on', 'hdv_fan:turn_on']);
+  });
+
+  it('pauses a moment between rounds that sent a command without waiting, and sends at most 100', async () => {
+    const h = harness([{ kind: 'repeat', while: [doorIs('off')], steps: [fanOn] }, lampOn]);
+    await h.engine.start();
+    await h.fire();
+    expect(h.calls).toEqual(['hdv_fan:turn_on']);
+    await h.clock.advance(REPEAT_ROUND_PAUSE_MS - 1, h.flush);
+    expect(h.calls).toHaveLength(1);
+    await h.clock.advance(1, h.flush);
+    expect(h.calls).toHaveLength(2);
+    await h.clock.advance(60_000, h.flush);
+    expect(h.calls).toEqual(Array.from({ length: MAX_REPEAT_ROUNDS }, () => 'hdv_fan:turn_on'));
+    expect(h.ends()).toEqual([
+      expect.objectContaining({ kind: 'run_stopped', reason: 'repeat_limit_reached' }),
+    ]);
+
+    // The loop's check is read after the pause: a change during it ends the loop.
+    const stops = harness([{ kind: 'repeat', while: [doorIs('off')], steps: [fanOn] }, lampOn]);
+    await stops.engine.start();
+    await stops.fire();
+    await stops.door(true);
+    await stops.clock.advance(REPEAT_ROUND_PAUSE_MS, stops.flush);
+    expect(stops.calls).toEqual(['hdv_fan:turn_on', 'hdv_lamp:turn_on']);
   });
 
   it('stops a loop that never lets go after its most rounds, and a run past its step budget', async () => {

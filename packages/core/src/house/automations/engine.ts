@@ -898,6 +898,11 @@ export class HouseAutomationEngine {
     return [...this.activeRuns.values()].filter((r) => !r.cancelled).map((r) => r.runId);
   }
 
+  /** The runs waiting in a `wait_for`, also ones nothing would resume any more. */
+  waitingRunIds(): string[] {
+    return this.waits.runIds();
+  }
+
   // -------------------------------------------------------------------------------------------------------------
   // Internal Execution & Helpers
   // -------------------------------------------------------------------------------------------------------------
@@ -1363,6 +1368,8 @@ export class HouseAutomationEngine {
       this.waits.finish(waiting, false);
       return true;
     }
+    // A wait dropped while its trigger was being matched (its run restarted by the same change) starts nothing.
+    if (this.automations.get(entry.id) !== entry) return false;
     return this.maybeStartAutomation(entry, triggerKind);
   }
 

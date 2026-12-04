@@ -4,7 +4,7 @@
  * a wait. A wait for a check ends when a change to its device makes the check hold.
  */
 import type { ActiveRun } from './engine-executor.js';
-import { endRoutine } from './engine-flow.js';
+import { endRoutine, endRun } from './engine-flow.js';
 import { evaluateHouseCondition, type HouseConditionEvalContext } from './evaluate.js';
 import { type HouseAutomationEntry, type HouseWaitForStep, MAX_RUNS_PER_HOUR } from './model.js';
 
@@ -36,6 +36,10 @@ export class HouseWaitingRuns {
       if (run.waitFor?.entry && !run.cancelled) out.push(run.waitFor.entry);
     }
     return out;
+  }
+
+  runIds(): string[] {
+    return [...this.runs.values()].map((run) => run.runId);
   }
 
   /** The run waiting behind a wait's id (a stand-in entry whose trigger fired, or whose held trigger came due). */
@@ -80,7 +84,8 @@ export class HouseWaitingRuns {
     if (!waitFor || run.cancelled) return;
     this.release(run);
     run.waitTimedOut = timedOut;
-    if (timedOut && !waitFor.step.continueOnTimeout) endRoutine(run, 'wait_timeout');
+    if (timedOut && waitFor.step.onTimeout === 'end_run') endRun(run, 'wait_timeout');
+    else if (timedOut && waitFor.step.continueOnTimeout === false) endRoutine(run, 'wait_timeout');
     this.deps.resume(run);
   }
 

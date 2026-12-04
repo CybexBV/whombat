@@ -39,7 +39,7 @@ import { translateHaHelper } from './helpers-translator.js';
 import { translateHaScene } from './scenes-translator.js';
 import { summarizeHouseProgram, summarizeHouseSequence } from './summarize.js';
 import { translateHaConditions } from './translate-conditions.js';
-import { settleStartedScripts, translateHaActions } from './translate-steps.js';
+import { noteScriptsWaitingForGood, settleStartedScripts, translateHaActions } from './translate-steps.js';
 import { asRecord, type TriggerConditionCollector, translateHaTriggers } from './translate-triggers.js';
 import {
   buildHouseHaLookupIndex,
@@ -191,6 +191,7 @@ export function translateHaScript(script: RawHaStoredScript, index: HouseHaLooku
   const { mode, sourceMode } = translateMode(cfg.mode, collector.changes);
   const steps = translateHaActions(cfg.sequence, collector, { allowConditionLift: false });
   settleStartedScripts(steps, collector);
+  noteScriptsWaitingForGood(steps, collector);
   noteHelperCopies(collector);
 
   const reasons = dedupeReasons(collector.reasons);
@@ -386,6 +387,7 @@ export function translateHaAutomation(
     liftedConditions: conditions,
   });
   settleStartedScripts(steps, collector);
+  noteScriptsWaitingForGood(steps, collector);
   noteHelperCopies(collector);
   if (cfg.initial_state === true || cfg.initial_state === 'true' || cfg.initial_state === 'on') {
     // Home Assistant turns its original back on at every restart, even after it was switched off for this one.

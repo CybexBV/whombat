@@ -153,9 +153,13 @@ function summarizeCondition(
       return { kind: 'logic', operator: 'all', count: cond.conditions.length };
     case 'any':
       return { kind: 'logic', operator: 'any', count: cond.conditions.length };
-    case 'not':
+    case 'not': {
       if (cond.condition.kind === 'wait_timed_out') return { kind: 'wait_timed_out', negated: true };
+      // One device check turned round reads as that check (“the hall light isn’t on”), not as a check that fails.
+      const check = summarizeCondition(cond.condition, index);
+      if (check.kind === 'state' || check.kind === 'numeric') return { ...check, negated: !check.negated };
       return { kind: 'logic', operator: 'not', count: 1 };
+    }
   }
 }
 

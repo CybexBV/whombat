@@ -15,6 +15,12 @@ import {
   MAX_SEQUENCE_DEPTH,
 } from './model.js';
 
+/**
+ * How long a loop round that sent a device command without waiting pauses before the next round, so a tight loop
+ * can't flood a slow radio network (Zigbee, KNX) with commands.
+ */
+export const REPEAT_ROUND_PAUSE_MS = 250;
+
 /** Whether every one of a list of checks holds now, for this run. */
 export type ChecksHold = (conditions: readonly HouseAutomationCondition[]) => boolean;
 
@@ -94,6 +100,19 @@ export function endRoutine(run: ActiveRun, why: HouseRunEarlyEnd): void {
   }
 }
 
+/** Notes on every loop round the run is in that it sent a device command, or waited. */
+function markRounds(run: ActiveRun, what: 'sent' | 'waited'): void {
+  for (const frame of run.frames) {
+    if (frame.repeat) frame.repeat[what] = true;
+  }
+}
+
+/** Ends the whole run quietly, whichever named sequence it is in. */
+export function endRun(run: ActiveRun, why: HouseRunEarlyEnd): void {
+  run.frames.length = 0;
+  run.endedBy = why;
+}
+
 /** What running a run's steps needs from the engine. */
 export interface HouseRunDriverDeps {
   maxStepsPerRun: number;
@@ -138,8 +157,19 @@ export async function driveHouseRun(deps: HouseRunDriverDeps, run: ActiveRun): P
         const next = top.repeat ? nextRepeatRound(top, holds) : 'done';
         if (next === 'limit') return stop('repeat_limit_reached');
         if (next === 'again' && top.repeat) {
+          const r = top.repeat;
+          if (r.sent && !r.waited && !r.paused) {
+            // The loop's checks are read again after the pause, as they stand then.
+            r.paused = true;
+            run.waitUntil = deps.now() + REPEAT_ROUND_PAUSE_MS;
+            deps.rescheduleWakeup();
+            return;
+          }
           top.index = 0;
-          top.repeat.round += 1;
+          r.round += 1;
+          r.sent = false;
+          r.waited = false;
+          r.paused = false;
         } else {
           run.frames.pop();
         }
@@ -155,11 +185,15 @@ export async function driveHouseRun(deps: HouseRunDriverDeps, run: ActiveRun): P
 
       switch (step.kind) {
         case 'wait':
+          markRounds(run, 'waited');
           run.waitUntil = deps.now() + step.seconds * 1000;
           deps.rescheduleWakeup();
           return;
         case 'wait_for':
-          if (deps.beginWaitFor(run, step, stepIndex)) return;
+          if (deps.beginWaitFor(run, step, stepIndex)) {
+            markRounds(run, 'waited');
+            return;
+          }
           break;
         case 'condition':
           if (!holds(step.conditions)) endRoutine(run, 'condition');
@@ -181,6 +215,9 @@ export async function driveHouseRun(deps: HouseRunDriverDeps, run: ActiveRun): P
           }
           break;
         default:
+          if (step.kind === 'capability' || step.kind === 'scene' || step.kind === 'foreign') {
+            markRounds(run, 'sent');
+          }
           if (!(await deps.executeStep(run, step, stepIndex))) return stop('step_error');
       }
     }

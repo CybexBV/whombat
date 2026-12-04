@@ -807,7 +807,9 @@ export type HouseWaitForCondition = z.infer<typeof HouseWaitForCondition>;
 /**
  * Waits until one of `triggers` fires, or until `condition` holds (going on at once when it already does), for at
  * most `timeoutSeconds`. When the time runs out the run goes on (`continueOnTimeout`, the default) or ends quietly
- * the way a failed `condition` step does; either way a later `wait_timed_out` check can tell.
+ * the way a failed `condition` step does; either way a later `wait_timed_out` check can tell. `onTimeout: 'end_run'`
+ * ends the whole run instead, also from inside a named sequence: a wait that was meant never to end (Home
+ * Assistant's wait without a timeout) never lets the steps that called it go on.
  */
 export const HouseWaitForStep = z
   .object({
@@ -817,10 +819,14 @@ export const HouseWaitForStep = z
     condition: HouseWaitForCondition.optional(),
     timeoutSeconds: z.number().int().min(1).max(MAX_WAIT_SECONDS),
     continueOnTimeout: z.boolean().default(true),
+    onTimeout: z.literal('end_run').optional(),
   })
   .strict()
   .refine((v) => (v.triggers === undefined) !== (v.condition === undefined), {
     message: 'wait_for needs either triggers or a condition',
+  })
+  .refine((v) => v.onTimeout !== 'end_run' || v.continueOnTimeout === false, {
+    message: 'A wait_for that ends the run when its time runs out doesn’t go on',
   })
   .refine((v) => v.condition?.kind !== 'state' || v.condition.forSeconds === undefined, {
     message: 'A wait_for condition holds at once; it takes no forSeconds',
@@ -1122,7 +1128,8 @@ export type HouseValidationProblemCode =
   | 'duplicate_step_id'
   | 'sequence_cycle'
   | 'sequence_depth_exceeded'
-  | 'expanded_steps_exceeded';
+  | 'expanded_steps_exceeded'
+  | 'wait_check_before_steps';
 
 export interface HouseValidationProblem {
   code: HouseValidationProblemCode;
@@ -1141,6 +1148,14 @@ export function conditionDepth(cond: HouseAutomationCondition): number {
     return 1 + max;
   }
   return 1;
+}
+
+/** True when a check, or one inside it, reads how the run's latest wait ended. */
+function readsWait(cond: HouseAutomationCondition): boolean {
+  if (cond.kind === 'wait_timed_out') return true;
+  if (cond.kind === 'not') return readsWait(cond.condition);
+  if (cond.kind === 'all' || cond.kind === 'any') return cond.conditions.some(readsWait);
+  return false;
 }
 
 /** Calls `visit` for every step of a list and of the lists nested in it, depth first, with its path. */
@@ -1309,6 +1324,8 @@ export function validateHouseAutomationStructure(
     if (conditionDepth(c) > MAX_CONDITION_DEPTH) {
       problems.push({ code: 'condition_depth_exceeded', path: `conditions[${i}]` });
     }
+    // Nothing has waited before the steps start, so such a check could only ever say one thing.
+    if (readsWait(c)) problems.push({ code: 'wait_check_before_steps', path: `conditions[${i}]` });
   });
   problems.push(...checkStepTree(program.steps, 'steps'));
   if (getSequence) {

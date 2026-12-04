@@ -81,6 +81,8 @@ export const HOUSE_HA_REASON_CODES = [
   'unsupported_device_condition',
   'unsupported_action',
   'unsupported_action_choose',
+  'choose_option_empty',
+  'choose_option_unreadable',
   'unsupported_action_if_else',
   'unsupported_action_repeat',
   'unsupported_action_wait_for_trigger',
@@ -232,6 +234,7 @@ export const HouseHaSummaryCondition = z.discriminatedUnion('kind', [
     targetName: z.string().max(160),
     above: z.number().optional(),
     below: z.number().optional(),
+    negated: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal('presence'),

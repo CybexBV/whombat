@@ -149,10 +149,19 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition): stri
       });
     case 'numeric':
       if (c.above !== undefined && c.below !== undefined) {
-        return interpolate(s.between, { target: c.targetName, above: num(c.above), below: num(c.below) });
+        return interpolate(c.negated ? s.notBetween : s.between, {
+          target: c.targetName,
+          above: num(c.above),
+          below: num(c.below),
+        });
       }
-      if (c.above !== undefined) return interpolate(s.above, { target: c.targetName, above: num(c.above) });
-      return interpolate(s.below, { target: c.targetName, below: num(c.below ?? 0) });
+      if (c.above !== undefined) {
+        return interpolate(c.negated ? s.notAbove : s.above, { target: c.targetName, above: num(c.above) });
+      }
+      return interpolate(c.negated ? s.notBelow : s.below, {
+        target: c.targetName,
+        below: num(c.below ?? 0),
+      });
     case 'presence':
       if (c.match === 'anyone_home') return s.anyoneHome;
       if (c.match === 'everyone_away') return s.everyoneAway;

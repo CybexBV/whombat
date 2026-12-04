@@ -111,6 +111,41 @@ describe('house Home Assistant automations in the apps', () => {
     for (const line of [...nl.triggers, ...nl.conditions, ...nl.steps]) expect(line).not.toMatch(/\{\w+\}/);
   });
 
+  it('says a device check turned round as that check, not as a check that fails', () => {
+    const temp = { kind: 'numeric' as const, targetName: 'Outdoor temperature' };
+    const summary = {
+      triggers: [],
+      conditions: [
+        { kind: 'state' as const, targetName: 'Hall light', values: ['on'], negated: true },
+        { ...temp, above: 20, negated: true },
+        { ...temp, below: 5, negated: true },
+        { ...temp, above: 5, below: 20, negated: true },
+        { ...temp, above: 20 },
+        { ...temp, below: 5 },
+        { ...temp, above: 5, below: 20 },
+      ],
+      steps: [],
+    };
+    for (const locale of ['en', 'nl']) {
+      const t = houseHaAutomationsText(locale);
+      const [light, notAbove, notBelow, notBetween, above, below, between] =
+        t.describeSummary(summary).conditions;
+      expect(light).toContain('Hall light');
+      expect(light).not.toBe(t.summary.condition.not(1));
+      for (const [turned, plain] of [
+        [notAbove, above],
+        [notBelow, below],
+        [notBetween, between],
+      ]) {
+        expect(turned).toContain('Outdoor temperature');
+        expect(turned).not.toBe(plain);
+      }
+      expect(notAbove).toContain('20');
+      expect(notBelow).toContain('5');
+      for (const line of [light, notAbove, notBelow, notBetween]) expect(line).not.toMatch(/\{\w+\}/);
+    }
+  });
+
   it('indents the steps of branches, waits and loops under their head line', () => {
     const door = { kind: 'state' as const, targetName: 'Back door', values: ['open'] };
     const nested = {

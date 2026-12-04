@@ -46,8 +46,18 @@ export interface RunFrame {
   index: number;
   sequenceId: HouseSequenceId | null;
   sequenceRevision: number | null;
-  /** For a `repeat` frame: the loop, which round runs now (from 1), and the loop step's own index. */
-  repeat?: { step: HouseRepeatStep; round: number; stepIndex: number };
+  /**
+   * For a `repeat` frame: the loop, which round runs now (from 1), and the loop step's own index; whether this round
+   * sent a device command, waited, or already paused before the next round.
+   */
+  repeat?: {
+    step: HouseRepeatStep;
+    round: number;
+    stepIndex: number;
+    sent?: boolean;
+    waited?: boolean;
+    paused?: boolean;
+  };
 }
 
 /** A run waiting in a `wait_for` step. */

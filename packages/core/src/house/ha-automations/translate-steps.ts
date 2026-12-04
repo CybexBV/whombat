@@ -114,38 +114,66 @@ function keepGoingFrom(out: HouseAutomationAction[], firstNew: number): void {
   }
 }
 
-/** True when any of these steps waits, a branch or loop of them included, without looking into scripts they run. */
-function holdsWait(steps: readonly HouseAutomationAction[]): boolean {
-  return steps.some(
-    (step) =>
-      step.kind === 'wait' ||
-      step.kind === 'wait_for' ||
-      nestedStepLists(step).some((list) => holdsWait(list.steps)),
-  );
-}
-
-/** True when any of these steps waits: in a branch, a loop or a script it runs too. */
-function stepsWait(
+/** True when one of these steps passes `test`: in a branch, a loop or a script it runs too. */
+function stepsHave(
   steps: readonly HouseAutomationAction[],
   index: HouseHaLookupIndex,
   seen: Set<string>,
+  test: (step: HouseAutomationAction) => boolean,
 ): boolean {
   return steps.some(
     (step) =>
-      step.kind === 'wait' ||
-      step.kind === 'wait_for' ||
-      (step.kind === 'sequence' && sequenceWaits(step.sequenceId, index, seen)) ||
-      nestedStepLists(step).some((list) => stepsWait(list.steps, index, seen)),
+      test(step) ||
+      (step.kind === 'sequence' && sequenceHas(step.sequenceId, index, seen, test)) ||
+      nestedStepLists(step).some((list) => stepsHave(list.steps, index, seen, test)),
   );
 }
 
-/** True when the sequence (or one it runs) waits somewhere. */
-function sequenceWaits(sequenceId: HouseSequenceId, index: HouseHaLookupIndex, seen: Set<string>): boolean {
+/** True when a step of the sequence (or of one it runs) passes `test`. */
+function sequenceHas(
+  sequenceId: HouseSequenceId,
+  index: HouseHaLookupIndex,
+  seen: Set<string>,
+  test: (step: HouseAutomationAction) => boolean,
+): boolean {
   if (seen.has(sequenceId)) return false;
   seen.add(sequenceId);
   const seq = index.scriptById.get(sequenceId)?.sequence;
   if (!seq) return false;
-  return stepsWait(seq.steps, index, seen);
+  return stepsHave(seq.steps, index, seen, test);
+}
+
+const waits = (step: HouseAutomationAction) => step.kind === 'wait' || step.kind === 'wait_for';
+
+/** A wait Home Assistant would never end: in Whombat it ends the whole run after a day. */
+const waitsForGood = (step: HouseAutomationAction) =>
+  step.kind === 'wait_for' && step.onTimeout === 'end_run';
+
+/** True when the sequence (or one it runs) waits somewhere. */
+function sequenceWaits(sequenceId: HouseSequenceId, index: HouseHaLookupIndex, seen: Set<string>): boolean {
+  return sequenceHas(sequenceId, index, seen, waits);
+}
+
+/**
+ * Names each script these steps run that waits without end in Home Assistant: in Whombat that wait ends the whole
+ * run after a day, the steps after the script call included, so the change belongs to the caller too.
+ */
+export function noteScriptsWaitingForGood(
+  steps: readonly HouseAutomationAction[],
+  c: TriggerConditionCollector,
+): void {
+  const named = new Set<string>();
+  const visit = (list: readonly HouseAutomationAction[]) => {
+    for (const step of list) {
+      for (const nested of nestedStepLists(step)) visit(nested.steps);
+      if (step.kind !== 'sequence' || named.has(step.sequenceId)) continue;
+      if (!sequenceHas(step.sequenceId, c.index, new Set(), waitsForGood)) continue;
+      named.add(step.sequenceId);
+      const tr = c.index.scriptById.get(step.sequenceId);
+      c.changes.push({ code: 'wait_limited_to_a_day', entityId: tr?.haEntityId, targetName: tr?.name });
+    }
+  };
+  visit(steps);
 }
 
 /**
@@ -219,12 +247,13 @@ function isWaitForTrigger(trigger: HouseAutomationTrigger): trigger is HouseWait
 
 /**
  * How long a wait may last and what happens when it runs out. Without a `timeout` Home Assistant waits for good;
- * Whombat waits a day at most and then ends the steps, as if what they waited for never came.
+ * Whombat waits a day at most and then ends the whole run, as if what it waited for never came, so steps that called
+ * the script it sits in don't go on either.
  */
 function translateWaitTimeout(
   raw: Record<string, unknown>,
   c: TriggerConditionCollector,
-): { timeoutSeconds: number; continueOnTimeout: boolean } | null {
+): Pick<HouseWaitForStep, 'timeoutSeconds' | 'continueOnTimeout' | 'onTimeout'> | null {
   const flag = raw.continue_on_timeout;
   let continueOnTimeout = true;
   if (flag === false || flag === 'false') {
@@ -235,7 +264,7 @@ function translateWaitTimeout(
   }
   if (raw.timeout === undefined || raw.timeout === null || raw.timeout === '') {
     c.changes.push({ code: 'wait_limited_to_a_day' });
-    return { timeoutSeconds: MAX_WAIT_SECONDS, continueOnTimeout: false };
+    return { timeoutSeconds: MAX_WAIT_SECONDS, continueOnTimeout: false, onTimeout: 'end_run' };
   }
   const parsed = parseHaDurationSeconds(raw.timeout);
   if (!parsed.ok) {
@@ -560,7 +589,7 @@ export function translateHaActions(
           const branch = asRecord(branches[i]);
           const conditions = branch ? translateHaConditions(branch.conditions, c) : [];
           const steps = branch ? blockList(asList(branch.sequence), place.blocks + 1, depth + 1) : null;
-          if (!branch) c.reasons.push({ code: 'unsupported_action_choose' });
+          if (!branch) c.reasons.push({ code: 'choose_option_unreadable' });
           if (!steps) {
             failed = true;
           } else if (conditions.length === 0) {
@@ -571,7 +600,7 @@ export function translateHaActions(
             options.push({ conditions, steps });
           } else if (i < branches.length - 1 || defaultItems.length > 0) {
             // Home Assistant stops at an option that holds even when it does nothing; Whombat keeps no empty option.
-            c.reasons.push({ code: 'unsupported_action_choose', detail: 'empty_option' });
+            c.reasons.push({ code: 'choose_option_empty' });
             failed = true;
           }
         }
@@ -646,7 +675,8 @@ export function translateHaActions(
           const brItems = brRec && 'sequence' in brRec ? asList(brRec.sequence) : [br];
           walkList(brItems, subStepsAll, inBlock(place.blocks), depth + 1);
         }
-        if (holdsWait(subStepsAll)) {
+        // A script a branch runs counts too: its wait would hold up the branches after it.
+        if (stepsHave(subStepsAll, c.index, new Set(), waits)) {
           c.reasons.push({ code: 'unsupported_action_parallel_with_wait' });
           continue;
         }
