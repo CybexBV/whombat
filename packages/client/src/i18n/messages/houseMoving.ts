@@ -2,7 +2,8 @@ import { treeCatalogs } from '../tree';
 
 /**
  * Moving a device off Home Assistant (`../../house-moving`): what the move sheet says when a move op refuses for the
- * device's or the household's safety (`houseMoveRefusal` gives the code), and when Move back works.
+ * device's or the household's safety (`houseMoveRefusal` gives the code), when Move back works, and, for an integration
+ * whose parts move one by one (KNX), how many move and why the others stay (`houseMoveStayingGroups`).
  */
 export const HOUSE_MOVING_WORDS = treeCatalogs(
   'houseMoving',
@@ -27,6 +28,23 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
     moveBack: {
       until_confirmed: 'You can move it back until you say it works.',
       needs_home_assistant: 'To move it back later, Home Assistant has to run this integration again first.',
+    },
+    entities: {
+      moving: {
+        one: '1 of {total} parts moves to Whombat.',
+        other: '{count} of {total} parts move to Whombat.',
+      },
+      staying: {
+        one: '1 stays with Home Assistant, which keeps running it:',
+        other: '{count} stay with Home Assistant, which keeps running them:',
+      },
+      why: {
+        made_in_ha_ui: 'Made in Home Assistant’s screens, so Whombat can’t see which addresses they use.',
+        own_unique_id: 'Given an id of your own in Home Assistant, so Whombat can’t match them.',
+        not_in_project: 'Not in the project file you gave Whombat.',
+        read_differently: 'Whombat reads their address as another kind of part.',
+        ha_connection: 'Home Assistant’s own readings about its connection.',
+      },
     },
   },
   {
@@ -53,6 +71,24 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
       until_confirmed: 'Je kunt hem terugzetten tot je zegt dat het werkt.',
       needs_home_assistant:
         'Om hem later terug te zetten, moet Home Assistant deze integratie eerst weer draaien.',
+    },
+    entities: {
+      moving: {
+        one: '1 van {total} onderdelen gaat naar Whombat.',
+        other: '{count} van {total} onderdelen gaan naar Whombat.',
+      },
+      staying: {
+        one: '1 blijft bij Home Assistant, dat het blijft bedienen:',
+        other: '{count} blijven bij Home Assistant, dat ze blijft bedienen:',
+      },
+      why: {
+        made_in_ha_ui:
+          'Gemaakt in de schermen van Home Assistant, dus Whombat ziet niet welke adressen ze gebruiken.',
+        own_unique_id: 'Je gaf ze in Home Assistant een eigen id, dus Whombat kan ze niet koppelen.',
+        not_in_project: 'Staan niet in het projectbestand dat je Whombat gaf.',
+        read_differently: 'Whombat leest hun adres als een ander soort onderdeel.',
+        ha_connection: 'De eigen metingen van Home Assistant over zijn verbinding.',
+      },
     },
   },
 );

@@ -5,14 +5,20 @@
  */
 import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import type { HouseMoveRecord } from '@whombat/core';
+import type { HouseMoveRecord, HouseMoveStayingEntity } from '@whombat/core';
 import { HOUSE_MOVING_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
 import { WhombatClientProvider } from '../react/context';
 import { fakeClient } from '../test/session';
-import { houseMoveNext, houseMoveRefusal, houseMoveSteps, houseMovingAvailable } from './index';
+import {
+  houseMoveNext,
+  houseMoveRefusal,
+  houseMoveStayingGroups,
+  houseMoveSteps,
+  houseMovingAvailable,
+} from './index';
 import { useHouseMovePreview, useSwitchHouseMove } from './react';
 
 const BURROW = 'maple';
@@ -111,6 +117,32 @@ describe('house moving helpers', () => {
       next: null,
       moveBack: false,
     });
+  });
+});
+
+describe('parts that stay with Home Assistant', () => {
+  const part = (name: string, reason: HouseMoveStayingEntity['reason']): HouseMoveStayingEntity => ({
+    deviceId: `hdv_${name}`,
+    capabilityId: `hcp_${name}`,
+    name,
+    entityId: `light.example_${name}`,
+    kind: 'light',
+    reason,
+  });
+
+  it('groups them by why, in a fixed order, each group by name', () => {
+    const groups = houseMoveStayingGroups({
+      staying: [
+        part('porch', 'not_in_project'),
+        part('hall', 'made_in_ha_ui'),
+        part('attic', 'not_in_project'),
+      ],
+    });
+    expect(groups.map((g) => [g.reason, g.entities.map((e) => e.name)])).toEqual([
+      ['made_in_ha_ui', ['hall']],
+      ['not_in_project', ['attic', 'porch']],
+    ]);
+    expect(houseMoveStayingGroups({ staying: [] })).toEqual([]);
   });
 });
 
