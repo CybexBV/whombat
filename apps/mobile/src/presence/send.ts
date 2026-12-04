@@ -6,7 +6,7 @@
  *
  * On a locked iPhone that short session is opened with the house's presence-only key (`open.ts`), which may only send
  * the report: the box answers with the person's own state and the circle, which tell the engine what it needs. After a
- * report over the phone's own session, the box is given that key when it has none yet (a box from minor 81), so the
+ * report over the phone's own session, the box is given that key when it has none yet (a box from minor 83), so the
  * next report can go while the phone is locked.
  *
  * `house.presence.set` is a secret op that is never sent twice by the session; a report the box may not have got

@@ -2,7 +2,7 @@
  * Detects house automation features added in later session minors:
  * - minor 69 (`HOUSE_AUTOMATIONS_EXTENDED_MINOR`): trigger ids and `trigger` conditions, calendar `months` on time
  *   checks, live reading `parts` on notify steps, `white` on lights, and `source` on `set_media`;
- * - minor 82 (`HOUSE_IMPORT_LEFTOVERS_MINOR`): `trigger_device` notify parts, `lastEventKind` state attribute,
+ * - minor 84 (`HOUSE_IMPORT_LEFTOVERS_MINOR`): `trigger_device` notify parts, `lastEventKind` state attribute,
  *   dynamic `afterHelperId`/`beforeHelperId` time bounds, `number_reset` / `select_*` / `text_set` / `datetime_set`
  *   helper operations, and `select` / `text` / `datetime` / `datetime_at` / `schedule` helper triggers/conditions
  *   (plus `equals` on numeric helper triggers).

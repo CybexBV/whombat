@@ -1,7 +1,7 @@
 /**
  * Whombat House automations helpers and named sequences in the apps (shared by web and mobile, pure):
  * protocol gating, EN/NL labels, live helper value formatting, schedule block formatting, and step
- * lines for sequences (using server-resolved summaries at minor 82+ with a local fallback for older boxes).
+ * lines for sequences (using server-resolved summaries at minor 84+ with a local fallback for older boxes).
  */
 import {
   buildHouseHaLookupIndex,
@@ -141,7 +141,7 @@ export function helperDatetimeForHtmlInput(mode: 'time' | 'date' | 'datetime', v
 
 /**
  * Plain-words indented step lines for a named sequence. Uses the server's resolved summary (which
- * carries real device, room, scene, and helper names at minor 82+), falling back cleanly on older
+ * carries real device, room, scene, and helper names at minor 84+), falling back cleanly on older
  * boxes without exposing internal ids.
  */
 export function houseSequenceStepLines(

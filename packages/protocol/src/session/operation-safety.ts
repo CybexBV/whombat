@@ -974,6 +974,8 @@ const TABLE = {
   'finance.dossiersUpdateFields': NEVER,
   'finance.dossiersRoute': NEVER,
   'finance.dossiersAct': NEVER,
+  // The same answer for a supplier's other waiting invoices (session minor 74).
+  'finance.dossiersSameSupplier': NEVER,
   'finance.questionsList': READ,
   // To do and the figures read what the other reads read (session minor 33).
   'finance.todo': READ,
@@ -1088,7 +1090,7 @@ const TABLE = {
   'house.presence': READ,
   'house.presence.set': NEVER,
   'house.image': READ,
-  // Home or Away from a locked phone (minor 81): replacing this device's presence-only key is the same each time.
+  // Home or Away from a locked phone (minor 83): replacing this device's presence-only key is the same each time.
   'house.presence.reporter.set': RECEIPT,
 
   // Whombat House room screens (minor 50): adding consumes a one-time code; removing revokes the screen

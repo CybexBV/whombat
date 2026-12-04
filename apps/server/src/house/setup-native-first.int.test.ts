@@ -407,7 +407,7 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
     if (done.kind !== 'done') throw new Error('expected done');
     const hueInstId = done.instanceId;
 
-    // 2. Preview at minor 83 leads with the native Hue bridge and its rooms; an older session omits nativeSources.
+    // 2. Preview at minor 85 leads with the native Hue bridge and its rooms; an older session omits nativeSources.
     const preview = okOut<HousePreviewResponse>(await owner.request('house.preview', { params: B }));
     expect(preview.nativeSources).toHaveLength(1);
     expect(preview.nativeSources?.[0]).toMatchObject({
@@ -659,7 +659,7 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
     });
 
     try {
-      // 1. Preview at minor 83 returns HA as an optional import (`selected: false`) with its rooms ready.
+      // 1. Preview at minor 85 returns HA as an optional import (`selected: false`) with its rooms ready.
       const preview = okOut<HousePreviewResponse>(await owner.request('house.preview', { params: B }));
       expect(preview.nativeSources).toEqual([]);
       expect(preview.sources).toHaveLength(1);
@@ -671,7 +671,7 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
         deviceCount: 4,
       });
 
-      // Older clients below minor 83 still receive HA pre-selected (`selected: true`).
+      // Older clients below minor 85 still receive HA pre-selected (`selected: true`).
       const olderClient = await m.client(mara, { minor: HOUSE_HEATING_MOVES_MINOR });
       const olderPreview = okOut<HousePreviewResponse>(
         await olderClient.request('house.preview', { params: B }),
@@ -865,7 +865,7 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       expect(houseRow?.name).toBe('Thuis');
 
       // 8. After confirmation, `house.move.matches` marks Hall chandelier `needsAttention: true` and exposes
-      //    normalized `haTokens` at minor 83 (both stripped for older sessions below HOUSE_SETUP_FIRST_MINOR).
+      //    normalized `haTokens` at minor 85 (both stripped for older sessions below HOUSE_SETUP_FIRST_MINOR).
       const matchesAfter = okOut<HouseMoveMatchesResponse>(
         await owner.request('house.move.matches', { params: B }),
       );

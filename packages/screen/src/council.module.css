@@ -80,10 +80,6 @@
     radial-gradient(230px 128px at 69% 8%, color-mix(in srgb, var(--warn) 34%, transparent), transparent 74%);
 }
 
-.chamber[data-active="true"] .roomLighting {
-  animation: lantern-breathe 4s ease-in-out infinite;
-}
-
 .chamber[data-resting] .roomLighting {
   background:
     linear-gradient(
@@ -93,16 +89,6 @@
       color-mix(in srgb, var(--code) 42%, transparent) 100%
     ),
     radial-gradient(200px 110px at 69% 8%, color-mix(in srgb, var(--warn) 10%, transparent), transparent 70%);
-}
-
-@keyframes lantern-breathe {
-  0%,
-  100% {
-    opacity: 0.88;
-  }
-  50% {
-    opacity: 1;
-  }
 }
 
 /* Left metadata pane over the dark vignette (always crisp warm light ink over --code) */
@@ -258,20 +244,7 @@
 }
 
 .elder[data-pose="thinking"] .aura {
-  opacity: 1;
-  animation: aura-pulse 2.4s ease-in-out infinite;
-}
-
-@keyframes aura-pulse {
-  0%,
-  100% {
-    opacity: 0.56;
-    transform: translateX(-50%) scale(0.95);
-  }
-  50% {
-    opacity: 1;
-    transform: translateX(-50%) scale(1.06);
-  }
+  opacity: 0.9;
 }
 
 .elderImg {
@@ -296,7 +269,6 @@
   z-index: 2;
   width: 20px;
   color: var(--room-mark);
-  filter: drop-shadow(0 1px 3px var(--shade));
 }
 
 .mark svg {
@@ -305,44 +277,8 @@
   height: auto;
 }
 
-.elder[data-pose="thinking"] [data-dot="1"] {
-  animation: dot-fade 1.6s ease-in-out infinite 0s;
-}
-
-.elder[data-pose="thinking"] [data-dot="2"] {
-  animation: dot-fade 1.6s ease-in-out infinite 0.28s;
-}
-
-.elder[data-pose="thinking"] [data-dot="3"] {
-  animation: dot-fade 1.6s ease-in-out infinite 0.56s;
-}
-
 .elder[data-pose="resting"] .mark {
-  animation: zzz-drift 3.4s ease-in-out infinite;
-}
-
-@keyframes dot-fade {
-  0%,
-  100% {
-    opacity: 0.22;
-    transform: translateY(1px);
-  }
-  50% {
-    opacity: 1;
-    transform: translateY(-1px);
-  }
-}
-
-@keyframes zzz-drift {
-  0%,
-  100% {
-    opacity: 0.45;
-    transform: translate(0, 2px);
-  }
-  50% {
-    opacity: 0.9;
-    transform: translate(2px, -3px);
-  }
+  opacity: 0.62;
 }
 
 .bench {
@@ -430,21 +366,8 @@
   font-weight: 600;
 }
 
-/* Reduced motion / software fallback & editor preview */
-:global([data-flows][data-still]) .roomLighting,
-:global([data-flows][data-still]) .aura,
-:global([data-flows][data-still]) .mark,
-:global([data-flows][data-still]) .elder circle {
-  animation: none;
-}
-
+/* Reduced motion / software fallback */
 @media (prefers-reduced-motion: reduce) {
-  .roomLighting,
-  .aura,
-  .mark,
-  .elder circle {
-    animation: none;
-  }
   .chamber[data-active="true"] {
     box-shadow: none;
   }

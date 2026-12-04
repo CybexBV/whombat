@@ -109,7 +109,7 @@ describe('House helpers and sequences screens on the phone', () => {
     await waitForScreen(screen, () => onToast.mock.calls.length >= 2);
     expect(onToast).toHaveBeenCalledWith('Updated House mode.');
 
-    // Reset the counter helper back to its initial value via number_set (so boxes before minor 82 accept it).
+    // Reset the counter helper back to its initial value via number_set (so boxes before minor 84 accept it).
     const resetBtn = screen.buttons().find((b) => b.label === 'Reset');
     expect(resetBtn).toBeDefined();
     await resetBtn?.press();

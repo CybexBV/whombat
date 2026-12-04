@@ -208,7 +208,7 @@ export const MEMBER_SESSION_OPS = [
   'house.presence',
   'house.presence.set',
   'house.image',
-  // Their own presence-only key for a locked phone (session minor 81).
+  // Their own presence-only key for a locked phone (session minor 83).
   'house.presence.reporter.set',
   // Whombat House history and energy reads (session minor 59): guarded per capability and permission.
   'house.history',

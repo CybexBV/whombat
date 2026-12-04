@@ -53,6 +53,14 @@ import { followReceiptPayment, withoutLine } from '../receipts/follow';
 import { receiptRefusal } from '../receipts/refusals';
 import { untypedReceiptUpload } from '../receipts/untyped';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
+import {
+  closeCopyQuestions,
+  copyOutcome,
+  oneNumberPair,
+  ownBusiness,
+  recordPersonsCopy,
+  recordPersonsNotCopy,
+} from './copies';
 import { keptInOldDecimals } from './currency';
 import { checkFieldSources, FieldSource, sourceOf } from './field-sources';
 import { dossierSources, invoiceFacts, meantForDossier } from './intake';
@@ -62,11 +70,11 @@ import {
   fieldsKey,
   linkFits,
   linkWaitingCreditNotes,
-  liveTwin,
+  liveTwins,
   type PlanOptions,
 } from './plan';
 import { closeQuestions, openQuestionsOf } from './questions';
-import { saveDossier } from './save';
+import { routed, saveDossier, wentLive } from './save';
 import { areTwins, isSameKindNumberedTwin, NOT_LIVE_DOSSIER_STATUSES, recordAcceptedTwinPair } from './twins';
 import { type DossierRow, isSetAside, toFinanceDossier } from './views';
 
@@ -257,6 +265,34 @@ async function receiptAfterEdit(
   };
 }
 
+/** The refusal of a second live invoice with one supplier, kind and number, naming the one that has them. */
+function sameNumber(other: Pick<DossierRow, 'id' | 'fields'>) {
+  const named = [other.fields.invoiceNumber, other.fields.issueDate].filter(Boolean).join(' of ');
+  return financeError(
+    'duplicate_number',
+    `Another invoice here${named ? ` (${named})` : ''} has the same supplier and number. Change the number first.`,
+    { dossierId: other.id },
+  );
+}
+
+/**
+ * Refuses `next`, the copy `row` about to be an invoice of its own, while another live invoice where it sits now or
+ * where it goes has its supplier, kind and number (one waiting for its business would be placed beside it). The payment
+ * receipt of its mail that may give way doesn't block it: planning it makes that receipt its copy in the same change
+ * (the plan is asked here, so the two always agree).
+ */
+async function refuseSameNumber(tx: Tx, row: DossierRow, next: DossierRow): Promise<void> {
+  const blocking = new Map<string, DossierRow>();
+  for (const adminId of new Set([row.adminId, next.adminId]))
+    for (const twin of await liveTwins(tx, { ...next, adminId }))
+      if (isSameKindNumberedTwin(next, twin)) blocking.set(twin.id, twin);
+  const [first] = blocking.values();
+  if (!first) return;
+  const outcome = blocking.size === 1 ? await copyOutcome(tx, next, { settles: true }) : null;
+  if (outcome?.kind === 'displaces' && outcome.takesPlace && outcome.receipt.id === first.id) return;
+  throw sameNumber(first);
+}
+
 export const financeUpdateDossierFields = financeCommand({
   name: 'finance_update_dossier_fields',
   schema: FinanceDossierFieldsBody.extend({
@@ -306,19 +342,21 @@ export const financeUpdateDossierFields = financeCommand({
     await letDraftGo(tx, ctx, row, ownerId);
 
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };
+    const setHere = (path: string) => {
+      // Set as a whole (`supplier`), its leaves (`supplier.name`) were read where it was.
+      const from = sourceOf(sources, path);
+      evidence[path] = {
+        source,
+        documentId: from?.documentId ?? null,
+        page: from?.page ?? null,
+        path: null,
+        text: from?.text ?? null,
+      };
+    };
     for (const path of gone) delete evidence[path];
-    for (const path of changed)
-      if (path.length <= 60) {
-        // Set as a whole (`supplier`), its leaves (`supplier.name`) were read where it was.
-        const from = sourceOf(sources, path);
-        evidence[path] = {
-          source,
-          documentId: from?.documentId ?? null,
-          page: from?.page ?? null,
-          path: null,
-          text: from?.text ?? null,
-        };
-      }
+    for (const path of changed) if (path.length <= 60) setHere(path);
+    // The kind is read from the document type: whoever changes the kind set that, as they set a field.
+    if (kindChanged && !changed.includes('documentType')) setHere('documentType');
 
     const touches = (prefix: string) =>
       changed.some((p) => p.startsWith(prefix)) || gone.some((p) => p.startsWith(prefix));
@@ -394,22 +432,6 @@ export const financeUpdateDossierFields = financeCommand({
   },
 });
 
-/** Signs that a dossier's administration changed (ids and the rule only). */
-export async function routed(ctx: ApplyContext, row: DossierRow): Promise<void> {
-  await ctx.emit({
-    type: 'finance.dossier_routed',
-    kind: 'System',
-    text: null,
-    where: null,
-    payload: {
-      dossierId: row.id,
-      administrationId: row.adminId,
-      rule: row.routing?.rule ?? null,
-      version: row.version,
-    },
-  });
-}
-
 export const financeRouteDossier = financeCommand({
   name: 'finance_route_dossier',
   schema: z.object({
@@ -421,6 +443,9 @@ export const financeRouteDossier = financeCommand({
   async apply(tx, ctx, input, { ownerId }) {
     const row = await lockDossier(tx, ctx, input.dossierId);
     await expectVersion(tx, row, input.expectedVersion);
+    // A copy is in its invoice's business: it is placed only once it is reopened as an invoice of its own.
+    if (row.status === 'duplicate')
+      throw financeError('not_ready', 'This is a copy of another invoice. Reopen it first.');
     await letDraftGo(tx, ctx, row, ownerId);
     const [admin] = await tx
       .select({ id: financeAdministrations.id })
@@ -456,6 +481,44 @@ export const financeRouteDossier = financeCommand({
   },
 });
 
+/**
+ * *Private* for one invoice, locked at its version: for none of the businesses, put aside. The owner's own answer to it
+ * also marks its supplier (`markSupplier`), so the supplier's next invoices by mail that name none of them are left
+ * alone (`leave-alone.ts`). The same answer given to the supplier's other invoices at once doesn't: it puts those aside
+ * and nothing more, so it never marks the supplier again after the owner took that back.
+ */
+export async function putAsidePrivate(
+  tx: Tx,
+  ctx: ApplyContext,
+  row: DossierRow,
+  ownerId: string,
+  { markSupplier }: { markSupplier: boolean },
+) {
+  refuseBooking(row);
+  if (markSupplier && row.counterpartyId && boughtKind(row.kind))
+    await markPrivate(tx, ctx, [row.counterpartyId], true);
+  const saved = await saveDossier(
+    tx,
+    ctx,
+    {
+      ...row,
+      version: row.version + 1,
+      status: 'not_invoice',
+      duplicateOf: null,
+      setAsideAt: ctx.now,
+      privateAt: ctx.now,
+      receipt: withoutLine(row.receipt),
+    },
+    {
+      ownerId,
+      plan: { today: today(ctx), promote: true, duplicates: 'keep' },
+      settled: { by: ctx.actor.id, answer: { action: 'private' } },
+      from: row.adminId,
+    },
+  );
+  return toFinanceDossier(tx, saved.row);
+}
+
 export const financeActOnDossier = financeCommand({
   name: 'finance_act_on_dossier',
   schema: z.object({
@@ -486,6 +549,9 @@ export const financeActOnDossier = financeCommand({
         open.filter((q) => reasons.includes(q.reason)),
         { by, answer: said },
       );
+    // The person's answer to a copy question is kept after every decision before it, Finance's own too: theirs counts.
+    const answerCopy = (said: Record<string, JsonValue>) =>
+      closeCopyQuestions(tx, ctx, row.id, open, { by, answer: said });
 
     switch (input.action) {
       case 'ready': {
@@ -564,26 +630,8 @@ export const financeActOnDossier = financeCommand({
         );
         return toFinanceDossier(tx, saved.row);
       }
-      case 'private': {
-        refuseBooking(row);
-        // For none of the businesses: put aside, and its supplier's next invoices by mail that name none of them are
-        // left alone (`leave-alone.ts`).
-        if (row.counterpartyId && boughtKind(row.kind))
-          await markPrivate(tx, ctx, [row.counterpartyId], true);
-        const saved = await save(
-          {
-            ...bumped,
-            status: 'not_invoice',
-            duplicateOf: null,
-            setAsideAt: ctx.now,
-            privateAt: ctx.now,
-            receipt: withoutLine(row.receipt),
-          },
-          {},
-          { action: 'private' },
-        );
-        return toFinanceDossier(tx, saved.row);
-      }
+      case 'private':
+        return putAsidePrivate(tx, ctx, row, ownerId, { markSupplier: true });
       case 'duplicate': {
         refuseBooking(row);
         if (input.of === row.id) throw financeError('not_ready', 'A dossier can’t be a duplicate of itself.');
@@ -596,14 +644,24 @@ export const financeActOnDossier = financeCommand({
           .from(financeDossiers)
           .where(and(eq(financeDossiers.id, input.of), eq(financeDossiers.burrowId, ctx.burrow.id)));
         if (!of) throw notFound('Dossier');
-        // A copy of an invoice is in the business the invoice is in (or still waits to be placed).
-        if (row.adminId && of.adminId && row.adminId !== of.adminId)
-          throw financeError('not_ready', 'That invoice is in another business.');
+        // A copy of an invoice is in the business the invoice is in (or still waits to be placed). One Finance asks
+        // about in another business moves there with the person's yes.
+        const asked = row.duplicateOf === of.id && open.some((q) => q.reason === 'possible_duplicate');
+        const across = !!row.adminId && !!of.adminId && row.adminId !== of.adminId;
+        if (across && !asked) throw financeError('not_ready', 'That invoice is in another business.');
         // A duplicate of a duplicate points to the original.
         const original = of.duplicateOf && of.duplicateOf !== row.id ? of.duplicateOf : of.id;
-        await answer(['possible_duplicate'], { duplicate: true });
+        // The person's word is kept, also without a question to answer, so the copy stays theirs.
+        const said = await answerCopy({ duplicate: true });
+        if (said.length === 0) await recordPersonsCopy(tx, ctx, bumped, original, by);
         const saved = await save(
-          { ...bumped, status: 'duplicate', duplicateOf: original, receipt: withoutLine(row.receipt) },
+          {
+            ...bumped,
+            status: 'duplicate',
+            duplicateOf: original,
+            receipt: withoutLine(row.receipt),
+            ...(across ? { adminId: of.adminId } : {}),
+          },
           { duplicates: 'confirmed' },
           null,
         );
@@ -635,12 +693,14 @@ export const financeActOnDossier = financeCommand({
         }
         await letDraftGo(tx, ctx, row, ownerId);
         // Record the accepted twin pair before re-checking twins or planning again (also when *Duplicate* already
-        // closed the question, or on *Reopen*). Never overrides two numbered documents of the same kind.
+        // closed the question, or on *Reopen*). Never overrides two numbered documents of the same kind: those are
+        // refused also while the copy waits for a business, where it would only be settled as the copy again.
         if (row.status === 'duplicate' && row.duplicateOf) {
           const [target] = await tx
             .select()
             .from(financeDossiers)
             .where(and(eq(financeDossiers.id, row.duplicateOf), eq(financeDossiers.burrowId, ctx.burrow.id)));
+          if (target && oneNumberPair(row, target)) throw sameNumber(target);
           if (
             target &&
             !NOT_LIVE_DOSSIER_STATUSES.includes(target.status as DossierStatus) &&
@@ -650,21 +710,33 @@ export const financeActOnDossier = financeCommand({
             await recordAcceptedTwinPair(tx, ctx, row, target);
           }
         }
-        const twin = row.status === 'duplicate' ? await liveTwin(tx, row) : null;
-        if (twin && isSameKindNumberedTwin(row, twin))
-          throw financeError(
-            'duplicate_number',
-            'Another invoice here has the same supplier and number. Change the number first.',
-            { dossierId: twin.id },
-          );
-        if (row.status === 'duplicate') await answer(['possible_duplicate'], { duplicate: false });
+        // As an invoice of its own again it goes where its own routing puts it: the business it followed its original
+        // into was nobody's choice for it.
         const status = row.status === 'error' ? 'error' : 'needs_review';
+        const next: DossierRow = {
+          ...bumped,
+          status,
+          duplicateOf: null,
+          ...(row.status === 'duplicate' ? { adminId: ownBusiness(row) } : {}),
+        };
+        // Every live invoice there with its supplier, kind and number keeps it from going live, unless it is the
+        // payment receipt of its mail that may give way to it: then it does, in this same change.
+        if (row.status === 'duplicate') await refuseSameNumber(tx, row, next);
+        if (row.status === 'duplicate' && row.duplicateOf) {
+          // The owner's word is kept, also when Finance had settled it without a question: the two are never settled
+          // as one again by themselves.
+          const said = await answerCopy({ duplicate: false, of: row.duplicateOf });
+          if (said.length === 0) await recordPersonsNotCopy(tx, ctx, bumped, row.duplicateOf, by);
+        }
         const saved = await save(
-          { ...bumped, status, duplicateOf: null },
+          next,
           { promote: input.action === 'not_duplicate', duplicates: 'recheck' },
           null,
         );
-        if (saved.row.status !== 'duplicate') await linkWaitingCreditNotes(tx, ctx, saved.row);
+        // A copy that goes live, in its own business or where it was, is treated as any that goes live.
+        if (row.status === 'duplicate' && saved.row.status !== 'duplicate')
+          await wentLive(tx, ctx, saved.row, row.adminId);
+        else if (saved.row.status !== 'duplicate') await linkWaitingCreditNotes(tx, ctx, saved.row);
         return toFinanceDossier(tx, saved.row);
       }
       case 'link': {

@@ -23,8 +23,8 @@ secure context says it isn't available there), `https://` on the Tailscale name.
 
 Admission (MA-04), on every way: an enrolled endpoint's key gets the `app` channel; an unknown key the `enroll`
 channel only (enrollment and recovery operations, the unenrolled budget); a revoked one `revoked` and the end. A
-phone's presence-only key (minor 81, `house.presence.reporter.set`) gets the `presence` channel, only on a direct way
-and from an app at minor 81: no principal, no subscribe or streams, and only `house.presence.set` with Home or Away for
+phone's presence-only key (minor 83, `house.presence.reporter.set`) gets the `presence` channel, only on a direct way
+and from an app at minor 83: no principal, no subscribe or streams, and only `house.presence.set` with Home or Away for
 its person and house (`docs/decisions/house-presence-alerts.md`).
 
 Before any session, a plain `GET` of `/v1/direct` answers `DirectIdentity {v, appliance, edition?, claimed?}` (1.1): the

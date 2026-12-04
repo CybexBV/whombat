@@ -958,7 +958,7 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
     expect(() => assertSceneEditableByMinor(withWhite, undefined)).not.toThrow();
   });
 
-  it('hides minor-82 trigger_device parts, new helpers, and or-group checks from apps below HOUSE_IMPORT_LEFTOVERS_MINOR', () => {
+  it('hides minor-84 trigger_device parts, new helpers, and or-group checks from apps below HOUSE_IMPORT_LEFTOVERS_MINOR', () => {
     const beforeLeftovers = HOUSE_IMPORT_LEFTOVERS_MINOR - 1;
     const leftoverDef = AutomationDefinition.parse({
       version: 1,

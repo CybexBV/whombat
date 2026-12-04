@@ -3,7 +3,7 @@
  *
  * - `useHouseHelpers`: lists every house helper with its live runtime state (`house.automations.helpers`).
  * - `useHouseHelperOperate`: applies a live helper operation (`house.automations.helperSet` with `action: 'operate'`).
- * - `useHouseSequences`: lists every named sequence and (at minor 82+) its resolved step summary (`house.automations.sequences`).
+ * - `useHouseSequences`: lists every named sequence and (at minor 84+) its resolved step summary (`house.automations.sequences`).
  */
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -87,7 +87,7 @@ export function useHouseHelperOperate(burrow: string) {
   });
 }
 
-/** Lists every named sequence and (at minor 82+) its resolved step summary (`house.automations.sequences`, owner only). */
+/** Lists every named sequence and (at minor 84+) its resolved step summary (`house.automations.sequences`, owner only). */
 export function useHouseSequences(burrow: string | null | undefined, options?: { enabled?: boolean }) {
   const { client } = useWhombat();
   const protocol = useSessionProtocol();

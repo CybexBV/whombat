@@ -53,6 +53,13 @@ import {
   itemAnswerLabel,
   type ReceiptBankLine,
 } from './receiptModel';
+import {
+  type SameSupplierAsk,
+  SameSupplierOffer,
+  sameSupplierAsk,
+  useSameSupplierOn,
+  withSame,
+} from './SameSupplierOffer';
 import { type FinanceSearch, STAGING } from './search';
 import {
   purchasePairBody,
@@ -68,6 +75,13 @@ const f = api.finance;
 
 /** Items a page holds; Show more reads the next page of that section. */
 const PAGE = 50;
+
+/** The offer after a “Which business?” answer in a row: in that row's section, where the row was. */
+interface TodoSameAsk extends SameSupplierAsk {
+  rowKey: string;
+  group: TodoGroup;
+  index: number;
+}
 
 /** Most businesses answered with a button each; more get one Choose… menu. */
 const BUTTONS_MAX = 3;
@@ -105,6 +119,14 @@ export function TodoTab({
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
   const [stripNotices, setStripNotices] = useState<string[]>([]);
+  // The offer after a “Which business?” answer in a row, shown where that row was; cleared when scope or filter changes.
+  const scopeKey = `${burrow}|${search.admin ?? ''}|${search.reason ?? ''}|${search.only ?? ''}`;
+  const [sameScope, setSameScope] = useState(scopeKey);
+  const [same, setSame] = useState<TodoSameAsk | null>(null);
+  if (sameScope !== scopeKey) {
+    setSameScope(scopeKey);
+    if (same !== null) setSame(null);
+  }
   const allowedOnly =
     search.only === 'bank'
       ? answersOn
@@ -176,6 +198,7 @@ export function TodoTab({
     );
   const empty =
     loaded &&
+    !same &&
     yearEnd.length === 0 &&
     bankLinks.length === 0 &&
     GROUPS.every(({ group }) => items(group).length === 0);
@@ -263,7 +286,7 @@ export function TodoTab({
       ) : (
         GROUPS.map(({ group, title, line }) => {
           const shown = items(group);
-          if (shown.length === 0) return null;
+          if (shown.length === 0 && same?.group !== group) return null;
           const pages = sections[group];
           const total = counts?.[group] ?? shown.length;
           return (
@@ -281,6 +304,8 @@ export function TodoTab({
               skipped={skipped}
               onSkipped={setSkipped}
               followers={group === 'ready' ? followers : undefined}
+              same={same?.group === group ? same : null}
+              onSame={setSame}
               more={
                 pages.hasMore ? (
                   <div className={cx(fin.row, fin.center)}>
@@ -324,6 +349,8 @@ function TodoSection({
   onSkipped,
   more,
   followers,
+  same,
+  onSame,
   fmt,
 }: {
   burrow: string;
@@ -344,6 +371,9 @@ function TodoSection({
   more: ReactNode;
   /** Payments Book all books right after the draft each waits for, by that draft's id. */
   followers?: ReturnType<typeof bookAllFollowers> | undefined;
+  /** The offer after an answer in this section, in place of the row answered. */
+  same: TodoSameAsk | null;
+  onSame: (ask: TodoSameAsk | null) => void;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -405,21 +435,37 @@ function TodoSection({
         ) : null}
       </div>
       <div className={cx(fin.card, fin.todoCard)}>
-        {rows.map((r) => (
-          <TodoRowView
-            key={r.key}
-            burrow={burrow}
-            row={r}
-            guardsOn={guardsOn}
-            stripAdminIds={stripAdminIds}
-            skippedReason={skipped[r.key]}
-            onPay={setPaying}
-            onAnswer={setAnswering}
-            onReceipt={setReceipting}
-            onType={setTyping}
-            fmt={fmt}
-          />
-        ))}
+        {withSame(
+          rows.map((r, index) =>
+            r.key === same?.rowKey ? null : (
+              <TodoRowView
+                key={r.key}
+                burrow={burrow}
+                row={r}
+                guardsOn={guardsOn}
+                stripAdminIds={stripAdminIds}
+                skippedReason={skipped[r.key]}
+                onPay={setPaying}
+                onAnswer={setAnswering}
+                onReceipt={setReceipting}
+                onType={setTyping}
+                onSame={(ask) => onSame(ask ? { ...ask, rowKey: r.key, group, index } : null)}
+                fmt={fmt}
+              />
+            ),
+          ),
+          same ? (
+            <SameSupplierOffer
+              key={`same-${same.rowKey}`}
+              burrow={burrow}
+              ask={same}
+              look="row"
+              fmt={fmt}
+              onClose={() => onSame(null)}
+            />
+          ) : null,
+          same?.index ?? 0,
+        )}
         {more}
       </div>
       {paying ? (
@@ -616,8 +662,9 @@ function TargetLink({
 }
 
 /** The answers a row gives in place: a booking, a business, a copy or not, fields that look right, a bank line. */
-function useTodoAnswer(burrow: string, guardsOn: boolean) {
+function useTodoAnswer(burrow: string, guardsOn: boolean, onSame: (ask: SameSupplierAsk | null) => void) {
   const { client } = useWhombat();
+  const sameOn = useSameSupplierOn();
   const qc = useQueryClient();
   const approve = useApproveProposal(burrow);
   const toast = useToast();
@@ -636,24 +683,30 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
       case 'book':
         await approve.mutateAsync(a.proposal);
         return;
-      case 'route':
-        ok(
+      case 'route': {
+        const reply = ok(
           await client.request(f.dossiersRoute, {
             params: { burrow, dossierId: a.dossierId },
             body: { expectedVersion: await version(a.dossierId), administrationId: a.administrationId },
           }),
         );
+        onSame(sameSupplierAsk(reply, a.dossierId, sameOn));
         return;
+      }
       case 'duplicate':
       case 'not_duplicate':
       case 'private':
-      case 'ready': {
+      case 'ready':
+      case 'propose_dossier': {
         const expectedVersion = await version(a.dossierId);
         const body =
           a.kind === 'duplicate'
             ? { action: 'duplicate' as const, expectedVersion, of: a.of }
-            : { action: a.kind, expectedVersion };
-        ok(await client.request(f.dossiersAct, { params: { burrow, dossierId: a.dossierId }, body }));
+            : { action: a.kind === 'propose_dossier' ? ('ready' as const) : a.kind, expectedVersion };
+        const reply = ok(
+          await client.request(f.dossiersAct, { params: { burrow, dossierId: a.dossierId }, body }),
+        );
+        if (a.kind === 'private') onSame(sameSupplierAsk(reply, a.dossierId, sameOn));
         return;
       }
       case 'propose':
@@ -721,6 +774,7 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
       case 'add_receipt':
       case 'type_receipt':
       case 'quick_answer':
+      case 'settings':
       case 'open':
         return;
     }
@@ -753,6 +807,7 @@ function TodoRowView({
   onAnswer,
   onReceipt,
   onType,
+  onSame,
   fmt,
 }: {
   burrow: string;
@@ -764,10 +819,12 @@ function TodoRowView({
   onAnswer: (bankLine: FinanceBankLine) => void;
   onReceipt: (bankLine: ReceiptBankLine) => void;
   onType: (dossierId: string) => void;
+  /** After a “Which business?” answer: the offer for the supplier's other invoices, or null. */
+  onSame: (ask: SameSupplierAsk | null) => void;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
-  const { answer, pending, error } = useTodoAnswer(burrow, guardsOn);
+  const { answer, pending, error } = useTodoAnswer(burrow, guardsOn, onSame);
   const words = useRefusalWords();
   const routes = row.actions.filter((a) => a.kind === 'route');
   const label = (a: TodoAction): string => {
@@ -806,6 +863,10 @@ function TodoRowView({
         return t('fin.todo.dupNo');
       case 'ready':
         return t('fin.todo.looksRight');
+      case 'propose_dossier':
+        return t('fin.dos.propose');
+      case 'settings':
+        return t('fin.todo.noDraft.goSettings');
       case 'propose':
         return t('fin.todo.makeBooking');
       case 'own_transfer':
@@ -821,6 +882,14 @@ function TodoRowView({
   const button = (a: TodoAction, i: number) =>
     a.kind === 'open' ? (
       <TargetLink key={`open-${i}`} target={a.target} className={cx(fin.btn, fin.small)}>
+        {label(a)}
+      </TargetLink>
+    ) : a.kind === 'settings' ? (
+      <TargetLink
+        key={`settings-${i}`}
+        target={{ settingsAdminId: a.administrationId }}
+        className={cx(fin.btn, fin.small)}
+      >
         {label(a)}
       </TargetLink>
     ) : (

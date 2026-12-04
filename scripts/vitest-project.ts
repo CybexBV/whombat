@@ -3,10 +3,7 @@
  * (`fsModuleCache`, in `node_modules/.vitest-cache`), so a run transforms only what changed. CI (`CI=true`) transforms
  * everything afresh: its machines start empty, and a check there must not depend on an earlier run. A `fast-test` run
  * on the build server is told a folder that stays between its runs (`FAST_TEST_CACHE_DIR`) and keeps them there: its checkout
- * is new every time, and transforming was up to a third of the suite's time. There each lockfile gets a folder of its
- * own: the full check's parts run side by side, and when a branch's lockfile differs from the last run's, Vitest empties
- * the folder in both at once and one crashes on the other's half-written files. Vitest never empties a folder it finds
- * new, so a folder per lockfile is never emptied; a folder no run used for three days is removed.
+ * is new every time, and transforming was up to a third of the suite's time.
  *
  * Under `fast-test` (`FAST_TEST=1`) a failing test runs once more by itself before it counts as failing, so the step
  * around it doesn't run the whole suite twice. A test that passed only on that retry is named at the end of the run
@@ -18,7 +15,7 @@
  * config's SVG helper), so the key below adds those, with the TypeScript settings the transform reads.
  */
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Plugin } from 'vitest/config';
@@ -105,45 +102,16 @@ const retriedTests: Plugin = {
   },
 };
 
-/** How long a kept cache folder no run used stays on the build server. */
-const KEPT_CACHE_UNUSED_MS = 3 * 24 * 60 * 60 * 1000;
-
-/**
- * The build server's cache folder for this checkout's lockfile, marked as used now; folders of other lockfiles that no
- * run used for three days go (and the single folder every lockfile shared before).
- */
-function keptCacheFolder(kept: string): string {
-  const lock = createHash('sha1').update(read('pnpm-lock.yaml')).digest('hex').slice(0, 16);
-  const parent = join(kept, 'vitest-by-lockfile');
-  const own = join(parent, lock);
-  mkdirSync(own, { recursive: true });
-  writeFileSync(join(own, '.used'), `${Date.now()}\n`);
-  const cutoff = Date.now() - KEPT_CACHE_UNUSED_MS;
-  const unused = (stamp: string) => {
-    try {
-      return statSync(stamp).mtimeMs < cutoff;
-    } catch {
-      return false;
-    }
-  };
-  // Another run may be removing the same folder: whatever is already gone is fine.
-  const remove = (dir: string) => {
-    try {
-      rmSync(dir, { recursive: true, force: true });
-    } catch {}
-  };
-  for (const name of readdirSync(parent)) {
-    if (name !== lock && unused(join(parent, name, '.used'))) remove(join(parent, name));
-  }
-  if (unused(join(kept, 'vitest', '_metadata.json'))) remove(join(kept, 'vitest'));
-  return own;
-}
-
 /** `config`, keeping its transformed modules between runs, and retrying a failing test once under fast-test. */
 export function withModuleCache<T extends { plugins?: unknown[]; test?: object }>(config: T): T {
   const retry = UNDER_FAST_TEST ? { retry: 1 } : {};
   const plugins = [...(config.plugins ?? []), retriedTests];
   if (!LOCAL_RUN && !KEPT_CACHE) return { ...config, plugins, test: { ...config.test, ...retry } };
+  // Give parallel Vitest suites in one build container separate cache dirs so a cache-key reset never races on rmdir.
+  const projectName = (config.test as { name?: unknown } | undefined)?.name;
+  const cacheSubdir = projectName === '@whombat/server:int' ? 'vitest-int' : 'vitest';
+  const fsModuleCachePath =
+    process.env.FAST_TEST_VITEST_CACHE || (KEPT_CACHE ? join(KEPT_CACHE, cacheSubdir) : undefined);
   return {
     ...config,
     plugins: [...plugins, moduleCacheKey],
@@ -151,7 +119,7 @@ export function withModuleCache<T extends { plugins?: unknown[]; test?: object }
       ...config.test,
       ...retry,
       fsModuleCache: true,
-      ...(KEPT_CACHE ? { fsModuleCachePath: keptCacheFolder(KEPT_CACHE) } : {}),
+      ...(fsModuleCachePath ? { fsModuleCachePath } : {}),
     },
   };
 }

@@ -483,7 +483,8 @@ export function checkFields(fields: InvoiceFields, options: { today?: FinanceDat
   ];
 }
 
-function requiredMissing(f: InvoiceFields): string[] {
+/** Required invoice fields that are still missing: what field checks and auto AI reading ask for. */
+export function requiredMissing(f: InvoiceFields): string[] {
   const missing: string[] = [];
   if (f.documentType === 'unknown') missing.push('documentType');
   if (!f.invoiceNumber && f.documentType !== 'receipt') missing.push('invoiceNumber');

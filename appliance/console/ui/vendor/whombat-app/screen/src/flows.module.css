@@ -228,11 +228,10 @@
 .beacon[data-busy]::after {
   content: "";
   position: absolute;
-  inset: -4px;
+  inset: -3.5px;
   border: 1.5px solid var(--ok);
   border-radius: 50%;
-  opacity: 0.45;
-  animation: beacon-ring 2.2s cubic-bezier(0.2, 0.6, 0.3, 1) infinite;
+  opacity: 0.42;
 }
 
 .beacon[data-bad] .beaconDot {
@@ -242,17 +241,6 @@
 
 .beacon[data-bad]::after {
   border-color: var(--bad);
-}
-
-@keyframes beacon-ring {
-  0% {
-    opacity: 0.7;
-    transform: scale(0.6);
-  }
-  100% {
-    opacity: 0;
-    transform: scale(2.1);
-  }
 }
 
 .say {
@@ -618,24 +606,11 @@
 .row[data-fed] .dot {
   background: var(--flow);
   box-shadow: 0 0 8px var(--flow);
-  animation: dot-pulse 1.8s ease-in-out infinite;
 }
 
 .row[data-state="waiting"] .dot {
   background: var(--warn);
   box-shadow: 0 0 8px var(--warn);
-}
-
-@keyframes dot-pulse {
-  0%,
-  100% {
-    opacity: 1;
-    transform: scale(1);
-  }
-  50% {
-    opacity: 0.42;
-    transform: scale(0.84);
-  }
 }
 
 .title {
@@ -939,15 +914,11 @@
 }
 
 .page[data-canvas-live="true"] .wires {
-  opacity: 0;
+  display: none;
 }
 
 .flowCanvas {
-  top: 0;
-  left: 0;
   z-index: 5;
-  width: 100%;
-  height: 100%;
   pointer-events: none;
 }
 
@@ -995,9 +966,8 @@
 }
 
 /* Reduced motion & Settings editor preview */
-.page[data-still] .beacon::after,
-.page[data-still] .dot,
-.page[data-still] .dash {
+.page[data-still] .dash,
+.page[data-canvas-live="true"] .dash {
   animation: none;
 }
 
@@ -1006,8 +976,6 @@
   .ambientGrid {
     display: none;
   }
-  .beacon::after,
-  .dot,
   .dash {
     animation: none;
   }

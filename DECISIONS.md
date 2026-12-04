@@ -219,7 +219,7 @@ decision gets a row in the section it belongs to.
 | HOU-774 | A backup file brings a paused Home Assistant back paused and a removed one's kept devices back kept, with their history. (`house-switch-off.md`) |
 | HOU-780 | House automations load and run Whombat scenes on both engines, resync on scene edits, and move previews list dependent Whombat scenes. (`house-wiring.md`) |
 | HOU-781 | Imported Home Assistant scenes, scripts and helpers can be adopted standalone into Whombat, and automations adopt valid scenes on turn-on. (`house-wiring.md`) |
-| HOU-782 | Allowed lock actions inside imported Home Assistant scenes split onto calling automations as lock steps at minor 75; unlocks stay refused. (`house-wiring.md`) |
+| HOU-782 | Allowed lock actions inside imported Home Assistant scenes split onto calling automations as lock steps at minor 77; unlocks stay refused. (`house-wiring.md`) |
 | HOU-783 | Re-importing Home Assistant automations resolves moved devices through `originHa*` fields, preferring moved non-HA devices without guessing. (`house-wiring.md`) |
 | HOU-784 | Phone Home/Away presence and 12-hour staleness feed `house_automation_state.presence` and both engines in the commit pipeline without presence events. (`house-wiring.md`) |
 | HOU-785 | Dusty's House approval error messages name the failing device's or scene's real source instead of always blaming Home Assistant. (`house-wiring.md`) |
@@ -235,12 +235,12 @@ decision gets a row in the section it belongs to.
 | HOU-845 | Protect stays read-only with read-only floodlights and calm watch defaults, reusing existing leak and source-down checks. (`house-protect.md`) |
 | HOU-846 | Home Assistant unifiprotect devices move device by device onto the Protect engine, keeping Whombat ids, rooms, pins, and history import. (`house-protect.md`) |
 | HOU-847 | Protect moves match only by MAC, Protect id, or NVR-prefixed id, keep exact Protect capability ids, and never pair writable controls with read-only targets. (`house-protect.md`) |
-| HOU-848 | Protect moves and smart_detection labels are gated at session minor 79 (HOUSE_PROTECT_MINOR) so older apps stay valid. (`house-protect.md`) |
+| HOU-848 | Protect moves and smart_detection labels are gated at session minor 81 (HOUSE_PROTECT_MINOR) so older apps stay valid. (`house-protect.md`) |
 | HOU-850 | The owner may say a Home Assistant alarm panel is Whombat's alarm; brought-over automations then arm, disarm and watch Whombat's alarm. (`house-alarm.md`) |
 | HOU-851 | That switch translates what isn't running yet again and moves running automations onto Whombat's alarm; taking it back leaves them there. (`house-alarm.md`) |
 | HOU-852 | A brought-over automation that disarms Whombat's alarm keeps the usual rules: said on its page, older apps can't turn it on, the alarm judges it. (`house-alarm.md`) |
 | HOU-853 | A trial run arms, watches and alerts but sounds no siren, its own or an automation's, nor through the panels it stands in for; its alerts say so. (`house-alarm.md`) |
-| HOU-854 | Apps before minor 80 see neither the trial run nor the moved panels, and their saves keep both. (`house-alarm.md`) |
+| HOU-854 | Apps before minor 82 see neither the trial run nor the moved panels, and their saves keep both. (`house-alarm.md`) |
 | HOU-855 | A fired alarm sends the room camera's still as a follow-up, only to people who may see that camera, with no picture in the push. (`house-alarm.md`) |
 | HOU-856 | A fired alarm's managed push is urgent (only true); when an older manager or control can't read it, the box sends it again without it. (`house-alarm.md`) |
 | HOU-857 | Phones show an urgent push as an alarm: its own Android channel, and time-sensitive on iPhone. (`house-alarm.md`) |
@@ -252,7 +252,7 @@ decision gets a row in the section it belongs to.
 | HOU-874 | HA press-reporting button triggers map to `HouseEventTrigger` by `unique_id` or known integration numbering (Shelly, Hue), refusing unknown kinds. (`house-ha-automations.md`) |
 | HOU-875 | HA trigger-device alert templates translate only when every trigger is a device trigger, phrased from summary parts in EN and NL. (`house-ha-automations.md`) |
 | HOU-876 | HA helper import adds `select` (3+ options), `counter`, non-password `input_text`, `input_datetime` and `schedule`, isolating invalid helpers. (`house-ha-automations.md`) |
-| HOU-877 | `or`-group summaries carry inner `checks` at minor 82+; older apps omit unsupported helper steps and strip minor-82 summary fields cleanly. (`house-ha-automations.md`) |
+| HOU-877 | `or`-group summaries carry inner `checks` at minor 84+; older apps omit unsupported helper steps and strip minor-84 summary fields cleanly. (`house-ha-automations.md`) |
 | HOU-890 | A backup file carries the whole house on Whombat's own integrations (sources, scenes, alarm, helpers, sequences, hourly history) as schema 11. (`house-backup-file.md`) |
 | HOU-891 | The house service's instances and keys travel inside the encrypted file and are sealed again under the new box's key with the same ids. (`house-backup-file.md`) |
 | HOU-892 | A restored instance whose device another instance runs, or whose integration is unknown here, is left out and named as a House sign-in to set up again. (`house-backup-file.md`) |

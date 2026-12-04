@@ -782,7 +782,7 @@ const SESSION_SPECS = [
     'app',
     false,
   ),
-  // Home or Away from a locked phone (minor 81): this device's presence-only key for the person's house.
+  // Home or Away from a locked phone (minor 83): this device's presence-only key for the person's house.
   session(
     'house.presence.reporter.set',
     HousePresenceReporterSetInput,

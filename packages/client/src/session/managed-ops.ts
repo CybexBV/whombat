@@ -1277,7 +1277,7 @@ export const sessionOps = {
   houseWatch: (s: ApplianceSession, input: z.input<typeof HouseWatchInput>, o?: CallOptions) =>
     run(s, 'house.watch', HouseWatchInput.parse(input), HouseWatchOutput, o),
   /**
-   * This device's presence-only key for the person's house (minor 81): with it a locked phone reports Home or Away and
+   * This device's presence-only key for the person's house (minor 83): with it a locked phone reports Home or Away and
    * nothing else. Null removes it.
    */
   housePresenceReporterSet: (

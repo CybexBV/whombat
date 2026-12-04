@@ -644,9 +644,9 @@ export const HouseHaAutomationsReadResponse = z.object({
   items: z.array(HouseHaProposalItemSummary),
   nextCursor: Cursor.nullable(),
   total: Count,
-  /** The source's alarm panels (from minor 80, `HOUSE_ALARM_MOVE_MINOR`). */
+  /** The source's alarm panels (from minor 82, `HOUSE_ALARM_MOVE_MINOR`). */
   alarmPanels: z.array(HouseHaAlarmPanel).max(16).optional(),
-  /** Whombat's own alarm is set up and switched on, so a panel can move onto it (from minor 80). */
+  /** Whombat's own alarm is set up and switched on, so a panel can move onto it (from minor 82). */
   whombatAlarmOn: z.boolean().optional(),
 });
 export type HouseHaAutomationsReadResponse = z.infer<typeof HouseHaAutomationsReadResponse>;

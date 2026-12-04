@@ -17,7 +17,7 @@
  *   wide 1-hour live oscilloscopes and 3-column active workloads strip.
  */
 
-import { type CSSProperties, useEffect, useMemo, useState } from 'react';
+import { type CSSProperties, memo, useEffect, useMemo, useState } from 'react';
 import { FlowRiverCanvas, prefersReducedMotion, SparkCanvas, type Spotlight } from './FlowsCanvas';
 import { Council } from './FlowsCouncil';
 import { Machines } from './FlowsMachines';
@@ -72,7 +72,15 @@ import { agoText, clockText, fillWords, screenNumberText } from './words';
 
 const WHOMBAT = 'Whombat';
 
-export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: number }) {
+export const FlowsView = memo(function FlowsView({
+  v,
+  pw,
+  ph,
+}: {
+  v: DeskFlowsView;
+  pw: number;
+  ph: number;
+}) {
   const env = useEnv();
   const words = useScreenWords();
   const fw = words.flows;
@@ -81,20 +89,34 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
   const [tick, setTick] = useState<{ at: string | undefined; s: number }>({ at: v.at, s: 0 });
   const [canvasReady, setCanvasReady] = useState(false);
 
+  const hasLiveEta = useMemo(() => {
+    const ship = v.ship;
+    const shipEta =
+      !!ship &&
+      (ship.tests.some((j) => j.state === 'running' && j.etaS !== undefined) ||
+        (ship.land.now?.state === 'running' && ship.land.now.etaS !== undefined) ||
+        ship.ci.some((j) => j.state === 'running' && j.etaS !== undefined) ||
+        (ship.release.candidate?.state === 'running' && ship.release.candidate.etaS !== undefined) ||
+        ship.apps.some((a) => a.job.state === 'running' && a.job.etaS !== undefined));
+    const machineEta =
+      v.machines?.some((m) => m.work?.some((w) => w.state === 'running' && w.etaS !== undefined)) ?? false;
+    return shipEta || machineEta;
+  }, [v.ship, v.machines]);
+
   const tickS = tick.at === v.at ? tick.s : 0;
   const baseNow = Number.isFinite(parse(v.at)) ? parse(v.at) : Date.now();
   const now = baseNow + tickS * 1000;
 
-  // Reset tick counter whenever the server sends a fresh snapshot (`v.at`), and tick smoothly every second in GPU mode.
+  // Tick every second only when an active build job has a live ETA countdown; otherwise zero timers run between polls.
   useEffect(() => {
     setTick({ at: v.at, s: 0 });
-    if (env.editing || prefersReducedMotion()) return;
+    if (env.editing || prefersReducedMotion() || !hasLiveEta) return;
     const timer = setInterval(
       () => setTick((prev) => ({ at: v.at, s: prev.at === v.at ? Math.min(59, prev.s + 1) : 1 })),
       1000,
     );
     return () => clearInterval(timer);
-  }, [v.at, env.editing]);
+  }, [v.at, env.editing, hasLiveEta]);
 
   // Clear stale spotlight if the highlighted target disappears on refresh.
   useEffect(() => {
@@ -114,25 +136,27 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
     transform: `translate(${(pw - FLOWS_STAGE.width * scale) / 2}px, ${(ph - FLOWS_STAGE.height * scale) / 2}px) scale(${scale})`,
   };
 
-  const missing = new Set(v.missing ?? []);
-  const down = new Set(v.down ?? []);
-  const makersById = new Map(v.makers.map((m) => [m.id, m]));
-  const seats = v.council ? seatOrder(v.council.seats) : restingBench(v.makers);
+  const missing = useMemo(() => new Set(v.missing ?? []), [v.missing]);
+  const down = useMemo(() => new Set(v.down ?? []), [v.down]);
+  const makersById = useMemo(() => new Map(v.makers.map((m) => [m.id, m])), [v.makers]);
+  const seats = useMemo(
+    () => (v.council ? seatOrder(v.council.seats) : restingBench(v.makers)),
+    [v.council, v.makers],
+  );
   const flows = useMemo(() => flowsOf(v, seats), [v, seats]);
 
   const showDonePanel = !v.locked && (v.doneList?.length ?? 0) > 0 && v.threads.length <= 2;
   const mid = useMemo(() => middleLayout(v.threads, showDonePanel), [v.threads, showDonePanel]);
-  const threadRowMap = new Map(mid.threads.map((r) => [r.id, r]));
+  const threadRowMap = useMemo(() => new Map(mid.threads.map((r) => [r.id, r])), [mid.threads]);
 
-  const makerIndex = new Map(MAKERS.map((id, idx) => [id, idx]));
   const streams = useMemo(
     () =>
       streamsOf(
         flows,
         (who) => {
           if (!makersById.has(who)) return undefined;
-          const idx = makerIndex.get(who);
-          return idx === undefined ? undefined : makerY(idx).cy;
+          const idx = MAKERS.indexOf(who);
+          return idx < 0 ? undefined : makerY(idx).cy;
         },
         (flow) => {
           if (flow.to === 'council') {
@@ -146,7 +170,7 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
           return row ? { at: flow.to, kind: 'thread', y: row.y + row.h / 2 } : undefined;
         },
       ),
-    [flows, makersById, makerIndex, v.council, mid.council, mid.whombat, threadRowMap],
+    [flows, makersById, v.council, mid.council, mid.whombat, threadRowMap],
   );
 
   const inflowOf = (to: FlowTo) =>
@@ -394,9 +418,7 @@ export function FlowsView({ v, pw, ph }: { v: DeskFlowsView; pw: number; ph: num
       </div>
     </div>
   );
-}
-
-/* Sub-components -------------------------------------------------------------------------------------------------- */
+});
 
 function StaticStreams({ streams }: { streams: readonly FlowStream[] }) {
   return (
@@ -531,7 +553,7 @@ function MakerCard({
   const models =
     m?.models ?? [...new Set(threads.map((t) => t.model).filter((x): x is string => !!x))].join(' · ');
   const week = weekOf(m);
-  const spark = m?.minutes?.slice(-60) ?? [];
+  const spark = m?.minutes;
   const busy = m?.busy ?? 0;
   const idle = !live && !busy && (m?.rate ?? 0) < 0.5 && threads.length === 0;
 
@@ -573,7 +595,7 @@ function MakerCard({
         )}
       </div>
       <div className={f.sparkBox}>
-        {spark.length > 1 && (
+        {spark && spark.length > 1 && (
           <SparkCanvas values={spark} who={who} live={live} still={still} className={f.sparkCanvas} />
         )}
       </div>

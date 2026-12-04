@@ -58,13 +58,13 @@ state and people's coordinates never enter Postgres.
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
   from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`; light white
   levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`;
-  standalone scene/script/helper adoption and scene lock splitting from 75, `HOUSE_WIRING_MINOR`; a room screen's picked doors, whole-house
-  scenes and calendar, and House's own desk widgets from 76, `HOUSE_WALL_SCREENS_MINOR`; Whombat-owned energy
-  meter picks from 77, `HOUSE_ENERGY_PICKS_MINOR`; Move all matched, Nibe coil matching, NibeGW handover and
-  `house.native.configure` from 78, `HOUSE_HEATING_MOVES_MINOR`; UniFi Protect moves and `smart_detection` from 79,
-  `HOUSE_PROTECT_MINOR`; the alarm's trial run and moved Home Assistant alarm panels from 80,
-  `HOUSE_ALARM_MOVE_MINOR`; Home or Away from a locked phone from 81, `HOUSE_PHONE_PRESENCE_MINOR`; button event kinds, trigger-device alert parts, expanded helper kinds, sequence summaries
-  and `or`-group summary checks from 82, `HOUSE_IMPORT_LEFTOVERS_MINOR`; native-first setup preview from 83,
+  standalone scene/script/helper adoption and scene lock splitting from 77, `HOUSE_WIRING_MINOR`; a room screen's picked doors, whole-house
+  scenes and calendar, and House's own desk widgets from 78, `HOUSE_WALL_SCREENS_MINOR`; Whombat-owned energy
+  meter picks from 79, `HOUSE_ENERGY_PICKS_MINOR`; Move all matched, Nibe coil matching, NibeGW handover and
+  `house.native.configure` from 80, `HOUSE_HEATING_MOVES_MINOR`; UniFi Protect moves and `smart_detection` from 81,
+  `HOUSE_PROTECT_MINOR`; the alarm's trial run and moved Home Assistant alarm panels from 82,
+  `HOUSE_ALARM_MOVE_MINOR`; Home or Away from a locked phone from 83, `HOUSE_PHONE_PRESENCE_MINOR`; button event kinds, trigger-device alert parts, expanded helper kinds, sequence summaries
+  and `or`-group summary checks from 84, `HOUSE_IMPORT_LEFTOVERS_MINOR`; native-first setup preview from 85,
   `HOUSE_SETUP_FIRST_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
@@ -521,12 +521,12 @@ form:
   background tasks are defined in `apps/mobile/index.ts` (`tasks.ts`). A crossing looks with a fresh fix; a renewal may
   take a recent one. On a locked iPhone the phone's own key can't be read: the report goes through the house's
   presence-only key (`keys.ts`, readable after the first unlock), which the phone gave the box over its own session
-  (`house.presence.reporter.set`, session minor 81), and only on the box's direct ways; a box reached only through the
+  (`house.presence.reporter.set`, session minor 83), and only on the box's direct ways; a box reached only through the
   relay waits for the unlocked phone.
 - **Presence-only keys** (`apps/server/src/house/presence-keys.ts`): `house_presence_keys` (migration
   `0103_house_without_ha`) binds a key to one person, house and parent device, never in `appliance_endpoints`, a
   backup or the device list. `TrustService.identify` gives such a key `presenceReporter` with no endpoint and no account;
-  the connection admits it only directly from minor 81, with `channel: 'presence'`, in a registry class of its own (two
+  the connection admits it only directly from minor 83, with `channel: 'presence'`, in a registry class of its own (two
   per key, sixteen in all, a minute each), and refuses subscribe and streams. The dispatcher lets it send only
   `house.presence.set`, six a minute, as `house.presence.keyReport`, which checks the key, sharing and `see` in its
   transaction and answers `{ me, spot }`. Revoking the parent device, turning sharing off, removing `see`, removing the
@@ -781,7 +781,7 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
   then goes to the still follow-up (`alarm-stills.ts`, set at start-up with `setStillFollowUp`): it reads the camera
   once through `readHouseCameraImage` for each recipient who may see it, and those get a second notification in the
   alert's group that repeats the alert and opens the room, where the picture is; the push itself carries no image.
-- **Trial run**: `trial` in the settings (`HOUSE_ALARM_MOVE_MINOR`, 80) keeps the alarm arming, watching, firing and
+- **Trial run**: `trial` in the settings (`HOUSE_ALARM_MOVE_MINOR`, 82) keeps the alarm arming, watching, firing and
   alerting but sounds no siren: the machine skips `onSoundSirens`, switching the trial on while it sounds quiets the
   sirens, and the alarm's capability carries `alarmTrial`, so `deriveAlarmStatus` never counts it as firing and
   automations' siren steps stay refused. The alarm runtime's own engine gets `alarmTrial` too and sets the alarm's
@@ -789,7 +789,7 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
   stops before it is switched on. A run started by an alarm on trial may never sound a siren (`firedBySoundingAlarm`),
   and while the trial lasts the Home Assistant panels it stands in for carry `alarmTrial` as well
   (`automations-lookup.ts`), so the old alarm's firing doesn't sound sirens through Whombat either. Its alerts start
-  with “Trial run, no sirens”. Apps before minor 80 get the
+  with “Trial run, no sirens”. Apps before minor 82 get the
   settings without `trial` and `haPanels` (`alarmConfigForApp`), and a save without them keeps the stored ones.
 - **Urgent pushes**: a breakthrough alert is an urgent push. On a managed box `ControlPush` (`managed/push.ts`) sends
   `urgent: true` in the `PushRequest` (only ever `true`, never on a clear); the manager checks it and forwards it to
@@ -799,7 +799,7 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
   (`whombat.alarm`, category alarm) and, on iPhone, as time-sensitive (the app's entitlement).
 - **Standing in for Home Assistant's panel** (`ha-alarm-panels.ts`): the owner says on the brought-over list that a
   Home Assistant alarm panel (Alarmo, `manual`, any panel's integration) is Whombat's alarm
-  (`house.haAutomations.alarmPanel`, owner only, minor 80). The panels are `haPanels` in the alarm's settings, which only
+  (`house.haAutomations.alarmPanel`, owner only, minor 82). The panels are `haPanels` in the alarm's settings, which only
   that op changes. While the alarm is on, `loadHaTranslationContext` puts Whombat's alarm in place of each such panel,
   under its entity id and Home Assistant device (the translator's device index takes one house device on several Home
   Assistant devices), so brought-over triggers, conditions and steps reach Whombat's alarm; the op translates the
@@ -1140,7 +1140,7 @@ are in [house-automations.md](../decisions/house-automations.md) and
   phone gives the owner Helpers and Sequences screens (`house.automations.helpers`, `house.automations.helperSet`,
   `house.automations.sequences`). Helpers show every helper's live value (with live `schedule` evaluation on the server)
   and interactive controls for switches, numbers/counters, timers, choices, text, and date/times; sequences list every
-  named sequence and open its indented plain-words steps using server-resolved `summaries` at minor 82+ (with a local
+  named sequence and open its indented plain-words steps using server-resolved `summaries` at minor 84+ (with a local
   fallback on older boxes).
 
 ## Home Assistant automations
@@ -1188,7 +1188,7 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   Assistant's registry shows holds nothing a call reaches is skipped. `projectHouseHaProposal` pages the list under
   48 KiB with counts; `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose:
   an `and` opens into its checks, a `not` of an `or` into each check turned round, an overnight `or` of two times into
-  one time window, and an `or` group carries its inner `checks` at minor 82+ (stripped to a count for older apps); the
+  one time window, and an `or` group carries its inner `checks` at minor 84+ (stripped to a count for older apps); the
   steps inside a branch or loop are lines one `depth` deeper than its head line, which both pages indent. The words come
   from one vocabulary in core (`houseKnownStateWords`, the alarm's modes as its card says them, exactly every armed mode
   as “on (any mode)”); a trigger is named by its own words, never its id, and an alert's preview names a live reading or
@@ -1200,7 +1200,7 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   owner said it stands in for, “Alarm mode”); `commands-ha-automations.ts` holds the commit-pipeline commands
   (`save_snapshot`, `import`, `set_enabled`, `ha_switched_off`, `remove`, and `alarm_panel` from `ha-alarm-panels.ts`),
   which translate again inside the transaction; `ha-automations-reads.ts` orchestrates the owner-only ops behind
-  `HOUSE_HA_AUTOMATIONS_MINOR` (56), the alarm panel's behind `HOUSE_ALARM_MOVE_MINOR` (80), and the list names the
+  `HOUSE_HA_AUTOMATIONS_MINOR` (56), the alarm panel's behind `HOUSE_ALARM_MOVE_MINOR` (82), and the list names the
   source's alarm panels (`alarmPanels`, `whombatAlarmOn`) for apps that can switch them.
   Brought-over items live in `house_ha_automation_imports` (automations off at first, named as in Home Assistant, with
   their Home Assistant entity and config ids, last-seen state there, both-on time and switched-off time); the last
@@ -1452,7 +1452,7 @@ pure), `apps/server/src/house/switch-off.ts` (the reference providers, the comma
   the connection and the screens that place them or the connection, and the meters picked in Energy, from
   `houseEnergyPicksOnSources`, leaving out a meter whose device the owner leaves behind) adds Whombat's own things that
   use this Home Assistant, and open moves and unfinished history imports are added last. Without a saved read the result isn't `ready`.
-- **Reading (`house.ha.needs`, minor 74 `HOUSE_SWITCH_OFF_MINOR`)**: owner only, not one of Dusty's settings tools,
+- **Reading (`house.ha.needs`, minor 76 `HOUSE_SWITCH_OFF_MINOR`)**: owner only, not one of Dusty's settings tools,
   `not_found` below the minor. It answers totals per kind, `ready`, `paused`/`pausedAt`, the read's time, and the items
   paged under 48 KiB; an item that can be dropped carries the inventory key `house.inventory.decide` takes.
 - **Pausing (`house.ha.pause` → `house.ha.set_paused`)**: when Home Assistant answers, a fresh inventory read is saved

@@ -154,7 +154,7 @@ describe('house automation ops', () => {
     ).toMatchObject({ t: 'error', code: 'not_found' });
   });
 
-  it('serves new helper kinds and plain-words sequence summaries at minor 82+ and hides them from older apps', async () => {
+  it('serves new helper kinds and plain-words sequence summaries at minor 84+ and hides them from older apps', async () => {
     const selectHelper = {
       kind: 'select',
       id: 'hhp_house_mode',

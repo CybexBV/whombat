@@ -11,7 +11,7 @@
  *   (`house.roomScreens.update`, the list's options, `house.roomScreens.calendars`), the screen shows them and opens,
  *   closes, locks and unlocks a picked door without a PIN (`screen.house.door`, `confirmed` for opening and
  *   unlocking), and its camera still may come from any House engine.
- * - `house.presence.reporter.set` (minor 81): this device's presence-only key for the person's house, with which a
+ * - `house.presence.reporter.set` (minor 83): this device's presence-only key for the person's house, with which a
  *   locked phone reports Home or Away and nothing else.
  */
 import {
