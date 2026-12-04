@@ -67,7 +67,8 @@
       "type": "boolean"
     },
     "urgent": {
-      "type": "boolean"
+      "type": "boolean",
+      "const": true
     }
   },
   "required": [

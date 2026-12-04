@@ -273,7 +273,7 @@ export class ControlPush {
       try {
         return await this.manager.push(request);
       } catch (err) {
-        if (!refusedAsUnknown(err)) throw err;
+        if (!refusedTheBody(err)) throw err;
         if (!this.olderUrgentSaid) {
           this.olderUrgentSaid = true;
           this.services.log.warn(
@@ -292,7 +292,7 @@ export class ControlPush {
     try {
       return await this.manager.push(request);
     } catch (err) {
-      if (!(request.preview || request.clear) || !refusedAsUnknown(err)) throw err;
+      if (!(request.preview || request.clear) || !refusedTheBody(err)) throw err;
       if (!this.olderManagerSaid) {
         this.olderManagerSaid = true;
         this.services.log.warn(
@@ -307,12 +307,16 @@ export class ControlPush {
   }
 }
 
-/** The manager's (400 `bad_request`) or control's (502 `control_refused`) answer to a request it can't parse. */
-function refusedAsUnknown(err: unknown): boolean {
-  return (
-    err instanceof ManagerCallError &&
-    (err.status === 400 || err.code === 'bad_request' || err.code === 'control_refused')
-  );
+/**
+ * Whether the manager or control refused the request's body as one it can't read: the manager's own 400
+ * (`bad_request`), or control's 400 as the manager passes it on (502 `control_refused`, “control HTTP 400: …”). A
+ * refusal for anything else (Link ended or off, a 401 or 403) isn't about the body: the same push without a field
+ * would be refused again.
+ */
+function refusedTheBody(err: unknown): boolean {
+  if (!(err instanceof ManagerCallError)) return false;
+  if (err.status === 400 || err.code === 'bad_request') return true;
+  return err.code === 'control_refused' && /control(?: HTTP)?:? 400\b|validation/i.test(err.message);
 }
 
 /** Inbox items a notification tap can resolve for the person: the inbox's own window (`inbox`, 200). */

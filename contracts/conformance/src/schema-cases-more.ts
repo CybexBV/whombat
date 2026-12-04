@@ -41,6 +41,8 @@ const URGENT_PUSH_CASES: Case[] = [
     valid: false,
     value: { ...pushRequest, urgent: 'yes' },
   },
+  // Only `true` or nothing: a `false` would read as urgent to a check that only looks whether the key is there.
+  { schema: 'PushSendRequest', name: 'urgent false', valid: false, value: { ...pushRequest, urgent: false } },
 ];
 
 export const SCHEMA_CASES: Case[] = [...BASE_SCHEMA_CASES, ...PERSONAL_PASSKEY_CASES, ...URGENT_PUSH_CASES];

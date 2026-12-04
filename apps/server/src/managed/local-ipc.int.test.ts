@@ -702,19 +702,53 @@ describe('manager socket client', () => {
     expect(sent.map((p) => p.urgent ?? false)).toEqual([true, false]);
   });
 
-  it('a control from before urgent: the alert goes again as an ordinary push', async () => {
-    m.manager.beforeUrgent = true;
-    try {
-      const before = m.manager.pushes.length;
-      await notify(m.t.services, [{ ...marasMention('Alarm: Back door at 03:14'), breakThrough: true }]);
-      await m.t.services.background.settle();
-      const sent = m.manager.pushes.slice(before);
-      expect(sent).toHaveLength(1);
-      expect(sent[0]).not.toHaveProperty('urgent');
-      expect(sent[0]?.preview?.body).toContain('Back door');
-    } finally {
-      m.manager.beforeUrgent = false;
+  it('an urgent push a manager or control can’t read goes again as an ordinary one; one refused for Link doesn’t', async () => {
+    const refusals = {
+      olderManager: new ManagerCallError(
+        '/v1/runtime/push',
+        400,
+        'bad_request',
+        'unrecognized key(s) in object: urgent',
+      ),
+      olderControl: new ManagerCallError(
+        '/v1/runtime/push',
+        502,
+        'control_refused',
+        'control HTTP 400: {"error":{"code":"validation_failed"}}',
+      ),
+      linkOff: new ManagerCallError(
+        '/v1/runtime/push',
+        502,
+        'control_refused',
+        'control HTTP 403: {"error":{"code":"link_off"}}',
+      ),
+    };
+    const alarmWith = async (refusal: ManagerCallError, door: string) => {
+      m.manager.urgentRefusal = refusal;
+      const [asked, taken] = [m.manager.pushAttempts.length, m.manager.pushes.length];
+      try {
+        await notify(m.t.services, [{ ...marasMention(`Alarm: ${door} at 03:14`), breakThrough: true }]);
+        await m.t.services.background.settle();
+      } finally {
+        m.manager.urgentRefusal = null;
+      }
+      return { asked: m.manager.pushAttempts.slice(asked), taken: m.manager.pushes.slice(taken) };
+    };
+
+    for (const [refusal, door] of [
+      [refusals.olderManager, 'Back door'],
+      [refusals.olderControl, 'Side door'],
+    ] as const) {
+      const { asked, taken } = await alarmWith(refusal, door);
+      expect(asked.map((p) => p.urgent ?? false)).toEqual([true, false]);
+      expect(taken).toHaveLength(1);
+      expect(taken[0]).not.toHaveProperty('urgent');
+      expect(taken[0]?.preview?.body).toContain(door);
     }
+
+    const { asked, taken } = await alarmWith(refusals.linkOff, 'Garage door');
+    expect(asked.map((p) => p.urgent ?? false)).toEqual([true]);
+    expect(taken).toEqual([]);
   });
 
   it('an older manager (contracts 0.50): the request again without its preview, a clear dropped (NT-18)', async () => {

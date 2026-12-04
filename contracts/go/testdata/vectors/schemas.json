@@ -52155,6 +52155,20 @@
         "ttlS": 600,
         "urgent": "yes"
       }
+    },
+    {
+      "schema": "PushSendRequest",
+      "name": "urgent false",
+      "valid": false,
+      "value": {
+        "kind": "approval",
+        "ref": "q3Vx9LpA0dZkT7mW2bNcYe",
+        "handles": [
+          "hNd1e_0123456789abcdefgh"
+        ],
+        "ttlS": 600,
+        "urgent": false
+      }
     }
   ]
 }

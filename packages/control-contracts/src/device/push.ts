@@ -72,10 +72,10 @@ export const PushRequest = z.strictObject({
   clear: z.boolean().optional(),
   /**
    * A household safety alert (a fired house alarm, smoke, a leak) that should reach the person now: control sends it
-   * time-sensitive on iOS and high priority on Android's urgent channel. Absent = an ordinary push. A runtime sends it
-   * only to a control that takes it, and sends the push again without it when refused.
+   * time-sensitive on iOS and high priority on Android's urgent channel. Only `true`; absent = an ordinary push. A
+   * manager or control from before it refuses the request, and the runtime then sends the push again without it.
    */
-  urgent: z.boolean().optional(),
+  urgent: z.literal(true).optional(),
 });
 export type PushRequest = z.infer<typeof PushRequest>;
 
