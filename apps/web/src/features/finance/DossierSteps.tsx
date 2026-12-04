@@ -1,13 +1,16 @@
 /**
  * A document's way back and on (Whombat finance.md; the redesign's document page): “‹ To do” when it was opened from
  * To do, else “‹ Documents”. From To do the page says where it is in To do's documents (“3 of 12”) with arrows to the
- * one before and after, and approving opens the next one, or To do when none is left. Enter approves when nothing that
- * takes Enter itself has the focus.
+ * one before and after still in To do, in the order To do had when the document was opened, and approving (or another
+ * decision that takes the document out of To do) opens the next one, or To do when none is left. Enter approves when
+ * nothing that takes Enter itself has the focus.
  */
+import { useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
-import { useFinanceTodo } from '@whombat/client/finance/react';
+import { endpointKey } from '@whombat/client/query';
 import { useSessionProtocol } from '@whombat/client/react';
-import { FINANCE_LIST_MAX } from '@whombat/core';
+import { FINANCE_LIST_MAX, type TodoGroup } from '@whombat/core';
+import { api } from '@whombat/core/contracts';
 import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useEffect, useRef } from 'react';
@@ -18,21 +21,47 @@ import { useFinanceFormat } from './format';
 import { enterIsThePages, type Step, stepOf, todoDocuments } from './pageModel';
 import { fin } from './parts';
 import type { FinanceSearch } from './search';
-import { todoFilter } from './TodoTab';
+import { todoFilter, useWholeTodoSection } from './TodoTab';
+import { keptTodoOrder, noteTodoAnswers, todoOpen, todoOrderScope } from './todoOrder';
 
 /**
- * Where this document is in To do's documents, read from To do's first page in its own order, for the business To do
- * showed (the address keeps it).
+ * Where this document is in To do's documents, for the business To do showed (the address keeps it). The order is the
+ * one To do had when stepping began (`todoOrder.ts`): a save reads To do again, and the document it changed may have
+ * moved or left. The page reads each of To do's sections in full, 200 at a time, for which documents are still in it.
  */
 export function useTodoSteps(burrow: string, dossierId: string, search: FinanceSearch): Step | null {
   const protocol = useSessionProtocol();
   const on = search.from === 'todo' && protocolAtLeast(protocol, FINANCE_TODO_MINOR);
-  const todo = useFinanceTodo(
-    on ? { params: { burrow }, query: { limit: FINANCE_LIST_MAX, ...todoFilter(search.admin) } } : null,
+  const input = (group: TodoGroup) => ({
+    params: { burrow },
+    query: { limit: FINANCE_LIST_MAX, group, ...todoFilter(search.admin) },
+  });
+  const read = (group: TodoGroup) => (on ? input(group) : null);
+  const qc = useQueryClient();
+  const ready = useWholeTodoSection(read('ready'));
+  const choice = useWholeTodoSection(read('choice'));
+  const look = useWholeTodoSection(read('look'));
+  if (!on) return null;
+  const sections = [ready, choice, look];
+  // Until the page has read To do itself, the documents To do showed are taken as still open (`todoOpen`).
+  const now = sections.every((q) => q.loaded && !q.hasMore)
+    ? sections.map((q) => todoDocuments(q.pages.flatMap((p) => p.items)))
+    : null;
+  const settled = sections.every((q) => !q.busy);
+  const scope = todoOrderScope(burrow, search.admin);
+  const order = keptTodoOrder(scope, now, dossierId, settled);
+  // How many answers each read has had: a document finished on the page stays gone until each is read again.
+  noteTodoAnswers(
+    scope,
+    TODO_READS.map(
+      (group) =>
+        qc.getQueryState([...endpointKey(api.finance.todo, input(group)), 'pages'])?.dataUpdateCount ?? 0,
+    ),
   );
-  if (!on || !todo.data) return null;
-  return stepOf(todoDocuments(todo.data.items), dossierId);
+  return order ? stepOf(order, todoOpen(scope, order, now, now !== null), dossierId) : null;
 }
+
+const TODO_READS: readonly TodoGroup[] = ['ready', 'choice', 'look'];
 
 /** Opens another document of To do, or To do itself, keeping the business the address names. */
 export function useOpenFromTodo(search: FinanceSearch) {

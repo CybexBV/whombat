@@ -2,9 +2,11 @@ import type { FinanceProposal, ProposalLine } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { VatLine } from './model';
 import {
+  actLeavesTodo,
   bookedLines,
   canSayNoVat,
   checkChips,
+  choosingLeavesTodo,
   draftParty,
   draftTitle,
   enterIsThePages,
@@ -14,6 +16,15 @@ import {
   todoDocuments,
   vatHero,
 } from './pageModel';
+import {
+  finishTodoDocument,
+  forgetTodoOrder,
+  keepTodoOrder,
+  keptTodoOrder,
+  noteTodoAnswers,
+  todoOpen,
+  todoOrderOf,
+} from './todoOrder';
 
 const line = (accountCode: string, amount: number, extra: Partial<ProposalLine> = {}): ProposalLine => ({
   accountCode,
@@ -142,13 +153,157 @@ describe('To do’s stepper', () => {
   it('steps through the documents in To do’s order, each once', () => {
     const ids = todoDocuments(items);
     expect(ids).toEqual(['fds_a', 'fds_b', 'fds_c']);
-    expect(stepOf(ids, 'fds_b')).toEqual({ at: 2, total: 3, prev: 'fds_a', next: 'fds_c', after: 'fds_c' });
+    expect(stepOf(ids, ids, 'fds_b')).toEqual({
+      at: 2,
+      total: 3,
+      prev: 'fds_a',
+      next: 'fds_c',
+      after: 'fds_c',
+    });
   });
 
   it('after the last one goes to the first left, and with none left back to To do', () => {
-    expect(stepOf(['fds_a', 'fds_b'], 'fds_b').after).toBe('fds_a');
-    expect(stepOf(['fds_b'], 'fds_b').after).toBeNull();
-    expect(stepOf(['fds_a'], 'fds_x')).toMatchObject({ at: null, after: 'fds_a' });
+    expect(stepOf(['fds_a', 'fds_b'], ['fds_a', 'fds_b'], 'fds_b').after).toBe('fds_a');
+    expect(stepOf(['fds_b'], ['fds_b'], 'fds_b').after).toBeNull();
+    expect(stepOf(['fds_a'], ['fds_a'], 'fds_x')).toMatchObject({ at: null, after: 'fds_a' });
+  });
+
+  it('keeps its order when a decision moves a document in To do, and skips what left it', () => {
+    const order = ['fds_a', 'fds_b', 'fds_c', 'fds_d'];
+    // B was answered and went first; C was put aside.
+    expect(stepOf(order, ['fds_b', 'fds_a', 'fds_d'], 'fds_b')).toEqual({
+      at: 2,
+      total: 4,
+      prev: 'fds_a',
+      next: 'fds_d',
+      after: 'fds_d',
+    });
+    expect(stepOf(order, ['fds_a', 'fds_d'], 'fds_d')).toMatchObject({ at: 4, prev: 'fds_a', next: null });
+    // One that came into To do since (a full first page takes the next one in) waits for To do: the count stays.
+    expect(stepOf(order, ['fds_a', 'fds_d', 'fds_e'], 'fds_d')).toMatchObject({
+      total: 4,
+      next: null,
+      after: 'fds_a',
+    });
+    expect(stepOf(order, ['fds_e'], 'fds_d')).toMatchObject({ total: 4, next: null, after: null });
+  });
+
+  it('keeps To do’s order from the first document opened until To do opens again', () => {
+    forgetTodoOrder();
+    // A read being read again isn't kept.
+    expect(keptTodoOrder('s', [['fds_a', 'fds_b']], 'fds_a', false)).toEqual(['fds_a', 'fds_b']);
+    expect(keptTodoOrder('s', [['fds_b'], ['fds_a']], 'fds_a', true)).toEqual(['fds_b', 'fds_a']);
+    expect(keptTodoOrder('s', [['fds_a', 'fds_b']], 'fds_b', true)).toEqual(['fds_b', 'fds_a']);
+    // Gone from To do: still the kept order. Opened afresh while in To do: To do's order now.
+    expect(keptTodoOrder('s', [['fds_a']], 'fds_x', true)).toEqual(['fds_b', 'fds_a']);
+    expect(keptTodoOrder('s', [['fds_c', 'fds_b']], 'fds_c', true)).toEqual(['fds_c', 'fds_b']);
+    // Another business's To do keeps its own.
+    expect(keptTodoOrder('t', [['fds_z']], 'fds_z', true)).toEqual(['fds_z']);
+    forgetTodoOrder();
+    expect(keptTodoOrder('s', [['fds_a', 'fds_c']], 'fds_c', true)).toEqual(['fds_a', 'fds_c']);
+  });
+
+  it('takes the order To do showed, before the page has read To do itself', () => {
+    forgetTodoOrder();
+    expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
+    keepTodoOrder('s', [['fds_a', 'fds_b', 'fds_c']]);
+    expect(keptTodoOrder('s', null, 'fds_b', false)).toEqual(['fds_a', 'fds_b', 'fds_c']);
+    // The page's own read, after a decision moved B to another section, doesn't move it.
+    expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c']], 'fds_b', true)).toEqual([
+      'fds_a',
+      'fds_b',
+      'fds_c',
+    ]);
+    // To do showing another business's documents forgets this one's.
+    keepTodoOrder('t', [['fds_z']]);
+    expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
+  });
+
+  it('keeps To do’s order as To do had it: each section’s first 200 and any row shown past them, never added to', () => {
+    forgetTodoOrder();
+    // To do shows 50 rows a section and reads each section's first 200 for the stepper.
+    expect(
+      todoOrderOf(
+        [['fds_a', 'fds_b'], ['fds_c'], []],
+        [['fds_a', 'fds_b', 'fds_b2'], ['fds_c', 'fds_c2'], ['fds_d']],
+      ),
+    ).toEqual(['fds_a', 'fds_b', 'fds_b2', 'fds_c', 'fds_c2', 'fds_d']);
+    // Rows shown past a section's first 200 (Show more) come after them.
+    expect(todoOrderOf([['fds_a', 'fds_b', 'fds_b3']], [['fds_a', 'fds_b']])).toEqual([
+      'fds_a',
+      'fds_b',
+      'fds_b3',
+    ]);
+    keepTodoOrder('s', [['fds_a', 'fds_b', 'fds_c']]);
+    // The page's own reads, the first one too, add nothing: the count stays.
+    expect(
+      keptTodoOrder(
+        's',
+        [
+          ['fds_a', 'fds_b', 'fds_x'],
+          ['fds_c', 'fds_y'],
+        ],
+        'fds_c',
+        true,
+      ),
+    ).toEqual(['fds_a', 'fds_b', 'fds_c']);
+  });
+
+  it('fills in a section To do was still reading in its own place, once, before it says a place', () => {
+    forgetTodoOrder();
+    // The second section (choice) wasn't read in full when B was opened; Z waits in the section after it.
+    keepTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c'], ['fds_z']], [1]);
+    // No order, so no place or count, until the page's read is current.
+    expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
+    expect(
+      keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c', 'fds_d'], ['fds_z']], 'fds_b', false),
+    ).toBeNull();
+    // The first current read adds the rest of that section after its rows kept, before the later section.
+    const full = ['fds_a', 'fds_b', 'fds_c', 'fds_d', 'fds_e', 'fds_z'];
+    expect(
+      keptTodoOrder(
+        's',
+        [['fds_a', 'fds_x'], ['fds_d', 'fds_b', 'fds_c', 'fds_e'], ['fds_z']],
+        'fds_b',
+        true,
+      ),
+    ).toEqual(full);
+    // Only once.
+    expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_f'], ['fds_z']], 'fds_b', true)).toEqual(full);
+  });
+
+  it('takes a document as gone only when every section is read in full, or this page finished it', () => {
+    forgetTodoOrder();
+    const order = ['fds_a', 'fds_b', 'fds_c'];
+    keepTodoOrder('s', [order]);
+    expect(keptTodoOrder('s', [['fds_a', 'fds_b', 'fds_c']], 'fds_b', true)).toEqual(order);
+    // C is missing from a section's first 200 that has more: it may only have moved past them.
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], false)).toEqual(order);
+    // Read in full, C is missing: it left To do.
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], true)).toEqual(['fds_a', 'fds_b']);
+    finishTodoDocument('s', 'fds_c');
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], false)).toEqual(['fds_a', 'fds_b']);
+    // Before the page has read To do, only what it finished is out.
+    expect(todoOpen('s', order, null, false)).toEqual(['fds_a', 'fds_b']);
+    // A finished document a read from before its save still lists is gone, until each section is read again.
+    noteTodoAnswers('s', [1, 1, 1]);
+    finishTodoDocument('s', 'fds_a');
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], true)).toEqual(['fds_b']);
+    noteTodoAnswers('s', [2, 1, 2]);
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], true)).toEqual(['fds_b']);
+    noteTodoAnswers('s', [2, 2, 2]);
+    expect(todoOpen('s', order, [['fds_a', 'fds_b']], true)).toEqual(['fds_a', 'fds_b']);
+  });
+
+  it('moves on after the decisions that take a document out of To do', () => {
+    expect(
+      ['private', 'not_invoice', 'duplicate', 'ready', 'not_duplicate', 'reopen'].filter(actLeavesTodo),
+    ).toEqual(['private', 'not_invoice', 'duplicate']);
+    // Choosing a business leaves To do only when To do showed none yet, or another business.
+    expect(choosingLeavesTodo(undefined, 'fad_a')).toBe(false);
+    expect(choosingLeavesTodo('fad_a', 'fad_a')).toBe(false);
+    expect(choosingLeavesTodo('fad_b', 'fad_a')).toBe(true);
+    expect(choosingLeavesTodo('staging', 'fad_a')).toBe(true);
   });
 
   it('leaves Enter to fields, buttons and rows that take it', () => {

@@ -36,7 +36,7 @@ import {
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import {
@@ -64,6 +64,7 @@ import {
   typedAmount,
 } from './model';
 import { Original, shownDocument } from './Original';
+import { actLeavesTodo, choosingLeavesTodo } from './pageModel';
 import {
   ChoiceList,
   ChoiceOption,
@@ -79,6 +80,7 @@ import {
 import { ReceiptModal } from './ReceiptModal';
 import type { FinanceSearch } from './search';
 import { useSettled } from './settled';
+import { finishTodoDocument, todoOrderScope } from './todoOrder';
 import { WhatGetsBooked } from './WhatGetsBooked';
 
 const f = api.finance;
@@ -151,14 +153,23 @@ export function DossierScreen({
     approve.variables?.id === proposal?.id &&
     approve.variables?.version === proposal?.version;
   const approving = approve.isPending || approved;
-  // From To do, approving moves on to the next document there (worked out before the list changes), or back to To do.
+  // From To do, approving or another decision that takes the document out of To do moves on to the next document there
+  // (worked out before the list changes, or when the save is done if To do wasn't known yet), or back to To do.
+  const latestStep = useRef(step);
+  latestStep.current = step;
+  const moveOn = () => {
+    const before = step;
+    return {
+      onSuccess: () => {
+        if (!fromTodo) return;
+        finishTodoDocument(todoOrderScope(burrow, search.admin), dossierId);
+        openFromTodo((before ?? latestStep.current)?.after ?? null);
+      },
+    };
+  };
   const approveNow = () => {
     if (!canApprove || !proposal || approving) return;
-    const after = step?.after ?? null;
-    approve.mutate(
-      { id: proposal.id, version: proposal.version },
-      { onSuccess: () => (fromTodo ? openFromTodo(after) : undefined) },
-    );
+    approve.mutate({ id: proposal.id, version: proposal.version }, moveOn());
   };
   // Enter never approves while a live `look` reason is shown beside Approve and book.
   useEnterApproves(canApprove && !approving && lookReasons.length === 0, approveNow);
@@ -202,10 +213,13 @@ export function DossierScreen({
   // A yes on this page takes what AI read as the page shows it; elsewhere (To do) a yes never does.
   const confirmsAi = aiReadingMinor && hasAiFieldSuggestions(dossier);
   const doAct = (body: Parameters<typeof act.mutate>[0]['body']) =>
-    act.mutate({
-      params: { dossierId },
-      body: body.action === 'ready' && confirmsAi ? { ...body, confirmAi: true } : body,
-    });
+    act.mutate(
+      {
+        params: { dossierId },
+        body: body.action === 'ready' && confirmsAi ? { ...body, confirmAi: true } : body,
+      },
+      actLeavesTodo(body.action) ? moveOn() : undefined,
+    );
   const business = (
     <BusinessCard
       dossier={dossier}
@@ -214,10 +228,10 @@ export function DossierScreen({
       fmt={fmt}
       pending={route.isPending || act.isPending}
       onChoose={(administrationId) =>
-        route.mutate({
-          params: { dossierId },
-          body: { expectedVersion: dossier.version, administrationId },
-        })
+        route.mutate(
+          { params: { dossierId }, body: { expectedVersion: dossier.version, administrationId } },
+          choosingLeavesTodo(search.admin, administrationId) ? moveOn() : undefined,
+        )
       }
       onPrivate={
         privateOn && dossier.status !== 'booked' && dossier.status !== 'proposed'

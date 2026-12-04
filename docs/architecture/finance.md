@@ -3228,8 +3228,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   an invoice*, which reopens it. A
   document's page
   (`/finance/documents/<dossier>`) leads back to Documents, or to To do when it was opened from there
-  (`?from=todo`); then it says where it is in To do's documents (“3 of 12”, ‹ ›) and approving opens the next one, or
-  To do when none is left. Its title row reads title, status, *Not an invoice*, ⋯ and *Approve and book* last (hidden
+  (`?from=todo`); then it says where it is in To do's documents (“3 of 12”, ‹ ›), in the order To do had when the
+  document was opened (`todoOrder.ts`; the page reads each of To do's sections in full, and ‹ › skip what left To do since), and approving, or a decision that takes the
+  document out of To do (*Private, not for a business*, *Not an invoice*, *Same as another…*, a business outside To do's filter), opens the next one,
+  or To do when none is left. Its title row reads title, status, *Not an invoice*, ⋯ and *Approve and book* last (hidden
   when `proposal.refuses` is true), which Enter also presses while no field, button, link, row, dialog or live `look`
   reason is shown; any live `look` reason shows in a warning notice directly below the title row; the line under it names
   the kind and the business. Beside the original it shows the business choice first while it is asked (on a box at session minor 34

@@ -13,12 +13,13 @@ import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
 import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
 import { invalidateFinance, queryKeys } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
-import type {
-  FinanceAdministration,
-  FinanceBankLine,
-  FinanceDossierSummary,
-  FinanceTodoItem,
-  TodoGroup,
+import {
+  FINANCE_LIST_MAX,
+  type FinanceAdministration,
+  type FinanceBankLine,
+  type FinanceDossierSummary,
+  type FinanceTodoItem,
+  type TodoGroup,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
@@ -32,7 +33,7 @@ import {
   FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useToast } from '../../components/Toast';
 import { useWebI18n } from '../../i18n/provider';
@@ -44,6 +45,7 @@ import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { PaysItemModal } from './PaysItemModal';
+import { todoDocuments } from './pageModel';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
 import { ReceiptModal } from './ReceiptModal';
 import {
@@ -62,6 +64,7 @@ import {
   type TodoTarget,
   todoRow,
 } from './todoModel';
+import { forgetTodoOrder, keepTodoOrder, todoOrderScope, todoSectionsOf } from './todoOrder';
 import { YearEndTodo } from './YearEndTodo';
 
 const f = api.finance;
@@ -77,6 +80,16 @@ const GROUPS: readonly { group: TodoGroup; title: string; line: string }[] = [
   { group: 'choice', title: 'fin.todo.choice', line: 'fin.todo.choiceLine' },
   { group: 'look', title: 'fin.todo.look', line: 'fin.todo.lookLine' },
 ];
+
+/** A To do section read in full, 200 documents at a time (null reads nothing). */
+export function useWholeTodoSection(input: Parameters<typeof useFinancePages<typeof f.todo>>[1]) {
+  const section = useFinancePages(f.todo, input, (p) => p.nextCursor);
+  const { hasMore, busy, more } = section;
+  useEffect(() => {
+    if (hasMore && !busy) more();
+  }, [hasMore, busy, more]);
+  return section;
+}
 
 /** The address's business as To do's query: one business, what waits for one, or all. */
 export function todoFilter(admin: string | undefined): { administrationId?: string; staging?: true } {
@@ -105,7 +118,7 @@ export function TodoTab({
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
   const [stripNotices, setStripNotices] = useState<string[]>([]);
-  const allowedOnly =
+  const allowedOnly: 'bank' | 'overdue' | 'deadlines' | undefined =
     search.only === 'bank'
       ? answersOn
         ? 'bank'
@@ -130,6 +143,17 @@ export function TodoTab({
     choice: useFinancePages(f.todo, query('choice'), (p) => p.nextCursor),
     look: useFinancePages(f.todo, query('look'), (p) => p.nextCursor),
   };
+  // Each section read in full, as the document page reads it: the order a document opened from here steps through.
+  // Read only for a section with more than its rows shown here.
+  const whole = (group: TodoGroup) => {
+    const q = query(group);
+    return sections[group].hasMore ? { ...q, query: { ...q.query, limit: FINANCE_LIST_MAX } } : null;
+  };
+  const wholeSections = [
+    useWholeTodoSection(whole('ready')),
+    useWholeTodoSection(whole('choice')),
+    useWholeTodoSection(whole('look')),
+  ];
   const all = Object.values(sections);
   const loaded = all.every((s) => s.loaded);
   const counts = sections.ready.pages[0]?.counts ?? sections.choice.pages[0]?.counts ?? null;
@@ -167,6 +191,33 @@ export function TodoTab({
       (search.only === 'overdue' && i.kind === 'overdue_invoice') ||
       (search.only === 'deadlines' && i.kind === 'deadline'));
   const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
+  // A document opened from here steps through To do's documents in To do's order now, not as they were the last time.
+  // Kept from the moment rows show: the rows shown, each section read in full once it is (a cached read being read
+  // again waits for its answer), so a row clicked at once already has its place.
+  const done = wholeSections.map((w) => w.loaded && !w.hasMore && !w.busy);
+  const read = wholeSections.map((w, i) =>
+    done[i] ? todoDocuments(w.pages.flatMap((p) => p.items).filter(shows)) : [],
+  );
+  const kept = all.some((s) => s.loaded)
+    ? JSON.stringify(
+        todoSectionsOf(
+          GROUPS.map(({ group }) => (sections[group].loaded ? todoDocuments(items(group)) : [])),
+          read,
+        ),
+      )
+    : null;
+  // Sections not read in full yet: a document opened now takes the rest of them from the page's first read. Not under an
+  // Inbox item's filter, which the page's reads don't have.
+  const filtered = Boolean(search.reason || search.only);
+  const pending = GROUPS.flatMap(({ group }, i) => {
+    const s = sections[group];
+    return !filtered && (!s.loaded || (s.hasMore && !done[i])) ? [i] : [];
+  }).join(' ');
+  const scope = todoOrderScope(burrow, search.admin);
+  useEffect(() => forgetTodoOrder(), []);
+  useEffect(() => {
+    if (kept !== null) keepTodoOrder(scope, JSON.parse(kept), pending ? pending.split(' ').map(Number) : []);
+  }, [scope, kept, pending]);
 
   if (all.some((s) => s.error) && !loaded)
     return (

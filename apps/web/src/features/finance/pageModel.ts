@@ -226,19 +226,35 @@ export interface Step {
   after: string | null;
 }
 
-export function stepOf(ids: readonly string[], current: string): Step {
+/**
+ * Where `current` is in `order`, To do's documents as they were when stepping began. The arrows and where a decision
+ * goes skip what isn't in To do any more (`open`, To do as it is now), so a decision that moves a document in To do or
+ * takes it out never makes them skip or repeat one. A document that came into To do since (a full first page takes
+ * the next one in when one leaves) waits for To do: the order and its count stay as they were.
+ */
+export function stepOf(ids: readonly string[], open: readonly string[], current: string): Step {
+  const stillOpen = (id: string) => id !== current && open.includes(id);
   const i = ids.indexOf(current);
-  const others = ids.filter((id) => id !== current);
-  if (i === -1)
-    return { at: null, total: ids.length, prev: null, next: others[0] ?? null, after: others[0] ?? null };
-  const next = ids[i + 1] ?? null;
+  const first = ids.find(stillOpen) ?? null;
+  if (i === -1) return { at: null, total: ids.length, prev: null, next: first, after: first };
+  const next = ids.slice(i + 1).find(stillOpen) ?? null;
   return {
     at: i + 1,
     total: ids.length,
-    prev: ids[i - 1] ?? null,
+    prev: ids.slice(0, i).findLast(stillOpen) ?? null,
     next,
-    after: next ?? others[0] ?? null,
+    after: next ?? first,
   };
+}
+
+/** The decisions on a document's page that take it out of To do: private, not an invoice, a copy of another. */
+export function actLeavesTodo(action: string): boolean {
+  return action === 'private' || action === 'not_invoice' || action === 'duplicate';
+}
+
+/** Whether choosing this business takes the document out of To do as the address shows it, one business or none yet. */
+export function choosingLeavesTodo(shown: string | undefined, administrationId: string): boolean {
+  return shown !== undefined && shown !== administrationId;
 }
 
 /** Whether Enter is the page's own: not typed into a field, not on a button, link or row that takes it itself. */
