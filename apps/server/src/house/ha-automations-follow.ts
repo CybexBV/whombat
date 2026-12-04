@@ -98,7 +98,10 @@ export async function forgetBroughtOverItem(ctx: ApplyContext, whombatId: string
     )
     .for('update');
   if (!row) return;
-  if (row.itemKind !== 'automation') {
+  // A copy deleted while on: the Home Assistant page and a move holding its original hear that nothing replaces it
+  // any more before the record goes.
+  if (row.itemKind === 'automation') await followAdoptedAutomation(ctx, row.id, false);
+  else {
     const others = await ctx.tx
       .select()
       .from(houseHaAutomationImports)
