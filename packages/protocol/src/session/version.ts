@@ -143,7 +143,7 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`); minor 45 is the ECB's reference rates
  * for invoices in another currency.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 44 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
