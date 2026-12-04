@@ -1,12 +1,15 @@
+import type { HouseCapabilityKind } from '@whombat/core';
 import {
   AlertTriangle,
   ArrowLeft,
   Bath,
   Bed,
+  Blinds,
   Car,
   ChefHat,
   DoorClosed,
   Droplet,
+  Fan,
   Fence,
   Film,
   Flame,
@@ -16,6 +19,7 @@ import {
   Lightbulb,
   type LucideIcon,
   Plus,
+  Power,
   Settings,
   SlidersHorizontal,
   Sofa,
@@ -57,6 +61,21 @@ const ROOM_ICONS: Record<string, LucideIcon> = {
 
 export function HouseGlyph({ name, size = 20 }: { name?: string | null; size?: number }) {
   const Icon = (name ? ROOM_ICONS[name] : undefined) ?? Home;
+  return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />;
+}
+
+const DEVICE_ICONS: Partial<Record<HouseCapabilityKind, LucideIcon>> = {
+  light: Lightbulb,
+  switch: Power,
+  fan: Fan,
+  cover: Blinds,
+  climate: Thermometer,
+  valve: Droplet,
+};
+
+/** A pinned device's icon, by what it is: a bulb only for a light, blinds for a cover, a thermometer for climate. */
+export function DeviceGlyph({ kind, size = 20 }: { kind: HouseCapabilityKind; size?: number }) {
+  const Icon = DEVICE_ICONS[kind] ?? SlidersHorizontal;
   return <Icon size={size} strokeWidth={1.8} aria-hidden="true" />;
 }
 
