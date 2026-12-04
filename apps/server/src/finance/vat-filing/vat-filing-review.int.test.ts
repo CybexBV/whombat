@@ -14,7 +14,13 @@ import {
 import { betalingskenmerkCheckDigit, VAT_NL_RUBRIC_COVERAGE } from '@whombat/core/finance';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeBankStatements, financeProposals, financeVatFilings } from '../../db/schema/index';
+import {
+  financeAdministrations,
+  financeBankStatements,
+  financeDossiers,
+  financeProposals,
+  financeVatFilings,
+} from '../../db/schema/index';
 import { IDS } from '../../seed/test-world';
 import {
   baseOf,
@@ -32,6 +38,7 @@ import { financeApproveProposal, financeReverseEntry } from '../commands/booking
 import { financeClosePeriod } from '../commands/settings';
 import { financeTaxAssessmentSet } from './commands';
 import { vatFilingPackageSection } from './package';
+import { setAsideOf } from './set-aside';
 
 const t = useTestServer({ seed: true });
 const kit = vatFilingKit(t);
@@ -572,6 +579,22 @@ describe('late purchase invoices: years, drafts from before and older apps', () 
   });
 });
 
+describe('what stands in the way of Filed', () => {
+  it('counts a document without an invoice date by the day it came in', async () => {
+    const { admin } = await covered('Undated BV');
+    const unread = await purchaseDossier(admin, '2025-02-10', new Date('2025-02-20T09:00:00Z'), 'error');
+    const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, unread));
+    await db()
+      .update(financeDossiers)
+      .set({
+        fields: { ...(row?.fields as object), issueDate: null } as typeof financeDossiers.$inferSelect.fields,
+      })
+      .where(eq(financeDossiers.id, unread));
+    expect((await view(admin, '2025-Q1')).blocks).toEqual([{ kind: 'documents', count: 1 }]);
+    expect((await view(admin, '2025-Q2')).blocks).toEqual([]);
+  });
+});
+
 describe('bank statements for every day', () => {
   it('reads an extract inside a longer statement as covered', async () => {
     const admin = await createBv('Extract BV');
@@ -695,6 +718,36 @@ describe('keep aside', () => {
     const v = await view(typed, '2025-Q1');
     expect((await file(typed, '2025-Q1', 150_000, v.figuresKey)).status).toBe('ok');
     expect(await setAside(typed)).toMatchObject({ vat: 150_000, vatRefund: 0 });
+  });
+
+  it('still shows the assessments when the VAT can’t be read', async () => {
+    const { admin } = await covered('Huge BV');
+    await t.commit(IDS.mara, financeTaxAssessmentSet, {
+      administrationId: admin,
+      kind: 'vpb',
+      from: '2025-01-01',
+      to: '2025-12-31',
+      amount: 100_000,
+    });
+    // Each sale is exact on its own; together their VAT passes 2^53 cents.
+    const base = 4_000_000_000_000_000;
+    const owed = 840_000_000_000_000;
+    for (let day = 1; day <= 11; day++)
+      await post(admin, `2025-02-${String(day).padStart(2, '0')}`, [
+        line('1300', base + owed, 0),
+        line('8000', 0, base, vat('nl_high', base)),
+        line('1500', 0, owed, vat('nl_high', base)),
+      ]);
+    // Read on its own: the Overview's other figures can't add these books up either.
+    const [row] = await db()
+      .select()
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, admin));
+    if (!row) throw new Error('missing business');
+    expect(await setAsideOf(db(), row, '2025-12-31')).toMatchObject({
+      vat: null,
+      assessments: [expect.objectContaining({ kind: 'vpb', open: 100_000 })],
+    });
   });
 
   it('leaves unpaid sales out under the cash scheme', async () => {
