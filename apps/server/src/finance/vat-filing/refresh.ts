@@ -20,7 +20,7 @@ import { vatReturnWhole } from '../reports/vat';
 import type { ProposalRow } from '../views';
 import { closedMonths, type FilingRow, filingChart, liveFilings } from './facts';
 import { vatCadence } from './movement';
-import { filedSettlementPlan } from './view';
+import { filedSettlementPlan } from './plan';
 
 type Reader = Db | Tx;
 

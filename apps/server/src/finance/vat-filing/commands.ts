@@ -33,9 +33,10 @@ import { dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
 import { lastCoveredDay, statementGaps } from './coverage';
 import { bankStatementSpans, lastEntryNumber, liveFilings } from './facts';
 import { vatCadence } from './movement';
+import { settlementPlanOf } from './plan';
 import { draftVatSettlement } from './refresh';
 import { assessmentKindOf, taxAssessmentsOf } from './set-aside';
-import { filingBlocks, filingFacts, filingUnavailable, settlementPlanOf } from './view';
+import { filingBlocks, filingFacts, filingUnavailable } from './view';
 
 async function administration(tx: Tx, burrowId: string, id: string): Promise<AdministrationRow> {
   const [row] = await tx

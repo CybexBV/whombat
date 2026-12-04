@@ -31,7 +31,7 @@ import {
   VAT_ACCOUNT_ROLES,
 } from './facts';
 import { type CadenceOn, periodBefore, periodOn, settlesPeriod, vatCadence } from './movement';
-import { filedSettlementPlan } from './view';
+import { filedSettlementPlan } from './plan';
 
 type Reader = Db | Tx;
 

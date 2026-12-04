@@ -12,8 +12,9 @@ import { vatReturnWhole } from '../reports/vat';
 import { utf8Source } from '../reports/zip-stream';
 import { closedMonths, type FilingRow, filingChart, liveFilings, paidOnPeriod } from './facts';
 import { vatCadence } from './movement';
+import { filedSettlementPlan } from './plan';
 import { filingCorrection } from './status';
-import { filedSettlementPlan, filingRecord } from './view';
+import { filingRecord } from './view';
 
 interface FiledReturn {
   period: string;
