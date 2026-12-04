@@ -186,13 +186,14 @@ export function TodoTab({
       (search.only === 'deadlines' && i.kind === 'deadline'));
   const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
   // A document opened from here steps through To do's documents in To do's order now, not as they were the last time.
-  const order =
-    loaded && wholeSections.every((w) => w.data)
-      ? todoOrderOf(
-          GROUPS.map(({ group }) => todoDocuments(items(group))),
-          wholeSections.map((w) => todoDocuments((w.data?.items ?? []).filter(shows))),
-        ).join(' ')
-      : null;
+  // Kept from the moment rows show: the rows shown, each section's first 200 once read (a cached read being read again
+  // waits for its answer), so a row clicked at once already has its place.
+  const order = all.some((s) => s.loaded)
+    ? todoOrderOf(
+        GROUPS.map(({ group }) => (sections[group].loaded ? todoDocuments(items(group)) : [])),
+        wholeSections.map((w) => (w.data && !w.isFetching ? todoDocuments(w.data.items.filter(shows)) : [])),
+      ).join(' ')
+    : null;
   const scope = todoOrderScope(burrow, search.admin);
   useEffect(() => forgetTodoOrder(), []);
   useEffect(() => {

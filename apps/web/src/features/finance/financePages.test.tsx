@@ -169,16 +169,16 @@ describe('a document', () => {
     expect(document.querySelector('[data-step="next"]')?.hasAttribute('disabled')).toBe(true);
   });
 
-  it('steps in the order To do showed, also when the page reads To do only after a decision', async () => {
+  it('steps in the order To do showed, also when To do’s sections are read only after a decision', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     let list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    // Each section's first 200 are read only after a decision: To do's rows are all there is before it.
     const page = held();
+    page.on = true;
     answer(services, { [f.todo.id]: (q) => byGroup(list, q, page) });
     const { location } = renderApp('/finance/todo', services);
     const row = await waitForRow('fds_fxacme');
-    await settle(services);
-    page.on = true;
     await user.click(row);
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
     await waitForStepAt(2, 3);
@@ -191,16 +191,16 @@ describe('a document', () => {
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
   });
 
-  it('opens the next document after Not an invoice before the page read To do', async () => {
+  it('opens the next document after Not an invoice before To do’s sections were read', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
     let list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    // Each section's first 200 are read only after a decision: To do's rows are all there is before it.
     const page = held();
+    page.on = true;
     answer(services, { [f.todo.id]: (q) => byGroup(list, q, page) });
     const { location } = renderApp('/finance/todo', services);
     const row = await waitForRow('fds_fxacme');
-    await settle(services);
-    page.on = true;
     await user.click(row);
     const notInvoice = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('[data-not-invoice]');
