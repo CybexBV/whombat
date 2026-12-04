@@ -158,6 +158,44 @@ describe('Whombat House on the web', () => {
     expect(document.activeElement).toBe(settingsBtn);
   });
 
+  it('lets the owner change what shows under Doors and gates and in Technical from House settings', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+
+    // Doors and gates: a gate's relay can be taken out and put back; a lock always shows.
+    await user.click(await within(sheet).findByRole('button', { name: 'Change: Doors and gates' }));
+    const poort = await within(sheet).findByRole('switch', { name: 'Poort under Doors and gates' });
+    expect(poort.getAttribute('aria-checked')).toBe('true');
+    expect(within(sheet).getByText('Voordeur')).toBeTruthy();
+    expect(within(sheet).queryByRole('switch', { name: 'Voordeur under Doors and gates' })).toBeNull();
+    await user.click(poort);
+    await waitFor(() =>
+      expect(
+        within(sheet)
+          .getByRole('switch', { name: 'Poort under Doors and gates' })
+          .getAttribute('aria-checked'),
+      ).toBe('false'),
+    );
+    await user.click(within(sheet).getByRole('switch', { name: 'Poort under Doors and gates' }));
+    await waitFor(() =>
+      expect(
+        within(sheet)
+          .getByRole('switch', { name: 'Poort under Doors and gates' })
+          .getAttribute('aria-checked'),
+      ).toBe('true'),
+    );
+
+    // Technical, under the house's own name for it: take a device out, and put it back.
+    await user.click(within(sheet).getByRole('button', { name: 'Back' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Change: Verwarming' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Take out: Warmtepomp' }));
+    await user.click(await within(sheet).findByRole('button', { name: 'Add: Warmtepomp' }));
+    expect(await within(sheet).findByRole('button', { name: 'Take out: Warmtepomp' })).toBeTruthy();
+  });
+
   it('never offers Set up House when a member opens /house', async () => {
     const baseFetch = createWebFixtureFetch({ house: 'setup' });
     const memberFetch: typeof globalThis.fetch = async (input, init) => {

@@ -138,6 +138,22 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.settings.unmatched': 'Niet gekoppeld',
   'house.settings.confirmMatch': 'Bevestigen',
   'house.settings.searchDevices': 'Apparaten filteren…',
+  'house.settings.shownCount': '{count} apparaten',
+  'house.settings.shownOne': '1 apparaat',
+  'house.settings.shownNone': 'Nog geen',
+  'house.settings.doorsHint':
+    'Alleen wie van jou deuren mag openen, ziet deze. Zet je er een uit, dan wordt het gewone bediening.',
+  'house.settings.doorSwitch': '{name} onder Deuren en poorten',
+  'house.settings.doorAlways': 'Altijd zichtbaar',
+  'house.settings.notInRoom': 'Niet in een kamer',
+  'house.settings.addDoor': 'Deur of poort toevoegen',
+  'house.settings.findDevice': 'Zoek een apparaat…',
+  'house.settings.nothingToAdd': 'Niets toe te voegen',
+  'house.settings.technicalHint':
+    'Eén regel onderaan Huis, voor jou en wie je het laat zien. Alleen jij kunt ze bedienen.',
+  'house.settings.takeOut': 'Haal eruit',
+  'house.settings.takeOutHint': 'Wat je eruit haalt, wacht onder apparaten om te plaatsen.',
+  'house.settings.addTechnical': 'Apparaat toevoegen',
   // Setup page
   'house.setup.title': 'Huis instellen',
   'house.setup.subtitle': 'Kamers en apparaten uit wat je al hebt verbonden',

@@ -137,6 +137,23 @@ export const EN_HOUSE = {
   'house.settings.unmatched': 'Not matched',
   'house.settings.confirmMatch': 'Confirm',
   'house.settings.searchDevices': 'Filter devices…',
+  // House settings: Doors and gates, and Technical (the devices that show in those parts of House)
+  'house.settings.shownCount': '{count} devices',
+  'house.settings.shownOne': '1 device',
+  'house.settings.shownNone': 'None yet',
+  'house.settings.doorsHint':
+    'Only people you let open doors see these. Switch one off and it becomes an everyday control.',
+  'house.settings.doorSwitch': '{name} under Doors and gates',
+  'house.settings.doorAlways': 'Always shown',
+  'house.settings.notInRoom': 'Not in a room',
+  'house.settings.addDoor': 'Add a door or gate',
+  'house.settings.findDevice': 'Find a device…',
+  'house.settings.nothingToAdd': 'Nothing to add',
+  'house.settings.technicalHint':
+    'One row at the bottom of House, for you and the people you show it to. Only you can work them.',
+  'house.settings.takeOut': 'Take out',
+  'house.settings.takeOutHint': 'A device you take out waits under devices to place.',
+  'house.settings.addTechnical': 'Add a device',
   // Setup page (#setup-1)
   'house.setup.title': 'Set up House',
   'house.setup.subtitle': 'Rooms and devices from what you already connected',

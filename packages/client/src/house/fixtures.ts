@@ -769,6 +769,29 @@ function doorActionsFor(door: FixtureDoorState, stale: boolean): HouseDoorAction
   return [];
 }
 
+/** Which of House settings' device lists an item is in, as the server decides it (`settings-lists.ts`). */
+function inFixtureList(item: HouseSettingsDeviceItem, filter: string): boolean {
+  const shown = !item.gone && !item.hidden;
+  switch (filter) {
+    case 'to_place':
+      return item.placement === 'unplaced';
+    case 'to_mark':
+      return item.needsClass;
+    case 'gone':
+      return item.gone;
+    case 'doors':
+      return shown && item.placement !== 'unplaced' && item.door === true;
+    case 'door_choices':
+      return shown && item.placement !== 'unplaced' && item.door !== true && item.doorChoice === true;
+    case 'technical':
+      return shown && item.placement === 'technical';
+    case 'technical_choices':
+      return shown && item.placement !== 'technical';
+    default:
+      return true;
+  }
+}
+
 function json(data: unknown, status = 200): Response {
   return new Response(JSON.stringify(data), {
     status,
@@ -796,6 +819,11 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
   const doors = buildInitialDoors();
   const technical = buildInitialTechnical();
   const extraDevices = buildInitialExtraDevices();
+  // House settings' Doors and gates and Technical: doors the owner marked everyday, Technical devices taken out.
+  const unmarkedDoors = new Set<string>();
+  const takenOutOfTechnical = new Set<string>();
+  const shownDoors = () => doors.filter((d) => !unmarkedDoors.has(d.deviceId));
+  const shownTechnical = () => technical.filter((td) => !takenOutOfTechnical.has(td.deviceId));
   const peopleMapping = buildInitialPeople();
   let forYouRefs: HouseTileRef[] = [
     { kind: 'room', roomId: 'hrm_ksam' },
@@ -878,7 +906,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
     if (ref.kind === 'technical') {
       return {
         kind: 'technical',
-        deviceCount: technical.length,
+        deviceCount: shownTechnical().length,
         gridPowerW: 1200,
         gridDirection: 'import',
         statuses: [
@@ -900,7 +928,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
       };
     }
     if (ref.kind === 'door') {
-      const d = doors.find((x) => x.deviceId === ref.deviceId && x.capId === ref.capabilityId);
+      const d = shownDoors().find((x) => x.deviceId === ref.deviceId && x.capId === ref.capabilityId);
       if (!d) return null;
       const ds = doorSummaryOf(d);
       return {
@@ -980,9 +1008,9 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
       },
       forYou: forYouRefs.map(buildTile).filter((t): t is HouseTile => t !== null),
       groups: roomGroups,
-      doors: doors.map(doorSummaryOf),
+      doors: shownDoors().map(doorSummaryOf),
       technicalGroupName: houseTechnicalGroupName(groups),
-      technical: technical.map((td) => {
+      technical: shownTechnical().map((td) => {
         const stale = td.engine === 'homeassistant' && !haAnswering;
         return {
           deviceId: td.deviceId,
@@ -1259,6 +1287,9 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
     const toPlace = extraDevices.filter((d) => !d.gone && d.placement === 'unplaced').length;
     const toMark = extraDevices.filter((d) => !d.gone && d.needsClass).length;
     const gone = extraDevices.filter((d) => d.gone).length;
+    const listed = buildSettingsDevices('all', '');
+    const doorCount = listed.filter((d) => inFixtureList(d, 'doors')).length;
+    const technicalCount = listed.filter((d) => inFixtureList(d, 'technical')).length;
     return {
       houseId: HOUSE_ID,
       name: houseName,
@@ -1312,12 +1343,40 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
       ],
       climateLimits,
       peopleMapping,
-      counts: { toPlace, toMark, gone, total: 412 },
+      counts: { toPlace, toMark, gone, total: 412, doors: doorCount, technical: technicalCount },
       members: [],
     };
   };
 
   const buildSettingsDevices = (filter: string, q: string): HouseSettingsDeviceItem[] => {
+    const settingsItem = (
+      d: Pick<
+        HouseSettingsDeviceItem,
+        'id' | 'name' | 'placement' | 'roomId' | 'deviceClass' | 'primaryKinds'
+      > &
+        Partial<HouseSettingsDeviceItem>,
+    ): HouseSettingsDeviceItem => ({
+      nameKey: null,
+      nameNumber: null,
+      ownerSetClass: true,
+      needsClass: false,
+      hidden: false,
+      available: haAnswering,
+      ambiguous: false,
+      unregistered: false,
+      gone: false,
+      missingSince: null,
+      climateLimits: null,
+      engine: 'homeassistant',
+      sourceId: HA_SOURCE_ID,
+      capabilityCount: 1,
+      pairedContactId: null,
+      door: false,
+      doorChoice: false,
+      ...d,
+    });
+    const opens = (kinds: readonly string[]) =>
+      kinds.some((k) => k === 'switch' || k === 'button' || k === 'cover');
     const items: HouseSettingsDeviceItem[] = extraDevices.map((d) => ({
       id: d.id,
       name: d.name,
@@ -1340,7 +1399,42 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
       capabilityCount: 1,
       primaryKinds: d.primaryKinds,
       pairedContactId: d.pairedContactId,
+      door: d.ownerSetClass && d.deviceClass === 'door' && opens(d.primaryKinds),
+      doorChoice: opens(d.primaryKinds),
     }));
+    for (const d of doors) {
+      const choice = d.doorKind !== 'lock' && d.doorKind !== 'alarm';
+      const unmarked = unmarkedDoors.has(d.deviceId);
+      items.push(
+        settingsItem({
+          id: d.deviceId,
+          name: d.name,
+          placement: 'room',
+          roomId: d.roomId,
+          deviceClass: unmarked ? 'everyday' : 'door',
+          ownerSetClass: unmarked,
+          primaryKinds: [d.doorKind === 'pulse' ? 'switch' : d.doorKind],
+          door: !unmarked,
+          doorChoice: choice,
+        }),
+      );
+    }
+    for (const td of technical) {
+      const out = takenOutOfTechnical.has(td.deviceId);
+      items.push(
+        settingsItem({
+          id: td.deviceId,
+          name: td.name,
+          placement: out ? 'unplaced' : 'technical',
+          roomId: null,
+          deviceClass: 'owner',
+          engine: td.engine,
+          sourceId: td.sourceId,
+          available: td.engine !== 'homeassistant' || haAnswering,
+          primaryKinds: ['sensor'],
+        }),
+      );
+    }
     for (const r of rooms) {
       for (const l of r.lights) {
         items.push({
@@ -1370,9 +1464,7 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
     }
     const needle = q.trim().toLowerCase();
     return items.filter((item) => {
-      if (filter === 'to_place' && item.placement !== 'unplaced') return false;
-      if (filter === 'to_mark' && !item.needsClass) return false;
-      if (filter === 'gone' && !item.gone) return false;
+      if (!inFixtureList(item, filter)) return false;
       if (needle && !item.name.toLowerCase().includes(needle)) return false;
       return true;
     });
@@ -1740,6 +1832,22 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
           cur.needsClass = false;
         }
         if (typeof body.hidden === 'boolean') cur.hidden = body.hidden;
+        revision += 1;
+        liveVersion += 1;
+        const updated = buildSettingsDevices('all', '').find((x) => x.id === deviceId);
+        if (!updated) return errJson(404, 'not_found', 'Device not found');
+        return json({ device: updated, removed: false });
+      }
+      const door = doors.find((d) => d.deviceId === deviceId);
+      const tech = technical.find((td) => td.deviceId === deviceId);
+      if (door || tech) {
+        if (door && body.deviceClass === 'door') unmarkedDoors.delete(deviceId);
+        else if (door && (body.deviceClass === 'everyday' || body.deviceClass === 'owner')) {
+          if (door.doorKind !== 'lock' && door.doorKind !== 'alarm') unmarkedDoors.add(deviceId);
+        }
+        if (tech && body.placement === 'technical') takenOutOfTechnical.delete(deviceId);
+        else if (tech && (body.placement === 'room' || body.placement === 'unplaced'))
+          takenOutOfTechnical.add(deviceId);
         revision += 1;
         liveVersion += 1;
         const updated = buildSettingsDevices('all', '').find((x) => x.id === deviceId);

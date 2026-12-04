@@ -44,13 +44,25 @@ describe('createHouseFixtureWorld', () => {
     expect(heatPump.allReadings.length).toBeGreaterThan(2);
 
     const settings = api.house.settings.response.parse((await call(world, '/house/settings')).body);
-    expect(settings.counts).toEqual({ toPlace: 3, toMark: 2, gone: 1, total: 412 });
+    expect(settings.counts).toEqual({ toPlace: 3, toMark: 2, gone: 1, total: 412, doors: 4, technical: 5 });
     expect(settings.peopleMapping).toHaveLength(4);
 
     const toMark = api.house.devices.response.parse(
       (await call(world, '/house/devices?filter=to_mark')).body,
     );
     expect(toMark.devices).toHaveLength(2);
+    const doors = api.house.devices.response.parse((await call(world, '/house/devices?filter=doors')).body);
+    expect(doors.devices.map((d) => [d.name, d.doorChoice])).toEqual([
+      ['Poort', true],
+      ['Garagedeur', true],
+      ['Achterdeur', false],
+      ['Voordeur', false],
+    ]);
+    const technical = api.house.devices.response.parse(
+      (await call(world, '/house/devices?filter=technical')).body,
+    );
+    const page = api.house.overview.response.parse((await call(world, '/house/overview')).body);
+    expect(technical.devices.map((d) => d.id)).toEqual((page.technical ?? []).map((d) => d.deviceId));
   });
 
   it('handles light toggles, door actions, For you edits, down state, setup preview and removal', async () => {
