@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- House knows more doors and gates by their name, also in Dutch, German and French (“Garagentor”, “Toegangshek”,
+  “Portail”), and treats them as doors.
 - Finance now reminds you in your Inbox and To do when a sales invoice goes past its payment term, and tracks each
   business’s tax, KVK and accountant handover dates (with standard Dutch VAT dates that warn before a weekend and space
   for dates from the tax office’s notice or your accountant) in Settings and on the Overview.
