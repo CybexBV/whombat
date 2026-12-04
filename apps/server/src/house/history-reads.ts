@@ -139,7 +139,11 @@ async function visibleCapability(
   if (!dev) return null;
   if (viewer.role !== 'owner' && (dev.hidden || dev.goneAt !== null || dev.ambiguous)) return null;
   const [src] = await db.select().from(houseSources).where(eq(houseSources.id, dev.sourceId));
-  if (!src?.enabled) return null;
+  if (!src) return null;
+  // What Home Assistant recorded stays readable for the owner while it is paused, and after it is removed for the
+  // devices that never moved.
+  const keptForOwner = viewer.role === 'owner' && (src.pausedAt !== null || src.retiredAt !== null);
+  if (!src.enabled && !keptForOwner) return null;
 
   let roomName: string | null = null;
   if (dev.roomId) {

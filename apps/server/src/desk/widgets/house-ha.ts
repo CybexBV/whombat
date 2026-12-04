@@ -51,12 +51,14 @@ import {
 } from '../../db/schema/index';
 import { houseViewerForPrincipal } from '../../house/access';
 import { houseAct, houseDoor } from '../../house/commands-actions';
+import { haConnectionPaused } from '../../house/ha-paused';
 import { loadHouseSnapshot } from '../../house/snapshot';
 import { badRequest, conflict } from '../../lib/errors';
 import type { Services } from '../../services';
 import { imageRef, thingImage } from '../../things/images';
 import { buttonRefusal } from '../../things/kinds/buttons';
 import { conditionWords, sinceWords } from '../../things/kinds/home/ha-house';
+import { HA_PAUSED_BADGE, HA_PAUSED_VERDICT } from '../../things/kinds/home/ha-paused';
 import type { KindActionResult } from '../../things/kinds/registry';
 import { clip, plural } from '../../things/words';
 import type { WidgetCtx } from './types';
@@ -1119,7 +1121,21 @@ export async function decorateHaThingPageFromHouse(
   if (!thing.startsWith('connection:') || page.catalogId !== 'homeassistant') return page;
   const connectionId = thing.slice('connection:'.length);
   const source = await findEnabledHouseHaSource(services.db, ctx.viewer.burrowId, connectionId);
-  if (!source) return page;
+  if (!source) {
+    // Paused in House: the widget says so and shows nothing of Home Assistant, rather than reading it directly.
+    if (await haConnectionPaused(services.db, connectionId)) {
+      const summary = page.tabs.find((t) => t.key === 'overview') ?? page.tabs[0];
+      return {
+        ...page,
+        status: 'unknown',
+        badge: HA_PAUSED_BADGE,
+        verdict: HA_PAUSED_VERDICT,
+        buttons: [],
+        tabs: summary ? [summary] : page.tabs,
+      };
+    }
+    return page;
+  }
 
   const viewer: HouseViewer = (await houseViewerForPrincipal(
     services.db,
@@ -1292,6 +1308,10 @@ export async function tryHaControlViaHouse(
 ): Promise<KindActionResult | null> {
   if (!viewer || row.catalogId !== 'homeassistant' || typeof target !== 'string' || !target) return null;
   const source = await findEnabledHouseHaSource(services.db, viewer.burrowId, row.id);
+  // Paused in House: refused here too, never sent to Home Assistant directly instead.
+  if (!source && (await haConnectionPaused(services.db, row.id))) {
+    throw conflict('Home Assistant is paused in House. Resume it there to use it again.');
+  }
   if (!source || source.readOnly) return null;
 
   const [cap] = await services.db

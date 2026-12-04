@@ -68,6 +68,7 @@ import {
   protocolKnowsHousePresenceAlerts,
   protocolKnowsHousePreview,
   protocolKnowsHouseScenesFor,
+  protocolKnowsHouseSwitchOff,
   requireHouseOwner,
 } from './access';
 import { computeMoveOffersForHouse } from './moving';
@@ -430,11 +431,16 @@ export async function readHouseSettings(
   }
 
   const activeConnIds = new Set(connRows.map((c) => c.id));
-  const sources: HouseSourceSummary[] = sourceRows.map((s) => {
+  const knowsSwitchOff = protocolKnowsHouseSwitchOff(protocolMinor);
+  // The source that keeps a removed Home Assistant's devices means nothing to an app that can't say what it is.
+  const listedSources = knowsSwitchOff ? sourceRows : sourceRows.filter((s) => s.retiredAt === null);
+  const sources: HouseSourceSummary[] = listedSources.map((s) => {
     const h = svc.sourceHealthFor(s.id, s.engine);
     const needsConn = s.engine === 'homeassistant' || s.engine === 'victron' || s.engine === 'protect';
-    const connInactive = needsConn && (!s.connectionId || !activeConnIds.has(s.connectionId));
-    const answering = connInactive ? false : h ? h.answering : true;
+    // Paused or kept on purpose, it isn't “not answering”: nothing asks it.
+    const quiet = s.pausedAt !== null || s.retiredAt !== null;
+    const connInactive = !quiet && needsConn && (!s.connectionId || !activeConnIds.has(s.connectionId));
+    const answering = quiet ? true : connInactive ? false : h ? h.answering : true;
     const downSince = answering
       ? null
       : h?.downSince
@@ -455,6 +461,8 @@ export async function readHouseSettings(
       downSince,
       deviceCount: deviceCountsBySource.get(s.id) ?? 0,
       roomCount: roomsBySource.get(s.id)?.size ?? 0,
+      ...(knowsSwitchOff && s.pausedAt !== null ? { paused: true } : {}),
+      ...(knowsSwitchOff && s.retiredAt !== null ? { retired: true } : {}),
     };
   });
 

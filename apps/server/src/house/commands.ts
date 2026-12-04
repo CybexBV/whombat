@@ -130,6 +130,7 @@ import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
+import { HOUSE_SWITCH_OFF_COMMANDS, removeHaSourceChecked } from './switch-off';
 import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer, memberPinnableScenes } from './visibility';
 
 export {
@@ -770,14 +771,16 @@ export const houseRoomsSet = defineCommand({
           );
         }
       }
-      for (const s of toRemove) detachedSources.push({ id: s.id, engine: s.engine });
-      if (toRemove.length > 0) {
-        await tx.delete(houseSources).where(
-          inArray(
-            houseSources.id,
-            toRemove.map((s) => s.id),
-          ),
-        );
+      // Home Assistant goes only when nothing needs it any more, keeping the devices that never moved and their
+      // history; any other source goes as it is.
+      const plain: string[] = [];
+      for (const s of toRemove) {
+        detachedSources.push({ id: s.id, engine: s.engine });
+        if (s.engine === 'homeassistant') await removeHaSourceChecked(ctx, s, { after: false });
+        else plain.push(s.id);
+      }
+      if (plain.length > 0) {
+        await tx.delete(houseSources).where(inArray(houseSources.id, plain));
       }
     }
 
@@ -1481,4 +1484,5 @@ export const HOUSE_COMMANDS = [
   ...HOUSE_SCENE_COMMANDS,
   ...HOUSE_ASSISTANT_COMMANDS,
   ...HOUSE_ROOM_SCREEN_COMMANDS,
+  ...HOUSE_SWITCH_OFF_COMMANDS,
 ];

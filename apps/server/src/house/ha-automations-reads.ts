@@ -73,6 +73,7 @@ import {
   switchOffHaAutomationInHa,
 } from './ha-automations-reader';
 import {
+  assertHaSourceNotPaused,
   loadActiveConnection,
   loadHouseAndHaSources,
   pickHaSource,
@@ -472,6 +473,7 @@ export async function refreshHouseHaAutomations(
   await gate(services, access, protocolMinor);
   const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
   const selected = pickHaSource(haSources, body.sourceId);
+  assertHaSourceNotPaused(selected);
 
   const inFlight = refreshMapFor(services);
   const flightKey = `${houseId}:${selected.id}`;

@@ -116,6 +116,7 @@ import {
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 import { readHouseCameraImage } from './stills';
+import { readHouseHaNeeds, removeHouseHa, setHouseHaPaused } from './switch-off';
 
 function detachPreDiscovered(
   services: import('../services').Services,
@@ -429,6 +430,18 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
     return readHouseInventoryRelated(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['ha.needs'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHaNeeds(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['ha.pause'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseHaPaused(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['ha.remove'], async ({ services, access, body, protocolMinor }) => {
+    return removeHouseHa(services, access, body, protocolMinor);
   }),
 
   route(api.house.image, async ({ services, access, params, query, protocolMinor }) => {

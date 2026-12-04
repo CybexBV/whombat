@@ -59,6 +59,7 @@ import {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
+import { adoptedImportIds } from './ha-automations-adopt';
 import {
   HOUSE_INVENTORY_TOKEN_TTL_MS,
   openInventoryAdminToken,
@@ -67,6 +68,7 @@ import {
   sealInventoryAdminToken,
   verifyHaAdminToken,
 } from './ha-inventory';
+import { haEntitiesLeftBehind, partlyMovedKeys } from './ha-left-behind';
 import { computeMoveOffersForHouse } from './moving';
 
 const MAX_RELATED_PER_KIND = 100;
@@ -108,8 +110,9 @@ export async function loadHouseAndHaSources(
     .where(eq(houses.burrowId, burrowId));
   if (!house) throw notFound('House');
   const allSources = await services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id));
+  // A paused Home Assistant stays listed (its saved read and decisions still count); a kept one (removed) doesn't.
   const haSources = allSources
-    .filter((s) => s.engine === 'homeassistant' && s.enabled)
+    .filter((s) => s.engine === 'homeassistant' && s.retiredAt === null && (s.enabled || s.pausedAt !== null))
     .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime() || a.id.localeCompare(b.id));
   return { houseId: house.id, haSources };
 }
@@ -130,6 +133,15 @@ export function pickHaSource(
     });
   }
   return first;
+}
+
+/** Asking Home Assistant anything waits while the owner has it paused. */
+export function assertHaSourceNotPaused(source: typeof houseSources.$inferSelect): void {
+  if (source.pausedAt !== null) {
+    throw new ApiError('conflict', 'Home Assistant is paused. Resume it to read it again.', {
+      details: { code: 'source_paused' },
+    });
+  }
 }
 
 export async function loadActiveConnection(
@@ -195,6 +207,7 @@ async function loadMovedContext(
   services: Services,
   burrowId: string,
   houseId: string,
+  sourceId?: string,
 ): Promise<{ moved: HouseInventoryMovedContext; deviceDescriptionNames: string[] }> {
   const activeSkills = await services.db
     .select({ name: deviceSkills.name, host: deviceSkills.host })
@@ -228,6 +241,7 @@ async function loadMovedContext(
       .where(eq(houseCapabilities.houseId, houseId)),
     services.db
       .select({
+        id: houseHaAutomationImports.id,
         itemKind: houseHaAutomationImports.itemKind,
         haEntityId: houseHaAutomationImports.haEntityId,
         enabled: houseHaAutomationImports.enabled,
@@ -254,13 +268,14 @@ async function loadMovedContext(
       }
       if (nonHa) movedHaDeviceIds.add(haDevId);
     }
+    // A moved device names every entity it had in Home Assistant, including ones the move left behind there: they
+    // point at it, but only its capabilities (below) say which entities moved.
     const devEntityIds = [...(d.entityId ? [d.entityId] : []), ...(d.originHaEntityIds ?? [])];
     for (const eid of devEntityIds) {
       if (!eid) continue;
       if (nonHa || !whombatDeviceByEntityId.has(eid)) {
         whombatDeviceByEntityId.set(eid, d.id);
       }
-      if (nonHa) movedEntityIds.add(eid);
     }
   }
   for (const c of capRows) {
@@ -283,8 +298,14 @@ async function loadMovedContext(
   const movedSceneEntityIds = new Set<string>();
   const movedHelperEntityIds = new Set<string>();
 
+  // Brought over counts as moved only once it became Whombat's own (and, for an automation, runs here instead).
+  const adopted = await adoptedImportIds(
+    services.db,
+    importRows.map((r) => r.id),
+  );
   for (const imp of importRows) {
     const eid = imp.haEntityId.toLowerCase();
+    if (!adopted.has(imp.id)) continue;
     if (imp.itemKind === 'automation') {
       const haOff = !imp.haEnabledLastSeen || imp.haSwitchedOffAt !== null;
       if (imp.enabled && haOff) movedAutomationEntityIds.add(eid);
@@ -297,6 +318,13 @@ async function loadMovedContext(
     }
   }
 
+  const partly = sourceId
+    ? partlyMovedKeys(
+        await haEntitiesLeftBehind(services.db, houseId, sourceId),
+        await loadDecisions(services, houseId, sourceId),
+      )
+    : undefined;
+
   return {
     moved: {
       movedHaDeviceIds,
@@ -307,6 +335,7 @@ async function loadMovedContext(
       movedScriptEntityIds,
       movedSceneEntityIds,
       movedHelperEntityIds,
+      ...(partly ? { partlyMovedKeys: partly } : {}),
     },
     deviceDescriptionNames,
   };
@@ -497,7 +526,7 @@ export async function readHouseInventory(
   const snapshot: HouseInventoryStoredSnapshot | null = inv?.snapshot ?? null;
 
   const [{ moved }, decisions] = await Promise.all([
-    loadMovedContext(services, access.burrow.id, houseId),
+    loadMovedContext(services, access.burrow.id, houseId, selected.id),
     loadDecisions(services, houseId, selected.id),
   ]);
 
@@ -576,6 +605,7 @@ async function runHouseInventoryRefresh(
   houseId: string,
   selected: typeof houseSources.$inferSelect,
 ): Promise<HouseInventoryRefreshResponse> {
+  assertHaSourceNotPaused(selected);
   const connRow = await loadActiveConnection(services, selected.connectionId);
 
   const [invRow] = await services.db
@@ -584,7 +614,12 @@ async function runHouseInventoryRefresh(
     .where(and(eq(houseInventories.houseId, houseId), eq(houseInventories.sourceId, selected.id)));
 
   const tok = await resolveHeldAdminToken(services, access.burrow.id, invRow);
-  const { moved, deviceDescriptionNames } = await loadMovedContext(services, access.burrow.id, houseId);
+  const { moved, deviceDescriptionNames } = await loadMovedContext(
+    services,
+    access.burrow.id,
+    houseId,
+    selected.id,
+  );
 
   // Read Home Assistant outside the burrow write lock on a short-lived 32 MiB socket.
   const outcome = await readHaInventory(services, connRow, {
@@ -683,6 +718,7 @@ export async function setHouseInventoryToken(
     );
   }
 
+  assertHaSourceNotPaused(selected);
   const connRow = await loadActiveConnection(services, selected.connectionId);
   const check = await verifyHaAdminToken(services, connRow, body.token);
   if (check.status === 'rejected') {
@@ -749,7 +785,7 @@ export async function decideHouseInventory(
       .from(houseInventories)
       .where(and(eq(houseInventories.houseId, houseId), eq(houseInventories.sourceId, selected.id))),
     loadDecisions(services, houseId, selected.id),
-    loadMovedContext(services, access.burrow.id, houseId),
+    loadMovedContext(services, access.burrow.id, houseId, selected.id),
   ]);
 
   const snapshot = invRow?.snapshot ?? null;
@@ -790,6 +826,7 @@ export async function readHouseInventoryRelated(
 
   const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
   const selected = pickHaSource(haSources, query.sourceId);
+  assertHaSourceNotPaused(selected);
   const connRow = await loadActiveConnection(services, selected.connectionId);
 
   const [invRow] = await services.db

@@ -29,6 +29,7 @@ import {
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_SCENES_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
+  HOUSE_SWITCH_OFF_MINOR,
 } from '@whombat/protocol/session';
 import { and, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
@@ -72,6 +73,11 @@ export function protocolKnowsHouseFor(
 /** True when the asking app knows the House inventory (minor 47, owner only). */
 export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_INVENTORY_MINOR;
+}
+
+/** True when the asking app knows House without Home Assistant: its `house.ha.*` ops, a source's `paused` and `retired`. */
+export function protocolKnowsHouseSwitchOff(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_SWITCH_OFF_MINOR;
 }
 
 /** True when the asking app knows Whombat scenes (or when called outside a versioned session). */

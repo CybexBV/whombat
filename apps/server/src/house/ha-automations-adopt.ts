@@ -14,6 +14,7 @@ import {
   checkHouseAutomationAllowed,
   type HouseAutomationProgram,
   type HouseAutomationStep,
+  haImportInventoryKey,
   nestedStepLists,
   validateDefinition,
 } from '@whombat/core';
@@ -27,6 +28,9 @@ import {
   houseDevices,
   houseHaAutomationImports,
   houseHelpers,
+  houseInventories,
+  houseInventoryDecisions,
+  houseScenes,
   houseSequences,
   houseSources,
 } from '../db/schema/index';
@@ -312,8 +316,28 @@ export async function adoptedAutomation(tx: Db | Tx, burrowId: string, id: strin
 }
 
 /**
+ * Which brought-over items became Whombat's own: an automation not deleted, a house helper, sequence or scene under the
+ * same id. A scene can't become one yet, so a brought-over scene never counts.
+ */
+export async function adoptedImportIds(db: Db | Tx, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const list = [...ids];
+  const [autos, helpers, sequences, scenes] = await Promise.all([
+    db
+      .select({ id: automations.id })
+      .from(automations)
+      .where(and(inArray(automations.id, list), isNull(automations.deletedAt))),
+    db.select({ id: houseHelpers.id }).from(houseHelpers).where(inArray(houseHelpers.id, list)),
+    db.select({ id: houseSequences.id }).from(houseSequences).where(inArray(houseSequences.id, list)),
+    db.select({ id: houseScenes.id }).from(houseScenes).where(inArray(houseScenes.id, list)),
+  ]);
+  return new Set([...autos, ...helpers, ...sequences, ...scenes].map((r) => r.id));
+}
+
+/**
  * Brought-over items of these sources that still depend on them: an automation, helper or script not yet adopted, or
- * any scene. Adopted ones stay when their Home Assistant source goes.
+ * any scene, unless the owner dropped it in the Home Assistant inventory. Adopted ones stay when their Home Assistant
+ * source goes.
  */
 export async function broughtOverStillDependingOn(
   tx: Tx,
@@ -325,17 +349,38 @@ export async function broughtOverStillDependingOn(
     .from(houseHaAutomationImports)
     .where(inArray(houseHaAutomationImports.sourceId, [...sourceIds]));
   if (rows.length === 0) return null;
-  const ids = rows.map((r) => r.id);
-  const [autos, helpers, sequences] = await Promise.all([
+  const adopted = await adoptedImportIds(
+    tx,
+    rows.map((r) => r.id),
+  );
+  const waiting = rows.filter((r) => !adopted.has(r.id));
+  if (waiting.length === 0) return null;
+  const [drops, reads] = await Promise.all([
     tx
-      .select({ id: automations.id })
-      .from(automations)
-      .where(and(inArray(automations.id, ids), isNull(automations.deletedAt))),
-    tx.select({ id: houseHelpers.id }).from(houseHelpers).where(inArray(houseHelpers.id, ids)),
-    tx.select({ id: houseSequences.id }).from(houseSequences).where(inArray(houseSequences.id, ids)),
+      .select({
+        sourceId: houseInventoryDecisions.sourceId,
+        itemKind: houseInventoryDecisions.itemKind,
+        itemKey: houseInventoryDecisions.itemKey,
+      })
+      .from(houseInventoryDecisions)
+      .where(
+        and(
+          inArray(houseInventoryDecisions.sourceId, [...sourceIds]),
+          eq(houseInventoryDecisions.decision, 'drop'),
+        ),
+      ),
+    tx
+      .select({ sourceId: houseInventories.sourceId, snapshot: houseInventories.snapshot })
+      .from(houseInventories)
+      .where(inArray(houseInventories.sourceId, [...sourceIds])),
   ]);
-  const adopted = new Set([...autos, ...helpers, ...sequences].map((r) => r.id));
-  return rows.find((r) => !adopted.has(r.id))?.id ?? null;
+  const dropped = new Set(drops.map((d) => `${d.sourceId}\u0000${d.itemKind}:${d.itemKey}`));
+  const snapshotOf = new Map(reads.map((r) => [r.sourceId, r.snapshot]));
+  const held = waiting.find((r) => {
+    const key = haImportInventoryKey(snapshotOf.get(r.sourceId) ?? null, r.itemKind, r.haEntityId);
+    return !dropped.has(`${r.sourceId}\u0000${r.itemKind}:${key}`);
+  });
+  return held?.id ?? null;
 }
 
 /**
