@@ -127,7 +127,7 @@ choose() {
   # newer), and on older cards the probe fails. The probe's output goes to files, so a child it leaves behind can't
   # hold this up, and a probe that ignores the time limit is killed.
   if [ "$drv" = nouveau ]; then export MESA_LOADER_DRIVER_OVERRIDE=zink; fi
-  if ! timeout -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" 2>"$state/probe.err"; then
+  if ! timeout -k 3 "$probeSeconds" "$probe" "$dev/dri/$node" >"$state/probe.out" 2>"$state/probe.err" 9>&-; then
     setVerdict "$key" "failed $now"
     software "(the chip didn't draw: $drv: $(tail -n 1 "$state/probe.err" | head -c 200))"
   fi
@@ -143,6 +143,12 @@ choose() {
       setVerdict "$key" "failed $now"
       software "(Chromium refuses nouveau's own driver: $renderer)"
       ;;
+    *"(nvk tu"* | *"(nvk ga"* | *"(nvk ad"* | *"(nvk gb"*) ;;
+    *nvk*)
+      # NVK runs on Maxwell, Pascal and Volta too, but nouveau can't raise their clocks there: slower than software.
+      setVerdict "$key" "failed $now"
+      software "(NVIDIA before Turing: $renderer)"
+      ;;
     " ")
       setVerdict "$key" "failed $now"
       software "(the probe didn't name the driver)"
@@ -152,10 +158,18 @@ choose() {
   echo "gpu $card $node $drv $key $renderer"
 }
 
-# One at a time: a choice, an ok and a stop never interleave.
+# One at a time: a choice, an ok and the end of a stop never interleave. Never for long: a choice that can't have the
+# lock draws in software, the rest give up. (`stopping` only leaves a file, and must be quick: the stop has 5 s.)
 mkdir -p "$state"
-exec 9>"$state/lock"
-flock 9
+case ${1:-} in
+  choose | ok | stopped)
+    exec 9>"$state/lock"
+    if ! flock -w 20 9; then
+      [ "$1" = choose ] && software "(another choice is still running)"
+      exit 0
+    fi
+    ;;
+esac
 
 case ${1:-} in
   choose) choose ;;

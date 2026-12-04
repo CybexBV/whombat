@@ -6841,7 +6841,8 @@ without drivers.
   (Intel Gen 4 to Haswell), virgl (a VM's virtio-gpu with 3D from its host), zink (OpenGL over Vulkan); Vulkan: RADV,
   ANV and NVK. mesa's shader tools for Intel and NVK come from nixpkgs' `mesa.cross_tools` at build time
   (`mesa-clc=system`); `disallowedRequisites` keeps LLVM and nixpkgs' mesa out. 103 MB (107 MB with its own
-  libraries), against 44 MB for the voice service's drivers before and 843 MB for nixpkgs' mesa with LLVM.
+  libraries), against 44 MB for the voice service's drivers before and 843 MB for nixpkgs' mesa with LLVM; the
+  appliance's system closure grew by 61 MB (6,984,753,360 to 7,046,219,896 bytes, +0.9 %).
 - **Why not Vulkan alone** (NX-169's follow-up): wlroots 0.20 gets the screen's buffers from GBM for its Vulkan renderer
   too, GBM's backend is mesa's OpenGL driver, and Chromium 153 on Wayland has no Vulkan output. So the screen needs
   the OpenGL drivers; they cost no LLVM once llvmpipe is left out.
@@ -6855,7 +6856,9 @@ without drivers.
   dark) must be on amdgpu, radeon, i915, xe, nouveau or virtio_gpu and have a render node the kiosk opens; the drivers
   must be in `/run/opengl-driver`; and `whombat-gpu-probe` (ours: GBM, EGL and GLES2 on that render node, a pixel drawn
   and read back; 12 s, then killed) must draw with a driver that isn't a software renderer (llvmpipe and the like,
-  virgl on a host without a chip) nor nouveau's.
+  virgl on a host without a chip) nor nouveau's, and on NVIDIA only NVK on Turing or newer (`TU`, `GA`, `AD`, `GB`:
+  older cards run NVK without their clocks, slower than software). The launcher gives the whole choice 40 s; past
+  that, or when another choice holds its lock for 20 s, it draws in software.
   Everything else (bochs, qxl, vmwgfx, hyperv_drm, vboxvideo, a BMC's ast, the firmware's framebuffers) draws in
   software without trying. The journal says which and why (“drawing with the graphics chip (…)” or “drawing in
   software (…)”).

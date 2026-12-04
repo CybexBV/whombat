@@ -1511,7 +1511,7 @@
               # The launcher: the chooser decides (NX-531); on the chip GLES2 on the probed card, else pixman. The
               # installer always pixman, without the chooser.
               launcher=${c.whombat.kiosk.launcher}/bin/whombat-kiosk
-              grep -q 'choice=$(whombat-kiosk-render choose)' "$launcher"
+              grep -q 'choice=$(timeout -k 5 40 whombat-kiosk-render choose)' "$launcher"
               grep -q 'export WLR_RENDERER=gles2 WLR_DRM_DEVICES="/dev/dri/$card" WHOMBAT_KIOSK_RENDER_NODE="/dev/dri/$node"' "$launcher"
               grep -q 'export WLR_RENDERER=pixman' "$launcher"
               grep -q 'export WLR_RENDERER=pixman' ${ic.whombat.kiosk.launcher}/bin/whombat-kiosk

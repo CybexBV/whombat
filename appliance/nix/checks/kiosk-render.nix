@@ -4,6 +4,7 @@
 {
   runCommand,
   writeShellScript,
+  util-linux,
   renderTool,
 }:
 let
@@ -155,6 +156,19 @@ runCommand "kiosk-render-check" { } ''
   fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
   FAKE_PROBE='{"vendor":"Mesa","renderer":"zink Vulkan 1.4(NVIDIA GeForce RTX 3060 (NVK GA106))","version":"OpenGL ES 3.2 Mesa 26.1.8"}' expect "gpu card0 renderD128 nouveau *"
   [ "$(cat $FAKE_SEEN)" = zink ]
+  echo "== NVIDIA before Turing: NVK runs, but without its clocks: software"
+  fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
+  FAKE_PROBE='{"vendor":"Mesa","renderer":"zink Vulkan 1.4(NVIDIA GeForce GTX 1060 6GB (NVK GP106))","version":"OpenGL ES 3.2 Mesa 26.1.8"}' expect "software (NVIDIA before Turing*"
+  echo "== a choice that can't have the lock: software, at once"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  mkdir -p $WHOMBAT_RENDER_STATE
+  ${util-linux}/bin/flock $WHOMBAT_RENDER_STATE/lock sleep 25 &
+  holder=$!
+  sleep 1
+  expect "software (another choice is still running)"
+  # The stop's first step doesn't wait for it.
+  MAINPID=42 $render stopping; [ -e $WHOMBAT_RENDER_STATE/stop-requested ]
+  kill $holder; wait $holder || true
   echo "== nouveau's own driver: Chromium refuses it"
   fresh; card 0 nouveau 1 renderD128 0x10de DP-1=connected
   FAKE_PROBE='{"vendor":"nouveau","renderer":"NV124","version":"OpenGL ES 3.2 Mesa"}' expect "software (Chromium refuses nouveau*"

@@ -149,8 +149,8 @@ let
     "--force-prefers-reduced-motion"
     "--disable-software-rasterizer"
   ];
-  # On the chip (NX-531): Chromium's usual Linux path pinned (ANGLE on OpenGL ES through EGL and GBM, what the probe
-  # tried), on the render node of the card that drives the display.
+  # On the chip (NX-531): Chromium's usual Linux path pinned (ANGLE on the driver's OpenGL through EGL and GBM; the
+  # probe tried the same driver through OpenGL ES), on the render node of the card that drives the display.
   gpuFlags = [
     "--use-gl=angle"
     "--use-angle=gl"
@@ -766,7 +766,8 @@ let
       #    connected display, the drivers are there and a probe draws with it, and not after it failed before.
       render=software
       ${lib.optionalString cfg.gpu ''
-        choice=$(whombat-kiosk-render choose) || choice="software (the choice failed)"
+        # Bounded: a probe stuck in the driver must not keep tty1 black (the text console only comes once this fails).
+        choice=$(timeout -k 5 40 whombat-kiosk-render choose) || choice="software (the choice failed or took too long)"
         read -r render card node drv key renderer <<<"$choice"
         if [ "$render" = gpu ]; then
           echo "whombat-kiosk: drawing with the graphics chip ($drv on $card: $renderer)" >&2
@@ -799,7 +800,8 @@ let
           export MESA_SHADER_CACHE_DIR="$RUNTIME_DIRECTORY/mesa-cache" MESA_SHADER_CACHE_MAX_SIZE=64M
           # NVIDIA: OpenGL through zink on NVK (nouveau's own OpenGL driver isn't there).
           [ "$drv" = nouveau ] && export MESA_LOADER_DRIVER_OVERRIDE=zink
-          # A minute on the chip without a failure: it stays (cage's end ends this too).
+          # A minute on the chip without a failure, in this start of the unit: it stays. (This timer may outlive
+          # cage in the session; the start it names is gone then, and it changes nothing.)
           (sleep 60 && whombat-kiosk-render ok "$key" "''${INVOCATION_ID:-none}") &
         fi
       ''}
