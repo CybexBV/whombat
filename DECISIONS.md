@@ -194,6 +194,9 @@ decision gets a row in the section it belongs to.
 | HOU-700…HOU-706 | Alerts fill in live readings; lights gain white, triggers keep ids, time checks gain months, media sources map (`play_media` stays), gated at minor 69. (`house-ha-automations.md`) |
 | HOU-720…HOU-729 | Whombat switches an original Home Assistant turned back on by itself off again; a person's or an unclear one stays on; one message per check names them. (`house-ha-automations.md`) |
 | HOU-730…HOU-733 | Whole non-negative `int` checks, alarm armed prefix, literal `expand` counts, Motion Blinds tilt and bridged Android TV app ids come over. (`house-ha-automations.md`) |
+| HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
+| HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
+| HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
 
 ## Conversations and behaviour
 
