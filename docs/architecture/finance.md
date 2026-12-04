@@ -218,12 +218,17 @@ months.
   days from the books' first day on (`kor`, `exempt`, `unity` and non-euro books have none; a period wholly before the
   books has none), and `standardVatDueDate` gives a date only to a period of the cadence in force at its end. A first
   answer to how the business files VAT (a `vatFiling` change from not set, and a cadence saved with it, as the strip
-  saves them on the day it is pressed) holds from the books' first day. A cadence change starts on the day it counts
-  from when that starts a period of both cadences, else at the start of the next period of the coarser one
-  (`vatCadenceChangeStart`), so a change saved on 4 December from yearly to quarterly starts on 1 January. So after a
+  saves them on the day it is pressed) holds from the books' first day, except a first KOR or exemption answer saved
+  after a purchase was posted (`firstPostedPurchaseAt`), which holds from the day it counts from. A cadence change
+  (`vatCadenceChangeStart`) holds from the books' first day when it counts from that day or earlier, else from the day
+  it counts from when that is the first day of a period of the new cadence (the tax office's letter), else from the next
+  day that begins a period of both the cadence in force and the new one, so a change saved on 4 December from yearly
+  to quarterly starts on 1 January. The cadence in force is read from the changes started by then (`vatCadenceOnDay`,
+  `vatCadenceForPeriod`): a save replaces a change not started yet and is not measured from it. So after a
   switch the old cadence's last return keeps its standard date and reminder (the Overview's VAT line stays on its
   period until the new cadence starts), no month or quarter of the new cadence is
-  made up for the old days, and the last return before KOR or an exemption still reminds. VAT applies while the current or previous period has a return, a standard period is
+  made up for the old days, and the last return before KOR or an exemption still reminds. VAT applies while the period
+  holding the later of today and the books' first day, or the one before it, has a return, a standard period is
   still shown or an open stored VAT row applies; a single VAT row is blocked only when its own period has no return.
   Rows of a `not_applicable` obligation stay in storage so Settings can list them with *Remove*, never remind or appear
   in To do, Inbox or Overview, and refuse new dates. Whombat computes only standard Dutch VAT dates (monthly/quarterly
@@ -231,9 +236,12 @@ months.
   14-day overdue window so monthly filers keep overdue reminders across month boundaries) and treats them as not
   moving for a weekend (`weekend`, `payByDate`); an owner-entered notice date always wins over the standard date and
   survives filing-cadence changes. New VAT dates validate against the cadence in force for that period, and years
-  outside `1900–2999` are refused. Each business's list carries its VAT return periods (`vatPeriods`, newest first, at
-  most 400, `vatReturnPeriods`), read from the whole dated history: Reports → VAT offers those begun by today and the
-  Settings editor those from three years back (`noticeVatPeriods`), so both offer exactly what the box accepts. IB, VPB, KVK and handover dates are entered by the owner or accountant from the
+  outside `1900–2999` are refused. Without `period`, each business's list carries its VAT return periods (`vatPeriods`,
+  `vatReturnPeriods`) and the VAT report's periods (`reportPeriods`, those of the cadence in force begun by today,
+  whatever the filing, `vatCadencePeriods`), newest first, at most 400 each, read from the whole dated history; the
+  Overview, To do and Inbox reads build neither. The Settings editor offers the return periods from three years back
+  (`noticeVatPeriods`), also beside the reason VAT doesn't apply now, so a notice for the last return before KOR can be
+  entered. IB, VPB, KVK and handover dates are entered by the owner or accountant from the
   notice or agreement (broken fiscal years label VPB and KVK periods as `YYYY/YYYY+1`). Marking a period done records
   `done_at` (Whombat files nothing); clearing a date, note and done mark deletes the row; *Use standard date* keeps the
   note, and the editor of a row with a standard date saves with the date left empty, so the note can be changed or
@@ -912,14 +920,17 @@ stay), so no month closes and the start date stays until that part is whole (Set
 A chunk with open items also keeps the file's due dates of its range's receivables under its own import
 (`imports/opening-dates.ts`): a row in `finance_opening_item_dates` per import and item for each one the file dates,
 none for one the file leaves undated or no longer holds. Reads take only rows of the opening in force, the business's
-latest finished opening import into the books that held open items (`openingDatesInForce`), so while an import runs,
-and after it stopped or failed, the finished opening's dates are the ones read, and a correction run by a release that
-kept no dates makes the older dates stop reminding. When an import holding open items finishes, its finish
+latest finished opening import into the books that held open items (`openingDatesInForce`), and only when this release
+finished it (`opening_dates_revision` set), so while an import runs, and after it stopped or failed, the finished
+opening's dates are the ones read, and a correction finished by a release that kept no dates makes the older dates stop
+reminding. A runner going on with an import first stages again the dates of the ranges written before
+(`finance_stage_opening_dates`, `restageOpeningDates`), as a release that kept no dates may have written them, so an
+import that runs across an update finishes with its whole set. When an import holding open items finishes, its finish
 transaction makes its dates the ones read (`switchOpeningItemDates`): the other finished imports' dates go (one that
-still runs keeps its own), and only when the dates read change does the import's `opening_dates_revision` move past
-every other import's; running the same dates again changes nothing. A chunk that posts publishes `home.changed` (it
-can settle an overdue invoice, the last one included); the finish of an opening import publishes the reports area and
-`home.changed`.
+still runs keeps its own), and its `opening_dates_revision` moves past every other import's when the dates read
+change, else takes the highest there is; running the same dates again changes nothing. A chunk that posts publishes
+`home.changed` (it can settle an overdue invoice, the last one included, also from an empty open-items range); the
+finish of an opening import publishes the reports area and `home.changed`.
 
 **Bank statements** (`bank/camt.ts`, read by `formats/camt053.ts`). A statement's IBAN must be one of the
 administration's bank accounts. Its money is read only in its own currency, to that currency's decimals: an amount in
@@ -1974,9 +1985,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   accountant (`AccountantReport.tsx`, CSV exportable, with its own notices and zero-suspense hint); at phone width a
   select. The periods
   to choose are every VAT period and fiscal year from the business's first day to today; the VAT return offers the
-  business's return periods begun by today as the box lists them (`vatPeriods`, each by the cadence and filing in
-  force for it; today's cadence on an older box or without any). Profit and loss starts on the fiscal year, the others
-  on the last VAT period that is over, and moving into or out of All bookings clears the period. Profit and
+  business's periods begun by the box's day as the box lists them (`reportPeriods`, each by the cadence in force for
+  it, whatever the filing; today's cadence on an older box or without any) and reads or exports nothing until they
+  arrive. Profit and loss starts on the fiscal year, the others on the last VAT period that is over, a period carried
+  into the VAT return from another report or business is kept only when it is one of those, and moving into or out of
+  All bookings clears the period. Profit and
   loss (`ProfitLoss.tsx`) shows revenue, then costs, each with its total, then the profit or loss, from the balances
   (core's `profitAndLoss`), each account opening its ledger. The VAT return (`VatReturn.tsx`) answers first: what to
   pay or get back and by when (the box's row for the report's own period, `deadlinesList?period=`: its notice date,
