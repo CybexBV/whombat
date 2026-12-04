@@ -19,6 +19,10 @@ import {
   HOUSE_NATIVE_FIXTURE_KEY,
   type HouseNativeFixtureKind,
 } from '@whombat/client/house-native/fixtures';
+import {
+  createHouseSwitchOffFixtureWorld,
+  type HouseSwitchOffFixtureKind,
+} from '@whombat/client/house-switch-off/fixtures';
 
 export {
   HOUSE_FIXTURE_KEY,
@@ -27,6 +31,7 @@ export {
   type HouseFixtureKind,
   type HouseMovingFixtureKind,
   type HouseNativeFixtureKind,
+  type HouseSwitchOffFixtureKind,
 };
 
 const KINDS: readonly HouseFixtureKind[] = ['off', 'seeded', 'down', 'setup', 'later'];
@@ -95,6 +100,32 @@ export function houseMovingFixtureKind(option?: HouseMovingFixtureKind): HouseMo
   return 'off';
 }
 
+/** Where a browser keeps what still needs the fixture house's Home Assistant (`seeded`, `ready`, `off`). */
+export const HOUSE_SWITCH_OFF_FIXTURE_KEY = 'whombat:fixture-house-switch-off';
+const SWITCH_OFF_KINDS: readonly HouseSwitchOffFixtureKind[] = ['off', 'seeded', 'ready'];
+
+function isSwitchOffKind(value: unknown): value is HouseSwitchOffFixtureKind {
+  return typeof value === 'string' && (SWITCH_OFF_KINDS as readonly string[]).includes(value);
+}
+
+/**
+ * What still needs Home Assistant (`@whombat/client/house-switch-off/fixtures`): explicit option, then
+ * `VITE_FIXTURE_HOUSE_SWITCH_OFF`, then `localStorage['whombat:fixture-house-switch-off']`, else `'seeded'`.
+ */
+export function houseSwitchOffFixtureKind(option?: HouseSwitchOffFixtureKind): HouseSwitchOffFixtureKind {
+  if (isSwitchOffKind(option)) return option;
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env
+    ?.VITE_FIXTURE_HOUSE_SWITCH_OFF;
+  if (isSwitchOffKind(env)) return env;
+  try {
+    const stored = globalThis.localStorage?.getItem(HOUSE_SWITCH_OFF_FIXTURE_KEY);
+    if (isSwitchOffKind(stored)) return stored;
+  } catch {
+    // Ignore restricted storage environments.
+  }
+  return 'seeded';
+}
+
 /** Where a browser keeps the fixture house's made-up history being on (`seeded`). */
 export const HOUSE_HISTORY_FIXTURE_KEY = 'whombat:fixture-house-history';
 
@@ -122,6 +153,8 @@ export function createHouseFixtures(
     /** Who looks at House: the owner (Sam) or, in the members' world, a member (Anna). */
     viewer?: 'owner' | 'member' | undefined;
     history?: boolean | undefined;
+    /** What still needs Home Assistant: some things (the default), nothing (`ready`), or not answered (`off`). */
+    switchOff?: HouseSwitchOffFixtureKind | undefined;
   } = {},
 ) {
   const house = createHouseFixtureWorld({
@@ -130,12 +163,17 @@ export function createHouseFixtures(
   });
   // The household's members and the Home Assistant inventory, over Sam's house.
   const household = createHouseHouseholdFixtureWorld({ viewer: options.viewer }, (req) => house.handle(req));
+  // What still needs that Home Assistant, pausing it and removing it (the owner's only).
+  const switchOff = createHouseSwitchOffFixtureWorld(
+    { kind: options.viewer === 'member' ? 'off' : (options.switchOff ?? 'seeded') },
+    (req) => household.handle(req),
+  );
   const native = createHouseNativeFixtureWorld(
     {
       kind: houseNativeFixtureKind(options.native),
       ...(options.nativeWaitMs !== undefined ? { waitMs: options.nativeWaitMs } : {}),
     },
-    (req) => household.handle(req),
+    (req) => switchOff.handle(req),
   );
   const moving = createHouseMovingFixtureWorld({ kind: houseMovingFixtureKind(options.moving) }, (req) =>
     native.handle(req),

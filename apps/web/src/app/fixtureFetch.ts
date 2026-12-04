@@ -60,6 +60,8 @@ import {
   type HouseFixtureKind,
   type HouseMovingFixtureKind,
   type HouseNativeFixtureKind,
+  type HouseSwitchOffFixtureKind,
+  houseSwitchOffFixtureKind,
 } from './houseFixtures';
 import { createInboxFixtures } from './inboxFixtures';
 import { createKeptSiteFixtures } from './keptSiteFixtures';
@@ -377,6 +379,11 @@ export interface WebFixtureOptions {
   houseNativeWaitMs?: number;
   /** Moving devices off Home Assistant and its automations (`houseFixtures.ts`): `seeded`, else `off`. */
   houseMoving?: HouseMovingFixtureKind;
+  /**
+   * What still needs the house's Home Assistant (`houseFixtures.ts`): `seeded` (some things, the default), `ready`
+   * (nothing), or `off`. Default: `VITE_FIXTURE_HOUSE_SWITCH_OFF` or `whombat:fixture-house-switch-off`, else `seeded`.
+   */
+  houseSwitchOff?: HouseSwitchOffFixtureKind;
   /**
    * What's protected (`protectedFixtures.ts`, Whombat backup-trust.md): `tested` starts with pve-02's restore tests on
    * and their results on the machines' pages. Default: `VITE_FIXTURE_PROTECTED` or `whombat:fixture-protected`, else
@@ -1192,6 +1199,7 @@ export function houseFixturesFor(options: WebFixtureOptions) {
     nativeWaitMs: options.houseNativeWaitMs,
     history: options.houseHistory,
     moving: options.houseMoving,
+    switchOff: houseSwitchOffFixtureKind(options.houseSwitchOff),
     viewer: houseViewer && houseViewer !== 'owner' ? 'member' : 'owner',
   });
   houseWorlds.set(options, made);

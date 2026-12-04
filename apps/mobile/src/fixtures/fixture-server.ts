@@ -39,6 +39,7 @@ import {
   createHouseNativeFixtureWorld,
   type HouseNativeFixtureKind,
 } from '@whombat/client/house-native/fixtures';
+import { createHouseSwitchOffFixtureWorld } from '@whombat/client/house-switch-off/fixtures';
 import { createFakeProtected, type ProtectedFakeKind } from '@whombat/client/protected/fake';
 import { createSkillLibraryWorld } from '@whombat/client/skill-library/fixtures';
 import { createWorkFixtures } from '@whombat/client/work-fixtures';
@@ -429,8 +430,10 @@ export function createFixtureServer(options: FixtureServerOptions): FixtureServe
   const houseBase = createHouseFixtureWorld({ kind: houseKind });
   // The household's members and the Home Assistant inventory, over Sam's house.
   const houseHousehold = createHouseHouseholdFixtureWorld({}, (req) => houseBase.handle(req));
+  // What still needs that Home Assistant, pausing it and removing it.
+  const houseSwitchOff = createHouseSwitchOffFixtureWorld({}, (req) => houseHousehold.handle(req));
   const houseNativeWorld = createHouseNativeFixtureWorld({ kind: houseNativeKind }, (req) =>
-    houseHousehold.handle(req),
+    houseSwitchOff.handle(req),
   );
   const houseWorld = createHouseMovingFixtureWorld({ kind: houseMovingKind }, (req) =>
     houseNativeWorld.handle(req),
