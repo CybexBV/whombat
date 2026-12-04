@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatHouseEnergy,
   formatHouseNumber,
+  formatHouseOwnName,
   formatHousePower,
   formatHouseStatus,
   formatHouseSummaryParts,
@@ -40,5 +41,13 @@ describe('House numbers in the person’s language', () => {
     expect(formatHouseStatus({ kind: 'reading', value: 3.25, unit: 'bar' }, 'nl-NL')).toBe('3,3 bar');
     expect(formatHouseStatus({ kind: 'reading', value: -2.5, unit: '°C' }, 'nl-NL')).toBe('−2,5°C');
     expect(formatHouseStatus({ kind: 'energy', energyKwh: 12.34 }, 'nl-NL')).toBe('12,3 kWh');
+  });
+});
+
+describe('a house’s own name', () => {
+  it('shows the name setup gave it in the viewer’s language and keeps a name someone gave it', () => {
+    expect(formatHouseOwnName('House', 'nl-NL')).toBe('Huis');
+    expect(formatHouseOwnName('Huis', 'en')).toBe('House');
+    expect(formatHouseOwnName('Zomerhuis', 'en')).toBe('Zomerhuis');
   });
 });

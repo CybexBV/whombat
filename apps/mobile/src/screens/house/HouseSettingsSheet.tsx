@@ -1,6 +1,7 @@
 import {
   formatHouseError,
   formatHouseName,
+  formatHouseOwnName,
   formatHouseTemp,
   formatHouseTime,
   houseRefusal,
@@ -107,6 +108,7 @@ export function HouseSettingsSheet({
   }, [visible]);
 
   const settings = settingsQuery.data;
+  const shownName = settings ? formatHouseOwnName(settings.name, locale) : '';
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
 
   const handleSaveError = (err: unknown) => {
@@ -632,18 +634,19 @@ export function HouseSettingsSheet({
         ) : null}
 
         {settings && !nativeTop && sub === 'remove' ? (
+          // The person types the name as it shows; the box checks the name it has.
           <View style={{ gap: 12 }}>
             <Text size={16} weight={700}>
-              {t('house.settings.removeConfirmTitle', { name: settings.name })}
+              {t('house.settings.removeConfirmTitle', { name: shownName })}
             </Text>
             <Text size={14} color={theme.colors.mut}>
-              {t('house.settings.removeConfirmBody', { name: settings.name })}
+              {t('house.settings.removeConfirmBody', { name: shownName })}
             </Text>
             <TextInput
               style={inputStyle}
               value={removeTyped}
               onChangeText={setRemoveTyped}
-              placeholder={t('house.settings.removeConfirmPlaceholder', { name: settings.name })}
+              placeholder={t('house.settings.removeConfirmPlaceholder', { name: shownName })}
               placeholderTextColor={theme.colors.mut}
               accessibilityLabel={t('house.settings.houseName')}
               autoCapitalize="none"
@@ -659,11 +662,11 @@ export function HouseSettingsSheet({
                 label={t('house.settings.removeConfirmButton')}
                 variant="primary"
                 style={{ flex: 1 }}
-                disabled={removeTyped.trim() !== settings.name || removeHouse.isPending}
+                disabled={removeTyped.trim() !== shownName || removeHouse.isPending}
                 busy={removeHouse.isPending}
                 onPress={async () => {
                   try {
-                    await removeHouse.mutateAsync({ name: removeTyped.trim() });
+                    await removeHouse.mutateAsync({ name: settings.name });
                     onToast(t('house.toast.removedHouse'));
                     onRemoved();
                   } catch (err) {

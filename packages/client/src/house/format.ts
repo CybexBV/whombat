@@ -68,6 +68,16 @@ export function formatHouseEnergy(kwh: number, locale?: string | null): string {
   return `${formatHouseNumber(kwh, 1, locale)} kWh`;
 }
 
+/**
+ * A house's own name as the viewer reads it. Setting up names a house with the word for house in the language of
+ * whoever set it up (`House`, `Huis`): that name shows in the viewer's language. A name someone gave it stays theirs.
+ */
+export function formatHouseOwnName(name: string, locale?: string | null): string {
+  const given = name.trim();
+  const setupWords = [clientTree('en', HOUSE_WORDS).place, clientTree('nl', HOUSE_WORDS).place];
+  return setupWords.includes(given) ? clientTree(locale, HOUSE_WORDS).place : given;
+}
+
 /** Formats a 24-hour clock time (`17:48`), prefixed with the weekday (`Tuesday 17:48`) when older than a day. */
 export function formatHouseTime(
   iso: string,
