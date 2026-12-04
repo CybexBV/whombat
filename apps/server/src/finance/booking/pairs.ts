@@ -632,6 +632,32 @@ export function isCleared(
   return cleared.get(clearedKey(doc.id, lineId, cost.proposalId)) === pairFactsKey(doc, cost);
 }
 
+/**
+ * Whether a stored answer still answers its pair: the document is live and it and the cost booking the answer was given
+ * for have the facts the owner saw (`pairFactsKey`: the document's kind, amount, references and party, the booking's
+ * accounts and amounts, the line's amount with them). Booking either side unchanged bumps its version and keeps them.
+ */
+export async function answeredFactsStand(
+  db: Reader,
+  answer: { dossierId: string; costProposalId: string; factsKey: string },
+): Promise<boolean> {
+  const [[docRow], [cost]] = await Promise.all([
+    db
+      .select(docCols)
+      .from(financeDossiers)
+      .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
+      .where(eq(financeDossiers.id, answer.dossierId)),
+    db
+      .select({ lines: financeProposals.lines })
+      .from(financeProposals)
+      .where(eq(financeProposals.id, answer.costProposalId)),
+  ]);
+  if (!docRow || !cost || docRow.setAsideAt || ['duplicate', 'not_invoice'].includes(docRow.status))
+    return false;
+  const doc = pairDocumentOf(docRow);
+  return doc !== null && pairFactsKey(doc, { answerFacts: costAnswerFacts(cost.lines) }) === answer.factsKey;
+}
+
 /** Whether the document and the cost booking pair at all: never a booking with its own document. */
 function isOwnDocument(doc: Pick<PairDocument, 'id'>, cost: Pick<PairCostBooking, 'dossierId'>): boolean {
   return cost.dossierId === doc.id;

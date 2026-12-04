@@ -1821,4 +1821,102 @@ describe('the double check and re-matching, kept to their own facts', () => {
     }
     expect(await lineRow(cafeLine)).toMatchObject({ status: 'new', proposalId: null });
   });
+
+  it('drafts a remembered Same purchase only for the purchase answered, past a parked answer the line got since', async () => {
+    const stall = await counterparty('Market Stall Example');
+    /** An invoice not booked yet and a payment of its amount booked as a cost, answered *Same purchase*. */
+    const answered = async (number: string, amount: number, day: string) => {
+      const doc = await dossier({
+        cpId: stall,
+        name: 'Market Stall Example',
+        totalGross: amount,
+        issueDate: day,
+        invoiceNumber: number,
+      });
+      const line = await bankLine({
+        amount: -amount,
+        bookingDate: day,
+        counterpartyName: 'Market Stall Example',
+        counterpartyIban: null,
+      });
+      const hold = await heldBy((await costDraft(line, amount, day)).id);
+      if (!hold) throw new Error('not held');
+      expect((await pairAnswer(hold, 'same')).status).toBe('ok');
+      expect((await lineRow(line)).status).toBe('new');
+      return { doc, line };
+    };
+    const correct = async (doc: string, change: (fields: InvoiceFields) => InvoiceFields) => {
+      const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, doc));
+      if (!row) throw new Error('no dossier');
+      const out = await t.commit(IDS.mara, financeUpdateDossierFields, {
+        dossierId: doc,
+        expectedVersion: row.version,
+        fields: change(row.fields),
+      });
+      expect(out.status, JSON.stringify(out)).toBe('ok');
+      const [after] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, doc));
+      return after?.counterpartyId as string;
+    };
+    const book = async (doc: string, cpId: string, number: string, amount: number, day: string) => {
+      const stop = listenForBookedItems();
+      try {
+        expect((await approve(await documentDraft(doc, cpId, number, amount, day))).status).toBe('ok');
+        await t.services.background.settle();
+      } finally {
+        stop();
+      }
+    };
+
+    // Corrected to a larger total: the payment would be a part payment the owner never linked to it.
+    const larger = await answered('MSE-7666', 7666, '2026-10-24');
+    await correct(larger.doc, (f) => ({ ...f, totalGross: 9000, totalNet: 9000 }));
+    await book(larger.doc, stall, 'MSE-7666', 9000, '2026-10-24');
+    expect(await lineRow(larger.line)).toMatchObject({ status: 'new', proposalId: null });
+
+    // Corrected to another supplier.
+    const moved = await answered('MSE-7677', 7677, '2026-10-25');
+    const otherStall = await correct(moved.doc, (f) => ({
+      ...f,
+      supplier: { ...f.supplier, name: 'Willow Stall Example' },
+    }));
+    expect(otherStall).not.toBe(stall);
+    await book(moved.doc, otherStall, 'MSE-7677', 7677, '2026-10-25');
+    expect(await lineRow(moved.line)).toMatchObject({ status: 'new', proposalId: null });
+
+    // Unchanged, while the line got Finance's unedited *Decide later* answer: the payment supersedes it.
+    const parked = await answered('MSE-7688', 7688, '2026-10-26');
+    const [later] = await db()
+      .insert(financeProposals)
+      .values({
+        id: newId('financeProposal'),
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        bankLineId: parked.line,
+        kind: 'bank',
+        status: 'draft',
+        version: 1,
+        entryDate: '2026-10-26',
+        description: 'Decide later',
+        lines: [
+          pLine('1100', 0, 7688, { bankLineId: parked.line }),
+          pLine(suspenseCode, 7688, 0, { bankLineId: parked.line }),
+        ],
+        madeBy: 'person',
+        origin: { kind: 'answer', answer: 'decide_later' },
+        edited: false,
+        linesBy: 'person',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .returning();
+    await db()
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: later?.id })
+      .where(eq(financeBankLines.id, parked.line));
+    await book(parked.doc, stall, 'MSE-7688', 7688, '2026-10-26');
+    const row = await lineRow(parked.line);
+    expect(row.proposalId).not.toBe(later?.id);
+    expect(await view(row.proposalId as string)).toMatchObject({ origin: { kind: 'pays_item' } });
+    expect((await view(later?.id as string)).status).toBe('superseded');
+  });
 });
