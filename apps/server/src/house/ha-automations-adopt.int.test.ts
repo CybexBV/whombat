@@ -4,7 +4,7 @@
  * stops it; it runs again after a restart, and a retried turn-on makes no second one; Home Assistant set to Look only
  * switches it off and back on, with its record; a device moved off Home Assistant and back keeps it working and keeps
  * the owner's own edit; a move prepared after it was turned on still lets the owner switch Home Assistant's original
- * off; deleting one that is on tells the move; its source can't go while it still switches that source's devices; a
+ * off; deleting one that is on tells the move; its source can't go while it still uses that source's devices; a
  * whole integration's move is no longer held back; and one that needs a device Whombat can't change, or a box whose
  * house automations can't run yet, isn't turned on.
  *
@@ -701,38 +701,77 @@ describe('a move prepared after brought-over automations were turned on', () => 
     );
   });
 
-  it('keeps Home Assistant while one that is on still switches its devices, and names it', async () => {
-    await turn(byHand, false);
-    await turn(byWhombat, false);
+  /** The owner removes the Home Assistant source in House's settings, rooms as they are. */
+  async function removeHomeAssistant() {
     const [house] = await db().select().from(houses).where(eq(houses.id, houseId));
     const groups = await db().select().from(houseGroups).where(eq(houseGroups.houseId, houseId));
     const rooms = await db().select().from(houseRooms).where(eq(houseRooms.houseId, houseId));
-    const refused = await w
-      .ok(IDS.mara, houseRoomsSet, {
-        revision: house?.revision ?? 1,
-        groups: groups.map((g, i) => ({
-          id: g.id,
-          name: g.name,
-          position: i,
-          externalFloorId: g.externalFloorId,
-        })),
-        rooms: rooms.map((r, i) => ({
-          id: r.id,
-          groupId: r.groupId,
-          name: r.name,
-          icon: r.icon,
-          position: i,
-          externalAreaId: r.externalAreaId,
-        })),
-        removeSourceIds: [haSourceId],
-      })
-      .catch((err) => err);
+    return w.ok(IDS.mara, houseRoomsSet, {
+      revision: house?.revision ?? 1,
+      groups: groups.map((g, i) => ({
+        id: g.id,
+        name: g.name,
+        position: i,
+        externalFloorId: g.externalFloorId,
+      })),
+      rooms: rooms.map((r, i) => ({
+        id: r.id,
+        groupId: r.groupId,
+        name: r.name,
+        icon: r.icon,
+        position: i,
+        externalAreaId: r.externalAreaId,
+      })),
+      removeSourceIds: [haSourceId],
+    });
+  }
+
+  it('keeps Home Assistant while one that is on still switches its devices, and names it', async () => {
+    await turn(byHand, false);
+    await turn(byWhombat, false);
+    const refused = await removeHomeAssistant().catch((err) => err);
     expect(codeOf(refused)).toBe('automation_acts_on_source');
     expect(detailsOf(refused)).toMatchObject({ automationId: stillOn, name: 'Porch on at night' });
     expect(await db().select().from(houseSources).where(eq(houseSources.id, haSourceId))).toHaveLength(1);
 
     // Turned off, it no longer holds the source.
     await turn(stillOn, false);
+    expect(await adoptedActingOnSources(db() as never, [haSourceId])).toBeNull();
+  });
+
+  it('keeps it too for one that only starts on or checks a device there', async () => {
+    const notify = { kind: 'notify', message: 'The front door opened.' };
+    const startsOn = {
+      id: newId('automation'),
+      name: 'Tell me when the door opens',
+      program: { revision: 1, triggers: [doorTrigger()], steps: [notify] },
+    };
+    const checks = {
+      id: newId('automation'),
+      name: 'Sunset reminder while the door is shut',
+      program: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        conditions: [
+          { kind: 'not', condition: { kind: 'state', deviceId: doorId, capabilityId: doorCapId, is: 'on' } },
+        ],
+        steps: [notify],
+      },
+    };
+    for (const one of [startsOn, checks]) {
+      await broughtOver({
+        id: one.id,
+        itemKind: 'automation',
+        name: one.name,
+        program: HouseAutomationProgram.parse(one.program),
+      });
+      await turn(one.id, true);
+      const refused = await removeHomeAssistant().catch((err) => err);
+      expect(codeOf(refused)).toBe('automation_acts_on_source');
+      expect(detailsOf(refused)).toMatchObject({ automationId: one.id, name: one.name });
+      await turn(one.id, false);
+      await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: one.id });
+    }
     expect(await adoptedActingOnSources(db() as never, [haSourceId])).toBeNull();
   });
 

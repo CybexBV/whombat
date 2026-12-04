@@ -753,7 +753,8 @@ export const houseRoomsSet = defineCommand({
             details: { code: 'has_house_automations' },
           });
         }
-        // One that is on and still switches devices that never left this source would stay on and do nothing.
+        // One that is on and still uses devices that never left this source would stay on and never start or do
+        // nothing.
         const acting = await adoptedActingOnSources(
           tx,
           toRemove.map((s) => s.id),
@@ -761,7 +762,7 @@ export const houseRoomsSet = defineCommand({
         if (acting) {
           throw new ApiError(
             'conflict',
-            `“${acting.name}” still switches devices from this source. Move them to Whombat or turn it off first.`,
+            `“${acting.name}” still uses devices from this source. Move them to Whombat or turn it off first.`,
             { details: { code: 'automation_acts_on_source', ...acting } },
           );
         }

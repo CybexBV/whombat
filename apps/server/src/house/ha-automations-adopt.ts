@@ -71,6 +71,19 @@ function neededItems(program: HouseAutomationProgram, imports: ReadonlyMap<strin
   return out;
 }
 
+/** Every house device named anywhere in `value`: triggers, conditions and steps, nested ones included. */
+function namedDeviceIds(value: unknown, into: Set<string>): void {
+  if (Array.isArray(value)) {
+    for (const item of value) namedDeviceIds(item, into);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  for (const [key, item] of Object.entries(value)) {
+    if (key === 'deviceId' && typeof item === 'string') into.add(item);
+    else namedDeviceIds(item, into);
+  }
+}
+
 function* capabilitySteps(
   steps: readonly HouseAutomationStep[],
 ): Generator<HouseAutomationStep & { kind: 'capability' }> {
@@ -326,8 +339,9 @@ export async function broughtOverStillDependingOn(
 }
 
 /**
- * A brought-over automation that is on and still acts on a device of these sources that never moved off them, with its
- * name, or null. Removing the source would leave it on in the list while those steps do nothing.
+ * A brought-over automation that is on and still uses a device of these sources that never moved off them (one it
+ * starts on, checks or switches, its sequences' included), with its name, or null. Removing the source would leave it
+ * on in the list while it never starts or its steps do nothing.
  */
 export async function adoptedActingOnSources(
   tx: Tx,
@@ -377,9 +391,9 @@ export async function adoptedActingOnSources(
     if (!program) continue;
     const deviceIds = new Set<string>();
     const seen = new Set<string>();
-    const visit = (steps: readonly HouseAutomationStep[]) => {
-      for (const step of capabilitySteps(steps)) deviceIds.add(step.deviceId);
-      for (const match of JSON.stringify(steps).matchAll(/"(hsq_[A-Za-z0-9_-]{1,64})"/g)) {
+    const visit = (part: unknown) => {
+      namedDeviceIds(part, deviceIds);
+      for (const match of JSON.stringify(part).matchAll(/"(hsq_[A-Za-z0-9_-]{1,64})"/g)) {
         const id = match[1] as string;
         const sequence = sequences.get(id);
         if (seen.has(id) || !sequence) continue;
@@ -387,7 +401,7 @@ export async function adoptedActingOnSources(
         visit(sequence.steps);
       }
     };
-    visit(program.steps);
+    visit({ triggers: program.triggers, conditions: program.conditions, steps: program.steps });
     if (deviceIds.size === 0) continue;
     const [left] = await tx
       .select({ id: houseDevices.id })

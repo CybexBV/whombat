@@ -917,8 +917,8 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   event; deleting the automation, helper or sequence removes its record (`forgetBroughtOverItem`), an automation deleted
   while on signing its replacement off first, and removing an adopted automation on the Home Assistant page deletes it
   from the Automations list. A Home Assistant source can be removed once nothing brought over still needs it
-  (`broughtOverStillDependingOn`) and no adopted automation that is on still acts on a device of it that never moved
-  (`adoptedActingOnSources`; `automation_acts_on_source` names it); the house itself can't while anything brought over
+  (`broughtOverStillDependingOn`) and no adopted automation that is on still starts on, checks or acts on a device of it
+  that never moved (`adoptedActingOnSources`; `automation_acts_on_source` names it); the house itself can't while anything brought over
   remains (`has_house_automations`).
 - **Hooks (`ha-automations-hook.ts`)**: the server's house automation service registers with
   `setHouseHaAutomationRuntime` and settles the engines after every change to brought-over items; turning one on is

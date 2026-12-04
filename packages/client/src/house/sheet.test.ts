@@ -128,7 +128,7 @@ describe('House sheets', () => {
 });
 
 describe('Removing a Home Assistant source', () => {
-  it('names the automation that still switches its devices, in both languages', () => {
+  it('names the automation that still uses its devices, in both languages', () => {
     for (const locale of ['en', 'nl']) {
       const named = formatHouseError('automation_acts_on_source', locale, {
         automationName: 'Porch at night',
