@@ -1,10 +1,14 @@
 import type { JsonValue } from '@whombat/core';
 import { FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
 
+/** The keys only an app that knows receipts reads, wherever they sit in the details. */
+const RECEIPTS_ONLY = new Set(['receipt', 'typeFirst', 'waitsFor', 'bookAfter', 'paidBy', 'holder']);
+
 /**
  * An error's details as a caller's session minor reads them: a stale change answers with the dossier or draft as it is
- * now, so what came with receipts (a typed receipt's facts, an own-money origin, what a draft waits for) is left out
- * below the receipts minor, as in every other answer.
+ * now, and a line a receipt holds is refused naming that receipt, so what came with receipts (a typed receipt's facts,
+ * whether it is typed first, an own-money origin, what a draft waits for, the receipt holding a line) is left out below
+ * the receipts minor, as in every other answer.
  */
 export function detailsForMinor(details: JsonValue, protocolMinor?: number): JsonValue {
   if (protocolMinor === undefined || protocolMinor >= FINANCE_RECEIPTS_MINOR) return details;
@@ -14,7 +18,7 @@ export function detailsForMinor(details: JsonValue, protocolMinor?: number): Jso
     const out: { [key: string]: JsonValue } = {};
     for (const [key, v] of Object.entries(value)) {
       if (v === undefined) continue;
-      if (key === 'receipt' || key === 'waitsFor' || key === 'bookAfter' || key === 'paidBy') continue;
+      if (RECEIPTS_ONLY.has(key)) continue;
       const own = v !== null && typeof v === 'object' && !Array.isArray(v) && v.kind === 'item_answer';
       out[key] = key === 'origin' && own ? null : walk(v);
     }

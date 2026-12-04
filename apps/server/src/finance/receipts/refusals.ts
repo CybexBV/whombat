@@ -37,6 +37,13 @@ const REFUSALS = {
   ],
   /** A hotel bill without its food and drink said (zero when there was none): never read as none. */
   food_needed: ['bad_request', 'Say what the food and drink on the bill came to, or that there was none.'],
+  /** A hotel bill with a second VAT rate: the room has one, and the other is the meals'. */
+  hotel_one_rate: [
+    'bad_request',
+    'A hotel room has one VAT rate. Put breakfast and other meals in food and drink.',
+  ],
+  /** A PDF Finance hasn't read yet: what it says of its shop decides its VAT. */
+  still_reading: ['conflict', 'Whombat is still reading this file. Try again in a moment.'],
   /** Finance didn't read the receipt's currency and the owner didn't say it. */
   currency_needed: ['bad_request', 'Say which currency the receipt is printed in.'],
   /** A bank line of the amount may be the payment: it is paired with that line instead. */

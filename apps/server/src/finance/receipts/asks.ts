@@ -318,7 +318,6 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
         id: financeDossiers.id,
         kind: financeDossiers.kind,
         status: financeDossiers.status,
-        currency: sql<string | null>`${financeDossiers.fields} ->> 'currency'`,
         receipt: financeDossiers.receipt,
       })
       .from(financeDossiers)
@@ -347,8 +346,8 @@ export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilt
   for (const item of items) {
     const admin = adminOf.get(item.administrationId);
     const dossier = dossierOf.get(item.dossierId as string);
+    // The item is in the books' currency whatever the document's: a receipt in pounds asks for what it was booked at.
     if (!admin || dossier?.status !== 'booked') continue;
-    if (dossier.currency && dossier.currency !== admin.baseCurrency) continue;
     const open =
       reservations.byItem.get(itemReservationKey(item.administrationId, item.side, item.itemRef))
         ?.remaining ?? item.open;

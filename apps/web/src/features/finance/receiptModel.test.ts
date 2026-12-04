@@ -282,9 +282,44 @@ describe('a hotel bill in the form', () => {
     const sent = readReceiptForm(typedRoom, 1);
     const parts = sent.ok ? receiptParts(sent.receipt) : null;
     expect(parts?.ok && parts.parts.reduce((n, p) => n + (p.rate ? p.vat : 0), 0)).toBe(1050);
-    // VAT the owner typed is theirs: switching kinds afterwards keeps it.
-    const own = changeReceiptForm(changeReceiptForm(read, { vat: '10,50' }), { second: null });
-    expect(changeReceiptForm(own, { bought: 'hotel' })).toMatchObject({ vat: '10,50' });
+    // The room's VAT, typed on the hotel bill, stays when the owner looks at another kind and comes back.
+    const back = [{ bought: 'other' as const }, { bought: 'hotel' as const }].reduce(
+      changeReceiptForm,
+      typedRoom,
+    );
+    expect(back).toMatchObject({ vat: '10,50', second: null });
+  });
+
+  it('clears VAT the owner typed for the whole bill too, and keeps no second rate on a hotel bill', () => {
+    const read = receiptFormFrom({
+      dossier: {
+        fields: {
+          ...emptyInvoiceFields(),
+          currency: 'EUR',
+          issueDate: '2026-03-05',
+          supplier: { ...emptyInvoiceFields().supplier, name: 'Hotel Voorbeeld' },
+          totalGross: 8340,
+          totalVat: 1140,
+          vat: [
+            { vatCode: 'nl_high', rate: '21', base: 5000, vat: 1050 },
+            { vatCode: 'nl_low', rate: '9', base: 1000, vat: 90 },
+          ],
+        },
+      },
+    });
+    const withFood = (f: ReceiptForm) =>
+      changeReceiptForm({ ...f, shopAddress: true }, { hotelFood: '10,90' });
+    // Only the first amount retyped before *Hotel*: neither it nor breakfast's €0.90 at 9% is taken as the room's.
+    const edited = changeReceiptForm(changeReceiptForm(read, { vat: '10,50' }), { bought: 'hotel' });
+    expect(edited).toMatchObject({ vat: '', second: null });
+    expect(readReceiptForm(withFood(edited), 1)).toEqual({ ok: false, problem: 'amount' });
+    // *Hotel* first, then a second rate added: the room keeps its one rate.
+    const room = changeReceiptForm(withFood(changeReceiptForm(read, { bought: 'hotel' })), { vat: '10,50' });
+    const added = changeReceiptForm(room, { second: { rate: '9', vat: '0,90' } });
+    expect(added.second).toBeNull();
+    const sent = readReceiptForm(added, 1);
+    expect(sent.ok && sent.receipt.vat).toEqual({ kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] });
+    expect(receiptOutcomeKey(added, 'returns')).toBe('fin.rc.outcome.yes');
   });
 
   it('books a bill that is all food and drink as one part without VAT', () => {

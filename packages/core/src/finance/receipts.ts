@@ -80,9 +80,10 @@ export type ReceiptPartsResult =
   | { ok: true; parts: ReceiptPart[] }
   /**
    * `vat_over_total`: the VAT is more than the total allows; `food_over_total`: a hotel's food is more than its bill;
-   * `food_needed`: a hotel bill whose food and drink wasn't said (zero when there was none).
+   * `food_needed`: a hotel bill whose food and drink wasn't said (zero when there was none); `hotel_one_rate`: a hotel
+   * bill with a second VAT rate (its other rate is the meals', which go in its food and drink).
    */
-  | { ok: false; reason: 'vat_over_total' | 'food_over_total' | 'food_needed' };
+  | { ok: false; reason: 'vat_over_total' | 'food_over_total' | 'food_needed' | 'hotel_one_rate' };
 
 /** `a ÷ b` rounded half up, for non-negative integers. */
 function divHalfUp(a: number, b: number): number {
@@ -92,12 +93,15 @@ function divHalfUp(a: number, b: number): number {
 /**
  * What a receipt prints, split per rate (see the decisions): per rate the VAT typed, its base worked out from it; or
  * only a rate, its VAT worked out from the total; or none. A hotel's food is a part of its own without deduction, and
- * must be said: a bill whose food was left out would count the meals' VAT as the room's.
+ * must be said: a bill whose food was left out would count the meals' VAT as the room's. A hotel bill has one rate, the
+ * room's: a second would deduct the meals' VAT.
  */
 export function receiptParts(
   typed: Pick<FinanceReceiptTyped, 'total' | 'vat' | 'bought' | 'hotelFood'>,
 ): ReceiptPartsResult {
   if (typed.bought === 'hotel' && typed.hotelFood === undefined) return { ok: false, reason: 'food_needed' };
+  if (typed.bought === 'hotel' && typed.vat.kind === 'amounts' && typed.vat.parts.length > 1)
+    return { ok: false, reason: 'hotel_one_rate' };
   const food = typed.bought === 'hotel' ? (typed.hotelFood ?? 0) : 0;
   if (food > typed.total) return { ok: false, reason: 'food_over_total' };
   const gross = typed.total - food;
@@ -220,6 +224,16 @@ export function receiptVatGroups(parts: readonly ReceiptPart[], deductible: bool
   }));
 }
 
+/** The fields' VAT as a receipt books it: its groups, their VAT, and the rest of its total without VAT. */
+export function withReceiptVat(
+  fields: InvoiceFields,
+  total: number,
+  groups: readonly InvoiceVatAmount[],
+): InvoiceFields {
+  const totalVat = groups.reduce((sum, g) => sum + g.vat, 0);
+  return { ...fields, totalNet: total - totalVat, totalVat, vat: groups.map((g) => ({ ...g })) };
+}
+
 /** The typed field paths (for the evidence the owner's typing leaves). */
 export const RECEIPT_FIELD_PATHS = [
   'documentType',
@@ -243,22 +257,19 @@ export function receiptFields(
   groups: readonly InvoiceVatAmount[],
   currency: string,
 ): InvoiceFields {
-  const totalVat = groups.reduce((sum, g) => sum + g.vat, 0);
-  return {
+  const fields: InvoiceFields = {
     ...before,
     documentType: 'receipt',
     issueDate: typed.date,
     dueDate: null,
     currency,
     supplier: { ...before.supplier, name: typed.shop.trim() },
-    totalNet: typed.total - totalVat,
-    totalVat,
     totalGross: typed.total,
     amountDue: typed.total,
-    vat: groups.map((g) => ({ ...g })),
     lines: [],
     creditedInvoiceNumber: null,
   };
+  return withReceiptVat(fields, typed.total, groups);
 }
 
 /** The first day a receipt dated `date` can be drafted on: its own day, or the first day of the next open month. */
