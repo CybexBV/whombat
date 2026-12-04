@@ -1,1 +1,0 @@
-- The Software page shows a council started in T3 Code even when its reviewers aren't named by round.
