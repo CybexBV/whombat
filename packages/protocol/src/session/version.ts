@@ -141,11 +141,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
  * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Finance's year-end
  * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`); minor 45 is the ECB's reference rates
- * for invoices in another currency; minor 47 is overdue sales invoices and tax, KVK and accountant-handover dates
+ * for invoices in another currency; minor 46 is overdue sales invoices and tax, KVK and accountant-handover dates
  * (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do `overdue_invoice` and `deadline`
  * items, `only=overdue|deadlines`, and Overview's `nextDeadline` and `overdueSalesCount`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 47 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 46 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -281,7 +281,7 @@ export const FINANCE_YEAR_END_MINOR = 44;
  * `<business>:overdue_sales` and `<business>:deadlines`. Below it new optional fields and new To do kinds are omitted
  * and Inbox rewrites those reminders to Reports → Open invoices or Finance Overview.
  */
-export const FINANCE_DEADLINES_MINOR = 47;
+export const FINANCE_DEADLINES_MINOR = 46;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

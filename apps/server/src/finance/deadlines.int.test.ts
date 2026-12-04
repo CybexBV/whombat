@@ -8,7 +8,7 @@
  *   (monthly, quarterly, yearly 31 March, weekend pay-before flag); owner-entered notice date winning in deadlines,
  *   Overview, To do (`only=deadlines`) and Inbox (`<adminId>:deadlines`, fixed words + date/count, no amounts or
  *   free-text notes per FIN-04); marking done; signed events; owner-only enforcement & no MCP tool; previous-minor
- *   compatibility on a seeded DB with migration 0085 applied; background reminder refresh on day rollover.
+ *   compatibility on a seeded DB with migration 0083 applied; background reminder refresh on day rollover.
  *
  * Needs Postgres: exercises migrations, journal open items, deadlines/filers persistence, Inbox snooze/ignore,
  * signed audit events, and protocol-minor compatibility through routes and commands.

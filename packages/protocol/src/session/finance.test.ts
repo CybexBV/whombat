@@ -50,7 +50,7 @@ describe('Whombat Finance over the session (minor 30, its address look-up 31, it
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
     expect(FINANCE_ECB_RATES_MINOR).toBe(45);
     expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
-    expect(FINANCE_DEADLINES_MINOR).toBe(47);
+    expect(FINANCE_DEADLINES_MINOR).toBe(46);
     // A later change's minor goes above it, so this test never needs editing when another one lands.
     expect(FINANCE_ANSWERS_MINOR).toBeLessThanOrEqual(SESSION_PROTOCOL.minor);
     // The year-end checklist came after the quick answers.
