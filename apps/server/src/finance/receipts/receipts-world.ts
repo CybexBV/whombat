@@ -166,8 +166,8 @@ export function receiptsWorld(t: TestServer) {
 
   /**
    * A statement of the account between these days. `opening`: the balance it opens with, one the account had before
-   * (by default); `'new'`: it opens at zero and its one line brings the money in, as a new account's first statement
-   * does.
+   * (by default), so it doesn't read as newly opened; `'new'`: it opens at zero and its one line brings the money in, as
+   * a new account's first statement does.
    */
   async function statement(
     fromDate: string,
