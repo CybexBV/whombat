@@ -12,9 +12,11 @@ import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
 import { financeDossiers, financeProposals } from '../../db/schema/index';
 import { publishFinanceChanged } from '../module';
+import type { ProposalRow } from '../views';
 import { buildDossierDraft, type DossierRow } from './dossiers';
 import { replaceUntouchedDraft } from './drafts';
 import { creditedInvoiceCandidates } from './facts';
+import { keptFxDate, keptFxFrom } from './fx-change';
 
 const PURCHASE_KINDS = ['purchase_invoice', 'receipt'] as const;
 
@@ -30,6 +32,8 @@ async function untouchedDocumentDrafts(
       version: financeProposals.version,
       lines: financeProposals.lines,
       entryDate: financeProposals.entryDate,
+      fxDate: financeProposals.fxDate,
+      fxFrom: financeProposals.fxFrom,
       dossier: financeDossiers,
     })
     .from(financeProposals)
@@ -46,7 +50,14 @@ async function untouchedDocumentDrafts(
       ),
     );
   return rows.map((r) => ({
-    proposal: { id: r.id, version: r.version, lines: r.lines, entryDate: r.entryDate },
+    proposal: {
+      id: r.id,
+      version: r.version,
+      lines: r.lines,
+      entryDate: r.entryDate,
+      fxDate: r.fxDate,
+      fxFrom: r.fxFrom,
+    },
     dossier: r.dossier,
   }));
 }
@@ -56,6 +67,8 @@ interface UntouchedDraft {
   version: number;
   lines: ProposalLine[];
   entryDate: string;
+  fxDate: string | null;
+  fxFrom: ProposalRow['fxFrom'];
 }
 
 /**
@@ -79,7 +92,14 @@ async function redraft(
     JSON.stringify(out.draft.lines) === JSON.stringify(item.proposal.lines)
   )
     return false;
-  return (await replaceUntouchedDraft(tx, item.proposal, out.draft, ctx.now)) !== null;
+  // Made again at the rate it holds, the draft keeps where that rate came from (the ECB's of a day, its invoice's, the
+  // owner's): only its VAT follows the scheme.
+  const draft = {
+    ...out.draft,
+    fxDate: keptFxDate(item.proposal, out.draft.lines),
+    fxFrom: keptFxFrom(item.proposal, out.draft.lines),
+  };
+  return (await replaceUntouchedDraft(tx, item.proposal, draft, ctx.now)) !== null;
 }
 
 /**

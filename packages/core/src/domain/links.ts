@@ -3,7 +3,7 @@
  * somewhere with a `LinkRef`; `linkPath()` turns it into the web route (ARCHITECTURE "Web app" routes).
  */
 import { z } from 'zod';
-import { ConversationId, EventId, MessageId, PlanId, StepId } from '../ids.js';
+import { ConversationId, EventId, HouseRoomId, MessageId, PlanId, StepId } from '../ids.js';
 import { Handle, RepoFullName } from './common.js';
 
 /**
@@ -87,6 +87,9 @@ export const DEPLOYS_SECTION = 'deploys';
 /** The Work view (`/:burrow/work`, WS-18), optionally one section. */
 export const WorkLink = z.object({ type: z.literal('work'), section: z.string().max(20).optional() });
 
+/** Whombat House (`/:burrow/house`), optionally opening a specific room (`/:burrow/house?room=:roomId`). */
+export const HouseLink = z.object({ type: z.literal('house'), roomId: HouseRoomId.optional() });
+
 export const LinkRef = z.discriminatedUnion('type', [
   DmLink,
   PrLink,
@@ -102,6 +105,7 @@ export const LinkRef = z.discriminatedUnion('type', [
   PlanLink,
   AutomationRunLink,
   WorkLink,
+  HouseLink,
 ]);
 export type LinkRef = z.infer<typeof LinkRef>;
 
@@ -187,5 +191,7 @@ export function linkPath(burrow: string, link: LinkRef, fallbackApprovalIn?: Con
       // Work · Deploys is its own page (0.55, CT-296, Whombat WE-17).
       if (link.section === DEPLOYS_SECTION) return `/${burrow}/work/deploys`;
       return `/${burrow}/work${query({ section: link.section })}`;
+    case 'house':
+      return `/${burrow}/house${query({ room: link.roomId })}`;
   }
 }

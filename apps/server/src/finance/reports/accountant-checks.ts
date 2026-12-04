@@ -118,11 +118,12 @@ export async function checkAccountantBalances(
       .select({ changed: financeAdminChanges.changed })
       .from(financeAdminChanges)
       .where(eq(financeAdminChanges.adminId, admin.id)),
-    admin.formKind === 'eenmanszaak'
+    admin.formKind === 'eenmanszaak' && admin.chartTemplate === 'nl_small_business'
       ? db
           .select({
             accountId: financeLines.accountId,
             balance: sql<string>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::text`,
+            lineCount: sql<number>`count(*)::int`,
           })
           .from(financeLines)
           .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
@@ -236,12 +237,15 @@ export async function checkAccountantBalances(
     }
   }
 
-  // 5. BV accounts on an eenmanszaak (0500, 0700, 1800 balances; 9000 postings).
+  // 5. BV accounts on an eenmanszaak: 0500, 1800 and 9000 only on the BV chart (`nl_small_business`), and 0700 on
+  //    the BV chart or when it still carries the `current_account` role.
   if (admin.formKind === 'eenmanszaak') {
+    const onBvChart = admin.chartTemplate === 'nl_small_business';
     for (const code of BV_CODES_ON_EENMANSZAAK) {
       if (reportedLeftBehind.has(code)) continue;
       const acc = chartByCode.get(code);
       if (!acc) continue;
+      if (!onBvChart && !(code === '0700' && acc.role === 'current_account')) continue;
       const bal = closingById.get(acc.id) ?? 0;
       if (bal !== 0) {
         items.push({
@@ -255,19 +259,21 @@ export async function checkAccountantBalances(
         });
       }
     }
-    const acc9000 = chartByCode.get('9000');
-    if (acc9000) {
-      const moved = vpb9000Rows.find((r) => r.accountId === acc9000.id);
-      if (moved && exactCents(moved.balance) !== 0) {
-        items.push({
-          kind: 'left_behind_balance',
-          reason: 'bv_account_on_eenmanszaak',
-          role: null,
-          accountCode: acc9000.code,
-          accountName: acc9000.name,
-          balance: exactCents(moved.balance),
-          asOf: to,
-        });
+    if (onBvChart) {
+      const acc9000 = chartByCode.get('9000');
+      if (acc9000) {
+        const moved = vpb9000Rows.find((r) => r.accountId === acc9000.id);
+        if (moved && moved.lineCount > 0) {
+          items.push({
+            kind: 'left_behind_balance',
+            reason: 'bv_account_on_eenmanszaak',
+            role: null,
+            accountCode: acc9000.code,
+            accountName: acc9000.name,
+            balance: exactCents(moved.balance),
+            asOf: to,
+          });
+        }
       }
     }
   }

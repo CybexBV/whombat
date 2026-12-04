@@ -8,6 +8,7 @@ import {
   weatherUnitsFor,
   windFrom,
   windIn,
+  windMsToBeaufort,
 } from './weather.js';
 
 describe('the weather symbols', () => {
@@ -52,5 +53,8 @@ describe('the units', () => {
     expect(windFrom(225)).toBe('SW');
     expect(windFrom(350)).toBe('N');
     expect(windFrom(-90)).toBe('W');
+    expect(windMsToBeaufort(0)).toBe(0);
+    expect(windMsToBeaufort(4.5)).toBe(3);
+    expect(windMsToBeaufort(35)).toBe(12);
   });
 });

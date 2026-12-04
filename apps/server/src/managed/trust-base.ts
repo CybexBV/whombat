@@ -14,7 +14,9 @@ import {
   applianceState,
   applianceStateColumns,
   type EndpointPlatform,
+  houseRoomScreens,
   principals,
+  screens,
 } from '../db/schema/index';
 import { dbWrite, dbWriteNow } from '../db/writes';
 import { ApiError, forbidden } from '../lib/errors';
@@ -142,6 +144,23 @@ export abstract class TrustBase {
 
   /* Principals ---------------------------------------------------------------------------------- */
 
+  /** Resolves whether a `display` endpoint belongs to a House room screen, a personal desk screen, or neither (fail closed). */
+  private async resolveScreenKind(endpointId: string): Promise<'desk' | 'room' | null> {
+    const [roomRow] = await this.db
+      .select({ id: houseRoomScreens.id })
+      .from(houseRoomScreens)
+      .where(eq(houseRoomScreens.endpointId, endpointId))
+      .limit(1);
+    if (roomRow) return 'room';
+    const [deskRow] = await this.db
+      .select({ id: screens.id })
+      .from(screens)
+      .where(and(eq(screens.endpointId, endpointId), eq(screens.kind, 'device')))
+      .limit(1);
+    if (deskRow) return 'desk';
+    return null;
+  }
+
   /**
    * The endpoint and account behind a Noise identity (revoked endpoints count as unknown: MA-04). `client`, the build a
    * session's hello named, is kept on the endpoint with when it was last seen.
@@ -161,9 +180,11 @@ export abstract class TrustBase {
     if (endpoint.revokedAt) return { ...none, revoked: true };
     const [account] = await this.db.select().from(accounts).where(eq(accounts.id, endpoint.accountId));
     if (!account) return { ...none, revoked: true };
+    const screen = isScreenEndpoint(endpoint);
     // A removed member's devices were revoked with the removal; one that somehow wasn't is refused all the same.
-    const member = isScreenEndpoint(endpoint) ? null : await memberSessionOf(this.db, account.id);
+    const member = screen ? null : await memberSessionOf(this.db, account.id);
     if (member === 'removed') return { ...none, revoked: true };
+    const screenKind = screen ? await this.resolveScreenKind(endpoint.id) : undefined;
     if (options?.recordSeen !== false) this.markSeen(endpoint.id, this.now(), client?.build);
     return {
       peerId,
@@ -171,9 +192,10 @@ export abstract class TrustBase {
       endpoint,
       // A screen acts for nobody: whatever reads the session's account to act for the person finds none, so a way in
       // that forgot to check the channel still refuses it.
-      account: isScreenEndpoint(endpoint) ? null : account,
+      account: screen ? null : account,
       authzGeneration: account.authzGeneration,
       member,
+      ...(screen ? { screenKind } : {}),
       revoked: false,
     };
   }
@@ -217,7 +239,7 @@ export abstract class TrustBase {
   async recheck(
     principal: SessionPrincipal,
   ): Promise<
-    | { ok: true; member?: MemberSession }
+    | { ok: true; member?: MemberSession; screenKind?: 'desk' | 'room' | null }
     | { ok: false; reason: 'revoked' | 'authz_changed'; generation: number }
   > {
     // Every enrolled endpoint, a screen's (which has no account on its session) too.
@@ -230,6 +252,15 @@ export abstract class TrustBase {
     if (!row || row.revokedAt) return { ok: false, reason: 'revoked', generation: row?.gen ?? 0 };
     if (row.gen !== principal.authzGeneration)
       return { ok: false, reason: 'authz_changed', generation: row.gen };
+    // If a room screen's binding row disappeared while its session was open, drop its room-screen scope at once.
+    if (principal.screenKind === 'room') {
+      const [roomRow] = await this.db
+        .select({ id: houseRoomScreens.id })
+        .from(houseRoomScreens)
+        .where(eq(houseRoomScreens.endpointId, principal.endpoint.id))
+        .limit(1);
+      if (!roomRow) return { ok: true, screenKind: null };
+    }
     // A member's access is read again (the owner may have changed it since the last request), and a removal ends the
     // session even before its revocation reached it.
     if (isMemberSession(principal)) {

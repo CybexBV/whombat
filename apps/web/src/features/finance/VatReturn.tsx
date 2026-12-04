@@ -7,6 +7,7 @@
 import { financeRefusal } from '@whombat/client/finance';
 import {
   useFinanceChart,
+  useFinanceDeadlines,
   useFinanceEntry,
   useFinancePages,
   useSetEntryVat,
@@ -17,18 +18,20 @@ import { api } from '@whombat/core/contracts';
 import {
   isNoVatReturns,
   isNoVatScheme,
+  isWeekendDate,
   monthOf,
   rangeIncludesKor,
+  standardVatDueDate,
   vatSchemeForRange,
 } from '@whombat/core/finance';
-import { FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
+import { FINANCE_DEADLINES_MINOR, FINANCE_TODO_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Info, List } from 'lucide-react';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import pg from './FinancePages.module.css';
 import type { FinanceFormat } from './format';
-import { vatCoverage, vatDueOf, vatLines } from './model';
+import { vatCoverage, vatLines } from './model';
 import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
 import { EmptyCard, fin, Notice, Refusal, TabLink, useRefusalWords } from './parts';
 
@@ -52,8 +55,15 @@ export function VatReturn({
   const refused = useRefusalWords();
   const [empties, setEmpties] = useState(false);
   // Answering a line from here is a newer box's (`finance.entriesSetVat`).
-  const answers = protocolAtLeast(useSessionProtocol(), FINANCE_TODO_MINOR);
+  const protocol = useSessionProtocol();
+  const answers = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
+  const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
   const chart = useFinanceChart(burrow, answers ? admin.id : null);
+  // This period's own row from the box (its notice date, else the standard date of the cadence and filing in force
+  // for it), read apart from Settings' capped list.
+  const deadlines = useFinanceDeadlines(
+    deadlinesOn ? { params: { burrow }, query: { administrationId: admin.id, period } } : null,
+  );
   // The return with its first page of lines to review, and the pages after it Show more read: one chain, read again
   // from the first page when the books change, so a line booked meanwhile never pushes one out between two pages.
   const chain = useFinancePages(
@@ -81,6 +91,18 @@ export function VatReturn({
   const review = pages.flatMap((p) => p.toReview);
   // All of them, also those past this page (an older box gives only the page).
   const reviewCount = report.toReviewCount ?? review.length;
+  const business = deadlinesOn
+    ? deadlines.data?.businesses.find((b) => b.administrationId === admin.id)
+    : undefined;
+  const resolvedVat = business?.deadlines.find((d) => d.kind === 'vat' && d.period === report.period);
+  const vatFiler =
+    resolvedVat?.filer ?? business?.obligations.find((o) => o.kind === 'vat')?.filer ?? admin.officialFiler;
+  const vatFilerKey =
+    vatFiler === 'accountant'
+      ? 'fin.rep.vatDueAccountant'
+      : vatFiler === 'other'
+        ? 'fin.rep.vatDueOther'
+        : 'fin.rep.vatDueWhombat';
   const vatSchemeAware = report.vatScheme !== undefined || admin.vatSchemes !== undefined;
   const periodScheme: VatPeriodScheme | null =
     report.vatScheme ??
@@ -98,13 +120,14 @@ export function VatReturn({
   const deductsWithoutReturns =
     (vatSchemeAware && noReturnsPeriod && (report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0) ||
     (report.split?.inputVat ?? 0) !== 0;
-  // Read from the period key by core's rule, so a yearly return is due 31 March; none for a period that isn't one of
-  // the business's own return periods, that lies wholly before the books, or when the period is under KOR/exempt or
-  // the business files in a fiscal unity.
+  // An older box has no deadlines: the standard date by core's rule for today's cadence and filing, as it always had.
+  // A period whose days are all under KOR or exempt has no return, so nothing is due.
   const dueDay =
-    report.to < admin.startDate
+    periodScheme && isNoVatScheme(periodScheme)
       ? null
-      : vatDueOf(report.period, admin.vatPeriod, admin.vatFiling, periodScheme);
+      : deadlinesOn
+        ? (resolvedVat?.dueDate ?? null)
+        : standardVatDueDate(admin, report.period);
   const due = dueDay ? fmt.dayShort(dueDay) : null;
   const accounts = answers ? (chart.data?.accounts ?? []) : null;
   return (
@@ -142,11 +165,14 @@ export function VatReturn({
         <div>
           <div className={fin.label}>{t(hero.toPay < 0 ? 'fin.rep.hero.claim' : 'fin.rep.hero.pay')}</div>
           <div className={pg.big}>{fmt.whole(Math.abs(hero.toPay))}</div>
-          {due ? (
-            <div className={pg.heroSub} data-vat-due={dueDay}>
-              {admin.officialFiler === 'accountant'
-                ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
-                : t('fin.rep.hero.due', { date: due })}
+          {due && dueDay ? (
+            <div className={pg.heroSub} data-vat-due={dueDay} data-vat-filer={vatFiler}>
+              {deadlinesOn
+                ? t('fin.rep.vatDue', { date: due, filer: t(vatFilerKey) })
+                : admin.officialFiler === 'accountant'
+                  ? t('fin.rep.vatDue', { date: due, filer: t('fin.rep.vatDueAccountant') })
+                  : t('fin.rep.hero.due', { date: due })}
+              {deadlinesOn && isWeekendDate(dueDay) ? ` · ${t('fin.fig.vatWeekend')}` : ''}
             </div>
           ) : null}
           {split && split.incidental !== 0 ? (

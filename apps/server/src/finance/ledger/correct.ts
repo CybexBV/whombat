@@ -24,6 +24,7 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { conflict, notFound } from '../../lib/errors';
+import { keptFxDate } from '../booking/fx-change';
 import { redraftCreditNotesOf } from '../booking/vat-redraft';
 import { financeError, publishFinanceChanged } from '../module';
 import { type ApprovedSnapshot, reverseEntry } from './approve';
@@ -223,6 +224,8 @@ export async function setEntryVat(
     approvedSnapshot: snapshot as unknown as JsonObject,
     approvedAt: ctx.now,
     approvedBy: ownerId,
+    // Its lines keep the ECB's rate, so the corrected booking keeps naming the ECB's day.
+    fxDate: original ? keptFxDate(original, changed.lines) : null,
     createdAt: ctx.now,
     updatedAt: ctx.now,
   });

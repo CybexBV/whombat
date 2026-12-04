@@ -6,7 +6,7 @@
  * Done recently leaves it out. Who may do it is checked before the commit (`service.ts`): the line exists now, and the
  * person may manage the thing. The person gets `home.changed`: its dot, Watch and Needs you follow.
  */
-import { Timestamp, thingHref } from '@whombat/core';
+import { HOUSE_HREF, Timestamp, thingHref } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -25,9 +25,9 @@ const SNOOZE_MAX_MS = 31 * 24 * 3600_000;
 
 /** The thing a quiet change is about, with whose its quiets are. */
 export const QuietThingInput = z.object({
-  /** `connection:con_…`, `device:con_…`, `server:<id>`. */
+  /** `connection:con_…`, `device:con_…`, `server:<id>`, `house:<houseId>`. */
   id: z.string().min(1).max(200),
-  kind: z.enum(['connection', 'device', 'server']),
+  kind: z.enum(['connection', 'device', 'server', 'house']),
   /** Its id without the kind (the change's subject). */
   ref: z.string().min(1).max(160),
   name: z.string().min(1).max(120),
@@ -92,7 +92,7 @@ async function record(
       : { kind: `${EVERYDAY_CHANGE_PREFIX}${kind}` }),
     title,
     subject: { kind: thing.kind, id: thing.ref, name: thing.name },
-    link: thingHref(thing.kind, thing.ref),
+    link: thing.kind === 'house' ? HOUSE_HREF : thingHref(thing.kind, thing.ref),
     at: ctx.now,
   });
   publishHomeChanged(ctx, await homeAudience(ctx, ctx.burrow.id), ['things', 'watch', 'needsYou']);

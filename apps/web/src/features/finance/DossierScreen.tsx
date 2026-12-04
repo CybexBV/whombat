@@ -329,10 +329,15 @@ export function DossierScreen({
               payment={query.data?.payment ?? null}
               admin={admin}
               currency={admin?.baseCurrency}
+              ecbRate={query.data?.ecbRate ?? null}
+              invoiceRate={query.data?.invoiceRate ?? null}
+              rateRefused={query.data?.rateRefused ?? null}
               startMonth={admin?.fiscalYearStartMonth}
               assistant={words.name}
               pending={act.isPending}
-              onLooksRight={() => doAct({ action: 'ready', expectedVersion: dossier.version })}
+              onLooksRight={(fxRate) =>
+                doAct({ action: 'ready', expectedVersion: dossier.version, ...(fxRate ? { fxRate } : {}) })
+              }
             />
           )}
           <section className={fin.card} data-finance-fields="">

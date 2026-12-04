@@ -56,8 +56,12 @@ export function restRequest(
   };
 }
 
-/** A REST answer's status and parsed body (JSON, else the text as it came). */
+/** A REST answer's status and parsed body (binary for archives, JSON, else text as it came). */
 export async function restAnswer(res: Response): Promise<{ status: number; body: unknown }> {
+  const type = (res.headers.get('content-type') ?? '').toLowerCase();
+  if (type.startsWith('application/zip') || type.startsWith('application/octet-stream')) {
+    return { status: res.status, body: new Uint8Array(await res.arrayBuffer()) };
+  }
   const text = await res.text();
   if (!text) return { status: res.status, body: undefined };
   try {

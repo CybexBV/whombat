@@ -17,7 +17,7 @@ import {
   type JsonValue,
   type RoutingRule,
 } from '@whombat/core';
-import { normalizeInvoiceNumber, ourParty, routedAdministration } from '@whombat/core/finance';
+import { isFxRate, normalizeInvoiceNumber, ourParty, routedAdministration } from '@whombat/core/finance';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -34,6 +34,7 @@ import { badRequest, notFound } from '../../lib/errors';
 import { askDossierAct, askRoute } from '../assistant/cards';
 import { draftAtOwnersRate } from '../booking/dossiers';
 import { creditItem } from '../booking/facts';
+import { fxRefusal } from '../booking/fx-refusal';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
@@ -404,6 +405,9 @@ export const financeActOnDossier = financeCommand({
 
     switch (input.action) {
       case 'ready': {
+        // A rate the owner gives counts from the start: their credit note is measured at it, never at its invoice's.
+        if (input.fxRate !== undefined && !isFxRate(input.fxRate)) throw fxRefusal('not_a_rate');
+        const atRate = input.fxRate ? { atRate: input.fxRate } : {};
         await letDraftGo(tx, ctx, row, ownerId);
         if (row.status === 'not_invoice' || row.status === 'duplicate' || row.status === 'error')
           throw financeError('not_ready', 'Reopen it first.');
@@ -418,11 +422,11 @@ export const financeActOnDossier = financeCommand({
         // On a credit note asking about its link because its invoice has too little open, the owner's yes books it
         // there anyway. A link that can't settle it at all (another party or currency, no live invoice) stays asked.
         if (open.some((q) => q.reason === 'credit_link')) {
-          const credited = await creditItem(tx, row);
+          const credited = await creditItem(tx, row, atRate);
           if (credited.link === 'ask' && credited.why === 'not_open')
             await answer(['credit_link'], { accepted: true, relatedDossierId: row.relatedDossierId });
         }
-        const saved = await save({ ...bumped, problem: null }, { promote: true }, null);
+        const saved = await save({ ...bumped, problem: null }, { promote: true, fxRate: input.fxRate }, null);
         if (!input.fxRate) return toFinanceDossier(tx, saved.row);
         return toFinanceDossier(
           tx,

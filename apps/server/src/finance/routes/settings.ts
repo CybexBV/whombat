@@ -158,6 +158,7 @@ export const financeSettingsRoutes: RouteDef[] = [
     const out = await commitAs(ctx, financeApplyTemplate, {
       administrationId: ctx.params.administrationId,
       ...ctx.body,
+      ...(ctx.protocolMinor !== undefined ? { protocolMinor: ctx.protocolMinor } : {}),
     });
     return {
       administrationVersion: out.administration.version,

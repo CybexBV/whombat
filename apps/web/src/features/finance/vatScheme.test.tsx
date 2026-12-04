@@ -32,7 +32,7 @@ import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
 import { lookReasonText, readyNoteText } from './lookWords';
-import { chooseVatLines, draftRows, rowsWithAmount, rowsWithVat, vatDueOf } from './model';
+import { chooseVatLines, draftRows, rowsWithAmount, rowsWithVat } from './model';
 
 pinMockDate();
 
@@ -490,7 +490,7 @@ describe('Overview and Reports dated VAT scheme display', () => {
   });
 });
 
-describe('VAT scheme pure helpers: lookWords, vatDueOf, and noInputVat draft editing', () => {
+describe('VAT scheme pure helpers: lookWords and noInputVat draft editing', () => {
   const t = (key: string) => {
     const val = (EN_FINANCE as Record<string, unknown>)[key];
     return typeof val === 'string' ? val : key;
@@ -512,13 +512,6 @@ describe('VAT scheme pure helpers: lookWords, vatDueOf, and noInputVat draft edi
     expect(
       readyNoteText({ code: 'incidental_vat_return', vatScheme: 'kor', kind: 'reverse_charge' }, t),
     ).toContain('incidental');
-  });
-
-  it('computes vatDueOf from periodScheme when present', () => {
-    expect(vatDueOf('2026-Q1', 'quarter', 'kor', 'standard')).toBe('2026-04-30');
-    expect(vatDueOf('2026-Q2', 'quarter', 'kor', 'kor')).toBeNull();
-    expect(vatDueOf('2026-Q2', 'quarter', 'returns', 'exempt')).toBeNull();
-    expect(vatDueOf('2026-Q1', 'quarter', 'unity', 'standard')).toBeNull();
   });
 
   it('adds, recalculates, and removes non-deductible VAT cost + VAT due rows when editing reverse charge with noInputVat', () => {

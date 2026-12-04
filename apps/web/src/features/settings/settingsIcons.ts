@@ -6,6 +6,7 @@ import {
   Bell,
   BookOpen,
   Contrast,
+  Home,
   KeyRound,
   LifeBuoy,
   Link as LinkIcon,
@@ -43,6 +44,7 @@ export const SETTINGS_PAGE_ICONS: Record<SettingsPageId, LucideIcon> = {
   screens: Monitor,
   hardware: Mic,
   news: Newspaper,
+  house: Home,
   finance: ReceiptEuro,
   help: LifeBuoy,
 };

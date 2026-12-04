@@ -5,9 +5,10 @@
  * behind it), then where documents come in from, and last the quiet line that these books sit next to the
  * accountant's. An older box (session minor below 32) has no figures: each business's card lists what waits in it.
  */
+import { Link } from '@tanstack/react-router';
 import { financeSettingsHref } from '@whombat/client/finance';
 import { useFinanceMailSources, useFinanceOverview } from '@whombat/client/finance/react';
-import { useConnectors } from '@whombat/client/react';
+import { useConnectors, useSessionProtocol } from '@whombat/client/react';
 import type {
   FinanceAdministration,
   FinanceAdministrationSummary,
@@ -18,18 +19,21 @@ import type {
 import {
   isNoVatReturns,
   isNoVatScheme,
+  isWeekendDate,
   periodRange,
   rangeIncludesKor,
   vatSchemeOn,
   vatSchemeRefDay,
 } from '@whombat/core/finance';
+import { FINANCE_DEADLINES_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Building2, Eye, Mail, SquareCheckBig } from 'lucide-react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { useNow } from '../messaging/useRoom';
+import deadlineCss from './BusinessDeadlines.module.css';
 import stripCss from './BusinessStrip.module.css';
-import type { FinanceFormat } from './format';
+import { deadlinePeriodLabel, type FinanceFormat } from './format';
 import { waitingRows } from './model';
 import { businessesWords, Chevron, Dot, fin, readingWords, TabLink, today } from './parts';
 import { type FinanceSearch, STAGING } from './search';
@@ -191,6 +195,7 @@ function FiguresCard({
 }) {
   const { t } = fmt;
   const navigateHref = useNavigateHref();
+  const deadlinesOn = protocolAtLeast(useSessionProtocol(), FINANCE_DEADLINES_MINOR);
   const search = { admin: summary.id };
   const noReturns = figures?.vat?.scheme === 'kor' || figures?.vat?.scheme === 'exempt';
   // Input VAT deducted in a period without returns makes its figure no incidental return: bookings to check.
@@ -272,6 +277,13 @@ function FiguresCard({
                             day: fmt.dayShort(figures.vat.due),
                           })
                         : t(regular < 0 ? 'fin.fig.toClaimNoDue' : 'fin.fig.toPayNoDue')}
+                {deadlinesOn &&
+                !noReturns &&
+                admin.vatFiling !== 'unity' &&
+                figures.vat.due &&
+                isWeekendDate(figures.vat.due)
+                  ? ` · ${t('fin.fig.vatWeekend')}`
+                  : ''}
                 {admin.vatCashScheme && !noReturns ? ` · ${t('fin.fig.vatCashNote')}` : ''}
                 {figures.vat.toReview > 0 ? (
                   <span className={fin.tileWarn}> · {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}</span>
@@ -325,6 +337,11 @@ function FiguresCard({
               {whole(figures.payable.amount, figures.currency, fmt)}
             </span>
             <span className={fin.tileS}>{owedWho(figures, fmt)}</span>
+            {deadlinesOn && figures.overdueSalesCount && figures.overdueSalesCount > 0 ? (
+              <span className={cx(fin.tileS, fin.tileWarn)} data-owed-overdue={figures.overdueSalesCount}>
+                {fmt.tp('fin.fig.overdueSales', figures.overdueSalesCount)}
+              </span>
+            ) : null}
           </TabLink>
         </div>
       ) : (
@@ -340,6 +357,42 @@ function FiguresCard({
       ) : figures?.vat && (figures.vat.scheme === 'kor' || (!!figures.vat.scheme && korInPeriod)) ? (
         <div className={fin.foot} data-overview-vat-note="kor">
           <p className={stripCss.hint}>{t('fin.fig.vatKorLimit')}</p>
+        </div>
+      ) : null}
+      {deadlinesOn && figures && figures.nextDeadline !== undefined ? (
+        <div
+          className={cx(fin.foot, deadlineCss.ovRow)}
+          data-overview-deadline={figures.nextDeadline?.kind ?? 'none'}
+        >
+          {figures.nextDeadline ? (
+            <span className={cx(deadlineCss.ovText, figures.nextDeadline.overdue && fin.warnText)}>
+              {t(figures.nextDeadline.overdue ? 'fin.dl.ovOverdue' : 'fin.dl.ovNext', {
+                kind: t(`fin.dl.kind.${figures.nextDeadline.kind}`),
+                period: deadlinePeriodLabel(
+                  figures.nextDeadline.kind,
+                  figures.nextDeadline.period,
+                  admin?.fiscalYearStartMonth ?? 1,
+                  fmt.period,
+                ),
+                day: fmt.dayShort(figures.nextDeadline.dueDate),
+              })}
+              {figures.nextDeadline.weekend && figures.nextDeadline.kind === 'vat'
+                ? ` (${t('fin.dl.ovWeekend')})`
+                : ''}
+              {figures.nextDeadline.kind !== 'handover'
+                ? ` · ${t(`fin.filer.${figures.nextDeadline.filer}`)}`
+                : ''}
+            </span>
+          ) : (
+            <span className={deadlineCss.ovText}>{t('fin.dl.ovNone')}</span>
+          )}
+          <Link
+            to="/settings"
+            search={{ tab: 'finance', admin: summary.id } as never}
+            className={cx(fin.linkish, deadlineCss.ovLink)}
+          >
+            {t('fin.dl.ovManage')}
+          </Link>
         </div>
       ) : null}
       <div className={fin.foot}>

@@ -8,6 +8,8 @@
  *   drafts the ready dossiers a restart left without one, and matches the bank lines a restart or a failed hand-off
  *   left unmatched (at the start and every hour), and once makes again the purchase drafts an older release made before
  *   dated VAT schemes;
+ * - the ECB's reference rates for invoices in another currency, every hour when one is due and soon after booking
+ *   found a document waiting for one;
  * - imports that were running when the server stopped, which go on from their next chunk.
  * Each part checks the switch itself, so a box with Finance off reads and drafts nothing. Returns what stops the
  * listeners and rounds, for tests.
@@ -21,6 +23,7 @@ import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
 import { sweepFinanceUploads } from './documents/leftovers';
 import { readStoredDocument, readWaitingDocuments } from './documents/process';
 import type { ReadDeps } from './documents/read';
+import { listenForRatesWanted, refreshAllFxRates } from './fx/refresh';
 import { resumeFinanceImports } from './imports/runner';
 import { createWaitingReminderRefresher, registerFinanceInboxSource } from './inbox';
 import { loggedError } from './log';
@@ -50,8 +53,12 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     services.housekeeping.add('finance waiting payments reminder', FINANCE_ROUND_MS, () =>
       refreshWaiting(services),
     ),
+    services.housekeeping.add('finance exchange rates', FINANCE_ROUND_MS, () => refreshAllFxRates(services), {
+      first: 'tick',
+    }),
     listenForReadyDossiers(),
     listenForBankLines(),
+    listenForRatesWanted(),
   ];
   void draftStrandedDossiers(services)
     .then((n) => n && services.log.info({ dossiers: n }, 'finance drafts ready dossiers a restart left'))

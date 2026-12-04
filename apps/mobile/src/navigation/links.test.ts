@@ -130,6 +130,8 @@ describe('web paths on the phone (AP-366)', () => {
   it('names the burrow of the old form and of ?burrow=, none for the burrow-less form', () => {
     expect(burrowOfPath('/burrow-hq/pr/482')).toBe('burrow-hq');
     expect(burrowOfPath('/burrow-hq')).toBe('burrow-hq');
+    expect(burrowOfPath('/burrow-hq/house?room=hrm_1')).toBe('burrow-hq');
+    expect(burrowOfPath('/house?room=hrm_1')).toBeNull();
     expect(burrowOfPath('/canvases/plan?burrow=side-quest#x')).toBe('side-quest');
     expect(burrowOfPath('/pr/482?thread=msg_1')).toBeNull();
     expect(burrowOfPath('/burrow-hq/pr/482/more')).toBeNull();
@@ -368,5 +370,19 @@ describe('Settings → Connections’ pages open the phone’s own screens (phon
     expect(
       urlTarget('https://dev.whombat.com/settings?tab=connections&connection=proxmox', origins),
     ).toMatchObject({ url: 'whombat://settings/connections/connect/proxmox' });
+  });
+});
+
+describe('House links on the phone', () => {
+  it('open the House tab only where it is there, a room’s link included', () => {
+    const room = { type: 'house', roomId: 'hrm_kitchen' } as const;
+    expect(routeForLink(room, null, undefined, { house: true })).toEqual({
+      name: 'Tabs',
+      params: { screen: 'House' },
+    });
+    expect(routeForLink({ type: 'house' }, null, undefined, { house: true })?.name).toBe('Tabs');
+    // A member, or an owner without a house: nothing to open here.
+    expect(routeForLink(room, null, undefined, { house: false })).toBeNull();
+    expect(routeForLink(room, null)).toBeNull();
   });
 });

@@ -21,10 +21,10 @@ import {
   type JsonObject,
   VatCode,
 } from '@whombat/core';
-import { and, eq, inArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
-import { financeBankLines, financeEntries, financeProposals } from '../../db/schema/index';
+import { financeBankLines, financeEntries, financeLines, financeProposals } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { conflict, notFound } from '../../lib/errors';
 import { askBankLine, askPost, askReject, askReverse } from '../assistant/cards';
@@ -48,6 +48,7 @@ import {
   withProblems,
 } from '../booking/proposals';
 import { financeRedraftForVatSchemes } from '../booking/vat-update-redraft';
+import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
 import { setEntryVat } from '../ledger/correct';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
@@ -108,10 +109,15 @@ export const financeApproveProposal = financeCommand({
     const out = await approveAndPost(tx, ctx, { ...input, decisionRef }, ownerId);
     if (!out.replay) {
       await afterPosting(tx, ctx, out.proposal, ownerId);
+      // A booked invoice's credit notes Whombat drafted at another rate are drafted again at the booked one.
+      await redraftLinkedCredits(tx, ctx, out.proposal.dossierId, ownerId);
       if (out.proposal.bankLineId) {
         await settledQuestions(ctx, ownerId, () =>
           settleBankLineQuestions(tx, ctx, out.proposal.bankLineId as string, 'booked'),
         );
+      }
+      // Posting a bank line or an open-item line can change waiting-line or overdue-sales Inbox reminders.
+      if (out.proposal.bankLineId || out.proposal.lines.some((l) => l.itemRef !== null)) {
         publishHomeChanged(ctx, [ownerId], ['needsYou']);
       }
     }
@@ -138,8 +144,17 @@ export const financeReverseEntry = financeCommand({
     if (!out.replay) {
       const freed = await afterReversal(tx, ctx, out.reversedEntryId, ownerId);
       if (freed.length > 0) publishFinanceChanged(ctx, ownerId, entry.adminId, freed);
-      if (freed.includes('questions') || freed.includes('bank'))
-        publishHomeChanged(ctx, [ownerId], ['needsYou']);
+      const touchesItems =
+        freed.includes('questions') ||
+        freed.includes('bank') ||
+        (
+          await tx
+            .select({ id: financeLines.id })
+            .from(financeLines)
+            .where(and(eq(financeLines.entryId, out.reversedEntryId), isNotNull(financeLines.itemRef)))
+            .limit(1)
+        ).length > 0;
+      if (touchesItems) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
     return out;
   },

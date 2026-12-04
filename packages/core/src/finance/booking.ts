@@ -26,6 +26,7 @@ import type {
 } from '../domain/finance.js';
 import {
   booksReverseChargeWithoutInput,
+  inRange,
   type ReverseChargeMissing,
   reverseChargeMisfits,
   reverseChargePair,
@@ -759,7 +760,7 @@ export function fxMisfits(lines: readonly ProposalLine[], baseCurrency: string):
       return [index];
     const signed = signedAmount(line);
     const source = Math.sign(signed) * (line.sourceAmount as number);
-    return convertMinor(source, line.fxRate as string, { from, to }) === signed ? [] : [index];
+    return inRange(() => convertMinor(source, line.fxRate as string, { from, to })) === signed ? [] : [index];
   });
 }
 

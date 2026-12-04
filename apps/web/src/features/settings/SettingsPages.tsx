@@ -43,6 +43,7 @@ import { ServicesTab } from '../agent/settings/ServicesTab';
 import { YourAi } from '../ai/YourAi';
 import { type ScreenPart, validateScreenPart } from '../desk/screenTab';
 import { FinanceSettingsPage } from '../finance/FinanceSettingsPage';
+import { HouseSettingsPage } from '../house/HouseConnectionCard';
 import { MemorySection } from '../memory/MemorySection';
 import { NotesTab } from '../memory/NotesTab';
 import { PhoneAppPanel } from '../mobile';
@@ -201,6 +202,8 @@ export function SettingsPageBody(props: SettingsPageBodyProps): ReactNode {
       return <HardwarePage burrow={burrow} />;
     case 'news':
       return <NewsWeatherTab burrow={burrow} />;
+    case 'house':
+      return <HouseSettingsPage burrow={burrow} />;
     case 'finance':
       return <FinanceSettingsPage burrow={burrow} />;
     case 'help':

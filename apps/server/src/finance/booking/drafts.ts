@@ -29,6 +29,10 @@ export interface DraftProposalInput {
   bankLineId?: string | null;
   counterpartyId?: string | null;
   invoiceNumber?: string | null;
+  /** The day of the ECB rate its lines in another currency were converted at. */
+  fxDate?: string | null;
+  /** Where that rate came from: the ECB's, its invoice's, or a person's. */
+  fxFrom?: ProposalRow['fxFrom'];
   /** The scheme and day a document draft's VAT was set under (`buildDossierDraft`); null on other drafts. */
   vatSetUnder?: VatSetUnder | null;
 }
@@ -240,6 +244,8 @@ async function insertDraft(tx: Tx, input: DraftProposalInput, now: Date): Promis
       origin: input.origin ?? null,
       edited: false,
       linesBy: initialLinesBy(input),
+      fxDate: input.fxDate ?? null,
+      fxFrom: input.fxFrom ?? null,
       vatSetUnder: input.vatSetUnder ?? null,
       createdAt: now,
       updatedAt: now,

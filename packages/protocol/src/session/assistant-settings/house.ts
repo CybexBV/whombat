@@ -1,0 +1,55 @@
+import type { HouseApiOpName } from '@whombat/core/contracts';
+import type { AssistantSetting } from './types.js';
+import { NONE } from './types.js';
+
+type HouseSessionOpName =
+  | 'house.watch'
+  | 'house.roomScreens.list'
+  | 'house.roomScreens.add'
+  | 'house.roomScreens.update'
+  | 'house.roomScreens.remove'
+  | 'screen.house.state'
+  | 'screen.house.act'
+  | 'screen.house.image';
+
+/**
+ * Whombat House operations stay out of the assistant's generic settings tools.
+ */
+export const HOUSE_SETTINGS = {
+  'house.status': NONE,
+  'house.overview': NONE,
+  'house.room': NONE,
+  'house.device': NONE,
+  'house.watch': NONE,
+  'house.act': NONE,
+  'house.door': NONE,
+  'house.scenes': NONE,
+  'house.scene.set': NONE,
+  'house.scene.remove': NONE,
+  'house.scene.run': NONE,
+  'house.forYou.set': NONE,
+  'house.settings': NONE,
+  'house.devices': NONE,
+  'house.setup': NONE,
+  'house.preview': NONE,
+  'house.remove': NONE,
+  'house.rooms.set': NONE,
+  'house.devices.set': NONE,
+  'house.people.set': NONE,
+  'house.permissions.set': NONE,
+  'house.inventory.read': NONE,
+  'house.inventory.refresh': NONE,
+  'house.inventory.token': NONE,
+  'house.inventory.decide': NONE,
+  'house.inventory.related': NONE,
+  'house.presence': NONE,
+  'house.presence.set': NONE,
+  'house.image': NONE,
+  'house.roomScreens.list': NONE,
+  'house.roomScreens.add': NONE,
+  'house.roomScreens.update': NONE,
+  'house.roomScreens.remove': NONE,
+  'screen.house.state': NONE,
+  'screen.house.act': NONE,
+  'screen.house.image': NONE,
+} as const satisfies Record<HouseApiOpName | HouseSessionOpName, AssistantSetting>;

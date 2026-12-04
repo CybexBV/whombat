@@ -26,6 +26,7 @@ import type {
   ProposalLine,
   VatCode,
   VatScheme,
+  YearEndAnswers,
 } from '@whombat/core/domain';
 import { sql } from 'drizzle-orm';
 import {
@@ -90,6 +91,8 @@ export const financeAdministrations = pgTable(
     vatTaxNumber: text('vat_tax_number'),
     tradeNames: jsonb('trade_names').$type<string[]>().notNull().default([]),
     addresses: jsonb('addresses').$type<PostalAddress[]>().notNull().default([]),
+    /** Whether an invoice sent to one of its addresses is its own without naming it (the owner turns it on). */
+    matchByAddress: boolean('match_by_address').notNull().default(false),
     formerNames: jsonb('former_names').$type<{ name: string; until: string }[]>().notNull().default([]),
     baseCurrency: text('base_currency').notNull().default('EUR'),
     fiscalYearStartMonth: integer('fiscal_year_start_month').notNull().default(1),
@@ -490,6 +493,13 @@ export const financeProposals = pgTable(
     edited: boolean('edited').notNull().default(false),
     /** Who last set the draft's lines: Finance's signer for what Finance builds, the maker for a hand-made draft. */
     linesBy: text('lines_by').$type<'person' | 'assistant' | 'rule' | 'import'>(),
+    /** The day of the ECB rate its lines in another currency were converted at, while they keep it. */
+    fxDate: day('fx_date'),
+    /**
+     * Where the rate its lines in another currency hold came from: the ECB's, its invoice's (a credit note linked to
+     * one follows that rate), or one a person gave (Change rate, or Propose a booking at their rate), which stays theirs.
+     */
+    fxFrom: text('fx_from').$type<'ecb' | 'invoice' | 'person'>(),
     /**
      * The VAT scheme and day a document draft's VAT was set under: when Finance drafted it, or when a save changed the
      * VAT of its lines. Null on other drafts and older ones.
@@ -782,6 +792,14 @@ export const financeImports = pgTable(
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
     finishedAt: ts('finished_at'),
+    /**
+     * Set when this release finished the opening import, which makes its receivables' due dates the ones read
+     * (`finance_opening_item_dates`): one more than the business's highest so far when it changed them, else the
+     * highest. Another import's preview keeps the highest of the others', so a date-only correction in between makes
+     * it stale, as a journal entry would. Null: no due dates of it are read (it isn't finished, holds no open items,
+     * or a release that kept no dates finished it).
+     */
+    openingDatesRevision: integer('opening_dates_revision'),
   },
   (t) => [index('finance_imports_admin_idx').on(t.adminId, t.createdAt)],
 );
@@ -844,6 +862,12 @@ export const financeDifferences = pgTable(
     theirs: amount('theirs').notNull(),
     status: text('status').$type<'open' | 'explained'>().notNull().default('open'),
     explanation: text('explanation'),
+    /**
+     * The figures the owner explained when saving `explanation` (kept even when Compare later refreshes `ours`/`theirs`).
+     * A trigger (migration 0088) fills them from the row's figures whenever an explanation is written, by any release.
+     */
+    explainedOurs: amount('explained_ours'),
+    explainedTheirs: amount('explained_theirs'),
     explainedAt: ts('explained_at'),
     explainedBy: text('explained_by').references(() => principals.id, { onDelete: 'set null' }),
     createdAt: ts('created_at').notNull(),
@@ -963,6 +987,107 @@ export const financeMilestones = pgTable('finance_milestones', {
   key: text('key').primaryKey(),
   at: ts('at').notNull().defaultNow(),
 });
+
+/**
+ * The owner's year-end checklist per business and fiscal year (plan item 18; docs/architecture/finance.md): their
+ * answers as stored (only the form's own questions, follow-ups under their answer), when they said the year went to the
+ * accountant, and a version a save is checked against. Owner only; nothing else reads or writes it.
+ */
+export const financeYearEnds = pgTable(
+  'finance_year_ends',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** Named by the calendar year it starts in (`fiscalYearOf`). */
+    fiscalYear: integer('fiscal_year').notNull(),
+    answers: jsonb('answers').$type<YearEndAnswers>().notNull(),
+    handedOverAt: ts('handed_over_at'),
+    version: integer('version').notNull(),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+    updatedBy: text('updated_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ columns: [t.adminId, t.fiscalYear] })],
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// Tax, KVK and accountant-handover deadlines (item 13)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * Per-period filing or accountant-handover date entered by the owner (or marked handled).
+ * For VAT, `due_date` (from the tax office's notice) wins over the standard computed date; null `due_date` lets an
+ * untouched standard VAT period be marked done without overriding its standard date. Whombat never files anything.
+ */
+export const financeDeadlines = pgTable(
+  'finance_deadlines',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    kind: text('kind').$type<'vat' | 'handover' | 'ib' | 'vpb' | 'kvk'>().notNull(),
+    /** `2026-Q4`, `2026-11` or `2026`. */
+    period: text('period').notNull(),
+    /** Date from the tax office notice, KVK/adoption or accountant handover; null keeps standard VAT date. */
+    dueDate: day('due_date'),
+    /** Optional short owner note (never in Inbox, pushes or signed events). */
+    note: text('note'),
+    /** When the owner marked this period done / handled. */
+    doneAt: ts('done_at'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    uniqueIndex('finance_deadlines_admin_kind_period_idx').on(t.adminId, t.kind, t.period),
+    index('finance_deadlines_burrow_idx').on(t.burrowId, t.adminId),
+  ],
+);
+
+/** Per-obligation filer override (`who files it`); absent inherits `finance_administrations.official_filer`. */
+export const financeDeadlineFilers = pgTable(
+  'finance_deadline_filers',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    kind: text('kind').$type<'vat' | 'handover' | 'ib' | 'vpb' | 'kvk'>().notNull(),
+    filer: text('filer').$type<'accountant' | 'whombat' | 'other'>().notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'finance_deadline_filers_pk', columns: [t.adminId, t.kind] })],
+);
+
+/**
+ * Payment due date an opening-balance import (CSV or XAF) gives a receivable, per `(import_id, item_ref)`: each import
+ * keeps its own while it runs. Used by `openItems` when no dossier exists for the item so imported unpaid sales
+ * invoices join To do and Inbox, and only for the import that is the opening in force (`openingDatesInForce`): an
+ * import's dates become the ones read when it finishes, a stopped or failed one never hides them, and a later opening
+ * file run by a release that kept no dates makes them stale, so they are never read again.
+ */
+export const financeOpeningItemDates = pgTable(
+  'finance_opening_item_dates',
+  {
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    itemRef: text('item_ref').notNull(),
+    dueDate: day('due_date').notNull(),
+    importId: text('import_id')
+      .notNull()
+      .references(() => financeImports.id),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'finance_opening_item_dates_pk', columns: [t.importId, t.itemRef] }),
+    index('finance_opening_item_dates_admin_idx').on(t.adminId, t.itemRef),
+  ],
+);
 
 /**
  * Dated VAT scheme periods of a business (`standard`, `kor`, `exempt`), ordered by `starts_on`. `ends_on` is null
