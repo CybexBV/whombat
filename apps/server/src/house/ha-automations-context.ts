@@ -4,7 +4,8 @@
  * area and floor ids, the owner-confirmed people mapping, the climate limits and the box's time zone.
  *
  * A device moved off Home Assistant keeps its Home Assistant entity id on its Whombat row, so an automation naming
- * that entity translates the same before and after the move.
+ * that entity translates the same before and after the move. Whombat's alarm is in it while switched on, under the
+ * Home Assistant alarm panel the owner said it stands in for (`ha-alarm-panels.ts`).
  */
 import {
   classifyCapability,
@@ -31,6 +32,7 @@ import {
   principals,
 } from '../db/schema/index';
 import { notFound } from '../lib/errors';
+import { addWhombatAlarmForTranslation } from './ha-alarm-panels';
 
 function withUnit(
   limits: HouseClimateLimits | null | undefined,
@@ -130,6 +132,7 @@ export async function loadHaTranslationContext(
     deviceExternalId: d.deviceExternalId,
     entityId: d.entityId,
   }));
+  await addWhombatAlarmForTranslation(db, house.id, capabilities, deviceMappings);
 
   return {
     houseId: house.id,

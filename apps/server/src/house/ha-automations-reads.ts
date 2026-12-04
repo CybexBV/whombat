@@ -8,6 +8,8 @@
 import {
   decodeHaProposalCursor,
   type HouseActionCommand,
+  type HouseHaAlarmPanelBody,
+  type HouseHaAlarmPanelResponse,
   type HouseHaAutomationDetailResponse,
   type HouseHaAutomationRemoveBody,
   type HouseHaAutomationRemoveResponse,
@@ -54,7 +56,7 @@ import {
 import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
-import { protocolKnowsHouseHaAutomations, requireHouseOwner } from './access';
+import { protocolKnowsHouseAlarmMove, protocolKnowsHouseHaAutomations, requireHouseOwner } from './access';
 import { knowsAlarmAutomations, refuseDisarmingForOlderApp } from './alarm-older-apps';
 import {
   houseHaAutomationsImport,
@@ -65,6 +67,7 @@ import {
 } from './commands-ha-automations';
 import { houseInventoryPruneTokens } from './commands-inventory';
 import { houseMoveHaAutomationTurnOffRecord } from './commands-moving';
+import { haAlarmPanelsOf, houseHaAlarmPanelSet } from './ha-alarm-panels';
 import { adoptedAutomation } from './ha-automations-adopt';
 import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
 import {
@@ -342,6 +345,10 @@ export async function readHouseHaAutomations(
     hasAdminToken: tok.active,
     adminTokenExpiresAt: tok.expiresAt ? tok.expiresAt.toISOString() : null,
     missingParts: snapshot?.missingParts ?? [],
+    // The source's alarm panels and which of them is Whombat's alarm, for apps that can map one.
+    ...(protocolKnowsHouseAlarmMove(protocolMinor)
+      ? await haAlarmPanelsOf(services.db, houseId, selected.id)
+      : {}),
   };
   if (!snapshot) return { ...empty, ...head };
 
@@ -501,6 +508,31 @@ export async function importHouseHaAutomations(
       { burrowId: access.burrow.id, actorId: access.principal.id },
     ),
   );
+}
+
+/**
+ * Says whether one of Home Assistant's alarm panels is Whombat's alarm. Brought-over automations that use the panel are
+ * read again against Whombat's alarm, and the ones already running move onto it.
+ */
+export async function setHouseHaAlarmPanel(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseHaAlarmPanelBody,
+  protocolMinor?: number,
+): Promise<HouseHaAlarmPanelResponse> {
+  await gate(services, access, protocolMinor);
+  if (!protocolKnowsHouseAlarmMove(protocolMinor)) throw notFound(NOT_KNOWN);
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const selected = pickHaSource(haSources, body.sourceId);
+  const { updated } = ok(
+    await services.pipeline.commit(
+      houseHaAlarmPanelSet,
+      { sourceId: selected.id, entityId: body.entityId, usesWhombatAlarm: body.usesWhombatAlarm },
+      { burrowId: access.burrow.id, actorId: access.principal.id },
+    ),
+  );
+  const { alarmPanels } = await haAlarmPanelsOf(services.db, houseId, selected.id);
+  return { sourceId: selected.id, alarmPanels, updated };
 }
 
 async function haWritableForImport(services: Services, whombatId: string): Promise<boolean> {

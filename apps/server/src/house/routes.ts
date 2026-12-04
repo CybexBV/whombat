@@ -69,6 +69,7 @@ import {
   readHouseHaAutomations,
   refreshHouseHaAutomations,
   removeHouseHaAutomation,
+  setHouseHaAlarmPanel,
   setHouseHaAutomationEnabled,
   switchOffHouseHaAutomationInHa,
 } from './ha-automations-reads';
@@ -581,6 +582,10 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['haAutomations.remove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseHaAutomation(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.alarmPanel'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseHaAlarmPanel(services, access, body, protocolMinor);
   }),
 
   route(api.house['move.matches'], async ({ services, access, query, protocolMinor }) => {

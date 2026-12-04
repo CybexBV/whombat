@@ -324,6 +324,7 @@ function ownAlarmCapability(
         needsCode: false,
         supportsArmNight: true,
         isWhombatAlarm: true,
+        ...(row.config.trial ? { alarmTrial: true } : {}),
       },
       deviceClimateLimits: null,
     },

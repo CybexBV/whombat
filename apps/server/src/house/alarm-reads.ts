@@ -6,6 +6,7 @@
  */
 import {
   defaultHouseAlarmConfig,
+  type HouseAlarmConfig,
   type HouseAlarmRecipientOption,
   type HouseAlarmRuntimeState,
   type HouseAlarmSensorOption,
@@ -33,7 +34,7 @@ import { thePerson } from '../domain/the-person';
 import { notFound } from '../lib/errors';
 import { shortName } from '../read/principals';
 import type { Services } from '../services';
-import { protocolKnowsHouseAlarm, requireHouseOwner } from './access';
+import { protocolKnowsHouseAlarm, protocolKnowsHouseAlarmMove, requireHouseOwner } from './access';
 import { alarmRuntimeOfRow } from './alarm-runtime';
 import { houseServiceFor } from './service';
 
@@ -190,10 +191,20 @@ export async function readHouseAlarmSettings(
     deviceId: alarmRow?.deviceId ?? null,
     capabilityId: alarmRow?.capabilityId ?? null,
     revision: alarmRow?.revision ?? 0,
-    config: savedConfig,
+    config: alarmConfigForApp(savedConfig, protocolMinor),
     runtime,
     sensorOptions,
     sirenOptions,
     recipientOptions,
   };
+}
+
+/**
+ * The settings as the asking app knows them: an app below `HOUSE_ALARM_MOVE_MINOR` checks them strictly and knows no
+ * trial run or Home Assistant panels, so it gets neither (and a save from it keeps them, `house.alarm.set`).
+ */
+export function alarmConfigForApp(config: HouseAlarmConfig, protocolMinor?: number): HouseAlarmConfig {
+  const { trial, haPanels, ...older } = config;
+  if (!protocolKnowsHouseAlarmMove(protocolMinor)) return older as HouseAlarmConfig;
+  return { ...older, trial: trial ?? false, haPanels: haPanels ?? [] };
 }

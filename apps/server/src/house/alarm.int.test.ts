@@ -16,6 +16,7 @@ import {
   type HouseAlarmFiredAlert,
   type HouseAlarmSettingsResponse,
   HouseAutomationEngine,
+  type HouseCameraImage,
   type HouseCapabilityState,
   type HouseDevicesPageResponse,
   type HouseOverview,
@@ -25,7 +26,7 @@ import {
   type PushPayload,
   projectOverview,
 } from '@whombat/core';
-import { HOUSE_ALARM_MINOR } from '@whombat/protocol/session';
+import { HOUSE_ALARM_MINOR, HOUSE_ALARM_MOVE_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
@@ -53,6 +54,7 @@ import { agentTokenFor } from '../test/tokens';
 import { houseAlarmSet } from './alarm-commands';
 import { type HouseAlarmStillFollowUp, sendAlarmFiredNotifications } from './alarm-notify';
 import { HouseAlarmManager } from './alarm-runtime';
+import { alarmStillFollowUp } from './alarm-stills';
 import { appleHomePrincipal } from './apple-home-principal';
 import { houseDevicesSet, houseRemove, houseRoomsSet } from './commands';
 import { houseAct, houseDoor } from './commands-actions';
@@ -1391,6 +1393,111 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
     expect((handed as Parameters<HouseAlarmStillFollowUp>[0] | null)?.recipientIds).toContain(IDS.mara);
     expect(await alreadyNotified).toBe(1);
     expect(dedupKey).not.toBe(laterKey);
+  });
+
+  it('runs a trial beside the old alarm: it tells about a fire but sounds no siren, and older apps keep it', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const owner = await m.client(ownerIdentity, { minor: HOUSE_ALARM_MOVE_MINOR });
+    const current = await okResult<HouseAlarmSettingsResponse>(owner, 'house.alarm.get', { params: B });
+    expect(current.config.trial).toBe(false);
+    expect(current.config.haPanels).toEqual([]);
+    const trialOn = await okResult<HouseAlarmSettingsResponse>(owner, 'house.alarm.set', {
+      params: B,
+      body: { revision: current.revision, config: { ...current.config, trial: true } },
+    });
+    expect(trialOn.config.trial).toBe(true);
+    const [logged] = await m.t.services.db
+      .select()
+      .from(events)
+      .where(and(eq(events.burrowId, TEST_BURROW_ID), eq(events.type, 'house.alarm_configured')))
+      .orderBy(desc(events.createdAt))
+      .limit(1);
+    expect(logged?.payload).toMatchObject({ trial: true });
+
+    // An app from before the trial run sees none, and its save keeps it.
+    const older = await m.client(ownerIdentity, { minor: HOUSE_ALARM_MOVE_MINOR - 1 });
+    const seenByOlder = await okResult<HouseAlarmSettingsResponse>(older, 'house.alarm.get', { params: B });
+    expect('trial' in seenByOlder.config).toBe(false);
+    expect('haPanels' in seenByOlder.config).toBe(false);
+    await okResult<HouseAlarmSettingsResponse>(older, 'house.alarm.set', {
+      params: B,
+      body: { revision: seenByOlder.revision, config: seenByOlder.config },
+    });
+    expect((await alarmRow()).config.trial).toBe(true);
+    older.close();
+
+    // Smoke: the alarm fires and tells, but no siren is switched on.
+    sirenCalls.length = 0;
+    pushedPayloads.length = 0;
+    await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+    await svc.alarm.flushBurrow(TEST_BURROW_ID);
+    await m.t.services.background.settle();
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+    expect(sirenCalls.filter((c) => c.command === 'turn_on')).toEqual([]);
+    expect(pushedPayloads.some((p) => p.payload.urgent === true && p.principalIds.includes(IDS.mara))).toBe(
+      true,
+    );
+
+    await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(false));
+    await m.t.services.pipeline.commit(houseDoor, doorAction('disarm'), asOwner);
+    await saveConfig((config) => ({ ...config, trial: false }));
+    expect((await alarmRow()).config.trial).toBe(false);
+    owner.close();
+  });
+
+  it('follows a fired alarm with the camera’s still, only for the people who may see that camera', async () => {
+    const reads: Array<{ capabilityId: string; role: string | undefined }> = [];
+    let cameraAnswers = true;
+    const followUp = alarmStillFollowUp(m.t.services, async (_services, _access, capabilityId, opts = {}) => {
+      reads.push({ capabilityId, role: opts.viewer?.role });
+      if (!cameraAnswers) throw new Error('camera offline');
+      return {
+        capabilityId: capabilityId as HouseCameraImage['capabilityId'],
+        deviceId: cameraDevId as HouseCameraImage['deviceId'],
+        contentType: 'image/jpeg',
+        data: 'AAAA',
+        etag: 'still-1',
+        takenAt: new Date(m.t.services.clock().getTime()).toISOString(),
+      };
+    });
+    const firedAt = m.t.services.clock().getTime() + 5;
+    const request = (dedupKey: string): Parameters<HouseAlarmStillFollowUp>[0] => ({
+      burrowId: TEST_BURROW_ID,
+      houseId,
+      roomId: hallwayRoomId,
+      cameraDeviceId: cameraDevId,
+      cameraCapabilityId: cameraCapId,
+      // The member with doors may not see cameras: no still for them.
+      recipientIds: [IDS.mara, memberDoorsId],
+      dedupKey,
+      group: `house-alarm:${houseId}`,
+      firedAt,
+      alarmName: 'House alarm',
+      alertTextOf: new Map([[IDS.mara, 'Front door contact opened in Hallway.']]),
+    });
+    const stillsFor = (dedupKey: string) =>
+      m.t.services.db
+        .select()
+        .from(notifications)
+        .where(
+          and(eq(notifications.burrowId, TEST_BURROW_ID), eq(notifications.dedupKey, `${dedupKey}:still`)),
+        );
+
+    const key = `house-alarm:${houseId}:still-test`;
+    await followUp(request(key));
+    expect(reads.map((r) => r.role)).toEqual(['owner']);
+    expect(reads[0]?.capabilityId).toBe(cameraCapId);
+    const sent = await stillsFor(key);
+    expect(sent.map((n) => n.principalId)).toEqual([IDS.mara]);
+    expect(sent[0]?.text).toContain('Hallway camera');
+    expect(sent[0]?.text).toContain('Front door contact');
+    expect(sent[0]?.link).toMatchObject({ type: 'house', roomId: hallwayRoomId });
+
+    // A camera that doesn't answer sends nothing.
+    cameraAnswers = false;
+    const quietKey = `house-alarm:${houseId}:still-quiet`;
+    await followUp(request(quietKey));
+    expect(await stillsFor(quietKey)).toEqual([]);
   });
 
   it('switches sirens off before their source is removed, and forgets their deadlines', async () => {

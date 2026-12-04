@@ -12,13 +12,18 @@ import {
   type AutomationDefinitionInput,
   HouseAutomationProgram,
   type HouseCapabilityState,
+  HouseHaMigrationSnapshot,
   HouseSequenceDefinition,
 } from '@whombat/core';
-import { HOUSE_ALARM_AUTOMATIONS_MINOR, HOUSE_AUTOMATIONS_MINOR } from '@whombat/protocol/session';
+import {
+  HOUSE_ALARM_AUTOMATIONS_MINOR,
+  HOUSE_ALARM_MOVE_MINOR,
+  HOUSE_AUTOMATIONS_MINOR,
+} from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { setAutomationEnabled } from '../automations/commands';
-import { loadAutomationRow, toAutomation } from '../automations/store';
+import { liveDefinition, loadAutomationRow, toAutomation } from '../automations/store';
 import {
   accounts as authAccounts,
   automationRunSteps,
@@ -31,6 +36,7 @@ import {
   houseDevices,
   houseGroups,
   houseHaAutomationImports,
+  houseHaAutomationSnapshots,
   houseRooms,
   houseSources,
   houses,
@@ -46,7 +52,12 @@ import { houseAutomationSequenceSet } from './automations-commands';
 import { HouseAutomationsService } from './automations-service';
 import { houseDoor } from './commands-actions';
 import type { EngineActionRequest } from './engine';
-import { setHouseHaAutomationEnabled } from './ha-automations-reads';
+import {
+  importHouseHaAutomations,
+  readHouseHaAutomations,
+  setHouseHaAlarmPanel,
+  setHouseHaAutomationEnabled,
+} from './ha-automations-reads';
 import { houseServiceFor } from './service';
 
 const w = useAutomationWorld();
@@ -577,6 +588,170 @@ describe('house automations and Whombat’s own alarm', () => {
     for (const automationId of [leaving, home])
       await w.ok(IDS.mara, setAutomationEnabled, { automationId, enabled: false });
     await disarmAsOwner();
+  });
+
+  it('moves automations that use Home Assistant’s alarm panel onto Whombat’s alarm once the owner says so', async () => {
+    nextMoment();
+    await disarmAsOwner();
+    const db = w.services.db;
+    const at = w.now();
+    const PANEL = { device: 'hdv_alarm_panel', cap: 'hcp_alarm_panel', entity: 'alarm_control_panel.alarmo' };
+    await db.insert(houseDevices).values({
+      id: PANEL.device,
+      houseId: HOUSE,
+      sourceId: HA_SRC,
+      engine: 'homeassistant' as const,
+      placement: 'room' as const,
+      roomId: 'hrm_alarm_hall',
+      name: 'Alarmo',
+      deviceClass: 'door' as const,
+      externalId: `${PANEL.device}-ext`,
+      createdAt: at,
+      updatedAt: at,
+    });
+    await db.insert(houseCapabilities).values({
+      id: PANEL.cap,
+      houseId: HOUSE,
+      deviceId: PANEL.device,
+      sourceId: HA_SRC,
+      kind: 'alarm',
+      name: 'Alarmo',
+      externalId: PANEL.entity,
+      entityId: PANEL.entity,
+      meta: { ...BARE_META, doorKind: 'alarm', needsCode: false },
+      createdAt: at,
+      updatedAt: at,
+    });
+    const automation = (entityId: string, alias: string, config: Record<string, unknown>) => ({
+      entityId,
+      haAutomationId: entityId.split('.')[1] ?? null,
+      alias,
+      enabled: true,
+      configReadable: true,
+      config: { alias, ...config },
+    });
+    await db.insert(houseHaAutomationSnapshots).values({
+      houseId: HOUSE,
+      sourceId: HA_SRC,
+      burrowId: w.burrowId,
+      readAt: at,
+      updatedAt: at,
+      snapshot: HouseHaMigrationSnapshot.parse({
+        haVersion: '2026.11.0',
+        readWithAdminToken: true,
+        missingParts: [],
+        automations: [
+          automation('automation.arm_at_night', 'Arm at night', {
+            triggers: [{ trigger: 'time', at: '23:30:00' }],
+            actions: [{ action: 'alarm_control_panel.alarm_arm_away', target: { entity_id: PANEL.entity } }],
+          }),
+          automation('automation.porch_when_fired', 'Porch light when the alarm goes', {
+            triggers: [{ trigger: 'state', entity_id: PANEL.entity, to: 'triggered' }],
+            actions: [{ action: 'light.turn_on', target: { entity_id: PORCH.entity } }],
+          }),
+        ],
+        scripts: [],
+        scenes: [],
+        helpers: [],
+      }),
+    });
+    const access = await ownerAccess();
+    const minor = HOUSE_ALARM_MOVE_MINOR;
+    const imported = await importHouseHaAutomations(
+      w.services,
+      access,
+      {
+        items: [
+          { kind: 'automation', haEntityId: 'automation.arm_at_night' },
+          { kind: 'automation', haEntityId: 'automation.porch_when_fired' },
+        ],
+        includeDependencies: true,
+      },
+      minor,
+    );
+    const idOf = (entityId: string) => {
+      const found = imported.imported.find((r) => r.haEntityId === entityId);
+      if (!found) throw new Error(`${entityId} not brought over`);
+      return found.whombatId;
+    };
+    const armAtNight = idOf('automation.arm_at_night');
+    const porchWhenFired = idOf('automation.porch_when_fired');
+    const programOf = async (id: string) =>
+      JSON.stringify(
+        (await db.select().from(houseHaAutomationImports).where(eq(houseHaAutomationImports.id, id)))[0]
+          ?.program,
+      );
+    expect(await programOf(armAtNight)).toContain(PANEL.cap);
+
+    // The list offers the panel, and an app from before the move doesn't see it.
+    const listed = await readHouseHaAutomations(w.services, access, { sourceId: HA_SRC }, minor);
+    expect(listed.whombatAlarmOn).toBe(true);
+    expect(listed.alarmPanels).toEqual([{ entityId: PANEL.entity, name: 'Alarmo', usesWhombatAlarm: false }]);
+    const older = await readHouseHaAutomations(w.services, access, { sourceId: HA_SRC }, minor - 1);
+    expect(older.alarmPanels).toBeUndefined();
+    await expect(
+      setHouseHaAlarmPanel(w.services, access, { entityId: PANEL.entity, usesWhombatAlarm: true }, minor - 1),
+    ).rejects.toMatchObject({ code: 'not_found' });
+
+    // One already runs on the panel when the owner moves it over.
+    await setHouseHaAutomationEnabled(
+      w.services,
+      access,
+      { whombatId: porchWhenFired, enabled: true },
+      minor,
+    );
+    const moved = await setHouseHaAlarmPanel(
+      w.services,
+      access,
+      { sourceId: HA_SRC, entityId: PANEL.entity, usesWhombatAlarm: true },
+      minor,
+    );
+    expect(moved.alarmPanels).toEqual([{ entityId: PANEL.entity, name: 'Alarmo', usesWhombatAlarm: true }]);
+    expect(moved.updated).toBe(2);
+    expect(await programOf(armAtNight)).toContain(alarm.cap);
+    expect(await programOf(armAtNight)).not.toContain(PANEL.cap);
+    const running = await loadAutomationRow(db, w.burrowId, porchWhenFired);
+    const live = running ? await liveDefinition(db, running) : null;
+    expect(JSON.stringify(live?.house)).toContain(alarm.cap);
+    expect(JSON.stringify(live?.house)).not.toContain(PANEL.cap);
+
+    // Turned on, it arms Whombat's alarm; Home Assistant's panel is never asked.
+    await setHouseHaAutomationEnabled(w.services, access, { whombatId: armAtNight, enabled: true }, minor);
+    await svc.idle();
+    bridge.acts = [];
+    const { run } = await runOnServer(armAtNight);
+    expect(run.status).toBe('succeeded');
+    expect(alarmState()?.state).toBe('armed_away');
+    expect(bridge.acts.map((a) => a.entityId)).not.toContain(PANEL.entity);
+
+    // Taken back, what isn't running yet follows the panel again; what runs stays on Whombat's alarm.
+    for (const whombatId of [armAtNight, porchWhenFired])
+      await setHouseHaAutomationEnabled(w.services, access, { whombatId, enabled: false }, minor);
+    await setHouseHaAlarmPanel(
+      w.services,
+      access,
+      { entityId: PANEL.entity, usesWhombatAlarm: false },
+      minor,
+    );
+    const afterBack = await readHouseHaAutomations(w.services, access, { sourceId: HA_SRC }, minor);
+    expect(afterBack.alarmPanels?.[0]?.usesWhombatAlarm).toBe(false);
+    await disarmAsOwner();
+  });
+
+  it('refuses to move a panel over while Whombat’s alarm is off', async () => {
+    const [row] = await w.services.db.select().from(houseAlarms).where(eq(houseAlarms.houseId, HOUSE));
+    if (!row) throw new Error('no alarm');
+    await w.ok(IDS.mara, houseAlarmSet, { config: { ...row.config, enabled: false } } as never);
+    await expect(
+      setHouseHaAlarmPanel(
+        w.services,
+        await ownerAccess(),
+        { sourceId: HA_SRC, entityId: 'alarm_control_panel.alarmo', usesWhombatAlarm: true },
+        HOUSE_ALARM_MOVE_MINOR,
+      ),
+    ).rejects.toMatchObject({ code: 'conflict', extra: { details: { code: 'alarm_off' } } });
+    await w.ok(IDS.mara, houseAlarmSet, { config: { ...row.config, enabled: true } } as never);
+    await houseServiceFor(w.services).alarm.startBurrow(w.burrowId);
   });
 });
 
