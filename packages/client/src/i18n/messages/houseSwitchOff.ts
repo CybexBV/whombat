@@ -106,6 +106,7 @@ export const HOUSE_SWITCH_OFF_WORDS = treeCatalogs(
       removing: 'Removing…',
       done: 'Home Assistant is removed.',
       refused: 'Still needed: {names}',
+      refusedMore: 'Still needed: {names} and {count} more',
     },
     keptSource: {
       line: { one: '{count} device kept with its history', other: '{count} devices kept with their history' },
@@ -221,6 +222,7 @@ export const HOUSE_SWITCH_OFF_WORDS = treeCatalogs(
       removing: 'Bezig met verwijderen…',
       done: 'Home Assistant is verwijderd.',
       refused: 'Nog nodig: {names}',
+      refusedMore: 'Nog nodig: {names} en nog {count}',
     },
     keptSource: {
       line: {

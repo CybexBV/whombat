@@ -61,6 +61,8 @@ describe('House without Home Assistant words', () => {
     const line = formatHaBlockers([{ kind: 'device', name: 'Porch light' }], 4);
     expect(line).toContain('Porch light');
     expect(line).toContain('3');
+    expect(formatHaBlockers([{ kind: 'device', name: 'Porch light' }], 4, 'nl')).toContain('3');
+    expect(formatHaBlockers([{ kind: 'device', name: 'Porch light' }], 1)).not.toContain('1');
     expect(formatHaSwitchOffError('ha_still_needed', 'nl')).toBeTruthy();
     expect(formatHaSwitchOffError('stale')).toBeNull();
   });

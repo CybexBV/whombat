@@ -128,12 +128,11 @@ export function formatHaBlockers(
   locale?: string | null,
 ): string {
   const w = houseSwitchOffWords(locale);
-  const names = blockers.map((b) => b.name);
-  const more = count - names.length;
-  const nl = locale?.toLowerCase().startsWith('nl');
-  const list =
-    more > 0 ? `${names.join(', ')} ${nl ? 'en' : 'and'} ${more} ${nl ? 'meer' : 'more'}` : names.join(', ');
-  return interpolate(w.remove.refused, { names: list });
+  const names = blockers.map((b) => b.name).join(', ');
+  const more = count - blockers.length;
+  return more > 0
+    ? interpolate(w.remove.refusedMore, { names, count: more })
+    : interpolate(w.remove.refused, { names });
 }
 
 /** What a refused removal names (the first few, and how many there are), or null for another error. */

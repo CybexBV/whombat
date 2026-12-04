@@ -716,6 +716,8 @@ function afterSourceChanged(ctx: ApplyContext, source: SourceRow, opts: { detach
     const svc = houseServiceFor(services);
     if (opts.detach) svc.ha.detachSource(source.id);
     await svc.refreshBurrow(burrowId);
+    // The house's own update runs now, so a “not answering” for this source ends at once.
+    svc.scheduleUpdate(burrowId);
     const [house] = await services.db
       .select({ id: houses.id, revision: houses.revision })
       .from(houses)
@@ -840,6 +842,7 @@ export const houseHaSetPaused = defineCommand({
       where: 'House',
       payload: { houseId: source.houseId, sourceId: source.id },
     });
+    await bumpHouseRevision(ctx, source.houseId);
     afterSourceChanged(ctx, source, { detach: input.paused });
     return { sourceId: source.id, paused: input.paused, pausedAt: pausedAt ? pausedAt.toISOString() : null };
   },

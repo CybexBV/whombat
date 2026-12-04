@@ -53,6 +53,7 @@ export const HOUSE_READS = [
   'house.energy.picks',
   'house.energy.candidates',
   'house.history.imports',
+  'house.ha.needs',
 ] as const;
 
 const MAX_BUFFERED_ROOMS = 8;

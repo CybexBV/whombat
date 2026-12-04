@@ -572,8 +572,14 @@ describe('what still needs Home Assistant', () => {
     const before = await loadHouseSnapshot(w.services, w.burrowId);
     expect(before?.sourcesNotAnswering.map((s) => s.sourceId)).toContain(haSourceId);
 
+    const revision = async () =>
+      (await db().select({ revision: houses.revision }).from(houses).where(eq(houses.id, houseId)))[0]
+        ?.revision ?? 0;
+    const revisionBefore = await revision();
     const paused = await setHouseHaPaused(w.services, access, { sourceId: haSourceId, paused: true });
     expect(paused).toMatchObject({ sourceId: haSourceId, paused: true });
+    // Apps that have the house open read it again.
+    expect(await revision()).toBeGreaterThan(revisionBefore);
     expect(paused.readAt).not.toBeNull();
     expect(svc.ha.health(haSourceId)).toBeNull();
     await triggers.tick();
