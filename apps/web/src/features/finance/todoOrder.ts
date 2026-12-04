@@ -3,7 +3,9 @@
  * one document to the next (Whombat finance.md). A decision moves a document in To do or takes it out of it; stepping
  * by the order To do has after each save would skip or repeat documents, and a count that grows would move the place.
  * To do keeps its order: each section's first 200 as it reads them for this, with any row it shows past them. A page
- * opened without To do (a reload) keeps the order of its own first read. Nothing is added to a kept order.
+ * opened without To do (a reload) keeps the order of its own first read. A section To do was still reading when the
+ * document was opened is filled in once, from the page's first read, after everything already kept; nothing else is
+ * ever added to a kept order, so a place once shown never moves.
  * Only a read of every section in full can say a document left To do: one missing from a section's first 200 may only
  * have moved past them. A decision on the page that takes a document out says so too.
  */
@@ -13,6 +15,8 @@ export type TodoSections = readonly (readonly string[])[];
 
 interface Kept {
   order: readonly string[];
+  /** Sections (by index) To do hadn't read yet: the page's first read adds their documents. */
+  pending: readonly number[];
   /** How many answers each of the page's reads of To do has had, as last drawn. */
   answers: readonly number[];
   /** Documents a decision on the page took out of To do, with the reads' answers when its save was done. */
@@ -42,10 +46,17 @@ export function todoOrderOf(shown: TodoSections, read: TodoSections): string[] {
   );
 }
 
-/** To do has these documents in this order: a document opened from it steps through them. */
-export function keepTodoOrder(scope: string, order: readonly string[]): void {
+/**
+ * To do has these documents in this order: a document opened from it steps through them. `pending` names the sections
+ * (by index) To do was still reading.
+ */
+export function keepTodoOrder(
+  scope: string,
+  order: readonly string[],
+  pending: readonly number[] = [],
+): void {
   kept.clear();
-  kept.set(scope, { order, answers: [], finished: new Map() });
+  kept.set(scope, { order, pending, answers: [], finished: new Map() });
 }
 
 /**
@@ -61,9 +72,16 @@ export function keptTodoOrder(
 ): readonly string[] | null {
   const entry = kept.get(scope);
   const nowFlat = now ? todoFlat(now) : null;
-  if (entry && (entry.order.includes(current) || !nowFlat?.includes(current))) return entry.order;
+  if (entry && (entry.order.includes(current) || !nowFlat?.includes(current))) {
+    if (entry.pending.length > 0 && now && settled) {
+      const more = todoFlat(entry.pending.map((i) => now[i] ?? [])).filter((id) => !entry.order.includes(id));
+      entry.order = [...entry.order, ...more];
+      entry.pending = [];
+    }
+    return entry.order;
+  }
   if (!nowFlat) return null;
-  if (settled) kept.set(scope, { order: nowFlat, answers: [], finished: new Map() });
+  if (settled) kept.set(scope, { order: nowFlat, pending: [], answers: [], finished: new Map() });
   return nowFlat;
 }
 

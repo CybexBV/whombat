@@ -198,11 +198,21 @@ export function TodoTab({
         read,
       ).join(' ')
     : null;
+  // Sections not read in full yet: a document opened now takes the rest of them from the page's first read. Not under an
+  // Inbox item's filter, which the page's reads don't have.
+  const filtered = Boolean(search.reason || search.only);
+  const pending = GROUPS.flatMap(({ group }, i) => {
+    if (filtered) return [];
+    const whole = wholeSections[i];
+    const s = sections[group];
+    return !s.loaded || (s.hasMore && (!whole?.data || whole.isFetching)) ? [i] : [];
+  }).join(' ');
   const scope = todoOrderScope(burrow, search.admin);
   useEffect(() => forgetTodoOrder(), []);
   useEffect(() => {
-    if (order !== null) keepTodoOrder(scope, order ? order.split(' ') : []);
-  }, [scope, order]);
+    if (order !== null)
+      keepTodoOrder(scope, order ? order.split(' ') : [], pending ? pending.split(' ').map(Number) : []);
+  }, [scope, order, pending]);
 
   if (all.some((s) => s.error) && !loaded)
     return (

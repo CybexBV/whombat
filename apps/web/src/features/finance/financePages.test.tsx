@@ -315,6 +315,29 @@ describe('a document', () => {
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
   });
 
+  it('steps past To do’s first rows of a section it was still reading when the document was opened', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    // To do shows the section's first rows, with more to come; its first 200, which hold the next one too, come late.
+    const rows = await todoOf(services, ['fds_fxenergy', 'fds_fxacme']);
+    const first200 = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    const page = held();
+    page.on = true;
+    const shown = () => ({ ...rows(), nextCursor: 'look|~|d:fds_fxacme' });
+    answer(services, {
+      [f.todo.id]: (q) => byGroup(Number(q.limit) === 50 ? shown : first200, q, page),
+    });
+    const { location } = renderApp('/finance/todo', services);
+    await user.click(await waitForRow('fds_fxacme'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+    await waitForStepAt(2, 2);
+    page.release();
+    await readAgain(services);
+    await waitForStepAt(2, 3);
+    await user.click(await waitForStep('next'));
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
+  });
+
   it('reads no section’s first 200 while To do shows all of it', async () => {
     const services = fixtureServices({ finance: 'seeded' });
     const list = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);

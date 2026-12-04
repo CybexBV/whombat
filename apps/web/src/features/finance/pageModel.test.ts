@@ -249,6 +249,38 @@ describe('To do’s stepper', () => {
     ).toEqual(['fds_a', 'fds_b', 'fds_c']);
   });
 
+  it('fills in a section To do was still reading, once, after everything kept', () => {
+    forgetTodoOrder();
+    // The second section (choice) wasn't read in full when B was opened.
+    keepTodoOrder('s', ['fds_a', 'fds_b', 'fds_c'], [1]);
+    // A read still being read again adds nothing.
+    expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c', 'fds_d']], 'fds_b', false)).toEqual([
+      'fds_a',
+      'fds_b',
+      'fds_c',
+    ]);
+    // The first current read adds the rest of that section after what is kept; places shown don't move.
+    expect(
+      keptTodoOrder(
+        's',
+        [
+          ['fds_a', 'fds_x'],
+          ['fds_d', 'fds_b', 'fds_c', 'fds_e'],
+        ],
+        'fds_b',
+        true,
+      ),
+    ).toEqual(['fds_a', 'fds_b', 'fds_c', 'fds_d', 'fds_e']);
+    // Only once.
+    expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_f']], 'fds_b', true)).toEqual([
+      'fds_a',
+      'fds_b',
+      'fds_c',
+      'fds_d',
+      'fds_e',
+    ]);
+  });
+
   it('takes a document as gone only when every section is read in full, or this page finished it', () => {
     forgetTodoOrder();
     const order = ['fds_a', 'fds_b', 'fds_c'];
