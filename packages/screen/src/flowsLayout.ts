@@ -96,23 +96,46 @@ export const SWEEP_Y = LANES_Y + LANES_H - 12;
 const QUARTER = 0.5523;
 /** Ribbons side by side where they leave a card or reach one, this far apart. */
 export const STACK_GAP = 1.5;
-/** The pulses: three on a ribbon (its length counted as 300), each a short bright stretch. */
-export const PULSE_LENGTH = 300;
-export const PULSE_DASH = '15 85';
-/** How often a pulse moves on a screen that asks for reduced motion (the box's kiosk, drawing in software). */
-export const PULSE_STEPS_A_SECOND = 20;
+/** How often a dot moves on a screen that asks for reduced motion (the box's kiosk, drawing in software). */
+export const STEPS_A_SECOND = 20;
 /** How long an ended ribbon takes to fade before it goes. */
 export const LEAVE_MS = 900;
 
-/** A ribbon's width from its tokens a second: 2 px for a trickle, wider with the log of it, at most 9 px. */
+/** A ribbon's width from its tokens a second: 1.5 px for a trickle, wider with the log of it, at most 5 px. */
 export function ribbonWidth(rate: number | undefined): number {
   if (rate === undefined) return 1.5;
   return Math.round(Math.min(5, 1.5 + 1.2 * Math.log10(1 + Math.max(0, rate))) * 2) / 2;
 }
 
-/** How fast a ribbon's pulses run, in the stage's pixels a second: faster with the log of its tokens. */
-export function pulseSpeed(rate: number | undefined): number {
-  return rate === undefined ? 45 : Math.round(35 + 35 * Math.log10(1 + Math.max(0, rate)));
+/**
+ * How fast a ribbon's dots run, in the stage's pixels a second: faster as it is wider, so with the log of its tokens.
+ * From the width, which moves in half pixels, so a small change of tokens doesn't change the pace.
+ */
+export function dotSpeed(width: number): number {
+  return Math.round(40 + 30 * (width - 1.5));
+}
+
+/**
+ * The dots on a ribbon: two strings of them on its line, the second a shade lighter and halfway between the first's
+ * dots as the page starts. `gap` is how far apart each string's dots are, `seconds` how long the first takes to move
+ * on by one gap, `shadeSeconds` the second's: a little faster, so it slips through the first, once in
+ * `BEAD_DRIFT_SECONDS`, and the stream draws together and apart as it flows. Closer together and faster as more tokens
+ * flow; every dot is one size.
+ */
+export interface Beads {
+  gap: number;
+  seconds: number;
+  shadeSeconds: number;
+}
+
+/** How long the lighter string of dots takes to slip one gap further than the other. */
+export const BEAD_DRIFT_SECONDS = 12;
+
+export function beadsOf(width: number): Beads {
+  const gap = Math.round(2 * (30 - (12 * (width - 1.5)) / 3.5));
+  const speed = dotSpeed(width);
+  const time = (pace: number) => Math.round((gap / pace) * 1000) / 1000;
+  return { gap, seconds: time(speed), shadeSeconds: time(speed + gap / BEAD_DRIFT_SECONDS) };
 }
 
 export const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -136,38 +159,6 @@ export function councilPath(x0: number, y0: number, channel: number, x1: number,
     `M ${x0} ${r1(y0)} C ${r1(x0 + QUARTER * r)} ${r1(y0)} ${channel} ${r1(y0 + r - QUARTER * r)} ${channel} ${r1(y0 + r)} ` +
     `L ${channel} ${r1(top)} C ${channel} ${r1(top + k)} ${r1(x1)} ${r1(y1 - k)} ${r1(x1)} ${y1}`
   );
-}
-
-/** A council ribbon's length: its quarter turn, down the channel, and its sweep into the card. */
-export function councilLength(y0: number, channel: number, x1: number, y1: number): number {
-  const r = channel - X0;
-  const top = Math.max(y0 + r, SWEEP_Y);
-  const k = (y1 - top) * 0.6;
-  return (
-    (Math.PI / 2) * r +
-    (top - y0 - r) +
-    cubicLength({ x: channel, y: top }, { x: channel, y: top + k }, { x: x1, y: y1 - k }, { x: x1, y: y1 })
-  );
-}
-
-export type Point = { x: number; y: number };
-/** A cubic bezier's length, measured at sixteen points. */
-export function cubicLength(p0: Point, p1: Point, p2: Point, p3: Point): number {
-  const at = (t: number) => {
-    const u = 1 - t;
-    return {
-      x: u * u * u * p0.x + 3 * u * u * t * p1.x + 3 * u * t * t * p2.x + t * t * t * p3.x,
-      y: u * u * u * p0.y + 3 * u * u * t * p1.y + 3 * u * t * t * p2.y + t * t * t * p3.y,
-    };
-  };
-  let length = 0;
-  let last = at(0);
-  for (let i = 1; i <= 16; i++) {
-    const p = at(i / 16);
-    length += Math.hypot(p.x - last.x, p.y - last.y);
-    last = p;
-  }
-  return length;
 }
 
 /** The seats in the order of their makers' lanes (Claude, ChatGPT, Gemini, then the others), as the council sits. */
@@ -266,14 +257,14 @@ export function flowsOf(v: DeskFlowsView, seats: readonly { who: DeskFlowWho; po
 /** Where a ribbon arrives: a card's left edge at `y`, or the top of the council's card at `x`; `at` names the card. */
 export type Inlet = { at: string; side: 'left' | 'top'; x: number; y: number };
 
-/** A ribbon as drawn: its maker, its path, its width, how long its pulses take to run a third of it. */
+/** A ribbon as drawn: its maker, its path, its width (its tokens), and the dots that flow along it. */
 export interface Ribbon {
   key: string;
   who: DeskFlowMakerId;
   at: string;
   d: string;
   width: number;
-  seconds: number;
+  beads: Beads;
 }
 
 /**
@@ -308,7 +299,6 @@ export function ribbonsOf(
     key,
     who: m.who,
     end: m.end,
-    rate: m.rate,
     y0: from(m.who) ?? 0,
     width: ribbonWidth(m.rate),
     s: 0,
@@ -345,30 +335,17 @@ export function ribbonsOf(
     'e',
   );
   return placed.map((p) => {
-    let d: string;
-    let length: number;
-    if (p.end.side === 'top') {
-      const channel = channelX(p.who);
-      d = councilPath(X0, p.s, channel, p.e, p.end.y);
-      length = councilLength(p.s, channel, p.e, p.end.y);
-    } else {
-      d = ribbonPath(X0, p.s, p.end.x, p.e);
-      const c = (p.end.x - X0) * 0.55;
-      length = cubicLength(
-        { x: X0, y: p.s },
-        { x: X0 + c, y: p.s },
-        { x: p.end.x - c, y: p.e },
-        { x: p.end.x, y: p.e },
-      );
-    }
+    const d =
+      p.end.side === 'top'
+        ? councilPath(X0, p.s, channelX(p.who), p.e, p.end.y)
+        : ribbonPath(X0, p.s, p.end.x, p.e);
     return {
       key: p.key,
       who: p.who,
       at: p.end.at,
       d,
       width: p.width,
-      // A third of the ribbon between two pulses; rounded so a small change of tokens doesn't jump the pulses.
-      seconds: Math.max(0.5, Math.round((length / 3 / pulseSpeed(p.rate)) * 4) / 4),
+      beads: beadsOf(p.width),
     };
   });
 }

@@ -560,15 +560,17 @@ describe('the Software page', () => {
     expect(ribbons(html, 'gemini').sort()).toEqual(['seat:2', row('th_house6')].sort());
     // The thread waiting for its person keeps its card, without a ribbon.
     expect(html).toContain('data-thread="th_installer"');
-    // Three pulses on every ribbon.
-    expect(html.match(/stroke-dasharray="15 85"/g)).toHaveLength(8);
+    // Each ribbon a faint line with two strings of dots on it.
+    const streams = [...html.matchAll(/data-from="[^"]+" data-to="[^"]+">(.*?)<\/g>/g)];
+    expect(streams).toHaveLength(8);
+    for (const [, paths = ''] of streams) expect(paths.match(/stroke-dasharray="0 [0-9]+"/g)).toHaveLength(2);
   });
 
-  it('steps each ribbon’s pulses about 20 times a second where the screen asks for reduced motion', () => {
+  it('steps each string of dots about 20 times a second where the screen asks for reduced motion', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
-    const pulses = [...html.matchAll(/--dur:([0-9.]+)s;--steps:([0-9]+)/g)];
-    expect(pulses).toHaveLength(8);
-    for (const [, seconds, steps] of pulses)
+    const strings = [...html.matchAll(/animation-duration:([0-9.]+)s;--steps:([0-9]+)/g)];
+    expect(strings).toHaveLength(16);
+    for (const [, seconds, steps] of strings)
       expect(Number(steps)).toBe(Math.max(2, Math.round(Number(seconds) * 20)));
   });
 
