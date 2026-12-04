@@ -35,6 +35,7 @@ import {
   PossiblySamePurchaseItem,
   ReceiptLostChoice,
 } from './finance-pairs.js';
+import { VatAccountBalance, VatFilingCorrection, VatLateDocument } from './finance-vat-filing.js';
 
 const Name = z.string().trim().min(1).max(200);
 const Text = (max: number) => z.string().max(max);
@@ -174,6 +175,21 @@ export const FinanceBankAnswers = z.object({
   isOwnAccount: z.boolean(),
   /** Extracted tax payment reference (betalingskenmerk) for display on the modal; never stored on proposals/entries. */
   paymentReference: Text(40).nullable(),
+  /**
+   * What that reference names, read by the tax office's own layout: the tax and its period or year. It only pre-picks
+   * the answer; null when the line isn't to the tax office or the reference doesn't read (omitted below
+   * FINANCE_VAT_FILED_MINOR).
+   */
+  reference: z
+    .object({
+      tax: z.enum(['vat', 'payroll_tax', 'vpb', 'income_tax', 'zvw']),
+      /** A VAT period key, a payroll period (`2027-03`, `2027-P01`) or null. */
+      period: Text(10).nullable(),
+      /** For corporate tax and income tax: the year it names. */
+      year: z.number().int().min(1900).max(2999).nullable(),
+    })
+    .nullable()
+    .optional(),
   /** Replaceable draft currently on this bank line (echoed back as `expectedDraft`), or null. */
   currentDraft: z.object({ id: FinanceProposalId, version: ExpectedVersion }).nullable(),
   /** True when an unbooked document fits this bank line. */
@@ -388,6 +404,40 @@ export const AccountantReportItem = z.discriminatedUnion('kind', [
     currency: CurrencyCode,
     counterpartyName: Text(200).nullable(),
     description: Text(200),
+  }),
+  /** A balance on the VAT accounts from before the first period filed in Whombat (often a previous quarter's VAT). */
+  z.object({
+    kind: z.literal('vat_opening_balance'),
+    accountCodes: z.array(AccountCode).min(1).max(20),
+    asOf: FinanceDate,
+    balance: MinorAmount,
+    /** Each account's own balance: they can cancel out in the total. */
+    accounts: z.array(VatAccountBalance).min(1).max(20),
+  }),
+  /** What a filed return's settlement put on suspense: manual boxes, a filed 5g that differs from the books. */
+  z.object({
+    kind: z.literal('vat_settlement_difference'),
+    period: PeriodKey,
+    filedOn: FinanceDate,
+    entryId: FinanceEntryId.nullable(),
+    entryNumber: z.number().int().min(1).nullable(),
+    entryDate: FinanceDate,
+    accountCode: AccountCode,
+    /** Signed, debit positive, on the suspense account. */
+    difference: MinorAmount,
+  }),
+  /** A filed return whose 5g changed since: the correction rule that applies. */
+  z.object({
+    kind: z.literal('vat_correction'),
+    period: PeriodKey,
+    filedOn: FinanceDate,
+    ...VatFilingCorrection.shape,
+  }),
+  /** A purchase document dated in a filed or ended period that arrived after it. */
+  z.object({
+    kind: z.literal('vat_late_document'),
+    period: PeriodKey,
+    ...VatLateDocument.shape,
   }),
   z.object({
     kind: z.literal('foreign_new_line'),

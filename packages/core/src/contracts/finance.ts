@@ -81,6 +81,7 @@ import { HOUSE_NUMBER_MAX } from '../finance/address.js';
 import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';
 import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
+import { financeAiReadingEndpoints } from './finance-ai-reading.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeBankLinkEndpoints } from './finance-bank-link.js';
 import { financeDeadlineEndpoints } from './finance-deadlines.js';
@@ -92,6 +93,7 @@ import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
+import { financeVatFilingEndpoints } from './finance-vat-filing.js';
 import { financeYearEndEndpoints } from './finance-year-end.js';
 
 /* Values ---------------------------------------------------------------------------------------------------------- */
@@ -503,6 +505,8 @@ export const FinanceDossierFieldsBody = z.strictObject({
   expectedVersion: ExpectedVersion,
   fields: InvoiceFields,
   kind: DossierKind.optional(),
+  /** Confirm remaining AI-read fields on this dossier (owner only; omitted below FINANCE_AI_READING_MINOR). */
+  confirmAi: z.boolean().optional(),
 });
 export type FinanceDossierFieldsBody = z.infer<typeof FinanceDossierFieldsBody>;
 
@@ -516,9 +520,15 @@ export const FinanceDossierActBody = z.discriminatedUnion('action', [
   /**
    * The fields are checked: it may become a booking proposal. An invoice in another currency than the books' is drafted
    * only at a rate: `fxRate` (books' currency per unit of the invoice's) drafts it at once, as the owner's own (the
-   * assistant's when the yes was to its card).
+   * assistant's when the yes was to its card). `confirmAi`: said on the document's page, where what AI read is shown;
+   * without it a yes never takes AI's suggestions (from FINANCE_AI_READING_MINOR; `ai_unconfirmed` while they wait).
    */
-  z.strictObject({ action: z.literal('ready'), expectedVersion: ExpectedVersion, fxRate: FxRate.optional() }),
+  z.strictObject({
+    action: z.literal('ready'),
+    expectedVersion: ExpectedVersion,
+    fxRate: FxRate.optional(),
+    confirmAi: z.literal(true).optional(),
+  }),
   z.strictObject({ action: z.literal('not_invoice'), expectedVersion: ExpectedVersion }),
   /** For none of the businesses: put aside, its supplier's next such invoices left alone (`FINANCE_PRIVATE_MINOR`). */
   z.strictObject({ action: z.literal('private'), expectedVersion: ExpectedVersion }),
@@ -1412,6 +1422,7 @@ export const financeEndpoints = {
     contentType: 'text/csv',
   }),
   ...financePackageEndpoints,
+  ...financeVatFilingEndpoints,
   ...financeIcpEndpoints,
 
   // Mail intake and its test run (session minor 35).
@@ -1422,6 +1433,8 @@ export const financeEndpoints = {
 
   // The bank link (session minor 65).
   ...financeBankLinkEndpoints,
+  // Reading receipt photos and unreadable PDFs with AI, opt-in per business (session minor 69).
+  ...financeAiReadingEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */

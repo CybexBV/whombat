@@ -7,7 +7,8 @@
  * - `api/hello` (Claude Code's reachability ping) answers 200 here, without a key and without reaching the gateway.
  * - The key (`Authorization: Bearer` or `x-api-key`) is the dispatch's agent token: 401 when it isn't one (unknown or
  *   expired), 409 when its turn isn't running any more, 403 when the turn doesn't go through the gateway or for another
- *   provider (`dispatches.gateway_provider`, set at claim), 404 for any path outside the provider's allow list.
+ *   provider (`dispatches.gateway_provider`, set at claim), 404 for any path outside the provider's allow list. A
+ *   Finance document read's turn is relayed only through the connection and address its owner agreed to (403 else).
  * - Upstream: the connection's base URL with the path below `/ai-gateway/<provider>` and the query as sent, under the
  *   connection's destination policy (home networks or the LAN switch, a pinned certificate) with no total deadline, a
  *   10-minute idle timeout and a 64 MiB request body (413 beyond). The caller's credential, hop-by-hop headers and any
@@ -32,6 +33,7 @@ import { bearerOf } from '../auth/request';
 import { connectionPolicy } from '../connections/destination';
 import { outboundText, pinOf } from '../connections/http';
 import { dispatches } from '../db/schema/index';
+import { financeReadRelayAllowed } from '../finance/ai-reading/turn';
 import { OutboundError, type OutboundPolicy, outboundConnectOptions } from '../lib/outbound';
 import type { Services } from '../services';
 import {
@@ -158,6 +160,13 @@ async function relay(services: Services, req: FastifyRequest, reply: FastifyRepl
     unreachableNow();
     return refuse(reply, provider, 502, `Whombat couldn’t reach ${name}: ${outboundText(err)}`);
   }
+  // A Finance document read goes only where its owner agreed (this connection, at this address), and only while it is
+  // still reading with the business's AI reading on: asked last, so a switch-off meanwhile stops it here.
+  if (
+    dispatch.trigger === 'finance_read' &&
+    !(await financeReadRelayAllowed(services.db, dispatch, provider, { ...connection, name }))
+  )
+    return refuse(reply, provider, 403, 'This document goes only where its owner agreed to send it.');
 
   reply.hijack();
   const transport = options.url.protocol === 'https:' ? https : http;

@@ -15,7 +15,7 @@ import { existsSync, readlinkSync, realpathSync } from 'node:fs';
 import { mkdir, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
-import { HERMES_HOME_PROFILES } from '@whombat/core';
+import { HERMES_FINANCE_READ_PROFILE, HERMES_HOME_PROFILES } from '@whombat/core';
 import { defaultWhombatHome, privateDir } from '../host';
 import { type HostLock, hostLock } from '../workspace/lock';
 import { HERMES_PIN } from './pin';
@@ -82,6 +82,22 @@ export function hermesFeedbackProfile(root: string): string {
   return join(root, 'profiles', HERMES_FEEDBACK_PROFILE);
 }
 
+/** The profile of a Finance document read (`profiles/_finance`): emptied before and after each read. */
+export function hermesFinanceProfile(root: string): string {
+  return join(root, 'profiles', HERMES_FINANCE_READ_PROFILE);
+}
+
+/**
+ * Empties the Finance read profile (under its lock, or at the runner's start when no Hermes runs there): whatever a read
+ * left — Hermes's or Digger's sessions, memory, a lent login, its config — goes, so the next read starts from nothing.
+ */
+export async function emptyFinanceProfile(root: string): Promise<void> {
+  const profile = hermesFinanceProfile(root);
+  await rm(profile, { recursive: true, force: true });
+  await mkdir(join(root, 'profiles'), { recursive: true, mode: 0o700 });
+  await privateDir(profile);
+}
+
 /** Hermes's login store and its lock in a profile. */
 const LOGIN_FILES = ['auth.json', 'auth.lock'] as const;
 
@@ -91,7 +107,8 @@ const LOGIN_FILES = ['auth.json', 'auth.lock'] as const;
  * follows it.
  */
 export async function clearLentLogin(root: string): Promise<void> {
-  for (const name of LOGIN_FILES) await rm(join(hermesFeedbackProfile(root), name), { force: true });
+  for (const profile of [hermesFeedbackProfile(root), hermesFinanceProfile(root)])
+    for (const name of LOGIN_FILES) await rm(join(profile, name), { force: true });
 }
 
 /**

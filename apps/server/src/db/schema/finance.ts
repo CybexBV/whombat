@@ -12,10 +12,15 @@
  * strings. The journal's rows have no cascading keys: nothing removes a burrow's books by removing something else.
  */
 import type {
+  AgentProvider,
   DossierProblem,
   DraftOrigin,
   FieldCheck,
   FieldEvidence,
+  FinanceAiModelWhere,
+  FinanceAiReadingSetting,
+  FinanceAiReadProblem,
+  FinanceAiReadState,
   FinanceReceiptFacts,
   FinanceRouting,
   ImportPreview,
@@ -27,6 +32,8 @@ import type {
   ProposalLine,
   RevenueKind,
   VatCode,
+  VatManualFigure,
+  VatRubricRow,
   VatScheme,
   YearEndAnswers,
 } from '@whombat/core/domain';
@@ -124,6 +131,8 @@ export const financeAdministrations = pgTable(
      * Kept apart from the stored periods, which a Settings save can write before that ran.
      */
     vatSchemesCaughtUpAt: ts('vat_schemes_caught_up_at'),
+    /** Per-business opt-in AI reading for receipt photos and unreadable PDFs; null means off. */
+    aiReading: jsonb('ai_reading').$type<FinanceAiReadingSetting>(),
     /** ICP filing cadence (`month`, `quarter`, `year`); null uses quarterly until changed or €50,000 goods forces monthly. */
     icpPeriod: text('icp_period').$type<'month' | 'quarter' | 'year'>(),
     /** Whether the Belastingdienst granted a written permit for yearly Opgaaf ICP; null treated as false. */
@@ -380,8 +389,15 @@ export const financeDossiers = pgTable(
      * It counts only while the status is `not_invoice`; the owner's reopen clears both.
      */
     privateAt: ts('private_at'),
+    /**
+     * The day the business received it, as the owner gave it on the document's page: asked for a purchase Whombat stored
+     * only after its invoice's VAT period ended, since the return its input VAT goes in follows that day.
+     */
+    arrivedOn: day('arrived_on'),
     /** A receipt the owner typed: what they typed, whether its VAT is deducted, its checks and typing seconds. */
     receipt: jsonb('receipt').$type<FinanceReceiptFacts>(),
+    /** Quiet AI reading state and unconfirmed receipt suggestions; null until AI reading runs. */
+    aiRead: jsonb('ai_read').$type<FinanceAiReadState>(),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -536,6 +552,12 @@ export const financeProposals = pgTable(
      * VAT of its lines. Null on other drafts and older ones.
      */
     vatSetUnder: jsonb('vat_set_under').$type<VatSetUnder>(),
+    /**
+     * The day Whombat's rules dated this draft on, kept when the owner or the assistant first changes it: while the
+     * draft keeps that day, the rules' dating checks still hold (a late purchase's arrival); a day they pick is theirs.
+     * Null while the rules' own draft is unchanged, and on a draft the rules didn't date.
+     */
+    ruleDay: day('rule_day'),
     /** The proposal exactly as approved: what was posted, whatever changes later. */
     approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
     approvedAt: ts('approved_at'),
@@ -1270,6 +1292,43 @@ export const financeVatSchemes = pgTable(
 );
 
 /**
+ * Quiet AI reading turns run for one Finance document (`trigger: 'finance_read'`). At most one `reading` pass runs per
+ * dossier at a time; finished rows stay as a compact trace of which model read the document and whether it succeeded.
+ */
+export const financeAiReads = pgTable(
+  'finance_ai_reads',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    dossierId: text('dossier_id')
+      .notNull()
+      .references(() => financeDossiers.id),
+    documentId: text('document_id')
+      .notNull()
+      .references(() => financeDocuments.id),
+    dispatchId: text('dispatch_id'),
+    state: text('state').$type<'reading' | 'done' | 'failed'>().notNull(),
+    provider: text('provider').$type<AgentProvider>().notNull(),
+    model: text('model').notNull(),
+    /** Where the document goes for this read, as the owner agreed to for the business (`FinanceAiReadingSetting.where`). */
+    route: jsonb('route').$type<FinanceAiModelWhere>(),
+    problem: text('problem').$type<FinanceAiReadProblem>(),
+    startedAt: ts('started_at').notNull(),
+    finishedAt: ts('finished_at'),
+  },
+  (t) => [
+    index('finance_ai_reads_dossier_idx').on(t.dossierId, t.startedAt),
+    index('finance_ai_reads_dispatch_idx')
+      .on(t.burrowId, t.dispatchId)
+      .where(sql`${t.dispatchId} is not null`),
+    uniqueIndex('finance_ai_reads_active_idx').on(t.dossierId).where(sql`${t.state} = 'reading'`),
+  ],
+);
+
+/**
  * The owner's answer to Finance's double check on costs: a payment booked as a cost (`bank_line_id`) and a purchase
  * document (`dossier_id`) of the same party with exactly the same amount are two purchases (`different`), or one booked
  * twice (`same`, after which the cost booking was undone). Either answer ends the hold on both sides for good. The
@@ -1300,5 +1359,112 @@ export const financePurchasePairs = pgTable(
   (t) => [
     primaryKey({ name: 'finance_purchase_pairs_pk', columns: [t.dossierId, t.bankLineId] }),
     index('finance_purchase_pairs_line_idx').on(t.bankLineId),
+  ],
+);
+
+/**
+ * A VAT return the owner or the accountant marked *Filed* (Whombat files nothing): its figures as they stood then,
+ * frozen with the journal's cut-off, and the settlement drafted for it. A row is never deleted: taking *Filed* back sets
+ * `withdrawn_at`, and at most one row per period is live.
+ */
+export const financeVatFilings = pgTable(
+  'finance_vat_filings',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    /** `2027-Q1`, `2027-01` or `2027`. */
+    periodKey: text('period_key').notNull(),
+    filedOn: day('filed_on').notNull(),
+    filedBy: text('filed_by').$type<'owner' | 'accountant'>().notNull(),
+    /** 5g as filed, in whole euros (cents); null when the return was marked filed without one. */
+    fiveG: amount('five_g'),
+    /** 5g as the books gave it when filed, whole euros (cents); null when the return had none. */
+    computedFiveG: amount('computed_five_g'),
+    /** The same in cents, before rounding to whole euros. */
+    computedFiveGCents: amount('computed_five_g_cents'),
+    rubrics: jsonb('rubrics').$type<VatRubricRow[]>().notNull(),
+    manual: jsonb('manual').$type<VatManualFigure[]>().notNull(),
+    /** The last entry number the frozen figures include. */
+    cutoffEntryNumber: integer('cutoff_entry_number').notNull(),
+    /** The settlement drafted when filed; null when nothing was needed. */
+    settlementProposalId: text('settlement_proposal_id').references(() => financeProposals.id),
+    /** Bank accounts the owner confirmed had no movement up to the period's end, as they stood then. */
+    quietAccounts: jsonb('quiet_accounts')
+      .$type<{ bankAccountId: string; bankAccountName: string; lastDay: string | null }[]>()
+      .notNull()
+      .default([]),
+    /**
+     * The day the first booking made after filing that changes the return's figures was posted, set once: the day the
+     * mistake was found, from which a correction's eight weeks count.
+     */
+    changeFoundOn: day('change_found_on'),
+    /**
+     * The corrections of earlier returns marked filed this return took in when it was filed (up to €1,000, which the
+     * panel says go in the next return): each return's period and the VAT in cents, so they count once.
+     */
+    includedCorrections: jsonb('included_corrections')
+      .$type<{ period: string; vat: number }[]>()
+      .notNull()
+      .default([]),
+    createdAt: ts('created_at').notNull(),
+    createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
+    withdrawnAt: ts('withdrawn_at'),
+  },
+  (t) => [
+    uniqueIndex('finance_vat_filings_live_idx')
+      .on(t.adminId, t.periodKey)
+      .where(sql`${t.withdrawnAt} is null`),
+    index('finance_vat_filings_burrow_idx').on(t.burrowId, t.adminId),
+    check('finance_vat_filings_filed_by', sql`${t.filedBy} in ('owner', 'accountant')`),
+  ],
+);
+
+/**
+ * The VAT period a settlement booked by hand counts for, stored the first time it is counted (`vat-filing/
+ * attribution.ts`), so a later change of cadence never moves it to another period. `opening` for the balance from
+ * before the books.
+ */
+export const financeVatSettledPeriods = pgTable(
+  'finance_vat_settled_periods',
+  {
+    entryId: text('entry_id')
+      .primaryKey()
+      .references(() => financeEntries.id),
+    burrowId: keptBurrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    periodKey: text('period_key').notNull(),
+    countedAt: ts('counted_at').notNull(),
+  },
+  (t) => [index('finance_vat_settled_periods_admin_idx').on(t.adminId, t.periodKey)],
+);
+
+/** A provisional tax assessment the owner entered, for *Set aside*: one per business, tax and year. */
+export const financeTaxAssessments = pgTable(
+  'finance_tax_assessments',
+  {
+    id: text('id').primaryKey(),
+    burrowId: burrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    kind: text('kind').$type<'vpb' | 'income_tax'>().notNull(),
+    periodFrom: day('period_from').notNull(),
+    periodTo: day('period_to').notNull(),
+    amount: amount('amount').notNull(),
+    /** For income tax: what the owner paid on it, as they entered it. Corporate tax reads the books. */
+    paid: amount('paid'),
+    updatedAt: ts('updated_at').notNull(),
+    updatedBy: text('updated_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [
+    uniqueIndex('finance_tax_assessments_year_idx').on(t.adminId, t.kind, t.periodFrom),
+    index('finance_tax_assessments_burrow_idx').on(t.burrowId, t.adminId),
+    check('finance_tax_assessments_kind', sql`${t.kind} in ('vpb', 'income_tax')`),
+    check('finance_tax_assessments_span', sql`${t.periodTo} >= ${t.periodFrom}`),
   ],
 );

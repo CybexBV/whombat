@@ -58,6 +58,13 @@ export const HERMES_HOME_PROFILES: Readonly<Record<HermesHome, string>> = {
   outside: '_feedback',
 };
 
+/**
+ * The Hermes profile a Finance document read runs in (`finance_read`): beside the person's and the outsiders', emptied
+ * before and after every read, so the model gets the one document and nothing else (no memory, user profile, skills,
+ * persona or history). Not a home of the Hermes-home service: nothing in it is kept.
+ */
+export const HERMES_FINANCE_READ_PROFILE = '_finance';
+
 /** An account id, as `by` names the person who made a change (null there: Whombat itself). */
 export const HermesAccountId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,79}$/);
 

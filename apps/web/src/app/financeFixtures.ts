@@ -40,6 +40,7 @@ import {
   vatSchemeForRange,
 } from '@whombat/core/finance';
 import { burrow } from '@whombat/fixtures';
+import { handleFixtureAiReading, settleFixtureAi } from './financeFixtureAiReading';
 import {
   fixtureAccountantReport,
   fixtureApplyBankAnswer,
@@ -60,6 +61,7 @@ import {
 } from './financeFixtureIcpKor';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
+import { createVatFilingFixture } from './financeFixtureVatFiling';
 import {
   addDocument,
   addDossier,
@@ -156,6 +158,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   const answered = new Set<string>();
   const corrected = new Set<string>();
   const vatAnswers = new Map<string, unknown>();
+  const vatFiling = createVatFilingFixture(world);
   /**
    * The bank line that pays a document, as the box finds it: one of its business for the invoice's total, naming its
    * number or its supplier, with that line's draft or booking.
@@ -499,6 +502,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (b.expectedVersion !== d.version) return stale(d);
         d.fields = b.fields;
         if (b.kind) d.kind = b.kind;
+        settleFixtureAi(d, (b as { confirmAi?: boolean }).confirmAi ? 'fields' : null, json);
         for (const c of d.checks) c.ok = true;
         for (const q2 of d.questions)
           if (q2.reason !== 'choose_administration' && q2.status === 'open') q2.status = 'answered';
@@ -530,6 +534,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (!d) return notFound();
         const b = await body<{ action: string; expectedVersion: number; of?: string }>(req);
         if (b.expectedVersion !== d.version) return stale(d);
+        const aiRefused = b.action === 'ready' ? settleFixtureAi(d, 'ready', json) : null;
+        if (aiRefused) return aiRefused;
         if (b.action === 'not_invoice') d.status = 'not_invoice';
         else if (b.action === 'private') {
           // For none of the businesses: put aside as private.
@@ -605,7 +611,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
             deadlines,
           });
           const thresholds = fixtureOverviewThresholds(a, day);
-          businesses.push(thresholds.length > 0 ? { ...figures, thresholds } : figures);
+          const shown = figures ? { ...figures, setAside: vatFiling.setAside(a.id) } : figures;
+          businesses.push(shown && thresholds.length > 0 ? { ...shown, thresholds } : shown);
         }
         return json({ businesses });
       }
@@ -1509,11 +1516,50 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       case f.bankLinkAccountRemove.id:
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));
-      default:
+      // The VAT return, from financeFixtureVatFiling.ts.
+      case f.vatFiling.id: {
+        const v = vatFiling.view(q('administrationId') as string, q('period') as string, today());
+        return v ? json(v) : notFound();
+      }
+      case f.vatFile.id:
+        return json(vatFiling.file(await body(req)));
+      case f.vatFilingUndo.id: {
+        const b = await body<{ administrationId: string; period: string }>(req);
+        return vatFiling.undo(b.administrationId, b.period) ? json({ ok: true }) : notFound();
+      }
+      case f.taxAssessments.id: {
+        const r = vatFiling.taxAssessments(q('administrationId') as string, today());
+        return r ? json(r) : notFound();
+      }
+      case f.taxAssessmentSet.id: {
+        const r = vatFiling.setAssessment(await body(req), today());
+        return r ? json(r) : notFound();
+      }
+      case f.dossierArrival.id: {
+        const r = vatFiling.arrival(q('dossierId') as string, today());
+        return r ? json(r) : notFound();
+      }
+      case f.dossierArrivalSet.id: {
+        const r = vatFiling.setArrival(await body(req), today());
+        return r ? json(r) : notFound();
+      }
+      default: {
+        const ai = await handleFixtureAiReading({
+          epId: ep.id,
+          params,
+          req,
+          admins: world.admins,
+          dossiers: world.dossiers,
+          json,
+          notFound,
+          stale,
+        });
+        if (ai) return ai;
         return (
           (await fixtureYearEnd(world, ep.id, query, req, today())) ??
           refuse(501, 'not_implemented', 'not_built')
         );
+      }
     }
   }
 

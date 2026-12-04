@@ -5,6 +5,7 @@
  * `../domain/finance.ts`.
  */
 export * from './address.js';
+export * from './ai-reading.js';
 export * from './answers.js';
 export * from './banks.js';
 export * from './booking.js';
@@ -26,6 +27,7 @@ export * from './revenue-accounts.js';
 export * from './routing.js';
 export * from './threshold-notes.js';
 export * from './todo.js';
+export * from './vat-filing.js';
 export * from './vat-id-format.js';
 export * from './vat-nl.js';
 export * from './vat-scheme.js';

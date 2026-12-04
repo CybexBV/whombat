@@ -20,7 +20,7 @@ import { dossierRates } from '../fx/page-rates';
 import { financeRoute, staleError } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
-import { readsEcbRates, routingFor } from '../views';
+import { readsEcbRates, readsFinanceAiReading, routingFor } from '../views';
 
 const F = api.finance;
 
@@ -142,7 +142,11 @@ export const financeDocumentRoutes: RouteDef[] = [
 
   financeRoute(F.dossiersAct, (ctx) =>
     dossierChange(ctx.protocolMinor, () =>
-      commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
+      commitAs(ctx, financeActOnDossier, {
+        dossierId: ctx.params.dossierId,
+        act: ctx.body,
+        seesAi: readsFinanceAiReading(ctx.protocolMinor),
+      }),
     ),
   ),
 

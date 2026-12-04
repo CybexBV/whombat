@@ -18,6 +18,7 @@ import {
   useFinanceIcpReport,
   useFinancePeriodPackage,
   useFinanceTrialBalance,
+  useFinanceVatFiling,
 } from '@whombat/client/finance/react';
 import { useSessionProtocol } from '@whombat/client/react';
 import type {
@@ -43,6 +44,7 @@ import {
   FINANCE_ICP_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   FINANCE_YEAR_END_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
@@ -68,6 +70,7 @@ import {
   latestFinishedFiling,
   periodsSince,
   vatReportPeriods,
+  withPeriods,
 } from './model';
 import { ProfitLoss } from './ProfitLoss';
 import { Dot, EmptyCard, FinanceModal, fin, PlainSelect, Refusal, today, useRefusalWords } from './parts';
@@ -181,15 +184,25 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
       : null);
   const waitingForIcp =
     !!icpAsk && ((!icpNow.data && !icpNow.error) || (!!askBefore && !icpBefore.data && !icpBefore.error));
-  if (!admin) return <div className={fin.body} />;
-  const dated = returns.data?.businesses.find((b) => b.administrationId === admin.id);
+  const dated = admin ? returns.data?.businesses.find((b) => b.administrationId === admin.id) : undefined;
   // The box's day for the VAT report: a device still on the day before never opens on a return the box has closed.
   const day = report === 'vat' && returns.data ? returns.data.today : today();
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
-  const periods =
-    report === 'vat'
+  const periods = !admin
+    ? []
+    : report === 'vat'
       ? vatReportPeriods(dated?.reportPeriods, admin.vatPeriod, day, admin.startDate)
       : periodsSince(admin.vatPeriod, day, admin.startDate);
+  // The VAT return's picker also offers what the box names (minor 70): the periods filed, and those the cadence of their
+  // day gave, so a quarter filed before a switch to months stays in reach. Read with the VAT return panel's own view.
+  const vatPeriod = report === 'vat' ? (search.period ?? lastFinishedPeriod(periods, day) ?? null) : null;
+  const named = useFinanceVatFiling(
+    admin && vatPeriod && protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR)
+      ? { params: { burrow }, query: { administrationId: admin.id, period: vatPeriod } }
+      : null,
+  ).data?.periods;
+  if (!admin) return <div className={fin.body} />;
+  const vatChoices = report === 'vat' ? withPeriods(periods, named) : periods;
   const icpCadence = admin.icpPeriod ?? 'quarter';
   // The Opgaaf ICP opens on the last period of its own cadence that is over; quarters and months stay choosable.
   const icpOwn = periodsSince(icpCadence, day, admin.startDate);
@@ -211,12 +224,12 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   // another report or business counts only when it is one of them, else the report opens on its own.
   const waitingForReturns = returnsOn && !returns.data && !returns.error;
   const carried =
-    search.period && report !== 'open' && !(report === 'vat' && dated && !periods.includes(search.period))
+    search.period && report !== 'open' && !(report === 'vat' && dated && !vatChoices.includes(search.period))
       ? search.period
       : undefined;
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
   // that is over, as the accountant last filed it.
-  const activePeriods = report === 'icp' ? icpPeriods : periods;
+  const activePeriods = report === 'icp' ? icpPeriods : vatChoices;
   const period =
     carried ??
     (report === 'profit_loss'

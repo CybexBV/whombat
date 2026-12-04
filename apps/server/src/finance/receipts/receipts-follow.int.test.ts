@@ -459,6 +459,9 @@ describe('a line a receipt holds', () => {
       await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [id] });
       const [draft] = await db().select().from(financeProposals).where(eq(financeProposals.dossierId, id));
       await approve({ id: draft?.id ?? '', version: draft?.version ?? 0 });
+      // Booking the invoice re-matches waiting payments in the background: let it finish before the line that names the
+      // invoice arrives, so the line reaches the receipt untouched.
+      await t.services.background.settle();
     };
     const heldLine = async (number: string) => {
       const lineId = await seedBankLine(-6050, '2026-03-27');

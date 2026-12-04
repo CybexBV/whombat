@@ -4,6 +4,7 @@
  * Each is made with `financeRoute` or `financeNotBuilt` (`../module`), so each checks the owner and the switch.
  */
 import type { RouteDef } from '../../routes/define';
+import { financeAiReadingRoutes } from '../ai-reading/routes';
 import { financeReceiptRoutes } from '../receipts/routes';
 import { financeBankRoutes } from './bank';
 import { financeBankLinkRoutes } from './bank-link';
@@ -16,6 +17,7 @@ import { financePairRoutes } from './pairs';
 import { financeReportRoutes } from './reports';
 import { financeSettingsRoutes } from './settings';
 import { financeTodoRoutes } from './todo';
+import { financeVatFilingRoutes } from './vat-filing';
 import { financeYearEndRoutes } from './year-end';
 
 export const financeRoutes: RouteDef[] = [
@@ -32,4 +34,6 @@ export const financeRoutes: RouteDef[] = [
   ...financeReceiptRoutes,
   ...financeBankLinkRoutes,
   ...financePairRoutes,
+  ...financeAiReadingRoutes,
+  ...financeVatFilingRoutes,
 ];

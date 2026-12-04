@@ -34,6 +34,8 @@ export interface TurnFiles {
   attachments: TurnAttachment[];
   /** Appended to the prompt (empty without attachments). */
   section: string;
+  /** A Finance read's text files, whole (`finance`): the turn's prompt carries them, never `section`. */
+  texts?: string[];
   planned: PlannedAttachment[];
   release(): Promise<void>;
 }
@@ -168,6 +170,11 @@ export async function prepareTurnFiles(
     log?: (level: 'warn', msg: string, extra?: Record<string, unknown>) => void;
     /** Checked bytes by sha256, across attempts and turns (TE-09); without it every file is fetched. */
     filesCache?: FilesCache;
+    /**
+     * A Finance document read: every file is fetched or the turn stops (a refusal is the owner's consent ending, never
+     * a file to do without), and its text files come back whole in `texts`.
+     */
+    finance?: boolean;
   },
   caps: ProviderCapabilities,
   signal?: AbortSignal,
@@ -183,54 +190,69 @@ export async function prepareTurnFiles(
   const excerpts = new Map<string, { text: string; complete: boolean }>();
   const dir = turnFilesDir(deps.workspacesRoot, ctx);
   const release = () => rm(dir, { recursive: true, force: true });
+  const texts: string[] = [];
+  if (deps.finance && wanted.length && !fetchAttachment)
+    throw new Error('this runner can’t fetch attachments');
   if (wanted.length && fetchAttachment) {
-    await rm(dir, { recursive: true, force: true });
-    await mkdir(dir, { recursive: true, mode: 0o700 });
-    let excerptBudget = ATTACHMENT_LIMITS.excerptTotalBytes;
-    for (const p of wanted) {
-      const path = join(dir, `${safe(p.ref.id)}.${EXT[p.ref.contentType] ?? 'txt'}`);
-      try {
-        const cache = deps.filesCache;
-        if (cache) {
-          // Linked (else copied) from the cache, which fetched and checked it once (TE-09).
-          const held = await cache.get(p.ref, (tmp) => fetchTo({ fetchAttachment }, ctx, p, tmp, signal));
-          try {
-            await link(held.path, path).catch(() => copyFile(held.path, path, constants.COPYFILE_EXCL));
-          } finally {
-            held.release();
-          }
-        } else await fetchTo({ fetchAttachment }, ctx, p, path, signal);
-      } catch (err) {
-        await rm(path, { force: true });
-        if (signal?.aborted) throw err;
-        deps.log?.('warn', `attachment ${p.ref.id} could not be fetched: ${String(err)}`, {
-          dispatchId: ctx.dispatch.id,
-        });
-        continue;
-      }
-      attachments.push({
-        id: p.ref.id,
-        name: p.ref.name,
-        mediaType: p.ref.contentType,
-        size: p.ref.size,
-        kind: p.ref.kind,
-        path,
-      });
-      if (p.delivery.mode === 'text' && excerptBudget > 0) {
-        const excerpt = await excerptOf(
+    try {
+      await rm(dir, { recursive: true, force: true });
+      await mkdir(dir, { recursive: true, mode: 0o700 });
+      let excerptBudget = ATTACHMENT_LIMITS.excerptTotalBytes;
+      for (const p of wanted) {
+        const path = join(dir, `${safe(p.ref.id)}.${EXT[p.ref.contentType] ?? 'txt'}`);
+        try {
+          const cache = deps.filesCache;
+          if (cache) {
+            // Linked (else copied) from the cache, which fetched and checked it once (TE-09).
+            const held = await cache.get(p.ref, (tmp) => fetchTo({ fetchAttachment }, ctx, p, tmp, signal));
+            try {
+              await link(held.path, path).catch(() => copyFile(held.path, path, constants.COPYFILE_EXCL));
+            } finally {
+              held.release();
+            }
+          } else await fetchTo({ fetchAttachment }, ctx, p, path, signal);
+        } catch (err) {
+          await rm(path, { force: true });
+          if (signal?.aborted || deps.finance) throw err;
+          deps.log?.('warn', `attachment ${p.ref.id} could not be fetched: ${String(err)}`, {
+            dispatchId: ctx.dispatch.id,
+          });
+          continue;
+        }
+        if (deps.finance && p.delivery.mode === 'text') {
+          texts.push((await excerptOf(path, p.ref.size, p.ref.size)).text);
+          continue;
+        }
+        attachments.push({
+          id: p.ref.id,
+          name: p.ref.name,
+          mediaType: p.ref.contentType,
+          size: p.ref.size,
+          kind: p.ref.kind,
           path,
-          Math.min(ATTACHMENT_LIMITS.excerptBytes, excerptBudget),
-          p.ref.size,
-        );
-        excerptBudget -= Buffer.byteLength(excerpt.text);
-        excerpts.set(p.ref.id, excerpt);
+        });
+        if (p.delivery.mode === 'text' && excerptBudget > 0) {
+          const excerpt = await excerptOf(
+            path,
+            Math.min(ATTACHMENT_LIMITS.excerptBytes, excerptBudget),
+            p.ref.size,
+          );
+          excerptBudget -= Buffer.byteLength(excerpt.text);
+          excerpts.set(p.ref.id, excerpt);
+        }
       }
+    } catch (err) {
+      // The caller never holds this folder when the setup stops (a refused file, an abort): what was fetched goes now.
+      await release().catch(() => {});
+      throw err;
     }
   }
+  const shown = deps.finance ? planned.filter((p) => p.delivery.mode !== 'text') : planned;
   return {
     attachments,
-    section: attachmentSection(planned, attachments, excerpts, inFiles),
+    section: attachmentSection(shown, attachments, excerpts, inFiles),
     planned,
     release,
+    ...(deps.finance ? { texts } : {}),
   };
 }

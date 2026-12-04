@@ -53,7 +53,7 @@ import {
   FINANCE_TURN_REFUSED,
   FINANCE_TURN_TOOL_NAMES,
 } from '@whombat/core/contracts';
-import { AHEAD_TOOL_NAMES, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
+import { AHEAD_TOOL_NAMES, FINANCE_READ_TOOL_NAMES, UPDATE_NOTE_TOOL_NAMES } from '@whombat/core/domain';
 import { KEY_CATALOG, type KeyId } from '@whombat/core/keys';
 import type { ToolAsk } from '../contract';
 import { isOutsideTurn } from '../outside';
@@ -378,6 +378,14 @@ export const UPDATE_NOTE_REFUSED = 'While writing the update note you only write
 const UPDATE_NOTE_PATTERNS = whombatToolPatterns(UPDATE_NOTE_TOOL_NAMES);
 
 /**
+ * Quiet Finance document reading sees only its single attached document: its only tool is `finance_document_report`,
+ * and nothing of Hermes's (no memory, skills, sessions, commands, files, browser, web, or other books) runs.
+ */
+export const FINANCE_READ_REFUSED =
+  'While reading a Finance document you may only inspect this document and call finance_document_report once.';
+const FINANCE_READ_PATTERNS = whombatToolPatterns(FINANCE_READ_TOOL_NAMES);
+
+/**
  * The engine's own tools a Finance turn may still use: reading files where it works (never the profile, whose rules
  * come first), reading skills, and asking the person. None of them sends anything out.
  */
@@ -422,6 +430,15 @@ function financePrivateTools(options: HermesPolicyOptions): NonNullable<HermesPo
 
 /** The turn's policy from its context: see the file comment. */
 export function hermesPolicy(ctx: DispatchContext, options: HermesPolicyOptions = {}): HermesPolicy {
+  if (ctx.dispatch.trigger === 'finance_read')
+    return {
+      default: 'block',
+      review: false,
+      rules: [
+        { tools: FINANCE_READ_PATTERNS, action: 'allow' },
+        { tools: ['*'], action: 'block', message: FINANCE_READ_REFUSED },
+      ],
+    };
   if (ctx.dispatch.trigger === 'update_note')
     return {
       default: 'block',

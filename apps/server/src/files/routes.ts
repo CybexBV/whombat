@@ -6,6 +6,7 @@
 import { ATTACHMENT_TRANSFER, AttachmentId, DispatchId, RunnerAttachmentQuery } from '@whombat/core';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
+import { financeReadAttachment } from '../finance/ai-reading/turn';
 import { notFound } from '../lib/errors';
 import { WINDOW_SIZE } from '../runtime/context';
 import { financeTurnNow } from '../runtime/finance-view';
@@ -85,6 +86,16 @@ async function runnerFetch(services: Services, req: FastifyRequest, reply: Fasti
     ...(lease.runnerId ? { runnerId: lease.runnerId } : {}),
     ...(lease.attempt ? { attempt: lease.attempt } : {}),
   });
+  // A Finance AI reading turn may fetch ONLY its own single Finance document (never regular chat attachments).
+  if (dispatch.trigger === 'finance_read') {
+    const file = await financeReadAttachment(services, dispatch, params.attachmentId);
+    if (!file) throw notFound('File');
+    reply.header('content-type', file.contentType);
+    reply.header('content-length', String(file.bytes.byteLength));
+    reply.header('cache-control', 'no-store');
+    if (req.method === 'HEAD') return reply.code(200).send();
+    return reply.code(200).send(file.bytes);
+  }
   // A Finance answer's file makes the turn a Finance turn, as reading the answer does.
   const row = await dispatchReadableAttachment(services.db, dispatch, WINDOW_SIZE, params.attachmentId, () =>
     financeTurnNow(services, dispatch),

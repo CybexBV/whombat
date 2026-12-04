@@ -2,8 +2,8 @@
  * `finance.overview` (docs/architecture/finance.md, The overview): how each business is doing, from its own books, on
  * the box's day in the owner's time zone. Per business, in the administrations list's order: the money in the bank (each
  * bank account's latest statement, as the Bank tab shows it, or the books' balance of its account while no statement is
- * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today
- * and what is owed both ways. Reads only.
+ * in), the result of the fiscal year so far beside the same days a year earlier, the VAT of the period that holds today,
+ * what is owed both ways and what to set aside for the tax office. Reads only.
  */
 import type {
   FinanceBusinessFigures,
@@ -43,6 +43,7 @@ import { accountMovements, exact, fiscalYearStart, toRow } from './reports/balan
 import { overviewThresholdsForAdmins } from './reports/thresholds';
 import { vatReport } from './reports/vat';
 import { latestStatements, statementViews } from './routes/bank';
+import { setAsideOf } from './vat-filing/set-aside';
 import { loadVatSchemes } from './vat-schemes';
 import {
   type AdministrationRow,
@@ -50,6 +51,7 @@ import {
   readsFinanceDeadlines,
   readsFinanceForms,
   readsFinanceIcp,
+  readsFinanceVatFiled,
   readsFinanceVatScheme,
 } from './views';
 
@@ -228,6 +230,7 @@ async function figuresOf(
           nextDeadline: pickNextDeadline(adminDeadlines, today),
         }
       : {}),
+    ...(readsFinanceVatFiled(protocolMinor) ? { setAside: await setAsideOf(db, admin, today) } : {}),
   };
 }
 

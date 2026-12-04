@@ -182,6 +182,8 @@ export const ID_PREFIXES = {
   financeAdminChange: 'fch',
   /** A filing or accountant-handover deadline entry for an administration and period. */
   financeDeadline: 'fdl',
+  /** One quiet AI reading pass over a Finance document. */
+  financeAiRead: 'fai',
   // Whombat House: household, sources, rooms, groups, devices, capabilities, scenes, actions, user mappings, room screens.
   house: 'hse',
   houseSource: 'hsr',
@@ -200,6 +202,10 @@ export const ID_PREFIXES = {
   houseHelper: 'hhp',
   houseSequence: 'hsq',
   houseDeadline: 'hdl',
+  /** A VAT return the owner or the accountant marked *Filed*: its figures as filed and the journal's cut-off. */
+  financeVatFiling: 'fvf',
+  /** A provisional tax assessment the owner entered, for *Set aside*. */
+  financeTaxAssessment: 'fta',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

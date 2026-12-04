@@ -59,6 +59,7 @@ function read<E extends AnyEndpoint>(ep: E) {
 
 export const useFinanceAdministrations = read(f.administrationsList);
 export const useFinanceAdministration = read(f.administrationsGet);
+export const useFinanceAiReadingModels = read(f.aiReadingModels);
 export const useFinanceAccounts = read(f.accountsList);
 /** A Dutch address at a postcode and house number, from the address register (null input waits). */
 export const useFinanceAddress = read(f.addressFind);
@@ -149,6 +150,12 @@ export const useFinanceAccountantReport = read(f.reportsAccountant);
 /** A business's year-end checklists (a box at `FINANCE_YEAR_END_MINOR` or later). */
 export const useFinanceYearEnd = read(f.yearEnd);
 export const useFinanceDeadlines = read(f.deadlinesList);
+/** A VAT return's filing: what waits before *Filed*, the settlement it drafts, and once filed its payment (minor 70). */
+export const useFinanceVatFiling = read(f.vatFiling);
+/** The provisional assessments *Keep aside for tax* counts (minor 70). */
+export const useFinanceTaxAssessments = read(f.taxAssessments);
+/** The day a purchase document arrived, which decides its VAT return, and the day it is booked on (minor 70). */
+export const useFinanceDossierArrival = read(f.dossierArrival);
 
 /** A Finance list shown a page at a time with Show more (`useFinancePages`). */
 export interface FinancePages<T> {

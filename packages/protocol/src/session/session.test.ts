@@ -31,6 +31,7 @@ import {
   EXPOSURE_MINOR,
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ADDRESS_MINOR,
+  FINANCE_AI_READING_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_BANK_LINK_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
@@ -50,6 +51,7 @@ import {
   FINANCE_RECEIPTS_MINOR,
   FINANCE_REMATCH_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
   FIND_MY_MINOR,
@@ -152,7 +154,9 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_ICP_MINOR });
-    expect(FINANCE_ICP_MINOR).toBe(69);
+    expect(FINANCE_ICP_MINOR).toBe(71);
+    expect(FINANCE_VAT_FILED_MINOR).toBe(70);
+    expect(FINANCE_AI_READING_MINOR).toBe(69);
     expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
     expect(FINANCE_REMATCH_MINOR).toBe(67);
     expect(FINANCE_NAME_MATCH_MINOR).toBe(66);

@@ -39,6 +39,7 @@ import { financeAccounts, financeEntries, financeLines } from '../../db/schema/i
 import { badRequest, notFound } from '../../lib/errors';
 import { openItems } from '../booking/facts';
 import { financeError } from '../module';
+import { vatAccountantCsvRow } from '../vat-filing/csv';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import { type AdministrationRow, readsFinanceYearEnd } from '../views';
 import { accountantReport } from './accountant';
@@ -917,6 +918,11 @@ function accountantItemCsvRow(
         item.description,
         'Not booked, month closed: reopen the month to answer it.',
       ];
+    case 'vat_opening_balance':
+    case 'vat_settlement_difference':
+    case 'vat_correction':
+    case 'vat_late_document':
+      return vatAccountantCsvRow(item, money);
     case 'foreign_new_line':
       return [
         'unbooked foreign-currency line',

@@ -151,7 +151,7 @@ const sessionTurn = and(
   eq(dispatches.mode, 'reply'),
   isNull(dispatches.runId),
   isNull(dispatches.search),
-  sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead', 'update_note')`,
+  sql`${dispatches.trigger} not in ('feedback', 'automation', 'ahead', 'update_note', 'finance_read')`,
   or(
     like(dispatches.providerSessionId, `${HERMES_SESSION}%`),
     like(dispatches.providerSessionId, `${DIGGER_SESSION_PREFIX}%`),
@@ -689,6 +689,9 @@ export function sessionsSince(db: Queryable, conversationId: string, since: Date
  * A Looks ahead check's session, once its turn ended for good (looks-ahead.md): forgotten and deleted from the
  * person's home at once, so no later turn of theirs finds what it read in its past sessions; an attempt queued again
  * loses it too (the next starts fresh). The watcher's pass forgets any this missed (`endedAheadSessions`).
+ *
+ * A Finance document read never ran in the person's home: its engine profile (`HERMES_FINANCE_READ_PROFILE`) is
+ * emptied by the runner before and after every read, so only the turn's pointer to its session goes.
  */
 export async function forgetAheadSession(
   ctx: Pick<ApplyContext, 'tx' | 'services' | 'background' | 'now'>,
@@ -696,9 +699,17 @@ export async function forgetAheadSession(
   providerSessionId: string | undefined,
 ): Promise<void> {
   const [turn] = await ctx.tx.select().from(dispatches).where(eq(dispatches.id, dispatchId));
-  // Ended, or queued again after a failed attempt: that attempt's session (it read mail and pages) goes too, and the
+  // Ended, or queued again after a failed attempt: that attempt's session (it read mail or pages) goes too, and the
   // next attempt starts a fresh one.
-  if (turn?.trigger !== 'ahead' || !['done', 'failed', 'cancelled', 'queued'].includes(turn.state)) return;
+  if (
+    (turn?.trigger !== 'ahead' && turn?.trigger !== 'finance_read') ||
+    !['done', 'failed', 'cancelled', 'queued'].includes(turn.state)
+  )
+    return;
+  if (turn.trigger === 'finance_read') {
+    await ctx.tx.update(dispatches).set({ providerSessionId: null }).where(eq(dispatches.id, dispatchId));
+    return;
+  }
   const keys = [...new Set([turn.providerSessionId, providerSessionId])]
     .map((s) => (s ? sessionDropKey(s) : null))
     .filter((k): k is string => k !== null);

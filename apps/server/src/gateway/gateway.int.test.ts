@@ -559,6 +559,24 @@ describe('a turn’s route at claim (AIG-07, AIG-12)', () => {
     });
   });
 
+  it('never sends a Finance document read to the vendor directly while the gateway isn’t answering', async () => {
+    await fuseboxAnswers(false);
+    await withOwnSignIns([['claude', 'subscription_cli']], async () => {
+      const { dispatchId } = await agentTokenFor(t.services, t.burrowId, IDS.dusty, IDS.incidents, {
+        state: 'queued',
+      });
+      // The owner agreed to send the document through the gateway: the read fails rather than go another way.
+      await t.services.db
+        .update(dispatches)
+        .set({ trigger: 'finance_read', finance: true })
+        .where(eq(dispatches.id, dispatchId));
+      const res = await runner(runnerApi.claim.path, { runnerId: RUNNER, providers: ['claude'], waitMs: 0 });
+      expect(res.body.dispatch).toBeNull();
+      const [row] = await t.services.db.select().from(dispatches).where(eq(dispatches.id, dispatchId));
+      expect(row).toMatchObject({ state: 'failed', gatewayProvider: null });
+    });
+  });
+
   it('runs on the person’s ChatGPT sign-in when they have no Claude one, with ChatGPT’s own model', async () => {
     await fuseboxAnswers(false);
     await withOwnSignIns([['codex', 'chatgpt']], async () => {

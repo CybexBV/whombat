@@ -120,6 +120,20 @@ export function vatOfLinesChanged(before: readonly ProposalLine[], after: readon
   return vatOfLines(before) !== vatOfLines(after);
 }
 
+/** What says which day Whombat's rules dated a draft on (`ruleDayOf`). */
+export type RuleDating = Pick<ProposalRow, 'entryDate' | 'madeBy' | 'edited' | 'ruleDay'>;
+
+/**
+ * The day Whombat's rules dated a draft on: kept on the draft once someone changed it (`updateProposal`), else its own
+ * day while it is the rules' unchanged draft. Null for a draft the rules didn't date.
+ */
+export function ruleDayOf(draft: RuleDating): string | null {
+  return draft.ruleDay ?? (draft.madeBy === 'rule' && !draft.edited ? draft.entryDate : null);
+}
+
+/** Whether a draft still has the day the rules gave it: new words or lines leave it so, a day someone picked doesn't. */
+export const ruleDated = (draft: RuleDating): boolean => ruleDayOf(draft) === draft.entryDate;
+
 /**
  * How a save through `updateProposal` updates `edited` and `linesBy`, compared before and after as stored. Changing
  * what the draft books (lines, booking date, counterparty or invoice number) sets `edited`; `linesBy` changes only when

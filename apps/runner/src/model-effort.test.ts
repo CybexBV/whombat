@@ -368,6 +368,54 @@ describe('a refused model falls back to the default for the turn (ME-05)', () =>
   });
 });
 
+describe('a Finance document read never runs on another model', () => {
+  it('fails when the model the owner picked refuses, on Claude and on the Custom model with a default', async () => {
+    // The chosen Claude model refuses: no second attempt on Claude Code's default.
+    {
+      const { p, seen } = provider([[REFUSED], [{ type: 'final', text: 'never' }]]);
+      const { d, api } = deps(p);
+      const out = await runDispatch(
+        ctx({ model: 'fable' }, { trigger: 'finance_read' }),
+        d,
+        new AbortController().signal,
+      );
+      expect(out.outcome).toBe('failed');
+      expect(seen.map((i) => i.model)).toEqual(['fable']);
+      expect(api.completed.at(-1)?.body).not.toHaveProperty('modelFallback');
+    }
+    // The chosen Custom model is gone: never the configured default instead.
+    {
+      const { p, seen } = provider(
+        [
+          [
+            {
+              type: 'error',
+              message: "The model 'qwen-vl' does not exist.",
+              retryable: false,
+              code: 'model_not_found',
+            },
+          ],
+          [{ type: 'final', text: 'never' }],
+        ],
+        'local',
+      );
+      const { d, api } = deps(p, null);
+      const c = ctx({ provider: 'local', model: 'qwen-vl' }, { trigger: 'finance_read' });
+      c.localModel = {
+        v: 1,
+        baseUrl: 'http://192.168.1.20:11434/v1',
+        model: 'qwen-vl',
+        defaultModel: 'llama4',
+        apiKey: null,
+      };
+      const out = await runDispatch(c, d, new AbortController().signal);
+      expect(out.outcome).toBe('failed');
+      expect(seen.map((i) => i.model)).toEqual(['qwen-vl']);
+      expect(api.completed.at(-1)?.body).not.toHaveProperty('modelFallback');
+    }
+  });
+});
+
 describe('fast replies and what the turn ran on (CR-06…CR-08)', () => {
   /** Runs one dispatch with `attempts`; what each attempt was started with and the completion's body. */
   const run = async (

@@ -18,11 +18,14 @@ import {
   type RoutingRule,
 } from '@whombat/core';
 import {
+  applyAiSuggestions,
+  hasUnconfirmedAiFields,
   isFxRate,
   normalizeInvoiceNumber,
   openReceiptDay,
   ourParty,
   routedAdministration,
+  withoutAiSuggestions,
 } from '@whombat/core/finance';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
@@ -37,11 +40,13 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { badRequest, notFound } from '../../lib/errors';
+import { dossierNeedsAutoAiRead } from '../ai-reading/commands';
 import { askDossierAct, askRoute } from '../assistant/cards';
 import { draftAtOwnersRate } from '../booking/dossiers';
 import { creditItem, postingBounds } from '../booking/facts';
 import { fxRefusal } from '../booking/fx-refusal';
 import { dayIn } from '../dates';
+import { emitFinanceHook } from '../hooks';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { receiptDecidedAgain, shopMoved } from '../receipts/decide';
 import { followReceiptPayment, withoutLine } from '../receipts/follow';
@@ -274,7 +279,14 @@ export const financeUpdateDossierFields = financeCommand({
         : input.fields;
     const { changed, gone } = changedPaths(row.fields, given);
     const kindChanged = kind !== row.kind;
-    if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem)
+    const source = madeBy(ctx);
+    // The owner saved the fields with what AI suggested in view: the suggestions are settled, as they took them or
+    // changed them (what they sent is theirs). A receipt's suggestion is settled only by typing the receipt.
+    const confirmingAi =
+      source === 'person' &&
+      input.confirmAi === true &&
+      ((row.aiRead?.suggested?.length ?? 0) > 0 || (row.aiRead?.suggestedVat?.length ?? 0) > 0);
+    if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem && !confirmingAi)
       return toFinanceDossier(tx, row);
     // Amounts are in the currency's decimals: another currency with other decimals and the same amounts would read
     // each of them anew. Whoever corrects the currency gives every amount with it, moved or given anew.
@@ -282,7 +294,6 @@ export const financeUpdateDossierFields = financeCommand({
       throw badRequest(
         'The amounts are in the old currency’s decimals: give them again with the new currency.',
       );
-    const source = madeBy(ctx);
     // Each value the assistant sets says where it read it, and the words must be there.
     const leaves = fieldLeaves(given);
     await checkFieldSources(
@@ -345,11 +356,17 @@ export const financeUpdateDossierFields = financeCommand({
       }
     }
 
+    const nextAiRead =
+      row.aiRead && confirmingAi
+        ? { ...row.aiRead, suggested: [], suggestedVat: [], unconfirmedFields: [] }
+        : row.aiRead;
+
     let next: DossierRow = {
       ...row,
       kind,
       fields,
       evidence,
+      aiRead: nextAiRead,
       counterpartyId,
       invoiceNumberNorm: normalizeInvoiceNumber(fields.invoiceNumber),
       adminId,
@@ -433,15 +450,22 @@ export const financeRouteDossier = financeCommand({
     });
     await routed(ctx, saved.row);
     await linkWaitingCreditNotes(tx, ctx, saved.row);
+    if (dossierNeedsAutoAiRead(saved.row))
+      emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
     return toFinanceDossier(tx, saved.row);
   },
 });
 
 export const financeActOnDossier = financeCommand({
   name: 'finance_act_on_dossier',
-  schema: z.object({ dossierId: FinanceDossierId, act: FinanceDossierActBody }),
+  schema: z.object({
+    dossierId: FinanceDossierId,
+    act: FinanceDossierActBody,
+    /** Whether the asking app shows what AI read (the session minor of AI reading on): its yes confirms that too. */
+    seesAi: z.boolean().optional(),
+  }),
   assistant: askDossierAct,
-  async apply(tx, ctx, { dossierId, act: input }, { ownerId }) {
+  async apply(tx, ctx, { dossierId, act: input, seesAi }, { ownerId }) {
     const row = await lockDossier(tx, ctx, dossierId);
     await expectVersion(tx, row, input.expectedVersion);
     const by = ctx.actor.id;
@@ -471,14 +495,44 @@ export const financeActOnDossier = financeCommand({
         await letDraftGo(tx, ctx, row, ownerId);
         if (row.status === 'not_invoice' || row.status === 'duplicate' || row.status === 'error')
           throw financeError('not_ready', 'Reopen it first.');
+        // A yes from a place that doesn't show what AI read (To do's *Looks right*) never takes it.
+        const aiWaits = hasUnconfirmedAiFields(row) && !!row.aiRead;
+        const receiptWaits = row.kind === 'receipt' && !!row.aiRead?.receipt && !row.receipt;
+        if (aiWaits && seesAi && !receiptWaits && input.confirmAi !== true)
+          throw financeError('ai_unconfirmed', 'Check what AI read on the document’s page first.');
         if (!row.adminId) throw financeError('not_ready', 'Choose the business first.');
-        if (!row.counterpartyId)
+        // What AI read is the owner's to confirm, on the page that shows it: a receipt's through Type receipt (its
+        // rules and VAT choices), a document's fields as Confirm fields shows them. An app from before AI reading
+        // never saw them: its yes is for the fields it showed, and the suggestions are dropped.
+        let confirmed: DossierRow = row;
+        if (hasUnconfirmedAiFields(row) && row.aiRead) {
+          if (ctx.actor.kind !== 'person')
+            throw financeError('not_ready', 'Confirm the AI-read fields yourself first.');
+          if (seesAi && receiptWaits)
+            throw financeError('not_ready', 'Type the receipt first: it shows what AI read.');
+          if (seesAi) {
+            const applied = applyAiSuggestions(row.fields, row.evidence, row.aiRead, 'person', null);
+            const theirSide = ourParty(row.kind as DossierKind) === 'supplier' ? 'buyer' : 'supplier';
+            confirmed = {
+              ...row,
+              fields: applied.fields,
+              evidence: applied.evidence,
+              invoiceNumberNorm: normalizeInvoiceNumber(applied.fields.invoiceNumber),
+              counterpartyId:
+                !row.counterpartyId || applied.paths.some((p) => p.startsWith(`${theirSide}.`))
+                  ? await counterpartyFor(tx, ctx, row.kind as DossierKind, applied.fields)
+                  : row.counterpartyId,
+            };
+          }
+          confirmed = { ...confirmed, aiRead: withoutAiSuggestions(row.aiRead) };
+        }
+        if (!confirmed.counterpartyId)
           throw financeError('not_ready', 'Fill in who the invoice is from or to first.');
         if (await untypedReceiptUpload(tx, row)) throw receiptRefusal('untyped_receipt');
         // The person checked the fields: what the checks found stays answered until the fields change.
         await answer(['check_fields', 'amounts_mismatch', 'unreadable'], {
           accepted: true,
-          fieldsKey: fieldsKey(row.fields),
+          fieldsKey: fieldsKey(confirmed.fields),
         });
         // On a credit note asking about its link because its invoice has too little open, the owner's yes books it
         // there anyway. A link that can't settle it at all (another party or currency, no live invoice) stays asked.
@@ -487,7 +541,11 @@ export const financeActOnDossier = financeCommand({
           if (credited.link === 'ask' && credited.why === 'not_open')
             await answer(['credit_link'], { accepted: true, relatedDossierId: row.relatedDossierId });
         }
-        const saved = await save({ ...bumped, problem: null }, { promote: true, fxRate: input.fxRate }, null);
+        const saved = await save(
+          { ...confirmed, version: row.version + 1, problem: null },
+          { promote: true, fxRate: input.fxRate },
+          null,
+        );
         if (!input.fxRate) return toFinanceDossier(tx, saved.row);
         return toFinanceDossier(
           tx,

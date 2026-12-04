@@ -1,7 +1,6 @@
 /**
- * Whombat Finance's comparison with the accountant's figures for a period (docs/architecture/finance.md): each balance
- * and VAT rubric beside the accountant's, the differences the owner explains, and the imports the figures came from. Kept
- * in its own file so `finance.ts` stays under the file-size cap. Pure.
+ * How the books compare with the accountant's figures for a period, and the differences the owner explains (`finance.ts`).
+ * Pure.
  */
 import { z } from 'zod';
 import {

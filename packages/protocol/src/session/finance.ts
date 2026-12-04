@@ -44,6 +44,10 @@ export const FINANCE_CHANGE_OPS = [
   'finance.importsRun',
   'finance.differencesExplain',
   'finance.referenceSetVat',
+  'finance.vatFile',
+  'finance.vatFilingUndo',
+  'finance.taxAssessmentSet',
+  'finance.dossierArrivalSet',
   'finance.mailSourcesUpsert',
   'finance.mailSourcesRemove',
   'finance.mailSourcesBackfill',
@@ -55,6 +59,9 @@ export const FINANCE_CHANGE_OPS = [
   'finance.bankLinkRead',
   'finance.bankLinkRemove',
   'finance.bankLinkAccountRemove',
+  'finance.aiReadingSet',
+  'finance.dossiersReadWithAi',
+  'finance.receiptDropEarly',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Finance's secret ops: every change (see the header). */
@@ -93,6 +100,8 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.reportsComparison',
   'finance.reportsAccountant',
   'finance.yearEnd',
+  'finance.vatFiling',
+  'finance.taxAssessments',
   'finance.reportsIcp',
   'finance.reportsThresholds',
   'finance.mailSourcesList',

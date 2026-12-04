@@ -35,6 +35,7 @@ import { icpPackageSection } from '../reports/icp-package';
 import { packageFileName, packagePeriodBounds, streamPeriodPackage } from '../reports/package';
 import { vatThresholdsReport } from '../reports/thresholds';
 import { vatReport } from '../reports/vat';
+import { vatFilingPackageSection } from '../vat-filing/package';
 import { readsFinanceIcp } from '../views';
 
 const F = api.finance;
@@ -170,13 +171,16 @@ export const financeReportRoutes: RouteDef[] = [
           query.period,
           today,
           access.burrow.timeZone,
-          // Pieces the size of one session DATA frame, so none is split in two.
+          // Pieces the size of one session DATA frame, so none is split in two; with the returns marked filed.
           {
             now: services.clock(),
             signal,
             locale,
             pieceBytes: STREAM_DATA_CHUNK_BYTES,
-            extraSections: readsFinanceIcp(protocolMinor) ? [icpPackageSection] : [],
+            extraSections: [
+              vatFilingPackageSection(locale),
+              ...(readsFinanceIcp(protocolMinor) ? [icpPackageSection] : []),
+            ],
           },
         ),
       {

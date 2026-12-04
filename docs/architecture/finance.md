@@ -19,17 +19,20 @@ the web app.
 
 - Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes
   in `finance-answers.ts`, the year-end checklist's in `finance-year-end.ts`, overdue-sales and tax/filing deadline
-  shapes in `finance-deadlines.ts`, the trial balance, ledger and open items in `finance-ledger.ts`, the comparison
-  with the accountant's figures in `finance-comparison.ts`, and the bank link's in `finance-bank-link.ts`) and `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per
-  operation, To do's and the overview's in `finance-todo.ts`, quick answers and the accountant's list in
-  `finance-answers.ts`, the year-end checklist in `finance-year-end.ts`, tax and filing deadlines in
-  `finance-deadlines.ts`, document uploads in `finance-uploads.ts`, the bank link's in `finance-bank-link.ts`, and
-  `FINANCE_ERROR_CODES` in `finance-errors.ts`). Pure helpers are in `packages/core/src/finance/`, including the chart
-  template `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and
+  shapes in `finance-deadlines.ts`, the trial balance, ledger and open items in `finance-ledger.ts`, the comparison with the
+  accountant's figures in `finance-comparison.ts`, the bank link's in `finance-bank-link.ts`, and opt-in AI reading
+  shapes in `finance-ai-reading.ts`) and
+  `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per operation, To do's and the overview's in
+  `finance-todo.ts`, quick answers and the accountant's list in `finance-answers.ts`, the year-end checklist in
+  `finance-year-end.ts`, tax and filing deadlines in `finance-deadlines.ts`, document uploads in `finance-uploads.ts`,
+  the bank link's in `finance-bank-link.ts`, AI reading endpoints in `finance-ai-reading.ts`, and `FINANCE_ERROR_CODES`
+  in `finance-errors.ts`). Pure helpers are in `packages/core/src/finance/`, including the chart template
+  `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and
   current-account thresholds), the year-end checklist's rules `year-end.ts`, the ECB rates' pick, rounding and
-  conversion `fx.ts`, and Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod`
-  as the single seam deciding whether a VAT period has returns). The assistant's tools are in
-  `packages/core/src/contracts/mcp-finance.ts`.
+  conversion `fx.ts`, Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod`
+  as the single seam deciding whether a VAT period has returns), and AI report verification and totals rules
+  `ai-reading.ts`. The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts` and the single quiet
+  AI-reading report tool `finance_document_report` in `packages/core/src/contracts/mcp.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
 - The server: `apps/server/src/finance/`. It holds:
@@ -41,6 +44,8 @@ the web app.
   - `assistant/`: the assistant's tools (`tools.ts`) and the words of the owner's cards (`cards.ts`);
   - `archive.ts` and `uploads.ts`, and `shelf.ts`: the archive as Files shows it;
   - `documents/`: reading a document, dossiers, their questions and the cleanup of abandoned uploads;
+  - `ai-reading/`: opt-in per-business AI reading (`models.ts`, `consent.ts`, `scan-read.ts` and `scan-worker.ts`,
+    `turn.ts`, `commands.ts`, `watch.ts`, `routes.ts`);
   - `routing/`: the administrations' facts as routing reads them, and a document's kind;
   - `inbox.ts`: Finance's Inbox items;
   - `todo.ts`, `overview.ts` and `deadlines.ts`: To do, each business's figures and resolved tax, KVK and handover dates
@@ -61,6 +66,7 @@ the web app.
     invoice (`credit-check.ts`, `credit-redraft.ts`);
   - `reports/`: balances, the VAT return, the comparison, the list for the accountant (`accountant.ts`,
     `accountant-checks.ts`), the year-end checklist's reads (`year-end.ts`) and the CSV files;
+  - `vat-filing/`: a VAT return marked filed, its settlement and payment, and what to keep aside for tax;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `bank-link/`: the bank link (see The bank link): Ponto's API (`ponto.ts`, `ponto-read.ts`), the provider seam
     (`provider.ts`), when it reads (`schedule.ts`), where the feed opens (`opening.ts`), which days settle
@@ -96,13 +102,22 @@ the web app.
   last waited), a bank line's `provider_tx_id` and `provider_ref`, whether a statement's end time came without a zone
   (`finance_bank_statements.to_at_local`), and the pilot switch (`finance_module.bank_link_pilot`), all
   expand-only.
+  `0100_finance_ai_reading` adds nullable `ai_reading` on `finance_administrations`, nullable `ai_read` on
+  `finance_dossiers`, and `finance_ai_reads`, expand-only at baseline floors.
+  `0101_finance_vat_filings` adds `finance_vat_filings` (a return marked filed, one live row per business and period)
+  (with the earlier returns' corrections it took in, `included_corrections`) and `finance_tax_assessments` (the
+  provisional assessments *Keep aside for tax* counts), `finance_vat_settled_periods`
+  (the period a settlement by hand was counted for), a nullable `finance_dossiers.arrived_on` (the day the owner says a
+  purchase document arrived) and a nullable `finance_proposals.rule_day` (the day the rule gave a draft), expand-only at
+  baseline floors.
 - The Inbox words: `apps/server/src/i18n/messages/finance.ts`, in English and Dutch.
 - The client: `packages/client/src/finance/` (`@whombat/client/finance`): who sees Finance, a hook for every read and
   change, uploads, originals and the CSV export.
 - The web app: `apps/web/src/features/finance/`, with its fixture world in `apps/web/src/app/financeFixtures.ts`,
-  `financeFixtureAnswers.ts`, `financeFixtureBankLink.ts`, `financeFixtureDeadlines.ts`, `financeFixtureYearEnd.ts`
-  and `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts`, `en-finance-answers.ts`,
-  `en-finance-deadlines.ts`, `en-finance-link.ts`, `en-finance-year-end.ts` and their `nl-` twins.
+  `financeFixtureAnswers.ts`, `financeFixtureBankLink.ts`, `financeFixtureDeadlines.ts`, `financeFixtureYearEnd.ts`,
+  `financeFixtureAiReading.ts` and `financeFixtureWorld.ts`, and its words in `apps/web/src/i18n/en-finance.ts`,
+  `en-finance-answers.ts`, `en-finance-deadlines.ts`, `en-finance-link.ts`, `en-finance-year-end.ts`,
+  `en-finance-ai-reading.ts` and their `nl-` twins.
 
 ## The switch and the owner
 
@@ -113,7 +128,8 @@ module is off (`finance_off`).
 
 Every Finance command is written with `financeCommand`. It checks the actor again with `financeActor`. The owner may
 act. Of Whombat's system signers only Finance's two may act, each for its own background commands (`SIGNER_COMMANDS`):
-Finance's signer stores what was read from a document, drafts bookings from ready dossiers and new bank lines, stores
+Finance's signer stores what was read from a document, starts and tidies opt-in AI reading turns
+(`finance_start_ai_read`, `finance_tidy_ai_reads`), drafts bookings from ready dossiers and new bank lines, stores
 the ECB's rates (`finance_store_fx_rates`) and withdraws open `paid_by_other` questions on own-account bank lines
 (`finance_close_own_account_questions`); the
 mail signer keeps a folder's place and records what it found. Any other system signer, or these for any other command,
@@ -460,7 +476,9 @@ upload meant for an import.
   A UBL `AE` group whose buyer or supplier can't be placed stays on `review` the same way. The sums check accepts a
   reverse-charge or `review` group at VAT 0 whatever its rate, so such an invoice is drafted and asks about its VAT in
   Look.
-- A PDF without text (a scan) or a picture gets no fields. There is no OCR and no AI.
+- A PDF without text (a scan) or a picture gets no deterministic fields (there is no local OCR). When its business has
+  opted in to AI reading, Finance hands it to an isolated quiet AI reading turn (see
+  [Reading photos and scans with AI](#reading-photos-and-scans-with-ai)); otherwise it waits for the owner.
 - What Finance **leaves alone** (`documents/leave-alone.ts`) is normally never stored: the mail intake asks first (see
   Mail intake). It is an *unknown document*, from the inbox or all received mail only: text that doesn't read like an
   invoice (core's `readsLikeInvoice`: it names itself a bill, has an amount and carries an invoice's mark), whoever
@@ -1589,6 +1607,13 @@ in the look snapshot; only live holds leave out a paid document), so a document 
 note (a late payment that names its invoice). Once posted it is listed on *For your accountant* (`cost_answer`, whole,
 marked when changed), and as `answer_fits_document` when a document of its party is booked later outside the check's
 pairing (no answer name below minor 67).
+From `FINANCE_VAT_FILED_MINOR` (70) a line to the tax office's IBAN has its payment reference read by the tax office's
+own layout (core's `taxReferencePick`: the check digit, the tax, its year and period; `booking/answers-reference.ts`):
+VAT puts *VAT* first with its period when that is one of the business's own, payroll tax *Payroll* with its part and
+period, corporate tax *Corporate tax* with its year, and the owner's income tax or Zvw paid by a BV *Current account*.
+It only orders and pre-picks, never decides: the tax office also hands out references no formula reads. The answers
+carry what it read (`reference`: tax, period, year), never the BSN or RSIN in it. The 5g match is made only for the
+last period that ended, against the 5g as filed first.
 Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
 `transfer_already_booked`, `other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked
 through its other leg** works both ways: a line (or pending `transit` draft) whose bank account already carries a
@@ -1599,7 +1624,8 @@ matching posted line from an entry booked from the other own bank account within
 **Suspense clearing** (`booking/suspense-clearing.ts`) pairs posted `for_accountant` / `decide_later` suspense payments
 against later memorials on the suspense account line by line by exact opposite amount in date/entry order across all
 dates up to the requested cutoff, surfacing unpaired clearing memorials and flagging `suspenseZeroHint` when suspense's
-balance is zero despite unpaired individual entries.
+balance is zero despite unpaired individual entries. A filed VAT return's settlement takes no part in pairing: what
+it puts on suspense is the return's own difference, listed for the accountant on its own.
 
 **The journal** (`booking/entries.ts`). Entries list newest number first, filtered by date and by account. Each names
 the number of the entry it reverses and of its reversal (`reversesNumber`, `reversedByNumber`), which may fall outside
@@ -2052,6 +2078,117 @@ chart-bound answers when the legal form or the role moves (`booking/answers.ts`)
 receipts whose facts carry a check as `receipt_check`, their shop and date read from the dossier's own fields and their
 amount from what the booking holds, in the books' currency (`reports/accountant-receipts.ts`).
 
+## Reading photos and scans with AI
+
+From session minor 69 (`FINANCE_AI_READING_MINOR`), each business has an opt-in switch in Settings → Finance
+(`AiReadingSection.tsx`, `finance.aiReadingSet`, owner only, no assistant form, off by default) picking one of the
+box's own models (`claude`, `codex` or `local`, listed by `finance.aiReadingModels`; providers set up without a model
+list yet come back as `unlisted`). Each model says where it takes a document (`FinanceAiModelWhere`, classified by
+`currentAiRoute`): `local` for a private address on the owner's network, `internet` for a public one, `cloud` for the
+vendor, `gateway` for the AI gateway, its address and the vendor, or nothing when Whombat can't reach it; the model
+list names each option by that place, and the address it shows has its scheme and path. A route is known by its `id`
+(the whole scheme, address, port and path of a model on the network, or the gateway's connection and whole address; one
+too long to keep whole by its start and a SHA-256 of all of it, `routeId`), never by display names, so renaming a model
+or a connection doesn't pause reads while an edited gateway address does, its path included (`sameAiRoute`). Switching on sends the place the owner saw (`where`): the box saves it as what they agreed to
+(`aiReading.where`), or refuses a place that changed meanwhile (`ai_route_changed`, `details.where`) and the page shows
+the new one. Picking another model while reading is on shows its place and saves nothing until the owner sends it;
+switching off keeps the pick and its agreement, and a model picked while off is saved unagreed. A saved model that is
+no longer listed shows as unavailable; one whose route moved asks the owner to agree again. All new fields on the wire
+are optional and omitted below minor 69 (`dossierForMinor` and `detailsForMinor`, also for `finance.receiptType`'s
+answer, a receipt's `aiPrefilled` and a 409's dossier).
+
+**Starting a read.** When a receipt photo or a PDF the deterministic reader could not read arrives in (or is routed
+to) a business with AI reading on, or the owner clicks *Read with AI* (`finance.dossiersReadWithAi`, not offered on a
+typed receipt), `finance_start_ai_read` records a `finance_ai_reads` row with the route it may go to and queues a
+private quiet turn (`trigger: 'finance_read'`) pinned to the business's provider and model. A model that isn't ready
+fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
+the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
+(`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
+it once the gate opens, or tells it as stopped when it isn't needed any more (`finance_forget_waiting_ai_read`); a
+save that leaves the dossier needing no reading (the owner typed or filled it in) takes the notice away. The owner's own
+ask is refused (`ai_not_yet`), and Settings says AI reading starts after the next update
+(`waitsForUpdate`).
+
+**Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, each file it fetches
+(`financeReadAttachment`) and its report each check that the read is still the business's choice (on, same model, same
+route) and that the document is still in that business, not private, not put aside and not a typed receipt; a refusal
+at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
+files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
+`finance_read` turn only through the connection and address the read agreed to, and only while the read passes the same
+consent check against that connection, asked right before it forwards (`financeReadRelayAllowed`), else 403.
+Switching off, another model, another route, a move to another business, *Private*, putting the dossier aside, typing
+its receipt, or a UBL file or readable PDF taking over a scan stop its queued and running reads (`stopAiReads`); a
+copy that takes over also clears `aiRead`. Every read that ends without a report ends one way (`endAiReads`): its
+live turn is cancelled (a model still working is stopped), the read fails with its reason, its dossier says so, its
+pictures are forgotten and `finance.ai_read_failed` is sent with ids and counts only. A tidy pass each minute
+(`finance_tidy_ai_reads`) ends reads whose turn ended without a report or ran over 10 minutes
+(`FINANCE_AI_READ_MAX_MS`).
+
+**What the model sees.** The turn's context carries only that one document and an empty window. The runner runs it apart
+(`runsApart`) in an empty scratch folder removed after the turn, without the shared files cache, on the provider's own
+credential and model (`canFallback` is false). A model on the network is resolved once by the server and the turn
+carries the addresses it checked (`FinanceReadEndpoint`); the runner connects to those only. Hermes runs it in the
+`profiles/_finance` profile, emptied before and after each read under the profile lock, in assessment mode (all
+toolsets off, memory off, blank soul and notes, no MCP servers, no session to resume); Digger runs it on its ephemeral
+engine only, outside, with an empty persona, no toolsets, browser, search key or Vault, in the same emptied profile.
+When the turn ends only its own session pointer goes (`forgetAheadSession`).
+
+The archive keeps every photo as it came. A photo goes as it is when a model can take it (JPEG, PNG, WebP or GIF up to
+3.75 MB and 8000 px a side); else `photo-copy.ts` has the image worker (`feedback/image-worker.ts`) make a JPEG copy
+for the read alone, scaled to fit (at most 8 megapixels), on white and upright as its Exif says. A photo no copy can be
+made of (a HEIC, a WebP or GIF too large, or one over 25 megapixels) fails the read `unsupported_file`. A scanned PDF's page pictures are found
+by `scan-read.ts` in a worker thread (`scan-worker.ts`, memory limits, 20 s, one at a time): it follows the page tree in
+page order with inherited resources, `/Length` held in another object and nested dictionaries; takes the pictures a
+page's resources name, telling those its content draws (`Do`, in forms too) from those it doesn't; sends JPEGs as they
+are and deflated bitmaps as PNG (predictors undone) within the runtime's image budgets; leaves out pictures under
+300 px. The PDF itself is planned only where the turn's engine gives the model PDFs with their pages
+(`routeShowsPdfPages`: Digger with Claude; Hermes gives every model pictures and text), and goes when it fits. A PDF's
+text goes as the read's own file (`att_fin_<run>_text`, at most 40,000 characters, `financeReadText`), fetched under
+the same check as its bytes. A read with no text, no page picture and no PDF to send fails at once
+(`unsupported_file`). How much of the document the model sees (`planScan`) counts what it receives: the whole PDF when
+it goes; else the first pages each shown by a picture the page is proven to draw or by text sent whole, with none of its
+page-sized pictures left out. When that is fewer pages than the PDF has, the turn, the page and the receipt form say how
+many (`coverage`); when it can't be told, they say AI may not have seen every page (`coverageUnknown`). Both are stored
+on `aiRead` with the report (coverage is counted only while the read runs), kept by a retry that can't start, so a
+restart doesn't lose them. A read's
+pictures (a scan's, or a photo's copy) are made once and kept in memory only while it runs (`scan-cache.ts`): a read
+that ends forgets them, and a scan still being made then is never kept. MCP serves only `finance_document_report`.
+
+**Suggestions, then confirmation.** `finance_document_report` commits `finance_apply_ai_read`, which runs core's
+`applyFinanceAiReport` (`packages/core/src/finance/ai-reading.ts`), stores the result on `aiRead` and plans the dossier
+again (`saveDossier`), so it waits for the owner. Stored are values for the empty fields the page shows and labels
+(`suggested`, `AI_SUGGESTED_PATHS`), VAT rows while the dossier has none (`suggestedVat`, same rates summed; rows
+without a rate, and amounts read in another currency than the dossier's, are dropped), a receipt's form (`receipt`,
+without what the dossier already has: `receiptSuggestionKept`), and the totals check (`totalsCheck`: European rates as
+the PDF reader checks them, a 9%–21% receipt split without a breakdown left alone; a receipt's figures checked as
+reported, each VAT amount against its rate and the suggested VAT (amounts in all and at each rate, a rate, or none)
+against the printed totals, before they become the form; *no VAT* is no contradiction for a shop abroad or VAT printed
+only at rates the Netherlands doesn't have). A receipt's suggestion carries the currency its amounts are in (`receiptSuggestionInCurrency`): amounts in
+another currency than the dossier's, or with none, are dropped. The dossier's fields, evidence,
+counterparty and supplier stay as they are, so nothing drafts or matches from a suggestion. The document page lays the
+suggestions over the empty fields, marked AI (`withAiShown`), each VAT row's base and rate and the total VAT among
+them; *Confirm fields* (`ready` with `confirmAi`) takes in exactly those values as the owner's, and *Confirm and save*
+(`finance.dossiersUpdateFields` with `confirmAi`) takes the form as saved. A `ready` without `confirmAi` from an app
+that shows suggestions (To do's *Looks right*, an assistant card) is refused while they wait (`ai_unconfirmed`), and an
+older app's `ready` drops them. A receipt's suggestion is confirmed only in *Type receipt* (`finance.receiptType`), and
+goes when the document stops being a receipt.
+
+The receipt form takes a suggestion through `receiptFormWith` and `receiptSuggestionArrived`
+(`apps/web/src/features/finance/aiReadingModel.ts`): amounts in the suggestion's currency's decimals, its currency
+filled while the form has none, and AI's *Hotel* through the form's own change of kind (`changeReceiptForm`), which
+clears the whole bill's VAT. A suggestion arriving late settles the kind on screen first (the owner's choice wins), so
+it fills only that kind's VAT. Another currency picked on the form empties the amounts AI filled in
+(`receiptCurrencyChanged`), and keeps those the owner typed. *Add receipt* on a bank line uploads the photo when picked for a business with AI reading
+on and fills the form in from that photo's reading when it arrives, in the fields not typed in and never over the bank
+line's total and date, unless the receipt is in another currency than the line's: then its printed total (or nothing)
+takes the line's amount's place. Picking another photo clears the first one's suggestions and keeps what the owner
+typed; a photo cancelled or replaced is dropped by its upload (`finance.receiptDropEarly` with `uploadId`, `early.ts`,
+the document locked first): that upload is marked dropped so the catch-up round doesn't read it again, and its
+untouched receipt dossier (nothing typed, edited through *Edit*, answered, planned, linked or paid) goes, read stopped and Home's *Needs you* told, only when no other upload or mail of the
+same file still counts (the file stays in the archive). Saving the typed receipt ends its read, with no warning on it,
+and *Read with AI* is refused on a typed receipt. A form that opened with AI's reading sends `aiPrefilled`, and
+`/finance/receipt-typing` counts those apart (`checkedAi`).
+
 ## To do and the overview
 
 **To do** (`finance.todo`, `todo.ts`, the pure rules in core's `finance/todo.ts`) is one list of everything that waits on
@@ -2070,12 +2207,13 @@ order:
 - `choice`: a question the owner answers by picking (which business, a possible duplicate), a dossier to check whose
   checks passed, a `new` bank line on or after the first day in an open month with no draft and nothing to link it to;
 - `look`: other questions, a dossier with failing checks, a problem or an error, a ready dossier without a draft, a
-  draft with problems, a refusal or any live `look` reason, a `new` bank line before the business's first day or in a
-  closed month, a bank line that a document fits, a difference (dated at its period's end), and (from
-  `FINANCE_DEADLINES_MINOR`) unpaid sales invoices past their payment term (`kind: 'overdue_invoice'`, dated at due
-  date, keyed by their dossier or else a digest of the business and the full item reference, `overdueInvoiceTodoKey`,
-  so two long invoice numbers never share a row) and active tax, KVK and handover reminders (`kind: 'deadline'`, dated at due date, carrying structured fields
-  only and no amounts or notes).
+  draft with problems, a refusal or any live `look` reason, a purchase's draft that waits on the day its document
+  arrived (from minor 70 with `waitsOn: 'arrival'`, `vat-filing/late.ts`'s `arrivalWaits`), a `new` bank line before
+  the business's first day or in a closed month, a bank line that a document fits, a difference (dated at its period's
+  end), and (from `FINANCE_DEADLINES_MINOR`) unpaid sales invoices past their payment term (`kind: 'overdue_invoice'`,
+  dated at due date, keyed by their dossier or else a digest of the business and the full item reference,
+  `overdueInvoiceTodoKey`, so two long invoice numbers never share a row) and active tax, KVK and handover reminders
+  (`kind: 'deadline'`, dated at due date, carrying structured fields only and no amounts or notes).
 
 A question hides its dossier and that dossier's draft; a `paid_by_other` question hides its bank line and its draft too,
 except when that bank line has a `for_accountant` or `decide_later` answer draft, in which case To do shows the draft in
@@ -2119,7 +2257,26 @@ today comes from its clock in the burrow's time zone.
 - what is owed to the business and what it owes (open items today, excluding `receipt` items), with how many items and
   parties, plus (from `FINANCE_DEADLINES_MINOR`) `overdueSalesCount` (open receivables less pending drafts via
   `booking/reservations.ts`, both read in one snapshot) and `nextDeadline` (`pickNextDeadline`: reminded dates first, else the earliest upcoming
-  open date, or `null`).
+  open date, or `null`);
+- from minor 70, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
+  part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
+  it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
+  fiscal year and its reversal, `laterYearEntries`, and less what a later return took in, `included_corrections`);
+  each period not filed yet by its own VAT on the VAT accounts plus what the settlements standing today moved for it
+  (the days a return marked filed holds go to that return first, whatever the cadence now; a settlement and its
+  reversal stay with the period it settled; one dated after today doesn't count yet; under the cash scheme a sales
+  invoice's VAT and its credit notes' count in the period of each payment by the share it paid, and nowhere while
+  unpaid, `cashSalesVat`); the balance from before the books with its settlements; and payments the *VAT* answer
+  tagged with a period, for that period; one whose reference named an additional assessment pays what a filed return
+  still lacks first and then its correction, and for a period not filed (or before the books) its own VAT. What `vat_settlement` holds beyond those pays what is owed, or takes off what is due back.
+  A part that is VAT to get back is named as `vatRefund` and never taken off. Books not in euros or in a fiscal unity
+  have no VAT part, and when the VAT can't be read (past what Whombat counts to the cent) it is left out while the
+  assessments still show. Then each provisional assessment the owner entered, less what was paid on it: a BV enters
+  corporate tax per fiscal year, paid read from posted *Corporate tax* answers for that year; an eenmanszaak enters
+  income tax per calendar year with what it paid (`finance_tax_assessments`, `finance.taxAssessments`,
+  `finance.taxAssessmentSet`, owner only). Only the business's current kind counts and is listed: one entered under
+  the other legal form stays saved and stops counting. The editor lists every year with a saved assessment beside the
+  three around today.
 
 **A document's payment** (`finance.dossiersGet`'s `payment`, `booking/payment.ts`): the bank line a proposal of a
 proposed or booked line settles on the document's item (from its live draft or unreversed posting in this business, or
@@ -2205,8 +2362,13 @@ proposal; else none.
   bank's (a split across costs, part of it on a loan; a CSV row each), `edited` unless posted at its first version,
   never edited (a VAT correction after posting counts as changed). Posted entries are classified by
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
-  last four digits, and normal invoice payments and balanced payroll are omitted. Also available as CSV (`accountant`)
-  and through the assistant's `finance_report` (`kind: 'accountant'`).
+  last four digits, and normal invoice payments and balanced payroll are omitted. From minor 70 it adds the VAT
+  returns' items (`vat-filing/accountant.ts`): a balance on the VAT accounts from before the first period filed (with
+  that period), what a filed return's settlement put on suspense (instead of listing it as an unpaired memorial; a
+  posted one as its entry holds it while that stands, also after *Not filed after all*, gone once reversed; a draft's
+  only while its filing and the draft are live), a filed return that changed since with its correction rule, and
+  purchase documents that arrived after their period (with the period of their invoice date and their booking day).
+  Also available as CSV (`accountant`) and through the assistant's `finance_report` (`kind: 'accountant'`).
 - **Year-end checklist** (`finance.yearEnd`, `finance.yearEndSave`, `reports/year-end.ts`, `commands/year-end.ts`, gated
   on `FINANCE_YEAR_END_MINOR` 48): the facts an accountant asks once a year, stored per business and fiscal year in
   `finance_year_ends` and shown above the list for your accountant. The questions follow the confirmed legal form (core's
@@ -2356,14 +2518,138 @@ January year has one `vat.csv` and one `comparison.csv`. The ZIP holds:
   `icp/eu-kor-<quarter>.csv` for more than one). Books not kept in euros record a `vat_not_eur` omission; euro books
   without EU supplies get a section note;
 - `manifest.json`, written last: every file's size, SHA-256, dates and source (and a photo's `originalSha256` and
-  `exifStripped`), what was left out and why (in the box's language, EN or NL, like the sections' notes), and a
-  reserved `vat_filing` section (`PeriodPackageSection`).
+  `exifStripped`), what was left out and why (in the box's language, EN or NL, like the sections' notes), and the
+  `vat_filing` section (`PeriodPackageSection`, `vat-filing/package.ts`): each return inside the package's dates marked
+  filed as `vat-filing/<period>.json` (its figures as filed, the cut-off, the settlement, the payment and a correction)
+  and `vat-filing/filed-returns.csv`, or a note in the package's language that none is.
 
 Every entry is DEFLATE with a data descriptor (level 0 for files already compressed, never STORE with a descriptor, so
 streaming readers such as Java's `ZipInputStream` read it), an entry that may reach 4 GiB carries the ZIP64 extra in
 its local header, the central directory switches to ZIP64 when it needs it, the times are the box's time zone, aborting
 destroys the deflater and throws before writing any descriptor or central directory, and the output leaves in pieces
 the size of one session data frame.
+
+**VAT return: filed, settled, paid** (`finance.vatFiling`, `finance.vatFile`, `finance.vatFilingUndo`, `vat-filing/`,
+core's `finance/vat-filing.ts`; from `FINANCE_VAT_FILED_MINOR` 70, owner only, no assistant tool). Whombat files
+nothing: *Filed* records that the owner or the accountant filed the return. The rules come from the tax office's own
+pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
+
+- Which returns: an ended period of the cadence the business had on its days (`cadence.ts`'s `vatCadence`, reading the
+  settings' history as the deadlines do, `deadlines.ts`'s `vatCadenceOnDay`: a change counts from the first filing
+  period that starts on or after its day; the gate, the settlements, the arrival rule, *Keep aside* and the choices all
+  read it), on or after the books'
+  first day, in books kept in euros, under the standard scheme on every day of the period (a switch to or from KOR
+  inside it leaves it out) and outside a fiscal unity, sharing no day with a return marked filed for another period,
+  nor with a settlement standing in the books for another period (`settled_undone`, `facts.ts`'s `settledPeriods`:
+  the posted draft of a return marked not filed after all, or a settlement by hand stored with its period, filed or
+  not: reverse that settlement first). Under the cash scheme (`vatCashScheme`) there is none: a return made on payments can't be settled from
+  these books, and the accountant does it. A return already marked filed stays in view, with its payment and *Not
+  filed after all*, whatever changed since, its scheme included; the view's `periods` (`vatPeriodsBack`) offer every
+  period marked filed and every period the cadence of its days gives, which Reports' picker shows.
+- What waits (`blocks`): statements for every bank account and every day of the period (`coverage.ts`), documents not
+  booked yet whose booking day falls in the period (`documents.ts`: their draft's day, or the rule's when they have
+  none or the draft waits on the day they arrived: the invoice date, the day a late purchase arrived, the arrival of
+  one without an invoice date; not booked, a duplicate, not an invoice, set aside or private; one whose arrival the
+  owner still gives counts while its days may fall in the period), lines the return waits on, and the accounts the
+  settlement needs. Statements cover days as the Bank tab orders them (`bank/order.ts`): overlapping or nested
+  statements together, by the bank's times and then balances; two of one day whose times show one ending before the
+  other starts follow each other and must meet by balance, also on the period's first and last day; days between two are quiet when the second opens at the
+  first's closing balance; days before the first are known when it opens at zero, after the last when the account was
+  left at zero before the period. An account with no statement up to the period's end, none at all, or none from the
+  period's start is `confirmable` (the words say so): the owner imports one or confirms it had no movement, which the
+  filing keeps (`quietAccounts`) up to the last day its statements cover, at most the period's own last day. The bank
+  link's days count as an imported statement's (`linkSpans`, read by `facts.ts`'s `bankStatementSpans`): its stored
+  statements hold the days with lines, and the days its account's last settled day (`through`) proves, from the day
+  after the day it started from or from its last statement, count as days without movement; the days after it stay
+  open. A VAT payment the link brings in is a bank line like any other: its reference is read and it is answered and
+  paid the same way.
+- What it shows beside that: every box Whombat counts only in part (`checkYourself`, also when the books have nothing
+  in it), how many items For your accountant holds for the period, each VAT account's balance from before the first
+  period filed (an imported opening, whatever its date, or lines dated before it, less a settlement by hand counted
+  for it), and the settlements by hand it counted.
+- The settlement (`vatSettlementPlan`), from the period's posted lines: each VAT account (`vat_payable`,
+  `vat_receivable`, `vat_reverse_charge`) to zero for the period, the 5g as filed on `vat_settlement`, the computed
+  whole-euro difference on `rounding` and anything else (boxes filled in by hand, a 5g that differs) on `suspense` for
+  the accountant, each on its own line even when they cancel; a missing role is named, never put on suspense. Every
+  line is coded `none`, so no return counts it again. What settlements already in the books moved is read first
+  (`attribution.ts`), each for one period that it keeps: a filed return's own posted settlement for its period, and a
+  settlement by hand (an entry that touches no bank account and isn't an imported opening, with a `none` line on a VAT
+  account) weighed once, in journal order, against the books as they stood when it was booked (entries numbered
+  before it, and for a period marked filed no further than its cut-off), the period it counts for then stored with it
+  (`finance_vat_settled_periods`), or at the latest when a return is marked filed or not filed after all or the cadence
+  changes (`storeSettledPeriods`, under the write lock, before the change), so a later correction, a change of cadence
+  or *Not filed after all* never moves it. Dated up to the due date of the period
+  before its own, it counts for that period when it takes exactly what that period still had unsettled off each VAT
+  account it touches; else for the balance from before the books (`BEFORE_BOOKS`) when it takes exactly what is left
+  of that; else for the period it is dated in. A reversed one counts for no period. Filing again, or a nil return
+  after a settlement by hand, drafts nothing. It is dated on the
+  period's last day, or the first day of the first open month after it when that month is closed: *Filed* doesn't
+  wait for the months to be closed, and closing them stays the owner's act.
+- *Filed* (`finance.vatFile`) takes the day it was filed (after the period, not after today), who filed it, the 5g as
+  filed in whole euros (or none), the boxes filled in by hand (3c, 5d to 5f) and the quiet accounts confirmed, with the
+  `figuresKey` of the figures it showed: figures that moved since are refused as `stale`, something still waiting or a
+  missing role as `not_ready`, and so is a period already filed. The dialog (`VatFilingMark.tsx`) keeps the reading
+  it opened with: when the books change meanwhile it says so and shows the new figures before the owner confirms
+  again. Amounts are read as the page writes them (core's `parseAmount`), and a 5g that differs from the books says
+  what goes on suspense. It keeps the filing in `finance_vat_filings` (the rubrics and computed 5g frozen, the boxes
+  filled in by hand, the journal's last entry number as its cut-off) and drafts the settlement as a `memorial` made by
+  rule, for the owner to approve. Approving it checks again, under the write lock, that it still books what the return
+  needs (the planned lines themselves, each account with its debit and credit in any order, rounding and the
+  difference on suspense included, no other line, and every line coded `none`) on a day it may be booked on, the day
+  checked on its own, and that no settlement counted for another period covers its days (`vat_settled_elsewhere`,
+  for which no new draft is made either): an edit that keeps that,
+  such as another open day, is approved; one that breaks it is refused as `not_ready` with the rule it breaks
+  (`vat_settlement_codes`, `_amounts`, `_day`), which the web names. After an entry is posted, reversed or corrected, or a month closed or opened
+  (`refresh.ts`), a waiting draft is drafted again or withdrawn, and a return whose settlement by hand was reversed
+  gets a draft again. *Not filed after all* (`finance.vatFilingUndo`) asks first, then withdraws the filing and
+  supersedes its settlement while that is a draft; a posted one stays, and filing again reads it.
+- Paid and settled follow the journal in force: what posted *VAT* answers for the period moved on `vat_settlement`,
+  less what was reversed, is what was paid (a payment whose reference named an additional assessment pays what the
+  return still lacks first and only the rest its correction, `assessmentPaysReturn`: the answer keeps only `vatFor`
+  on its origin, never the reference) (`open`, `part`, `paid` within €1, `nothing` to pay, or `unknown` without
+  a 5g as filed). A filed return is `settled` when the books need no settlement for its frozen figures (a later
+  correction doesn't unsettle it, a reversed settlement does) and it is paid; a reversed settlement shows as
+  `reversed`, not rejected. A VAT answer for a filed period is matched to the 5g as filed. The answer's periods
+  (`finance.bankAnswers`) are the same `periods` as the view's, and a payment reference names its period when that
+  period was marked filed or is of the cadence its days had.
+- After filing: when entries after the cut-off change the return, the change in 5g gets its rule (`vatCorrection`): up
+  to €1,000 either way in the next return, above that a correction (suppletie) within eight weeks of the day the
+  change was found, and none after the fifth year after the period. That day is when the first entry that changes the
+  filed figures (any box) was booked after filing, stored with the filing while the live figures differ from the
+  filed ones and cleared when they match again; a VAT code corrected on a posted line is read once, after its reversal
+  and its copy; a purchase that arrived in a later fiscal year, booked after filing, is left out
+  (`documents.ts`'s `laterYearEntries`); without one no deadline is shown. A correction that adds VAT is paid
+  once the additional assessment comes. *Filed* with a 5g takes in the earlier returns' corrections up to €1,000 that
+  no other filing took in yet, in cents (`included_corrections`), so *Keep aside* counts them once.
+- Late purchases (`arrival.ts`, `late.ts`, core's `documentArrival`): a purchase invoice or credit note that arrived
+  after its invoice-date period ended is booked on the day it arrived, whether or not that period is marked filed (the
+  first open month's first day when that month is closed), so its input VAT goes in the return of the period it
+  arrived in; one that arrived in a later fiscal year keeps its invoice date, so its cost stays in its year, and is
+  listed for the accountant (`nextYear` on the late list: the accountant places its VAT). A late one is drafted by the
+  VAT scheme of the day it books on (`buildDossierDraft`): arriving under KOR or an exemption, its VAT is a cost; a
+  change of scheme drafts an untouched one again when its invoice date or its booking day moved between a standard
+  and a KOR or exempt day (`redraftForSchemeChange`). The day it arrived is the owner's (`finance.dossierArrivalSet`, `arrived_on`), else the
+  mailbox's own date for a mail, else the day Whombat stored it; an upload or photo stored only after its period asks
+  the owner (`finance.dossierArrival`'s `ask`, the stored day filled in) and is drafted on the day the rule gives for
+  that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 70 To do holds it in `look`
+  with `waitsOn: 'arrival'` (“Say when it arrived”, opening the document) and approval refuses it (`not_ready`,
+  `arrival`) until the owner answers, which drafts it again; below minor 70 it books on that day. A draft the rule made
+  on a day the rule no longer gives (made before this rule, or before its month was closed) is refused at any minor
+  (`arrival_day`), and its page asks the day (`ask`, filled in with the day known) until the owner says it, which dates
+  the draft again, or dates it themselves. New words or lines leave the rule's day in charge (`rule_day`, `ruleDated`);
+  a day the owner or the assistant picked is theirs. Once the document is booked nothing asks: a day nobody gave stays
+  `unknown` and the late list leaves it out. Nothing asks where the day
+  can't move VAT between returns (`datingRules`' `noVatOn`: a day under KOR or exemption, books not in euros; or a
+  period ending with the fiscal year). A till receipt is received on its own day (the next open month's first day
+  when its month is closed, as it is drafted): its input VAT counts in the return of that day and, not booked yet, it
+  holds up *Filed* for it. One typed only after that return was marked filed reached the books that day: typing keeps
+  the day (`arrived_on`, `late.ts`'s `receiptArrival`) and it is booked as a late purchase, drafted by that day's
+  scheme and listed with the late purchases, so the filed return stays as filed. A receipt drafted in the next open
+  month only because its own is closed keeps its own day's scheme, and a change of scheme drafts an untouched receipt
+  again by either day, as a late invoice. A document without an invoice date is dated by its arrival, and a reversed
+  posting books it no more. The panel and the accountant's list show the invoice date,
+  the arrival and the booking day (or that it is asked). One that arrived in time and is booked after filing keeps
+  its invoice date and shows as a correction.
 
 The chart (`finance.accountsList`) answers its accounts and the administration's version from one snapshot, so the
 version a change is sent with is the one those accounts were read at.
@@ -2833,9 +3119,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   and KOR/exempt days, and has a due date only when it holds a standard day in the books; incidental VAT keeps its sign and the cash-scheme and incoming-VAT notes stay hidden in pure KOR/exempt
   periods; `unity` shows without due date, and `vatCashScheme` or `mixed` add their labels),
   and what is owed both ways (noting how many sales invoices are past due from `FINANCE_DEADLINES_MINOR`). Each tile
-  opens Bank or the report behind it. From `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's
-  next tax or filing date (with a pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance);
-  the card's foot names the last closed month and who files. Below the cards is
+  opens Bank or the report behind it. From minor 70, under the tiles, what to keep aside for tax (`SetAside.tsx`), worded
+  as money that isn't the owner's to spend, with *Assessments* to enter the provisional ones. From
+  `FINANCE_DEADLINES_MINOR` a line above the card's foot shows the business's next tax or filing date (with a
+  pay-before-the-weekend note on weekend VAT dates and a link to Settings → Finance); the card's foot names the last
+  closed month and who files. Below the cards is
   where documents come in from, with any messages a mailbox lost before they were read, and last the quiet line that
   these books sit next to the accountant's.
 - **To do** (`TodoTab.tsx`, `BusinessStrip.tsx`, rows from `todoModel.ts`, live copy from `lookWords.ts`): at minor 39+
@@ -2906,7 +3194,11 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   on …”, from or into which IBAN, matched when approved or booked after it. Then the checks as chips (totals, VAT per
   rate, dates, nothing missing; another only when it fails), the fields with where each was read, and the business. It says why a file couldn't be read
   (`problem`) and why the last draft was rejected, with *Propose a booking* while a ready dossier has no draft (after a
-  rejection or a reversal, or an invoice in another currency than the books'). *Same as another…*, under ⋯, lists the business's
+  rejection or a reversal, or an invoice in another currency than the books'). From minor 70 a purchase invoice or
+  credit note that came in after its VAT period says when it arrived and the day it is booked on (its invoice date
+  when it came in the next fiscal year), with *Change* while it isn't booked; when only the day it was stored says so,
+  it asks the day first (`DossierArrival.tsx`, mounted afresh per document), and To do's line for its draft says
+  “Say when it arrived” and opens the page. *Same as another…*, under ⋯, lists the business's
   documents (every business's while it waits in staging), searched on the box and read a page at a time. For such an
   invoice the card names the ECB's rate it is booked at and its day (`ecbRate`), and after the owner rejected its
   draft offers their own rate beside it; in a currency the box has no ECB rate for, *Propose a booking* asks the
@@ -3016,8 +3308,10 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   from its standard days, `split`, with the VAT due on its KOR or exempt days beside it and the accountant warning when
   those days booked input VAT), the VAT on sales over what was sold and the VAT to claim back; then “{n} lines to
   decide”, each with Open (All bookings at its month) and, on a box at session minor 33, “No VAT on it” on a cost or
-  asset line whose VAT is missing or to review (`entriesSetVat`); then the boxes with an amount and 5g, the empty ones
-  behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under
+  asset line whose VAT is missing or to review (`entriesSetVat`); from minor 70, under the answer, *Mark as filed*
+  (`VatFiling.tsx`): what still waits, the settlement Whombat will draft and a dialog for the day, who filed, the 5g
+  as filed and the bank accounts that had no movement; once filed, the settlement's state, the payment and a correction, and the purchase invoices that arrived
+  after the period; then the boxes with an amount and 5g, the empty ones behind one link. Balances (a VAT period or the fiscal year, never across a year's start), an account's ledger under
   its row 200 lines at a time with *Show more* for the next page, each entry number opening the journal's *Where it came
   from* (`EntryTrail`), open items with
   their due date or how late they are (every page, `useFinanceAllOpenItems`, so each side's count and total cover all

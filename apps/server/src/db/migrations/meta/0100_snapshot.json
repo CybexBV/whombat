@@ -1,5 +1,5 @@
 {
-  "id": "15840c55-e810-4ab5-8389-96aa42b3d0f7",
+  "id": "81f15261-81f3-41f9-83a4-894280b16043",
   "prevId": "6a415375-b0ff-446b-8787-4f51cf9471c0",
   "version": "7",
   "dialect": "postgresql",
@@ -13591,12 +13591,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "revenue_kind": {
-          "name": "revenue_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "default_vat_code": {
           "name": "default_vat_code",
           "type": "text",
@@ -14003,51 +13997,9 @@
           "primaryKey": false,
           "notNull": false
         },
-        "icp_period": {
-          "name": "icp_period",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icp_yearly_permit": {
-          "name": "icp_yearly_permit",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icp_yearly_permit_due": {
-          "name": "icp_yearly_permit_due",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "eu_kor": {
-          "name": "eu_kor",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "eu_kor_countries": {
-          "name": "eu_kor_countries",
+        "ai_reading": {
+          "name": "ai_reading",
           "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "distance_sales_foreign_vat": {
-          "name": "distance_sales_foreign_vat",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "distance_sales_opted_foreign": {
-          "name": "distance_sales_opted_foreign",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kor_ended_on": {
-          "name": "kor_ended_on",
-          "type": "date",
           "primaryKey": false,
           "notNull": false
         },
@@ -14125,6 +14077,210 @@
           "value": "\"finance_administrations\".\"fiscal_year_start_month\" between 1 and 12"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.finance_ai_reads": {
+      "name": "finance_ai_reads",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "document_id": {
+          "name": "document_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dispatch_id": {
+          "name": "dispatch_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "route": {
+          "name": "route",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "problem": {
+          "name": "problem",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "finished_at": {
+          "name": "finished_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "finance_ai_reads_dossier_idx": {
+          "name": "finance_ai_reads_dossier_idx",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "started_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_ai_reads_dispatch_idx": {
+          "name": "finance_ai_reads_dispatch_idx",
+          "columns": [
+            {
+              "expression": "burrow_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "dispatch_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"finance_ai_reads\".\"dispatch_id\" is not null",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "finance_ai_reads_active_idx": {
+          "name": "finance_ai_reads_active_idx",
+          "columns": [
+            {
+              "expression": "dossier_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "where": "\"finance_ai_reads\".\"state\" = 'reading'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_ai_reads_burrow_id_burrows_id_fk": {
+          "name": "finance_ai_reads_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_ai_reads",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_ai_reads_admin_id_finance_administrations_id_fk": {
+          "name": "finance_ai_reads_admin_id_finance_administrations_id_fk",
+          "tableFrom": "finance_ai_reads",
+          "tableTo": "finance_administrations",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_ai_reads_dossier_id_finance_dossiers_id_fk": {
+          "name": "finance_ai_reads_dossier_id_finance_dossiers_id_fk",
+          "tableFrom": "finance_ai_reads",
+          "tableTo": "finance_dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_ai_reads_document_id_finance_documents_id_fk": {
+          "name": "finance_ai_reads_document_id_finance_documents_id_fk",
+          "tableFrom": "finance_ai_reads",
+          "tableTo": "finance_documents",
+          "columnsFrom": [
+            "document_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.finance_bank_accounts": {
@@ -16140,6 +16296,12 @@
         },
         "receipt": {
           "name": "receipt",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ai_read": {
+          "name": "ai_read",
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false

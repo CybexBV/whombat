@@ -20,6 +20,7 @@ import type {
   VatPeriod,
 } from '@whombat/core';
 import {
+  addDays,
   CURRENT_ACCOUNT_INTEREST_NOTE_CENTS,
   canHoldBankAccount,
   currentAccountLimitForYear,
@@ -29,13 +30,12 @@ import {
   fiscalYearOf,
   fiscalYearRange,
   isTaxOfficeIban,
-  lastEndedVatPeriod,
   normalizeIban,
   orderBankAnswers,
   periodRange,
   rangeFilesRegularReturn,
   suspenseAnswerFor,
-  vatAnswerPeriodChoices,
+  taxReferencePick,
   vatSchemeForRange,
   vpbFiscalYearChoices,
 } from '@whombat/core/finance';
@@ -64,8 +64,15 @@ import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import { vatReport } from '../reports/vat';
 import { maskAccountRole } from '../roles';
+import { isOwnPeriod, periodBefore, periodOn, vatCadence, vatPeriodsBack } from '../vat-filing/cadence';
+import { filedFiveGs, liveFilings } from '../vat-filing/facts';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import { type ProposalRow, readsFinanceCostAnswers, readsFinanceEenmanszaak } from '../views';
+import {
+  type ProposalRow,
+  readsFinanceCostAnswers,
+  readsFinanceEenmanszaak,
+  readsFinanceVatFiled,
+} from '../views';
 import { type AnswerChartAccount, uniqueOpenRoleAccount } from './answers';
 import { costAnswerChoice, readCostAnswerSetup } from './answers-cost';
 import {
@@ -75,9 +82,20 @@ import {
   type PayrollChartAccount,
   readPayrollPartOptions,
 } from './answers-payroll';
+import {
+  referenceFirst,
+  referenceFiscalYear,
+  referencePayrollPart,
+  referencePayrollParts,
+  referenceReading,
+  referenceVatPeriod,
+} from './answers-reference';
 import { isUnedited } from './drafts';
 import { dayBlockedReason, type PostingBounds, postingBounds } from './facts';
 import { draftDateCanPost, PENDING_PROPOSAL_STATUSES } from './reservations';
+
+/** How many VAT periods the *VAT* answer offers back from today, by today's cadence: about three years. */
+const VAT_ANSWER_PERIODS: Record<VatPeriod, number> = { month: 36, quarter: 16, year: 6 };
 
 type Reader = Db | Tx;
 
@@ -525,10 +543,19 @@ export async function readBankLineAnswers(
     }
 
     const refDay = line.bookingDate > today ? line.bookingDate : today;
-    const vatCadence = admin.vatPeriod as VatPeriod;
-    const lastEndedVat = lastEndedVatPeriod(line.bookingDate, vatCadence);
-    const vatPeriods = vatAnswerPeriodChoices(refDay, vatCadence, admin.startDate);
+    // Each day's VAT period by the cadence it had then (a switch to months keeps the quarters before it), with the
+    // periods marked filed among the choices, and a payment reference read against them.
+    const [cadenceOn, filings] = await Promise.all([vatCadence(snap, admin), liveFilings(snap, admin.id)]);
+    const lastEndedVat = periodBefore(periodOn(line.bookingDate, cadenceOn), cadenceOn);
+    const vatPeriods = vatPeriodsBack(
+      refDay,
+      addDays(admin.startDate < today ? admin.startDate : today, -730),
+      cadenceOn,
+      filings.keys(),
+      VAT_ANSWER_PERIODS[admin.vatPeriod as VatPeriod],
+    );
     if (!vatPeriods.includes(lastEndedVat)) vatPeriods.unshift(lastEndedVat);
+    const isVatPeriod = (period: string) => filings.has(period) || isOwnPeriod(period, cadenceOn);
     const schemes = await loadAdminVatSchemes(snap, admin);
     const lastSpan = periodRange(lastEndedVat);
     const lastScheme = vatSchemeForRange(schemes, lastSpan.from, lastSpan.to, vatFiling, admin.startDate);
@@ -566,6 +593,11 @@ export async function readBankLineAnswers(
     const hasPayroll = payrollActive && Boolean(payrollOptions);
     const payrollRoomMatched = hasPayroll && Boolean(payrollOptions?.matchedPart);
 
+    // The tax office's payment reference names the tax and its period: that answer comes first, picked already.
+    const pick = isTaxOffice
+      ? taxReferencePick(paymentReference, line.bookingDate, isVatPeriod, formKind)
+      : null;
+    const vatPick = referenceVatPeriod(pick, lastEndedVat, vatPeriods);
     const ordered = orderBankAnswers({
       amount: line.amount,
       formKind,
@@ -599,14 +631,20 @@ export async function readBankLineAnswers(
       };
     };
 
-    const fiscalYears = vpbFiscalYearChoices(refDay, admin.fiscalYearStartMonth, admin.startDate);
-    const defaultFy = fiscalYearRange(
-      fiscalYearOf(line.bookingDate, admin.fiscalYearStartMonth),
+    const defaultFy = referenceFiscalYear(
+      pick,
+      fiscalYearRange(fiscalYearOf(line.bookingDate, admin.fiscalYearStartMonth), admin.fiscalYearStartMonth),
       admin.fiscalYearStartMonth,
     );
+    // The year a payment reference names is offered too (next year's provisional assessment paid in December), so the
+    // picker shows what it would submit.
+    const standardYears = vpbFiscalYearChoices(refDay, admin.fiscalYearStartMonth, admin.startDate);
+    const fiscalYears = standardYears.some((fy) => fy.from === defaultFy.from && fy.to === defaultFy.to)
+      ? standardYears
+      : [defaultFy, ...standardYears].sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
 
     const choices: BankAnswerChoice[] = [];
-    for (const answer of ordered) {
+    for (const answer of referenceFirst(ordered, pick)) {
       switch (answer) {
         case 'own_transfer':
           choices.push({ answer: 'own_transfer', ...roleChoice('transit') });
@@ -615,10 +653,10 @@ export async function readBankLineAnswers(
           choices.push({
             answer: 'vat',
             ...roleChoice('vat_settlement'),
-            defaultPeriod: lastEndedVat,
-            periods: vatPeriods,
-            matched5g: vatMatchInfo.matched,
-            matched5gAmount: vatMatchInfo.amount,
+            ...vatPick,
+            // The match is the last ended period's: it says nothing about another period the reference names.
+            matched5g: vatPick.defaultPeriod === lastEndedVat && vatMatchInfo.matched,
+            matched5gAmount: vatPick.defaultPeriod === lastEndedVat ? vatMatchInfo.amount : null,
           });
           break;
         case 'vpb':
@@ -631,15 +669,17 @@ export async function readBankLineAnswers(
           break;
         case 'payroll':
           if (payrollOptions) {
+            const parts = referencePayrollParts(pick, payrollOptions.parts);
             const defaultPart =
+              (referencePayrollPart(pick, parts) ? 'payroll_tax' : null) ??
               payrollOptions.matchedPart ??
               payrollOptions.parts.find((p) => p.canTap)?.part ??
               payrollOptions.parts[0]?.part ??
               'net_salary';
             choices.push({
               answer: 'payroll',
-              available: payrollOptions.parts.some((p) => p.canTap),
-              parts: payrollOptions.parts,
+              available: parts.some((p) => p.canTap),
+              parts,
               defaultPart,
             });
           }
@@ -694,6 +734,7 @@ export async function readBankLineAnswers(
       isTaxOffice,
       isOwnAccount,
       paymentReference,
+      ...(readsFinanceVatFiled(protocolMinor) ? { reference: referenceReading(pick) } : {}),
       currentDraft: currentDraft ? { id: currentDraft.id, version: currentDraft.version } : null,
       hasUnbookedDocument,
       paidByOtherQuestionId: null,
@@ -756,9 +797,13 @@ async function checkLastEndedVat5gMatch(
     return { matched: false, amount: null };
   }
 
-  // Use the accountant's 5g when present; otherwise Whombat's own complete 5g unless the business uses the cash scheme.
+  // A return marked filed is matched with its 5g as filed; otherwise the accountant's 5g when present, else Whombat's own
+  // complete 5g unless the business uses the cash scheme.
+  const filed = (await filedFiveGs(db, [admin.id], [period])).get(`${admin.id}\0${period}`);
   let expected5g: number | null = null;
-  if (refRow[0]?.vat !== undefined && refRow[0]?.vat !== null) {
+  if (filed !== undefined) {
+    expected5g = filed;
+  } else if (refRow[0]?.vat !== undefined && refRow[0]?.vat !== null) {
     expected5g = refRow[0].vat;
   } else if (!combined && !admin.vatCashScheme) {
     const rep = await vatReport(db, { id: admin.id, baseCurrency: admin.baseCurrency }, period);

@@ -3,6 +3,7 @@
  * `en.ts`. The screens say “business”, the word an owner uses; code and contracts keep “administration”. The mock's
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
+import { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
@@ -10,6 +11,7 @@ import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
 import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
+import { EN_FINANCE_VAT_FILING } from './en-finance-vat-filing';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
 
@@ -110,6 +112,18 @@ export const EN_FINANCE = {
   'fin.err.too_large': 'That file is too large.',
   'fin.err.upload_mismatch': 'The file didn’t arrive whole. Try again.',
   'fin.err.not_built': 'This part of Finance isn’t on this Whombat yet. It comes with an update.',
+  'fin.err.arrival':
+    'Say when this invoice reached you first, on its page: its VAT goes in the return of that day.',
+  'fin.err.arrival_day':
+    'This invoice goes in the VAT return of the day it reached you, and its booking has another day. Say when it arrived on its page, or change the booking’s date yourself.',
+  'fin.err.vat_settlement_codes':
+    'Every line of a VAT settlement stays on “No VAT”, so no VAT return counts it again. Put that back, or reject the settlement.',
+  'fin.err.vat_settlement_amounts':
+    'A VAT settlement books each part on its own account by what the filed return needs: the VAT accounts, the VAT settlement account, the rounding and any difference, and nothing else. Put those back, or reject the settlement.',
+  'fin.err.vat_settlement_day':
+    'A VAT settlement is dated in its VAT period or after it, in a month that is still open. Pick another day.',
+  'fin.err.vat_settled_elsewhere':
+    'A settlement in your books already covers some of these days for another period. Reverse it first, or reject this settlement.',
   'fin.err.not_ready':
     'This can’t be ready yet: it needs a business and a supplier or customer, its open questions answered, and it can’t be a duplicate.',
   'fin.err.duplicate_number':
@@ -1058,6 +1072,7 @@ export const EN_FINANCE = {
   'fin.todo.paymentWaits': 'its payment on {day} waits for this',
   'fin.todo.cantBook': 'Can’t be booked yet: {problem}',
   'fin.todo.checkFails': 'A check doesn’t pass. Open it to see which.',
+  'fin.todo.arrival': 'Say when it arrived: its VAT goes in that day’s return.',
   'fin.todo.unread': 'Whombat couldn’t read it. Open it to fill it in.',
   'fin.todo.differs': '{period} differs from your accountant’s',
   'fin.todo.diffLine': '{what}: {difference}',
@@ -1286,4 +1301,6 @@ export const EN_FINANCE = {
   ...EN_FINANCE_VAT_SCHEME,
   ...EN_FINANCE_LINK,
   ...EN_FINANCE_PAIRS,
+  ...EN_FINANCE_AI_READING,
+  ...EN_FINANCE_VAT_FILING,
 } as const;

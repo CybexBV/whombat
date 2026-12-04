@@ -16,7 +16,7 @@ import type { FinanceDocumentStoredEvent } from '../archive';
 import { loggedError } from '../log';
 import { financeEnabled } from '../module';
 import { financePrincipal } from '../principal';
-import { financeStoreExtraction, meantForDossier } from './intake';
+import { DROPPED_UPLOAD, financeStoreExtraction, meantForDossier } from './intake';
 import { type Extraction, type ReadDeps, readFinanceDocument } from './read';
 
 /** How many unread documents one catch-up round reads, oldest first. */
@@ -108,6 +108,7 @@ export async function readWaitingDocuments(
                   and(
                     eq(financeDocumentSources.source, 'upload'),
                     sql`coalesce(${financeDocumentSources.sourceRef}->>'purpose', 'dossier') <> 'import'`,
+                    sql`coalesce(${financeDocumentSources.sourceRef}->>${DROPPED_UPLOAD}, 'false') <> 'true'`,
                   ),
                 ),
               ),

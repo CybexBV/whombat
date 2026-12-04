@@ -2,7 +2,8 @@
  * Reports → VAT return (Whombat finance.md; the redesign's screen 4): the answer first, what to pay or get back and by
  * when, beside the VAT on sales and the VAT to claim back. Then the lines the return waits on, each with its likely
  * answer as a button (“No VAT on it” on a cost whose VAT is missing, on a box that takes it) and Open to see its
- * booking. Then the boxes that hold an amount (5g always), the empty ones behind one link. All in whole euros.
+ * booking. Then the boxes that hold an amount (5g always), the empty ones behind one link. All in whole euros. On a
+ * newer box, marking the return filed sits under the answer (`VatFiling`).
  */
 import { financeRefusal } from '@whombat/client/finance';
 import {
@@ -28,6 +29,7 @@ import {
   FINANCE_DEADLINES_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Info, List } from 'lucide-react';
@@ -39,6 +41,7 @@ import type { FinanceFormat } from './format';
 import { vatCoverage, vatLines } from './model';
 import { canSayNoVat, shownBoxes, vatHero } from './pageModel';
 import { EmptyCard, fin, Notice, Refusal, TabLink, useRefusalWords } from './parts';
+import { VatFiling } from './VatFiling';
 import { VatThresholds } from './VatThresholds';
 
 /** A VAT return refused because the books aren't kept in euros: its own words say why, not “couldn't load”. */
@@ -65,6 +68,8 @@ export function VatReturn({
   const answers = protocolAtLeast(protocol, FINANCE_TODO_MINOR);
   const thresholdsOn = protocolAtLeast(protocol, FINANCE_ICP_MINOR);
   const deadlinesOn = protocolAtLeast(protocol, FINANCE_DEADLINES_MINOR);
+  // Marking the return filed is a newer box's (`finance.vatFiling`).
+  const filing = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
   const chart = useFinanceChart(burrow, answers ? admin.id : null);
   // This period's own row from the box (its notice date, else the standard date of the cadence and filing in force
   // for it), read apart from Settings' capped list.
@@ -218,6 +223,9 @@ export function VatReturn({
           </span>
         </Notice>
       ) : null}
+      {/* A return marked filed stays in view after its period went over to KOR or exemption; without one, the panel
+          shows nothing for such a period. */}
+      {filing ? <VatFiling burrow={burrow} admin={admin} period={period} fmt={fmt} /> : null}
       {reviewCount ? (
         <section className={cx(fin.card, fin.qcard)} data-vat-review={reviewCount}>
           <div className={fin.ch}>

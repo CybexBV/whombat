@@ -234,10 +234,14 @@ function formAmount(text: string, exponent: number): number | null {
   return parseAmount(typed, { exponent, notation: decimals ? (number.includes('.') ? 'en' : 'nl') : 'auto' });
 }
 
-/** What the form sends, or what is missing or doesn't read. `seconds` is how long it was open. */
+/**
+ * What the form sends, or what is missing or doesn't read. `seconds` is how long it was open; `aiPrefilled` says AI's
+ * reading filled some of it in, so those seconds went to checking rather than typing.
+ */
 export function readReceiptForm(
   form: ReceiptForm,
   seconds: number,
+  aiPrefilled = false,
 ): { ok: true; receipt: FinanceReceiptTyped } | { ok: false; problem: ReceiptFormProblem } {
   if (!form.shop.trim() || !DAY.test(form.date) || !form.total.trim())
     return { ok: false, problem: 'missing' };
@@ -287,6 +291,7 @@ export function readReceiptForm(
       shopAddress: form.shopAddress,
       abroad: form.abroad,
       typingSeconds: Math.max(0, Math.min(3600, Math.round(seconds))),
+      ...(aiPrefilled ? { aiPrefilled: true } : {}),
     },
   };
 }

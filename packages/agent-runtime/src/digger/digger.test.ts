@@ -1,8 +1,16 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { type AddressInfo, connect } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import {
   DIGGER_SESSION_PREFIX,
   type DiggerTurnStart,
@@ -22,10 +30,11 @@ import type {
   TurnSteer,
   TurnSteering,
 } from '../contract';
-import { hermesFeedbackProfile, hermesPersonProfile } from '../hermes/profile';
+import { HERMES_TOOLSETS } from '../hermes/assessment';
+import { hermesFeedbackProfile, hermesFinanceProfile, hermesPersonProfile } from '../hermes/profile';
 import { HermesProvider, LOCAL_MODEL_KEY_FILE } from '../hermes/provider';
 import { claudeModelsFrom } from '../models';
-import { languageLines } from '../persona/prompt';
+import { languageLines, turnPrompt } from '../persona/prompt';
 import { CLAUDE_KEY_FILE } from '../providers/credential-home';
 import { personal } from '../testing/contexts';
 import { resolveDiggerPodConfig } from './entry';
@@ -59,6 +68,47 @@ function directConnect(
 
 function makeCtx() {
   return structuredClone(personal);
+}
+
+/** A Finance document read's turn, with the owner's notes present to show they never reach the model. */
+function financeReadCtx(): DispatchContext {
+  const ctx = makeCtx();
+  return {
+    ...ctx,
+    dispatch: {
+      ...ctx.dispatch,
+      id: 'dsp_finread00001',
+      trigger: 'finance_read',
+      mode: 'reply',
+      messageId: null,
+    },
+    diggerStage: 'parity',
+    trigger: null,
+    window: [],
+    thread: null,
+    facts: [],
+    onBehalfOf: null,
+    attachments: [],
+    files: null,
+    session: null,
+    pastSessions: false,
+    memoryWrites: false,
+    financeTurn: true,
+    notes: 'OWNER-NOTES-MARKER',
+    vault: null,
+    commands: null,
+    webSearch: { v: 1, provider: 'brave', apiKey: 'brave_owner_secret' },
+    financeRead: {
+      runId: 'fai_run000000001',
+      dossierId: 'fds_dos000000001',
+      documentId: 'fdc_doc000000001',
+      isReceipt: true,
+      fileName: 'bon-shell.jpg',
+      mediaType: 'image/jpeg',
+      pageCount: null,
+      baseCurrency: 'EUR',
+    },
+  };
 }
 
 function makeInput(dir: string, over: Partial<TurnInput> = {}): TurnInput {
@@ -967,6 +1017,186 @@ process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2099-01-01T00:00:00Z
         id: 'owner-sess',
         secret: 'owner-only',
       });
+    } finally {
+      httpServer.closeAllConnections?.();
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+    }
+  }, 20_000);
+
+  it('reads a Finance document in an emptied profile of its own: the model gets the document and the report tool, nothing of the owner', async () => {
+    const root = join(dir, 'hermes');
+    const ownerProfile = hermesPersonProfile(root);
+    const readProfile = hermesFinanceProfile(root);
+    // The owner's memory, profile, skills and persona, and what an earlier read left behind.
+    const plant = (path: string, text: string) => {
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      writeFileSync(path, text);
+    };
+    plant(join(ownerProfile, 'memories', 'MEMORY.md'), 'OWNER-MEMORY-MARKER\n');
+    plant(join(ownerProfile, 'memories', 'USER.md'), 'OWNER-USER-MARKER\n');
+    plant(join(ownerProfile, 'SOUL.md'), 'OWNER-SOUL-MARKER\n');
+    plant(
+      join(ownerProfile, 'skills', 'notes', 'SKILL.md'),
+      '---\nname: notes\ndescription: OWNER-SKILL-MARKER\n---\nOWNER-SKILL-MARKER\n',
+    );
+    plant(join(ownerProfile, 'digger', 'sessions', 'owner-sess.json'), '{"secret":"OWNER-SESSION-MARKER"}');
+    plant(join(readProfile, 'memories', 'MEMORY.md'), 'STALE-READ-MARKER\n');
+    plant(
+      join(readProfile, 'skills', 'old', 'SKILL.md'),
+      '---\nname: old\ndescription: STALE-READ-MARKER\n---\n',
+    );
+
+    const jwtHeader = Buffer.from(JSON.stringify({ alg: 'RS256', typ: 'JWT' })).toString('base64url');
+    const jwtPayload = Buffer.from(JSON.stringify({ exp: 4_070_908_800, sub: 'reader' })).toString(
+      'base64url',
+    );
+    const lentJwt = `${jwtHeader}.${jwtPayload}.sig`;
+    const modelRequests: string[] = [];
+    const readBody = (req: IncomingMessage): Promise<string> =>
+      new Promise((resolve, reject) => {
+        const chunks: Buffer[] = [];
+        req.on('data', (c: Buffer) => chunks.push(c));
+        req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+        req.on('error', reject);
+      });
+    const httpServer = createServer(async (req: IncomingMessage, res: ServerResponse) => {
+      const bodyText = await readBody(req);
+      if (req.url === '/mcp') {
+        const msg = bodyText ? (JSON.parse(bodyText) as { id?: unknown; method?: string }) : {};
+        if (msg.method === 'notifications/initialized') {
+          res.writeHead(202).end();
+          return;
+        }
+        const result =
+          msg.method === 'initialize'
+            ? {
+                protocolVersion: '2025-03-26',
+                capabilities: { tools: {} },
+                serverInfo: { name: 'fake-mcp', version: '0.0.1' },
+              }
+            : msg.method === 'tools/list'
+              ? {
+                  tools: [
+                    {
+                      name: 'finance_document_report',
+                      description: 'Report what the document says.',
+                      inputSchema: { type: 'object', properties: {} },
+                    },
+                  ],
+                }
+              : {};
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ jsonrpc: '2.0', id: msg.id ?? null, result }));
+        return;
+      }
+      if (req.url === '/backend-api/codex/responses') {
+        modelRequests.push(bodyText);
+        const sse = [
+          { type: 'response.output_text.delta', output_index: 0, delta: 'Read.' },
+          {
+            type: 'response.completed',
+            response: {
+              id: 'resp_read_1',
+              status: 'completed',
+              output: [],
+              usage: { input_tokens: 40, output_tokens: 2 },
+            },
+          },
+        ]
+          .map((ev) => `event: ${ev.type}\ndata: ${JSON.stringify(ev)}\n\n`)
+          .join('');
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.end(sse);
+        return;
+      }
+      res.writeHead(404).end();
+    });
+    await new Promise<void>((resolve) => httpServer.listen(0, '127.0.0.1', resolve));
+    const { port } = httpServer.address() as AddressInfo;
+    const localBaseUrl = `http://127.0.0.1:${port}`;
+    try {
+      const lendScript = join(dir, 'fake-lend.mjs');
+      writeFileSync(
+        lendScript,
+        `
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+const input = JSON.parse(readFileSync(0, 'utf8') || '{}');
+if (input.to) {
+  writeFileSync(
+    join(input.to, 'auth.json'),
+    JSON.stringify({
+      credential_pool: {
+        'openai-codex': [{ access_token: ${JSON.stringify(lentJwt)}, base_url: ${JSON.stringify(`${localBaseUrl}/backend-api/codex`)} }],
+      },
+    }),
+    { mode: 0o600 },
+  );
+}
+process.stdout.write(JSON.stringify({ ok: true, expiresAt: '2099-01-01T00:00:00Z' }) + '\\n');
+`,
+      );
+      const provider = new DiggerProvider({
+        kind: 'codex',
+        root,
+        hermesBin: process.execPath,
+        chatgptSteps: { command: [process.execPath, lendScript] },
+      });
+      const ctx = financeReadCtx();
+      const inp = makeInput(dir, {
+        context: ctx,
+        prompt: turnPrompt(ctx),
+        model: 'gpt-5.3-codex',
+        mcp: { url: `${localBaseUrl}/mcp`, token: 'tok_dispatch_1' },
+        vaultMcpServers: [
+          { name: 'vault_home', url: 'http://10.100.0.10:8080/mcp', headers: [], tools: ['toggle'] },
+        ],
+        credential: {
+          workflow: 'NA',
+          provider: 'codex',
+          home: join(dir, 'cred-codex'),
+          authMode: 'chatgpt',
+          env: {},
+        },
+      });
+
+      // Never the person's pod; the wire payload names the read's own profile, no persona, no tools of its own.
+      expect(await provider.podNeeds(inp)).toBeNull();
+      const start = await provider.buildTurnStart(inp, 'digger-att-read');
+      expect(start).toMatchObject({
+        outside: true,
+        profileDir: readProfile,
+        braveApiKey: null,
+        disabledSkills: [],
+      });
+      expect(start.persona).toEqual({ soul: '', whombat: '' });
+      expect(start.vaultMcpServers).toBeUndefined();
+      expect(start.browser).toBeUndefined();
+      expect(new Set(start.disabledToolsets)).toEqual(new Set(HERMES_TOOLSETS));
+
+      const events = await collect(provider.runTurn(inp, new AbortController().signal));
+      expect(events.find((e) => e.type === 'error')).toBeUndefined();
+      expect(modelRequests).toHaveLength(1);
+      const request = modelRequests[0] ?? '';
+      // The model gets the document's prompt and its one tool, and nothing of the owner or of an earlier read.
+      expect(request).toContain('bon-shell.jpg');
+      expect(request).toContain('finance_document_report');
+      for (const marker of [
+        'OWNER-MEMORY-MARKER',
+        'OWNER-USER-MARKER',
+        'OWNER-SOUL-MARKER',
+        'OWNER-SKILL-MARKER',
+        'OWNER-SESSION-MARKER',
+        'OWNER-NOTES-MARKER',
+        'STALE-READ-MARKER',
+        'vault_home',
+      ])
+        expect(request).not.toContain(marker);
+      const tools = (JSON.parse(request) as { tools?: { name?: string }[] }).tools ?? [];
+      expect(tools.map((t) => t.name).filter((n) => n && !n.includes('finance_document_report'))).toEqual([]);
+      // Nothing is left of the read: its profile is empty, and the owner's is as it was.
+      expect(readdirSync(readProfile)).toEqual([]);
+      expect(readFileSync(join(ownerProfile, 'memories', 'MEMORY.md'), 'utf8')).toBe('OWNER-MEMORY-MARKER\n');
     } finally {
       httpServer.closeAllConnections?.();
       await new Promise<void>((resolve) => httpServer.close(() => resolve()));

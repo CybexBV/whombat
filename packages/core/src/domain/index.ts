@@ -48,6 +48,7 @@ export * from './finance-bank-link.js';
 export * from './finance-deadlines.js';
 export * from './finance-icp-kor.js';
 export * from './finance-ledger.js';
+export * from './finance-vat-filing.js';
 export * from './finance-year-end.js';
 export * from './findmy-timeline.js';
 export * from './findmy-watch.js';

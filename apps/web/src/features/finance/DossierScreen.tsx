@@ -28,15 +28,25 @@ import type {
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
 import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
 import {
+  FINANCE_AI_READING_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_PRIVATE_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_VAT_FILED_MINOR,
   protocolAtLeast,
 } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
+import {
+  canOfferReadWithAi,
+  dossierHasUnconfirmedAi,
+  hasAiFieldSuggestions,
+  receiptAiWaits,
+  withAiShown,
+} from './aiReadingModel';
+import { DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import { EndKorDialog } from './EndKor';
 import pg from './FinancePages.module.css';
@@ -103,14 +113,18 @@ export function DossierScreen({
   const [confirmKorEndDay, setConfirmKorEndDay] = useState<string | null>(null);
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
+  const readAi = useFinanceChange(burrow, f.dossiersReadWithAi);
   const approve = useApproveProposal(burrow);
   // The owner's choice that settles a draft held for VAT put in the cost on a KOR or exempt day.
   const keepVat = useFinanceChange(burrow, f.proposalsUpdate);
   const protocol = useSessionProtocol();
   const privateOn = protocolAtLeast(protocol, FINANCE_PRIVATE_MINOR);
   const receiptsOn = protocolAtLeast(protocol, FINANCE_RECEIPTS_MINOR);
+  const aiReadingMinor = protocolAtLeast(protocol, FINANCE_AI_READING_MINOR);
   const [typing, setTyping] = useState(false);
-  const error = act.error ?? route.error ?? approve.error ?? keepVat.error;
+  // The day a purchase invoice arrived decides its VAT return: a newer box's (`finance.dossierArrival`).
+  const arrivalOn = protocolAtLeast(protocol, FINANCE_VAT_FILED_MINOR);
+  const error = act.error ?? route.error ?? readAi.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
@@ -168,18 +182,30 @@ export function DossierScreen({
 
   const reason = dossier.questions.find((q) => q.status === 'open')?.reason ?? null;
   const chip = dossierChip(dossier, reason);
-  const rows = fieldRows(dossier);
   const doc = shownDocument(dossier.documents);
-  const selected = field ? (dossier.evidence[field] ?? null) : null;
+  // What AI read shows in the fields that are still empty, marked AI's: Confirm fields confirms exactly these.
+  const shown = withAiShown(dossier, doc?.id ?? null);
+  const rows = fieldRows(shown);
+  const selected = field ? (shown.evidence[field] ?? null) : null;
   const admin = admins.find((a) => a.id === dossier.administrationId) ?? null;
+  const aiRead = dossier.aiRead ?? null;
+  const hasUnconfirmedAi = dossierHasUnconfirmedAi(dossier);
+  const showReadWithAi = aiReadingMinor && canOfferReadWithAi(dossier, admin);
+  const aiModelLabel = aiRead?.modelLabel ?? aiRead?.model ?? 'AI';
+  const tr = (key: string, values?: Record<string, string>) => t(key as never, values);
   // Which business is the first thing to settle when the box asks: its card leads the column then. What is put aside
   // (private, or by Whombat) asks nothing until it is brought back.
   const asking = !dossier.setAside && (!admin || dossier.routing?.decision === 'ask');
-  const title = [dossier.fields.supplier.name ?? t('fin.docs.unnamed'), dossier.fields.invoiceNumber]
+  const title = [shown.fields.supplier.name ?? t('fin.docs.unnamed'), shown.fields.invoiceNumber]
     .filter(Boolean)
     .join(' · ');
+  // A yes on this page takes what AI read as the page shows it; elsewhere (To do) a yes never does.
+  const confirmsAi = aiReadingMinor && hasAiFieldSuggestions(dossier);
   const doAct = (body: Parameters<typeof act.mutate>[0]['body']) =>
-    act.mutate({ params: { dossierId }, body });
+    act.mutate({
+      params: { dossierId },
+      body: body.action === 'ready' && confirmsAi ? { ...body, confirmAi: true } : body,
+    });
   const business = (
     <BusinessCard
       dossier={dossier}
@@ -296,6 +322,36 @@ export function DossierScreen({
             </span>
           </Notice>
         ) : null}
+        {aiRead?.status === 'reading' ? (
+          <Notice>
+            <span data-ai-read-status="reading">{t('fin.ai.reading', { model: aiModelLabel })}</span>
+          </Notice>
+        ) : null}
+        {hasUnconfirmedAi ? (
+          <Notice warn>
+            <span data-ai-read-status="unconfirmed">
+              {t(receiptAiWaits(dossier) ? 'fin.ai.unconfirmedReceipt' : 'fin.ai.unconfirmed', {
+                model: aiModelLabel,
+              })}
+              {aiRead?.totalsCheck && aiRead.totalsCheck !== 'ok' ? ` ${t('fin.ai.totalsOff')}` : ''}
+              {aiRead?.coverage
+                ? ` ${t('fin.ai.coverage', { pages: String(aiRead.coverage.pages), of: String(aiRead.coverage.of) })}`
+                : aiRead?.coverageUnknown
+                  ? ` ${t('fin.ai.coverageUnknown')}`
+                  : ''}
+            </span>
+          </Notice>
+        ) : null}
+        {aiRead &&
+        aiRead.status !== 'reading' &&
+        aiRead.problem &&
+        !(dossier.receipt && aiRead.problem === 'stopped') ? (
+          <Notice warn>
+            <span data-ai-read-status="failed" data-ai-read-problem={aiRead.problem}>
+              {tr(`fin.ai.failed.${aiRead.problem}`, { model: aiModelLabel })}
+            </span>
+          </Notice>
+        ) : null}
         {lookReasons.length > 0 ? (
           <Notice warn>
             <span data-look-reasons="">
@@ -399,10 +455,40 @@ export function DossierScreen({
               onTypeReceipt={canType ? () => setTyping(true) : null}
             />
           )}
+          {arrivalOn &&
+          !dossier.setAside &&
+          dossier.administrationId &&
+          (dossier.kind === 'purchase_invoice' || dossier.kind === 'purchase_credit_note') ? (
+            <DossierArrival
+              key={dossier.id}
+              burrow={burrow}
+              dossierId={dossier.id}
+              issueDate={dossier.fields.issueDate}
+              fiscalYearStartMonth={admin?.fiscalYearStartMonth ?? 1}
+              booked={dossier.status === 'booked'}
+              fmt={fmt}
+            />
+          ) : null}
           <section className={fin.card} data-finance-fields="">
             <div className={fin.ch}>
               <h3>{t('fin.dos.read')}</h3>
               <div className={fin.chRight}>
+                {showReadWithAi ? (
+                  <button
+                    type="button"
+                    className={cx(fin.btn, fin.small)}
+                    disabled={readAi.isPending}
+                    data-read-with-ai=""
+                    onClick={() =>
+                      readAi.mutate({
+                        params: { dossierId: dossier.id },
+                        body: { expectedVersion: dossier.version },
+                      })
+                    }
+                  >
+                    {t(aiRead?.status === 'failed' ? 'fin.ai.readAgain' : 'fin.ai.readNow')}
+                  </button>
+                ) : null}
                 <button type="button" className={cx(fin.btn, fin.small)} onClick={() => setEditing(true)}>
                   {t('fin.edit')}
                 </button>
@@ -428,7 +514,7 @@ export function DossierScreen({
                     <td>{t(r.label, r.rate ? { rate: r.rate } : undefined)}</td>
                     <td className={r.value.kind === 'money' || r.value.kind === 'mono' ? fin.num : undefined}>
                       {r.value.kind === 'money'
-                        ? fmt.money(r.value.cents, dossier.fields.currency)
+                        ? fmt.money(r.value.cents, shown.fields.currency)
                         : r.value.kind === 'date'
                           ? fmt.day(r.value.date)
                           : r.value.text}
@@ -445,7 +531,9 @@ export function DossierScreen({
       {editing ? (
         <EditFields
           burrow={burrow}
-          dossier={dossier}
+          dossier={shown}
+          assistant={words.name}
+          confirmAiSupported={aiReadingMinor}
           onClose={() => setEditing(false)}
           onTypeReceipt={
             canType
@@ -538,8 +626,9 @@ function MoreChoices({
     });
   if (dossier.status !== 'booked')
     choices.push({ key: 'same_as', label: t('fin.dos.sameAs'), run: onSameAs });
-  // A receipt the owner added is checked by typing it: the box refuses *The fields are right* for it.
-  if (dossier.status === 'needs_review' && !dossier.typeFirst)
+  // A receipt the owner added, or one whose AI reading waits for *Type receipt*, is checked by typing it: the box
+  // refuses *The fields are right* for it.
+  if (dossier.status === 'needs_review' && !dossier.typeFirst && !receiptAiWaits(dossier))
     choices.push({
       key: 'ready',
       label: t('fin.dos.ready'),
@@ -897,19 +986,25 @@ function SameAs({
 function EditFields({
   burrow,
   dossier: given,
+  assistant,
+  confirmAiSupported,
   onClose,
   onTypeReceipt,
 }: {
   burrow: string;
   dossier: FinanceDossier;
+  assistant: string;
+  confirmAiSupported: boolean;
   onClose: () => void;
   /** Opens *Type receipt*, where a typed receipt's amounts change. */
   onTypeReceipt: (() => void) | null;
 }) {
   const fmt = useFinanceFormat();
   const { t } = fmt;
-  // The dossier as the form opened it: a newer one read meanwhile makes the save stale, never takes on fields unseen.
+  // The dossier as the form opened it (with what AI read in its empty fields): a newer one read meanwhile makes the
+  // save stale, never takes on fields unseen. Saving with AI's values in view confirms them, as the form shows them.
   const [dossier] = useState(given);
+  const hasAi = hasAiFieldSuggestions(dossier);
   const save = useFinanceChange(burrow, f.dossiersUpdateFields);
   // The day a sale was supplied dates it in the Opgaaf ICP; a box that knows it is asked for it.
   const supplyOn = protocolAtLeast(useSessionProtocol(), FINANCE_ICP_MINOR);
@@ -957,7 +1052,12 @@ function EditFields({
     const net = money(form.net);
     const vat = money(form.vat);
     const total = money(form.total);
-    const inCurrency = fieldsInCurrency(fields, form.currency || null);
+    // VAT rows AI read aren't in this form: they go unconfirmed rather than be taken unseen (the page shows them).
+    const aiRows = Object.entries(dossier.evidence).some(
+      ([k, e]) => k.startsWith('vat.') && e.source === 'ai',
+    );
+    const shownFields = aiRows ? { ...fields, vat: [] } : fields;
+    const inCurrency = fieldsInCurrency(shownFields, form.currency || null);
     if (
       (form.net.trim() && net === null) ||
       (form.vat.trim() && vat === null) ||
@@ -990,9 +1090,36 @@ function EditFields({
       paymentReference: form.reference.trim() || null,
     };
     save.mutate(
-      { params: { dossierId: dossier.id }, body: { expectedVersion: dossier.version, fields: next, kind } },
+      {
+        params: { dossierId: dossier.id },
+        body: {
+          expectedVersion: dossier.version,
+          fields: next,
+          kind,
+          ...(confirmAiSupported && hasAi ? { confirmAi: true } : {}),
+        },
+      },
       { onSuccess: onClose },
     );
+  };
+
+  const EDIT_PATH: Partial<Record<keyof typeof form, string>> = {
+    supplier: 'supplier.name',
+    supplierVat: 'supplier.vatId',
+    buyer: 'buyer.name',
+    number: 'invoiceNumber',
+    date: 'issueDate',
+    due: 'dueDate',
+    currency: 'currency',
+    net: 'totalNet',
+    vat: 'totalVat',
+    total: 'totalGross',
+    iban: 'supplier.iban',
+    reference: 'paymentReference',
+  };
+  const isAi = (id: keyof typeof form) => {
+    const path = EDIT_PATH[id];
+    return !!path && dossier.evidence[path]?.source === 'ai';
   };
 
   const input = (
@@ -1001,7 +1128,10 @@ function EditFields({
     opts: { type?: string; mono?: boolean; disabled?: boolean } = {},
   ) => (
     <div className={fin.fld}>
-      <label htmlFor={`fin-edit-${id}`}>{label}</label>
+      <label htmlFor={`fin-edit-${id}`} className={fin.labelRow}>
+        <span>{label}</span>
+        {isAi(id) ? <SourceMarker mark="ai" assistant={assistant} /> : null}
+      </label>
       <input
         id={`fin-edit-${id}`}
         className={cx(fin.inp, opts.mono && fin.inpMono)}
@@ -1049,7 +1179,10 @@ function EditFields({
           {supplyOn && sale ? input('supply', t('fin.f.supplyDate'), { type: 'date' }) : null}
           {input('due', t('fin.f.due'), { type: 'date' })}
           <div className={fin.fld}>
-            <label htmlFor="fin-edit-currency">{t('fin.f.currency')}</label>
+            <label htmlFor="fin-edit-currency" className={fin.labelRow}>
+              <span>{t('fin.f.currency')}</span>
+              {isAi('currency') ? <SourceMarker mark="ai" assistant={assistant} /> : null}
+            </label>
             <select
               id="fin-edit-currency"
               className={cx(fin.inp, fin.inpMono)}
@@ -1087,7 +1220,7 @@ function EditFields({
             {t('fin.cancel')}
           </button>
           <button type="submit" className={cx(fin.btn, fin.primary)} disabled={save.isPending}>
-            {save.isPending ? t('fin.saving') : t('fin.save')}
+            {save.isPending ? t('fin.saving') : t(hasAi ? 'fin.ai.confirmSave' : 'fin.save')}
           </button>
         </div>
       </form>
