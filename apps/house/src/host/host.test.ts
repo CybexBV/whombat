@@ -449,6 +449,37 @@ describe('HouseHost and HouseSocketServer', () => {
     );
     expect(statePush.event).toBe('state_changed');
 
+    // An action the server's engine sends with a switch-off time: the house service keeps it too, until told.
+    const handed = {
+      id: 'hdl_server_lamp',
+      kind: 'watering',
+      deviceId: 'hdv_lamp',
+      capabilityId: 'hcp_lamp',
+      automationId: null,
+      runId: null,
+      startedAt: Date.now(),
+      deadlineAt: Date.now() + 600_000,
+      shutoffCommand: { kind: 'turn_off' },
+    };
+    const actWithDeadline = await client.call(
+      'act',
+      {
+        instanceId,
+        deviceKey: 'lamp-1',
+        capabilityKey: 'light',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+        notAfter: Date.now() + 20_000,
+        deadline: handed,
+      },
+      1,
+    );
+    expect(actWithDeadline).toMatchObject({ ok: true, result: { outcome: 'done' } });
+    expect(store.listAdoptedDeadlineIds()).toEqual(['hdl_server_lamp']);
+    const dropped = await client.call('automations.dropDeadline', { deadlineId: 'hdl_server_lamp' }, 1);
+    expect(dropped).toMatchObject({ ok: true, result: { dropped: true } });
+    expect(store.listDeadlines()).toEqual([]);
+
     // Event push & health push propagate over the socket.
     fake.emitters[0]?.event?.('lamp-1', 'light', { kind: 'pressed', at: 1_700_000_000_000 });
     const evPush = await client.waitForPush((p) => p.event === 'event' && p.instanceId === instanceId);

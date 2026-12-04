@@ -105,7 +105,9 @@ export type HouseDeadlineClearReason =
   | 'alarm_stopped'
   | 'device_enforced'
   | 'failed_start'
-  | 'replaced';
+  | 'replaced'
+  /** The other engine, which set it, cleared it. */
+  | 'cleared_elsewhere';
 
 export interface HouseAutomationPendingAction {
   runId: string;

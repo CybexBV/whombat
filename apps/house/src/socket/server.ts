@@ -338,8 +338,13 @@ export class HouseSocketServer {
         return this.#host.disableInstance(req.params.instanceId);
       case 'devices':
         return this.#host.devices(req.params.instanceId);
-      case 'act':
-        return this.#host.act(req.params);
+      case 'act': {
+        const res = await this.#host.act(req.params);
+        // A valve or siren the server's engine turned on: its switch-off time is kept here too.
+        if (req.params.deadline && res.outcome !== 'failed')
+          await this.#host.automations.adoptDeadline(req.params.deadline, res.outcome === 'done');
+        return res;
+      }
       case 'still':
         return this.#host.still(req.params);
       case 'export':
@@ -368,6 +373,10 @@ export class HouseSocketServer {
         return this.#host.automations.ackRuns(req.params);
       case 'automations.ackNotices':
         return this.#host.automations.ackNotices(req.params);
+      case 'automations.dropDeadline':
+        return this.#host.automations.dropDeadline(req.params);
+      case 'automations.ackDeadlines':
+        return this.#host.automations.ackDeadlines(req.params);
     }
   }
 

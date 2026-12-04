@@ -121,6 +121,14 @@ export const STORE_MIGRATIONS: readonly StoreMigration[] = [
         id TEXT PRIMARY KEY,
         deadline_json TEXT NOT NULL,
         deadline_at INTEGER NOT NULL,
+        adopted INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL
+      );
+
+      CREATE TABLE IF NOT EXISTS automation_failed_deadlines (
+        deadline_id TEXT PRIMARY KEY,
+        alert_json TEXT NOT NULL,
+        resolved_at INTEGER,
         updated_at INTEGER NOT NULL
       );
 

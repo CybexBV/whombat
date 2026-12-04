@@ -21,6 +21,10 @@ import {
   type HouseHelperState,
   HouseRunRecorder,
   type HouseServiceActResult,
+  type HouseServiceAutomationsAckDeadlinesParams,
+  type HouseServiceAutomationsAckRunsResult,
+  type HouseServiceAutomationsDropDeadlineParams,
+  type HouseServiceAutomationsDropDeadlineResult,
   type HouseServiceAutomationNoticeRecord,
   type HouseServiceAutomationRunRecord,
   type HouseServiceAutomationsAckNoticesParams,
@@ -40,7 +44,7 @@ import {
   type HouseServiceCapabilityMapping,
 } from '@whombat/core';
 import type { HouseLogger, HousePushPayload } from '../host/host.js';
-import type { HouseStore } from '../store/store.js';
+import type { HouseFailedDeadline, HouseStore } from '../store/store.js';
 
 const LOCAL_CONTEXT_TTL_MS = 5_000;
 const SYNC_GATE_TIMEOUT_MS = 5_000;
@@ -115,24 +119,20 @@ export class HouseServiceAutomations {
   readonly #activeRunsByAutomation = new Map<string, Set<string>>();
   readonly #runs = new HouseRunRecorder();
   readonly #deadlinesById = new Map<string, HouseAutomationDeadline>();
-  readonly #failedDeadlines = new Map<
-    string,
-    {
-      deadlineId: HouseAutomationDeadline['id'];
-      kindOfDeadline: 'watering' | 'siren';
-      deviceId: HouseAutomationDeadline['deviceId'];
-      capabilityId: HouseAutomationDeadline['capabilityId'];
-      automationId: HouseAutomationDeadline['automationId'];
-      at: number;
-    }
-  >();
+  /** Switch-off times the server's engine handed over with the action that turned the device on. */
+  readonly #adoptedDeadlines = new Set<string>();
   readonly #queuedNativeInputs: QueuedNativeInput[] = [];
 
   #started = false;
   #serverConnected = false;
+  /** Triggers are held (and native inputs queued) until the newest revisions arrive or the hold ends. */
   #awaitingSync = false;
+  /** A server said hello and will send `automations.sync`. */
+  #helloPending = false;
   #suppressNoticePushDuringSync = false;
   #syncGateTimer: NodeJS.Timeout | null = null;
+  /** The server's requests, one after another: a sync is never undone by a change answered while it waits. */
+  #requests: Promise<unknown> = Promise.resolve();
   #heartbeatTimer: NodeJS.Timeout | null = null;
   #lastActiveSavedAt = 0;
 
@@ -160,12 +160,14 @@ export class HouseServiceAutomations {
         emitNotice: (notice) => this.#handleEmitNotice(notice),
         onDeadlineSet: (deadline) => {
           this.#deadlinesById.set(deadline.id, deadline);
-          this.#store.saveDeadline(deadline);
+          this.#store.saveDeadline(deadline, this.#adoptedDeadlines.has(deadline.id));
         },
         onDeadlineCleared: (deadlineId) => {
           this.#deadlinesById.delete(deadlineId);
-          this.#failedDeadlines.delete(deadlineId);
+          this.#adoptedDeadlines.delete(deadlineId);
           this.#store.deleteDeadline(deadlineId);
+          // However it ended (switched off, replaced, cleared by the server), its alert settles.
+          this.#settleFailedDeadline(deadlineId, this.#now());
         },
         onPendingActionStarted: (action: HouseAutomationPendingAction) => {
           this.#store.savePendingAction(action);
@@ -267,6 +269,9 @@ export class HouseServiceAutomations {
     const deadlines = this.#store.listDeadlines();
     this.#deadlinesById.clear();
     for (const d of deadlines) this.#deadlinesById.set(d.id, d);
+    this.#adoptedDeadlines.clear();
+    for (const id of this.#store.listAdoptedDeadlineIds()) this.#adoptedDeadlines.add(id);
+    this.#store.closeOrphanedAutomationRuns(this.#now());
 
     const pendingActions = this.#store.listPendingActions();
     const pendingNotices = this.#store.listPendingNotices().map((n) => ({
@@ -295,6 +300,9 @@ export class HouseServiceAutomations {
 
     this.#started = true;
     this.#engine.setServerConnected(this.#serverConnected);
+    // What it kept may be older than the server's: nothing starts until the server's first hello (and its sync), or
+    // the hold ends without one.
+    if (!this.#serverConnected) this.#hold();
     const report = await this.#engine.start(recovery);
     this.#touchLastActive(true);
     this.#heartbeatTimer = setInterval(() => this.#touchLastActive(true), LAST_ACTIVE_HEARTBEAT_MS);
@@ -312,6 +320,10 @@ export class HouseServiceAutomations {
     }
     this.#touchLastActive(true);
     this.#engine.stop();
+    // Stopped first, so nothing held starts on the way out.
+    this.#awaitingSync = false;
+    this.#helloPending = false;
+    this.#engine.holdTriggers(false);
     await this.#engine.flush();
     this.#started = false;
     this.#activeRunsByAutomation.clear();
@@ -330,32 +342,23 @@ export class HouseServiceAutomations {
    * delivers the newest revisions (deadlines always enforce immediately).
    */
   onServerHello(syncAutomations: boolean): void {
-    this.#clearSyncGate();
     if (syncAutomations) {
-      this.#awaitingSync = true;
-      this.#syncGateTimer = setTimeout(() => {
-        this.#syncGateTimer = null;
-        if (this.#awaitingSync) {
-          this.#awaitingSync = false;
-          this.#serverConnected = true;
-          this.#engine.setServerConnected(true);
-          this.#replayQueuedNativeInputs();
-        }
-      }, this.#syncGateTimeoutMs);
-      this.#syncGateTimer.unref?.();
+      this.#helloPending = true;
+      this.#hold();
     } else {
-      this.#serverConnected = true;
-      this.#engine.setServerConnected(true);
+      this.#helloPending = false;
+      this.#markConnected();
+      this.#release();
     }
   }
 
   /** Called when the last authenticated server peer disconnects. */
   onServerDisconnected(): void {
-    this.#clearSyncGate();
+    this.#helloPending = false;
     this.#serverConnected = false;
     this.#engine.setServerConnected(false);
     // Keep any queued triggers flowing autonomously while the server is down.
-    this.#replayQueuedNativeInputs();
+    this.#release();
   }
 
   /** Feeds a live native capability state change into the automation engine. */
@@ -393,9 +396,20 @@ export class HouseServiceAutomations {
   // RPC handlers (`automations.*`)
   // -------------------------------------------------------------------------------------------------------------
 
-  async sync(params: HouseServiceAutomationsSyncParams): Promise<HouseServiceAutomationsSyncResult> {
-    this.#clearSyncGate();
+  sync(params: HouseServiceAutomationsSyncParams): Promise<HouseServiceAutomationsSyncResult> {
+    return this.#serially(async () => {
+      // Held until it is done, whatever happens on the way.
+      this.#clearSyncGate();
+      try {
+        return await this.#sync(params);
+      } finally {
+        this.#helloPending = false;
+        this.#release();
+      }
+    });
+  }
 
+  async #sync(params: HouseServiceAutomationsSyncParams): Promise<HouseServiceAutomationsSyncResult> {
     // 1. Update capability mappings and seed current native states before applying definitions.
     this.#loadCapabilityMaps(params.capabilities);
     this.#store.replaceCapabilityMappings(params.capabilities);
@@ -426,9 +440,18 @@ export class HouseServiceAutomations {
     if (params.alarmStatus !== undefined) {
       this.#engine.setAlarmStatus(params.alarmStatus);
     }
-    if (params.presence !== undefined) {
-      this.#store.setAutomationPresence(params.presence);
+    if (
+      params.presence !== undefined &&
+      (params.presenceVersion ?? 0) >= this.#store.getAutomationPresenceVersion()
+    ) {
+      this.#store.setAutomationPresence(params.presence, params.presenceVersion);
       this.#engine.syncPresence(params.presence);
+    }
+    // A switch-off time the server handed over and no longer keeps was cleared there while this one didn't hear it.
+    if (params.serverDeadlineIds) {
+      const kept = new Set<string>(params.serverDeadlineIds);
+      for (const id of [...this.#adoptedDeadlines])
+        if (!kept.has(id)) await this.#engine.dropDeadline(id as HouseAutomationDeadline['id']);
     }
 
     // 3. Remove any deleted/moved-away automations and apply the newest revisions first.
@@ -496,8 +519,8 @@ export class HouseServiceAutomations {
     const unsyncedRuns = this.#store.listUnsyncedAutomationRuns();
     const pendingNotices = this.#store.listPendingNotices().map((n) => ({ ...n, delayed: true }));
 
-    // 6. Release sync gate, mark server connected (suppressing duplicate push of notices just returned),
-    //    and replay any native state/event triggers received during the brief handshake window.
+    // 6. Mark the server connected (suppressing a second push of the notices just returned); `sync` then releases
+    //    the held triggers and replays the native state/event triggers received meanwhile.
     this.#serverConnected = true;
     this.#suppressNoticePushDuringSync = true;
     try {
@@ -506,10 +529,7 @@ export class HouseServiceAutomations {
     } finally {
       this.#suppressNoticePushDuringSync = false;
     }
-    this.#replayQueuedNativeInputs();
-    for (const failed of this.#failedDeadlines.values()) {
-      this.#emitPush({ kind: 'push', event: 'automation_deadline_failed', ...failed });
-    }
+    this.#pushFailedDeadlines();
     this.#touchLastActive(false);
 
     return {
@@ -521,7 +541,11 @@ export class HouseServiceAutomations {
     };
   }
 
-  async upsert(params: HouseServiceAutomationsUpsertParams): Promise<HouseServiceAutomationsUpsertResult> {
+  upsert(params: HouseServiceAutomationsUpsertParams): Promise<HouseServiceAutomationsUpsertResult> {
+    return this.#serially(() => this.#upsert(params));
+  }
+
+  async #upsert(params: HouseServiceAutomationsUpsertParams): Promise<HouseServiceAutomationsUpsertResult> {
     if (params.capabilities && params.capabilities.length > 0) {
       this.#store.upsertCapabilityMappings(params.capabilities);
       for (const m of params.capabilities) {
@@ -541,7 +565,11 @@ export class HouseServiceAutomations {
     };
   }
 
-  async remove(params: HouseServiceAutomationsRemoveParams): Promise<HouseServiceAutomationsRemoveResult> {
+  remove(params: HouseServiceAutomationsRemoveParams): Promise<HouseServiceAutomationsRemoveResult> {
+    return this.#serially(() => this.#remove(params));
+  }
+
+  async #remove(params: HouseServiceAutomationsRemoveParams): Promise<HouseServiceAutomationsRemoveResult> {
     const removed = this.#store.deleteAutomation(params.automationId);
     this.#engine.removeAutomation(params.automationId);
     await this.#engine.flush();
@@ -552,29 +580,43 @@ export class HouseServiceAutomations {
     };
   }
 
-  updatePresence(params: HouseServiceAutomationsPresenceParams): { applied: boolean } {
+  updatePresence(params: HouseServiceAutomationsPresenceParams): Promise<{ applied: boolean }> {
+    return this.#serially(() => this.#updatePresence(params));
+  }
+
+  #updatePresence(params: HouseServiceAutomationsPresenceParams): { applied: boolean } {
+    if (params.version !== undefined && params.version < this.#store.getAutomationPresenceVersion())
+      return { applied: false };
     if (params.all) {
-      this.#store.setAutomationPresence(params.all);
+      this.#store.setAutomationPresence(params.all, params.version);
       this.#engine.syncPresence(params.all);
       return { applied: true };
     }
     if (params.personId && params.state) {
       const current = this.#store.getAutomationPresence();
       current[params.personId] = params.state;
-      this.#store.setAutomationPresence(current);
+      this.#store.setAutomationPresence(current, params.version);
       this.#engine.onPresenceChange(params.personId, params.state);
       return { applied: true };
     }
     return { applied: false };
   }
 
-  updateSpot(params: HouseServiceAutomationsSpotParams): { applied: boolean } {
-    this.#store.setAutomationSpot(params.spot);
-    this.#engine.setSpot(params.spot);
-    return { applied: true };
+  updateSpot(params: HouseServiceAutomationsSpotParams): Promise<{ applied: boolean }> {
+    return this.#serially(() => {
+      this.#store.setAutomationSpot(params.spot);
+      this.#engine.setSpot(params.spot);
+      return { applied: true };
+    });
   }
 
-  async applyRemoteHelper(
+  applyRemoteHelper(
+    params: HouseServiceAutomationsHelperParams,
+  ): Promise<HouseServiceAutomationsHelperResult> {
+    return this.#serially(() => this.#applyRemoteHelper(params));
+  }
+
+  async #applyRemoteHelper(
     params: HouseServiceAutomationsHelperParams,
   ): Promise<HouseServiceAutomationsHelperResult> {
     if (params.remove) {
@@ -629,14 +671,43 @@ export class HouseServiceAutomations {
     };
   }
 
-  async runNow(params: HouseServiceAutomationsRunNowParams): Promise<HouseServiceAutomationsRunNowResult> {
-    if (!this.#started) return { started: false };
-    const started = this.#engine.triggerAutomation(params.automationId);
-    return { started };
+  runNow(params: HouseServiceAutomationsRunNowParams): Promise<HouseServiceAutomationsRunNowResult> {
+    return this.#serially(() => {
+      if (!this.#started) return { started: false };
+      return { started: this.#engine.triggerAutomation(params.automationId) };
+    });
   }
 
-  ackRuns(params: HouseServiceAutomationsAckRunsParams): { acked: number } {
-    return { acked: this.#store.markAutomationRunsSynced(params.runIds) };
+  /** Recorded runs are marked; with `page`, the next page of finished runs not yet recorded comes back. */
+  ackRuns(params: HouseServiceAutomationsAckRunsParams): HouseServiceAutomationsAckRunsResult {
+    const acked = this.#store.markAutomationRunsSynced(params.runIds);
+    return params.page ? { acked, next: this.#store.listUnsyncedAutomationRuns() } : { acked };
+  }
+
+  /** The server recorded these valve and siren alerts: the settled ones can go. */
+  ackDeadlines(params: HouseServiceAutomationsAckDeadlinesParams): { acked: number } {
+    return { acked: this.#store.deleteSettledFailedDeadlines(params.deadlineIds) };
+  }
+
+  /**
+   * The server's engine turned a valve or siren on through this service: its switch-off time is kept and enforced
+   * here too, so it still goes off while the server is down.
+   */
+  adoptDeadline(deadline: HouseAutomationDeadline, confirmed: boolean): Promise<void> {
+    if (!this.#started) return Promise.resolve();
+    this.#adoptedDeadlines.add(deadline.id);
+    return this.#engine.adoptDeadline(deadline, confirmed);
+  }
+
+  /** The server's engine cleared a switch-off time it handed over: this one goes too. */
+  dropDeadline(
+    params: HouseServiceAutomationsDropDeadlineParams,
+  ): Promise<HouseServiceAutomationsDropDeadlineResult> {
+    return this.#serially(async () => {
+      if (!this.#adoptedDeadlines.has(params.deadlineId)) return { dropped: false };
+      await this.#engine.dropDeadline(params.deadlineId);
+      return { dropped: true };
+    });
   }
 
   ackNotices(params: HouseServiceAutomationsAckNoticesParams): { acked: number } {
@@ -660,12 +731,66 @@ export class HouseServiceAutomations {
     }
   }
 
-  #clearSyncGate(): void {
+  #serially<T>(work: () => T | Promise<T>): Promise<T> {
+    const next = this.#requests.then(work, work);
+    this.#requests = next.catch(() => undefined);
+    return next;
+  }
+
+  /** Holds triggers (and queues native inputs) for at most the gate's time; a hello with sync starts it again. */
+  #hold(): void {
+    this.#clearSyncGate();
+    this.#awaitingSync = true;
+    this.#engine.holdTriggers(true);
+    this.#syncGateTimer = setTimeout(() => {
+      this.#syncGateTimer = null;
+      // No sync came: a server that said hello is there all the same.
+      if (this.#helloPending) {
+        this.#helloPending = false;
+        this.#markConnected();
+      }
+      this.#release();
+    }, this.#syncGateTimeoutMs);
+    this.#syncGateTimer.unref?.();
+  }
+
+  #release(): void {
+    this.#clearSyncGate();
+    if (!this.#awaitingSync) return;
     this.#awaitingSync = false;
+    this.#engine.holdTriggers(false);
+    this.#replayQueuedNativeInputs();
+  }
+
+  #clearSyncGate(): void {
     if (this.#syncGateTimer) {
       clearTimeout(this.#syncGateTimer);
       this.#syncGateTimer = null;
     }
+  }
+
+  #markConnected(): void {
+    this.#serverConnected = true;
+    this.#engine.setServerConnected(true);
+    this.#pushFailedDeadlines();
+  }
+
+  /** Valve and siren alerts from while the server was away, open or settled: it confirms each (`ackDeadlines`). */
+  #pushFailedDeadlines(): void {
+    for (const { resolvedAt, ...failed } of this.#store.listFailedDeadlines()) {
+      this.#emitPush({
+        kind: 'push',
+        event: 'automation_deadline_failed',
+        ...failed,
+        ...(resolvedAt !== null ? { at: resolvedAt, resolved: true } : {}),
+      });
+    }
+  }
+
+  #settleFailedDeadline(deadlineId: string, at: number): void {
+    const settled = this.#store.resolveFailedDeadline(deadlineId, at);
+    if (settled && this.#serverConnected)
+      this.#emitPush({ kind: 'push', event: 'automation_deadline_failed', ...settled, at, resolved: true });
   }
 
   #replayQueuedNativeInputs(): void {
@@ -809,46 +934,27 @@ export class HouseServiceAutomations {
       }
       return;
     }
-    switch (event.kind) {
-      case 'deadline_enforced': {
-        if (event.outcome === 'done') {
-          // A valve or siren that is off at last: Whombat's line about it can go.
-          const failed = this.#failedDeadlines.get(event.deadlineId);
-          this.#failedDeadlines.delete(event.deadlineId);
-          if (failed && this.#serverConnected) {
-            this.#emitPush({
-              kind: 'push',
-              event: 'automation_deadline_failed',
-              ...failed,
-              at: event.at,
-              resolved: true,
-            });
-          }
-        } else {
-          const dl = this.#deadlinesById.get(event.deadlineId);
-          const payload = {
-            deadlineId: event.deadlineId,
-            kindOfDeadline: event.kindOfDeadline,
-            deviceId: event.deviceId,
-            capabilityId: event.capabilityId,
-            automationId: dl?.automationId ?? null,
-            at: event.at,
-          };
-          this.#failedDeadlines.set(event.deadlineId, payload);
-          this.#log?.warn('house automation deadline shutoff failed', {
-            deadlineId: event.deadlineId,
-            kindOfDeadline: event.kindOfDeadline,
-            deviceId: event.deviceId,
-            capabilityId: event.capabilityId,
-          });
-          if (this.#serverConnected) {
-            this.#emitPush({ kind: 'push', event: 'automation_deadline_failed', ...payload });
-          }
-        }
-        break;
-      }
-      default:
-        break;
+    // A valve or siren that is off at last settles through `onDeadlineCleared`, whatever cleared it.
+    if (event.kind === 'deadline_enforced' && event.outcome !== 'done') {
+      const dl = this.#deadlinesById.get(event.deadlineId);
+      const failed: HouseFailedDeadline = {
+        deadlineId: event.deadlineId,
+        kindOfDeadline: event.kindOfDeadline,
+        deviceId: event.deviceId,
+        capabilityId: event.capabilityId,
+        automationId: dl?.automationId ?? null,
+        at: event.at,
+      };
+      // Each retry fails the same way: Whombat hears it once, when it starts failing.
+      if (!this.#store.saveFailedDeadline(failed)) return;
+      this.#log?.warn('house automation deadline shutoff failed', {
+        deadlineId: event.deadlineId,
+        kindOfDeadline: event.kindOfDeadline,
+        deviceId: event.deviceId,
+        capabilityId: event.capabilityId,
+      });
+      if (this.#serverConnected)
+        this.#emitPush({ kind: 'push', event: 'automation_deadline_failed', ...failed });
     }
   }
 

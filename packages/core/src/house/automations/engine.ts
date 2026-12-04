@@ -126,6 +126,8 @@ export class HouseAutomationEngine {
   private explicitAlarmStatus: HouseAlarmStatus | null = null;
   private alarmFiringStartedAt: number | null = null;
   private serverConnected = true;
+  /** Trigger starts held until the newest revisions arrive (`holdTriggers`): `automationId\0triggerKind`. */
+  private heldStarts: Set<string> | null = null;
 
   private readonly automations = new Map<string, HouseAutomationEntry>();
   private readonly sequences = new Map<HouseSequenceId, HouseSequenceDefinition>();
@@ -370,6 +372,38 @@ export class HouseAutomationEngine {
     if (connected && this.offlineNotices.size > 0) {
       this.trackTask(this.flushOfflineNoticesSafe());
     }
+  }
+
+  /**
+   * Holds every trigger start (state, events, schedules, sun, intervals, timers) until released, then starts each held
+   * automation once if its newest program still has a trigger of that kind. A restarted or reconnected engine holds
+   * until it has the newest revisions, so an older copy never runs once more. Starting one by hand isn't held.
+   */
+  holdTriggers(held: boolean): void {
+    if (held) {
+      this.heldStarts ??= new Set();
+      return;
+    }
+    const pending = this.heldStarts;
+    this.heldStarts = null;
+    if (!pending || !this.started) return;
+    for (const key of pending) {
+      const [id = '', kind = ''] = key.split('\0');
+      const entry = this.automations.get(id);
+      if (entry?.enabled && entry.program.triggers.some((t) => t.kind === kind))
+        this.maybeStartAutomation(entry, kind);
+    }
+    this.rescheduleWakeup();
+  }
+
+  /** A valve's or siren's switch-off time the other engine set when it turned it on here (`DeadlineController.adopt`). */
+  adoptDeadline(deadline: HouseAutomationDeadline, confirmed: boolean): Promise<void> {
+    return this.deadlines.adopt(deadline, confirmed);
+  }
+
+  /** Drops an adopted switch-off time once the engine that set it cleared it. */
+  dropDeadline(deadlineId: HouseDeadlineId): Promise<void> {
+    return this.deadlines.clearById(deadlineId, 'cleared_elsewhere');
   }
 
   pendingNotices(): HouseAutomationNotice[] {
@@ -1086,6 +1120,10 @@ export class HouseAutomationEngine {
     skipConditions = false,
   ): boolean {
     if (!entry.enabled) return false;
+    if (this.heldStarts && triggerKind !== 'manual') {
+      this.heldStarts.add(`${entry.id}\0${triggerKind}`);
+      return false;
+    }
     if (!skipConditions && !evaluateHouseConditions(entry.program.conditions, this.buildConditionContext())) {
       return false;
     }

@@ -168,6 +168,26 @@ export class DeadlineController {
     // `not_confirmed`: leave confirmedAt = null and keep the deadline armed until enforced.
   }
 
+  /**
+   * Takes over a deadline the other engine set when it turned the device on through this one, so the device still goes
+   * off on time while that engine is away. Kept like this engine's own: saved first, then enforced at its time.
+   */
+  async adopt(dl: HouseAutomationDeadline, confirmed: boolean): Promise<void> {
+    const k = capKey(dl.deviceId, dl.capabilityId);
+    const replaced = this.deadlines.get(k);
+    await this.deps.host.onDeadlineSet?.(dl);
+    this.deadlines.set(k, {
+      deadline: dl,
+      starting: false,
+      confirmedAt: confirmed ? this.deps.clock.now() : null,
+    });
+    this.retryAt.delete(k);
+    if (replaced && replaced.deadline.id !== dl.id) {
+      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(replaced.deadline.id, 'replaced'));
+    }
+    this.deps.rescheduleWakeup();
+  }
+
   /** Marks an unconfirmed deadline as confirmed running if the device subsequently reports `on: true`. */
   noteObservedOn(deviceId: string, capabilityId: string): void {
     const entry = this.deadlines.get(capKey(deviceId, capabilityId));

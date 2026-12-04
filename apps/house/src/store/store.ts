@@ -69,8 +69,19 @@ export interface HouseStoreOptions {
 const META_SERVICE_TOKEN_HASH = 'service_token_hash';
 const META_PAUSED = 'paused';
 const META_EXPORTED_AT = 'exported_at';
+/** A valve or siren that didn't go off at its time, as the house service tells Whombat. */
+export interface HouseFailedDeadline {
+  deadlineId: HouseAutomationDeadline['id'];
+  kindOfDeadline: 'watering' | 'siren';
+  deviceId: HouseAutomationDeadline['deviceId'];
+  capabilityId: HouseAutomationDeadline['capabilityId'];
+  automationId: HouseAutomationDeadline['automationId'];
+  at: number;
+}
+
 const META_AUTO_SPOT = 'automation_spot';
 const META_AUTO_PRESENCE = 'automation_presence';
+const META_AUTO_PRESENCE_VERSION = 'automation_presence_version';
 const META_AUTO_CLIMATE = 'automation_climate_limits';
 const META_AUTO_ALARM_FIRING = 'automation_alarm_firing_started_at';
 const META_AUTO_LAST_ACTIVE = 'automation_last_active_at';
@@ -941,21 +952,81 @@ export class HouseStore {
     return out;
   }
 
-  saveDeadline(deadline: HouseAutomationDeadline): void {
+  /** `adopted`: the server's engine set it and handed it over with the action that turned the device on. */
+  saveDeadline(deadline: HouseAutomationDeadline, adopted = false): void {
     this.#db
       .prepare(
-        `INSERT INTO automation_deadlines (id, deadline_json, deadline_at, updated_at)
-         VALUES (?, ?, ?, ?)
+        `INSERT INTO automation_deadlines (id, deadline_json, deadline_at, adopted, updated_at)
+         VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET
            deadline_json = excluded.deadline_json,
            deadline_at = excluded.deadline_at,
+           adopted = excluded.adopted,
            updated_at = excluded.updated_at`,
       )
-      .run(deadline.id, JSON.stringify(deadline), deadline.deadlineAt, this.#now());
+      .run(deadline.id, JSON.stringify(deadline), deadline.deadlineAt, adopted ? 1 : 0, this.#now());
+  }
+
+  listAdoptedDeadlineIds(): string[] {
+    const rows = this.#db.prepare('SELECT id FROM automation_deadlines WHERE adopted = 1').all() as {
+      id: string;
+    }[];
+    return rows.map((r) => r.id);
   }
 
   deleteDeadline(id: string): void {
     this.#db.prepare('DELETE FROM automation_deadlines WHERE id = ?').run(id);
+  }
+
+  /** A valve or siren that didn't go off at its time; true when this opens it (it wasn't failing already). */
+  saveFailedDeadline(alert: HouseFailedDeadline): boolean {
+    const before = this.#db
+      .prepare('SELECT resolved_at FROM automation_failed_deadlines WHERE deadline_id = ?')
+      .get(alert.deadlineId) as { resolved_at: number | null } | undefined;
+    this.#db
+      .prepare(
+        `INSERT INTO automation_failed_deadlines (deadline_id, alert_json, resolved_at, updated_at)
+         VALUES (?, ?, NULL, ?)
+         ON CONFLICT(deadline_id) DO UPDATE SET
+           alert_json = excluded.alert_json, resolved_at = NULL, updated_at = excluded.updated_at`,
+      )
+      .run(alert.deadlineId, JSON.stringify(alert), this.#now());
+    return !before || before.resolved_at !== null;
+  }
+
+  /** It is off (or no longer this engine's to switch off): the open alert, now settled, or null when none was open. */
+  resolveFailedDeadline(deadlineId: string, at: number): HouseFailedDeadline | null {
+    const row = this.#db
+      .prepare(
+        'SELECT alert_json FROM automation_failed_deadlines WHERE deadline_id = ? AND resolved_at IS NULL',
+      )
+      .get(deadlineId) as { alert_json: string } | undefined;
+    if (!row) return null;
+    this.#db
+      .prepare('UPDATE automation_failed_deadlines SET resolved_at = ?, updated_at = ? WHERE deadline_id = ?')
+      .run(at, this.#now(), deadlineId);
+    return JSON.parse(row.alert_json) as HouseFailedDeadline;
+  }
+
+  /** Every valve and siren alert the server hasn't confirmed yet, open or settled. */
+  listFailedDeadlines(): Array<HouseFailedDeadline & { resolvedAt: number | null }> {
+    const rows = this.#db
+      .prepare('SELECT alert_json, resolved_at FROM automation_failed_deadlines ORDER BY updated_at ASC')
+      .all() as { alert_json: string; resolved_at: number | null }[];
+    return rows.map((r) => ({
+      ...(JSON.parse(r.alert_json) as HouseFailedDeadline),
+      resolvedAt: r.resolved_at,
+    }));
+  }
+
+  /** The server recorded these: settled ones go, open ones stay until they settle. */
+  deleteSettledFailedDeadlines(deadlineIds: readonly string[]): number {
+    const stmt = this.#db.prepare(
+      'DELETE FROM automation_failed_deadlines WHERE deadline_id = ? AND resolved_at IS NOT NULL',
+    );
+    let deleted = 0;
+    for (const id of deadlineIds) deleted += Number(stmt.run(id).changes);
+    return deleted;
   }
 
   listPendingActions(): HouseAutomationPendingAction[] {
@@ -1112,10 +1183,35 @@ export class HouseStore {
       );
   }
 
-  listUnsyncedAutomationRuns(): HouseServiceAutomationRunRecord[] {
+  /**
+   * Runs the service was in the middle of when it stopped: they ended then, as stopped. Without this they'd stay
+   * “running” for ever and never reach Whombat.
+   */
+  closeOrphanedAutomationRuns(at: number): number {
     const rows = this.#db
-      .prepare('SELECT run_json FROM automation_runs WHERE synced = 0 ORDER BY started_at ASC LIMIT 200')
+      .prepare(
+        "SELECT run_json FROM automation_runs WHERE synced = 0 AND json_extract(run_json, '$.finishedAt') IS NULL",
+      )
       .all() as { run_json: string }[];
+    for (const row of rows) {
+      const run = JSON.parse(row.run_json) as HouseServiceAutomationRunRecord;
+      this.saveAutomationRun(
+        { ...run, status: 'stopped', stopReason: 'house_restarted', finishedAt: Math.max(at, run.startedAt) },
+        false,
+      );
+    }
+    return rows.length;
+  }
+
+  /** Finished runs Whombat hasn't recorded yet, oldest first, one page. */
+  listUnsyncedAutomationRuns(limit = 200): HouseServiceAutomationRunRecord[] {
+    const rows = this.#db
+      .prepare(
+        `SELECT run_json FROM automation_runs
+         WHERE synced = 0 AND json_extract(run_json, '$.finishedAt') IS NOT NULL
+         ORDER BY started_at ASC LIMIT ?`,
+      )
+      .all(limit) as { run_json: string }[];
     const out: HouseServiceAutomationRunRecord[] = [];
     for (const row of rows) {
       try {
@@ -1180,8 +1276,15 @@ export class HouseStore {
     }
   }
 
-  setAutomationPresence(presence: Readonly<Record<string, HousePresenceState>>): void {
+  /** `version`: when the server changed it, so an older copy never replaces a newer one. */
+  setAutomationPresence(presence: Readonly<Record<string, HousePresenceState>>, version?: number): void {
     this.#setMeta(META_AUTO_PRESENCE, JSON.stringify(presence));
+    if (version !== undefined) this.#setMeta(META_AUTO_PRESENCE_VERSION, String(version));
+  }
+
+  getAutomationPresenceVersion(): number {
+    const n = Number(this.#getMeta(META_AUTO_PRESENCE_VERSION) ?? 0);
+    return Number.isFinite(n) ? n : 0;
   }
 
   getAutomationClimateLimits(): { limits: HouseClimateLimits | null; tempUnit: HouseTempUnit } {
