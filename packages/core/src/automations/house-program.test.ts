@@ -6,6 +6,7 @@ import {
   houseProgramCanDisarm,
   houseProgramPostsToChat,
   houseStepSummary,
+  houseTriggerText,
 } from './house-program.js';
 import { automationFlow, planSections } from './plan.js';
 import { validateDefinition } from './validate.js';
@@ -156,5 +157,12 @@ describe('house automation definitions', () => {
     expect(flowDetails(names)).not.toContain(said);
     expect(planLines(told)).toContain(said);
     expect(flowDetails(told)).toContain(said);
+  });
+
+  it('names the sun event on its own beside an offset', () => {
+    const before = houseTriggerText({ kind: 'sun', event: 'sunset', offsetMinutes: -15 }, 'en');
+    expect(before).toContain('before sunset');
+    expect(before).not.toContain('At');
+    expect(houseTriggerText({ kind: 'sun', event: 'sunrise', offsetMinutes: 10 }, 'nl')).toContain('na zonsopkomst');
   });
 });

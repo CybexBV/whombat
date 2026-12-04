@@ -604,6 +604,8 @@ export const AUTOMATION_VIEWS = splitPairs({
   ],
   'houseAuto.when.sunrise': ['At sunrise', 'Bij zonsopkomst'],
   'houseAuto.when.sunset': ['At sunset', 'Bij zonsondergang'],
+  'houseAuto.when.sunriseWord': ['sunrise', 'zonsopkomst'],
+  'houseAuto.when.sunsetWord': ['sunset', 'zonsondergang'],
   'houseAuto.when.sunOffsetBefore': ['{minutes} min before {event}', '{minutes} min voor {event}'],
   'houseAuto.when.sunOffsetAfter': ['{minutes} min after {event}', '{minutes} min na {event}'],
   'houseAuto.when.event': ['When a house event happens', 'Als er een huisgebeurtenis is'],

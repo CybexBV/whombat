@@ -140,9 +140,12 @@ export function houseTriggerText(trigger: HouseAutomationTrigger, locale?: strin
         trigger.event === 'sunrise' ? tr.t('houseAuto.when.sunrise') : tr.t('houseAuto.when.sunset');
       if (!trigger.offsetMinutes) return base;
       const mins = Math.abs(trigger.offsetMinutes);
+      // The bare word (“sunset”), not the whole phrase: “15 min before sunset”.
+      const event =
+        trigger.event === 'sunrise' ? tr.t('houseAuto.when.sunriseWord') : tr.t('houseAuto.when.sunsetWord');
       return trigger.offsetMinutes < 0
-        ? tr.t('houseAuto.when.sunOffsetBefore', { minutes: mins, event: base.toLowerCase() })
-        : tr.t('houseAuto.when.sunOffsetAfter', { minutes: mins, event: base.toLowerCase() });
+        ? tr.t('houseAuto.when.sunOffsetBefore', { minutes: mins, event })
+        : tr.t('houseAuto.when.sunOffsetAfter', { minutes: mins, event });
     }
     case 'schedule': {
       const tz = trigger.timeZone ?? 'UTC';
