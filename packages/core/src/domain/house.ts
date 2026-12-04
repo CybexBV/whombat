@@ -23,7 +23,7 @@ import { Cursor, Timestamp } from './common.js';
 import { DeskScreenSize } from './desk-screens.js';
 import { displayLine } from './display-text.js';
 import { HouseNameKey } from './house-names.js';
-import { HouseIntegrationId, HouseIntegrationSharing } from './house-native.js';
+import { HouseIntegrationId, HouseIntegrationSharing, HouseMoveIntegrationId } from './house-native.js';
 
 // ---------------------------------------------------------------------------------------------------------------
 // Permissions & Viewer
@@ -1311,12 +1311,12 @@ export type HouseWatchedRoomUpdate = z.infer<typeof HouseWatchedRoomUpdate>;
 
 /**
  * Shown on a Home Assistant device's detail screen and inventory row only when an unambiguous
- * hardware/protocol identifier match exists against a running native integration.
+ * hardware/protocol identifier match exists against a running native or Protect integration.
  */
 export const HouseDeviceMoveOffer = z.object({
   haSourceId: HouseSourceId,
   nativeSourceId: HouseSourceId,
-  nativeIntegration: HouseIntegrationId,
+  nativeIntegration: HouseMoveIntegrationId,
   nativeDeviceKey: z.string().min(1).max(200),
   nativeDeviceName: z.string().min(1).max(120),
   sharing: HouseIntegrationSharing,

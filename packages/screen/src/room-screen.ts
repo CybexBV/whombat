@@ -237,7 +237,8 @@ export type HouseNameKey =
   | 'battery_low'
   | 'window_open'
   | 'link_quality'
-  | 'pairing_open';
+  | 'pairing_open'
+  | 'smart_detection';
 
 export interface HouseClimateLimits {
   minTemp: number | null;

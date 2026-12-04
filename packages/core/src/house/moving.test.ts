@@ -9,6 +9,7 @@ import {
   haWordForHouseState,
   integrationMoveScope,
   type MovingEntityRewriteTarget,
+  mapHaDomainToMoveIntegration,
   matchDeviceCapabilities,
   matchHaAndNativeDevices,
   type NativeCapabilityMatchInput,
@@ -1082,5 +1083,167 @@ describe('free text about the trigger’s state after the move', () => {
     expect(
       haWordForHouseState({ kind: 'valve', meta: { deviceClass: null, haDomain: 'switch' } }, 'on'),
     ).toBe('on');
+  });
+});
+
+describe('UniFi Protect device and capability matching', () => {
+  it('treats UniFi Protect as a shared per-device move target mapped from unifiprotect', () => {
+    expect(mapHaDomainToMoveIntegration('unifiprotect')).toBe('unifi_protect');
+    expect(integrationMoveScope({ integration: 'unifi_protect' })).toEqual({
+      sharing: 'shared',
+      scope: 'device',
+    });
+  });
+
+  it('matches HA unifiprotect devices strictly by MAC, Protect 24-hex id, or <nvrId>_<id>', () => {
+    const haDevices: HaDeviceMatchCandidate[] = [
+      {
+        deviceId: 'hdv_prot_cam_1',
+        deviceName: 'Front Doorbell',
+        haDeviceId: 'ha_dev_cam_1',
+        haIntegrationDomain: 'unifiprotect',
+        identifiers: [['unifiprotect', '74ACB9112233']],
+        connections: [['mac', '74:ac:b9:11:22:33']],
+      },
+      {
+        deviceId: 'hdv_prot_sens_1',
+        deviceName: 'Side Door Sensor',
+        haDeviceId: 'ha_dev_sens_1',
+        haIntegrationDomain: 'unifiprotect',
+        identifiers: [['unifiprotect', 'nvr01abc_65b1234500a1b2c3d4e5f601']],
+      },
+      {
+        deviceId: 'hdv_prot_unmatched',
+        deviceName: 'Front Doorbell',
+        haDeviceId: 'ha_dev_unmatched',
+        haIntegrationDomain: 'unifiprotect',
+        identifiers: [['unifiprotect', 'ffffffff1122']],
+      },
+    ];
+    const protectDevices: NativeDeviceMatchCandidate[] = [
+      {
+        nativeSourceId: 'hsr_protect_1',
+        nativeIntegration: 'unifi_protect',
+        deviceKey: 'protect:camera:cam_doorbell_1',
+        deviceName: 'G4 Doorbell Pro',
+        identifiers: {
+          macs: ['74:ac:b9:11:22:33'],
+          uniqueIds: ['cam_doorbell_1'],
+        },
+      },
+      {
+        nativeSourceId: 'hsr_protect_1',
+        nativeIntegration: 'unifi_protect',
+        deviceKey: 'protect:sensor:65b1234500a1b2c3d4e5f601',
+        deviceName: 'Side Door',
+        identifiers: {
+          uniqueIds: ['65b1234500a1b2c3d4e5f601', 'nvr01abc_65b1234500a1b2c3d4e5f601'],
+        },
+      },
+    ];
+
+    const res = matchHaAndNativeDevices(haDevices, protectDevices);
+    expect(res[0]).toMatchObject({
+      haDeviceId: 'hdv_prot_cam_1',
+      status: 'matched',
+      match: { deviceKey: 'protect:camera:cam_doorbell_1', nativeIntegration: 'unifi_protect' },
+    });
+    expect(res[1]).toMatchObject({
+      haDeviceId: 'hdv_prot_sens_1',
+      status: 'matched',
+      match: { deviceKey: 'protect:sensor:65b1234500a1b2c3d4e5f601', nativeIntegration: 'unifi_protect' },
+    });
+    expect(res[2]).toMatchObject({
+      haDeviceId: 'hdv_prot_unmatched',
+      status: 'unmatched',
+      match: null,
+    });
+  });
+
+  it('preserves exact Protect capability externalIds and never mispairs read-only event buttons with writable buttons', () => {
+    const haCaps: HaCapabilityMatchInput[] = [
+      {
+        id: 'hcp_ha_cam',
+        externalId: 'reg_cam_1',
+        entityId: 'camera.front_door',
+        name: 'Front door',
+        kind: 'camera',
+        readOnly: true,
+        meta: {},
+      },
+      {
+        id: 'hcp_ha_motion',
+        externalId: 'reg_mot_1',
+        entityId: 'binary_sensor.front_door_motion',
+        name: 'Motion',
+        kind: 'binary',
+        readOnly: true,
+        meta: { deviceClass: 'motion' },
+      },
+      {
+        id: 'hcp_ha_chime',
+        externalId: 'reg_btn_chime',
+        entityId: 'button.front_door_chime',
+        name: 'Chime',
+        kind: 'button',
+        readOnly: false,
+        meta: {},
+      },
+      {
+        id: 'hcp_ha_reboot',
+        externalId: 'reg_btn_reboot',
+        entityId: 'button.front_door_reboot',
+        name: 'Reboot',
+        kind: 'button',
+        readOnly: false,
+        meta: { deviceClass: 'restart' },
+      },
+    ];
+    const protectCaps: NativeCapabilityMatchInput[] = [
+      {
+        key: 'protect:camera:cam_1',
+        externalId: 'protect:camera:cam_1',
+        name: 'Front door',
+        kind: 'camera',
+        readOnly: true,
+        meta: {},
+      },
+      {
+        key: 'protect:camera:cam_1:motion',
+        externalId: 'protect:camera:cam_1:motion',
+        name: 'Motion',
+        kind: 'binary',
+        readOnly: true,
+        meta: { deviceClass: 'motion' },
+      },
+      {
+        key: 'protect:camera:cam_1:ring',
+        externalId: 'protect:camera:cam_1:ring',
+        name: 'Doorbell',
+        kind: 'button',
+        readOnly: true,
+        meta: { deviceClass: 'doorbell' },
+      },
+      {
+        key: 'protect:camera:cam_1:detection',
+        externalId: 'protect:camera:cam_1:detection',
+        name: 'Smart detection',
+        kind: 'button',
+        readOnly: true,
+        meta: { deviceClass: 'detection' },
+      },
+    ];
+
+    const res = matchDeviceCapabilities('protect:camera:cam_1', haCaps, protectCaps);
+    expect(res.ambiguous).toEqual([]);
+    expect(res.matched.map((m) => [m.haCapabilityId, m.nativeExternalId])).toEqual([
+      ['hcp_ha_cam', 'protect:camera:cam_1'],
+      ['hcp_ha_motion', 'protect:camera:cam_1:motion'],
+    ]);
+    expect(res.unmatchedHa.map((u) => u.capabilityId)).toEqual(['hcp_ha_chime', 'hcp_ha_reboot']);
+    expect(res.unmatchedNative.map((u) => u.capabilityKey)).toEqual([
+      'protect:camera:cam_1:ring',
+      'protect:camera:cam_1:detection',
+    ]);
   });
 });

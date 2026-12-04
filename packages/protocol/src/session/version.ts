@@ -183,9 +183,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
  * `finance.dossierArrivalSet`); minor 73 is the Dutch ICP listing (`finance.reportsIcp`), VAT threshold counters
  * (`finance.reportsThresholds`, KOR €20,000, EU-KOR €100,000 + quarterly turnover report, €10,000 distance sales,
- * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section.
+ * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
+ * minor 79 is UniFi Protect inside House (`HOUSE_PROTECT_MINOR`: live Protect state and events, `smart_detection`
+ * capability name key, and moving Home Assistant's `unifiprotect` devices onto the Protect engine with
+ * `nativeIntegration: 'unifi_protect'`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 73 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 79 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -509,6 +512,14 @@ export const FINANCE_VAT_FILED_MINOR = 72;
  * optional fields are left out and `kor_threshold_crossed` downgrades cleanly.
  */
 export const FINANCE_ICP_MINOR = 73;
+
+/**
+ * Session protocol minor (major 5) for UniFi Protect inside House: live Protect state and event capabilities
+ * (including `smart_detection` `nameKey`) and moving Home Assistant's `unifiprotect` devices onto the server's
+ * Protect engine (`nativeIntegration: 'unifi_protect'`). Older sessions below this minor omit Protect move offers,
+ * matches, and records, and strip `smart_detection` `nameKey`.
+ */
+export const HOUSE_PROTECT_MINOR = 79;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

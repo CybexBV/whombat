@@ -183,6 +183,7 @@ export const HOUSE_NAME_KEYS = [
   'window_open',
   'link_quality',
   'pairing_open',
+  'smart_detection',
 ] as const;
 export const HouseNameKey = z.enum(HOUSE_NAME_KEYS);
 export type HouseNameKey = z.infer<typeof HouseNameKey>;

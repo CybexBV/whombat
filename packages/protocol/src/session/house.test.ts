@@ -34,6 +34,7 @@ import {
   HOUSE_MOVING_MINOR,
   HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
+  HOUSE_PROTECT_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
   SESSION_PROTOCOL,
@@ -344,6 +345,11 @@ describe('Whombat House protocol surface (minors 42 to 49, alarm 55)', () => {
       expect(OPERATION_SAFETY[op], op).toEqual({ destructive: true, retry: 'never' });
       expect(resendAfterNotFound(op), op).toBe(false);
     }
+  });
+
+  it('registers HOUSE_PROTECT_MINOR for UniFi Protect moving and capabilities', () => {
+    expect(HOUSE_PROTECT_MINOR).toBe(79);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_PROTECT_MINOR);
   });
 });
 

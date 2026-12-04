@@ -22,6 +22,15 @@ export const HouseIntegrationId = z.enum(HOUSE_INTEGRATIONS);
 export type HouseIntegrationId = z.infer<typeof HouseIntegrationId>;
 
 /**
+ * Integrations a Home Assistant device can move onto in House: every native house-service integration
+ * plus server-run integrations such as UniFi Protect. Kept distinct from `HOUSE_INTEGRATIONS` so the
+ * house service's own integration list and setup flows stay scoped to `apps/house`.
+ */
+export const HOUSE_MOVE_INTEGRATIONS = [...HOUSE_INTEGRATIONS, 'unifi_protect'] as const;
+export const HouseMoveIntegrationId = z.enum(HOUSE_MOVE_INTEGRATIONS);
+export type HouseMoveIntegrationId = z.infer<typeof HouseMoveIntegrationId>;
+
+/**
  * Shared: Home Assistant may keep talking to the same device while it moves over, so devices move one by one.
  * Takeover: the device talks to one controller only (NibeGW's UDP target, a pairing, a radio network), so the whole
  * integration moves at once.
