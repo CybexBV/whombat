@@ -267,6 +267,8 @@ them. How the split was made: `docs.md`.
 - `house-ha-automations.md` — Home Assistant's automations, scripts, scenes and helpers brought over: the translator,
   the proposal, turning the brought-over one on (it becomes the box's own) and the original off, and what Whombat does
   when Home Assistant turns the original back on.
+- `house-switch-off.md` — switching Home Assistant off: what still needs it (counted per entity, Whombat's own uses
+  too), pausing it, and removing it with the devices that never moved kept.
 - `house-hue.md`, `house-shelly.md`, `house-homewizard.md`, `house-esphome.md`, `house-knx.md`, `house-nibe.md`,
   `house-sonos.md`, `house-motionblinds.md`, `house-doorbird.md`, `house-matter.md`, `house-zigbee.md`,
   `house-zwave.md` — the native integrations, one file each: how each talks to its devices, how it is set up, and what

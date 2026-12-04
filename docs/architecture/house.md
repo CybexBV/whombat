@@ -760,7 +760,8 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   pipeline into `house_inventory_decisions` and survive refreshes; every part resolves to `moved`, `decided`, or
   `blocking`. A device is `moved` only when Whombat serves it through a live (`gone_at IS NULL`) non-Home Assistant
   `house_devices` row matching its HA device or entity ids (`server` stays a takeover grouping and never marks items
-  `moved` by itself; a move records those HA ids on the moved Whombat rows, as “Moving a device off Home Assistant” says), integration decisions are
+  `moved` by itself; a move records those HA ids on the moved Whombat rows, as “Moving a device off Home Assistant” says),
+  and not while readings its move left behind aren't dropped (“Switching Home Assistant off”); integration decisions are
   inherited by undecided devices, and status rolls up across each integration's devices. `house.inventory.read` serves
   the stored last read immediately, returns top-level `summary` counts, and pages every section (`integrations`,
   `devices`, `automations`, `scripts`, `scenes`, `helpers`, `notifications`, `apple_home`) under a 48 KiB UTF-8 byte
@@ -801,7 +802,8 @@ The owner's inventory of what Home Assistant uses lives in `packages/core/src/do
   route through `house.act` or `house.door` with command-verb titles and one signed audit line per door action (devices
   hidden in House fall back to Home Assistant's direct path from HA's own page, while gone devices are refused).
   Read-only House sources keep Home Assistant's own working buttons for the owner on desk widgets and keep their direct
-  action path unchanged, as do non-House Home Assistant connections.
+  action path unchanged, as do non-House Home Assistant connections. While the owner has paused Home Assistant in
+  House, its widgets say so and show nothing of it, and its buttons are refused rather than sent to Home Assistant.
 
 ## Apple Home bridge (`apps/house/src/homekit/`)
 
@@ -1149,6 +1151,52 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
 - **Access**: every `house.move.*` op is the owner's, at session minor 57 (`HOUSE_MOVING_MINOR`), never an MCP tool;
   `switch`, `confirm` and `rollback` are never resent. The apps use
   `@whombat/client/house-moving` and its React hooks.
+
+## Switching Home Assistant off
+
+What still needs the house's Home Assistant, pausing it and removing it live in
+`packages/core/src/domain/house-switch-off.ts` (the shapes), `packages/core/src/house/switch-off.ts` (the counting,
+pure), `apps/server/src/house/switch-off.ts` (the reference providers, the commands and the handlers),
+`apps/server/src/house/ha-left-behind.ts`, `apps/server/src/house/ha-paused.ts`, and `@whombat/client/house-switch-off`
+(with React hooks in `@whombat/client/house-switch-off/react`). Decisions are in
+[house-switch-off.md](../decisions/house-switch-off.md).
+
+- **Counting (`computeHaNeedsFor`)**: one function serves the owner's list and the removal check. It reads the saved
+  inventory snapshot (`house_inventories`), the owner's decisions, House's devices and capabilities, the import rows of
+  Home Assistant's automations, scripts, scenes and helpers, and the moves, and hands them to the pure
+  `computeHaNeeds` in core. Every entity the house used counts once as moved, dropped or needed; entities a finished
+  move left behind (`haEntitiesLeftBehind`, from the move's rollback snapshot) count as needed until the owner drops
+  their device, and the inventory reads the same set (`partlyMovedKeys`) so such a device isn't called moved. Import
+  rows count by their state: adopted and off in Home Assistant is done, on in both asks to switch Home Assistant's
+  off, not adopted asks to turn it on (a scene asks to be left behind), `keep_in_ha` is needed, and a drop is done.
+  Then each entry of `HA_REFERENCE_PROVIDERS` (house automations of any origin and older ones on the connection,
+  sequences, scenes, For you, the alarm's sensors and sirens, Apple Home picks, room-screen cameras, desk widgets, the
+  energy settings) adds Whombat's own things that use this Home Assistant, and open moves and unfinished history
+  imports are added last. Without a saved read the result isn't `ready`.
+- **Reading (`house.ha.needs`, minor 74 `HOUSE_SWITCH_OFF_MINOR`)**: owner only, not one of Dusty's settings tools,
+  `not_found` below the minor. It answers totals per kind, `ready`, `paused`/`pausedAt`, the read's time, and the items
+  paged under 48 KiB; an item that can be dropped carries the inventory key `house.inventory.decide` takes.
+- **Pausing (`house.ha.pause` → `house.ha.set_paused`)**: when Home Assistant answers, a fresh inventory read is saved
+  first; otherwise the saved one must exist. The commit sets `house_sources.paused_at` and turns `enabled` off, and
+  after it the source is detached from the live pool, the burrow refreshed, and the house triggers ticked.
+  `sourcesNotAnswering` lists enabled sources only, so a paused one raises no `house.source_down`. The smart-home
+  triggers skip paused connections (`pausedHaConnectionIds`); the Home Assistant kind (`pausedInHouseAware`) shows
+  “Paused” and asks Home Assistant nothing; desk widgets of the connection show it paused and refuse its controls
+  instead of reaching Home Assistant directly. `house.settings` marks the source `paused` for apps at the minor;
+  inventory refreshes refuse with `source_paused`. Resuming clears `paused_at` and turns `enabled` back on.
+- **Removing (`house.ha.remove`, destructive, never resent)**: the command counts again inside its commit
+  (`assertHaNotNeeded`) and refuses with `ha_still_needed` (`details.count`, `details.blockers`: the first ten) or
+  `ha_not_read`. `removeConnection` of a Home Assistant connection runs the same check for each of its House sources.
+  Once clear, `retireHaSource` makes a kept source (engine `homeassistant`, no connection, read-only, off,
+  `retired_at` set), moves the devices that never moved onto it hidden and gone, with their capabilities and history
+  imports, and deletes the old source, so nothing cascades and no history is marked to forget; history reads still
+  serve those capabilities to the owner. `house.settings` lists the kept source as `retired` (apps below the minor
+  don't see it) with all its devices counted; removing it on the owner's word deletes it as any source.
+- **Screens**: House settings shows “What still needs Home Assistant” under the Home Assistant source (web
+  `HouseSwitchOffScreens.tsx`, phone `screens/house/HouseSwitchOffScreens.tsx`); the page has the read's time and Check
+  again, the totals, the items by kind with Leave behind where they can be dropped, the Pause switch, and Remove
+  behind a question, with a refusal's names. A paused source's row says so and hides the inventory and Move to
+  Whombat; a kept source has its own row with Remove them.
 
 ## History and energy
 
