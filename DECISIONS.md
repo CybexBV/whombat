@@ -200,6 +200,14 @@ decision gets a row in the section it belongs to.
 | HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
+| HOU-850 | The owner may say a Home Assistant alarm panel is Whombat's alarm; brought-over automations then arm, disarm and watch Whombat's alarm. (`house-alarm.md`) |
+| HOU-851 | That switch translates what isn't running yet again and moves running automations onto Whombat's alarm; taking it back leaves them there. (`house-alarm.md`) |
+| HOU-852 | A brought-over automation that disarms Whombat's alarm keeps the usual rules: said on its page, older apps can't turn it on, the alarm judges it. (`house-alarm.md`) |
+| HOU-853 | A trial run arms, watches and alerts as always but sounds no siren, its own or an automation's, and its alerts say so. (`house-alarm.md`) |
+| HOU-854 | Apps before minor 80 see neither the trial run nor the moved panels, and their saves keep both. (`house-alarm.md`) |
+| HOU-855 | A fired alarm sends the room camera's still as a follow-up, only to people who may see that camera, with no picture in the push. (`house-alarm.md`) |
+| HOU-856 | A fired alarm's managed push is urgent; when an older manager or control refuses that, the box sends it again without it. (`house-alarm.md`) |
+| HOU-857 | Phones show an urgent push as an alarm: its own Android channel, and time-sensitive on iPhone. (`house-alarm.md`) |
 
 ## Conversations and behaviour
 

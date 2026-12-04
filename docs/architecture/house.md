@@ -690,8 +690,27 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
   (`resolveHouseAsker`), may arm; no tool disarms it.
 - **Sirens and alerts**: sirens sound through the automation engine's siren deadlines (`soundAlarmSiren`,
   `silenceAlarmSirens`, at most five minutes, switched off after a restart that passed the deadline). Entering
-  `triggered` sends one breakthrough push to the people with `alerts` (`alarm-notify.ts`); a camera in the sensor's room
-  is handed to the still follow-up hook (`setStillFollowUp`).
+  `triggered` sends one breakthrough push to the people with `alerts` (`alarm-notify.ts`). A camera in the sensor's room
+  then goes to the still follow-up (`alarm-stills.ts`, set at start-up with `setStillFollowUp`): it reads the camera
+  once through `readHouseCameraImage` for each recipient who may see it, and those get a second notification in the
+  alert's group that repeats the alert and opens the room, where the picture is; the push itself carries no image.
+- **Trial run**: `trial` in the settings (`HOUSE_ALARM_MOVE_MINOR`, 80) keeps the alarm arming, watching, firing and
+  alerting but sounds no siren: the machine skips `onSoundSirens`, switching the trial on while it sounds quiets the
+  sirens, and the alarm's capability carries `alarmTrial`, so `deriveAlarmStatus` never counts it as firing and
+  automations' siren steps stay refused. Its alerts start with “Trial run, no sirens”. Apps before minor 80 get the
+  settings without `trial` and `haPanels` (`alarmConfigForApp`), and a save without them keeps the stored ones.
+- **Urgent pushes**: a breakthrough alert is an urgent push. On a managed box `ControlPush` (`managed/push.ts`) sends
+  `urgent: true` in the `PushRequest` (never on a clear); the manager checks it and forwards it to control's
+  `push.send`, which sends it time-sensitive to APNs and with `urgent` to FCM. When an older manager or control refuses
+  the field, the runtime sends the same push again without it. The phone app shows it on Android's Alarm channel
+  (`whombat.alarm`, category alarm) and, on iPhone, as time-sensitive (the app's entitlement).
+- **Standing in for Home Assistant's panel** (`ha-alarm-panels.ts`): the owner says on the brought-over list that a
+  Home Assistant alarm panel (Alarmo, `manual`, any panel's integration) is Whombat's alarm
+  (`house.haAutomations.alarmPanel`, owner only, minor 80). The panels are `haPanels` in the alarm's settings, which only
+  that op changes. While the alarm is on, `loadHaTranslationContext` puts Whombat's alarm in place of each such panel,
+  under its entity id and Home Assistant device, so brought-over triggers, conditions and steps reach Whombat's alarm;
+  the op translates the source's items not running yet again and moves running automations and scripts that use the
+  panel onto Whombat's alarm (a new version of each automation without an open draft).
 
 ## Backup files
 
@@ -963,9 +982,12 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   every house check the same way (`describeHouseConditions`), with “a house device” where this page names one.
 - **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
   with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`
-  loads the translation context; `commands-ha-automations.ts` holds the commit-pipeline commands (`save_snapshot`,
-  `import`, `set_enabled`, `ha_switched_off`, `remove`), which translate again inside the transaction;
-  `ha-automations-reads.ts` orchestrates the seven owner-only ops behind `HOUSE_HA_AUTOMATIONS_MINOR` (56).
+  loads the translation context, Whombat's alarm included while it is on (in place of any Home Assistant panel the
+  owner said it stands in for, “Alarm mode”); `commands-ha-automations.ts` holds the commit-pipeline commands
+  (`save_snapshot`, `import`, `set_enabled`, `ha_switched_off`, `remove`, and `alarm_panel` from `ha-alarm-panels.ts`),
+  which translate again inside the transaction; `ha-automations-reads.ts` orchestrates the owner-only ops behind
+  `HOUSE_HA_AUTOMATIONS_MINOR` (56), the alarm panel's behind `HOUSE_ALARM_MOVE_MINOR` (80), and the list names the
+  source's alarm panels (`alarmPanels`, `whombatAlarmOn`) for apps that can switch them.
   Brought-over items live in `house_ha_automation_imports` (automations off at first, named as in Home Assistant, with
   their Home Assistant entity and config ids, last-seen state there, both-on time and switched-off time); the last
   read lives in `house_ha_automation_snapshots`. `ha_switched_off` decides inside its transaction whether the Whombat
