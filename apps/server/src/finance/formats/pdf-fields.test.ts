@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { guessPdfFields, type KnownBusiness } from './pdf-fields';
+import { guessPdfFields } from './pdf-fields';
+import type { KnownBusiness } from './pdf-parties';
 
 const DUTCH_INVOICE = [
   [

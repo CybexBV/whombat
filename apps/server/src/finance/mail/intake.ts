@@ -43,7 +43,7 @@ import { financeArchive, type StagedDocument } from '../archive';
 import { dayStartMs, financeMailRecord, financeMailSetState, MAIL_DOCUMENTS_MAX } from '../commands/mail';
 import { anyPrivateSupplier, fromAllMail, leavesAlone, mailSourceRow } from '../documents/leave-alone';
 import { knownBusinesses, type ReadDeps, readDocumentBytes } from '../documents/read';
-import type { KnownBusiness } from '../formats/pdf-fields';
+import type { KnownBusiness } from '../formats/pdf-parties';
 import { loggedError } from '../log';
 import { routingAdministrations } from '../routing/facts';
 import { BUSY_WAITS_MS, isRateLimited, patiently, sleepFor } from './busy';

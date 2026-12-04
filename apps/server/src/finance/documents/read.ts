@@ -20,7 +20,8 @@ import type { z } from 'zod';
 import { type PdfRead, readPdf } from '../../connectors/pdf-read';
 import type { Services } from '../../services';
 import { type FinanceDocumentRow, financeArchive } from '../archive';
-import { guessPdfFields, type KnownBusiness } from '../formats/pdf-fields';
+import { guessPdfFields } from '../formats/pdf-fields';
+import type { KnownBusiness } from '../formats/pdf-parties';
 import { parseUbl, UblError } from '../formats/ubl';
 import { type RoutingAdministration, routingAdministrations } from '../routing/facts';
 
