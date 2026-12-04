@@ -13,6 +13,7 @@ import {
   friendlyModelName,
   isGen1AmbientTempModel,
   isPlugModel,
+  normalizeMac,
   parseGen1SleepPeriodSec,
 } from './models.js';
 import type { CoIotPacket, ShellyConfig } from './types.js';
@@ -244,6 +245,10 @@ export function mapGen1Device(
   const isRollerMode = mode === 'roller' || rollers.length > 0;
   const isPlug = isPlugModel(config.model, config.app);
   const isAmbientTemp = isGen1AmbientTempModel(config.model);
+  // Home Assistant 2026.12.0 (`homeassistant/components/shelly/{entity,switch,cover,light,sensor,binary_sensor,event}.py`):
+  // Gen1 block entities use `{MAC_UPPER}-{block.description}` for controls and `{MAC_UPPER}-{block.description}-{attr}`
+  // for readings/inputs/events (events end in the 1-based channel number).
+  const haMac = normalizeMac(config.mac)?.toUpperCase() ?? null;
 
   // Covers (roller mode on Shelly 2 / 2.5).
   if (isRollerMode) {
@@ -275,6 +280,8 @@ export function mapGen1Device(
           matter: true,
           ...coverNaming,
         },
+        ...(haMac ? { haUniqueIds: [`${haMac}-roller_${idx}`] } : {}),
+        channel: idx,
       });
       states.set(key, {
         available: true,
@@ -300,6 +307,7 @@ export function mapGen1Device(
             nameKey: 'power',
             ...(rollers.length > 1 ? { nameNumber: idx + 1 } : {}),
           }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-roller_${idx}-rollerPower`] } : {}),
         });
         states.set(pKey, {
           available: true,
@@ -338,6 +346,8 @@ export function mapGen1Device(
           matter: true,
           ...relayNaming,
         },
+        ...(haMac ? { haUniqueIds: [`${haMac}-relay_${idx}`] } : {}),
+        channel: idx,
       });
       states.set(key, {
         available: true,
@@ -380,6 +390,8 @@ export function mapGen1Device(
         matter: true,
         ...lightNaming,
       },
+      ...(haMac ? { haUniqueIds: [`${haMac}-light_${idx}`] } : {}),
+      channel: idx,
     });
     states.set(key, gen1LightState(light, spec, nowIso));
     channels.set(key, {
@@ -410,6 +422,14 @@ export function mapGen1Device(
     if (evCnt !== null) inputEvents.set(idx, { count: evCnt, event: evCode });
 
     if (isButton) {
+      const btnUids = haMac
+        ? [
+            `${haMac}-input_${idx}-${idx + 1}`,
+            ...(relays.length > 0 ? [`${haMac}-relay_${idx}-${idx + 1}`] : []),
+            ...(lights.length > 0 ? [`${haMac}-light_${idx}-${idx + 1}`] : []),
+            ...(idx === 0 ? [`${haMac}-device-1`] : []),
+          ]
+        : undefined;
       capabilities.push({
         key,
         kind: 'button',
@@ -420,10 +440,19 @@ export function mapGen1Device(
           nameKey: 'button',
           ...(inputs.length > 1 ? { nameNumber: idx + 1 } : {}),
         },
+        ...(btnUids ? { haUniqueIds: btnUids } : {}),
       });
       states.set(key, { available: true, stale: false, lastChanged: nowIso });
     } else {
       const active = Boolean(inp.input);
+      const inpUids = haMac
+        ? [
+            `${haMac}-input_${idx}-input`,
+            ...(relays.length > 0 ? [`${haMac}-relay_${idx}-input`] : []),
+            ...(lights.length > 0 ? [`${haMac}-light_${idx}-input`] : []),
+            ...(idx === 0 ? [`${haMac}-device-input`] : []),
+          ]
+        : undefined;
       capabilities.push({
         key,
         kind: 'binary',
@@ -436,6 +465,7 @@ export function mapGen1Device(
           nameKey: 'digital_input',
           ...(inputs.length > 1 ? { nameNumber: idx + 1 } : {}),
         }),
+        ...(inpUids ? { haUniqueIds: inpUids } : {}),
       });
       states.set(key, { available: true, stale: false, lastChanged: nowIso, on: active, value: active });
     }
@@ -451,6 +481,13 @@ export function mapGen1Device(
       const power = asNum(meter.power);
       if (power !== null) {
         const key = `meter:${idx}:power`;
+        const meterPowerUids = haMac
+          ? [
+              ...(relays.length > 0 ? [`${haMac}-relay_${idx}-power`] : []),
+              ...(lights.length > 0 ? [`${haMac}-light_${idx}-power`] : []),
+              ...(idx === 0 ? [`${haMac}-device-power`] : []),
+            ]
+          : [];
         capabilities.push({
           key,
           kind: 'energy',
@@ -463,6 +500,7 @@ export function mapGen1Device(
             nameKey: 'power',
             ...numOpt,
           }),
+          ...(meterPowerUids.length > 0 ? { haUniqueIds: meterPowerUids } : {}),
         });
         states.set(key, {
           available: true,
@@ -478,6 +516,13 @@ export function mapGen1Device(
       if (totalWmin !== null) {
         const kwh = round3(totalWmin / 60_000);
         const key = `meter:${idx}:energy`;
+        const meterEnergyUids = haMac
+          ? [
+              ...(relays.length > 0 ? [`${haMac}-relay_${idx}-energy`] : []),
+              ...(lights.length > 0 ? [`${haMac}-light_${idx}-energy`] : []),
+              ...(idx === 0 ? [`${haMac}-device-energy`] : []),
+            ]
+          : [];
         capabilities.push({
           key,
           kind: 'energy',
@@ -490,6 +535,7 @@ export function mapGen1Device(
             nameKey: 'energy',
             ...numOpt,
           }),
+          ...(meterEnergyUids.length > 0 ? { haUniqueIds: meterEnergyUids } : {}),
         });
         states.set(key, {
           available: true,
@@ -562,6 +608,7 @@ export function mapGen1Device(
             ...phaseOpt,
             ...numOpt,
           }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-emeter_${idx}-power`] } : {}),
         });
         states.set(key, {
           available: true,
@@ -590,6 +637,7 @@ export function mapGen1Device(
             ...phaseOpt,
             ...numOpt,
           }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-emeter_${idx}-energy`] } : {}),
         });
         states.set(key, {
           available: true,
@@ -617,6 +665,7 @@ export function mapGen1Device(
             ...phaseOpt,
             ...numOpt,
           }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-emeter_${idx}-energyReturned`] } : {}),
         });
         states.set(key, {
           available: true,
@@ -643,6 +692,7 @@ export function mapGen1Device(
             ...phaseOpt,
             ...numOpt,
           }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-emeter_${idx}-voltage`] } : {}),
         });
         states.set(key, { available: true, stale: false, lastChanged: nowIso, value: voltage, unit: 'V' });
       }
@@ -662,6 +712,7 @@ export function mapGen1Device(
             ...phaseOpt,
             ...numOpt,
           }),
+          ...(haMac ? { haUniqueIds: [`${haMac}-emeter_${idx}-current`] } : {}),
         });
         states.set(key, { available: true, stale: false, lastChanged: nowIso, value: current, unit: 'A' });
       }
@@ -693,6 +744,13 @@ export function mapGen1Device(
           matter: isAmbientTemp,
           nameKey: isAmbientTemp ? 'temperature' : 'device_temperature',
         }),
+        ...(haMac
+          ? {
+              haUniqueIds: isAmbientTemp
+                ? [`${haMac}-sensor_0-extTemp`, `${haMac}-sensor_0-temp`]
+                : [`${haMac}-device-deviceTemp`],
+            }
+          : {}),
       });
       states.set(key, {
         available: true,
@@ -719,6 +777,7 @@ export function mapGen1Device(
         matter: false,
         nameKey: 'device_temperature',
       }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-device-deviceTemp`] } : {}),
     });
     states.set('device:temperature', {
       available: true,
@@ -752,6 +811,7 @@ export function mapGen1Device(
           nameKey: 'external_temperature',
           ...(num !== undefined && num >= 1 ? { nameNumber: num } : {}),
         }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_${idx}-extTemp`] } : {}),
       });
       states.set(key, {
         available: true,
@@ -785,6 +845,7 @@ export function mapGen1Device(
           nameKey: 'humidity',
           ...(num !== undefined && num >= 1 ? { nameNumber: num } : {}),
         }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_${idx}-humidity`] } : {}),
       });
       states.set(key, { available: true, stale: false, lastChanged: nowIso, value: rh, unit: '%' });
     }
@@ -800,6 +861,7 @@ export function mapGen1Device(
         name: 'Humidity',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'humidity', unit: '%', matter: true, nameKey: 'humidity' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-humidity`] } : {}),
       });
       states.set('humidity:0', {
         available: true,
@@ -818,6 +880,7 @@ export function mapGen1Device(
       name: 'Smoke',
       readOnly: true,
       meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true, nameKey: 'smoke' }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-smoke`] } : {}),
     });
     states.set('smoke:0', {
       available: true,
@@ -835,6 +898,7 @@ export function mapGen1Device(
       name: 'Water leak',
       readOnly: true,
       meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true, nameKey: 'water_leak' }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-flood`] } : {}),
     });
     states.set('flood:0', {
       available: true,
@@ -862,6 +926,7 @@ export function mapGen1Device(
           matter: true,
           nameKey: 'contact',
         }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-dwIsOpened`] } : {}),
       });
       states.set('door:0', {
         available: true,
@@ -879,6 +944,7 @@ export function mapGen1Device(
         name: 'Motion',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'motion', unit: null, matter: true, nameKey: 'motion' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-motion`] } : {}),
       });
       states.set('motion:0', {
         available: true,
@@ -905,6 +971,7 @@ export function mapGen1Device(
           matter: false,
           nameKey: 'illuminance',
         }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-luminosity`] } : {}),
       });
       states.set('illuminance:0', {
         available: true,
@@ -926,6 +993,7 @@ export function mapGen1Device(
         name: 'Battery',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-device-battery`] } : {}),
       });
       states.set('battery:0', {
         available: true,
@@ -958,6 +1026,7 @@ export function mapGen1Device(
 /** Builds a minimal skeleton device when a sleepy Gen1 battery sensor is asleep during `start()`. */
 export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
   const m = config.model.toUpperCase();
+  const haMac = normalizeMac(config.mac)?.toUpperCase() ?? null;
   const caps: NativeCapability[] = [];
   if (m.startsWith('SHHT-')) {
     caps.push(
@@ -967,6 +1036,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
         name: 'Temperature',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'temperature', unit: '°C', matter: true, nameKey: 'temperature' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-extTemp`, `${haMac}-sensor_0-temp`] } : {}),
       },
       {
         key: 'humidity:0',
@@ -974,6 +1044,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
         name: 'Humidity',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'humidity', unit: '%', matter: true, nameKey: 'humidity' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-humidity`] } : {}),
       },
     );
   } else if (m.startsWith('SHWT-')) {
@@ -984,6 +1055,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
         name: 'Water leak',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'moisture', unit: null, matter: true, nameKey: 'water_leak' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-flood`] } : {}),
       },
       {
         key: 'temperature:0',
@@ -991,6 +1063,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
         name: 'Temperature',
         readOnly: true,
         meta: readingMeta({ deviceClass: 'temperature', unit: '°C', matter: true, nameKey: 'temperature' }),
+        ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-extTemp`, `${haMac}-sensor_0-temp`] } : {}),
       },
     );
   } else if (m.startsWith('SHSM-')) {
@@ -1000,6 +1073,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       name: 'Smoke',
       readOnly: true,
       meta: readingMeta({ deviceClass: 'smoke', unit: null, matter: true, nameKey: 'smoke' }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-smoke`] } : {}),
     });
   } else if (m.startsWith('SHDW-')) {
     caps.push({
@@ -1014,6 +1088,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
         matter: true,
         nameKey: 'contact',
       }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-dwIsOpened`] } : {}),
     });
   } else if (m.startsWith('SHBTN-')) {
     caps.push({
@@ -1022,6 +1097,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       name: 'Button',
       readOnly: true,
       meta: { matter: true, nameKey: 'button' },
+      ...(haMac ? { haUniqueIds: [`${haMac}-device-1`, `${haMac}-input_0-1`] } : {}),
     });
   } else if (m.startsWith('SHMOS-')) {
     caps.push({
@@ -1030,6 +1106,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
       name: 'Motion',
       readOnly: true,
       meta: readingMeta({ deviceClass: 'motion', unit: null, matter: true, nameKey: 'motion' }),
+      ...(haMac ? { haUniqueIds: [`${haMac}-sensor_0-motion`] } : {}),
     });
   }
   caps.push({
@@ -1038,6 +1115,7 @@ export function sleepyGen1Skeleton(config: ShellyConfig): NativeDevice {
     name: 'Battery',
     readOnly: true,
     meta: readingMeta({ deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' }),
+    ...(haMac ? { haUniqueIds: [`${haMac}-device-battery`] } : {}),
   });
   return {
     key: config.mac,

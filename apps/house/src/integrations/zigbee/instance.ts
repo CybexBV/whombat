@@ -536,6 +536,12 @@ export async function startZigbeeInstance(
     }
 
     const exposes = resolveDefinitionExposes(definition, zhDevice);
+    const endpointIds =
+      typeof definition.endpoint === 'function' ? definition.endpoint(zhDevice as never) : undefined;
+    const endpoints = zhDevice.endpoints.map((ep) => ({
+      id: ep.ID,
+      ...(ep.inputClusters ? { inputClusters: ep.inputClusters } : {}),
+    }));
     const mapped = mapZigbeeDevice({
       ieeeAddr: ieee,
       name: definition.description || definition.model,
@@ -543,6 +549,8 @@ export async function startZigbeeInstance(
       model: definition.model || zhDevice.modelID || null,
       description: definition.description,
       exposes,
+      endpointIds,
+      endpoints,
     });
     const existing = runtimeDevices.get(ieee);
     const entry: DeviceRuntime = {

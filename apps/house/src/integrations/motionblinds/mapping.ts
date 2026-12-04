@@ -635,6 +635,10 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
   const model = blindModelName(record.blindType, record.deviceType);
   const capabilities: NativeCapability[] = [];
   const dc = blindDeviceClass(record.blindType, record.deviceType);
+  // Home Assistant 2026.12.0 (`homeassistant/components/motion_blinds/cover.py` and `sensor.py`) builds
+  // unique_ids from the blind's reported MAC: `{mac}`, `{mac}-Top`, `{mac}-Bottom`, `{mac}-battery`,
+  // `{mac}-Top-battery`, `{mac}-Bottom-battery`, and `{mac}-RSSI`.
+  const haBlindMac = record.rawMac.trim() || record.mac;
 
   if (record.dualMotor) {
     capabilities.push(
@@ -653,6 +657,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
           max: 100,
           step: 1,
         },
+        ...(haBlindMac ? { haUniqueIds: [`${haBlindMac}-Top`] } : {}),
       },
       {
         key: CAP_COVER_BOTTOM,
@@ -669,6 +674,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
           max: 100,
           step: 1,
         },
+        ...(haBlindMac ? { haUniqueIds: [`${haBlindMac}-Bottom`] } : {}),
       },
     );
   } else {
@@ -687,6 +693,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
         max: 100,
         step: 1,
       },
+      ...(haBlindMac ? { haUniqueIds: [haBlindMac] } : {}),
     });
   }
 
@@ -698,6 +705,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
         name: 'Top battery',
         readOnly: true,
         meta: { deviceClass: 'battery', unit: '%', min: 0, max: 100, matter: false, nameKey: 'top_battery' },
+        ...(haBlindMac ? { haUniqueIds: [`${haBlindMac}-Top-battery`] } : {}),
       },
       {
         key: CAP_BATTERY_BOTTOM,
@@ -712,6 +720,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
           matter: false,
           nameKey: 'bottom_battery',
         },
+        ...(haBlindMac ? { haUniqueIds: [`${haBlindMac}-Bottom-battery`] } : {}),
       },
     );
   } else if (record.hasBattery) {
@@ -721,6 +730,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
       name: 'Battery',
       readOnly: true,
       meta: { deviceClass: 'battery', unit: '%', min: 0, max: 100, matter: false, nameKey: 'battery' },
+      ...(haBlindMac ? { haUniqueIds: [`${haBlindMac}-battery`] } : {}),
     });
   }
 
@@ -731,6 +741,7 @@ export function toNativeDevice(record: BlindRecord): NativeDevice {
       name: 'Signal',
       readOnly: true,
       meta: { deviceClass: 'signal_strength', unit: 'dBm', matter: false, nameKey: 'signal_strength' },
+      ...(haBlindMac ? { haUniqueIds: [`${haBlindMac}-RSSI`] } : {}),
     });
   }
 

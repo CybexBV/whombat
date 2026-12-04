@@ -486,6 +486,7 @@ function mapRpcErrorCode(failure: Gen2RpcFailure): HouseActionErrorCode {
 function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
   const m = config.model.toUpperCase();
   const a = (config.app ?? '').toLowerCase();
+  const haMac = normalizeMac(config.mac)?.toUpperCase() ?? null;
   const caps: NativeCapability[] = [];
   if (a.includes('ht') || m === 'SNSN-0013A' || m === 'S3SN-0U12A') {
     caps.push(
@@ -495,6 +496,9 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
         name: 'Temperature',
         readOnly: true,
         meta: { deviceClass: 'temperature', unit: '°C', matter: true, nameKey: 'temperature' },
+        ...(haMac
+          ? { haUniqueIds: [`${haMac}-temperature:0-temperature_tc`, `${haMac}-temperature:0-temperature_0`] }
+          : {}),
       },
       {
         key: 'humidity:0',
@@ -502,6 +506,9 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
         name: 'Humidity',
         readOnly: true,
         meta: { deviceClass: 'humidity', unit: '%', matter: true, nameKey: 'humidity' },
+        ...(haMac
+          ? { haUniqueIds: [`${haMac}-humidity:0-humidity_rh`, `${haMac}-humidity:0-humidity_0`] }
+          : {}),
       },
     );
   } else if (a.includes('smoke') || m === 'SNSN-0031Z') {
@@ -511,6 +518,7 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
       name: 'Smoke',
       readOnly: true,
       meta: { deviceClass: 'smoke', matter: true, nameKey: 'smoke' },
+      ...(haMac ? { haUniqueIds: [`${haMac}-smoke:0-smoke`] } : {}),
     });
   } else if (a.includes('flood') || m === 'S4SN-0071A') {
     caps.push({
@@ -519,6 +527,7 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
       name: 'Water leak',
       readOnly: true,
       meta: { deviceClass: 'moisture', matter: true, nameKey: 'water_leak' },
+      ...(haMac ? { haUniqueIds: [`${haMac}-flood:0-flood`] } : {}),
     });
   }
   caps.push({
@@ -527,6 +536,7 @@ function sleepyGen2Skeleton(config: ShellyConfig): NativeDevice {
     name: 'Battery',
     readOnly: true,
     meta: { deviceClass: 'battery', unit: '%', matter: true, nameKey: 'battery' },
+    ...(haMac ? { haUniqueIds: [`${haMac}-devicepower:0-battery`] } : {}),
   });
   return {
     key: config.mac,

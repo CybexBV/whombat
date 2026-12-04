@@ -158,7 +158,7 @@ decision gets a row in the section it belongs to.
 | HOU-100…HOU-112 | Members reach only the House parts the owner granted them, from minor 46, on House screens of their own, with their scenes from 61; permissions travel in backups. (`house-members.md`) |
 | HOU-120…HOU-131 | The owner's Home Assistant inventory: one stored read per source, a sealed admin token kept a day at most, each part moved, decided or blocking, asked first. (`house-inventory.md`) |
 | HOU-140…HOU-169 | The house service keeps sealed configs in its own SQLite store, runs each integration instance apart, and answers the server on its socket; native setup is owner-only. (`house-service.md`) |
-| HOU-640…HOU-642 | Integrations send nothing after an action's deadline or signal; one serialport stand-in for install and bundle; a setup turn follows its step's wait, at most 270 s. (`house-service.md`) |
+| HOU-640…HOU-644 | Integrations drop actions past deadline; one serialport stand-in; setup waits cap at 270 s; HA proof fields use verified ids only and omit unknown ones. (`house-service.md`) |
 | HOU-170…HOU-189 | The box runs the house service as its own unit and user, opens only its integrations' ports, serves USB sticks on loopback, and backs it up with the box. (`house-appliance.md`) |
 | HOU-200…HOU-209 | Hue speaks the bridge's local CLIP API v2 over verified TLS, one instance per bridge, with a room light only when every member is a light. (`house-hue.md`) |
 | HOU-210…HOU-219 | Shelly uses only local APIs, one instance per device by its MAC, for Gen1 CoIoT and Gen2+ RPC devices, sleeping ones included. (`house-shelly.md`) |

@@ -145,6 +145,8 @@ export type ZwaveNodeStatusName = 'alive' | 'awake' | 'asleep' | 'dead' | 'unkno
 
 export interface ZwaveNodeSnapshot {
   id: number;
+  /** Unsigned 32-bit Z-Wave controller home id (`driver.controller.homeId`), used to build HA `zwave_js` unique_ids. */
+  homeId?: number | null;
   name?: string | null;
   location?: string | null;
   manufacturer?: string | null;
@@ -352,7 +354,7 @@ export function normalizeNodeStatus(status: number | undefined): ZwaveNodeStatus
 }
 
 /** Converts a live `zwave-js` `ZWaveNode` into a pure `ZwaveNodeSnapshot`. */
-export function snapshotFromZwaveNode(node: ZWaveNode): ZwaveNodeSnapshot {
+export function snapshotFromZwaveNode(node: ZWaveNode, homeId?: number | null): ZwaveNodeSnapshot {
   const endpointDeviceClasses: Record<number, ZwaveDeviceClassInfo> = {};
   for (const ep of node.getAllEndpoints()) {
     if (ep.deviceClass) {
@@ -400,6 +402,7 @@ export function snapshotFromZwaveNode(node: ZWaveNode): ZwaveNodeSnapshot {
 
   return {
     id: node.id,
+    ...(homeId !== undefined ? { homeId } : {}),
     name: node.name ?? null,
     location: node.location ?? null,
     manufacturer: node.deviceConfig?.manufacturer ?? null,

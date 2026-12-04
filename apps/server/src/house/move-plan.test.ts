@@ -2,7 +2,12 @@
  * What a moved capability keeps of House's strictness, when a move would open a device up to members, and when a saved
  * plan is out of date (docs/decisions/house-moving.md).
  */
-import { classifyCapability, type HouseCapabilityMeta } from '@whombat/core';
+import {
+  classifyCapability,
+  type HouseCapabilityId,
+  type HouseCapabilityMeta,
+  matchDeviceCapabilities,
+} from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { devicesAnsweringInHa, keepMovedStrictness, movedCapability, planStaleReason } from './move-plan';
 
@@ -186,5 +191,99 @@ describe('moving a take-over integration back', () => {
       ['binary_sensor.landing_motion', 'unavailable'],
     ]);
     expect(devicesAnsweringInHa(devices, states)).toEqual(['hdv_hall']);
+  });
+});
+
+describe('matching a two-relay Shelly through proof fields', () => {
+  it('pairs each relay and its power reading with the right Home Assistant entity despite swapped order and names', () => {
+    const haCapabilities = [
+      {
+        id: 'hcp_gate' as HouseCapabilityId,
+        externalId: 'reg-gate',
+        entityId: 'switch.front_gate',
+        name: 'Gate',
+        kind: 'switch' as const,
+        meta: meta({ haDomain: 'switch', haUniqueId: 'a8032ab12345-switch:1' }),
+      },
+      {
+        id: 'hcp_porch' as HouseCapabilityId,
+        externalId: 'reg-porch',
+        entityId: 'switch.porch_lamp',
+        name: 'Porch',
+        kind: 'switch' as const,
+        meta: meta({ haDomain: 'switch', haUniqueId: 'a8032ab12345-switch:0' }),
+      },
+      {
+        id: 'hcp_gate_power' as HouseCapabilityId,
+        externalId: 'reg-gate-power',
+        entityId: 'sensor.front_gate_power',
+        name: 'Gate power',
+        kind: 'energy' as const,
+        meta: meta({
+          haDomain: 'sensor',
+          deviceClass: 'power',
+          unit: 'W',
+          haUniqueId: 'a8032ab12345-switch:1-power',
+        }),
+      },
+      {
+        id: 'hcp_porch_power' as HouseCapabilityId,
+        externalId: 'reg-porch-power',
+        entityId: 'sensor.porch_lamp_power',
+        name: 'Porch power',
+        kind: 'energy' as const,
+        meta: meta({
+          haDomain: 'sensor',
+          deviceClass: 'power',
+          unit: 'W',
+          haUniqueId: 'a8032ab12345-switch:0-power',
+        }),
+      },
+    ];
+
+    const nativeCapabilities = [
+      {
+        key: 'switch:0',
+        name: 'Relay 1',
+        kind: 'switch' as const,
+        meta: meta(),
+        haUniqueIds: ['A8032AB12345-switch:0'],
+        channel: 0,
+      },
+      {
+        key: 'switch:0:power',
+        name: 'Power 1',
+        kind: 'energy' as const,
+        meta: meta({ deviceClass: 'power', unit: 'W' }),
+        haUniqueIds: ['A8032AB12345-switch:0-power'],
+      },
+      {
+        key: 'switch:1',
+        name: 'Relay 2',
+        kind: 'switch' as const,
+        meta: meta(),
+        haUniqueIds: ['A8032AB12345-switch:1'],
+        channel: 1,
+      },
+      {
+        key: 'switch:1:power',
+        name: 'Power 2',
+        kind: 'energy' as const,
+        meta: meta({ deviceClass: 'power', unit: 'W' }),
+        haUniqueIds: ['A8032AB12345-switch:1-power'],
+      },
+    ];
+
+    const result = matchDeviceCapabilities('A8032AB12345', haCapabilities, nativeCapabilities);
+    expect(result.ambiguous).toEqual([]);
+    expect(result.unmatchedHa).toEqual([]);
+    expect(result.unmatchedNative).toEqual([]);
+    const pairs = Object.fromEntries(result.matched.map((m) => [m.haEntityId, m.nativeCapabilityKey]));
+    expect(pairs).toEqual({
+      'switch.front_gate': 'switch:1',
+      'switch.porch_lamp': 'switch:0',
+      'sensor.front_gate_power': 'switch:1:power',
+      'sensor.porch_lamp_power': 'switch:0:power',
+    });
   });
 });
