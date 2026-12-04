@@ -134,6 +134,91 @@ function sanitizeKeyPart(raw: string): string {
   return (cleaned || 'meter').slice(0, 64);
 }
 
+// Home Assistant 2026.12.0 (`homeassistant/components/homewizard/{config_flow,sensor,switch,select,number,button}.py`):
+// primary entities set `_attr_unique_id = f"{config_entry.unique_id}_{key}"` where `config_entry.unique_id` is
+// `f"{product_type}_{serial}"`. (`battery_count` has no Home Assistant entity.)
+const HOMEWIZARD_HA_ENTITY_KEYS: Readonly<Record<string, string>> = {
+  switch: 'power_on',
+  power: 'active_power_w',
+  state_of_charge: 'state_of_charge_pct',
+  water_flow: 'active_liter_lpm',
+  water_total: 'total_liter_m3',
+  energy_import: 'total_power_import_kwh',
+  energy_export: 'total_power_export_kwh',
+  energy_import_t1: 'total_power_import_t1_kwh',
+  energy_import_t2: 'total_power_import_t2_kwh',
+  energy_import_t3: 'total_power_import_t3_kwh',
+  energy_import_t4: 'total_power_import_t4_kwh',
+  energy_export_t1: 'total_power_export_t1_kwh',
+  energy_export_t2: 'total_power_export_t2_kwh',
+  energy_export_t3: 'total_power_export_t3_kwh',
+  energy_export_t4: 'total_power_export_t4_kwh',
+  power_l1: 'active_power_l1_w',
+  power_l2: 'active_power_l2_w',
+  power_l3: 'active_power_l3_w',
+  voltage: 'active_voltage_v',
+  voltage_l1: 'active_voltage_l1_v',
+  voltage_l2: 'active_voltage_l2_v',
+  voltage_l3: 'active_voltage_l3_v',
+  current: 'active_current_a',
+  current_l1: 'active_current_l1_a',
+  current_l2: 'active_current_l2_a',
+  current_l3: 'active_current_l3_a',
+  frequency: 'active_frequency_hz',
+  power_factor: 'active_power_factor',
+  power_factor_l1: 'active_power_factor_l1',
+  power_factor_l2: 'active_power_factor_l2',
+  power_factor_l3: 'active_power_factor_l3',
+  apparent_power: 'active_apparent_power_va',
+  reactive_power: 'active_reactive_power_var',
+  active_tariff: 'active_tariff',
+  average_power_15m: 'active_power_average_w',
+  monthly_power_peak: 'monthly_power_peak_w',
+  cycles: 'cycles',
+  battery_mode: 'battery_group_mode',
+  battery_power: 'battery_group_power_w',
+  battery_target_power: 'battery_group_target_power_w',
+  keep_on: 'switch_lock',
+  led_brightness: 'status_light_brightness',
+  identify: 'identify',
+};
+
+const EXTERNAL_HA_METER_TYPES = new Set([
+  'gas_meter',
+  'water_meter',
+  'warm_water_meter',
+  'heat_meter',
+  'inlet_heat_meter',
+]);
+
+/** Decodes hex-encoded DSMR external meter ids the same way `python-homewizard-energy` does. */
+function decodeExternalUniqueId(raw: string): string {
+  if (raw.length === 0 || raw.length % 2 !== 0 || !/^[0-9a-fA-F]+$/.test(raw)) {
+    return raw;
+  }
+  const bytes = new Uint8Array(raw.length / 2);
+  for (let i = 0; i < raw.length; i += 2) {
+    bytes[i / 2] = Number.parseInt(raw.slice(i, i + 2), 16);
+  }
+  try {
+    const decoded = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    return /^[\x20-\x7e]+$/.test(decoded) ? decoded : raw;
+  } catch {
+    return raw;
+  }
+}
+
+function externalHaUniqueIds(ext: NormalizedExternalMeter): string[] | undefined {
+  if (!EXTERNAL_HA_METER_TYPES.has(ext.type)) return undefined;
+  const raw = ext.uniqueId.trim();
+  if (!raw) return undefined;
+  const decoded = decodeExternalUniqueId(raw);
+  const ids = [`homewizard_${ext.type}_${decoded}`];
+  if (decoded !== raw) ids.push(`homewizard_${ext.type}_${raw}`);
+  const valid = ids.filter((id) => id.length >= 1 && id.length <= 255);
+  return valid.length > 0 ? valid : undefined;
+}
+
 function externalMeterSpec(ext: NormalizedExternalMeter): {
   deviceName: string;
   capKey: string;
@@ -247,8 +332,17 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
     }
   };
 
+  const haEntryPrefix =
+    input.productType.trim() && input.serial.trim()
+      ? `${input.productType.trim()}_${input.serial.trim()}`
+      : null;
+
   const push = (cap: NativeCapability, stateBody: Omit<HouseCapabilityState, 'lastChanged'>) => {
-    capabilities.push(cap);
+    const haKey = HOMEWIZARD_HA_ENTITY_KEYS[cap.key];
+    const uid = haEntryPrefix && haKey ? `${haEntryPrefix}_${haKey}` : null;
+    capabilities.push(
+      uid && uid.length <= 255 ? { ...cap, haUniqueIds: [uid] } : cap,
+    );
     recordState(primaryStates, prevPrimary, cap.key, stateBody);
   };
 
@@ -893,6 +987,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
         value: ext.value,
         unit: spec.unit || null,
       });
+      const extHaUniqueIds = externalHaUniqueIds(ext);
       freshExternal.set(extKey, {
         key: extKey,
         name: spec.deviceName,
@@ -911,6 +1006,7 @@ export function buildHomeWizardSnapshot(input: SnapshotBuildInput): BuiltDeviceS
               matter: true,
               nameKey: spec.nameKey,
             },
+            ...(extHaUniqueIds ? { haUniqueIds: extHaUniqueIds } : {}),
           },
         ],
       });

@@ -56,6 +56,37 @@ export function isNormalizedMac(raw: string): boolean {
   return normalizeMac(raw).length === 12;
 }
 
+/** Formats a valid 6-byte MAC address as uppercase colon-separated hex (`AA:BB:CC:DD:EE:FF`). */
+function formatHaMac(raw: string): string | null {
+  const norm = normalizeMac(raw);
+  if (norm.length !== 12) return null;
+  const upper = norm.toUpperCase();
+  return `${upper.slice(0, 2)}:${upper.slice(2, 4)}:${upper.slice(4, 6)}:${upper.slice(6, 8)}:${upper.slice(8, 10)}:${upper.slice(10, 12)}`;
+}
+
+// Home Assistant 2026.12.0 (`homeassistant/components/esphome/entity.py`, `entry_data.py` + `aioesphomeapi==46.30.0`
+// `model.py:build_unique_id`) sets `_attr_unique_id` to `{MAC}/{deviceId}/{entityType}/{name}` (v3) and migrates from
+// `{MAC}-{entityType}-{objectId}[@{deviceId}]` (v1), with uppercase colon-separated MAC and `text` mapped to `text_info`.
+function buildEsphomeHaUniqueIds(entity: EsphomeEntity, haMac: string | null): string[] | undefined {
+  if (!haMac) return undefined;
+  const haType = entity.type === 'text' ? 'text_info' : entity.type;
+  const candidates: string[] = [];
+  if (entity.name.length > 0) {
+    candidates.push(`${haMac}/${entity.deviceId}/${haType}/${entity.name}`);
+  }
+  if (entity.objectId.length > 0) {
+    const devSuffix = entity.deviceId > 0 ? `@${entity.deviceId}` : '';
+    candidates.push(`${haMac}-${haType}-${entity.objectId}${devSuffix}`);
+  }
+  const unique: string[] = [];
+  for (const id of candidates) {
+    if (id.length >= 1 && id.length <= 255 && !unique.includes(id)) {
+      unique.push(id);
+    }
+  }
+  return unique.length > 0 ? unique : undefined;
+}
+
 /** Stable Whombat device key for an ESPHome node. */
 export function deviceKeyForNode(mac: string, fallbackName: string): string {
   const norm = normalizeMac(mac);
@@ -530,11 +561,16 @@ function mapEntityToCapability(entity: EsphomeEntity, apiVersion: EsphomeApiVers
 function sortCapabilities(
   entities: readonly EsphomeEntity[],
   apiVersion: EsphomeApiVersion,
+  haMac: string | null,
 ): NativeCapability[] {
-  const mapped = entities.map((e, index) => ({
-    cap: mapEntityToCapability(e, apiVersion),
-    index,
-  }));
+  const mapped = entities.map((e, index) => {
+    const base = mapEntityToCapability(e, apiVersion);
+    const haUniqueIds = buildEsphomeHaUniqueIds(e, haMac);
+    return {
+      cap: haUniqueIds ? { ...base, haUniqueIds } : base,
+      index,
+    };
+  });
 
   // Order primary controls, primary readings, then More-detail (config/diagnostic/secondary) items.
   const rank = (c: NativeCapability): number => {
@@ -603,6 +639,7 @@ export function mapEsphomeDevices(
     deviceInfo.suggestedArea.trim() ||
     null;
 
+  const haMac = formatHaMac(deviceInfo.macAddress);
   const devices: NativeDevice[] = [
     {
       key: mainKey,
@@ -610,7 +647,7 @@ export function mapEsphomeDevices(
       manufacturer,
       model,
       suggestedRoom: mainAreaName ? mainAreaName.slice(0, 80) : null,
-      capabilities: sortCapabilities(mainEntities, apiVersion),
+      capabilities: sortCapabilities(mainEntities, apiVersion, haMac),
     },
   ];
 
@@ -623,7 +660,7 @@ export function mapEsphomeDevices(
       manufacturer,
       model: null,
       suggestedRoom: subRoom ? subRoom.slice(0, 80) : null,
-      capabilities: sortCapabilities(subEntities, apiVersion),
+      capabilities: sortCapabilities(subEntities, apiVersion, haMac),
     });
   }
 
