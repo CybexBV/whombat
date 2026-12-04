@@ -274,6 +274,14 @@ export const HOUSE_NAME_KEYS = [
   'safety',
   'problem',
   'low_battery',
+  'siren',
+  'presence',
+  'voc',
+  'noise',
+  'soil_moisture',
+  'battery_low',
+  'window_open',
+  'link_quality',
   'pairing_open',
 ] as const;
 export const HouseNameKey = z.enum(HOUSE_NAME_KEYS);
@@ -861,6 +869,7 @@ export const HOUSE_ACTION_ERROR_CODES = [
   'restarted',
   'no_engine',
   'read_only',
+  'busy',
   'failed',
 ] as const;
 export const HouseActionErrorCode = z.enum(HOUSE_ACTION_ERROR_CODES);

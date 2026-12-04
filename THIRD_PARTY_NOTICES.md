@@ -443,7 +443,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 
 | Licence | Packages | Next to the AGPL |
 |---|---|---|
-| MIT | 886 | permissive |
+| MIT | 892 | permissive |
 | ISC | 66 | permissive |
 | Apache-2.0 | 47 | compatible with GPL-3.0 and the AGPL; attribution and NOTICE files required |
 | BSD-3-Clause | 27 | permissive |
@@ -458,7 +458,7 @@ Every licence below allows distributing Whombat under AGPL-3.0-only (`pnpm notic
 | MIT-0 | 1 | permissive |
 | Python-2.0 | 1 | the PSF licence, GPL-compatible |
 
-Where a package offers a choice, Whombat uses it under the most permissive licence it offers; these also offer one that couldn't be combined with the AGPL: @zone-eu/mailsplit (MIT OR EUPL-1.1+: MIT), node-forge (BSD-3-Clause OR GPL-2.0: BSD-3-Clause), pause-stream (MIT OR Apache2: MIT).
+Where a package offers a choice, Whombat uses it under the most permissive licence it offers; these also offer one that couldn't be combined with the AGPL: @zone-eu/mailsplit (MIT OR EUPL-1.1+: MIT), node-forge (BSD-3-Clause OR GPL-2.0: BSD-3-Clause), pause-stream (MIT OR Apache2: MIT), slip (MIT OR GPL-2.0: MIT).
 
 Corrected from the package's own files:
 
@@ -558,6 +558,7 @@ Corrected from the package's own files:
 | @chevrotain/types | 11.1.2 | Apache-2.0 | <https://chevrotain.io/documentation/> |
 | @colors/colors | 1.6.0, 1.6.1 | MIT | <https://github.com/DABH/colors.js> |
 | @dabh/diagnostics | 2.0.9 | MIT | <https://github.com/DABH/diagnostics> |
+| @date-fns/tz | 1.5.0 | MIT | <https://github.com/date-fns/date-fns#readme> |
 | @dnsquery/dns-packet | 6.1.1 | MIT | <https://github.com/dnsquery/dns-packet> |
 | @egjs/hammerjs | 2.0.17 | MIT | <http://naver.github.io/egjs> |
 | @eslint-community/eslint-utils | 4.10.1 | MIT | <https://github.com/eslint-community/eslint-utils#readme> |
@@ -717,14 +718,14 @@ Corrected from the package's own files:
 | @scure/base | 2.4.0 | MIT | <https://paulmillr.com/noble/#scure> |
 | @selderee/plugin-htmlparser2 | 0.12.0 | MIT | <https://github.com/mxxii/selderee> |
 | @serialport/binding-mock | 10.2.2 | MIT | <https://github.com/serialport/binding-mock> |
-| @serialport/bindings-cpp | 13.0.0 | MIT | <https://github.com/serialport/bindings-cpp#readme> |
+| @serialport/bindings-cpp | file:apps/house/stubs/serialport-bindings-cpp | MIT |  |
 | @serialport/bindings-interface | 1.2.2 | MIT | <https://github.com/serialport/bindings-interface> |
 | @serialport/parser-byte-length | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @serialport/parser-cctalk | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
-| @serialport/parser-delimiter | 12.0.0, 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
+| @serialport/parser-delimiter | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @serialport/parser-inter-byte-timeout | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @serialport/parser-packet-length | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
-| @serialport/parser-readline | 12.0.0, 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
+| @serialport/parser-readline | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @serialport/parser-ready | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @serialport/parser-regex | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
 | @serialport/parser-slip-encoder | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
@@ -867,6 +868,7 @@ Corrected from the package's own files:
 | bn.js | 4.12.5 | MIT | <https://github.com/indutny/bn.js> |
 | body-parser | 2.3.0 | MIT | <https://github.com/expressjs/body-parser#readme> |
 | bonjour-hap | 3.11.1 | MIT | <https://github.com/homebridge/bonjour> |
+| bonjour-service | 1.4.4 | MIT | <https://github.com/onlxltd/bonjour-service> |
 | boolbase | 1.0.0 | ISC | <https://github.com/fb55/boolbase> |
 | bplist-creator | 0.1.0 | MIT | <https://github.com/nearinfinity/node-bplist-creator#readme> |
 | bplist-parser | 0.3.1, 0.3.2 | MIT | <https://github.com/nearinfinity/node-bplist-parser> |
@@ -954,6 +956,7 @@ Corrected from the package's own files:
 | d3-zoom | 3.0.0 | ISC | <https://d3js.org/d3-zoom/> |
 | dagre-d3-es | 7.0.14 | MIT | <https://github.com/tbo47/dagre-es#readme> |
 | dayjs | 1.11.23 | MIT | <https://day.js.org> |
+| debounce | 4.0.0 | MIT | <https://github.com/sindresorhus/debounce#readme> |
 | debug | 2.6.9, 3.2.7, 4.4.0, 4.4.3 | MIT | <https://github.com/debug-js/debug#readme> |
 | deep-is | 0.1.4 | MIT | <https://github.com/thlorenz/deep-is#readme> |
 | deepmerge | 4.3.1 | MIT | <https://github.com/TehShrike/deepmerge> |
@@ -1245,9 +1248,8 @@ Corrected from the package's own files:
 | natural-compare | 1.4.0 | MIT | <https://github.com/litejs/natural-compare-lite#readme> |
 | negotiator | 0.6.3, 0.6.4, 1.1.0 | MIT | <https://github.com/jshttp/negotiator#readme> |
 | netmask | 2.1.1 | MIT | <https://github.com/rs/node-netmask> |
-| node-addon-api | 7.1.1, 8.3.0 | MIT | <https://github.com/nodejs/node-addon-api> |
+| node-addon-api | 7.1.1 | MIT | <https://github.com/nodejs/node-addon-api> |
 | node-forge | 1.4.0 | (BSD-3-Clause OR GPL-2.0) | <https://github.com/digitalbazaar/forge> |
-| node-gyp-build | 4.8.4 | MIT | <https://github.com/prebuild/node-gyp-build> |
 | node-int64 | 0.4.0 | MIT | <https://github.com/broofa/node-int64#readme> |
 | node-persist | 0.0.12 | MIT | <https://github.com/simonlast/node-persist#readme> |
 | node-pty | 1.1.0 | MIT | <https://github.com/microsoft/node-pty> |
@@ -1395,7 +1397,7 @@ Corrected from the package's own files:
 | scheduler | 0.27.0, 0.28.0 | MIT | <https://react.dev/> |
 | secure-json-parse | 4.1.0 | BSD-3-Clause | <https://github.com/fastify/secure-json-parse#readme> |
 | selderee | 0.12.0 | MIT | <https://github.com/mxxii/selderee> |
-| semver | 6.3.1, 7.8.5 | ISC | <https://github.com/npm/node-semver#readme> |
+| semver | 6.3.1, 7.8.5, 7.8.6 | ISC | <https://github.com/npm/node-semver#readme> |
 | send | 0.19.2, 1.2.1 | MIT | <https://github.com/pillarjs/send#readme> |
 | serialize-error | 2.1.0 | MIT | <https://github.com/sindresorhus/serialize-error#readme> |
 | serialport | 13.0.0 | MIT | <https://github.com/serialport/node-serialport#readme> |
@@ -1416,6 +1418,7 @@ Corrected from the package's own files:
 | simple-plist | 1.3.1 | MIT | <https://github.com/wollardj/simple-plist.git> |
 | simple-swizzle | 0.2.4 | MIT | <https://github.com/qix-/node-simple-swizzle#readme> |
 | sisteransi | 1.0.5 | MIT | <https://github.com/terkelg/sisteransi#readme> |
+| slip | 1.0.2 | (MIT OR GPL-2.0) | <https://github.com/colinbdclark/slip.js> |
 | slugify | 1.6.9 | MIT | <https://github.com/simov/slugify> |
 | smart-buffer | 4.2.0 | MIT | <https://github.com/JoshGlazebrook/smart-buffer/> |
 | socks | 2.8.10 | MIT | <https://github.com/JoshGlazebrook/socks/> |
@@ -1529,6 +1532,9 @@ Corrected from the package's own files:
 | yargs-parser | 21.1.1, 22.0.0 | ISC | <https://github.com/yargs/yargs-parser#readme> |
 | yjs | 13.6.32 | MIT | <https://docs.yjs.dev> |
 | yocto-queue | 0.1.0 | MIT | <https://github.com/sindresorhus/yocto-queue#readme> |
+| zigbee-herdsman | 11.3.0 | MIT | <https://github.com/Koenkk/zigbee-herdsman> |
+| zigbee-herdsman-converters | 26.139.0 | MIT | <https://github.com/Koenkk/zigbee-herdsman-converters> |
+| zigbee-on-host | file:apps/house/stubs/zigbee-on-host | MIT |  |
 | zod | 3.25.76, 4.6.5 | MIT | <https://zod.dev> |
 | zod-to-json-schema | 3.25.2 | ISC | <https://github.com/StefanTerdell/zod-to-json-schema#readme> |
 | zwave-js | 15.32.4 | MIT | <https://github.com/zwave-js/zwave-js#readme> |

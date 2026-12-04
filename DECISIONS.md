@@ -169,6 +169,7 @@ decision gets a row in the section it belongs to.
 | HOU-420…HOU-439 | The Apple Home bridge shows nothing until picked, keeps doors read-only unless the owner allows one device, and acts as its own principal. (`house-homekit-bridge.md`) |
 | HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |
 | HOU-500…HOU-509 | Matter runs one controller per box on matter.js, keeps its fabric keys in the sealed config, and pairs only in a setup the owner starts. (`house-matter.md`) |
+| HOU-510…HOU-519 | Zigbee runs one zigbee-herdsman coordinator per box over a loopback bridge, keeps its keys in the sealed config, never erases a stick unasked, and sends a door command once. (`house-zigbee.md`) |
 | HOU-520…HOU-529 | Z-Wave runs one zwave-js controller per box over a loopback bridge to the stick, keeps its keys in the sealed config, and sends a door command at most once. (`house-zwave.md`) |
 
 ## Conversations and behaviour
