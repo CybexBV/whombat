@@ -5,15 +5,20 @@
  * journal, and every change goes through a command (`../commands/reports`).
  */
 import { api } from '@whombat/core';
+import { FINANCE_PERIOD_PACKAGE_MINOR } from '@whombat/protocol/session';
+import { burrowLocale } from '../../i18n/locale';
+import { ApiError } from '../../lib/errors';
+import { STREAM_DATA_CHUNK_BYTES } from '../../managed/session/streams';
 import { commitAs } from '../../routes/burrows';
-import { Raw, type RouteDef } from '../../routes/define';
+import { Raw, RawStream, type RouteDef } from '../../routes/define';
+import { financeArchive } from '../archive';
 import {
   financeExplainDifference,
   financeSetReferenceVat,
   financeTrackDifferences,
 } from '../commands/reports';
 import { dayIn } from '../dates';
-import { financeRoute } from '../module';
+import { financeEnabled, financeRoute, whenFinanceOff } from '../module';
 import { administrationOf, ledgerOf, openItemsOf } from '../reads';
 import { accountantReport } from '../reports/accountant';
 import { trialBalance } from '../reports/balances';
@@ -25,6 +30,7 @@ import {
   toFinanceDifference,
 } from '../reports/comparison';
 import { financeCsv } from '../reports/csv';
+import { packageFileName, packagePeriodBounds, streamPeriodPackage } from '../reports/package';
 import { vatReport } from '../reports/vat';
 
 const F = api.finance;
@@ -103,6 +109,45 @@ export const financeReportRoutes: RouteDef[] = [
     );
     return new Raw(csv, 200, {
       'content-type': 'text/csv; charset=utf-8',
+      'content-disposition': `attachment; filename="${fileName}"`,
+    });
+  }),
+
+  financeRoute(F.exportsPackage, async ({ access, services, query, protocolMinor }) => {
+    // An app from before the package can't read what it is sent (its manifest, what was left out): it updates first.
+    // Without a session minor (the assistant, a test) it is today's.
+    if (protocolMinor !== undefined && protocolMinor < FINANCE_PERIOD_PACKAGE_MINOR)
+      throw new ApiError('unavailable', 'Update the Whombat app, then try again.', {
+        details: { code: 'update_app' },
+      });
+    const admin = await administrationOf(services.db, access.burrow.id, query.administrationId);
+    // Validate the period up front so a bad period is refused before opening the export stream.
+    packagePeriodBounds(admin, query.period);
+    const burrowId = access.burrow.id;
+    const today = dayIn(services.clock(), access.burrow.timeZone);
+    const fileName = packageFileName(admin, query.period);
+    const archive = financeArchive(services);
+    const locale = await burrowLocale(services);
+    const stream = new RawStream(
+      (signal) =>
+        streamPeriodPackage(
+          services.db,
+          archive,
+          burrowId,
+          admin,
+          query.period,
+          today,
+          access.burrow.timeZone,
+          // Pieces the size of one session DATA frame, so none is split in two.
+          { now: services.clock(), signal, locale, pieceBytes: STREAM_DATA_CHUNK_BYTES },
+        ),
+      {
+        onStart: (stop) => whenFinanceOff(services, burrowId, stop),
+        checkReady: () => financeEnabled(services.db, burrowId),
+      },
+    );
+    return new Raw(stream, 200, {
+      'content-type': 'application/zip',
       'content-disposition': `attachment; filename="${fileName}"`,
     });
   }),

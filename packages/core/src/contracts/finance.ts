@@ -86,6 +86,7 @@ import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 import { FinanceBankAnswerBody, financeAnswerEndpoints } from './finance-answers.js';
 import { financeDeadlineEndpoints } from './finance-deadlines.js';
 import { financeMailEndpoints } from './finance-mail.js';
+import { financePackageEndpoints } from './finance-package.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { financeYearEndEndpoints } from './finance-year-end.js';
@@ -1484,6 +1485,7 @@ export const financeEndpoints = {
     response: z.string(),
     contentType: 'text/csv',
   }),
+  ...financePackageEndpoints,
 
   // Mail intake and its test run (session minor 35).
   ...financeMailEndpoints,

@@ -581,4 +581,32 @@ export const FINANCE = splitPairs({
     'Another document for this purchase is also waiting to be booked. Check if one is a duplicate.',
     'Er staat nog een document voor deze aankoop klaar om te boeken. Controleer of er één dubbel is.',
   ],
+  'finance.package.omitted.missing_file': [
+    'The original isn’t in the archive on disk.',
+    'Het origineel staat niet in het archief op schijf.',
+  ],
+  'finance.package.omitted.unreadable': [
+    'The original couldn’t be read from the archive.',
+    'Het origineel kon niet uit het archief worden gelezen.',
+  ],
+  'finance.package.omitted.photo_metadata': [
+    'Whombat couldn’t make a clean copy of this photo; it stays in Files.',
+    'Whombat kon geen schone kopie van deze foto maken; hij blijft in Bestanden.',
+  ],
+  'finance.package.omitted.vat_not_eur': [
+    'The VAT return is in euros, and this business keeps its books in another currency.',
+    'De btw-aangifte is in euro’s, en dit bedrijf houdt zijn boeken bij in een andere valuta.',
+  ],
+  'finance.package.omitted.no_retained_earnings': [
+    'Last year’s result has no account to go to yet, so these balances can’t be made.',
+    'Het resultaat van vorig jaar heeft nog geen rekening, dus deze saldi kunnen niet gemaakt worden.',
+  ],
+  'finance.package.omitted.too_large': [
+    'These balances add up to more than Whombat can count exactly.',
+    'Deze saldi lopen op tot meer dan Whombat precies kan tellen.',
+  ],
+  'finance.package.section.vat_filing': [
+    'Room for the VAT returns as filed and paid, in a later version.',
+    'Ruimte voor de btw-aangiften zoals ingediend en betaald, in een latere versie.',
+  ],
 });

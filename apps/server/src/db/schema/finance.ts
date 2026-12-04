@@ -845,6 +845,12 @@ export const financeDifferences = pgTable(
     theirs: amount('theirs').notNull(),
     status: text('status').$type<'open' | 'explained'>().notNull().default('open'),
     explanation: text('explanation'),
+    /**
+     * The figures the owner explained when saving `explanation` (kept even when Compare later refreshes `ours`/`theirs`).
+     * A trigger (migration 0088) fills them from the row's figures whenever an explanation is written, by any release.
+     */
+    explainedOurs: amount('explained_ours'),
+    explainedTheirs: amount('explained_theirs'),
     explainedAt: ts('explained_at'),
     explainedBy: text('explained_by').references(() => principals.id, { onDelete: 'set null' }),
     createdAt: ts('created_at').notNull(),

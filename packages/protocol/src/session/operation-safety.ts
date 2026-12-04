@@ -1012,6 +1012,7 @@ const TABLE = {
   'finance.differencesExplain': NEVER,
   'finance.referenceSetVat': NEVER,
   'finance.exportsCsv': READ,
+  'finance.exportsPackage': READ,
   'finance.mailSourcesList': READ,
   'finance.mailSourcesFolders': READ,
   'finance.mailSourcesUpsert': NEVER,

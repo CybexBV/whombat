@@ -42,6 +42,7 @@ import {
   FINANCE_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
+  FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_YEAR_END_MINOR,
   FIND_MY_MINOR,
@@ -135,7 +136,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_NATIVE_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_PERIOD_PACKAGE_MINOR });
+    expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(54);
     expect(HOUSE_NATIVE_MINOR).toBe(53);
     expect(FINANCE_DEADLINES_MINOR).toBe(52);
     expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);

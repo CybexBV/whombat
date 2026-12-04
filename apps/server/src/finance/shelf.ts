@@ -19,7 +19,42 @@ import { financeAdministrations, financeDocuments } from '../db/schema/index';
 import { badRequest } from '../lib/errors';
 import { toFinanceDocument } from './archive';
 
-const FOLDER_ORDER: readonly FinanceArchiveFolder[] = ['purchases', 'sales', 'receipts', 'other', 'imports'];
+/** The order a business's folders are listed in. */
+export const FOLDER_ORDER: readonly FinanceArchiveFolder[] = [
+  'purchases',
+  'sales',
+  'receipts',
+  'other',
+  'imports',
+];
+
+/**
+ * Where a dossier's documents sit, for Files and for the period package (`reports/package-originals.ts`), so the two
+ * can't place a document differently. `x` is the dossier table's alias in the query, `c` the counterparty's.
+ */
+export const dossierShelf = {
+  /** A duplicate's copy stays out (its invoice is there already), and so does mail put aside as no invoice. */
+  kept: (x: string): SQL =>
+    sql.raw(
+      `${x}.status <> 'duplicate' and not (${x}.status = 'not_invoice' and ${x}.set_aside_at is not null)`,
+    ),
+  folder: (x: string): SQL =>
+    sql.raw(`case
+          when ${x}.status = 'not_invoice' or ${x}.kind = 'other' then 'other'
+          when ${x}.kind in ('purchase_invoice', 'purchase_credit_note') then 'purchases'
+          when ${x}.kind in ('sales_invoice', 'sales_credit_note') then 'sales'
+          when ${x}.kind = 'receipt' then 'receipts'
+          else 'other'
+        end`),
+  /** The invoice's day when Finance read a whole one; otherwise the day it arrived counts. */
+  issueDay: (x: string): SQL =>
+    sql.raw(
+      `case when ${x}.fields->>'issueDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then ${x}.fields->>'issueDate' end`,
+    ),
+  party: (x: string, c: string): SQL =>
+    sql.raw(`coalesce(${c}.name, case when ${x}.kind like 'sales%' then ${x}.fields->'buyer'->>'name'
+          else ${x}.fields->'supplier'->>'name' end)`),
+};
 
 /**
  * The query's two parts after its `with`: one row per document, business and folder, from the dossiers' documents (a
@@ -30,22 +65,14 @@ function placed(burrowId: string, timeZone: string): SQL {
   return sql`
     placed as (
       select dd.document_id, x.admin_id, x.id as dossier_id, null::text as import_id,
-        case
-          when x.status = 'not_invoice' or x.kind = 'other' then 'other'
-          when x.kind in ('purchase_invoice', 'purchase_credit_note') then 'purchases'
-          when x.kind in ('sales_invoice', 'sales_credit_note') then 'sales'
-          when x.kind = 'receipt' then 'receipts'
-          else 'other'
-        end as folder,
-        case when x.fields->>'issueDate' ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$' then x.fields->>'issueDate' end as issue_day,
-        coalesce(c.name, case when x.kind like 'sales%' then x.fields->'buyer'->>'name'
-          else x.fields->'supplier'->>'name' end) as party,
+        ${dossierShelf.folder('x')} as folder,
+        ${dossierShelf.issueDay('x')} as issue_day,
+        ${dossierShelf.party('x', 'c')} as party,
         x.fields->>'invoiceNumber' as invoice_number
       from finance_dossier_documents dd
       join finance_dossiers x on x.id = dd.dossier_id
       left join finance_counterparties c on c.id = x.counterparty_id
-      where dd.burrow_id = ${burrowId} and x.status <> 'duplicate'
-        and not (x.status = 'not_invoice' and x.set_aside_at is not null)
+      where dd.burrow_id = ${burrowId} and ${dossierShelf.kept('x')}
       union all
       select i.document_id, i.admin_id, null::text, i.id, 'imports', null::text, null::text, null::text
       from finance_imports i
