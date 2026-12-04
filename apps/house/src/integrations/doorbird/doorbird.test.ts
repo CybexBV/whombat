@@ -5,7 +5,7 @@ import { classifyCapability, HOUSE_NAME_KEYS, HouseSetupStep, HouseTextKey } fro
 import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS } from '../index.js';
 import type { IntegrationContext } from '../integration.js';
-import { type FakeNetwork, fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, type FakeNetwork, fakeContext, recordEvents } from '../testing.js';
 import {
   createCallbackHub,
   getSharedCallbackHub,
@@ -1924,62 +1924,74 @@ describe('doorbird actions (unescaped @, guarded body reads, no retries) and sti
 
     // Literal `@` sent (never `%40`).
     expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: relayCapabilityKey('ghch1@1'),
-        kind: 'button',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: relayCapabilityKey('ghch1@1'),
+          kind: 'button',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(ctx.calls.some((c) => c.url.endsWith('open-door.cgi?r=ghch1@1'))).toBe(true);
 
     // Broken body after HTTP 200 -> not_confirmed, zero retries.
     expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: relayCapabilityKey('1'),
-        kind: 'button',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: relayCapabilityKey('1'),
+          kind: 'button',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
 
     // Truncated body after HTTP 200 -> not_confirmed, zero retries.
     expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: relayCapabilityKey('1'),
-        kind: 'button',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: relayCapabilityKey('1'),
+          kind: 'button',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
     expect(ctx.calls.filter((c) => c.url.endsWith('open-door.cgi?r=1'))).toHaveLength(2);
 
     // 204 -> not_allowed, 423 -> refused with device words, RETURNCODE 0 -> refused with detail.
     expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: relayCapabilityKey('2'),
-        kind: 'button',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: relayCapabilityKey('2'),
+          kind: 'button',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'not_allowed' });
 
     expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: relayCapabilityKey('2'),
-        kind: 'button',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: relayCapabilityKey('2'),
+          kind: 'button',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'User locked' });
 
     expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: relayCapabilityKey('2'),
-        kind: 'button',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: relayCapabilityKey('2'),
+          kind: 'button',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'Relay busy' });
 
     await inst.stop();
@@ -2013,12 +2025,14 @@ describe('doorbird actions (unescaped @, guarded body reads, no retries) and sti
     const inst = await doorbird.start(ctx, SAMPLE_CONFIG, recordEvents());
 
     expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: IR_LIGHT_CAPABILITY_KEY,
-        kind: 'button',
-        action: { kind: 'press' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: IR_LIGHT_CAPABILITY_KEY,
+          kind: 'button',
+          action: { kind: 'press' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(inst.stateOf('1ccae3001122', IR_LIGHT_CAPABILITY_KEY)?.on).toBeUndefined();
 
@@ -2120,12 +2134,14 @@ describe('doorbird monitor.cgi buffer cap, dead-stream recovery, and broken init
     ctx.abort();
     await flushMicrotasks();
     expect(
-      await inst.act({
-        deviceKey: '1ccae3001122',
-        capabilityKey: relayCapabilityKey('1'),
-        kind: 'button',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '1ccae3001122',
+          capabilityKey: relayCapabilityKey('1'),
+          kind: 'button',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
   });
 

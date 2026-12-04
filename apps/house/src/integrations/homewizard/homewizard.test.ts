@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { HouseNameKey, HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import { createHomeWizardIntegration, homewizard } from './index.js';
 import {
   BACKOFF_BASE_MS,
@@ -981,71 +981,85 @@ describe('HomeWizard Energy integration', () => {
       // Switch is locked -> turning off or toggling off is refused locally without calling PUT.
       const callsBeforeLocked = ctx.calls.length;
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'switch',
-          kind: 'switch',
-          action: { kind: 'turn_off' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'switch',
+            kind: 'switch',
+            action: { kind: 'turn_off' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'failed', errorCode: 'refused' });
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'switch',
-          kind: 'switch',
-          action: { kind: 'toggle' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'switch',
+            kind: 'switch',
+            action: { kind: 'toggle' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'failed', errorCode: 'refused' });
       expect(ctx.calls.length).toBe(callsBeforeLocked);
 
       // `keep_on` is an owner-only switch (`input_boolean`), accepting `turn_on`, `turn_off`, `toggle`.
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'keep_on',
-          kind: 'switch',
-          action: { kind: 'set_value', value: 'off' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'keep_on',
+            kind: 'switch',
+            action: { kind: 'set_value', value: 'off' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'failed', errorCode: 'unsupported' });
 
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'keep_on',
-          kind: 'switch',
-          action: { kind: 'turn_off' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'keep_on',
+            kind: 'switch',
+            action: { kind: 'turn_off' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(false);
 
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'keep_on',
-          kind: 'switch',
-          action: { kind: 'toggle' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'keep_on',
+            kind: 'switch',
+            action: { kind: 'toggle' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(true);
 
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'keep_on',
-          kind: 'switch',
-          action: { kind: 'turn_off' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'keep_on',
+            kind: 'switch',
+            action: { kind: 'turn_off' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(false);
 
       // Device-side lock refusal syncs `keep_on` back to `on: true`.
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'switch',
-          kind: 'switch',
-          action: { kind: 'turn_off' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'switch',
+            kind: 'switch',
+            action: { kind: 'turn_off' },
+          }),
+        ),
       ).toEqual({
         outcome: 'failed',
         errorCode: 'refused',
@@ -1053,69 +1067,83 @@ describe('HomeWizard Energy integration', () => {
       });
       expect(inst.stateOf('112233445566', 'keep_on')?.on).toBe(true);
 
-      await inst.act({
-        deviceKey: '112233445566',
-        capabilityKey: 'keep_on',
-        kind: 'switch',
-        action: { kind: 'turn_off' },
-      });
-      expect(
-        await inst.act({
+      await inst.act(
+        actionRequest({
           deviceKey: '112233445566',
-          capabilityKey: 'switch',
+          capabilityKey: 'keep_on',
           kind: 'switch',
           action: { kind: 'turn_off' },
         }),
+      );
+      expect(
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'switch',
+            kind: 'switch',
+            action: { kind: 'turn_off' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(inst.stateOf('112233445566', 'switch')?.on).toBe(false);
 
       // LED brightness scales 50% -> 128 on v1, rejects out-of-range.
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'led_brightness',
-          kind: 'button',
-          action: { kind: 'set_value', value: 150 },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'led_brightness',
+            kind: 'button',
+            action: { kind: 'set_value', value: 150 },
+          }),
+        ),
       ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'led_brightness',
-          kind: 'button',
-          action: { kind: 'set_value', value: 50 },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'led_brightness',
+            kind: 'button',
+            action: { kind: 'set_value', value: 50 },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(ctx.calls.at(-1)?.body).toBe(JSON.stringify({ brightness: 128 }));
 
       // Identify updates timestamp and MUST NOT emit a "pressed" automation event.
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'identify',
-          kind: 'button',
-          action: { kind: 'press' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'identify',
+            kind: 'button',
+            action: { kind: 'press' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(inst.stateOf('112233445566', 'identify')?.lastPressedAt).not.toBeNull();
       expect(events.pressed).toEqual([]);
 
       // Read-only and missing entity error codes.
       expect(
-        await inst.act({
-          deviceKey: '112233445566',
-          capabilityKey: 'power',
-          kind: 'energy',
-          action: { kind: 'turn_off' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'power',
+            kind: 'energy',
+            action: { kind: 'turn_off' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'failed', errorCode: 'read_only' });
       expect(
-        await inst.act({
-          deviceKey: 'wrong-device',
-          capabilityKey: 'switch',
-          kind: 'switch',
-          action: { kind: 'turn_on' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: 'wrong-device',
+            capabilityKey: 'switch',
+            kind: 'switch',
+            action: { kind: 'turn_on' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'failed', errorCode: 'no_entity' });
 
       await inst.stop();
@@ -1241,12 +1269,14 @@ describe('HomeWizard Energy integration', () => {
       expect(inst.devices().map((d) => d.key)).toEqual(['5c2fafaabbcc', 'gas-meter-1']);
       expect(inst.stateOf('gas-meter-1', 'gas')).toMatchObject({ value: 512.3, unit: 'm³' });
       expect(
-        await inst.act({
-          deviceKey: 'gas-meter-1',
-          capabilityKey: 'gas',
-          kind: 'sensor',
-          action: { kind: 'turn_off' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: 'gas-meter-1',
+            capabilityKey: 'gas',
+            kind: 'sensor',
+            action: { kind: 'turn_off' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'failed', errorCode: 'read_only' });
 
       const ws1 = sockets[0] as FakeWs;
@@ -1278,12 +1308,14 @@ describe('HomeWizard Energy integration', () => {
 
       // API 2.3 battery mode actions send modern `permissions` and `charge_to_full`.
       expect(
-        await inst.act({
-          deviceKey: '5c2fafaabbcc',
-          capabilityKey: 'battery_mode',
-          kind: 'button',
-          action: { kind: 'set_value', value: 'zero_charge_only' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '5c2fafaabbcc',
+            capabilityKey: 'battery_mode',
+            kind: 'button',
+            action: { kind: 'set_value', value: 'zero_charge_only' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({
         mode: 'zero',
@@ -1293,12 +1325,14 @@ describe('HomeWizard Energy integration', () => {
       expect(inst.stateOf('5c2fafaabbcc', 'battery_mode')?.value).toBe('zero_charge_only');
 
       expect(
-        await inst.act({
-          deviceKey: '5c2fafaabbcc',
-          capabilityKey: 'battery_mode',
-          kind: 'button',
-          action: { kind: 'set_value', value: 'standby' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '5c2fafaabbcc',
+            capabilityKey: 'battery_mode',
+            kind: 'button',
+            action: { kind: 'set_value', value: 'standby' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({
         mode: 'zero',
@@ -1307,23 +1341,27 @@ describe('HomeWizard Energy integration', () => {
       });
 
       expect(
-        await inst.act({
-          deviceKey: '5c2fafaabbcc',
-          capabilityKey: 'battery_mode',
-          kind: 'button',
-          action: { kind: 'set_value', value: 'to_full' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '5c2fafaabbcc',
+            capabilityKey: 'battery_mode',
+            kind: 'button',
+            action: { kind: 'set_value', value: 'to_full' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({ charge_to_full: true });
 
       // Timeout -> not_confirmed.
       expect(
-        await inst.act({
-          deviceKey: '5c2fafaabbcc',
-          capabilityKey: 'battery_mode',
-          kind: 'button',
-          action: { kind: 'set_value', value: 'predictive' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: '5c2fafaabbcc',
+            capabilityKey: 'battery_mode',
+            kind: 'button',
+            action: { kind: 'set_value', value: 'predictive' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
 
       // Silence probe after 60 s closes and reconnects with backoff.
@@ -1445,12 +1483,14 @@ describe('HomeWizard Energy integration', () => {
       expect(events1.healths).toEqual([true]);
 
       expect(
-        await inst1.act({
-          deviceKey: 'aa11bb22cc33',
-          capabilityKey: 'switch',
-          kind: 'switch',
-          action: { kind: 'turn_off' },
-        }),
+        await inst1.act(
+          actionRequest({
+            deviceKey: 'aa11bb22cc33',
+            capabilityKey: 'switch',
+            kind: 'switch',
+            action: { kind: 'turn_off' },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'request:switch-lock-enabled' });
 
       ctx1.advance(V2_POLL_INTERVAL_MS);
@@ -1468,12 +1508,14 @@ describe('HomeWizard Energy integration', () => {
       expect(inst2.devices()[0]?.key).toBe('aa11bb22cc33');
       expect(inst2.devices()[0]?.capabilities.map((c) => c.key)).toEqual(keysBeforeRestart);
       expect(
-        await inst2.act({
-          deviceKey: 'aa11bb22cc33',
-          capabilityKey: 'switch',
-          kind: 'switch',
-          action: { kind: 'turn_on' },
-        }),
+        await inst2.act(
+          actionRequest({
+            deviceKey: 'aa11bb22cc33',
+            capabilityKey: 'switch',
+            kind: 'switch',
+            action: { kind: 'turn_on' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       await inst2.stop();
     });
@@ -1558,50 +1600,60 @@ describe('HomeWizard Energy integration', () => {
 
       // API 2.1 sends legacy `{ mode: 'standby' }` without `permissions` or `charge_to_full`.
       expect(
-        await inst.act({
-          deviceKey: 'bb22cc33dd44',
-          capabilityKey: 'battery_mode',
-          kind: 'button',
-          action: { kind: 'set_value', value: 'standby' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: 'bb22cc33dd44',
+            capabilityKey: 'battery_mode',
+            kind: 'button',
+            action: { kind: 'set_value', value: 'standby' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({ mode: 'standby' });
 
       expect(
-        await inst.act({
-          deviceKey: 'bb22cc33dd44',
-          capabilityKey: 'led_brightness',
-          kind: 'button',
-          action: { kind: 'set_value', value: 40 },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: 'bb22cc33dd44',
+            capabilityKey: 'led_brightness',
+            kind: 'button',
+            action: { kind: 'set_value', value: 40 },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(JSON.parse(httpsCalls.at(-1)?.body ?? '')).toEqual({ status_led_brightness_pct: 40 });
 
       expect(
-        await inst.act({
-          deviceKey: 'bb22cc33dd44',
-          capabilityKey: 'identify',
-          kind: 'button',
-          action: { kind: 'press' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: 'bb22cc33dd44',
+            capabilityKey: 'identify',
+            kind: 'button',
+            action: { kind: 'press' },
+          }),
+        ),
       ).toMatchObject({ outcome: 'done' });
       expect(events.pressed).toEqual([]);
 
       expect(
-        await inst.act({
-          deviceKey: 'bb22cc33dd44',
-          capabilityKey: 'identify',
-          kind: 'button',
-          action: { kind: 'press' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: 'bb22cc33dd44',
+            capabilityKey: 'identify',
+            kind: 'button',
+            action: { kind: 'press' },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'not_allowed', detail: 'user:unauthorized' });
       expect(
-        await inst.act({
-          deviceKey: 'bb22cc33dd44',
-          capabilityKey: 'identify',
-          kind: 'button',
-          action: { kind: 'press' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: 'bb22cc33dd44',
+            capabilityKey: 'identify',
+            kind: 'button',
+            action: { kind: 'press' },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
 
       await inst.stop();

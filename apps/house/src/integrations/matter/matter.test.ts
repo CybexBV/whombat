@@ -39,7 +39,7 @@ import {
 import { config as matterNodeConfig } from '@matter/nodejs/config';
 import { describe, expect, it } from 'vitest';
 import type { NativeActionRequest } from '../integration.js';
-import { createMemoryStore, fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, createMemoryStore, fakeContext, recordEvents } from '../testing.js';
 import {
   classifyActionError,
   MAX_MATTER_READINGS_PER_DEVICE,
@@ -720,12 +720,14 @@ describe('Matter bootstrap, logging, metadata, and storage isolation', () => {
     expect(harness.closedCount).toBe(1);
     expect(instance.devices()).toEqual([]);
     expect(
-      await instance.act({
-        deviceKey: 'node:2',
-        capabilityKey: 'ep1:light',
-        kind: 'light',
-        action: { kind: 'turn_on' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: 'node:2',
+          capabilityKey: 'ep1:light',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
   });
 
@@ -2046,7 +2048,7 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
       capabilityKey: string,
       kind: NativeActionRequest['kind'],
       action: NativeActionRequest['action'],
-    ) => instance.act({ deviceKey: 'node:2', capabilityKey, kind, action });
+    ) => instance.act(actionRequest({ deviceKey: 'node:2', capabilityKey, kind, action }));
 
     // SAFETY: Unbolting lock: unlock -> unboltDoor; open -> unlockDoor; lock -> lockDoor.
     expect((await act('ep1:lock', 'lock', { kind: 'door', command: 'unlock' })).outcome).toBe('done');
@@ -2195,12 +2197,14 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
     await Promise.resolve();
     expect(harness.closedCount).toBe(1);
     expect(
-      await instance.act({
-        deviceKey: 'node:2',
-        capabilityKey: 'ep1:switch',
-        kind: 'switch',
-        action: { kind: 'turn_off' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: 'node:2',
+          capabilityKey: 'ep1:switch',
+          kind: 'switch',
+          action: { kind: 'turn_off' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
   });
 });

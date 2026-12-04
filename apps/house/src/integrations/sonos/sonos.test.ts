@@ -8,7 +8,7 @@ import {
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { IntegrationContext, SsdpReply } from '../integration.js';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import {
   createGenaHub,
   extractInstanceToken,
@@ -1109,24 +1109,28 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
 
       // Acting on grouped Kitchen: transport goes to coordinator Living Room; volume/mute go to Kitchen!
       expect(
-        await inst.act({
-          deviceKey: KITCHEN_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', command: 'pause' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: KITCHEN_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_media', command: 'pause' },
+          }),
+        ),
       ).toEqual({ outcome: 'done', errorCode: null, detail: null });
       expect(living.transportState).toBe('PAUSED_PLAYBACK');
       expect(inst.stateOf(KITCHEN_UUID, MEDIA_CAPABILITY_KEY)?.mediaState).toBe('paused');
       expect(inst.stateOf(LIVING_UUID, MEDIA_CAPABILITY_KEY)?.mediaState).toBe('paused');
 
       expect(
-        await inst.act({
-          deviceKey: KITCHEN_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', volume: 55 },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: KITCHEN_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_media', volume: 55 },
+          }),
+        ),
       ).toEqual({ outcome: 'done', errorCode: null, detail: null });
       expect(kitchen.volume).toBe(55);
       expect(living.volume).toBe(40);
@@ -1157,12 +1161,14 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
 
       // Now transport on Kitchen targets Kitchen itself, not Living Room.
       expect(
-        await inst.act({
-          deviceKey: KITCHEN_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', command: 'play' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: KITCHEN_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_media', command: 'play' },
+          }),
+        ),
       ).toEqual({ outcome: 'done', errorCode: null, detail: null });
       expect(kitchen.transportState).toBe('PLAYING');
       expect(living.transportState).toBe('PAUSED_PLAYBACK');
@@ -1259,12 +1265,14 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
 
       // Transport action on Kitchen routes to Living Room; volume goes to Kitchen.
       expect(
-        await inst.act({
-          deviceKey: KITCHEN_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', command: 'next' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: KITCHEN_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_media', command: 'next' },
+          }),
+        ),
       ).toEqual({ outcome: 'done', errorCode: null, detail: null });
       const lastNext = ctx.requests.find((r) => r.soapAction?.endsWith('#Next'));
       expect(lastNext?.url).toContain(LIVING_HOST);
@@ -2051,12 +2059,14 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
         stale: true,
       });
       expect(
-        await inst.act({
-          deviceKey: PATIO_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', command: 'play' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: PATIO_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_media', command: 'play' },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: 'Sleeping' });
 
       // Patio wakes up and returns to <ZoneGroups>.
@@ -2352,126 +2362,150 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
     try {
       // toggle playing -> Pause, paused -> Play
       expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: LIVING_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'toggle' },
+          }),
+        ),
       ).toEqual({ outcome: 'done', errorCode: null, detail: null });
       expect(living.transportState).toBe('PAUSED_PLAYBACK');
 
       expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: LIVING_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'toggle' },
+          }),
+        ),
       ).toEqual({ outcome: 'done', errorCode: null, detail: null });
       expect(living.transportState).toBe('PLAYING');
 
       // set_media: next, previous, mute, unmute, volume
       for (const cmd of ['next', 'previous', 'mute', 'unmute', 'pause', 'play'] as const) {
         expect(
-          await inst.act({
-            deviceKey: LIVING_UUID,
-            capabilityKey: MEDIA_CAPABILITY_KEY,
-            kind: 'media',
-            action: { kind: 'set_media', command: cmd },
-          }),
+          await inst.act(
+            actionRequest({
+              deviceKey: LIVING_UUID,
+              capabilityKey: MEDIA_CAPABILITY_KEY,
+              kind: 'media',
+              action: { kind: 'set_media', command: cmd },
+            }),
+          ),
         ).toEqual({ outcome: 'done', errorCode: null, detail: null });
       }
       expect(living.muted).toBe(false);
       expect(living.transportState).toBe('PLAYING');
 
       expect(
-        await inst.act({
-          deviceKey: KITCHEN_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', volume: 62 },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: KITCHEN_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_media', volume: 62 },
+          }),
+        ),
       ).toEqual({ outcome: 'done', errorCode: null, detail: null });
       expect(kitchen.volume).toBe(62);
 
       // Validation & shared vocabulary enforcement (set_value/turn_on/turn_off/set_brightness rejected)
       expect(
-        await inst.act({
-          deviceKey: 'RINCON_MISSING',
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: 'RINCON_MISSING',
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'toggle' },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
 
       expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: 'wrong_cap',
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: LIVING_UUID,
+            capabilityKey: 'wrong_cap',
+            kind: 'media',
+            action: { kind: 'toggle' },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
 
       expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_media', volume: 120 },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: LIVING_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_media', volume: 120 },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
 
       expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_value', value: 50 },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: LIVING_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_value', value: 50 },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
 
       expect(
-        await inst.act({
-          deviceKey: LIVING_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'set_brightness', brightness: 50 },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: LIVING_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'set_brightness', brightness: 50 },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
 
       // SOAP fault 701 -> refused with device's own words
       living.soapFaults = { Next: { code: 701, description: 'Transition not available' } };
-      const faultRes = await inst.act({
-        deviceKey: LIVING_UUID,
-        capabilityKey: MEDIA_CAPABILITY_KEY,
-        kind: 'media',
-        action: { kind: 'set_media', command: 'next' },
-      });
+      const faultRes = await inst.act(
+        actionRequest({
+          deviceKey: LIVING_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', command: 'next' },
+        }),
+      );
       expect(faultRes.outcome).toBe('failed');
       expect(faultRes.errorCode).toBe('refused');
       expect(faultRes.detail).toContain('Transition not available');
 
       // Unreachable speaker -> not_confirmed + not_reached
       kitchen.offline = true;
-      const unreachableRes = await inst.act({
-        deviceKey: KITCHEN_UUID,
-        capabilityKey: MEDIA_CAPABILITY_KEY,
-        kind: 'media',
-        action: { kind: 'set_media', volume: 30 },
-      });
+      const unreachableRes = await inst.act(
+        actionRequest({
+          deviceKey: KITCHEN_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', volume: 30 },
+        }),
+      );
       expect(unreachableRes.outcome).toBe('not_confirmed');
       expect(unreachableRes.errorCode).toBe('not_reached');
 
       // Timed-out speaker -> not_confirmed + not_answering
       kitchen.timeout = true;
-      const timeoutRes = await inst.act({
-        deviceKey: KITCHEN_UUID,
-        capabilityKey: MEDIA_CAPABILITY_KEY,
-        kind: 'media',
-        action: { kind: 'set_media', volume: 30 },
-      });
+      const timeoutRes = await inst.act(
+        actionRequest({
+          deviceKey: KITCHEN_UUID,
+          capabilityKey: MEDIA_CAPABILITY_KEY,
+          kind: 'media',
+          action: { kind: 'set_media', volume: 30 },
+        }),
+      );
       expect(timeoutRes.outcome).toBe('not_confirmed');
       expect(timeoutRes.errorCode).toBe('not_answering');
     } finally {
@@ -2632,12 +2666,14 @@ describe('sonos runtime: per-room mapping, grouping, GENA hardening, fallback, a
       expect(ev.healths).toEqual([false]);
       expect(bindCalls).toBe(0);
       expect(
-        await inst.act({
-          deviceKey: KITCHEN_UUID,
-          capabilityKey: MEDIA_CAPABILITY_KEY,
-          kind: 'media',
-          action: { kind: 'toggle' },
-        }),
+        await inst.act(
+          actionRequest({
+            deviceKey: KITCHEN_UUID,
+            capabilityKey: MEDIA_CAPABILITY_KEY,
+            kind: 'media',
+            action: { kind: 'toggle' },
+          }),
+        ),
       ).toEqual({ outcome: 'failed', errorCode: 'unknown_state', detail: null });
 
       speaker.offline = false;

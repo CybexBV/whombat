@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { classifyCapability, HouseSetupStep, HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS } from '../index.js';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import { createNibeIntegration, nibe } from './index.js';
 import { buildModbusTcpFrame, ModbusError, type TcpConnector, type TcpSocketLike } from './modbus.js';
 import {
@@ -1063,72 +1063,86 @@ describe('NibeGW live instance (push, active poll, word order, keepalive, owner 
 
     const sentBefore = sock.sent.length;
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:47011',
-        kind: 'button',
-        action: { kind: 'set_value', value: 11 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:47011',
+          kind: 'button',
+          action: { kind: 'set_value', value: 11 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
     expect(sock.sent.length).toBe(sentBefore);
 
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:40004',
-        kind: 'sensor',
-        action: { kind: 'set_value', value: 10 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:40004',
+          kind: 'sensor',
+          action: { kind: 'set_value', value: 10 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'read_only', detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:48132',
-        kind: 'button',
-        action: { kind: 'set_value', value: 'Turbo 99h' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:48132',
+          kind: 'button',
+          action: { kind: 'set_value', value: 'Turbo 99h' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
 
-    const offsetP = instance.act({
-      deviceKey: config.deviceKey,
-      capabilityKey: 'reg:47011',
-      kind: 'button',
-      action: { kind: 'set_value', value: -2 },
-    });
+    const offsetP = instance.act(
+      actionRequest({
+        deviceKey: config.deviceKey,
+        capabilityKey: 'reg:47011',
+        kind: 'button',
+        action: { kind: 'set_value', value: -2 },
+      }),
+    );
     await flushMicrotasks();
     expect(sock.sent.at(-1)?.port).toBe(10000);
     sock.emit(buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])));
     expect(await offsetP).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(instance.stateOf(config.deviceKey, 'reg:47011')?.value).toBe(-2);
 
-    const luxP = instance.act({
-      deviceKey: config.deviceKey,
-      capabilityKey: 'reg:48132',
-      kind: 'button',
-      action: { kind: 'set_value', value: '3 hours' },
-    });
+    const luxP = instance.act(
+      actionRequest({
+        deviceKey: config.deviceKey,
+        capabilityKey: 'reg:48132',
+        kind: 'button',
+        action: { kind: 'set_value', value: '3 hours' },
+      }),
+    );
     await flushMicrotasks();
     expect(sock.sent.at(-1)?.data[5]).toBe(1);
     sock.emit(buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])));
     expect(await luxP).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
-    const rejP = instance.act({
-      deviceKey: config.deviceKey,
-      capabilityKey: 'reg:47011',
-      kind: 'button',
-      action: { kind: 'set_value', value: 3 },
-    });
+    const rejP = instance.act(
+      actionRequest({
+        deviceKey: config.deviceKey,
+        capabilityKey: 'reg:47011',
+        kind: 'button',
+        action: { kind: 'set_value', value: 3 },
+      }),
+    );
     await flushMicrotasks();
     sock.emit(buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x00])));
     expect(await rejP).toEqual({ outcome: 'failed', errorCode: 'refused', detail: null });
 
-    const toP = instance.act({
-      deviceKey: config.deviceKey,
-      capabilityKey: 'reg:47011',
-      kind: 'button',
-      action: { kind: 'set_value', value: 1 },
-    });
+    const toP = instance.act(
+      actionRequest({
+        deviceKey: config.deviceKey,
+        capabilityKey: 'reg:47011',
+        kind: 'button',
+        action: { kind: 'set_value', value: 1 },
+      }),
+    );
     await flushMicrotasks();
     ctx.advance(2_000);
     expect(await toP).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
@@ -1149,12 +1163,14 @@ describe('NibeGW live instance (push, active poll, word order, keepalive, owner 
     expect(events.healths).toEqual([true, false]);
     expect(instance.stateOf(config.deviceKey, 'reg:40004')?.stale).toBe(true);
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:47011',
-        kind: 'button',
-        action: { kind: 'set_value', value: 0 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:47011',
+          kind: 'button',
+          action: { kind: 'set_value', value: 0 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'not_answering', detail: null });
 
     sock.emit(
@@ -1273,95 +1289,113 @@ describe('Modbus TCP live instance (S-series word order, pacing, timeout toleran
 
     // Negative s32 FC16 write on Degree minutes: -20.0 DM -> raw -200 = 0xFFFF_FF38 -> high word first [0xFFFF, 0xFF38]
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:11',
-        kind: 'button',
-        action: { kind: 'set_value', value: -20.0 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:11',
+          kind: 'button',
+          action: { kind: 'set_value', value: -20.0 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(modbus.state.writeLog.at(-1)).toEqual({ fc: 16, addr: 11, values: [0xffff, 0xff38] });
     expect(instance.stateOf(config.deviceKey, 'reg:holding:11')?.value).toBe(-20);
 
     // 16-bit FC06 write for heating offset (-3 -> 0xFFFD)
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:30',
-        kind: 'button',
-        action: { kind: 'set_value', value: -3 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:30',
+          kind: 'button',
+          action: { kind: 'set_value', value: -3 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(modbus.state.writeLog.at(-1)).toEqual({ fc: 6, addr: 30, values: [0xfffd] });
 
     // Select write ('6h' -> raw 2)
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:225',
-        kind: 'button',
-        action: { kind: 'set_value', value: '6h' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:225',
+          kind: 'button',
+          action: { kind: 'set_value', value: '6h' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     // Large u32 FC16 write high-word-first: 9000 W -> [0x0000, 0x2328]
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:6007',
-        kind: 'button',
-        action: { kind: 'set_value', value: 9000 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:6007',
+          kind: 'button',
+          action: { kind: 'set_value', value: 9000 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(modbus.state.writeLog.at(-1)).toEqual({ fc: 16, addr: 6007, values: [0, 9000] });
 
     // Scaled factor=10 setting write (21.5 °C = raw 215) and out-of-range check (30.1 °C)
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:200',
-        kind: 'button',
-        action: { kind: 'set_value', value: 21.5 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:200',
+          kind: 'button',
+          action: { kind: 'set_value', value: 21.5 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:200',
-        kind: 'button',
-        action: { kind: 'set_value', value: 30.1 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:200',
+          kind: 'button',
+          action: { kind: 'set_value', value: 30.1 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
 
     // Exception 3 -> out_of_range; exception 4 -> refused; drop mid-write -> not_confirmed (detail: null)
     modbus.state.exceptionRegs.set('write:30', 3);
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:30',
-        kind: 'button',
-        action: { kind: 'set_value', value: 2 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:30',
+          kind: 'button',
+          action: { kind: 'set_value', value: 2 },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
     modbus.state.exceptionRegs.set('write:30', 4);
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:30',
-        kind: 'button',
-        action: { kind: 'set_value', value: 2 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:30',
+          kind: 'button',
+          action: { kind: 'set_value', value: 2 },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'refused' });
     modbus.state.exceptionRegs.delete('write:30');
 
     modbus.state.dropNextWrite = true;
     expect(
-      await instance.act({
-        deviceKey: config.deviceKey,
-        capabilityKey: 'reg:holding:30',
-        kind: 'button',
-        action: { kind: 'set_value', value: 1 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:holding:30',
+          kind: 'button',
+          action: { kind: 'set_value', value: 1 },
+        }),
+      ),
     ).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
 
     ctx.abort();
@@ -1474,12 +1508,14 @@ describe('Modbus TCP live instance (S-series word order, pacing, timeout toleran
     expect(modbus.state.pendingConnect).not.toBeNull();
 
     // Call act() while that connect is still in flight: it MUST share the same connect, not open a second one.
-    const actP = instance.act({
-      deviceKey: config.deviceKey,
-      capabilityKey: 'reg:holding:30',
-      kind: 'button',
-      action: { kind: 'set_value', value: 2 },
-    });
+    const actP = instance.act(
+      actionRequest({
+        deviceKey: config.deviceKey,
+        capabilityKey: 'reg:holding:30',
+        kind: 'button',
+        action: { kind: 'set_value', value: 2 },
+      }),
+    );
     await flushMicrotasks();
     expect(modbus.state.connectCount).toBe(connectsBefore + 1);
 

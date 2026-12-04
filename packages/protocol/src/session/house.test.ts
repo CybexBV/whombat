@@ -30,6 +30,7 @@ const HOUSE_NATIVE_API_OPS = [
   'house.native.setupCancel',
   'house.native.instances',
   'house.native.instanceRemove',
+  'house.native.deviceRemove',
 ] as const;
 
 describe('Whombat House protocol surface (minor 42)', () => {
@@ -92,6 +93,8 @@ describe('Whombat House protocol surface (minor 42)', () => {
     expect(OPERATION_SAFETY['house.native.setupCancel']).toEqual({ destructive: false, retry: 'never' });
     expect(OPERATION_SAFETY['house.native.instanceRemove']).toEqual({ destructive: true, retry: 'never' });
     expect(resendAfterNotFound('house.native.instanceRemove')).toBe(false);
+    expect(OPERATION_SAFETY['house.native.deviceRemove']).toEqual({ destructive: true, retry: 'never' });
+    expect(resendAfterNotFound('house.native.deviceRemove')).toBe(false);
     expect(API_OPERATIONS.get('house.native.setupContinue')?.secret).toBe(true);
 
     expect(

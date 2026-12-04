@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ZWaveError, ZWaveErrorCodes } from 'zwave-js';
-import { fakeContext } from '../testing.js';
+import { actionRequest, fakeContext } from '../testing.js';
 import {
   DEFAULT_DOOR_DEADLINE_MS,
   type DoorCommandOptions,
@@ -140,7 +140,12 @@ describe('zwave action safety and confirmation', () => {
       node: fake.node,
       binding,
       currentState: must(mapped.states.get(capKey), 'state'),
-      req: { deviceKey: 'node:4', capabilityKey: capKey, kind: 'switch', action: { kind: 'turn_on' } },
+      req: actionRequest({
+        deviceKey: 'node:4',
+        capabilityKey: capKey,
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      }),
     });
     expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(fake.sent).toEqual([
@@ -173,12 +178,12 @@ describe('zwave action safety and confirmation', () => {
       node: asleep.node,
       binding,
       currentState: state,
-      req: {
+      req: actionRequest({
         deviceKey: 'node:5',
         capabilityKey: capKey,
         kind: 'lock',
         action: { kind: 'door', command: 'lock' },
-      },
+      }),
     });
     expect(asleepRes).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
     expect(asleep.doorSent).toHaveLength(0);
@@ -194,12 +199,12 @@ describe('zwave action safety and confirmation', () => {
       node: silent.node,
       binding,
       currentState: state,
-      req: {
+      req: actionRequest({
         deviceKey: 'node:5',
         capabilityKey: capKey,
         kind: 'lock',
         action: { kind: 'door', command: 'lock' },
-      },
+      }),
     });
     await new Promise((r) => setImmediate(r));
     ctx.advance(DEFAULT_DOOR_DEADLINE_MS + 100);
@@ -233,12 +238,12 @@ describe('zwave action safety and confirmation', () => {
       node: expired.node,
       binding,
       currentState: state,
-      req: {
+      req: actionRequest({
         deviceKey: 'node:5',
         capabilityKey: capKey,
         kind: 'lock',
         action: { kind: 'door', command: 'lock' },
-      },
+      }),
     });
     expect(expiredRes).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
 
@@ -253,12 +258,12 @@ describe('zwave action safety and confirmation', () => {
       node: reporting.node,
       binding,
       currentState: state,
-      req: {
+      req: actionRequest({
         deviceKey: 'node:5',
         capabilityKey: capKey,
         kind: 'lock',
         action: { kind: 'door', command: 'lock' },
-      },
+      }),
       doorDeadlineMs: 1000,
     });
     await new Promise((r) => setImmediate(r));
@@ -302,12 +307,12 @@ describe('zwave action safety and confirmation', () => {
       node: fake.node,
       binding,
       currentState: state,
-      req: {
+      req: actionRequest({
         deviceKey: 'node:6',
         capabilityKey: capKey,
         kind: 'cover',
         action: { kind: 'door', command: 'stop' },
-      },
+      }),
     });
     expect(stopRes).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
     expect(fake.doorSent).toHaveLength(0);
@@ -318,12 +323,12 @@ describe('zwave action safety and confirmation', () => {
       node: fake.node,
       binding,
       currentState: state,
-      req: {
+      req: actionRequest({
         deviceKey: 'node:6',
         capabilityKey: capKey,
         kind: 'cover',
         action: { kind: 'door', command: 'open' },
-      },
+      }),
       doorDeadlineMs: 9000,
     });
     await Promise.resolve();
@@ -374,7 +379,12 @@ describe('zwave action safety and confirmation', () => {
         node: fake.node,
         binding: swBinding,
         currentState: swState,
-        req: { deviceKey: 'node:7', capabilityKey: swKey, kind: 'switch', action: { kind: 'toggle' } },
+        req: actionRequest({
+          deviceKey: 'node:7',
+          capabilityKey: swKey,
+          kind: 'switch',
+          action: { kind: 'toggle' },
+        }),
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'unknown_state', detail: null });
 
@@ -385,7 +395,12 @@ describe('zwave action safety and confirmation', () => {
         node: fake.node,
         binding: batBinding,
         currentState: batState,
-        req: { deviceKey: 'node:7', capabilityKey: batKey, kind: 'sensor', action: { kind: 'turn_on' } },
+        req: actionRequest({
+          deviceKey: 'node:7',
+          capabilityKey: batKey,
+          kind: 'sensor',
+          action: { kind: 'turn_on' },
+        }),
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'read_only', detail: null });
 
@@ -401,7 +416,12 @@ describe('zwave action safety and confirmation', () => {
         node: deadNode.node,
         binding: swBinding,
         currentState: swState,
-        req: { deviceKey: 'node:7', capabilityKey: swKey, kind: 'switch', action: { kind: 'turn_on' } },
+        req: actionRequest({
+          deviceKey: 'node:7',
+          capabilityKey: swKey,
+          kind: 'switch',
+          action: { kind: 'turn_on' },
+        }),
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
 
@@ -421,7 +441,12 @@ describe('zwave action safety and confirmation', () => {
         node: f.node,
         binding: swBinding,
         currentState: swState,
-        req: { deviceKey: 'node:7', capabilityKey: swKey, kind: 'switch', action: { kind: 'turn_on' } },
+        req: actionRequest({
+          deviceKey: 'node:7',
+          capabilityKey: swKey,
+          kind: 'switch',
+          action: { kind: 'turn_on' },
+        }),
       });
       expect(r.outcome).toBe('failed');
       expect(r.errorCode).toBe(expectedError);
@@ -440,7 +465,12 @@ describe('zwave action safety and confirmation', () => {
       node: throwing.node,
       binding: swBinding,
       currentState: swState,
-      req: { deviceKey: 'node:7', capabilityKey: swKey, kind: 'switch', action: { kind: 'turn_on' } },
+      req: actionRequest({
+        deviceKey: 'node:7',
+        capabilityKey: swKey,
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      }),
     });
     expect(timeoutRes.outcome).toBe('not_confirmed');
     expect(timeoutRes.errorCode).toBe('not_confirmed');
@@ -486,12 +516,12 @@ describe('zwave action safety and confirmation', () => {
         node: wcNode.node,
         binding: wcBinding,
         currentState: wcState,
-        req: {
+        req: actionRequest({
           deviceKey: 'node:8',
           capabilityKey: wcKey,
           kind: 'cover',
           action: { kind: 'set_cover', position: 100, tilt: 50 },
-        },
+        }),
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(wcNode.sent).toEqual([
@@ -505,12 +535,12 @@ describe('zwave action safety and confirmation', () => {
         node: wcNode.node,
         binding: wcBinding,
         currentState: wcState,
-        req: {
+        req: actionRequest({
           deviceKey: 'node:8',
           capabilityKey: wcKey,
           kind: 'cover',
           action: { kind: 'set_cover', command: 'stop' },
-        },
+        }),
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(stoppedParam).toBe(13);
@@ -541,24 +571,24 @@ describe('zwave action safety and confirmation', () => {
       node: thNode.node,
       binding: thBinding,
       currentState: thState,
-      req: {
+      req: actionRequest({
         deviceKey: 'node:9',
         capabilityKey: thKey,
         kind: 'climate',
         action: { kind: 'set_temperature', temperature: 21.5 },
-      },
+      }),
     });
     await executeZwaveAction({
       ctx,
       node: thNode.node,
       binding: thBinding,
       currentState: thState,
-      req: {
+      req: actionRequest({
         deviceKey: 'node:9',
         capabilityKey: thKey,
         kind: 'climate',
         action: { kind: 'set_climate_mode', mode: 'off' },
-      },
+      }),
     });
     expect(thNode.sent).toEqual([
       { vid: { commandClass: 67, endpoint: 0, property: 'setpoint', propertyKey: 1 }, value: 21.5 },
@@ -596,7 +626,7 @@ describe('zwave action safety and confirmation', () => {
       node: lostAck.node,
       binding: relayBinding,
       currentState: must(relay.states.get(relayKey), 'relay state'),
-      req: relayReq,
+      req: actionRequest(relayReq),
     });
     await new Promise((r) => setImmediate(r));
     ctx.advance(DEFAULT_DOOR_DEADLINE_MS);
@@ -611,7 +641,7 @@ describe('zwave action safety and confirmation', () => {
         node: asleepRelay.node,
         binding: relayBinding,
         currentState: null,
-        req: relayReq,
+        req: actionRequest(relayReq),
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
     expect(asleepRelay.doorSent).toHaveLength(0);
@@ -642,7 +672,7 @@ describe('zwave action safety and confirmation', () => {
           node: gateNode.node,
           binding: gateBinding,
           currentState: must(gate.states.get(gateKey), 'gate state'),
-          req: { deviceKey: 'node:21', capabilityKey: gateKey, kind: 'cover', action },
+          req: actionRequest({ deviceKey: 'node:21', capabilityKey: gateKey, kind: 'cover', action }),
         }),
       ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     }
@@ -683,12 +713,12 @@ describe('zwave action safety and confirmation', () => {
         node: garageNode.node,
         binding: garageBinding,
         currentState: must(garage.states.get(garageKey), 'garage state'),
-        req: {
+        req: actionRequest({
           deviceKey: 'node:22',
           capabilityKey: garageKey,
           kind: 'cover',
           action: { kind: 'door', command: 'close' },
-        },
+        }),
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(garageNode.doorSent).toEqual([
@@ -707,12 +737,12 @@ describe('zwave action safety and confirmation', () => {
         node: asleepGarage.node,
         binding: garageBinding,
         currentState: null,
-        req: {
+        req: actionRequest({
           deviceKey: 'node:22',
           capabilityKey: garageKey,
           kind: 'cover',
           action: { kind: 'door', command: 'open' },
-        },
+        }),
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
     expect(asleepGarage.doorSent).toHaveLength(0);
@@ -765,12 +795,12 @@ describe('zwave action safety and confirmation', () => {
         node: fake.node,
         binding: must(mapped.bindings.get(selKey)),
         currentState: must(mapped.states.get(selKey)),
-        req: {
+        req: actionRequest({
           deviceKey: 'node:10',
           capabilityKey: selKey,
           kind: 'button',
           action: { kind: 'set_value', value: 'On when on' },
-        },
+        }),
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
@@ -780,12 +810,12 @@ describe('zwave action safety and confirmation', () => {
         node: fake.node,
         binding: must(mapped.bindings.get(numKey)),
         currentState: must(mapped.states.get(numKey)),
-        req: {
+        req: actionRequest({
           deviceKey: 'node:10',
           capabilityKey: numKey,
           kind: 'button',
           action: { kind: 'set_value', value: 250 },
-        },
+        }),
       }),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
 
@@ -795,12 +825,12 @@ describe('zwave action safety and confirmation', () => {
         node: fake.node,
         binding: must(mapped.bindings.get(numKey)),
         currentState: must(mapped.states.get(numKey)),
-        req: {
+        req: actionRequest({
           deviceKey: 'node:10',
           capabilityKey: numKey,
           kind: 'button',
           action: { kind: 'set_value', value: 25 },
-        },
+        }),
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
@@ -810,7 +840,12 @@ describe('zwave action safety and confirmation', () => {
         node: fake.node,
         binding: must(mapped.bindings.get(boolKey)),
         currentState: must(mapped.states.get(boolKey)),
-        req: { deviceKey: 'node:10', capabilityKey: boolKey, kind: 'switch', action: { kind: 'turn_on' } },
+        req: actionRequest({
+          deviceKey: 'node:10',
+          capabilityKey: boolKey,
+          kind: 'switch',
+          action: { kind: 'turn_on' },
+        }),
       }),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
@@ -860,7 +895,7 @@ describe('zwave action safety and confirmation', () => {
       node: answers.node,
       binding,
       currentState: state,
-      req: unlock,
+      req: actionRequest(unlock),
     });
     await new Promise((r) => setImmediate(r));
     expect(answers.doorSent).toHaveLength(0);
@@ -883,7 +918,7 @@ describe('zwave action safety and confirmation', () => {
       node: silent.node,
       binding,
       currentState: state,
-      req: unlock,
+      req: actionRequest(unlock),
     });
     await new Promise((r) => setImmediate(r));
     ctx.advance(DEFAULT_DOOR_DEADLINE_MS);
@@ -893,7 +928,13 @@ describe('zwave action safety and confirmation', () => {
     // A ping that fails at once: nothing is sent either.
     const refused = createFakeActionNode({ id: 5, status: 'dead', onSetValue: async () => undefined });
     expect(
-      await executeZwaveAction({ ctx, node: refused.node, binding, currentState: state, req: unlock }),
+      await executeZwaveAction({
+        ctx,
+        node: refused.node,
+        binding,
+        currentState: state,
+        req: actionRequest(unlock),
+      }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
     expect(refused.pings).toBe(1);
     expect(refused.doorSent).toHaveLength(0);
@@ -912,7 +953,12 @@ describe('zwave action safety and confirmation', () => {
         node: plug.node,
         binding: must(sw.bindings.get(swKey)),
         currentState: must(sw.states.get(swKey)),
-        req: { deviceKey: 'node:7', capabilityKey: swKey, kind: 'switch', action: { kind: 'turn_on' } },
+        req: actionRequest({
+          deviceKey: 'node:7',
+          capabilityKey: swKey,
+          kind: 'switch',
+          action: { kind: 'turn_on' },
+        }),
       }),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unavailable' });
     expect(plug.pings).toBe(0);
@@ -950,7 +996,13 @@ describe('zwave action safety and confirmation', () => {
           throw err;
         },
       });
-      return executeZwaveAction({ ctx, node: fake.node, binding, currentState: state, req: open });
+      return executeZwaveAction({
+        ctx,
+        node: fake.node,
+        binding,
+        currentState: state,
+        req: actionRequest(open),
+      });
     };
 
     // The frame may have gone out before the stick's connection dropped: never "failed".

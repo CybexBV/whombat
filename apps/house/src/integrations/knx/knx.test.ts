@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { HouseTextKey } from '@whombat/core';
 import { zipSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import { encodeDpt } from './dpt.js';
 import { createKnxIntegration } from './index.js';
 import {
@@ -1149,12 +1149,14 @@ describe('KNX integration end-to-end', () => {
 
     // Everyday actions: light with dedicated status GA stays authoritative on status GA after own write.
     expect(
-      await inst.act({
-        deviceKey: ceiling.key,
-        capabilityKey: capKey(ceiling),
-        kind: 'light',
-        action: { kind: 'toggle' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: ceiling.key,
+          capabilityKey: capKey(ceiling),
+          kind: 'light',
+          action: { kind: 'toggle' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '1/0/1', shortData: 0 });
     expect(inst.stateOf(ceiling.key, capKey(ceiling))?.on).toBe(true);
@@ -1162,133 +1164,161 @@ describe('KNX integration end-to-end', () => {
     // Statusless light (no switchStatusGa) updates state on positive L_Data.con so toggle works immediately,
     // and rejects set_brightness because it only has 3.007 relative dimming (no 5.001).
     expect(
-      await inst.act({
-        deviceKey: reading.key,
-        capabilityKey: capKey(reading),
-        kind: 'light',
-        action: { kind: 'set_brightness', brightness: 80 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: reading.key,
+          capabilityKey: capKey(reading),
+          kind: 'light',
+          action: { kind: 'set_brightness', brightness: 80 },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unsupported' });
     expect(
-      await inst.act({
-        deviceKey: reading.key,
-        capabilityKey: capKey(reading),
-        kind: 'light',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: reading.key,
+          capabilityKey: capKey(reading),
+          kind: 'light',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(inst.stateOf(reading.key, capKey(reading))?.on).toBe(true);
     expect(
-      await inst.act({
-        deviceKey: reading.key,
-        capabilityKey: capKey(reading),
-        kind: 'light',
-        action: { kind: 'toggle' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: reading.key,
+          capabilityKey: capKey(reading),
+          kind: 'light',
+          action: { kind: 'toggle' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '1/0/5', shortData: 0 });
     expect(inst.stateOf(reading.key, capKey(reading))?.on).toBe(false);
 
     expect(
-      await inst.act({
-        deviceKey: blind.key,
-        capabilityKey: capKey(blind),
-        kind: 'cover',
-        action: { kind: 'set_cover', position: 100 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: blind.key,
+          capabilityKey: capKey(blind),
+          kind: 'cover',
+          action: { kind: 'set_cover', position: 100 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '2/0/3', payload: new Uint8Array([0]) });
 
     expect(
-      await inst.act({
-        deviceKey: thermo.key,
-        capabilityKey: capKey(thermo),
-        kind: 'climate',
-        action: { kind: 'set_temperature', temperature: 21.5 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: thermo.key,
+          capabilityKey: capKey(thermo),
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 21.5 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(
-      await inst.act({
-        deviceKey: thermo.key,
-        capabilityKey: capKey(thermo),
-        kind: 'climate',
-        action: { kind: 'set_climate_mode', mode: 'off' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: thermo.key,
+          capabilityKey: capKey(thermo),
+          kind: 'climate',
+          action: { kind: 'set_climate_mode', mode: 'off' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '3/0/4', payload: new Uint8Array([4]) });
 
     expect(
-      await inst.act({
-        deviceKey: nightScene.key,
-        capabilityKey: capKey(nightScene),
-        kind: 'scene',
-        action: { kind: 'activate_scene' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: nightScene.key,
+          capabilityKey: capKey(nightScene),
+          kind: 'scene',
+          action: { kind: 'activate_scene' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '6/0/4', payload: new Uint8Array([2]) });
 
     // Action error codes: no_entity, read_only, unknown_state, out_of_range, unsupported.
     expect(
-      await inst.act({
-        deviceKey: 'missing',
-        capabilityKey: 'x',
-        kind: 'light',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'missing',
+          capabilityKey: 'x',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'no_entity' });
     expect(
-      await inst.act({
-        deviceKey: frontDoor.key,
-        capabilityKey: capKey(frontDoor),
-        kind: 'binary',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: frontDoor.key,
+          capabilityKey: capKey(frontDoor),
+          kind: 'binary',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'read_only' });
     expect(
-      await inst.act({
-        deviceKey: gate.key,
-        capabilityKey: capKey(gate),
-        kind: 'switch',
-        action: { kind: 'toggle' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: gate.key,
+          capabilityKey: capKey(gate),
+          kind: 'switch',
+          action: { kind: 'toggle' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unknown_state' });
     expect(
-      await inst.act({
-        deviceKey: thermo.key,
-        capabilityKey: capKey(thermo),
-        kind: 'climate',
-        action: { kind: 'set_temperature', temperature: 90 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: thermo.key,
+          capabilityKey: capKey(thermo),
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 90 },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
     expect(
-      await inst.act({
-        deviceKey: ceiling.key,
-        capabilityKey: capKey(ceiling),
-        kind: 'light',
-        action: { kind: 'set_color', rgb: [255, 0, 0] },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: ceiling.key,
+          capabilityKey: capKey(ceiling),
+          kind: 'light',
+          action: { kind: 'set_color', rgb: [255, 0, 0] },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'unsupported' });
 
     // Gateway L_Data.con error -> failed/refused.
     gw.errorConfirm = true;
     expect(
-      await inst.act({
-        deviceKey: ceiling.key,
-        capabilityKey: capKey(ceiling),
-        kind: 'light',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: ceiling.key,
+          capabilityKey: capKey(ceiling),
+          kind: 'light',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'refused' });
     gw.errorConfirm = false;
 
     // Missing L_Data.con -> not_confirmed.
     gw.dropConfirm = true;
-    const unconfPromise = inst.act({
-      deviceKey: ceiling.key,
-      capabilityKey: capKey(ceiling),
-      kind: 'light',
-      action: { kind: 'turn_on' },
-    });
+    const unconfPromise = inst.act(
+      actionRequest({
+        deviceKey: ceiling.key,
+        capabilityKey: capKey(ceiling),
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
+    );
     await flushMicrotasks();
     ctx.advance(2500);
     expect(await unconfPromise).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
@@ -1300,12 +1330,14 @@ describe('KNX integration end-to-end', () => {
     const rawBeforeRetry = gw.rawTunnelPackets.length;
     const dupsBeforeRetry = gw.duplicateRetries;
     gw.dropAcks = 1;
-    const retryPromise = inst.act({
-      deviceKey: ceiling.key,
-      capabilityKey: capKey(ceiling),
-      kind: 'light',
-      action: { kind: 'turn_on' },
-    });
+    const retryPromise = inst.act(
+      actionRequest({
+        deviceKey: ceiling.key,
+        capabilityKey: capKey(ceiling),
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
+    );
     await flushMicrotasks();
     ctx.advance(1100);
     await flushMicrotasks();
@@ -1320,12 +1352,14 @@ describe('KNX integration end-to-end', () => {
     const rawBeforeDoor = gw.rawTunnelPackets.length;
     const disconnectsBeforeDoor = gw.disconnects;
     gw.dropAcks = 5;
-    const doorPromise = inst.act({
-      deviceKey: garage.key,
-      capabilityKey: capKey(garage),
-      kind: 'cover',
-      action: { kind: 'door', command: 'open' },
-    });
+    const doorPromise = inst.act(
+      actionRequest({
+        deviceKey: garage.key,
+        capabilityKey: capKey(garage),
+        kind: 'cover',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
     await flushMicrotasks();
     ctx.advance(1500);
     await flushMicrotasks();
@@ -1339,12 +1373,14 @@ describe('KNX integration end-to-end', () => {
     ctx.advance(1500);
     await flushMicrotasks();
     expect(
-      await inst.act({
-        deviceKey: gate.key,
-        capabilityKey: capKey(gate),
-        kind: 'switch',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: gate.key,
+          capabilityKey: capKey(gate),
+          kind: 'switch',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '5/0/4', shortData: 1 });
 
@@ -1470,12 +1506,14 @@ describe('KNX integration end-to-end', () => {
 
     // Send 3 TCP tunnel writes and verify sequence counter increments 0, 1, 2 with zero TUNNELLING_ACK sent.
     for (const kind of ['turn_off', 'turn_on', 'turn_off'] as const) {
-      const res = await inst.act({
-        deviceKey: 'ga:1/0/1',
-        capabilityKey: 'light:1/0/1',
-        kind: 'light',
-        action: { kind },
-      });
+      const res = await inst.act(
+        actionRequest({
+          deviceKey: 'ga:1/0/1',
+          capabilityKey: 'light:1/0/1',
+          kind: 'light',
+          action: { kind },
+        }),
+      );
       expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
     }
     expect(gw.rawTunnelPackets.map((p) => p.seq)).toEqual([0, 1, 2]);
@@ -1488,12 +1526,14 @@ describe('KNX integration end-to-end', () => {
     ctx.advance(1_100);
     await flushMicrotasks();
     net.pushBusTelegram(gw, '1/0/2', '1.001', false);
-    const afterReconnect = await inst.act({
-      deviceKey: 'ga:1/0/1',
-      capabilityKey: 'light:1/0/1',
-      kind: 'light',
-      action: { kind: 'turn_on' },
-    });
+    const afterReconnect = await inst.act(
+      actionRequest({
+        deviceKey: 'ga:1/0/1',
+        capabilityKey: 'light:1/0/1',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
+    );
     expect(afterReconnect).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.rawTunnelPackets.at(-1)?.seq).toBe(0);
 
@@ -1575,12 +1615,14 @@ describe('KNX integration end-to-end', () => {
 
     // ROUTING_BUSY delays outgoing write; statusless capability updates state locally and returns not_confirmed.
     net.pushRoutingBusy(200);
-    const actPromise = inst.act({
-      deviceKey: 'ga:1/0/1',
-      capabilityKey: 'light:1/0/1',
-      kind: 'light',
-      action: { kind: 'turn_off' },
-    });
+    const actPromise = inst.act(
+      actionRequest({
+        deviceKey: 'ga:1/0/1',
+        capabilityKey: 'light:1/0/1',
+        kind: 'light',
+        action: { kind: 'turn_off' },
+      }),
+    );
     await flushMicrotasks();
     expect(net.routingWrites).toHaveLength(0);
     ctx.advance(250);
@@ -1590,24 +1632,28 @@ describe('KNX integration end-to-end', () => {
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')).toMatchObject({ on: false });
 
     // Capability with dedicated status GA returns done when status GA answers within timeout...
-    const confirmedPromise = inst.act({
-      deviceKey: 'ga:1/0/10',
-      capabilityKey: 'light:1/0/10',
-      kind: 'light',
-      action: { kind: 'turn_on' },
-    });
+    const confirmedPromise = inst.act(
+      actionRequest({
+        deviceKey: 'ga:1/0/10',
+        capabilityKey: 'light:1/0/10',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
+    );
     await flushMicrotasks();
     net.pushRoutingTelegram('1/0/11', '1.001', true, '1.1.30');
     expect(await confirmedPromise).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(inst.stateOf('ga:1/0/10', 'light:1/0/10')).toMatchObject({ on: true });
 
     // ...and returns not_confirmed when the status GA does not answer within KNX_ROUTING_CONFIRM_TIMEOUT_MS.
-    const timedOutPromise = inst.act({
-      deviceKey: 'ga:1/0/10',
-      capabilityKey: 'light:1/0/10',
-      kind: 'light',
-      action: { kind: 'turn_off' },
-    });
+    const timedOutPromise = inst.act(
+      actionRequest({
+        deviceKey: 'ga:1/0/10',
+        capabilityKey: 'light:1/0/10',
+        kind: 'light',
+        action: { kind: 'turn_off' },
+      }),
+    );
     await flushMicrotasks();
     ctx.advance(KNX_ROUTING_CONFIRM_TIMEOUT_MS + 100);
     expect(await timedOutPromise).toEqual({
@@ -1711,12 +1757,14 @@ describe('KNX integration end-to-end', () => {
     await flushMicrotasks();
     expect(rec.healths).toEqual([true, false]);
     expect(
-      await inst.act({
-        deviceKey: 'ga:1/0/1',
-        capabilityKey: 'light:1/0/1',
-        kind: 'light',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:1/0/1',
+          capabilityKey: 'light:1/0/1',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'not_reached' });
 
     // Periodic 30 s probe rotates through every readable address rather than repeating only the first.
@@ -1827,18 +1875,22 @@ describe('KNX integration end-to-end', () => {
     // 1. Queue a gate command behind a light command whose UDP ACKs all drop.
     gw.dropAcks = 10;
     const discBefore = gw.disconnects;
-    const lightPromise = inst.act({
-      deviceKey: 'ga:1/0/1',
-      capabilityKey: 'light:1/0/1',
-      kind: 'light',
-      action: { kind: 'turn_on' },
-    });
-    const gatePromise = inst.act({
-      deviceKey: 'ga:7/0/1',
-      capabilityKey: 'switch:7/0/1',
-      kind: 'switch',
-      action: { kind: 'door', command: 'open' },
-    });
+    const lightPromise = inst.act(
+      actionRequest({
+        deviceKey: 'ga:1/0/1',
+        capabilityKey: 'light:1/0/1',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
+    );
+    const gatePromise = inst.act(
+      actionRequest({
+        deviceKey: 'ga:7/0/1',
+        capabilityKey: 'switch:7/0/1',
+        kind: 'switch',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
     await flushMicrotasks();
     // 1st attempt at t=0, retry at t=1000, ACK timeout + disconnect at t=2000.
     ctx.advance(1000);
@@ -1863,12 +1915,14 @@ describe('KNX integration end-to-end', () => {
     ctx.advance(1100);
     await flushMicrotasks();
     gw.dropAcks = 5;
-    const sentUnackedPromise = inst.act({
-      deviceKey: 'ga:7/0/1',
-      capabilityKey: 'switch:7/0/1',
-      kind: 'switch',
-      action: { kind: 'door', command: 'open' },
-    });
+    const sentUnackedPromise = inst.act(
+      actionRequest({
+        deviceKey: 'ga:7/0/1',
+        capabilityKey: 'switch:7/0/1',
+        kind: 'switch',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
     await flushMicrotasks();
     expect(gw.rawTunnelPackets.filter((p) => p.ga === '7/0/1')).toHaveLength(1);
     net.pushGatewayDisconnect(gw);
@@ -1885,12 +1939,14 @@ describe('KNX integration end-to-end', () => {
     gw.dropAcks = 0;
     ctx.advance(1100);
     await flushMicrotasks();
-    const closeRes = await inst.act({
-      deviceKey: 'ga:2/4/1',
-      capabilityKey: 'cover:2/4/1',
-      kind: 'cover',
-      action: { kind: 'door', command: 'close' },
-    });
+    const closeRes = await inst.act(
+      actionRequest({
+        deviceKey: 'ga:2/4/1',
+        capabilityKey: 'cover:2/4/1',
+        kind: 'cover',
+        action: { kind: 'door', command: 'close' },
+      }),
+    );
     expect(closeRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(inst.stateOf('ga:2/4/1', 'cover:2/4/1')).toMatchObject({ coverState: 'closing' });
     expect(inst.stateOf('ga:2/4/1', 'cover:2/4/1')?.position).toBeUndefined();
@@ -2003,12 +2059,14 @@ describe('KNX integration end-to-end', () => {
     expect(inst.stateOf('ga:1/0/1', 'light:1/0/1')?.stale).toBe(true);
     expect(inst.stateOf('ga:1/0/3', 'light:1/0/3')?.stale).toBe(true);
     expect(
-      await inst.act({
-        deviceKey: 'ga:1/0/1',
-        capabilityKey: 'light:1/0/1',
-        kind: 'light',
-        action: { kind: 'turn_off' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:1/0/1',
+          capabilityKey: 'light:1/0/1',
+          kind: 'light',
+          action: { kind: 'turn_off' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'not_reached' });
 
     // Gateway goes fully offline before first reconnect attempt (+1s fails after 3s connect timeout -> backs off to 2s).

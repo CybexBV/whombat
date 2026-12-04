@@ -1,6 +1,6 @@
 import { HouseSetupStep, HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import { createHueIntegration, hue } from './index.js';
 import { sampleHueResources } from './mapper.test.js';
 import { HueTlsError } from './tls.js';
@@ -884,95 +884,115 @@ describe('Hue live instance: SSE ordering, resync, IP change, 401 auth loss, act
     const inst = await integration.start(ctx, baseConfig, events);
 
     expect(
-      await inst.act({
-        deviceKey: 'dev-lamp',
-        capabilityKey: 'light:light-lamp',
-        kind: 'light',
-        action: { kind: 'turn_on', brightness: 60, rgb: [255, 120, 40] },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'dev-lamp',
+          capabilityKey: 'light:light-lamp',
+          kind: 'light',
+          action: { kind: 'turn_on', brightness: 60, rgb: [255, 120, 40] },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await inst.act({
-        deviceKey: 'dev-lamp',
-        capabilityKey: 'light:light-lamp',
-        kind: 'light',
-        action: { kind: 'turn_off' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'dev-lamp',
+          capabilityKey: 'light:light-lamp',
+          kind: 'light',
+          action: { kind: 'turn_off' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
 
     expect(
-      await inst.act({
-        deviceKey: 'dev-lamp',
-        capabilityKey: 'light:light-lamp',
-        kind: 'light',
-        action: { kind: 'set_color_temp', colorTempK: 3000 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'dev-lamp',
+          capabilityKey: 'light:light-lamp',
+          kind: 'light',
+          action: { kind: 'set_color_temp', colorTempK: 3000 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'invalid mirek value' });
 
     // Network drop (no remaining reply) -> not_confirmed
     expect(
-      await inst.act({
-        deviceKey: 'dev-lamp',
-        capabilityKey: 'light:light-lamp',
-        kind: 'light',
-        action: { kind: 'turn_off' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'dev-lamp',
+          capabilityKey: 'light:light-lamp',
+          kind: 'light',
+          action: { kind: 'turn_off' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
 
     expect(
-      await inst.act({
-        deviceKey: 'dev-plug',
-        capabilityKey: 'light:light-plug',
-        kind: 'switch',
-        action: { kind: 'toggle' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'dev-plug',
+          capabilityKey: 'light:light-plug',
+          kind: 'switch',
+          action: { kind: 'toggle' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await inst.act({
-        deviceKey: 'group:room-living',
-        capabilityKey: 'grouped_light:gl-living',
-        kind: 'light',
-        action: { kind: 'set_brightness', brightness: 40 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'group:room-living',
+          capabilityKey: 'grouped_light:gl-living',
+          kind: 'light',
+          action: { kind: 'set_brightness', brightness: 40 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await inst.act({
-        deviceKey: 'group:room-living',
-        capabilityKey: 'scene:scene-relax',
-        kind: 'scene',
-        action: { kind: 'activate_scene' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'group:room-living',
+          capabilityKey: 'scene:scene-relax',
+          kind: 'scene',
+          action: { kind: 'activate_scene' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     // Local validation errors
     expect(
-      await inst.act({
-        deviceKey: 'missing',
-        capabilityKey: 'light:x',
-        kind: 'light',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'missing',
+          capabilityKey: 'light:x',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
 
     expect(
-      await inst.act({
-        deviceKey: 'dev-motion',
-        capabilityKey: 'motion:motion-1',
-        kind: 'binary',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'dev-motion',
+          capabilityKey: 'motion:motion-1',
+          kind: 'binary',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'read_only', detail: null });
 
     expect(
-      await inst.act({
-        deviceKey: 'dev-porch',
-        capabilityKey: 'light:light-porch',
-        kind: 'light',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'dev-porch',
+          capabilityKey: 'light:light-porch',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
 
     await inst.stop();
@@ -1011,18 +1031,22 @@ describe('Hue live instance: SSE ordering, resync, IP change, 401 auth loss, act
     });
     const inst = await integration.start(ctx, baseConfig, recordEvents());
 
-    const l1 = inst.act({
-      deviceKey: 'dev-lamp',
-      capabilityKey: 'light:light-lamp',
-      kind: 'light',
-      action: { kind: 'turn_off' },
-    });
-    const l2 = inst.act({
-      deviceKey: 'dev-lamp',
-      capabilityKey: 'light:light-lamp',
-      kind: 'light',
-      action: { kind: 'turn_on' },
-    });
+    const l1 = inst.act(
+      actionRequest({
+        deviceKey: 'dev-lamp',
+        capabilityKey: 'light:light-lamp',
+        kind: 'light',
+        action: { kind: 'turn_off' },
+      }),
+    );
+    const l2 = inst.act(
+      actionRequest({
+        deviceKey: 'dev-lamp',
+        capabilityKey: 'light:light-lamp',
+        kind: 'light',
+        action: { kind: 'turn_on' },
+      }),
+    );
     await flushMicrotasks();
     const lightCalls = () => ctx.calls.filter((c) => c.url.endsWith('/light/light-lamp')).length;
     expect(lightCalls()).toBe(1);
@@ -1037,18 +1061,22 @@ describe('Hue live instance: SSE ordering, resync, IP change, 401 auth loss, act
     expect(await l2).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(lightCalls()).toBe(3);
 
-    const g1 = inst.act({
-      deviceKey: 'group:room-living',
-      capabilityKey: 'grouped_light:gl-living',
-      kind: 'light',
-      action: { kind: 'turn_off' },
-    });
-    const g2 = inst.act({
-      deviceKey: 'group:room-living',
-      capabilityKey: 'scene:scene-relax',
-      kind: 'scene',
-      action: { kind: 'activate_scene' },
-    });
+    const g1 = inst.act(
+      actionRequest({
+        deviceKey: 'group:room-living',
+        capabilityKey: 'grouped_light:gl-living',
+        kind: 'light',
+        action: { kind: 'turn_off' },
+      }),
+    );
+    const g2 = inst.act(
+      actionRequest({
+        deviceKey: 'group:room-living',
+        capabilityKey: 'scene:scene-relax',
+        kind: 'scene',
+        action: { kind: 'activate_scene' },
+      }),
+    );
     await flushMicrotasks();
     expect(ctx.calls.filter((c) => c.url.includes('/grouped_light/'))).toHaveLength(1);
     expect(ctx.calls.filter((c) => c.url.includes('/scene/'))).toHaveLength(0);
@@ -1169,12 +1197,14 @@ describe('Hue live instance: SSE ordering, resync, IP change, 401 auth loss, act
     await flushMicrotasks();
     expect(ctx.calls.length).toBe(callsBefore);
     expect(
-      await inst.act({
-        deviceKey: 'dev-lamp',
-        capabilityKey: 'light:light-lamp',
-        kind: 'light',
-        action: { kind: 'turn_on' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: 'dev-lamp',
+          capabilityKey: 'light:light-lamp',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toMatchObject({ outcome: 'failed', errorCode: 'not_allowed' });
 
     await inst.stop();

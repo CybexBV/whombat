@@ -2,6 +2,7 @@
 // environment, opens the SQLite store, binds the Unix socket, reports systemd READY=1 once open and
 // listening, starts enabled integration instances, and stops gracefully on SIGTERM/SIGINT.
 import { loadHouseConfig } from './config.js';
+import { keepRunningOnStrayErrors } from './crash-guard.js';
 import { HouseHost } from './host/host.js';
 import { INTEGRATIONS } from './integrations/index.js';
 import { sdNotifier } from './sd-notify.js';
@@ -14,6 +15,7 @@ function log(level: 'info' | 'warn' | 'error', msg: string, fields?: Record<stri
 }
 
 async function run(): Promise<void> {
+  keepRunningOnStrayErrors(process, (msg, fields) => log('error', msg, fields));
   const config = loadHouseConfig(process.env);
   const sealingKey = loadSealingKey(config.keyFile, { createIfMissing: config.createKeyIfMissing });
   const store = new HouseStore({ stateDir: config.stateDir, sealingKey });

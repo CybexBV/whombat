@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HouseNativeFound, HouseSetupStep, HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import { FakeEsphomeNode } from './fake-node.js';
 import { createEsphomeIntegration, esphome } from './index.js';
 import {
@@ -876,139 +876,169 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
 
     // Execute commands across entity kinds and verify confirmed outcomes.
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'light:101',
-        kind: 'light',
-        action: { kind: 'turn_on', brightness: 80, colorTempK: 3000 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'light:101',
+          kind: 'light',
+          action: { kind: 'turn_on', brightness: 80, colorTempK: 3000 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'switch:102',
-        kind: 'switch',
-        action: { kind: 'toggle' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'switch:102',
+          kind: 'switch',
+          action: { kind: 'toggle' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'fan:103',
-        kind: 'fan',
-        action: { kind: 'set_value', value: 75 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'fan:103',
+          kind: 'fan',
+          action: { kind: 'set_value', value: 75 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'cover:104',
-        kind: 'cover',
-        action: { kind: 'set_cover', position: 50, tilt: 25 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'cover:104',
+          kind: 'cover',
+          action: { kind: 'set_cover', position: 50, tilt: 25 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'climate:105',
-        kind: 'climate',
-        action: { kind: 'set_temperature', temperature: 21.5 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'climate:105',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 21.5 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'lock:106',
-        kind: 'lock',
-        action: { kind: 'door', command: 'unlock' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'lock:106',
+          kind: 'lock',
+          action: { kind: 'door', command: 'unlock' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'valve:107',
-        kind: 'valve',
-        action: { kind: 'turn_on' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'valve:107',
+          kind: 'valve',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'button:110',
-        kind: 'button',
-        action: { kind: 'press' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'button:110',
+          kind: 'button',
+          action: { kind: 'press' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(instance.stateOf(devKey, 'button:110')?.lastPressedAt).toBe(new Date(ctx.now()).toISOString());
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'number:111',
-        kind: 'button',
-        action: { kind: 'set_value', value: 120 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'number:111',
+          kind: 'button',
+          action: { kind: 'set_value', value: 120 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'select:112',
-        kind: 'button',
-        action: { kind: 'set_value', value: 'Bell' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'select:112',
+          kind: 'button',
+          action: { kind: 'set_value', value: 'Bell' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'alarm_control_panel:114',
-        kind: 'alarm',
-        action: { kind: 'door', command: 'arm_away' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'alarm_control_panel:114',
+          kind: 'alarm',
+          action: { kind: 'door', command: 'arm_away' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'media_player:115',
-        kind: 'media',
-        action: { kind: 'toggle' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'media_player:115',
+          kind: 'media',
+          action: { kind: 'toggle' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'media_player:115',
-        kind: 'media',
-        action: { kind: 'set_value', value: 55 },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'media_player:115',
+          kind: 'media',
+          action: { kind: 'set_value', value: 55 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'siren:118',
-        kind: 'switch',
-        action: { kind: 'turn_on' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'siren:118',
+          kind: 'switch',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'text:119',
-        kind: 'button',
-        action: { kind: 'set_value', value: 'Away' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'text:119',
+          kind: 'button',
+          action: { kind: 'set_value', value: 'Away' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     expect(node.commands.map((c) => c.messageId)).toEqual([
@@ -1031,20 +1061,24 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
 
     // Unknown entity and read-only entity errors.
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'switch:999',
-        kind: 'switch',
-        action: { kind: 'turn_on' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'switch:999',
+          kind: 'switch',
+          action: { kind: 'turn_on' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
     expect(
-      await instance.act({
-        deviceKey: devKey,
-        capabilityKey: 'event:116',
-        kind: 'button',
-        action: { kind: 'press' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: devKey,
+          capabilityKey: 'event:116',
+          kind: 'button',
+          action: { kind: 'press' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'read_only', detail: null });
 
     // Clean stop sends DisconnectRequest and prevents further timers.
@@ -1096,12 +1130,14 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
     );
     await flush();
 
-    const result = await instance.act({
-      deviceKey: 'esphome:020000aabbcc',
-      capabilityKey: 'lock:201',
-      kind: 'lock',
-      action: { kind: 'door', command: 'unlock' },
-    });
+    const result = await instance.act(
+      actionRequest({
+        deviceKey: 'esphome:020000aabbcc',
+        capabilityKey: 'lock:201',
+        kind: 'lock',
+        action: { kind: 'door', command: 'unlock' },
+      }),
+    );
     expect(result.outcome).toBe('not_confirmed');
     expect(result.errorCode).toBe('not_confirmed');
     // Verify the lock command was sent exactly once and never resent.
@@ -1158,12 +1194,14 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
       stale: true,
     });
     expect(
-      await instance.act({
-        deviceKey: 'esphome:020000aabbcc',
-        capabilityKey: 'switch:301',
-        kind: 'switch',
-        action: { kind: 'turn_off' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: 'esphome:020000aabbcc',
+          capabilityKey: 'switch:301',
+          kind: 'switch',
+          action: { kind: 'turn_off' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'not_answering', detail: null });
 
     // Backoff schedule: 1 s -> attempt 2, 2 s -> attempt 3, 4 s -> attempt 4.
@@ -1274,12 +1312,14 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
 
     // Actions while asleep fail immediately as `unavailable` (never buffered).
     expect(
-      await instance.act({
-        deviceKey: 'esphome:020000ddeeff',
-        capabilityKey: 'button:402',
-        kind: 'button',
-        action: { kind: 'press' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: 'esphome:020000ddeeff',
+          capabilityKey: 'button:402',
+          kind: 'button',
+          action: { kind: 'press' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
 
     // Wake 2 after 120 s (node's own interval = 120 s): reconnects cleanly without any outage!
@@ -1428,12 +1468,14 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
 
     // Drop ping replies so the command's confirmation ping times out after 5 s.
     node.opts.dropPings = true;
-    const actPromise = instance.act({
-      deviceKey: 'esphome:020000aabbcc',
-      capabilityKey: 'switch:202',
-      kind: 'switch',
-      action: { kind: 'turn_on' },
-    });
+    const actPromise = instance.act(
+      actionRequest({
+        deviceKey: 'esphome:020000aabbcc',
+        capabilityKey: 'switch:202',
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      }),
+    );
     await flush();
     ctx.advance(5_000);
     const first = await actPromise;
@@ -1445,12 +1487,14 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
     node.sendRawMessage(MSG.PingResponse, new Uint8Array(0));
     await flush();
     expect(
-      await instance.act({
-        deviceKey: 'esphome:020000aabbcc',
-        capabilityKey: 'switch:202',
-        kind: 'switch',
-        action: { kind: 'turn_off' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: 'esphome:020000aabbcc',
+          capabilityKey: 'switch:202',
+          kind: 'switch',
+          action: { kind: 'turn_off' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'not_answering', detail: null });
     expect(node.commands).toHaveLength(1);
 
@@ -1657,12 +1701,14 @@ describe('esphome live instance, actions, stills, reconnect, and deep sleep', ()
       position: 0,
     });
 
-    const res = await instance.act({
-      deviceKey: 'esphome:020000aabbcc:dev:5',
-      capabilityKey: 'cover:5:701',
-      kind: 'cover',
-      action: { kind: 'door', command: 'open' },
-    });
+    const res = await instance.act(
+      actionRequest({
+        deviceKey: 'esphome:020000aabbcc:dev:5',
+        capabilityKey: 'cover:5:701',
+        kind: 'cover',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
     expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(node.commands).toHaveLength(1);
     const firstCmd = node.commands[0];

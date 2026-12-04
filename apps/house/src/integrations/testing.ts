@@ -8,6 +8,7 @@ import type {
   InstanceStore,
   IntegrationContext,
   MdnsService,
+  NativeActionRequest,
   NativeDevice,
   SerialDeviceInfo,
   SsdpReply,
@@ -178,4 +179,15 @@ export function recordEvents(): RecordedEvents {
     config: (c) => rec.configs.push(c),
   };
   return rec;
+}
+
+/**
+ * An action request as the host hands it over: in time (20 s from now) with a signal that never aborts, unless the
+ * test passes its own `notAfter` or `signal`.
+ */
+export function actionRequest(
+  req: Omit<NativeActionRequest, 'notAfter' | 'signal'> &
+    Partial<Pick<NativeActionRequest, 'notAfter' | 'signal'>>,
+): NativeActionRequest {
+  return { notAfter: Date.now() + 20_000, signal: new AbortController().signal, ...req };
 }

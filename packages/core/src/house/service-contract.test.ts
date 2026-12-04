@@ -2,15 +2,56 @@ import { describe, expect, it } from 'vitest';
 import {
   decodeNativeCapabilityId,
   encodeNativeCapabilityId,
+  HOUSE_SERVICE_FILE_CHUNK_BYTES,
   HOUSE_SERVICE_PROTOCOL_VERSION,
   HouseServicePush,
   HouseServiceRequest,
   HouseServiceResponse,
+  houseServerSetupTurnWaitMs,
+  houseSetupTurnLimitMs,
   isAcceptedHouseServiceVersion,
   nativeRoomAreaId,
 } from './service-contract.js';
 
 describe('house service socket contract', () => {
+  it('gives a setup turn the time its step lets the person take, and the server a little longer', () => {
+    // A pairing window of ten minutes: the turn may take those ten minutes and a margin, never a fixed minute.
+    const window = { kind: 'pairing_window', seconds: 600 };
+    expect(houseSetupTurnLimitMs(window)).toBeGreaterThan(600_000);
+    expect(houseServerSetupTurnWaitMs(window)).toBeGreaterThan(houseSetupTurnLimitMs(window));
+    expect(houseSetupTurnLimitMs({ kind: 'press_button', seconds: 30 })).toBeGreaterThan(30_000);
+    // Anything else (a form, a file) gets a minute.
+    expect(houseSetupTurnLimitMs({ kind: 'form' })).toBe(60_000);
+    expect(houseSetupTurnLimitMs(null)).toBe(60_000);
+  });
+
+  it('carries an action deadline and setup files in pieces', () => {
+    const act = HouseServiceRequest.safeParse({
+      kind: 'req',
+      id: 'r1',
+      v: HOUSE_SERVICE_PROTOCOL_VERSION,
+      method: 'act',
+      params: {
+        instanceId: 'hin_1',
+        deviceKey: 'gate-1',
+        capabilityKey: 'relay1',
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      },
+    });
+    expect(act.success).toBe(false);
+    const piece = (bytes: number) =>
+      HouseServiceRequest.safeParse({
+        kind: 'req',
+        id: 'r2',
+        v: HOUSE_SERVICE_PROTOCOL_VERSION,
+        method: 'setup.file',
+        params: { setupId: 'stp_1', size: 4, offset: 0, bytesBase64: 'A'.repeat(bytes) },
+      }).success;
+    expect(piece(Math.ceil(HOUSE_SERVICE_FILE_CHUNK_BYTES / 3) * 4)).toBe(true);
+    expect(piece(Math.ceil(HOUSE_SERVICE_FILE_CHUNK_BYTES / 3) * 4 + 4)).toBe(false);
+  });
+
   it('accepts the current protocol version and the immediately previous version only', () => {
     expect(isAcceptedHouseServiceVersion(HOUSE_SERVICE_PROTOCOL_VERSION)).toBe(true);
     expect(isAcceptedHouseServiceVersion(0)).toBe(false);

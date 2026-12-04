@@ -4,7 +4,7 @@
 // CoIoT & WebSocket push, Digest auth, sleepy battery wake intervals, reconnect backoff, and stop.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import { type CoIotSubscriberEntry, matchCoIotSubscribers } from './coiot.js';
 import { startShellyInstance } from './index.js';
 import {
@@ -175,12 +175,14 @@ describe('Shelly Gen1 runtime', () => {
     expect(dev.capabilities.find((c) => c.key === 'meter:0:energy')?.meta.nameKey).toBe('energy');
     expect(inst.stateOf(dev.key, 'meter:0:energy')?.energyKwh).toBe(2);
 
-    const res = await inst.act({
-      deviceKey: dev.key,
-      capabilityKey: 'switch:0',
-      kind: 'switch',
-      action: { kind: 'turn_on' },
-    });
+    const res = await inst.act(
+      actionRequest({
+        deviceKey: dev.key,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      }),
+    );
     expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(inst.stateOf(dev.key, 'switch:0')?.on).toBe(true);
 
@@ -237,12 +239,14 @@ describe('Shelly Gen1 runtime', () => {
     expect(sw1?.meta.deviceClass).toBeNull();
 
     const callsBefore = ctx.calls.length;
-    const doorRes = await inst.act({
-      deviceKey: dev.key,
-      capabilityKey: 'switch:0',
-      kind: 'switch',
-      action: { kind: 'door', command: 'open' },
-    });
+    const doorRes = await inst.act(
+      actionRequest({
+        deviceKey: dev.key,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
     expect(doorRes.outcome).toBe('not_confirmed');
     expect(doorRes.errorCode).toBe('not_confirmed');
     // Exactly one attempt — never resent.
@@ -277,24 +281,28 @@ describe('Shelly Gen1 runtime', () => {
 
     expect(
       (
-        await instCal.act({
-          deviceKey: cfg.mac,
-          capabilityKey: 'cover:0',
-          kind: 'cover',
-          action: { kind: 'set_cover', position: 25 },
-        })
+        await instCal.act(
+          actionRequest({
+            deviceKey: cfg.mac,
+            capabilityKey: 'cover:0',
+            kind: 'cover',
+            action: { kind: 'set_cover', position: 25 },
+          }),
+        )
       ).outcome,
     ).toBe('done');
     expect(instCal.stateOf(cfg.mac, 'cover:0')?.coverState).toBe('closing');
 
     expect(
       (
-        await instCal.act({
-          deviceKey: cfg.mac,
-          capabilityKey: 'cover:0',
-          kind: 'cover',
-          action: { kind: 'set_cover', tilt: 50 },
-        })
+        await instCal.act(
+          actionRequest({
+            deviceKey: cfg.mac,
+            capabilityKey: 'cover:0',
+            kind: 'cover',
+            action: { kind: 'set_cover', tilt: 50 },
+          }),
+        )
       ).errorCode,
     ).toBe('unsupported');
     await instCal.stop();
@@ -311,12 +319,14 @@ describe('Shelly Gen1 runtime', () => {
     expect(instUncal.devices()[0]?.capabilities[0]?.meta.supportsPosition).toBe(false);
     expect(instUncal.stateOf(cfg.mac, 'cover:0')?.position).toBeUndefined();
     expect(instUncal.stateOf(cfg.mac, 'cover:0')?.coverState).toBe('closed');
-    const posRes = await instUncal.act({
-      deviceKey: cfg.mac,
-      capabilityKey: 'cover:0',
-      kind: 'cover',
-      action: { kind: 'set_cover', position: 50 },
-    });
+    const posRes = await instUncal.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'cover:0',
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 50 },
+      }),
+    );
     expect(posRes).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
     await instUncal.stop();
   });
@@ -357,44 +367,52 @@ describe('Shelly Gen1 runtime', () => {
 
     expect(
       (
-        await bulbInst.act({
-          deviceKey: bulbCfg.mac,
-          capabilityKey: 'light:0',
-          kind: 'light',
-          action: { kind: 'set_color', rgb: [10, 20, 30] },
-        })
+        await bulbInst.act(
+          actionRequest({
+            deviceKey: bulbCfg.mac,
+            capabilityKey: 'light:0',
+            kind: 'light',
+            action: { kind: 'set_color', rgb: [10, 20, 30] },
+          }),
+        )
       ).outcome,
     ).toBe('done');
     expect(
       (
-        await bulbInst.act({
-          deviceKey: bulbCfg.mac,
-          capabilityKey: 'light:0',
-          kind: 'light',
-          action: { kind: 'set_color_temp', colorTempK: 4500 },
-        })
+        await bulbInst.act(
+          actionRequest({
+            deviceKey: bulbCfg.mac,
+            capabilityKey: 'light:0',
+            kind: 'light',
+            action: { kind: 'set_color_temp', colorTempK: 4500 },
+          }),
+        )
       ).outcome,
     ).toBe('done');
     // After switching into white mode, set_brightness must send `brightness`, not `gain`.
     expect(
       (
-        await bulbInst.act({
-          deviceKey: bulbCfg.mac,
-          capabilityKey: 'light:0',
-          kind: 'light',
-          action: { kind: 'set_brightness', brightness: 55 },
-        })
+        await bulbInst.act(
+          actionRequest({
+            deviceKey: bulbCfg.mac,
+            capabilityKey: 'light:0',
+            kind: 'light',
+            action: { kind: 'set_brightness', brightness: 55 },
+          }),
+        )
       ).outcome,
     ).toBe('done');
     expect(bulbInst.stateOf(bulbCfg.mac, 'light:0')?.brightness).toBe(55);
     expect(
       (
-        await bulbInst.act({
-          deviceKey: bulbCfg.mac,
-          capabilityKey: 'light:0',
-          kind: 'light',
-          action: { kind: 'set_color_temp', colorTempK: 9000 },
-        })
+        await bulbInst.act(
+          actionRequest({
+            deviceKey: bulbCfg.mac,
+            capabilityKey: 'light:0',
+            kind: 'light',
+            action: { kind: 'set_color_temp', colorTempK: 9000 },
+          }),
+        )
       ).errorCode,
     ).toBe('out_of_range');
     await bulbInst.stop();
@@ -454,12 +472,14 @@ describe('Shelly Gen1 runtime', () => {
     // Read-only energy meter rejects actions.
     expect(
       (
-        await emInst.act({
-          deviceKey: emCfg.mac,
-          capabilityKey: 'emeter:0:power',
-          kind: 'energy',
-          action: { kind: 'turn_off' },
-        })
+        await emInst.act(
+          actionRequest({
+            deviceKey: emCfg.mac,
+            capabilityKey: 'emeter:0:power',
+            kind: 'energy',
+            action: { kind: 'turn_off' },
+          }),
+        )
       ).errorCode,
     ).toBe('read_only');
     await emInst.stop();
@@ -895,22 +915,26 @@ describe('Shelly Gen1 runtime', () => {
     expect(whiteInst.devices()[0]?.capabilities[1]?.meta).toMatchObject({ nameKey: 'light', nameNumber: 2 });
     expect(
       (
-        await whiteInst.act({
-          deviceKey: whiteCfg.mac,
-          capabilityKey: 'light:1',
-          kind: 'light',
-          action: { kind: 'set_brightness', brightness: 70 },
-        })
+        await whiteInst.act(
+          actionRequest({
+            deviceKey: whiteCfg.mac,
+            capabilityKey: 'light:1',
+            kind: 'light',
+            action: { kind: 'set_brightness', brightness: 70 },
+          }),
+        )
       ).outcome,
     ).toBe('done');
     expect(
       (
-        await whiteInst.act({
-          deviceKey: whiteCfg.mac,
-          capabilityKey: 'light:1',
-          kind: 'light',
-          action: { kind: 'set_color', rgb: [255, 0, 0] },
-        })
+        await whiteInst.act(
+          actionRequest({
+            deviceKey: whiteCfg.mac,
+            capabilityKey: 'light:1',
+            kind: 'light',
+            action: { kind: 'set_color', rgb: [255, 0, 0] },
+          }),
+        )
       ).errorCode,
     ).toBe('unsupported');
     await whiteInst.stop();
@@ -1087,12 +1111,14 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     expect(inst.stateOf(cfg.mac, 'switch:0:power')?.powerW).toBe(1850);
 
     // Command over HTTP Digest.
-    const res = await inst.act({
-      deviceKey: cfg.mac,
-      capabilityKey: 'switch:0',
-      kind: 'switch',
-      action: { kind: 'turn_off' },
-    });
+    const res = await inst.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: { kind: 'turn_off' },
+      }),
+    );
     expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(inst.stateOf(cfg.mac, 'switch:0')?.on).toBe(false);
 
@@ -1378,12 +1404,14 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     // Cover position + tilt
     expect(
       (
-        await inst.act({
-          deviceKey: cfg.mac,
-          capabilityKey: 'cover:0',
-          kind: 'cover',
-          action: { kind: 'set_cover', position: 75, tilt: 60 },
-        })
+        await inst.act(
+          actionRequest({
+            deviceKey: cfg.mac,
+            capabilityKey: 'cover:0',
+            kind: 'cover',
+            action: { kind: 'set_cover', position: 75, tilt: 60 },
+          }),
+        )
       ).outcome,
     ).toBe('done');
     const coverCall = must(
@@ -1395,44 +1423,52 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     // Uncalibrated cover refuses position
     expect(
       (
-        await inst.act({
-          deviceKey: cfg.mac,
-          capabilityKey: 'cover:1',
-          kind: 'cover',
-          action: { kind: 'set_cover', position: 40 },
-        })
+        await inst.act(
+          actionRequest({
+            deviceKey: cfg.mac,
+            capabilityKey: 'cover:1',
+            kind: 'cover',
+            action: { kind: 'set_cover', position: 40 },
+          }),
+        )
       ).errorCode,
     ).toBe('unsupported');
 
     // RGBW set_color and CCT set_color_temp
     expect(
       (
-        await inst.act({
-          deviceKey: cfg.mac,
-          capabilityKey: 'rgbw:0',
-          kind: 'light',
-          action: { kind: 'set_color', rgb: [12, 34, 56] },
-        })
+        await inst.act(
+          actionRequest({
+            deviceKey: cfg.mac,
+            capabilityKey: 'rgbw:0',
+            kind: 'light',
+            action: { kind: 'set_color', rgb: [12, 34, 56] },
+          }),
+        )
       ).outcome,
     ).toBe('done');
     expect(
       (
-        await inst.act({
-          deviceKey: cfg.mac,
-          capabilityKey: 'cct:0',
-          kind: 'light',
-          action: { kind: 'set_color_temp', colorTempK: 5000 },
-        })
+        await inst.act(
+          actionRequest({
+            deviceKey: cfg.mac,
+            capabilityKey: 'cct:0',
+            kind: 'light',
+            action: { kind: 'set_color_temp', colorTempK: 5000 },
+          }),
+        )
       ).outcome,
     ).toBe('done');
     expect(
       (
-        await inst.act({
-          deviceKey: cfg.mac,
-          capabilityKey: 'cct:0',
-          kind: 'light',
-          action: { kind: 'set_color_temp', colorTempK: 1500 },
-        })
+        await inst.act(
+          actionRequest({
+            deviceKey: cfg.mac,
+            capabilityKey: 'cct:0',
+            kind: 'light',
+            action: { kind: 'set_color_temp', colorTempK: 1500 },
+          }),
+        )
       ).errorCode,
     ).toBe('out_of_range');
 
@@ -1955,12 +1991,14 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
 
     // Command receiving 429 must NOT retry and returns refused.
     const callsBeforeCmd = ctx.calls.length;
-    const cmdRes = await inst.act({
-      deviceKey: cfg.mac,
-      capabilityKey: 'switch:0',
-      kind: 'switch',
-      action: { kind: 'door', command: 'open' },
-    });
+    const cmdRes = await inst.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
     expect(cmdRes).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'Too Many Requests' });
     expect(ctx.calls.length - callsBeforeCmd).toBe(1);
 
@@ -2182,12 +2220,14 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     });
 
     // RPC refusal carries the device's own message as detail.
-    const refused = await inst.act({
-      deviceKey: cfg.mac,
-      capabilityKey: 'switch:0',
-      kind: 'switch',
-      action: { kind: 'turn_on' },
-    });
+    const refused = await inst.act(
+      actionRequest({
+        deviceKey: cfg.mac,
+        capabilityKey: 'switch:0',
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      }),
+    );
     expect(refused).toEqual({
       outcome: 'failed',
       errorCode: 'refused',
@@ -2197,12 +2237,14 @@ describe('Shelly Gen2 / Gen3 / Gen4 runtime', () => {
     // Unknown entity returns no_entity.
     expect(
       (
-        await inst.act({
-          deviceKey: cfg.mac,
-          capabilityKey: 'switch:9',
-          kind: 'switch',
-          action: { kind: 'turn_on' },
-        })
+        await inst.act(
+          actionRequest({
+            deviceKey: cfg.mac,
+            capabilityKey: 'switch:9',
+            kind: 'switch',
+            action: { kind: 'turn_on' },
+          }),
+        )
       ).errorCode,
     ).toBe('no_entity');
 

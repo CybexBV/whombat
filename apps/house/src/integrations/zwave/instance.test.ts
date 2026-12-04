@@ -26,7 +26,7 @@ import {
 } from 'zwave-js';
 import { createDefaultMockControllerBehaviors, createDefaultMockNodeBehaviors } from 'zwave-js/Testing';
 import type { IntegrationContext } from '../integration.js';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import { generateSecurityKeys, type ZwaveConfig } from './config.js';
 import { createTcpOnlySerialBinding, probeZwaveController } from './driver.js';
 import { zwave } from './index.js';
@@ -387,21 +387,25 @@ describe('zwave instance over real zwave-js Driver and loopback TCP fake bridge'
     expect(events.healths).toEqual([true]);
 
     // Execute a Binary Switch action (Supervision-confirmed over real Z-Wave Serial API frames).
-    const swRes = await instance.act({
-      deviceKey: 'node:2',
-      capabilityKey: 'node:2:cc37:ep0:currentValue',
-      kind: 'switch',
-      action: { kind: 'turn_on' },
-    });
+    const swRes = await instance.act(
+      actionRequest({
+        deviceKey: 'node:2',
+        capabilityKey: 'node:2:cc37:ep0:currentValue',
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      }),
+    );
     expect(swRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     // Execute a Door Lock command (Supervision-confirmed over real Z-Wave Serial API frames).
-    const lockRes = await instance.act({
-      deviceKey: 'node:3',
-      capabilityKey: 'node:3:cc98:ep0:currentMode',
-      kind: 'lock',
-      action: { kind: 'door', command: 'lock' },
-    });
+    const lockRes = await instance.act(
+      actionRequest({
+        deviceKey: 'node:3',
+        capabilityKey: 'node:3:cc98:ep0:currentMode',
+        kind: 'lock',
+        action: { kind: 'door', command: 'lock' },
+      }),
+    );
     expect(lockRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     // Unsolicited Binary Switch Report pushed by node 2 updates live state.
@@ -460,12 +464,14 @@ describe('zwave instance over real zwave-js Driver and loopback TCP fake bridge'
     expect(ctrlDev?.capabilities[0]?.meta.nameKey).toBe('pairing_open');
     expect(instance.stateOf(CONTROLLER_DEVICE_KEY, CONTROLLER_CAP_KEYS.pairingOpen)?.value).toBe(false);
     expect(
-      await instance.act({
-        deviceKey: CONTROLLER_DEVICE_KEY,
-        capabilityKey: CONTROLLER_CAP_KEYS.pairingOpen,
-        kind: 'binary',
-        action: { kind: 'press' },
-      }),
+      await instance.act(
+        actionRequest({
+          deviceKey: CONTROLLER_DEVICE_KEY,
+          capabilityKey: CONTROLLER_CAP_KEYS.pairingOpen,
+          kind: 'binary',
+          action: { kind: 'press' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'read_only', detail: null });
 
     // Instance removeDevice refuses removing the controller itself.
@@ -502,12 +508,14 @@ describe('zwave instance over real zwave-js Driver and loopback TCP fake bridge'
     await waitUntil(() => events.healths.at(-1) === false && bridgeCloseCount >= 1);
     await new Promise((r) => setImmediate(r));
 
-    const downAct = await instance.act({
-      deviceKey: 'node:2',
-      capabilityKey: 'node:2:cc37:ep0:currentValue',
-      kind: 'switch',
-      action: { kind: 'turn_off' },
-    });
+    const downAct = await instance.act(
+      actionRequest({
+        deviceKey: 'node:2',
+        capabilityKey: 'node:2:cc37:ep0:currentValue',
+        kind: 'switch',
+        action: { kind: 'turn_off' },
+      }),
+    );
     expect(downAct).toMatchObject({ outcome: 'failed', errorCode: 'not_answering' });
 
     base.advance(100);
@@ -515,12 +523,14 @@ describe('zwave instance over real zwave-js Driver and loopback TCP fake bridge'
     expect(bridgeOpenCount).toBeGreaterThanOrEqual(2);
 
     // After the reconnect, actions go to the new driver's node, not the destroyed one's.
-    const upAct = await instance.act({
-      deviceKey: 'node:2',
-      capabilityKey: 'node:2:cc37:ep0:currentValue',
-      kind: 'switch',
-      action: { kind: 'turn_off' },
-    });
+    const upAct = await instance.act(
+      actionRequest({
+        deviceKey: 'node:2',
+        capabilityKey: 'node:2:cc37:ep0:currentValue',
+        kind: 'switch',
+        action: { kind: 'turn_off' },
+      }),
+    );
     expect(upAct).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     // Stop tears down driver and closes serial bridge cleanly.
@@ -537,12 +547,14 @@ describe('zwave instance over real zwave-js Driver and loopback TCP fake bridge'
       }
     }
 
-    const afterStop = await instance.act({
-      deviceKey: 'node:2',
-      capabilityKey: 'node:2:cc37:ep0:currentValue',
-      kind: 'switch',
-      action: { kind: 'turn_on' },
-    });
+    const afterStop = await instance.act(
+      actionRequest({
+        deviceKey: 'node:2',
+        capabilityKey: 'node:2:cc37:ep0:currentValue',
+        kind: 'switch',
+        action: { kind: 'turn_on' },
+      }),
+    );
     expect(afterStop).toMatchObject({ outcome: 'failed', errorCode: 'not_answering' });
   }, 20_000);
 

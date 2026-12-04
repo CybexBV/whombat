@@ -25,6 +25,10 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  HOUSE_SERVER_SETUP_BEGIN_WAIT_MS,
+  HOUSE_SERVICE_ACT_MS,
+  HOUSE_SERVICE_DOOR_ACT_MS,
+  HOUSE_SERVICE_FILE_CHUNK_BYTES,
   HOUSE_SERVICE_PROTOCOL_VERSION,
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
   type HouseActionCommand,
@@ -40,6 +44,7 @@ import {
   type HouseServiceRequest,
   HouseServiceRequest as HouseServiceRequestSchema,
   type HouseSetupTurn,
+  houseServerSetupTurnWaitMs,
   topics,
 } from '@whombat/core';
 import { requestUnixHttp } from '@whombat/node-io/http';
@@ -47,16 +52,18 @@ import { HOUSE_NATIVE_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { NewerAutomationsGate } from '../automations/release-gate';
-import { applianceState, houseSources, principals } from '../db/schema/index';
+import { applianceState, houseSources, principals, sessionUploads } from '../db/schema/index';
+import { filesDir } from '../files/service';
 import { AdminSocket } from '../managed/admin-socket';
 import { startStandInManager } from '../managed/dev-standins';
 import { ManagerSocketClient } from '../managed/manager-client';
-import { TEST_WAYS, type TestSessionClient, testIdentity } from '../managed/testing';
+import { TEST_WAYS, type TestIdentity, type TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
 import { bindHouseService, closeHouseService } from './index';
-import { useHouseManager } from './native-marker';
-import { HouseService, setHouseServiceForTest } from './service';
+import { syncHouseNativeMarker, useHouseManager } from './native-marker';
+import { sweepExpiredHouseSetups, sweepHouseSetupUploads } from './native-setup';
+import { HouseService, houseServiceFor, setHouseServiceForTest } from './service';
 
 const B = { burrow: 'burrow-hq' };
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..');
@@ -85,6 +92,7 @@ interface FakeNativeInstance {
   enabled: boolean;
   answering: boolean;
   downSince: string | null;
+  reason?: 'unreachable' | 'auth_revoked';
   devices: HouseServiceDeviceWithStates[];
 }
 
@@ -94,6 +102,8 @@ interface RecordedAct {
   capabilityKey: string;
   kind: string;
   action: HouseActionCommand;
+  notAfter: number;
+  receivedAt: number;
 }
 
 class FakeHouseSocketServer {
@@ -115,6 +125,16 @@ class FakeHouseSocketServer {
     detail: string | null;
   } | null = null;
   receivedFiles: { setupId: string; name: string; bytes: Buffer }[] = [];
+  /** Raw sizes of the setup file pieces received (`setup.file`). */
+  fileChunks: number[] = [];
+  /** The longest line the fake received. */
+  longestLine = 0;
+  cancelledSetups: string[] = [];
+  /** The next `act` closes the connection without answering (as if the house service stopped mid-way). */
+  dropNextAct = false;
+  /** The next `setup.begin` fails with this error. */
+  nextBeginError: { code: string; message: string } | null = null;
+  private files = new Map<string, Buffer[]>();
   foundItems: HouseNativeFound[] = [
     {
       integration: 'hue',
@@ -146,6 +166,7 @@ class FakeHouseSocketServer {
           const line = buf.slice(0, nl).trim();
           buf = buf.slice(nl + 1);
           if (!line) continue;
+          this.longestLine = Math.max(this.longestLine, Buffer.byteLength(line));
           void this.handleLine(
             socket,
             line,
@@ -222,6 +243,7 @@ class FakeHouseSocketServer {
       enabled: i.enabled,
       answering: i.answering,
       downSince: i.downSince,
+      ...(i.reason ? { reason: i.reason } : {}),
       deviceCount: i.devices.length,
     }));
   }
@@ -278,6 +300,12 @@ class FakeHouseSocketServer {
         });
         return;
       case 'setup.begin': {
+        if (this.nextBeginError) {
+          const e = this.nextBeginError;
+          this.nextBeginError = null;
+          this.sendErr(socket, req.id, e.code, e.message);
+          return;
+        }
         const setupId = `stp_${++this.seq}`;
         if (req.params.integration === 'hue') {
           this.setups.set(setupId, { integration: 'hue', step: 'press' });
@@ -487,7 +515,47 @@ class FakeHouseSocketServer {
       }
       case 'setup.cancel': {
         const existed = this.setups.delete(req.params.setupId);
+        this.cancelledSetups.push(req.params.setupId);
         this.sendOk(socket, req.id, { cancelled: existed });
+        return;
+      }
+      case 'setup.file': {
+        const piece = Buffer.from(req.params.bytesBase64, 'base64');
+        const parts = this.files.get(req.params.setupId) ?? [];
+        const have = parts.reduce((n, p) => n + p.length, 0);
+        if (have !== req.params.offset) {
+          this.sendErr(socket, req.id, 'bad_request', 'Out of order.');
+          return;
+        }
+        parts.push(piece);
+        this.files.set(req.params.setupId, parts);
+        this.fileChunks.push(piece.length);
+        this.sendOk(socket, req.id, { received: have + piece.length });
+        return;
+      }
+      case 'setup.fileDone': {
+        const bytes = Buffer.concat(this.files.get(req.params.setupId) ?? []);
+        this.files.delete(req.params.setupId);
+        if (createHash('sha256').update(bytes).digest('hex') !== req.params.sha256) {
+          this.sendErr(socket, req.id, 'bad_request', 'Checksum.');
+          return;
+        }
+        // Answer as `setup.continue` would with the file inline.
+        await this.handleLine(
+          socket,
+          JSON.stringify({
+            kind: 'req',
+            id: req.id,
+            v: req.v,
+            method: 'setup.continue',
+            params: {
+              setupId: req.params.setupId,
+              answer: { kind: 'file', name: req.params.name, contentBase64: bytes.toString('base64') },
+            },
+          }),
+          isAuthed,
+          setAuthed,
+        );
         return;
       }
       case 'devices': {
@@ -518,7 +586,14 @@ class FakeHouseSocketServer {
           capabilityKey: req.params.capabilityKey,
           kind: req.params.kind,
           action: req.params.action,
+          notAfter: req.params.notAfter,
+          receivedAt: Date.now(),
         });
+        if (this.dropNextAct) {
+          this.dropNextAct = false;
+          socket.destroy();
+          return;
+        }
         const inst = this.instances.get(req.params.instanceId);
         const dev = inst?.devices.find((d) => d.key === req.params.deviceKey);
         if (dev && req.params.action.kind === 'turn_on') {
@@ -606,6 +681,7 @@ const m = useManagedRuntime({ seed: true });
 let workDir: string;
 let fakeSocketPath: string;
 let fakeHouse: FakeHouseSocketServer;
+let ownerId: TestIdentity;
 let owner: TestSessionClient;
 let oldApp: TestSessionClient;
 let member: TestSessionClient;
@@ -634,7 +710,7 @@ beforeAll(async () => {
   await adminSocket.listen(adminSocketPath);
 
   m.runtime.trust.ways = () => TEST_WAYS;
-  const ownerId = await m.enroll(IDS.mara);
+  ownerId = await m.enroll(IDS.mara);
   owner = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR });
   oldApp = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR - 1 });
 
@@ -713,6 +789,14 @@ describe('Whombat House native engine & session ops', () => {
   });
 
   it('discovers native devices, runs setup turns, joins to House via commit pipeline, sets manager marker, and acts with climate resolution', async () => {
+    // Record how long the server waits for each request: setup turns wait as long as their step lets the person take.
+    const native = houseServiceFor(m.t.services).native;
+    const waits: { method: string; timeoutMs: number | undefined }[] = [];
+    const request = native.request.bind(native);
+    native.request = ((method, params, timeoutMs) => {
+      waits.push({ method, timeoutMs });
+      return request(method, params, timeoutMs);
+    }) as typeof native.request;
     const foundRes = await owner.request('house.native.found', { params: B });
     expect(foundRes).toMatchObject({ t: 'result' });
     const foundOut = okOut<HouseNativeFoundResponse>(foundRes);
@@ -739,6 +823,12 @@ describe('Whombat House native engine & session ops', () => {
       output: { kind: 'done', title: 'Hue Bridge (Test)' },
     });
     hueInstanceId = okOut<{ instanceId: string }>(done).instanceId;
+    // The first turn gets its own budget; the press-the-button turn its 30 s and a margin, never a fixed minute.
+    expect(waits.find((w) => w.method === 'setup.begin')?.timeoutMs).toBe(HOUSE_SERVER_SETUP_BEGIN_WAIT_MS);
+    expect(waits.find((w) => w.method === 'setup.continue')?.timeoutMs).toBe(
+      houseServerSetupTurnWaitMs({ kind: 'press_button', seconds: 30 }),
+    );
+    native.request = request;
 
     // Create House first, then join the native source via house.rooms.set (commit pipeline).
     const setupHouse = await owner.request('house.setup', {
@@ -833,6 +923,26 @@ describe('Whombat House native engine & session ops', () => {
         body: { deviceId: gateDeviceId, capabilityId: gateCapId, action: { kind: 'door', command: 'open' } },
       }),
     ).toMatchObject({ t: 'result', output: { outcome: 'done' } satisfies Partial<HouseActionResult> });
+    // A door action may start only within about 10 s of the server asking.
+    const gateAct = fakeHouse.acts.at(-1);
+    expect(gateAct?.deviceKey).toBe('gate-1');
+    expect((gateAct?.notAfter ?? 0) - (gateAct?.receivedAt ?? 0)).toBeGreaterThan(
+      HOUSE_SERVICE_DOOR_ACT_MS - 2_000,
+    );
+    expect((gateAct?.notAfter ?? 0) - (gateAct?.receivedAt ?? 0)).toBeLessThanOrEqual(
+      HOUSE_SERVICE_DOOR_ACT_MS,
+    );
+
+    // The house service takes the door command and the connection drops before it answers: it may have opened, so the
+    // person hears "not confirmed", never "not answering".
+    fakeHouse.dropNextAct = true;
+    const cutOff = await owner.request('house.door', {
+      params: B,
+      body: { deviceId: gateDeviceId, capabilityId: gateCapId, action: { kind: 'door', command: 'open' } },
+    });
+    expect(JSON.stringify(cutOff)).toContain('not_confirmed');
+    expect(JSON.stringify(cutOff)).not.toContain('not_answering');
+    await waitFor(() => native.connected);
 
     // A native button with meta.doorKind='pulse' named "Relay 1" is classified as a door: house.act refuses it, house.door sends it.
     const actRelay = await owner.request('house.act', {
@@ -850,32 +960,54 @@ describe('Whombat House native engine & session ops', () => {
       output: { outcome: 'done' } satisfies Partial<HouseActionResult>,
     });
 
-    // Removing one native device via house.devices.set forwards device.remove to @whombat/house and surfaces
-    // its outcome (`refused` + detail keeps the device; `unpaired` / `forgotten` deletes it from House).
+    // "Remove" in house.devices.set hides a device and never unpairs it (older apps send it).
+    const removedBefore = fakeHouse.removedDevices.length;
+    const hidden = await owner.request('house.devices.set', {
+      params: B,
+      body: { deviceId: gateDeviceId, remove: true },
+    });
+    expect(hidden, JSON.stringify(hidden)).toMatchObject({ t: 'result', output: { removed: true } });
+    expect(fakeHouse.removedDevices).toHaveLength(removedBefore);
+
+    // house.native.deviceRemove asks the house service first: `refused` keeps the device and says why.
     fakeHouse.nextDeviceRemoveResult = {
       removed: false,
       outcome: 'refused',
       detail: 'Remove the Hue bridge instead.',
     };
-    const rmRefused = await owner.request('house.devices.set', {
+    const rmRefused = await owner.request('house.native.deviceRemove', {
       params: B,
-      body: { deviceId: relayDeviceId, remove: true },
+      body: { deviceId: relayDeviceId },
     });
     expect(rmRefused, JSON.stringify(rmRefused)).toMatchObject({
       t: 'result',
       output: { removed: false, outcome: 'refused', detail: 'Remove the Hue bridge instead.' },
     });
+    const keptRelay = okOut<{ devices: { id: string }[] }>(
+      await owner.request('house.room', { params: { ...B, roomId } }),
+    ).devices.find((d) => d.id === relayDeviceId);
+    expect(keptRelay).toBeTruthy();
 
+    // `forgotten`: removed here, the person resets the device too; the device leaves the house.
     fakeHouse.nextDeviceRemoveResult = { removed: true, outcome: 'forgotten', detail: null };
-    const rmRelay = await owner.request('house.devices.set', {
+    const rmRelay = await owner.request('house.native.deviceRemove', {
       params: B,
-      body: { deviceId: relayDeviceId, remove: true },
+      body: { deviceId: relayDeviceId },
     });
     expect(rmRelay, JSON.stringify(rmRelay)).toMatchObject({
       t: 'result',
       output: { removed: true, outcome: 'forgotten', detail: null },
     });
     expect(fakeHouse.removedDevices).toContainEqual({ instanceId: hueInstanceId, deviceKey: 'relay-1' });
+    const goneRelay = okOut<{ devices: { id: string }[] }>(
+      await owner.request('house.room', { params: { ...B, roomId } }),
+    ).devices.find((d) => d.id === relayDeviceId);
+    expect(goneRelay).toBeUndefined();
+
+    // A member can't remove a native device.
+    expect(
+      await member.request('house.native.deviceRemove', { params: B, body: { deviceId: lampDeviceId } }),
+    ).toMatchObject({ t: 'error', code: 'unknown_op' });
 
     // Subscribe to live House frames, then act on the lamp -> house service receives act and pushes live state.
     owner.send({ t: 'subscribe', sub: 'house-native', topics: [topics.house(TEST_BURROW_ID)] });
@@ -889,6 +1021,11 @@ describe('Whombat House native engine & session ops', () => {
       t: 'result',
       output: { outcome: 'done' } satisfies Partial<HouseActionResult>,
     });
+    // Anything else may start within about 20 s.
+    const lampAct = fakeHouse.acts.find((a) => a.deviceKey === 'lamp-1');
+    expect((lampAct?.notAfter ?? 0) - (lampAct?.receivedAt ?? 0)).toBeGreaterThan(
+      HOUSE_SERVICE_ACT_MS - 2_000,
+    );
 
     const liveUpdate = await owner.waitFor(
       (msg) =>
@@ -973,8 +1110,10 @@ describe('Whombat House native engine & session ops', () => {
       details: { code: 'use_upload_stream' },
     });
 
-    // Send a 96 KiB file across 2 chunks over the `house-setup-file` session upload stream.
-    const payload = Buffer.alloc(96 * 1024, 0x5a);
+    // Send a 1.5 MiB file over the `house-setup-file` session upload stream. It reaches the house service in pieces of
+    // at most 1 MiB (never one 64 MiB line).
+    const payload = Buffer.alloc(1536 * 1024);
+    for (let i = 0; i < payload.length; i += 1) payload[i] = (i * 31) & 0xff;
     const chunkSize = 65_536;
     const opened = await owner.open({
       kind: 'upload',
@@ -986,30 +1125,40 @@ describe('Whombat House native engine & session ops', () => {
       t: 'opened',
       meta: { kind: 'upload', received: 0 },
     });
+    const sendPiece = async (index: number) => {
+      const piece = payload.subarray(index * chunkSize, (index + 1) * chunkSize);
+      owner.send({
+        t: 'chunk',
+        stream: opened.stream,
+        index,
+        offset: index * chunkSize,
+        size: piece.length,
+        sha256: sha(piece),
+      });
+      await owner.writeWithCredit(opened.stream, piece);
+      await owner.waitFor((x) => x.t === 'chunk_ack' && x.stream === opened.stream && x.index === index);
+    };
+    await sendPiece(0);
 
-    const firstChunk = payload.subarray(0, chunkSize);
-    const secondChunk = payload.subarray(chunkSize);
-    owner.send({
-      t: 'chunk',
-      stream: opened.stream,
-      index: 0,
-      offset: 0,
-      size: firstChunk.length,
-      sha256: sha(firstChunk),
+    // One large setup file at a time on a box: a second setup's upload waits while the first is still arriving.
+    const otherBegin = await owner.request('house.native.setupBegin', {
+      params: B,
+      body: { integration: 'knx' },
     });
-    await owner.writeWithCredit(opened.stream, firstChunk);
-    await owner.waitFor((x) => x.t === 'chunk_ack' && x.stream === opened.stream && x.index === 0);
+    const otherSetupId = okOut<{ setupId: string }>(otherBegin).setupId;
+    const busy = await owner.open({
+      kind: 'upload',
+      target: { type: 'house-setup-file', ...B, setupId: otherSetupId, name: 'other.knxproj' },
+      size: 64 * 1024,
+      chunkSize,
+    });
+    expect(JSON.stringify(busy.answer)).toContain('upload_busy');
+    expect(
+      await owner.request('house.native.setupCancel', { params: B, body: { setupId: otherSetupId } }),
+    ).toMatchObject({ t: 'result' });
 
-    owner.send({
-      t: 'chunk',
-      stream: opened.stream,
-      index: 1,
-      offset: chunkSize,
-      size: secondChunk.length,
-      sha256: sha(secondChunk),
-    });
-    await owner.writeWithCredit(opened.stream, secondChunk);
-    await owner.waitFor((x) => x.t === 'chunk_ack' && x.stream === opened.stream && x.index === 1);
+    const pieces = Math.ceil(payload.length / chunkSize);
+    for (let index = 1; index < pieces; index += 1) await sendPiece(index);
 
     owner.frame({ type: 'end', streamId: opened.stream });
     const done = await owner.waitFor(
@@ -1026,6 +1175,60 @@ describe('Whombat House native engine & session ops', () => {
     });
     knxInstanceId = (done as unknown as { output: { turn: { instanceId: string } } }).output.turn.instanceId;
     expect(fakeHouse.receivedFiles.find((f) => f.setupId === setupId)?.bytes.equals(payload)).toBe(true);
+    expect(fakeHouse.fileChunks.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...fakeHouse.fileChunks)).toBeLessThanOrEqual(HOUSE_SERVICE_FILE_CHUNK_BYTES);
+    expect(fakeHouse.longestLine).toBeLessThan(2 * HOUSE_SERVICE_FILE_CHUNK_BYTES);
+    // The partial file went once the house service had it.
+    const partialDir = join(filesDir(m.t.services.config), 'partial');
+    expect(existsSync(join(partialDir, `hsetup_${setupId}`))).toBe(false);
+
+    // An abandoned upload's partial file (its setup gone) and its resume record are swept.
+    mkdirSync(partialDir, { recursive: true });
+    writeFileSync(join(partialDir, 'hsetup_stp_gone'), 'half a project');
+    await m.t.services.db.insert(sessionUploads).values({
+      attachmentId: 'hsetup_stp_gone',
+      accountId: 'acc_left',
+      sha256: 'a'.repeat(64),
+    });
+    expect(await sweepHouseSetupUploads(m.t.services)).toBe(1);
+    expect(existsSync(join(partialDir, 'hsetup_stp_gone'))).toBe(false);
+    expect(
+      await m.t.services.db
+        .select()
+        .from(sessionUploads)
+        .where(eq(sessionUploads.attachmentId, 'hsetup_stp_gone')),
+    ).toHaveLength(0);
+
+    // A second definition-level setup of something already set up is refused with a House code the apps phrase.
+    fakeHouse.nextBeginError = { code: 'already_exists', message: 'Already set up.' };
+    expect(
+      await owner.request('house.native.setupBegin', { params: B, body: { integration: 'hue' } }),
+    ).toMatchObject({ t: 'error', code: 'conflict', details: { code: 'already_set_up' } });
+
+    // A setup the person leaves is cancelled in the house service: when their session closes…
+    const leaving = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR });
+    const leftBegin = await leaving.request('house.native.setupBegin', {
+      params: B,
+      body: { integration: 'hue' },
+    });
+    const leftId = okOut<{ setupId: string }>(leftBegin).setupId;
+    leaving.close();
+    await waitFor(() => fakeHouse.cancelledSetups.includes(leftId));
+
+    // …and when its 15 minutes run out without a turn.
+    const staleBegin = await owner.request('house.native.setupBegin', {
+      params: B,
+      body: { integration: 'hue' },
+    });
+    const staleId = okOut<{ setupId: string }>(staleBegin).setupId;
+    expect(sweepExpiredHouseSetups(m.t.services, Date.now() + 16 * 60_000)).toBeGreaterThanOrEqual(1);
+    await waitFor(() => fakeHouse.cancelledSetups.includes(staleId));
+    expect(
+      await owner.request('house.native.setupContinue', {
+        params: B,
+        body: { setupId: staleId, answer: { kind: 'pressed' } },
+      }),
+    ).toMatchObject({ t: 'error', details: { code: 'setup_not_found' } });
 
     // Also verify setupCancel cancels an open setup cleanly.
     const beginCancel = await owner.request('house.native.setupBegin', {
@@ -1089,6 +1292,18 @@ describe('Whombat House native engine & session ops', () => {
       reason: 'auth_revoked',
     });
 
+    // The owner's list of hubs says why too, so it can say "pair it again".
+    const hueFake = fakeHouse.instances.get(hueInstanceId);
+    if (hueFake) Object.assign(hueFake, { answering: false, downSince: revokedAt, reason: 'auth_revoked' });
+    const revokedList = okOut<HouseNativeInstancesResponse>(
+      await owner.request('house.native.instances', { params: B }),
+    );
+    expect(revokedList.instances.find((i) => i.id === hueInstanceId)).toMatchObject({
+      answering: false,
+      reason: 'auth_revoked',
+    });
+    if (hueFake) Object.assign(hueFake, { answering: true, downSince: null, reason: undefined });
+
     fakeHouse.broadcast({
       event: 'health_changed',
       instanceId: hueInstanceId,
@@ -1096,6 +1311,19 @@ describe('Whombat House native engine & session ops', () => {
       downSince: null,
     });
     await waitFor(() => houseSvc.native.health(hueSourceId)?.answering === true, 3_000);
+
+    // While the house service is paused (a quarantine), its sources say since when, the same moment on every read.
+    m.t.services.maintenance.quarantined = true;
+    try {
+      await waitFor(() => houseSvc.native.paused, 3_000);
+      const firstRead = houseSvc.native.health(hueSourceId)?.downSince;
+      await new Promise((r) => setTimeout(r, 25));
+      expect(firstRead).toBeTruthy();
+      expect(houseSvc.native.health(hueSourceId)?.downSince).toEqual(firstRead);
+    } finally {
+      m.t.services.maintenance.quarantined = false;
+    }
+    await waitFor(() => !houseSvc.native.paused, 3_000);
     const recoveredOverview = okOut<HouseOverview>(await owner.request('house.overview', { params: B }));
     expect(recoveredOverview.sourcesNotAnswering).toEqual([]);
 
@@ -1405,6 +1633,151 @@ describe('Whombat House native engine & session ops', () => {
       }
     } finally {
       await stopChild(child1);
+    }
+  });
+  it('starts the house service on a fresh box when the owner opens Add a source, and keeps it wanted until the last instance goes', async () => {
+    const freshSock = join(workDir, 'fresh-house.sock');
+    const fresh = new FakeHouseSocketServer();
+    const svc = new HouseService(m.t.services, {
+      frameThrottleMs: 15,
+      nativeSocketPath: freshSock,
+      nativeReconnectFirstMs: 30,
+      nativeReconnectMaxMs: 100,
+      nativeStartWaitMs: 5_000,
+    });
+    setHouseServiceForTest(m.t.services, svc);
+    svc.native.start();
+    m.manager.houseNativeCalls = [];
+    m.manager.houseNativeEnabled = null;
+    const turnedOff = () => m.manager.houseNativeCalls.includes(false);
+    try {
+      // No marker, so no house service: the box starts it only once the manager writes the marker.
+      const boxStartsIt = (async () => {
+        await waitFor(() => m.manager.houseNativeEnabled === true, 5_000);
+        await fresh.listen(freshSock);
+      })();
+      const found = await owner.request('house.native.found', { params: B });
+      await boxStartsIt;
+      expect(found, JSON.stringify(found)).toMatchObject({ t: 'result' });
+      expect(m.manager.houseNativeCalls[0]).toBe(true);
+
+      const begin = await owner.request('house.native.setupBegin', {
+        params: B,
+        body: { integration: 'hue' },
+      });
+      const setupId = okOut<{ setupId: string }>(begin).setupId;
+      const done = await owner.request('house.native.setupContinue', {
+        params: B,
+        body: { setupId, answer: { kind: 'pressed' } },
+      });
+      const hueId = okOut<{ instanceId: string }>(done).instanceId;
+
+      // Set up but not joined yet: the periodic sync leaves the marker on.
+      await syncHouseNativeMarker(m.t.services);
+      expect(turnedOff()).toBe(false);
+
+      // Joined, then switched off, then taken out of the house: still wanted while the instance exists.
+      type Layout = {
+        revision: number;
+        groups: { id: string; name: string; kind: string; position: number }[];
+        rooms: {
+          id: string;
+          groupId: string;
+          name: string;
+          position: number;
+          externalAreaId: string | null;
+        }[];
+      };
+      const layoutOf = (l: Layout) => ({
+        revision: l.revision,
+        groups: l.groups
+          .filter((g) => g.kind === 'rooms')
+          .map((g) => ({ id: g.id, name: g.name, position: g.position })),
+        rooms: l.rooms.map((r) => ({
+          id: r.id,
+          groupId: r.groupId,
+          name: r.name,
+          position: r.position,
+          externalAreaId: r.externalAreaId,
+        })),
+      });
+      const settings = okOut<Layout>(await owner.request('house.settings', { params: B }));
+      const joined = okOut<HouseRoomsSetResponse>(
+        await owner.request('house.rooms.set', {
+          params: B,
+          body: { ...layoutOf(settings), addNativeInstanceIds: [hueId] },
+        }),
+      );
+      const sourceId = joined.sources.find((x) => x.nativeInstanceId === hueId)?.id as string;
+      expect(sourceId).toBeTruthy();
+      await m.t.services.db.update(houseSources).set({ enabled: false }).where(eq(houseSources.id, sourceId));
+      await syncHouseNativeMarker(m.t.services);
+      expect(turnedOff()).toBe(false);
+      const afterJoin = okOut<Layout>(await owner.request('house.settings', { params: B }));
+      expect(
+        await owner.request('house.rooms.set', {
+          params: B,
+          body: { ...layoutOf(afterJoin), removeSourceIds: [sourceId] },
+        }),
+      ).toMatchObject({ t: 'result' });
+      await syncHouseNativeMarker(m.t.services);
+      expect(turnedOff()).toBe(false);
+
+      // A second instance; removing one leaves the other running.
+      const knxBegin = await owner.request('house.native.setupBegin', {
+        params: B,
+        body: { integration: 'knx' },
+      });
+      const knxSetup = okOut<{ setupId: string }>(knxBegin).setupId;
+      const knxDone = await owner.request('house.native.setupContinue', {
+        params: B,
+        body: {
+          setupId: knxSetup,
+          answer: {
+            kind: 'file',
+            name: 'small.knxproj',
+            contentBase64: Buffer.from('knx').toString('base64'),
+          },
+        },
+      });
+      const knxId = okOut<{ instanceId: string }>(knxDone).instanceId;
+      expect(
+        await owner.request('house.native.instanceRemove', { params: B, body: { instanceId: hueId } }),
+      ).toMatchObject({ t: 'result' });
+      expect(turnedOff()).toBe(false);
+
+      // The last one goes: nothing is left, so the house service is no longer wanted.
+      expect(
+        await owner.request('house.native.instanceRemove', { params: B, body: { instanceId: knxId } }),
+      ).toMatchObject({ t: 'result' });
+      expect(m.manager.houseNativeEnabled).toBe(false);
+    } finally {
+      svc.close();
+      await fresh.close();
+    }
+
+    // A house service that doesn't come up in time: "starting, try again in a moment".
+    const slow = new HouseService(m.t.services, {
+      frameThrottleMs: 15,
+      nativeSocketPath: join(workDir, 'never.sock'),
+      nativeReconnectFirstMs: 30,
+      nativeReconnectMaxMs: 100,
+      nativeStartWaitMs: 300,
+    });
+    setHouseServiceForTest(m.t.services, slow);
+    try {
+      expect(await owner.request('house.native.found', { params: B })).toMatchObject({
+        t: 'error',
+        code: 'conflict',
+        details: { code: 'house_service_starting' },
+      });
+      // The owner's list says it isn't running rather than failing.
+      expect(await owner.request('house.native.instances', { params: B })).toMatchObject({
+        t: 'result',
+        output: { ready: false, instances: [] },
+      });
+    } finally {
+      slow.close();
     }
   });
 });

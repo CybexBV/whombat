@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { actionRequest } from '../testing.js';
 import { HueResourceStore, planHueAction } from './mapper.js';
 import type { HueAnyResource } from './types.js';
 
@@ -655,12 +656,12 @@ describe('HueResourceStore mapping', () => {
 
     expect(
       planHueAction(
-        {
+        actionRequest({
           deviceKey: 'dev-lamp',
           capabilityKey: 'light:light-lamp',
           kind: 'light',
           action: { kind: 'set_brightness', brightness: 0 },
-        },
+        }),
         lampBinding,
         lampState,
         true,
@@ -674,12 +675,12 @@ describe('HueResourceStore mapping', () => {
 
     expect(
       planHueAction(
-        {
+        actionRequest({
           deviceKey: 'dev-lamp',
           capabilityKey: 'light:light-lamp',
           kind: 'light',
           action: { kind: 'set_color_temp', colorTempK: 1500 },
-        },
+        }),
         lampBinding,
         lampState,
         true,
@@ -688,12 +689,12 @@ describe('HueResourceStore mapping', () => {
 
     expect(
       planHueAction(
-        {
+        actionRequest({
           deviceKey: 'dev-motion',
           capabilityKey: 'motion:motion-1',
           kind: 'binary',
           action: { kind: 'turn_on' },
-        },
+        }),
         store.bindingOf('dev-motion', 'motion:motion-1'),
         store.stateOf('dev-motion', 'motion:motion-1'),
         true,
@@ -702,12 +703,12 @@ describe('HueResourceStore mapping', () => {
 
     expect(
       planHueAction(
-        {
+        actionRequest({
           deviceKey: 'dev-porch',
           capabilityKey: 'light:light-porch',
           kind: 'light',
           action: { kind: 'turn_on' },
-        },
+        }),
         store.bindingOf('dev-porch', 'light:light-porch'),
         store.stateOf('dev-porch', 'light:light-porch'),
         true,
@@ -716,12 +717,12 @@ describe('HueResourceStore mapping', () => {
 
     expect(
       planHueAction(
-        {
+        actionRequest({
           deviceKey: 'group:room-living',
           capabilityKey: 'scene:scene-relax',
           kind: 'scene',
           action: { kind: 'activate_scene' },
-        },
+        }),
         store.bindingOf('group:room-living', 'scene:scene-relax'),
         store.stateOf('group:room-living', 'scene:scene-relax'),
         true,

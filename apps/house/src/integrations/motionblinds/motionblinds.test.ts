@@ -1,7 +1,7 @@
 import { HouseTextKey } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { INTEGRATIONS } from '../index.js';
-import { fakeContext, recordEvents } from '../testing.js';
+import { actionRequest, fakeContext, recordEvents } from '../testing.js';
 import { MotionBlindsClient, MotionCancelledError } from './client.js';
 import {
   FakeMotionGateway,
@@ -800,12 +800,14 @@ describe('motionblinds running instance', () => {
 
     // 1. Roller blind set_cover position (Whombat 40 => gateway targetPosition 60):
     //    stays `closing` across the cached post-command ReadDevice until multicast Report arrives.
-    const posRes = await inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', position: 40 },
-    });
+    const posRes = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 40 },
+      }),
+    );
     expect(posRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('closing');
     ctx.advance(1000);
@@ -823,12 +825,14 @@ describe('motionblinds running instance', () => {
     });
 
     // 1b. If no Report arrives (lost multicast), travel timeout settles coverState cleanly.
-    const moveNoReport = await inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', position: 80 },
-    });
+    const moveNoReport = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 80 },
+      }),
+    );
     expect(moveNoReport).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('opening');
     ctx.advance(10_000);
@@ -837,28 +841,34 @@ describe('motionblinds running instance', () => {
     transport.pushMulticast(gw.finishMove('02005e0000100001'));
 
     // 1c. Stop clears active travel state immediately without waiting for timeout.
-    await inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', position: 10 },
-    });
+    await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 10 },
+      }),
+    );
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('closing');
-    await inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'stop' },
-    });
+    await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'stop' },
+      }),
+    );
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.coverState).toBe('open');
 
     // 2. Venetian blind inverted tilt (Whombat 25% => gateway targetAngle 135° on 180° scale).
-    const tiltRes = await inst.act({
-      deviceKey: '02005e0000100002',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', tilt: 25 },
-    });
+    const tiltRes = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100002',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', tilt: 25 },
+      }),
+    );
     expect(tiltRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
     transport.pushMulticast(gw.finishMove('02005e0000100002'));
     expect(inst.stateOf('02005e0000100002', CAP_COVER)?.tilt).toBe(25);
@@ -868,41 +878,49 @@ describe('motionblinds running instance', () => {
     // 3. TDBU top & bottom independent actions + crossing rail refusal (out_of_range, sends no UDP packet).
     const writesBeforeCross = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100003',
-        capabilityKey: CAP_COVER_BOTTOM,
-        kind: 'cover',
-        action: { kind: 'set_cover', position: 95 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100003',
+          capabilityKey: CAP_COVER_BOTTOM,
+          kind: 'cover',
+          action: { kind: 'set_cover', position: 95 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100003',
-        capabilityKey: CAP_COVER_TOP,
-        kind: 'cover',
-        action: { kind: 'set_cover', position: 10 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100003',
+          capabilityKey: CAP_COVER_TOP,
+          kind: 'cover',
+          action: { kind: 'set_cover', position: 10 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
     expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length).toBe(writesBeforeCross);
 
-    const tdbuRes = await inst.act({
-      deviceKey: '02005e0000100003',
-      capabilityKey: CAP_COVER_BOTTOM,
-      kind: 'cover',
-      action: { kind: 'set_cover', position: 50 },
-    });
+    const tdbuRes = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100003',
+        capabilityKey: CAP_COVER_BOTTOM,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 50 },
+      }),
+    );
     expect(tdbuRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
     transport.pushMulticast(gw.finishMove('02005e0000100003'));
     expect(inst.stateOf('02005e0000100003', CAP_COVER_BOTTOM)?.position).toBe(50);
     expect(inst.stateOf('02005e0000100003', CAP_COVER_TOP)?.position).toBe(80);
 
     // 4. Double roller single-motor position + 90° tilt (Whombat 0% => 90°, not 180°).
-    const drRes = await inst.act({
-      deviceKey: '02005e0000100004',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', position: 60, tilt: 0 },
-    });
+    const drRes = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100004',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 60, tilt: 0 },
+      }),
+    );
     expect(drRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
     const drWrite = gw.received.filter((m) => m.msgType === 'WriteDevice').at(-1);
     expect(drWrite?.data).toEqual({ targetPosition: 40, targetAngle: 90 });
@@ -914,43 +932,51 @@ describe('motionblinds running instance', () => {
     });
 
     // 5. Switch type 43 (shutter cover) open action.
-    const swRes = await inst.act({
-      deviceKey: '02005e0000100007',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const swRes = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100007',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     expect(swRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     // 6. Token rotation recovery for an ordinary blind: gateway rotates token; retries once and succeeds.
     gw.token = TOKEN_2;
     const writesBeforeRetry = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
-    const rotatedRes = await inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const rotatedRes = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     expect(rotatedRes).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeRetry).toBe(2);
 
     // 7. Door/Gate safety: RollerGate accepts door open, refuses lock, and NEVER auto-retries!
-    const gateOpen = await inst.act({
-      deviceKey: '02005e0000100006',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'door', command: 'open' },
-    });
+    const gateOpen = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100006',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
     expect(gateOpen).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     gw.token = 'A1B2C3D4E5F60718';
     const writesBeforeGate = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
-    const gateRefused = await inst.act({
-      deviceKey: '02005e0000100006',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'door', command: 'close' },
-    });
+    const gateRefused = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100006',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'door', command: 'close' },
+      }),
+    );
     expect(gateRefused).toEqual({
       outcome: 'failed',
       errorCode: 'refused',
@@ -960,60 +986,72 @@ describe('motionblinds running instance', () => {
 
     // 8. Action error codes: no_entity, read_only, unsupported, out_of_range, refused, not_confirmed, not_reached.
     expect(
-      await inst.act({
-        deviceKey: '02005e000010ffff',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e000010ffff',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'no_entity', detail: null });
 
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100001',
-        capabilityKey: CAP_BATTERY,
-        kind: 'sensor',
-        action: { kind: 'set_cover', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100001',
+          capabilityKey: CAP_BATTERY,
+          kind: 'sensor',
+          action: { kind: 'set_cover', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'read_only', detail: null });
 
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100001',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'set_cover', tilt: 50 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100001',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'set_cover', tilt: 50 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'unsupported', detail: null });
 
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100001',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'set_cover', position: 150 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100001',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'set_cover', position: 150 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
 
     must(gw.blinds.get('02005e0000100001')).refuseWritesWith = 'Motor jammed';
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100001',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'stop' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100001',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'stop' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'Motor jammed' });
     must(gw.blinds.get('02005e0000100001')).refuseWritesWith = undefined;
 
     gw.dropWrites = true;
     const writesBeforeDrop = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
-    const timeoutAct = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'close' },
-    });
+    const timeoutAct = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'close' },
+      }),
+    );
     await flushMicrotasks();
     ctx.advance(350);
     expect(await timeoutAct).toEqual({
@@ -1026,23 +1064,27 @@ describe('motionblinds running instance', () => {
 
     gw.sendError = new Error('send ENETUNREACH 192.0.2.50');
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100001',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'stop' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100001',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'stop' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: 'send ENETUNREACH 192.0.2.50' });
     gw.sendError = null;
 
     await inst.stop();
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100001',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100001',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'unavailable', detail: null });
   });
 
@@ -1178,18 +1220,22 @@ describe('motionblinds running instance', () => {
     };
     instCtx.advance(60_000);
     await flushMicrotasks(20);
-    const queuedMove = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', position: 10 },
-    });
-    const urgentStop = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'stop' },
-    });
+    const queuedMove = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', position: 10 },
+      }),
+    );
+    const urgentStop = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'stop' },
+      }),
+    );
     expect(await queuedMove).toEqual({ outcome: 'failed', errorCode: 'failed', detail: null });
     expect(await urgentStop).toEqual({ outcome: 'done', errorCode: null, detail: null });
     await inst.stop();
@@ -1370,12 +1416,14 @@ describe('motionblinds running instance', () => {
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.position).toBe(posBeforeSpoof);
 
     // Even if an action runs while real gateway drops replies, it goes ONLY to 192.0.2.50 with TOKEN_1 (never to attacker).
-    const actionWhileDropped = inst.act({
-      deviceKey: '02005e0000100006',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'door', command: 'open' },
-    });
+    const actionWhileDropped = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100006',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
     await flushMicrotasks();
     ctx.advance(250);
     expect(await actionWhileDropped).toEqual({
@@ -1480,12 +1528,14 @@ describe('motionblinds running instance', () => {
     );
 
     garageGw.dropWrites = true;
-    const garageClose = gInst.act({
-      deviceKey: '02005e000055',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'door', command: 'close' },
-    });
+    const garageClose = gInst.act(
+      actionRequest({
+        deviceKey: '02005e000055',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'door', command: 'close' },
+      }),
+    );
     await flushMicrotasks();
     // Attacker sends an id-less WriteDeviceAck (no msgID) from 198.51.100.99 to both client socket and port 32101.
     const forgedIdlessAck = JSON.stringify({
@@ -1545,12 +1595,14 @@ describe('motionblinds running instance', () => {
 
     // 1. Move bottom to 30 while top is closed (allowed); cached positionBottom is still 100 while travelling!
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100057',
-        capabilityKey: CAP_COVER_BOTTOM,
-        kind: 'cover',
-        action: { kind: 'set_cover', position: 30 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100057',
+          capabilityKey: CAP_COVER_BOTTOM,
+          kind: 'cover',
+          action: { kind: 'set_cover', position: 30 },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     // Even after a cached post-command ReadDevice still reporting bottom at 100, top open MUST be refused!
@@ -1558,50 +1610,60 @@ describe('motionblinds running instance', () => {
     await flushMicrotasks();
     const writesBeforeBlockedTop = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100057',
-        capabilityKey: CAP_COVER_TOP,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100057',
+          capabilityKey: CAP_COVER_TOP,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100057',
-        capabilityKey: CAP_COVER_TOP,
-        kind: 'cover',
-        action: { kind: 'set_cover', position: 50 },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100057',
+          capabilityKey: CAP_COVER_TOP,
+          kind: 'cover',
+          action: { kind: 'set_cover', position: 50 },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
     expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length).toBe(writesBeforeBlockedTop);
 
     // 2. Stop on bottom clears travelBottom, but bottom position is STILL unconfirmed until a Report arrives!
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100057',
-        capabilityKey: CAP_COVER_BOTTOM,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'stop' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100057',
+          capabilityKey: CAP_COVER_BOTTOM,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'stop' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100057',
-        capabilityKey: CAP_COVER_TOP,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100057',
+          capabilityKey: CAP_COVER_TOP,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'out_of_range', detail: null });
 
     // 3. Multicast Report confirms bottom is open (gw 0 -> Whombat 100): top open is now allowed!
     transport.pushMulticast(gw.makeReport('02005e0000100057', { currentPosition_B: 0 }), '192.0.2.50');
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100057',
-        capabilityKey: CAP_COVER_TOP,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100057',
+          capabilityKey: CAP_COVER_TOP,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     await inst.stop();
@@ -1625,31 +1687,39 @@ describe('motionblinds running instance', () => {
 
     // Drop WriteDevice replies on blind 1 & 2 so three queued moves occupy the serialized queue for 7.5 s (> 5 s).
     gw.dropWrites = true;
-    const b1 = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
-    const b2 = inst.act({
-      deviceKey: '02005e0000100002',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
-    const b3 = inst.act({
-      deviceKey: '02005e0000100005',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const b1 = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
+    const b2 = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100002',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
+    const b3 = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100005',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     // Queue a RollerGate door open right behind them: must expire at 5 s without ever being sent!
-    const gateOpen = inst.act({
-      deviceKey: '02005e0000100006',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'door', command: 'open' },
-    });
+    const gateOpen = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100006',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'door', command: 'open' },
+      }),
+    );
 
     await flushMicrotasks();
     // Advance past 5 s (two 2.5 s timeouts finish, third starts; gateOpen hits its 5 s queue deadline!).
@@ -1674,12 +1744,14 @@ describe('motionblinds running instance', () => {
 
     // When the queue is free (< 5 s), gate open succeeds normally.
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100006',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'door', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100006',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'door', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     await inst.stop();
@@ -1829,21 +1901,25 @@ describe('motionblinds running instance', () => {
       return undefined;
     };
 
-    const openAct = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const openAct = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     await flushMicrotasks(10);
 
     // User presses Stop while Open (with stale TOKEN_1) is still in flight.
-    const stopAct = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'stop' },
-    });
+    const stopAct = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'stop' },
+      }),
+    );
     await flushMicrotasks(10);
 
     // Gateway answers Open #1 with AccessToken error (token rotated to TOKEN_2).
@@ -1901,21 +1977,25 @@ describe('motionblinds running instance', () => {
       return undefined;
     };
 
-    const openActB = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const openActB = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     await flushMicrotasks(20); // Open #1 got AccessToken error and is now awaiting GetDeviceList
 
     // Stop preempts Open's in-flight GetDeviceList, sends Stop, refreshes token, retries Stop -> succeeds!
-    const stopActB = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'stop' },
-    });
+    const stopActB = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'stop' },
+      }),
+    );
     await flushMicrotasks(20);
     // Let any late held GetDeviceList reply finish too (Stop already preempted it).
     holdRefreshReply[0]?.();
@@ -1961,23 +2041,27 @@ describe('motionblinds running instance', () => {
     // 1. Non-stop move while down is rejected immediately with not_answering and sends ZERO packets.
     const sentBeforeDownMove = transport.sent.length;
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100001',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100001',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'not_answering', detail: null });
     expect(transport.sent.length).toBe(sentBeforeDownMove);
 
     // 2. Stop while down IS sent once and returns not_confirmed without a reply.
     const writesBeforeDownStop = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').length;
-    const stopWhileDown = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'stop' },
-    });
+    const stopWhileDown = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'stop' },
+      }),
+    );
     await flushMicrotasks();
     ctx.advance(250);
     expect(await stopWhileDown).toEqual({
@@ -1991,12 +2075,14 @@ describe('motionblinds running instance', () => {
 
     // 3. If the gateway is actually reachable again while still marked down, Stop succeeds and restores health(true)!
     gw.online = true;
-    const stopRecovers = await inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'stop' },
-    });
+    const stopRecovers = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'stop' },
+      }),
+    );
     expect(stopRecovers).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(events.healths).toEqual([true, false, true]);
 
@@ -2004,23 +2090,27 @@ describe('motionblinds running instance', () => {
     //    whereas Close on the same RollerGate NEVER auto-retries!
     gw.token = TOKEN_2;
     const writesBeforeGateStop = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
-    const gateStop = await inst.act({
-      deviceKey: '02005e0000100006',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'door', command: 'stop' },
-    });
+    const gateStop = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100006',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'door', command: 'stop' },
+      }),
+    );
     expect(gateStop).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeGateStop).toBe(2);
 
     gw.token = 'A1B2C3D4E5F60718';
     const writesBeforeGateClose = gw.received.filter((m) => m.msgType === 'WriteDevice').length;
-    const gateClose = await inst.act({
-      deviceKey: '02005e0000100006',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'door', command: 'close' },
-    });
+    const gateClose = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100006',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'door', command: 'close' },
+      }),
+    );
     expect(gateClose).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'AccessToken error' });
     expect(gw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeGateClose).toBe(1);
 
@@ -2067,23 +2157,27 @@ describe('motionblinds running instance', () => {
     // while Stop MAY retry once with a fresh token and succeed!
     garageGw.token = TOKEN_2;
     const writesBefore = garageGw.received.filter((m) => m.msgType === 'WriteDevice').length;
-    const res = await inst.act({
-      deviceKey: '02005e000075',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const res = await inst.act(
+      actionRequest({
+        deviceKey: '02005e000075',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     expect(res).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'AccessToken error' });
     expect(garageGw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBefore).toBe(1);
 
     garageGw.token = 'B1B2C3D4E5F60718';
     const writesBeforeGarageStop = garageGw.received.filter((m) => m.msgType === 'WriteDevice').length;
-    const garageStop = await inst.act({
-      deviceKey: '02005e000075',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'door', command: 'stop' },
-    });
+    const garageStop = await inst.act(
+      actionRequest({
+        deviceKey: '02005e000075',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'door', command: 'stop' },
+      }),
+    );
     expect(garageStop).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(garageGw.received.filter((m) => m.msgType === 'WriteDevice').length - writesBeforeGarageStop).toBe(
       2,
@@ -2110,12 +2204,14 @@ describe('motionblinds running instance', () => {
 
     bridgeGw.token = TOKEN_2;
     const unreadWritesBefore = bridgeGw.received.filter((m) => m.msgType === 'WriteDevice').length;
-    const unreadRes = await bInst.act({
-      deviceKey: '02005e0000760001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const unreadRes = await bInst.act(
+      actionRequest({
+        deviceKey: '02005e0000760001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     expect(unreadRes).toEqual({ outcome: 'failed', errorCode: 'refused', detail: 'AccessToken error' });
     expect(bridgeGw.received.filter((m) => m.msgType === 'WriteDevice').length - unreadWritesBefore).toBe(1);
     await bInst.stop();
@@ -2140,22 +2236,26 @@ describe('motionblinds running instance', () => {
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.position).toBe(70);
 
     // WriteDeviceAck arriving on port 32101 completes act() cleanly.
-    const res = await inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const res = await inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
 
     // A forged WriteDeviceAck on port 32101 from another IP must be ignored (cannot fake completion).
     gw.dropWrites = true;
-    const droppedAct = inst.act({
-      deviceKey: '02005e0000100001',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'close' },
-    });
+    const droppedAct = inst.act(
+      actionRequest({
+        deviceKey: '02005e0000100001',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'close' },
+      }),
+    );
     await flushMicrotasks();
     const lastSent = transport.sent.filter((s) => s.parsed?.msgType === 'WriteDevice').at(-1);
     transport.pushMulticast(
@@ -2266,12 +2366,14 @@ describe('motionblinds running instance', () => {
     expect(events.healths).toEqual([true, false]);
     expect(inst.stateOf('02005e0000100001', CAP_COVER)?.stale).toBe(true);
     expect(
-      await inst.act({
-        deviceKey: '02005e0000100001',
-        capabilityKey: CAP_COVER,
-        kind: 'cover',
-        action: { kind: 'set_cover', command: 'open' },
-      }),
+      await inst.act(
+        actionRequest({
+          deviceKey: '02005e0000100001',
+          capabilityKey: CAP_COVER,
+          kind: 'cover',
+          action: { kind: 'set_cover', command: 'open' },
+        }),
+      ),
     ).toEqual({ outcome: 'failed', errorCode: 'not_answering', detail: null });
 
     ctx.advance(2000);
@@ -2425,12 +2527,14 @@ describe('motionblinds running instance', () => {
     expect(inst.devices()[0]?.capabilities[0]?.meta.deviceClass).toBe('curtain');
     expect(inst.stateOf('02005e000030', CAP_COVER)?.position).toBe(60);
 
-    const res = await inst.act({
-      deviceKey: '02005e000030',
-      capabilityKey: CAP_COVER,
-      kind: 'cover',
-      action: { kind: 'set_cover', command: 'open' },
-    });
+    const res = await inst.act(
+      actionRequest({
+        deviceKey: '02005e000030',
+        capabilityKey: CAP_COVER,
+        kind: 'cover',
+        action: { kind: 'set_cover', command: 'open' },
+      }),
+    );
     expect(res).toEqual({ outcome: 'done', errorCode: null, detail: null });
     expect(writeCalls).toBe(2);
     expect(inst.stateOf('02005e000030', CAP_COVER)).toMatchObject({ position: 100, coverState: 'open' });

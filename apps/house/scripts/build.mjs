@@ -1,6 +1,7 @@
 // Bundles `@whombat/house` into a self-contained Node 24 ESM file (`dist/main.js`) that runs with `node dist/main.js`.
 // Node 24 built-ins including `node:sqlite` stay external, and `serialport` / `@serialport/bindings-cpp` are aliased
-// to a pure-JS stub so no native serial addon is ever loaded (serial sticks connect via `ctx.serialBridge()`).
+// to a pure-JS stub so no native serial addon is ever loaded (serial sticks connect via `ctx.serialBridge()`); any other
+// native addon fails the build.
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -61,9 +62,28 @@ export function createBunStubPlugin() {
   };
 }
 
+/**
+ * Refuses native addons: the box runs the house service with Node alone, so a `.node` file or a loader for one
+ * (`node-gyp-build`, `bindings`) fails the build here instead of the program on the box.
+ */
+export function createNoNativeAddonPlugin() {
+  return {
+    name: 'whombat-no-native-addons',
+    setup(build) {
+      build.onResolve({ filter: /(^(node-gyp-build|bindings)(\/.*)?$)|\.node$/ }, (args) => ({
+        errors: [
+          {
+            text: `Native addons can't run in the house service: "${args.path}" (imported from ${args.importer || 'the entry'}).`,
+          },
+        ],
+      }));
+    },
+  };
+}
+
 /** The plugins every bundle of the house service's code uses (the service itself, `network.mjs`). */
 export function houseBundlePlugins() {
-  return [createSerialportStubPlugin(), createBunStubPlugin()];
+  return [createSerialportStubPlugin(), createBunStubPlugin(), createNoNativeAddonPlugin()];
 }
 
 const BANNER = [
