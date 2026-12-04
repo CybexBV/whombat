@@ -1240,11 +1240,11 @@ describe('Finance eenmanszaak (minor 40 → 43) tolerant decoding', () => {
   });
 });
 
-// Minor 42's schemas (before Finance dated VAT schemes added `vatSchemes`, `VatReport.vatScheme`,
-// `Overview.vat.scheme`, and minor-43 `DraftLookReason` / `DraftReadyNote` variants).
-const FinanceAdministration42 = FinanceAdministration.omit({ vatSchemes: true });
-const FinanceAdministrationAnswer42 = z.object({ administration: FinanceAdministration42 });
-const FinanceBusinessFigures42 = FinanceBusinessFigures.extend({
+// Minor 53's schemas (before Finance dated VAT schemes added `vatSchemes`, `VatReport.vatScheme`,
+// `Overview.vat.scheme`, and minor-54 `DraftLookReason` / `DraftReadyNote` variants).
+const FinanceAdministration53 = FinanceAdministration.omit({ vatSchemes: true });
+const FinanceAdministrationAnswer53 = z.object({ administration: FinanceAdministration53 });
+const FinanceBusinessFigures53 = FinanceBusinessFigures.extend({
   vat: z
     .object({
       period: z.string(),
@@ -1256,30 +1256,30 @@ const FinanceBusinessFigures42 = FinanceBusinessFigures.extend({
     })
     .nullable(),
 });
-const FinanceOverview42 = z.object({ businesses: z.array(FinanceBusinessFigures42) });
-const VatReport42 = F.reportsVat.response.omit({ vatScheme: true });
-const MINOR_43_LOOK_CODES = new Set([
+const FinanceOverview53 = z.object({ businesses: z.array(FinanceBusinessFigures53) });
+const VatReport53 = F.reportsVat.response.omit({ vatScheme: true });
+const MINOR_54_LOOK_CODES = new Set([
   'vat_sale_in_no_returns',
   'vat_eu_goods_threshold',
   'vat_credit_note_scheme',
   'vat_gross_in_returns',
   'vat_credit_note_booking',
 ]);
-const DraftLookReason42 = z.discriminatedUnion(
+const DraftLookReason53 = z.discriminatedUnion(
   'code',
-  DraftLookReason.options.filter((opt) => !MINOR_43_LOOK_CODES.has(opt.shape.code.value)) as unknown as [
+  DraftLookReason.options.filter((opt) => !MINOR_54_LOOK_CODES.has(opt.shape.code.value)) as unknown as [
     (typeof DraftLookReason.options)[number],
     ...(typeof DraftLookReason.options)[number][],
   ],
 );
-const FinanceProposal42 = FinanceProposal.omit({ creditedBooking: true }).extend({
-  lookReasons: z.array(DraftLookReason42).optional(),
+const FinanceProposal53 = FinanceProposal.omit({ creditedBooking: true }).extend({
+  lookReasons: z.array(DraftLookReason53).optional(),
   readyNotes: z.array(z.object({ code: z.literal('incoming_not_counted_vat') })).optional(),
 });
 
-describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
-  it('decodes minor-43 administration, overview, VAT report and proposals through minor-42 schemas', () => {
-    const admin43 = {
+describe('Finance dated VAT scheme (minor 53 → 54) tolerant decoding', () => {
+  it('decodes minor-54 administration, overview, VAT report and proposals through minor-53 schemas', () => {
+    const admin54 = {
       id: ADMIN_ID,
       name: 'Atelier',
       legalName: 'Atelier Voorbeeld',
@@ -1311,13 +1311,13 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
       createdAt: NOW,
       updatedAt: NOW,
     };
-    expect(F.administrationsUpdate.response.safeParse({ administration: admin43 }).success).toBe(true);
-    expect(F.administrationsList.response.safeParse({ administrations: [admin43] }).success).toBe(true);
-    const decAdmin = decodeTolerant(FinanceAdministrationAnswer42, { administration: admin43 });
+    expect(F.administrationsUpdate.response.safeParse({ administration: admin54 }).success).toBe(true);
+    expect(F.administrationsList.response.safeParse({ administrations: [admin54] }).success).toBe(true);
+    const decAdmin = decodeTolerant(FinanceAdministrationAnswer53, { administration: admin54 });
     expect(decAdmin.ok).toBe(true);
     if (decAdmin.ok) expect(decAdmin.skipped).toEqual([]);
 
-    const overview43 = {
+    const overview54 = {
       businesses: [
         {
           administrationId: ADMIN_ID,
@@ -1330,12 +1330,12 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
         },
       ],
     };
-    expect(F.overview.response.safeParse(overview43).success).toBe(true);
-    const decOv = decodeTolerant(FinanceOverview42, overview43);
+    expect(F.overview.response.safeParse(overview54).success).toBe(true);
+    const decOv = decodeTolerant(FinanceOverview53, overview54);
     expect(decOv.ok).toBe(true);
     if (decOv.ok) expect(decOv.skipped).toEqual([]);
 
-    const vat43 = {
+    const vat54 = {
       administrationId: ADMIN_ID,
       period: '2026-Q4',
       from: '2026-10-01',
@@ -1345,24 +1345,24 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
       closed: false,
       vatScheme: 'kor' as const,
     };
-    expect(F.reportsVat.response.safeParse(vat43).success).toBe(true);
-    const decVat = decodeTolerant(VatReport42, vat43);
+    expect(F.reportsVat.response.safeParse(vat54).success).toBe(true);
+    const decVat = decodeTolerant(VatReport53, vat54);
     expect(decVat.ok).toBe(true);
     if (decVat.ok) expect(decVat.skipped).toEqual([]);
     // A quarter whose scheme changed, with the input VAT booked on its KOR days.
-    const changed43 = {
-      ...vat43,
+    const changed54 = {
+      ...vat54,
       period: '2026-Q2',
       from: '2026-04-01',
       to: '2026-06-30',
       vatScheme: 'changed' as const,
       split: { regular: 21_000, incidental: 2_100, inputVat: 2_100 },
     };
-    expect(F.reportsVat.response.safeParse(changed43).success).toBe(true);
-    const decChanged = decodeTolerant(VatReport42, changed43);
+    expect(F.reportsVat.response.safeParse(changed54).success).toBe(true);
+    const decChanged = decodeTolerant(VatReport53, changed54);
     expect(decChanged.ok && decChanged.skipped).toEqual([]);
 
-    const proposal43 = {
+    const proposal54 = {
       ...proposal36,
       lookReasons: [
         { code: 'vat_sale_in_no_returns' as const, vatScheme: 'kor' as const },
@@ -1384,8 +1384,8 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
         },
       ],
     };
-    expect(FinanceProposal.safeParse(proposal43).success).toBe(true);
-    const decProp = decodeForUi(FinanceProposal42, proposal43);
+    expect(FinanceProposal.safeParse(proposal54).success).toBe(true);
+    const decProp = decodeForUi(FinanceProposal53, proposal54);
     expect(decProp.ok).toBe(true);
     if (decProp.ok) {
       expect(decProp.data.id).toBe(PROP_ID);

@@ -91,7 +91,7 @@ export const readsEcbRates = (minor: number | undefined): boolean =>
 export const readsFinanceDeadlines = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_DEADLINES_MINOR;
 
-/** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-43 VAT look/ready notes. */
+/** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-54 VAT look/ready notes. */
 export const readsFinanceVatScheme = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_VAT_SCHEME_MINOR;
 

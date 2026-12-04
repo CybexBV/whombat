@@ -72,16 +72,16 @@ const {
 
 beforeAll(() => kit.init());
 
-/** What a minor-42 app knows of live `look` reasons: none of the dated schemes' own. */
-const MINOR_43_LOOK_CODES = new Set([
+/** What a minor-53 app knows of live `look` reasons: none of the dated schemes' own. */
+const MINOR_54_LOOK_CODES = new Set([
   'vat_sale_in_no_returns',
   'vat_eu_goods_threshold',
   'vat_credit_note_scheme',
   'vat_gross_in_returns',
   'vat_credit_note_booking',
 ]);
-const DraftLookReason42 = DraftLookReason.options.filter((o) => !MINOR_43_LOOK_CODES.has(o.shape.code.value));
-const knownAt42 = (reason: unknown) => DraftLookReason42.some((o) => o.safeParse(reason).success);
+const DraftLookReason53 = DraftLookReason.options.filter((o) => !MINOR_54_LOOK_CODES.has(o.shape.code.value));
+const knownAt53 = (reason: unknown) => DraftLookReason53.some((o) => o.safeParse(reason).success);
 
 const splits = (lines: readonly ProposalLine[]) => lines.some((l) => l.accountCode === '1520');
 const books = (lines: readonly ProposalLine[], code: ProposalLine['vatCode']) =>
@@ -156,7 +156,7 @@ describe('corrected scheme dates', () => {
     if (!kept) throw new Error('edited draft gone');
     expect(books(kept.lines, 'none')).toBe(true);
     expect(await lookOf(adminId, kept.id)).toContainEqual({ code: 'vat_gross_in_returns' });
-    expect((await lookOf(adminId, kept.id, FINANCE_VAT_SCHEME_MINOR - 1)).every(knownAt42)).toBe(true);
+    expect((await lookOf(adminId, kept.id, FINANCE_VAT_SCHEME_MINOR - 1)).every(knownAt53)).toBe(true);
 
     // New words are no choice about its VAT: it stays held.
     const renamed = await t.commit(IDS.mara, financeUpdateProposal, {
@@ -190,7 +190,7 @@ describe('corrected scheme dates', () => {
     );
     const details = (older as { extra: { details: { code: string; reasons: unknown[] } } }).extra.details;
     expect(details.code).toBe('needs_look');
-    expect(details.reasons.every(knownAt42)).toBe(true);
+    expect(details.reasons.every(knownAt53)).toBe(true);
 
     // *Approve and book* refuses it too; an older app hears of a draft that no longer fits.
     expect(await approveRefusal(kept)).toMatchObject({
@@ -892,7 +892,7 @@ describe('what a scheme change leaves behind', () => {
     expect(splits(kept.lines)).toBe(true);
     const misfit = { code: 'vat_credit_note_booking', why: 'booked_without_vat' };
     expect(await lookOf(adminId, kept.id)).toContainEqual(misfit);
-    expect((await lookOf(adminId, kept.id, FINANCE_VAT_SCHEME_MINOR - 1)).every(knownAt42)).toBe(true);
+    expect((await lookOf(adminId, kept.id, FINANCE_VAT_SCHEME_MINOR - 1)).every(knownAt53)).toBe(true);
     const refused = await bookAllRefusal(kept);
     expect(refused?.code).toBe('needs_look');
     expect(refused?.reasons).toContainEqual(misfit);
@@ -1152,7 +1152,7 @@ describe('what a scheme change leaves behind', () => {
       await db().update(financeProposals).set({ vatSetUnder: null }).where(eq(financeProposals.id, d.id));
 
     const migration = readFileSync(
-      new URL('../db/migrations/0081_finance_vat_schemes.sql', import.meta.url),
+      new URL('../db/migrations/0089_finance_vat_schemes.sql', import.meta.url),
       'utf8',
     );
     for (const statement of migration.split('--> statement-breakpoint').map((x) => x.trim()))

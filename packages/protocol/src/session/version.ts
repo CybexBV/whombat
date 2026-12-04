@@ -153,11 +153,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `house.setup`, and Beaufort wind force (`windBft`) on outside weather; minor 52 is overdue sales invoices and tax, KVK and
  * accountant-handover dates (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do
  * `overdue_invoice` and `deadline` items, `only=overdue|deadlines`, and Overview's `nextDeadline` and
- * `overdueSalesCount`); minor 53 is the streamed period package for the accountant (`finance.exportsPackage`); minor 43
+ * `overdueSalesCount`); minor 53 is the streamed period package for the accountant (`finance.exportsPackage`); minor 54
  * is dated VAT schemes (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and
  * scheme-aware VAT reporting.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 53 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 54 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -345,9 +345,9 @@ export const FINANCE_PERIOD_PACKAGE_MINOR = 53;
  * and exempt purchases, reverse-charged purchases booked without input VAT for incidental returns, dated-scheme VAT
  * notes on Overview and the VAT report, and dated-scheme live `look` reasons and ready notes. Below it new optional
  * fields and ready notes are left out, `vat` stays null on Overview for current `kor`/`exempt` businesses, and new
- * scheme `look` reasons map to `vat_no_returns` (minors 39–42).
+ * scheme `look` reasons map to `vat_no_returns` (minors 39–53).
  */
-export const FINANCE_VAT_SCHEME_MINOR = 43;
+export const FINANCE_VAT_SCHEME_MINOR = 54;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

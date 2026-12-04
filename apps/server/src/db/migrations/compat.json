@@ -543,6 +543,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_differences.explained_ours and explained_theirs recording the exact figures the owner saved an explanation for (filled for existing explained rows whose amounts still differ, so Compare refreshing through agreement can never rewrite them), and the trigger finance_difference_explained_figures that fills them from the row's figures whenever an explanation is written, so an explanation the release before it writes after a rollback carries its own figures too. That release never names the columns: its inserts and updates work as before. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0089_finance_vat_schemes": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): new table finance_vat_schemes storing dated VAT scheme periods (standard, kor, exempt) per business, kept in sync with finance_administrations.vat_filing for the current day. The release before it never reads or writes finance_vat_schemes, and a business without rows or edited on an older runtime reconstructs its periods from vat_filing and finance_admin_changes. Nullable finance_proposals.vat_set_under records the scheme and day a document draft's VAT was set under; the migration fills it on pending purchase drafts of a business whose VAT filing is kor or exempt, which the release before it drafted under that answer for every day. The release before it never reads it and leaves it null on drafts it makes; live look takes such a document draft as set under KOR when the business has a KOR or exempt period. Nullable finance_administrations.vat_schemes_caught_up_at marks a business whose older drafts were made again for the dated schemes; the release before it never reads it, and a business it makes is caught up once on the next start. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }
