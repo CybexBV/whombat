@@ -95,8 +95,10 @@ export function DossierScreen({
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
   const approve = useApproveProposal(burrow);
+  // The owner's choice that settles a draft held for VAT put in the cost on a KOR or exempt day.
+  const keepVat = useFinanceChange(burrow, f.proposalsUpdate);
   const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
-  const error = act.error ?? route.error ?? approve.error;
+  const error = act.error ?? route.error ?? approve.error ?? keepVat.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
@@ -274,6 +276,25 @@ export function DossierScreen({
                   >
                     {t('fin.strip.goSettings')}
                   </Link>
+                </>
+              ) : null}
+              {proposal && lookReasons.some((r) => r.code === 'vat_gross_in_returns') ? (
+                <>
+                  {' '}
+                  <button
+                    type="button"
+                    className={fin.linkish}
+                    data-keep-vat=""
+                    disabled={keepVat.isPending}
+                    onClick={() =>
+                      keepVat.mutate({
+                        params: { proposalId: proposal.id },
+                        body: { expectedVersion: proposal.version, keepVat: true },
+                      })
+                    }
+                  >
+                    {t('fin.look.keepVatInCost')}
+                  </button>
                 </>
               ) : null}
             </span>

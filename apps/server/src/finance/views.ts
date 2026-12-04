@@ -97,7 +97,7 @@ const VAT_SCHEME_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_credit_note_scheme',
 ]);
 
-/** Minor-43 reasons that can hold a draft on a standard VAT day, which `vat_no_returns` would misname for older apps. */
+/** Minor-43 reasons that hold a draft's approval, which older apps read as `draft_outdated`. */
 const STANDARD_DAY_VAT_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_gross_in_returns',
   'vat_credit_note_booking',
@@ -118,20 +118,24 @@ export function filterLookReasonsForMinor(
   if (knowsPaysItem && knowsNumberless && knowsForms && knowsAnswers && knowsVatScheme) return [...reasons];
   const out: DraftLookReason[] = [];
   let hasVatNoReturns = false;
+  let hasDraftOutdated = false;
   for (const r of reasons) {
+    // Older apps know no words for a full-amount draft on a standard VAT day, nor for a credit note booked unlike its
+    // invoice. Approval refuses both, as a draft that no longer fits: they read it so (making it again settles it).
+    if (!knowsVatScheme && STANDARD_DAY_VAT_LOOK_REASONS.has(r.code)) {
+      if (!hasDraftOutdated) out.push({ code: 'draft_outdated' });
+      hasDraftOutdated = true;
+      continue;
+    }
+    if (r.code === 'draft_outdated') {
+      if (!hasDraftOutdated) out.push(r);
+      hasDraftOutdated = true;
+      continue;
+    }
     if (!knowsPaysItem && MINOR_37_LOOK_CODES.has(r.code)) continue;
     if (!knowsNumberless && r.code === 'pending_twin') continue;
-    if (
-      !knowsForms &&
-      (RELEASE_B_LOOK_REASONS.has(r.code) ||
-        VAT_SCHEME_LOOK_REASONS.has(r.code) ||
-        STANDARD_DAY_VAT_LOOK_REASONS.has(r.code))
-    )
-      continue;
+    if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
-    // Older apps know no words for a full-amount draft on a standard VAT day, nor for a credit note booked unlike its
-    // invoice: *Book all* still skips them.
-    if (!knowsVatScheme && STANDARD_DAY_VAT_LOOK_REASONS.has(r.code)) continue;
     if (!knowsVatScheme && VAT_SCHEME_LOOK_REASONS.has(r.code)) {
       if (!hasVatNoReturns && 'vatScheme' in r) {
         out.push({ code: 'vat_no_returns', vatFiling: r.vatScheme });

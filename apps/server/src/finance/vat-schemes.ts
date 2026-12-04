@@ -9,6 +9,7 @@
  */
 import type {
   AccountRole,
+  AccountType,
   DossierKind,
   DraftLookReason,
   DraftReadyNote,
@@ -21,6 +22,7 @@ import type {
 import {
   applyVatFilingRecords,
   applyVatSchemeChange,
+  booksReverseChargeDue,
   classifyNoReturnsVatDraft,
   classifyPurchaseBooking,
   creditNoteBookingMisfit,
@@ -60,8 +62,9 @@ import {
 } from '../db/schema/index';
 import { badRequest } from '../lib/errors';
 import { creditedInvoiceCandidates } from './booking/facts';
-import type { LookDraft, LookSnapshot } from './booking/look-types';
+import type { LookDossier, LookDraft, LookSnapshot } from './booking/look-types';
 import { bankLedgerAccountIds, checkedRole } from './ledger/bank-accounts';
+import type { ProposalRow } from './views';
 
 type Reader = Db | Tx;
 
@@ -477,6 +480,14 @@ export interface CreditNoteLookupRow {
   fields: { creditedInvoiceNumber: string | null };
 }
 
+/** How a credit note's invoice is booked, and whether it booked reverse-charge VAT due, also beside input VAT. */
+export interface CreditedInvoiceVat {
+  mode: PurchaseBookingMode;
+  reverseChargeDue: boolean;
+}
+
+const UNKNOWN_INVOICE: CreditedInvoiceVat = { mode: 'unknown', reverseChargeDue: false };
+
 /**
  * Batch-classifies how each `purchase_credit_note` dossier's credited invoice was booked (`gross`, `standard`,
  * `reverse_charge_no_input`, or `unknown` when unlinked, ambiguous, or the credited invoice isn't booked yet).
@@ -485,7 +496,16 @@ export async function creditedInvoiceBookings(
   db: Reader,
   dossiers: readonly CreditNoteLookupRow[],
 ): Promise<Map<string, PurchaseBookingMode>> {
-  const out = new Map<string, PurchaseBookingMode>();
+  const vats = await creditedInvoiceVats(db, dossiers);
+  return new Map([...vats].map(([id, v]) => [id, v.mode]));
+}
+
+/** `creditedInvoiceBookings` with whether each credited invoice booked reverse-charge VAT due. */
+export async function creditedInvoiceVats(
+  db: Reader,
+  dossiers: readonly CreditNoteLookupRow[],
+): Promise<Map<string, CreditedInvoiceVat>> {
+  const out = new Map<string, CreditedInvoiceVat>();
   const creditNotes = dossiers.filter((d) => d.kind === 'purchase_credit_note' && d.adminId);
   if (creditNotes.length === 0) return out;
 
@@ -501,7 +521,7 @@ export async function creditedInvoiceBookings(
       if (candidates.length === 1 && candidates[0]) {
         targetInvoiceByNote.set(note.id, { adminId, invoiceDossierId: candidates[0] });
       } else {
-        out.set(note.id, 'unknown');
+        out.set(note.id, UNKNOWN_INVOICE);
       }
     }),
   );
@@ -583,23 +603,23 @@ export async function creditedInvoiceBookings(
       inv.adminId !== target.adminId ||
       (inv.kind !== 'purchase_invoice' && inv.kind !== 'receipt')
     ) {
-      out.set(noteId, 'unknown');
+      out.set(noteId, UNKNOWN_INVOICE);
       continue;
     }
     const entryId = latestEntryByDossierAdmin.get(`${target.adminId}\0${inv.id}`);
     if (!entryId) {
-      out.set(noteId, 'unknown');
+      out.set(noteId, UNKNOWN_INVOICE);
       continue;
     }
     const lines = linesByEntry.get(entryId) ?? [];
-    const mode = classifyPurchaseBooking(
-      lines,
-      (l): VatAccountFacts => ({
-        type: l.type,
-        role: checkedRole({ id: l.accountId, role: l.role as AccountRole | null }, bankAccounts),
-      }),
-    );
-    out.set(noteId, mode);
+    const accountOf = (l: (typeof lines)[number]): VatAccountFacts => ({
+      type: l.type,
+      role: checkedRole({ id: l.accountId, role: l.role as AccountRole | null }, bankAccounts),
+    });
+    out.set(noteId, {
+      mode: classifyPurchaseBooking(lines, accountOf),
+      reverseChargeDue: booksReverseChargeDue(lines, accountOf),
+    });
   }
 
   return out;
@@ -614,84 +634,113 @@ export async function creditedInvoiceBooking(
   return (await creditedInvoiceBookings(db, [dossier])).get(dossier.id) ?? 'unknown';
 }
 
+/** What a draft's VAT holds it on: approval refuses it, wherever it is pressed, until the owner settles its VAT. */
+export type VatHold = Extract<DraftLookReason, { code: 'vat_gross_in_returns' | 'vat_credit_note_booking' }>;
+
+/** What the VAT checks of one draft read: its business's dated schemes, its chart and its dossier. */
+export interface VatDraftFacts {
+  schemes: readonly VatSchemePeriod[];
+  vatFiling: VatFiling | null;
+  accountOf: (line: { accountCode: string }) => VatAccountFacts | undefined;
+  dossier: Pick<LookDossier, 'kind' | 'creditedBooking' | 'creditedReverseChargeDue' | 'documentVat'> | null;
+}
+
+/**
+ * The day-bound VAT checks of one draft: whether its VAT holds it (`hold`), and its other reasons and ready notes for
+ * unconfirmed VAT and KOR or exempt days.
+ */
+export function vatSchemeDraftCheck(
+  draft: LookDraft,
+  facts: VatDraftFacts,
+): { hold: VatHold | null; notes: DraftLookReason[]; readyNotes: DraftReadyNote[] } {
+  const { schemes, vatFiling, accountOf, dossier } = facts;
+  const notes: DraftLookReason[] = [];
+  const schemeOnDay = vatSchemeOn(schemes, draft.entryDate, vatFiling);
+  const dossierKind = (dossier?.kind as DossierKind | undefined) ?? null;
+  const creditedBooking = dossier?.creditedBooking ?? null;
+  const gross = isGrossDraftOfTaxedPurchase({
+    dossierKind,
+    creditedBooking,
+    documentVat: dossier?.documentVat ?? 0,
+    lines: draft.lines,
+    accountOf,
+  });
+  // A credit note follows how the invoice it credits is booked now, its input VAT and its VAT due, whoever drafted or
+  // edited it, on any day.
+  const misfit =
+    dossierKind === 'purchase_credit_note'
+      ? creditNoteBookingMisfit({
+          creditedBooking,
+          creditedReverseChargeDue: dossier?.creditedReverseChargeDue,
+          documentVat: dossier?.documentVat ?? 0,
+          lines: draft.lines,
+          accountOf,
+        })
+      : null;
+  if (schemeOnDay === null) {
+    // VAT put in the cost waits for the confirmation as much as VAT split off does.
+    if (draftTouchesVatReturn(draft.lines, accountOf) || gross) notes.push({ code: 'vat_unconfirmed' });
+    return { hold: null, notes, readyNotes: [] };
+  }
+  if (isNoVatScheme(schemeOnDay)) {
+    // Crediting an invoice booked with VAT on such a day keeps its own reason below.
+    if (misfit && creditedBooking !== 'standard')
+      return { hold: { code: 'vat_credit_note_booking', why: misfit }, notes, readyNotes: [] };
+    const period = vatSchemePeriodOn(schemes, draft.entryDate);
+    const out = classifyNoReturnsVatDraft({
+      scheme: schemeOnDay,
+      draftKind: draft.kind as ProposalKind,
+      dossierKind,
+      creditedBooking,
+      lines: draft.lines,
+      accountOf,
+      periodEndedAt: period?.endsOn ?? null,
+      currentScheme: vatSchemeOfFiling(vatFiling),
+    });
+    return { hold: null, notes: out.lookReasons, readyNotes: out.readyNotes };
+  }
+  if (misfit) return { hold: { code: 'vat_credit_note_booking', why: misfit }, notes, readyNotes: [] };
+  const followsInvoice =
+    dossierKind === 'purchase_credit_note' && creditedBooking !== null && creditedBooking !== 'unknown';
+  // Its VAT went into the cost for a KOR or exempt day, and its day is standard now (the dates changed, or the draft was
+  // moved): it would lose input VAT this business may deduct. VAT the owner put in the cost on a standard day (foreign
+  // VAT, food and drink) is theirs, and cost on any day.
+  if (!followsInvoice && gross && isNoVatScheme(draft.vatSetUnder?.scheme))
+    return { hold: { code: 'vat_gross_in_returns' }, notes, readyNotes: [] };
+  return { hold: null, notes, readyNotes: [] };
+}
+
 /**
  * Evaluates step 9 of live `look` for one draft against the administration's dated VAT schemes and `vatFiling`:
  * unconfirmed VAT, KOR/exempt purchases/sales/credit notes/reverse charge, a purchase drafted at the full amount on a
- * standard day, fiscal unity and cash scheme.
+ * standard day, fiscal unity and cash scheme. What its VAT holds it on is a refusal, as approval refuses it.
  */
 export function evaluateVatSchemeLook(
   draft: LookDraft,
   snapshot: LookSnapshot,
-): { notes: DraftLookReason[]; readyNotes: DraftReadyNote[] } {
+): { refusals: DraftLookReason[]; notes: DraftLookReason[]; readyNotes: DraftReadyNote[] } {
+  const refusals: DraftLookReason[] = [];
   const notes: DraftLookReason[] = [];
   const readyNotes: DraftReadyNote[] = [];
   const adminVat = snapshot.adminVatByAdmin?.get(draft.adminId);
-  if (!adminVat) return { notes, readyNotes };
+  if (!adminVat) return { refusals, notes, readyNotes };
 
   const schemes = adminVat.vatSchemes ?? [];
   const adminAccounts = snapshot.accountsByAdmin?.get(draft.adminId);
   if (adminAccounts) {
     const accountByCode = new Map(adminAccounts.map((a) => [a.code, a]));
-    const accountOf = (l: { accountCode: string }): VatAccountFacts | undefined => {
-      const acc = accountByCode.get(l.accountCode);
-      return acc ? { type: acc.type, role: acc.role } : undefined;
-    };
-    const schemeOnDay = vatSchemeOn(schemes, draft.entryDate, adminVat.vatFiling);
-    const dossier = draft.dossierId ? snapshot.dossiers.get(draft.dossierId) : undefined;
-    const dossierKind = (dossier?.kind as DossierKind | undefined) ?? null;
-    const creditedBooking = dossier?.creditedBooking ?? null;
-    const gross = isGrossDraftOfTaxedPurchase({
-      dossierKind,
-      creditedBooking,
-      documentVat: dossier?.documentVat ?? 0,
-      lines: draft.lines,
-      accountOf,
+    const out = vatSchemeDraftCheck(draft, {
+      schemes,
+      vatFiling: adminVat.vatFiling,
+      accountOf: (l) => {
+        const acc = accountByCode.get(l.accountCode);
+        return acc ? { type: acc.type, role: acc.role } : undefined;
+      },
+      dossier: (draft.dossierId ? snapshot.dossiers.get(draft.dossierId) : undefined) ?? null,
     });
-    // A credit note follows how the invoice it credits is booked now, its input VAT and its VAT due, whoever drafted or
-    // edited it, on any day.
-    const misfit =
-      dossierKind === 'purchase_credit_note'
-        ? creditNoteBookingMisfit({
-            creditedBooking,
-            documentVat: dossier?.documentVat ?? 0,
-            lines: draft.lines,
-            accountOf,
-          })
-        : null;
-    if (schemeOnDay === null) {
-      // VAT put in the cost waits for the confirmation as much as VAT split off does.
-      if (draftTouchesVatReturn(draft.lines, accountOf) || gross) {
-        notes.push({ code: 'vat_unconfirmed' });
-      }
-    } else if (isNoVatScheme(schemeOnDay) && misfit && creditedBooking !== 'standard') {
-      // Crediting an invoice booked with VAT on such a day keeps its own reason below.
-      notes.push({ code: 'vat_credit_note_booking', why: misfit });
-    } else if (isNoVatScheme(schemeOnDay)) {
-      const period = vatSchemePeriodOn(schemes, draft.entryDate);
-      const out = classifyNoReturnsVatDraft({
-        scheme: schemeOnDay,
-        draftKind: draft.kind as ProposalKind,
-        dossierKind: (dossier?.kind as DossierKind | undefined) ?? null,
-        creditedBooking: dossier?.creditedBooking ?? null,
-        lines: draft.lines,
-        accountOf,
-        periodEndedAt: period?.endsOn ?? null,
-        currentScheme: vatSchemeOfFiling(adminVat.vatFiling),
-      });
-      notes.push(...out.lookReasons);
-      readyNotes.push(...out.readyNotes);
-    } else {
-      const followsInvoice =
-        dossierKind === 'purchase_credit_note' && creditedBooking !== null && creditedBooking !== 'unknown';
-      if (misfit) {
-        notes.push({ code: 'vat_credit_note_booking', why: misfit });
-      } else if (!followsInvoice && gross && isNoVatScheme(draft.vatSetUnder?.scheme)) {
-        // Its VAT went into the cost for a KOR or exempt day, and its day is standard now (the dates changed, or the
-        // draft was moved): it would lose input VAT this business may deduct. VAT the owner put in the cost on a
-        // standard day (foreign VAT, food and drink) is theirs, and cost on any day.
-        notes.push({ code: 'vat_gross_in_returns' });
-      }
-    }
+    if (out.hold) refusals.push(out.hold);
+    notes.push(...out.notes);
+    readyNotes.push(...out.readyNotes);
   }
 
   if (draft.origin?.kind === 'answer' && draft.origin.answer === 'vat') {
@@ -712,7 +761,64 @@ export function evaluateVatSchemeLook(
     }
   }
 
-  return { notes, readyNotes };
+  return { refusals, notes, readyNotes };
+}
+
+/**
+ * What a document draft's VAT holds it on now, read under the approval's lock: the same check live `look` makes, so
+ * *Approve and book* refuses what *Book all* skips and the page shows as held.
+ */
+export async function vatHoldForApproval(db: Reader, row: ProposalRow): Promise<VatHold | null> {
+  if (!row.dossierId) return null;
+  const [[admin], [dossier], accounts] = await Promise.all([
+    db
+      .select({
+        id: financeAdministrations.id,
+        startDate: financeAdministrations.startDate,
+        vatFiling: financeAdministrations.vatFiling,
+      })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, row.adminId)),
+    db
+      .select({
+        id: financeDossiers.id,
+        burrowId: financeDossiers.burrowId,
+        adminId: financeDossiers.adminId,
+        kind: financeDossiers.kind,
+        counterpartyId: financeDossiers.counterpartyId,
+        relatedDossierId: financeDossiers.relatedDossierId,
+        fields: financeDossiers.fields,
+      })
+      .from(financeDossiers)
+      .where(eq(financeDossiers.id, row.dossierId)),
+    db
+      .select({ code: financeAccounts.code, type: financeAccounts.type, role: financeAccounts.role })
+      .from(financeAccounts)
+      .where(eq(financeAccounts.adminId, row.adminId)),
+  ]);
+  if (!admin || !dossier) return null;
+  const [schemes, credited] = await Promise.all([
+    loadAdminVatSchemes(db, admin),
+    dossier.kind === 'purchase_credit_note'
+      ? creditedInvoiceVats(db, [dossier as CreditNoteLookupRow])
+      : Promise.resolve(new Map<string, CreditedInvoiceVat>()),
+  ]);
+  const accountByCode = new Map(accounts.map((a) => [a.code, a]));
+  const invoice = credited.get(dossier.id);
+  return vatSchemeDraftCheck(row, {
+    schemes,
+    vatFiling: asFiling(admin.vatFiling),
+    accountOf: (l) => {
+      const acc = accountByCode.get(l.accountCode);
+      return acc ? { type: acc.type as AccountType, role: acc.role as AccountRole | null } : undefined;
+    },
+    dossier: {
+      kind: dossier.kind,
+      creditedBooking: invoice?.mode ?? null,
+      creditedReverseChargeDue: invoice?.reverseChargeDue,
+      documentVat: dossierDocumentVat(dossier.fields),
+    },
+  }).hold;
 }
 
 /** The VAT a dossier's document shows, for `look`'s check of a gross draft on a standard day. */

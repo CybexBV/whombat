@@ -1,19 +1,21 @@
 /**
  * Whombat Finance's dated VAT schemes when they change:
- * - corrected dates make the drafts nobody edited again and hold an edited one (also in *Book all*, and older apps see
- *   neither the new reason nor dated periods in the history); a credit note's draft follows its invoice being booked
- *   and reversed; approving such a draft never teaches the supplier “no VAT”;
+ * - corrected dates make the drafts nobody edited again and hold an edited one (also in *Book all* and *Approve and
+ *   book*, and older apps see neither the new reason nor dated periods in the history) until the owner keeps its VAT;
+ *   a credit note's draft follows its invoice being booked and reversed; approving such a draft never teaches the
+ *   supplier “no VAT”;
  * - the way of filing changes without touching the periods, a cleared confirmation clears them, and no scheme changes
  *   after today except a business's own first day; today's `vatFiling` follows the periods;
  * - a quarter without standard days has no regular return, one that combines returns shows the regular return's figure
  *   apart from what its KOR days owe and waits for the accountant's 5g, and a fiscal unity's KOR quarter is no unity
  *   payment;
  * - what a change leaves behind: a full-amount draft set for a KOR day is held once its day is standard (a moved date and
- *   new words don't clear it, nor does a change of other days hold the owner's own), a credit note
- *   follows how its invoice is booked now (also after *No VAT on it*), a cleared answer holds full-amount drafts, a
- *   reversal never moves a rebuilt KOR start, an older release's drafts and credit notes are made again once (also
- *   when Finance is switched on later or a Settings save came first), a redraft never replaces a draft changed after it
- *   read it, a business set up ahead reads by its first day, and a KOR quarter that deducts VAT says so everywhere.
+ *   new words don't clear it, nor does a change of other days hold the owner's own), a credit note follows how its
+ *   invoice is booked now (also after *No VAT on it*, and its reverse charge beside input VAT), a cleared answer holds
+ *   full-amount drafts, a reversal never moves a rebuilt KOR start, an older release's drafts and credit notes are made
+ *   again once (also when Finance is switched on later or a Settings save came first), a redraft never replaces a draft
+ *   changed after it read it, a business set up ahead reads by its first day, and a KOR quarter that deducts VAT says
+ *   so everywhere.
  * Needs Postgres: administrations, dated schemes, dossiers, drafts, entries and bank answers work together here.
  */
 import {
@@ -189,10 +191,27 @@ describe('corrected scheme dates', () => {
     expect(details.code).toBe('needs_look');
     expect(details.reasons.every(knownAt42)).toBe(true);
 
-    // Booked as the owner chose, it teaches the account, never “no VAT”.
-    const posted = await t.commit(IDS.mara, financeApproveProposal, {
+    // *Approve and book* refuses it too; an older app hears of a draft that no longer fits.
+    expect(await approveRefusal(kept)).toMatchObject({
+      code: 'needs_look',
+      reasons: [{ code: 'vat_gross_in_returns' }],
+    });
+    expect(await approveRefusal(kept, FINANCE_VAT_SCHEME_MINOR - 1)).toMatchObject({
+      code: 'draft_outdated',
+    });
+
+    // The owner keeps the VAT in the cost: booked as they chose, it teaches the account, never “no VAT”.
+    const chosen = await t.commit(IDS.mara, financeUpdateProposal, {
       proposalId: kept.id,
       expectedVersion: kept.version,
+      keepVat: true,
+    });
+    if (chosen.status !== 'ok') throw new Error('VAT choice not saved');
+    expect(books(chosen.result.lines, 'none')).toBe(true);
+    expect(await lookOf(adminId, kept.id)).toEqual([]);
+    const posted = await t.commit(IDS.mara, financeApproveProposal, {
+      proposalId: kept.id,
+      expectedVersion: chosen.result.version,
       idempotencyKey: key(),
     });
     expect(posted.status).toBe('ok');
@@ -634,6 +653,18 @@ const bookAllRefusal = async (draft: { id: string; version: number }) => {
   }).catch((e: { extra?: { details?: { code: string; reasons?: unknown[] } } }) => e);
   return (refused as { extra?: { details?: { code: string; reasons?: unknown[] } } }).extra?.details ?? null;
 };
+/** What *Approve and book* refuses with, at a session minor (null when it books). */
+const approveRefusal = async (draft: { id: string; version: number }, minor = FINANCE_VAT_SCHEME_MINOR) => {
+  const refused = await apiCall(
+    'finance.proposalsApprove',
+    {
+      params: { proposalId: draft.id },
+      body: { expectedVersion: draft.version, idempotencyKey: key() },
+    },
+    minor,
+  ).catch((e: { extra?: { details?: { code: string; reasons?: unknown[] } } }) => e);
+  return (refused as { extra?: { details?: { code: string; reasons?: unknown[] } } }).extra?.details ?? null;
+};
 const standardOnly: VatSchemePeriod[] = [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }];
 
 /** What an older release left: KOR from the books' first day, no dated periods, and its drafts not caught up. */
@@ -736,6 +767,16 @@ describe('what a scheme change leaves behind', () => {
       code: 'needs_look',
       reasons: [{ code: 'vat_gross_in_returns' }],
     });
+    expect(await approveRefusal(held)).toMatchObject({
+      code: 'needs_look',
+      reasons: [{ code: 'vat_gross_in_returns' }],
+    });
+    expect(await approveRefusal(held, FINANCE_VAT_SCHEME_MINOR - 1)).toMatchObject({
+      code: 'draft_outdated',
+    });
+    expect((await lookOf(adminId, held.id, FINANCE_VAT_SCHEME_MINOR - 1)).map((r) => r.code)).toEqual([
+      'draft_outdated',
+    ]);
 
     expect((await editDescription(held, 'Drukwerk juli')).status).toBe('ok');
     const renamed = await pendingDraftOf(dossier);
@@ -902,8 +943,84 @@ describe('what a scheme change leaves behind', () => {
         code: 'needs_look',
         reasons: expect.arrayContaining([vatDue]),
       });
+      // *Approve and book* refuses it as well, also an older app's.
+      expect(await approveRefusal(kept)).toMatchObject({ code: 'needs_look', reasons: [vatDue] });
+      expect(await approveRefusal(kept, FINANCE_VAT_SCHEME_MINOR - 1)).toMatchObject({
+        code: 'draft_outdated',
+      });
     }
     expect(await lookOf(adminId, gross.id)).not.toContainEqual(vatDue);
+  });
+
+  it('holds a credit note whose reverse charge differs from its invoice’s when both deduct input VAT', async () => {
+    const adminId = await korBusiness('CreditRcInput', { vatFiling: 'returns', vatSchemes: standardOnly });
+    const subcontractor = await seedParty(adminId, 'Voorbeeld Bouw B.V.', {
+      accountCode: '4100',
+      vatCode: 'nl_reverse_charge',
+    });
+    const supplier = await party(adminId, 'Voorbeeld Steigers B.V.');
+    const due = (lines: readonly ProposalLine[]) => lines.some((l) => l.accountCode === '1530');
+    const vatDue = { code: 'vat_credit_note_booking', why: 'vat_due' };
+    const document = (
+      over: Partial<Parameters<typeof seedDossier>[0]> & {
+        counterpartyId: string;
+        invoiceNumber: string;
+        vatCode: ProposalLine['vatCode'];
+      },
+    ) => seedDossier({ adminId, issueDate: '2026-05-01', net: 10_000, vat: 0, vatRate: '21', ...over });
+    const creditOn = (invoice: string, over: Parameters<typeof document>[0]) =>
+      document({
+        kind: 'purchase_credit_note',
+        issueDate: '2026-06-01',
+        relatedDossierId: invoice,
+        creditedInvoiceNumber: over.invoiceNumber.replace(/-c$/, ''),
+        net: 5_000,
+        ...over,
+      });
+
+    // A Dutch subcontractor's €100 under domestic reverse charge on a standard day: €21 due and €21 input VAT. Its
+    // credit note comes as a UBL with the supplier's own 21%, whose code wins over the one the supplier taught.
+    const rcInvoice = await document({
+      counterpartyId: subcontractor,
+      invoiceNumber: 'rci-1',
+      vatCode: 'nl_reverse_charge',
+    });
+    const rcInvoiceDraft = await draftForDossier(rcInvoice);
+    expect(due(rcInvoiceDraft.lines) && splits(rcInvoiceDraft.lines)).toBe(true);
+    expect((await approve(rcInvoiceDraft)).status).toBe('ok');
+    const regularCredit = await creditOn(rcInvoice, {
+      counterpartyId: subcontractor,
+      invoiceNumber: 'rci-1-c',
+      vat: 1_050,
+      vatCode: 'nl_high',
+    });
+    const regularDraft = await draftForDossier(regularCredit);
+    expect(splits(regularDraft.lines) && !due(regularDraft.lines)).toBe(true);
+
+    // The other way round: an invoice with the supplier's VAT, and its credit note under reverse charge.
+    const invoice = await document({
+      counterpartyId: supplier,
+      invoiceNumber: 'rci-2',
+      vat: 2_100,
+      vatCode: 'nl_high',
+    });
+    expect((await approve(await draftForDossier(invoice))).status).toBe('ok');
+    const rcCredit = await creditOn(invoice, {
+      counterpartyId: supplier,
+      invoiceNumber: 'rci-2-c',
+      vatCode: 'nl_reverse_charge',
+    });
+    const rcCreditDraft = await draftForDossier(rcCredit);
+    expect(due(rcCreditDraft.lines) && splits(rcCreditDraft.lines)).toBe(true);
+
+    for (const draft of [regularDraft, rcCreditDraft]) {
+      expect(await lookOf(adminId, draft.id)).toContainEqual(vatDue);
+      expect(await bookAllRefusal(draft)).toMatchObject({
+        code: 'needs_look',
+        reasons: expect.arrayContaining([vatDue]),
+      });
+      expect(await approveRefusal(draft)).toMatchObject({ code: 'needs_look', reasons: [vatDue] });
+    }
   });
 
   it('holds a full-amount draft of a purchase that shows VAT once the VAT answer is cleared', async () => {

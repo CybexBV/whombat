@@ -962,3 +962,28 @@ describe('a quarter whose scheme changed', () => {
     expect(hero.querySelector('[data-vat-incidental]')?.textContent).toContain('€21');
   });
 });
+
+describe('a draft its VAT holds', () => {
+  it('can’t be booked on its page, and keeps its VAT in the cost on the owner’s choice', async () => {
+    const user = userEvent.setup();
+    const { calls } = open('/finance/documents/fds_fxacme', {
+      answer: async (call, res) => {
+        if (call.method !== 'GET' || !call.path.includes('/proposals/')) return res;
+        const data = (await res.clone().json()) as { proposal?: FinanceProposal };
+        if (!data.proposal) return res;
+        return jsonAnswer({
+          proposal: { ...data.proposal, refuses: true, lookReasons: [{ code: 'vat_gross_in_returns' }] },
+        });
+      },
+    });
+    await waitFor(() => expect(document.querySelector('[data-look-reasons]')).toBeTruthy());
+    expect(document.querySelector('[data-approve]')).toBeNull();
+
+    await user.click(document.querySelector('[data-keep-vat]') as HTMLButtonElement);
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'PATCH' && c.path.includes('/proposals/'))?.body).toMatchObject({
+        keepVat: true,
+      }),
+    );
+  });
+});

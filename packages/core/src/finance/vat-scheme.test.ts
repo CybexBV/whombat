@@ -15,6 +15,7 @@ import { vatItemFromLedgerLine, vatReturn } from './vat-nl.js';
 import {
   applyVatFilingRecords,
   applyVatSchemeChange,
+  booksReverseChargeDue,
   classifyNoReturnsVatDraft,
   classifyPurchaseBooking,
   creditNoteBookingMisfit,
@@ -832,6 +833,41 @@ describe('round-2 fixes: what a draft books and when', () => {
     expect(misfit('reverse_charge_no_input', split)).toBe('booked_without_vat');
     expect(misfit('unknown', split)).toBeNull();
     expect(misfit(null, gross)).toBeNull();
+  });
+
+  it('compares reverse-charge VAT due when the invoice and its credit note both deduct input VAT', () => {
+    const regular = [
+      proposalLine('4100', -5000, { vatCode: 'nl_high', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1520', -1050, { vatCode: 'nl_high', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1600', 6050),
+    ];
+    const reverseCharged = [
+      proposalLine('4100', -5000, { vatCode: 'nl_reverse_charge', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1520', -1050, { vatCode: 'nl_reverse_charge', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1530', 1050, { vatCode: 'nl_reverse_charge', vatRate: '21', vatBase: -5000 }),
+      proposalLine('1600', 5000),
+    ];
+    const misfit = (creditedReverseChargeDue: boolean | undefined, lines: ProposalLine[]) =>
+      creditNoteBookingMisfit({
+        creditedBooking: 'standard',
+        creditedReverseChargeDue,
+        documentVat: 1050,
+        lines,
+        accountOf,
+      });
+    expect(booksReverseChargeDue(reverseCharged, accountOf)).toBe(true);
+    expect(booksReverseChargeDue(regular, accountOf)).toBe(false);
+    expect(misfit(true, regular)).toBe('vat_due');
+    expect(misfit(false, reverseCharged)).toBe('vat_due');
+    expect(misfit(true, reverseCharged)).toBeNull();
+    expect(misfit(false, regular)).toBeNull();
+    expect(misfit(undefined, regular)).toBeNull();
+    expect(
+      misfit(
+        true,
+        regular.map((l) => ({ ...l, vatCode: 'review' as const })),
+      ),
+    ).toBeNull();
   });
 
   it('knows when a draft books no input VAT from its kind and its own day', () => {

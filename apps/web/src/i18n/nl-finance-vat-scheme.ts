@@ -39,6 +39,7 @@ export const NL_FINANCE_VAT_SCHEME = {
     'EU-goederen in een KOR- of vrijgestelde periode: boven €10.000 per jaar, of altijd als je ervoor hebt gekozen er btw over te betalen of het een nieuw vervoermiddel of accijnsgoederen zijn, doe je een incidentele btw-aangifte zonder voorbelasting; anders boek je de factuur bruto zonder btw.',
   'fin.look.vat_gross_in_returns':
     'Dit concept zet de btw in de kosten zoals op een dag met KOR of vrijstelling, maar die dag valt nu onder btw-aangifte: splits de btw alleen af als dit bedrijf hem mag aftrekken, of verbeter de data in Instellingen.',
+  'fin.look.keepVatInCost': 'Btw in de kosten laten',
   'fin.look.vat_credit_note_booking.booked_with_vat':
     'De factuur waarop deze creditnota hoort is met uitgesplitste btw geboekt: boek de btw van deze creditnota op dezelfde manier.',
   'fin.look.vat_credit_note_booking.booked_without_vat':

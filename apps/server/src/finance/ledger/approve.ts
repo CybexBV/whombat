@@ -30,7 +30,13 @@ import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } fro
 import { liveTwins } from '../documents/twins';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
-import { filterLookReasonsForMinor, type ProposalRow, toFinanceProposal } from '../views';
+import { vatHoldForApproval } from '../vat-schemes';
+import {
+  filterLookReasonsForMinor,
+  type ProposalRow,
+  readsFinanceVatScheme,
+  toFinanceProposal,
+} from '../views';
 import {
   bankDraftItemSettlements,
   checkBankDraftItem,
@@ -138,6 +144,16 @@ export async function approveAndPost(
   }
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
   await checkDraftFits(tx, row, admin.baseCurrency, true);
+  // What the draft's VAT holds it on refuses every approval, not only *Book all*'s (which reads it with the rest of live
+  // `look` below): an older app hears of a draft that no longer fits, as making it again settles both holds.
+  const hold = input.bookAll ? null : await vatHoldForApproval(tx, row);
+  if (hold) {
+    if (!readsFinanceVatScheme(input.protocolMinor)) throw financeError('draft_outdated', OUTDATED);
+    throw financeError('needs_look', 'This draft needs a look before booking.', {
+      reason: hold as unknown as JsonObject,
+      reasons: [hold] as unknown as JsonValue,
+    });
+  }
   if (input.bookAll) {
     // Hard draft problems refuse before live `look` reasons, so a draft that wouldn't post stops *Book all*.
     const facts = await problemFacts(

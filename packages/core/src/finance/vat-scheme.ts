@@ -435,6 +435,24 @@ export function classifyPurchaseBooking<
   return 'standard';
 }
 
+/**
+ * Whether a purchase booking books reverse-charge VAT due (box 2a, 4a or 4b): a line on the VAT owed with a
+ * reverse-charge code. A booking that deducted input VAT may still have booked it beside that VAT.
+ */
+export function booksReverseChargeDue<
+  Line extends { vatCode: VatCode | null; debit: number; credit: number },
+>(lines: readonly Line[], accountOf: (line: Line) => VatAccountFacts | null | undefined): boolean {
+  return lines.some((line) => {
+    const account = accountOf(line);
+    return (
+      !!account &&
+      (line.debit !== 0 || line.credit !== 0) &&
+      (account.role === 'vat_reverse_charge' || account.role === 'vat_payable') &&
+      isReverseCharge(line.vatCode)
+    );
+  });
+}
+
 /** Whether a credit note of an invoice booked this way takes no input VAT back: the invoice deducted none. */
 export function creditNoteTakesNoInputVat(mode: PurchaseBookingMode | null | undefined): boolean {
   return mode === 'gross' || mode === 'no_vat' || mode === 'reverse_charge_no_input';
@@ -671,32 +689,30 @@ export function isGrossDraftOfTaxedPurchase<
  * `booked_without_vat` when the invoice deducted no input VAT (booked gross, without VAT, or under reverse charge
  * without input VAT) but the credit note takes input VAT back; `booked_with_vat` when the invoice deducted input VAT
  * but the credit note puts the VAT its document shows in the cost, or books reverse charge without input VAT; `vat_due`
- * when the invoice deducted none and the credit note reduces reverse-charge VAT due the invoice never booked, or leaves
- * out the VAT due the invoice did book. Null when the two agree, when a line's VAT still waits for the owner, or when the
- * invoice isn't known (`unknown`).
+ * when the credit note reduces reverse-charge VAT due the invoice never booked, or leaves out the VAT due the invoice did
+ * book: an invoice that deducted no input VAT by its mode, one that deducted input VAT by `creditedReverseChargeDue`
+ * (whether it booked VAT due beside it). Null when the two agree, when a line's VAT still waits for the owner, or when
+ * the invoice isn't known (`unknown`).
  */
 export function creditNoteBookingMisfit<
   Line extends { vatCode: VatCode | null; debit: number; credit: number },
 >(input: {
   creditedBooking: PurchaseBookingMode | null | undefined;
+  /** Whether the credited invoice booked reverse-charge VAT due; unknown leaves an invoice with input VAT unchecked. */
+  creditedReverseChargeDue?: boolean | undefined;
   documentVat: number;
   lines: readonly Line[];
   accountOf: (line: Line) => VatAccountFacts | null | undefined;
 }): 'booked_with_vat' | 'booked_without_vat' | 'vat_due' | null {
-  const { creditedBooking, documentVat, lines, accountOf } = input;
+  const { creditedBooking, creditedReverseChargeDue, documentVat, lines, accountOf } = input;
   if (!creditedBooking || creditedBooking === 'unknown') return null;
   let takesInputVat = false;
-  let reverseChargeDue = false;
   for (const line of lines) {
     const account = accountOf(line);
     if (!account || (line.debit === 0 && line.credit === 0)) continue;
     if (account.role === 'vat_receivable' && line.vatCode !== 'none') takesInputVat = true;
-    if (
-      (account.role === 'vat_reverse_charge' || account.role === 'vat_payable') &&
-      isReverseCharge(line.vatCode)
-    )
-      reverseChargeDue = true;
   }
+  const reverseChargeDue = booksReverseChargeDue(lines, accountOf);
   if (creditedBooking !== 'standard') {
     if (takesInputVat) return 'booked_without_vat';
     // VAT due follows the invoice too: an invoice under reverse charge booked it, one gross or without VAT didn't. A
@@ -705,7 +721,12 @@ export function creditNoteBookingMisfit<
     const invoiceDue = creditedBooking === 'reverse_charge_no_input';
     return invoiceDue !== reverseChargeDue ? 'vat_due' : null;
   }
-  if (takesInputVat) return null;
+  if (takesInputVat) {
+    // Both deduct input VAT: an invoice under reverse charge booked VAT due beside it, which its credit note takes back
+    // too, and one with the supplier's VAT booked none.
+    if (creditedReverseChargeDue === undefined || lines.some((l) => l.vatCode === 'review')) return null;
+    return creditedReverseChargeDue !== reverseChargeDue ? 'vat_due' : null;
+  }
   const gross = isGrossDraftOfTaxedPurchase({
     dossierKind: 'purchase_invoice',
     documentVat,

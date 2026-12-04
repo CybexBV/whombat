@@ -517,10 +517,11 @@ export async function updateProposal(
     },
     madeBy,
   );
-  // Only a change of the lines' VAT is a choice about it: a document draft moved to another day, or given other words
-  // or another account, keeps the scheme its VAT was set under, and live `look` compares that with its day's.
+  // Only a choice about the lines' VAT sets it for the day: changing it, or keeping it as it is. A document draft moved
+  // to another day, or given other words or another account, keeps the scheme its VAT was set under, and live `look`
+  // compares that with its day's.
   const vatSetUnder =
-    row.dossierId !== null && vatOfLinesChanged(row.lines, nextLines)
+    row.dossierId !== null && (input.keepVat === true || vatOfLinesChanged(row.lines, nextLines))
       ? await vatSetUnderOn(tx, row.adminId, nextEntryDate)
       : undefined;
   const [updated] = await tx

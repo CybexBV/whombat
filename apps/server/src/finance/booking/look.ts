@@ -64,7 +64,7 @@ import { isBankBooking } from '../ledger/problems';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import {
-  creditedInvoiceBookings,
+  creditedInvoiceVats,
   dossierDocumentVat,
   evaluateVatSchemeLook,
   loadVatSchemes,
@@ -480,8 +480,10 @@ export function evaluateDraftLook(
     }
   }
 
-  // 9. Dated VAT scheme & VAT filing live `look` reasons and ready notes (never refusals: owner can book on row, *Book all* skips).
+  // 9. Dated VAT scheme & VAT filing live `look` reasons and ready notes. What the draft's VAT holds it on is a refusal
+  // (approval refuses it everywhere); the rest are notes (the owner can book on the row, *Book all* skips).
   const vatOut = evaluateVatSchemeLook(draft, snapshot);
+  refusalReasons.push(...vatOut.refusals);
   noteReasons.push(...vatOut.notes);
   readyNotes.push(...vatOut.readyNotes);
 
@@ -1067,7 +1069,7 @@ async function readLookSnapshot(
           .where(inArray(financeDossierDocuments.dossierId, [...dossierDocPairs.keys()])),
     loadBusinessDocuments(db, personDocIdsByAdmin),
     Promise.all(creditDossiers.map(async (d) => [d.id, await creditItem(db, d)] as const)),
-    creditedInvoiceBookings(db, creditDossiers),
+    creditedInvoiceVats(db, creditDossiers),
     twinEligibleDossiers.length === 0
       ? []
       : db
@@ -1236,7 +1238,8 @@ async function readLookSnapshot(
           relatedDossierId: d.relatedDossierId,
           hasOpenQuestion: openDossierSet.has(d.id),
           creditItem: creditByDossier.get(d.id) ?? null,
-          creditedBooking: creditedBookingMap.get(d.id) ?? null,
+          creditedBooking: creditedBookingMap.get(d.id)?.mode ?? null,
+          creditedReverseChargeDue: creditedBookingMap.get(d.id)?.reverseChargeDue,
           documentVat: dossierDocumentVat(d.fields),
           bookedTwinId: bookedTwin?.id ?? null,
           pendingTwinId: pendingTwin?.id ?? null,

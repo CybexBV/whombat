@@ -115,6 +115,8 @@ export interface LookDossier {
   creditItem: CreditItem | null;
   /** How a purchase credit note's credited invoice was booked (`gross`, `standard`, `reverse_charge_no_input`, …). */
   creditedBooking?: PurchaseBookingMode | null | undefined;
+  /** Whether that invoice booked reverse-charge VAT due, also beside input VAT. */
+  creditedReverseChargeDue?: boolean | undefined;
   /** The VAT the dossier's document shows (0 when none), so a gross draft on a standard day waits for a look. */
   documentVat?: number | undefined;
   /** A non-accepted live twin of this dossier that is already booked (triggers `draft_outdated`). */

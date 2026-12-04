@@ -16951,6 +16951,7 @@
   "web:fin.look.invoice_booked_use_pays": "1226c1e57755c235",
   "web:fin.look.item_not_in_books": "dedf22fbec14d3ab",
   "web:fin.look.item_not_open": "a6a0bb95c12e8096",
+  "web:fin.look.keepVatInCost": "5d45444490582fd9",
   "web:fin.look.many_documents": "5ce08779eefe431c",
   "web:fin.look.other_counterparty_iban": "be3bad0178214124",
   "web:fin.look.other_counterparty_name": "1a740c846e9c2e64",

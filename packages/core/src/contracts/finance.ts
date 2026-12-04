@@ -174,7 +174,7 @@ export const FINANCE_ERROR_CODES = [
   // the books stays until it runs to the end.
   'import_unfinished',
   // *Book all* stopped on a draft that now has a live `look` reason (`details.reason`, `details.reasons`): show the
-  // reason on that row and carry on with the rest.
+  // reason on that row and carry on with the rest. Any approval of a draft its VAT holds gets it too.
   'needs_look',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];
@@ -664,6 +664,11 @@ export const FinanceProposalUpdateBody = z.strictObject({
   counterpartyId: FinanceCounterpartyId.nullable().optional(),
   invoiceNumber: z.string().max(80).nullable().optional(),
   lines: ProposalLines.optional(),
+  /**
+   * The owner keeps the lines' VAT as it is for the draft's day now (sent from FINANCE_VAT_SCHEME_MINOR): a draft at the
+   * full amount, its VAT set for a KOR or exempt day, is no longer held on a standard day.
+   */
+  keepVat: z.literal(true).optional(),
 });
 export type FinanceProposalUpdateBody = z.infer<typeof FinanceProposalUpdateBody>;
 
