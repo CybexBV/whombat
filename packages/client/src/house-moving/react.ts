@@ -74,7 +74,8 @@ export interface HouseMovePreviewQuery {
   nativeSourceId: string;
   haSourceId?: string;
   deviceId?: string;
-  confirmedDeviceMatch?: boolean;
+  confirmedHaDeviceId?: string;
+  confirmedNativeDeviceKey?: string;
   gatewayPreviousTarget?: string;
 }
 
@@ -90,7 +91,10 @@ export function useHouseMovePreview(
         nativeSourceId: query.nativeSourceId,
         ...(query.haSourceId ? { haSourceId: query.haSourceId } : {}),
         ...(query.deviceId ? { deviceId: query.deviceId } : {}),
-        ...(query.confirmedDeviceMatch ? { confirmedDeviceMatch: 'true' as const } : {}),
+        ...(query.confirmedHaDeviceId ? { confirmedHaDeviceId: query.confirmedHaDeviceId } : {}),
+        ...(query.confirmedNativeDeviceKey
+          ? { confirmedNativeDeviceKey: query.confirmedNativeDeviceKey }
+          : {}),
         ...(query.gatewayPreviousTarget?.trim()
           ? { gatewayPreviousTarget: query.gatewayPreviousTarget.trim() }
           : {}),

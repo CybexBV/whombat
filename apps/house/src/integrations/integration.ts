@@ -16,6 +16,7 @@ import type {
   HouseNativeFound,
   HouseNativeInstancePatch,
   HouseNibeRelaySetting,
+  HouseNibeRelayStatus,
   HouseSetupAnswer,
   HouseSetupErrorCode,
   HouseSetupStep,
@@ -261,6 +262,8 @@ export interface IntegrationInstance {
     signal: AbortSignal,
   ): Promise<{ outcome: 'unpaired' | 'forgotten' } | { outcome: 'refused'; detail: string | null }>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
+  /** Optional live non-secret runtime metadata exposed on `HouseServiceInstanceInfo` (e.g. NibeGW relay status). */
+  statusMeta?(): { relayStatus?: HouseNibeRelayStatus | null };
   stop(): Promise<void>;
 }
 

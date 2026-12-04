@@ -1,12 +1,13 @@
 // Discovery and multi-step setup flow for Nibe heat pumps (connection -> point gateway for NibeGW -> CSV -> choose).
 import { createSocket } from 'node:dgram';
 import { isIPv4 } from 'node:net';
-import type {
-  HouseNativeFound,
-  HouseNibeRelaySetting,
-  HouseSetupAnswer,
-  HouseSetupErrorCode,
-  HouseSetupStep,
+import {
+  type HouseNativeFound,
+  type HouseNibeRelaySetting,
+  type HouseSetupAnswer,
+  type HouseSetupErrorCode,
+  type HouseSetupStep,
+  isStrictIpv4,
 } from '@whombat/core';
 import type { IntegrationContext, SetupResult } from '../integration.js';
 import { parseNibeCsv } from './csv.js';
@@ -735,12 +736,7 @@ export async function continueNibeSetup(
     };
     let relay: HouseNibeRelaySetting | null = null;
     if (relayHostRaw) {
-      if (
-        relayHostRaw.length > 255 ||
-        !VALID_HOST_RE.test(relayHostRaw) ||
-        relayHostRaw.toLowerCase() === state.host.toLowerCase() ||
-        relayPort === null
-      ) {
+      if (!isStrictIpv4(relayHostRaw) || relayHostRaw === state.host.trim() || relayPort === null) {
         return errorResult(
           'refused',
           null,

@@ -787,19 +787,35 @@ export async function collectDependantsForMove(
     },
   });
   const nativeKeys = devicePlans.map((p) => p.nativeDeviceKey);
+  const haDeviceIdByNativeKey = new Map(devicePlans.map((p) => [p.nativeDeviceKey, p.deviceId]));
   const nativeCopies = nativeKeys.length
     ? await services.db
-        .select({ id: houseDevices.id })
+        .select({ id: houseDevices.id, externalId: houseDevices.externalId })
         .from(houseDevices)
         .where(and(eq(houseDevices.sourceId, nativeSource.id), inArray(houseDevices.externalId, nativeKeys)))
     : [];
+  const nativeCopyToHaDeviceId = new Map<string, string>();
+  for (const c of nativeCopies) {
+    const haDevId = haDeviceIdByNativeKey.get(c.externalId);
+    if (haDevId) nativeCopyToHaDeviceId.set(c.id, haDevId);
+  }
+  const droppedCapabilities = droppedCapabilitiesOf(devicePlans, capsByDeviceId);
+  const droppedCapabilityToDeviceId = new Map<string, string>();
+  for (const plan of devicePlans) {
+    const kept = new Set(plan.matchedCapabilities.map((m) => m.haCapabilityId));
+    for (const c of capsByDeviceId.get(plan.deviceId) ?? []) {
+      if (!kept.has(c.id)) droppedCapabilityToDeviceId.set(c.id, plan.deviceId);
+    }
+  }
   const rewrites = await olderAutomationRewrites(services.db, {
     burrowId,
     haConnectionId: haSource.connectionId,
     entities: targets,
     house: { climateLimits: params.houseClimateLimits, temperatureUnit: params.houseTempUnit },
     nativeCopyDeviceIds: new Set(nativeCopies.map((c) => c.id)),
-    droppedCapabilities: droppedCapabilitiesOf(devicePlans, capsByDeviceId),
+    nativeCopyToHaDeviceId,
+    droppedCapabilities,
+    droppedCapabilityToDeviceId,
   });
   const { plans: whombatAutomations, blocks } = olderAutomationPlans(rewrites);
   // What the native device has no partner for: a control that matters, or one a For you tile shows, keeps it.
@@ -865,6 +881,16 @@ function projectDevicePlanForProtocol(
   return { ...rest, proofs: projectProofsForProtocol(plan.proofs, protocolMinor) };
 }
 
+export function projectBlocksForProtocol(
+  blocks: readonly HouseMoveBlock[],
+  protocolMinor?: number,
+): HouseMoveBlock[] {
+  if (protocolKnowsHouseHeatingMoves(protocolMinor)) return [...blocks];
+  return blocks.map((b) =>
+    b.code === 'owner_confirmation_required' ? { ...b, code: 'no_device_match' as const } : b,
+  );
+}
+
 export function projectPreviewForProtocol(
   preview: HouseMovePreview,
   protocolMinor?: number,
@@ -874,9 +900,7 @@ export function projectPreviewForProtocol(
   return {
     ...rest,
     scope: preview.scope === 'matched' ? 'integration' : preview.scope,
-    blocks: preview.blocks.map((b) =>
-      b.code === 'owner_confirmation_required' ? { ...b, code: 'no_device_match' as const } : b,
-    ),
+    blocks: projectBlocksForProtocol(preview.blocks, protocolMinor),
     devices: preview.devices.map((p) => projectDevicePlanForProtocol(p, protocolMinor)),
   };
 }

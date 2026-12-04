@@ -227,10 +227,37 @@ export function knxUiEntityToMatchInfo(config: HouseHaKnxUiEntityConfig): KnxUiE
     uniqueIds,
     addresses,
     usesSetpointShift,
-    ...(config.temperatureStep != null ? { setpointShiftStep: config.temperatureStep } : {}),
+    ...(config.setpointShiftStep != null ? { setpointShiftStep: config.setpointShiftStep } : {}),
     ...(config.setpointShiftMin != null ? { setpointShiftMin: config.setpointShiftMin } : {}),
     ...(config.setpointShiftMax != null ? { setpointShiftMax: config.setpointShiftMax } : {}),
   };
+}
+
+/**
+ * Determines whether Home Assistant drove a matched KNX climate entity by absolute setpoint (`'setpoint'`)
+ * or by setpoint shift (`'shift'`), based strictly on the matched HA unique id shape (`_None` vs `_<shift>`)
+ * or UI-created entity config (`ga_setpoint_shift` vs `ga_temperature_target.write`). Returns null if unclear.
+ */
+export function knxClimateControlModeFromHa(
+  haUniqueId: string | null | undefined,
+  uiConfig?: HouseHaKnxUiEntityConfig | null,
+): 'setpoint' | 'shift' | null {
+  if (uiConfig && uiConfig.platform.trim().toLowerCase() === 'climate') {
+    const shiftWrite = validGa(uiConfig.addresses.ga_setpoint_shift?.write);
+    if (shiftWrite) return 'shift';
+    const targetWrite = validGa(uiConfig.addresses.ga_temperature_target?.write);
+    if (targetWrite) return 'setpoint';
+    return null;
+  }
+  const uid = haUniqueId?.trim() ?? '';
+  if (!uid) return null;
+  const parts = uid.split('_');
+  if (parts.length !== 4) return null;
+  const writePart = parts[2];
+  const shiftPart = parts[3];
+  if (shiftPart && isGroupAddress(shiftPart)) return 'shift';
+  if (shiftPart === 'None' && writePart && isGroupAddress(writePart)) return 'setpoint';
+  return null;
 }
 
 export interface MatchHaEntitiesOptions {

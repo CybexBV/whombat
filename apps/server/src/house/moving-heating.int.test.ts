@@ -59,7 +59,8 @@ const meta = (m: Partial<HouseCapabilityMeta> = {}): HouseCapabilityMeta => ({
   ...m,
 });
 
-const codeOf = (err: unknown) => (err as { extra?: { details?: { code?: string } } }).extra?.details?.code;
+const detailsOf = (err: unknown) => (err as { extra?: { details?: Record<string, unknown> } }).extra?.details;
+const codeOf = (err: unknown) => detailsOf(err)?.code as string | undefined;
 
 async function ownerAccess() {
   const [burrow] = await db().select().from(burrows).where(eq(burrows.id, w.burrowId));
@@ -87,6 +88,7 @@ let shellyOther = '';
 
 // KNX device IDs
 let knxShiftYaml = '';
+let knxDirectYaml = '';
 let knxUiPorch = '';
 let knxUiShift = '';
 
@@ -219,6 +221,24 @@ const KNX_NATIVE: HouseServiceNativeDevice[] = [
         readOnly: false,
         meta: meta({ unit: '°C', min: 15, max: 28, step: 0.5 }),
         haUniqueIds: ['3/2/1_3/2/2_None_3/2/6'],
+      },
+    ],
+  },
+  {
+    key: 'fn:dual-hall',
+    name: 'Hall thermostat',
+    manufacturer: null,
+    model: null,
+    suggestedRoom: 'Hall',
+    identifiers: { groupAddresses: ['3/3/1', '3/3/2', '3/3/3', '3/3/6'] },
+    capabilities: [
+      {
+        key: 'climate:3/3/2',
+        kind: 'climate',
+        name: 'Hall thermostat',
+        readOnly: false,
+        meta: meta({ unit: '°C', min: 5, max: 35, step: 0.5 }),
+        haUniqueIds: ['3/3/1_3/3/3_None_3/3/6', '3/3/1_3/3/3_3/3/2_3/3/6', '3/3/1_3/3/3_3/3/2_None'],
       },
     ],
   },
@@ -543,6 +563,21 @@ beforeAll(async () => {
       },
     ],
   });
+  knxDirectYaml = await insertHaDevice({
+    name: 'Hall thermostat',
+    haDeviceId: null,
+    caps: [
+      {
+        kind: 'climate',
+        name: 'Hall thermostat',
+        entityId: 'climate.hall_direct',
+        uniqueId: '3/3/1_3/3/3_3/3/2_None',
+        platform: 'knx',
+        readOnly: false,
+        meta: { unit: '°C', min: 15, max: 24, step: 0.5 },
+      },
+    ],
+  });
   knxUiPorch = await insertHaDevice({
     name: 'Porch light',
     haDeviceId: null,
@@ -651,8 +686,11 @@ beforeAll(async () => {
           ga_temperature_target: { state: '3/2/2' },
           ga_setpoint_shift: { write: '3/2/6', state: '3/2/6', dpt: '6.010' },
           temperature_step: 0.5,
+          setpoint_shift_step: 0.2,
           setpoint_shift_min: -4,
           setpoint_shift_max: 4,
+          min_temp: 16,
+          max_temp: 25,
         },
       },
     },
@@ -758,8 +796,8 @@ describe('Move all matched for one shared integration', () => {
         HOUSE_HEATING_MOVES_MINOR,
       );
       expect(preview.scope).toBe('matched');
-      expect(preview.canProceed).toBe(true);
       expect(preview.blocks).toEqual([]);
+      expect(preview.canProceed).toBe(true);
       expect(preview.devices.map((d) => d.deviceId).sort()).toEqual([hueA1, hueA2].sort());
       expect(preview.stayingDevices).toEqual([
         { deviceId: hueUnmatched, deviceName: 'Attic lamp', reason: 'unmatched' },
@@ -888,6 +926,332 @@ describe('Move all matched for one shared integration', () => {
       stateOf.mockRestore();
     }
   });
+
+  it('keeps problematic matched devices in stayingDevices (needs_attention) while moving the rest', async () => {
+    // Add five matched Hue devices on Bridge A: one clean, one exposed to Apple Home (bridge gate off),
+    // one whose access would loosen (owner -> everyday), one with an ambiguous capability match, and one with
+    // an unmatched guarded control (`move_unmatched_control` / used-by block).
+    const cleanDevId = newId('houseDevice');
+    const appleDevId = newId('houseDevice');
+    const looserDevId = newId('houseDevice');
+    const ambigDevId = newId('houseDevice');
+    const usedByDevId = newId('houseDevice');
+    const at = { createdAt: w.now(), updatedAt: w.now() };
+    await db()
+      .insert(houseDevices)
+      .values([
+        {
+          id: cleanDevId,
+          houseId,
+          sourceId: haSourceId,
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          externalId: 'ha-hue-clean-batch',
+          deviceExternalId: 'ha-hue-clean-batch',
+          entityId: 'light.clean_batch',
+          name: 'Clean lamp',
+          roomId,
+          haIdentifiers: [['hue', 'clean-batch-id']],
+          haConnections: [['zigbee', '00:17:88:01:00:aa:00:51']],
+          ...at,
+        },
+        {
+          id: appleDevId,
+          houseId,
+          sourceId: haSourceId,
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          externalId: 'ha-hue-apple-batch',
+          deviceExternalId: 'ha-hue-apple-batch',
+          entityId: 'light.apple_batch',
+          name: 'Apple Home lamp',
+          roomId,
+          haIdentifiers: [['hue', 'apple-batch-id']],
+          haConnections: [['zigbee', '00:17:88:01:00:aa:00:52']],
+          ...at,
+        },
+        {
+          id: looserDevId,
+          houseId,
+          sourceId: haSourceId,
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          externalId: 'ha-hue-looser-batch',
+          deviceExternalId: 'ha-hue-looser-batch',
+          entityId: 'lock.looser_batch',
+          name: 'Garden lock',
+          roomId,
+          haIdentifiers: [['hue', 'looser-batch-id']],
+          haConnections: [['zigbee', '00:17:88:01:00:aa:00:53']],
+          ...at,
+        },
+        {
+          id: ambigDevId,
+          houseId,
+          sourceId: haSourceId,
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          externalId: 'ha-hue-ambig-batch',
+          deviceExternalId: 'ha-hue-ambig-batch',
+          entityId: 'light.ambig_a',
+          name: 'Dual lamp',
+          roomId,
+          haIdentifiers: [['hue', 'ambig-batch-id']],
+          haConnections: [['zigbee', '00:17:88:01:00:aa:00:54']],
+          ...at,
+        },
+        {
+          id: usedByDevId,
+          houseId,
+          sourceId: haSourceId,
+          engine: 'homeassistant',
+          placement: 'room',
+          deviceClass: 'everyday',
+          externalId: 'ha-hue-usedby-batch',
+          deviceExternalId: 'ha-hue-usedby-batch',
+          entityId: 'light.usedby_batch',
+          name: 'Guard lamp',
+          roomId,
+          haIdentifiers: [['hue', 'usedby-batch-id']],
+          haConnections: [['zigbee', '00:17:88:01:00:aa:00:55']],
+          ...at,
+        },
+      ]);
+    await db()
+      .insert(houseCapabilities)
+      .values([
+        {
+          id: newId('houseCapability'),
+          houseId,
+          sourceId: haSourceId,
+          deviceId: cleanDevId,
+          externalId: 'light.clean_batch',
+          entityId: 'light.clean_batch',
+          kind: 'light',
+          name: 'Light',
+          readOnly: false,
+          position: 0,
+          meta: meta({ haDomain: 'light', haPlatform: 'hue', haUniqueId: 'hue-clean-1' }),
+          ...at,
+        },
+        {
+          id: newId('houseCapability'),
+          houseId,
+          sourceId: haSourceId,
+          deviceId: appleDevId,
+          externalId: 'light.apple_batch',
+          entityId: 'light.apple_batch',
+          kind: 'light',
+          name: 'Light',
+          readOnly: false,
+          position: 0,
+          meta: meta({ haDomain: 'light', haPlatform: 'hue', haUniqueId: 'hue-apple-1' }),
+          ...at,
+        },
+        {
+          id: newId('houseCapability'),
+          houseId,
+          sourceId: haSourceId,
+          deviceId: looserDevId,
+          externalId: 'lock.looser_batch',
+          entityId: 'lock.looser_batch',
+          kind: 'lock',
+          name: 'Lock',
+          readOnly: true,
+          position: 0,
+          meta: meta({ haDomain: 'lock', haPlatform: 'hue', haUniqueId: 'hue-looser-1' }),
+          ...at,
+        },
+        {
+          id: newId('houseCapability'),
+          houseId,
+          sourceId: haSourceId,
+          deviceId: ambigDevId,
+          externalId: 'light.ambig_a',
+          entityId: 'light.ambig_a',
+          kind: 'light',
+          name: 'Light A',
+          readOnly: false,
+          position: 0,
+          meta: meta({ haDomain: 'light', haPlatform: 'hue', haUniqueId: 'hue-ambig-a' }),
+          ...at,
+        },
+        {
+          id: newId('houseCapability'),
+          houseId,
+          sourceId: haSourceId,
+          deviceId: ambigDevId,
+          externalId: 'light.ambig_b',
+          entityId: 'light.ambig_b',
+          kind: 'light',
+          name: 'Light B',
+          readOnly: false,
+          position: 1,
+          meta: meta({ haDomain: 'light', haPlatform: 'hue', haUniqueId: 'hue-ambig-b' }),
+          ...at,
+        },
+        {
+          id: newId('houseCapability'),
+          houseId,
+          sourceId: haSourceId,
+          deviceId: usedByDevId,
+          externalId: 'light.usedby_batch',
+          entityId: 'light.usedby_batch',
+          kind: 'light',
+          name: 'Light',
+          readOnly: false,
+          position: 0,
+          meta: meta({ haDomain: 'light', haPlatform: 'hue', haUniqueId: 'hue-usedby-1' }),
+          ...at,
+        },
+        {
+          id: newId('houseCapability'),
+          houseId,
+          sourceId: haSourceId,
+          deviceId: usedByDevId,
+          externalId: 'lock.usedby_extra',
+          entityId: 'lock.usedby_extra',
+          kind: 'lock',
+          name: 'Extra lock',
+          readOnly: false,
+          position: 1,
+          meta: meta({ haDomain: 'lock', haPlatform: 'hue', haUniqueId: 'hue-usedby-lock' }),
+          ...at,
+        },
+      ]);
+
+    const [invBefore] = await db()
+      .select()
+      .from(houseInventories)
+      .where(eq(houseInventories.sourceId, haSourceId));
+    if (!invBefore?.snapshot) throw new Error('expected inventory snapshot');
+    await db()
+      .update(houseInventories)
+      .set({
+        snapshot: {
+          ...invBefore.snapshot,
+          appleHomeBridges: [
+            {
+              key: 'hk-1',
+              entryId: 'hk-1',
+              title: 'HomeKit Bridge',
+              mode: 'bridge',
+              state: 'loaded',
+              disabled: false,
+              filterReadable: true,
+              exposedEntityCount: 1,
+              exposedDeviceCount: 1,
+              sampleEntities: ['light.apple_batch'],
+              filter: {
+                includeEntities: ['light.apple_batch'],
+                excludeEntities: [],
+                includeDomains: [],
+                excludeDomains: [],
+                includeEntityGlobs: [],
+                excludeEntityGlobs: [],
+              },
+            },
+          ],
+        },
+      })
+      .where(eq(houseInventories.sourceId, haSourceId));
+
+    const svc = houseServiceFor(w.services);
+    const health = vi
+      .spyOn(svc.native, 'health')
+      .mockReturnValue({ answering: true } as unknown as ReturnType<typeof svc.native.health>);
+    const cached = vi.spyOn(svc.native, 'getCachedDevices').mockImplementation((instId: string) => {
+      if (instId !== 'inst-hue-a') return [];
+      return [
+        {
+          key: 'hue-clean-batch',
+          name: 'Clean lamp',
+          manufacturer: 'Signify',
+          model: 'LWA001',
+          suggestedRoom: 'Living',
+          identifiers: { zigbeeIeee: '00:17:88:01:00:aa:00:51' },
+          capabilities: [{ key: 'light', kind: 'light', name: 'Light', readOnly: false, meta: meta() }],
+        },
+        {
+          key: 'hue-apple-batch',
+          name: 'Apple Home lamp',
+          manufacturer: 'Signify',
+          model: 'LWA001',
+          suggestedRoom: 'Living',
+          identifiers: { zigbeeIeee: '00:17:88:01:00:aa:00:52' },
+          capabilities: [{ key: 'light', kind: 'light', name: 'Light', readOnly: false, meta: meta() }],
+        },
+        {
+          key: 'hue-looser-batch',
+          name: 'Garden lock',
+          manufacturer: 'Signify',
+          model: 'LWA001',
+          suggestedRoom: 'Living',
+          identifiers: { zigbeeIeee: '00:17:88:01:00:aa:00:53' },
+          capabilities: [{ key: 'lock', kind: 'lock', name: 'Lock', readOnly: false, meta: meta() }],
+        },
+        {
+          key: 'hue-ambig-batch',
+          name: 'Dual lamp',
+          manufacturer: 'Signify',
+          model: 'LWA001',
+          suggestedRoom: 'Living',
+          identifiers: { zigbeeIeee: '00:17:88:01:00:aa:00:54' },
+          capabilities: [
+            { key: 'light_1', kind: 'light', name: 'Light 1', readOnly: false, meta: meta() },
+            { key: 'light_2', kind: 'light', name: 'Light 2', readOnly: false, meta: meta() },
+          ],
+        },
+        {
+          key: 'hue-usedby-batch',
+          name: 'Guard lamp',
+          manufacturer: 'Signify',
+          model: 'LWA001',
+          suggestedRoom: 'Living',
+          identifiers: { zigbeeIeee: '00:17:88:01:00:aa:00:55' },
+          capabilities: [{ key: 'light', kind: 'light', name: 'Light', readOnly: false, meta: meta() }],
+        },
+      ];
+    });
+    setHouseMoveGatesForTest(w.services, { houseAutomationsReady: true, appleHomeBridgeReady: false });
+
+    try {
+      const access = await ownerAccess();
+      const preview = await readHouseMovePreview(
+        w.services,
+        access,
+        { scope: 'matched', haSourceId, nativeSourceId: hueSourceA },
+        HOUSE_HEATING_MOVES_MINOR,
+      );
+      expect(preview.blocks).toEqual([]);
+      expect(preview.canProceed).toBe(true);
+      expect(preview.devices.map((d) => d.deviceId)).toEqual([cleanDevId]);
+      expect(preview.stayingDevices).toEqual(
+        expect.arrayContaining([
+          { deviceId: appleDevId, deviceName: 'Apple Home lamp', reason: 'needs_attention' },
+          { deviceId: looserDevId, deviceName: 'Garden lock', reason: 'needs_attention' },
+          { deviceId: ambigDevId, deviceName: 'Dual lamp', reason: 'needs_attention' },
+          { deviceId: usedByDevId, deviceName: 'Guard lamp', reason: 'needs_attention' },
+        ]),
+      );
+    } finally {
+      health.mockRestore();
+      cached.mockRestore();
+      setHouseMoveGatesForTest(w.services, { houseAutomationsReady: true, appleHomeBridgeReady: true });
+      await db()
+        .update(houseInventories)
+        .set({ snapshot: invBefore.snapshot })
+        .where(eq(houseInventories.sourceId, haSourceId));
+      for (const did of [cleanDevId, appleDevId, looserDevId, ambigDevId, usedByDevId]) {
+        await db().delete(houseCapabilities).where(eq(houseCapabilities.deviceId, did));
+        await db().delete(houseDevices).where(eq(houseDevices.id, did));
+      }
+    }
+  });
 });
 
 describe('KNX setpoint shift and UI-made KNX entities', () => {
@@ -929,9 +1293,9 @@ describe('KNX setpoint shift and UI-made KNX entities', () => {
       );
       expect(preview.canProceed).toBe(true);
       expect(preview.devices.map((d) => d.deviceId).sort()).toEqual(
-        [knxShiftYaml, knxUiPorch, knxUiShift].sort(),
+        [knxShiftYaml, knxDirectYaml, knxUiPorch, knxUiShift].sort(),
       );
-      expect(preview.entities).toEqual({ total: 3, moving: 3, staying: [] });
+      expect(preview.entities).toEqual({ total: 4, moving: 4, staying: [] });
 
       const { move: prepared } = await prepareHouseMove(
         w.services,
@@ -939,18 +1303,50 @@ describe('KNX setpoint shift and UI-made KNX entities', () => {
         { scope: 'integration', haSourceId, nativeSourceId: knxSourceId },
         HOUSE_HEATING_MOVES_MINOR,
       );
+
+      // Fail closed: if configureInstance fails, the switch refuses and the move stays prepared.
+      configure.mockRejectedValueOnce(new Error('socket dropped'));
+      await expect(
+        switchHouseMove(w.services, access, prepared.id, HOUSE_HEATING_MOVES_MINOR),
+      ).rejects.toSatisfy((err: unknown) => codeOf(err) === 'native_source_not_answering');
+      const { move: stillPrepared } = await getHouseMove(
+        w.services,
+        access,
+        prepared.id,
+        HOUSE_HEATING_MOVES_MINOR,
+      );
+      expect(stillPrepared.state).toBe('prepared');
+
+      // When configureInstance succeeds, each climate carries its exact matched mode (_None -> setpoint vs _<shift> -> shift),
+      // HA's setpoint_shift_step (0.2, never display temperature_step 0.5), and HA's min_temp/max_temp bounds.
       await switchHouseMove(w.services, access, prepared.id, HOUSE_HEATING_MOVES_MINOR);
-      expect(configure).toHaveBeenCalledWith('inst-knx-1', {
+      expect(configure).toHaveBeenLastCalledWith('inst-knx-1', {
         kind: 'knx_setpoint_shifts',
         overrides: expect.arrayContaining([
           expect.objectContaining({
             capabilityKey: 'climate:3/2/6',
-            step: 0.5,
+            mode: 'shift',
+            step: 0.2,
             min: -4,
             max: 4,
+            minTemp: 16,
+            maxTemp: 25,
+          }),
+          expect.objectContaining({
+            capabilityKey: 'climate:3/3/2',
+            mode: 'setpoint',
+            minTemp: 15,
+            maxTemp: 24,
           }),
         ]),
       });
+      // Living shift YAML thermostat had display meta.step: 0.5 only (no setpoint_shift_step): step must NOT be overwritten.
+      const lastCall = configure.mock.calls.at(-1)?.[1];
+      const livingOv =
+        lastCall?.kind === 'knx_setpoint_shifts'
+          ? lastCall.overrides.find((o) => o.capabilityKey === 'climate:3/1/6')
+          : undefined;
+      expect(livingOv).toEqual({ capabilityKey: 'climate:3/1/6', mode: 'shift' });
 
       // Clean up the KNX move row so later tests start fresh.
       await db().delete(houseMoves).where(eq(houseMoves.id, prepared.id));
@@ -1087,7 +1483,8 @@ describe('Nibe coil matching, owner confirmation, guided handover and relay conf
         contextId: null,
       });
       try {
-        const ready = await readHouseMovePreview(
+        // Bare `confirmedDeviceMatch: true` without naming the pump is NOT enough; older clients see projected error code.
+        const bareFlag = await readHouseMovePreview(
           w.services,
           access,
           {
@@ -1095,6 +1492,37 @@ describe('Nibe coil matching, owner confirmation, guided handover and relay conf
             haSourceId,
             nativeSourceId: nibeSourceId,
             confirmedDeviceMatch: true,
+            gatewayPreviousTarget: '10.100.1.10',
+          },
+          HOUSE_HEATING_MOVES_MINOR,
+        );
+        expect(bareFlag.canProceed).toBe(false);
+        expect(bareFlag.blocks.map((b) => b.code)).toContain('owner_confirmation_required');
+
+        await expect(
+          prepareHouseMove(
+            w.services,
+            access,
+            { scope: 'integration', haSourceId, nativeSourceId: nibeSourceId },
+            HOUSE_HEATING_MOVES_MINOR - 1,
+          ),
+        ).rejects.toSatisfy((err: unknown) => {
+          const details = detailsOf(err) as { code?: string; blocks?: { code: string }[] } | undefined;
+          return (
+            details?.code === 'no_device_match' &&
+            Boolean(details.blocks?.every((b) => b.code !== 'owner_confirmation_required'))
+          );
+        });
+
+        const ready = await readHouseMovePreview(
+          w.services,
+          access,
+          {
+            scope: 'integration',
+            haSourceId,
+            nativeSourceId: nibeSourceId,
+            confirmedHaDeviceId: nibeHaPump,
+            confirmedNativeDeviceKey: 'nibe-f1145-10-100-1-50',
             gatewayPreviousTarget: '10.100.1.10',
           },
           HOUSE_HEATING_MOVES_MINOR,
@@ -1118,7 +1546,8 @@ describe('Nibe coil matching, owner confirmation, guided handover and relay conf
             scope: 'integration',
             haSourceId,
             nativeSourceId: nibeSourceId,
-            confirmedDeviceMatch: true,
+            confirmedHaDeviceId: nibeHaPump,
+            confirmedNativeDeviceKey: 'nibe-f1145-10-100-1-50',
             gatewayPreviousTarget: '10.100.1.10',
           },
           HOUSE_HEATING_MOVES_MINOR,
@@ -1146,6 +1575,24 @@ describe('Nibe coil matching, owner confirmation, guided handover and relay conf
           checkedSettings: 3,
           totalSettings: 3,
           liveReadVerified: true,
+        });
+
+        // Move back is refused while Whombat is still receiving NibeGW frames (naming the noted previous target).
+        await expect(
+          rollbackHouseMove(w.services, access, prepared.id, HOUSE_HEATING_MOVES_MINOR),
+        ).rejects.toSatisfy((err: unknown) => {
+          const details = detailsOf(err) as
+            | {
+                code?: string;
+                nibeGatewayStillOnWhombat?: boolean;
+                previousTarget?: string;
+              }
+            | undefined;
+          return (
+            details?.code === 'ha_not_answering_for_device' &&
+            details.nibeGatewayStillOnWhombat === true &&
+            details.previousTarget === '10.100.1.10'
+          );
         });
 
         const { move: confirmed } = await confirmHouseMove(
@@ -1238,6 +1685,22 @@ describe('Nibe coil matching, owner confirmation, guided handover and relay conf
           HOUSE_HEATING_MOVES_MINOR - 1,
         ),
       ).rejects.toThrow();
+
+      // Non-IPv4 relay hostname is rejected with `invalid_relay_target` without reaching the house service.
+      await expect(
+        configureHouseNativeInstance(
+          w.services,
+          access,
+          {
+            instanceId: 'inst-nibe-1',
+            patch: {
+              kind: 'nibe_relay',
+              relay: { targetHost: 'homeassistant.local', targetPort: 9999, readOnly: true },
+            },
+          },
+          HOUSE_HEATING_MOVES_MINOR,
+        ),
+      ).rejects.toSatisfy((err: unknown) => codeOf(err) === 'invalid_relay_target');
 
       // Loop target error maps cleanly to `invalid_relay_target`.
       cfgSpy.mockRejectedValueOnce(

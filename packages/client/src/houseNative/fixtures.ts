@@ -3,18 +3,19 @@
  * It wraps the House fixture world (`../house/fixtures`): native sources join its settings and device lists. Example
  * addresses only (`192.0.2.0/24`), made-up names, nothing real.
  */
-import type {
-  HouseIntegrationId,
-  HouseNativeFound,
-  HouseNativeInstancePatch,
-  HouseNativeInstanceSummary,
-  HouseNativeIntegrationSummary,
-  HouseSettingsDeviceItem,
-  HouseSettingsResponse,
-  HouseSetupAnswer,
-  HouseSetupStep,
-  HouseSetupTurn,
-  HouseSourceSummary,
+import {
+  type HouseIntegrationId,
+  type HouseNativeFound,
+  type HouseNativeInstancePatch,
+  type HouseNativeInstanceSummary,
+  type HouseNativeIntegrationSummary,
+  type HouseSettingsDeviceItem,
+  type HouseSettingsResponse,
+  type HouseSetupAnswer,
+  type HouseSetupStep,
+  type HouseSetupTurn,
+  type HouseSourceSummary,
+  isStrictIpv4,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
 import { removeAsksDevice } from './index';
@@ -224,6 +225,7 @@ function seededInstances(): FixtureInstance[] {
       protocol: 'nibegw',
       gatewayHost: '192.0.2.50',
       relay: null,
+      relayStatus: null,
       devices: [
         {
           id: 'hdv_fx_nibe_pump',
@@ -828,6 +830,7 @@ export function createHouseNativeFixtureWorld(
         paused: false,
         storeVersion: 1,
         storeFloor: 1,
+        localAddress: '192.0.2.5',
         integrations: integrations(),
         instances: instances.map(summary),
       });
@@ -881,12 +884,14 @@ export function createHouseNativeFixtureWorld(
       if (patch?.kind === 'nibe_relay') {
         if (patch.relay) {
           const host = patch.relay.targetHost.trim();
-          if (!host || host === inst.gatewayHost) {
+          if (!isStrictIpv4(host) || host === inst.gatewayHost) {
             return errJson(400, 'bad_request', 'Invalid relay target.', { code: 'invalid_relay_target' });
           }
           inst.relay = { targetHost: host, targetPort: patch.relay.targetPort, readOnly: true };
+          inst.relayStatus = { state: 'active' };
         } else {
           inst.relay = null;
+          inst.relayStatus = null;
         }
       }
       return json({ instance: summary(inst) });

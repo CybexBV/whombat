@@ -91,6 +91,8 @@ export const KnxCapabilityConfigSchema = z.object({
   min: z.number().nullable().optional(),
   max: z.number().nullable().optional(),
   step: z.number().positive().nullable().optional(),
+  /** Explicit write mode when both setpoint and shift GAs exist (carried over from Home Assistant on move). */
+  setpointWriteMode: z.enum(['setpoint', 'shift']).optional(),
   /** Step in Kelvin per DPT 6.010 count (default 0.1K, matching Home Assistant / xknx). */
   setpointShiftStep: z.number().positive().max(5).optional(),
   /** Lower bound for setpoint shift in Kelvin (default -6K). */
@@ -514,7 +516,8 @@ function buildCapabilitiesForGroup(
     if (cap) caps.push(cap);
   }
 
-  // 2. Climate: DPTs decide — HVAC mode (20.102/20.105), a 9.001 setpoint, or a 6.010/9.002 setpoint shift.
+  // 2. Climate: DPTs decide — HVAC mode (20.102/20.105) or a 9.001 setpoint. A 6.010/9.002 shift only attaches
+  //    when named as a shift or in setpoint context alongside a 9.001 setpoint, and never builds a climate on its own.
   const tempMembers = members.filter((m) => !used.has(m.ga.address) && m.dpt === '9.001');
   const hvacModeMembers = members.filter(
     (m) => !used.has(m.ga.address) && (m.dpt === '20.102' || m.dpt === '20.105'),
@@ -526,14 +529,11 @@ function buildCapabilitiesForGroup(
     SETPOINT_SHIFT_WORD_RE.test(m.ga.name) ||
     m.ga.groupPath.some((seg) => SETPOINT_SHIFT_WORD_RE.test(seg)) ||
     (m.role !== null && /shift|verschieb|verschuiv/i.test(m.role));
-  const hasClimateContext = hvacModeMembers.length > 0 || hasSetpoint || tempMembers.length > 0;
-  const shiftMembers = members.filter(
-    (m) =>
-      !used.has(m.ga.address) &&
-      (m.dpt === '9.002' ||
-        ((m.dpt === '6.010' || m.dpt === '6') && (isShiftNamed(m) || (hasClimateContext && hasSetpoint)))),
-  );
-  if (hvacModeMembers.length > 0 || hasSetpoint || shiftMembers.length > 0) {
+  const isShiftDpt = (dpt: string) => dpt === '9.002' || dpt === '6.010' || dpt === '6';
+  const shiftMembers = hasSetpoint
+    ? members.filter((m) => !used.has(m.ga.address) && isShiftDpt(m.dpt) && (isShiftNamed(m) || hasSetpoint))
+    : [];
+  if (hvacModeMembers.length > 0 || hasSetpoint) {
     const cap = buildClimateCapability(deviceName, tempMembers, hvacModeMembers, shiftMembers, used);
     if (cap) caps.push(cap);
   }

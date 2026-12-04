@@ -236,8 +236,11 @@ export function normalizeHaKnxUiEntityConfig(raw: unknown): HouseHaKnxUiEntityCo
   let sceneNumber: number | undefined;
   let buttonPayload: string | undefined;
   let temperatureStep: number | undefined;
+  let setpointShiftStep: number | undefined;
   let setpointShiftMin: number | undefined;
   let setpointShiftMax: number | undefined;
+  let minTemp: number | undefined;
+  let maxTemp: number | undefined;
 
   const inspectScope = (scope: Record<string, unknown>, depth: number): void => {
     for (const [k, v] of Object.entries(scope)) {
@@ -252,10 +255,16 @@ export function normalizeHaKnxUiEntityConfig(raw: unknown): HouseHaKnxUiEntityCo
         buttonPayload = normalizeButtonPayload(v);
       } else if (k === 'temperature_step' && typeof v === 'number' && Number.isFinite(v) && v > 0) {
         temperatureStep = v;
+      } else if (k === 'setpoint_shift_step' && typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        setpointShiftStep = v;
       } else if (k === 'setpoint_shift_min' && typeof v === 'number' && Number.isFinite(v)) {
         setpointShiftMin = v;
       } else if (k === 'setpoint_shift_max' && typeof v === 'number' && Number.isFinite(v)) {
         setpointShiftMax = v;
+      } else if (k === 'min_temp' && typeof v === 'number' && Number.isFinite(v)) {
+        minTemp = v;
+      } else if (k === 'max_temp' && typeof v === 'number' && Number.isFinite(v)) {
+        maxTemp = v;
       } else if (depth < 2 && v && typeof v === 'object' && !Array.isArray(v)) {
         inspectScope(v as Record<string, unknown>, depth + 1);
       }
@@ -271,8 +280,11 @@ export function normalizeHaKnxUiEntityConfig(raw: unknown): HouseHaKnxUiEntityCo
     ...(sceneNumber !== undefined ? { sceneNumber } : {}),
     ...(buttonPayload !== undefined ? { buttonPayload } : {}),
     ...(temperatureStep !== undefined ? { temperatureStep } : {}),
+    ...(setpointShiftStep !== undefined ? { setpointShiftStep } : {}),
     ...(setpointShiftMin !== undefined ? { setpointShiftMin } : {}),
     ...(setpointShiftMax !== undefined ? { setpointShiftMax } : {}),
+    ...(minTemp !== undefined ? { minTemp } : {}),
+    ...(maxTemp !== undefined ? { maxTemp } : {}),
   });
   return parsed.success ? parsed.data : null;
 }

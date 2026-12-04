@@ -1028,7 +1028,9 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   numeric coil addresses with mandatory owner confirmation (`owner_confirmation_required` until `confirmedDeviceMatch`
   is set). `house.move.preview` gives the plan for one device (`scope: 'device'`), every clearly matched device on one
   shared native source (`scope: 'matched'`, listing the integration's remaining devices in `stayingDevices` with
-  reasons `unmatched`, `ambiguous`, `moving`, `other_source`), or a whole take-over integration (`scope: 'integration'`,
+  reasons `needs_attention`, `unmatched`, `ambiguous`, `moving`, `other_source` — per-device problems such as ambiguous
+  capabilities, looser access, Apple Home exposure or unmatched/in-use controls put only that device in `needs_attention`
+  so the rest of the batch still moves), or a whole take-over integration (`scope: 'integration'`,
   blocked while a device of that integration in Home Assistant has no match; KNX moves entity by entity, below), and the
   blocks that stop it. Capabilities pair in `matchDeviceCapabilities`: readings by kind, class and unit (or exact coil
   address); controls of one kind only when one fits on each side or on proof: Home Assistant's unique id (`haUniqueId`
@@ -1051,8 +1053,14 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   `knx_es_<ULID>`, the canonical YAML-shape unique IDs derived by `knxUiEntityToMatchInfo` from `knx/get_entity_config`
   stored in `knxUiEntities` or read live over the read socket) against the native capabilities' `haUniqueIds`, whole and
   of the same kind, with `integration_uid` (`knx:<unique id>`) as the proof. Native KNX supports setpoint-shift
-  thermostats (DPT `6.010` count steps and DPT `9.002` Kelvin deltas), emitting `{temp}_{state}_None_{shift}` IDs and
-  taking explicit step/min/max overrides on switch via `instance.configure`. Two entities
+  thermostats (DPT `6.010` count steps and DPT `9.002` Kelvin deltas, both requiring setpoint-shift naming or setpoint
+  context alongside a `9.001` setpoint so a standalone shift never creates a climate). The live client keeps only the
+  last target temperature and shift heard and computes `base = target − shift` only on write (never fabricating target
+  from a shift telegram when a target status address exists). KNX emits `{temp}_{state}_None_{shift}` (shift mode) and
+  `{temp}_{state}_{target}_{shift}` / `{temp}_{state}_{target}_None` IDs; `switchHouseMove` fails closed if
+  `instance.configure` fails and forwards the matched write mode (`setpoint` vs `shift`), Home Assistant's
+  `setpoint_shift_step` (never its display `temperature_step`), and `min_temp`/`max_temp` bounds onto the native KNX
+  instance. Two entities
   naming one native capability, or one naming several, block (`ambiguous_capability_match`, each named); a House
   device whose entities pair with several native devices is `ambiguous`. An entity without a partner stays in Home
   Assistant, and so does every entity of a House device of which only some pair (the device stays whole; the paired
@@ -1072,15 +1080,22 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   (`device_already_moved`, in the preview and again at the switch), and the switch's clean-up of stray native rows and
   capabilities leaves every moved row and part alone.
 - **NibeGW handover and read-only side-by-side relay** (`apps/house/src/integrations/nibe/nibegw.ts`,
-  `apps/server/src/house/moving.ts`, `native-setup.ts`): a NibeGW move preview builds a `handover` record with the
+  `apps/server/src/house/moving.ts`, `native-setup.ts`): single-pump coil matching requires the owner to confirm the
+  exact `(confirmedHaDeviceId, confirmedNativeDeviceKey)` pair (`owner_confirmation_required`, projected for older
+  sessions in both preview and prepare). A NibeGW move preview builds a `handover` record with the
   gateway's previous target (`gatewayPreviousTarget`) for rollback, Whombat's address and UDP ports `9999`/`9999`/`10000`,
   and live-read verification before switching; `house.move.check` reports live readings and bounded settings separately
-  (`liveReadings`/`totalReadings`, `liveSettings`/`totalSettings`) and rollback instructs the owner to point NibeGW back
-  to the noted target first. NibeGW's optional UDP relay (configured during setup or live via owner-only
-  `house.native.configure` / `instance.configure`, `HOUSE_HEATING_MOVES_MINOR`) forwards valid gateway frames (except
-  `0x6C`) to Home Assistant and queues Home Assistant's `0x69` reads through the same RS-485 queue, while binding UDP
-  `10000` (opened in `appliance/nix/packages/house/ports.nix`) to immediately answer Home Assistant's `0x6B` writes with
-  `0x6C 0x00` denied so Whombat alone writes.
+  (`liveReadings`/`totalReadings`, `liveSettings`/`totalSettings`), and `house.move.rollback` refuses while the relay is
+  on or Whombat is still receiving frames from the gateway, instructing the owner to point NibeGW back to the noted
+  target first. NibeGW's optional UDP relay (configured during setup or live via owner-only
+  `house.native.configure` / `instance.configure`, `HOUSE_HEATING_MOVES_MINOR`) accepts only a strict IPv4 target and
+  runs isolated from the gateway client so any relay fault (`invalid_target`, `bind_failed`, `send_failed`) surfaces on
+  the relay card without interrupting Whombat's own heat pump control. The setup step, handover card and relay card
+  instruct the owner to change Home Assistant's Nibe integration gateway address to Whombat's address and leave only
+  Whombat in NibeGW's allowed sources; while the relay is on, Whombat forwards valid gateway frames (except `0x6C`),
+  queues Home Assistant's `0x69` reads through the same RS-485 queue, binds UDP `10000` (opened in
+  `appliance/nix/packages/house/ports.nix`) to answer Home Assistant's `0x6B` writes with `0x6C 0x00` denied, and flags
+  any unsolicited `0x6A`/`0x6C` reply as `external_controller` without letting it confirm Whombat's own pending write.
 - **The proof fields** a native integration gives a capability (`HouseServiceNativeCapability`, read by
   `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
   that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's

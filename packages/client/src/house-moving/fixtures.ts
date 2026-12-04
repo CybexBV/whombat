@@ -712,7 +712,11 @@ export function createHouseMovingFixtureWorld(
     }
 
     const confirmDev = list.find((d) => d.requiresOwnerConfirm);
-    const confirmed = q.get('confirmedDeviceMatch') === 'true';
+    const confirmed = Boolean(
+      confirmDev &&
+        q.get('confirmedHaDeviceId') === confirmDev.id &&
+        q.get('confirmedNativeDeviceKey') === (confirmDev.nativeKey ?? confirmDev.id),
+    );
     let ownerConfirm: HouseMoveOwnerConfirm | undefined;
     if (confirmDev) {
       ownerConfirm = {
@@ -885,7 +889,12 @@ export function createHouseMovingFixtureWorld(
         nativeSourceId: String(b.nativeSourceId ?? ''),
         ...(b.scope ? { scope: String(b.scope) } : {}),
         ...(b.deviceId ? { deviceId: String(b.deviceId) } : {}),
-        ...(b.confirmedDeviceMatch === true ? { confirmedDeviceMatch: 'true' } : {}),
+        ...(typeof b.confirmedHaDeviceId === 'string' && b.confirmedHaDeviceId
+          ? { confirmedHaDeviceId: b.confirmedHaDeviceId }
+          : {}),
+        ...(typeof b.confirmedNativeDeviceKey === 'string' && b.confirmedNativeDeviceKey
+          ? { confirmedNativeDeviceKey: b.confirmedNativeDeviceKey }
+          : {}),
         ...(typeof b.gatewayPreviousTarget === 'string' && b.gatewayPreviousTarget.trim()
           ? { gatewayPreviousTarget: b.gatewayPreviousTarget.trim() }
           : {}),

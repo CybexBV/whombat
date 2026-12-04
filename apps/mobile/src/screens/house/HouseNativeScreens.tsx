@@ -32,7 +32,7 @@ import {
   useHouseNativeInstanceRemove,
   useHouseNativeInstances,
 } from '@whombat/client/house-native/react';
-import type { HouseIntegrationId, HouseSettingsResponse } from '@whombat/core';
+import { type HouseIntegrationId, type HouseSettingsResponse, isStrictIpv4 } from '@whombat/core';
 import type { HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { type ReactNode, useEffect, useState } from 'react';
@@ -329,6 +329,7 @@ export function HouseNativeInstancePage({
   const w = houseNativeWords(locale);
   const instances = useHouseNativeInstances(burrow);
   const inst = instances.data?.instances.find((i) => i.id === instanceId) ?? null;
+  const localAddress = instances.data?.localAddress ?? null;
   const summary = instances.data?.integrations.find((s) => s.id === inst?.integration) ?? null;
   const found = useHouseNativeFound(burrow, { enabled: Boolean(inst) });
   const devices = useHouseNativeDevices(burrow, inst?.sourceId ?? null);
@@ -535,7 +536,17 @@ export function HouseNativeInstancePage({
               backgroundColor: theme.colors.sf,
             }}
           >
-            <Text size={14} weight={600} color={inst.relay ? theme.colors.ok : theme.colors.mut}>
+            <Text
+              size={14}
+              weight={600}
+              color={
+                inst.relayStatus?.state === 'fault' || inst.relayStatus?.state === 'external_controller'
+                  ? theme.colors.bad
+                  : inst.relay
+                    ? theme.colors.ok
+                    : theme.colors.mut
+              }
+            >
               {inst.relay
                 ? interpolate(w.instance.relayActive, {
                     target: `${inst.relay.targetHost}:${inst.relay.targetPort}`,
@@ -543,8 +554,50 @@ export function HouseNativeInstancePage({
                 : w.instance.relayOff}
             </Text>
             <Text size={13.5} color={theme.colors.mut}>
-              {w.instance.relayLead}
+              {localAddress
+                ? interpolate(w.instance.relayLead, { address: localAddress })
+                : w.instance.relayLeadNoAddress}
             </Text>
+            {inst.relayStatus?.state === 'external_controller' ? (
+              <View
+                style={{
+                  padding: 10,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: theme.colors.line2,
+                  backgroundColor: theme.colors.bg,
+                }}
+              >
+                <Text size={13.5} color={theme.colors.bad} accessibilityLiveRegion="polite">
+                  {localAddress
+                    ? interpolate(w.instance.relayExternalController, { address: localAddress })
+                    : w.instance.relayExternalControllerNoAddress}
+                </Text>
+              </View>
+            ) : null}
+            {inst.relayStatus?.state === 'fault' ? (
+              <View
+                style={{
+                  padding: 10,
+                  gap: 4,
+                  borderRadius: 10,
+                  borderWidth: 1,
+                  borderColor: theme.colors.line2,
+                  backgroundColor: theme.colors.bg,
+                }}
+              >
+                <Text size={13.5} color={theme.colors.bad} accessibilityLiveRegion="polite">
+                  {inst.relayStatus.faultCode
+                    ? w.instance.relayFault[inst.relayStatus.faultCode]
+                    : w.instance.relayFault.unknown}
+                </Text>
+                {inst.relayStatus.detail ? (
+                  <Text size={12.5} color={theme.colors.mut}>
+                    {inst.relayStatus.detail}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
             <View style={{ gap: 4 }}>
               <Text size={13} weight={600}>
                 {w.instance.relayHostLabel}
@@ -615,6 +668,11 @@ export function HouseNativeInstancePage({
               onPress={async () => {
                 setRelayError(null);
                 setRelayNote(null);
+                const host = relayHost.trim();
+                if (!isStrictIpv4(host)) {
+                  setRelayError(w.instance.relayBadHost);
+                  return;
+                }
                 const portNum = Number(relayPort.trim() || '9999');
                 if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) {
                   setRelayError(w.instance.relayBadPort);
@@ -625,7 +683,7 @@ export function HouseNativeInstancePage({
                     instanceId: inst.id,
                     patch: {
                       kind: 'nibe_relay',
-                      relay: { targetHost: relayHost.trim(), targetPort: portNum, readOnly: true },
+                      relay: { targetHost: host, targetPort: portNum, readOnly: true },
                     },
                   });
                   setRelayNote(w.instance.relaySaved);
