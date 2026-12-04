@@ -2262,7 +2262,8 @@ today comes from its clock in the burrow's time zone.
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
   it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
   fiscal year and its reversal, `laterYearEntries`, and less what a later return took in, `included_corrections`);
-  each period not filed yet by its own VAT on the VAT accounts plus what the settlements standing today moved for it
+  each period not filed yet by its own VAT on the VAT accounts (from the day the owner ended KOR, not the KOR days
+  before it, `korDaysBeforeEnd`) plus what the settlements standing today moved for it
   (the days a return marked filed holds go to that return first, whatever the cadence now; a settlement and its
   reversal stay with the period it settled; one dated after today doesn't count yet; under the cash scheme a sales
   invoice's VAT and its credit notes' count in the period of each payment by the share it paid, and nowhere while
@@ -2539,7 +2540,8 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   period that starts on or after its day; the gate, the settlements, the arrival rule, *Keep aside* and the choices all
   read it), on or after the books'
   first day, in books kept in euros, under the standard scheme on every day of the period (a switch to or from KOR
-  inside it leaves it out) and outside a fiscal unity, sharing no day with a return marked filed for another period,
+  inside it leaves it out, and so does End KOR's kept day, `kor_ended_on`, also when no KOR day was left before it)
+  and outside a fiscal unity, sharing no day with a return marked filed for another period,
   nor with a settlement standing in the books for another period (`settled_undone`, `facts.ts`'s `settledPeriods`:
   the posted draft of a return marked not filed after all, or a settlement by hand stored with its period, filed or
   not: reverse that settlement first). Under the cash scheme (`vatCashScheme`) there is none: a return made on payments can't be settled from

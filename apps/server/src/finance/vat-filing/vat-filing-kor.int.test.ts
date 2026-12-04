@@ -1,8 +1,9 @@
 /**
  * Where the VAT return meets the ICP and KOR release (docs/architecture/finance.md, “VAT return: filed, settled, paid”
  * and “VAT limits”): the settlement a filed return drafts is no sale, so neither the KOR hold nor its €20,000 count takes
- * it. Needs Postgres: each case books, ends KOR, files and approves through the commit pipeline and reads the journal
- * back.
+ * it; and ending KOR is a change of scheme, so the period KOR ended in has no regular return and *Keep aside* counts VAT
+ * from the day it ended. Needs Postgres: each case books, ends KOR, files and approves through the commit pipeline and
+ * reads the journal back.
  */
 import { randomBytes } from 'node:crypto';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
@@ -18,7 +19,7 @@ import { agentTokenFor } from '../../test/tokens';
 
 const t = useTestServer({ seed: true });
 const kit = vatFilingKit(t);
-const { db, post, sale, covered, fileAsComputed } = kit;
+const { db, post, sale, covered, view, fileAsComputed, setAside } = kit;
 
 beforeAll(() => kit.init());
 
@@ -130,5 +131,39 @@ describe('a filed return’s settlement after KOR ended', () => {
     expect((await proposal(q2)).status).toBe('posted');
     expect((await proposal(q3)).status).toBe('posted');
     expect(await korCount(admin)).toBe(counted);
+  });
+});
+
+describe('ending KOR in a period', () => {
+  it('leaves that period without a regular return, also when the sale was on KOR’s first day', async () => {
+    // Standard VAT until March, KOR from April; €19,950 of first-quarter sales and a €100 sale on 1 April pass €20,000.
+    const { admin } = await covered('Kor first day BV', {
+      vatFiling: 'kor',
+      vatSchemes: [
+        { startsOn: '2025-01-01', endsOn: '2025-03-31', scheme: 'standard' },
+        { startsOn: '2025-04-01', endsOn: null, scheme: 'kor' },
+      ],
+    });
+    await sale(admin, '2025-02-03', 418_950);
+    await sale(admin, '2025-04-01', 2_100);
+    const ended = await endKor(admin, '2025-04-01');
+    // No KOR day is left: the schemes say standard all year, and only the kept day says KOR ended on 1 April.
+    expect(ended.administration.vatSchemes.every((p: { scheme: string }) => p.scheme === 'standard')).toBe(
+      true,
+    );
+    expect((await view(admin, '2025-Q1')).unavailable).toBeNull();
+    expect((await view(admin, '2025-Q2')).unavailable).toBe('no_regular_return');
+    expect((await view(admin, '2025-Q3')).unavailable).toBeNull();
+  });
+
+  it('keeps aside the VAT from the day KOR ended, not the VAT booked on KOR days before it', async () => {
+    const { admin } = await covered('Kor keep aside BV', KOR_ALL_YEAR);
+    // €21 of VAT on an invoice sent under KOR, then €19,900 without VAT; the €200 sale on 3 March passes €20,000.
+    await sale(admin, '2025-02-03', 2_100);
+    await untaxed(admin, '2025-02-10', 1_990_000);
+    await sale(admin, '2025-03-03', 4_200);
+    await endKor(admin, '2025-03-03');
+    expect((await view(admin, '2025-Q1')).unavailable).toBe('no_regular_return');
+    expect((await setAside(admin)).vat).toBe(4_200);
   });
 });
