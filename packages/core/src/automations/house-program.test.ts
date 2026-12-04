@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { AutomationDefinition } from '../domain/automation.js';
 import { coreTranslator } from '../i18n/catalog.js';
 import {
+  houseAutomationFlow,
   houseAutomationGlance,
+  housePlanSections,
   houseProgramCanDisarm,
   houseProgramPostsToChat,
   houseStepSummary,
+  houseTriggerText,
 } from './house-program.js';
 import { automationFlow, planSections } from './plan.js';
 import { validateDefinition } from './validate.js';
@@ -156,5 +159,160 @@ describe('house automation definitions', () => {
     expect(flowDetails(names)).not.toContain(said);
     expect(planLines(told)).toContain(said);
     expect(flowDetails(told)).toContain(said);
+  });
+
+  it('describes trigger ids, months, colour with white, media controls, and live-reading alerts on plan cards and automation pages in EN and NL', () => {
+    const extended = AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_home',
+      triggers: [],
+      steps: [],
+      house: {
+        revision: 1,
+        triggers: [
+          { kind: 'sun', event: 'sunset', id: 'dusk' },
+          { kind: 'state', deviceId: 'hdv_motion', capabilityId: 'hcp_motion', to: 'on', id: 'motion' },
+        ],
+        conditions: [
+          { kind: 'time', months: [10, 11, 12] },
+          { kind: 'not', condition: { kind: 'trigger', ids: ['motion'] } },
+        ],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_strip',
+            capabilityId: 'hcp_strip',
+            command: { kind: 'turn_on', rgb: [255, 100, 0], white: 180 },
+          },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_strip',
+            capabilityId: 'hcp_strip',
+            command: { kind: 'set_color', rgb: [0, 80, 255], white: 100 },
+          },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_amp',
+            capabilityId: 'hcp_amp',
+            command: { kind: 'set_media', source: 'Radio' },
+          },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_amp',
+            capabilityId: 'hcp_amp',
+            command: { kind: 'set_media', volume: 35 },
+          },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_amp',
+            capabilityId: 'hcp_amp',
+            command: { kind: 'set_media', command: 'pause' },
+          },
+          {
+            kind: 'notify',
+            message: 'Basement humidity is [Basement humidity]%',
+            parts: [
+              { kind: 'text', text: 'Basement humidity is ' },
+              {
+                kind: 'reading',
+                deviceId: 'hdv_hum',
+                capabilityId: 'hcp_hum',
+                label: 'Basement humidity',
+                round: 1,
+              },
+              { kind: 'text', text: '%' },
+            ],
+          },
+          {
+            kind: 'choose',
+            options: [
+              {
+                conditions: [{ kind: 'trigger', ids: ['dusk'] }],
+                steps: [
+                  {
+                    kind: 'capability',
+                    deviceId: 'hdv_amp',
+                    capabilityId: 'hcp_amp',
+                    command: { kind: 'set_media', command: 'play' },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      },
+    });
+
+    const names = { agent: 'Dusty', conversationTitle: () => 'Home' } as never;
+    const en = coreTranslator('en');
+    const nl = coreTranslator('nl');
+
+    for (const [locale, tr, expectedMonth] of [
+      ['en', en, 'October'],
+      ['nl', nl, 'oktober'],
+    ] as const) {
+      const trig = extended.house?.triggers[0];
+      if (!trig) throw new Error('missing trigger');
+      expect(houseTriggerText(trig, locale)).toContain('(dusk)');
+
+      const sections = housePlanSections(extended, [], names, tr);
+      const whenLines = sections.find((s) => s.id === 'when')?.lines.map((l) => l.text) ?? [];
+      const doesLines = sections.find((s) => s.id === 'does')?.lines ?? [];
+      const doesText = doesLines.map((l) => `${l.text} ${l.detail ?? ''}`).join('\n');
+
+      expect(whenLines.join('\n')).toContain('(dusk)');
+      expect(whenLines.join('\n')).toContain('(motion)');
+      expect(doesText).toContain(expectedMonth);
+      expect(doesText).toContain('“motion”');
+      expect(doesText).toContain('Radio');
+      expect(doesText).toContain('35%');
+      expect(doesText).toContain('Basement humidity is [Basement humidity]%');
+      expect(doesText).toContain('“dusk”');
+      expect(doesText).not.toMatch(/\{\w+\}/);
+
+      const flow = houseAutomationFlow(extended, names, tr);
+      const gate = flow.find((i) => i.kind === 'gate');
+      expect(gate && gate.kind === 'gate' ? gate.text : '').toContain(expectedMonth);
+      expect(gate && gate.kind === 'gate' ? gate.text : '').toContain('“motion”');
+      const stepTexts = flow
+        .filter((i) => i.kind === 'step')
+        .map((i) => (i.kind === 'step' ? `${i.title} ${i.details.join(' ')}` : ''))
+        .join('\n');
+      expect(stepTexts).toContain('Radio');
+      expect(stepTexts).toContain('35%');
+      expect(stepTexts).not.toMatch(/\{\w+\}/);
+    }
+
+    // EN and NL produce distinct localised copy for the new steps and months.
+    const enPlan = housePlanSections(extended, [], names, en);
+    const nlPlan = housePlanSections(extended, [], names, nl);
+    expect(enPlan.find((s) => s.id === 'does')?.lines).not.toEqual(
+      nlPlan.find((s) => s.id === 'does')?.lines,
+    );
+
+    // Unreferenced trigger ids are omitted on plan cards and automation pages, and NL unmute reads naturally.
+    const unreferenced = AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_home',
+      triggers: [],
+      steps: [],
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset', id: 'unused_id' }],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_amp',
+            capabilityId: 'hcp_amp',
+            command: { kind: 'set_media', command: 'unmute' },
+          },
+        ],
+      },
+    });
+    const nlUnrefPlan = housePlanSections(unreferenced, [], names, nl);
+    expect(nlUnrefPlan.find((s) => s.id === 'when')?.lines[0]?.text).not.toContain('unused_id');
+    expect(nlUnrefPlan.find((s) => s.id === 'does')?.lines[0]?.text).toBe('Geluid weer aan');
+    const nlUnrefFlow = houseAutomationFlow(unreferenced, names, nl);
+    expect(nlUnrefFlow[0]?.kind === 'when' ? nlUnrefFlow[0].text : '').not.toContain('unused_id');
   });
 });

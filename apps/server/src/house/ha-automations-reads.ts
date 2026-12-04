@@ -7,6 +7,7 @@
  */
 import {
   decodeHaProposalCursor,
+  type HouseActionCommand,
   type HouseHaAutomationDetailResponse,
   type HouseHaAutomationRemoveBody,
   type HouseHaAutomationRemoveResponse,
@@ -21,12 +22,21 @@ import {
   type HouseHaAutomationsRefreshResponse,
   type HouseHaItemKind,
   type HouseHaKindFilter,
+  type HouseHaPlainSummary,
+  type HouseHaProposalItemDetail,
+  type HouseHaProposalItemSummary,
+  type HouseHaReasonCode,
   type HouseHaSourceInfo,
   type HouseHaStatusFilter,
+  type HouseHaSummaryCondition,
+  type HouseHaSummaryStep,
+  type HouseHaSummaryTrigger,
   projectHouseHaProposal,
   projectHouseHaProposalDetail,
+  usesExtendedHouseAutomationModel,
   utf8ByteLength,
 } from '@whombat/core';
+import { HOUSE_AUTOMATIONS_EXTENDED_MINOR } from '@whombat/protocol/session';
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomePrincipal } from '../automations/home-triggers';
@@ -119,6 +129,135 @@ async function loadSnapshotRow(services: Services, houseId: string, sourceId: st
       and(eq(houseHaAutomationSnapshots.houseId, houseId), eq(houseHaAutomationSnapshots.sourceId, sourceId)),
     );
   return row;
+}
+
+function downgradeReasonCode(code: HouseHaReasonCode): HouseHaReasonCode {
+  if (code === 'media_play_media_not_brought_over') return 'unsupported_service';
+  if (code === 'unsupported_media_source') return 'unsupported_service_option';
+  return code;
+}
+
+function downgradeSummaryTrigger(t: HouseHaSummaryTrigger): HouseHaSummaryTrigger {
+  if (t.triggerId === undefined) return t;
+  const { triggerId: _id, ...rest } = t;
+  return rest;
+}
+
+function downgradeSummaryCondition(c: HouseHaSummaryCondition): HouseHaSummaryCondition {
+  if (c.kind === 'trigger') {
+    return { kind: 'logic', operator: c.negated ? 'not' : 'all', count: 1 };
+  }
+  if (c.kind === 'time' && (c.months !== undefined || c.negated !== undefined)) {
+    // Never drop `months` or `negated` silently: a partial time check would say the opposite or omit the season.
+    return { kind: 'logic', operator: c.negated ? 'not' : 'all', count: 1 };
+  }
+  return c;
+}
+
+function downgradeSummaryCommand(cmd: HouseActionCommand): HouseActionCommand {
+  if ((cmd.kind === 'turn_on' || cmd.kind === 'set_color') && cmd.white !== undefined) {
+    const { white: _w, ...rest } = cmd;
+    return rest;
+  }
+  if (cmd.kind === 'set_media' && cmd.source !== undefined) {
+    return { kind: 'set_value', value: cmd.source };
+  }
+  return cmd;
+}
+
+function downgradeSummaryStep(step: HouseHaSummaryStep): HouseHaSummaryStep {
+  switch (step.kind) {
+    case 'capability':
+      return { ...step, command: downgradeSummaryCommand(step.command) };
+    case 'condition':
+      return { ...step, conditions: step.conditions.map(downgradeSummaryCondition) };
+    case 'branch':
+      return { ...step, conditions: step.conditions.map(downgradeSummaryCondition) };
+    case 'wait_for':
+      return {
+        ...step,
+        triggers: step.triggers.map(downgradeSummaryTrigger),
+        ...(step.condition ? { condition: downgradeSummaryCondition(step.condition) } : {}),
+      };
+    case 'repeat':
+      return {
+        ...step,
+        ...(step.while ? { while: step.while.map(downgradeSummaryCondition) } : {}),
+        ...(step.until ? { until: step.until.map(downgradeSummaryCondition) } : {}),
+      };
+    default:
+      return step;
+  }
+}
+
+function downgradeSummary(summary: HouseHaPlainSummary): HouseHaPlainSummary {
+  return {
+    ...summary,
+    triggers: summary.triggers.map(downgradeSummaryTrigger),
+    conditions: summary.conditions.map(downgradeSummaryCondition),
+    steps: summary.steps.map(downgradeSummaryStep),
+  };
+}
+
+/** Shapes one HA proposal list row so apps below `HOUSE_AUTOMATIONS_EXTENDED_MINOR` decode it cleanly. */
+export function downgradeHaProposalItemForMinor(
+  item: HouseHaProposalItemSummary,
+  protocolMinor: number | undefined,
+): HouseHaProposalItemSummary {
+  if (protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR) return item;
+  return {
+    ...item,
+    topReasonCode: item.topReasonCode ? downgradeReasonCode(item.topReasonCode) : null,
+    summary: downgradeSummary(item.summary),
+  };
+}
+
+/** Shapes one HA proposal detail so apps below `HOUSE_AUTOMATIONS_EXTENDED_MINOR` decode it cleanly. */
+export function downgradeHaProposalDetailForMinor(
+  item: HouseHaProposalItemDetail,
+  protocolMinor: number | undefined,
+): HouseHaProposalItemDetail {
+  if (protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR) return item;
+  const program = item.program && usesExtendedHouseAutomationModel(item.program) ? null : item.program;
+  const sequence =
+    item.sequence &&
+    usesExtendedHouseAutomationModel({
+      revision: 1,
+      triggers: [],
+      conditions: [],
+      steps: item.sequence.steps,
+      mode: 'ignore',
+      maxRunsPerHour: 1,
+    })
+      ? null
+      : item.sequence;
+  const scene = item.scene
+    ? {
+        ...item.scene,
+        actions: item.scene.actions.map((a) => {
+          const cmd = a.command;
+          if ((cmd.kind === 'turn_on' || cmd.kind === 'set_color') && cmd.white !== undefined) {
+            const { white: _w, ...rest } = cmd;
+            return { ...a, command: rest };
+          }
+          return a;
+        }),
+      }
+    : null;
+  return {
+    ...downgradeHaProposalItemForMinor(item, protocolMinor),
+    configReadable: item.configReadable,
+    sourceMode: item.sourceMode,
+    changes: item.changes,
+    reasons: item.reasons.map((r) => ({ ...r, code: downgradeReasonCode(r.code) })),
+    program,
+    sequence,
+    helper: item.helper,
+    scene,
+    ...(item.scenePendingRuntimeWiring !== undefined
+      ? { scenePendingRuntimeWiring: item.scenePendingRuntimeWiring }
+      : {}),
+  };
 }
 
 async function gate(services: Services, access: BurrowAccess, protocolMinor?: number): Promise<void> {
@@ -221,7 +360,7 @@ export async function readHouseHaAutomations(
   return {
     ...head,
     counts: projected.counts,
-    items: projected.items,
+    items: projected.items.map((item) => downgradeHaProposalItemForMinor(item, protocolMinor)),
     nextCursor: projected.nextCursor,
     total: projected.total,
   };
@@ -265,7 +404,7 @@ export async function readHouseHaAutomationDetail(
     readAt: snapRow.readAt ? snapRow.readAt.toISOString() : null,
     readWithAdminToken: snapshot.readWithAdminToken,
     hasAdminToken: tok.active,
-    item,
+    item: downgradeHaProposalDetailForMinor(item, protocolMinor),
   };
 }
 

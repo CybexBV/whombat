@@ -663,14 +663,15 @@ describe('Home Assistant conditions', () => {
     expect(tr.program?.conditions[0]).toMatchObject({ kind: 'all' });
   });
 
-  it('keeps trigger-id conditions in Home Assistant', () => {
-    expect(
-      reasonCodes({
-        trigger: MOTION_TRIGGER,
-        condition: { condition: 'trigger', id: 'motion' },
-        action: LAMP_ON,
-      }),
-    ).toContain('unsupported_condition_trigger_id');
+  it('translates trigger-id conditions into House trigger conditions', () => {
+    const { tr } = one({
+      trigger: { ...MOTION_TRIGGER, id: 'motion' },
+      condition: { condition: 'trigger', id: 'motion' },
+      action: LAMP_ON,
+    });
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.triggers[0]?.id).toBe('motion');
+    expect(tr.program?.conditions).toEqual([{ kind: 'trigger', ids: ['motion'] }]);
   });
 
   it('leaves out a condition switched off in Home Assistant', () => {
@@ -850,7 +851,7 @@ describe('Home Assistant actions', () => {
     expect(
       reasonCodes({
         trigger: MOTION_TRIGGER,
-        action: { action: 'media_player.media_pause', entity_id: 'media_player.living_tv' },
+        action: { action: 'media_player.shuffle_set', entity_id: 'media_player.living_tv' },
       }),
     ).toContain('unsupported_service');
     expect(
@@ -1221,8 +1222,8 @@ describe('what would behave differently in Whombat is refused or named', () => {
   it('refuses settings it would drop and names a transition it leaves out', () => {
     const refused = (action: Record<string, unknown>) =>
       one({ triggers: [MOTION_ON], actions: [action] }).tr.reasons.map((r) => `${r.code}:${r.detail ?? ''}`);
-    expect(refused({ ...LAMP, data: { rgbw_color: [255, 0, 0, 80] } })).toEqual([
-      'unsupported_service_option:rgbw_color',
+    expect(refused({ ...LAMP, data: { rgbww_color: [255, 0, 0, 80, 40] } })).toEqual([
+      'unsupported_service_option:rgbww_color',
     ]);
     expect(refused({ ...LAMP, data: { profile: 'relax' } })).toEqual(['unsupported_service_option:profile']);
     expect(

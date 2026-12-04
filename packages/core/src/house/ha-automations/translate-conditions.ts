@@ -9,6 +9,7 @@ import {
   HouseStateCondition,
   HouseSunCondition,
   HouseTimeCondition,
+  HouseTriggerCondition,
   MAX_AUTOMATION_CONDITIONS,
   MAX_CONDITION_DEPTH,
   MAX_SUN_OFFSET_MINUTES,
@@ -328,6 +329,26 @@ function translateSimpleTemplateAsCondition(
     if (nested.length === 1) return nested[0] as HouseAutomationCondition;
     return { kind: expr.kind === 'and' ? 'all' : 'any', conditions: nested };
   }
+  if (expr.kind === 'trigger_id') {
+    const parsed = HouseTriggerCondition.safeParse({ kind: 'trigger', ids: expr.ids });
+    if (!parsed.success) {
+      c.reasons.push({ code: 'validation_failed', platform: 'trigger' });
+      return null;
+    }
+    return expr.negated ? { kind: 'not', condition: parsed.data } : parsed.data;
+  }
+  if (expr.kind === 'month_in') {
+    const parsed = HouseTimeCondition.safeParse({
+      kind: 'time',
+      months: expr.months,
+      timeZone: c.index.ctx.timeZone,
+    });
+    if (!parsed.success) {
+      c.reasons.push({ code: 'unsupported_condition', platform: 'time:months' });
+      return null;
+    }
+    return expr.negated ? { kind: 'not', condition: parsed.data } : parsed.data;
+  }
   if (expr.kind === 'state_eq') {
     return translateStateConditionForEntity(
       expr.entityId,
@@ -624,8 +645,20 @@ export function translateSingleCondition(
   }
 
   if (kind === 'trigger') {
-    c.reasons.push({ code: 'unsupported_condition_trigger_id', platform: 'trigger' });
-    return null;
+    const idsParsed = parseStringOrList(raw.id);
+    if (!idsParsed || idsParsed.templated || idsParsed.values.length === 0) {
+      c.reasons.push({
+        code: idsParsed?.templated ? 'unsupported_template' : 'unsupported_condition',
+        platform: 'trigger',
+      });
+      return null;
+    }
+    const parsed = HouseTriggerCondition.safeParse({ kind: 'trigger', ids: idsParsed.values });
+    if (!parsed.success) {
+      c.reasons.push({ code: 'validation_failed', platform: 'trigger' });
+      return null;
+    }
+    return parsed.data;
   }
 
   if (kind === 'device') {

@@ -4,6 +4,7 @@ export * from './alerts.js';
 export * from './apple-home.js';
 export * from './automations/index.js';
 export * from './classify.js';
+export * from './color.js';
 export * from './doors.js';
 export * from './ha-automations/index.js';
 export * from './history-energy.js';

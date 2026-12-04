@@ -452,12 +452,14 @@ export const HouseCapabilityMeta = z.object({
   supportsBrightness: z.boolean().optional(),
   supportsColorTemp: z.boolean().optional(),
   supportsColor: z.boolean().optional(),
+  supportsWhite: z.boolean().optional(),
   minColorTempK: z.number().int().positive().nullable().optional(),
   maxColorTempK: z.number().int().positive().nullable().optional(),
   supportsPosition: z.boolean().optional(),
   supportsTilt: z.boolean().optional(),
   supportsStop: z.boolean().optional(),
   hvacModes: z.array(z.string().max(40)).optional(),
+  mediaSources: z.array(z.string().min(1).max(120)).max(64).optional(),
   needsCode: z.boolean().optional(),
   /** True when an alarm capability supports arming in night mode (`arm_night`). */
   supportsArmNight: z.boolean().optional(),
@@ -511,6 +513,10 @@ export const HouseRgb = z.tuple([
 ]);
 export type HouseRgb = z.infer<typeof HouseRgb>;
 
+/** White channel level (0–255) paired with an RGB colour for RGBW lights. */
+export const HouseWhite = z.number().int().min(0).max(255);
+export type HouseWhite = z.infer<typeof HouseWhite>;
+
 export const HouseAlarmArmedMode = z.enum(['armed_home', 'armed_away', 'armed_night']);
 export type HouseAlarmArmedMode = z.infer<typeof HouseAlarmArmedMode>;
 
@@ -533,6 +539,7 @@ export const HouseCapabilityState = z.object({
   brightness: z.number().min(0).max(100).nullable().optional(),
   colorTempK: z.number().int().positive().nullable().optional(),
   rgb: HouseRgb.nullable().optional(),
+  white: HouseWhite.nullable().optional(),
   position: z.number().min(0).max(100).nullable().optional(),
   tilt: z.number().min(0).max(100).nullable().optional(),
   coverState: HouseCoverState.nullable().optional(),
@@ -564,6 +571,7 @@ export const HouseCapabilityState = z.object({
   mediaTitle: z.string().max(160).nullable().optional(),
   mediaArtist: z.string().max(160).nullable().optional(),
   mediaState: z.string().max(40).nullable().optional(),
+  mediaSource: z.string().max(120).nullable().optional(),
   volume: z.number().min(0).max(100).nullable().optional(),
   muted: z.boolean().nullable().optional(),
   /** When a button capability was last pressed (structured timestamp, never raw text). */
@@ -755,16 +763,21 @@ export type HouseSceneBuiltIn = z.infer<typeof HouseSceneBuiltIn>;
  * (carrying their own unit so a house °C/°F switch never drifts the target).
  */
 export const HouseSceneActionCommand = z.discriminatedUnion('kind', [
-  z.object({
-    kind: z.literal('turn_on'),
-    brightness: z.number().min(0).max(100).optional(),
-    colorTempK: z.number().int().min(1000).max(20000).optional(),
-    rgb: HouseRgb.optional(),
-  }),
+  z
+    .object({
+      kind: z.literal('turn_on'),
+      brightness: z.number().min(0).max(100).optional(),
+      colorTempK: z.number().int().min(1000).max(20000).optional(),
+      rgb: HouseRgb.optional(),
+      white: HouseWhite.optional(),
+    })
+    .refine((v) => v.white === undefined || v.rgb !== undefined, {
+      message: 'white requires rgb.',
+    }),
   z.object({ kind: z.literal('turn_off') }),
   z.object({ kind: z.literal('set_brightness'), brightness: z.number().min(0).max(100) }),
   z.object({ kind: z.literal('set_color_temp'), colorTempK: z.number().int().min(1000).max(20000) }),
-  z.object({ kind: z.literal('set_color'), rgb: HouseRgb }),
+  z.object({ kind: z.literal('set_color'), rgb: HouseRgb, white: HouseWhite.optional() }),
   z.object({
     kind: z.literal('set_cover'),
     position: z.number().min(0).max(100).optional(),
@@ -934,16 +947,21 @@ export type HouseTile = z.infer<typeof HouseTile>;
 
 export const HouseEverydayAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('toggle') }),
-  z.object({
-    kind: z.literal('turn_on'),
-    brightness: z.number().min(0).max(100).optional(),
-    colorTempK: z.number().int().min(1000).max(20000).optional(),
-    rgb: HouseRgb.optional(),
-  }),
+  z
+    .object({
+      kind: z.literal('turn_on'),
+      brightness: z.number().min(0).max(100).optional(),
+      colorTempK: z.number().int().min(1000).max(20000).optional(),
+      rgb: HouseRgb.optional(),
+      white: HouseWhite.optional(),
+    })
+    .refine((v) => v.white === undefined || v.rgb !== undefined, {
+      message: 'white requires rgb.',
+    }),
   z.object({ kind: z.literal('turn_off') }),
   z.object({ kind: z.literal('set_brightness'), brightness: z.number().min(0).max(100) }),
   z.object({ kind: z.literal('set_color_temp'), colorTempK: z.number().int().min(1000).max(20000) }),
-  z.object({ kind: z.literal('set_color'), rgb: HouseRgb }),
+  z.object({ kind: z.literal('set_color'), rgb: HouseRgb, white: HouseWhite.optional() }),
   z.object({
     kind: z.literal('set_cover'),
     position: z.number().min(0).max(100).optional(),
@@ -965,10 +983,16 @@ export const HouseEverydayAction = z.discriminatedUnion('kind', [
       kind: z.literal('set_media'),
       command: z.enum(['play', 'pause', 'next', 'previous', 'mute', 'unmute']).optional(),
       volume: z.number().min(0).max(100).optional(),
+      source: z.string().trim().min(1).max(120).optional(),
     })
-    .refine((v) => (v.command !== undefined) !== (v.volume !== undefined), {
-      message: 'Provide either command or volume.',
-    }),
+    .refine(
+      (v) =>
+        Number(v.command !== undefined) + Number(v.volume !== undefined) + Number(v.source !== undefined) ===
+        1,
+      {
+        message: 'Provide exactly one of command, volume, or source.',
+      },
+    ),
 ]);
 export type HouseEverydayAction = z.infer<typeof HouseEverydayAction>;
 
@@ -984,16 +1008,21 @@ export type HouseActionCommand = z.infer<typeof HouseActionCommand>;
 /** Subset of everyday actions a room screen may run on lights and everyday blinds in its own room. */
 export const HouseRoomScreenAction = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('toggle') }),
-  z.object({
-    kind: z.literal('turn_on'),
-    brightness: z.number().min(0).max(100).optional(),
-    colorTempK: z.number().int().min(1000).max(20000).optional(),
-    rgb: HouseRgb.optional(),
-  }),
+  z
+    .object({
+      kind: z.literal('turn_on'),
+      brightness: z.number().min(0).max(100).optional(),
+      colorTempK: z.number().int().min(1000).max(20000).optional(),
+      rgb: HouseRgb.optional(),
+      white: HouseWhite.optional(),
+    })
+    .refine((v) => v.white === undefined || v.rgb !== undefined, {
+      message: 'white requires rgb.',
+    }),
   z.object({ kind: z.literal('turn_off') }),
   z.object({ kind: z.literal('set_brightness'), brightness: z.number().min(0).max(100) }),
   z.object({ kind: z.literal('set_color_temp'), colorTempK: z.number().int().min(1000).max(20000) }),
-  z.object({ kind: z.literal('set_color'), rgb: HouseRgb }),
+  z.object({ kind: z.literal('set_color'), rgb: HouseRgb, white: HouseWhite.optional() }),
   z.object({
     kind: z.literal('set_cover'),
     position: z.number().min(0).max(100).optional(),

@@ -19,6 +19,7 @@ export interface Gen2ChannelSpec {
   supportsPosition?: boolean;
   supportsTilt?: boolean;
   supportsColor?: boolean;
+  supportsWhite?: boolean;
   supportsColorTemp?: boolean;
   minColorTempK?: number;
   maxColorTempK?: number;
@@ -621,6 +622,7 @@ export function mapGen2Devices(
           ? {}
           : { nameKey: 'light' as const };
     const supportsColor = prefix === 'RGB' || prefix === 'RGBW' || prefix === 'RGBCCT';
+    const supportsWhite = prefix === 'RGBW';
     const supportsColorTemp = prefix === 'CCT' || prefix === 'RGBCCT';
     const ctRange = supportsColorTemp ? extractCtRange(cfg) : {};
 
@@ -633,6 +635,7 @@ export function mapGen2Devices(
         deviceClass: null,
         supportsBrightness: true,
         supportsColor,
+        ...(supportsWhite ? { supportsWhite: true } : {}),
         supportsColorTemp,
         ...(ctRange.min !== undefined ? { minColorTempK: ctRange.min } : {}),
         ...(ctRange.max !== undefined ? { maxColorTempK: ctRange.max } : {}),
@@ -644,6 +647,7 @@ export function mapGen2Devices(
     });
     const br = asNum(st.brightness);
     const rgb = supportsColor ? extractRgb(st.rgb) : null;
+    const white = supportsWhite ? asNum(st.white) : null;
     const ct = supportsColorTemp ? asNum(st.ct) : null;
     primaryStates.set(key, {
       available: true,
@@ -652,12 +656,14 @@ export function mapGen2Devices(
       on: Boolean(st.output),
       ...(br !== null ? { brightness: Math.round(clamp(br, 0, 100)) } : {}),
       ...(rgb ? { rgb } : {}),
+      ...(white !== null ? { white: Math.round(clamp(white, 0, 255)) } : {}),
       ...(ct !== null && ct > 0 ? { colorTempK: Math.round(ct) } : {}),
     });
     channels.set(key, {
       component: prefix,
       id: parsed.id,
       supportsColor,
+      supportsWhite,
       supportsColorTemp,
       minColorTempK: ctRange.min,
       maxColorTempK: ctRange.max,

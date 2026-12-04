@@ -26,6 +26,16 @@ export type SimpleTemplateExpr =
       castDefault?: number;
     }
   | {
+      kind: 'trigger_id';
+      ids: string[];
+      negated: boolean;
+    }
+  | {
+      kind: 'month_in';
+      months: number[];
+      negated: boolean;
+    }
+  | {
       kind: 'and';
       clauses: SimpleTemplateExpr[];
     }
@@ -153,22 +163,54 @@ function splitTopLevelKeyword(expr: string, keyword: 'and' | 'or'): string[] {
   return parts;
 }
 
+function parseQuotedStringList(raw: string): string[] | null {
+  const s = raw.trim();
+  if (!((s.startsWith('[') && s.endsWith(']')) || (s.startsWith('(') && s.endsWith(')')))) return null;
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return null;
+  const out: string[] = [];
+  for (const part of inner.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const val = unquote(trimmed);
+    if (val === null) return null;
+    out.push(val);
+  }
+  return out.length > 0 && out.length <= 16 ? out : null;
+}
+
 function parseQuotedStringOrList(raw: string): string[] | null {
   const s = raw.trim();
   const single = unquote(s);
   if (single !== null) return [single];
-  if (s.startsWith('[') && s.endsWith(']')) {
-    const inner = s.slice(1, -1).trim();
-    if (!inner) return null;
-    const out: string[] = [];
-    for (const part of inner.split(',')) {
-      const val = unquote(part);
-      if (val === null) return null;
-      out.push(val);
+  return parseQuotedStringList(s);
+}
+
+function parseMonthNumber(raw: string): number | null {
+  const t = raw.trim();
+  if (!/^\d{1,2}$/.test(t)) return null;
+  const n = Number(t);
+  return Number.isInteger(n) && n >= 1 && n <= 12 ? n : null;
+}
+
+function parseMonthList(raw: string): number[] | null {
+  const s = raw.trim();
+  if (!((s.startsWith('[') && s.endsWith(']')) || (s.startsWith('(') && s.endsWith(')')))) return null;
+  const inner = s.slice(1, -1).trim();
+  if (!inner) return null;
+  const seen = new Set<number>();
+  const out: number[] = [];
+  for (const part of inner.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const m = parseMonthNumber(trimmed);
+    if (m === null) return null;
+    if (!seen.has(m)) {
+      seen.add(m);
+      out.push(m);
     }
-    return out.length > 0 && out.length <= 16 ? out : null;
   }
-  return null;
+  return out.length > 0 && out.length <= 12 ? out : null;
 }
 
 interface ParsedAccessor {
@@ -266,13 +308,54 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
     return null;
   }
 
-  // Equality / inequality: `<accessor> == 'val'` or `'val' == <accessor>` (and `!=`)
+  // `trigger.id in [...]` / `trigger.id not in [...]`
+  const trigInMatch = /^trigger\.id\s+(not\s+in|in)\s+(.+)$/i.exec(s);
+  if (trigInMatch) {
+    const isNotIn = /^not\s+in$/i.test(trigInMatch[1] ?? '');
+    const ids = parseQuotedStringList(trigInMatch[2] ?? '');
+    if (!ids) return null;
+    return { kind: 'trigger_id', ids, negated: isNotIn ? !negated : negated };
+  }
+
+  // `now().month in [...]` / `now().month not in [...]`
+  const monthInMatch = /^now\(\s*\)\.month\s+(not\s+in|in)\s+(.+)$/i.exec(s);
+  if (monthInMatch) {
+    const isNotIn = /^not\s+in$/i.test(monthInMatch[1] ?? '');
+    const months = parseMonthList(monthInMatch[2] ?? '');
+    if (!months) return null;
+    return { kind: 'month_in', months, negated: isNotIn ? !negated : negated };
+  }
+
+  // Equality / inequality: `<accessor> == 'val'` or `'val' == <accessor>` (and `!=`),
+  // `trigger.id == 'x'`, and `now().month == N`
   const eqMatch = /^(.+?)\s*(==|!=)\s*(.+)$/.exec(s);
   if (eqMatch) {
     const lhs = eqMatch[1] ?? '';
     const op = eqMatch[2] as '==' | '!=';
     const rhs = eqMatch[3] ?? '';
     const effNeg = op === '!=' ? !negated : negated;
+    const lhsClean = stripBalancedParens(lhs);
+    const rhsClean = stripBalancedParens(rhs);
+    if (lhsClean === 'trigger.id') {
+      const id = unquote(rhsClean);
+      if (id !== null && id.trim().length > 0) return { kind: 'trigger_id', ids: [id], negated: effNeg };
+      return null;
+    }
+    if (rhsClean === 'trigger.id') {
+      const id = unquote(lhsClean);
+      if (id !== null && id.trim().length > 0) return { kind: 'trigger_id', ids: [id], negated: effNeg };
+      return null;
+    }
+    if (/^now\(\s*\)\.month$/i.test(lhsClean)) {
+      const m = parseMonthNumber(rhsClean);
+      if (m !== null) return { kind: 'month_in', months: [m], negated: effNeg };
+      return null;
+    }
+    if (/^now\(\s*\)\.month$/i.test(rhsClean)) {
+      const m = parseMonthNumber(lhsClean);
+      if (m !== null) return { kind: 'month_in', months: [m], negated: effNeg };
+      return null;
+    }
     const accL = parseAccessor(lhs);
     const strR = unquote(rhs);
     if (accL && strR !== null && accL.cast === 'none') {
@@ -389,4 +472,116 @@ export function parseSimpleHaTemplate(raw: string): ParseSimpleTemplateResult {
   const expr = parseCompound(inner, 0);
   if (!expr) return { ok: false };
   return { ok: true, expr };
+}
+
+export type ParsedNotifyTemplatePart =
+  | { kind: 'text'; text: string }
+  | {
+      kind: 'reading';
+      entityId: string;
+      attribute?: string;
+      round?: number;
+      asInt?: boolean;
+    };
+
+export type ParseNotifyMessageTemplateResult =
+  | { ok: true; parts: ParsedNotifyTemplatePart[] }
+  | { ok: false };
+
+function parseNotifyReadingExpr(raw: string): Extract<ParsedNotifyTemplatePart, { kind: 'reading' }> | null {
+  const s = stripBalancedParens(raw);
+  if (!s) return null;
+  const pipeParts = s.split('|').map((p) => p.trim());
+  const base = stripBalancedParens(pipeParts[0] ?? '');
+
+  let entityId: string | undefined;
+  let attribute: string | undefined;
+
+  const statesMatch = /^states\(\s*(['"][^'"]+['"])\s*\)$/.exec(base);
+  if (statesMatch) {
+    const eid = unquote(statesMatch[1] ?? '')?.toLowerCase();
+    if (!eid || !ENTITY_RE.test(eid)) return null;
+    entityId = eid;
+  } else {
+    const attrMatch = /^state_attr\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(base);
+    if (!attrMatch) return null;
+    const eid = unquote(attrMatch[1] ?? '')?.toLowerCase();
+    const attr = unquote(attrMatch[2] ?? '');
+    if (!eid || !ENTITY_RE.test(eid) || !attr || !ATTR_RE.test(attr)) return null;
+    entityId = eid;
+    attribute = attr;
+  }
+
+  let round: number | undefined;
+  let asInt = false;
+  let seenFloat = false;
+  for (let i = 1; i < pipeParts.length; i++) {
+    const f = pipeParts[i] ?? '';
+    if (/^float$/i.test(f)) {
+      if (seenFloat || round !== undefined || asInt) return null;
+      seenFloat = true;
+      continue;
+    }
+    const roundMatch = /^round(?:\(\s*(\d)\s*\))?$/i.exec(f);
+    if (roundMatch) {
+      if (round !== undefined || asInt) return null;
+      const digits = roundMatch[1] !== undefined ? Number(roundMatch[1]) : 0;
+      if (!Number.isInteger(digits) || digits < 0 || digits > 6) return null;
+      round = digits;
+      continue;
+    }
+    if (/^int$/i.test(f)) {
+      if (round !== undefined || asInt) return null;
+      asInt = true;
+      continue;
+    }
+    return null;
+  }
+
+  return {
+    kind: 'reading',
+    entityId,
+    ...(attribute ? { attribute } : {}),
+    ...(round !== undefined ? { round } : {}),
+    ...(asInt ? { asInt: true } : {}),
+  };
+}
+
+/**
+ * Parses a notify message template containing plain `states('entity.id')` or `state_attr('entity.id', 'attr')`
+ * expressions (optionally piped through `| float`, `| round(n)` or `| int`). Anything more expressive returns
+ * `{ ok: false }` so the automation stays in Home Assistant.
+ */
+export function parseNotifyMessageTemplate(raw: string): ParseNotifyMessageTemplateResult {
+  if (raw.includes('{%') || raw.includes('{#')) return { ok: false };
+  const parts: ParsedNotifyTemplatePart[] = [];
+  let cursor = 0;
+  let readingCount = 0;
+
+  while (cursor < raw.length) {
+    const open = raw.indexOf('{{', cursor);
+    const strayClose = raw.indexOf('}}', cursor);
+    if (strayClose !== -1 && (open === -1 || strayClose < open)) return { ok: false };
+    if (open === -1) {
+      const tail = raw.slice(cursor);
+      if (tail.length > 0) parts.push({ kind: 'text', text: tail });
+      break;
+    }
+    if (open > cursor) {
+      parts.push({ kind: 'text', text: raw.slice(cursor, open) });
+    }
+    const close = raw.indexOf('}}', open + 2);
+    if (close === -1) return { ok: false };
+    const inner = raw.slice(open + 2, close);
+    if (inner.includes('{{')) return { ok: false };
+    const reading = parseNotifyReadingExpr(inner);
+    if (!reading) return { ok: false };
+    readingCount += 1;
+    if (readingCount > 8) return { ok: false };
+    parts.push(reading);
+    cursor = close + 2;
+  }
+
+  if (readingCount === 0 || parts.length === 0 || parts.length > 17) return { ok: false };
+  return { ok: true, parts };
 }
