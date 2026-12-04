@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ScanImage, ScanResult } from './scan-worker';
-import { planScan } from './turn';
+import { financeReadText, planScan, routeShowsPdfPages } from './turn';
 
 const picture = (page: number): ScanImage => ({
   page,
@@ -15,11 +15,49 @@ const picture = (page: number): ScanImage => ({
 const MIXED: ScanResult = { ok: true, pages: 2, images: [picture(1)], shown: [1], unshown: [2] };
 
 describe('planScan', () => {
-  it('counts only the pages a route without PDF pages is shown, also when the PDF goes too', () => {
+  it('counts only the pages a route without PDF pages is shown, and never sends it the PDF', () => {
     const plan = planScan(MIXED, { textPages: new Set(), pageCount: 2, pdfFits: true, pdfShowsPages: false });
-    expect(plan.sendOriginal).toBe(true);
+    expect(plan.sendOriginal).toBe(false);
     expect(plan.coverage).toEqual({ pages: 1, of: 2 });
     expect(plan.coverageUnknown).toBe(false);
+  });
+
+  it('gives Claude the PDF itself only on Digger: Hermes gives every model pictures and text', () => {
+    expect(routeShowsPdfPages('digger', 'claude')).toBe(true);
+    expect(routeShowsPdfPages('hermes', 'claude')).toBe(false);
+    expect(routeShowsPdfPages('digger', 'codex')).toBe(false);
+    expect(routeShowsPdfPages('digger', 'local')).toBe(false);
+  });
+
+  it('counts a page in bands, one shown and one left out, as seen only in part', () => {
+    const striped: ScanResult = {
+      ok: true,
+      pages: 2,
+      images: [picture(1), picture(2)],
+      shown: [1, 2],
+      unshown: [1],
+    };
+    const plan = planScan(striped, {
+      textPages: new Set([1]),
+      pageCount: 2,
+      pdfFits: true,
+      pdfShowsPages: false,
+    });
+    expect(plan.coverage).toEqual({ pages: 0, of: 2 });
+  });
+
+  it('plans nothing for the model of a scan whose pages it can’t be shown, so the read fails before a turn', () => {
+    const ccitt: ScanResult = { ok: true, pages: 2, images: [], shown: [], unshown: [1, 2] };
+    const plan = planScan(ccitt, { textPages: new Set(), pageCount: 2, pdfFits: true, pdfShowsPages: false });
+    expect([plan.images, plan.sendOriginal]).toEqual([[], false]);
+    // Unread, the PDF goes only where it is read whole.
+    const broken = planScan(null, {
+      textPages: new Set(),
+      pageCount: 2,
+      pdfFits: true,
+      pdfShowsPages: false,
+    });
+    expect([broken.images, broken.sendOriginal, broken.coverageUnknown]).toEqual([[], false, true]);
   });
 
   it('counts a page by its text only when no page-sized picture of it was left out', () => {
@@ -66,5 +104,23 @@ describe('planScan', () => {
     expect(
       planScan(broken, { textPages: new Set([1, 2]), pageCount: 2, pdfFits: true, pdfShowsPages: false }),
     ).toMatchObject({ coverage: null, coverageUnknown: false });
+  });
+
+  it('counts a page by its text only when all of it fits in what the model is sent', () => {
+    expect(financeReadText([{ page: 1, text: '  ' }])).toBeNull();
+    const long = 'x'.repeat(30_000);
+    const sent = financeReadText([
+      { page: 3, text: 'Totaal 12,10' },
+      { page: 1, text: long },
+      { page: 2, text: long },
+    ]);
+    expect([...(sent?.whole ?? [])]).toEqual([1]);
+    expect(sent?.text.length).toBe(40_000);
+    expect(sent?.text.startsWith('--- Page 1 ---')).toBe(true);
+    const short = financeReadText([
+      { page: 2, text: 'Page two' },
+      { page: 1, text: 'Page one' },
+    ]);
+    expect([...(short?.whole ?? [])]).toEqual([1, 2]);
   });
 });

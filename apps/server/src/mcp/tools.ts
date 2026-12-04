@@ -887,10 +887,12 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
     run(ctx, writeUpdateNote, { dispatchId: ctx.dispatch.id, note: input.note }, (r) => ({ kept: r.kept })),
   // Quiet Finance document reading's one tool: report extracted fields for the single attached document.
   finance_document_report: async (ctx, input) => {
-    // Where the read's model takes a document now, and how much of the document it was shown, before the commit.
+    // Where the read's model takes a document now, and how much of the document it was shown, before the commit. A read
+    // that ended is refused by the commit; its document isn't looked at again for it.
     const read = await aiReadOfTurn(ctx.services.db, ctx.burrowId, ctx.dispatch.id);
     const route = read ? await currentAiRoute(ctx.services, ctx.burrowId, read.provider) : null;
-    const seen = read ? await readCoverageOf(ctx.services, read) : null;
+    const seen =
+      read?.state === 'reading' ? await readCoverageOf(ctx.services, read, ctx.dispatch.engine) : null;
     return run(
       ctx,
       financeApplyAiRead,

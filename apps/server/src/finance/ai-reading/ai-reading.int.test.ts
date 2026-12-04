@@ -136,9 +136,16 @@ function uniqueJpeg(tag: string): Buffer {
 
 /**
  * A valid scanned PDF (proper xref + trailer) with zero text layer and one page picture per page, each page's content
- * drawing it; `undrawn` pages name their picture but never draw it, the way a page of shared resources does.
+ * drawing it; `undrawn` pages name their picture but never draw it, the way a page of shared resources does. `fax`
+ * encodes every picture the way fax scanners do (CCITT), which no model is given; `pad` adds that many bytes the pages
+ * never use.
  */
-function scannedPdf(tag: string, pages = 1, undrawn: number[] = []): Buffer {
+function scannedPdf(
+  tag: string,
+  pages = 1,
+  undrawn: number[] = [],
+  { fax = false, pad = 0 }: { fax?: boolean; pad?: number } = {},
+): Buffer {
   const objects: Buffer[] = [];
   const pageRefs = Array.from({ length: pages }, (_, i) => `${3 + i * 3} 0 R`).join(' ');
   objects.push(Buffer.from('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'));
@@ -154,7 +161,9 @@ function scannedPdf(tag: string, pages = 1, undrawn: number[] = []): Buffer {
     objects.push(
       Buffer.concat([
         Buffer.from(
-          `${4 + i * 3} 0 obj\n<< /Type /XObject /Subtype /Image /Width 800 /Height 1200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.byteLength} >>\nstream\n`,
+          fax
+            ? `${4 + i * 3} 0 obj\n<< /Type /XObject /Subtype /Image /Width 800 /Height 1200 /ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 800 /Rows 1200 >> /Length ${img.byteLength} >>\nstream\n`
+            : `${4 + i * 3} 0 obj\n<< /Type /XObject /Subtype /Image /Width 800 /Height 1200 /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${img.byteLength} >>\nstream\n`,
         ),
         img,
         Buffer.from('\nendstream\nendobj\n'),
@@ -164,6 +173,16 @@ function scannedPdf(tag: string, pages = 1, undrawn: number[] = []): Buffer {
       Buffer.concat([
         Buffer.from(`${5 + i * 3} 0 obj\n<< /Length ${draws.byteLength} >>\nstream\n`),
         draws,
+        Buffer.from('\nendstream\nendobj\n'),
+      ]),
+    );
+  }
+  if (pad > 0) {
+    const n = objects.length + 1;
+    objects.push(
+      Buffer.concat([
+        Buffer.from(`${n} 0 obj\n<< /Length ${pad} >>\nstream\n`),
+        Buffer.alloc(pad, 0x20),
         Buffer.from('\nendstream\nendobj\n'),
       ]),
     );
@@ -961,6 +980,116 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const view = await getDossier(dossier.id);
     expect(view.aiRead?.coverage).toEqual({ pages: 1, of: 2 });
     expect(view.aiRead?.coverageUnknown).toBeUndefined();
+  });
+
+  it('counts what Hermes gives Claude of a scan, and gives Claude the PDF itself only on Digger', async () => {
+    await setAiReading(adminAId, { enabled: true, provider: 'claude', model: 'sonnet' });
+    try {
+      const docId = await uploadFile({
+        name: 'claude-half.pdf',
+        bytes: scannedPdf('claude-half', 2, [2]),
+        purpose: 'dossier',
+        administrationId: adminAId,
+      });
+      const { read, dispatch } = await readOf((await dossierForDocument(docId)).id);
+      expect(read.provider).toBe('claude');
+      // Hermes gives the model pictures and text only: page 2 never reaches it, and the PDF isn't planned.
+      const hermes = await buildDispatchContext(t.services, { ...dispatch, engine: 'hermes' });
+      expect(hermes.attachments.map((a) => a.kind)).toEqual(['image']);
+      expect(hermes.financeRead?.coverage).toEqual({ pages: 1, of: 2 });
+
+      disposeReadScan(read.id);
+      const digger = await buildDispatchContext(t.services, { ...dispatch, engine: 'digger' });
+      expect(digger.attachments.map((a) => a.kind).sort()).toEqual(['document', 'image']);
+      expect(digger.financeRead?.coverage).toBeUndefined();
+      expect(digger.financeRead?.coverageUnknown).toBeUndefined();
+    } finally {
+      await setAiReading(adminAId, { enabled: true, ...LOCAL });
+    }
+  });
+
+  it('fails a scan no model can be shown at once, before a turn', async () => {
+    const docId = await uploadFile({
+      name: 'fax.pdf',
+      bytes: scannedPdf('fax', 2, [], { fax: true }),
+      purpose: 'dossier',
+      administrationId: adminAId,
+    });
+    const dossier = await dossierForDocument(docId);
+    const { read, dispatch } = await readOf(dossier.id);
+    await onlyQueued(dispatch.id);
+    const claimed = await t.services.runtime.claim({
+      runnerId: RUNNER,
+      providers: ['claude', 'codex', 'local'],
+      engines: ['hermes', 'digger'],
+      waitMs: 0,
+    });
+    expect(claimed).toBeNull();
+    const [ended] = await db().select().from(financeAiReads).where(eq(financeAiReads.id, read.id));
+    expect([ended?.state, ended?.problem]).toEqual(['failed', 'unsupported_file']);
+    expect((await getDossier(dossier.id)).aiRead).toMatchObject({
+      status: 'failed',
+      problem: 'unsupported_file',
+    });
+  });
+
+  it('reads a PDF too large to send by its text, and counts a page by its text only when all of it is sent', async () => {
+    const withText = async (name: string, bytes: Buffer, pages: string[]) => {
+      const docId = await uploadFile({ name, bytes, purpose: 'dossier', administrationId: adminAId });
+      // The PDF reader found text it couldn't make sense of.
+      await db()
+        .insert(financeDocumentPages)
+        .values(
+          pages.map((text, i) => ({
+            burrowId: TEST_BURROW_ID,
+            documentId: docId,
+            page: i + 1,
+            text,
+            createdAt: new Date(),
+          })),
+        );
+      const { dispatch } = await readOf((await dossierForDocument(docId)).id);
+      return buildDispatchContext(t.services, dispatch);
+    };
+
+    const big = await withText(
+      'large-with-text.pdf',
+      scannedPdf('large-with-text', 1, [1], { pad: ATTACHMENT_LIMITS.documentBytes }),
+      ['Factuur 2026-081 · Voorbeeld Leverancier'],
+    );
+    expect(big.attachments.map((a) => a.kind)).toEqual(['text']);
+    expect(big.financeRead?.coverage).toBeUndefined();
+
+    // Pages 1 and 2 hold more text than a read sends: page 2 is cut off, page 3 never sent.
+    const line = 'Regel 1 · Drukwerk · 100,00\n';
+    const long = await withText('long-text.pdf', scannedPdf('long-text', 3, [1, 2, 3]), [
+      line.repeat(1_000),
+      line.repeat(1_000),
+      'Totaal 13.000,00',
+    ]);
+    expect(long.attachments.map((a) => a.kind)).toEqual(['text']);
+    expect(long.financeRead?.coverage).toEqual({ pages: 1, of: 3 });
+  });
+
+  it('doesn’t look at the document again for a report that comes after its read ended', async () => {
+    const docId = await uploadFile({
+      name: 'late-report.pdf',
+      bytes: scannedPdf('late-report', 1),
+      purpose: 'dossier',
+      administrationId: adminAId,
+    });
+    const { read, dispatch } = await readOf((await dossierForDocument(docId)).id);
+    // Ended before the box restarted: nothing in memory remembers it.
+    await db()
+      .update(financeAiReads)
+      .set({ state: 'failed', problem: 'timed_out', finishedAt: new Date() })
+      .where(eq(financeAiReads.id, read.id));
+    const late = await report(dispatch.id, {
+      kind: 'purchase_invoice',
+      fields: { documentType: 'invoice', invoiceNumber: 'LATE-1', currency: 'EUR' },
+    });
+    expect(late.isError || (late.body as { stored?: boolean }).stored === false).toBe(true);
+    expect(scansKept(read.id)).toBe(0);
   });
 
   it('keeps a tall screenshot as it came, and gives the model a smaller copy of it', async () => {

@@ -17,6 +17,7 @@
 import { createHash } from 'node:crypto';
 import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
 import {
+  type AgentEngine,
   type AgentProvider,
   type AttachmentRef,
   FINANCE_DOCUMENT_MAX_BYTES,
@@ -122,13 +123,21 @@ const MODEL_IMAGE_TYPES: ReadonlySet<string> = new Set([
 /* One scan per read -------------------------------------------------------------------------------------------------- */
 
 /**
+ * Whether a turn's model gets a PDF itself, with its pages: Digger hands Claude the file, while Hermes, and Digger for
+ * every other model, give a model only pictures and text, so a PDF would reach it as a note that it was left out.
+ */
+export function routeShowsPdfPages(engine: AgentEngine, provider: string): boolean {
+  return engine === 'digger' && provider === 'claude';
+}
+
+/**
  * What a read's model is given of a PDF, and how much of it that shows (pure: `scan` is what the worker found, null when
- * the PDF couldn't be opened). The pictures go when there are any; the PDF itself too whenever it fits and a page looked
+ * the PDF couldn't be opened; `textPages` the pages whose text the model gets whole). The pictures go when there are
+ * any; the PDF itself too on a route that reads PDFs' pages itself (`pdfShowsPages`) whenever it fits and a page looked
  * at has no picture or the PDF has text, so a logo or a text page never hides the rest. How much the model sees counts
- * what it receives: the whole PDF on a route that reads PDFs' pages itself (`pdfShowsPages`); else the first pages each
- * shown by a picture drawn on it, or by its text when it has no page-sized picture left out. When even that can't be
- * told (the PDF or its page tree couldn't be read, and not every page the PDF reader counted has text), the read says
- * so.
+ * what it receives: the whole PDF when it goes; else the first pages each shown by a picture drawn on it or by its
+ * text, and with no page-sized picture of it left out. When even that can't be told (the PDF or its page tree couldn't
+ * be read, and not every page the PDF reader counted has text), the read says so.
  */
 export function planScan(
   scan: ScanResult | null,
@@ -143,34 +152,51 @@ export function planScan(
   if (!scan?.ok || scan.pages === 0) {
     const images = scan?.ok ? scan.images : [];
     const allText = pageCount !== null && pageCount > 0 && textPages.size >= pageCount;
-    return {
-      images,
-      sendOriginal: pdfFits,
-      coverage: null,
-      coverageUnknown: !((pdfFits && pdfShowsPages) || allText),
-    };
+    const sendOriginal = pdfFits && pdfShowsPages;
+    return { images, sendOriginal, coverage: null, coverageUnknown: !(sendOriginal || allText) };
   }
   const looked = Math.min(scan.pages, SCAN_PAGES_LOOKED);
   const wantsPdf = textPages.size > 0 || scan.images.length === 0 || scan.shown.length < looked;
-  const sendOriginal = wantsPdf && pdfFits;
-  if (sendOriginal && pdfShowsPages)
-    return { images: scan.images, sendOriginal, coverage: null, coverageUnknown: false };
+  const sendOriginal = wantsPdf && pdfFits && pdfShowsPages;
+  if (sendOriginal) return { images: scan.images, sendOriginal, coverage: null, coverageUnknown: false };
   const shown = new Set(scan.shown);
   const unshown = new Set(scan.unshown);
-  const seen = (page: number) => shown.has(page) || (textPages.has(page) && !unshown.has(page));
+  // A page with one picture shown and another of its size left out (a scan in bands) is seen only in part.
+  const seen = (page: number) => (shown.has(page) || textPages.has(page)) && !unshown.has(page);
   let first = 0;
   while (first < scan.pages && seen(first + 1)) first++;
   const coverage = first < scan.pages ? { pages: first, of: scan.pages } : null;
   return { images: scan.images, sendOriginal, coverage, coverageUnknown: false };
 }
 
-/** The pages of a document with text the PDF reader found. */
-async function pagesWithText(db: Db, documentId: string): Promise<Set<number>> {
-  const rows = await db
+/**
+ * A PDF's text as a read gives it (pure): page by page, bounded, with the pages whose text fits whole in it. A page cut
+ * off at the bound, or after it, isn't counted as seen by its text.
+ */
+export function financeReadText(
+  pages: readonly { page: number; text: string }[],
+): { text: string; whole: Set<number> } | null {
+  const withText = [...pages].filter((p) => p.text.trim() !== '').sort((a, b) => a.page - b.page);
+  if (withText.length === 0) return null;
+  const whole = new Set<number>();
+  let length = 0;
+  const blocks = withText.map((p, i) => {
+    const block = `${i > 0 ? '\n\n' : ''}--- Page ${p.page} ---\n${p.text}`;
+    length += block.length;
+    if (length <= EXTRACTED_TEXT_MAX) whole.add(p.page);
+    return block;
+  });
+  return { text: blocks.join('').slice(0, EXTRACTED_TEXT_MAX), whole };
+}
+
+/** A PDF's text as the read gives it; null when it has none. */
+async function pdfTextOf(db: Db, documentId: string): Promise<{ text: string; whole: Set<number> } | null> {
+  const pages = await db
     .select({ page: financeDocumentPages.page, text: financeDocumentPages.text })
     .from(financeDocumentPages)
-    .where(eq(financeDocumentPages.documentId, documentId));
-  return new Set(rows.filter((r) => r.text.trim() !== '').map((r) => r.page));
+    .where(eq(financeDocumentPages.documentId, documentId))
+    .orderBy(asc(financeDocumentPages.page));
+  return financeReadText(pages);
 }
 
 /**
@@ -181,20 +207,17 @@ function readScanOf(
   services: Services,
   db: Db,
   read: Pick<FinanceAiReadRow, 'id' | 'provider'>,
+  engine: AgentEngine,
   doc: { id: string; path: string; size: number; pageCount: number | null },
 ): Promise<ReadScan> {
   return heldScan(read.id, async () => {
-    const [pdf, textPages] = await Promise.all([
-      readArchivedBytes(services, doc.path),
-      pagesWithText(db, doc.id),
-    ]);
+    const [pdf, text] = await Promise.all([readArchivedBytes(services, doc.path), pdfTextOf(db, doc.id)]);
     const found = pdf ? await readScan(pdf) : null;
     return planScan(found, {
-      textPages,
+      textPages: text?.whole ?? new Set(),
       pageCount: doc.pageCount,
       pdfFits: doc.size <= ATTACHMENT_LIMITS.documentBytes,
-      // Claude reads a PDF's pages as pictures; other routes get its text only.
-      pdfShowsPages: read.provider === 'claude',
+      pdfShowsPages: routeShowsPdfPages(engine, read.provider),
     });
   });
 }
@@ -228,13 +251,14 @@ const SCAN_PAGES_LOOKED = SCAN_BUDGETS.maxPages;
 export async function readCoverageOf(
   services: Services,
   read: Pick<FinanceAiReadRow, 'id' | 'provider' | 'documentId' | 'burrowId'>,
+  engine: AgentEngine,
 ): Promise<{ coverage: { pages: number; of: number } | null; coverageUnknown: boolean }> {
   const [doc] = await services.db
     .select()
     .from(financeDocuments)
     .where(and(eq(financeDocuments.id, read.documentId), eq(financeDocuments.burrowId, read.burrowId)));
   if (doc?.mediaType.toLowerCase() !== 'application/pdf') return { coverage: null, coverageUnknown: false };
-  const scan = keptScan(read.id) ?? (await readScanOf(services, services.db, read, doc));
+  const scan = keptScan(read.id) ?? (await readScanOf(services, services.db, read, engine, doc));
   return { coverage: scan.coverage, coverageUnknown: scan.coverageUnknown };
 }
 
@@ -331,21 +355,6 @@ async function consentedRead(
   return refused ? { refused } : { read };
 }
 
-/** A PDF's text as the read gives it, page by page and bounded; null when it has none. */
-async function pdfTextOf(db: Db, documentId: string): Promise<string | null> {
-  const pages = await db
-    .select({ page: financeDocumentPages.page, text: financeDocumentPages.text })
-    .from(financeDocumentPages)
-    .where(eq(financeDocumentPages.documentId, documentId))
-    .orderBy(asc(financeDocumentPages.page));
-  const withText = pages.filter((p) => p.text.trim() !== '');
-  if (withText.length === 0) return null;
-  return withText
-    .map((p) => `--- Page ${p.page} ---\n${p.text}`)
-    .join('\n\n')
-    .slice(0, EXTRACTED_TEXT_MAX);
-}
-
 /**
  * Builds the `financeRead` context and `AttachmentRef[]` for one `finance_read` dispatch. Throws `FinanceReadRefused`
  * when the owner's consent no longer holds, or the release the box would go back to doesn't know these reads: the turn
@@ -354,7 +363,7 @@ async function pdfTextOf(db: Db, documentId: string): Promise<string | null> {
 export async function financeReadContextOf(
   services: Services,
   db: Db,
-  row: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'conversationId' | 'threadRootId'>,
+  row: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'conversationId' | 'threadRootId' | 'engine'>,
   binding: FinanceReadBinding,
 ): Promise<{ financeRead: FinanceReadDispatchContext; attachments: AttachmentRef[] }> {
   if (!(await services.newerAutomations.financeAiReadingReady())) throw new FinanceReadRefused('not_yet');
@@ -421,7 +430,7 @@ export async function financeReadContextOf(
   } else if (mediaType === 'application/pdf') {
     const text = await pdfTextOf(db, doc.id);
     if (text) {
-      const bytes = Buffer.from(text, 'utf8');
+      const bytes = Buffer.from(text.text, 'utf8');
       attachments.push({
         id: financeReadTextAttId(readRow.id),
         messageId,
@@ -435,8 +444,10 @@ export async function financeReadContextOf(
         sha256: createHash('sha256').update(bytes).digest('hex'),
       });
     }
-    const scan = await readScanOf(services, db, readRow, doc);
-    if (scan.images.length === 0 && !scan.sendOriginal) throw new FinanceReadRefused('unsupported_file');
+    const scan = await readScanOf(services, db, readRow, row.engine, doc);
+    // Nothing the model could read reaches it: no text, no page picture, and no PDF it reads itself.
+    if (!text && scan.images.length === 0 && !scan.sendOriginal)
+      throw new FinanceReadRefused('unsupported_file');
     for (const [i, img] of scan.images.entries()) attachments.push(picture(img, i + 1));
     if (scan.sendOriginal) attachments.push(original('document'));
     coverage = scan.coverage;
@@ -469,7 +480,7 @@ export async function financeReadContextOf(
  */
 export async function financeReadAttachment(
   services: Services,
-  dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger'>,
+  dispatch: Pick<DispatchRow, 'id' | 'burrowId' | 'trigger' | 'engine'>,
   attachmentId: string,
 ): Promise<{ bytes: Buffer; contentType: string; filename: string } | null> {
   const consent = await consentedRead(services, services.db, dispatch);
@@ -492,7 +503,7 @@ export async function financeReadAttachment(
   if (attachmentId === financeReadTextAttId(readRow.id)) {
     const text = await pdfTextOf(services.db, doc.id);
     if (!text) return null;
-    return { bytes: Buffer.from(text, 'utf8'), contentType: 'text/plain', filename: 'pdf-text.txt' };
+    return { bytes: Buffer.from(text.text, 'utf8'), contentType: 'text/plain', filename: 'pdf-text.txt' };
   }
 
   const prefix = `att_fin_${readRow.id}_p`;
@@ -505,7 +516,7 @@ export async function financeReadAttachment(
     if (!Number.isSafeInteger(idx) || idx < 1) return null;
     const made =
       mediaType === 'application/pdf'
-        ? await readScanOf(services, services.db, readRow, doc)
+        ? await readScanOf(services, services.db, readRow, dispatch.engine, doc)
         : await readPhotoOf(services, readRow, doc);
     const img = made.images[idx - 1];
     if (!img) return null;
