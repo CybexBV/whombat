@@ -147,7 +147,7 @@ export async function turnOnBroughtOver(ctx: ApplyContext, houseId: string, row:
   if (existing?.deletedAt) throw conflict('import_not_found', 'Its Whombat automation was deleted.');
   // Adopted before, it is checked as it is now: its owner may have changed it in the Automations list since.
   const program = (existing ? await currentProgram(tx, existing) : null) ?? row.program;
-  if (!program) throw new Error('a brought-over automation without a program');
+  if (!program) throw conflict('not_movable', 'That one has to stay in Home Assistant.');
   const imports = new Map(
     (
       await tx.select().from(houseHaAutomationImports).where(eq(houseHaAutomationImports.houseId, houseId))

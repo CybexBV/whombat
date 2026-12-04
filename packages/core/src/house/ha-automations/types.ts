@@ -46,6 +46,10 @@ export interface HouseHaPersonMapping {
   confirmed: boolean;
 }
 
+/**
+ * A house device and the Home Assistant device it is. One device may be listed more than once: Whombat's alarm stands
+ * in for every alarm panel the owner moved onto it, each on its own Home Assistant device.
+ */
 export interface HouseHaDeviceMapping {
   deviceId: HouseDeviceId;
   roomId: HouseRoomId | null;
@@ -193,9 +197,11 @@ export function buildHouseHaLookupIndex(ctx: HouseHaTranslationContext): HouseHa
   const personByEntityId = new Map<string, { principalId: string; name: string }>();
   const personById = new Map<string, string>();
 
-  const deviceMetaById = new Map<string, HouseHaDeviceMapping>();
+  const deviceMetasById = new Map<string, HouseHaDeviceMapping[]>();
   for (const d of ctx.devices ?? []) {
-    deviceMetaById.set(d.deviceId, d);
+    const list = deviceMetasById.get(d.deviceId);
+    if (list) list.push(d);
+    else deviceMetasById.set(d.deviceId, [d]);
   }
 
   for (const g of ctx.groups) {
@@ -225,17 +231,20 @@ export function buildHouseHaLookupIndex(ctx: HouseHaTranslationContext): HouseHa
         byEntityId.set(lower, cap);
       }
     }
-    const devMeta = deviceMetaById.get(cap.deviceId);
-    if (devMeta?.deviceExternalId) {
+    const devMetas = deviceMetasById.get(cap.deviceId) ?? [];
+    for (const devMeta of devMetas) {
+      if (!devMeta.deviceExternalId) continue;
       let list = byHaDeviceId.get(devMeta.deviceExternalId);
       if (!list) {
         list = [];
         byHaDeviceId.set(devMeta.deviceExternalId, list);
       }
-      list.push(cap);
+      // A capability listed under several entity ids (Whombat's alarm, once per panel) is on each device once.
+      if (!list.some((c) => c.deviceId === cap.deviceId && c.capabilityId === cap.capabilityId))
+        list.push(cap);
     }
     const rid =
-      devMeta?.roomId ?? (cap.roomName ? (roomIdByName.get(cap.roomName.toLowerCase()) ?? null) : null);
+      devMetas[0]?.roomId ?? (cap.roomName ? (roomIdByName.get(cap.roomName.toLowerCase()) ?? null) : null);
     if (rid) {
       let list = byRoomId.get(rid);
       if (!list) {

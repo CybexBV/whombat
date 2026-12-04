@@ -111,14 +111,15 @@ export async function addWhombatAlarmForTranslation(
     if (replaced.has(capabilities[i]?.capabilityId ?? '')) capabilities.splice(i, 1);
   }
   for (const panel of panels) capabilities.push(whombatAlarmInfo(row, panel.entityId));
-  // A device action or trigger names the panel's Home Assistant device: it reaches Whombat's alarm too.
-  const haDevice = panelCaps.find((p) => p.deviceExternalId)?.deviceExternalId ?? null;
-  devices.push({
-    deviceId: row.deviceId as HouseHaDeviceMapping['deviceId'],
-    roomId: null,
-    deviceExternalId: haDevice,
-    entityId: panels[0]?.entityId ?? null,
-  });
+  // A device action or trigger names a panel's Home Assistant device: each of them reaches Whombat's alarm too.
+  const haDevices = new Map<string, string | null>();
+  for (const p of panelCaps)
+    if (p.deviceExternalId && !haDevices.has(p.deviceExternalId))
+      haDevices.set(p.deviceExternalId, p.entityId?.toLowerCase() ?? null);
+  const deviceId = row.deviceId as HouseHaDeviceMapping['deviceId'];
+  if (haDevices.size === 0) devices.push({ deviceId, roomId: null, deviceExternalId: null, entityId: null });
+  for (const [deviceExternalId, entityId] of haDevices)
+    devices.push({ deviceId, roomId: null, deviceExternalId, entityId });
 }
 
 /** The house capabilities that are these panels on their Home Assistant sources. */
@@ -338,24 +339,33 @@ async function translateBroughtOverAgain(
   ]);
   const running = new Set([...adopted.map((a) => a.id), ...takenSequences.map((s) => s.id)]);
   const changed: string[] = [];
+  // Translated again, an item may no longer come over at all: then what it was before goes, so turning it on later
+  // can't run the old version. One Home Assistant no longer has isn't translated again and stays as it was.
+  const differs = (next: unknown, stored: unknown) => JSON.stringify(next ?? null) !== JSON.stringify(stored);
   for (const row of rows) {
     if (running.has(row.id)) continue;
     const eid = row.haEntityId.toLowerCase();
     let set: Partial<typeof houseHaAutomationImports.$inferInsert> | null = null;
     if (row.itemKind === 'automation') {
       const item = bundle.automationByEntityId.get(eid);
-      if (item?.program && JSON.stringify(item.program) !== JSON.stringify(row.program))
-        set = { program: HouseAutomationProgram.parse(item.program), changes: item.changes };
+      if (item && differs(item.program, row.program))
+        set = {
+          program: item.program ? HouseAutomationProgram.parse(item.program) : null,
+          changes: item.changes,
+        };
     } else if (row.itemKind === 'script') {
       const item = bundle.scriptByEntityId.get(eid);
       const sequence = item?.sequence ? { ...item.sequence, id: row.id } : null;
-      if (sequence && JSON.stringify(sequence) !== JSON.stringify(row.sequence))
-        set = { sequence: HouseSequenceDefinition.parse(sequence), changes: item?.changes ?? [] };
+      if (item && differs(sequence, row.sequence))
+        set = { sequence: sequence ? HouseSequenceDefinition.parse(sequence) : null, changes: item.changes };
     } else if (row.itemKind === 'scene') {
       const item = bundle.sceneByEntityId.get(eid);
       const scene = item?.scene ? { ...item.scene, id: row.id } : null;
-      if (scene && JSON.stringify(scene) !== JSON.stringify(row.scene))
-        set = { scene: HouseSceneDefinition.parse(scene), changes: item?.changes ?? [] };
+      if (differs(scene, row.scene))
+        set = {
+          scene: scene ? HouseSceneDefinition.parse(scene) : null,
+          changes: item?.changes ?? row.changes,
+        };
     }
     if (!set) continue;
     await tx
