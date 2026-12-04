@@ -42,6 +42,8 @@ const REFUSALS = {
     'bad_request',
     'A hotel room has one VAT rate. Put breakfast and other meals in food and drink.',
   ],
+  /** A PDF Finance hasn't read yet: what it says of its shop decides its VAT. */
+  still_reading: ['conflict', 'Whombat is still reading this file. Try again in a moment.'],
   /** Finance didn't read the receipt's currency and the owner didn't say it. */
   currency_needed: ['bad_request', 'Say which currency the receipt is printed in.'],
   /** A bank line of the amount may be the payment: it is paired with that line instead. */

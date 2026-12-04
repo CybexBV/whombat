@@ -29,6 +29,7 @@ import { rootAnswer } from '../../managed/root-socket';
 import { ROUTES } from '../../routes/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
+import { minimalPdf } from '../../test/pdf';
 import { financeStoreExtraction } from '../documents/intake';
 import { startFinance } from '../start';
 import { receiptsWorld, typed } from './receipts-world';
@@ -466,9 +467,18 @@ describe('a receipt’s fields', () => {
     const photo = await typeRaw({ ...typed(), currency: undefined });
     expect(photo.statusCode).toBe(400);
     expect(photo.json().error.details).toMatchObject({ reason: 'currency_needed' });
-    // A PDF added on a bank line and typed before Finance read it: the line's euros don't decide the receipt's.
+    // A PDF added on a bank line whose reading found no currency: the line's euros don't decide the receipt's.
     const lineId = await seedBankLine(-1210, '2026-03-12');
     const documentId = await photoDocument('application/pdf');
+    await db()
+      .insert(financeDocumentSources)
+      .values({
+        burrowId: TEST_BURROW_ID,
+        documentId,
+        source: 'upload',
+        sourceRef: { purpose: 'receipt', administrationId: w.adminId },
+        seenAt: new Date(),
+      });
     const receipt = typed({
       date: '2026-03-12',
       total: 1210,
@@ -513,6 +523,76 @@ describe('a receipt’s fields', () => {
     expect(out.dossier.fields.totalVat).toBe(0);
     const lines = out.proposal.lines as { vatCode: string | null }[];
     expect(lines.some((l) => l.vatCode === 'nl_high' || l.vatCode === 'nl_low')).toBe(false);
+  });
+
+  it('decides the VAT again when a field edit places a typed receipt’s shop abroad', async () => {
+    const out = await typeReceipt(
+      typed({
+        shop: 'Papeterie Exemple',
+        date: '2026-03-25',
+        total: 6050,
+        vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+      }),
+    );
+    expect(out.dossier.receipt).toMatchObject({ deductible: true });
+    const fields = out.dossier.fields;
+    const edited = await call('PATCH', `/dossiers/${out.dossier.id}/fields`, {
+      expectedVersion: out.dossier.version,
+      fields: { ...fields, supplier: { ...fields.supplier, vatId: 'BE0123456789' } },
+    });
+    expect(edited.statusCode, edited.body).toBe(200);
+    // The Belgian VAT number: no Dutch VAT stays from the first answer.
+    expect(edited.json().dossier.receipt).toMatchObject({ deductible: false });
+    expect(edited.json().dossier.fields).toMatchObject({ totalVat: 0, totalGross: 6050 });
+    await t.services.background.settle();
+    const drafts = await db()
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.dossierId, out.dossier.id), eq(financeProposals.status, 'draft')));
+    expect(drafts).toHaveLength(1);
+    const lines = (drafts[0]?.lines ?? []) as { vatCode: string | null }[];
+    expect(lines.some((l) => l.vatCode === 'nl_high' || l.vatCode === 'nl_low')).toBe(false);
+  });
+
+  it('reads a PDF added and typed at once before deciding its VAT, and never types one unread', async () => {
+    // No reading in the background: the typing finds the PDF as it was stored.
+    stop();
+    try {
+      const documentId = await uploadReceipt(
+        'bon.pdf',
+        minimalPdf([
+          'Librairie Exemple',
+          'Btw-nummer: BE0123456789',
+          'Factuur aan:',
+          'VolgCo Example B.V.',
+          'Uw btw-nummer: NL000099998B57',
+          'Kassabon',
+          'Datum: 26-03-2026',
+          'Btw 21% over EUR 50,00 EUR 10,50',
+          'Totaal EUR 60,50',
+        ]),
+      );
+      const out = await typeReceipt(
+        typed({
+          shop: 'Librairie Exemple',
+          date: '2026-03-26',
+          total: 6050,
+          vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+          abroad: false,
+        }),
+        { documentId },
+      );
+      expect(out.dossier.fields.supplier.vatId).toBe('BE0123456789');
+      expect(out.dossier.receipt).toMatchObject({ deductible: false });
+      const lines = out.proposal.lines as { vatCode: string | null }[];
+      expect(lines.some((l) => l.vatCode === 'nl_high' || l.vatCode === 'nl_low')).toBe(false);
+      // A PDF Finance can't read first (nothing meant it for a dossier) isn't typed blind.
+      const unread = await typeRaw(typed(), { documentId: await photoDocument('application/pdf') });
+      expect(unread.statusCode).toBe(409);
+      expect(unread.json().error.details).toMatchObject({ reason: 'still_reading' });
+    } finally {
+      stop = startFinance(t.services);
+    }
   });
 
   it('keeps a yen receipt in whole yen, and waits for its rate', async () => {

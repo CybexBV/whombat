@@ -1289,7 +1289,9 @@ date, the currency the receipt is printed in (confirmed or picked; left out, the
 gift for a relation or staff, a hotel's food or that there is none (a hotel bill with neither is refused `food_needed`,
 and one with a second VAT rate `hotel_one_rate`: the room has one), and whose stay), whether the receipt shows the
 shop's address and whether the shop is abroad. It works on a receipt dossier (`expectedVersion`, refused with words for
-another kind) or on a document just uploaded, making its dossier when intake hasn't yet. The same file uploaded again
+another kind) or on a document just uploaded, making its dossier when intake hasn't yet. A PDF is read before the
+command (`receipts/routes.ts`, `readIntoDossier`), so what it says of its shop decides its VAT; one still unread then
+is refused `still_reading`. The same file uploaded again
 reuses its dossier only while that is an untyped, unbooked receipt with no payment drafted for it, else it is refused.
 Every refusal of receipts names a `details.reason` the web has words for (`receipts/refusals.ts`). The fields become the owner's (evidence `person`), the counterparty is found or made by the shop's name,
 the facts are kept on the dossier (`finance_dossiers.receipt`), and the dossier is planned and drafted in the same
@@ -1305,8 +1307,9 @@ food; food and drink elsewhere and gifts only when the owner says so). Otherwise
 deducted. A receipt whose month is closed is drafted on the first open day after it (`receipts/draft.ts`). Typing is
 refused on a booked dossier and while the owner's or the assistant's draft is on it (`has_draft`); Finance's own draft
 is superseded. The facts count only while the dossier is a receipt: an edit of its day or shop moves them, an edit of
-its amounts is refused with words that point to *Type receipt*, and changing its kind clears them
-(`documents/commands.ts`). The web sends how many seconds the form was open; the root socket's `/finance/receipt-typing`
+its VAT number or address that places the shop in another country decides its VAT again as typing does
+(`receipts/decide.ts`), an edit of its amounts is refused with words that point to *Type receipt*, and changing its kind
+clears them (`documents/commands.ts`). The web sends how many seconds the form was open; the root socket's `/finance/receipt-typing`
 gives only counts of them, per business and month of the receipts' dates (`receipts/typing.ts`).
 
 **The web's form** (`ReceiptModal.tsx`, its state in `receiptModel.ts`) changes through `changeReceiptForm`: a hotel
@@ -2281,7 +2284,7 @@ tab, the `cash` gate and history, `Kas` with a closed month or VAT on it as Sett
 money, fuel of a closed month), and `receipts-follow.int.test.ts` one receipt with one payment (double use, a line kept
 for its receipt, a re-uploaded file, the payment following edits, rejects and a receipt drafted later and the link
 ending; a held line set aside, booked and reversed, picked from a list or pointed to, with the holder named), *Book all* with `bookAfter`, a receipt PDF never drafted from its reading, the currency asked and kept in its
-decimals, a hotel bill (its food required, one rate), a shop placed abroad by its own receipt, `typeFirst`, a closed month, the accountant's list in the euros booked, the typing counts and the previous
+decimals, a hotel bill (its food required, one rate), a shop placed abroad by its own receipt, by a later edit and by a PDF typed before it was read, `typeFirst`, a closed month, the accountant's list in the euros booked, the typing counts and the previous
 minor's schemas. Core's `finance/receipts.test.ts` covers the VAT rules and each account's days, `client`'s
 `finance/photo.test.ts` the metadata a photo loses and the pictures drawn again or refused, the phone's
 `financeFiles.test.ts` a chosen file told by its bytes, and the web's `receiptModel.test.ts` the form (a hotel bill

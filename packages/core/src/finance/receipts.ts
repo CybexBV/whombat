@@ -224,6 +224,16 @@ export function receiptVatGroups(parts: readonly ReceiptPart[], deductible: bool
   }));
 }
 
+/** The fields' VAT as a receipt books it: its groups, their VAT, and the rest of its total without VAT. */
+export function withReceiptVat(
+  fields: InvoiceFields,
+  total: number,
+  groups: readonly InvoiceVatAmount[],
+): InvoiceFields {
+  const totalVat = groups.reduce((sum, g) => sum + g.vat, 0);
+  return { ...fields, totalNet: total - totalVat, totalVat, vat: groups.map((g) => ({ ...g })) };
+}
+
 /** The typed field paths (for the evidence the owner's typing leaves). */
 export const RECEIPT_FIELD_PATHS = [
   'documentType',
@@ -247,22 +257,19 @@ export function receiptFields(
   groups: readonly InvoiceVatAmount[],
   currency: string,
 ): InvoiceFields {
-  const totalVat = groups.reduce((sum, g) => sum + g.vat, 0);
-  return {
+  const fields: InvoiceFields = {
     ...before,
     documentType: 'receipt',
     issueDate: typed.date,
     dueDate: null,
     currency,
     supplier: { ...before.supplier, name: typed.shop.trim() },
-    totalNet: typed.total - totalVat,
-    totalVat,
     totalGross: typed.total,
     amountDue: typed.total,
-    vat: groups.map((g) => ({ ...g })),
     lines: [],
     creditedInvoiceNumber: null,
   };
+  return withReceiptVat(fields, typed.total, groups);
 }
 
 /** The first day a receipt dated `date` can be drafted on: its own day, or the first day of the next open month. */
