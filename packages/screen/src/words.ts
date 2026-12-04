@@ -267,6 +267,25 @@ function screenCatalog(word: Word) {
       candidateIdle: word('flows.candidateIdle'),
       betaLine: word('flows.betaLine'),
       onTo: word('flows.onTo'),
+      flowing: word('flows.flowing'),
+      totalUnit: word('flows.totalUnit'),
+      eta: {
+        left: word('flows.etaLeft'),
+        minSec: word('flows.etaMinSec'),
+        min: word('flows.etaMin'),
+        sec: word('flows.etaSec'),
+        hourMin: word('flows.etaHourMin'),
+      },
+      whombat: {
+        active: word('flows.whombatActive'),
+        idle: word('flows.whombatIdle'),
+        line: word('flows.whombatLine'),
+      },
+      doneHeading: word('flows.doneHeading'),
+      newestFirst: word('flows.newestFirst'),
+      diskPct: word('flows.diskPct'),
+      shipped: word('flows.shipped'),
+      moreRuns: word('flows.moreRuns'),
     },
   } as const;
 }

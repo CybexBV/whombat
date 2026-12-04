@@ -16,13 +16,12 @@
  *
  * Each source fails on its own: the page names what isn't connected (`missing`) and what didn't answer (`down`).
  */
-import { createHash } from 'node:crypto';
 import {
   DESK_FLOW_MINUTES,
   DESK_FLOW_SUBSCRIPTIONS_MAX,
   DESK_FLOW_THREADS_MAX,
-  DeskBuildFeed,
   type DeskFlowCouncil,
+  type DeskFlowDone,
   type DeskFlowInflow,
   type DeskFlowMachine,
   type DeskFlowMaker,
@@ -35,16 +34,15 @@ import {
   type DeskFlowThread,
   type DeskFlowWeek,
   type DeskFlowWho,
+  type DeskFlowWhombat,
   type DeskWidgetView,
   deskScreenWords,
   type GatewayAccountUsage,
 } from '@whombat/core';
-import { and, desc, eq } from 'drizzle-orm';
 import { visibleConnections } from '../../connections/store';
 import type { CatalogConnectionRow } from '../../connections/types';
 import { roundOfTitle } from '../../council/briefs';
 import { childrenOf, type ListedChild } from '../../council/lead';
-import { councilMembers, councils } from '../../db/schema/index';
 import { type FuseboxOtherSubscription, mapFuseboxOtherSubscriptions } from '../../gateway/fusebox';
 import { gatewayUsageOf } from '../../gateway/store';
 import { tServer } from '../../i18n/catalog';
@@ -69,7 +67,36 @@ import {
   readMachines,
 } from './software-machines';
 import { type NewsFacts, type NewsThread, noteNews } from './software-news';
+import {
+  ELDER_BY_MAKER,
+  elderAt,
+  estimateJobEta,
+  flowKey,
+  keptShip,
+  makerOfModel,
+  makerOfProgram,
+  modelWords,
+  readBuilds,
+  readWhombatCouncil,
+  readWhombatWork,
+  seatName,
+  type WhombatCouncil,
+  whoOf,
+  withShipEtas,
+} from './software-sources';
 import type { Resolved, WidgetCtx } from './types';
+
+export {
+  elderAt,
+  estimateJobEta,
+  flowKey,
+  makerOfModel,
+  makerOfProgram,
+  modelWords,
+  seatName,
+  whoOf,
+  withShipEtas,
+};
 
 /** Read again this often: the page moves with the work. */
 export const SOFTWARE_REFRESH_S = 10;
@@ -84,8 +111,6 @@ const THREADS_AT_WORK = 60;
 const THREADS_LATEST = 60;
 /** The projects' names change rarely. */
 const PROJECTS_KEEP_MS = 5 * 60_000;
-/** A build feed that stops answering keeps showing its last builds this long. */
-const SHIP_KEEP_MS = 2 * 60_000;
 const MIN = 60_000;
 
 const MAKER_NAMES: Readonly<Record<DeskFlowMakerId, string>> = {
@@ -94,84 +119,6 @@ const MAKER_NAMES: Readonly<Record<DeskFlowMakerId, string>> = {
   gemini: 'Gemini',
 };
 const MAKERS: readonly DeskFlowMakerId[] = ['claude', 'openai', 'gemini'];
-
-/* Who makes a model ---------------------------------------------------------------------------------------------------- */
-
-/** The maker of a model by its id (`claude-opus-5-5`, `gpt-6.2-sol`, `gemini-4-neon`), else null. */
-export function makerOfModel(model: string | null | undefined): DeskFlowMakerId | null {
-  const m = (model ?? '').toLowerCase();
-  if (!m) return null;
-  if (/claude|opus|sonnet|haiku|fable/.test(m)) return 'claude';
-  if (/^gpt|^o[0-9]|codex|chatgpt|openai/.test(m)) return 'openai';
-  if (/gemini/.test(m)) return 'gemini';
-  return null;
-}
-
-/** The maker of a coding program or a gateway's provider (`claudeAgent`, `codex`, `antigravity`), else null. */
-export function makerOfProgram(program: string | null | undefined): DeskFlowMakerId | null {
-  const p = (program ?? '').toLowerCase();
-  if (!p) return null;
-  if (/claude|anthropic/.test(p)) return 'claude';
-  if (/codex|openai|chatgpt|gpt/.test(p)) return 'openai';
-  if (/gemini|antigravity|vertex|google/.test(p)) return 'gemini';
-  return null;
-}
-
-/** Who answers: the model's maker, else its program's, else another one. */
-export function whoOf(model: string | null | undefined, program: string | null | undefined): DeskFlowWho {
-  return makerOfModel(model) ?? makerOfProgram(program) ?? 'other';
-}
-
-/** A model's id as people read it, without its maker where the mark says it: “Opus 5.5”, “GPT-6.2 Sol”, “Gemini 4 Neon”. */
-export function modelWords(model: string | null | undefined, label?: string | null): string | null {
-  const raw = (label ?? '').trim() || (model ?? '').trim();
-  if (!raw || raw === 'default') return null;
-  if (label?.trim())
-    return label
-      .trim()
-      .replace(/^Claude\s+/i, '')
-      .slice(0, 40);
-  const words = raw
-    .split(/[-_\s/]+/)
-    .filter(Boolean)
-    .map((w) => (/^gpt$/i.test(w) ? 'GPT' : w.charAt(0).toUpperCase() + w.slice(1)));
-  // Version numbers written with dashes (claude-opus-5-5) read as 5.5; GPT's own (gpt-6.2) stay as they are.
-  const out: string[] = [];
-  for (const w of words) {
-    const prev = out[out.length - 1];
-    if (/^[0-9]+$/.test(w) && prev && /^[0-9]+$/.test(prev)) out[out.length - 1] = `${prev}.${w}`;
-    else if (prev === 'GPT' && /^[0-9]/.test(w)) out[out.length - 1] = `GPT-${w}`;
-    else out.push(w);
-  }
-  return out
-    .filter((w, i) => !(i === 0 && /^claude$/i.test(w)))
-    .join(' ')
-    .slice(0, 40);
-}
-
-/** A seat's short name from its model's: “Opus” (Claude Opus 5.5), “Sol” (GPT-6.2 Sol), “Neon” (Gemini 4 Neon). */
-export function seatName(label: string): string {
-  const words = label.split(/\s+/).filter(Boolean);
-  const named = words.find((w) => !/^(claude|chatgpt|openai|gemini|gpt(-[0-9.]+)?|[0-9][0-9.]*)$/i.test(w));
-  return (named ?? label).slice(0, 24);
-}
-
-/** The council card's elder by maker where the seat has no place of its own: Sol the scholar, Opus the tinker, Neon the weaver. */
-const ELDER_BY_MAKER: Readonly<Record<DeskFlowWho, DeskFlowSeat['elder']>> = {
-  openai: 'scholar',
-  claude: 'tinker',
-  gemini: 'weaver',
-  other: 'wanderer',
-};
-/** The council card's elders by seat (`@whombat/avatars` `elderAt`). */
-const ELDERS: readonly DeskFlowSeat['elder'][] = ['scholar', 'tinker', 'weaver', 'wanderer'];
-export const elderAt = (seat: number): DeskFlowSeat['elder'] =>
-  ELDERS[((Math.trunc(seat) % ELDERS.length) + ELDERS.length) % ELDERS.length] ?? 'scholar';
-
-/** A short key of a thread's own that says nothing about it. */
-export function flowKey(connectionId: string, threadId: string): string {
-  return createHash('sha256').update(`${connectionId}\n${threadId}`).digest('base64url').slice(0, 12);
-}
 
 /* The makers' output, from Fusebox ------------------------------------------------------------------------------------- */
 
@@ -881,10 +828,15 @@ function t3CouncilSat(
       };
     })
     .sort((a, b) => laneOrder(a.seat.who) - laneOrder(b.seat.who));
+  const starts = sat.seats
+    .map((s) => s.r.createdAt)
+    .filter((t): t is string => !!t && Number.isFinite(Date.parse(t)))
+    .sort();
   return {
     council: {
       topic: lead.title.slice(0, 120) || '—',
       ...(sat.round ? { round: sat.round } : {}),
+      ...(starts[0] ? { since: starts[0] } : {}),
       seats: seats.map((x) => x.seat),
     },
     seatThreads: seats.map((x) => x.thread),
@@ -934,87 +886,6 @@ export function latestSeats(
 /** Seats sit in the order of their makers' lanes (Gemini, ChatGPT, Claude from the left), so no line crosses another. */
 const laneOrder = (who: DeskFlowWho) => ({ gemini: 0, openai: 1, claude: 2, other: 3 })[who];
 
-/* Whombat's own council ---------------------------------------------------------------------------------------------- */
-
-interface WhombatCouncil {
-  council: DeskFlowCouncil;
-  /** Its lead's and reviewers' threads in T3 Code, to know it there. */
-  threads: Set<string>;
-  /** Each seat's thread in T3 Code, in the seats' order, where it has one. */
-  seatThreads?: (string | null)[];
-  updatedAt: Date;
-}
-
-async function readWhombatCouncil(services: Services, burrowId: string): Promise<WhombatCouncil | null> {
-  const [row] = await services.db
-    .select()
-    .from(councils)
-    .where(and(eq(councils.burrowId, burrowId), eq(councils.state, 'active')))
-    .orderBy(desc(councils.updatedAt))
-    .limit(1);
-  if (!row) return null;
-  const members = await services.db.select().from(councilMembers).where(eq(councilMembers.councilId, row.id));
-  const reviewers = members.filter((m) => m.role === 'member');
-  // The round now, else the latest that has members (the plan waits for a yes, the builder works).
-  const latest = reviewers.reduce((m, r) => Math.max(m, r.round), 0);
-  const round = reviewers.some((m) => m.round === row.round && m.stage === row.stage) ? row.round : latest;
-  const sat = reviewers
-    .filter((m) => m.round === round && (round !== row.round || m.stage === row.stage || latest === round))
-    .sort((a, b) => a.position - b.position)
-    .slice(0, 4);
-  const seats = sat.map((m): DeskFlowSeat => {
-    const who = whoOf(m.model, m.provider);
-    const words = modelWords(m.model, m.label) ?? m.label;
-    return {
-      name: seatName(words),
-      model: words.slice(0, 40),
-      who,
-      elder: elderAt(m.position),
-      pose:
-        m.state === 'working'
-          ? m.threadId
-            ? 'thinking'
-            : 'waiting'
-          : m.state === 'done'
-            ? m.verdict === 'agree'
-              ? 'agrees'
-              : m.verdict === 'changes'
-                ? 'doubts'
-                : 'answered'
-            : 'answered',
-      ...(m.score !== null ? { score: Math.round(Math.min(10, Math.max(0, m.score))) } : {}),
-    };
-  });
-  if (!seats.length) return null;
-  return {
-    council: {
-      topic: row.title.slice(0, 120),
-      ...(round > 0 ? { round: Math.min(99, round) } : {}),
-      ...(row.roundsMax > 0 ? { rounds: Math.min(99, row.roundsMax) } : {}),
-      seats,
-    },
-    threads: new Set(members.flatMap((m) => (m.threadId ? [m.threadId] : []))),
-    seatThreads: sat.map((m) => m.threadId ?? null),
-    updatedAt: row.updatedAt,
-  };
-}
-
-/* The builds, from a build feed ---------------------------------------------------------------------------------------- */
-
-const SHIPS = new Map<string, { ship: DeskFlowShip; at: number }>();
-
-async function readBuilds(services: Services, row: CatalogConnectionRow): Promise<DeskFlowShip> {
-  const body = await withDeadline(
-    getJson(services, row, row.label || 'The build feed', '/'),
-    SOURCE_DEADLINE_MS,
-    'The build feed didn’t answer in time.',
-  );
-  const feed = DeskBuildFeed.safeParse(body);
-  if (!feed.success) throw new Error('The build feed answered with something Whombat can’t read.');
-  SHIPS.set(row.id, { ship: feed.data.ship, at: Date.now() });
-  return feed.data.ship;
-}
-
 /* The page --------------------------------------------------------------------------------------------------------- */
 
 /** What one read of the page found, before it becomes the view. */
@@ -1027,6 +898,8 @@ export interface SoftwareParts {
   codeMissing: boolean;
   codeDown: boolean;
   whombatCouncil: WhombatCouncil | null;
+  /** Active task Whombat's own assistant is running right now, if any. */
+  whombatWork?: string | null | undefined;
   ship: DeskFlowShip | null;
   buildsMissing: boolean;
   buildsDown: boolean;
@@ -1061,15 +934,15 @@ export async function readSoftware(
       () => ({ value: null, down: true }),
     );
   const burrowId = ctx.viewer.burrowId;
-  const [models, code, council, ship, fleet] = await Promise.all([
+  const [models, code, council, whombatWork, ship, fleet] = await Promise.all([
     fusebox ? settle(readModels(services, fusebox, ctx.now)) : null,
     t3 ? settle(readCode(services, t3, ctx.now)) : null,
     readWhombatCouncil(services, burrowId).catch(() => null),
-    builds ? settle(readBuilds(services, builds)) : null,
+    readWhombatWork(services, burrowId).catch(() => null),
+    builds ? settle(readBuilds(services, builds, SOURCE_DEADLINE_MS)) : null,
     settle(fleetOnce(burrowId, ctx.now.getTime(), () => deskFleet(services, burrowId, SOURCE_DEADLINE_MS))),
   ]);
-  const kept = builds ? SHIPS.get(builds.id) : undefined;
-  const shipNow = ship?.value ?? (kept && ctx.now.getTime() - kept.at <= SHIP_KEEP_MS ? kept.ship : null);
+  const shipNow = ship?.value ?? (builds ? keptShip(builds.id, ctx.now) : null);
   const key = softwarePageKey(ctx, opts);
   // After the builds, which name the machines they run on.
   const machines = await readMachines(
@@ -1093,6 +966,7 @@ export async function readSoftware(
     codeMissing: !t3,
     codeDown: !!code?.down,
     whombatCouncil: council,
+    whombatWork,
     ship: shipNow,
     buildsMissing: !builds,
     buildsDown: !!ship?.down,
@@ -1399,7 +1273,23 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
       ...(week ? { week } : {}),
     };
   });
-  const done = p.code?.snapshot ? finishedToday(p.code.snapshot, p.now, p.timeZone).done.length : undefined;
+  const finished = p.code?.snapshot ? finishedToday(p.code.snapshot, p.now, p.timeZone).done : undefined;
+  const done = finished?.length;
+  const doneList: DeskFlowDone[] | undefined = finished?.length
+    ? [...finished]
+        .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+        .slice(0, 4)
+        .map((t) => ({
+          title: (t.title || '—').slice(0, 120),
+          who: whoOf(t.model, t.program),
+          at: t.updatedAt.toISOString(),
+        }))
+    : undefined;
+  const whombatActive = flow.sinks.whombat.length > 0 || !!p.whombatWork;
+  const whombat: DeskFlowWhombat | undefined = whombatActive
+    ? { active: true, ...(p.whombatWork ? { what: p.whombatWork.slice(0, 120) } : {}) }
+    : undefined;
+  const ship = p.ship ? withShipEtas(p.ship, p.now) : null;
   const missing = [
     ...(p.modelsMissing ? (['models'] as const) : []),
     ...(p.codeMissing ? (['code'] as const) : []),
@@ -1413,7 +1303,7 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
   // Each machine with what of the page is at work on it: T3 Code's threads on the machine T3 Code runs on.
   const coding = codeAtWork(p.code);
   const machines = (p.machines?.machines ?? []).map(({ machine, t3 }): DeskFlowMachine => {
-    const work = machineWork(machine, p.ship, t3 ? coding : null);
+    const work = machineWork(machine, ship, t3 ? coding : null);
     return work.length ? { ...machine, work } : machine;
   });
   const view: DeskWidgetView = {
@@ -1425,9 +1315,11 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
     threads,
     ...(code?.more ? { more: code.more } : {}),
     ...(done !== undefined ? { done } : {}),
+    ...(doneList?.length ? { doneList } : {}),
     ...(council ? { council } : {}),
-    ...(p.ship ? { ship: p.ship } : {}),
+    ...(ship ? { ship } : {}),
     sinks: flow.sinks,
+    ...(whombat ? { whombat } : {}),
     ...(machines.length ? { machines } : p.machines?.state ? { machinesState: p.machines.state } : {}),
     ...(p.news ? { news: p.news } : {}),
     ...(missing.length ? { missing } : {}),
@@ -1441,12 +1333,13 @@ export function lockedFlows(
   v: Extract<DeskWidgetView, { kind: 'flows' }>,
   hidden: string,
 ): Extract<DeskWidgetView, { kind: 'flows' }> {
+  const { doneList: _doneList, ...rest } = v;
   const job = <J extends { what?: string | undefined; step?: string | undefined }>(j: J): J => {
-    const { what: _what, ...rest } = j;
-    return rest as J;
+    const { what: _what, ...clean } = j;
+    return clean as J;
   };
   return {
-    ...v,
+    ...rest,
     locked: true,
     // Other programs go by their client's name in Fusebox, which may be someone's device: unnamed while locked.
     makers: v.makers.map((m) =>
@@ -1454,6 +1347,7 @@ export function lockedFlows(
     ),
     threads: v.threads.map(({ project: _p, step: _s, ...t }) => ({ ...t, title: hidden })),
     ...(v.council ? { council: { ...v.council, topic: hidden } } : {}),
+    ...(v.whombat ? { whombat: { active: v.whombat.active } } : {}),
     ...(v.ship
       ? {
           ship: {

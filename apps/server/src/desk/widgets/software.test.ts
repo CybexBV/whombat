@@ -12,6 +12,7 @@ import {
   codeParts,
   collectedFlow,
   collectUsage,
+  estimateJobEta,
   flowKey,
   type LedgerPage,
   limitsOf,
@@ -995,5 +996,67 @@ describe('the machines and the newest thing that happened', () => {
     const down = newsFacts(parts({ code: null, codeDown: true }));
     expect(down.threads).toBeNull();
     expect(down.council).toBeUndefined();
+  });
+
+  it('estimates remaining seconds for running jobs from start time and progress, and keeps feed ETAs', () => {
+    expect(
+      estimateJobEta({ label: 'The Beast', state: 'running', progress: 80, at: at(400) }, NOW),
+    ).toMatchObject({ etaS: 100 });
+    expect(
+      estimateJobEta({ label: 'The Beast', state: 'running', progress: 50, etaS: 42, at: at(400) }, NOW),
+    ).toMatchObject({ etaS: 42 });
+    expect(
+      estimateJobEta({ label: 'The Beast', state: 'running', progress: 2, at: at(100) }, NOW).etaS,
+    ).toBeUndefined();
+    expect(
+      estimateJobEta({ label: 'The Beast', state: 'queued', progress: 50, at: at(100) }, NOW).etaS,
+    ).toBeUndefined();
+  });
+
+  it('populates Whombat active work and finished-today list, and hides both when locked', () => {
+    const view = flows(
+      parts({
+        whombatWork: 'Checking home energy meters',
+        code: {
+          ...read,
+          snapshot: {
+            readAt: NOW,
+            environment: { id: null, name: null, version: null, os: null },
+            programs: [],
+            projects: [],
+            projectCount: 0,
+            open: new Map(),
+            missed: [],
+            threads: [
+              {
+                id: 't_done_1',
+                projectId: 'prj_1',
+                title: 'Fix inverter cache',
+                status: 'completed',
+                program: 'claudeAgent',
+                model: 'claude-opus-5-5',
+                createdAt: new Date(NOW.getTime() - 3600_000),
+                updatedAt: new Date(NOW.getTime() - 600_000),
+                settled: true,
+                child: false,
+                items: 8,
+              },
+            ],
+            activity: new Map(),
+            requests: [],
+            tasks: [],
+            seenSince: null,
+          },
+        },
+      }),
+    );
+    expect(view.whombat).toEqual({ active: true, what: 'Checking home energy meters' });
+    expect(view.doneList).toEqual([
+      { title: 'Fix inverter cache', who: 'claude', at: new Date(NOW.getTime() - 600_000).toISOString() },
+    ]);
+    const locked = lockedFlows(view, 'Unlock to see it');
+    expect(locked.whombat).toEqual({ active: true });
+    expect(locked.doneList).toBeUndefined();
+    expect(DeskWidgetView.safeParse(locked).success).toBe(true);
   });
 });

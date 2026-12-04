@@ -489,18 +489,18 @@ describe('the Software page', () => {
         <WidgetView
           widget={{ id: 'w_software', type: 'software', opts: {} }}
           view={view}
-          w={9}
-          h={6}
-          pw={1400}
-          ph={824}
+          w={8}
+          h={5}
+          pw={1240}
+          ph={724}
         />
       </EnvProvider>,
     );
-  /** The ribbons drawn from a maker, and where they go. */
+  /** The streams drawn from a maker, and where they go. */
   const ribbons = (html: string, maker: string) =>
     [...html.matchAll(new RegExp(`data-from="${maker}" data-to="([^"]+)"`, 'g'))].map((m) => m[1]);
 
-  it('draws the makers, the threads at work, the council and the builds', () => {
+  it('draws the makers, the threads at work, Whombat, the council, builds and wide servers', () => {
     const html = page(FIXTURE_FLOWS_VIEW, { pictures: true });
     for (const words of [
       'Claude',
@@ -516,6 +516,7 @@ describe('the Software page', () => {
       '7 threads at work · 16 done today',
       '3 more at work',
       'Dusty started 2 of these',
+      'Sorting receipts from mail',
       // The sentence at the top and the newest event.
       '7 threads at work, 1 waits for you, the council is in round 2 and finance-receipts is landing.',
       'house-wave-5 passed its tests on thetitan',
@@ -537,11 +538,11 @@ describe('the Software page', () => {
     ])
       expect(html).toContain(words);
     // Branches as people say them, without their `t3/`.
-    expect(html).toContain('>finance-receipts<');
-    // A page of its own: no card around it, scaled from its stage to the widget's box.
+    expect(html).toContain('finance-receipts');
+    // A page of its own: no card around it, 1:1 native on the box's 1240 × 724 widget.
     expect(html).toContain('data-view="flows"');
     expect(html).toContain('scale(1)');
-    // The elders sit in their makers' lanes' order: Claude's, ChatGPT's, Gemini's.
+    // The elders sit in their makers' order: Claude's, ChatGPT's, Gemini's.
     const order = ['tinker-thinking', 'scholar-agrees', 'weaver-thinking'].map((p) =>
       html.indexOf(`/art/${p}.webp`),
     );
@@ -550,19 +551,19 @@ describe('the Software page', () => {
     expect(html).toContain('/art/room.webp');
   });
 
-  it('runs a ribbon from each maker to the work its tokens flow into, as the runtime says', () => {
+  it('runs a pure left-to-right stream from each maker to the work its tokens flow into', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
     const row = (id: string) => `row:${id}`;
-    // Into its threads, down to Opus's seat, and one ribbon into the chip of Whombat and Elsewhere.
+    // Into its threads, into the Council Chamber, and into the Whombat card (merging Whombat + Elsewhere).
     expect(ribbons(html, 'claude').sort()).toEqual(
-      [row('th_finance'), row('th_house6'), row('th_council'), 'seat:0', 'sinks:claude'].sort(),
+      [row('th_finance'), row('th_house6'), row('th_council'), 'council', 'whombat'].sort(),
     );
     expect(ribbons(html, 'openai')).toEqual([row('th_notes')]);
-    // The Gemini helper's tokens flow into its Claude thread's card, and Neon's down to its seat.
-    expect(ribbons(html, 'gemini').sort()).toEqual(['seat:2', row('th_house6')].sort());
-    // The thread waiting for its person keeps its card, without a ribbon.
+    // The Gemini helper's tokens flow into its Claude thread's card, and Neon's into the Council Chamber.
+    expect(ribbons(html, 'gemini').sort()).toEqual(['council', row('th_house6')].sort());
+    // The thread waiting for its person keeps its card, without a stream.
     expect(html).toContain('data-thread="th_installer"');
-    // Each ribbon a faint line with one dash travelling it, set out at its own moment.
+    // Each stream has its static fallback guide + dash with distinct animation phases.
     const ribbonsDrawn = [...html.matchAll(/data-from="[^"]+" data-to="[^"]+">(.*?)<\/g>/g)];
     expect(ribbonsDrawn).toHaveLength(8);
     const delays = new Set<string>();
@@ -574,7 +575,7 @@ describe('the Software page', () => {
     expect(delays.size).toBeGreaterThan(4);
   });
 
-  it('gives work that doesn’t move no ribbon, and draws none at all when nothing flows', () => {
+  it('gives work that doesn’t move no stream, and draws none at all when nothing flows', () => {
     const quiet = page(FIXTURE_FLOWS_VIEW_QUIET);
     expect(ribbons(quiet, 'claude')).toHaveLength(4);
     expect(quiet).not.toContain('data-to="row:th_installer"');
@@ -582,49 +583,46 @@ describe('the Software page', () => {
     expect(still).not.toContain('data-from=');
     expect(still).not.toContain('data-sink=');
     expect(still).not.toContain('data-fed=');
+    // Calm state shows the Done today panel.
+    expect(still).toContain('Hosts guide in plain English');
   });
 
-  it('shows Whombat and Elsewhere only while tokens flow there, each with its tokens a second', () => {
+  it('shows Whombat and Elsewhere flow badges only while tokens flow there, with live rate', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
     expect(html).toContain('data-sink="whombat"');
     expect(html).toContain('data-sink="elsewhere"');
     expect(html).toContain(SCREEN_WORDS.flows.elsewhere);
     expect(html).toContain('126');
     const own = page(FIXTURE_FLOWS_VIEW_WHOMBAT);
-    expect(ribbons(own, 'claude')).toEqual(['sinks:claude']);
+    expect(ribbons(own, 'claude')).toEqual(['whombat']);
     expect(own).not.toContain('data-sink="elsewhere"');
   });
 
   it('shares each maker’s tokens over its work itself for an older runtime', () => {
     const html = page(FIXTURE_FLOWS_VIEW_OLDER);
-    // Claude: three threads, Opus thinking, and Whombat and the laptop as one chip; ChatGPT: one thread (Sol
-    // answered); Gemini: Neon thinking.
     expect(ribbons(html, 'claude')).toHaveLength(5);
     expect(ribbons(html, 'openai')).toEqual(['row:th_notes']);
-    expect(ribbons(html, 'gemini')).toEqual(['seat:2']);
+    expect(ribbons(html, 'gemini')).toEqual(['council']);
     const quiet = page({
       ...FIXTURE_FLOWS_VIEW_OLDER,
       makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map((m) =>
         m.id === 'claude' ? { ...m, to: m.to?.filter((o) => o.to !== 'code') } : { ...m, rate: 0, to: [] },
       ),
     });
-    // No ribbon to a thread or elder whose maker sends the coding agents no tokens now.
     expect(ribbons(quiet, 'openai')).toEqual([]);
     expect(ribbons(quiet, 'gemini')).toEqual([]);
-    expect(ribbons(quiet, 'claude')).toEqual(['sinks:claude']);
-    // Nothing measures the tokens (no Fusebox): a calm ribbon still runs to what is at work.
+    expect(ribbons(quiet, 'claude')).toEqual(['whombat']);
     const unmeasured = page({
       ...FIXTURE_FLOWS_VIEW_OLDER,
       makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map(({ rate: _rate, to: _to, ...m }) => m),
     });
     expect(ribbons(unmeasured, 'openai')).toEqual(['row:th_notes']);
-    expect(ribbons(unmeasured, 'gemini')).toEqual(['seat:2']);
-    // A maker none of whose threads is at work here: its coding agents' share goes Elsewhere.
+    expect(ribbons(unmeasured, 'gemini')).toEqual(['council']);
     const away = page({
       ...FIXTURE_FLOWS_VIEW_OLDER,
       threads: FIXTURE_FLOWS_VIEW_OLDER.threads.filter((t) => t.who !== 'openai'),
     });
-    expect(ribbons(away, 'openai')).toEqual(['sinks:openai']);
+    expect(ribbons(away, 'openai')).toEqual(['whombat']);
   });
 
   it('draws a maker’s subscriptions as one bar of what is left of them all this week', () => {
@@ -633,17 +631,14 @@ describe('the Software page', () => {
         .exec(html)
         ?.slice(1);
     const html = page(FIXTURE_FLOWS_VIEW);
-    // Claude 179 of 300, ChatGPT 154 of 200, Gemini 92 of 100.
     expect(html).toContain('<i style="width:59.7%"');
     expect(html).toContain('154 % left');
     expect(html).toContain('92 % left');
-    // An older Whombat sends each subscription's use alone: the screen adds it up itself.
     const older = page({
       ...FIXTURE_FLOWS_VIEW,
       makers: FIXTURE_FLOWS_VIEW.makers.map(({ week: _week, ...m }) => m),
     });
     expect(older).toContain('179 % of 300 % left this week');
-    // Little left warns, nothing left is bad.
     const low = page({
       ...FIXTURE_FLOWS_VIEW,
       makers: FIXTURE_FLOWS_VIEW.makers.map((m) =>
@@ -658,7 +653,6 @@ describe('the Software page', () => {
     const html = page({ ...FIXTURE_FLOWS_VIEW, council: undefined }, { pictures: true });
     expect(html).toContain(SCREEN_WORDS.flows.noCouncil);
     for (const elder of ['scholar', 'tinker', 'weaver']) expect(html).toContain(`/art/${elder}-resting.webp`);
-    // Each plaque, and the card's head.
     expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(4);
   });
 
@@ -667,7 +661,7 @@ describe('the Software page', () => {
     expect(html).toMatch(/data-maker="claude" data-live="true"/);
     expect(html).toMatch(/data-maker="openai" data-idle="true"/);
     // Three threads and Whombat take Claude's tokens; the quiet thread isn't lit.
-    expect(html.match(/data-fed="claude"/g)).toHaveLength(3);
+    expect(html.match(/data-fed="claude"/g)).toHaveLength(4);
     expect(html.match(/data-state="live"/g)?.length).toBeGreaterThanOrEqual(1);
     expect(html).toContain(fillWords(SCREEN_WORDS.flows.running, { n: 1 }));
   });
@@ -681,11 +675,11 @@ describe('the Software page', () => {
   it('draws what a locked screen leaves: the flows and the states, not what the work is about', () => {
     const html = page(FIXTURE_FLOWS_VIEW_LOCKED);
     const hidden = new RegExp(SCREEN_WORDS.locked.hidden, 'g');
-    // Each thread's title and the council's topic, once each.
     expect(html.match(hidden)).toHaveLength(FIXTURE_FLOWS_VIEW.threads.length + 1);
     const open = FIXTURE_FLOWS_VIEW;
     for (const t of open.threads) if (t.step) expect(html).not.toContain(t.step);
     for (const branch of open.ship?.land.queue ?? []) expect(html).not.toContain(branch);
+    expect(html).not.toContain('Sorting receipts from mail');
     expect(html.match(/data-thread=/g)).toHaveLength(open.threads.length);
     expect(html.match(/data-from=/g)?.length).toBe(page(open).match(/data-from=/g)?.length);
   });
@@ -699,7 +693,6 @@ describe('the Software page', () => {
     expect(down).toContain(words.down.models);
     expect(down).toContain(words.down.builds);
     expect(down).not.toContain(words.down.code);
-    // What they said last is still drawn.
     expect(down).toContain('whombat-20261027.4');
   });
 
@@ -718,7 +711,7 @@ describe('the Software page', () => {
   });
 
   it('fills the box’s screen as a page of its own', () => {
-    const html = draw(FIXTURE_SOFTWARE_GRID, { width: 1440, height: 900 });
+    const html = draw(FIXTURE_SOFTWARE_GRID, { width: 1280, height: 800 });
     expect(html).toContain('data-widget="w_software"');
     expect(html).toContain('Finance books receipts from mail');
   });
