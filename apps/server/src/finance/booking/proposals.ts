@@ -7,6 +7,7 @@
  * question open, gets a draft.
  */
 import type {
+  AccountRole,
   FinanceProposal,
   FinanceProposalCreateBody,
   FinanceProposalUpdateBody,
@@ -474,8 +475,17 @@ export async function updateProposal(
     },
     madeBy,
   );
-  // An own-money payment of fuel edited onto other terms is another payment: its fuel VAT step goes.
-  const origin = originAfterEdit(row.origin, row.lines, nextLines);
+  // A receipt's payment edited onto other terms is another payment: its fuel VAT step goes, and it says where the
+  // money now comes from.
+  const roles =
+    row.origin?.kind === 'item_answer'
+      ? await tx
+          .select({ code: financeAccounts.code, role: financeAccounts.role })
+          .from(financeAccounts)
+          .where(eq(financeAccounts.adminId, row.adminId))
+      : [];
+  const roleOf = new Map(roles.map((a) => [a.code, a.role as AccountRole | null]));
+  const origin = originAfterEdit(row.origin, row.lines, nextLines, (code) => roleOf.get(code) ?? null);
   const [updated] = await tx
     .update(financeProposals)
     .set({
