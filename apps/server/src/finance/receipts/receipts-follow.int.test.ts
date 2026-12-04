@@ -7,7 +7,7 @@
  * receipt picked from a list or pointed to by To do can't take the line, and the refusal names the receipt holding it. A receipt's fields: one the owner added never drafts from what reading found; its
  * currency is asked when nobody read it and kept (in its own decimals); a field edit moves its day, its amounts stay the
  * form's, and another kind forgets it. A hotel bill and a closed month end to end, the accountant's list in the euros
- * booked, the root socket's typing counts, and what an app before minor 55 decodes with its own schemas. Needs Postgres:
+ * booked, the root socket's typing counts, and what an app before minor 61 decodes with its own schemas. Needs Postgres:
  * dossiers, documents, drafts, bank lines and the journal are rows the commands change together.
  */
 import { randomBytes } from 'node:crypto';
@@ -926,7 +926,7 @@ describe('a receipt’s fields', () => {
   });
 });
 
-describe('an app before minor 55', () => {
+describe('an app before minor 61', () => {
   const OLD = FINANCE_RECEIPTS_MINOR - 1;
   const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
   /** Receipts' own words: none may reach an app that can't decode them. */

@@ -585,6 +585,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House automations wiring (docs/decisions/house-automations.md): six new tables (house_automations, house_helpers, house_sequences, house_automation_deadlines, house_automation_state, house_automation_alerts) cascading with burrows, houses, and automations. Marks the first release that runs house automations: making, turning on, and running them waits until the release a box would go back to recorded at least this schema in runtime_releases. Earlier releases never read or write these tables. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0096_finance_receipts": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_dossiers.receipt (jsonb, a typed receipt's facts) and a new table finance_item_waits (own-money questions put off). The release before it never reads or writes them: its inserts leave receipt null and its saves leave it as it was, and it never touches the table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

@@ -143,7 +143,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_AUTOMATIONS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_RECEIPTS_MINOR });
+    expect(FINANCE_RECEIPTS_MINOR).toBe(61);
     expect(HOUSE_AUTOMATIONS_MINOR).toBe(60);
     expect(HOUSE_HISTORY_MINOR).toBe(59);
     expect(HOUSE_APPLE_HOME_MINOR).toBe(58);

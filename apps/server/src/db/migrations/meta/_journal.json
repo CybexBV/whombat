@@ -673,6 +673,13 @@
       "when": 1796356500000,
       "tag": "0095_house_automations",
       "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "7",
+      "when": 1796357551964,
+      "tag": "0096_finance_receipts",
+      "breakpoints": true
     }
   ]
 }

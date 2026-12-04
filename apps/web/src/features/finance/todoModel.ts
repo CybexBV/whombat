@@ -116,7 +116,7 @@ export interface TodoContext {
   formsOn?: boolean;
   /** Whether the box speaks quick answers and For your accountant (session minor 40+). */
   answersOn?: boolean;
-  /** Whether the box takes receipts with their payment and asks how open ones were paid (session minor 55+). */
+  /** Whether the box takes receipts with their payment and asks how open ones were paid (session minor 61+). */
   receiptsOn?: boolean;
   /** Whether the box speaks overdue sales invoices and tax/KVK/handover dates (FINANCE_DEADLINES_MINOR+). */
   deadlinesOn?: boolean;
