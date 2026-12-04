@@ -391,6 +391,38 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         unclear: 'Whombat can’t tell which part in the project file it is.',
       },
     },
+    takeover: {
+      title: 'Let Whombat take over',
+      lead: 'Whombat found hubs on your network that you use through Home Assistant. Move what matches over — Home Assistant stays running side by side.',
+      setupAndMove: 'Take over',
+      moveMatched: 'Review and move',
+      foundOnNetwork: {
+        one: 'Found on your network · 1 device in Home Assistant',
+        other: 'Found on your network · {count} devices in Home Assistant',
+      },
+      foundWithHost: {
+        one: '{host} · 1 device in Home Assistant',
+        other: '{host} · {count} devices in Home Assistant',
+      },
+      readyToMove: {
+        one: 'Ready · 1 matched device in Home Assistant',
+        other: 'Ready · {count} matched devices in Home Assistant',
+      },
+      readyToConnect: {
+        one: 'Set up on Whombat · 1 device in Home Assistant',
+        other: 'Set up on Whombat · {count} devices in Home Assistant',
+      },
+      flowTitle: 'Let Whombat take over {name}',
+      step1Title: 'Step 1 of 2 · Connect {name}',
+      step1Lead: 'Connect {name} to Whombat first. Home Assistant keeps running alongside it and nothing moves yet.',
+      step2Title: 'Step 2 of 2 · Move matched devices',
+      connecting: 'Adding {name} to House…',
+      noMatchesTitle: 'Connected to Whombat',
+      noMatchesBody:
+        '{name} is connected, but none of your Home Assistant devices matched it yet. Nothing was moved and Home Assistant keeps running as before.',
+      close: 'Done',
+      retryAttach: 'Try again',
+    },
   },
   {
     section: {
@@ -789,6 +821,38 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         setpoint_differs: 'Home Assistant leest of zet de temperatuur op andere adressen dan Whombat.',
         unclear: 'Whombat kan niet zien welk onderdeel uit het projectbestand het is.',
       },
+    },
+    takeover: {
+      title: 'Laat Whombat het overnemen',
+      lead: 'Whombat vond hubs op je netwerk die je via Home Assistant gebruikt. Verhuis wat overeenkomt — Home Assistant blijft ernaast draaien.',
+      setupAndMove: 'Overnemen',
+      moveMatched: 'Bekijken en verhuizen',
+      foundOnNetwork: {
+        one: 'Gevonden op je netwerk · 1 apparaat in Home Assistant',
+        other: 'Gevonden op je netwerk · {count} apparaten in Home Assistant',
+      },
+      foundWithHost: {
+        one: '{host} · 1 apparaat in Home Assistant',
+        other: '{host} · {count} apparaten in Home Assistant',
+      },
+      readyToMove: {
+        one: 'Klaar · 1 gekoppeld apparaat in Home Assistant',
+        other: 'Klaar · {count} gekoppelde apparaten in Home Assistant',
+      },
+      readyToConnect: {
+        one: 'Ingesteld op Whombat · 1 apparaat in Home Assistant',
+        other: 'Ingesteld op Whombat · {count} apparaten in Home Assistant',
+      },
+      flowTitle: 'Laat Whombat {name} overnemen',
+      step1Title: 'Stap 1 van 2 · {name} verbinden',
+      step1Lead: 'Verbind {name} eerst met Whombat. Home Assistant blijft ernaast draaien en er verhuist nog niets.',
+      step2Title: 'Stap 2 van 2 · Gekoppelde apparaten verhuizen',
+      connecting: '{name} toevoegen aan Huis…',
+      noMatchesTitle: 'Verbonden met Whombat',
+      noMatchesBody:
+        '{name} is verbonden, maar geen van je apparaten in Home Assistant kwam er al mee overeen. Er is niets verhuisd en Home Assistant draait gewoon door.',
+      close: 'Klaar',
+      retryAttach: 'Opnieuw proberen',
     },
   },
 );

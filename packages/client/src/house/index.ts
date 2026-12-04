@@ -7,6 +7,7 @@ import type { HouseClimateRangeReason, HouseErrorCode } from '@whombat/core/cont
 import {
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
+  HOUSE_SETUP_FIRST_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
   type ProtocolVersion,
   protocolAtLeast,
@@ -56,6 +57,11 @@ export function houseReadable(input: Pick<HouseShownInput, 'protocol' | 'owner'>
 /** Whether the box supports read-only setup preview (`house.preview`). */
 export function houseSetupPreviewAvailable(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOUSE_SETUP_PREVIEW_MINOR);
+}
+
+/** Whether the box supports native-first House setup (`house.preview` native sources and optional catalog imports). */
+export function houseSetupFirstAvailable(protocol: ProtocolVersion | null | undefined): boolean {
+  return protocolAtLeast(protocol, HOUSE_SETUP_FIRST_MINOR);
 }
 
 /** Whether the House place shows in navigation: the box speaks House to this viewer and a house exists for them. */

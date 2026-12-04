@@ -9,9 +9,14 @@ import type {
   HouseNativeInstancePatch,
   HouseNativeInstanceSummary,
   HouseNativeIntegrationSummary,
+  HousePreviewNativeSource,
+  HousePreviewResponse,
+  HousePreviewRoom,
+  HouseRoomsSetResponse,
   HouseSettingsDeviceItem,
   HouseSettingsResponse,
   HouseSetupAnswer,
+  HouseSetupResponse,
   HouseSetupStep,
   HouseSetupTurn,
   HouseSourceSummary,
@@ -633,12 +638,22 @@ function errJson(status: number, code: string, message: string, details?: Record
   return json({ error: { code, message, ...(details ? { details } : {}) } }, status);
 }
 
+const ROOM_NAMES: Record<string, string> = {
+  hrm_woonkamer: 'Woonkamer',
+  hrm_keuken: 'Keuken',
+  hrm_entree: 'Entree',
+  hrm_garage: 'Garage',
+  hrm_tuinhuis: 'Tuinhuis',
+};
+
 export interface HouseNativeFixtureOptions {
   kind?: HouseNativeFixtureKind;
   /** How many times the house service answers “starting” before it answers (kind `starting`). */
   startingAnswers?: number;
   /** How long a pairing window or a button wait takes before it answers (ms); the visual check uses 0. */
   waitMs?: number;
+  /** Whether `seeded` starts with pre-existing native instances (`seeded`, default) or none (`none`). */
+  initialInstances?: 'seeded' | 'none';
 }
 
 /** Creates the made-up native world; `base` answers everything else (the House fixture world). */
@@ -650,7 +665,8 @@ export function createHouseNativeFixtureWorld(
   const waitMs = options.waitMs ?? 1500;
   let starting = kind === 'starting' ? (options.startingAnswers ?? 3) : 0;
   // `starting` is a fresh box: nothing set up yet.
-  let instances = kind === 'seeded' ? seededInstances() : [];
+  let instances =
+    kind === 'seeded' && options.initialInstances !== 'none' ? seededInstances() : [];
   const found = kind === 'off' ? [] : seededFound();
   const setups = new Map<string, FixtureSetup>();
   let seq = 0;
@@ -734,6 +750,25 @@ export function createHouseNativeFixtureWorld(
       }
     }
     const instanceId = `hin_fx_new_${++seq}`;
+    const initialDevices: FixtureDevice[] =
+      s.integration === 'hue'
+        ? [
+            {
+              id: `hdv_fx_hue_${seq}_1`,
+              name: 'Reading lamp',
+              roomId: 'hrm_woonkamer',
+              primary: ['light'],
+              remove: FORGOTTEN,
+            },
+            {
+              id: `hdv_fx_hue_${seq}_2`,
+              name: 'Kitchen pendant',
+              roomId: 'hrm_keuken',
+              primary: ['light'],
+              remove: FORGOTTEN,
+            },
+          ]
+        : [];
     instances = [
       ...instances,
       {
@@ -745,10 +780,10 @@ export function createHouseNativeFixtureWorld(
         answering: true,
         downSince: null,
         reason: null,
-        deviceCount: 0,
+        deviceCount: initialDevices.length,
         sourceId: null,
         host: s.found?.host ?? null,
-        devices: [],
+        devices: initialDevices,
       },
     ];
     const f = found.find((x) => x.key === s.found?.key);
@@ -912,6 +947,53 @@ export function createHouseNativeFixtureWorld(
         return json({ devices, nextCursor: null, total: devices.length });
       }
     }
+    if (method === 'GET' && matchPath(h.preview.path, path)) {
+      const res = await base(req);
+      if (!res?.ok) return res;
+      const preview = (await res.json()) as HousePreviewResponse;
+      const previewNativeSources: HousePreviewNativeSource[] = [];
+      const nativeRooms: HousePreviewRoom[] = [];
+      for (const inst of instances) {
+        if (!inst.enabled) continue;
+        const roomIds = [...new Set(inst.devices.map((d) => d.roomId).filter((r): r is string => Boolean(r)))];
+        previewNativeSources.push({
+          instanceId: inst.id,
+          integration: inst.integration,
+          title: inst.title,
+          selected: true,
+          answering: inst.answering,
+          roomCount: roomIds.length,
+          deviceCount: inst.devices.length,
+        });
+        for (const roomId of roomIds) {
+          nativeRooms.push({
+            nativeInstanceId: inst.id,
+            externalAreaId: `native:${roomId}`,
+            externalFloorId: null,
+            name: ROOM_NAMES[roomId] ?? roomId,
+          });
+        }
+      }
+      return json({
+        ...preview,
+        nativeSources: previewNativeSources,
+        sources: preview.sources.map((s) => ({ ...s, selected: false })),
+        rooms: [...nativeRooms, ...preview.rooms],
+      } satisfies HousePreviewResponse);
+    }
+    if (method === 'POST' && matchPath(h.setup.path, path)) {
+      const b = await body();
+      const add = Array.isArray(b.nativeInstanceIds) ? (b.nativeInstanceIds as string[]) : [];
+      for (const id of add) {
+        const inst = instances.find((i) => i.id === id);
+        if (inst && !inst.sourceId) inst.sourceId = `hsr_fx_${id.slice(4)}`;
+      }
+      const res = await base(req);
+      if (!res?.ok) return res;
+      const setup = (await res.json()) as HouseSetupResponse;
+      const attached = nativeSources().filter((s) => add.includes(s.nativeInstanceId ?? ''));
+      return json({ ...setup, sources: [...setup.sources, ...attached] });
+    }
     if (method === 'GET' && matchPath(h.settings.path, path)) {
       const res = await base(req);
       if (!res?.ok) return res;
@@ -925,6 +1007,12 @@ export function createHouseNativeFixtureWorld(
         const inst = instances.find((i) => i.id === id);
         if (inst && !inst.sourceId) inst.sourceId = `hsr_fx_${id.slice(4)}`;
       }
+      const res = await base(req);
+      if (!res?.ok) return res;
+      const saved = (await res.json()) as HouseRoomsSetResponse;
+      const seen = new Set(saved.sources.map((s) => s.id));
+      const extras = nativeSources().filter((s) => !seen.has(s.id));
+      return json({ ...saved, sources: [...saved.sources, ...extras] });
     }
     return base(req);
   }

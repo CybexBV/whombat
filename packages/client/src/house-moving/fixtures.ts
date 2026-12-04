@@ -30,6 +30,7 @@ import type {
   HouseMoveRecord,
   HouseMoveScope,
   HouseMoveStayingDevice,
+  HouseRoomsSetResponse,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
 
@@ -193,8 +194,8 @@ const EMPTY_DEPENDANTS: HouseMoveDependants = {
   whombatAutomations: [],
 };
 
-function plan(d: FixtureDevice): HouseMoveDevicePlan {
-  const native = d.nativeSourceId ? NATIVE[d.nativeSourceId] : undefined;
+function plan(d: FixtureDevice, nativeMap: Record<string, FixtureNative>): HouseMoveDevicePlan {
+  const native = d.nativeSourceId ? nativeMap[d.nativeSourceId] : undefined;
   const slug = d.id.replace(/^hdv_ha_/, '');
   return {
     deviceId: d.id,
@@ -571,6 +572,7 @@ export function createHouseMovingFixtureWorld(
 ) {
   const kind = options.kind ?? 'off';
   const devices = seededDevices();
+  const nativeMap: Record<string, FixtureNative> = { ...NATIVE };
   const haItems = seededHaItems();
   let seq = 1;
   const now = () => new Date().toISOString();
@@ -584,8 +586,10 @@ export function createHouseMovingFixtureWorld(
     nativeSourceId: string,
     handover?: HouseMoveGatewayHandover,
   ): HouseMoveRecord => {
-    const native = NATIVE[nativeSourceId] as FixtureNative;
-    const plans = list.map((d, idx) => (idx === 0 && handover ? { ...plan(d), handover } : plan(d)));
+    const native = nativeMap[nativeSourceId] as FixtureNative;
+    const plans = list.map((d, idx) =>
+      idx === 0 && handover ? { ...plan(d, nativeMap), handover } : plan(d, nativeMap),
+    );
     return {
       id,
       houseId: HOUSE_ID,
@@ -641,13 +645,13 @@ export function createHouseMovingFixtureWorld(
   }
 
   const matchItem = (d: FixtureDevice): HouseMoveMatchItem => {
-    const native = d.nativeSourceId ? NATIVE[d.nativeSourceId] : undefined;
+    const native = d.nativeSourceId ? nativeMap[d.nativeSourceId] : undefined;
     return {
       deviceId: d.id,
       deviceName: d.name,
       haSourceId: HA_SOURCE,
       haDeviceId: `ha-device-${d.id}`,
-      haIntegrationDomain: native?.integration ?? null,
+      haIntegrationDomain: d.haIntegration ?? native?.integration ?? null,
       nativeSourceId: native?.sourceId ?? null,
       nativeIntegration: native?.integration ?? null,
       sharing: native?.sharing ?? null,
@@ -664,7 +668,7 @@ export function createHouseMovingFixtureWorld(
 
   const preview = (q: URLSearchParams): HouseMovePreview | null => {
     const nativeSourceId = q.get('nativeSourceId') ?? '';
-    const native = NATIVE[nativeSourceId];
+    const native = nativeMap[nativeSourceId];
     if (!native) return null;
     const reqScope = q.get('scope') as HouseMoveScope | null;
     const scope: HouseMoveScope =
@@ -677,7 +681,7 @@ export function createHouseMovingFixtureWorld(
     if (scope === 'matched') {
       const sameInteg = devices.filter((d) => {
         const integ =
-          d.haIntegration ?? (d.nativeSourceId ? NATIVE[d.nativeSourceId]?.integration : undefined);
+          d.haIntegration ?? (d.nativeSourceId ? nativeMap[d.nativeSourceId]?.integration : undefined);
         return integ === native.integration;
       });
       list = [];
@@ -763,7 +767,9 @@ export function createHouseMovingFixtureWorld(
       };
     }
 
-    const plans = list.map((d, idx) => (idx === 0 && handover ? { ...plan(d), handover } : plan(d)));
+    const plans = list.map((d, idx) =>
+      idx === 0 && handover ? { ...plan(d, nativeMap), handover } : plan(d, nativeMap),
+    );
     return {
       houseId: HOUSE_ID,
       scope,
@@ -1089,6 +1095,36 @@ export function createHouseMovingFixtureWorld(
           item.reasons = [];
         }
       }
+    }
+    if (method === 'PUT' && matchPath(h['rooms.set'].path, path)) {
+      const b = await body();
+      const addedIds = Array.isArray(b.addNativeInstanceIds) ? (b.addNativeInstanceIds as string[]) : [];
+      const res = await base(req);
+      if (!res?.ok || addedIds.length === 0) return res;
+      const saved = (await res.json()) as HouseRoomsSetResponse;
+      for (const src of saved.sources) {
+        if (src.engine !== 'native' || !src.nativeIntegration) continue;
+        if (!nativeMap[src.id]) {
+          nativeMap[src.id] = {
+            sourceId: src.id,
+            integration: src.nativeIntegration,
+            sharing: src.nativeIntegration === 'nibe' || src.nativeIntegration === 'zwave' ? 'takeover' : 'shared',
+            answering: src.answering,
+          };
+          // Pair unmatched HA devices of the same integration with the newly connected hub so take-over previews them.
+          for (const d of devices) {
+            if (d.status === 'unmatched' && !d.moveId && d.haIntegration === src.nativeIntegration) {
+              d.nativeSourceId = src.id;
+              d.status = 'matched';
+              d.nativeKey = `${src.nativeIntegration}-${d.id}`;
+              d.nativeName = d.name;
+              d.proofs = [{ kind: 'zigbee_ieee', value: '00:17:88:01:09:ff:00:01' }];
+              if (d.parts.length === 0) d.parts = [{ name: 'Light', kind: 'light' }];
+            }
+          }
+        }
+      }
+      return json(saved);
     }
     return base(req);
   }

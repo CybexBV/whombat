@@ -198,6 +198,28 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.setup.loadingPreview': 'Kamers en apparaten lezen…',
   'house.setup.laterToast': 'Je kunt dit later altijd instellen op de pagina van de verbinding',
   'house.setup.readyToast': 'Huis is klaar',
+  'house.setup.nativeSubtitle': 'Begin met je hubs en apparaten direct op Whombat',
+  'house.setup.directTitle': 'Direct op Whombat',
+  'house.setup.directHint': 'Whombat praat rechtstreeks met deze hubs en apparaten, zonder tussenlaag.',
+  'house.setup.foundTitle': 'Gevonden op je netwerk',
+  'house.setup.foundLooking': 'Zoeken op je thuisnetwerk…',
+  'house.setup.foundStarting': 'Smart home-dienst starten…',
+  'house.setup.foundNone': 'Nog niets gevonden op je netwerk. Je kunt hieronder wel zelf een integratie instellen.',
+  'house.setup.setUpButton': 'Instellen',
+  'house.setup.moreIntegrations': 'Andere integratie instellen',
+  'house.setup.hideIntegrations': 'Andere integraties verbergen',
+  'house.setup.nativeSourceLine': '{rooms} kamers · {devices} apparaten',
+  'house.setup.nativeSourceOneRoom': '1 kamer · {devices} apparaten',
+  'house.setup.nativeSourceNoRooms': '{devices} apparaten',
+  'house.setup.nativeSourceOneDevice': '1 apparaat',
+  'house.setup.nativeSourceNotAnswering': 'Antwoordt nu niet',
+  'house.setup.nativeRoomsHint': 'Uit je hubs en eventuele imports die je aanzet. Je past ze altijd aan in Huisinstellingen.',
+  'house.setup.importTitle': 'Importeren uit andere verbindingen',
+  'house.setup.importHint': 'Optioneel. Laat uit als je wilt dat Whombat direct met je hubs praat.',
+  'house.setup.importFrom': 'Importeren uit {name}',
+  'house.setup.nativeEmpty': 'Stel hierboven een hub in, zet hieronder een optionele import aan, of start met een leeg huis.',
+  'house.setup.sheetTitle': '{name} instellen',
+  'house.setup.sheetDone': 'Klaar',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Bediening, kamers en Nu thuis zitten nu in Huis',
   'house.conn.inHouseBody':
@@ -209,7 +231,7 @@ export const NL_HOUSE: Record<keyof typeof EN_HOUSE, MessageValue> = {
   'house.settingsPage.title': 'Huis',
   'house.settingsPage.lead': 'Kamers, lampen, deuren en energie op deze Whombat.',
   'house.settingsPage.notSetUp':
-    'Huis is nog niet ingesteld. Begin vanuit je gekoppelde Home Assistant, Victron of Protect, of start leeg.',
+    'Huis is nog niet ingesteld. Verbind je hubs en apparaten direct met Whombat, importeer eventueel vanuit Home Assistant, Victron of Protect, of start leeg.',
   'house.settingsPage.alreadySetUp':
     'Huis “{name}” is actief op deze Whombat. Open Huis of pas daar de instellingen aan.',
   // Toast feedback

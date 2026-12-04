@@ -197,6 +197,28 @@ export const EN_HOUSE = {
   'house.setup.loadingPreview': 'Reading rooms and devices…',
   'house.setup.laterToast': 'You can set it up later from the connection’s page',
   'house.setup.readyToast': 'House is ready',
+  'house.setup.nativeSubtitle': 'Start with your hubs and devices directly on Whombat',
+  'house.setup.directTitle': 'Directly on Whombat',
+  'house.setup.directHint': 'Whombat talks straight to these hubs and devices, no bridge needed.',
+  'house.setup.foundTitle': 'Found on your network',
+  'house.setup.foundLooking': 'Looking on your home network…',
+  'house.setup.foundStarting': 'Starting smart home service…',
+  'house.setup.foundNone': 'Nothing found on the network yet. You can still set up any integration below.',
+  'house.setup.setUpButton': 'Set up',
+  'house.setup.moreIntegrations': 'Set up another integration',
+  'house.setup.hideIntegrations': 'Hide other integrations',
+  'house.setup.nativeSourceLine': '{rooms} rooms · {devices} devices',
+  'house.setup.nativeSourceOneRoom': '1 room · {devices} devices',
+  'house.setup.nativeSourceNoRooms': '{devices} devices',
+  'house.setup.nativeSourceOneDevice': '1 device',
+  'house.setup.nativeSourceNotAnswering': 'Not answering right now',
+  'house.setup.nativeRoomsHint': 'From your hubs and any imports you turn on. Change them any time in House settings.',
+  'house.setup.importTitle': 'Import from other connections',
+  'house.setup.importHint': 'Optional. Leave off if you want Whombat to talk to your hubs directly.',
+  'house.setup.importFrom': 'Import from {name}',
+  'house.setup.nativeEmpty': 'Set up a hub above, turn on an optional import below, or start an empty house.',
+  'house.setup.sheetTitle': 'Set up {name}',
+  'house.setup.sheetDone': 'Done',
   // Connection page & Settings entries
   'house.conn.inHouseTitle': 'Controls, rooms and Home now live in House',
   'house.conn.inHouseBody':
@@ -208,7 +230,7 @@ export const EN_HOUSE = {
   'house.settingsPage.title': 'House',
   'house.settingsPage.lead': 'Rooms, lights, doors and energy on this Whombat.',
   'house.settingsPage.notSetUp':
-    'House isn’t set up yet. Start from your connected Home Assistant, Victron or Protect, or start empty.',
+    'House isn’t set up yet. Connect your hubs and devices directly on Whombat, optionally import from Home Assistant, Victron or Protect, or start empty.',
   'house.settingsPage.alreadySetUp':
     'House “{name}” is active on this Whombat. Open House or adjust its settings there.',
   // Toast feedback
