@@ -227,6 +227,8 @@ const EZSP_FRAME_CONTROL_ASYNCH_CB = 0x10;
 /** Network-init answers: EmberStatus before EZSP 14, SLStatus from 14 (herdsman `EMBER_TO_SL_STATUS_MAP`). */
 const EMBER_STATUS_NOT_JOINED = 0x93;
 const SL_STATUS_NOT_JOINED = 0x17;
+/** The oldest EZSP herdsman's Ember adapter starts (its `EZSP_MIN_PROTOCOL_VERSION`, EmberZNet 7.4). */
+export const EMBER_MIN_EZSP_VERSION = 13;
 
 /** Builds an ASH DATA control byte: frame number, retransmit flag, and the next frame number expected from the NCP. */
 export function ashDataControl(frmNum: number, ackNum: number, reTx = false): number {
@@ -781,6 +783,7 @@ async function probeEmberSession(session: ProbeSession, timeoutMs: number): Prom
     detectedAdapter: 'ember',
     existingNetwork,
     ...(network ? { network } : {}),
+    ezspVersion,
   };
 }
 

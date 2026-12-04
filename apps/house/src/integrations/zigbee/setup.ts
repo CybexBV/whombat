@@ -18,7 +18,7 @@ import {
   ZIGBEE_DEFAULT_TCP_PORT,
   ZIGBEE_HOME_PORTS,
 } from './hardware.js';
-import { probeZigbeeTcp, ZigbeeProbeError } from './probe.js';
+import { EMBER_MIN_EZSP_VERSION, probeZigbeeTcp, ZigbeeProbeError } from './probe.js';
 import { isZigbeeInstanceActive } from './runtime-lock.js';
 import {
   type OpenCoordinatorBackup,
@@ -69,6 +69,7 @@ export const ZIGBEE_TEXT_KEYS = [
   'zigbee.backup_file',
   'zigbee.database_file',
   'zigbee.pairing_window',
+  'zigbee.update_firmware',
 ] as const;
 
 type SetupStage =
@@ -298,6 +299,28 @@ function isSetupState(value: unknown): value is SetupState {
   );
 }
 
+/**
+ * An Ember stick whose firmware speaks an older EZSP than herdsman starts would pass setup and then never come up: say
+ * so now, while the person can still update it. Answering the step checks the stick again.
+ */
+function firmwareTooOld(
+  adapter: ZigbeeAdapterKind,
+  check: { ezspVersion?: number },
+  retry: HouseSetupStep,
+  state: SetupState,
+): SetupResult<ZigbeeConfig> | null {
+  if (adapter !== 'ember' || check.ezspVersion === undefined || check.ezspVersion >= EMBER_MIN_EZSP_VERSION) {
+    return null;
+  }
+  return {
+    kind: 'error',
+    errorCode: 'unsupported_model',
+    detail: `The stick's firmware speaks EZSP ${check.ezspVersion}; Whombat needs EZSP ${EMBER_MIN_EZSP_VERSION} (EmberZNet 7.4) or newer.`,
+    step: { ...retry, stepKey: 'zigbee.update_firmware' },
+    state,
+  };
+}
+
 /** Opens the transport briefly (via `ctx.serialBridge` for USB sticks) and confirms the coordinator answers over TCP. */
 async function verifyCoordinatorReachable(
   ctx: IntegrationContext,
@@ -305,7 +328,12 @@ async function verifyCoordinatorReachable(
   adapter: ZigbeeAdapterKind,
   deps: ZigbeeRuntimeDeps,
 ): Promise<
-  | { ok: true; existingNetwork: ZigbeeExistingNetworkStatus; network?: ZigbeeStickNetwork }
+  | {
+      ok: true;
+      existingNetwork: ZigbeeExistingNetworkStatus;
+      network?: ZigbeeStickNetwork;
+      ezspVersion?: number;
+    }
   | { ok: false; errorCode: 'not_reached' | 'timed_out' | 'failed'; detail: string }
 > {
   const probe = deps.probeTcp ?? probeZigbeeTcp;
@@ -341,6 +369,7 @@ async function verifyCoordinatorReachable(
         ok: true,
         existingNetwork: result.existingNetwork,
         ...(result.network ? { network: result.network } : {}),
+        ...(result.ezspVersion !== undefined ? { ezspVersion: result.ezspVersion } : {}),
       };
     } catch (err) {
       if (err instanceof ZigbeeProbeError) {
@@ -366,6 +395,7 @@ async function verifyCoordinatorReachable(
       ok: true,
       existingNetwork: result.existingNetwork,
       ...(result.network ? { network: result.network } : {}),
+      ...(result.ezspVersion !== undefined ? { ezspVersion: result.ezspVersion } : {}),
     };
   } catch (err) {
     if (err instanceof ZigbeeProbeError) {
@@ -751,6 +781,8 @@ export async function continueZigbeeSetup(
           state,
         };
       }
+      const tooOld = firmwareTooOld(state.adapter, check, chooseSetupModeStep(), state);
+      if (tooOld) return tooOld;
       // Starting a new network wipes whatever the stick holds: go ahead only when it said it holds nothing.
       if (check.existingNetwork !== 'none') {
         const nextState: SetupState = {
@@ -868,6 +900,8 @@ export async function continueZigbeeSetup(
         state,
       };
     }
+    const tooOld = firmwareTooOld(state.adapter, check, backupFileStep(), state);
+    if (tooOld) return tooOld;
     if (!stickSafeForBackup(check, parsed.network)) {
       const nextState: SetupState = {
         ...state,

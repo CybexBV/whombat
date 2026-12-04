@@ -38,6 +38,7 @@ entries into the web and phone apps’ `src/i18n/` catalogs.
 | `zigbee.backup_file` | First stop Home Assistant ZHA or Zigbee2MQTT so it releases the stick, then upload your coordinator back-up JSON. | Stop eerst Home Assistant ZHA of Zigbee2MQTT zodat de stick vrijkomt, en upload daarna je coördinator-back-up (JSON). |
 | `zigbee.database_file` | Upload your Zigbee2MQTT database.db file so Whombat knows your paired devices right away. | Upload je Zigbee2MQTT database.db-bestand zodat Whombat je gekoppelde apparaten meteen kent. |
 | `zigbee.pairing_window` | Put your Zigbee device in pairing mode while Whombat listens for up to 3 minutes. | Zet je Zigbee-apparaat in koppelstand terwijl Whombat maximaal 3 minuten luistert. |
+| `zigbee.update_firmware` | This stick’s firmware is too old for Whombat. Update it to EmberZNet 7.4 or newer, then try again. | De firmware van deze stick is te oud voor Whombat. Werk hem bij naar EmberZNet 7.4 of nieuwer en probeer het daarna opnieuw. |
 
 ## Name keys
 

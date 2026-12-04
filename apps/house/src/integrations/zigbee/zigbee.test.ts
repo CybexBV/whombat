@@ -71,6 +71,7 @@ import {
   decodeEzspExtended,
   decodeZnpFrames,
   EMBER_EZSP_VERSION_FRAME,
+  EMBER_MIN_EZSP_VERSION,
   EZSP_ID_GET_NETWORK_PARAMETERS,
   EZSP_ID_NETWORK_INIT,
   EZSP_ID_STACK_STATUS_HANDLER,
@@ -1604,7 +1605,12 @@ describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loo
       adapter: 'ember',
       timeoutMs: 1500,
     });
-    expect(emptyRes).toEqual({ reachable: true, detectedAdapter: 'ember', existingNetwork: 'none' });
+    expect(emptyRes).toEqual({
+      reachable: true,
+      detectedAdapter: 'ember',
+      existingNetwork: 'none',
+      ezspVersion: 13,
+    });
     const rxAll = Buffer.concat(emptyStick.received);
     expect(rxAll.includes(ASH_RST_FRAME)).toBe(true);
     expect(rxAll.includes(EMBER_EZSP_VERSION_FRAME)).toBe(true);
@@ -1624,6 +1630,7 @@ describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loo
         detectedAdapter: 'ember',
         existingNetwork: 'present',
         network: { panId: 0x2a4f, extendedPanId: 'aabbccddeeff0011' },
+        ezspVersion,
       });
       expect(formedStick.frameIds).toContain(EZSP_ID_GET_NETWORK_PARAMETERS);
     }
@@ -1632,6 +1639,16 @@ describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loo
       reachable: true,
       detectedAdapter: 'ember',
       existingNetwork: 'none',
+      ezspVersion: 14,
+    });
+    // An older stick says which EZSP it speaks, so setup can turn it away before herdsman would.
+    const oldStick = await startFakeEmberServer({ ezspVersion: 12 });
+    expect(
+      await probeZigbeeTcp('127.0.0.1', oldStick.port, { adapter: 'ember', timeoutMs: 1500 }),
+    ).toMatchObject({
+      reachable: true,
+      detectedAdapter: 'ember',
+      ezspVersion: 12,
     });
 
     // A stick that answers the version but nothing after it is never called empty.
@@ -1640,6 +1657,7 @@ describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loo
       reachable: true,
       detectedAdapter: 'ember',
       existingNetwork: 'unknown',
+      ezspVersion: 13,
     });
 
     const silent = await startSilentServer();
@@ -1985,6 +2003,61 @@ describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusa
         backupNetwork,
       ),
     ).toBe(false);
+  });
+
+  it('turns away an Ember stick whose firmware is older than herdsman starts, on both paths that check the stick', async () => {
+    // Setup's limit is herdsman's own: a stick below it would pass setup and then never start.
+    const consts = herdsmanRequire()('zigbee-herdsman/dist/adapter/ember/ezsp/consts.js') as {
+      EZSP_MIN_PROTOCOL_VERSION: number;
+    };
+    expect(EMBER_MIN_EZSP_VERSION).toBe(consts.EZSP_MIN_PROTOCOL_VERSION);
+
+    const ctx = makeTestContext();
+    const stickSpeaking = (ezspVersion: number) => ({
+      probeTcp: async () => ({
+        reachable: true as const,
+        detectedAdapter: 'ember' as const,
+        existingNetwork: 'none' as const,
+        ezspVersion,
+      }),
+    });
+    const toModeStep = async () => {
+      const begun = await beginZigbeeSetup(ctx, { found: null, host: '192.0.2.40:6638' });
+      if (begun.kind !== 'step') throw new Error('expected the adapter step');
+      const adapter = await continueZigbeeSetup(ctx, begun.state, {
+        kind: 'form',
+        values: { adapter: 'ember' },
+      });
+      if (adapter.kind !== 'step') throw new Error('expected the mode step');
+      return adapter.state;
+    };
+    const newNetwork = { kind: 'form' as const, values: { mode: 'new', include_database: false } };
+
+    const refusedNew = await continueZigbeeSetup(ctx, await toModeStep(), newNetwork, stickSpeaking(12));
+    expect(refusedNew).toMatchObject({ kind: 'error', errorCode: 'unsupported_model' });
+    if (refusedNew.kind !== 'error') return;
+    expect(refusedNew.step?.stepKey).toBe('zigbee.update_firmware');
+    expect(refusedNew.detail).toContain('12');
+    // After the update, answering the same step checks the stick again and goes on.
+    const afterUpdate = await continueZigbeeSetup(ctx, refusedNew.state, newNetwork, stickSpeaking(13));
+    expect(afterUpdate.kind).toBe('done');
+
+    const backupState = await continueZigbeeSetup(ctx, await toModeStep(), {
+      kind: 'form',
+      values: { mode: 'backup', include_database: false },
+    });
+    if (backupState.kind !== 'step') throw new Error('expected the back-up step');
+    const backupUpload = {
+      kind: 'file' as const,
+      name: 'coordinator_backup.json',
+      contentBase64: Buffer.from(JSON.stringify(SAMPLE_OPEN_COORDINATOR_BACKUP), 'utf8').toString('base64'),
+    };
+    const refusedMove = await continueZigbeeSetup(ctx, backupState.state, backupUpload, stickSpeaking(12));
+    expect(refusedMove).toMatchObject({ kind: 'error', errorCode: 'unsupported_model' });
+    if (refusedMove.kind !== 'error') return;
+    expect(refusedMove.step).toMatchObject({ kind: 'file', stepKey: 'zigbee.update_firmware' });
+    const moved = await continueZigbeeSetup(ctx, refusedMove.state, backupUpload, stickSpeaking(14));
+    expect(moved.kind).toBe('done');
   });
 
   it('refuses typed ports outside 6638, 20108, and 8888 with a clear detail', async () => {

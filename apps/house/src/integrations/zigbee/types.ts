@@ -263,6 +263,8 @@ export interface ZigbeeProbeResult {
   existingNetwork: ZigbeeExistingNetworkStatus;
   /** Which network, when the stick holds one and told us its ids. */
   network?: ZigbeeStickNetwork;
+  /** Ember only: the EZSP protocol version the stick's firmware speaks. */
+  ezspVersion?: number;
 }
 
 export interface ZigbeeRuntimeDeps {
