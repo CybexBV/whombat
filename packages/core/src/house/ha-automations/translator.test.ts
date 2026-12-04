@@ -13,7 +13,12 @@ import type {
   RawHaStoredScript,
 } from '../../domain/house-ha-automations.js';
 import { evaluateHouseCondition } from '../automations/evaluate.js';
-import type { HouseAutomationCapabilityInfo, HouseAutomationCondition } from '../automations/model.js';
+import {
+  type HouseAutomationCapabilityInfo,
+  type HouseAutomationCondition,
+  type HouseAutomationStep,
+  nestedStepLists,
+} from '../automations/model.js';
 import { projectHouseHaProposal, projectHouseHaProposalDetail } from './proposal.js';
 import { translateHaMigrationSnapshot } from './translator.js';
 import type { HouseHaTranslationContext } from './types.js';
@@ -313,6 +318,16 @@ function haIf(conditions: unknown[], thenSteps: unknown[], elseSteps?: unknown[]
 
 const MOTION_TRIGGER = { platform: 'state', entity_id: 'binary_sensor.hall_motion', to: 'on' };
 const LAMP_ON = { service: 'light.turn_on', target: { entity_id: 'light.living_lamp' } };
+const LAMP_OFF = { service: 'light.turn_off', target: { entity_id: 'light.living_lamp' } };
+
+/** The paths a branch or loop step holds, each with what its steps do (a command, or the step's kind). */
+function paths(step: HouseAutomationStep | undefined): Array<[string, string[]]> {
+  if (!step) return [];
+  return nestedStepLists(step).map((list) => [
+    list.key,
+    list.steps.map((st) => (st.kind === 'capability' ? st.command.kind : st.kind)),
+  ]);
+}
 
 describe('Home Assistant triggers', () => {
   it('translates a classic state trigger and light action', () => {
@@ -690,16 +705,19 @@ describe('Home Assistant actions', () => {
     expect(tr.program?.steps[1]).toEqual({ kind: 'wait', seconds: 300 });
   });
 
-  it('keeps a condition between actions in Home Assistant', () => {
-    expect(
-      reasonCodes({
-        trigger: MOTION_TRIGGER,
-        action: [LAMP_ON, { condition: 'state', entity_id: 'light.hall_light', state: 'on' }, LAMP_ON],
-      }),
-    ).toContain('mid_sequence_condition');
+  it('turns a check between actions into a condition step that ends the automation quietly', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: [LAMP_ON, { condition: 'state', entity_id: 'light.hall_light', state: 'on' }, LAMP_ON],
+    });
+    expect(tr.reasons).toEqual([]);
+    expect(tr.program?.steps.map((s) => s.kind)).toEqual(['capability', 'condition', 'capability']);
+    expect(tr.program?.steps[1]).toMatchObject({
+      conditions: [{ kind: 'state', deviceId: 'hdv_hall_light', is: 'on' }],
+    });
   });
 
-  it('flattens a lone if without else and refuses if/else', () => {
+  it('flattens a lone if without else and brings if/else over as a branch', () => {
     const { tr } = one({
       trigger: MOTION_TRIGGER,
       action: [haIf([{ condition: 'state', entity_id: 'light.hall_light', state: 'off' }], [LAMP_ON])],
@@ -708,33 +726,26 @@ describe('Home Assistant actions', () => {
     expect(tr.changes.map((c) => c.code)).toContain('single_branch_flattened');
     expect(tr.program?.conditions).toHaveLength(1);
 
-    expect(
-      reasonCodes({
-        trigger: MOTION_TRIGGER,
-        action: [
-          haIf([{ condition: 'state', entity_id: 'light.hall_light', state: 'off' }], [LAMP_ON], [LAMP_ON]),
-        ],
-      }),
-    ).toContain('unsupported_action_if_else');
+    const both = one({
+      trigger: MOTION_TRIGGER,
+      action: [
+        haIf([{ condition: 'state', entity_id: 'light.hall_light', state: 'off' }], [LAMP_ON], [LAMP_OFF]),
+      ],
+    }).tr;
+    expect(both.reasons).toEqual([]);
+    expect(both.program?.conditions).toEqual([]);
+    const step = both.program?.steps[0];
+    expect(step).toMatchObject({
+      kind: 'if',
+      conditions: [{ kind: 'state', deviceId: 'hdv_hall_light', is: 'off' }],
+    });
+    expect(paths(step)).toEqual([
+      ['then', ['turn_on']],
+      ['else', ['turn_off']],
+    ]);
   });
 
-  it('keeps choose with several branches, wait_for_trigger, wait_template, stop and variables in Home Assistant', () => {
-    expect(
-      reasonCodes({
-        trigger: MOTION_TRIGGER,
-        action: [
-          {
-            choose: [
-              { conditions: [], sequence: [LAMP_ON] },
-              { conditions: [], sequence: [LAMP_ON] },
-            ],
-          },
-        ],
-      }),
-    ).toContain('unsupported_action_choose');
-    expect(
-      reasonCodes({ trigger: MOTION_TRIGGER, action: [LAMP_ON, { wait_for_trigger: [MOTION_TRIGGER] }] }),
-    ).toContain('unsupported_action_wait_for_trigger');
+  it('keeps a wait on a template, stop and variables in Home Assistant', () => {
     expect(
       reasonCodes({ trigger: MOTION_TRIGGER, action: [{ wait_template: '{{ true }}' }, LAMP_ON] }),
     ).toContain('unsupported_action_wait_template');
@@ -746,7 +757,7 @@ describe('Home Assistant actions', () => {
     );
   });
 
-  it('unrolls a small fixed repeat and keeps while-loops in Home Assistant', () => {
+  it('repeats a number of times, and while or until a check holds with a round limit', () => {
     const { tr } = one({
       trigger: MOTION_TRIGGER,
       action: {
@@ -756,19 +767,39 @@ describe('Home Assistant actions', () => {
         },
       },
     });
-    expect(tr.status).toBe('can_move_with_changes');
-    expect(tr.program?.steps).toHaveLength(6);
-    expect(
-      reasonCodes({
-        trigger: MOTION_TRIGGER,
-        action: {
-          repeat: {
-            while: [{ condition: 'state', entity_id: 'light.hall_light', state: 'on' }],
-            sequence: [LAMP_ON],
-          },
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.steps).toEqual([
+      {
+        kind: 'repeat',
+        count: 3,
+        steps: [expect.objectContaining({ kind: 'capability' }), { kind: 'wait', seconds: 1 }],
+      },
+    ]);
+    const whileOn = one({
+      trigger: MOTION_TRIGGER,
+      action: {
+        repeat: {
+          while: [{ condition: 'state', entity_id: 'light.hall_light', state: 'on' }],
+          sequence: [LAMP_ON, { delay: 5 }],
         },
-      }),
-    ).toContain('unsupported_action_repeat');
+      },
+    }).tr;
+    expect(whileOn.status).toBe('can_move_with_changes');
+    expect(whileOn.changes.map((ch) => ch.code)).toEqual(['repeat_rounds_limited']);
+    expect(whileOn.program?.steps[0]).toMatchObject({
+      kind: 'repeat',
+      while: [{ kind: 'state', deviceId: 'hdv_hall_light', is: 'on' }],
+    });
+    const until = one({
+      trigger: MOTION_TRIGGER,
+      action: {
+        repeat: { until: "{{ is_state('light.hall_light', 'off') }}", sequence: [LAMP_ON, { delay: 5 }] },
+      },
+    }).tr;
+    expect(until.program?.steps[0]).toMatchObject({
+      kind: 'repeat',
+      until: [{ kind: 'state', deviceId: 'hdv_hall_light', is: 'off' }],
+    });
   });
 
   it('serialises parallel actions without waits and refuses those with waits', () => {
@@ -1218,9 +1249,12 @@ describe('what would behave differently in Whombat is refused or named', () => {
 
   it('lifts a check from a nested block only when that block is the whole automation', () => {
     const nested = { sequence: [{ condition: 'state', entity_id: 'light.hall_light', state: 'off' }, LAMP] };
-    expect(reasonCodes({ triggers: [MOTION_ON], actions: [nested, LAMP] })).toEqual([
-      'mid_sequence_condition',
-    ]);
+    // Elsewhere the check ends only its block in Home Assistant: the rest of the block runs only when it holds.
+    const before = one({ triggers: [MOTION_ON], actions: [nested, LAMP] }).tr;
+    expect(before.reasons).toEqual([]);
+    expect(before.program?.conditions).toEqual([]);
+    expect(before.program?.steps.map((st) => st.kind)).toEqual(['if', 'capability']);
+    expect(paths(before.program?.steps[0])).toEqual([['then', ['turn_on']]]);
     const only = one({ triggers: [MOTION_ON], actions: [nested] }).tr;
     expect(only.status).toBe('can_move');
     expect(only.program?.conditions[0]).toMatchObject({
@@ -1516,5 +1550,239 @@ describe('what would behave differently in Whombat is refused or named', () => {
     expect(timer.reasons).toEqual([]);
     expect(timer.program?.steps[0]).toMatchObject({ operation: { op: 'timer_start' } });
     expect(timer.program?.steps[0]).not.toHaveProperty('operation.durationSeconds');
+  });
+});
+
+describe('branches, waits and loops', () => {
+  const HALL_ON = { condition: 'state', entity_id: 'light.hall_light', state: 'on' };
+  const MOTION_SEEN = { condition: 'state', entity_id: 'binary_sensor.hall_motion', state: 'on' };
+  const HALL_TOGGLE = { action: 'light.toggle', target: { entity_id: 'light.hall_light' } };
+  const UNLOCK = { action: 'lock.unlock', target: { entity_id: 'lock.front_door' } };
+  const translate = (action: unknown[]) => one({ trigger: MOTION_TRIGGER, action }).tr;
+
+  it('brings choose over with its options in order and its default', () => {
+    const tr = translate([
+      {
+        choose: [
+          { conditions: [HALL_ON], sequence: [LAMP_ON] },
+          { conditions: "{{ is_state('binary_sensor.hall_motion', 'on') }}", sequence: [HALL_TOGGLE] },
+        ],
+        default: [LAMP_OFF],
+      },
+    ]);
+    expect(tr.reasons).toEqual([]);
+    const step = tr.program?.steps[0];
+    expect(step).toMatchObject({
+      kind: 'choose',
+      options: [
+        { conditions: [{ kind: 'state', deviceId: 'hdv_hall_light', is: 'on' }] },
+        { conditions: [{ kind: 'state', deviceId: 'hdv_hall_motion', is: 'on' }] },
+      ],
+    });
+    expect(paths(step)).toEqual([
+      ['options[0].steps', ['turn_on']],
+      ['options[1].steps', ['toggle']],
+      ['default', ['turn_off']],
+    ]);
+    // An option without checks always runs, so the options after it never do.
+    const always = translate([
+      {
+        choose: [
+          { conditions: [HALL_ON], sequence: [LAMP_ON] },
+          { conditions: [], sequence: [LAMP_OFF] },
+          { conditions: [MOTION_SEEN], sequence: [HALL_TOGGLE] },
+        ],
+      },
+    ]);
+    expect(paths(always.program?.steps[0])).toEqual([
+      ['options[0].steps', ['turn_on']],
+      ['default', ['turn_off']],
+    ]);
+  });
+
+  it('keeps a choose with more options than Whombat allows in Home Assistant', () => {
+    const options = Array.from({ length: 11 }, () => ({ conditions: [HALL_ON], sequence: [LAMP_ON] }));
+    expect(translate([{ choose: options }]).reasons).toEqual([
+      expect.objectContaining({ code: 'unsupported_action_choose', detail: '11' }),
+    ]);
+  });
+
+  it('ends only the block a check sits in, as Home Assistant does', () => {
+    const tr = translate([
+      haIf([HALL_ON], [LAMP_OFF], [MOTION_SEEN, LAMP_ON, HALL_TOGGLE]),
+      { repeat: { count: 2, sequence: [HALL_TOGGLE, HALL_ON, { delay: 1 }] } },
+      LAMP_ON,
+    ]);
+    expect(tr.reasons).toEqual([]);
+    const [ifStep, loop, last] = tr.program?.steps ?? [];
+    expect(paths(ifStep)).toEqual([
+      ['then', ['turn_off']],
+      ['else', ['if']],
+    ]);
+    const elsePath = ifStep && nestedStepLists(ifStep)[1]?.steps[0];
+    expect(elsePath).toMatchObject({ conditions: [{ deviceId: 'hdv_hall_motion', is: 'on' }] });
+    expect(paths(elsePath)).toEqual([['then', ['turn_on', 'toggle']]]);
+    expect(paths(loop)).toEqual([['steps', ['toggle', 'if']]]);
+    expect(last).toMatchObject({ kind: 'capability', command: { kind: 'turn_on' } });
+  });
+
+  it('turns a check at the top of a script into a condition step', () => {
+    const script: RawHaStoredScript = {
+      entityId: 'script.hall_check',
+      alias: 'Hall check',
+      configReadable: true,
+      config: { sequence: [HALL_ON, LAMP_ON] },
+    };
+    const bundle = translateHaMigrationSnapshot({ ...snapshot([]), scripts: [...SCRIPTS, script] }, ctx());
+    expect(bundle.scriptByEntityId.get('script.hall_check')?.sequence?.steps.map((st) => st.kind)).toEqual([
+      'condition',
+      'capability',
+    ]);
+  });
+
+  it('waits for a trigger, with its timeout and whether it goes on after it', () => {
+    const tr = translate([
+      LAMP_ON,
+      {
+        wait_for_trigger: [{ trigger: 'state', entity_id: 'binary_sensor.hall_motion', to: 'off', for: 60 }],
+        timeout: '00:05:00',
+        continue_on_timeout: false,
+      },
+      LAMP_OFF,
+    ]);
+    expect(tr.reasons).toEqual([]);
+    expect(tr.program?.steps[1]).toEqual({
+      kind: 'wait_for',
+      triggers: [
+        {
+          kind: 'state',
+          deviceId: 'hdv_hall_motion',
+          capabilityId: 'hcp_hall_motion',
+          to: 'off',
+          forSeconds: 60,
+        },
+      ],
+      timeoutSeconds: 300,
+      continueOnTimeout: false,
+    });
+    // Without a timeout Home Assistant waits for good; Whombat waits a day and then ends the steps.
+    const forGood = translate([LAMP_ON, { wait_for_trigger: [MOTION_TRIGGER] }, LAMP_OFF]);
+    expect(forGood.changes.map((ch) => ch.code)).toEqual(['wait_limited_to_a_day']);
+    expect(forGood.program?.steps[1]).toMatchObject({ timeoutSeconds: 86_400, continueOnTimeout: false });
+  });
+
+  it('keeps waits it can’t follow in Home Assistant', () => {
+    const wait = (extra: Record<string, unknown>) =>
+      translate([LAMP_ON, { wait_for_trigger: [MOTION_TRIGGER], ...extra }, LAMP_OFF]).reasons;
+    expect(
+      translate([LAMP_ON, { wait_for_trigger: [{ trigger: 'time', at: '07:00:00' }], timeout: 60 }]).reasons,
+    ).toEqual([expect.objectContaining({ code: 'unsupported_action_wait_for_trigger', detail: 'schedule' })]);
+    expect(wait({ timeout: '{{ 5 }}' })).toEqual([
+      expect.objectContaining({ code: 'unsupported_template', platform: 'timeout' }),
+    ]);
+    expect(wait({ timeout: { days: 2 } })).toEqual([
+      expect.objectContaining({ code: 'duration_out_of_range', platform: 'timeout' }),
+    ]);
+    expect(wait({ timeout: 60, continue_on_timeout: '{{ true }}' })).toEqual([
+      expect.objectContaining({ code: 'unsupported_template', platform: 'continue_on_timeout' }),
+    ]);
+    // What the wait caught is a template: it stays in Home Assistant.
+    expect(
+      translate([
+        { wait_for_trigger: [MOTION_TRIGGER], timeout: 60 },
+        haIf(['{{ wait.trigger is none }}'], [LAMP_ON]),
+      ]).reasons.map((r) => r.code),
+    ).toEqual(['unsupported_template']);
+  });
+
+  it('waits for a plain device check, and keeps any other wait template in Home Assistant', () => {
+    const tr = translate([
+      LAMP_ON,
+      { wait_template: "{{ is_state('light.hall_light', 'on') }}", timeout: 120 },
+      LAMP_OFF,
+    ]);
+    expect(tr.reasons).toEqual([]);
+    expect(tr.program?.steps[1]).toEqual({
+      kind: 'wait_for',
+      condition: { kind: 'state', deviceId: 'hdv_hall_light', capabilityId: 'hcp_hall_light', is: 'on' },
+      timeoutSeconds: 120,
+      continueOnTimeout: true,
+    });
+    for (const template of [
+      "{{ is_state('light.hall_light', 'on') and is_state('light.living_lamp', 'on') }}",
+      '{{ wait.completed }}',
+      "{{ is_state('person.alex', 'home') }}",
+    ]) {
+      expect(translate([{ wait_template: template, timeout: 60 }, LAMP_ON]).reasons, template).toEqual([
+        expect.objectContaining({ code: 'unsupported_action_wait_template' }),
+      ]);
+    }
+  });
+
+  it('keeps loops it can’t follow, branches nested too deep and waits side by side in Home Assistant', () => {
+    const codes = (action: unknown[]) => translate(action).reasons.map((r) => r.code);
+    expect(codes([{ repeat: { count: 101, sequence: [LAMP_ON] } }])).toEqual(['unsupported_action_repeat']);
+    expect(codes([{ repeat: { for_each: ['a', 'b'], sequence: [LAMP_ON] } }])).toEqual([
+      'unsupported_action_repeat',
+    ]);
+    expect(codes([{ repeat: { count: '{{ 3 }}', sequence: [LAMP_ON] } }])).toEqual(['unsupported_template']);
+    let nested: unknown = LAMP_ON;
+    for (let i = 0; i < 6; i++) nested = haIf([HALL_ON], [nested, LAMP_OFF]);
+    expect(translate([LAMP_ON, nested]).reasons).toEqual([
+      expect.objectContaining({ code: 'unsupported_action', detail: 'nesting_too_deep' }),
+    ]);
+    expect(
+      codes([{ parallel: [haIf([HALL_ON], [{ wait_for_trigger: [MOTION_TRIGGER], timeout: 5 }]), LAMP_ON] }]),
+    ).toEqual(['unsupported_action_parallel_with_wait']);
+  });
+
+  it('judges an unlock inside an else like one at the top', () => {
+    const tr = translate([LAMP_ON, haIf([HALL_ON], [LAMP_OFF], [UNLOCK])]);
+    expect(tr.status).toBe('stays_in_ha');
+    expect(tr.reasons).toEqual([
+      expect.objectContaining({
+        code: 'allowlist_refused',
+        allowlistCode: 'unlock_not_allowed',
+        entityId: 'lock.front_door',
+      }),
+    ]);
+  });
+
+  it('checks a script start inside a branch or a loop against what follows', () => {
+    const slowFade: RawHaStoredScript = {
+      entityId: 'script.slow_fade',
+      alias: 'Slow fade',
+      configReadable: true,
+      config: { sequence: [LAMP_ON, { delay: 60 }, LAMP_OFF] },
+    };
+    const start = { action: 'script.turn_on', target: { entity_id: 'script.slow_fade' } };
+    const withScripts = (action: unknown[]) =>
+      translateHaMigrationSnapshot(
+        {
+          ...snapshot([automation('under_test', { trigger: MOTION_TRIGGER, action })]),
+          scripts: [...SCRIPTS, slowFade],
+        },
+        ctx(),
+      ).automations[0];
+    expect(withScripts([haIf([HALL_ON], [start]), LAMP_OFF])?.reasons.map((r) => r.code)).toEqual([
+      'script_start_waits',
+    ]);
+    expect(withScripts([{ repeat: { count: 2, sequence: [start] } }])?.reasons.map((r) => r.code)).toEqual([
+      'script_start_waits',
+    ]);
+    expect(withScripts([LAMP_OFF, haIf([HALL_ON], [start])])?.changes.map((ch) => ch.code)).toEqual([
+      'script_started_in_line',
+    ]);
+  });
+
+  it('describes nested steps one level in, under their head line', () => {
+    const tr = translate([haIf([HALL_ON], [LAMP_OFF], [{ repeat: { count: 2, sequence: [HALL_TOGGLE] } }])]);
+    expect(tr.summary.steps.map((st) => [st.kind, st.depth ?? 0])).toEqual([
+      ['branch', 0],
+      ['capability', 1],
+      ['otherwise', 0],
+      ['repeat', 1],
+      ['capability', 2],
+    ]);
   });
 });
