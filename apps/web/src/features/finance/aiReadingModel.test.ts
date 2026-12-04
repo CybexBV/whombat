@@ -7,6 +7,7 @@ import {
   canOfferReadWithAi,
   parseAiModelKey,
   receiptAiPrefill,
+  receiptCurrencyChanged,
   receiptFormFilled,
   receiptSuggestionArrived,
   selectedAiModel,
@@ -251,6 +252,21 @@ describe('aiReadingModel', () => {
     expect(late.form).toMatchObject({ bought: 'hotel', total: '92.60', vat: '', vatWholeBill: false });
     expect(late.keys).not.toContain('vat');
     expect(late.keys).not.toContain('bought');
+  });
+
+  it('empties only AI’s amounts when the currency changes, and keeps what the owner typed', () => {
+    const form = {
+      ...receiptFormFrom({}),
+      currency: 'JPY',
+      total: '12100',
+      vatKind: 'amounts' as const,
+      rate: '9' as const,
+      vat: '1000',
+    };
+    const changed = receiptCurrencyChanged(form, 'EUR', new Set(['total', 'currency']));
+    expect(changed.form).toMatchObject({ currency: 'EUR', total: '', vat: '1000', rate: '9' });
+    expect(changed.cleared).toEqual(['total']);
+    expect(receiptCurrencyChanged(form, 'JPY', new Set(['total'])).cleared).toEqual([]);
   });
 
   it('on a bank line keeps the line’s amount and day, unless the receipt is in another currency', () => {

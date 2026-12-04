@@ -266,6 +266,35 @@ const RECEIPT_KEY_FIELDS: Record<string, readonly (keyof ReceiptForm)[]> = {
   abroad: ['abroad'],
 };
 
+/**
+ * The form after the person picked another currency. The amounts AI filled (its keys in `aiKeys`, which the person
+ * hasn't changed) are written in the currency AI read them in, the form's until now: they are emptied for the person to
+ * type as printed, and lose their AI marker. Amounts the person typed stay. Says which keys it emptied.
+ */
+export function receiptCurrencyChanged(
+  form: ReceiptForm,
+  currency: string,
+  aiKeys: ReadonlySet<string>,
+): { form: ReceiptForm; cleared: string[] } {
+  const next = changeReceiptForm(form, { currency });
+  if (currency === form.currency) return { form: next, cleared: [] };
+  const cleared: string[] = [];
+  if (aiKeys.has('total') && next.total !== '') {
+    next.total = '';
+    cleared.push('total');
+  }
+  if (aiKeys.has('vat') && next.vatKind === 'amounts') {
+    next.vat = '';
+    next.second = next.second ? { ...next.second, vat: '' } : null;
+    cleared.push('vat');
+  }
+  if (aiKeys.has('hotelFood') && next.hotelFood !== '') {
+    next.hotelFood = '';
+    cleared.push('hotelFood');
+  }
+  return { form: next, cleared };
+}
+
 /** The receipt form key a form field belongs to (its AI marker's), e.g. `rate` → `vat`. */
 export function receiptKeyOf(field: keyof ReceiptForm): string {
   for (const [key, fields] of Object.entries(RECEIPT_KEY_FIELDS)) if (fields.includes(field)) return key;

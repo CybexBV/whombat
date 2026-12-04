@@ -36,6 +36,7 @@ import { cx } from '../../components/cx';
 import {
   keptReceiptSuggestion,
   receiptAiPrefill,
+  receiptCurrencyChanged,
   receiptFormCleared,
   receiptKeyOf,
   receiptSuggestionArrived,
@@ -555,13 +556,21 @@ function ReceiptFields({
     if (filled.keys.length > 0) setAiUsed(true);
   }, [suggestion, held, lineCurrency]);
   const set = <K extends keyof ReceiptForm>(key: K, value: ReceiptForm[K]) => {
-    setForm((prev) => changeReceiptForm(prev, { [key]: value }));
+    // Another currency: the amounts AI filled in were in the one it read, so they go; what the person typed stays.
+    const changed =
+      key === 'currency' ? receiptCurrencyChanged(current.current, value as string, marked.current) : null;
+    setForm((prev) =>
+      changed
+        ? receiptCurrencyChanged(prev, value as string, marked.current).form
+        : changeReceiptForm(prev, { [key]: value }),
+    );
     const markKey = receiptKeyOf(key);
     typed.current.add(markKey);
-    if (unconfirmed.has(markKey)) {
+    const unmark = [markKey, ...(changed?.cleared ?? [])];
+    if (unmark.some((k) => unconfirmed.has(k))) {
       setUnconfirmed((prev) => {
         const next = new Set(prev);
-        next.delete(markKey);
+        for (const k of unmark) next.delete(k);
         return next;
       });
     }

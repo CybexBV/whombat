@@ -63,8 +63,11 @@ async function enableAiForHolding(services: AppServices, provider = 'local', mod
 
 type AiReadOver = Partial<NonNullable<FinanceDossier['aiRead']>>;
 
-/** `fds_fxenergy` as a receipt in Holding whose photo AI read: its suggestion waits for Type receipt. */
-function withAiReceipt(services: AppServices, over: AiReadOver = {}) {
+/**
+ * `fds_fxenergy` as a receipt in Holding whose photo AI read: its suggestion waits for Type receipt. `over` as a function
+ * is asked at each read of the dossier (a reading that finishes while the form is open).
+ */
+function withAiReceipt(services: AppServices, over: AiReadOver | (() => AiReadOver) = {}) {
   // Grab `orig` BEFORE spying so the mock never recurses.
   const orig = services.client.session.call.bind(services.client.session);
   return vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
@@ -112,7 +115,7 @@ function withAiReceipt(services: AppServices, over: AiReadOver = {}) {
                   fields: ['shop', 'date', 'total', 'vat', 'bought', 'shopAddress', 'abroad', 'currency'],
                 },
                 unconfirmedFields: [],
-                ...over,
+                ...(typeof over === 'function' ? over() : over),
               },
             },
           },
@@ -583,6 +586,58 @@ describe('ReceiptModal AI prefill & badges', () => {
         body: { receipt: { currency: string; total: number } };
       };
       expect(typed.body.receipt, currency).toMatchObject({ currency, total: minor });
+      view.unmount();
+      spy.mockRestore();
+    }
+  });
+
+  it('empties AI’s amounts when the owner picks another currency, after an initial and a late prefill', async () => {
+    const yen = {
+      shop: 'Voorbeeld Shokudo',
+      date: '2026-09-21',
+      total: 12100,
+      vat: { kind: 'none' as const },
+      bought: 'food_drink' as const,
+      horeca: true,
+      currency: 'JPY',
+      fields: ['shop', 'date', 'total', 'vat', 'bought', 'horeca', 'currency'],
+    };
+    for (const late of [false, true]) {
+      const user = userEvent.setup();
+      const services = fixtureServices({ finance: 'seeded' });
+      await enableAiForHolding(services, 'local', 'qwen2.5-vl-7b');
+      const state = { done: !late };
+      const spy = withAiReceipt(services, () =>
+        state.done
+          ? { receipt: yen }
+          : { status: 'reading', finishedAt: null, totalsCheck: null, receipt: null },
+      );
+      const view = renderApp('/finance/documents/fds_fxenergy', services);
+      await waitFor(() => expect(document.querySelector('[data-type-receipt]')).not.toBeNull());
+      await user.click(document.querySelector('[data-type-receipt]') as HTMLElement);
+      await waitFor(() => expect(document.querySelector('#fin-rc-total')).not.toBeNull());
+      if (late) {
+        state.done = true;
+        await services.queryClient.invalidateQueries();
+      }
+      await waitFor(() => expect(document.querySelector('[data-ai-field="total"]')).not.toBeNull());
+      const total = document.querySelector('#fin-rc-total') as HTMLInputElement;
+      expect(total.value).toBe('12100');
+
+      // The yen were misread: euros it is. AI's amount was in yen, so it goes for the owner to type as printed.
+      await user.selectOptions(
+        document.querySelector('[data-receipt-currency-pick]') as HTMLSelectElement,
+        'EUR',
+      );
+      expect(total.value, `late: ${late}`).toBe('');
+      expect(document.querySelector('[data-ai-field="total"]')).toBeNull();
+      await user.type(total, '121.00');
+      await user.click(document.querySelector('[data-receipt-save]') as HTMLElement);
+      await waitFor(() => expect(spy.mock.calls.some(([ep]) => ep.id === f.receiptType.id)).toBe(true));
+      const typed = spy.mock.calls.find(([ep]) => ep.id === f.receiptType.id)?.[1] as {
+        body: { receipt: { currency: string; total: number } };
+      };
+      expect(typed.body.receipt, `late: ${late}`).toMatchObject({ currency: 'EUR', total: 12100 });
       view.unmount();
       spy.mockRestore();
     }
