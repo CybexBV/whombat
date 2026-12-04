@@ -23,6 +23,7 @@ import {
   type HouseLockState,
   type HouseNameKey,
   type HouseRgb,
+  haBrightnessPct,
   inferDeviceClass,
   isReadingThatMatters,
   parseTempUnit,
@@ -687,7 +688,7 @@ export function haStateToCapabilityState(
   if (kind === 'light') {
     state.on = s === 'on';
     const br = num(a.brightness);
-    if (br !== null) state.brightness = Math.round((br / 255) * 100);
+    if (br !== null) state.brightness = haBrightnessPct(br);
     const k =
       num(a.color_temp_kelvin) ??
       (num(a.color_temp) ? Math.round(1_000_000 / (num(a.color_temp) as number)) : null);

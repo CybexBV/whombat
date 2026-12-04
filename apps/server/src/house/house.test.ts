@@ -554,6 +554,14 @@ describe('Home Assistant registry mapping (real 2026.11 payload shapes)', () => 
     expect(res.state.brightness).toBe(50);
     expect(res.state.colorTempK).toBe(2700);
     expect(res.state.rgb).toEqual([255, 200, 120]);
+    // The dimmest light Home Assistant has still reads as on at 1 %, not 0 %.
+    const dimmest = haStateToCapabilityState(
+      'light',
+      { deviceClass: null, unit: null, min: null, max: null, step: null },
+      { s: 'on', a: { brightness: 1 }, lc: 1764770400 },
+      false,
+    );
+    expect(dimmest.state.brightness).toBe(1);
   });
 });
 

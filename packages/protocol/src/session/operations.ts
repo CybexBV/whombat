@@ -509,6 +509,8 @@ export const SECRET_API_OPS: readonly string[] = [
   ...FINANCE_SECRET_OPS,
   // Whombat House native setup (docs/decisions/house-service.md): answers may carry passwords, API keys, or PINs.
   'house.native.setupContinue',
+  // Whombat House inventory: the owner's short-lived Home Assistant admin token is never kept in receipts or logs.
+  'house.inventory.token',
 ];
 
 /**

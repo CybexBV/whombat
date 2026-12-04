@@ -1,0 +1,486 @@
+/**
+ * Request orchestrators for bringing Home Assistant's automations, scripts, scenes and helpers into Whombat (owner
+ * only, session minor 47). Reads translate the stored config snapshot against the house as it is now, so
+ * the proposal follows devices moved, rooms renamed and people mapped since the last read. Home Assistant is only
+ * talked to by `refresh` (one bounded read) and `switchOffHa` (one `automation.turn_off`), always outside the write
+ * lock; every write goes through the commit pipeline.
+ */
+import {
+  decodeHaProposalCursor,
+  type HouseHaAutomationDetailResponse,
+  type HouseHaAutomationRemoveBody,
+  type HouseHaAutomationRemoveResponse,
+  type HouseHaAutomationSetEnabledBody,
+  type HouseHaAutomationSetEnabledResponse,
+  type HouseHaAutomationSwitchOffHaBody,
+  type HouseHaAutomationSwitchOffHaResponse,
+  type HouseHaAutomationsImportBody,
+  type HouseHaAutomationsImportResponse,
+  type HouseHaAutomationsReadResponse,
+  type HouseHaAutomationsRefreshBody,
+  type HouseHaAutomationsRefreshResponse,
+  type HouseHaItemKind,
+  type HouseHaKindFilter,
+  type HouseHaSourceInfo,
+  type HouseHaStatusFilter,
+  projectHouseHaProposal,
+  projectHouseHaProposalDetail,
+  utf8ByteLength,
+} from '@whombat/core';
+import { and, eq } from 'drizzle-orm';
+import type { BurrowAccess } from '../auth/request';
+import { smartHomePrincipal } from '../automations/home-triggers';
+import type { CatalogConnectionRow } from '../connections/types';
+import {
+  catalogConnections,
+  houseHaAutomationImports,
+  houseHaAutomationSnapshots,
+  houseInventories,
+  houseSources,
+} from '../db/schema/index';
+import { ApiError, notFound } from '../lib/errors';
+import { ok } from '../routes/define';
+import type { Services } from '../services';
+import { protocolKnowsHouseHaAutomations, requireHouseOwner } from './access';
+import {
+  houseHaAutomationsImport,
+  houseHaAutomationsRemove,
+  houseHaAutomationsSaveSnapshot,
+  houseHaAutomationsSetEnabled,
+  houseHaAutomationsSwitchedOff,
+} from './commands-ha-automations';
+import { houseInventoryPruneTokens } from './commands-inventory';
+import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
+import { readHaAutomationConfigs, switchOffHaAutomationInHa } from './ha-automations-reader';
+import {
+  loadActiveConnection,
+  loadHouseAndHaSources,
+  pickHaSource,
+  resolveHeldAdminToken,
+} from './inventory-reads';
+
+type HaSourceRow = Awaited<ReturnType<typeof loadHouseAndHaSources>>['haSources'][number];
+
+const NOT_KNOWN = 'Home Assistant automations';
+
+/** One in-flight refresh per `(houseId, sourceId)`: a second press joins the first instead of reading again. */
+const inFlightRefreshes = new WeakMap<Services, Map<string, Promise<HouseHaAutomationsRefreshResponse>>>();
+
+function refreshMapFor(services: Services): Map<string, Promise<HouseHaAutomationsRefreshResponse>> {
+  let map = inFlightRefreshes.get(services);
+  if (!map) {
+    map = new Map();
+    inFlightRefreshes.set(services, map);
+  }
+  return map;
+}
+
+/** Whether Whombat may change things in this Home Assistant (an active connection set to Manage). */
+function connectionWritable(row: CatalogConnectionRow | undefined): boolean {
+  return row?.catalogId === 'homeassistant' && row.status === 'active' && row.access !== 'read';
+}
+
+async function connectionRow(
+  services: Services,
+  connectionId: string | null,
+): Promise<CatalogConnectionRow | undefined> {
+  if (!connectionId) return undefined;
+  const [row] = await services.db
+    .select()
+    .from(catalogConnections)
+    .where(eq(catalogConnections.id, connectionId));
+  return row;
+}
+
+async function heldToken(services: Services, burrowId: string, houseId: string, sourceId: string) {
+  const [invRow] = await services.db
+    .select()
+    .from(houseInventories)
+    .where(and(eq(houseInventories.houseId, houseId), eq(houseInventories.sourceId, sourceId)));
+  return resolveHeldAdminToken(services, burrowId, invRow);
+}
+
+async function loadSnapshotRow(services: Services, houseId: string, sourceId: string) {
+  const [row] = await services.db
+    .select()
+    .from(houseHaAutomationSnapshots)
+    .where(
+      and(eq(houseHaAutomationSnapshots.houseId, houseId), eq(houseHaAutomationSnapshots.sourceId, sourceId)),
+    );
+  return row;
+}
+
+async function gate(services: Services, access: BurrowAccess, protocolMinor?: number): Promise<void> {
+  if (!protocolKnowsHouseHaAutomations(protocolMinor)) throw notFound(NOT_KNOWN);
+  await requireHouseOwner(services.db, access);
+}
+
+/** The proposal: every Home Assistant automation, script, scene and helper with what happens to it, paged. */
+export async function readHouseHaAutomations(
+  services: Services,
+  access: BurrowAccess,
+  query: {
+    sourceId?: string;
+    kind?: HouseHaKindFilter;
+    status?: HouseHaStatusFilter;
+    q?: string;
+    cursor?: string;
+    limit?: number;
+  },
+  protocolMinor?: number,
+): Promise<HouseHaAutomationsReadResponse> {
+  await gate(services, access, protocolMinor);
+  if (query.cursor !== undefined && decodeHaProposalCursor(query.cursor) === null) {
+    throw new ApiError('bad_request', 'Invalid page cursor.', { details: { code: 'invalid_cursor' } });
+  }
+
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const sources: HouseHaSourceInfo[] = [];
+  const tokenBySource = new Map<string, { active: boolean; expiresAt: Date | null }>();
+  const snapshotBySource = new Map<string, Awaited<ReturnType<typeof loadSnapshotRow>>>();
+  for (const src of haSources) {
+    const [tok, conn, snap] = await Promise.all([
+      heldToken(services, access.burrow.id, houseId, src.id),
+      connectionRow(services, src.connectionId),
+      loadSnapshotRow(services, houseId, src.id),
+    ]);
+    tokenBySource.set(src.id, tok);
+    snapshotBySource.set(src.id, snap);
+    sources.push({
+      sourceId: src.id,
+      name: src.name,
+      connectionId: src.connectionId,
+      haWritable: connectionWritable(conn),
+      readAt: snap?.readAt ? snap.readAt.toISOString() : null,
+      hasAdminToken: tok.active,
+      adminTokenExpiresAt: tok.expiresAt ? tok.expiresAt.toISOString() : null,
+    });
+  }
+
+  const empty: HouseHaAutomationsReadResponse = {
+    houseId,
+    sources,
+    sourceId: null,
+    hasRead: false,
+    readAt: null,
+    haVersion: null,
+    readWithAdminToken: false,
+    hasAdminToken: false,
+    adminTokenExpiresAt: null,
+    missingParts: [],
+    counts: null,
+    items: [],
+    nextCursor: null,
+    total: 0,
+  };
+  if (haSources.length === 0) return empty;
+
+  const selected = query.sourceId ? haSources.find((s) => s.id === query.sourceId) : haSources[0];
+  if (!selected) throw notFound('Home Assistant source');
+  const snapRow = snapshotBySource.get(selected.id);
+  const snapshot = snapRow?.snapshot ?? null;
+  const tok = tokenBySource.get(selected.id) ?? { active: false, expiresAt: null };
+
+  const head = {
+    houseId,
+    sources,
+    sourceId: selected.id,
+    hasRead: snapshot !== null,
+    readAt: snapRow?.readAt ? snapRow.readAt.toISOString() : null,
+    haVersion: snapshot?.haVersion ?? null,
+    readWithAdminToken: snapshot?.readWithAdminToken ?? false,
+    hasAdminToken: tok.active,
+    adminTokenExpiresAt: tok.expiresAt ? tok.expiresAt.toISOString() : null,
+    missingParts: snapshot?.missingParts ?? [],
+  };
+  if (!snapshot) return { ...empty, ...head };
+
+  const [{ ctx }, rows] = await Promise.all([
+    loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
+    loadImportRows(services.db, houseId, selected.id),
+  ]);
+  const projected = projectHouseHaProposal(snapshot, ctx, rows.map(importRecordOf), {
+    kind: query.kind ?? 'all',
+    status: query.status ?? 'all',
+    q: query.q ?? null,
+    cursor: query.cursor ?? null,
+    limit: query.limit,
+    envelopeBytes: utf8ByteLength(JSON.stringify(head)),
+  });
+  return {
+    ...head,
+    counts: projected.counts,
+    items: projected.items,
+    nextCursor: projected.nextCursor,
+    total: projected.total,
+  };
+}
+
+/** One item in full: its translation, every change and every reason it stays, and whether it was brought over. */
+export async function readHouseHaAutomationDetail(
+  services: Services,
+  access: BurrowAccess,
+  query: { sourceId?: string; kind: HouseHaItemKind; haEntityId: string },
+  protocolMinor?: number,
+): Promise<HouseHaAutomationDetailResponse> {
+  await gate(services, access, protocolMinor);
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const selected = pickHaSource(haSources, query.sourceId);
+  const snapRow = await loadSnapshotRow(services, houseId, selected.id);
+  const snapshot = snapRow?.snapshot ?? null;
+  if (!snapRow || !snapshot) {
+    throw new ApiError('bad_request', 'Read Home Assistant’s automations first.', {
+      details: { code: 'not_read' },
+    });
+  }
+  const [{ ctx }, rows, tok, conn] = await Promise.all([
+    loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
+    loadImportRows(services.db, houseId, selected.id),
+    heldToken(services, access.burrow.id, houseId, selected.id),
+    connectionRow(services, selected.connectionId),
+  ]);
+  const item = projectHouseHaProposalDetail(
+    snapshot,
+    ctx,
+    rows.map(importRecordOf),
+    query.kind,
+    query.haEntityId,
+  );
+  if (!item) throw notFound('Home Assistant item');
+  return {
+    houseId,
+    sourceId: selected.id,
+    haWritable: connectionWritable(conn),
+    readAt: snapRow.readAt ? snapRow.readAt.toISOString() : null,
+    readWithAdminToken: snapshot.readWithAdminToken,
+    hasAdminToken: tok.active,
+    item,
+  };
+}
+
+async function runRefresh(
+  services: Services,
+  access: BurrowAccess,
+  houseId: string,
+  selected: HaSourceRow,
+): Promise<HouseHaAutomationsRefreshResponse> {
+  const connRow = await loadActiveConnection(services, selected.connectionId);
+  const tok = await heldToken(services, access.burrow.id, houseId, selected.id);
+
+  // Home Assistant is read outside the burrow write lock; only the result is committed.
+  const outcome = await readHaAutomationConfigs(services, connRow, { adminToken: tok.token });
+  if (!outcome.ok) {
+    if (outcome.reason === 'admin_token_rejected') {
+      const actorId = await smartHomePrincipal.ensure(services, access.burrow.id);
+      await services.pipeline
+        .commit(houseInventoryPruneTokens, { sourceId: selected.id }, { burrowId: access.burrow.id, actorId })
+        .catch(() => undefined);
+      throw new ApiError('bad_request', 'Home Assistant refused the admin token.', {
+        details: { code: 'admin_token_rejected' },
+      });
+    }
+    throw new ApiError('bad_request', 'Home Assistant could not be reached.', {
+      details: { code: 'source_unavailable' },
+    });
+  }
+
+  const saved = ok(
+    await services.pipeline.commit(
+      houseHaAutomationsSaveSnapshot,
+      { sourceId: selected.id, snapshot: outcome.snapshot },
+      { burrowId: access.burrow.id, actorId: access.principal.id },
+    ),
+  );
+
+  const [{ ctx }, rows] = await Promise.all([
+    loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
+    loadImportRows(services.db, houseId, selected.id),
+  ]);
+  const { counts } = projectHouseHaProposal(outcome.snapshot, ctx, rows.map(importRecordOf), { limit: 1 });
+  if (!counts) throw new Error('proposal counts missing for a fresh read');
+
+  return {
+    sourceId: selected.id,
+    readAt: saved.readAt,
+    haVersion: outcome.snapshot.haVersion,
+    readWithAdminToken: outcome.snapshot.readWithAdminToken,
+    hasAdminToken: tok.active,
+    adminTokenExpiresAt: tok.expiresAt ? tok.expiresAt.toISOString() : null,
+    haWritable: connectionWritable(connRow),
+    missingParts: outcome.snapshot.missingParts,
+    counts,
+  };
+}
+
+/** Reads Home Assistant's automation, script, scene and helper configs again. */
+export async function refreshHouseHaAutomations(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseHaAutomationsRefreshBody,
+  protocolMinor?: number,
+): Promise<HouseHaAutomationsRefreshResponse> {
+  await gate(services, access, protocolMinor);
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const selected = pickHaSource(haSources, body.sourceId);
+
+  const inFlight = refreshMapFor(services);
+  const flightKey = `${houseId}:${selected.id}`;
+  const existing = inFlight.get(flightKey);
+  if (existing) return existing;
+  const run = runRefresh(services, access, houseId, selected).finally(() => {
+    if (inFlight.get(flightKey) === run) inFlight.delete(flightKey);
+  });
+  inFlight.set(flightKey, run);
+  return run;
+}
+
+/** Brings the owner's picks over, every automation off. */
+export async function importHouseHaAutomations(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseHaAutomationsImportBody,
+  protocolMinor?: number,
+): Promise<HouseHaAutomationsImportResponse> {
+  await gate(services, access, protocolMinor);
+  const { haSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const selected = pickHaSource(haSources, body.sourceId);
+  return ok(
+    await services.pipeline.commit(
+      houseHaAutomationsImport,
+      { sourceId: selected.id, items: body.items, includeDependencies: body.includeDependencies },
+      { burrowId: access.burrow.id, actorId: access.principal.id },
+    ),
+  );
+}
+
+async function haWritableForImport(services: Services, whombatId: string): Promise<boolean> {
+  const [row] = await services.db
+    .select({ sourceId: houseHaAutomationImports.sourceId })
+    .from(houseHaAutomationImports)
+    .where(eq(houseHaAutomationImports.id, whombatId));
+  if (!row) return false;
+  const [src] = await services.db
+    .select({ connectionId: houseSources.connectionId })
+    .from(houseSources)
+    .where(eq(houseSources.id, row.sourceId));
+  return connectionWritable(await connectionRow(services, src?.connectionId ?? null));
+}
+
+/** Turns a brought-over automation on or off; on says whether to offer switching Home Assistant's one off. */
+export async function setHouseHaAutomationEnabled(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseHaAutomationSetEnabledBody,
+  protocolMinor?: number,
+): Promise<HouseHaAutomationSetEnabledResponse> {
+  await gate(services, access, protocolMinor);
+  const result = ok(
+    await services.pipeline.commit(houseHaAutomationsSetEnabled, body, {
+      burrowId: access.burrow.id,
+      actorId: access.principal.id,
+    }),
+  );
+  const haWritable = await haWritableForImport(services, body.whombatId);
+  return {
+    record: result.record,
+    bothOn: result.record.bothOn,
+    offerSwitchOffHa: result.record.enabled && result.record.haStillEnabled,
+    haWritable,
+    replacementEventEmitted: result.changed,
+    nothingRunsIt: !result.record.enabled && !result.record.haStillEnabled,
+  };
+}
+
+/**
+ * Switches Home Assistant's original off, or records that the owner did it there. Refused while the Whombat
+ * replacement is off: nothing would run the automation then.
+ */
+export async function switchOffHouseHaAutomationInHa(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseHaAutomationSwitchOffHaBody,
+  protocolMinor?: number,
+): Promise<HouseHaAutomationSwitchOffHaResponse> {
+  await gate(services, access, protocolMinor);
+  const { houseId, haSources } = await loadHouseAndHaSources(services, access.burrow.id);
+  const [row] = await services.db
+    .select()
+    .from(houseHaAutomationImports)
+    .where(
+      and(eq(houseHaAutomationImports.id, body.whombatId), eq(houseHaAutomationImports.houseId, houseId)),
+    );
+  if (!row) {
+    throw new ApiError('not_found', 'That brought-over item is gone.', {
+      details: { code: 'import_not_found' },
+    });
+  }
+  if (row.itemKind !== 'automation') {
+    throw new ApiError('bad_request', 'Only automations are switched off in Home Assistant.', {
+      details: { code: 'invalid_target' },
+    });
+  }
+  const record = importRecordOf(row);
+  const nothingRunsIt = !record.enabled && !record.haStillEnabled;
+  if (!record.haStillEnabled) return { record, outcome: 'already_off', bothOn: false, nothingRunsIt };
+  // Refused before Home Assistant is asked; the write below decides again, since the Whombat one can be turned off
+  // while Home Assistant answers.
+  if (!row.enabled) {
+    throw new ApiError('conflict', 'Turn the Whombat one on first.', {
+      details: { code: 'replacement_off' },
+    });
+  }
+
+  const commitOff = async (how: 'switched_off' | 'manual_confirmed') =>
+    ok(
+      await services.pipeline.commit(
+        houseHaAutomationsSwitchedOff,
+        { whombatId: row.id, how },
+        { burrowId: access.burrow.id, actorId: access.principal.id },
+      ),
+    );
+
+  if (body.confirmManual) {
+    const done = await commitOff('manual_confirmed');
+    return {
+      record: done.record,
+      outcome: 'manual_confirmed',
+      bothOn: done.record.bothOn,
+      nothingRunsIt: done.nothingRunsIt,
+    };
+  }
+
+  const source = haSources.find((s) => s.id === row.sourceId);
+  const conn = await connectionRow(services, source?.connectionId ?? null);
+  if (!source || !conn || conn.catalogId !== 'homeassistant' || conn.status !== 'active') {
+    return { record, outcome: 'ha_unreachable', bothOn: record.bothOn, nothingRunsIt: false };
+  }
+  const tok = await heldToken(services, access.burrow.id, houseId, source.id);
+  const outcome = await switchOffHaAutomationInHa(services, conn, {
+    adminToken: tok.token,
+    haEntityId: row.haEntityId,
+  });
+  if (outcome !== 'switched_off') return { record, outcome, bothOn: record.bothOn, nothingRunsIt: false };
+  const done = await commitOff('switched_off');
+  return {
+    record: done.record,
+    outcome: 'switched_off',
+    bothOn: done.record.bothOn,
+    nothingRunsIt: done.nothingRunsIt,
+  };
+}
+
+/** Removes a brought-over item. */
+export async function removeHouseHaAutomation(
+  services: Services,
+  access: BurrowAccess,
+  body: HouseHaAutomationRemoveBody,
+  protocolMinor?: number,
+): Promise<HouseHaAutomationRemoveResponse> {
+  await gate(services, access, protocolMinor);
+  return ok(
+    await services.pipeline.commit(houseHaAutomationsRemove, body, {
+      burrowId: access.burrow.id,
+      actorId: access.principal.id,
+    }),
+  );
+}

@@ -4,7 +4,13 @@
  * In milestone 1a only the box's owner uses House and apps below `HOUSE_MINOR` (42) receive no House.
  */
 import type { HouseViewer } from '@whombat/core';
-import { HOUSE_ALARM_MINOR, HOUSE_MINOR, HOUSE_NATIVE_MINOR } from '@whombat/protocol/session';
+import {
+  HOUSE_ALARM_MINOR,
+  HOUSE_HA_AUTOMATIONS_MINOR,
+  HOUSE_INVENTORY_MINOR,
+  HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
+} from '@whombat/protocol/session';
 import type { BurrowAccess } from '../auth/request';
 import type { Db, Tx } from '../db/client';
 import { ownerOnlyError } from '../domain/people-on-whombat';
@@ -33,6 +39,16 @@ export function protocolKnowsHouseNative(protocolMinor?: number): boolean {
 /** True when the asking app knows House alarm settings ops (or outside a versioned session). */
 export function protocolKnowsHouseAlarm(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_ALARM_MINOR;
+}
+
+/** True when the asking app knows the House inventory (`HOUSE_INVENTORY_MINOR`). */
+export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_INVENTORY_MINOR;
+}
+
+/** True when the asking app knows Home Assistant automation migration (`HOUSE_HA_AUTOMATIONS_MINOR`). */
+export function protocolKnowsHouseHaAutomations(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_HA_AUTOMATIONS_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

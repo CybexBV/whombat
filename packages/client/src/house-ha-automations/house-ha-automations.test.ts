@@ -1,0 +1,113 @@
+import { HOUSE_ALLOWLIST_REFUSAL_CODES, HOUSE_HA_CHANGE_CODES, HOUSE_HA_REASON_CODES } from '@whombat/core';
+import { HOUSE_HA_AUTOMATIONS_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
+import { describe, expect, it } from 'vitest';
+import { ApiError } from '../http/errors';
+import { houseHaAutomationsAvailable, houseHaAutomationsRefusal, houseHaAutomationsText } from './index';
+
+const SUMMARY = {
+  triggers: [
+    { kind: 'sun' as const, event: 'sunset' as const, offsetMinutes: -30 },
+    { kind: 'state' as const, targetName: 'Hall motion', to: 'on', forSeconds: 120 },
+    { kind: 'helper' as const, helperName: 'Guest mode', change: 'mode' as const, to: true },
+  ],
+  conditions: [
+    { kind: 'time' as const, after: '18:00', before: '23:00', days: [1, 5] },
+    { kind: 'numeric' as const, targetName: 'Outdoor temperature', below: 12.5 },
+  ],
+  steps: [
+    {
+      kind: 'capability' as const,
+      targetName: 'Reading lamp',
+      command: { kind: 'turn_on' as const, brightness: 40 },
+    },
+    { kind: 'wait' as const, seconds: 300 },
+    { kind: 'helper' as const, helperName: 'Hall timer', operation: { op: 'timer_cancel' as const } },
+  ],
+  helperCurrent: { kind: 'number' as const, value: 21.5, unit: '°C' },
+};
+
+describe('house Home Assistant automations in the apps', () => {
+  it('is there only for the owner on a box that knows it', () => {
+    const now = { major: SESSION_PROTOCOL.major, minor: HOUSE_HA_AUTOMATIONS_MINOR };
+    const older = { major: SESSION_PROTOCOL.major, minor: HOUSE_HA_AUTOMATIONS_MINOR - 1 };
+    expect(houseHaAutomationsAvailable({ protocol: now, owner: true })).toBe(true);
+    expect(houseHaAutomationsAvailable({ protocol: now, owner: false })).toBe(false);
+    expect(houseHaAutomationsAvailable({ protocol: older, owner: true })).toBe(false);
+  });
+
+  it('reads a refusal’s code and phrases it', () => {
+    const err = new ApiError(
+      409,
+      'conflict',
+      'Refused',
+      { error: { code: 'conflict', message: 'Refused', details: { code: 'still_on' } } },
+      'house.haAutomations.remove',
+      {},
+      { code: 'still_on' },
+    );
+    expect(houseHaAutomationsRefusal(err)).toBe('still_on');
+    const en = houseHaAutomationsText('en');
+    const nl = houseHaAutomationsText('nl');
+    expect(en.refusalText(err)).toBe(en.errors.still_on);
+    expect(nl.refusalText(err)).toBe(nl.errors.still_on);
+    expect(en.refusalText(new Error('boom'))).toBe(en.errors.failed);
+  });
+
+  it('phrases every reason, change and allowlist code in English and Dutch', () => {
+    for (const locale of ['en', 'nl']) {
+      const t = houseHaAutomationsText(locale);
+      for (const code of HOUSE_HA_REASON_CODES) expect(t.reasonText({ code }), code).not.toContain('houseHa');
+      for (const code of HOUSE_HA_CHANGE_CODES) expect(t.changeText({ code }), code).not.toContain('houseHa');
+      for (const code of HOUSE_ALLOWLIST_REFUSAL_CODES)
+        expect(t.allowlistText(code), code).not.toContain('houseHa');
+    }
+    const en = houseHaAutomationsText('en');
+    // An allowlist refusal names the exact rule, not the general reason.
+    expect(en.reasonText({ code: 'allowlist_refused', allowlistCode: 'unlock_not_allowed' })).toBe(
+      en.allowlist.unlock_not_allowed,
+    );
+  });
+
+  it('names what keeps using a copied helper and the phone settings left out, and warns when nothing runs an automation', () => {
+    for (const locale of ['en', 'nl']) {
+      const t = houseHaAutomationsText(locale);
+      const named = t.changeText({ code: 'helper_copied', names: ['Guest unlock', 'Night lock'] });
+      expect(named).toContain('Guest unlock');
+      expect(named).toContain('Night lock');
+      expect(named).not.toMatch(/\{\w+\}/);
+      expect(t.changeText({ code: 'helper_copied' })).toBe(t.changes.helper_copied);
+      const phone = t.changeText({ code: 'notify_detail_omitted', names: ['tag', 'group'] });
+      expect(phone).toContain('“tag”');
+      expect(phone).toContain('“group”');
+      expect(phone).not.toMatch(/\{\w+\}/);
+      expect(t.changeText({ code: 'notify_detail_omitted' })).toBe(t.changes.notify_detail_omitted);
+      expect(t.nothingRunsIt).toContain('Home Assistant');
+    }
+  });
+
+  it('describes what an automation does with its names, numbers and times', () => {
+    const en = houseHaAutomationsText('en').describeSummary(SUMMARY);
+    expect(en.triggers).toHaveLength(3);
+    expect(en.triggers[0]).toContain('30');
+    expect(en.triggers[1]).toContain('Hall motion');
+    expect(en.triggers[1]).toContain('2');
+    expect(en.triggers[2]).toContain('Guest mode');
+    expect(en.conditions[0]).toContain('18:00');
+    expect(en.conditions[0]).toContain('23:00');
+    expect(en.conditions[0]).toContain('Monday');
+    expect(en.conditions[0]).toContain('Friday');
+    expect(en.conditions[1]).toContain('12.5');
+    expect(en.steps[0]).toContain('Reading lamp');
+    expect(en.steps[0]).toContain('40');
+    expect(en.steps[1]).toContain('5');
+    expect(en.steps[2]).toContain('Hall timer');
+    expect(en.helperNow).toContain('21.5');
+
+    const nl = houseHaAutomationsText('nl').describeSummary(SUMMARY);
+    expect(nl.conditions[0]).toContain('maandag');
+    expect(nl.conditions[1]).toContain('12,5');
+    expect(nl.helperNow).toContain('21,5');
+    expect(nl.steps[0]).not.toBe(en.steps[0]);
+    for (const line of [...nl.triggers, ...nl.conditions, ...nl.steps]) expect(line).not.toMatch(/\{\w+\}/);
+  });
+});

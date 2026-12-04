@@ -1365,4 +1365,41 @@ describe('house automation engine: modes, limits, revisions, foreign steps, and 
     expect(snap.hhp_keep_synced).toEqual({ kind: 'mode', on: true, changedAt: tNew });
     expect(snap.hhp_take_saved).toEqual({ kind: 'mode', on: true, changedAt: tNew });
   });
+
+  it('skips an unavailable target only on steps that say so, and stops on the others', async () => {
+    const steps = (skip: boolean) => [
+      {
+        kind: 'capability' as const,
+        deviceId: 'hdv_lamp_off',
+        capabilityId: 'hcp_lamp_off',
+        command: { kind: 'turn_on' as const },
+        onError: 'stop' as const,
+        ...(skip ? { skipUnavailable: true } : {}),
+      },
+      { kind: 'notify' as const, message: skip ? 'Went on.' : 'Should not run.', severity: 'info' as const },
+    ];
+    const h = createHarness('2026-06-21T10:00:00Z');
+    h.engine.syncCapabilities([
+      { info: cap({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', kind: 'button' }), state: stateOf() },
+      {
+        info: cap({ deviceId: 'hdv_lamp_off', capabilityId: 'hcp_lamp_off', available: false }),
+        state: stateOf({ available: false }),
+      },
+    ]);
+    h.engine.syncAutomations([
+      makeEntry('aut_skip', {
+        triggers: [{ kind: 'event', deviceId: 'hdv_btn', capabilityId: 'hcp_btn' }],
+        steps: steps(true),
+      }),
+      makeEntry('aut_stop', {
+        triggers: [{ kind: 'event', deviceId: 'hdv_btn', capabilityId: 'hcp_btn' }],
+        steps: steps(false),
+      }),
+    ]);
+    await h.engine.start();
+    h.engine.onEvent({ deviceId: 'hdv_btn', capabilityId: 'hcp_btn', eventKind: 'press', at: h.clock.now() });
+    await h.engine.flush();
+    expect(h.calls).toHaveLength(0);
+    expect(h.notices.map((n) => n.message)).toEqual(['Went on.']);
+  });
 });

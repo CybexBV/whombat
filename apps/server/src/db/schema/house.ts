@@ -25,6 +25,9 @@ import type {
   HouseEngineKind,
   HouseGroupKind,
   HouseIntegrationId,
+  HouseInventoryDecision,
+  HouseInventoryItemKind,
+  HouseInventoryStoredSnapshot,
   HouseMemberPermissions,
   HouseNameKey,
   HouseTempUnit,
@@ -318,3 +321,54 @@ export const houseAlarms = pgTable('house_alarms', {
   createdAt: ts('created_at').notNull(),
   updatedAt: ts('updated_at').notNull(),
 });
+
+export const houseInventories = pgTable(
+  'house_inventories',
+  {
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    sourceId: text('source_id')
+      .notNull()
+      .references(() => houseSources.id, { onDelete: 'cascade' }),
+    burrowId: text('burrow_id')
+      .notNull()
+      .references(() => burrows.id, { onDelete: 'cascade' }),
+    snapshot: jsonb('snapshot').$type<HouseInventoryStoredSnapshot | null>(),
+    readAt: ts('read_at'),
+    /** Sealed with `KeyCustody.seal` (`house_inventory_token:<houseId>:<sourceId>`); dropped on close or after 24 hours. */
+    adminTokenEnc: text('admin_token_enc'),
+    adminTokenExpiresAt: ts('admin_token_expires_at'),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'house_inventories_pk', columns: [t.houseId, t.sourceId] }),
+    index('house_inventories_token_exp_idx')
+      .on(t.adminTokenExpiresAt)
+      .where(isNotNull(t.adminTokenExpiresAt)),
+  ],
+);
+
+export const houseInventoryDecisions = pgTable(
+  'house_inventory_decisions',
+  {
+    houseId: text('house_id')
+      .notNull()
+      .references(() => houses.id, { onDelete: 'cascade' }),
+    sourceId: text('source_id')
+      .notNull()
+      .references(() => houseSources.id, { onDelete: 'cascade' }),
+    itemKind: text('item_kind').$type<HouseInventoryItemKind>().notNull(),
+    itemKey: text('item_key').notNull(),
+    decision: text('decision').$type<HouseInventoryDecision>().notNull(),
+    note: text('note'),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({
+      name: 'house_inventory_decisions_pk',
+      columns: [t.houseId, t.sourceId, t.itemKind, t.itemKey],
+    }),
+    index('house_inventory_decisions_source_idx').on(t.houseId, t.sourceId),
+  ],
+);

@@ -92,6 +92,8 @@ export interface StepExecutorDeps {
 
 interface CapabilityExecOutcome {
   outcome: HouseActionOutcome;
+  /** The target was unavailable, so no command was sent. */
+  unavailable?: boolean;
   refused?: boolean;
   aborted?: boolean;
 }
@@ -140,7 +142,11 @@ export async function executeAutomationStep(
       outcome: res.outcome,
       at: deps.clock.now(),
     });
-    return res.outcome === 'done' || step.onError !== 'stop';
+    return (
+      res.outcome === 'done' ||
+      step.onError !== 'stop' ||
+      (res.unavailable === true && step.skipUnavailable === true)
+    );
   }
 
   if (step.kind === 'scene') {
@@ -201,6 +207,7 @@ export async function executeAutomationStep(
         stepIndex,
       });
       if (res.aborted) return true;
+      if (res.unavailable && step.skipUnavailable) continue;
       if (res.refused || res.outcome !== 'done') {
         allOk = false;
         if (step.onError === 'stop') return false;
@@ -375,7 +382,7 @@ async function executeAllowedCapability(
   const now = deps.clock.now();
   const k = capKey(input.deviceId, input.capabilityId);
   const cap = deps.capabilities.get(k);
-  if (!cap?.available) return { outcome: 'failed' };
+  if (!cap?.available) return { outcome: 'failed', unavailable: true };
 
   const contextId = deps.registerContext(run.automationId, run.sequenceId);
   let createdDeadline: HouseAutomationDeadline | null = null;
@@ -426,7 +433,7 @@ async function executeAllowedCapability(
   if (!freshCap?.available) {
     await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed'));
     if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
-    return { outcome: 'failed' };
+    return { outcome: 'failed', unavailable: true };
   }
 
   const freshCheck = checkCapabilityActionAllowed(

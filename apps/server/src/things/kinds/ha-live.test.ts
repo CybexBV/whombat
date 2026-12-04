@@ -1351,6 +1351,29 @@ describe('shared Home Assistant service planner', () => {
     );
   });
 
+  it('keeps a light dimmed below 1 % on instead of turning it off', () => {
+    const plan = (
+      action: { kind: 'turn_on'; brightness: number } | { kind: 'set_brightness'; brightness: number },
+    ) =>
+      planHouseHaCall({
+        entityId: 'light.hall',
+        capabilityKind: 'light',
+        doorKind: null,
+        name: 'Hall',
+        state: { s: 'off', a: {} },
+        action,
+      });
+    expect(plan({ kind: 'turn_on', brightness: 0.3 })).toMatchObject({
+      service: 'turn_on',
+      data: { entity_id: 'light.hall', brightness_pct: 1 },
+    });
+    expect(plan({ kind: 'set_brightness', brightness: 0.3 })).toMatchObject({
+      service: 'turn_on',
+      data: { brightness_pct: 1 },
+    });
+    expect(plan({ kind: 'set_brightness', brightness: 0 })).toMatchObject({ service: 'turn_off' });
+  });
+
   it('plans typed domain-checked service calls and guards limits, features, unknown state, door words, and toggle state', () => {
     expect(
       planHouseHaCall({

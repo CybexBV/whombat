@@ -1,9 +1,13 @@
 /**
- * Route handlers for all `api.house.*` endpoints (session minor 42 for House, `HOUSE_NATIVE_MINOR` for native setup).
+ * Route handlers for all `api.house.*` endpoints (session minor 42 for House, `HOUSE_NATIVE_MINOR` for native setup,
+ * `HOUSE_ALARM_MINOR` for the alarm, `HOUSE_INVENTORY_MINOR` for the Home Assistant inventory and
+ * `HOUSE_HA_AUTOMATIONS_MINOR` for bringing Home Assistant automations over).
  *
  * Every mutation commits through the pipeline (`ok(await services.pipeline.commit(...))`). Older apps
  * below `HOUSE_MINOR` get `{ exists: false }` from `house.status` and `not_found` from every other op;
- * apps below `HOUSE_NATIVE_MINOR` get `not_found` from `house.native.*` ops.
+ * apps below `HOUSE_INVENTORY_MINOR` get `not_found` from `house.inventory.*`; apps below
+ * `HOUSE_NATIVE_MINOR` get `not_found` from `house.native.*` ops; apps below `HOUSE_HA_AUTOMATIONS_MINOR` get
+ * `not_found` from `house.haAutomations.*`.
  */
 import { api } from '@whombat/core';
 import { notFound } from '../lib/errors';
@@ -28,6 +32,22 @@ import {
   houseRoomsSet,
   houseSetup,
 } from './commands';
+import {
+  importHouseHaAutomations,
+  readHouseHaAutomationDetail,
+  readHouseHaAutomations,
+  refreshHouseHaAutomations,
+  removeHouseHaAutomation,
+  setHouseHaAutomationEnabled,
+  switchOffHouseHaAutomationInHa,
+} from './ha-automations-reads';
+import {
+  decideHouseInventory,
+  readHouseInventory,
+  readHouseInventoryRelated,
+  refreshHouseInventory,
+  setHouseInventoryToken,
+} from './inventory-reads';
 import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
@@ -290,5 +310,53 @@ export const houseRoutes: RouteDef[] = [
       }),
     );
     return readHouseAlarmSettings(services, access, protocolMinor);
+  }),
+
+  route(api.house['inventory.read'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseInventory(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['inventory.refresh'], async ({ services, access, body, protocolMinor }) => {
+    return refreshHouseInventory(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.token'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseInventoryToken(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.decide'], async ({ services, access, body, protocolMinor }) => {
+    return decideHouseInventory(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['inventory.related'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseInventoryRelated(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.read'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHaAutomations(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.detail'], async ({ services, access, query, protocolMinor }) => {
+    return readHouseHaAutomationDetail(services, access, query, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.refresh'], async ({ services, access, body, protocolMinor }) => {
+    return refreshHouseHaAutomations(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.import'], async ({ services, access, body, protocolMinor }) => {
+    return importHouseHaAutomations(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.setEnabled'], async ({ services, access, body, protocolMinor }) => {
+    return setHouseHaAutomationEnabled(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.switchOffHa'], async ({ services, access, body, protocolMinor }) => {
+    return switchOffHouseHaAutomationInHa(services, access, body, protocolMinor);
+  }),
+
+  route(api.house['haAutomations.remove'], async ({ services, access, body, protocolMinor }) => {
+    return removeHouseHaAutomation(services, access, body, protocolMinor);
   }),
 ];

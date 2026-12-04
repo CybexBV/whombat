@@ -1049,6 +1049,26 @@ const TABLE = {
   // Whombat House alarm mode (session minor `HOUSE_ALARM_MINOR`): owner settings ops; arming/disarming uses `house.door`.
   'house.alarm.get': READ,
   'house.alarm.set': RECEIPT,
+
+  // Whombat House inventory (session minor `HOUSE_INVENTORY_MINOR`): reads are safe; refresh uses a receipt; a
+  // decision is the owner's, so after a lost answer the owner chooses whether to send it again; the admin token op
+  // carries a secret and is never resent.
+  'house.inventory.read': READ,
+  'house.inventory.refresh': RECEIPT,
+  'house.inventory.token': NEVER,
+  'house.inventory.decide': DESTRUCTIVE,
+  'house.inventory.related': READ,
+
+  // Home Assistant automation migration (session minor `HOUSE_HA_AUTOMATIONS_MINOR`): reads are safe; refresh, import
+  // and enable/disable use receipts; switching off Home Assistant's automation and removing an imported item are never
+  // resent.
+  'house.haAutomations.read': READ,
+  'house.haAutomations.detail': READ,
+  'house.haAutomations.refresh': RECEIPT,
+  'house.haAutomations.import': RECEIPT,
+  'house.haAutomations.setEnabled': RECEIPT,
+  'house.haAutomations.switchOffHa': DESTRUCTIVE_NEVER,
+  'house.haAutomations.remove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

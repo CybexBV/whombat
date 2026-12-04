@@ -1,0 +1,1520 @@
+/**
+ * Home Assistant → Whombat House translation, checked against the documented Home Assistant automation forms
+ * on a made-up house: each config either becomes the expected house program or stays in Home Assistant with
+ * the expected reason.
+ */
+import { describe, expect, it } from 'vitest';
+import type { HouseCapabilityMeta } from '../../domain/house.js';
+import type {
+  HouseHaMigrationSnapshot,
+  RawHaStoredAutomation,
+  RawHaStoredHelper,
+  RawHaStoredScene,
+  RawHaStoredScript,
+} from '../../domain/house-ha-automations.js';
+import { evaluateHouseCondition } from '../automations/evaluate.js';
+import type { HouseAutomationCapabilityInfo, HouseAutomationCondition } from '../automations/model.js';
+import { projectHouseHaProposal, projectHouseHaProposalDetail } from './proposal.js';
+import { translateHaMigrationSnapshot } from './translator.js';
+import type { HouseHaTranslationContext } from './types.js';
+
+const NOW = Date.UTC(2026, 11, 4, 9, 0, 0);
+
+function meta(overrides: Partial<HouseCapabilityMeta> = {}): HouseCapabilityMeta {
+  return { deviceClass: null, unit: null, min: null, max: null, step: null, ...overrides };
+}
+
+function cap(
+  slug: string,
+  entityId: string,
+  overrides: Partial<HouseAutomationCapabilityInfo> = {},
+): HouseAutomationCapabilityInfo {
+  return {
+    deviceId: `hdv_${slug}`,
+    capabilityId: `hcp_${slug}`,
+    deviceName: slug.replace(/_/g, ' '),
+    capabilityName: slug.replace(/_/g, ' '),
+    roomName: null,
+    entityId,
+    engine: 'homeassistant',
+    placement: 'room',
+    deviceClass: 'everyday',
+    ownerSetClass: false,
+    available: true,
+    readOnly: false,
+    kind: 'light',
+    seenWith: 'see',
+    actedWith: 'use',
+    meta: meta(),
+    ...overrides,
+  };
+}
+
+const CAPS: HouseAutomationCapabilityInfo[] = [
+  cap('living_lamp', 'light.living_lamp', { roomName: 'Living room' }),
+  cap('living_tv', 'media_player.living_tv', { kind: 'media', roomName: 'Living room' }),
+  cap('hall_light', 'light.hall_light', { roomName: 'Hall' }),
+  cap('hall_motion', 'binary_sensor.hall_motion', {
+    kind: 'binary',
+    roomName: 'Hall',
+    actedWith: 'none',
+    readOnly: true,
+    meta: meta({ deviceClass: 'motion' }),
+  }),
+  cap('front_door', 'lock.front_door', {
+    kind: 'lock',
+    roomName: 'Hall',
+    seenWith: 'doors',
+    actedWith: 'doors',
+    deviceClass: 'door',
+    meta: meta({ doorKind: 'lock' }),
+  }),
+  cap('garage_door', 'cover.garage_door', {
+    kind: 'cover',
+    seenWith: 'doors',
+    actedWith: 'doors',
+    deviceClass: 'door',
+    meta: meta({ deviceClass: 'garage', doorKind: 'cover' }),
+  }),
+  cap('bedroom_blind', 'cover.bedroom_blind', {
+    kind: 'cover',
+    roomName: 'Bedroom',
+    meta: meta({ deviceClass: 'blind', supportsPosition: true }),
+  }),
+  cap('bedroom_heating', 'climate.bedroom', {
+    kind: 'climate',
+    roomName: 'Bedroom',
+    meta: meta({ min: 7, max: 30, step: 0.5, hvacModes: ['off', 'heat'] }),
+  }),
+  cap('outdoor_temp', 'sensor.outdoor_temperature', {
+    kind: 'sensor',
+    actedWith: 'none',
+    readOnly: true,
+    meta: meta({ deviceClass: 'temperature', unit: '°C' }),
+  }),
+  cap('kitchen_remote', 'event.kitchen_remote', { kind: 'button', actedWith: 'none', readOnly: true }),
+  cap('coffee_maker', 'switch.coffee_maker', { kind: 'switch', meta: meta({ deviceClass: 'outlet' }) }),
+  cap('mystery_switch', 'switch.mystery', {
+    kind: 'switch',
+    seenWith: 'owner',
+    actedWith: 'owner',
+    deviceClass: 'owner',
+    meta: meta({ needsClass: true }),
+  }),
+  cap('hall_siren', 'siren.hall_siren', {
+    kind: 'switch',
+    seenWith: 'owner',
+    actedWith: 'owner',
+    isSiren: true,
+    meta: meta({ haDomain: 'siren' }),
+  }),
+  cap('home_alarm', 'alarm_control_panel.home_alarm', {
+    kind: 'alarm',
+    seenWith: 'doors',
+    actedWith: 'doors',
+    meta: meta({ doorKind: 'alarm' }),
+  }),
+];
+
+const ROOMS = [
+  { id: 'hrm_living', groupId: 'hgp_ground', name: 'Living room', externalAreaId: 'living_room' },
+  { id: 'hrm_hall', groupId: 'hgp_ground', name: 'Hall', externalAreaId: 'hall' },
+  { id: 'hrm_bedroom', groupId: 'hgp_first', name: 'Bedroom', externalAreaId: 'bedroom' },
+];
+
+function ctx(overrides: Partial<HouseHaTranslationContext> = {}): HouseHaTranslationContext {
+  return {
+    capabilities: CAPS,
+    devices: [
+      { deviceId: 'hdv_kitchen_remote', roomId: null, deviceExternalId: 'dev_remote', entityId: null },
+      { deviceId: 'hdv_hall_motion', roomId: 'hrm_hall', deviceExternalId: 'dev_motion', entityId: null },
+      { deviceId: 'hdv_living_lamp', roomId: 'hrm_living', deviceExternalId: 'dev_lamp', entityId: null },
+    ],
+    rooms: ROOMS,
+    groups: [
+      { id: 'hgp_ground', name: 'Ground floor', externalFloorId: 'ground' },
+      { id: 'hgp_first', name: 'First floor', externalFloorId: 'first' },
+    ],
+    people: [
+      {
+        haUserId: 'u_alex',
+        haPersonEntityId: 'person.alex',
+        haName: 'Alex',
+        principalId: 'prn_alex',
+        confirmed: true,
+      },
+      {
+        haUserId: 'u_sam',
+        haPersonEntityId: 'person.sam',
+        haName: 'Sam',
+        principalId: 'prn_sam',
+        confirmed: true,
+      },
+    ],
+    houseClimateLimits: null,
+    houseTempUnit: 'C',
+    timeZone: 'Europe/Amsterdam',
+    nowMs: NOW,
+    ...overrides,
+  };
+}
+
+const HELPERS: RawHaStoredHelper[] = [
+  {
+    entityId: 'input_boolean.guest_mode',
+    entryId: null,
+    kind: 'input_boolean',
+    name: 'Guest mode',
+    state: 'on',
+    attributes: {},
+  },
+  {
+    entityId: 'input_number.target_lux',
+    entryId: null,
+    kind: 'input_number',
+    name: 'Target light',
+    state: '300',
+    attributes: { min: 0, max: 1000, step: 10, unit_of_measurement: 'lx' },
+  },
+  {
+    entityId: 'input_select.day_night',
+    entryId: null,
+    kind: 'input_select',
+    name: 'Day or night',
+    state: 'Night',
+    attributes: { options: ['Day', 'Night'] },
+  },
+  {
+    entityId: 'input_select.season',
+    entryId: null,
+    kind: 'input_select',
+    name: 'Season',
+    state: 'Winter',
+    attributes: { options: ['Spring', 'Summer', 'Winter'] },
+  },
+  {
+    entityId: 'timer.hall_timer',
+    entryId: null,
+    kind: 'timer',
+    name: 'Hall timer',
+    state: 'idle',
+    attributes: { duration: '0:05:00' },
+  },
+  { entityId: 'counter.visits', entryId: null, kind: 'counter', name: 'Visits', state: '3', attributes: {} },
+];
+
+const SCRIPTS: RawHaStoredScript[] = [
+  {
+    entityId: 'script.movie_time',
+    alias: 'Movie time',
+    configReadable: true,
+    config: {
+      sequence: [
+        { action: 'light.turn_off', target: { entity_id: 'light.living_lamp' } },
+        { action: 'media_player.turn_on', target: { entity_id: 'media_player.living_tv' } },
+      ],
+    },
+  },
+  {
+    entityId: 'script.let_guest_in',
+    alias: 'Let guest in',
+    configReadable: true,
+    config: { sequence: [{ service: 'lock.unlock', entity_id: 'lock.front_door' }] },
+  },
+  {
+    entityId: 'script.ping',
+    alias: 'Ping',
+    configReadable: true,
+    config: { sequence: [{ action: 'script.pong' }] },
+  },
+  {
+    entityId: 'script.pong',
+    alias: 'Pong',
+    configReadable: true,
+    config: { sequence: [{ action: 'script.ping' }] },
+  },
+];
+
+const SCENES: RawHaStoredScene[] = [
+  {
+    entityId: 'scene.evening',
+    haSceneId: '1700000000001',
+    name: 'Evening',
+    configReadable: true,
+    stateEntityIds: ['light.living_lamp'],
+    config: {
+      id: '1700000000001',
+      name: 'Evening',
+      entities: { 'light.living_lamp': { state: 'on', brightness: 128 } },
+    },
+  },
+];
+
+/** Entity registry ids as Home Assistant's editor stores them in device triggers, conditions and actions. */
+const REGISTRY_IDS: Record<string, string> = {
+  '0a1b2c3d4e5f60718293a4b5c6d7e8f9': 'binary_sensor.hall_motion',
+  '1b2c3d4e5f60718293a4b5c6d7e8f90a': 'light.living_lamp',
+  '2c3d4e5f60718293a4b5c6d7e8f90a1b': 'switch.coffee_maker',
+};
+const REG_MOTION = '0a1b2c3d4e5f60718293a4b5c6d7e8f9';
+const REG_LAMP = '1b2c3d4e5f60718293a4b5c6d7e8f90a';
+const REG_COFFEE = '2c3d4e5f60718293a4b5c6d7e8f90a1b';
+
+function automation(id: string, config: Record<string, unknown>, enabled = true): RawHaStoredAutomation {
+  return {
+    entityId: `automation.${id}`,
+    haAutomationId: `ha_${id}`,
+    alias: id.replace(/_/g, ' '),
+    enabled,
+    configReadable: true,
+    config: { id: `ha_${id}`, alias: id.replace(/_/g, ' '), ...config },
+  };
+}
+
+function snapshot(automations: RawHaStoredAutomation[]): HouseHaMigrationSnapshot {
+  return {
+    haVersion: '2026.11.0',
+    readWithAdminToken: true,
+    missingParts: [],
+    automations,
+    scripts: SCRIPTS,
+    scenes: SCENES,
+    helpers: HELPERS,
+    areaNames: { living_room: 'Living room', hall: 'Hall', bedroom: 'Bedroom' },
+    areaFloorIds: {},
+    areaLabels: {},
+    entityNames: {},
+    entityAreaIds: {},
+    entityLabels: { 'light.living_lamp': ['cosy'], 'light.hall_light': ['cosy'] },
+    deviceLabels: {},
+    entityRegistryIds: REGISTRY_IDS,
+  };
+}
+
+function one(config: Record<string, unknown>, context = ctx()) {
+  const bundle = translateHaMigrationSnapshot(snapshot([automation('under_test', config)]), context);
+  const tr = bundle.automations[0];
+  if (!tr) throw new Error('no automation translated');
+  return { tr, bundle };
+}
+
+function reasonCodes(config: Record<string, unknown>): string[] {
+  return one(config).tr.reasons.map((r) => r.code);
+}
+
+/** Home Assistant's `if`/`then`/`else` action, built from entries so no object literal carries a `then` key. */
+function haIf(conditions: unknown[], thenSteps: unknown[], elseSteps?: unknown[]): Record<string, unknown> {
+  return Object.fromEntries([
+    ['if', conditions],
+    ['then', thenSteps],
+    ...(elseSteps ? [['else', elseSteps]] : []),
+  ]);
+}
+
+const MOTION_TRIGGER = { platform: 'state', entity_id: 'binary_sensor.hall_motion', to: 'on' };
+const LAMP_ON = { service: 'light.turn_on', target: { entity_id: 'light.living_lamp' } };
+
+describe('Home Assistant triggers', () => {
+  it('translates a classic state trigger and light action', () => {
+    const { tr } = one({ trigger: MOTION_TRIGGER, action: LAMP_ON });
+    expect(tr.status).toBe('can_move');
+    expect(tr.haSourceId).toBe('ha_under_test');
+    expect(tr.program?.triggers).toEqual([
+      { kind: 'state', deviceId: 'hdv_hall_motion', capabilityId: 'hcp_hall_motion', to: 'on' },
+    ]);
+    expect(tr.program?.steps).toEqual([
+      {
+        kind: 'capability',
+        deviceId: 'hdv_living_lamp',
+        capabilityId: 'hcp_living_lamp',
+        command: { kind: 'turn_on' },
+        onError: 'stop',
+        skipUnavailable: true,
+      },
+    ]);
+    expect(tr.program?.mode).toBe('ignore');
+  });
+
+  it('reads the plural 2024.10 forms the same way', () => {
+    const { tr } = one({
+      triggers: [
+        { trigger: 'state', entity_id: ['binary_sensor.hall_motion'], to: 'on', for: { minutes: 2 } },
+      ],
+      conditions: [{ condition: 'state', entity_id: 'light.hall_light', state: 'off' }],
+      actions: [
+        { action: 'light.turn_on', target: { entity_id: 'light.hall_light' }, data: { brightness_pct: 40 } },
+      ],
+    });
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.triggers[0]).toMatchObject({ kind: 'state', forSeconds: 120 });
+    expect(tr.program?.conditions).toEqual([
+      { kind: 'state', deviceId: 'hdv_hall_light', capabilityId: 'hcp_hall_light', is: 'off' },
+    ]);
+    expect(tr.program?.steps[0]).toMatchObject({ command: { kind: 'turn_on', brightness: 40 } });
+  });
+
+  it('translates numeric_state with a hold time', () => {
+    const { tr } = one({
+      trigger: {
+        platform: 'numeric_state',
+        entity_id: 'sensor.outdoor_temperature',
+        below: 3,
+        for: '00:10:00',
+      },
+      action: {
+        service: 'climate.set_temperature',
+        target: { entity_id: 'climate.bedroom' },
+        data: { temperature: 19 },
+      },
+    });
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.triggers[0]).toMatchObject({ kind: 'numeric', below: 3, forSeconds: 600 });
+    expect(tr.program?.steps[0]).toMatchObject({ command: { kind: 'set_temperature', temperature: 19 } });
+  });
+
+  it('turns a time trigger into a daily schedule in the house time zone', () => {
+    const { tr } = one({ trigger: { platform: 'time', at: '07:30:00' }, action: LAMP_ON });
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.triggers[0]).toMatchObject({
+      kind: 'schedule',
+      schedule: { kind: 'cron', expr: '30 7 * * *' },
+      timeZone: 'Europe/Amsterdam',
+    });
+  });
+
+  it('rounds a time with seconds and says so', () => {
+    const { tr } = one({ trigger: { platform: 'time', at: '07:30:15' }, action: LAMP_ON });
+    expect(tr.status).toBe('can_move_with_changes');
+    expect(tr.changes.map((c) => c.code)).toContain('time_seconds_rounded');
+  });
+
+  it('keeps a time read from a helper in Home Assistant', () => {
+    expect(
+      reasonCodes({ trigger: { platform: 'time', at: 'input_datetime.wake_up' }, action: LAMP_ON }),
+    ).toContain('dynamic_time_trigger');
+  });
+
+  it('turns a minute time_pattern into a cron schedule and refuses seconds', () => {
+    const { tr } = one({ trigger: { platform: 'time_pattern', minutes: '/15' }, action: LAMP_ON });
+    expect(tr.program?.triggers[0]).toMatchObject({ schedule: { kind: 'cron', expr: '*/15 * * * *' } });
+    expect(reasonCodes({ trigger: { platform: 'time_pattern', seconds: '/30' }, action: LAMP_ON })).toContain(
+      'sub_minute_time_pattern',
+    );
+  });
+
+  it('translates a sun trigger with a negative offset', () => {
+    const { tr } = one({
+      trigger: { platform: 'sun', event: 'sunset', offset: '-00:30:00' },
+      action: LAMP_ON,
+    });
+    expect(tr.program?.triggers[0]).toEqual({ kind: 'sun', event: 'sunset', offsetMinutes: -30 });
+  });
+
+  it('turns zone and person triggers into Whombat presence', () => {
+    const arrive = one({
+      trigger: { platform: 'zone', entity_id: 'person.alex', zone: 'zone.home', event: 'enter' },
+      action: LAMP_ON,
+    }).tr;
+    expect(arrive.status).toBe('can_move_with_changes');
+    expect(arrive.program?.triggers[0]).toEqual({ kind: 'presence', event: 'arrives', personId: 'prn_alex' });
+    expect(arrive.changes.map((c) => c.code)).toContain('presence_uses_whombat_sharing');
+
+    const leave = one({
+      trigger: { platform: 'state', entity_id: 'person.sam', to: 'not_home' },
+      action: LAMP_ON,
+    }).tr;
+    expect(leave.program?.triggers[0]).toEqual({ kind: 'presence', event: 'leaves', personId: 'prn_sam' });
+
+    const empty = one({
+      trigger: { platform: 'state', entity_id: 'zone.home', to: '0' },
+      action: LAMP_ON,
+    }).tr;
+    expect(empty.program?.triggers[0]).toEqual({ kind: 'presence', event: 'everyone_away' });
+  });
+
+  it('keeps zones other than home and unknown people in Home Assistant', () => {
+    expect(
+      reasonCodes({
+        trigger: { platform: 'zone', entity_id: 'person.alex', zone: 'zone.work', event: 'leave' },
+        action: LAMP_ON,
+      }),
+    ).toContain('non_home_zone');
+    expect(
+      reasonCodes({ trigger: { platform: 'state', entity_id: 'person.robin', to: 'home' }, action: LAMP_ON }),
+    ).toContain('unmapped_person');
+  });
+
+  it('maps a timer event to the house helper and keeps custom events in Home Assistant', () => {
+    const { tr } = one({
+      trigger: {
+        platform: 'event',
+        event_type: 'timer.finished',
+        event_data: { entity_id: 'timer.hall_timer' },
+      },
+      action: { service: 'light.turn_off', entity_id: 'light.hall_light' },
+    });
+    expect(tr.changes.map((ch) => ch.code)).toEqual(['helper_copied']);
+    expect(tr.program?.triggers[0]).toMatchObject({ kind: 'helper', change: 'timer', event: 'finished' });
+    expect(tr.dependencies).toEqual([{ kind: 'helper', haEntityId: 'timer.hall_timer' }]);
+    expect(
+      reasonCodes({ trigger: { platform: 'event', event_type: 'my_party_started' }, action: LAMP_ON }),
+    ).toContain('unsupported_event_trigger');
+  });
+
+  it('keeps button presses in Home Assistant and reads a motion device trigger through its registry id', () => {
+    const remote = one({
+      trigger: {
+        platform: 'device',
+        device_id: 'dev_remote',
+        domain: 'hue',
+        type: 'short_release',
+        subtype: 'turn_on',
+      },
+      action: LAMP_ON,
+    }).tr;
+    expect(remote.status).toBe('stays_in_ha');
+    expect(remote.reasons.map((r) => r.code)).toEqual(['button_press_not_brought_over']);
+    for (const event_data of [
+      { device_id: 'dev_remote', subtype: 1, type: 'initial_press' },
+      { channel: 2 },
+    ]) {
+      expect(
+        reasonCodes({
+          trigger: {
+            platform: 'event',
+            event_type: 'channel' in event_data ? 'shelly.click' : 'hue_event',
+            event_data,
+          },
+          action: LAMP_ON,
+        }),
+      ).toEqual(['button_press_not_brought_over']);
+    }
+
+    const motion = one({
+      trigger: {
+        platform: 'device',
+        device_id: 'dev_motion',
+        entity_id: REG_MOTION,
+        domain: 'binary_sensor',
+        type: 'motion',
+      },
+      action: LAMP_ON,
+    }).tr;
+    expect(motion.program?.triggers[0]).toMatchObject({
+      kind: 'state',
+      deviceId: 'hdv_hall_motion',
+      to: 'on',
+    });
+  });
+
+  it('refuses a device trigger whose registry id is unknown or missing instead of picking a part', () => {
+    const base = { platform: 'device', device_id: 'dev_motion', domain: 'binary_sensor', type: 'motion' };
+    expect(
+      reasonCodes({ trigger: { ...base, entity_id: 'ffffffffffffffffffffffffffffffff' }, action: LAMP_ON }),
+    ).toEqual(['unknown_registry_entry']);
+    expect(reasonCodes({ trigger: base, action: LAMP_ON })).toEqual(['unmapped_device']);
+  });
+
+  it('keeps a time trigger’s weekdays in the schedule', () => {
+    const { tr } = one({
+      triggers: [{ trigger: 'time', at: '06:30:00', weekday: ['mon', 'tue', 'wed', 'thu', 'fri'] }],
+      actions: LAMP_ON,
+    });
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.triggers[0]).toMatchObject({
+      kind: 'schedule',
+      schedule: { kind: 'cron', expr: '30 6 * * 1,2,3,4,5' },
+    });
+    expect(
+      reasonCodes({ triggers: [{ trigger: 'time', at: '06:30:00', weekday: 'someday' }], actions: LAMP_ON }),
+    ).toContain('unsupported_trigger');
+  });
+
+  it('keeps a person trigger naming another zone, and turns home and away into both events', () => {
+    expect(
+      reasonCodes({
+        trigger: { platform: 'state', entity_id: 'person.alex', to: ['home', 'work'] },
+        action: LAMP_ON,
+      }),
+    ).toEqual(['non_home_zone']);
+    expect(
+      reasonCodes({
+        trigger: { platform: 'state', entity_id: 'person.alex', from: 'work', to: 'home' },
+        action: LAMP_ON,
+      }),
+    ).toEqual(['non_home_zone']);
+    const both = one({
+      trigger: { platform: 'state', entity_id: 'person.alex', to: ['home', 'not_home'] },
+      action: LAMP_ON,
+    }).tr;
+    expect(both.program?.triggers.map((t) => (t.kind === 'presence' ? t.event : t.kind))).toEqual([
+      'arrives',
+      'leaves',
+    ]);
+  });
+
+  it('keeps unknown trigger platforms and wildcard state triggers in Home Assistant', () => {
+    expect(reasonCodes({ trigger: { platform: 'webhook', webhook_id: 'x' }, action: LAMP_ON })).toContain(
+      'unsupported_trigger',
+    );
+    expect(
+      reasonCodes({ trigger: { platform: 'state', entity_id: 'light.hall_light' }, action: LAMP_ON }),
+    ).toContain('wildcard_state_trigger');
+  });
+
+  it('skips a trigger switched off in Home Assistant', () => {
+    const { tr } = one({
+      trigger: [MOTION_TRIGGER, { platform: 'sun', event: 'sunrise', enabled: false }],
+      action: LAMP_ON,
+    });
+    expect(tr.program?.triggers).toHaveLength(1);
+    const allOff = one({ trigger: [{ ...MOTION_TRIGGER, enabled: false }], action: LAMP_ON }).tr;
+    expect(allOff.status).toBe('stays_in_ha');
+    expect(allOff.reasons.map((r) => r.code)).toContain('empty_triggers');
+  });
+});
+
+describe('Home Assistant conditions', () => {
+  it('translates simple template comparisons and keeps real templates in Home Assistant', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      condition: [{ condition: 'template', value_template: "{{ is_state('light.hall_light', 'off') }}" }],
+      action: LAMP_ON,
+    });
+    expect(tr.status).not.toBe('stays_in_ha');
+    expect(tr.program?.conditions[0]).toMatchObject({ kind: 'state', deviceId: 'hdv_hall_light' });
+
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        condition: [
+          {
+            condition: 'template',
+            value_template: '{{ now().hour in [7, 8] and states.light | count > 2 }}',
+          },
+        ],
+        action: LAMP_ON,
+      }),
+    ).toContain('unsupported_template');
+  });
+
+  it('translates time, sun and logical conditions', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      condition: [
+        { condition: 'time', after: '22:00:00', before: '06:00:00', weekday: ['mon', 'tue'] },
+        { condition: 'sun', after: 'sunset', after_offset: '-01:00:00' },
+        {
+          condition: 'or',
+          conditions: [
+            { condition: 'state', entity_id: 'input_boolean.guest_mode', state: 'on' },
+            { condition: 'numeric_state', entity_id: 'sensor.outdoor_temperature', below: 10 },
+          ],
+        },
+        { not: [{ condition: 'state', entity_id: 'media_player.living_tv', state: 'playing' }] },
+      ],
+      action: LAMP_ON,
+    });
+    expect(tr.changes.map((ch) => ch.code)).toEqual(['helper_copied']);
+    const [time, sun, any, not] = tr.program?.conditions ?? [];
+    // An overnight window on weekdays becomes two one-sided windows on the same days (Home Assistant checks today).
+    expect(time).toEqual({
+      kind: 'any',
+      conditions: [
+        { kind: 'time', after: '22:00', days: [1, 2], timeZone: 'Europe/Amsterdam' },
+        { kind: 'time', before: '06:00', days: [1, 2], timeZone: 'Europe/Amsterdam' },
+      ],
+    });
+    expect(sun).toMatchObject({ kind: 'sun', after: 'sunset', afterOffsetMinutes: -60 });
+    expect(any).toMatchObject({ kind: 'any' });
+    expect(not).toMatchObject({ kind: 'not' });
+  });
+
+  it('needs every person home for a zone condition naming several people', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      condition: { condition: 'zone', entity_id: ['person.alex', 'person.sam'], zone: 'zone.home' },
+      action: LAMP_ON,
+    });
+    expect(tr.program?.conditions[0]).toMatchObject({ kind: 'all' });
+  });
+
+  it('keeps trigger-id conditions in Home Assistant', () => {
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        condition: { condition: 'trigger', id: 'motion' },
+        action: LAMP_ON,
+      }),
+    ).toContain('unsupported_condition_trigger_id');
+  });
+
+  it('leaves out a condition switched off in Home Assistant', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      condition: [{ condition: 'state', entity_id: 'light.hall_light', state: 'off', enabled: false }],
+      action: LAMP_ON,
+    });
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.conditions).toEqual([]);
+  });
+
+  it('keeps an or whose every branch is switched off in Home Assistant', () => {
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        condition: {
+          condition: 'or',
+          conditions: [{ condition: 'state', entity_id: 'light.hall_light', state: 'off', enabled: false }],
+        },
+        action: LAMP_ON,
+      }),
+    ).toContain('unsupported_condition');
+  });
+});
+
+describe('Home Assistant actions', () => {
+  it('turns delays into waits and lifts a leading condition', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: [
+        { condition: 'state', entity_id: 'input_boolean.guest_mode', state: 'off' },
+        LAMP_ON,
+        { delay: { minutes: 5 } },
+        { service: 'light.turn_off', target: { entity_id: 'light.living_lamp' } },
+      ],
+    });
+    expect(tr.changes.map((ch) => ch.code)).toEqual(['helper_copied']);
+    expect(tr.program?.conditions[0]).toMatchObject({ kind: 'helper', check: 'mode', is: false });
+    expect(tr.program?.steps.map((s) => s.kind)).toEqual(['capability', 'wait', 'capability']);
+    expect(tr.program?.steps[1]).toEqual({ kind: 'wait', seconds: 300 });
+  });
+
+  it('keeps a condition between actions in Home Assistant', () => {
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        action: [LAMP_ON, { condition: 'state', entity_id: 'light.hall_light', state: 'on' }, LAMP_ON],
+      }),
+    ).toContain('mid_sequence_condition');
+  });
+
+  it('flattens a lone if without else and refuses if/else', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: [haIf([{ condition: 'state', entity_id: 'light.hall_light', state: 'off' }], [LAMP_ON])],
+    });
+    expect(tr.status).toBe('can_move_with_changes');
+    expect(tr.changes.map((c) => c.code)).toContain('single_branch_flattened');
+    expect(tr.program?.conditions).toHaveLength(1);
+
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        action: [
+          haIf([{ condition: 'state', entity_id: 'light.hall_light', state: 'off' }], [LAMP_ON], [LAMP_ON]),
+        ],
+      }),
+    ).toContain('unsupported_action_if_else');
+  });
+
+  it('keeps choose with several branches, wait_for_trigger, wait_template, stop and variables in Home Assistant', () => {
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        action: [
+          {
+            choose: [
+              { conditions: [], sequence: [LAMP_ON] },
+              { conditions: [], sequence: [LAMP_ON] },
+            ],
+          },
+        ],
+      }),
+    ).toContain('unsupported_action_choose');
+    expect(
+      reasonCodes({ trigger: MOTION_TRIGGER, action: [LAMP_ON, { wait_for_trigger: [MOTION_TRIGGER] }] }),
+    ).toContain('unsupported_action_wait_for_trigger');
+    expect(
+      reasonCodes({ trigger: MOTION_TRIGGER, action: [{ wait_template: '{{ true }}' }, LAMP_ON] }),
+    ).toContain('unsupported_action_wait_template');
+    expect(reasonCodes({ trigger: MOTION_TRIGGER, action: [LAMP_ON, { stop: 'done' }] })).toContain(
+      'unsupported_action_stop',
+    );
+    expect(reasonCodes({ trigger: MOTION_TRIGGER, action: [{ variables: { a: 1 } }, LAMP_ON] })).toContain(
+      'unsupported_action_variables',
+    );
+  });
+
+  it('unrolls a small fixed repeat and keeps while-loops in Home Assistant', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: {
+        repeat: {
+          count: 3,
+          sequence: [{ service: 'light.toggle', entity_id: 'light.hall_light' }, { delay: 1 }],
+        },
+      },
+    });
+    expect(tr.status).toBe('can_move_with_changes');
+    expect(tr.program?.steps).toHaveLength(6);
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        action: {
+          repeat: {
+            while: [{ condition: 'state', entity_id: 'light.hall_light', state: 'on' }],
+            sequence: [LAMP_ON],
+          },
+        },
+      }),
+    ).toContain('unsupported_action_repeat');
+  });
+
+  it('serialises parallel actions without waits and refuses those with waits', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: { parallel: [LAMP_ON, { service: 'light.turn_on', entity_id: 'light.hall_light' }] },
+    });
+    expect(tr.changes.map((c) => c.code)).toContain('parallel_serialized');
+    expect(tr.program?.steps).toHaveLength(2);
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        action: { parallel: [{ sequence: [{ delay: 5 }, LAMP_ON] }, LAMP_ON] },
+      }),
+    ).toContain('unsupported_action_parallel_with_wait');
+  });
+
+  it('translates covers, climate, media and notify calls', () => {
+    const { tr } = one({
+      trigger: { platform: 'sun', event: 'sunrise' },
+      action: [
+        {
+          action: 'cover.set_cover_position',
+          target: { entity_id: 'cover.bedroom_blind' },
+          data: { position: 60 },
+        },
+        { action: 'media_player.turn_off', target: { entity_id: 'media_player.living_tv' } },
+        { action: 'notify.mobile_app_phone', data: { title: 'Morning', message: 'The blinds are open.' } },
+      ],
+    });
+    expect(tr.status).toBe('can_move_with_changes');
+    expect(tr.program?.steps[0]).toMatchObject({ command: { kind: 'set_cover', position: 60 } });
+    expect(tr.program?.steps[1]).toMatchObject({ command: { kind: 'turn_off' } });
+    expect(tr.program?.steps[2]).toMatchObject({ kind: 'notify', title: 'Morning' });
+    expect(tr.changes.map((c) => c.code)).toContain('notify_routed_to_house_alerts');
+  });
+
+  it('keeps services the house has no action for in Home Assistant', () => {
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        action: { action: 'media_player.media_pause', entity_id: 'media_player.living_tv' },
+      }),
+    ).toContain('unsupported_service');
+    expect(
+      reasonCodes({ trigger: MOTION_TRIGGER, action: { action: 'tts.speak', data: { message: 'hi' } } }),
+    ).toContain('unsupported_service');
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        action: { action: 'homeassistant.turn_on', entity_id: 'input_number.target_lux' },
+      }),
+    ).toContain('unsupported_service');
+  });
+
+  it('expands an area target into the room’s lights and says so', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: { action: 'light.turn_off', target: { area_id: 'living_room' } },
+    });
+    expect(tr.status).toBe('can_move_with_changes');
+    expect(tr.changes).toEqual([expect.objectContaining({ code: 'area_target_expanded', count: 1 })]);
+    expect(tr.program?.steps[0]).toMatchObject({ deviceId: 'hdv_living_lamp' });
+  });
+
+  it('skips an action switched off in Home Assistant', () => {
+    const { tr } = one({
+      trigger: MOTION_TRIGGER,
+      action: [LAMP_ON, { service: 'lock.unlock', entity_id: 'lock.front_door', enabled: false }],
+    });
+    expect(tr.status).toBe('can_move');
+    expect(tr.program?.steps).toHaveLength(1);
+  });
+
+  it('works helpers, scripts and scenes through their Whombat copies', () => {
+    const { tr } = one({
+      trigger: { platform: 'state', entity_id: 'input_select.day_night', to: 'Night' },
+      action: [
+        { action: 'input_boolean.turn_off', target: { entity_id: 'input_boolean.guest_mode' } },
+        {
+          action: 'input_number.set_value',
+          target: { entity_id: 'input_number.target_lux' },
+          data: { value: 120 },
+        },
+        { action: 'timer.start', target: { entity_id: 'timer.hall_timer' }, data: { duration: '00:02:00' } },
+        { action: 'script.movie_time' },
+        { scene: 'scene.evening' },
+      ],
+    });
+    expect(new Set(tr.changes.map((ch) => ch.code))).toEqual(new Set(['helper_copied']));
+    expect(tr.changes).toHaveLength(4);
+    expect(tr.program?.triggers[0]).toMatchObject({ kind: 'helper', change: 'mode', to: true });
+    expect(tr.program?.steps.map((s) => s.kind)).toEqual(['helper', 'helper', 'helper', 'sequence', 'scene']);
+    expect(tr.dependencies.map((d) => `${d.kind}:${d.haEntityId}`).sort()).toEqual([
+      'helper:input_boolean.guest_mode',
+      'helper:input_number.target_lux',
+      'helper:input_select.day_night',
+      'helper:timer.hall_timer',
+      'scene:scene.evening',
+      'script:script.movie_time',
+    ]);
+  });
+
+  it('keeps blueprints, unreadable configs and unknown entities in Home Assistant', () => {
+    expect(reasonCodes({ use_blueprint: { path: 'motion_light.yaml', input: {} } })).toContain(
+      'blueprint_not_expandable',
+    );
+    expect(
+      reasonCodes({
+        trigger: MOTION_TRIGGER,
+        action: { service: 'light.turn_on', entity_id: 'light.attic' },
+      }),
+    ).toContain('unmapped_entity');
+    const unreadable = translateHaMigrationSnapshot(
+      snapshot([{ ...automation('x', {}), configReadable: false, config: null }]),
+      ctx(),
+    ).automations[0];
+    expect(unreadable?.reasons.map((r) => r.code)).toEqual(['config_unreadable']);
+  });
+
+  it('simplifies queued and parallel modes and says so', () => {
+    const { tr } = one({ mode: 'queued', trigger: MOTION_TRIGGER, action: LAMP_ON });
+    expect(tr.program?.mode).toBe('ignore');
+    expect(tr.changes).toEqual([expect.objectContaining({ code: 'mode_simplified', from: 'queued' })]);
+    expect(one({ mode: 'restart', trigger: MOTION_TRIGGER, action: LAMP_ON }).tr.program?.mode).toBe(
+      'restart',
+    );
+  });
+});
+
+describe('the safety allowlist', () => {
+  function refusal(action: Record<string, unknown>, trigger: Record<string, unknown> = MOTION_TRIGGER) {
+    const { tr } = one({ trigger, action });
+    expect(tr.status).toBe('stays_in_ha');
+    expect(tr.program).toBeNull();
+    const r = tr.reasons.find((x) => x.code === 'allowlist_refused');
+    return r?.allowlistCode;
+  }
+
+  it('never brings over an automation that unlocks a door', () => {
+    expect(refusal({ service: 'lock.unlock', entity_id: 'lock.front_door' })).toBe('unlock_not_allowed');
+    expect(refusal({ action: 'lock.open', target: { entity_id: 'lock.front_door' } })).toBe(
+      'unlock_not_allowed',
+    );
+  });
+
+  it('never brings over one that opens or closes a garage door', () => {
+    expect(refusal({ service: 'cover.open_cover', entity_id: 'cover.garage_door' })).toBe('door_not_allowed');
+    expect(refusal({ service: 'cover.close_cover', entity_id: 'cover.garage_door' })).toBe(
+      'door_not_allowed',
+    );
+  });
+
+  it('never disarms, but locks and arms in the safe direction', () => {
+    expect(
+      refusal({ service: 'alarm_control_panel.alarm_disarm', entity_id: 'alarm_control_panel.home_alarm' }),
+    ).toBe('disarm_not_allowed');
+    expect(
+      one({ trigger: MOTION_TRIGGER, action: { service: 'lock.lock', entity_id: 'lock.front_door' } }).tr
+        .status,
+    ).toBe('can_move');
+    expect(
+      one({
+        trigger: MOTION_TRIGGER,
+        action: {
+          service: 'alarm_control_panel.alarm_arm_away',
+          entity_id: 'alarm_control_panel.home_alarm',
+        },
+      }).tr.status,
+    ).toBe('can_move');
+  });
+
+  it('refuses unmarked switches, climate mode changes and sirens outside an alarm', () => {
+    expect(refusal({ service: 'switch.turn_on', entity_id: 'switch.mystery' })).toBeDefined();
+    expect(
+      refusal({ service: 'climate.set_hvac_mode', entity_id: 'climate.bedroom', data: { hvac_mode: 'off' } }),
+    ).toBe('climate_mode_not_allowed');
+    expect(refusal({ service: 'siren.turn_on', entity_id: 'siren.hall_siren' })).toBeDefined();
+  });
+
+  it('keeps an automation calling a script that unlocks in Home Assistant', () => {
+    const { tr, bundle } = one({ trigger: MOTION_TRIGGER, action: { service: 'script.let_guest_in' } });
+    expect(bundle.scriptByEntityId.get('script.let_guest_in')?.reasons[0]).toMatchObject({
+      code: 'allowlist_refused',
+      allowlistCode: 'unlock_not_allowed',
+    });
+    expect(tr.status).toBe('stays_in_ha');
+    expect(tr.reasons.map((r) => r.code)).toContain('dependency_stays_in_ha');
+  });
+
+  it('refuses a Home Assistant script Whombat doesn’t know', () => {
+    expect(refusal({ service: 'script.turn_on', target: { entity_id: 'script.not_read' } })).toBe(
+      'ha_scene_or_script_not_allowed',
+    );
+  });
+});
+
+describe('scripts, scenes and helpers', () => {
+  const bundle = translateHaMigrationSnapshot(snapshot([]), ctx());
+
+  it('turns a script into a named sequence', () => {
+    const s = bundle.scriptByEntityId.get('script.movie_time');
+    expect(s?.status).toBe('can_move');
+    expect(s?.sequence?.name).toBe('Movie time');
+    expect(s?.sequence?.steps).toHaveLength(2);
+  });
+
+  it('keeps scripts that call each other in a loop in Home Assistant', () => {
+    expect(bundle.scriptByEntityId.get('script.ping')?.status).toBe('stays_in_ha');
+    expect(bundle.scriptByEntityId.get('script.pong')?.status).toBe('stays_in_ha');
+  });
+
+  it('turns a scene into a Whombat scene', () => {
+    const sc = bundle.sceneByEntityId.get('scene.evening');
+    expect(sc?.status).not.toBe('stays_in_ha');
+    expect(sc?.scene?.actions[0]).toMatchObject({
+      deviceId: 'hdv_living_lamp',
+      command: { kind: 'turn_on' },
+    });
+  });
+
+  it('brings helpers over with their current value', () => {
+    const guest = bundle.helperByEntityId.get('input_boolean.guest_mode');
+    expect(guest?.definition).toMatchObject({ kind: 'mode', initial: true });
+    expect(guest?.initialState).toMatchObject({ kind: 'mode', on: true });
+
+    const lux = bundle.helperByEntityId.get('input_number.target_lux');
+    expect(lux?.definition).toMatchObject({
+      kind: 'number',
+      min: 0,
+      max: 1000,
+      step: 10,
+      unit: 'lx',
+      initial: 300,
+    });
+    expect(lux?.summary.helperCurrent).toEqual({ kind: 'number', value: 300, unit: 'lx' });
+
+    const dayNight = bundle.helperByEntityId.get('input_select.day_night');
+    expect(dayNight?.status).toBe('can_move_with_changes');
+    expect(dayNight?.selectOptionMap).toEqual({ off: 'Day', on: 'Night', first: 'Day' });
+    expect(dayNight?.initialState).toMatchObject({ kind: 'mode', on: true });
+
+    const timer = bundle.helperByEntityId.get('timer.hall_timer');
+    expect(timer?.definition).toMatchObject({ kind: 'timer', defaultDurationSeconds: 300 });
+
+    expect(bundle.helperByEntityId.get('input_select.season')?.reasons[0]?.code).toBe(
+      'helper_select_multi_option',
+    );
+    expect(bundle.helperByEntityId.get('counter.visits')?.reasons[0]?.code).toBe('unsupported_helper_kind');
+  });
+});
+
+describe('the proposal', () => {
+  const automations = [
+    automation('hall_motion_light', { trigger: MOTION_TRIGGER, action: LAMP_ON }),
+    automation('queued_light', { mode: 'queued', trigger: MOTION_TRIGGER, action: LAMP_ON }),
+    automation('open_for_guests', {
+      trigger: MOTION_TRIGGER,
+      action: { service: 'lock.unlock', entity_id: 'lock.front_door' },
+    }),
+  ];
+
+  it('counts what can move, with changes, and what stays', () => {
+    const res = projectHouseHaProposal(snapshot(automations), ctx(), [], { kind: 'automation' });
+    expect(res.counts?.automations).toMatchObject({
+      canMove: 1,
+      canMoveWithChanges: 1,
+      staysInHa: 1,
+      total: 3,
+    });
+    expect(res.items.map((i) => i.status)).toEqual(['can_move', 'can_move_with_changes', 'stays_in_ha']);
+    const stays = res.items.find((i) => i.status === 'stays_in_ha');
+    expect(stays?.topReasonCode).toBe('allowlist_refused');
+    expect(stays?.topAllowlistCode).toBe('unlock_not_allowed');
+  });
+
+  it('filters by status and pages with a cursor', () => {
+    const res = projectHouseHaProposal(snapshot(automations), ctx(), [], {
+      status: 'stays_in_ha',
+      kind: 'automation',
+    });
+    expect(res.items).toHaveLength(1);
+    const page1 = projectHouseHaProposal(snapshot(automations), ctx(), [], { kind: 'automation', limit: 2 });
+    expect(page1.items).toHaveLength(2);
+    expect(page1.nextCursor).not.toBeNull();
+    const page2 = projectHouseHaProposal(snapshot(automations), ctx(), [], {
+      kind: 'automation',
+      limit: 2,
+      cursor: page1.nextCursor,
+    });
+    expect(page2.items).toHaveLength(1);
+    expect(page2.nextCursor).toBeNull();
+  });
+
+  it('keeps a page of many automations under the byte budget', () => {
+    const many = Array.from({ length: 200 }, (_, i) =>
+      automation(`light_${i}_${'x'.repeat(60)}`, {
+        trigger: MOTION_TRIGGER,
+        action: [LAMP_ON, LAMP_ON, LAMP_ON],
+      }),
+    );
+    const res = projectHouseHaProposal(snapshot(many), ctx(), [], { limit: 50 });
+    expect(JSON.stringify(res.items).length + JSON.stringify(res.counts).length).toBeLessThan(48 * 1024);
+    expect(res.nextCursor).not.toBeNull();
+  });
+
+  it('shows one automation’s full translation on its page', () => {
+    const detail = projectHouseHaProposalDetail(
+      snapshot(automations),
+      ctx(),
+      [],
+      'automation',
+      'automation.queued_light',
+    );
+    expect(detail?.program?.mode).toBe('ignore');
+    expect(detail?.changes.map((c) => c.code)).toEqual(['mode_simplified']);
+    expect(detail?.summary.steps[0]).toMatchObject({ kind: 'capability', command: { kind: 'turn_on' } });
+  });
+
+  it('keeps the Whombat ids of items already brought over', () => {
+    const imported = {
+      whombatId: 'hhp_kept',
+      itemKind: 'helper' as const,
+      haEntityId: 'input_boolean.guest_mode',
+      haSourceId: null,
+      name: 'Guest mode',
+      enabled: false,
+      revision: 1,
+      haStillEnabled: false,
+      bothOn: false,
+      bothOnSince: null,
+      haSwitchedOffAt: null,
+      importedAt: new Date(NOW).toISOString(),
+      updatedAt: new Date(NOW).toISOString(),
+    };
+    const detail = projectHouseHaProposalDetail(
+      snapshot([]),
+      ctx(),
+      [imported],
+      'helper',
+      'input_boolean.guest_mode',
+    );
+    expect(detail?.helper?.definition.id).toBe('hhp_kept');
+    expect(detail?.imported?.whombatId).toBe('hhp_kept');
+  });
+});
+
+describe('what would behave differently in Whombat is refused or named', () => {
+  const MOTION_ON = { trigger: 'state', entity_id: 'binary_sensor.hall_motion', to: 'on' };
+  const LAMP = { action: 'light.turn_on', target: { entity_id: 'light.living_lamp' } };
+
+  it('acts on the relay a device action names by registry id, and never guesses one', () => {
+    const named = one({
+      triggers: [MOTION_ON],
+      actions: [{ device_id: 'dev_kitchen', entity_id: REG_COFFEE, domain: 'switch', type: 'turn_on' }],
+    }).tr;
+    expect(named.program?.steps[0]).toMatchObject({
+      deviceId: 'hdv_coffee_maker',
+      command: { kind: 'turn_on' },
+    });
+    expect(
+      reasonCodes({
+        triggers: [MOTION_ON],
+        actions: [
+          {
+            device_id: 'dev_lamp',
+            entity_id: 'abababababababababababababababab',
+            domain: 'light',
+            type: 'turn_on',
+          },
+        ],
+      }),
+    ).toEqual(['unknown_registry_entry']);
+    expect(
+      reasonCodes({
+        triggers: [MOTION_ON],
+        actions: [{ device_id: 'dev_lamp', domain: 'light', type: 'turn_on' }],
+      }),
+    ).toEqual(['unmapped_device']);
+    // A setting Whombat can't carry over keeps a device action in Home Assistant too.
+    expect(
+      reasonCodes({
+        triggers: [MOTION_ON],
+        actions: [
+          { device_id: 'dev_lamp', entity_id: REG_LAMP, domain: 'light', type: 'turn_on', flash: 'long' },
+        ],
+      }),
+    ).toEqual(['unsupported_service_option']);
+  });
+
+  it('refuses settings it would drop and names a transition it leaves out', () => {
+    const refused = (action: Record<string, unknown>) =>
+      one({ triggers: [MOTION_ON], actions: [action] }).tr.reasons.map((r) => `${r.code}:${r.detail ?? ''}`);
+    expect(refused({ ...LAMP, data: { rgbw_color: [255, 0, 0, 80] } })).toEqual([
+      'unsupported_service_option:rgbw_color',
+    ]);
+    expect(refused({ ...LAMP, data: { profile: 'relax' } })).toEqual(['unsupported_service_option:profile']);
+    expect(
+      refused({
+        action: 'switch.turn_on',
+        target: { entity_id: 'switch.coffee_maker' },
+        data: { percentage: 40 },
+      }),
+    ).toEqual(['unsupported_service_option:percentage']);
+    expect(
+      refused({ action: 'siren.turn_on', target: { entity_id: 'siren.hall_siren' }, data: { tone: 'fire' } }),
+    ).toEqual(['unsupported_service_option:tone']);
+
+    const fade = one({
+      triggers: [MOTION_ON],
+      actions: [
+        { action: 'light.turn_off', target: { entity_id: 'light.living_lamp' }, data: { transition: 5 } },
+      ],
+    }).tr;
+    expect(fade.status).toBe('can_move_with_changes');
+    expect(fade.changes.map((ch) => ch.code)).toEqual(['light_transition_omitted']);
+    const scene = one({
+      triggers: [MOTION_ON],
+      actions: [{ action: 'scene.turn_on', target: { entity_id: 'scene.evening' }, data: { transition: 3 } }],
+    }).tr;
+    expect(scene.changes.map((ch) => ch.code)).toEqual(['light_transition_omitted']);
+  });
+
+  it('keeps a device condition’s hold time', () => {
+    const { tr } = one({
+      triggers: [{ trigger: 'state', entity_id: 'binary_sensor.hall_motion', to: 'off' }],
+      conditions: [
+        {
+          condition: 'device',
+          device_id: 'dev_motion',
+          entity_id: REG_MOTION,
+          domain: 'binary_sensor',
+          type: 'is_no_motion',
+          for: { minutes: 10 },
+        },
+      ],
+      actions: [{ action: 'light.turn_off', target: { entity_id: 'light.living_lamp' } }],
+    });
+    expect(tr.program?.conditions[0]).toEqual({
+      kind: 'state',
+      deviceId: 'hdv_hall_motion',
+      capabilityId: 'hcp_hall_motion',
+      is: 'off',
+      forSeconds: 600,
+    });
+  });
+
+  it('lifts a check from a nested block only when that block is the whole automation', () => {
+    const nested = { sequence: [{ condition: 'state', entity_id: 'light.hall_light', state: 'off' }, LAMP] };
+    expect(reasonCodes({ triggers: [MOTION_ON], actions: [nested, LAMP] })).toEqual([
+      'mid_sequence_condition',
+    ]);
+    const only = one({ triggers: [MOTION_ON], actions: [nested] }).tr;
+    expect(only.status).toBe('can_move');
+    expect(only.program?.conditions[0]).toMatchObject({
+      kind: 'state',
+      deviceId: 'hdv_hall_light',
+      is: 'off',
+    });
+  });
+
+  it('checks the weekday of an overnight window the way Home Assistant does', () => {
+    const { tr } = one({
+      triggers: [MOTION_ON],
+      conditions: [{ condition: 'time', after: '22:00:00', before: '06:00:00', weekday: ['fri', 'sat'] }],
+      actions: [LAMP],
+    });
+    const cond = tr.program?.conditions[0] as HouseAutomationCondition;
+    const at = (iso: string) =>
+      evaluateHouseCondition(cond, {
+        nowMs: Date.parse(iso),
+        spot: null,
+        presence: new Map(),
+        getCapabilityState: () => undefined,
+        getHelperState: () => undefined,
+      });
+    // Home Assistant: inside the window and today is Friday or Saturday (Amsterdam is UTC+1 in December).
+    expect(at('2026-12-04T22:00:00Z')).toBe(true); // Friday 23:00
+    expect(at('2026-12-04T02:00:00Z')).toBe(true); // Friday 03:00
+    expect(at('2026-12-05T02:00:00Z')).toBe(true); // Saturday 03:00
+    expect(at('2026-12-06T02:00:00Z')).toBe(false); // Sunday 03:00
+    expect(at('2026-12-03T22:00:00Z')).toBe(false); // Thursday 23:00
+    expect(at('2026-12-04T12:00:00Z')).toBe(false); // Friday 13:00
+    expect(
+      reasonCodes({
+        triggers: [MOTION_ON],
+        conditions: [{ condition: 'time', after: '06:00', before: '06:00' }],
+        actions: [LAMP],
+      }),
+    ).toEqual(['unsupported_condition']);
+  });
+
+  it('warns that Home Assistant turns an original with initial_state back on', () => {
+    const { tr } = one({ initial_state: true, triggers: [MOTION_ON], actions: [LAMP] });
+    expect(tr.status).toBe('can_move_with_changes');
+    expect(tr.changes.map((ch) => ch.code)).toEqual(['ha_turns_it_back_on']);
+  });
+
+  it('names a helper copy on the helper, with what stays in Home Assistant using it', () => {
+    const bundle = translateHaMigrationSnapshot(
+      snapshot([
+        automation('guest_lamp', {
+          triggers: [{ trigger: 'state', entity_id: 'input_boolean.guest_mode', to: 'on' }],
+          actions: [LAMP],
+        }),
+        automation('guest_unlock', {
+          triggers: [{ trigger: 'state', entity_id: 'input_boolean.guest_mode', to: 'on' }],
+          actions: [{ action: 'lock.unlock', target: { entity_id: 'lock.front_door' } }],
+        }),
+      ]),
+      ctx(),
+    );
+    const guest = bundle.helperByEntityId.get('input_boolean.guest_mode');
+    expect(guest?.status).toBe('can_move_with_changes');
+    expect(guest?.changes).toEqual([
+      expect.objectContaining({ code: 'helper_copied', names: ['guest unlock'] }),
+    ]);
+    const lamp = bundle.automationByEntityId.get('automation.guest_lamp');
+    expect(lamp?.changes).toEqual([
+      expect.objectContaining({ code: 'helper_copied', targetName: 'Guest mode' }),
+    ]);
+  });
+
+  it('stops at a failure unless Home Assistant goes on, and refuses that on a whole block', () => {
+    const steps = one({
+      triggers: [MOTION_ON],
+      actions: [LAMP, { ...LAMP, continue_on_error: true }, { scene: 'scene.evening' }],
+    }).tr.program?.steps;
+    expect(steps?.map((st) => ('onError' in st ? st.onError : null))).toEqual(['stop', 'continue', 'stop']);
+    expect(steps?.every((st) => 'skipUnavailable' in st && st.skipUnavailable === true)).toBe(true);
+    expect(
+      reasonCodes({ triggers: [MOTION_ON], actions: [{ sequence: [LAMP, LAMP], continue_on_error: true }] }),
+    ).toEqual(['unsupported_action']);
+  });
+
+  it('runs a started script in line only when nothing after it would wait for it or stop with it', () => {
+    const script = (slug: string, alias: string, sequence: unknown[]): RawHaStoredScript => ({
+      entityId: `script.${slug}`,
+      alias,
+      configReadable: true,
+      config: { sequence },
+    });
+    const TV_OFF = { action: 'media_player.turn_off', target: { entity_id: 'media_player.living_tv' } };
+    const extra = [
+      script('slow_fade', 'Slow fade', [
+        LAMP,
+        { delay: { minutes: 1 } },
+        { action: 'light.turn_off', target: LAMP.target },
+      ]),
+      script('tv_off', 'TV off', [TV_OFF]),
+      script('tv_off_anyway', 'TV off anyway', [{ ...TV_OFF, continue_on_error: true }]),
+    ];
+    const translate = (actions: unknown[]) => {
+      const snap = snapshot([automation('under_test', { triggers: [MOTION_ON], actions })]);
+      return translateHaMigrationSnapshot({ ...snap, scripts: [...SCRIPTS, ...extra] }, ctx()).automations[0];
+    };
+    const start = (slug: string) => ({ action: 'script.turn_on', target: { entity_id: `script.${slug}` } });
+    expect(translate([start('slow_fade'), LAMP])?.reasons.map((r) => r.code)).toEqual(['script_start_waits']);
+    // Good night: in Home Assistant the lamp goes off even when the TV fails; Whombat would stop the whole run there.
+    const goodNight = translate([start('tv_off'), { action: 'light.turn_off', target: LAMP.target }]);
+    expect(goodNight?.reasons).toEqual([
+      expect.objectContaining({
+        code: 'script_start_can_stop',
+        entityId: 'script.tv_off',
+        targetName: 'TV off',
+      }),
+    ]);
+    expect(goodNight?.program).toBeNull();
+    const last = translate([LAMP, start('tv_off')]);
+    expect(last?.changes.map((ch) => ch.code)).toEqual(['script_started_in_line']);
+    expect(last?.program?.steps[1]).toMatchObject({ kind: 'sequence', onError: 'continue' });
+    const quick = translate([start('tv_off_anyway'), LAMP]);
+    expect(quick?.reasons).toEqual([]);
+    expect(quick?.changes.map((ch) => ch.code)).toEqual(['script_started_in_line']);
+  });
+
+  it('selects an option by its place in the list', () => {
+    const steps = (service: string) =>
+      one({
+        triggers: [MOTION_ON],
+        actions: [{ action: service, target: { entity_id: 'input_select.day_night' } }],
+      }).tr.program?.steps[0];
+    // Day or night: Day is first and is the “off” side; Night is last.
+    expect(steps('input_select.select_first')).toMatchObject({ operation: { op: 'mode_off' } });
+    expect(steps('input_select.select_last')).toMatchObject({ operation: { op: 'mode_on' } });
+    expect(
+      reasonCodes({
+        triggers: [MOTION_ON],
+        actions: [
+          {
+            action: 'input_select.select_next',
+            target: { entity_id: 'input_select.day_night' },
+            data: { cycle: false },
+          },
+        ],
+      }),
+    ).toEqual(['unsupported_service']);
+  });
+
+  it('takes a numeric template only when it means the same as Whombat’s check', () => {
+    const withTemplate = (value_template: string) =>
+      one({ triggers: [MOTION_ON], conditions: [{ condition: 'template', value_template }], actions: [LAMP] })
+        .tr;
+    const above = withTemplate("{{ states('sensor.outdoor_temperature') | float(0) > 25 }}");
+    expect(above.program?.conditions[0]).toMatchObject({ kind: 'numeric', above: 25 });
+    for (const refused of [
+      "{{ states('sensor.outdoor_temperature') | float(0) < 5 }}",
+      "{{ states('sensor.outdoor_temperature') | int > 25 }}",
+      "{{ states('sensor.outdoor_temperature') > 25 }}",
+    ]) {
+      expect(
+        withTemplate(refused).reasons.map((r) => r.code),
+        refused,
+      ).toEqual(['unsupported_template']);
+    }
+    expect(
+      withTemplate("{{ state_attr('climate.bedroom', 'current_temperature') > 18 }}").program?.conditions[0],
+    ).toMatchObject({ kind: 'numeric', above: 18 });
+  });
+
+  it('keeps a dim light on and names a brightness Whombat rounds', () => {
+    const turnOn = (data: Record<string, unknown>) =>
+      one({ triggers: [MOTION_ON], actions: [{ ...LAMP, data }] }).tr;
+    const dim = turnOn({ brightness: 1 });
+    expect(dim.program?.steps[0]).toMatchObject({ command: { kind: 'turn_on', brightness: 1 } });
+    expect(dim.changes).toContainEqual(
+      expect.objectContaining({
+        code: 'brightness_rounded',
+        entityId: 'light.living_lamp',
+        from: '1/255',
+        to: '1 %',
+      }),
+    );
+    // 128 of 255 is what Home Assistant sets for 50 %, so nothing changes.
+    const half = turnOn({ brightness: 128 });
+    expect(half.program?.steps[0]).toMatchObject({ command: { brightness: 50 } });
+    expect(half.changes.map((ch) => ch.code)).not.toContain('brightness_rounded');
+    expect(turnOn({ brightness_pct: 0.4 }).program?.steps[0]).toMatchObject({ command: { brightness: 1 } });
+    const refused: Array<[Record<string, unknown>, string]> = [
+      [{ brightness_pct: 150 }, 'brightness_pct'],
+      [{ color_temp_kelvin: 500 }, 'color_temp_kelvin'],
+      [{ rgb_color: [255, 0] }, 'rgb_color'],
+      [{ rgb_color: [300, 0, 0] }, 'rgb_color'],
+      [{ rgb_color: [255, 0, 0], color_temp_kelvin: 2700 }, 'color'],
+    ];
+    for (const [data, detail] of refused) {
+      expect(turnOn(data).reasons, JSON.stringify(data)).toContainEqual(
+        expect.objectContaining({ code: 'unsupported_service_option', detail }),
+      );
+    }
+    const scene = translateHaMigrationSnapshot(
+      {
+        ...snapshot([]),
+        scenes: [
+          {
+            entityId: 'scene.night_light',
+            haSceneId: '1700000000002',
+            name: 'Night light',
+            configReadable: true,
+            stateEntityIds: ['light.hall_light'],
+            config: {
+              id: '1700000000002',
+              name: 'Night light',
+              entities: { 'light.hall_light': { state: 'on', brightness: 1 } },
+            },
+          },
+        ],
+      },
+      ctx(),
+    ).scenes[0];
+    expect(scene?.scene?.actions[0]).toMatchObject({ command: { kind: 'turn_on', brightness: 1 } });
+    expect(scene?.changes.map((ch) => ch.code)).toContain('brightness_rounded');
+  });
+
+  it('splits a brightness limit the way Home Assistant does, or names the change', () => {
+    const limit = (cfg: Record<string, unknown>) =>
+      one({
+        triggers: [
+          { trigger: 'numeric_state', entity_id: 'light.living_lamp', attribute: 'brightness', ...cfg },
+        ],
+        actions: [LAMP],
+      }).tr;
+    // Below 129 of 255 is 0…128, which read up to 50 %; 129 reads 51 %.
+    const exact = limit({ below: 129 });
+    expect(exact.program?.triggers[0]).toMatchObject({ kind: 'numeric', attribute: 'brightness', below: 51 });
+    expect(exact.changes.map((ch) => ch.code)).not.toContain('brightness_rounded');
+    // 99 and 100 of 255 both read 39 %, so no percent splits them.
+    const below100 = limit({ below: 100 });
+    expect(below100.program?.triggers[0]).toMatchObject({ below: 39 });
+    expect(below100.changes).toContainEqual(
+      expect.objectContaining({ code: 'brightness_rounded', from: 'below 100/255', to: 'below 39 %' }),
+    );
+    expect(limit({ above: 0 }).program?.triggers[0]).toMatchObject({ above: 0 });
+  });
+
+  it('refuses a notification whose phone settings Whombat’s alerts can’t keep, and names harmless ones', () => {
+    const notify = (data: Record<string, unknown>) =>
+      one({
+        triggers: [MOTION_ON],
+        actions: [
+          { action: 'notify.mobile_app_alex_phone', data: { message: 'Someone is at the door.', ...data } },
+        ],
+      }).tr;
+    const refusedFor = (data: Record<string, unknown>) =>
+      notify(data).reasons.find((r) => r.code === 'unsupported_service_option')?.detail;
+    expect(
+      refusedFor({ data: { push: { sound: { name: 'default', critical: 1, volume: 1 } }, ttl: 0 } }),
+    ).toBe('push');
+    expect(refusedFor({ data: { ttl: 0, priority: 'high' } })).toBe('ttl');
+    expect(refusedFor({ data: { image: '/media/local/door.jpg' } })).toBe('image');
+    expect(refusedFor({ data: { actions: [{ action: 'LOCK', title: 'Lock it' }] } })).toBe('actions');
+    expect(refusedFor({ target: ['alex_phone'] })).toBe('target');
+    expect(refusedFor({ message: 'clear_notification', data: { tag: 'door' } })).toBe(
+      'message:clear_notification',
+    );
+    const tagged = notify({ data: { tag: 'door', group: 'house' } });
+    expect(tagged.reasons).toEqual([]);
+    expect(tagged.program?.steps[0]).toMatchObject({ kind: 'notify', message: 'Someone is at the door.' });
+    expect(tagged.changes).toContainEqual(
+      expect.objectContaining({ code: 'notify_detail_omitted', names: ['tag', 'group'] }),
+    );
+  });
+
+  it('takes a zero hold or wait as none, as the editor writes an empty one', () => {
+    const ZERO = { hours: 0, minutes: 0, seconds: 0 };
+    const held = one({ triggers: [{ ...MOTION_ON, for: ZERO }], actions: [LAMP] }).tr;
+    expect(held.reasons).toEqual([]);
+    expect(held.program?.triggers[0]).not.toHaveProperty('forSeconds');
+    const waited = one({
+      triggers: [MOTION_ON],
+      actions: [
+        LAMP,
+        { delay: { ...ZERO, milliseconds: 0 } },
+        { action: 'light.turn_off', target: LAMP.target },
+      ],
+    }).tr;
+    expect(waited.reasons).toEqual([]);
+    expect(waited.program?.steps.map((st) => st.kind)).toEqual(['capability', 'capability']);
+    const timer = one({
+      triggers: [MOTION_ON],
+      actions: [
+        { action: 'timer.start', target: { entity_id: 'timer.hall_timer' }, data: { duration: ZERO } },
+      ],
+    }).tr;
+    expect(timer.reasons).toEqual([]);
+    expect(timer.program?.steps[0]).toMatchObject({ operation: { op: 'timer_start' } });
+    expect(timer.program?.steps[0]).not.toHaveProperty('operation.durationSeconds');
+  });
+});

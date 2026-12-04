@@ -39,6 +39,7 @@ import {
   houseDevices,
   houseForYou,
   houseGroups,
+  houseHaAutomationImports,
   housePeopleMap,
   houseRooms,
   houseSources,
@@ -66,6 +67,14 @@ import {
   validateHouseActionTarget,
   viewerForActor,
 } from './commands-actions';
+import { HOUSE_HA_AUTOMATION_COMMANDS } from './commands-ha-automations';
+import {
+  HOUSE_INVENTORY_COMMANDS,
+  houseInventoryDecide,
+  houseInventoryPruneTokens,
+  houseInventorySaveSnapshot,
+  houseInventorySetToken,
+} from './commands-inventory';
 import {
   houseSetExcludedEntities,
   houseSyncSource,
@@ -83,11 +92,16 @@ import { houseServiceFor } from './service';
 export {
   HOUSE_ACTION_RETENTION_MS,
   HOUSE_ALARM_COMMANDS,
+  HOUSE_INVENTORY_COMMANDS,
   houseAct,
   houseAlarmPersistDeadlines,
   houseAlarmPersistState,
   houseAlarmSet,
   houseDoor,
+  houseInventoryDecide,
+  houseInventoryPruneTokens,
+  houseInventorySaveSnapshot,
+  houseInventorySetToken,
   housePruneActions,
   houseRecoverActions,
   houseSetExcludedEntities,
@@ -369,6 +383,19 @@ export const houseRemove = defineCommand({
       });
     }
 
+    // Brought-over Home Assistant automations would vanish with the house, and their Home Assistant originals may
+    // already be off: the owner removes them (or turns Home Assistant's back on) first.
+    const imported = await tx
+      .select({ id: houseHaAutomationImports.id })
+      .from(houseHaAutomationImports)
+      .where(eq(houseHaAutomationImports.houseId, house.id))
+      .limit(1);
+    if (imported.length > 0) {
+      throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
+        details: { code: 'has_house_automations' },
+      });
+    }
+
     const sources = await tx
       .select({ id: houseSources.id, engine: houseSources.engine })
       .from(houseSources)
@@ -574,6 +601,25 @@ export const houseRoomsSet = defineCommand({
         .select()
         .from(houseSources)
         .where(and(eq(houseSources.houseId, house.id), inArray(houseSources.id, input.removeSourceIds)));
+      if (toRemove.length > 0) {
+        // Automations brought over from Home Assistant would vanish with their source, turned-on ones too, while
+        // the originals may already be off there. The source stays until none are left.
+        const imported = await tx
+          .select({ id: houseHaAutomationImports.id })
+          .from(houseHaAutomationImports)
+          .where(
+            inArray(
+              houseHaAutomationImports.sourceId,
+              toRemove.map((s) => s.id),
+            ),
+          )
+          .limit(1);
+        if (imported.length > 0) {
+          throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
+            details: { code: 'has_house_automations' },
+          });
+        }
+      }
       for (const s of toRemove) detachedSources.push({ id: s.id, engine: s.engine });
       if (toRemove.length > 0) {
         await tx.delete(houseSources).where(
@@ -1087,4 +1133,6 @@ export const HOUSE_COMMANDS = [
   houseDetachNativeSource,
   ...HOUSE_ACTION_COMMANDS,
   ...HOUSE_ALARM_COMMANDS,
+  ...HOUSE_INVENTORY_COMMANDS,
+  ...HOUSE_HA_AUTOMATION_COMMANDS,
 ];

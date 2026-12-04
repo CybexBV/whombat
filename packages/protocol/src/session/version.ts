@@ -141,9 +141,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
  * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Whombat House's native
  * house service setup (`house.native.*` ops and the `house-setup-file` upload target for large setup file imports; owner
- * only); minor 45 is Whombat House's alarm mode (`house.alarm.get`, `house.alarm.set`, `arm_night`).
+ * only); minor 45 is Whombat House's alarm mode (`house.alarm.get`, `house.alarm.set`, `arm_night`); minor 46 is the
+ * Home Assistant inventory (`house.inventory.*`, owner only); minor 47 is moving Home Assistant automations, scripts,
+ * scenes and helpers into Whombat (`house.haAutomations.*`, owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 47 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -272,6 +274,18 @@ export const HOUSE_NATIVE_MINOR = 44;
  * and `arm_night` on `house.door`). Older apps below this minor do not receive alarm settings ops.
  */
 export const HOUSE_ALARM_MINOR = 45;
+
+/**
+ * Session protocol minor (major 5) with the owner's Home Assistant inventory (`house.inventory.*`).
+ * Older apps below this minor get `not_found` from inventory ops.
+ */
+export const HOUSE_INVENTORY_MINOR = 46;
+
+/**
+ * Session protocol minor (major 5) with moving Home Assistant automations, scripts, scenes and helpers into Whombat
+ * (`house.haAutomations.*`, owner only). Older apps below this minor get `not_found`.
+ */
+export const HOUSE_HA_AUTOMATIONS_MINOR = 47;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

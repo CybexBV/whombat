@@ -103,9 +103,14 @@ never enters Postgres.
     `access.ts`, `index.ts`.
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migration `0080_house` and extended by
   `0081_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id`, and
-  `house_sources.native_integration`): `houses`, `house_sources` (including `excluded_entities` with timestamps),
-  `house_groups`, `house_rooms`, `house_devices` (including `name_number`), `house_capabilities` (including `phase`),
-  `house_for_you`, `house_people_map`, `house_permissions`, and `house_actions`.
+  `house_sources.native_integration`), `0082_house_alarm` (`house_alarms`) and `0083_house_inventory`
+  (`house_inventories`, `house_inventory_decisions`): `houses`, `house_sources` (including `excluded_entities` with
+  timestamps), `house_groups`, `house_rooms`, `house_devices` (including `name_number`), `house_capabilities`
+  (including `phase`), `house_for_you`, `house_people_map`, `house_permissions`, `house_actions`, `house_alarms` (one
+  alarm mode per house: settings, state, deadlines and siren deadlines), `house_inventories` (last read snapshot and
+  sealed short-lived Home Assistant admin token), `house_inventory_decisions` (owner decisions per inventory part), and,
+  from `0084_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`),
+  `house_ha_automation_snapshots` and `house_ha_automation_imports` (see “Home Assistant automations” below).
 - Native house service (`apps/house`, package `@whombat/house`): standalone Node 24 TypeScript service bundled with
   esbuild to `apps/house/dist/main.js` (Node 24 built-ins including `node:sqlite` external) and started beside the
   server by `pnpm dev` (`scripts/dev.ts`) under `$WHOMBAT_HOME/house`.
@@ -331,3 +336,104 @@ commit pipeline in commit-then-act form:
   mDNS to the required `bind` interfaces (while `hap-nodejs` listens on `0.0.0.0`/`::` behind the house service's
   firewall), catches TCP listen errors with a timeout, serializes `start`/`stop`/`rebind`/`unpair`/`reset`, unlinks
   rebuilt accessories' `ControllerStorage`, and exposes the setup code and `X-HM://` QR payload.
+
+## Home Assistant inventory
+
+The owner's inventory of what Home Assistant uses lives in `packages/core/src/domain/house-inventory.ts`,
+`packages/core/src/house/inventory-map.ts`, `packages/core/src/house/inventory.ts`,
+`apps/server/src/house/ha-inventory.ts`, `apps/server/src/house/commands-inventory.ts`,
+`apps/server/src/house/inventory-reads.ts`, and `@whombat/client/house-inventory` (with React hooks in
+`@whombat/client/house-inventory/react`). Decisions are recorded in [house-inventory.md](../decisions/house-inventory.md).
+
+- **Ops and access (`HOUSE_INVENTORY_MINOR`, minor 46)**: `house.inventory.read`,
+  `house.inventory.refresh`, `house.inventory.token`, `house.inventory.decide`, and `house.inventory.related` are owner
+  only, excluded from Dusty's settings tools (`NONE`) and members' allowlists, and answer `not_found` to apps below the
+  minor. `house.inventory.token` is in `SECRET_API_OPS` with `retry: 'never'`, so its input stays out of receipts,
+  digests, and logs.
+- **Admin token lifetime**: before saving, `verifyHaAdminToken` checks `auth/current_user` (`is_admin: true`). Every
+  refresh also checks `auth/current_user` so `readWithAdminToken` reflects actual administrator access. The token is
+  sealed with `KeyCustody.seal` (`house_inventory_token:<houseId>:<sourceId>`), stored in `house_inventories` for at
+  most 24 hours, dropped on every real close (`token: null`, guarded against React Strict Mode double-mount) or when
+  Home Assistant rejects it, and cleared both inline on expired reads and by a 15-minute housekeeping sweep
+  (`pruneExpiredInventoryTokens`). Without an admin user, refresh still reads `config_entries/get`, `manifest/list`,
+  registries, states, services, and scenes (falling back to platform inference if `config_entries/get` is refused) and
+  reports structured `missingParts` codes for admin-only or unfinished parts.
+- **Reading and classifying**: refreshes serialize one at a time per source (concurrent refreshes join the in-flight
+  read) within a 75-second overall deadline on a short-lived 32 MiB socket (`HaLivePool.withReadSocket` with optional
+  `accessToken` override). If the device registry, entity registry, or state read fails, refresh refuses with
+  `source_unavailable` rather than overwriting a good stored snapshot; if the area registry fails, it marks `areas`
+  missing and preserves area metadata from the previous snapshot. A refresh reads `auth/current_user`, `get_config`,
+  area/device/entity registries (including area floors and device/entity/area labels), `get_states`, `get_services`
+  (`notify.*`), `config_entries/get`, `manifest/list` filtered by `{ integrations: domains }` (falling back to plain
+  `manifest/list`), bounded-concurrency `automation/config` and `script/config` (up to 300 each, reporting
+  `missingParts` when capped, past deadline, or on any error other than `not_found`), scene entity targets (plus admin
+  `/api/config/scene/config/{id}`), and admin HomeKit Bridge diagnostics (`/api/diagnostics/config_entry/{entry_id}`
+  under the connection's destination policy with an 8 MiB download cap, parsing `data["config-entry"].options`,
+  `data.bridge[<aid>].entity_id`, and `data.accessory.entity_id` while ignoring pyhap's raw `data.accessories`).
+  Automation, script, and scene config parsing extracts `entity_id`, `device_id`, `area_id`, `floor_id`, and `label_id`
+  targets from both `target:` and legacy `data:` forms and stores them on the snapshot. Victron domains (`victron`,
+  `victron_gx`, etc.) classify as `server` (`victron`) even when installed as HACS custom integrations (preserving
+  `custom: true`); all other custom integrations (`is_built_in: false`, or missing a manifest when manifests were read)
+  classify as `none` with `custom: true`; built-in integrations classify as `native` (`HOUSE_INTEGRATIONS`, including
+  `deconz`→`zigbee` and splitting mixed `mqtt` brokers into Zigbee2MQTT `zigbee` and remaining MQTT), `server` (UniFi
+  Protect, active device descriptions matched by domain or title), `cloud` (`cloud_push`/`cloud_polling` manifests or
+  the built-in cloud-maker fallback), or `none`. Ignored entries are skipped; HomeKit bridges live in
+  `appleHomeBridges`, helper entries (`template`, `group`, `input_*`, `timer`, `counter`, `schedule`) live in `helpers`,
+  and devices linked to several config entries are counted once by `primary_config_entry`.
+- **Status, decisions, paging, and dependants**: owner decisions (`keep_in_ha`, `drop`, or cleared) commit through the
+  pipeline into `house_inventory_decisions` and survive refreshes; every part resolves to `moved`, `decided`, or
+  `blocking`. A device is `moved` only when Whombat serves it through a live (`gone_at IS NULL`) non-Home Assistant
+  `house_devices` row matching its HA device or entity ids (`server` stays a takeover grouping and never marks items
+  `moved` by itself; milestone 5's move step records those HA ids on the moved Whombat rows), integration decisions are
+  inherited by undecided devices, and status rolls up across each integration's devices. `house.inventory.read` serves
+  the stored last read immediately, returns top-level `summary` counts, and pages every section (`integrations`,
+  `devices`, `automations`, `scripts`, `scenes`, `helpers`, `notifications`, `apple_home`) under a 48 KiB UTF-8 byte
+  cap (truncating large integrations' inline device lists so they page via `section: 'devices'`).
+  `house.inventory.related` calls `search/related` on demand for one opened device or entity, merges stored automations,
+  scripts, and scenes whose `area_id`, `floor_id`, or `label_id` targets match the device's area, its entities' areas,
+  those areas' floors, or labels on the device, its entities, or its areas (which HA's `_async_search_device` omits),
+  resolves friendly names from the stored inventory, and merges dependent Whombat automations (`home_state` triggers
+  and `run_action` steps) and exposing Apple Home bridges.
+
+## Home Assistant automations
+
+Home Assistant's automations, scripts, scenes and helpers become Whombat's in four layers; decisions are in
+[house-ha-automations.md](../decisions/house-ha-automations.md).
+
+- **Translator (pure, `packages/core/src/house/ha-automations/`)**: turns one stored read
+  (`HouseHaMigrationSnapshot`) and the house's mapping (`HouseHaTranslationContext`: live capabilities with their
+  safety classification, rooms and floors by Home Assistant area and floor id, confirmed people, climate limits, time
+  zone) into `HouseHelperDefinition`s with their current state, `HouseSceneDefinition`s, `HouseSequenceDefinition`s
+  and `HouseAutomationProgram`s, in that order so references resolve. Each item is `can_move`,
+  `can_move_with_changes` (with `HouseHaChange` codes) or `stays_in_ha` (with `HouseHaReason` codes, an allowlist
+  refusal carrying its exact code). Parts switched off in Home Assistant are skipped. What can't be expressed exactly
+  is refused or named as a change, never dropped: device triggers, conditions and actions resolve their entity through
+  the read's registry-id map (`entityRegistryIds`); each service call may carry only the settings listed for it
+  (`SERVICE_DATA_KEYS`); button presses stay in Home Assistant; an overnight time window on weekdays becomes two
+  one-sided windows on the same days; a check is lifted into the conditions only where it would end the whole run in
+  Home Assistant too. Translated steps stop at a failure unless the original had `continue_on_error: true`, and skip
+  an unavailable target (`skipUnavailable`) the way Home Assistant does; a `script.turn_on` runs in line, refused when
+  steps follow and the script waits or has a step that stops. Light settings go through `light-values.ts`: brightness
+  in whole percent (any above zero at least 1 %, the same function the readings use), a brightness limit split the
+  way Home Assistant's 0–255 one is, and values Home Assistant refuses refused. A notification keeps only its words;
+  phone settings that change what the person gets are refused, looks-only ones named. A zero `for` or `delay` is
+  none. `projectHouseHaProposal` pages the list under 48 KiB with counts;
+  `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose.
+- **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
+  with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`
+  loads the translation context; `commands-ha-automations.ts` holds the commit-pipeline commands (`save_snapshot`,
+  `import`, `set_enabled`, `ha_switched_off`, `remove`), which translate again inside the transaction;
+  `ha-automations-reads.ts` orchestrates the seven owner-only ops behind `HOUSE_HA_AUTOMATIONS_MINOR` (47).
+  Brought-over items live in `house_ha_automation_imports` (automations off at first, named as in Home Assistant, with
+  their Home Assistant entity and config ids, last-seen state there, both-on time and switched-off time); the last
+  read lives in `house_ha_automation_snapshots`. `ha_switched_off` decides inside its transaction whether the Whombat
+  copy is still on, and the switch-off and turn-off answers carry `nothingRunsIt` when neither runs the automation.
+  A Home Assistant source with brought-over items can't be removed (`has_house_automations`), like the house itself.
+- **Hooks (`ha-automations-hook.ts`)**: the house automation runtime registers with `setHouseHaAutomationRuntime` and
+  hears every change to brought-over items; until one does, turning one on is refused. Listeners registered with
+  `registerHouseHaReplacementListener` hear each turn-on and turn-off after its signed
+  `house.ha_automation_replacement_on` / `_off` event; the moving flow uses it to offer switching the original off.
+- **Apps (`@whombat/client/house-ha-automations`)**: availability, refusal codes, cache invalidation and every code
+  phrased in English and Dutch (`houseHaAutomationsText`, including `describeSummary`), with React hooks in
+  `@whombat/client/house-ha-automations/react`. The inventory marks brought-over helpers, scripts and scenes `moved`,
+  and an automation once its Whombat copy is on and Home Assistant's is off.
