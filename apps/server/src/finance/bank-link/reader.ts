@@ -10,9 +10,11 @@
  *   pass weighs that one snapshot, so a balance is never weighed against lines Ponto fetched at another time.
  * - Past a consent's end (Ponto's date, or its fetch failing on the authorisation) the account's details are still
  *   read, so a renewal shows, but its lines aren't asked for and nothing is written for it. The end is weighed by the
- *   time as it is when each thing is asked (before the lines, before the pending lines, before each pass is stored),
- *   not when the read began. A consent Ponto's fetch found ended reads again once Ponto fetched the account
- *   successfully since, or gives it a new end: a renewal, with or without a date, and one passing error locks nothing.
+ *   time as it is when each thing is asked (before every page of the lines and of the pending lines, before each pass
+ *   is stored, and by the store again under the lock), not when the read began; a page that says the bank ended it
+ *   stops the account there, so no later page can fail and lose it. A consent Ponto's fetch found ended reads again
+ *   once Ponto fetched the account successfully since, or gives it a new end: a renewal, with or without a date, and
+ *   one passing error locks nothing.
  * - The provider not answering, or refusing, anywhere in a read stops the read for the whole link: it tries again
  *   30 minutes on (`unavailable`) or waits for the owner (`refused`). The accounts read before it keep what that read
  *   found (a consent that ended above all); the others keep where they stood.
@@ -47,7 +49,7 @@ import { type BankLinkAccountState, financeBankLinkState, financeBankLinkStore }
 import { PONTO_REFERENCE_IS_BANKS } from './days';
 import { BANK_LINK_FILE, bankLinkFile, bankLinkFileName } from './envelope';
 import { openingOf } from './opening';
-import { BankLinkError, type PontoPage } from './ponto';
+import { BankLinkError, type ListGuard, type PontoPage } from './ponto';
 import type { PontoAccount, PontoSync } from './ponto-read';
 import { type BankLinkReader, openCredentials, openReader } from './provider';
 import { brusselsDay, consentAt, RETRY_AFTER_MS, readDue, readSlots } from './schedule';
@@ -349,6 +351,8 @@ export class FinanceBankLinkReader {
       let invalid = consentRefused(account.sync) || stillEnded(known.get(account.id), account);
       const endsAt = account.consentEndsAt ? new Date(account.consentEndsAt) : null;
       const consentEnded = () => consentAt(current(), endsAt, invalid) === 'ended';
+      // The same end on the box's clock, for the store to weigh again under the lock.
+      const stopAt = endsAt ? new Date(began + (endsAt.getTime() - now.getTime())).toISOString() : null;
       // Another currency on one of the books' IBANs is another account (a currency pocket the books don't keep).
       const bank = books.find((b) => b.iban === account.iban && b.currency === account.currency);
       let outcome: Outcome = { status: 'not_in_books', behind: null };
@@ -362,7 +366,7 @@ export class FinanceBankLinkReader {
             { account, raw },
             bank,
             starts.get(account.id) ?? null,
-            consentEnded,
+            { ended: consentEnded, stopAt },
             as,
             base.basedOn,
           );
@@ -406,8 +410,8 @@ export class FinanceBankLinkReader {
     answer: { account: PontoAccount; raw: string },
     bank: Bank,
     start: Start,
-    /** Whether the consent ended, by the time as it is when asked. */
-    consentEnded: () => boolean,
+    /** Whether the consent ended, by the time as it is when asked, and when it ends on the box's clock. */
+    consent: { ended: () => boolean; stopAt: string | null },
     as: As,
     basedOn: string,
   ): Promise<AccountRead | 'superseded'> {
@@ -425,16 +429,27 @@ export class FinanceBankLinkReader {
       outcome: { status: 'behind', behind: why, ...(through !== undefined ? { through } : {}) },
     });
     // Past the consent's end nothing is asked for its lines and nothing is written: it waits for the owner to renew.
+    const consentEnded = consent.ended;
     if (consentEnded()) return behind('consent');
-    const booked = await reader.transactions(account.id);
+    // Weighed again before every page, and every page as it comes: one that says the bank ended it stops the account.
+    const guard: ListGuard = { ended: consentEnded, refused: (page) => consentRefused(page.sync) };
+    const stoppedBy = (list: { stopped?: 'ended' | 'refused' } | null): AccountRead | null =>
+      list?.stopped === 'refused'
+        ? { ...behind('consent'), consentRefused: true }
+        : list?.stopped === 'ended'
+          ? behind('consent')
+          : null;
+    const booked = await reader.transactions(account.id, guard);
+    const bookedStop = stoppedBy(booked);
+    if (bookedStop) return bookedStop;
     const linesSync = booked.pages[0]?.page.sync;
-    if (consentRefused(linesSync)) return { ...behind('consent'), consentRefused: true };
-    if (consentEnded()) return behind('consent');
-    const pending = await reader.pending(account.id).catch((err) => {
+    const pending = await reader.pending(account.id, guard).catch((err) => {
       // The pending lines only ever weigh the balance: without them it is weighed as it is.
       if (err instanceof BankLinkError && err.code === 'unavailable') return null;
       throw err;
     });
+    const pendingStop = stoppedBy(pending);
+    if (pendingStop) return pendingStop;
     read.fetchedAt = earlier(account.sync.synchronizedAt, linesSync?.synchronizedAt ?? null);
     // Ponto's fetches stopped (too long ago, or the last one failed): what is settled still goes in, then it is behind.
     const fetched = read.fetchedAt ? Date.parse(read.fetchedAt) : null;
@@ -535,10 +550,12 @@ export class FinanceBankLinkReader {
         opening,
         as,
         basedOn,
+        stopAt: consent.stopAt,
       });
       if (stored === 'superseded') return 'superseded';
       if (stored === 'moved') return settledOr(reached);
       if (stored === 'overlap') return behind('overlap');
+      if (stored === 'consent') return behind('consent', reached);
       read.statements += stored.statements;
       read.lines += stored.lines;
       if (result.balance === 'with_pending') read.balance = 'with_pending';
@@ -563,8 +580,9 @@ export class FinanceBankLinkReader {
       opening: NonNullable<Exclude<Awaited<ReturnType<typeof openingOf>>, string>>;
       as: As;
       basedOn: string;
+      stopAt: string | null;
     },
-  ): Promise<{ statements: number; lines: number } | 'superseded' | 'moved' | 'overlap'> {
+  ): Promise<{ statements: number; lines: number } | 'superseded' | 'moved' | 'overlap' | 'consent'> {
     const { result, as } = pass;
     // The original keeps every page that can hold the stored days' lines, the first one, and the account and pending
     // answers as they came.
@@ -614,6 +632,7 @@ export class FinanceBankLinkReader {
             statementId: pass.opening.statementId,
           },
           through: result.through,
+          stopAt: pass.stopAt,
         },
         as,
       );

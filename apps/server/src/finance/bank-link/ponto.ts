@@ -92,11 +92,25 @@ export interface PontoPage {
   page: PontoTransactionPage;
 }
 
-/** A list of lines as read: its pages, whether it is whole, and whether it went on past what the box reads. */
+/**
+ * A list of lines as read: its pages, whether it is whole, whether it went on past what the box reads, and whether the
+ * consent stopped it partway (`ListGuard`).
+ */
 export interface PontoList {
   pages: PontoPage[];
   complete: boolean;
   tooLong: boolean;
+  stopped?: 'ended' | 'refused';
+}
+
+/**
+ * What stops a list partway, page by page: the consent ended by the time the next page would be asked (`ended`, no
+ * page asked after it), or a page as it comes says the bank ended it (`refused`: kept, and no page asked after it, so a
+ * later page failing can't lose it).
+ */
+export interface ListGuard {
+  ended(): boolean;
+  refused(page: PontoTransactionPage): boolean;
 }
 
 /** Reads one link's accounts and lines with a token. */
@@ -156,29 +170,33 @@ export class PontoReader {
    * no page can tell that the rest are older. `complete` is false when the list was longer than the box reads
    * (`tooLong`), or a page held an entry Whombat can't name.
    */
-  transactions(id: string): Promise<PontoList> {
+  transactions(id: string, guard?: ListGuard): Promise<PontoList> {
     return this.list(
       `${this.base}/accounts/${encodeURIComponent(id)}/transactions?page[limit]=${PAGE}`,
       'booked',
+      guard,
     );
   }
 
   /** An account's lines not booked yet: only their sum is weighed, and only for a bank whose balance counts them. */
-  pending(id: string): Promise<PontoList> {
+  pending(id: string, guard?: ListGuard): Promise<PontoList> {
     return this.list(
       `${this.base}/accounts/${encodeURIComponent(id)}/pending-transactions?page[limit]=${PAGE}`,
       'pending',
+      guard,
     );
   }
 
-  private async list(first: string, kind: 'booked' | 'pending'): Promise<PontoList> {
+  private async list(first: string, kind: 'booked' | 'pending', guard?: ListGuard): Promise<PontoList> {
     const pages: PontoPage[] = [];
     let url: string | null = first;
     for (let n = 0; url && n < PAGES_MAX; n++) {
+      if (guard?.ended()) return { pages, complete: false, tooLong: false, stopped: 'ended' };
       const raw = await this.get(url);
       const page = readTransactions(raw, kind);
       if (!page) throw new BankLinkError('unavailable');
       pages.push({ raw, page });
+      if (guard?.refused(page)) return { pages, complete: false, tooLong: false, stopped: 'refused' };
       url = page.next;
     }
     return {

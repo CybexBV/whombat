@@ -26,6 +26,8 @@ import { statementFingerprint } from './bank/camt';
 import { readBankLinkFile } from './bank-link/envelope';
 import { setBankLinkReach } from './bank-link/provider';
 import { FinanceBankLinkReader } from './bank-link/reader';
+import { Pipeline } from '../commit/pipeline';
+import type { Services } from '../services';
 import { bankLinkView } from './bank-link/views';
 
 const t = useTestServer({ seed: true, app: true });
@@ -483,6 +485,58 @@ describe('the bank link', () => {
     expect(s.ponto.calls.some((c) => c.includes('pending-transactions'))).toBe(false);
     expect(await w.linkLines(s.bankAccountId)).toEqual([]);
     expect(await w.accountOf(s, '2026-11-30T09:10:00.000Z')).toMatchObject({
+      behind: 'consent',
+      consent: 'ended',
+    });
+  });
+
+  it('weighs the consent before every page and again under the store’s lock, and keeps an end a page gives', async () => {
+    // Ponto takes five minutes over each page of the lines, and the consent ends after the first.
+    const e = await w.setup('Link ends between pages', { consentEndsAt: '2026-11-30T09:01:00.000Z' });
+    e.ponto.book(e.account.id, line('tx-1', '2026-11-22', '5.00'), line('tx-2', '2026-11-23', '5.00'));
+    e.account.balance = '1010.00';
+    e.ponto.pageSize = 1;
+    let clock = Date.parse('2026-12-04T10:00:00.000Z');
+    const paged = { ...t.services, clock: () => new Date(clock) };
+    setBankLinkReach(paged, { fetch: e.ponto.fetch, base: e.ponto.base });
+    e.ponto.onCall = (url) => {
+      if (url.includes('/transactions')) clock += 5 * 60_000;
+    };
+    await new FinanceBankLinkReader(paged).readLink(e.linkId, new Date('2026-11-30T09:00:00.000Z'));
+    expect(transactionCalls(e.ponto.calls)).toHaveLength(1);
+    expect(await w.linkLines(e.bankAccountId)).toEqual([]);
+    expect(await w.accountOf(e, '2026-11-30T09:10:00.000Z')).toMatchObject({ behind: 'consent' });
+
+    // The consent ends while the store waits for the lock: under it, nothing goes in.
+    const l = await w.setup('Link ends at the lock', { consentEndsAt: '2026-11-30T09:05:00.000Z' });
+    l.ponto.book(l.account.id, line('tx-1', '2026-11-22', '5.00'));
+    l.account.balance = '1005.00';
+    let lockClock = Date.parse('2026-12-04T10:00:00.000Z');
+    const locked = { ...t.services, clock: () => new Date(lockClock) } as Services;
+    const inner = new Pipeline(locked);
+    const pipeline = Object.create(inner) as Pipeline;
+    pipeline.commit = (async (cmd: { name: string }, ...rest: unknown[]) => {
+      if (cmd.name === 'finance_bank_link_store') lockClock += 10 * 60_000;
+      return (inner.commit as (...a: unknown[]) => unknown).call(inner, cmd, ...rest);
+    }) as Pipeline['commit'];
+    locked.pipeline = pipeline;
+    setBankLinkReach(locked, { fetch: l.ponto.fetch, base: l.ponto.base });
+    expect(
+      await new FinanceBankLinkReader(locked).readLink(l.linkId, new Date('2026-11-30T09:00:00.000Z')),
+    ).toMatchObject({ statements: 0, lines: 0 });
+    expect(await w.linkLines(l.bankAccountId)).toEqual([]);
+    expect(await w.accountOf(l, '2026-11-30T09:10:00.000Z')).toMatchObject({ behind: 'consent' });
+
+    // A page that says the bank ended the consent is the last one asked: a next page that fails loses nothing.
+    const r = await w.setup('Link revoked on a page');
+    r.ponto.book(r.account.id, line('tx-1', '2026-11-22', '5.00'), line('tx-2', '2026-11-23', '5.00'));
+    r.account.balance = '1010.00';
+    r.ponto.pageSize = 1;
+    r.account.linesSyncErrors = ['authorizationRevoked'];
+    r.ponto.failOn = 'page%5Bafter%5D';
+    expect(await w.read(r, '2026-11-30T09:00:00.000Z')).toMatchObject({ problem: null, lines: 0 });
+    expect(r.ponto.calls.some((c) => c.includes('page%5Bafter%5D'))).toBe(false);
+    expect(await w.accountOf(r, '2026-11-30T09:00:00.000Z')).toMatchObject({
       behind: 'consent',
       consent: 'ended',
     });

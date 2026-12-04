@@ -397,7 +397,8 @@ export const financeBankLinkState = financeCommand({
  * another statement holds in a way that can't be told apart refuses it all). It writes no import: the Imports list is
  * the files the owner imported. Under the lock it checks again that the read is still the owner's (`stale`), that the
  * feed still opens where the reader weighed it from, after a statement whose lines are all in (`moved`), and that the
- * link's first day can't hold a line a statement file has on its last (`overlap`); it then stores nothing.
+ * link's first day can't hold a line a statement file has on its last (`overlap`), and that the consent hasn't ended
+ * by the box's clock as it is under the lock (`consent`); it then stores nothing.
  */
 export const financeBankLinkStore = financeCommand({
   name: 'finance_bank_link_store',
@@ -418,12 +419,17 @@ export const financeBankLinkStore = financeCommand({
     }),
     /** The account is current through this day after it. */
     through: Day,
+    /** When the bank's consent ends, on the box's clock, as the read knows it; absent or null when it gave no end. */
+    stopAt: z.string().datetime().nullable().optional(),
   }),
   async apply(tx, ctx, input, { ownerId }) {
     await requireFinanceSigner(tx, ctx.actor.id);
     const link = await lockLink(tx, ctx.burrow.id, input.linkId);
     if (!link) throw notFound('Bank link');
     if (link.updatedAt.toISOString() !== input.basedOn) return { status: 'stale' as const };
+    // The read weighed the consent before it asked; the wait for the lock may have taken it past the end.
+    if (input.stopAt && ctx.services.clock().getTime() >= Date.parse(input.stopAt))
+      return { status: 'consent' as const };
     const [bank] = await tx
       .select({
         id: financeBankAccounts.id,
