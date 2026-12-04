@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- On the Software page, each AI model's subscriptions show as one bar of what is left this week, added up: three
+  untouched subscriptions read 300 %. Gemini's Antigravity accounts show there too.
 - On the Software page, each line is now a faint thread with a short dash travelling from the model to the work it feeds.
 - On the Software page, tokens now flow as dots along faint lines, closer together and faster as more tokens flow.
 - Finance reads PDF invoices more accurately: a supplier's full name (never its bank's), the right total on invoices
