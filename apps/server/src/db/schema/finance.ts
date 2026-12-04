@@ -1137,8 +1137,9 @@ export const financeMailItems = pgTable(
 );
 
 /**
- * Finance release milestone dates recorded by migrations (e.g. `c1_answers`, the floor for the 14-day waiting reminder
- * and fallback floor for non-bank `transit` entries when chart history has no placement date).
+ * Finance release milestone dates and per-business one-time catch-up marks (e.g. `c1_answers`, the floor for the
+ * 14-day waiting reminder and fallback floor for non-bank `transit` entries when chart history has no placement date,
+ * and `learned_drafts:<adminId>` once a business's waiting suspense drafts were caught up after the update).
  */
 export const financeMilestones = pgTable('finance_milestones', {
   key: text('key').primaryKey(),

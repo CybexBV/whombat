@@ -26,6 +26,7 @@ import { financeBankLinkReaderFor } from './bank-link/reader';
 import { listenForBankLines, matchStrandedBankLines } from './booking/bank-lines';
 import { draftStrandedDossiers, listenForReadyDossiers } from './booking/dossiers';
 import { listenForBookedItems } from './booking/items-booked';
+import { redraftForLearnedDefaultsOnce } from './booking/learned-update-redraft';
 import { redraftForVatSchemesOnce } from './booking/vat-update-redraft';
 import { planCopiesAgain } from './documents/copies-again';
 import { sweepFinanceUploads } from './documents/leftovers';
@@ -105,6 +106,14 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     .then((n) => n && services.log.info({ businesses: n }, 'finance drafts follow the dated VAT schemes'))
     .catch((err) =>
       services.log.warn({ err: loggedError(err) }, 'finance drafts not made again for VAT schemes'),
+    );
+  void redraftForLearnedDefaultsOnce(services)
+    .then((n) => n && services.log.info({ businesses: n }, 'finance suspense drafts follow learned accounts'))
+    .catch((err) =>
+      services.log.warn(
+        { err: loggedError(err) },
+        'finance suspense drafts not made again for learned accounts',
+      ),
     );
   void resumeFinanceImports(services)
     .then((n) => n && services.log.info({ imports: n }, 'finance imports go on where they stopped'))

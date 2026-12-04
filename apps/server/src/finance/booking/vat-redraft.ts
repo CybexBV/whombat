@@ -9,22 +9,56 @@
  */
 import type { FinanceDate, ProposalLine, VatFiling, VatSchemePeriod } from '@whombat/core';
 import { isNoVatScheme, vatSchemeOn } from '@whombat/core/finance';
-import { and, eq, inArray, isNotNull, type SQL } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, type SQL, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Tx } from '../../db/client';
-import { financeDossiers, financeProposals } from '../../db/schema/index';
+import {
+  financeAccounts,
+  financeCounterparties,
+  financeDossiers,
+  financeProposals,
+} from '../../db/schema/index';
 import { publishFinanceChanged } from '../module';
 import { receiptForSchemeChange } from '../receipts/decide';
 import { followingReceipts, followReceiptPayment } from '../receipts/follow';
 import type { ProposalRow } from '../views';
 import { buildDossierDraft, type DossierRow } from './dossiers';
 import { replaceUntouchedDraft, sameProposalLines } from './drafts';
-import { creditedInvoiceCandidates } from './facts';
+import { type BookingChart, bookingChart, creditedInvoiceCandidates } from './facts';
 import { keptFxDate, keptFxFrom } from './fx-change';
 
 const PURCHASE_KINDS = ['purchase_invoice', 'receipt'] as const;
 const PURCHASE_SIDE_KINDS = ['purchase_invoice', 'purchase_credit_note', 'receipt'] as const;
 const SALE_SIDE_KINDS = ['sales_invoice', 'sales_credit_note'] as const;
+const ALL_DOCUMENT_DRAFT_KINDS = [...PURCHASE_SIDE_KINDS, ...SALE_SIDE_KINDS] as const;
+
+/**
+ * Whether a rule-made document draft's cost or revenue line is a suspense placeholder (not a real account, even if a
+ * real-account draft carries a totals-differ suspense line with `vatCode: null`).
+ */
+export function isSuspensePlaceholderDraft(
+  lines: readonly ProposalLine[],
+  suspenseCodes: ReadonlySet<string>,
+): boolean {
+  return lines.some((l) => l.placeholder === true && l.vatCode !== null && suspenseCodes.has(l.accountCode));
+}
+
+async function suspenseAccountCodes(tx: Tx, adminId: string): Promise<Set<string>> {
+  const rows = await tx
+    .select({ code: financeAccounts.code })
+    .from(financeAccounts)
+    .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.role, 'suspense')));
+  return new Set(rows.map((r) => r.code));
+}
+
+const suspensePlaceholderSql = (suspenseCodes: readonly string[]) =>
+  sql`exists (
+    select 1
+    from jsonb_array_elements(${financeProposals.lines}) as line
+    where line->>'placeholder' = 'true'
+      and line->>'vatCode' is not null
+      and line->>'accountCode' = any(${sql.param([...suspenseCodes])}::text[])
+  )`;
 
 /** The pending drafts a rule made from documents of these kinds that nobody changed since, with their dossiers. */
 async function untouchedDocumentDrafts(
@@ -195,10 +229,43 @@ export async function redraftAllCreditNotes(
 }
 
 /**
- * After an approval changed a counterparty's learned account or VAT code in a business: makes again that counterparty's
- * other untouched rule-made drafts on the same side in that business through the draft builder, so waiting drafts
- * (for example on the suspense account) follow what was just learned while keeping every VAT, scheme and currency rule.
- * Drafts a person or the assistant made or changed stay untouched. Returns how many were made again.
+ * Makes one untouched suspense placeholder draft again when the counterparty's learned account moves it off suspense.
+ * Leaves any draft already on a real account, or one whose rebuilt draft would still land on suspense, untouched.
+ */
+async function redraftOffSuspense(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  item: { proposal: UntouchedDraft; dossier: DossierRow },
+  suspenseCodes: ReadonlySet<string>,
+  chart: BookingChart,
+): Promise<boolean> {
+  if (!isSuspensePlaceholderDraft(item.proposal.lines, suspenseCodes)) return false;
+  const rated = item.proposal.lines.find((l) => l.fxRate !== null && l.fxSource !== null);
+  const fx = rated
+    ? { rate: rated.fxRate as string, source: rated.fxSource as NonNullable<ProposalLine['fxSource']> }
+    : null;
+  const out = await buildDossierDraft(tx, ctx, item.dossier, 'rule', fx, { chart });
+  if ('missing' in out) return false;
+  if (isSuspensePlaceholderDraft(out.draft.lines, suspenseCodes)) return false;
+  if (
+    out.draft.entryDate === item.proposal.entryDate &&
+    sameProposalLines(out.draft.lines, item.proposal.lines)
+  )
+    return false;
+  const draft = {
+    ...out.draft,
+    fxDate: keptFxDate(item.proposal, out.draft.lines),
+    fxFrom: keptFxFrom(item.proposal, out.draft.lines),
+  };
+  return (await replaceUntouchedDraft(tx, item.proposal, draft, ctx.now)) !== null;
+}
+
+/**
+ * After an approval books an invoice of a counterparty that has a learned account in a business (just learned or
+ * already learned): makes again that counterparty's other untouched rule-made drafts on the same side whose cost or
+ * revenue line is on suspense (the placeholder draft), keeping every VAT, scheme and currency rule. Drafts already on
+ * a real account, and drafts a person or the assistant made or changed, stay untouched. Returns how many were made
+ * again.
  */
 export async function redraftForLearnedDefaults(
   tx: Tx,
@@ -208,16 +275,91 @@ export async function redraftForLearnedDefaults(
   counterpartyId: string,
   side: 'sale' | 'purchase',
 ): Promise<number> {
+  const suspenseCodes = await suspenseAccountCodes(tx, adminId);
+  if (suspenseCodes.size === 0) return 0;
   const kinds = side === 'sale' ? SALE_SIDE_KINDS : PURCHASE_SIDE_KINDS;
-  let made = 0;
-  const redrafted: string[] = [];
-  for (const item of await untouchedDocumentDrafts(
+  const items = await untouchedDocumentDrafts(
     tx,
     adminId,
     kinds,
-    eq(financeDossiers.counterpartyId, counterpartyId),
-  )) {
-    if (await redraft(tx, ctx, item)) {
+    and(eq(financeDossiers.counterpartyId, counterpartyId), suspensePlaceholderSql([...suspenseCodes])),
+  );
+  if (items.length === 0) return 0;
+  const chart = await bookingChart(tx, ctx.burrow.id, adminId);
+  let made = 0;
+  const redrafted: string[] = [];
+  for (const item of items) {
+    if (await redraftOffSuspense(tx, ctx, item, suspenseCodes, chart)) {
+      made++;
+      redrafted.push(item.dossier.id);
+    }
+  }
+  const following = await followingReceipts(tx, redrafted);
+  for (const id of following) await followReceiptPayment(tx, ctx, id, ownerId);
+  if (made > 0)
+    publishFinanceChanged(ctx, ownerId, adminId, [
+      'proposals',
+      ...(following.length > 0 ? (['bank'] as const) : []),
+    ]);
+  return made;
+}
+
+/**
+ * Once-only catch-up for a business: makes again every untouched rule-made suspense placeholder draft whose
+ * counterparty already has a learned account in that business, leaving drafts already on a real account and
+ * edited/person/assistant drafts untouched. Returns how many were made again.
+ */
+export async function redraftAllSuspenseForLearnedDefaults(
+  tx: Tx,
+  ctx: ApplyContext,
+  ownerId: string,
+  adminId: string,
+): Promise<number> {
+  const suspenseCodes = await suspenseAccountCodes(tx, adminId);
+  if (suspenseCodes.size === 0) return 0;
+  const rows = await tx
+    .select({
+      id: financeProposals.id,
+      version: financeProposals.version,
+      lines: financeProposals.lines,
+      entryDate: financeProposals.entryDate,
+      fxDate: financeProposals.fxDate,
+      fxFrom: financeProposals.fxFrom,
+      dossier: financeDossiers,
+    })
+    .from(financeProposals)
+    .innerJoin(financeDossiers, eq(financeDossiers.id, financeProposals.dossierId))
+    .innerJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
+    .where(
+      and(
+        eq(financeProposals.adminId, adminId),
+        eq(financeProposals.status, 'draft'),
+        eq(financeProposals.madeBy, 'rule'),
+        eq(financeProposals.edited, false),
+        isNotNull(financeProposals.dossierId),
+        eq(financeDossiers.status, 'proposed'),
+        inArray(financeDossiers.kind, [...ALL_DOCUMENT_DRAFT_KINDS]),
+        sql`${financeCounterparties.defaultAccountCode} ->> ${adminId} is not null`,
+        suspensePlaceholderSql([...suspenseCodes]),
+      ),
+    );
+  if (rows.length === 0) return 0;
+  const chart = await bookingChart(tx, ctx.burrow.id, adminId);
+  let made = 0;
+  const redrafted: string[] = [];
+  for (const r of rows) {
+    const item = {
+      proposal: {
+        id: r.id,
+        version: r.version,
+        lines: r.lines,
+        entryDate: r.entryDate,
+        fxDate: r.fxDate,
+        fxFrom: r.fxFrom,
+      },
+      dossier: r.dossier,
+    };
+    if (await redraftOffSuspense(tx, ctx, item, suspenseCodes, chart)) {
       made++;
       redrafted.push(item.dossier.id);
     }
