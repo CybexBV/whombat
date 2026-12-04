@@ -1053,10 +1053,12 @@ export function createWebFixtureFetch(options: WebFixtureOptions = {}): typeof f
   {
     // Whombat House (`houseFixtures.ts`): Sam's made-up house matching house.html, off unless asked for.
     const inner = out;
+    const houseViewer = channelsSeeded(options.channels);
     const house = createHouseFixtures({
       kind: options.house,
       native: options.houseNative,
       nativeWaitMs: options.houseNativeWaitMs,
+      viewer: houseViewer && houseViewer !== 'owner' ? 'member' : 'owner',
     });
     out = async (input, init) => {
       const req = input instanceof Request ? input : new Request(input, init);

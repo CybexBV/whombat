@@ -14,16 +14,24 @@ import {
   useHouseRoomsSet,
   useHouseSettings,
 } from '@whombat/client/house/react';
+import {
+  formatInventoryRowLine,
+  houseInventoryAvailable,
+  houseInventoryWords,
+} from '@whombat/client/house-inventory';
+import { useHouseInventory } from '@whombat/client/house-inventory/react';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
-import { useBootstrap } from '@whombat/client/react';
+import { useBootstrap, useSessionProtocol, useTheAgent } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseSettingsResponse, HouseTempUnit } from '@whombat/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
+import { HouseInventorySubView, type InventoryBack } from './HouseInventoryScreens';
+import { HouseMemberRows, HouseMemberSubView } from './HouseMembersScreens';
 import { HouseNativeAddSource, HouseNativeInstancePage, type NativeEscape } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseSetupSteps';
 import { useDialogFocus } from './useDialogFocus';
@@ -37,7 +45,9 @@ type SettingsSubView =
   | 'gone'
   | 'insideTemp'
   | 'limits'
-  | 'people';
+  | 'people'
+  | 'member'
+  | 'inventory';
 
 /** A page of the house's own integrations, on top of the sub-view it was opened from. */
 type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
@@ -60,6 +70,14 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
 
   const [sub, setSub] = useState<SettingsSubView>('main');
+  // The member whose House permissions are open, and the Home Assistant source whose inventory is open.
+  const [memberId, setMemberId] = useState<string | null>(null);
+  const [inventorySource, setInventorySource] = useState<string | null>(null);
+  // What the open inventory does with Back and Escape first (close its dialog, go back a page).
+  const inventoryBack: InventoryBack = useRef(null);
+  const protocol = useSessionProtocol();
+  const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const assistantName = useTheAgent(burrow).words.name;
   const [native, setNative] = useState<readonly NativeView[]>([]);
   const nativeTop = native[native.length - 1] ?? null;
   const pushNative = (view: NativeView) => setNative((stack) => [...stack, view]);
@@ -91,6 +109,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
         if (confirmRemove) setConfirmRemove(false);
         else if (native.length > 0 && nativeEscape.current?.()) return;
         else if (native.length > 0) popNative();
+        else if (sub === 'inventory' && inventoryBack.current?.()) return;
         else if (sub !== 'main') setSub('main');
         else onClose();
       }
@@ -203,6 +222,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
               onClick={() => {
                 setErrorMsg(null);
                 if (nativeTop) popNative();
+                else if (sub === 'inventory' && inventoryBack.current?.()) return;
                 else setSub('main');
               }}
               aria-label={t('common.back')}
@@ -274,33 +294,46 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                           })
                         : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
                 return (
-                  <div key={src.id} className={styles.ctl}>
-                    <div className={styles.ctlTx}>
-                      <b>{src.name}</b>
-                      <small>{line}</small>
+                  <Fragment key={src.id}>
+                    <div className={styles.ctl}>
+                      <div className={styles.ctlTx}>
+                        <b>{src.name}</b>
+                        <small>{line}</small>
+                      </div>
+                      {src.connectionId ? (
+                        <div className={styles.ctlEnd}>
+                          <AppLink
+                            href={`/things/connection:${encodeURIComponent(src.connectionId)}`}
+                            className={cx(styles.btn, styles.btnSm)}
+                            onClick={onClose}
+                          >
+                            {t('house.settings.connection')}
+                          </AppLink>
+                        </div>
+                      ) : src.nativeInstanceId ? (
+                        <div className={styles.ctlEnd}>
+                          <button
+                            type="button"
+                            className={cx(styles.btn, styles.btnSm)}
+                            onClick={() => openInstance(src.nativeInstanceId as string)}
+                          >
+                            {nw.addSource.open}
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
-                    {src.connectionId ? (
-                      <div className={styles.ctlEnd}>
-                        <AppLink
-                          href={`/things/connection:${encodeURIComponent(src.connectionId)}`}
-                          className={cx(styles.btn, styles.btnSm)}
-                          onClick={onClose}
-                        >
-                          {t('house.settings.connection')}
-                        </AppLink>
-                      </div>
-                    ) : src.nativeInstanceId ? (
-                      <div className={styles.ctlEnd}>
-                        <button
-                          type="button"
-                          className={cx(styles.btn, styles.btnSm)}
-                          onClick={() => openInstance(src.nativeInstanceId as string)}
-                        >
-                          {nw.addSource.open}
-                        </button>
-                      </div>
+                    {inventory && src.engine === 'homeassistant' ? (
+                      <InventorySourceRow
+                        burrow={burrow}
+                        sourceId={src.id}
+                        onOpen={() => {
+                          setErrorMsg(null);
+                          setInventorySource(src.id);
+                          setSub('inventory');
+                        }}
+                      />
                     ) : null}
-                  </div>
+                  </Fragment>
                 );
               })}
               {(nativeInstances.data?.instances ?? [])
@@ -485,6 +518,15 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                   </button>
                 </div>
               </div>
+              <HouseMemberRows
+                members={settings.members}
+                assistantName={assistantName}
+                onOpen={(principalId) => {
+                  setErrorMsg(null);
+                  setMemberId(principalId);
+                  setSub('member');
+                }}
+              />
 
               <h3>{t('house.settings.thisHouse')}</h3>
               <div className={styles.ctl}>
@@ -586,6 +628,31 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                   handleSaveError(err);
                 }
               }}
+            />
+          ) : sub === 'member' ? (
+            (() => {
+              const member = settings.members.find((m) => m.principalId === memberId);
+              return member ? (
+                <HouseMemberSubView
+                  key={member.principalId}
+                  burrow={burrow}
+                  member={member}
+                  assistantName={assistantName}
+                  onSaved={(message) => {
+                    onToast(message);
+                    setSub('main');
+                  }}
+                  onError={setErrorMsg}
+                  onLeave={onClose}
+                />
+              ) : null;
+            })()
+          ) : sub === 'inventory' && inventorySource ? (
+            <HouseInventorySubView
+              burrow={burrow}
+              sourceId={inventorySource}
+              backRef={inventoryBack}
+              onToast={onToast}
             />
           ) : (
             <PeopleMappingSubView
@@ -1225,5 +1292,33 @@ function PeopleMappingSubView({
         </div>
       ) : null}
     </>
+  );
+}
+
+/** The Home Assistant source's inventory row: what it has, read last time, and the way in. */
+function InventorySourceRow({
+  burrow,
+  sourceId,
+  onOpen,
+}: {
+  burrow: string;
+  sourceId: string;
+  onOpen: () => void;
+}) {
+  const { tag: locale } = useWebI18n();
+  const w = houseInventoryWords(locale);
+  const read = useHouseInventory(burrow, { sourceId, section: 'integrations', limit: 1 });
+  return (
+    <div className={styles.ctl}>
+      <div className={styles.ctlTx}>
+        <b>{w.title}</b>
+        <small>{formatInventoryRowLine(read.data?.summary, locale)}</small>
+      </div>
+      <div className={styles.ctlEnd}>
+        <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={onOpen}>
+          {w.open}
+        </button>
+      </div>
+    </div>
   );
 }
