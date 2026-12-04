@@ -51,12 +51,14 @@ import {
 } from '../db/schema/index';
 import type { Services } from '../services';
 import {
+  houseAutomationAllowedAgain,
   houseAutomationDeadlineAlert,
   houseAutomationForeignStep,
   houseAutomationHelperSync,
   houseAutomationNotAllowed,
   houseAutomationNotice,
   houseAutomationOwnership,
+  houseAutomationQuestionWithdrawn,
   houseAutomationRecordRun,
   houseAutomationServerState,
   houseAutomationTurningOffNotice,
@@ -69,7 +71,13 @@ import {
   refusedBySafetyRules,
 } from './automations-lookup';
 import { type HouseAutomationChange, onHouseAutomationsChanged } from './automations-notify';
-import { type HouseAutomationOwnership, houseCopy, serverRuns } from './automations-state';
+import {
+  type HouseAutomationOwnership,
+  type HouseAutomationOwnershipEvent,
+  houseCopy,
+  nextOwnership,
+  serverRuns,
+} from './automations-state';
 import type { HouseServiceAutomationPush } from './native-engine';
 import { houseServiceFor } from './service';
 
@@ -101,8 +109,12 @@ interface AutomationRow {
   deletedAt: Date | null;
   /** Switched on by its person (published, not disabled). */
   published: boolean;
+  /** Why Whombat switched it off itself, to switch it on again once that is allowed; null otherwise. */
+  offReason: string | null;
   definition: AutomationDefinition | null;
 }
+
+type OwnershipEvent = Parameters<typeof houseAutomationOwnership.apply>[2]['event'];
 
 /** The server's engine for one burrow's house automations. */
 interface ServerEngine {
@@ -142,6 +154,11 @@ export class HouseAutomationsService {
   #sentSpot: string | null = null;
   /** The device facts and limits as last sent to the house service, which applies its safety rules to them. */
   #sentFacts: string | null = null;
+  /**
+   * Per burrow, the automations the last sweep found its safety rules refuse: one that is still refused at the next
+   * sweep is switched off. A moment's state (a device being added again, a room renamed and back) switches nothing.
+   */
+  readonly #refusedOnce = new Map<string, Set<string>>();
   #houseSyncing: Promise<void> | null = null;
   /** A change came in while a sync was being built: one more follows it. */
   #houseSyncAgain = false;
@@ -250,8 +267,12 @@ export class HouseAutomationsService {
     return this.#serial(burrowId, () => this.#settle(burrowId));
   }
 
-  async #settle(burrowId: string): Promise<void> {
-    const catalog = await loadHouseAutomationCatalog(this.services.db, this.services, burrowId);
+  /** `loaded`: the catalog its caller read a moment ago in the same step, so it isn't read twice. */
+  async #settle(burrowId: string, loaded?: HouseAutomationCatalog | null): Promise<void> {
+    const catalog =
+      loaded === undefined
+        ? await loadHouseAutomationCatalog(this.services.db, this.services, burrowId)
+        : loaded;
     if (!catalog) {
       this.#engines.get(burrowId)?.engine.stop();
       this.#engines.delete(burrowId);
@@ -339,6 +360,7 @@ export class HouseAutomationsService {
       principalId: r.principalId,
       deletedAt: r.deletedAt,
       published: r.status === 'published',
+      offReason: r.own.offReason,
       definition: r.definition ?? null,
     }));
   }
@@ -350,11 +372,7 @@ export class HouseAutomationsService {
     return { id: row.automationId, enabled, program: { ...program, revision: row.ownership.revision } };
   }
 
-  async #ownership(
-    burrowId: string,
-    automationId: string,
-    event: Parameters<typeof houseAutomationOwnership.apply>[2]['event'],
-  ): Promise<void> {
+  async #ownership(burrowId: string, automationId: string, event: OwnershipEvent): Promise<void> {
     const actorId = await smartHomePrincipal.ensure(this.services, burrowId);
     await this.services.pipeline.commit(
       houseAutomationOwnership,
@@ -654,9 +672,22 @@ export class HouseAutomationsService {
       return { outcome: said.outcome === 'done' ? 'done' : 'failed' };
     const onDecline = (req.payload as { onDecline?: string }).onDecline === 'continue' ? 'continue' : 'stop';
     // A run stopped meanwhile (switched off, changed, moved to the house) waits no longer: the move waits on it.
-    const answer = await this.#approvalAnswer(said.approvalId, () => e.engine.isRunLive(req.runId));
+    const live = () => e.engine.isRunLive(req.runId);
+    const answer = await this.#approvalAnswer(said.approvalId, live);
     if (answer === 'approved') return { outcome: 'done' };
     if (answer === 'declined') return { outcome: onDecline === 'continue' ? 'done' : 'failed' };
+    // Nobody reads a later answer: the card closes rather than wait for a yes that would do nothing.
+    if (!this.#closed) {
+      const approvalId = said.approvalId;
+      const why = live() ? 'wait_ended' : 'run_stopped';
+      void this.#serial(burrowId, async () => {
+        await this.services.pipeline.commit(
+          houseAutomationQuestionWithdrawn,
+          { automationId: req.automationId as string, approvalId, why },
+          { burrowId, actorId },
+        );
+      });
+    }
     return { outcome: 'not_confirmed' };
   }
 
@@ -836,10 +867,17 @@ export class HouseAutomationsService {
       const runs = ready ? rows.filter((r) => houseCopy(r.ownership) === 'run' && r.definition?.house) : [];
       const stops = rows.filter((r) => houseCopy(r.ownership) === 'stop');
       const spot = await this.#spotOf(burrowId);
-      const serverDeadlines = await this.services.db
-        .select({ id: houseAutomationDeadlines.id })
-        .from(houseAutomationDeadlines)
-        .where(eq(houseAutomationDeadlines.houseId, catalog.houseId));
+      // The server's switch-off times: those kept in Postgres and those its engine set a moment ago, whose save waits
+      // behind this step. The house service drops a time it holds for the server only when neither lists it.
+      const serverDeadlines = new Set(
+        (
+          await this.services.db
+            .select({ id: houseAutomationDeadlines.id })
+            .from(houseAutomationDeadlines)
+            .where(eq(houseAutomationDeadlines.houseId, catalog.houseId))
+        ).map((d) => d.id),
+      );
+      for (const id of this.#engines.get(burrowId)?.deadlines.keys() ?? []) serverDeadlines.add(id);
       const params: HouseServiceAutomationsSyncParams = {
         automations: runs.map((r) => this.#entry(r, true)),
         removedIds: stops.map((r) => r.automationId as HouseAutomationEntry['id']),
@@ -852,7 +890,7 @@ export class HouseAutomationsService {
         presenceVersion: catalog.presenceVersion,
         climateLimits: catalog.houseClimateLimits,
         tempUnit: catalog.houseTempUnit,
-        serverDeadlineIds: serverDeadlines.map((d) => d.id as HouseAutomationDeadline['id']),
+        serverDeadlineIds: [...serverDeadlines] as HouseAutomationDeadline['id'][],
       };
       let res: Awaited<ReturnType<typeof native.request<'automations.sync'>>>;
       try {
@@ -866,13 +904,17 @@ export class HouseAutomationsService {
       }
       this.#sentSpot = JSON.stringify(spot);
       this.#sentFacts = factsOf(catalog, ready);
+      // Only what the answer changes is written: a sync that finds everything as it was commits nothing.
+      const acked = async (r: AutomationRow, event: OwnershipEvent) => {
+        if (nextOwnership(r.ownership, event as HouseAutomationOwnershipEvent, this.services.clock()))
+          await this.#ownership(burrowId, r.automationId, event);
+      };
       for (const r of runs) {
         const revision = res.ackRevisions[r.automationId];
-        if (revision !== undefined)
-          await this.#ownership(burrowId, r.automationId, { kind: 'house_ack', revision, stopped: false });
+        if (revision !== undefined) await acked(r, { kind: 'house_ack', revision, stopped: false });
       }
       for (const r of stops)
-        await this.#ownership(burrowId, r.automationId, {
+        await acked(r, {
           kind: 'house_ack',
           revision: r.ownership.revision,
           stopped: res.stoppedIds.includes(r.automationId as HouseAutomationEntry['id']),
@@ -914,7 +956,7 @@ export class HouseAutomationsService {
         await this.#houseRequest('automations.ackNotices', {
           ownerKeys: res.pendingNotices.map((n) => n.ownerKey),
         });
-      await this.#settle(burrowId);
+      await this.#settle(burrowId, catalog);
     });
   }
 
@@ -1016,8 +1058,10 @@ export class HouseAutomationsService {
   /* The sweep ------------------------------------------------------------------------------------------------- */
 
   /**
-   * Every 30 seconds: placement decided again (a device moved to another engine), the box's place sent when it moved,
-   * the owner told about a turn-off the house service hasn't confirmed in two minutes, both engines settled.
+   * Every 30 seconds: placement decided again (a device moved to another engine), an automation its devices no longer
+   * allow switched off (seen at two sweeps in a row) and one Whombat switched off for that switched on again once they
+   * do, the box's place sent when it moved, the owner told about a turn-off the house service hasn't confirmed in two
+   * minutes, both engines settled. Each burrow's house is read once a sweep.
    */
   async sweep(): Promise<void> {
     // A deleted automation's valve may still have to go off: its burrow is visited for its kept deadline too.
@@ -1036,72 +1080,97 @@ export class HouseAutomationsService {
       ]),
     ];
     const houseBurrow = await this.#houseBurrow();
+    const connected = houseServiceFor(this.services).native.connected;
     if (houseBurrow) {
       const spot = await this.#spotOf(houseBurrow);
       const json = JSON.stringify(spot);
-      const connected = houseServiceFor(this.services).native.connected;
       if (json !== this.#sentSpot && connected) {
         if (await this.#houseRequest('automations.spot', { spot })) this.#sentSpot = json;
       }
       this.#engines.get(houseBurrow)?.engine.setSpot(spot);
-      // The house service checks every action against what it was told of each device (read-only, a door, everyday,
-      // the watering and siren limits, the climate limits, whether it is there): changed facts are sent again, and so
-      // is a release gate that closed or opened since.
-      if (connected && this.#sentFacts !== null) {
-        const catalog = await loadHouseAutomationCatalog(this.services.db, this.services, houseBurrow);
-        const ready = await this.services.newerAutomations.houseAutomationsReady();
-        if (catalog && factsOf(catalog, ready) !== this.#sentFacts) await this.syncHouseService();
-      }
     }
     const now = this.services.clock().getTime();
+    let houseCatalog: HouseAutomationCatalog | null | undefined;
     for (const burrowId of burrowIds) {
       await this.#serial(burrowId, async () => {
         const catalog = await loadHouseAutomationCatalog(this.services.db, this.services, burrowId);
+        if (burrowId === houseBurrow) houseCatalog = catalog;
         if (!catalog) return;
-        const rows = await this.#rows(burrowId);
-        for (const row of rows) {
-          const program = row.definition?.house;
-          if (program && !row.deletedAt) {
-            const placed = placeHouseProgram(program, catalog);
-            // One that may no longer run (a device made read-only, marked a door): switched off, not left running.
-            if (row.published && refusedBySafetyRules(placed)) {
-              await this.services.pipeline.commit(
-                houseAutomationNotAllowed,
-                { automationId: row.automationId },
-                { burrowId, actorId: row.principalId },
-              );
-              continue;
-            }
-            if (
-              placed.ok &&
-              (placed.runner !== row.ownership.targetRunner ||
-                placed.reasons.join() !== row.ownership.placementReasons.join())
-            )
-              await this.#ownership(burrowId, row.automationId, {
-                kind: 'placed',
-                target: placed.runner,
-                reasons: placed.reasons,
-              });
-          }
-          const o = row.ownership;
-          if (
-            o.state === 'turning_off' &&
-            o.turningOffNotifiedAt === null &&
-            o.pendingSince !== null &&
-            now - o.pendingSince.getTime() >= this.#turningOffNoticeMs &&
-            !houseServiceFor(this.services).native.connected
-          ) {
+        await this.#sweepBurrow(burrowId, catalog, now);
+        await this.#settle(burrowId, catalog);
+      });
+    }
+    // The house service checks every action against what it was told of each device (read-only, a door, everyday,
+    // the watering and siren limits, the climate limits, whether it is there): changed facts are sent again, and so
+    // is a release gate that closed or opened since. Outside the burrow's step, which the sync takes itself.
+    if (houseBurrow && connected && this.#sentFacts !== null) {
+      const catalog =
+        houseCatalog === undefined
+          ? await loadHouseAutomationCatalog(this.services.db, this.services, houseBurrow)
+          : houseCatalog;
+      const ready = await this.services.newerAutomations.houseAutomationsReady();
+      if (catalog && factsOf(catalog, ready) !== this.#sentFacts) await this.syncHouseService();
+    }
+  }
+
+  async #sweepBurrow(burrowId: string, catalog: HouseAutomationCatalog, now: number): Promise<void> {
+    const rows = await this.#rows(burrowId);
+    const refusedBefore = this.#refusedOnce.get(burrowId) ?? new Set<string>();
+    const refusedNow = new Set<string>();
+    for (const row of rows) {
+      const program = row.definition?.house;
+      if (program && !row.deletedAt) {
+        const placed = placeHouseProgram(program, catalog);
+        // One that may no longer run (a device made read-only, marked a door): switched off, not left running, once
+        // the next sweep still sees it. Meanwhile both engines refuse the action itself.
+        if (row.published && refusedBySafetyRules(placed)) {
+          refusedNow.add(row.automationId);
+          if (refusedBefore.has(row.automationId))
             await this.services.pipeline.commit(
-              houseAutomationTurningOffNotice,
+              houseAutomationNotAllowed,
               { automationId: row.automationId },
               { burrowId, actorId: row.principalId },
             );
-          }
+          continue;
         }
-        if (this.#engines.get(burrowId)?.started) await this.#keepNow(burrowId, now);
-        await this.#settle(burrowId);
-      });
+        // One Whombat switched off for that, now allowed again: back on as it was. One its person switched off
+        // stays off (their change cleared the reason).
+        if (!row.published && row.offReason !== null && placed.ok) {
+          await this.services.pipeline.commit(
+            houseAutomationAllowedAgain,
+            { automationId: row.automationId },
+            { burrowId, actorId: row.principalId },
+          );
+          continue;
+        }
+        if (
+          placed.ok &&
+          (placed.runner !== row.ownership.targetRunner ||
+            placed.reasons.join() !== row.ownership.placementReasons.join())
+        )
+          await this.#ownership(burrowId, row.automationId, {
+            kind: 'placed',
+            target: placed.runner,
+            reasons: placed.reasons,
+          });
+      }
+      const o = row.ownership;
+      if (
+        o.state === 'turning_off' &&
+        o.turningOffNotifiedAt === null &&
+        o.pendingSince !== null &&
+        now - o.pendingSince.getTime() >= this.#turningOffNoticeMs &&
+        !houseServiceFor(this.services).native.connected
+      ) {
+        await this.services.pipeline.commit(
+          houseAutomationTurningOffNotice,
+          { automationId: row.automationId },
+          { burrowId, actorId: row.principalId },
+        );
+      }
     }
+    this.#refusedOnce.set(burrowId, refusedNow);
+    if (this.#engines.get(burrowId)?.started) await this.#keepNow(burrowId, now);
   }
 
   /** The server engine was active now: after a restart, schedules missed since then are reported, not run. */

@@ -23623,6 +23623,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "off_reason": {
+          "name": "off_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp with time zone",

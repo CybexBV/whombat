@@ -2,7 +2,7 @@
  * Whombat House automations tables (migration 0087_house_automations):
  * - `house_automations`: runner ownership (`house` | `server`), placement reasons, lifecycle transition
  *   state (`running_in_house`, `running_in_server`, `turning_off`, `moving_to_house`, `moving_to_server`,
- *   `off`, `draft`), revision acks, and pending turn-off/move timestamps.
+ *   `off`, `draft`), revision acks, pending turn-off/move timestamps, and why Whombat switched it off itself.
  * - `house_helpers`: persisted mode/number/timer helpers with last-writer-wins `changed_at_ms`.
  * - `house_sequences`: named house action sequences.
  * - `house_automation_deadlines`: persisted server-side watering valve and siren shutoff deadlines.
@@ -47,6 +47,11 @@ export const houseAutomations = pgTable(
     houseAckRevision: integer('house_ack_revision'),
     pendingSince: ts('pending_since'),
     turningOffNotifiedAt: ts('turning_off_notified_at'),
+    /**
+     * Whombat switched it off itself because one of its devices may no longer be used (the refusal's code), so it
+     * switches it on again once that is allowed; null once its person switched it on or off, changed or published it.
+     */
+    offReason: text('off_reason'),
     updatedAt: ts('updated_at').notNull(),
   },
   (t) => [

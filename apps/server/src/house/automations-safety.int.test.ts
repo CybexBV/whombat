@@ -1,9 +1,10 @@
 /**
  * House automations staying safe on real Postgres: a valve's switch-off time handed to the house service with the
- * action, alerts said once and settled however the valve went off, a kept switch-off time of a deleted automation after
- * a restart, a question that stops waiting when its run is cancelled, the assistant asked the way an automation step
- * asks it, a refused step in a mixed automation, runs from a long outage paged, newer presence, a change during a sync,
- * the release gate, and an automation switched off when its device may no longer be used.
+ * action and listed in a sync before it is saved, alerts said once and settled however the valve went off, a kept
+ * switch-off time of a deleted automation after a restart, a question that stops waiting and closes when its run is
+ * cancelled, the assistant asked the way an automation step asks it, a refused step in a mixed automation, runs from a
+ * long outage paged, newer presence, a change during a sync, the release gate, a quiet sweep and sync, and an
+ * automation switched off when its device stays off-limits and back on once it isn't.
  *
  * Needs Postgres: the commit pipeline keeps ownership, kept switch-off times, alerts, runs, approvals, dispatches and
  * messages in migration `0087_house_automations`'s tables and the shared ones. The house service is a stand-in that
@@ -19,7 +20,7 @@ import {
 } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { publishAutomationDraft, saveAutomationDraft } from '../automations/commands';
+import { publishAutomationDraft, saveAutomationDraft, setAutomationEnabled } from '../automations/commands';
 import {
   approvals,
   automationRunSteps,
@@ -42,7 +43,8 @@ import { agentBriefOf } from '../domain/agent-brief';
 import { tServer } from '../i18n/catalog';
 import { burrowLocale } from '../i18n/locale';
 import { IDS, useAutomationWorld } from '../test/automations';
-import { houseAutomationPresenceSet } from './automations-commands';
+import { houseAutomationOwnership, houseAutomationPresenceSet } from './automations-commands';
+import { loadHouseAutomationCatalog } from './automations-lookup';
 import { HouseAutomationsService } from './automations-service';
 import type { EngineActionRequest } from './engine';
 import { houseServiceFor } from './service';
@@ -430,12 +432,15 @@ describe('house automations stay safe', () => {
     timers.fire();
     await vi.waitFor(async () => expect((await alertOf(deadlineId))?.resolvedAt).toBeNull());
     await svc.idle();
+    const firstTry = must(await alertOf(deadlineId)).occurredAt.getTime();
     w.advance(60_000);
     timers.fire();
-    await vi.waitFor(() =>
-      expect(house.acts.filter((a) => a.action.kind === 'turn_off').length).toBeGreaterThanOrEqual(2),
+    // Counted once the second failed try is written, not while it is still on its way.
+    await vi.waitFor(async () =>
+      expect(must(await alertOf(deadlineId)).occurredAt.getTime()).toBeGreaterThan(firstTry),
     );
     await svc.idle();
+    expect(house.acts.filter((a) => a.action.kind === 'turn_off').length).toBeGreaterThanOrEqual(2);
     expect(await deadlineFailedEvents()).toBe(before + 1);
 
     // Someone turns it off another way: the switch-off time clears in both places and the alert settles.
@@ -550,7 +555,7 @@ describe('house automations stay safe', () => {
     );
   });
 
-  it('stops waiting for an answer as soon as its run is cancelled, so a move to the house goes on', async () => {
+  it('stops waiting for an answer as soon as its run is cancelled, so a move to the house goes on, and closes the question', async () => {
     const id = await w.publish(
       def([
         turnOn(HALL),
@@ -581,6 +586,18 @@ describe('house automations stay safe', () => {
       expect(await own(id)).toMatchObject({ owner: 'house', state: 'running_in_house' }),
     );
     expect(house.automations.get(id)?.revision).toBe((await own(id))?.revision);
+
+    // Nobody reads a later answer: the question reads as answered by the automation, not open.
+    const asker = await principalOf(id);
+    await vi.waitFor(async () => {
+      const [closed] = await w.services.db.select().from(approvals).where(eq(approvals.id, approval.id));
+      expect(closed).toMatchObject({ state: 'declined', decidedById: asker });
+    });
+    const [said] = await w.services.db
+      .select()
+      .from(events)
+      .where(and(eq(events.type, 'approval.declined'), eq(events.approvalId, approval.id)));
+    expect(said?.payload).toMatchObject({ withdrawn: true });
   });
 
   it('takes every finished run from a long outage, a page at a time', async () => {
@@ -664,7 +681,73 @@ describe('house automations stay safe', () => {
     expect(await runOnServer(inWhombat)).toHaveLength(1);
   });
 
-  it('switches off an automation whose device became read-only or a door, and tells the house service', async () => {
+  it('lists a switch-off time the server engine set a moment ago in a sync, before it is saved', async () => {
+    const id = await w.publish(
+      def([turnOn(VALVE, { durationSeconds: 60 }), foreign('post_message', { text: 'Watering the lawn.' })]),
+      { name: 'Water the lawn' },
+    );
+    await svc.idle();
+    expect(await own(id)).toMatchObject({ owner: 'server', state: 'running_in_server' });
+    const engine = must(svc.serverEngineOf(w.burrowId));
+    house.acts = [];
+    const syncs = house.of('automations.sync').length;
+
+    // The engine turns the valve on while a sync is being put together: saving its switch-off time waits behind it.
+    const ready = vi
+      .spyOn(w.services.newerAutomations, 'houseAutomationsReady')
+      .mockImplementationOnce(async () => {
+        expect(engine.triggerAutomation(id, { skipConditions: true })).toBe(true);
+        await vi.waitFor(() => expect(house.acts.some((a) => a.deadline)).toBe(true));
+        return true;
+      });
+    try {
+      await svc.syncHouseService();
+      await svc.idle();
+    } finally {
+      ready.mockRestore();
+    }
+    const handedOver = must(house.acts.find((a) => a.deadline)?.deadline);
+    expect(house.of('automations.sync')[syncs]?.params.serverDeadlineIds).toContain(handedOver.id);
+
+    // Its time comes: off it goes.
+    w.advance(60_000);
+    timers.fire();
+    await vi.waitFor(() => expect(house.acts.some((a) => a.action.kind === 'turn_off')).toBe(true));
+    await svc.idle();
+  });
+
+  it('reads the house once a sweep and writes nothing when a sync finds everything as it was', async () => {
+    const id = await w.publish(def([turnOn(HALL)]), { name: 'Hall, quietly' });
+    await svc.syncHouseService();
+    await svc.idle();
+    expect(await own(id)).toMatchObject({ owner: 'house', state: 'running_in_house' });
+
+    // Reading the house asks for each device's state once: a sweep asks as often as one reading does.
+    const hs = houseServiceFor(w.services) as unknown as { engineFor: (kind: string) => unknown };
+    const engineFor = vi.spyOn(hs, 'engineFor');
+    try {
+      await loadHouseAutomationCatalog(w.services.db, w.services, w.burrowId);
+      const oneReading = engineFor.mock.calls.length;
+      expect(oneReading).toBeGreaterThan(0);
+      engineFor.mockClear();
+      await svc.sweep();
+      await svc.idle();
+      expect(engineFor.mock.calls.length).toBe(oneReading);
+    } finally {
+      engineFor.mockRestore();
+    }
+
+    const commit = vi.spyOn(w.services.pipeline, 'commit');
+    try {
+      await svc.syncHouseService();
+      await svc.idle();
+      expect(commit.mock.calls.filter(([command]) => command === houseAutomationOwnership)).toHaveLength(0);
+    } finally {
+      commit.mockRestore();
+    }
+  });
+
+  it('switches off an automation whose device stays read-only or a door, and back on once that’s undone', async () => {
     const light = await w.publish(def([turnOn(HALL)]), { name: 'Hall light on' });
     const plug = await w.publish(def([turnOn(PLUG)]), { name: 'Hall plug on' });
     await svc.syncHouseService();
@@ -672,21 +755,28 @@ describe('house automations stay safe', () => {
     expect(await own(light)).toMatchObject({ owner: 'house', state: 'running_in_house' });
     expect(await own(plug)).toMatchObject({ owner: 'house', state: 'running_in_house' });
     const syncs = house.of('automations.sync').length;
+    const statusOf = async (id: string) =>
+      (await w.services.db.select().from(automations).where(eq(automations.id, id)))[0]?.status;
+    const sweep = async () => {
+      await svc.sweep();
+      await svc.idle();
+    };
 
-    // The hall light may only be read now.
+    // The hall light may only be read now. The house service hears it at once and refuses the action itself; the
+    // automation goes off when the next check still sees it.
     await w.services.db
       .update(houseCapabilities)
       .set({ readOnly: true })
       .where(eq(houseCapabilities.id, HALL.cap));
-    await svc.sweep();
-    await svc.idle();
+    await sweep();
     expect(house.of('automations.sync').length).toBeGreaterThan(syncs);
     const hall = house.of('automations.sync').at(-1)?.params.capabilities as {
       info: { capabilityId: string; readOnly: boolean };
     }[];
     expect(hall.find((c) => c.info.capabilityId === HALL.cap)?.info.readOnly).toBe(true);
-    const [lightRow] = await w.services.db.select().from(automations).where(eq(automations.id, light));
-    expect(lightRow?.status).toBe('disabled');
+    expect(await statusOf(light)).toBe('published');
+    await sweep();
+    expect(await statusOf(light)).toBe('disabled');
     expect(house.automations.has(light)).toBe(false);
     const locale = await burrowLocale(w.services, w.burrowId);
     expect((await w.messagesBy(await principalOf(light))).map((m) => m.text)).toContain(
@@ -698,17 +788,36 @@ describe('house automations stay safe', () => {
       .update(houseDevices)
       .set({ deviceClass: 'door' })
       .where(eq(houseDevices.id, PLUG.device));
-    await svc.sweep();
-    await svc.idle();
-    const [plugRow] = await w.services.db.select().from(automations).where(eq(automations.id, plug));
-    expect(plugRow?.status).toBe('disabled');
+    await sweep();
+    await sweep();
+    expect(await statusOf(plug)).toBe('disabled');
     expect(house.automations.has(plug)).toBe(false);
     // Said once: it is off now and stays off.
-    await svc.sweep();
-    await svc.idle();
+    await sweep();
     const plugSaid = (await w.messagesBy(await principalOf(plug))).filter((m) =>
       m.text.includes('Hall plug on'),
     );
     expect(plugSaid).toHaveLength(1);
+    // Its person switches it off themselves too: from now on it is theirs to switch on.
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: plug, enabled: false });
+
+    // Both undone: the one Whombat switched off comes back on and says so; the one its person switched off stays off.
+    await w.services.db
+      .update(houseCapabilities)
+      .set({ readOnly: false })
+      .where(eq(houseCapabilities.id, HALL.cap));
+    await w.services.db
+      .update(houseDevices)
+      .set({ deviceClass: 'everyday' })
+      .where(eq(houseDevices.id, PLUG.device));
+    await sweep();
+    expect(await statusOf(light)).toBe('published');
+    expect(await own(light)).toMatchObject({ owner: 'house', state: 'running_in_house', offReason: null });
+    expect(house.automations.has(light)).toBe(true);
+    expect((await w.messagesBy(await principalOf(light))).map((m) => m.text)).toContain(
+      tServer(locale, 'automations.house.allowedAgain', { name: 'Hall light on' }),
+    );
+    expect(await statusOf(plug)).toBe('disabled');
+    expect(house.automations.has(plug)).toBe(false);
   });
 });

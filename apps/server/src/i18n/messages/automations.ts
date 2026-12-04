@@ -86,8 +86,12 @@ export const AUTOMATIONS = splitPairs({
     '“{name}” gaat nog uit: het huis antwoordt niet. Hij stopt zodra het huis er weer is.',
   ],
   'automations.house.notAllowedAnyMore': [
-    '“{name}” is off now: one of its devices may no longer be used by automations. Switch it on again once that’s allowed.',
-    '“{name}” staat nu uit: een van de apparaten mag niet meer door automatiseringen worden gebruikt. Zet hem weer aan zodra dat weer mag.',
+    '“{name}” is off now: one of its devices may no longer be used by automations. It switches back on by itself once that’s allowed again.',
+    '“{name}” staat nu uit: een van de apparaten mag niet meer door automatiseringen worden gebruikt. Hij gaat vanzelf weer aan zodra dat weer mag.',
+  ],
+  'automations.house.allowedAgain': [
+    '“{name}” is on again: its devices may be used by automations again.',
+    '“{name}” staat weer aan: de apparaten mogen weer door automatiseringen worden gebruikt.',
   ],
   'automations.house.askAgent': ['Over to you, from “{name}”.', 'Aan jou, van “{name}”.'],
   'automations.house.approvalAction': ['continue “{name}”', 'verdergaan met “{name}”'],

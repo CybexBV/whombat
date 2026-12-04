@@ -22,6 +22,7 @@ import {
   applyHelperOperationTransition,
   checkHouseForeignStepAllowed,
   checkHouseSequenceAllowed,
+  conversationLabel,
   HouseAutomationRunnerKind,
   HouseAutomationWatchCheckId,
   HouseDeadlineId,
@@ -43,6 +44,7 @@ import {
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { createApproval } from '../approvals/create';
+import { publishApproval } from '../approvals/engine';
 import { automationAgent } from '../automations/authority';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { approvalWords } from '../automations/steps/words';
@@ -51,6 +53,7 @@ import type { ApplyContext } from '../commit/types';
 import { defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
+  approvals,
   automationRunSteps,
   automationRuns,
   automations,
@@ -74,6 +77,7 @@ import { burrowLocale } from '../i18n/locale';
 import { ApiError, forbidden, notFound } from '../lib/errors';
 import { loadConversationRow } from '../read/conversations';
 import { loadPrincipalRow } from '../read/principals';
+import { toApproval } from '../read/work';
 import {
   allowlistRefusalText,
   loadHouseAutomationCatalog,
@@ -137,13 +141,14 @@ async function writeOwnership(
 
 /**
  * A house automation published, switched on or switched off, inside that command's own transaction: where it runs
- * (placement decided on the house as it is now), its new revision, and the engines told after the commit.
+ * (placement decided on the house as it is now), its new revision, and the engines told after the commit. `offReason`
+ * is set only when Whombat switched it off itself; whatever its person does clears it, so it stays as they left it.
  */
 export async function applyHouseAutomationChange(
   ctx: ApplyContext,
   automationId: string,
   definition: AutomationDefinition,
-  change: { enabled: boolean; newVersion: boolean },
+  change: { enabled: boolean; newVersion: boolean; offReason?: string | null },
 ): Promise<void> {
   if (!definition.house) return;
   const [row] = await ctx.tx
@@ -160,6 +165,7 @@ export async function applyHouseAutomationChange(
     throw new ApiError('bad_request', placed.problem, { details: { code: 'automation_invalid' } });
   const target = placed?.ok ? placed.runner : (row?.targetRunner ?? 'house');
   const reasons = placed?.ok ? placed.reasons : (row?.placementReasons ?? []);
+  const offReason = change.offReason ?? null;
   if (!row) {
     if (!catalog) return;
     await ctx.tx.insert(houseAutomations).values({
@@ -167,6 +173,7 @@ export async function applyHouseAutomationChange(
       burrowId: ctx.burrow.id,
       houseId: catalog.houseId,
       ...firstOwnership(change.enabled, target, reasons),
+      offReason,
       updatedAt: ctx.now,
     });
   } else {
@@ -175,7 +182,11 @@ export async function applyHouseAutomationChange(
       { kind: 'set', enabled: change.enabled, target, reasons, newVersion: change.newVersion },
       ctx.now,
     );
-    if (next) await writeOwnership(ctx.tx, automationId, next, ctx.now);
+    if (next || row.offReason !== offReason)
+      await ctx.tx
+        .update(houseAutomations)
+        .set({ ...(next ?? {}), offReason, updatedAt: ctx.now })
+        .where(eq(houseAutomations.automationId, automationId));
   }
   houseAutomationsAfterCommit(ctx, automationId);
 }
@@ -1102,8 +1113,8 @@ export const houseAutomationForeignStep = defineCommand({
 
 /**
  * A house automation one of whose devices may no longer be run by automations (made read-only, marked a door or
- * owner-only, a watering or siren limit gone): it is switched off, as its person would, and says so in its room.
- * Checked again here, so a change undone meanwhile leaves it on.
+ * owner-only, a watering or siren limit gone): it is switched off and says so in its room. Checked again here, so a
+ * change undone meanwhile leaves it on. Whombat remembers why, to switch it on again once that is allowed.
  */
 export const houseAutomationNotAllowed = defineCommand({
   name: 'house.automation_not_allowed',
@@ -1125,7 +1136,11 @@ export const houseAutomationNotAllowed = defineCommand({
       .update(automations)
       .set({ status: 'disabled', nextFireAt: null, updatedAt: ctx.now })
       .where(eq(automations.id, auto.id));
-    await applyHouseAutomationChange(ctx, auto.id, definition, { enabled: false, newVersion: false });
+    await applyHouseAutomationChange(ctx, auto.id, definition, {
+      enabled: false,
+      newVersion: false,
+      offReason: placed.ok ? null : placed.code,
+    });
     await ctx.emit({
       type: 'automation.disabled',
       kind: 'System',
@@ -1146,6 +1161,122 @@ export const houseAutomationNotAllowed = defineCommand({
     }
     await publishAutomation(ctx, ctx.burrow.id, auto.id);
     return { switchedOff: true };
+  },
+});
+
+/**
+ * A house automation Whombat switched off because one of its devices could no longer be used, now that it can again:
+ * switched back on, saying so in its room. Not one its person switched off, changed or deleted since (that cleared
+ * the reason), and only when the house allows it now.
+ */
+export const houseAutomationAllowedAgain = defineCommand({
+  name: 'house.automation_allowed_again',
+  schema: z.object({ automationId: AutomationId }),
+  async apply(tx, ctx, input) {
+    const [auto] = await tx
+      .select()
+      .from(automations)
+      .where(and(eq(automations.id, input.automationId), eq(automations.burrowId, ctx.burrow.id)))
+      .for('update');
+    if (!auto) return { switchedOn: false };
+    if (ctx.actor.id !== auto.principalId) throw forbidden('Only the automation switches itself back on.');
+    const [own] = await tx
+      .select({ offReason: houseAutomations.offReason })
+      .from(houseAutomations)
+      .where(eq(houseAutomations.automationId, auto.id))
+      .for('update');
+    if (!own?.offReason) return { switchedOn: false };
+    if (auto.deletedAt || auto.status !== 'disabled') {
+      // Deleted or put away some other way since: nothing to switch on, and nothing to look at again.
+      await tx
+        .update(houseAutomations)
+        .set({ offReason: null, updatedAt: ctx.now })
+        .where(eq(houseAutomations.automationId, auto.id));
+      return { switchedOn: false };
+    }
+    const definition = await liveDefinitionOf(tx, auto.id);
+    if (!definition?.house) return { switchedOn: false };
+    const catalog = await loadHouseAutomationCatalog(tx, ctx.services, ctx.burrow.id);
+    if (!catalog || !placeHouseProgram(definition.house, catalog).ok) return { switchedOn: false };
+    // Its triggers live in its program, which the engines run: no schedule or event cursor of its own here.
+    await tx
+      .update(automations)
+      .set({ status: 'published', scheduleAnchor: ctx.now, updatedAt: ctx.now })
+      .where(eq(automations.id, auto.id));
+    await applyHouseAutomationChange(ctx, auto.id, definition, { enabled: true, newVersion: false });
+    await ctx.emit({
+      type: 'automation.enabled',
+      kind: 'System',
+      text: `Switched “${auto.name}” on again: its devices may be used by automations again`,
+      where: 'House',
+      payload: { automationId: auto.id, version: auto.currentVersion, reason: 'house_allowed_again' },
+    });
+    const conv = await noticeRoom(tx, ctx.burrow.id, definition.conversationId ?? null);
+    if (conv) {
+      const locale = await burrowLocale(ctx.services, ctx.burrow.id);
+      await postMessage(ctx, {
+        conversation: conv,
+        text: tServer(locale, 'automations.house.allowedAgain', { name: auto.name }),
+        dispatch: false,
+      });
+    }
+    await publishAutomation(ctx, ctx.burrow.id, auto.id);
+    return { switchedOn: true };
+  },
+});
+
+/**
+ * A question a house automation's run asked, closed because that run will never read the answer (it was stopped,
+ * changed or moved, or waited a day): it reads as declined by the automation, with an `approval.declined` saying why,
+ * so a later yes doesn't seem to do something.
+ */
+export const houseAutomationQuestionWithdrawn = defineCommand({
+  name: 'house.automation_question_withdrawn',
+  schema: z.object({
+    automationId: AutomationId,
+    approvalId: z.string().min(1).max(80),
+    why: z.enum(['run_stopped', 'wait_ended']),
+  }),
+  async apply(tx, ctx, input) {
+    const [auto] = await tx
+      .select({ principalId: automations.principalId })
+      .from(automations)
+      .where(and(eq(automations.id, input.automationId), eq(automations.burrowId, ctx.burrow.id)));
+    if (!auto) throw notFound('Automation');
+    if (ctx.actor.id !== auto.principalId) throw forbidden('Only the automation closes its own questions.');
+    const [row] = await tx
+      .select()
+      .from(approvals)
+      .where(
+        and(
+          eq(approvals.id, input.approvalId),
+          eq(approvals.burrowId, ctx.burrow.id),
+          eq(approvals.requesterId, ctx.actor.id),
+          eq(approvals.state, 'pending'),
+        ),
+      )
+      .for('update');
+    if (!row) return { withdrawn: false };
+    const [fresh] = await tx
+      .update(approvals)
+      .set({ state: 'declined', decidedById: ctx.actor.id, decidedAt: ctx.now, updatedAt: ctx.now })
+      .where(eq(approvals.id, row.id))
+      .returning();
+    const conversation = await loadConversationRow(tx, row.conversationId);
+    const why =
+      input.why === 'run_stopped' ? 'the run that asked stopped' : 'the run stopped waiting for an answer';
+    const event = await ctx.emit({
+      type: 'approval.declined',
+      kind: 'Asks',
+      text: `Withdrew request #${row.number}: ${why}`,
+      where: conversation ? conversationLabel(conversation) : null,
+      aboutId: row.requesterId,
+      approvalId: row.id,
+      ref: { type: 'approval', number: row.number },
+      payload: { approvalId: row.id, decision: 'decline', withdrawn: true, note: null },
+    });
+    if (fresh) publishApproval(ctx, toApproval(fresh), event.id);
+    return { withdrawn: true };
   },
 });
 
@@ -1178,4 +1309,6 @@ export const HOUSE_AUTOMATION_COMMANDS = [
   houseAutomationForeignStep,
   houseAutomationApproved,
   houseAutomationNotAllowed,
+  houseAutomationAllowedAgain,
+  houseAutomationQuestionWithdrawn,
 ];

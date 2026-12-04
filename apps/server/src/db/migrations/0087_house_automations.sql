@@ -10,6 +10,7 @@ CREATE TABLE "house_automations" (
 	"house_ack_revision" integer,
 	"pending_since" timestamp with time zone,
 	"turning_off_notified_at" timestamp with time zone,
+	"off_reason" text,
 	"updated_at" timestamp with time zone NOT NULL
 );
 --> statement-breakpoint
