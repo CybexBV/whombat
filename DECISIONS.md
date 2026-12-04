@@ -200,6 +200,7 @@ decision gets a row in the section it belongs to.
 | HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
+| HOU-810…HOU-816 | Whombat owns energy meter picks in `houses.energy_picks`, seeded once from Home Assistant, kept across moves and pauses, with an owner picker. (`house-energy-picks.md`) |
 
 ## Conversations and behaviour
 

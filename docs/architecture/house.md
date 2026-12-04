@@ -56,7 +56,8 @@ state and people's coordinates never enter Postgres.
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
   from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`; light white
-  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`):
+  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`;
+  Whombat-owned energy meter picks from 77, `HOUSE_ENERGY_PICKS_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
@@ -175,9 +176,9 @@ state and people's coordinates never enter Postgres.
   `0083_house_inventory`, `0084_house_scenes`, `0085_house_presence_alerts`, `0086_house_room_screens`,
   `0088_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
   `house_sources.native_integration`), `0090_house_alarm`, `0091_house_ha_automations`, `0092_house_moving`,
-  `0093_house_apple_home`, `0094_house_history` and `0095_house_automations`: `houses` (including `spot` and, from
-  `0093_house_apple_home`, `apple_home`), `house_sources` (including `excluded_entities` with timestamps and, from
-  `0094_house_history`, `energy_prefs`), `house_groups`,
+  `0093_house_apple_home`, `0094_house_history`, `0095_house_automations` and `0105_house_energy_picks`: `houses`
+  (including `spot`, `apple_home`, and `energy_picks`), `house_sources` (including `excluded_entities` with timestamps
+  and, from `0094_house_history`, `energy_prefs`), `house_groups`,
   `house_rooms`, `house_devices` (including `name_number`, and from `0092_house_moving` the Home Assistant registry ids
   `ha_identifiers`, `ha_connections`, `ha_serial_number` and a moved device's `origin_ha_*` columns),
   `house_capabilities` (including `phase`, `cold_watch` and a moved capability's `origin_ha_entity_id`),
@@ -1192,16 +1193,22 @@ The house's history of its readings, its energy figures and the import of Home A
   made from their 5-minute rows (`hourlyWithLiveRows`), so they reach now. `house.history` returns one capability's
   points for a preset or custom range (5-minute, hourly, or daily rolled up by Postgres per local day; `auto` picks by
   span and what exists), converted to the house's temperature unit, paged by the last point's start and trimmed to
-  48 KiB, with a summary Postgres computes over the whole range. `house.energy` takes the roles of `kWh` totals from
-  Home Assistant's own energy setup (`energy/get_prefs`, read with each registry sync into
-  `house_sources.energy_prefs`) and otherwise from names (`selectEnergyCapabilities`: grid in and out, solar, battery
-  in and out, device use; an overall counter over phase and tariff counters, a lifetime counter over a daily one, an
-  inverter never a device; Victron flow power times the time it covered when there is no counter), lets Postgres add
-  up the hourly `change` per local hour, day or month of the house's time zone (`buildEnergyPeriodSpec`,
+  48 KiB, with a summary Postgres computes over the whole range. `house.energy` selects meter roles
+  (`selectEnergyCapabilities` in `packages/core/src/house/history-energy.ts`) from Whombat's own per-house picks
+  (`houses.energy_picks`, keyed by Whombat capability id with `origin: 'owner' | 'ha_seed'`) first, falling back to
+  Home Assistant's `house_sources.energy_prefs` (matching live `entity_id` or moved `origin_ha_entity_id`) and then
+  name guesses (grid in and out, solar, battery in and out, device use; an overall counter over phase and tariff
+  counters, a lifetime counter over a daily one, an inverter never a device; Victron flow power times the time it
+  covered when there is no counter). `apps/server/src/house/energy-picks.ts` seeds `houses.energy_picks` once from Home
+  Assistant's `energy_prefs` when first available (on setup, source attach, sync, device move switch, history import
+  enqueue, or first read) and keeps picked capabilities readable even while their source is disabled;
+  `houseEnergyPicksOnSources` reports which picked meters still belong to given sources. `house.energy` lets Postgres
+  add up the hourly `change` per local hour, day or month of the house's time zone (`buildEnergyPeriodSpec`,
   `energyGroupFormat`), and returns totals, home use, self-sufficiency, buckets and paged devices
   (`aggregateHouseEnergy`). Both use House's own resolver (`houseViewerFor`): the owner sees everything, a member what their House
-  permissions show, and anything hidden answers `not_found`. `house.history.import` and `house.history.imports` (paged under 48 KiB) are owner
-  only and not member ops.
+  permissions show, and anything hidden answers `not_found`. `house.history.import`, `house.history.imports` (paged under
+  48 KiB), and the energy picker operations (`HOUSE_ENERGY_PICKS_MINOR`: `house.energy.picks`, `house.energy.candidates`,
+  `house.energy.picks.set`) are owner only and not member ops.
 - **Importing Home Assistant's statistics**: `importHaStatistics(services, deviceId, haEntityIds?, options)` (the
   owner's `house.history.import`, and `onHouseDeviceMoved` / `HouseService.onDeviceMoved` for a device moved off Home
   Assistant, with the move's entity → capability pairs and its time) matches the device's capabilities to Home
@@ -1218,9 +1225,14 @@ The house's history of its readings, its energy figures and the import of Home A
   inventory's admin token) and per-sensor errors; asking again for the same sensors and move reopens a failed job or answers with
   the waiting one, while other sensors or another move get a job of their own; jobs left waiting or running carry on
   at start (`resumePendingHistoryImports`).
-- **Apps**: `@whombat/client/house-history` holds the shared chart models, formatting, `houseHistoryImportStatus` and
-  the hooks (`useHouseCapabilityHistory`, which reads every page of a range so the card ends at now;
-  `useHouseEnergyInfinite`; `useHouseHistoryImport`, which follows a running import every three seconds and reads
-  history again when it ends). The energy chart stacks what the home used by where it came from: grid in, the sun's
-  energy used at home (solar less grid out and battery in), battery out. The history card and the Energy section are
-  ready for device detail and Technical on web (`TimeChart`) and phone (`LineChart`, `ColumnChart`, `Meter`).
+- **Apps**: `@whombat/client/house-history` holds the shared chart models, formatting, `houseHistoryImportStatus`,
+  the energy meter picker helpers (`packages/client/src/house-history/energy-picks.ts`, EN/NL catalog in
+  `packages/client/src/i18n/messages/houseEnergyPicks.ts`), and the hooks (`useHouseCapabilityHistory`, which reads
+  every page of a range so the card ends at now; `useHouseEnergyInfinite`; `useHouseHistoryImport`, which follows a
+  running import every three seconds and reads history again when it ends; `useHouseEnergyPicks`,
+  `useHouseEnergyCandidates`, `useHouseEnergyPicksSet`). The energy chart stacks what the home used by where it came
+  from: grid in, the sun's energy used at home (solar less grid out and battery in), battery out. The history card and
+  the Energy section are ready for device detail and Technical on web (`TimeChart`) and phone (`LineChart`,
+  `ColumnChart`, `Meter`), and House settings opens the owner's Energy meters picker on web
+  (`apps/web/src/features/house/HouseEnergyPicksScreens.tsx`) and phone
+  (`apps/mobile/src/screens/house/HouseEnergyPicksScreens.tsx`).
