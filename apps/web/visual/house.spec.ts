@@ -17,7 +17,8 @@
  *   name and the Technical sheet's subtitle are the house's own name for its heating group, as the reference's are,
  *   and compare unmasked; the tile's name also on its own, as one word is too little for the page's budget.
  * - Step 2 has no scenes, so For you's edit hint doesn't offer one (HOU-82); renamed in the reference.
- * - House settings: members' rows are step 1b (HOU-80), so the reference's member rows and their note are hidden.
+ * - House settings: what Home Assistant has (the inventory's row under its source) and Apple Home came after the
+ *   reference, so the reference gets the same rows in its own markup (`addLaterSettingsRows`).
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -67,6 +68,33 @@ async function openHouseApp(page: Page, path: string, fixture: HouseFixture, the
  * Opens the reference at `hash` in `theme`, without the mock's own chrome. With `fullHeight` the frame grows to its
  * content instead of scrolling inside 900px, so the whole page compares.
  */
+/**
+ * The rows House settings gained after the reference, added to it in its own markup: what Home Assistant has, under its
+ * source, and the Apple Home section before This house.
+ */
+async function addLaterSettingsRows(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const row = (b: string, small: string, button: string) => {
+      const el = document.createElement('div');
+      el.className = 'ctl';
+      el.innerHTML = `<div class="tx"><b>${b}</b><small>${small}</small></div><div class="end"><button class="btn sm">${button}</button></div>`;
+      return el;
+    };
+    const rows = [...document.querySelectorAll<HTMLElement>('.sheet .ctl')];
+    rows
+      .find((el) => el.querySelector('b')?.textContent === 'Home Assistant · Thuis')
+      ?.after(row('What Home Assistant has', '10 integrations · 20 devices', 'Open'));
+    const thisHouse = [...document.querySelectorAll<HTMLElement>('.sheet h3')].find(
+      (h) => h.textContent === 'This house',
+    );
+    if (thisHouse) {
+      const title = document.createElement('h3');
+      title.textContent = 'Apple Home';
+      thisHouse.before(title, row('Show in Apple Home', 'On · 6 devices', 'Change'));
+    }
+  });
+}
+
 async function openHouseReference(
   page: Page,
   hash: string,
@@ -348,17 +376,7 @@ test.describe('Whombat House visual comparison against house.html', () => {
         openReference: async (p) => {
           await p.locator('[data-act="settings"]').first().click();
           await p.waitForSelector('.sheet');
-          // Members' rows are step 1b: hide the reference's member rows and their note.
-          await p.evaluate(() => {
-            for (const el of document.querySelectorAll<HTMLElement>('.sheet .ctl')) {
-              if (/\b(Anna|Mara|Tijn|Noor)\b/.test(el.querySelector('b')?.textContent ?? '')) {
-                el.style.display = 'none';
-              }
-            }
-            for (const hint of document.querySelectorAll<HTMLElement>('.sheet .hint')) {
-              if (hint.textContent?.includes('Settings → People')) hint.style.display = 'none';
-            }
-          });
+          await addLaterSettingsRows(p);
         },
       },
     ];
