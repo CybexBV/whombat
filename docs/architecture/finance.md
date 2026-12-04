@@ -1415,10 +1415,10 @@ From session minor 54 (`FINANCE_AI_READING_MINOR`), each business has an opt-in 
 box's own models (`claude`, `codex` or `local`, listed by `finance.aiReadingModels`; providers set up without a model
 list yet come back as `unlisted`). Each model says where it takes a document (`FinanceAiModelWhere`, classified by
 `currentAiRoute`): `local` for a private address on the owner's network, `internet` for a public one, `cloud` for the
-vendor, `gateway` for the AI gateway and vendor, or nothing when Whombat can't reach it; the model list names each
-option by that place. A route is known by its `id` (the scheme, address, port and path of a model on the network, or
-the gateway's connection), never by display names, so renaming a model or a connection doesn't pause reads
-(`sameAiRoute`). Switching on sends the place the owner saw (`where`): the box saves it as what they agreed to
+vendor, `gateway` for the AI gateway, its address and the vendor, or nothing when Whombat can't reach it; the model
+list names each option by that place. A route is known by its `id` (the scheme, address, port and path of a model on
+the network, or the gateway's connection and address), never by display names, so renaming a model or a connection
+doesn't pause reads while an edited gateway address does (`sameAiRoute`). Switching on sends the place the owner saw (`where`): the box saves it as what they agreed to
 (`aiReading.where`), or refuses a place that changed meanwhile (`ai_route_changed`, `details.where`) and the page shows
 the new one. Picking another model while reading is on shows its place and saves nothing until the owner sends it;
 switching off keeps the pick and its agreement, and a model picked while off is saved unagreed. A saved model that is
@@ -1430,19 +1430,23 @@ answer, a receipt's `aiPrefilled` and a 409's dossier).
 to) a business with AI reading on, or the owner clicks *Read with AI* (`finance.dossiersReadWithAi`, not offered on a
 typed receipt), `finance_start_ai_read` records a `finance_ai_reads` row with the route it may go to and queues a
 private quiet turn (`trigger: 'finance_read'`) pinned to the business's provider and model. A model that isn't ready
-fails the read (`provider_not_ready`); no other model is tried, by the runner (no fallback for `finance_read`) or the
-gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
+fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
+the runner (no fallback for `finance_read`) or the gateway (never the vendor directly). While the release gate says the rollback target doesn't know these reads yet
 (`financeAiReadingReady`), a read Finance asks for waits (`aiRead.problem: not_yet`) and `resumeWaitingAiReads` starts
-it once the gate opens, or tells it as stopped when it isn't needed any more (`finance_forget_waiting_ai_read`); the
-owner's own ask is refused (`ai_not_yet`), and Settings says AI reading starts after the next update
+it once the gate opens, or tells it as stopped when it isn't needed any more (`finance_forget_waiting_ai_read`); a
+save that leaves the dossier needing no reading (the owner typed or filled it in) takes the notice away. The owner's own
+ask is refused (`ai_not_yet`), and Settings says AI reading starts after the next update
 (`waitsForUpdate`).
 
 **Consent at every step** (`consent.ts`, `aiReadRefusal`). The turn's context, each file it fetches
 (`financeReadAttachment`) and its report each check that the read is still the business's choice (on, same model, same
-route) and that the document is still in that business, not private and not put aside; a refusal at the start ends the
-read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, so a document is never read in part.
-Switching off, another model, another route, a move to another business, *Private* or putting the dossier aside stop
-its queued and running reads (`stopAiReads`). Every read that ends without a report ends one way (`endAiReads`): its
+route) and that the document is still in that business, not private, not put aside and not a typed receipt; a refusal
+at the start ends the read (`finance_stop_ai_read`), and a refused file stops the turn in the runner, which removes the
+files it already fetched, so a document is never read in part. The AI gateway's relay (`gateway/relay.ts`) forwards a
+`finance_read` turn only through the connection and address the read agreed to (`financeReadRelayAllowed`), else 403.
+Switching off, another model, another route, a move to another business, *Private*, putting the dossier aside, typing
+its receipt, or a UBL file or readable PDF taking over a scan stop its queued and running reads (`stopAiReads`); a
+copy that takes over also clears `aiRead`. Every read that ends without a report ends one way (`endAiReads`): its
 live turn is cancelled (a model still working is stopped), the read fails with its reason, its dossier says so, its
 pictures are forgotten and `finance.ai_read_failed` is sent with ids and counts only. A tidy pass each minute
 (`finance_tidy_ai_reads`) ends reads whose turn ended without a report or ran over 10 minutes
@@ -1465,12 +1469,16 @@ by `scan-read.ts` in a worker thread (`scan-worker.ts`, memory limits, 20 s, one
 page order with inherited resources, `/Length` held in another object and nested dictionaries; takes the pictures a
 page's resources name, telling those its content draws (`Do`, in forms too) from those it doesn't; sends JPEGs as they
 are and deflated bitmaps as PNG (predictors undone) within the runtime's image budgets; leaves out pictures under
-300 px; and sends the PDF itself too when it fits. A PDF's text goes as the read's own file (`att_fin_<run>_text`),
-fetched under the same check as its bytes. How much of the document the model sees (`planScan`) counts what it
-receives: the whole PDF on Claude, which reads a PDF's pages itself; else the first pages each shown by a picture the
-page is proven to draw, or by its text when none of its page-sized pictures was left out. When that is fewer pages than
-the PDF has, the turn and the page say how many (`coverage`); when it can't be told, the page says AI may not have seen
-every page (`coverageUnknown`). Both are stored on `aiRead` with the report, so a restart doesn't lose them. A read's
+300 px. The PDF itself is planned only where the turn's engine gives the model PDFs with their pages
+(`routeShowsPdfPages`: Digger with Claude; Hermes gives every model pictures and text), and goes when it fits. A PDF's
+text goes as the read's own file (`att_fin_<run>_text`, at most 40,000 characters, `financeReadText`), fetched under
+the same check as its bytes. A read with no text, no page picture and no PDF to send fails at once
+(`unsupported_file`). How much of the document the model sees (`planScan`) counts what it receives: the whole PDF when
+it goes; else the first pages each shown by a picture the page is proven to draw or by text sent whole, with none of its
+page-sized pictures left out. When that is fewer pages than the PDF has, the turn, the page and the receipt form say how
+many (`coverage`); when it can't be told, they say AI may not have seen every page (`coverageUnknown`). Both are stored
+on `aiRead` with the report (coverage is counted only while the read runs), kept by a retry that can't start, so a
+restart doesn't lose them. A read's
 pictures (a scan's, or a photo's copy) are made once and kept in memory only while it runs (`scan-cache.ts`): a read
 that ends forgets them, and a scan still being made then is never kept. MCP serves only `finance_document_report`.
 
@@ -1481,7 +1489,9 @@ again (`saveDossier`), so it waits for the owner. Stored are values for the empt
 without a rate, and amounts read in another currency than the dossier's, are dropped), a receipt's form (`receipt`,
 without what the dossier already has: `receiptSuggestionKept`), and the totals check (`totalsCheck`: European rates as
 the PDF reader checks them, a 9%–21% receipt split without a breakdown left alone; a receipt's figures checked as
-reported, each VAT amount against its rate, before they become the form). The dossier's fields, evidence,
+reported, each VAT amount against its rate and the suggested VAT against the printed totals, before they become the
+form). A receipt's suggestion carries the currency its amounts are in (`receiptSuggestionInCurrency`): amounts in
+another currency than the dossier's, or with none, are dropped. The dossier's fields, evidence,
 counterparty and supplier stay as they are, so nothing drafts or matches from a suggestion. The document page lays the
 suggestions over the empty fields, marked AI (`withAiShown`), each VAT row's base and rate and the total VAT among
 them; *Confirm fields* (`ready` with `confirmAi`) takes in exactly those values as the owner's, and *Confirm and save*
@@ -1490,12 +1500,18 @@ that shows suggestions (To do's *Looks right*, an assistant card) is refused whi
 older app's `ready` drops them. A receipt's suggestion is confirmed only in *Type receipt* (`finance.receiptType`), and
 goes when the document stops being a receipt.
 
-*Add receipt* on a bank line uploads the photo when picked for a business with AI reading on and fills the form in
-from that photo's reading when it arrives, in the fields not typed in and never over the bank line's total and date.
-Picking another photo clears the first one's suggestions and keeps what the owner typed; a photo cancelled or replaced
-is dropped (`finance.receiptDropEarly`, `early.ts`): its read stops, its untouched receipt dossier goes, and its upload
-is marked dropped so the catch-up round doesn't read it again (the file stays in the archive). A read stopped by saving
-the typed receipt leaves no warning on it. A form that opened with AI's reading sends `aiPrefilled`, and
+The receipt form takes a suggestion through `receiptFormWith` and `receiptSuggestionArrived`
+(`apps/web/src/features/finance/aiReadingModel.ts`): amounts in the suggestion's currency's decimals, its currency
+filled while the form has none, and AI's *Hotel* through the form's own change of kind (`changeReceiptForm`), which
+clears the whole bill's VAT. *Add receipt* on a bank line uploads the photo when picked for a business with AI reading
+on and fills the form in from that photo's reading when it arrives, in the fields not typed in and never over the bank
+line's total and date, unless the receipt is in another currency than the line's: then its printed total (or nothing)
+takes the line's amount's place. Picking another photo clears the first one's suggestions and keeps what the owner
+typed; a photo cancelled or replaced is dropped by its upload (`finance.receiptDropEarly` with `uploadId`, `early.ts`,
+the document locked first): that upload is marked dropped so the catch-up round doesn't read it again, and its
+untouched receipt dossier goes, read stopped and Home's *Needs you* told, only when no other upload or mail of the
+same file still counts (the file stays in the archive). Saving the typed receipt ends its read, with no warning on it,
+and *Read with AI* is refused on a typed receipt. A form that opened with AI's reading sends `aiPrefilled`, and
 `/finance/receipt-typing` counts those apart (`checkedAi`).
 
 ## To do and the overview
