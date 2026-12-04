@@ -48,7 +48,8 @@ state and people's coordinates never enter Postgres.
   `HOUSE_SETUP_PREVIEW_MINOR`; the house service's own integrations from 51, `HOUSE_NATIVE_MINOR`; alarm mode from 52,
   `HOUSE_ALARM_MINOR`; Home Assistant automations from 53, `HOUSE_HA_AUTOMATIONS_MINOR`; moving from 54,
   `HOUSE_MOVING_MINOR`; Apple Home from 55, `HOUSE_APPLE_HOME_MINOR`; history and energy from 56,
-  `HOUSE_HISTORY_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
+  `HOUSE_HISTORY_MINOR`; house automations from 57, `HOUSE_AUTOMATIONS_MINOR`; automations that can disarm from 58,
+  `HOUSE_ALARM_AUTOMATIONS_MINOR`): `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 47+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
@@ -358,8 +359,9 @@ state and people's coordinates never enter Postgres.
 - **Whombat's own alarm.** The catalog (`loadHouseAutomationCatalog`) holds the house's enabled alarm as a capability
   with its stable ids, marked as Whombat's own; placement sends an automation that uses it to the server
   (`uses_server_device`). The server engine starts automations on its state changes (fed by the alarm through
-  `HouseAutomationHooks.onAlarmChanged`, with the acting run's context so its own change doesn't start it again), checks
-  its state in conditions, and arms or disarms it through `HouseAlarmManager.applyDoorCommand` as the automation; the
+  `HouseAutomationHooks.onAlarmChanged`, once per change with the state it changed to and the automation that made it,
+  so that automation's own change doesn't start it again; refreshing a running engine leaves the alarm's state to those
+  calls), checks its state in conditions, and arms or disarms it through `HouseAlarmManager.applyDoorCommand` as the automation; the
   alarm judges each ask, and a refusal is a failed step with its reason (`errorCode` on the step record). Siren steps
   follow its firing as they follow a Home Assistant alarm's.
 - **Watching** (`automations-watch.ts`): `house.automation_failed` and `house.automation_refused` start off,
@@ -369,7 +371,9 @@ state and people's coordinates never enter Postgres.
 - **Ops (session minor 57, `HOUSE_AUTOMATIONS_MINOR`, owner only):** `house.automations.helpers`, `helperSet`, `sequences`,
   `sequenceSet`, `presenceSet`, `watch` and `setWatch`. `Automation.house` carries the ownership view for the list and
   the automation's page on web and phone, which show Waiting for the house while the house hasn't taken the
-  newest revision and offer no Try it. Dusty's `automation_read` carries the house (`AgentHouseContext`) once
+  newest revision and offer no Try it. Its `canDisarm` says whether the automation can turn an alarm off, the
+  sequences it runs included (`alarm-older-apps.ts`), and the page and plan say so from it; an app below minor 58
+  (`HOUSE_ALARM_AUTOMATIONS_MINOR`) can't turn such an automation on (`update_app`). Dusty's `automation_read` carries the house (`AgentHouseContext`) once
   `NewerAutomationsGate.houseAutomationsReady()` reads `0092_house_automations` from `runtime_releases`; apps below
   minor 57 get house automations without their program (`automations/older-apps.ts`).
 
@@ -617,9 +621,10 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
   the sensors it leaves out (open, or not reporting).
 - **Who may do what**: the owner reads and changes its settings with `house.alarm.get` and `house.alarm.set`
   (`HOUSE_ALARM_MINOR`, owner only, out of Dusty's settings tools). People with `doors` arm and disarm it, members by
-  the members rules (`houseViewerFor`). House automations the owner made arm and disarm it (“House automations”
-  above): an automation's page and plan say “This automation can turn the alarm off”, and the log line and the
-  change's `changedBy` name the automation. The Apple Home bridge's signer only arms it. Dusty has
+  the members rules (`houseViewerFor`). House automations the owner made arm and disarm it, as they may any alarm
+  panel, Home Assistant's included (“House automations” above): an automation's page and plan say “This automation can
+  turn the alarm off”, and the log line and the change's `changedBy` name the automation. Through `house.door` the
+  smart home and automation signers only arm it, and the Apple Home bridge's signer neither arms nor disarms it. Dusty has
   `house_alarm_status` and `house_alarm_arm` (`alarm-tools.ts`) when the asker, found as for every House tool
   (`resolveHouseAsker`), may arm; no tool disarms it.
 - **Sirens and alerts**: sirens sound through the automation engine's siren deadlines (`soundAlarmSiren`,
@@ -902,20 +907,22 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   automation it goes through the move (“Moving a device off Home Assistant”), so both record the same.
 - **Running on the box (`ha-automations-adopt.ts`, `ha-automations-follow.ts`)**: turning a brought-over automation
   on adopts it in the same commit: it becomes a row of the Automations list under its `aut_` id, published as the
-  owner's and posting in the owner's Chat, and the helpers and scripts it uses become `house_helpers` and
+  owner's and posting in the owner's own Chat (`ensurePersonalDm`), and the helpers and scripts it uses become `house_helpers` and
   `house_sequences` rows under their `hhp_` and `hsq_` ids; the server engine then runs it. Before that every device it
   acts on, its scripts' too, must be one Whombat can change (`device_not_writable` with the device's name and
   `look_only`, `read_only` or `gone` otherwise), and an automation or script that uses a brought-over scene is refused
   (`uses_scene`). Turning an adopted one on again switches the automation on as it is now. From then on its record
   follows the automation: every switch, on either page or by the housekeeping job, goes through
   `applyHouseAutomationChange`, which calls `followAdoptedAutomation` to update the record and sign the replacement
-  event; deleting the automation, helper or sequence removes its record (`forgetBroughtOverItem`), and removing an
-  adopted automation on the Home Assistant page deletes it from the Automations list. A Home Assistant source can be
-  removed once nothing brought over still needs it (`broughtOverStillDependingOn`); the house itself can't while
-  anything brought over remains (`has_house_automations`).
+  event; deleting the automation, helper or sequence removes its record (`forgetBroughtOverItem`), an automation deleted
+  while on signing its replacement off first, and removing an adopted automation on the Home Assistant page deletes it
+  from the Automations list. A Home Assistant source can be removed once nothing brought over still needs it
+  (`broughtOverStillDependingOn`) and no adopted automation that is on still acts on a device of it that never moved
+  (`adoptedActingOnSources`; `automation_acts_on_source` names it); the house itself can't while anything brought over
+  remains (`has_house_automations`).
 - **Hooks (`ha-automations-hook.ts`)**: the server's house automation service registers with
   `setHouseHaAutomationRuntime` and settles the engines after every change to brought-over items; turning one on is
-  refused while nothing is registered. Listeners registered with `registerHouseHaReplacementListener` hear each
+  refused (`house_automations_unavailable`) while nothing is registered or the release gate is closed. Listeners registered with `registerHouseHaReplacementListener` hear each
   turn-on and turn-off after its signed `house.ha_automation_replacement_on` / `_off` event; the moving flow uses it to
   offer switching the original off.
 - **Apps (`@whombat/client/house-ha-automations`)**: availability, refusal codes, cache invalidation and every code
@@ -985,9 +992,9 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   brought-over automation turned on or off and calls `notifyHaAutomationReplacementOn`/`Off`, which move it to
   `offer_turn_off` and back. The owner switches the original off with `house.haAutomations.switchOffHa`; while a move
   holds it, that goes through `switchOffHaAutomationForMove`: it commits the intent (`turning_off`, only while the
-  replacement is on), calls `automation.turn_off` the way every switch-off does (`switchOffHaAutomationInHa`: the held
+  brought-over record says its replacement is on, read under the move's lock by `runningReplacementOf`), calls `automation.turn_off` the way every switch-off does (`switchOffHaAutomationInHa`: the held
   admin token, else the connection's own), then commits `turned_off` or `manual_required`; the owner's
-  `confirmManual` records `manual_done`.
+  `confirmManual` records `manual_done` under the same check.
 - **House triggers and steps**: `HouseTriggers` follows the capabilities live automations' `house` triggers name and
   the states they name (`houseListenedOf`), hears the house service's `onStateChanged`, and signs a change into or out
   of a named state (`houseStateKey`: numbers compare as numbers) as `house.state_changed` (`house.noted`, Smart home
