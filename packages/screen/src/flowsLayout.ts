@@ -11,6 +11,7 @@ import type {
   DeskFlowSeat,
   DeskFlowsView,
   DeskFlowThread,
+  DeskFlowWeek,
   DeskFlowWho,
 } from './types';
 
@@ -167,6 +168,22 @@ export function codeRate(m: DeskFlowMaker | undefined): number | undefined {
   if (m?.rate === undefined) return undefined;
   if (!m.to) return m.rate;
   return m.to.filter((o) => o.to === 'code').reduce((sum, o) => sum + o.rate, 0);
+}
+
+/**
+ * What is left of a maker's subscriptions this week together, so three untouched leave 300 %: the view's, else added up
+ * from each one's use (a Whombat from before `week`), one at its limit counting for nothing.
+ */
+export function weekOf(m: DeskFlowMaker | undefined): DeskFlowWeek | undefined {
+  if (m?.week) return m.week;
+  const limits = m?.limits ?? [];
+  if (limits.length === 0) return undefined;
+  const left = limits.reduce(
+    (sum, l) => sum + (l.tone === 'bad' ? 0 : 100 - Math.min(100, Math.max(0, l.pct))),
+    0,
+  );
+  const of = limits.length;
+  return { left, of, ...(left === 0 ? { tone: 'bad' } : left <= of * 20 ? { tone: 'warn' } : {}) };
 }
 
 /** Where a flow goes: a thread's card (`row:` and its id), the council's card, or one of the two sinks. */
@@ -410,7 +427,7 @@ export function lanesOf(
   const all = whos.map((who) => v.threads.filter((t) => t.who === who));
   const rows = all.map((t) => t.length);
   const sinks = whos.map((who) => sinkOf(who));
-  const weeks = whos.map((who) => (v.makers.find((m) => m.id === who)?.limits ?? []).length > 0);
+  const weeks = whos.map((who) => weekOf(v.makers.find((m) => m.id === who)) !== undefined);
   // How small each card may get: first without its hour, then without its week; other models' is small anyway.
   const steps = [
     whos.map((who, i) => (who === 'other' ? OTHERS_CARD : tightCard(weeks[i] ?? false))),

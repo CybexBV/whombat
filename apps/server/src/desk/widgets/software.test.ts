@@ -1,5 +1,6 @@
 import { type DeskFlowMachine, DeskWidgetView, type GatewayAccountUsage } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
+import type { FuseboxOtherSubscription } from '../../gateway/fusebox';
 import { ReadProblem } from '../../things/kinds/read';
 import {
   ACTIVE_MS,
@@ -31,8 +32,22 @@ import {
   type Tally,
   t3Council,
   tallyRequests,
+  weeklyOf,
+  weeksOf,
   whoOf,
 } from './software';
+
+/** A Claude or ChatGPT subscription with its week. */
+const account = (provider: 'claude' | 'codex', plan: string, used: number): GatewayAccountUsage => ({
+  key: `${provider}-${plan}-${used}`,
+  label: 'someone@example.com',
+  provider,
+  plan,
+  planName: plan,
+  status: 'ok',
+  until: null,
+  windows: [{ kind: 'seven_day', label: '7-day', usedPct: used, resetsAt: null, status: 'ok' }],
+});
 
 const NOW = new Date('2026-12-04T14:32:30Z');
 const at = (secondsAgo: number) => new Date(NOW.getTime() - secondsAgo * 1000).toISOString();
@@ -158,26 +173,75 @@ describe('the makers’ output from Fusebox’s request log', () => {
   });
 
   it('takes the subscriptions’ week, one of a plan by its plan alone', () => {
-    const account = (provider: 'claude' | 'codex', plan: string, used: number): GatewayAccountUsage => ({
-      key: `${provider}-${plan}-${used}`,
-      label: 'someone@example.com',
-      provider,
-      plan,
-      planName: plan,
-      status: 'ok',
-      until: null,
-      windows: [{ kind: 'seven_day', label: '7-day', usedPct: used, resetsAt: null, status: 'ok' }],
-    });
-    const limits = limitsOf([
+    const weekly = weeklyOf([
       account('claude', 'Max', 62),
       account('claude', 'Max', 85),
       account('codex', 'Pro', 34),
     ]);
+    const limits = limitsOf(weekly);
     expect(limits.get('claude')).toEqual([
       { label: 'Max 1', pct: 62 },
       { label: 'Max 2', pct: 85, tone: 'warn' },
     ]);
     expect(limits.get('openai')).toEqual([{ label: 'Pro', pct: 34 }]);
+  });
+
+  it('adds up what is left of a maker’s subscriptions this week: three untouched are 300 %, one used up 200 %', () => {
+    const three = (used: [number, number, number]) =>
+      weeksOf(weeklyOf(used.map((u) => account('claude', 'Ultra', u)))).get('claude');
+    expect(three([0, 0, 0])).toEqual({ left: 300, of: 3 });
+    expect(three([100, 0, 0])).toEqual({ left: 200, of: 3 });
+    // As on Home: 7 + 100 + 9 left.
+    expect(three([93, 0, 91])).toEqual({ left: 116, of: 3 });
+    // A fifth of the whole or less warns; nothing left is bad.
+    expect(three([100, 100, 40])).toEqual({ left: 60, of: 3, tone: 'warn' });
+    expect(three([100, 100, 100])).toEqual({ left: 0, of: 3, tone: 'bad' });
+  });
+
+  it('counts a subscription at its limit as used up, and leaves out one switched off or not read', () => {
+    const limited = account('claude', 'Max', 97);
+    const week = limited.windows[0];
+    if (week) week.status = 'limited';
+    const weeks = weeksOf(
+      weeklyOf([
+        limited,
+        { ...account('claude', 'Max', 0), status: 'off' },
+        { ...account('claude', 'Max', 0), windows: [] },
+        account('claude', 'Max', 20),
+      ]),
+    );
+    expect(weeks.get('claude')).toEqual({ left: 80, of: 2 });
+    expect(weeks.has('openai')).toBe(false);
+  });
+
+  it('counts Antigravity’s subscriptions as Gemini’s, by their Gemini week', () => {
+    const agy = (used: number): FuseboxOtherSubscription => ({
+      key: `agy-${used}`,
+      label: 'someone@example.com',
+      provider: 'antigravity',
+      plan: 'Ultra',
+      noFiveHourLimit: false,
+      watchOnly: true,
+      status: 'ok',
+      until: null,
+      windows: [
+        { kind: 'five_hour', label: '5-hour', usedPct: 5, resetsAt: null, status: 'ok' },
+        { kind: 'seven_day', label: '7-day', usedPct: used, resetsAt: null, status: 'ok' },
+        { kind: 'other', label: 'Claude & GPT 7-day', usedPct: 90, resetsAt: null, status: 'ok' },
+      ],
+    });
+    const meta: FuseboxOtherSubscription = { ...agy(50), key: 'meta', provider: 'meta' };
+    const weekly = weeklyOf([account('claude', 'Max', 50)], [agy(20), agy(70), meta]);
+    expect(weeksOf(weekly)).toEqual(
+      new Map([
+        ['claude', { left: 50, of: 1 }],
+        ['gemini', { left: 110, of: 2 }],
+      ]),
+    );
+    expect(limitsOf(weekly).get('gemini')).toEqual([
+      { label: 'Ultra 1', pct: 20 },
+      { label: 'Ultra 2', pct: 70 },
+    ]);
   });
 });
 
@@ -322,7 +386,8 @@ describe('the threads at work and the council', () => {
           openai: new Array(60).fill(0),
           gemini: new Array(60).fill(0),
         },
-        limits: new Map(),
+        limits: new Map([['claude', [{ label: 'Ultra 1', pct: 93, tone: 'warn' as const }]]]),
+        week: new Map([['claude', { left: 116, of: 3 }]]),
       },
       modelsMissing: false,
       modelsDown: false,
@@ -351,6 +416,10 @@ describe('the threads at work and the council', () => {
     expect(view.makers[0]?.models).toBe('Opus 5.5 · Fable 5.2');
     expect(view.makers[0]?.to?.map((o) => o.to)).toEqual(['code', 'whombat']);
     expect(view.makers[1]?.to).toBeUndefined();
+    // Each subscription for older apps, and what is left of them together.
+    expect(view.makers[0]?.limits).toEqual([{ label: 'Ultra 1', pct: 93, tone: 'warn' }]);
+    expect(view.makers[0]?.week).toEqual({ left: 116, of: 3 });
+    expect(view.makers[1]?.week).toBeUndefined();
     expect(view.missing).toEqual(['builds']);
     expect(view.down).toBeUndefined();
   });
@@ -505,7 +574,7 @@ describe('the makers’ output collected afterwards, from Fusebox’s ledger', (
         },
       },
       c,
-      new Map(),
+      [],
       NOW,
     );
     // Claude's rate is the request log's alone, as soon as it was; Gemini's comes from the collected records.
@@ -690,6 +759,7 @@ describe('where the tokens go now', () => {
         lagged: { claude: false, openai: false, gemini: true },
         minutes: { claude: [], openai: [], gemini: [] },
         limits: new Map(),
+        week: new Map(),
       },
       modelsMissing: false,
       modelsDown: false,
