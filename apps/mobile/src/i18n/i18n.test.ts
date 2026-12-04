@@ -85,14 +85,14 @@ describe('phone languages', () => {
 });
 
 describe('native permission resources', () => {
-  it('gives Expo the same five permission keys in English and Dutch and keeps both Android languages', () => {
+  it('gives Expo the same eight permission keys in English and Dutch and keeps both Android languages', () => {
     const config = require('../../app.config.cjs') as {
       locales: Record<'en' | 'nl', string>;
       ios: { infoPlist: Record<string, unknown> };
     };
     const words = (tag: 'en' | 'nl') => require(join(import.meta.dirname, '../..', config.locales[tag])).ios;
     expect(Object.keys(words('nl'))).toEqual(Object.keys(words('en')));
-    expect(Object.keys(words('nl'))).toHaveLength(5);
+    expect(Object.keys(words('nl'))).toHaveLength(8);
     expect(config.ios.infoPlist).toMatchObject(words('en'));
     expect(words('nl').NSMicrophoneUsageDescription).toContain('spraaktypen');
     expect(read('../../plugins/with-english-resources.cjs')).toContain(

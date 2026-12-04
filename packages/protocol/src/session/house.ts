@@ -7,6 +7,8 @@
  *   rename / move room / pick optional camera, remove with immediate revocation).
  * - `screen.house.*` (minor 50): room-screen-only operations (`screen.house.state`, `screen.house.act`,
  *   `screen.house.image`), strictly isolated from personal desk screens and owner/member sessions.
+ * - `house.presence.reporter.set` (minor 81): this device's presence-only key for the person's house, with which a
+ *   locked phone reports Home or Away and nothing else.
  */
 import {
   DeskScreenCode,
@@ -27,6 +29,7 @@ import {
   HouseSceneId,
 } from '@whombat/core/ids';
 import { z } from 'zod';
+import { PeerIdString } from './common.js';
 import { ScreenImage } from './desk-screens.js';
 
 const ScreenName = displayLine(40);
@@ -128,3 +131,22 @@ export type ScreenHouseImageInput = z.infer<typeof ScreenHouseImageInput>;
 
 export const ScreenHouseImageOutput = ScreenImage;
 export type ScreenHouseImageOutput = z.infer<typeof ScreenHouseImageOutput>;
+
+/**
+ * `house.presence.reporter.set`: this device's presence-only key for the person's house in `burrow` (a raw Ed25519
+ * public key, hex), replacing the one it had; null removes it. The box answers with the key's peer id (null when
+ * removed).
+ */
+export const HousePresenceReporterSetInput = z.strictObject({
+  burrow: z.string().min(1).max(63),
+  publicKey: z
+    .string()
+    .regex(/^[0-9a-f]{64}$/)
+    .nullable(),
+});
+export type HousePresenceReporterSetInput = z.infer<typeof HousePresenceReporterSetInput>;
+
+export const HousePresenceReporterSetOutput = z.strictObject({
+  peerId: PeerIdString.nullable(),
+});
+export type HousePresenceReporterSetOutput = z.infer<typeof HousePresenceReporterSetOutput>;

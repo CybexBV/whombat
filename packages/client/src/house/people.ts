@@ -93,18 +93,19 @@ export function houseMyPresenceLine(
 }
 
 /**
- * The status in “Your sharing”, and why it isn't known. No app reports Home or Away yet, so there is no switch: it
- * says Home or Away only if the box has heard one, and otherwise “Not known yet” with the reason beside it.
+ * The status in “Your sharing” where there is no switch (the web): Home or Away as the box has it, why it isn't known,
+ * or not sharing, with where it is turned on (the phone app reports it).
  */
 export function houseMySharingStatus(
   me: Pick<HouseMyPresence, 'sharing' | 'status' | 'since' | 'unknownReason'>,
   locale?: string | null,
   opts?: { timeZone?: string },
 ): { status: string; why: string | null } {
-  if (me.sharing && (me.status === 'home' || me.status === 'away'))
-    return { status: houseMyPresenceLine(me, locale, opts), why: null };
   const w = housePeopleWords(locale).me;
-  return { status: w.notKnownYet, why: w.phonesDontTell };
+  if (!me.sharing || me.status === 'not_sharing') return { status: w.notSharing, why: w.fromThePhone };
+  if (me.status === 'home' || me.status === 'away')
+    return { status: houseMyPresenceLine(me, locale, opts), why: null };
+  return { status: w.notKnownYet, why: w.unknown[me.unknownReason ?? 'no_report'] };
 }
 
 /** The house circle's line in House settings. */

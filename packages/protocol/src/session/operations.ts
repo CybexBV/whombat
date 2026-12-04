@@ -234,6 +234,8 @@ import { FINANCE_EXPORT_READ_OPS, FINANCE_SECRET_OPS } from './finance.js';
 import { HostHardwareInput, HostHardwareOutput } from './hardware.js';
 import { HostMetricsInput, HostMetricsOutput } from './host.js';
 import {
+  HousePresenceReporterSetInput,
+  HousePresenceReporterSetOutput,
   HouseRoomScreensAddInput,
   HouseRoomScreensAddOutput,
   HouseRoomScreensListInput,
@@ -768,6 +770,13 @@ const SESSION_SPECS = [
   ),
   session('house.roomScreens.update', HouseRoomScreensUpdateInput, HouseRoomScreensUpdateOutput, 'app'),
   session('house.roomScreens.remove', HouseRoomScreensRemoveInput, OkOutput, 'app'),
+  // Home or Away from a locked phone (minor 81): this device's presence-only key for the person's house.
+  session(
+    'house.presence.reporter.set',
+    HousePresenceReporterSetInput,
+    HousePresenceReporterSetOutput,
+    'app',
+  ),
   session('screen.house.state', ScreenHouseStateInput, ScreenHouseStateOutput, 'screen', false),
   session('screen.house.act', ScreenHouseActInput, ScreenHouseActOutput, 'screen'),
   session('screen.house.image', ScreenHouseImageInput, ScreenHouseImageOutput, 'screen', false),

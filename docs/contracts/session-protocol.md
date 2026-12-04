@@ -22,7 +22,10 @@ only `wss://` routes). A browser reaches the box directly from the page the box 
 secure context says it isn't available there), `https://` on the Tailscale name.
 
 Admission (MA-04), on every way: an enrolled endpoint's key gets the `app` channel; an unknown key the `enroll`
-channel only (enrollment and recovery operations, the unenrolled budget); a revoked one `revoked` and the end.
+channel only (enrollment and recovery operations, the unenrolled budget); a revoked one `revoked` and the end. A
+phone's presence-only key (minor 81, `house.presence.reporter.set`) gets the `presence` channel, only on a direct way
+and from an app at minor 81: no principal, no subscribe or streams, and only `house.presence.set` with Home or Away for
+its person and house (`docs/decisions/house-presence-alerts.md`).
 
 Before any session, a plain `GET` of `/v1/direct` answers `DirectIdentity {v, appliance, edition?, claimed?}` (1.1): the
 PeerId the box's page pins, and its edition (`commercial` when absent). A community box (1.1, HE-58) has only the direct
@@ -40,7 +43,7 @@ announced length above the limit before buffering it. Any framing error closes t
 1. After Noise XX, where the client has pinned the appliance PeerId, the client sends `hello` with the major it
    speaks (`SESSION_PROTOCOL`), its capabilities, its build and `cachedAuthzGeneration`.
 2. The appliance answers `welcome`: the version (`negotiateVersion`: its own major, the lower minor), the common
-   capabilities, `channel` (`app` or `enroll`), the principal, `authzGeneration`, `clearCache`, limits and `direct`.
+   capabilities, `channel` (`app`, `enroll` or `presence`), the principal, `authzGeneration`, `clearCache`, limits and `direct`.
    When the client doesn't speak its major it sends `error{unsupported_version}` with `UnsupportedVersionDetails` and
    closes; `whoMustUpdate` says who is behind: “Update the app to use this Whombat.” or “This Whombat needs an update to
    work with this app.” (`VERSION_REFUSAL_COPY`). An app from before contracts 1.0 (major 1) meets this refusal.

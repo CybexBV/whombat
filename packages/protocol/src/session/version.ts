@@ -26,6 +26,14 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
 export const HOUSE_ALARM_MOVE_MINOR = 80;
 
 /**
+ * Session protocol minor (major 5) for Home or Away from a phone that may be locked: `house.presence.reporter.set`
+ * registers a presence-only key for this device and house, and a session opened with that key (welcome channel
+ * `presence`) may only send `house.presence.set`, which then answers with the house's circle too. Older boxes have
+ * no such op: the phone reports with its own key while it is unlocked.
+ */
+export const HOUSE_PHONE_PRESENCE_MINOR = 81;
+
+/**
  * This package's session protocol version: major 5 since contracts 4.0 (Whombat report-trackers.md): one tracker's
  * operations, kinds and tools became every report tracker's (`tracker.item`, `tracker.update`, `tracker.decide`, the
  * `tracker` trigger and steps, `tracker_item` and `tracker_read`), and the feedback's connected-system source went
@@ -204,6 +212,8 @@ export const HOUSE_ALARM_MOVE_MINOR = 80;
  * `nativeIntegration: 'unifi_protect'`);
  * minor 80 moves Home Assistant's alarm panel onto Whombat's alarm (`HOUSE_ALARM_MOVE_MINOR`: the alarm's `trial` and
  * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`);
+ * minor 81 is Home or Away from a locked phone: `house.presence.reporter.set` registers a presence-only key, whose
+ * sessions (the welcome's `presence` channel) may only report Home or Away (`HOUSE_PHONE_PRESENCE_MINOR`);
  * minor 82 (`HOUSE_IMPORT_LEFTOVERS_MINOR`) adds trigger-device alert parts (`trigger_device`), button event kinds
  * (`lastEventKind`, `eventTypes`), additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
  * dynamic `input_datetime` time bounds), sequence plain-words `summaries` on `house.automations.sequences`, and `or`

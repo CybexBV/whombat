@@ -29,6 +29,7 @@ import {
   houseAutomationState,
   housePermissions,
   housePresence,
+  housePresenceKeys,
   houses,
   principals,
 } from '../db/schema/index';
@@ -203,7 +204,7 @@ export async function removeAutomationPresenceInTx(
   return true;
 }
 
-/** Keeps automation presence aligned when a member's House `see` permission changes. */
+/** Keeps automation presence and presence-only keys aligned with a member's House `see` permission. */
 export async function syncMemberAutomationPresenceInTx(
   tx: Tx,
   session: TxSession,
@@ -213,6 +214,7 @@ export async function syncMemberAutomationPresenceInTx(
   now: Date,
 ): Promise<void> {
   if (!hasSee) {
+    await dropPresenceKeys(tx, houseId, personId);
     await removeAutomationPresenceInTx(tx, session, houseId, personId, now);
     return;
   }
@@ -233,6 +235,16 @@ export async function syncMemberAutomationPresenceInTx(
   if (eff.status !== 'not_sharing') {
     await setAutomationPresenceInTx(tx, session, houseId, personId, eff.status, now);
   }
+}
+
+/**
+ * Deletes the presence-only keys of a person's phones for this house (sharing stopped, House taken away, removed): a
+ * locked phone can't report there any more.
+ */
+export async function dropPresenceKeys(tx: Tx, houseId: string, principalId: string): Promise<void> {
+  await tx
+    .delete(housePresenceKeys)
+    .where(and(eq(housePresenceKeys.houseId, houseId), eq(housePresenceKeys.principalId, principalId)));
 }
 
 /**
@@ -283,6 +295,7 @@ export const housePresenceSet = defineCommand({
 
     // A person whose `see` permission was revoked can always turn sharing off and clear their row.
     if (!hasSee && turningOffOnly) {
+      await dropPresenceKeys(tx, house.id, ctx.actor.id);
       if (existing) {
         await tx
           .delete(housePresence)
@@ -323,6 +336,8 @@ export const housePresenceSet = defineCommand({
       nextState = null;
       nextReportedAt = null;
       nextStateChangedAt = null;
+      // Sharing off: the phones' presence-only keys for this house go with it.
+      await dropPresenceKeys(tx, house.id, ctx.actor.id);
     } else if (input.state !== undefined) {
       const seenDate = input.seenAt ? new Date(input.seenAt) : null;
       if (!seenDate || Number.isNaN(seenDate.getTime())) {

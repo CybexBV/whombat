@@ -74,6 +74,7 @@ import {
   HOUSE_MINOR,
   HOUSE_MOVING_MINOR,
   HOUSE_NATIVE_MINOR,
+  HOUSE_PHONE_PRESENCE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_PROTECT_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
@@ -162,7 +163,8 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_IMPORT_LEFTOVERS_MINOR });
-    expect(HOUSE_IMPORT_LEFTOVERS_MINOR).toBeGreaterThan(HOUSE_ALARM_MOVE_MINOR);
+    expect(HOUSE_IMPORT_LEFTOVERS_MINOR).toBeGreaterThan(HOUSE_PHONE_PRESENCE_MINOR);
+    expect(HOUSE_PHONE_PRESENCE_MINOR).toBeGreaterThan(HOUSE_ALARM_MOVE_MINOR);
     expect(HOUSE_ALARM_MOVE_MINOR).toBeGreaterThan(HOUSE_PROTECT_MINOR);
     expect(HOUSE_PROTECT_MINOR).toBeGreaterThan(HOUSE_HEATING_MOVES_MINOR);
     expect(HOUSE_HEATING_MOVES_MINOR).toBeGreaterThan(HOUSE_ENERGY_PICKS_MINOR);

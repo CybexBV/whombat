@@ -134,8 +134,11 @@ export const Welcome = z.object({
   capabilities: Capabilities,
   /** The appliance's content PeerId (already pinned by the client during the handshake). */
   appliance: PeerIdString,
-  /** `app`: enrolled endpoint; `enroll`: unenrolled, only enrollment/recovery operations. */
-  channel: z.enum(['app', 'enroll']),
+  /**
+   * `app`: enrolled endpoint; `enroll`: unenrolled, only enrollment/recovery operations; `presence` (minor 81): a
+   * presence-only key, which may only report Home or Away (`house.presence.set`).
+   */
+  channel: z.enum(['app', 'enroll', 'presence']),
   principal: PrincipalSummary.nullable(),
   endpointId: EndpointId.nullable(),
   authzGeneration: AuthzGeneration,

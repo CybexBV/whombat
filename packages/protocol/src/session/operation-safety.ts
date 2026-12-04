@@ -1088,6 +1088,8 @@ const TABLE = {
   'house.presence': READ,
   'house.presence.set': NEVER,
   'house.image': READ,
+  // Home or Away from a locked phone (minor 81): replacing this device's presence-only key is the same each time.
+  'house.presence.reporter.set': RECEIPT,
 
   // Whombat House room screens (minor 50): adding consumes a one-time code; removing revokes the screen
   // and its principal at once; room screen actions commit intent with a receipt before acting.

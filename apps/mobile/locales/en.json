@@ -4,6 +4,9 @@
     "NSMicrophoneUsageDescription": "Whombat uses the microphone for voice typing: what you say goes to your Whombat, which turns it into text.",
     "NSLocalNetworkUsageDescription": "Whombat connects straight to your Whombat when you’re on the same network, which is quicker than going over the internet.",
     "NSPhotoLibraryUsageDescription": "Whombat opens your photos only when you attach one to a message.",
-    "NSPhotoLibraryAddUsageDescription": "Whombat saves a picture to your photos only when you choose Save Image."
+    "NSPhotoLibraryAddUsageDescription": "Whombat saves a picture to your photos only when you choose Save Image.",
+    "NSLocationWhenInUseUsageDescription": "Whombat uses your location only when you share Home or Away: your phone checks whether you’re at the house and tells your Whombat only Home or Away. Where you are never leaves your phone.",
+    "NSLocationAlwaysAndWhenInUseUsageDescription": "Choose Always so your phone can tell your Whombat Home or Away when you arrive or leave, also when the app is closed. Your Whombat hears only Home or Away, never where you are.",
+    "NSLocationAlwaysUsageDescription": "Choose Always so your phone can tell your Whombat Home or Away when you arrive or leave, also when the app is closed. Your Whombat hears only Home or Away, never where you are."
   }
 }

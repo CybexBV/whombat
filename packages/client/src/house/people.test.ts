@@ -66,14 +66,20 @@ describe('People', () => {
     ).toContain('12');
   });
 
-  it('says Not known yet in Your sharing, and why, until a phone has said Home or Away', () => {
-    for (const me of [
-      { sharing: false, status: 'not_sharing' as const, since: null },
-      { sharing: true, status: 'unknown' as const, since: null, unknownReason: 'no_report' as const },
-    ]) {
-      for (const locale of ['en', 'nl']) {
-        const w = housePeopleWords(locale).me;
-        expect(houseMySharingStatus(me, locale)).toEqual({ status: w.notKnownYet, why: w.phonesDontTell });
+  it('says in Your sharing where it is turned on, and why Home or Away isn’t known', () => {
+    for (const locale of ['en', 'nl']) {
+      const w = housePeopleWords(locale).me;
+      expect(houseMySharingStatus({ sharing: false, status: 'not_sharing', since: null }, locale)).toEqual({
+        status: w.notSharing,
+        why: w.fromThePhone,
+      });
+      for (const reason of ['no_report', 'stale', 'background_denied'] as const) {
+        expect(
+          houseMySharingStatus(
+            { sharing: true, status: 'unknown', since: null, unknownReason: reason },
+            locale,
+          ),
+        ).toEqual({ status: w.notKnownYet, why: w.unknown[reason] });
       }
     }
     // Once the box has heard Home or Away, that is what it says, without a reason that would no longer be true.

@@ -202,6 +202,8 @@ import {
   HostWifiForgetInput,
   HostWifiJoinInput,
   HostWifiScanOutput,
+  HousePresenceReporterSetInput,
+  HousePresenceReporterSetOutput,
   HouseRoomScreensAddInput,
   HouseRoomScreensAddOutput,
   HouseRoomScreensListInput,
@@ -1270,6 +1272,22 @@ export const sessionOps = {
   /** Tell the box which House room this session currently has open (or null when none). */
   houseWatch: (s: ApplianceSession, input: z.input<typeof HouseWatchInput>, o?: CallOptions) =>
     run(s, 'house.watch', HouseWatchInput.parse(input), HouseWatchOutput, o),
+  /**
+   * This device's presence-only key for the person's house (minor 81): with it a locked phone reports Home or Away and
+   * nothing else. Null removes it.
+   */
+  housePresenceReporterSet: (
+    s: ApplianceSession,
+    input: z.input<typeof HousePresenceReporterSetInput>,
+    o?: CallOptions,
+  ) =>
+    run(
+      s,
+      'house.presence.reporter.set',
+      HousePresenceReporterSetInput.parse(input),
+      HousePresenceReporterSetOutput,
+      o,
+    ),
   /*
    * House room screens (minor 50): owner management (`house.roomScreens.*`) and room-screen runtime
    * (`screen.house.*`, strictly isolated on room-screen sessions).

@@ -60,6 +60,7 @@ import {
   dispatches,
   type EndpointPlatform,
   housePresence,
+  housePresenceKeys,
   houses,
   memberInvites,
   principals,
@@ -667,6 +668,8 @@ export class MembersService {
       if (house) {
         await removeAutomationPresenceInTx(tx, session, house.id, row.id, now);
       }
+      // Their devices' revocations above took their presence-only keys; any left for the person go as well.
+      await tx.delete(housePresenceKeys).where(eq(housePresenceKeys.principalId, row.id));
       await tx.update(principals).set({ memberRemovedAt: now }).where(eq(principals.id, row.id));
       const burrow = await loadBurrowRow(tx, person.burrowId);
       if (burrow)

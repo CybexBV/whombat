@@ -62,7 +62,7 @@ state and people's coordinates never enter Postgres.
   meter picks from 77, `HOUSE_ENERGY_PICKS_MINOR`; Move all matched, Nibe coil matching, NibeGW handover and
   `house.native.configure` from 78, `HOUSE_HEATING_MOVES_MINOR`; UniFi Protect moves and `smart_detection` from 79,
   `HOUSE_PROTECT_MINOR`; the alarm's trial run and moved Home Assistant alarm panels from 80,
-  `HOUSE_ALARM_MOVE_MINOR`; button event kinds, trigger-device alert parts, expanded helper kinds, sequence summaries
+  `HOUSE_ALARM_MOVE_MINOR`; Home or Away from a locked phone from 81, `HOUSE_PHONE_PRESENCE_MINOR`; button event kinds, trigger-device alert parts, expanded helper kinds, sequence summaries
   and `or`-group summary checks from 82, `HOUSE_IMPORT_LEFTOVERS_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
@@ -202,7 +202,8 @@ state and people's coordinates never enter Postgres.
   `house_capabilities` (including `phase`, `cold_watch` and a moved capability's `origin_ha_entity_id`),
   `house_scenes`, `house_for_you`, `house_people_map`, `house_permissions`, `house_actions` (with nullable
   `scene_id`), `house_inventories` (last read snapshot and sealed short-lived Home Assistant admin token),
-  `house_inventory_decisions` (owner decisions per inventory part), `house_presence`, `house_alert_events`,
+  `house_inventory_decisions` (owner decisions per inventory part), `house_presence`, `house_presence_keys` (from
+  `0112_house_presence_keys`), `house_alert_events`,
   `house_room_screens` (with `ON DELETE SET NULL` on `room_id` and `camera_device_id`), `principals.revoked_at`,
   `house_alarms` (one alarm mode per house: settings, state, deadlines and siren deadlines), from
   `0091_house_ha_automations` (`apps/server/src/db/schema/house-ha-automations.ts`) `house_ha_automation_snapshots`
@@ -488,6 +489,30 @@ form:
   removing a member deletes their automation presence entry and cancels their presence holds so they cannot block
   `everyone_away` (sending `sharing: false` while not sharing leaves any owner-set manual entry untouched).
   `HouseOverview.people` is shown to viewers with `see` and always omitted on room screens (`HouseViewer.roomScreen`).
+- **Home or Away from the phone** (`apps/mobile/src/presence/`): “Your sharing” on the phone holds the switch for the
+  open Whombat (`usePresenceSharing`, `HouseMySharing.tsx`); the web shows the status and points to the phone. Turning
+  on asks for location (“While using”, then “Always”), sends `{ sharing, backgroundAllowed }` and hands the house to
+  one engine per app process (`engine.ts`, `runtime.ts`). The engine watches two system geofences per house through
+  expo-location: the house's circle (enter is Home) and the circle plus `decidePresenceFromFix`'s margin (exit is
+  Away), with the pure rules in `model.ts`. It sends `{ state, seenAt }` once per change, renews it when the last one
+  the box took is 3 hours old (an hourly expo-background-task and the app's return to the foreground, on a fresh fix
+  only), and keeps each house's circle, last seen and last sent state in `whombat-presence.json` (`store.ts`). A report
+  goes to the box whose house it is: over the open app's connection when it is open (`offerLivePresenceLink`), else a
+  short session from the phone's list of Whombats (`open.ts`); the box saying not sharing, or the Whombat being
+  forgotten on the phone, stops the watch, and a report that can't go out waits with its own `seenAt` (`send.ts`). The
+  background tasks are defined in `apps/mobile/index.ts` (`tasks.ts`). A crossing looks with a fresh fix; a renewal may
+  take a recent one. On a locked iPhone the phone's own key can't be read: the report goes through the house's
+  presence-only key (`keys.ts`, readable after the first unlock), which the phone gave the box over its own session
+  (`house.presence.reporter.set`, session minor 81), and only on the box's direct ways; a box reached only through the
+  relay waits for the unlocked phone.
+- **Presence-only keys** (`apps/server/src/house/presence-keys.ts`): `house_presence_keys` (migration
+  `0112_house_presence_keys`) binds a key to one person, house and parent device, never in `appliance_endpoints`, a
+  backup or the device list. `TrustService.identify` gives such a key `presenceReporter` with no endpoint and no account;
+  the connection admits it only directly from minor 81, with `channel: 'presence'`, in a registry class of its own (two
+  per key, sixteen in all, a minute each), and refuses subscribe and streams. The dispatcher lets it send only
+  `house.presence.set`, six a minute, as `house.presence.keyReport`, which checks the key, sharing and `see` in its
+  transaction and answers `{ me, spot }`. Revoking the parent device, turning sharing off, removing `see`, removing the
+  member and deleting the house delete the key, and the parent's revocation closes its sessions.
 - **House alerts and pushes**: ten checks register in What Whombat watches under `house:<houseId>` (`house.leak`,
   `house.smoke`, `house.carbon_monoxide`, `house.gas_heat`, `house.cold_warm`, and `house.source_down` start ON;
   `house.low_battery`, `house.device_offline`, `house.door_open`, and `house.warning` start OFF). The owner marks

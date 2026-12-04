@@ -184,7 +184,8 @@ export class SessionEndpoint {
       undefined,
       { recordSeen: false },
     );
-    const unenrolled = !identity.endpoint && !identity.revoked;
+    // A presence-only key isn't a device setting up: its sessions count in a class of their own.
+    const unenrolled = !identity.endpoint && !identity.revoked && !identity.presenceReporter;
     const door = meta.network === 'door';
     const peer = peerKey(meta.remote);
     if (unenrolled && !door && (this.unenrolledPeers.get(peer) ?? 0) >= UNENROLLED_DIRECT_PER_PEER) {

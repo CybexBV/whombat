@@ -633,6 +633,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat House energy meter picks (docs/decisions/house-energy-picks.md): nullable houses.energy_picks holding the owner's or seeded energy meter capability picks per role. The release before it never reads or writes it and its inserts leave it null. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0112_house_presence_keys": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat House Home or Away from a locked phone (docs/decisions/house-presence-alerts.md): a new house_presence_keys table of presence-only keys, apart from appliance_endpoints. The release before it never reads it: a phone's presence-only key is an unknown key there and gets only the enrolment channel, like any new key, so it can't act as a device; the phone reports with its own key while unlocked. Its rows are deleted with their house, person or device. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

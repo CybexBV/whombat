@@ -128,6 +128,7 @@ import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
 import { syncHouseNativeMarker } from './native-marker';
 import { housePresenceSet, housePresenceSyncAutomations, syncMemberAutomationPresenceInTx } from './presence';
+import { HOUSE_PRESENCE_KEY_COMMANDS } from './presence-keys';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
@@ -1213,7 +1214,8 @@ export const housePermissionsSet = defineCommand({
         },
       });
 
-    if (seeChanged) {
+    // Without House their phones can't report Home or Away here any more, locked or not.
+    if (seeChanged || !permissions.see) {
       await syncMemberAutomationPresenceInTx(tx, ctx, house.id, target.id, permissions.see, ctx.now);
     }
 
@@ -1477,6 +1479,7 @@ export const HOUSE_COMMANDS = [
   housePermissionsSet,
   housePresenceSet,
   housePresenceSyncAutomations,
+  ...HOUSE_PRESENCE_KEY_COMMANDS,
   houseSyncAlerts,
   houseSyncSource,
   houseSetExcludedEntities,
