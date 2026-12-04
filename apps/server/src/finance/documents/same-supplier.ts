@@ -4,8 +4,9 @@
  * supplier that still wait for the same question and may take that answer (`withSameSupplierOffer`), read from the row
  * it just saved. Only for what the owner bought from that supplier: a sale's answer offers nothing. The owner's yes sends
  * that offer back (`finance_same_supplier`): while the answer still holds on the answered invoice, for the supplier
- * offered, each listed one that still waits gets exactly what answering it alone does, oldest first. Nothing the offer
- * didn't list, and nothing remembered as a rule: without the owner's yes nothing happens.
+ * offered, each listed one that still waits gets what answering it alone does, oldest first, except that *Private* never
+ * marks the supplier: that stays the owner's own answer to one invoice. Nothing the offer didn't list, and nothing
+ * remembered as a rule: without the owner's yes nothing happens.
  */
 import {
   FINANCE_SAME_SUPPLIER_MAX,
@@ -24,7 +25,7 @@ import type { CommandDef } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeCounterparties, financeDossiers, financeQuestions } from '../../db/schema/index';
 import { financeCommand, financeError } from '../module';
-import { financeActOnDossier, financeRouteDossier, lockDossier } from './commands';
+import { financeActOnDossier, financeRouteDossier, lockDossier, putAsidePrivate } from './commands';
 import { type DossierRow, isSetAside } from './views';
 
 type Reader = Pick<Db | Tx, 'select'>;
@@ -257,7 +258,7 @@ export const financeSameSupplier = financeCommand({
     max: z.number().int().min(1).max(FINANCE_SAME_SUPPLIER_MAX).optional(),
   }),
   // Only the owner's own yes: the assistant answers one invoice at a time, on its card.
-  async apply(tx, ctx, input): Promise<FinanceSameSupplierDone> {
+  async apply(tx, ctx, input, { ownerId }): Promise<FinanceSameSupplierDone> {
     const source = await lockDossier(tx, ctx, input.dossierId);
     // An offer left on screen after the answer was taken back, or the supplier changed, elsewhere would give the wrong
     // invoices an answer the owner no longer gives: they answer again and get a fresh offer.
@@ -283,18 +284,16 @@ export const financeSameSupplier = financeCommand({
       const row = await lockDossier(tx, ctx, id);
       // Answering one may change another (a credit note linked to its invoice): only one still waiting is answered.
       if (!stillWaits(row, offered)) continue;
-      // Each exactly as the owner's own answer to it alone: the same command, with what it settles and starts.
+      // Each as the owner's own answer to it alone, with what it settles and starts. *Private* puts it aside and never
+      // marks the supplier: the owner may have taken that back since the offer, and only their own answer to one
+      // invoice says it.
       if (input.answer.to === 'business')
         await financeRouteDossier.apply(tx, ctx, {
           dossierId: id,
           expectedVersion: row.version,
           administrationId: input.answer.administrationId,
         });
-      else
-        await financeActOnDossier.apply(tx, ctx, {
-          dossierId: id,
-          act: { action: 'private', expectedVersion: row.version },
-        });
+      else await putAsidePrivate(tx, ctx, row, ownerId, { markSupplier: false });
       done++;
     }
     const next = await offerFor(tx, offered, input.max ?? FINANCE_SAME_SUPPLIER_MAX);

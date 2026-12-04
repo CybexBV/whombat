@@ -460,6 +460,44 @@ export const financeRouteDossier = financeCommand({
   },
 });
 
+/**
+ * *Private* for one invoice, locked at its version: for none of the businesses, put aside. The owner's own answer to it
+ * also marks its supplier (`markSupplier`), so the supplier's next invoices by mail that name none of them are left
+ * alone (`leave-alone.ts`). The same answer given to the supplier's other invoices at once doesn't: it puts those aside
+ * and nothing more, so it never marks the supplier again after the owner took that back.
+ */
+export async function putAsidePrivate(
+  tx: Tx,
+  ctx: ApplyContext,
+  row: DossierRow,
+  ownerId: string,
+  { markSupplier }: { markSupplier: boolean },
+) {
+  refuseBooking(row);
+  if (markSupplier && row.counterpartyId && boughtKind(row.kind))
+    await markPrivate(tx, ctx, [row.counterpartyId], true);
+  const saved = await saveDossier(
+    tx,
+    ctx,
+    {
+      ...row,
+      version: row.version + 1,
+      status: 'not_invoice',
+      duplicateOf: null,
+      setAsideAt: ctx.now,
+      privateAt: ctx.now,
+      receipt: withoutLine(row.receipt),
+    },
+    {
+      ownerId,
+      plan: { today: today(ctx), promote: true, duplicates: 'keep' },
+      settled: { by: ctx.actor.id, answer: { action: 'private' } },
+      from: row.adminId,
+    },
+  );
+  return toFinanceDossier(tx, saved.row);
+}
+
 export const financeActOnDossier = financeCommand({
   name: 'finance_act_on_dossier',
   schema: z.object({
@@ -568,26 +606,8 @@ export const financeActOnDossier = financeCommand({
         );
         return toFinanceDossier(tx, saved.row);
       }
-      case 'private': {
-        refuseBooking(row);
-        // For none of the businesses: put aside, and its supplier's next invoices by mail that name none of them are
-        // left alone (`leave-alone.ts`).
-        if (row.counterpartyId && boughtKind(row.kind))
-          await markPrivate(tx, ctx, [row.counterpartyId], true);
-        const saved = await save(
-          {
-            ...bumped,
-            status: 'not_invoice',
-            duplicateOf: null,
-            setAsideAt: ctx.now,
-            privateAt: ctx.now,
-            receipt: withoutLine(row.receipt),
-          },
-          {},
-          { action: 'private' },
-        );
-        return toFinanceDossier(tx, saved.row);
-      }
+      case 'private':
+        return putAsidePrivate(tx, ctx, row, ownerId, { markSupplier: true });
       case 'duplicate': {
         refuseBooking(row);
         if (input.of === row.id) throw financeError('not_ready', 'A dossier can’t be a duplicate of itself.');
