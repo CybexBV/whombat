@@ -60,6 +60,8 @@ describe('Whombat House: alarm, scenes, people and alerts on the web', () => {
     const arm = house.sent.find((s) => s.path.endsWith('/house/door'));
     expect(arm?.body).toMatchObject({ action: { kind: 'door', command: 'arm_away' } });
     expect(screen.getByRole('button', { name: 'Disarm' })).toBeTruthy();
+    // A sensor that wasn't reporting stays named on the card, not only in the toast.
+    expect(await screen.findByText(/^Not reporting: Schuurdeur$/)).toBeTruthy();
   });
 
   it('asks before disarming a triggered alarm and names the sensor that set it off', async () => {

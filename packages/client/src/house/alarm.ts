@@ -373,6 +373,8 @@ export function houseAlarmCardView(
   >,
   nowMs: number,
   locale?: string | null,
+  /** Sensors the arm answer said weren't reporting: only that answer names them. */
+  extra?: { notReporting?: readonly string[] },
 ): HouseAlarmCardView {
   const w = houseAlarmWords(locale);
   const state = houseAlarmCardState(door.alarmState);
@@ -394,6 +396,8 @@ export function houseAlarmCardView(
   const leftOut = door.alarmBypassedNames ?? [];
   const watching = state !== 'disarmed' && state !== 'disarming' && state !== 'unknown';
   if (watching && leftOut.length > 0) notes.push(fill(w.card.leftOut, { names: leftOut.join(', ') }));
+  const silent = extra?.notReporting ?? [];
+  if (watching && silent.length > 0) notes.push(fill(w.card.notReporting, { names: silent.join(', ') }));
   const offered = new Map(door.actions.map((a) => [a.kind, a]));
   const actions = alarmCardCommands(state)
     .filter((kind) => offered.has(kind))

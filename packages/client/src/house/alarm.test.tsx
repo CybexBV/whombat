@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { type HouseAlarmSettingsResponse, newId } from '@whombat/core';
+import { type HouseAlarmSettingsResponse, type HouseDoorSummary, newId } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { HOUSE_ALARM_MINOR } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
@@ -38,7 +38,13 @@ import {
   withAlarmSiren,
   withSafetySensorCounted,
 } from './index';
-import { useHouseAlarmCommand, useHouseAlarmSave, useHouseAlarmSettings } from './react';
+import {
+  rememberAlarmNotReporting,
+  useHouseAlarmCardView,
+  useHouseAlarmCommand,
+  useHouseAlarmSave,
+  useHouseAlarmSettings,
+} from './react';
 
 const BURROW = 'burrow-hq';
 const HOUSE_ID = newId('house');
@@ -617,6 +623,60 @@ describe('houseAlarmCardView', () => {
       'Aqara deur',
     );
     expect(houseAlarmSensorLine({ ...sensor, roomName: null, available: false }, 'en')).toBe('Not reporting');
+  });
+
+  it('keeps silent sensors named on the card until the alarm is off', () => {
+    const armed = houseAlarmCardView({ ...door, alarmState: 'armed_away' }, 0, 'en', {
+      notReporting: ['Schuurdeur'],
+    });
+    expect(armed.notes).toContain('Not reporting: Schuurdeur');
+    const off = houseAlarmCardView({ ...door, alarmState: 'disarmed' }, 0, 'en', {
+      notReporting: ['Schuurdeur'],
+    });
+    expect(off.notes).toEqual([]);
+  });
+
+  it('remembers silent sensors from the arm answer and forgets them once disarmed', async () => {
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, 'invalidateQueries');
+    const client = fakeClient(async () => new Response('{}', { status: 404 }));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={client} queryClient={qc} connect={false}>
+        {children}
+      </WhombatClientProvider>
+    );
+    const summary = {
+      ...door,
+      deviceId: ALARM_DEV_ID,
+      capabilityId: ALARM_CAP_ID,
+      roomId: null,
+      roomName: null,
+      name: 'Alarm',
+      doorKind: 'alarm' as const,
+      open: null,
+      locked: null,
+      needsCode: false,
+      isWhombatAlarm: true,
+    } as unknown as HouseDoorSummary;
+    const hook = renderHook(({ d }: { d: HouseDoorSummary }) => useHouseAlarmCardView(d, 'en'), {
+      wrapper,
+      initialProps: { d: summary },
+    });
+    act(() => {
+      rememberAlarmNotReporting(ALARM_CAP_ID, [
+        { deviceId: 'd1', capabilityId: 'c1', name: 'Raam', roomName: null, reason: 'open' },
+        { deviceId: 'd2', capabilityId: 'c2', name: 'Schuurdeur', roomName: null, reason: 'offline' },
+      ]);
+    });
+    // Right after Arm the page may still say Disarmed: nothing shows and nothing is forgotten.
+    expect(hook.result.current.notes).toEqual([]);
+    hook.rerender({ d: { ...summary, alarmState: 'armed_away' } });
+    expect(hook.result.current.notes).toContain('Not reporting: Schuurdeur');
+    // A change of state refreshes the alarm settings' “Now” line.
+    expect(invalidate).toHaveBeenCalled();
+    hook.rerender({ d: { ...summary, alarmState: 'disarmed' } });
+    hook.rerender({ d: { ...summary, alarmState: 'armed_home' } });
+    expect(hook.result.current.notes).toEqual([]);
   });
 
   it('names what arming left out and what is not reporting', () => {

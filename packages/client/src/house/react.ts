@@ -26,6 +26,7 @@ import { endpointKey, queryKeys } from '../query/keys';
 import { useSessionProtocol, useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import { HouseWatchReporter } from '../session/house-watch';
+import { rememberAlarmNotReporting } from './alarm-react';
 import { HOUSE_PENDING_DELAY_MS, houseSetupPreviewAvailable } from './index';
 import { rememberHouseStatus } from './status';
 
@@ -314,8 +315,16 @@ export function useHouseDoor(burrow: string) {
   const qc = useQueryClient();
   return useMutation<HouseActionResult, Error, CallInput<typeof h.door>['body']>({
     mutationFn: async (body) => okOrThrow(await client.request(h.door, { params: { burrow }, body })),
+    onSuccess: (result, body) => {
+      // An arm answer is the only place that names sensors that aren't reporting; the alarm card keeps them.
+      const command = body.action.kind === 'door' ? body.action.command : null;
+      if (command?.startsWith('arm_') || command === 'disarm') {
+        rememberAlarmNotReporting(body.capabilityId, command === 'disarm' ? null : result.bypassedSensors);
+      }
+    },
     onSettled: () => {
-      invalidateHouseQueries(qc, ['house.overview', 'house.room']);
+      // The alarm settings' “Now” line follows an arm or disarm too.
+      invalidateHouseQueries(qc, ['house.overview', 'house.room', 'house.alarm.get']);
     },
   });
 }
