@@ -95,7 +95,8 @@ export function SameSupplierOffer({
         params: { burrow, dossierId: ask.dossierId },
         body: sameSupplierYes(offer),
       });
-      if (result.status !== 'ok') throw new Error('That needs an approval first.');
+      // The yes is the owner's alone and never waits for an approval: anything else shows the plain failure line.
+      if (result.status !== 'ok') throw new Error(result.status);
       const { done: now, next } = result.data;
       const total = (done ?? 0) + now;
       if (next) {
@@ -136,7 +137,9 @@ export function SameSupplierOffer({
       </button>
     </>
   );
-  const doneLine = done !== null ? tp('fin.same.done', done) : null;
+  // Asked again with none done yet (the listed ones were answered elsewhere, a new one arrived): say they were answered,
+  // never “done for 0”.
+  const doneLine = done === null ? null : done > 0 ? tp('fin.same.done', done) : t('fin.same.none');
   const refusal = error ? (
     <p className={fin.rowError} role="alert" data-same-error="">
       {words(error)}

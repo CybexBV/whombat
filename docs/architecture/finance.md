@@ -3331,8 +3331,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   From minor 74, when a business or *Private* in a “Which business?” row comes back with `sameSupplier`, the row's place
   asks “Do the same for the other 11 invoices from {supplier}?” with *Yes, all 11* and *No* (`SameSupplierOffer.tsx`,
   the count the box's): *Yes* sends the box's offer back once to `finance.dossiersSameSupplier` and says how many it
-  did, or asks again with the box's `next` offer for what still waits; a refusal (the invoice changed since) shows in its
-  place; *No* only closes it. A newer answer in another row replaces it.
+  did, or asks again with the box's `next` offer for what still waits, under “Done for 3 invoices.”, or, when none was
+  done (the listed ones were answered elsewhere), under “Nothing left to do: they were answered already.”; a refusal
+  (the invoice changed since) shows in its place; *No* only closes it. A newer answer in another row replaces it.
   From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
   year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
   fiscal year.

@@ -2,14 +2,18 @@
  * The offer after one “Which business?” answer (Whombat finance.md): To do shows it where the answered row was and the
  * document's page where its question was, only when the box says others wait and knows the op, with the box's count;
  * *Yes* sends the box's offer back once (supplier, side, answer, the invoices it listed), asks again with the box's next
- * offer for what is left, keeps the offer with the box's reason when refused, and *No* only closes it. Facts (which
- * call, which count, which answer), not sentences.
+ * offer for what is left (saying the listed ones were answered when none was done), keeps the offer with the box's
+ * reason when refused or with the plain failure line when it wasn't done, and *No* only closes it. Facts (which call,
+ * which count, which answer, which catalog line), not sentences.
  */
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { newId } from '@whombat/core';
 import { burrow } from '@whombat/fixtures';
 import { FINANCE_SAME_SUPPLIER_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
+import { EN_FINANCE } from '../../i18n/en-finance';
+import { EN_FINANCE_SAME_SUPPLIER } from '../../i18n/en-finance-same-supplier';
 import { pinMockDate } from '../../test/clock';
 import { jsonAnswer, type RecordedCall, recordingWorld } from '../../test/recordingWorld';
 import { mockedServices, renderApp } from '../../test/renderApp';
@@ -31,6 +35,7 @@ const OFFER = {
 type Offer = typeof OFFER;
 type Done = { done: number; left: number; next?: Offer };
 type Refused = { refused: string };
+type Approval = { approval: true };
 
 /** The answer a request to answer one gave: its business, or private. */
 function answerOf(call: RecordedCall) {
@@ -50,7 +55,7 @@ function open(
     minor,
     offer = OFFER,
     done = [{ done: 11, left: 0 }],
-  }: { minor?: number; offer?: Offer | null; done?: (Done | Refused)[] } = {},
+  }: { minor?: number; offer?: Offer | null; done?: (Done | Refused | Approval)[] } = {},
 ) {
   const answers = [...done];
   let given: object | null = null;
@@ -60,6 +65,16 @@ function open(
       if (call.method !== 'POST') return res;
       if (call.path.endsWith('/same-supplier')) {
         const next = answers.shift() ?? { done: 0, left: 0 };
+        if ('approval' in next)
+          return jsonAnswer(
+            {
+              approvalRequired: true,
+              approvalId: newId('approval'),
+              approvalNumber: 1,
+              eventId: newId('event'),
+            },
+            202,
+          );
         if ('refused' in next)
           return jsonAnswer(
             {
@@ -191,6 +206,56 @@ describe('To do’s offer after a “Which business?” answer', () => {
     const lists = yeses().map((c) => (c.body as { dossierIds: string[] }).dossierIds);
     expect(lists.map((l) => l.length)).toEqual([200, 5]);
     expect(lists[1]).toEqual(rest.dossierIds);
+  });
+
+  it('says the listed ones were answered, never “done for 0”, and asks about one that arrived since', async () => {
+    const late = { ...OFFER, dossierIds: ids(1, 300), waiting: 1 };
+    const { yeses } = open('/finance/todo', {
+      done: [
+        { done: 0, left: 1, next: late },
+        { done: 1, left: 0 },
+      ],
+    });
+    const { user } = await answerRow();
+    const first = await waitFor(() => {
+      const el = offerEl();
+      if (!el) throw new Error('no offer yet');
+      return el;
+    });
+    await user.click(within(first).getByRole('button', { name: /11/ }));
+    const line = await waitFor(() => {
+      const el = document.querySelector<HTMLElement>('[data-same-done="0"]');
+      if (!el) throw new Error('not asked again yet');
+      return el;
+    });
+    expect(line.textContent).toBe(EN_FINANCE_SAME_SUPPLIER['fin.same.none']);
+    const again = offerEl() as HTMLElement;
+    const yes = again.querySelector<HTMLButtonElement>('[data-same-yes]') as HTMLButtonElement;
+    expect(yes.dataset.sameYes).toBe('1');
+    await user.click(yes);
+    await waitFor(() => expect(offerEl()).toBeNull());
+    expect(yeses().map((c) => (c.body as { dossierIds: string[] }).dossierIds)).toEqual([
+      OFFER.dossierIds,
+      late.dossierIds,
+    ]);
+  });
+
+  it('keeps the offer with the plain failure line when the yes wasn’t done', async () => {
+    open('/finance/todo', { done: [{ approval: true }] });
+    const { user } = await answerRow();
+    const offer = await waitFor(() => {
+      const el = offerEl();
+      if (!el) throw new Error('no offer yet');
+      return el;
+    });
+    await user.click(within(offer).getByRole('button', { name: /11/ }));
+    const error = await waitFor(() => {
+      const el = offer.querySelector<HTMLElement>('[data-same-error]');
+      if (!el) throw new Error('no refusal yet');
+      return el;
+    });
+    expect(error.textContent).toBe(EN_FINANCE['fin.err.failed']);
+    expect(offerEl()).not.toBeNull();
   });
 
   it('says so and stays when the box refuses a yes to an invoice that changed since', async () => {
