@@ -147,9 +147,12 @@ async function resolveAlarmActorAndCheck(
   const actorRow = await loadPrincipalRow(db, params.actorId);
   if (actorRow?.burrowId !== params.burrowId) throw ownerOnlyError('House is for household members only.');
 
-  // An automation acts as the owner made it: it may arm and, as Home Assistant's do, disarm. Its page says plainly that
-  // it can, and the alarm's log names it.
+  // An automation's own signer may arm here, named in the log. A house automation turns the alarm off only through the
+  // server's engine, which checks the automation's own step; nothing else needs to disarm through this op.
   if (actorRow.kind === 'system' && isAutomationPrincipal(actorRow)) {
+    if (command === 'disarm') {
+      throw taggedError('forbidden', 'not_allowed', 'Only a person in the app can disarm the alarm here.');
+    }
     const [automation] = await db
       .select({ id: automations.id, name: automations.name })
       .from(automations)
