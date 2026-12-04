@@ -14,6 +14,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors';
 import { storeDocument } from '../archive';
 import { FINANCE_DOSSIER_COMMANDS } from '../documents/commands';
 import { financeStoreExtraction } from '../documents/intake';
+import { financeReadAgain } from '../documents/read-again';
 import { financeRouteAgain } from '../documents/route-again';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 
@@ -126,5 +127,6 @@ export const FINANCE_DOCUMENT_COMMANDS = [
   financeStoreUpload,
   financeStoreExtraction,
   financeRouteAgain,
+  financeReadAgain,
   ...FINANCE_DOSSIER_COMMANDS,
 ];
