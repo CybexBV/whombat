@@ -67,21 +67,55 @@ export async function loadSettingChanges(
   return out;
 }
 
-/** The ICP settings of each quarter, read on its last day. */
+/** The days of `[from, to]` on which `fields` changed, with both ends. */
+function daysToRead(
+  changes: readonly AdminSettingChange[],
+  fields: readonly string[],
+  from: FinanceDate,
+  to: FinanceDate,
+): FinanceDate[] {
+  const days = new Set<FinanceDate>([from, to]);
+  for (const c of changes) {
+    const day = c.effectiveFrom;
+    if (day && day >= from && day <= to && fields.some((f) => f in c.changed)) days.add(day);
+  }
+  return [...days].sort();
+}
+
+/** Every value a dated field has had, in the order they were set, ending with today's. */
+function valuesOf<T>(changes: readonly AdminSettingChange[], field: string, current: T): T[] {
+  const own = changes.filter((c) => field in c.changed).sort((a, b) => a.version - b.version);
+  const out: T[] = [];
+  if (own[0]) out.push(own[0].changed[field]?.from as T);
+  for (const c of own) out.push(c.changed[field]?.to as T);
+  out.push(current);
+  return out;
+}
+
+/**
+ * The ICP settings of each quarter, read on its first day: a cadence change takes effect from the start of a filing
+ * period, so the quarters before it keep their cadence. The yearly permit holds for a year only when it and the
+ * yearly choice hold on every day of it (a permit covers a whole year or nothing). A filing date entered from the
+ * permit is found for the year it belongs to whenever it was entered.
+ */
 export function icpSettingsFor(
   admin: AdministrationRow,
   changes: readonly AdminSettingChange[],
-): (quarter: QuarterKey) => IcpQuarterSettings {
-  return (quarter) => {
-    const day = periodRange(quarter).to;
-    const yearlyPermit = Boolean(settingOn(changes, 'icpYearlyPermit', day, admin.icpYearlyPermit ?? false));
+): ((quarter: QuarterKey) => IcpQuarterSettings) & { yearlyThroughout: (year: number) => boolean } {
+  const permitOn = (day: FinanceDate) =>
+    Boolean(settingOn(changes, 'icpYearlyPermit', day, admin.icpYearlyPermit ?? false));
+  const chosenOn = (day: FinanceDate) =>
+    settingOn<VatPeriod | null>(changes, 'icpPeriod', day, (admin.icpPeriod as VatPeriod | null) ?? null);
+  const duesEntered = valuesOf<FinanceDate | null>(
+    changes,
+    'icpYearlyPermitDue',
+    admin.icpYearlyPermitDue ?? null,
+  ).filter((d): d is FinanceDate => typeof d === 'string');
+  const settingsFor = (quarter: QuarterKey): IcpQuarterSettings => {
+    const day = periodRange(quarter).from;
+    const yearlyPermit = permitOn(day);
     return {
-      chosen: settingOn<VatPeriod | null>(
-        changes,
-        'icpPeriod',
-        day,
-        (admin.icpPeriod as VatPeriod | null) ?? null,
-      ),
+      chosen: chosenOn(day),
       vatPeriod: settingOn<VatPeriod>(changes, 'vatPeriod', day, admin.vatPeriod),
       yearlyPermit,
       yearlyPermitDue: settingOn<FinanceDate | null>(
@@ -90,9 +124,17 @@ export function icpSettingsFor(
         day,
         admin.icpYearlyPermitDue ?? null,
       ),
+      yearlyPermitDuesEntered: duesEntered,
       yearlyPermitFrom: yearlyPermit ? settingOnSince(changes, 'icpYearlyPermit', day) : null,
     };
   };
+  const yearlyThroughout = (year: number) => {
+    const y = String(year).padStart(4, '0');
+    return daysToRead(changes, ['icpYearlyPermit', 'icpPeriod'], `${y}-01-01`, `${y}-12-31`).every(
+      (day) => permitOn(day) && chosenOn(day) === 'year',
+    );
+  };
+  return Object.assign(settingsFor, { yearlyThroughout });
 }
 
 const later = (a: FinanceDate, b: FinanceDate) => (a > b ? a : b);
@@ -114,9 +156,19 @@ export function thresholdSettingsFor(
     later(EU_KOR_EFFECTIVE_DATE, settingOnSince(changes, 'euKor', day) ?? admin.startDate);
   const countries = (day: FinanceDate) =>
     on<string[]>('euKorCountries', day, admin.euKorCountries ?? []) ?? [];
+  // EU-KOR applies on a day it is on, from 1 January 2025 and the books' first day.
+  const firstDay = later(EU_KOR_EFFECTIVE_DATE, admin.startDate);
+  const appliesOn = (day: FinanceDate) => day >= firstDay && euKorOn(day);
+  /** The days of a quarter EU-KOR applied on that its settings can differ on (empty when it applied on none). */
+  const appliedDays = (q: QuarterKey) => {
+    const { from, to } = periodRange(q);
+    const days = daysToRead(changes, ['euKor', 'euKorCountries'], from, to);
+    if (firstDay > from && firstDay <= to) days.push(firstDay);
+    return days.filter(appliesOn);
+  };
 
-  const qEnd = periodRange(quarter).to;
-  const euKorInQuarter = euKorOn(qEnd) && euKorSince(qEnd) <= qEnd;
+  const inQuarter = appliedDays(quarter);
+  const year = quarter.slice(0, 4);
   const euKorToday = euKorOn(today);
   const optedToday = opted(today);
   return {
@@ -129,7 +181,11 @@ export function thresholdSettingsFor(
     euKorToday,
     euKorStartsOn: euKorToday ? euKorSince(today) : null,
     euKorCountriesToday: euKorToday ? countries(today) : [],
-    euKorInQuarter,
-    euKorCountriesInQuarter: euKorInQuarter ? countries(qEnd) : [],
+    // Each quarter EU-KOR applied on some day of is reported, the quarter it ended in too.
+    euKorInQuarter: inQuarter.length > 0,
+    euKorCountriesInQuarter: [...new Set(inQuarter.flatMap(countries))],
+    euKorQuartersOfYear: (['Q1', 'Q2', 'Q3', 'Q4'] as const)
+      .map((q) => `${year}-${q}` as QuarterKey)
+      .filter((q) => appliedDays(q).length > 0),
   };
 }

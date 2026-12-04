@@ -1,15 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import type { VatSchemePeriod } from '../domain/finance.js';
+import type { VatCode, VatSchemePeriod } from '../domain/finance.js';
 import { type AdminSettingChange, settingOn, settingOnSince } from './dated-settings.js';
 import {
   classifyKorDrafts,
   classifyKorEndedNoVat,
   findThresholdCrossing,
   type KorDraftCandidate,
+  korDraftSaleStats,
   korEndedBefore,
+  korLineTreatment,
   korReasonBlocksBook,
   type ThresholdTimelineItem,
+  timelineFromLines,
 } from './kor-crossing.js';
+import { revenueAccountKind } from './revenue-accounts.js';
 
 const posted = (n: number, entryDate: string, amount: number, taxed = false): ThresholdTimelineItem => ({
   id: `e${n}`,
@@ -105,19 +109,125 @@ describe('after KOR ended', () => {
     { scheme: 'standard', startsOn: '2026-09-16', endsOn: null },
   ];
 
-  it('knows the first day without KOR, in that year and the next', () => {
+  it('knows the first day without KOR, in that year and the next, on standard VAT days only', () => {
     expect(korEndedBefore(ended, '2026-09-16', 'standard')).toBe('2026-09-16');
     expect(korEndedBefore(ended, '2027-12-31', 'standard')).toBe('2026-09-16');
     expect(korEndedBefore(ended, '2028-01-01', 'standard')).toBeNull();
     expect(korEndedBefore(ended, '2026-09-10', 'kor')).toBeNull();
+    // An exempt business sells without VAT: no sale on an exempt day needs VAT because KOR ended before it.
+    expect(korEndedBefore(ended, '2026-10-01', 'exempt')).toBeNull();
+    expect(korEndedBefore(ended, '2026-10-01', null)).toBeNull();
   });
 
-  it('holds a sales draft without VAT, not one with VAT or a purchase', () => {
-    const base = { isSale: true, korEndedOn: '2026-09-16', noVatRevenue: 50_000, taxed: false };
+  it('holds a sales draft with sales revenue without its VAT, not a purchase', () => {
+    const base = { isSale: true, korEndedOn: '2026-09-16', noVatRevenue: 50_000 };
     expect(classifyKorEndedNoVat(base)).toEqual({ code: 'kor_ended_no_vat', endedOn: '2026-09-16' });
-    expect(classifyKorEndedNoVat({ ...base, taxed: true })).toBeNull();
+    expect(classifyKorEndedNoVat({ ...base, noVatRevenue: 0 })).toBeNull();
     expect(classifyKorEndedNoVat({ ...base, isSale: false })).toBeNull();
     expect(classifyKorEndedNoVat({ ...base, korEndedOn: null })).toBeNull();
+  });
+});
+
+describe('each sales line’s VAT treatment', () => {
+  type Line = { vatCode: VatCode | null; debit: number; credit: number; account: string };
+  const accounts: Record<string, { type: 'revenue' | 'liability'; role: string | null; rgs: string | null }> =
+    {
+      '8000': { type: 'revenue', role: null, rgs: null },
+      '8100': { type: 'revenue', role: null, rgs: null },
+      '1500': { type: 'liability', role: 'vat_payable', rgs: null },
+    };
+  const names: Record<string, string> = { '8000': 'Omzet hoog tarief', '8100': 'Rentebaten', '1500': 'Btw' };
+  const accountOf = (l: Line) => {
+    const a = accounts[l.account];
+    if (!a) return undefined;
+    return {
+      type: a.type,
+      role: a.role,
+      kind: revenueAccountKind({ code: l.account, name: names[l.account] ?? '', rgsCode: a.rgs }),
+    };
+  };
+  const day = { day: '2026-10-01', schemeOnDay: 'standard' as const, korEndedOn: '2026-09-16' };
+  const sale = (vatCode: VatCode | null, credit: number, account = '8000'): Line => ({
+    vatCode,
+    debit: 0,
+    credit,
+    account,
+  });
+
+  it('holds €400 without VAT even when €100 of the same sale carries 21%', () => {
+    const stats = korDraftSaleStats(
+      [sale('nl_high', 10_000), sale('nl_high', 2_100, '1500'), sale('none', 40_000)],
+      accountOf,
+      day,
+    );
+    expect(stats).toMatchObject({ taxed: false, noVatRevenue: 40_000, saleAmount: 50_000 });
+  });
+
+  it('holds a revenue line without a VAT code', () => {
+    expect(korDraftSaleStats([sale(null, 40_000)], accountOf, day)).toMatchObject({
+      taxed: false,
+      noVatRevenue: 40_000,
+    });
+  });
+
+  it('takes reverse charge, 0%, EU goods and export as the normal VAT rules', () => {
+    for (const code of ['nl_reverse_charge', 'nl_zero', 'eu_goods', 'non_eu_goods'] as const) {
+      const stats = korDraftSaleStats([sale(code, 50_000)], accountOf, { ...day, schemeOnDay: 'kor' });
+      expect(stats, code).toMatchObject({ taxed: true, noVatRevenue: 0, saleAmount: 50_000 });
+      const reasons = classifyKorDrafts({
+        posted: [posted(1, '2026-03-01', 1_990_000)],
+        drafts: [draft('d1', '2026-09-16', stats.saleAmount, 0, stats.taxed)],
+      });
+      expect(korReasonBlocksBook(reasons.get('d1') as { code: string }), code).toBe(false);
+    }
+  });
+
+  it('neither counts nor holds interest on the template’s interest account', () => {
+    expect(korDraftSaleStats([sale('none', 5_000, '8100')], accountOf, day)).toMatchObject({
+      saleAmount: 0,
+      noVatRevenue: 0,
+      taxed: true,
+    });
+    expect(
+      korLineTreatment({
+        vatCode: 'none',
+        day: '2026-03-01',
+        schemeOnDay: 'kor',
+        korEndedOn: null,
+        placedAbroad: false,
+        account: revenueAccountKind({ code: '8100', name: 'Rentebaten', rgsCode: null }),
+      }),
+    ).toBe('not_sale');
+  });
+
+  it('counts exempt rent, and lists an exemption the books can’t tell apart', () => {
+    const at = { day: '2026-03-01', schemeOnDay: 'kor' as const, korEndedOn: null, placedAbroad: false };
+    const rent = revenueAccountKind({ code: '8200', name: 'Huur', rgsCode: 'WOvbHuoHuo' });
+    const care = revenueAccountKind({ code: '8030', name: 'Omzet vrijgesteld', rgsCode: null });
+    expect(korLineTreatment({ ...at, vatCode: 'nl_exempt', account: rent })).toBe('exempt');
+    expect(korLineTreatment({ ...at, vatCode: 'nl_exempt', account: care })).toBe('exempt_check');
+  });
+
+  it('marks a booked sale taxed only when every line has its treatment', () => {
+    const items = timelineFromLines([
+      {
+        entryId: 'e1',
+        entryNumber: 1,
+        entryDate: '2026-03-01',
+        reversesEntryId: null,
+        amount: 100,
+        taxed: true,
+      },
+      {
+        entryId: 'e1',
+        entryNumber: 1,
+        entryDate: '2026-03-01',
+        reversesEntryId: null,
+        amount: 400,
+        taxed: false,
+      },
+    ]);
+    expect(items[0]?.taxed).toBe(false);
   });
 });
 

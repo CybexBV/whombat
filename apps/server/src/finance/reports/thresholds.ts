@@ -22,7 +22,7 @@ import {
   computeVatThresholds,
   EU_KOR_TERMINATION_DAYS,
   evaluateIcpCadence,
-  icpSupplyDay,
+  icpGoodsCadenceDay,
   minorToDecimal,
   NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS,
   periodRange,
@@ -44,25 +44,28 @@ type Reader = Db | Tx;
 
 const yearStr = (y: number) => String(y).padStart(4, '0');
 
-/** The first day to read for `year` and `quarter`: last year (when the books had it) and the 4 quarters before. */
+/**
+ * The first day to read for `year` and `quarter`: the two years before (each year's placement of goods sent abroad
+ * reads the year before it) and the 4 quarters before.
+ */
 function readFrom(admin: AdministrationRow, year: number, quarter: QuarterKey): FinanceDate {
   const lookbackFrom = periodRange(previousQuartersOf(quarter)[0] as QuarterKey).from;
-  const prevYearStart = `${yearStr(year - 1)}-01-01`;
-  const base = admin.startDate <= `${yearStr(year - 1)}-12-31` ? prevYearStart : `${yearStr(year)}-01-01`;
+  const base =
+    admin.startDate <= `${yearStr(year - 1)}-12-31` ? `${yearStr(year - 2)}-01-01` : `${yearStr(year)}-01-01`;
   return lookbackFrom < base ? lookbackFrom : base;
 }
 
-/** EU goods per month by their ICP day, and the day each quarter passed €50,000. */
+/**
+ * EU goods per month by their ICP day (a correction on the day of the supply it amends), and the day each quarter
+ * passed €50,000.
+ */
 function icpGoodsOf(lines: readonly EnrichedRevenueLine[]): {
   byMonth: Map<PeriodKey, number>;
   passedOn: Map<QuarterKey, FinanceDate>;
 } {
   const goods = lines
     .filter((l) => l.vatCode === 'eu_goods')
-    .map((l) => ({
-      day: icpSupplyDay({ kind: 'goods', invoiceDate: l.invoiceDate, supplyDate: l.supplyDate }).day,
-      l,
-    }))
+    .map((l) => ({ day: icpGoodsCadenceDay(l), l }))
     .sort((a, b) => (a.day < b.day ? -1 : a.day > b.day ? 1 : a.l.entryNumber - b.l.entryNumber));
   const byMonth = new Map<PeriodKey, number>();
   const running = new Map<QuarterKey, number>();
@@ -94,6 +97,7 @@ function thresholdsOf(input: {
   const prevPrefix = `${yearStr(year - 1)}-`;
   const thisYearLines = lines.filter((l) => l.entryDate.startsWith(currPrefix));
   const previousYearLines = lines.filter((l) => l.entryDate.startsWith(prevPrefix));
+  const twoYearsAgoLines = lines.filter((l) => l.entryDate.startsWith(`${yearStr(year - 2)}-`));
 
   const t = computeVatThresholds({
     year,
@@ -105,13 +109,16 @@ function thresholdsOf(input: {
     settings: thresholdSettingsFor(admin, changes, today, quarter),
     thisYearLines,
     previousYearLines,
+    twoYearsAgoLines,
   });
 
   const goods = icpGoodsOf(lines);
   const qRange = periodRange(quarter);
+  const settingsFor = icpSettingsFor(admin, changes);
   const cadence = evaluateIcpCadence({
     period: quarter,
-    settingsFor: icpSettingsFor(admin, changes),
+    settingsFor,
+    yearlyThroughout: settingsFor.yearlyThroughout,
     periodScheme: vatSchemeForRange(schemes, qRange.from, qRange.to, filing, admin.startDate),
     goodsByMonth: goods.byMonth,
     yearlyTotalTurnover: 0,
@@ -171,7 +178,9 @@ export async function readVatThresholdsReport(
     (year === todayYear ? (vatPeriodOf(options.today, 'quarter') as QuarterKey) : `${year}-Q4`);
 
   const [lines, schemes, changes] = await Promise.all([
-    loadEnrichedRevenueLines(tx, [admin.id], readFrom(admin, year, quarter), `${yearStr(year)}-12-31`),
+    loadEnrichedRevenueLines(tx, [admin.id], readFrom(admin, year, quarter), `${yearStr(year)}-12-31`, {
+      withCredits: true,
+    }),
     loadAdminVatSchemes(tx, admin),
     loaded?.changes
       ? Promise.resolve(loaded.changes)
@@ -208,12 +217,12 @@ export async function overviewThresholdsForAdmins(
   const year = Number(today.slice(0, 4));
   const quarter = vatPeriodOf(today, 'quarter') as QuarterKey;
   const lookbackFrom = periodRange(previousQuartersOf(quarter)[0] as QuarterKey).from;
-  const prevYearStart = `${yearStr(year - 1)}-01-01`;
-  const from = lookbackFrom < prevYearStart ? lookbackFrom : prevYearStart;
+  const twoYearsAgo = `${yearStr(year - 2)}-01-01`;
+  const from = lookbackFrom < twoYearsAgo ? lookbackFrom : twoYearsAgo;
   const ids = eurAdmins.map((a) => a.id);
 
   const [allLines, changesByAdmin] = await Promise.all([
-    loadEnrichedRevenueLines(db, ids, from, `${yearStr(year)}-12-31`),
+    loadEnrichedRevenueLines(db, ids, from, `${yearStr(year)}-12-31`, { withCredits: true }),
     loadSettingChanges(db, ids),
   ]);
   const linesByAdmin = new Map<string, EnrichedRevenueLine[]>();

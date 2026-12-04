@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VatSchemePeriod } from '../domain/finance.js';
+import { revenueAccountKind } from './revenue-accounts.js';
 import {
   buildOverviewThresholdNotes,
   unaddressedExceededThresholdCount,
@@ -31,6 +32,8 @@ function revLine(
     entryChargesVat: overrides.entryChargesVat ?? false,
     customerCountry: overrides.customerCountry ?? 'NL',
     customerVatId: overrides.customerVatId ?? null,
+    ...(overrides.account ? { account: overrides.account } : {}),
+    ...(overrides.creditsEntryId ? { creditsEntryId: overrides.creditsEntryId } : {}),
   };
 }
 
@@ -46,6 +49,7 @@ const settings = (over: Partial<VatThresholdSettings> = {}): VatThresholdSetting
   euKorCountriesToday: [],
   euKorInQuarter: false,
   euKorCountriesInQuarter: [],
+  euKorQuartersOfYear: [],
   ...over,
 });
 
@@ -56,6 +60,7 @@ const thresholds = (
     schemes?: VatSchemePeriod[];
     settings?: Partial<VatThresholdSettings>;
     previousYearLines?: RevenueThresholdLine[];
+    twoYearsAgoLines?: RevenueThresholdLine[];
   } = {},
 ) =>
   computeVatThresholds({
@@ -68,10 +73,15 @@ const thresholds = (
     settings: settings(over.settings),
     thisYearLines,
     previousYearLines: over.previousYearLines ?? [],
+    twoYearsAgoLines: over.twoYearsAgoLines ?? [],
   });
 
+const rent = revenueAccountKind({ code: '8200', name: 'Huurontvangsten', rgsCode: 'WOvbHuo' });
+const interest = revenueAccountKind({ code: '8100', name: 'Rentebaten', rgsCode: null });
+const services = revenueAccountKind({ code: '8001', name: 'Omzet diensten', rgsCode: 'WOmzNodNod' });
+
 describe('computeKorTurnover: what counts as the tax office counts it', () => {
-  it('counts Dutch, EU goods and export turnover and exempt sales (to check); leaves out what is taxed abroad', () => {
+  it('counts Dutch, EU goods and export turnover; lists exempt sales it can’t tell apart; leaves out what is taxed abroad', () => {
     const summary = computeKorTurnover({
       year: 2026,
       today: '2026-06-30',
@@ -90,8 +100,9 @@ describe('computeKorTurnover: what counts as the tax office counts it', () => {
       ],
       previousYearLines: [],
     });
-    expect(summary.thisYear).toBe(1_150_000);
-    expect(summary.exemptCounted).toMatchObject({ count: 1, amount: 150_000 });
+    expect(summary.thisYear).toBe(1_000_000);
+    expect(summary.exemptCounted).toMatchObject({ count: 0, amount: 0 });
+    expect(summary.exemptToCheck).toMatchObject({ count: 1, amount: 150_000 });
     expect(summary.abroadExcluded).toBe(550_000);
     expect(summary.toReview).toMatchObject({ count: 1, amount: 70_000 });
     expect(summary.status).toBe('ok');
@@ -119,6 +130,67 @@ describe('computeKorTurnover: what counts as the tax office counts it', () => {
     expect(summary.noneOnStandardExcluded).toBe(0);
     expect(summary.korEndedOn).toBe('2026-09-16');
     expect(summary.korActiveToday).toBe(false);
+  });
+
+  it('counts €18,000 of exempt care beside €5,000 of taxed work as no crossing, and exempt rent as one', () => {
+    const base = {
+      year: 2026,
+      today: '2026-06-30',
+      startDate: '2025-01-01',
+      schemes: korAllYear,
+      vatFiling: 'kor' as const,
+      previousYearLines: [],
+    };
+    const taxed = revLine({ entryNumber: 1, entryDate: '2026-02-01', vatCode: 'none', amount: 500_000 });
+    const care = computeKorTurnover({
+      ...base,
+      thisYearLines: [taxed, revLine({ entryNumber: 2, vatCode: 'nl_exempt', amount: 1_800_000 })],
+    });
+    expect(care).toMatchObject({ thisYear: 500_000, crossingSale: null, status: 'ok' });
+    expect(care.exemptToCheck).toMatchObject({ count: 1, amount: 1_800_000 });
+    const rented = computeKorTurnover({
+      ...base,
+      thisYearLines: [
+        taxed,
+        revLine({ entryNumber: 2, vatCode: 'nl_exempt', amount: 1_800_000, account: rent }),
+      ],
+    });
+    expect(rented).toMatchObject({ thisYear: 2_300_000, thisYearExceeded: true });
+    expect(rented.crossingSale).toMatchObject({ entryNumber: 2, taxed: true });
+    expect(rented.exemptCounted).toMatchObject({ count: 1, amount: 1_800_000 });
+  });
+
+  it('leaves bank interest out on a KOR day and after KOR ended', () => {
+    const summary = computeKorTurnover({
+      year: 2026,
+      today: '2026-10-01',
+      startDate: '2025-01-01',
+      schemes: [
+        { scheme: 'kor', startsOn: '2025-01-01', endsOn: '2026-09-15' },
+        { scheme: 'standard', startsOn: '2026-09-16', endsOn: null },
+      ],
+      vatFiling: 'returns',
+      thisYearLines: [
+        revLine({
+          entryNumber: 1,
+          entryDate: '2026-03-31',
+          vatCode: 'none',
+          amount: 2_500,
+          account: interest,
+        }),
+        revLine({
+          entryNumber: 2,
+          entryDate: '2026-09-30',
+          vatCode: 'none',
+          amount: 2_500,
+          account: interest,
+        }),
+      ],
+      previousYearLines: [],
+    });
+    expect(summary.thisYear).toBe(0);
+    expect(summary.needsVat.count).toBe(0);
+    expect(summary.noneOnStandardExcluded).toBe(5_000);
   });
 
   it('names the crossing sale in date order and shows none when credit notes bring the year back under', () => {
@@ -149,12 +221,17 @@ describe('computeKorTurnover: what counts as the tax office counts it', () => {
 });
 
 describe('the €10,000 for goods sent to private customers elsewhere in the EU', () => {
-  it('counts only EU goods to a customer without a VAT id; other foreign sales are to check, business sales neither', () => {
+  const consumer = (n: number, entryDate: string, amount: number, customerCountry = 'BE') =>
+    revLine({ entryNumber: n, entryDate, vatCode: 'nl_high', amount, customerCountry });
+
+  it('counts a sale to a customer abroad without a VAT id by that evidence, whatever its VAT code', () => {
+    expect(distanceSaleClass(consumer(1, '2026-02-01', 1))).toBe('qualifying');
+    expect(
+      distanceSaleClass(revLine({ entryNumber: 1, vatCode: 'none', amount: 1, customerCountry: 'BE' })),
+    ).toBe('qualifying');
+    // A business invoice coded as an EU supply whose VAT id is missing or malformed: to check, never counted.
     expect(
       distanceSaleClass(revLine({ entryNumber: 1, vatCode: 'eu_goods', amount: 1, customerCountry: 'BE' })),
-    ).toBe('qualifying');
-    expect(
-      distanceSaleClass(revLine({ entryNumber: 1, vatCode: 'nl_high', amount: 1, customerCountry: 'BE' })),
     ).toBe('to_check');
     expect(
       distanceSaleClass(
@@ -183,44 +260,33 @@ describe('the €10,000 for goods sent to private customers elsewhere in the EU'
         revLine({ entryNumber: 1, vatCode: 'nl_reverse_charge', amount: 1, customerCountry: 'BE' }),
       ),
     ).toBeNull();
+    expect(distanceSaleClass(consumer(1, '2026-02-01', 1, 'NL'))).toBeNull();
+    // A service counts only when digital, which the books can't tell: to check.
+    expect(distanceSaleClass({ ...consumer(1, '2026-02-01', 1), account: services })).toBe('to_check');
     expect(
-      distanceSaleClass(revLine({ entryNumber: 1, vatCode: 'eu_goods', amount: 1, customerCountry: 'NL' })),
+      distanceSaleClass({ ...consumer(1, '2026-02-01', 1), vatCode: 'none', account: interest }),
     ).toBeNull();
   });
 
-  it('keeps consulting for a private customer abroad out of the counter and the Inbox, listed to check', () => {
+  it('counts a correctly booked 21% shipment to a Belgian consumer, and lists a missing VAT id apart', () => {
     const res = thresholds([
+      consumer(1, '2026-02-01', 1_200_000),
       revLine({
-        entryNumber: 1,
-        entryDate: '2026-02-01',
-        vatCode: 'nl_high',
-        amount: 1_200_000,
-        customerCountry: 'BE',
-        entryChargesVat: true,
+        entryNumber: 2,
+        entryDate: '2026-02-02',
+        vatCode: 'eu_goods',
+        amount: 300_000,
+        customerCountry: 'FR',
       }),
     ]);
-    expect(res.distanceSales.thisYear).toBe(0);
-    expect(res.distanceSales.status).toBe('ok');
-    expect(res.distanceSales.toCheck).toMatchObject({ count: 1, amount: 1_200_000 });
+    expect(res.distanceSales).toMatchObject({ thisYear: 1_200_000, status: 'exceeded' });
+    expect(res.distanceSales.toCheck).toMatchObject({ count: 1, amount: 300_000 });
+    // The business invoice without its VAT id has no place in the EU-KOR report either: it is to check.
+    expect(res.euKor.quarterReport).toMatchObject({ unknownCountryAmount: 300_000, unknownCountryLines: 1 });
   });
 
   it('places each sale by its own place of supply: NL before the crossing sale, the customer’s country from it on (Sol’s case)', () => {
-    const lines = [
-      revLine({
-        entryNumber: 1,
-        entryDate: '2026-02-10',
-        vatCode: 'eu_goods',
-        amount: 600_000,
-        customerCountry: 'BE',
-      }),
-      revLine({
-        entryNumber: 2,
-        entryDate: '2026-05-10',
-        vatCode: 'eu_goods',
-        amount: 500_000,
-        customerCountry: 'DE',
-      }),
-    ];
+    const lines = [consumer(1, '2026-02-10', 600_000), consumer(2, '2026-05-10', 500_000, 'DE')];
     const euKor = { euKorToday: true, euKorInQuarter: true, euKorCountriesInQuarter: ['BE', 'DE'] };
     const q1 = thresholds(lines, { quarter: '2026-Q1', settings: euKor });
     expect(q1.distanceSales).toMatchObject({ thisYear: 1_100_000, thisYearExceeded: true });
@@ -235,32 +301,23 @@ describe('the €10,000 for goods sent to private customers elsewhere in the EU'
     expect(q2.kor.abroadExcluded).toBe(500_000);
   });
 
-  it('places every sale abroad when last year passed €10,000, and from its start day for a choice', () => {
-    const prev = [
-      revLine({
-        entryNumber: 1,
-        entryDate: '2025-06-01',
-        vatCode: 'eu_goods',
-        amount: 1_100_000,
-        customerCountry: 'BE',
-      }),
-    ];
+  it('places a credit where the sale it credits was (Sol’s Q3 credit for a Q1 Belgian shipment)', () => {
     const lines = [
-      revLine({
-        entryNumber: 2,
-        entryDate: '2026-02-01',
-        vatCode: 'eu_goods',
-        amount: 100_000,
-        customerCountry: 'BE',
-      }),
-      revLine({
-        entryNumber: 3,
-        entryDate: '2026-08-01',
-        vatCode: 'eu_goods',
-        amount: 100_000,
-        customerCountry: 'DE',
-      }),
+      consumer(1, '2026-02-10', 600_000),
+      consumer(2, '2026-05-10', 500_000),
+      { ...consumer(3, '2026-08-10', -50_000), creditsEntryId: eid(1) },
     ];
+    const euKor = { euKorToday: true, euKorInQuarter: true, euKorCountriesInQuarter: ['BE'] };
+    const q3 = thresholds(lines, { quarter: '2026-Q3', settings: euKor });
+    const nl = q3.euKor.quarterReport.rows.find((r) => r.country === 'NL');
+    expect(nl?.amount).toBe(-50_000);
+    expect(q3.euKor.quarterReport.rows.find((r) => r.country === 'BE')?.amount).toBe(0);
+    expect(q3.kor.thisYear).toBe(550_000);
+  });
+
+  it('places every sale abroad when last year passed €10,000, and from its start day for a choice', () => {
+    const prev = [consumer(1, '2025-06-01', 1_100_000)];
+    const lines = [consumer(2, '2026-02-01', 100_000), consumer(3, '2026-08-01', 100_000, 'DE')];
     const lastYear = thresholds(lines, { previousYearLines: prev, settings: { euKorInQuarter: true } });
     expect(lastYear.distanceSales.previousYearExceeded).toBe(true);
     expect(lastYear.euKor.quarterReport.rows.find((r) => r.country === 'BE')?.amount).toBe(100_000);
@@ -272,6 +329,15 @@ describe('the €10,000 for goods sent to private customers elsewhere in the EU'
     expect(chosen.kor.abroadExcluded).toBe(100_000);
     expect(chosen.euKor.quarterReport.rows.find((r) => r.country === 'DE')?.amount).toBe(100_000);
     expect(chosen.distanceSales).toMatchObject({ optedForeign: true, optedFrom: '2026-07-01', status: 'ok' });
+  });
+
+  it('reads the year before last, so 2025’s sales after a 2024 over €10,000 aren’t called Dutch', () => {
+    const twoYearsAgo = [consumer(1, '2024-03-01', 1_100_000)];
+    const prev = [consumer(2, '2025-03-01', 400_000)];
+    const res = thresholds([], { previousYearLines: prev, twoYearsAgoLines: twoYearsAgo });
+    // 2025's €4,000 was taxed in Belgium, so it isn't Dutch KOR turnover for 2025.
+    expect(res.kor.previousYear).toBe(0);
+    expect(res.distanceSales.previousYearExceeded).toBe(false);
   });
 });
 
@@ -349,7 +415,7 @@ describe('buildOverviewThresholdNotes', () => {
         revLine({
           entryNumber: 2,
           entryDate: '2026-04-01',
-          vatCode: 'eu_goods',
+          vatCode: 'nl_high',
           amount: EU_DISTANCE_SALES_LIMIT_CENTS + 1,
           customerCountry: 'DE',
         }),

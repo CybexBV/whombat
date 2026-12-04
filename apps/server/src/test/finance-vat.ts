@@ -204,6 +204,7 @@ export function financeVatKit(t: TestServer) {
     supplierName?: string;
     supplierVatId?: string | null;
     buyerName?: string;
+    buyerVatId?: string | null;
     lineDescription?: string;
     relatedDossierId?: string | null;
   }) {
@@ -228,6 +229,7 @@ export function financeVatKit(t: TestServer) {
       buyer: {
         ...emptyInvoiceFields().buyer,
         name: opts.buyerName ?? 'Voorbeeld Klant B.V.',
+        vatId: opts.buyerVatId ?? null,
       },
       totalNet: net,
       totalVat: vat,

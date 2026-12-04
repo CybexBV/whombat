@@ -17,8 +17,6 @@ import { storeDraftProposal } from './drafts';
 import { creditedInvoiceCandidates } from './facts';
 
 const PURCHASE_KINDS = ['purchase_invoice', 'receipt'] as const;
-/** Sales invoices follow the scheme too: one drafted under KOR is made again when KOR ends before its day. */
-const SCHEME_KINDS = [...PURCHASE_KINDS, 'sales_invoice'] as const;
 
 /** The pending drafts a rule made from documents of these kinds that nobody changed since, with their dossiers. */
 async function untouchedDocumentDrafts(
@@ -73,8 +71,10 @@ async function redraft(
 }
 
 /**
- * After the dated schemes (or `vatFiling`) of a business changed: makes again every untouched purchase or sales draft
- * whose document's day changed between a standard day and a KOR or exempt day. Returns how many were made again.
+ * After the dated schemes (or `vatFiling`) of a business changed: makes again every untouched purchase draft whose
+ * document's day changed between a standard day and a KOR or exempt day. Returns how many were made again. A sales
+ * draft is made from its invoice, which says what VAT it carries whatever the scheme: one without VAT after KOR ended
+ * is held by live `look` until it has its VAT.
  */
 export async function redraftForSchemeChange(
   tx: Tx,
@@ -87,7 +87,7 @@ export async function redraftForSchemeChange(
   const noReturnsOn = (side: typeof before, day: FinanceDate) =>
     isNoVatScheme(vatSchemeOn(side.schemes, day, side.vatFiling));
   let made = 0;
-  for (const item of await untouchedDocumentDrafts(tx, adminId, SCHEME_KINDS)) {
+  for (const item of await untouchedDocumentDrafts(tx, adminId, PURCHASE_KINDS)) {
     const day = item.dossier.fields.issueDate;
     if (!day || noReturnsOn(before, day) === noReturnsOn(after, day)) continue;
     if (await redraft(tx, ctx, item)) made++;

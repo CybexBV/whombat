@@ -14,7 +14,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { financeEntries } from '../db/schema/index';
 import { callTool } from '../mcp/server';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
-import { salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
+import { receivableLine, saleLine, salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { financeAnswerFor, financeNeedsYou } from './inbox';
@@ -22,7 +22,7 @@ import { financeAnswerFor, financeNeedsYou } from './inbox';
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
 const { db, key, apiCall: rawApiCall, adminBody, versionOf, ownerTurn } = kit;
-const { draftSale, postSale } = salesKit(t, key);
+const { draftSale, postSale, revenueAccount } = salesKit(t, key);
 const apiCall: typeof rawApiCall = (id, input, minor = FINANCE_ICP_MINOR) => rawApiCall(id, input, minor);
 
 beforeAll(() => kit.init());
@@ -70,7 +70,8 @@ describe('a sale that takes KOR turnover past €20,000', () => {
     await postSale(adminId, '2025-10-01', untaxedSale(1_500_000));
     await postSale(adminId, '2026-03-01', untaxedSale(1_875_000));
     // Rent counts for KOR (listed to check); a service taxed abroad doesn't.
-    await postSale(adminId, '2026-04-01', untaxedSale(100_000, 'nl_exempt'));
+    await revenueAccount(adminId, '8300', 'Huurontvangsten', 'WOvbHuo');
+    await postSale(adminId, '2026-04-01', [receivableLine(100_000), saleLine('8300', 100_000, 'nl_exempt')]);
     await postSale(adminId, '2026-05-01', untaxedSale(400_000, 'eu_services'));
 
     const before = await apiCall('finance.reportsThresholds', {
@@ -256,6 +257,15 @@ describe('the Inbox item for a passed threshold', () => {
       );
     }
     expect(has(await financeAnswerFor(t.services, 'home.overview', body, FINANCE_ICP_MINOR))).toBe(true);
+    // The same when it is the only Finance item, for the oldest apps too.
+    const only = items.filter((i) => i.id === `finance:${adminId}:vat_threshold`);
+    const onlyBody = { needsYou: only, needsYouList: only } as unknown as HomeOverview;
+    for (const minor of [29, 35, 39]) {
+      expect(
+        has(await financeAnswerFor(t.services, 'home.overview', onlyBody, minor)),
+        `minor ${minor}`,
+      ).toBe(false);
+    }
 
     // The Overview says the same, to apps that know the thresholds.
     const overview = (minor?: number) =>

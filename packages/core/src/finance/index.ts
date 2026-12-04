@@ -18,6 +18,7 @@ export * from './mail.js';
 export * from './money.js';
 export * from './overview.js';
 export * from './periods.js';
+export * from './revenue-accounts.js';
 export * from './routing.js';
 export * from './threshold-notes.js';
 export * from './todo.js';

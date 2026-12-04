@@ -3,7 +3,10 @@
  * `../finance/kor-end.int.test.ts`), on the chart `nl_small_business` (8000 revenue, 1300 debtors, 1500 VAT due).
  */
 import type { ProposalLine } from '@whombat/core';
+import { eq } from 'drizzle-orm';
+import { financeAdministrations } from '../db/schema/index';
 import { financeApproveProposal, financeCreateProposal } from '../finance/commands/booking';
+import { financeUpsertAccounts } from '../finance/commands/settings';
 import { IDS } from '../seed/test-world';
 import type { TestServer } from './harness';
 
@@ -128,5 +131,30 @@ export function salesKit(t: TestServer, key: () => string) {
     return approved.result;
   }
 
-  return { draftSale, postSale };
+  /** A revenue account with its Dutch reference chart code (RGS), as the owner or an import sets it. */
+  async function revenueAccount(adminId: string, code: string, name: string, rgsCode: string | null) {
+    const [admin] = await t.services.db
+      .select({ version: financeAdministrations.version })
+      .from(financeAdministrations)
+      .where(eq(financeAdministrations.id, adminId));
+    const saved = await t.commit(IDS.mara, financeUpsertAccounts, {
+      administrationId: adminId,
+      expectedVersion: admin?.version ?? 0,
+      accounts: [
+        {
+          code,
+          name,
+          type: 'revenue',
+          rgsCode,
+          defaultVatCode: null,
+          role: null,
+          activeFrom: null,
+          activeUntil: null,
+        },
+      ],
+    });
+    if (saved.status !== 'ok') throw new Error(`upsertAccounts failed: ${JSON.stringify(saved)}`);
+  }
+
+  return { draftSale, postSale, revenueAccount };
 }

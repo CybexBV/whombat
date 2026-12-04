@@ -351,10 +351,12 @@ describe('EU-KOR and the €10,000 for goods sent to private customers', () => {
     const adminId = created.administration.id as string;
     const beConsumer = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
     const deConsumer = await seedParty(adminId, 'Anna Beispiel', { vatId: null, country: 'DE' });
-    await postSale(adminId, '2026-01-20', sale(600_000, 'eu_goods', beConsumer), beConsumer);
-    await postSale(adminId, '2026-04-10', sale(500_000, 'eu_goods', deConsumer), deConsumer);
-    // A sale to a private customer elsewhere that the books can't place (no goods mark): listed to check only.
-    await postSale(adminId, '2026-07-01', taxedSale(100_000, beConsumer), beConsumer);
+    const beBusiness = await seedParty(adminId, 'Voorbeeld BV', { vatId: null, country: 'BE' });
+    // Shipments to private customers in other EU countries, correctly booked at Dutch VAT: they count by the customer.
+    await postSale(adminId, '2026-01-20', taxedSale(600_000, beConsumer), beConsumer);
+    await postSale(adminId, '2026-04-10', taxedSale(500_000, deConsumer), deConsumer);
+    // A business invoice marked as EU goods whose VAT id is missing: listed to check, not counted.
+    await postSale(adminId, '2026-07-01', sale(100_000, 'eu_goods', beBusiness), beBusiness);
 
     const q1 = await apiCall('finance.reportsThresholds', {
       query: { administrationId: adminId, quarter: '2026-Q1' },

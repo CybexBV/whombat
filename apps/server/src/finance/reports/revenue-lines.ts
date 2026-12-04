@@ -4,7 +4,12 @@
  * One set of queries for many businesses, so the Overview and the Inbox stay cheap.
  */
 import type { FinanceDate, VatCode } from '@whombat/core';
-import { isEuCountry, normalizeEuVatId, type RevenueThresholdLine } from '@whombat/core/finance';
+import {
+  isEuCountry,
+  normalizeEuVatId,
+  type RevenueThresholdLine,
+  revenueAccountKind,
+} from '@whombat/core/finance';
 import { and, eq, gte, inArray, lte, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -31,7 +36,10 @@ export const EXCLUDE_IMPORTED_OPENINGS = sql`not (${financeEntries.kind} = 'open
   select 1 from finance_entries brought where brought.id = ${financeEntries.reversesEntryId}
     and brought.import_id is not null)))`;
 
-/** One booked revenue line with its customer, its document's dates and whether its entry charges Dutch VAT. */
+/**
+ * One booked revenue line with its customer (the invoice's own buyer first), its account's kind, the sale a credit
+ * belongs to, its document's dates and whether its entry charges Dutch VAT.
+ */
 export interface EnrichedRevenueLine extends RevenueThresholdLine {
   adminId: string;
   lineId: string;
@@ -114,26 +122,41 @@ async function docsByEntry(db: Reader, entryIds: readonly string[]): Promise<Map
   );
 }
 
-/** The invoice and supply dates of the sales invoices credit notes point to, with the day each was booked. */
+interface CreditedInvoice {
+  invoiceDate: FinanceDate | null;
+  supplyDate: FinanceDate | null;
+  /** The entry the sales invoice was booked as (a credit note is placed where that sale was). */
+  entryId: string | null;
+}
+
+/** The sales invoices credit notes point to: their invoice and supply dates, and the entry each was booked as. */
 async function creditedInvoices(
   db: Reader,
   dossierIds: readonly string[],
-): Promise<Map<string, { invoiceDate: FinanceDate; supplyDate: FinanceDate | null }>> {
+): Promise<Map<string, CreditedInvoice>> {
   if (dossierIds.length === 0) return new Map();
   const rows = await db
     .select({
       dossierId: financeDossiers.id,
       issueDate: sql<string | null>`${financeDossiers.fields}->>'issueDate'`,
       supplyDate: sql<string | null>`${financeDossiers.fields}->>'supplyDate'`,
-      entryDate: sql<string | null>`(select max(e.entry_date)::text from finance_proposals p
-        join finance_entries e on e.id = p.entry_id where p.dossier_id = ${financeDossiers.id} and p.status = 'posted')`,
+      entry: sql<{
+        id: string;
+        date: string;
+      } | null>`(select json_build_object('id', e.id, 'date', e.entry_date::text)
+        from finance_proposals p join finance_entries e on e.id = p.entry_id
+        where p.dossier_id = ${financeDossiers.id} and p.status = 'posted'
+        order by e.entry_date desc, e.number desc limit 1)`,
     })
     .from(financeDossiers)
     .where(and(inArray(financeDossiers.id, [...dossierIds]), inArray(financeDossiers.kind, SALES_DOSSIERS)));
-  const out = new Map<string, { invoiceDate: FinanceDate; supplyDate: FinanceDate | null }>();
+  const out = new Map<string, CreditedInvoice>();
   for (const r of rows) {
-    const invoiceDate = asDate(r.issueDate) ?? asDate(r.entryDate);
-    if (invoiceDate) out.set(r.dossierId, { invoiceDate, supplyDate: asDate(r.supplyDate) });
+    out.set(r.dossierId, {
+      invoiceDate: asDate(r.issueDate) ?? asDate(r.entry?.date),
+      supplyDate: asDate(r.supplyDate),
+      entryId: r.entry?.id ?? null,
+    });
   }
   return out;
 }
@@ -172,6 +195,9 @@ export async function loadEnrichedRevenueLines(
         credit: financeLines.credit,
         counterpartyId: financeLines.counterpartyId,
         accountRole: financeAccounts.role,
+        accountCode: financeAccounts.code,
+        accountName: financeAccounts.name,
+        accountRgs: financeAccounts.rgsCode,
       })
       .from(financeLines)
       .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
@@ -225,11 +251,10 @@ export async function loadEnrichedRevenueLines(
         reversalOriginals.filter((id) => !revenueEntryIds.includes(id)),
       )
     : new Map<string, FinanceDate>();
-  const related = options.withCredits
-    ? await creditedInvoices(db, [
-        ...new Set(revenueEntryIds.flatMap((id) => docs.get(id)?.relatedDossierId ?? [])),
-      ])
-    : new Map<string, { invoiceDate: FinanceDate; supplyDate: FinanceDate | null }>();
+  // Always read: a credit note is placed where the sale it credits was, whatever report reads it.
+  const related = await creditedInvoices(db, [
+    ...new Set(revenueEntryIds.flatMap((id) => docs.get(id)?.relatedDossierId ?? [])),
+  ]);
   const entryDateOf = new Map(revenueRows.map((r) => [r.entryId, r.entryDate]));
 
   const docOf = (r: (typeof revenueRows)[number]) =>
@@ -268,7 +293,15 @@ export async function loadEnrichedRevenueLines(
       return invoiceDate ? { invoiceDate, supplyDate: original?.supplyDate ?? null } : null;
     }
     const relatedId = docs.get(r.entryId)?.relatedDossierId;
-    return relatedId ? (related.get(relatedId) ?? null) : null;
+    const credited = relatedId ? related.get(relatedId) : undefined;
+    return credited?.invoiceDate
+      ? { invoiceDate: credited.invoiceDate, supplyDate: credited.supplyDate }
+      : null;
+  };
+  const creditsEntryOf = (r: (typeof revenueRows)[number]) => {
+    if (r.reversesEntryId) return r.reversesEntryId;
+    const relatedId = docs.get(r.entryId)?.relatedDossierId;
+    return (relatedId ? related.get(relatedId)?.entryId : null) ?? null;
   };
 
   return revenueRows.map((r): EnrichedRevenueLine => {
@@ -276,7 +309,8 @@ export async function loadEnrichedRevenueLines(
     const cid = counterpartyOf(r);
     const cp = cid ? cpById.get(cid) : undefined;
     const buyer = doc?.buyer ?? null;
-    const vatId = cp?.vatId ?? buyer?.vatId ?? null;
+    // The booked invoice's own buyer says who it was sold to; the customer record, edited later, only when it doesn't.
+    const vatId = normalizeEuVatId(buyer?.vatId) ? (buyer?.vatId ?? null) : (cp?.vatId ?? null);
     const own = docs.get(r.entryId);
     return {
       adminId: r.adminId,
@@ -292,10 +326,12 @@ export async function loadEnrichedRevenueLines(
       counterpartyId: cid,
       counterpartyName: cp?.name ?? buyer?.name ?? null,
       customerCountry:
-        normalizeCountryCode(cp?.country) ??
         normalizeCountryCode(buyer?.address?.country) ??
+        normalizeCountryCode(cp?.country) ??
         countryFromVatId(vatId),
       customerVatId: vatId,
+      account: revenueAccountKind({ code: r.accountCode, name: r.accountName, rgsCode: r.accountRgs }),
+      creditsEntryId: creditsEntryOf(r),
       invoiceDate: own?.issueDate ?? r.entryDate,
       supplyDate: own?.supplyDate ?? null,
       credits: creditsOf(r),

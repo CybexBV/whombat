@@ -276,6 +276,7 @@ export function fixtureThresholdsReport(
       previousYearExceeded: false,
       status: isHold ? 'near' : 'exceeded',
       exemptCounted: none,
+      exemptToCheck: none,
       abroadExcluded: 450_000,
       noneOnStandardExcluded: 0,
       needsVat: none,
@@ -307,6 +308,7 @@ export function fixtureThresholdsReport(
       previousYearExceeded: false,
       status: 'ok',
       crossingSale: null,
+      appliedQuarters: euKorEnabled ? ([1, 2, 3, 4] as const).map((q) => `${year}-Q${q}` as QuarterKey) : [],
       quarterReport: {
         quarter,
         from: qRange.from,

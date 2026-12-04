@@ -312,6 +312,7 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 49 → 50) tolerant dec
         previousYearExceeded: false,
         status: 'exceeded' as const,
         exemptCounted: { count: 0, amount: 0, entries: [] },
+        exemptToCheck: { count: 0, amount: 0, entries: [] },
         abroadExcluded: 0,
         noneOnStandardExcluded: 0,
         needsVat: { count: 0, amount: 0, entries: [] },
@@ -341,6 +342,7 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 49 → 50) tolerant dec
         previousYearExceeded: false,
         status: 'ok' as const,
         crossingSale: null,
+        appliedQuarters: ['2026-Q1', '2026-Q2', '2026-Q3', '2026-Q4'],
         quarterReport: {
           quarter: '2026-Q3',
           from: '2026-07-01',

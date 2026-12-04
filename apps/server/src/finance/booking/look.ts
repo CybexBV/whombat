@@ -1323,11 +1323,7 @@ async function readLookSnapshot(
               : loadedOpenItems,
         })
       : Promise.resolve(undefined),
-    loadKorLookSnapshot(db, burrowId, drafts, {
-      baseCurrencyByAdmin,
-      adminVatByAdmin,
-      accountsByAdmin,
-    }),
+    loadKorLookSnapshot(db, burrowId, drafts, { baseCurrencyByAdmin, adminVatByAdmin }),
   ]);
 
   return {

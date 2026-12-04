@@ -22,6 +22,7 @@ import {
   evaluateIcpCadence,
   type IcpSupplyLineInput,
   icpFilingContaining,
+  icpGoodsCadenceDay,
   icpSupplyDay,
   minorToDecimal,
   periodKind,
@@ -109,7 +110,8 @@ export async function readIcpReport(
     const supplyKind = line.vatCode === 'eu_goods' ? ('goods' as const) : ('services' as const);
     const at = icpSupplyDay({ kind: supplyKind, invoiceDate: line.invoiceDate, supplyDate: line.supplyDate });
     if (supplyKind === 'goods') {
-      const month = at.day.slice(0, 7) as PeriodKey;
+      // A correction counts against the filing it amends for the cadence, not the quarter it was booked in.
+      const month = icpGoodsCadenceDay(line).slice(0, 7) as PeriodKey;
       goodsByMonth.set(month, addMinor(goodsByMonth.get(month) ?? 0, line.amount));
     }
     return { supplyKind, ...at };
@@ -146,7 +148,9 @@ export async function readIcpReport(
     const originalYearStart = `${earliestOriginal.slice(0, 4)}-01-01`;
     const needFrom = lookback < originalYearStart ? lookback : originalYearStart;
     if (needFrom < queryFrom) {
-      const older = await loadEnrichedRevenueLines(tx, [admin.id], needFrom, addDays(queryFrom, -1));
+      const older = await loadEnrichedRevenueLines(tx, [admin.id], needFrom, addDays(queryFrom, -1), {
+        withCredits: true,
+      });
       for (const line of older) ingest(line);
     }
   }
@@ -158,6 +162,7 @@ export async function readIcpReport(
     return evaluateIcpCadence({
       period: p,
       settingsFor,
+      yearlyThroughout: settingsFor.yearlyThroughout,
       periodScheme: vatSchemeForRange(schemes, span.from, span.to, filing, admin.startDate),
       goodsByMonth,
       yearlyTotalTurnover: turnoverByYear.get(pYear) ?? 0,
@@ -249,7 +254,8 @@ export function formatIcpCsv(report: IcpReport, exp: number): string {
     ],
   ];
 
-  rows.push(['filing', ...blank(8), report.cadence.due, filingNote(report)]);
+  // An empty period needs no filing, so it has no date to file by.
+  rows.push(['filing', ...blank(8), report.hasSupplies ? report.cadence.due : null, filingNote(report)]);
   if (report.hasSupplies && !report.cadence.periodIsFiling) {
     for (const f of report.cadence.filings) {
       rows.push([

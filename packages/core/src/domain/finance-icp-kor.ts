@@ -57,7 +57,7 @@ export const OverviewThresholdNote = z.object({
   crossingDay: FinanceDate.optional(),
   /** Journal entry number of the crossing sale, when already posted. */
   crossingEntryNumber: z.number().int().min(1).optional(),
-  /** Whether the posted crossing sale already charged VAT. */
+  /** Whether every sales line of the posted crossing sale has its VAT treatment (VAT, 0%, reverse charge, exempt). */
   crossingTaxed: z.boolean().optional(),
   /** True when a dated KOR period is still open on or after the crossing day (owner can confirm ending KOR). */
   needsSchemeEnd: z.boolean().optional(),
@@ -81,7 +81,10 @@ export const KorThresholdCrossedReason = z.object({
   limit: MinorAmount,
   /** The crossing sale's day: KOR ends the day before. */
   effectiveFrom: FinanceDate,
-  /** Whether this draft charges VAT. */
+  /**
+   * Whether every sales line of this draft has its VAT treatment under the normal rules (VAT, 0%, reverse charge, EU
+   * goods, export, an exemption): such a sale can end KOR. One line without VAT holds the draft.
+   */
   taxed: z.boolean(),
   crossing: z.enum(['this', 'after', 'later']),
   /** Journal entry number of the crossing sale when it is booked already (`after`, `later`). */
@@ -89,7 +92,10 @@ export const KorThresholdCrossedReason = z.object({
 });
 export type KorThresholdCrossedReason = z.infer<typeof KorThresholdCrossedReason>;
 
-/** A sales draft without VAT dated on or after the day KOR ended: it needs VAT before it can be booked. */
+/**
+ * A sales draft with a sales line without its VAT treatment dated on a standard VAT day on or after the day KOR ended:
+ * that line needs its VAT, reverse charge, 0% or exemption before the draft can be booked.
+ */
 export const KorEndedNoVatReason = z.object({
   code: z.literal('kor_ended_no_vat'),
   /** The first day without KOR. */
@@ -307,7 +313,7 @@ export const ThresholdCrossingSale = z.object({
   entryNumber: z.number().int().min(1),
   entryDate: FinanceDate,
   amount: MinorAmount,
-  /** Whether this booked crossing sale charged VAT. */
+  /** Whether every sales line of this booked crossing sale has its VAT treatment (VAT, 0%, reverse charge, exempt). */
   taxed: z.boolean(),
 });
 export type ThresholdCrossingSale = z.infer<typeof ThresholdCrossingSale>;
@@ -341,13 +347,18 @@ export const KorTurnoverSummary = z.object({
   thisYearExceeded: z.boolean(),
   previousYearExceeded: z.boolean(),
   status: VatThresholdStatus,
-  /** Exempt sales, counted: rent and financial services count, other exempt sales (care, lessons) don't. */
+  /** Exempt sales the books show are rent of property (`revenueAccountKind`), counted. */
   exemptCounted: ThresholdBookings,
+  /**
+   * Exempt sales whose kind the books can't tell, listed to check and not counted: rent of property and financial and
+   * insurance services count, other exempt sales (care, lessons) don't. They never make a crossing on their own.
+   */
+  exemptToCheck: ThresholdBookings,
   /** Sales taxed in another EU country or outside the EU (and private use), left out. */
   abroadExcluded: MinorAmount,
-  /** Sales without VAT on days outside KOR, left out (bank interest, grants). */
+  /** Revenue without VAT that isn't a sale (on a day outside KOR, or interest and grants), left out. */
   noneOnStandardExcluded: MinorAmount,
-  /** Sales without VAT on or after the day KOR ended: counted, and they need VAT. */
+  /** Sales without VAT on a standard VAT day on or after the day KOR ended: counted, and they need VAT. */
   needsVat: ThresholdBookings,
   /** Revenue lines without a VAT code, or marked to review. */
   toReview: ThresholdBookings,
@@ -405,6 +416,8 @@ export const EuKorSummary = z.object({
   previousYearExceeded: z.boolean(),
   status: VatThresholdStatus,
   crossingSale: ThresholdCrossingSale.nullable(),
+  /** The quarters of `year` EU-KOR applied on some day of; their reports stay reachable after it ends. */
+  appliedQuarters: z.array(QuarterKey).max(4),
   quarterReport: EuKorQuarterReport,
 });
 export type EuKorSummary = z.infer<typeof EuKorSummary>;
@@ -418,8 +431,9 @@ export const DistanceSalesCountryRow = z.object({
 export type DistanceSalesCountryRow = z.infer<typeof DistanceSalesCountryRow>;
 
 /**
- * EU €10,000 counter: goods sent to private customers in other EU countries (lines the books mark as EU goods, to a
- * customer without a VAT id). Other sales to customers abroad without a VAT id are listed to check.
+ * EU €10,000 counter: sales to private customers in other EU countries (a customer elsewhere in the EU without a VAT
+ * id, whatever the VAT code). Sales the books can't place (an EU supply missing its VAT id, a service that counts only
+ * when digital) are listed to check.
  */
 export const DistanceSalesSummary = z.object({
   /** “I charge the customer's country's VAT” (today). */
@@ -438,7 +452,7 @@ export const DistanceSalesSummary = z.object({
   status: VatThresholdStatus,
   crossingSale: ThresholdCrossingSale.nullable(),
   byCountry: z.array(DistanceSalesCountryRow),
-  /** Sales to customers in another EU country without a VAT id that the books don't mark as goods: to check. */
+  /** Sales to customers in another EU country without a VAT id that the books can't place: to check, not counted. */
   toCheck: ThresholdBookings,
 });
 export type DistanceSalesSummary = z.infer<typeof DistanceSalesSummary>;

@@ -194,12 +194,33 @@ export function icpDueDate(period: PeriodKey): FinanceDate | null {
 }
 
 /**
- * The yearly filing's date for `year`, as entered from the permit: only a date in the year after `year` belongs to it
- * (Whombat never moves an entered date to another year, nor makes one up).
+ * The yearly filing's date for `year`, from the dates entered from the permit (in the order they were entered): the
+ * latest one in the year after `year` belongs to it, whenever it was entered (Whombat never moves an entered date to
+ * another year, nor makes one up).
  */
-export function icpPermitDueFor(year: number, entered: FinanceDate | null): FinanceDate | null {
-  if (!entered) return null;
-  return Number(entered.slice(0, 4)) === year + 1 ? entered : null;
+export function icpPermitDueFor(
+  year: number,
+  entered: FinanceDate | null | readonly (FinanceDate | null)[],
+): FinanceDate | null {
+  const list = Array.isArray(entered) ? entered : [entered];
+  let out: FinanceDate | null = null;
+  for (const d of list) if (d && Number(d.slice(0, 4)) === year + 1) out = d;
+  return out;
+}
+
+/**
+ * The day an EU goods line counts on for the €50,000 cadence: its own ICP day, or for a credit of a supply the day of
+ * that supply, so a correction counts against the filing it amends and never hides a monthly filing (the listing still
+ * shows it in the period it was booked, box 3b too).
+ */
+export function icpGoodsCadenceDay(line: {
+  amount: number;
+  invoiceDate: FinanceDate;
+  supplyDate: FinanceDate | null;
+  credits: { invoiceDate: FinanceDate; supplyDate: FinanceDate | null } | null;
+}): FinanceDate {
+  const source = line.amount < 0 && line.credits ? line.credits : line;
+  return icpSupplyDay({ kind: 'goods', invoiceDate: source.invoiceDate, supplyDate: source.supplyDate }).day;
 }
 
 /**
@@ -258,12 +279,17 @@ export function crossingQuarterFilings(
   return { quarter, crossedInMonth, goodsTotal: total, filings };
 }
 
-/** The ICP settings that applied in a quarter (read on its last day from the dated history). */
+/**
+ * The ICP settings that applied in a quarter, read on its first day from the dated history: a change takes effect
+ * from the start of a filing period.
+ */
 export interface IcpQuarterSettings {
   chosen: VatPeriod | null;
   vatPeriod: VatPeriod;
   yearlyPermit: boolean;
   yearlyPermitDue: FinanceDate | null;
+  /** Every filing date entered from the permit, in the order entered (the one for a year is found among them). */
+  yearlyPermitDuesEntered?: readonly FinanceDate[] | undefined;
   /** The day the permit counts from (null when it applied from the start). */
   yearlyPermitFrom: FinanceDate | null;
 }
@@ -279,6 +305,11 @@ export interface IcpCadenceInput {
   yearlyTotalTurnover: number;
   /** Total calendar-year EU goods + services (cents) for the period's year, for the €15,000 yearly-permit check. */
   yearlyEuSupplies: number;
+  /**
+   * Whether the yearly choice and the permit hold on every day of `year` (a permit covers a whole year or nothing);
+   * by default, on the first day of each of its quarters.
+   */
+  yearlyThroughout?: ((year: number) => boolean) | undefined;
 }
 
 function filingOf(kind: IcpFiling['kind'], months: readonly PeriodKey[], due: FinanceDate | null): IcpFiling {
@@ -353,16 +384,22 @@ export function evaluateIcpCadence(input: IcpCadenceInput): IcpCadenceInfo {
   const turnoverOk = input.yearlyTotalTurnover <= NL_ICP_YEARLY_TOTAL_TURNOVER_LIMIT_CENTS;
   const euSuppliesOk = input.yearlyEuSupplies <= NL_ICP_YEARLY_EU_SUPPLIES_LIMIT_CENTS;
   const eligible = vatYearly && turnoverOk && euSuppliesOk;
-  const permitDue = icpPermitDueFor(year, yearSettings.yearlyPermitDue);
+  const permitDue = icpPermitDueFor(
+    year,
+    yearSettings.yearlyPermitDuesEntered ?? [yearSettings.yearlyPermitDue],
+  );
 
-  // Whether a quarter is filed in the year's filing: a yearly choice with the permit, the conditions met.
-  const yearlyApplies = (q: QuarterKey) => {
-    const s = input.settingsFor(q);
-    return s.chosen === 'year' && s.yearlyPermit && eligible && Number(q.slice(0, 4)) === year;
-  };
-  const yearlyQuarters = (['Q1', 'Q2', 'Q3', 'Q4'] as const)
-    .map((q) => `${year}-${q}` as QuarterKey)
-    .filter(yearlyApplies);
+  // Whether a quarter is filed in the year's filing: a yearly choice with the permit all year, the conditions met.
+  // A year is filed as one or not at all, so its quarters' files never overlap a yearly one.
+  const yearQuarters = (['Q1', 'Q2', 'Q3', 'Q4'] as const).map((q) => `${year}-${q}` as QuarterKey);
+  const throughout = input.yearlyThroughout
+    ? input.yearlyThroughout(year)
+    : yearQuarters.every((q) => {
+        const s = input.settingsFor(q);
+        return s.chosen === 'year' && s.yearlyPermit;
+      });
+  const yearlyApplies = (q: QuarterKey) => throughout && eligible && Number(q.slice(0, 4)) === year;
+  const yearlyQuarters = yearQuarters.filter(yearlyApplies);
   const yearFiling: IcpFiling | null =
     yearlyQuarters.length > 0
       ? {
