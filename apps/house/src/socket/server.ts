@@ -1,7 +1,8 @@
 // Unix-socket JSON-lines RPC server for the house service (`WHOMBAT_HOUSE_SOCKET`).
 // Accepts the current socket protocol version and the immediately previous version, authenticates every
 // connection with the service token on `hello` (hashing and saving it on a fresh store), and broadcasts
-// live device/state/health/event pushes to authenticated peers.
+// live device/state/health/event pushes to authenticated peers. Once signed in, requests are answered side by side:
+// a slow hub never holds up another request, and no request waits for an instance to start.
 import { chmodSync, existsSync, mkdirSync, unlinkSync } from 'node:fs';
 import { createServer, type Server, type Socket } from 'node:net';
 import { dirname } from 'node:path';
@@ -19,19 +20,34 @@ export interface HouseSocketServerOptions {
   host: HouseHost;
   protocolVersion?: number;
   log?: HouseLogger;
+  /** Test override of how much unread output a peer may leave before it is dropped (defaults to 64 MiB). */
+  maxUnreadBytes?: number;
 }
+
+/** A peer that leaves this much unread is dropped; the server catches up when it connects again. */
+const MAX_UNREAD_BYTES = 64 * 1024 * 1024;
+/** How long a refused peer gets to read its refusal before the socket is destroyed. */
+const REFUSED_CLOSE_MS = 1_000;
 
 interface PeerState {
   socket: Socket;
   authenticated: boolean;
+  /** Refused or too far behind: nothing more is read from it. */
+  closing: boolean;
   version: number;
-  buffer: Buffer;
+  /** The start of a line not yet ended by a newline, kept as the chunks it came in. */
+  parts: Buffer[];
+  partBytes: number;
+  /** Lines that arrived before the hello was answered, handled in order. */
+  queue: Promise<void>;
+  readingPaused: boolean;
 }
 
 export class HouseSocketServer {
   readonly #host: HouseHost;
   readonly #protocolVersion: number;
   readonly #log?: HouseLogger;
+  readonly #maxUnreadBytes: number;
   readonly #peers = new Set<PeerState>();
   #server: Server | null = null;
   #socketPath: string | null = null;
@@ -41,6 +57,7 @@ export class HouseSocketServer {
     this.#host = options.host;
     this.#protocolVersion = options.protocolVersion ?? HOUSE_SERVICE_PROTOCOL_VERSION;
     this.#log = options.log;
+    this.#maxUnreadBytes = options.maxUnreadBytes ?? MAX_UNREAD_BYTES;
   }
 
   async listen(socketPath: string): Promise<void> {
@@ -86,55 +103,105 @@ export class HouseSocketServer {
     const peer: PeerState = {
       socket,
       authenticated: false,
+      closing: false,
       version: this.#protocolVersion,
-      buffer: Buffer.alloc(0),
+      parts: [],
+      partBytes: 0,
+      queue: Promise.resolve(),
+      readingPaused: false,
     };
     this.#peers.add(peer);
-
-    let chain = Promise.resolve();
     const cleanup = () => {
       this.#peers.delete(peer);
     };
     socket.on('close', cleanup);
     socket.on('error', cleanup);
+    socket.on('data', (chunk: Buffer) => this.#onData(peer, chunk));
+  }
 
-    socket.on('data', (chunk: Buffer) => {
-      const limit = peer.authenticated
-        ? HOUSE_SERVICE_AUTH_MAX_LINE_BYTES
-        : HOUSE_SERVICE_UNAUTH_MAX_LINE_BYTES;
-      peer.buffer = Buffer.concat([peer.buffer, chunk]);
+  #lineLimit(peer: PeerState): number {
+    return peer.authenticated ? HOUSE_SERVICE_AUTH_MAX_LINE_BYTES : HOUSE_SERVICE_UNAUTH_MAX_LINE_BYTES;
+  }
 
-      let newline = peer.buffer.indexOf(0x0a);
-      while (newline !== -1) {
-        const lineBuf = peer.buffer.subarray(0, newline);
-        peer.buffer = peer.buffer.subarray(newline + 1);
-        if (lineBuf.length > limit) {
-          this.#sendError(peer, '0', 'bad_request', 'Line exceeds maximum message size.');
-          socket.end();
-          return;
-        }
-        const line = lineBuf.toString('utf8').trim();
-        if (line.length > 0) {
-          chain = chain.then(() => this.#handleLine(peer, line)).catch(() => undefined);
-        }
-        newline = peer.buffer.indexOf(0x0a);
+  /** Splits lines looking only at the new chunk, so a long line costs its own length once, not once per chunk. */
+  #onData(peer: PeerState, chunk: Buffer): void {
+    if (peer.closing) return;
+    let start = 0;
+    let newline = chunk.indexOf(0x0a, start);
+    while (newline !== -1) {
+      const piece = chunk.subarray(start, newline);
+      const line =
+        peer.parts.length > 0 ? Buffer.concat([...peer.parts, piece], peer.partBytes + piece.length) : piece;
+      peer.parts = [];
+      peer.partBytes = 0;
+      if (line.length > this.#lineLimit(peer)) {
+        this.#refuse(peer, '0', 'bad_request', 'Line exceeds maximum message size.');
+        return;
       }
-
-      if (peer.buffer.length > limit) {
-        this.#sendError(peer, '0', 'bad_request', 'Line exceeds maximum message size.');
-        socket.end();
+      this.#take(peer, line.toString('utf8').trim());
+      if (peer.closing) return;
+      start = newline + 1;
+      newline = chunk.indexOf(0x0a, start);
+    }
+    if (start < chunk.length) {
+      const rest = chunk.subarray(start);
+      peer.parts.push(rest);
+      peer.partBytes += rest.length;
+      if (peer.partBytes > this.#lineLimit(peer)) {
+        this.#refuse(peer, '0', 'bad_request', 'Line exceeds maximum message size.');
       }
+    }
+  }
+
+  #take(peer: PeerState, line: string): void {
+    if (line.length === 0) return;
+    if (peer.authenticated) {
+      this.#handleInBackground(peer, line);
+      return;
+    }
+    // Until the hello is answered, lines wait their turn; after it, each goes its own way.
+    peer.queue = peer.queue
+      .then(() => {
+        if (peer.authenticated) this.#handleInBackground(peer, line);
+        else return this.#handleLine(peer, line);
+      })
+      .catch((err) => {
+        this.#log?.error('house service hello failed', {
+          err: err instanceof Error ? err.message : String(err),
+        });
+        peer.socket.destroy();
+      });
+  }
+
+  #handleInBackground(peer: PeerState, line: string): void {
+    void this.#handleLine(peer, line).catch((err) => {
+      this.#log?.error('house service request failed', {
+        err: err instanceof Error ? err.message : String(err),
+      });
     });
   }
 
+  /** Answers a refusal and closes: a peer that isn't signed in (or sent a line too long) gets nothing more. */
+  #refuse(peer: PeerState, id: string, code: HouseServiceErrorCode, message: string): void {
+    if (peer.closing) return;
+    this.#sendError(peer, id, code, message);
+    peer.closing = true;
+    peer.parts = [];
+    peer.partBytes = 0;
+    peer.socket.end();
+    const timer = setTimeout(() => peer.socket.destroy(), REFUSED_CLOSE_MS);
+    timer.unref?.();
+    peer.socket.once('close', () => clearTimeout(timer));
+  }
+
   async #handleLine(peer: PeerState, line: string): Promise<void> {
-    if (peer.socket.destroyed) return;
+    if (peer.socket.destroyed || peer.closing) return;
     let raw: unknown;
     try {
       raw = JSON.parse(line);
     } catch {
-      this.#sendError(peer, '0', 'bad_request', 'Request must be valid JSON.');
-      if (!peer.authenticated) peer.socket.end();
+      if (!peer.authenticated) this.#refuse(peer, '0', 'bad_request', 'Request must be valid JSON.');
+      else this.#sendError(peer, '0', 'bad_request', 'Request must be valid JSON.');
       return;
     }
 
@@ -148,39 +215,29 @@ export class HouseSocketServer {
         ? (raw as { v: number }).v
         : null;
     if (rawVersion === null || !isAcceptedHouseServiceVersion(rawVersion, this.#protocolVersion)) {
-      this.#sendError(
-        peer,
-        rawId,
-        'unsupported_version',
-        `Unsupported house service protocol version: ${String(rawVersion)}.`,
-      );
-      if (!peer.authenticated) peer.socket.end();
+      const message = `Unsupported house service protocol version: ${String(rawVersion)}.`;
+      if (!peer.authenticated) this.#refuse(peer, rawId, 'unsupported_version', message);
+      else this.#sendError(peer, rawId, 'unsupported_version', message);
       return;
     }
 
     const parsed = HouseServiceRequest.safeParse(raw);
     if (!parsed.success) {
-      this.#sendError(
-        peer,
-        rawId,
-        'bad_request',
-        parsed.error.issues[0]?.message ?? 'Invalid request payload.',
-      );
-      if (!peer.authenticated) peer.socket.end();
+      const message = parsed.error.issues[0]?.message ?? 'Invalid request payload.';
+      if (!peer.authenticated) this.#refuse(peer, rawId, 'bad_request', message);
+      else this.#sendError(peer, rawId, 'bad_request', message);
       return;
     }
 
     const req = parsed.data;
     if (!peer.authenticated) {
       if (req.method !== 'hello') {
-        this.#sendError(peer, req.id, 'unauthorized', 'Send hello with the service token first.');
-        peer.socket.end();
+        this.#refuse(peer, req.id, 'unauthorized', 'Send hello with the service token first.');
         return;
       }
       const verified = this.#host.store.verifyOrBindServiceToken(req.params.token);
       if (!verified.ok) {
-        this.#sendError(peer, req.id, 'unauthorized', 'Invalid service token.');
-        peer.socket.end();
+        this.#refuse(peer, req.id, 'unauthorized', 'Invalid service token.');
         return;
       }
       peer.authenticated = true;
@@ -188,19 +245,7 @@ export class HouseSocketServer {
       if (verified.bound) {
         this.#log?.info('house service token bound on first hello');
       }
-      // Server's quarantine state governs whether a restored/quarantined box may control devices.
-      await this.#host.setPaused(req.params.quarantined);
-      if (req.params.localAddress !== undefined) {
-        await this.#host.setLocalAddress(req.params.localAddress);
-      }
-      this.#sendOk(peer, req.id, {
-        v: peer.version,
-        ready: this.#host.ready,
-        paused: this.#host.paused,
-        storeVersion: this.#host.store.storeVersion,
-        storeFloor: this.#host.store.storeFloor,
-        integrations: this.#host.integrationsInfo(),
-      });
+      this.#sendOk(peer, req.id, this.#hello(req.params, peer.version));
       return;
     }
 
@@ -220,21 +265,38 @@ export class HouseSocketServer {
     }
   }
 
+  /**
+   * The server's quarantine state decides whether a restored box may control devices. The flag changes before the
+   * answer goes out; stopping or starting instances happens after it, never holding up the hello.
+   */
+  #hello(params: { quarantined: boolean; localAddress?: string | null }, version: number): unknown {
+    this.#inBackground('quarantine', this.#host.setPaused(params.quarantined));
+    if (params.localAddress !== undefined) {
+      this.#inBackground('network', this.#host.setLocalAddress(params.localAddress));
+    }
+    return {
+      v: version,
+      ready: this.#host.ready,
+      paused: this.#host.paused,
+      storeVersion: this.#host.store.storeVersion,
+      storeFloor: this.#host.store.storeFloor,
+      integrations: this.#host.integrationsInfo(),
+    };
+  }
+
+  #inBackground(what: string, work: Promise<unknown>): void {
+    work.catch((err) => {
+      this.#log?.error('house service change failed', {
+        what,
+        err: err instanceof Error ? err.message : String(err),
+      });
+    });
+  }
+
   async #dispatch(req: HouseServiceRequest): Promise<unknown> {
     switch (req.method) {
       case 'hello':
-        await this.#host.setPaused(req.params.quarantined);
-        if (req.params.localAddress !== undefined) {
-          await this.#host.setLocalAddress(req.params.localAddress);
-        }
-        return {
-          v: req.v,
-          ready: this.#host.ready,
-          paused: this.#host.paused,
-          storeVersion: this.#host.store.storeVersion,
-          storeFloor: this.#host.store.storeFloor,
-          integrations: this.#host.integrationsInfo(),
-        };
+        return this.#hello(req.params, req.v);
       case 'status':
         return this.#host.status();
       case 'discover':
@@ -245,6 +307,10 @@ export class HouseSocketServer {
         return this.#host.continueSetup(req.params);
       case 'setup.cancel':
         return this.#host.cancelSetup(req.params.setupId);
+      case 'setup.file':
+        return this.#host.setupFile(req.params);
+      case 'setup.fileDone':
+        return this.#host.setupFileDone(req.params);
       case 'instance.remove':
         return this.#host.removeInstance(req.params.instanceId);
       case 'device.remove':
@@ -262,18 +328,20 @@ export class HouseSocketServer {
       case 'export':
         return this.#host.exportBackup(req.params.checkpointId ?? null);
       case 'quarantine':
-        return { paused: await this.#host.setPaused(req.params.paused) };
+        this.#inBackground('quarantine', this.#host.setPaused(req.params.paused));
+        return { paused: this.#host.paused };
       case 'network':
-        return { localAddress: await this.#host.setLocalAddress(req.params.localAddress) };
+        this.#inBackground('network', this.#host.setLocalAddress(req.params.localAddress));
+        return { localAddress: this.#host.localAddress };
     }
   }
 
   #sendOk(peer: PeerState, id: string, result: unknown): void {
-    this.#writeJson(peer.socket, { kind: 'res', id, v: peer.version, ok: true, result });
+    this.#writeJson(peer, { kind: 'res', id, v: peer.version, ok: true, result });
   }
 
   #sendError(peer: PeerState, id: string, code: HouseServiceErrorCode, message: string): void {
-    this.#writeJson(peer.socket, {
+    this.#writeJson(peer, {
       kind: 'res',
       id,
       v: peer.version,
@@ -285,12 +353,31 @@ export class HouseSocketServer {
   #broadcast(push: HousePushPayload): void {
     for (const peer of this.#peers) {
       if (!peer.authenticated || peer.socket.destroyed) continue;
-      this.#writeJson(peer.socket, { ...push, v: peer.version });
+      this.#writeJson(peer, { ...push, v: peer.version });
     }
   }
 
-  #writeJson(socket: Socket, payload: unknown): void {
+  /**
+   * Writes one line. While the peer doesn't keep up, its requests aren't read (so it can't pile up more answers);
+   * a peer that leaves too much unread is dropped, and the server catches up when it connects again.
+   */
+  #writeJson(peer: PeerState, payload: unknown): void {
+    const socket = peer.socket;
     if (socket.destroyed || !socket.writable) return;
-    socket.write(`${JSON.stringify(payload)}\n`);
+    if (socket.write(`${JSON.stringify(payload)}\n`)) return;
+    if (socket.writableLength > this.#maxUnreadBytes) {
+      this.#log?.warn('house socket peer stopped reading; closing it');
+      peer.closing = true;
+      socket.destroy();
+      return;
+    }
+    if (!peer.readingPaused) {
+      peer.readingPaused = true;
+      socket.pause();
+      socket.once('drain', () => {
+        peer.readingPaused = false;
+        if (!socket.destroyed) socket.resume();
+      });
+    }
   }
 }

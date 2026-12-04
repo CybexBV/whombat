@@ -12,7 +12,7 @@ import { createConnection, type Socket } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { HouseCapabilityState, HouseServicePush, HouseServiceResponse } from '@whombat/core';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import {
   type AnyIntegration,
@@ -439,6 +439,7 @@ describe('HouseHost and HouseSocketServer', () => {
         capabilityKey: 'light',
         kind: 'light',
         action: { kind: 'turn_on', brightness: 80 },
+        notAfter: Date.now() + 20_000,
       },
       1,
     );
@@ -476,6 +477,7 @@ describe('HouseHost and HouseSocketServer', () => {
         capabilityKey: 'light',
         kind: 'light',
         action: { kind: 'turn_off' },
+        notAfter: Date.now() + 20_000,
       },
       1,
     );
@@ -484,8 +486,12 @@ describe('HouseHost and HouseSocketServer', () => {
       result: { outcome: 'failed', errorCode: 'not_answering' },
     });
 
+    // Enabling answers at once; the health push says when the instance runs again.
     const enabled = await client.call('instance.enable', { instanceId }, 1);
-    expect(enabled).toMatchObject({ ok: true, result: { instance: { enabled: true, answering: true } } });
+    expect(enabled).toMatchObject({ ok: true, result: { instance: { enabled: true } } });
+    await client.waitForPush(
+      (p) => p.event === 'health_changed' && p.instanceId === instanceId && p.answering === true,
+    );
 
     // Remove instance.
     const removed = await client.call('instance.remove', { instanceId }, 1);
@@ -532,12 +538,12 @@ describe('HouseHost and HouseSocketServer', () => {
         ],
       },
     ]);
-    seedStore.exportBackup(backupDir);
+    const seedExport = seedStore.exportBackup(backupDir);
     seedStore.close();
 
     // Restore exported house.db + house.key onto a new state folder.
     mkdtempSync(join(dir, 'pad-'));
-    const restoredKey = loadSealingKey(join(backupDir, 'house.key'));
+    const restoredKey = loadSealingKey(join(backupDir, seedExport.dir, 'house.key'));
     const migratedConfigs: { host: string; appKey: string }[] = [];
     const fake = makeFakeHueIntegration({
       onStart: (cfg) => migratedConfigs.push(cfg),
@@ -545,7 +551,7 @@ describe('HouseHost and HouseSocketServer', () => {
 
     const restoredStore = new HouseStore({ stateDir: restoredState, sealingKey: restoredKey });
     restoredStore.close();
-    copyFileSync(join(backupDir, 'house.db'), join(restoredState, 'house.db'));
+    copyFileSync(join(backupDir, seedExport.dir, 'house.db'), join(restoredState, 'house.db'));
 
     const store2 = new HouseStore({ stateDir: restoredState, sealingKey: restoredKey });
     const host = new HouseHost({
@@ -590,6 +596,7 @@ describe('HouseHost and HouseSocketServer', () => {
       capabilityKey: 'light',
       kind: 'light',
       action: { kind: 'turn_on' },
+      notAfter: Date.now() + 20_000,
     });
     expect(actPaused).toMatchObject({ ok: true, result: { outcome: 'failed', errorCode: 'not_allowed' } });
     expect(fake.actions).toHaveLength(0);
@@ -606,6 +613,7 @@ describe('HouseHost and HouseSocketServer', () => {
       capabilityKey: 'light',
       kind: 'light',
       action: { kind: 'turn_on' },
+      notAfter: Date.now() + 20_000,
     });
     expect(actLive).toMatchObject({ ok: true, result: { outcome: 'done', errorCode: null } });
   });
@@ -865,6 +873,7 @@ describe('HouseHost and HouseSocketServer', () => {
     const zigId = (zigTurn as { kind: 'done'; instanceId: string }).instanceId;
 
     const expectedDir = join(stateDir, 'data', zigId);
+    await vi.waitFor(() => expect(bridgePortUsed).toBeGreaterThan(0));
     expect(seenStartDataDirs).toEqual([expectedDir]);
     expect(statSync(expectedDir).mode & 0o777).toBe(0o700);
     expect(readFileSync(join(expectedDir, 'coordinator_backup.json'), 'utf8')).toBe('{"panId":1234}');
@@ -873,7 +882,7 @@ describe('HouseHost and HouseSocketServer', () => {
 
     // Export backup writes `data.tar` with `dataSha256` and `checkpointId` in `manifest.json`.
     const exported = host.exportBackup('ck_host_1');
-    expect(existsSync(join(backupDir, 'data.tar'))).toBe(true);
+    expect(existsSync(join(backupDir, exported.dir, 'data.tar'))).toBe(true);
     expect(exported.dataSha256).toMatch(/^[0-9a-f]{64}$/);
     expect(exported.checkpointId).toBe('ck_host_1');
     const manifest = JSON.parse(readFileSync(join(backupDir, 'manifest.json'), 'utf8')) as Record<
@@ -882,6 +891,7 @@ describe('HouseHost and HouseSocketServer', () => {
     >;
     expect(manifest).toMatchObject({
       format: 'whombat.house-backup/1',
+      dir: exported.dir,
       dataSha256: exported.dataSha256,
       checkpointId: 'ck_host_1',
     });
@@ -892,7 +902,12 @@ describe('HouseHost and HouseSocketServer', () => {
     expect(existsSync(expectedDir)).toBe(false);
   });
 
-  it('validates, enforces identity invariance, never logs secrets, coalesces latest-wins events.config, and flushes before export and stop', async () => {
+  it('validates, stores whole, never logs, coalesces latest-wins events.config, and flushes before export and stop', async () => {
+    // The minute-long window runs on the test's own clock: nothing here depends on how fast the machine is.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    cleanups.push(() => {
+      vi.useRealTimers();
+    });
     const dir = makeTempDir();
     const stateDir = join(dir, 'state');
     const backupDir = join(dir, 'backup');
@@ -946,7 +961,6 @@ describe('HouseHost and HouseSocketServer', () => {
       store: store1,
       integrations: [motionDef],
       backupDir,
-      configCoalesceMs: 40,
       log: {
         info(msg, fields) {
           loggedEntries.push({ msg, fields });
@@ -965,7 +979,7 @@ describe('HouseHost and HouseSocketServer', () => {
     const turn = await host1.beginSetup({ integration: 'motionblinds', found: null, host: null });
     expect(turn.kind).toBe('done');
     const instId = (turn as { kind: 'done'; instanceId: string }).instanceId;
-    expect(starts).toBe(1);
+    await vi.waitFor(() => expect(starts).toBe(1));
     expect(stops).toBe(0);
 
     // Invalid config is dropped without altering stored config.
@@ -976,20 +990,6 @@ describe('HouseHost and HouseSocketServer', () => {
       key: 'mb-secret-key-xyz',
     });
     expect(loggedEntries.some((e) => e.msg.includes('failed validation'))).toBe(true);
-
-    // Attempting to alter gatewayMac or secret key is refused as an identity/credential change.
-    liveEvents[0]?.config?.({
-      host: '192.0.2.41',
-      gatewayMac: '11:22:33:44:55:66',
-      key: 'mb-secret-key-xyz',
-    });
-    liveEvents[0]?.config?.({ host: '192.0.2.41', gatewayMac: 'aa:bb:cc:dd:ee:ff', key: 'hijacked-key' });
-    expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
-      host: '192.0.2.40',
-      gatewayMac: 'aa:bb:cc:dd:ee:ff',
-      key: 'mb-secret-key-xyz',
-    });
-    expect(loggedEntries.some((e) => e.msg.includes('alter instance identity'))).toBe(true);
 
     // First valid DHCP host change is re-sealed and persisted immediately without restarting.
     liveEvents[0]?.config?.({
@@ -1011,10 +1011,11 @@ describe('HouseHost and HouseSocketServer', () => {
       gatewayMac: 'aa:bb:cc:dd:ee:ff',
       key: 'mb-secret-key-xyz',
     });
+    // The config is the integration's own: a renewed key is stored whole like any other field.
     liveEvents[0]?.config?.({
       host: '192.0.2.43',
       gatewayMac: 'aa:bb:cc:dd:ee:ff',
-      key: 'mb-secret-key-xyz',
+      key: 'mb-renewed-key-xyz',
     });
     // An invalid update during the burst must NOT clobber the valid pending `.43`.
     liveEvents[0]?.config?.({ host: '', gatewayMac: 'aa:bb:cc:dd:ee:ff', key: 'mb-secret-key-xyz' });
@@ -1022,13 +1023,18 @@ describe('HouseHost and HouseSocketServer', () => {
       '192.0.2.41',
     );
 
-    // Wait for the coalescing window to flush the last update automatically.
-    await new Promise((r) => setTimeout(r, 80));
+    // Just before the window ends nothing is written; when it ends, the last update is.
+    vi.advanceTimersByTime(59_000);
+    expect((store1.unsealInstanceConfig(instId)?.config as { host?: string } | undefined)?.host).toBe(
+      '192.0.2.41',
+    );
+    vi.advanceTimersByTime(1_000);
     expect(store1.unsealInstanceConfig(instId)?.config).toEqual({
       host: '192.0.2.43',
       gatewayMac: 'aa:bb:cc:dd:ee:ff',
-      key: 'mb-secret-key-xyz',
+      key: 'mb-renewed-key-xyz',
     });
+    expect(store1.getInstance(instId)).toMatchObject({ id: instId, uniqueKey: 'aabbccddeeff' });
 
     // A pending update inside the window is also flushed immediately before backup export AND before stop/restart.
     liveEvents[0]?.config?.({
@@ -1053,7 +1059,7 @@ describe('HouseHost and HouseSocketServer', () => {
     // No config secret or field value was ever written to logs.
     const serializedLogs = JSON.stringify(loggedEntries);
     expect(serializedLogs).not.toContain('mb-secret-key-xyz');
-    expect(serializedLogs).not.toContain('hijacked-key');
+    expect(serializedLogs).not.toContain('mb-renewed-key-xyz');
     expect(serializedLogs).not.toContain('aa:bb:cc:dd:ee:ff');
     expect(serializedLogs).not.toContain('192.0.2.41');
 
@@ -1076,7 +1082,7 @@ describe('HouseHost and HouseSocketServer', () => {
       await host2.stop();
       store2.close();
     });
-    expect(seenStartHosts).toEqual(['192.0.2.40', '192.0.2.45']);
+    await vi.waitFor(() => expect(seenStartHosts).toEqual(['192.0.2.40', '192.0.2.45']));
   });
 
   it('routes single-integration setups with AbortSignal and immediate done.config storage, blocks concurrent definition setups, and surfaces removeDevice outcomes + 30s abort', async () => {
@@ -1287,8 +1293,7 @@ describe('HouseHost and HouseSocketServer', () => {
     await client.call('setup.begin', { integration: 'matter', found: null, host: null });
     const expirySig = instanceSetupSignals.at(-1);
     expect(expirySig?.aborted).toBe(false);
-    await new Promise((r) => setTimeout(r, 80));
-    expect(expirySig?.aborted).toBe(true);
+    await vi.waitFor(() => expect(expirySig?.aborted).toBe(true));
 
     // Instance setup: `done.config` is validated, re-sealed, and stored BEFORE answering "done" (outside any rate
     // limit), and `done.title` names the added device ("Kitchen Plug").

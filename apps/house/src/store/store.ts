@@ -136,7 +136,7 @@ export class HouseStore {
     try {
       this.#db.exec(`
         PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = FULL;
+        PRAGMA synchronous = NORMAL;
         PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
       `);
@@ -147,6 +147,20 @@ export class HouseStore {
     } catch (err) {
       this.#db.close();
       throw err;
+    }
+  }
+
+  /**
+   * Config, keys, the service token, ports and the pause flag are written with `synchronous = FULL`: on disk before
+   * the call returns. Everything else is the cache of devices and readings, written with NORMAL, which in WAL mode
+   * skips an fsync per reading and can lose only the last readings on a power cut (the hubs send them again).
+   */
+  #durably<T>(write: () => T): T {
+    this.#db.exec('PRAGMA synchronous = FULL');
+    try {
+      return write();
+    } finally {
+      this.#db.exec('PRAGMA synchronous = NORMAL');
     }
   }
 
@@ -191,23 +205,25 @@ export class HouseStore {
       if (code <= 0x20 || code === 0x7f) return { ok: false, bound: false };
     }
     const candidate = sha256Hex(token);
-    this.#db.exec('BEGIN IMMEDIATE');
-    try {
-      const existing = this.getServiceTokenHash();
-      if (!existing) {
-        this.#setMeta(META_SERVICE_TOKEN_HASH, candidate);
+    return this.#durably(() => {
+      this.#db.exec('BEGIN IMMEDIATE');
+      try {
+        const existing = this.getServiceTokenHash();
+        if (!existing) {
+          this.#setMeta(META_SERVICE_TOKEN_HASH, candidate);
+          this.#db.exec('COMMIT');
+          return { ok: true, bound: true };
+        }
         this.#db.exec('COMMIT');
-        return { ok: true, bound: true };
+        const a = Buffer.from(candidate, 'hex');
+        const b = Buffer.from(existing, 'hex');
+        const ok = a.length === b.length && timingSafeEqual(a, b);
+        return { ok, bound: false };
+      } catch (err) {
+        this.#db.exec('ROLLBACK');
+        throw err;
       }
-      this.#db.exec('COMMIT');
-      const a = Buffer.from(candidate, 'hex');
-      const b = Buffer.from(existing, 'hex');
-      const ok = a.length === b.length && timingSafeEqual(a, b);
-      return { ok, bound: false };
-    } catch (err) {
-      this.#db.exec('ROLLBACK');
-      throw err;
-    }
+    });
   }
 
   /** True while paused after a restore or during box quarantine (nothing may be controlled). */
@@ -217,8 +233,10 @@ export class HouseStore {
   }
 
   setPaused(paused: boolean, reason: 'restore' | 'quarantine' = 'quarantine'): void {
-    if (paused) this.#setMeta(META_PAUSED, reason);
-    else this.#deleteMeta(META_PAUSED);
+    this.#durably(() => {
+      if (paused) this.#setMeta(META_PAUSED, reason);
+      else this.#deleteMeta(META_PAUSED);
+    });
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -298,22 +316,24 @@ export class HouseStore {
     const now = this.#now();
     const enabled = input.enabled ?? true;
     const sealed = sealJson(this.#sealingKey, instanceAad(input.id, input.integration), input.config);
-    this.#db
-      .prepare(
-        `INSERT INTO instances (id, integration, config_version, sealed_config, title, unique_key, enabled, created_at, updated_at)
+    this.#durably(() =>
+      this.#db
+        .prepare(
+          `INSERT INTO instances (id, integration, config_version, sealed_config, title, unique_key, enabled, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        input.id,
-        input.integration,
-        input.configVersion,
-        sealed,
-        input.title,
-        input.uniqueKey,
-        enabled ? 1 : 0,
-        now,
-        now,
-      );
+        )
+        .run(
+          input.id,
+          input.integration,
+          input.configVersion,
+          sealed,
+          input.title,
+          input.uniqueKey,
+          enabled ? 1 : 0,
+          now,
+          now,
+        ),
+    );
     return {
       id: input.id,
       integration: input.integration,
@@ -356,6 +376,10 @@ export class HouseStore {
   }
 
   updateInstanceConfig(id: string, configVersion: number, config: unknown): boolean {
+    return this.#durably(() => this.#updateInstanceConfig(id, configVersion, config));
+  }
+
+  #updateInstanceConfig(id: string, configVersion: number, config: unknown): boolean {
     this.#db.exec('BEGIN IMMEDIATE');
     try {
       const existing = this.getInstance(id);
@@ -376,15 +400,17 @@ export class HouseStore {
   }
 
   setInstanceEnabled(id: string, enabled: boolean): StoredInstance | null {
-    const res = this.#db
-      .prepare('UPDATE instances SET enabled = ?, updated_at = ? WHERE id = ?')
-      .run(enabled ? 1 : 0, this.#now(), id);
+    const res = this.#durably(() =>
+      this.#db
+        .prepare('UPDATE instances SET enabled = ?, updated_at = ? WHERE id = ?')
+        .run(enabled ? 1 : 0, this.#now(), id),
+    );
     if (Number(res.changes) === 0) return null;
     return this.getInstance(id);
   }
 
   removeInstance(id: string): boolean {
-    const res = this.#db.prepare('DELETE FROM instances WHERE id = ?').run(id);
+    const res = this.#durably(() => this.#db.prepare('DELETE FROM instances WHERE id = ?').run(id));
     this.removeInstanceDataDir(id);
     return Number(res.changes) > 0;
   }
@@ -436,6 +462,14 @@ export class HouseStore {
    * Rows are never deleted, so a port once assigned to an integration is never reused by another integration.
    */
   ensureIntegrationPorts(
+    integration: HouseIntegrationId,
+    count: number,
+    range: { first: number; last: number } | null,
+  ): number[] {
+    return this.#durably(() => this.#ensureIntegrationPorts(integration, count, range));
+  }
+
+  #ensureIntegrationPorts(
     integration: HouseIntegrationId,
     count: number,
     range: { first: number; last: number } | null,
@@ -518,19 +552,23 @@ export class HouseStore {
       set: async (key: string, value: string): Promise<void> => {
         if (this.#closed) return;
         const sealed = sealJson(this.#sealingKey, instanceKvAad(instanceId, key), value);
-        this.#db
-          .prepare(
-            `INSERT INTO instance_kv (instance_id, key, sealed_value, updated_at)
+        this.#durably(() =>
+          this.#db
+            .prepare(
+              `INSERT INTO instance_kv (instance_id, key, sealed_value, updated_at)
              VALUES (?, ?, ?, ?)
              ON CONFLICT(instance_id, key) DO UPDATE SET
                sealed_value = excluded.sealed_value,
                updated_at = excluded.updated_at`,
-          )
-          .run(instanceId, key, sealed, this.#now());
+            )
+            .run(instanceId, key, sealed, this.#now()),
+        );
       },
       delete: async (key: string): Promise<void> => {
         if (this.#closed) return;
-        this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ? AND key = ?').run(instanceId, key);
+        this.#durably(() =>
+          this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ? AND key = ?').run(instanceId, key),
+        );
       },
       list: async (prefix?: string): Promise<string[]> => {
         if (this.#closed) return [];
@@ -547,13 +585,15 @@ export class HouseStore {
       },
       clear: async (prefix?: string): Promise<void> => {
         if (this.#closed) return;
-        if (prefix) {
-          this.#db
-            .prepare('DELETE FROM instance_kv WHERE instance_id = ? AND substr(key, 1, length(?)) = ?')
-            .run(instanceId, prefix, prefix);
-        } else {
-          this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ?').run(instanceId);
-        }
+        this.#durably(() => {
+          if (prefix) {
+            this.#db
+              .prepare('DELETE FROM instance_kv WHERE instance_id = ? AND substr(key, 1, length(?)) = ?')
+              .run(instanceId, prefix, prefix);
+          } else {
+            this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ?').run(instanceId);
+          }
+        });
       },
     };
   }

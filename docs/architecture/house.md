@@ -114,22 +114,37 @@ never enters Postgres.
 
 - **Process, store, and sealing (`apps/house/src/`)**:
   - `main.ts` reads `WHOMBAT_HOUSE_STATE`, `WHOMBAT_HOUSE_SOCKET`, `WHOMBAT_HOUSE_BACKUP`, the 32-byte sealing key from
-    `$CREDENTIALS_DIRECTORY/house.key` (or `WHOMBAT_HOUSE_KEY_FILE` in development), and `WHOMBAT_HOUSE_LISTEN_PORTS`,
-    opens the SQLite store, binds the `0660` Unix socket, signals `sd_notify READY=1` via `systemd-notify` once both
-    are open, starts the integration host, and stops gracefully on `SIGTERM`/`SIGINT` (`STOPPING=1`).
+    `$CREDENTIALS_DIRECTORY/house.key` (or `WHOMBAT_HOUSE_KEY_FILE` in development), `WHOMBAT_HOUSE_LISTEN_PORTS` and
+    `WHOMBAT_HOUSE_BRIDGE_PORTS`, opens the SQLite store, binds the `0660` Unix socket, signals `sd_notify READY=1` via
+    `systemd-notify` once both are open, starts the integration host in the background, and stops gracefully on
+    `SIGTERM`/`SIGINT` (`STOPPING=1`). A stray uncaught error or rejection is logged and the program keeps running
+    (`crash-guard.ts`). The bundle build (`scripts/build.mjs`) fails on any native addon.
   - `store/store.ts`, `store/migrations.ts`, `store/seal.ts`: `node:sqlite` (`DatabaseSync`, WAL mode) with additive
     migrations and a stored compatibility floor (`store_version`, `store_floor`), `instances` with AES-256-GCM sealed
-    config (fresh 12-byte random nonce per write and AAD binding instance id, integration, and config version),
-    `cached_devices` and `cached_states` for immediate readings across restarts, and the SHA-256 hash of the service
-    token bound on the first `hello`.
-  - `host/host.ts` and `net/` (`interfaces.ts`, `mdns.ts`, `ssdp.ts`, `fetch.ts`): runs every integration listed in
-    `INTEGRATIONS` (`src/integrations/index.ts`), allocates stable per-instance `listenerPorts` from
-    `WHOMBAT_HOUSE_LISTEN_PORTS` (persisted in `instance_ports`), supplies `localAddress` (restarting running instances
-    when the box's address moves), calls optional `remove(ctx, config)` on permanent instance removal before forgetting
-    config (`stop()` stays the restart path), runs shared mDNS (`UDP 5353`, `224.0.0.251`) and SSDP M-SEARCH
-    (`UDP 44899`, `239.255.255.250`) discovery joined on every home-network IPv4 interface, and handles multi-step
-    `HouseSetupTurn` sessions with expiry, config migrations (`migrateConfig`), per-instance restart backoff, action
-    execution, camera stills, and live pushes (`devices_changed`, `state_changed`, `health_changed`, `event`).
+    config (fresh 12-byte random nonce per write, AAD binding instance id and integration), `instance_kv` for each
+    instance's sealed keys (`ctx.store`), `integration_ports`, `cached_devices` and `cached_states` for immediate
+    readings across restarts, and the SHA-256 hash of the service token bound on the first `hello`. The cache is
+    written with `synchronous = NORMAL`; config, keys, the token, ports and the pause flag with `FULL`.
+  - `host/host.ts` and `net/` (`interfaces.ts`, `mdns.ts`, `ssdp.ts`, `fetch.ts`, `serial.ts`): runs every integration
+    listed in `INTEGRATIONS` (`src/integrations/index.ts`); gives each integration its own `listenerPorts` from
+    `WHOMBAT_HOUSE_LISTEN_PORTS` (kept in `integration_ports`, the same for its setups and every instance); supplies
+    `localAddress` (restarting running instances when the box's address moves); calls optional `remove(ctx, config)`
+    on permanent instance removal before forgetting config (`stop()` stays the restart path); runs shared mDNS
+    (`UDP 5353`, `224.0.0.251`) and SSDP M-SEARCH (the listener block's first port, `239.255.255.250`) discovery
+    joined on every home-network IPv4 interface; runs config migrations (`migrateConfig`), per-instance restart
+    backoff, actions, camera stills and live pushes (`devices_changed`, `state_changed`, `health_changed`, `event`).
+    An instance's timer that throws restarts only that instance; devices, readings and found things that don't fit
+    the contract are cut or left out one by one; `start()` gets 60 s, a still 10 s, a search its `timeoutMs`. An
+    action gets `notAfter` and a signal aborted then or when its instance stops, and is `not_confirmed` if still busy
+    1 s later. `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
+  - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
+    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a turn
+    past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause and
+    15 minutes after their last turn, setup files arrive in pieces (one file held at a time, sha256 checked), and a
+    setup that finishes with an existing instance's `uniqueKey` asks to set it up again (repair: new config, same id,
+    devices, data folder and stored keys).
+  - `socket/server.ts`: answers signed-in requests side by side and never waits for an instance to start; stops
+    reading a peer that doesn't read its answers, drops it past 64 MiB unread, and destroys a refused peer.
 - **Socket wire contract (`packages/core/src/house/service-contract.ts`)**: versioned Zod JSON lines accepting the
   current and previous protocol version (`hello`, `status`, `discover`, `setup.begin`/`continue`/`cancel`,
   `setup.file`/`fileDone`, `instance.remove`/`enable`/`disable`, `device.remove`, `devices`, `act`, `still`, `export`,
@@ -170,7 +185,8 @@ never enters Postgres.
     an idempotent `export` per `requestId`, reporting a `backup` blocker (`house-export`) while in flight and writing
     a new folder `<exportId>/` in `WHOMBAT_HOUSE_BACKUP` (`house.db` from `VACUUM INTO` with `paused = 'restore'` on the
     copy only, `house.key`, `data.tar` when instances keep files), then swaps `manifest.json` in to name it (with its
-    sums, `writtenAt` and the drain's `requestId` as `checkpointId`) and only then deletes older folders. Restored house services start paused and control nothing until the server's
+    sums, `writtenAt` and the drain's `requestId` as `checkpointId`) and only then deletes older folders. Restored
+    house services start paused and control nothing (and begin no setup) until the server's
     `MaintenanceGate.quarantined` clears, which forwards `quarantine { paused: false }` over the socket.
 
 ## Discovery, mapping, and outages

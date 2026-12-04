@@ -112,20 +112,43 @@ async function fetchInsecureHttps(
 }
 
 /**
+ * A signal that aborts `graceMs` after `parent` does: every request still running then ends, whatever timeout it
+ * asked for (`timeoutMs: 0` for a long poll included). One listener per context, not one per request.
+ */
+function stopDeadline(parent: AbortSignal, graceMs: number): AbortSignal {
+  const controller = new AbortController();
+  const arm = () => {
+    const timer = setTimeout(
+      () => controller.abort(new DOMException('The instance stopped.', 'AbortError')),
+      graceMs,
+    );
+    timer.unref?.();
+  };
+  if (parent.aborted) arm();
+  else parent.addEventListener('abort', arm, { once: true });
+  return controller.signal;
+}
+
+/**
  * Creates an `IntegrationContext['fetch']` helper.
  *
- * Requests are NOT automatically aborted on `parentSignal` unless the caller passes it in `init.signal`, so
- * stop-time cleanup calls (such as Sonos UPnP `UNSUBSCRIBE`) still complete within a short stop-time timeout.
+ * Requests are NOT aborted the moment `parentSignal` aborts unless the caller passes it in `init.signal`, so
+ * stop-time cleanup calls (such as Sonos UPnP `UNSUBSCRIBE`) still complete; every request ends at the latest a few
+ * seconds after the stop.
  */
-export function createHouseFetch(parentSignal: AbortSignal): IntegrationContext['fetch'] {
+export function createHouseFetch(
+  parentSignal: AbortSignal,
+  options: { stopGraceMs?: number } = {},
+): IntegrationContext['fetch'] {
+  const stopped = stopDeadline(parentSignal, options.stopGraceMs ?? STOP_TIME_MAX_TIMEOUT_MS);
   return async (url, init) => {
     const stopping = parentSignal.aborted;
     const requestedTimeout = init?.timeoutMs;
     const timeoutMs = stopping
-      ? Math.min(requestedTimeout ?? STOP_TIME_TIMEOUT_MS, STOP_TIME_MAX_TIMEOUT_MS)
+      ? Math.min(requestedTimeout || STOP_TIME_TIMEOUT_MS, STOP_TIME_MAX_TIMEOUT_MS)
       : (requestedTimeout ?? DEFAULT_TIMEOUT_MS);
     const timeoutSignal = timeoutMs > 0 ? AbortSignal.timeout(timeoutMs) : undefined;
-    const signal = combineSignals([init?.signal, timeoutSignal]);
+    const signal = combineSignals([init?.signal, timeoutSignal, stopped]);
     const parsed = new URL(url);
     if (init?.insecureTls && parsed.protocol === 'https:') {
       return fetchInsecureHttps(parsed, init, signal);
