@@ -823,7 +823,8 @@ let
         else
           render=software
           echo "whombat-kiosk: drawing in software ''${choice#software }" >&2
-          echo software >"$RUNTIME_DIRECTORY/render"
+          printf 'software - - %s\n' "''${INVOCATION_ID:-none}" >"$RUNTIME_DIRECTORY/render.new"
+          mv "$RUNTIME_DIRECTORY/render.new" "$RUNTIME_DIRECTORY/render"
         fi
       ''}
 
@@ -1244,8 +1245,8 @@ in
       };
     };
 
-    # Beside each start of the kiosk on the graphics chip (NX-531): it ends with that start (BindsTo=) and comes again
-    # with the next. Root: the kernel's log, Chromium's GPU process (not dumpable), restarting the kiosk.
+    # Beside the kiosk while it runs (NX-531), watching each of its starts that draws with the graphics chip: it ends with
+    # the kiosk (BindsTo=) and follows an automatic restart itself (RestartMode=direct passes nothing on to it). Root: the kernel's log, Chromium's GPU process (not dumpable), restarting the kiosk.
     systemd.services.whombat-kiosk-gpu-watch = lib.mkIf cfg.gpu {
       description = "Watch the graphics chip the kiosk draws with";
       wantedBy = [ "whombat-kiosk.service" ];
@@ -1351,9 +1352,6 @@ in
         ExecStop = lib.optional cfg.gpu "+-${asKiosk} ${renderTool}/bin/whombat-kiosk-render stopping" ++ [
           "+-${asKiosk} ${stopBrowser}"
         ];
-        # The chip's watcher for this start: an automatic restart (RestartMode=direct) doesn't restart what is bound to
-        # the kiosk, and the last start's watcher ends once it sees a new start.
-        ExecStartPost = lib.mkIf cfg.gpu "+-${config.systemd.package}/bin/systemctl --no-block restart whombat-kiosk-gpu-watch.service";
         # A start that failed on the graphics chip makes the next ones draw in software (NX-531).
         ExecStopPost = lib.mkIf cfg.gpu "+-${asKiosk} ${renderTool}/bin/whombat-kiosk-render stopped";
         # What it learnt about the chip, kept across restarts and boots.
