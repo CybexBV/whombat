@@ -39,11 +39,12 @@
  *   POST /finance/bank-links/pilot              `{on: true|false}`: put the box in the bank link's pilot (Settings
  *                                               then offers a new link) or take it out, as the owner; `?burrowId=`
  *   GET  /desk/software                         the box screen's Software page: where it is, what it reads its builds
- *                                               from, its view as the screen draws it now, and the connections it can
- *                                               read (Fusebox, T3 Code, API), never a secret
+ *                                               from, which machines it shows, its view as the screen draws it now, and
+ *                                               the connections and servers it can read (Fusebox, T3 Code, API), never
+ *                                               a secret
  *   POST /desk/software                         put the Software page on the box's screen, or move it, as the owner in
  *                                               the screen editor: `{position?: 2, name?, builds?: <connection id> |
- *                                               null}`
+ *                                               null, machines?: [<server id>, …] | null}` (null: chosen by itself)
  *   POST /desk/software/feed                    add a build feed as the owner would add an API connection:
  *                                               `{url, token, label?}` (send it from a file, `--data @file`); agents
  *                                               may only look through it

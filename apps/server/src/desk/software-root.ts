@@ -4,7 +4,13 @@
  * Everything here runs as the owner, through the desk's own operations and the connections' own create, so it is
  * checked and saved the same way and shows in the owner's history.
  */
-import { DESK_PAGES_MAX, DESK_SCREEN_BOX, type DeskLayout, type DeskWidget } from '@whombat/core';
+import {
+  DESK_FLOW_MACHINES_MAX,
+  DESK_PAGES_MAX,
+  DESK_SCREEN_BOX,
+  type DeskLayout,
+  type DeskWidget,
+} from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { createConnection } from '../connections/connect';
@@ -14,6 +20,7 @@ import { ApiError } from '../lib/errors';
 import type { SessionPrincipal } from '../managed/trust';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
+import { DESK_HOSTS_WAIT_MS, deskFleet } from './glance';
 import { deskTarget } from './person';
 import type { DeskService } from './service';
 
@@ -28,13 +35,20 @@ const problem = (status: number, code: string, message: string): Answer => ({
   body: { error: { code, message } },
 });
 
-/** Where the Software page goes and what it reads its builds from: a connection's id, or null for none. */
-const PageBody = z.strictObject({
+/** A server's id as the page keeps it: two of them, with a comma between, fit in one of a widget's options. */
+const MachineId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9._:-]{0,58}$/);
+
+/**
+ * Where the Software page goes, what it reads its builds from (a connection's id, or null for none) and the machines it
+ * shows (servers' ids, or null to let it choose them itself).
+ */
+export const SoftwarePageBody = z.strictObject({
   builds: z
     .string()
     .regex(/^con_[A-Za-z0-9_-]{4,64}$/)
     .nullable()
     .optional(),
+  machines: z.array(MachineId).max(DESK_FLOW_MACHINES_MAX).nullable().optional(),
   /** Its place among the screen's pages, from 1. */
   position: z.number().int().min(1).max(DESK_PAGES_MAX).default(2),
   name: z.string().trim().min(1).max(24).default('Software'),
@@ -81,13 +95,37 @@ function softwarePages(layout: DeskLayout) {
   });
 }
 
-/** Every shape's Software widgets reading their builds from `builds`. */
-function withBuilds(widgets: DeskWidget[], builds: string | null | undefined): DeskWidget[] {
-  if (builds === undefined) return widgets;
+/** The page's sources as a widget's options: `machines` as server ids with commas; an empty one has none. */
+function sourceOpts(sources: {
+  builds?: string | null | undefined;
+  machines?: readonly string[] | null | undefined;
+}): { builds?: string | null; machines?: string | null } {
+  return {
+    ...(sources.builds !== undefined ? { builds: sources.builds } : {}),
+    ...(sources.machines !== undefined
+      ? { machines: sources.machines?.length ? [...new Set(sources.machines)].join(',') : null }
+      : {}),
+  };
+}
+
+/**
+ * Every shape's Software widgets with the page's sources: one given sets its option, null takes it away, one left out
+ * stays as it is.
+ */
+export function withSources(
+  widgets: DeskWidget[],
+  sources: { builds?: string | null | undefined; machines?: readonly string[] | null | undefined },
+): DeskWidget[] {
+  const set = sourceOpts(sources);
+  if (Object.keys(set).length === 0) return widgets;
   return widgets.map((w) => {
     if (w.type !== 'software') return w;
-    const { builds: _old, ...opts } = w.opts;
-    return { ...w, opts: builds ? { ...opts, builds } : opts };
+    const opts: Record<string, string> = { ...w.opts };
+    for (const [k, v] of Object.entries(set)) {
+      if (v) opts[k] = v;
+      else delete opts[k];
+    }
+    return { ...w, opts };
   });
 }
 
@@ -139,9 +177,11 @@ export async function softwareRootAnswer(
     const specs = found[0]?.widgets.map(({ id, type, opts }) => ({ id, type, opts })) ?? [
       { id: 'w_software', type: 'software' as const, opts: {} },
     ];
-    const [views, connections] = await Promise.all([
+    const [views, connections, fleet] = await Promise.all([
       desk.screenViews(me.principal, { screen: DESK_SCREEN_BOX, widgets: specs }),
       visibleConnections(services.db, { burrowId: me.burrowId }),
+      // The servers the page could show, as far as they can be read now.
+      deskFleet(services, me.burrowId, DESK_HOSTS_WAIT_MS).catch(() => null),
     ]);
     return ok({
       pages: found.map((f) => ({
@@ -154,20 +194,25 @@ export async function softwareRootAnswer(
       connections: connections
         .filter((c) => SOURCES.has(c.catalogId))
         .map((c) => ({ id: c.id, catalogId: c.catalogId, label: c.label, status: c.status })),
+      servers: (fleet?.cards ?? []).flatMap((c) => (c.id ? [{ id: c.id, name: c.name }] : [])),
     });
   }
   if (method !== 'POST') return problem(405, 'method_not_allowed', 'GET or POST.');
-  const parsed = PageBody.safeParse(body);
+  const parsed = SoftwarePageBody.safeParse(body);
   if (!parsed.success)
     return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'That isn’t a Software page.');
-  const { builds, position, name } = parsed.data;
+  const { builds, machines, position, name } = parsed.data;
+  const sources = { builds, machines };
 
   let pageId = found[0]?.page.id;
   if (!pageId) {
+    const opts = Object.fromEntries(
+      Object.entries(sourceOpts(sources)).filter((e): e is [string, string] => !!e[1]),
+    );
     const added = await desk.screenAddPage(me.principal, {
       screen: DESK_SCREEN_BOX,
       name,
-      widgets: [{ type: 'software', ...(builds ? { opts: { builds } } : {}), w: 16, h: 9 }],
+      widgets: [{ type: 'software', ...(Object.keys(opts).length ? { opts } : {}), w: 16, h: 9 }],
     });
     if (added.left.length > 0) return problem(409, 'no_room', 'The Software page didn’t fit on the screen.');
     pageId = added.page.id;
@@ -178,7 +223,7 @@ export async function softwareRootAnswer(
       ? {
           ...p,
           layouts: Object.fromEntries(
-            Object.entries(p.layouts).map(([k, ws]) => [k, withBuilds(ws, builds)]),
+            Object.entries(p.layouts).map(([k, ws]) => [k, withSources(ws, sources)]),
           ),
         }
       : p,

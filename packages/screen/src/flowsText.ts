@@ -1,0 +1,113 @@
+/**
+ * The Software page's numbers, times and sentences (FlowsView.tsx), in the screen's words.
+ */
+
+import { screenFormatLocale } from './i18n/catalog';
+import type { DeskFlowNews, DeskFlowsView } from './types';
+import { agoText, fillWords, screenNumberText, type screenWords } from './words';
+
+export type Words = ReturnType<typeof screenWords>;
+export type FlowWords = Words['flows'];
+
+/* Numbers and times ---------------------------------------------------------------------------------------------- */
+
+export const integers = new Map<string, Intl.NumberFormat>();
+export function whole(n: number, locale: string | undefined): string {
+  const tag = screenFormatLocale(locale);
+  let format = integers.get(tag);
+  if (!format) {
+    format = new Intl.NumberFormat(tag, { maximumFractionDigits: 0 });
+    integers.set(tag, format);
+  }
+  return format.format(Math.round(n));
+}
+
+/** “847”, “41k”, “1.2 M”. */
+export function shortCount(n: number, locale?: string): string {
+  if (n >= 1e6) return `${screenNumberText(Math.round(n / 1e5) / 10, locale)} M`;
+  if (n >= 1e4) return `${Math.round(n / 1e3)}k`;
+  if (n >= 1e3) return `${screenNumberText(Math.round(n / 1e2) / 10, locale)}k`;
+  return String(Math.round(n));
+}
+
+export const parse = (iso: string | undefined) => (iso ? Date.parse(iso) : Number.NaN);
+
+/** How long something has been going: “35 s”, “18 min”, “1 h 10 min”. */
+export function elapsed(
+  since: string | undefined,
+  now: number,
+  words: Words,
+  locale: string | undefined,
+): string | undefined {
+  const at = parse(since);
+  if (!Number.isFinite(at)) return undefined;
+  const s = Math.max(0, Math.floor((now - at) / 1000));
+  return s < 60 ? fillWords(words.flows.seconds, { n: s }) : agoText(at, now, locale);
+}
+
+/** A branch as people say it: without the `t3/` its threads' branches start with. */
+export const branch = (what: string) => what.replace(/^t3\//, '');
+
+/** Parts of a sentence as one: “a, b, c and d”, the first letter a capital. */
+export function sentence(parts: readonly string[], and: string): string {
+  const head = parts.slice(0, -1).join(', ');
+  const text = parts.length > 1 ? fillWords(and, { a: head, b: parts.at(-1) ?? '' }) : (parts[0] ?? '');
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+/** What goes on now, in one sentence. */
+export function nowSentence(v: DeskFlowsView, fw: FlowWords): string {
+  const parts: string[] = [];
+  const atWork = v.threads.filter((t) => t.state !== 'waiting').length + (v.more ?? 0);
+  if (atWork) parts.push(atWork === 1 ? fw.threadsOne : fillWords(fw.threadsMany, { n: atWork }));
+  const waits = v.threads.filter((t) => t.state === 'waiting').length;
+  if (waits) parts.push(waits === 1 ? fw.say.waitsOne : fillWords(fw.say.waitsMany, { n: waits }));
+  if (v.council)
+    parts.push(v.council.round ? fillWords(fw.say.round, { i: v.council.round }) : fw.say.council);
+  const land = v.ship?.land.now;
+  const cand = v.ship?.release.candidate;
+  if (land?.state === 'running')
+    parts.push(land.what ? fillWords(fw.say.landing, { what: branch(land.what) }) : fw.say.landingHidden);
+  else if (cand?.state === 'running') parts.push(fillWords(fw.say.toBeta, { what: cand.label }));
+  const tests = (v.ship?.tests ?? []).filter((t) => t.state === 'running').length;
+  if (tests && parts.length < 4)
+    parts.push(tests === 1 ? fw.say.testsOne : fillWords(fw.say.testsMany, { n: tests }));
+  return `${parts.length ? sentence(parts, fw.say.and) : fw.say.quiet}.`;
+}
+
+/** The newest thing that happened, in a few words; without what it was about where the screen is locked. */
+export function newsText(n: DeskFlowNews, fw: FlowWords): string {
+  const w = fw.news;
+  const what = n.what;
+  const app = n.platform ? fw.apps[n.platform] : '';
+  switch (n.kind) {
+    case 'started':
+      return what ? fillWords(w.started, { what }) : w.startedHidden;
+    case 'done':
+      return what ? fillWords(w.done, { what }) : w.doneHidden;
+    case 'waits':
+      return what ? fillWords(w.waits, { what }) : w.waitsHidden;
+    case 'council':
+      return what ? fillWords(w.council, { what }) : w.councilHidden;
+    case 'round':
+      return n.n ? fillWords(w.round, { i: n.i ?? 1, n: n.n }) : fillWords(w.roundOnly, { i: n.i ?? 1 });
+    case 'councilDone':
+      return what ? fillWords(w.councilDone, { what }) : w.councilDoneHidden;
+    case 'passed':
+      return what
+        ? fillWords(n.where ? w.passed : w.passedNoWhere, { what: branch(what), where: n.where ?? '' })
+        : w.passedHidden;
+    case 'failed':
+      return what
+        ? fillWords(n.where ? w.failed : w.failedNoWhere, { what: branch(what), where: n.where ?? '' })
+        : w.failedHidden;
+    case 'landed':
+      return what ? fillWords(w.landed, { what: branch(what) }) : w.landedHidden;
+    case 'beta':
+      return what ? fillWords(w.beta, { what }) : w.betaHidden;
+    case 'app':
+      return what
+        ? fillWords(n.where ? w.app : w.appOut, { platform: app, what, where: n.where ?? '' })
+        : fillWords(w.appHidden, { platform: app });
+  }
+}

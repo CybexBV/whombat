@@ -506,30 +506,41 @@ describe('the Software page', () => {
       'Claude',
       '1,174',
       '4 answering',
-      'Used this week',
+      'Max 1: 62 % used this week',
       'Finance books receipts from mail',
-      'Working · 18 min',
-      'Waits for you · 12 min',
+      '>Working<',
+      '>18 min<',
+      '>Waits for you<',
       '7 threads at work · 16 done today',
       '3 more at work',
       'Dusty started 2 of these',
+      // The sentence at the top and the newest event.
+      '7 threads at work, 1 waits for you, the council is in round 2 and finance-receipts is landing.',
+      'house-wave-5 passed its tests on thetitan',
       'How to build the dev flows screen',
       'Round 2 of 4',
       'Agrees',
-      't3/finance-receipts',
-      '+1 waiting',
+      '+3 waiting',
       'whombat-20261027.4',
       'since 13:58',
       'moves on your word',
-      '→ TestFlight',
-      'Tokens per minute',
+      'Mac Studio',
+      // The machines, their figures and what of the page runs on them.
+      'the-falcon',
+      'AMD EPYC 7713 64-Core',
+      '68 of 186 GB',
+      '64 threads',
+      'At work here',
+      '8 threads at work · 11 helpers',
     ])
       expect(html).toContain(words);
+    // Branches as people say them, without their `t3/`.
+    expect(html).toContain('>finance-receipts<');
     // A page of its own: no card around it, scaled from its stage to the widget's box.
     expect(html).toContain('data-view="flows"');
     expect(html).toContain('scale(1)');
-    // The elders sit by their makers' lanes: Gemini's, ChatGPT's, Claude's.
-    const order = ['weaver-thinking', 'scholar-agrees', 'tinker-thinking'].map((p) =>
+    // The elders sit in their makers' lanes' order: Claude's, ChatGPT's, Gemini's.
+    const order = ['tinker-thinking', 'scholar-agrees', 'weaver-thinking'].map((p) =>
       html.indexOf(`/art/${p}.webp`),
     );
     expect(order.every((at) => at > 0)).toBe(true);
@@ -540,22 +551,23 @@ describe('the Software page', () => {
   it('runs a ribbon from each maker to the work its tokens flow into, as the runtime says', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
     const row = (id: string) => `row:${id}`;
+    // Into its threads, down to Opus's seat, and one ribbon into the chip of Whombat and Elsewhere.
     expect(ribbons(html, 'claude').sort()).toEqual(
-      [row('th_finance'), row('th_house6'), row('th_council'), 'council', 'whombat', 'elsewhere'].sort(),
+      [row('th_finance'), row('th_house6'), row('th_council'), 'seat:0', 'sinks:claude'].sort(),
     );
     expect(ribbons(html, 'openai')).toEqual([row('th_notes')]);
-    // The Gemini helper's tokens flow into its Claude thread's card, and Neon's into the council.
-    expect(ribbons(html, 'gemini').sort()).toEqual(['council', row('th_house6')].sort());
+    // The Gemini helper's tokens flow into its Claude thread's card, and Neon's down to its seat.
+    expect(ribbons(html, 'gemini').sort()).toEqual(['seat:2', row('th_house6')].sort());
     // The thread waiting for its person keeps its card, without a ribbon.
     expect(html).toContain('data-thread="th_installer"');
     // Three pulses on every ribbon.
-    expect(html.match(/stroke-dasharray="15 85"/g)).toHaveLength(9);
+    expect(html.match(/stroke-dasharray="15 85"/g)).toHaveLength(8);
   });
 
   it('steps each ribbon’s pulses about 20 times a second where the screen asks for reduced motion', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
     const pulses = [...html.matchAll(/--dur:([0-9.]+)s;--steps:([0-9]+)/g)];
-    expect(pulses).toHaveLength(9);
+    expect(pulses).toHaveLength(8);
     for (const [, seconds, steps] of pulses)
       expect(Number(steps)).toBe(Math.max(2, Math.round(Number(seconds) * 20)));
   });
@@ -577,17 +589,17 @@ describe('the Software page', () => {
     expect(html).toContain(SCREEN_WORDS.flows.elsewhere);
     expect(html).toContain('126');
     const own = page(FIXTURE_FLOWS_VIEW_WHOMBAT);
-    expect(ribbons(own, 'claude')).toEqual(['whombat']);
+    expect(ribbons(own, 'claude')).toEqual(['sinks:claude']);
     expect(own).not.toContain('data-sink="elsewhere"');
   });
 
   it('shares each maker’s tokens over its work itself for an older runtime', () => {
     const html = page(FIXTURE_FLOWS_VIEW_OLDER);
-    // Claude: three threads, Opus thinking, and Whombat and the laptop; ChatGPT: one thread (Sol answered); Gemini:
-    // Neon thinking.
-    expect(ribbons(html, 'claude')).toHaveLength(6);
+    // Claude: three threads, Opus thinking, and Whombat and the laptop as one chip; ChatGPT: one thread (Sol
+    // answered); Gemini: Neon thinking.
+    expect(ribbons(html, 'claude')).toHaveLength(5);
     expect(ribbons(html, 'openai')).toEqual(['row:th_notes']);
-    expect(ribbons(html, 'gemini')).toEqual(['council']);
+    expect(ribbons(html, 'gemini')).toEqual(['seat:2']);
     const quiet = page({
       ...FIXTURE_FLOWS_VIEW_OLDER,
       makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map((m) =>
@@ -597,27 +609,28 @@ describe('the Software page', () => {
     // No ribbon to a thread or elder whose maker sends the coding agents no tokens now.
     expect(ribbons(quiet, 'openai')).toEqual([]);
     expect(ribbons(quiet, 'gemini')).toEqual([]);
-    expect(ribbons(quiet, 'claude').sort()).toEqual(['elsewhere', 'whombat']);
+    expect(ribbons(quiet, 'claude')).toEqual(['sinks:claude']);
     // Nothing measures the tokens (no Fusebox): a calm ribbon still runs to what is at work.
     const unmeasured = page({
       ...FIXTURE_FLOWS_VIEW_OLDER,
       makers: FIXTURE_FLOWS_VIEW_OLDER.makers.map(({ rate: _rate, to: _to, ...m }) => m),
     });
     expect(ribbons(unmeasured, 'openai')).toEqual(['row:th_notes']);
-    expect(ribbons(unmeasured, 'gemini')).toEqual(['council']);
+    expect(ribbons(unmeasured, 'gemini')).toEqual(['seat:2']);
     // A maker none of whose threads is at work here: its coding agents' share goes Elsewhere.
     const away = page({
       ...FIXTURE_FLOWS_VIEW_OLDER,
       threads: FIXTURE_FLOWS_VIEW_OLDER.threads.filter((t) => t.who !== 'openai'),
     });
-    expect(ribbons(away, 'openai')).toEqual(['elsewhere']);
+    expect(ribbons(away, 'openai')).toEqual(['sinks:openai']);
   });
 
   it('keeps the council on its bench, resting, while none sits', () => {
     const html = page({ ...FIXTURE_FLOWS_VIEW, council: undefined }, { pictures: true });
     expect(html).toContain(SCREEN_WORDS.flows.noCouncil);
     for (const elder of ['scholar', 'tinker', 'weaver']) expect(html).toContain(`/art/${elder}-resting.webp`);
-    expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(3);
+    // Each plaque, and the card's head.
+    expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(4);
   });
 
   it('lights what is at work and dims what is quiet', () => {
@@ -665,8 +678,9 @@ describe('the Software page', () => {
     const html = page(FIXTURE_FLOWS_VIEW, { locale: 'nl-NL' });
     const words = screenWords('nl-NL').flows;
     for (const text of [
-      words.used,
-      `${words.thread.waiting} · 12 min`,
+      words.machine.atWork,
+      `>${words.thread.waiting}<`,
+      '>12 min<',
       '1.174',
       'Ronde 2',
       words.pose.agrees,
