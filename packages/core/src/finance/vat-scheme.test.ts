@@ -10,7 +10,7 @@ import {
   reverseChargeRelatedLines,
   withReverseChargeVat,
 } from './booking.js';
-import { emptyInvoiceFields } from './fields.js';
+import { checkFields, emptyInvoiceFields } from './fields.js';
 import { vatItemFromLedgerLine, vatReturn } from './vat-nl.js';
 import {
   applyVatFilingRecords,
@@ -755,6 +755,49 @@ describe('round-2 fixes: what a draft books and when', () => {
     };
     expect(codeWith('none')).toBe('review');
     expect(codeWith('eu_services')).toBe('eu_services');
+  });
+
+  it('drafts “btw 21% verlegd” on review: the sums agree, and only a taught reverse-charge code fills it', () => {
+    const named = { vatCode: 'review' as const, rate: '21', vat: 0 };
+    const gross = {
+      otherCountry: 'DE',
+      learnedVatCode: 'eu_services' as const,
+      purchaseMode: 'gross' as const,
+    };
+    expect(resolveGrossPurchaseCode(named, gross)).toEqual({
+      mode: 'reverse_charge',
+      vatCode: 'eu_services',
+    });
+    expect(resolveGrossPurchaseCode({ ...named, rate: '19' }, gross).mode).toBe('review');
+    expect(resolveGrossPurchaseCode(named, { ...gross, learnedVatCode: 'none' }).mode).toBe('review');
+    expect(resolveGrossPurchaseCode(named, { ...gross, learnedVatCode: 'nl_zero' }).mode).toBe('review');
+    const fields = purchaseFields({
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Voorbeeld Bouw B.V.', vatId: 'NL000099998B57' },
+      totalVat: 0,
+      totalGross: 10000,
+      amountDue: 10000,
+      vat: [{ vatCode: 'review', rate: '21', base: 10000, vat: 0 }],
+    });
+    expect(checkFields(fields).find((c) => c.id === 'vat_per_rate')?.ok).toBe(true);
+    const linesWith = (learned: 'none' | 'nl_reverse_charge') => {
+      const built = buildInvoiceProposal({
+        kind: 'purchase_invoice',
+        fields,
+        accounts: ACCOUNTS,
+        baseCurrency: 'EUR',
+        counterparty: {
+          id: 'fcp_nl',
+          name: 'Voorbeeld Bouw B.V.',
+          defaultAccountCode: '4100',
+          defaultVatCode: learned,
+        },
+      });
+      return built.ok ? built.lines : [];
+    };
+    expect(linesWith('none')[0]).toMatchObject({ vatCode: 'review', vatRate: '21' });
+    const taught = linesWith('nl_reverse_charge');
+    expect(taught[0]).toMatchObject({ vatCode: 'nl_reverse_charge', vatRate: '21' });
+    expect(taught.some((l) => l.accountCode === '1530' && l.credit === 2100)).toBe(true);
   });
 
   it('tells a credit note whose VAT differs from how its invoice is booked now', () => {

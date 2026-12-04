@@ -27,6 +27,7 @@ import type {
 } from '../domain/finance.js';
 import {
   draftTouchesVatReturn,
+  dutchRateCode,
   isPurchaseBaseAccount,
   isReverseCharge,
   type VatAccountFacts,
@@ -480,12 +481,14 @@ export function resolveGrossPurchaseCode(
     return { mode: 'reverse_charge', vatCode: group.vatCode as VatCode };
   }
   const learned = options.learnedVatCode;
-  // A group on review (reverse-charge words the reader couldn't place) takes only a reverse-charge code it was taught.
+  // A group on review (reverse-charge words the reader couldn't place) takes only a reverse-charge code it was taught,
+  // also when it names the Dutch rate the buyer charges itself (“btw 21% verlegd”), as `resolveCode` reads it.
+  const rateFits = !posRate || (group.vatCode === 'review' && dutchRateCode(group.rate) !== null);
   if (
     (group.vatCode === null || group.vatCode === 'review') &&
     isReverseCharge(learned) &&
     group.vat === 0 &&
-    !posRate &&
+    rateFits &&
     (learned !== 'nl_reverse_charge' || options.otherCountry === 'NL')
   ) {
     return { mode: 'reverse_charge', vatCode: learned as VatCode };
