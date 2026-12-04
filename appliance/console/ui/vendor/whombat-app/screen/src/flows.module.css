@@ -1029,21 +1029,24 @@
   }
 }
 
-/* Reduced motion (the box's kiosk asks for it: it draws in software): the ribbons stand still, as wide as their tokens,
-   and appear and go with a fade alone; the elders' dots and a station's light step a few times a second. */
+/* Reduced motion (the box's kiosk asks for it: it draws in software). The flow is what this page shows, so it still
+   moves, but in steps about 20 times a second (`--steps`, set per ribbon), whatever the screen's refresh rate: run
+   smoothly there it cost twice as much, and more on a fast screen. A ribbon grows in and eases to a new width in
+   steps too; the elders' dots and a station's light step a few times a second. */
 @media (prefers-reduced-motion: reduce) {
   .pulse {
-    display: none;
+    animation-timing-function: steps(var(--steps, 10), end);
   }
 
   .body {
-    animation: none;
+    animation-timing-function: steps(18, end);
   }
 
   .glow,
   .casing,
-  .body {
-    transition: none;
+  .body,
+  .pulse {
+    transition-timing-function: steps(16, end);
   }
 
   .thought [data-dot] {

@@ -10,8 +10,9 @@
  * 16 × 9 cells is the same page. A ribbon is a bezier as wide as the log of its tokens, side by side with the others
  * where it leaves its maker and where it joins its card; it grows in, eases to a new width and fades out with CSS
  * transitions, and three light pulses run along it (a CSS animation of the dash offset) at a pace that follows its
- * tokens. Where the screen asks for reduced motion (the box's kiosk does) the ribbons stand still. The elders' thought
- * dots pulse while they think, and a live station's light blinks. No script runs per frame.
+ * tokens. Where the screen asks for reduced motion (the box's kiosk does: it draws in software) they move in steps,
+ * about 20 a second. The elders' thought dots pulse while they think, and a live station's light blinks. No script runs
+ * per frame.
  */
 import { type CSSProperties, type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import f from './flows.module.css';
@@ -107,6 +108,8 @@ const STACK_GAP = 1.5;
 /** The pulses: three on a ribbon (its length counted as 300), each a short bright stretch. */
 const PULSE_LENGTH = 300;
 const PULSE_DASH = '15 85';
+/** How often a pulse moves on a screen that asks for reduced motion (the box's kiosk, drawing in software). */
+const PULSE_STEPS_A_SECOND = 20;
 /** How long an ended ribbon takes to fade before it goes. */
 const LEAVE_MS = 900;
 
@@ -584,7 +587,14 @@ function Ribbons({ ribbons, gap }: { ribbons: readonly Ribbon[]; gap: string }) 
                     className={f.pulse}
                     pathLength={PULSE_LENGTH}
                     strokeDasharray={PULSE_DASH}
-                    style={{ ...path, strokeWidth: r.width + 1, '--dur': `${r.seconds}s` } as CSSProperties}
+                    style={
+                      {
+                        ...path,
+                        strokeWidth: r.width + 1,
+                        '--dur': `${r.seconds}s`,
+                        '--steps': Math.max(2, Math.round(r.seconds * PULSE_STEPS_A_SECOND)),
+                      } as CSSProperties
+                    }
                   />
                 </g>
               );
