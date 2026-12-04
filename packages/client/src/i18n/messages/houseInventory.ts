@@ -132,6 +132,14 @@ export const HOUSE_INVENTORY_WORDS = treeCatalogs(
     showMore: 'Show more',
     failed: 'Whombat couldn’t read this. Try again.',
     tryAgain: 'Try again',
+    error: {
+      admin_token_rejected: 'Home Assistant didn’t accept that token. Make a new one and paste it here.',
+      admin_token_not_admin:
+        'That token isn’t a Home Assistant administrator’s. Make one while you’re signed in as an administrator.',
+      source_unavailable: 'Home Assistant didn’t answer. Try again once it’s back.',
+      no_ha_source: 'This house has no Home Assistant to read.',
+      invalid_target: 'Whombat can’t ask Home Assistant about this one.',
+    },
   },
   {
     title: 'Wat Home Assistant heeft',
@@ -228,7 +236,7 @@ export const HOUSE_INVENTORY_WORDS = treeCatalogs(
     device: {
       where: '{area} · {status}',
       inAppleHome: 'In Apple Woning via Home Assistant',
-      uses: 'Wat het gebruikt',
+      uses: 'Wat er gebruik van maakt',
       usesLoading: 'Home Assistant wordt gevraagd…',
       usesNone: 'Niets in Home Assistant of Whombat gebruikt het.',
       usesDenied: 'Home Assistant zei het niet. Met een beheerderstoken wel.',
@@ -259,5 +267,13 @@ export const HOUSE_INVENTORY_WORDS = treeCatalogs(
     showMore: 'Meer tonen',
     failed: 'Whombat kon dit niet lezen. Probeer het opnieuw.',
     tryAgain: 'Opnieuw proberen',
+    error: {
+      admin_token_rejected: 'Home Assistant nam dat token niet aan. Maak een nieuw token en plak het hier.',
+      admin_token_not_admin:
+        'Dat token is niet van een beheerder van Home Assistant. Maak er een terwijl je als beheerder bent ingelogd.',
+      source_unavailable: 'Home Assistant antwoordde niet. Probeer het opnieuw als het er weer is.',
+      no_ha_source: 'Dit huis heeft geen Home Assistant om te lezen.',
+      invalid_target: 'Whombat kan Home Assistant hier niets over vragen.',
+    },
   },
 );

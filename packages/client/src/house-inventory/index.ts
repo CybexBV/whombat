@@ -146,6 +146,26 @@ export function houseInventoryRefusal(err: unknown): HouseErrorCode | null {
   return (HOUSE_ERROR_CODES as readonly string[]).includes(code) ? (code as HouseErrorCode) : null;
 }
 
+/** The inventory's own refusals, worded for the owner. */
+export const HOUSE_INVENTORY_ERROR_CODES = [
+  'admin_token_rejected',
+  'admin_token_not_admin',
+  'source_unavailable',
+  'no_ha_source',
+  'invalid_target',
+] as const satisfies readonly HouseErrorCode[];
+
+/**
+ * A refusal of an inventory op in the owner's words, or null when it isn't one of the inventory's own (the caller
+ * then uses House's general words).
+ */
+export function formatInventoryError(code: string | null | undefined, locale?: string | null): string | null {
+  const words = houseInventoryWords(locale).error;
+  return (HOUSE_INVENTORY_ERROR_CODES as readonly string[]).includes(code ?? '')
+    ? words[code as (typeof HOUSE_INVENTORY_ERROR_CODES)[number]]
+    : null;
+}
+
 export interface HouseInventoryTakeoverGroup {
   takeover: HouseInventoryTakeover;
   integrations: HouseInventoryIntegrationView[];

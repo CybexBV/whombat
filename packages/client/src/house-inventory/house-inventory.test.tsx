@@ -273,8 +273,20 @@ describe('house-inventory React hooks', () => {
     // Give admin token, refresh, and decide.
     await act(async () => {
       await result.current.setToken.mutateAsync({ sourceId: SOURCE_ID, token: 'temp-admin-tok' });
+      result.current.setToken.reset();
     });
     await waitFor(() => expect(result.current.inv.data?.hasAdminToken).toBe(true));
+    // Once sent and reset, no mutation keeps the token it sent.
+    await waitFor(() =>
+      expect(
+        JSON.stringify(
+          queryClient
+            .getMutationCache()
+            .getAll()
+            .map((m) => m.state.variables),
+        ),
+      ).not.toContain('temp-admin-tok'),
+    );
 
     await act(async () => {
       await result.current.refresh.mutateAsync({ sourceId: SOURCE_ID });

@@ -7,6 +7,7 @@
 import { formatHouseError, formatHouseTime, houseRefusal } from '@whombat/client/house';
 import {
   formatInventoryCounts,
+  formatInventoryError,
   formatInventoryIntegrationLine,
   formatInventoryMissing,
   formatInventoryRowLine,
@@ -229,7 +230,7 @@ export function HouseInventoryPage({
 
   const refusalWords = (err: unknown) => {
     const code = houseInventoryRefusal(err) ?? houseRefusal(err)?.code;
-    return formatHouseError(code ?? undefined, locale);
+    return formatInventoryError(code, locale) ?? formatHouseError(code ?? undefined, locale);
   };
 
   return (
@@ -786,13 +787,14 @@ function InventoryToken({
         busy={busy}
         disabled={!token.trim()}
         onPress={async () => {
+          const sent = token.trim();
+          setTokenText('');
           try {
-            await setToken.mutateAsync({ sourceId, token: token.trim() });
-            setTokenText('');
+            // Once sent, the mutation forgets it too.
+            await setToken.mutateAsync({ sourceId, token: sent }).finally(() => setToken.reset());
             await refresh.mutateAsync({ sourceId });
             onDone();
           } catch (err) {
-            setTokenText('');
             onError(err);
           }
         }}

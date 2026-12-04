@@ -3,6 +3,7 @@ import type { HouseInventorySummary } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   formatInventoryCounts,
+  formatInventoryError,
   formatInventoryIntegrationLine,
   formatInventoryMissing,
   formatInventoryRowLine,
@@ -21,6 +22,24 @@ const counts = (c: Partial<HouseInventorySummary['overall']>) => ({
 });
 
 describe('House inventory words', () => {
+  it('words the inventory’s own refusals in English and Dutch, and leaves the rest to House', () => {
+    for (const code of [
+      'admin_token_rejected',
+      'admin_token_not_admin',
+      'source_unavailable',
+      'no_ha_source',
+      'invalid_target',
+    ]) {
+      expect(formatInventoryError(code)).toBeTruthy();
+      expect(formatInventoryError(code, 'nl')).toBeTruthy();
+      expect(formatInventoryError(code, 'nl')).not.toBe(formatInventoryError(code));
+    }
+    expect(formatInventoryError('admin_token_not_admin')).toMatch(/administrator/);
+    expect(formatInventoryError('admin_token_not_admin', 'nl')).toMatch(/beheerder/);
+    expect(formatInventoryError('not_found')).toBeNull();
+    expect(formatInventoryError(null)).toBeNull();
+  });
+
   it('words the source row from the summary, or says it wasn’t read', () => {
     const summary = {
       integrations: counts({ total: 1 }),

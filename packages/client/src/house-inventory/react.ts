@@ -144,11 +144,16 @@ export function useRefreshHouseInventory(burrow: string) {
   });
 }
 
-/** Stores a sealed short-lived Home Assistant admin token (`token: string`) or drops it (`token: null`). */
+/**
+ * Stores a sealed short-lived Home Assistant admin token (`token: string`) or drops it (`token: null`). The mutation
+ * keeps what it sent as its variables, so it is never kept after it ends (`gcTime: 0`) and a screen calls `reset()`
+ * once it is sent.
+ */
 export function useSetHouseInventoryToken(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   return useMutation<HouseInventoryTokenResponse, Error, HouseInventoryTokenBody>({
+    gcTime: 0,
     mutationFn: async (body) =>
       okOrThrow(
         await client.request(invToken, {
