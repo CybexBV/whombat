@@ -1266,7 +1266,7 @@ describe('the double check and re-matching, kept to the facts', () => {
       totalGross: 7333,
       amountDueOnly: true,
       issueDate: '2026-03-02',
-      invoiceNumber: 'NT-7333',
+      invoiceNumber: 'NMB-7333',
     });
     const line = await bankLine({
       amount: -7333,
@@ -1291,9 +1291,9 @@ describe('the double check and re-matching, kept to the facts', () => {
       totalGross: 7344,
       amountDueOnly: true,
       issueDate: '2026-03-10',
-      invoiceNumber: 'NT-7344',
+      invoiceNumber: 'NMB-7344',
     });
-    const draft2 = await documentDraft(doc2, cp, 'NT-7344', 7344, '2026-03-10');
+    const draft2 = await documentDraft(doc2, cp, 'NMB-7344', 7344, '2026-03-10');
     expect(await heldBy(draft2.id)).toMatchObject({ dossierId: doc2, costPosted: true });
     expect(await purchasePairItems(db(), adminId, '2026-03-01', '2026-03-31')).toContainEqual(
       expect.objectContaining({
@@ -1349,7 +1349,7 @@ describe('the double check and re-matching, kept to the facts', () => {
       name: 'Thistle Print',
       totalGross: 7366,
       issueDate: '2026-04-12',
-      invoiceNumber: 'TP-7366',
+      invoiceNumber: 'THP-7366',
     });
     const line2 = await bankLine({
       amount: -7366,
@@ -1387,7 +1387,7 @@ describe('the double check and re-matching, kept to the facts', () => {
       name: 'Example Webshop B.V.',
       totalGross: 12995,
       issueDate: '2026-05-03',
-      invoiceNumber: 'WS-2026-104411',
+      invoiceNumber: 'WSH-2026-104411',
       supplierIban: WEBSHOP_IBAN,
     });
     const line = await bankLine({
@@ -1395,7 +1395,7 @@ describe('the double check and re-matching, kept to the facts', () => {
       bookingDate: '2026-05-04',
       counterpartyName: 'Stichting Mollie Payments',
       counterpartyIban: MOLLIE_IBAN,
-      description: 'Order 4410 Factuur WS-2026-104411 Example Webshop',
+      description: 'Order 4410 Factuur WSH-2026-104411 Example Webshop',
     });
     const cost = await costDraft(line, 12995, '2026-05-04');
     expect(await heldBy(cost.id)).toMatchObject({ dossierId: doc });
@@ -1459,7 +1459,7 @@ describe('the double check and re-matching, kept to the facts', () => {
     // The receipt is booked: the payment the owner said it is gets its draft.
     const stop = listenForBookedItems();
     try {
-      expect((await approve(await documentDraft(receipt, cp, 'CC-7399', 7399, '2026-06-02'))).status).toBe(
+      expect((await approve(await documentDraft(receipt, cp, 'CCF-7399', 7399, '2026-06-02'))).status).toBe(
         'ok',
       );
       await t.services.background.settle();
@@ -1470,7 +1470,7 @@ describe('the double check and re-matching, kept to the facts', () => {
     expect(row.status).toBe('proposed');
     const payment = await view(row.proposalId as string);
     expect(payment.origin).toEqual({ kind: 'pays_item' });
-    expect(payment.lines.some((l) => l.itemRef === itemRefFor(cp, 'CC-7399'))).toBe(true);
+    expect(payment.lines.some((l) => l.itemRef === itemRefFor(cp, 'CCF-7399'))).toBe(true);
   });
 
   it('counts a line restored between the search and the command as a contender', async () => {
@@ -1480,19 +1480,19 @@ describe('the double check and re-matching, kept to the facts', () => {
       bookingDate: '2026-06-10',
       counterpartyName: 'Orchard Supplies',
       counterpartyIban: null,
-      description: 'Invoice OS-2026-0071',
+      description: 'Invoice ORS-2026-0071',
     });
     const second = await bankLine({
       amount: -7411,
       bookingDate: '2026-06-11',
       counterpartyName: 'Orchard Supplies',
       counterpartyIban: null,
-      description: 'OS-2026-0071',
+      description: 'ORS-2026-0071',
     });
     const act = (id: string, action: 'ignore' | 'restore') =>
       call('POST', `/bank/lines/${id}/act`, { action }).then((r) => expect(r.statusCode, r.body).toBe(200));
     await act(second, 'ignore');
-    const ref = await openItem(cp, 'OS-2026-0071', 7411, '2026-06-01');
+    const ref = await openItem(cp, 'ORS-2026-0071', 7411, '2026-06-01');
     const found = (await rematchCandidateLines(db(), TEST_BURROW_ID, adminId, [ref])) ?? [];
     expect(found).toEqual([first]);
     // The owner restores the other line before the command takes the lock: two lines name the invoice.

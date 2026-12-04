@@ -95,13 +95,13 @@ describe('purchasePairOf', () => {
       amount: -12995,
       counterpartyName: 'Stichting Mollie Payments',
       counterpartyIban: 'NL12BANK0123456789',
-      description: 'Order 4410 Factuur WS-2026-104411 Example Webshop',
+      description: 'Order 4410 Factuur WSH-2026-104411 Example Webshop',
     });
     const invoice = doc({
       totalGross: 12995,
       date: '2027-03-09',
       counterpartyName: 'Example Webshop B.V.',
-      invoiceNumber: 'WS-2026-104411',
+      invoiceNumber: 'WSH-2026-104411',
     });
     expect(purchasePairOf(provider, invoice)).toBe('party');
     // Also when the invoice prints the shop's own IBAN, which the provider's isn't.
