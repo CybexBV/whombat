@@ -157,10 +157,9 @@ export type HouseSetupErrorCode = z.infer<typeof HouseSetupErrorCode>;
  * English words an integration may send for its own keys (step, field, option and hint keys), so an app older than the
  * integration still shows something readable. Apps use them only for a key their own catalogs lack.
  */
-export const HouseSetupWords = z.record(HouseTextKey, z.string().min(1).max(400)).refine(
-  (words) => Object.keys(words).length <= 120,
-  'At most 120 words per turn',
-);
+export const HouseSetupWords = z
+  .record(HouseTextKey, z.string().min(1).max(400))
+  .refine((words) => Object.keys(words).length <= 120, 'At most 120 words per turn');
 export type HouseSetupWords = z.infer<typeof HouseSetupWords>;
 
 /** What a setup turn answers: the next step, done, or a refusal with the step to try again. */
