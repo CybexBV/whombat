@@ -7,7 +7,6 @@ import {
   type HouseAutomationActionContext,
   type HouseAutomationDeadline,
   HouseAutomationEngine,
-  type HouseAutomationEntry,
   type HouseAutomationExecuteResult,
   type HouseAutomationNotice,
   type HouseAutomationPendingAction,
@@ -18,7 +17,6 @@ import {
   type HouseCapabilityState,
   type HouseEngineTimers,
   type HouseHelperState,
-  type HousePresenceState,
   HouseRunRecorder,
   type HouseServiceActResult,
   type HouseServiceAutomationNoticeRecord,
@@ -38,7 +36,6 @@ import {
   type HouseServiceAutomationsUpsertParams,
   type HouseServiceAutomationsUpsertResult,
   type HouseServiceCapabilityMapping,
-  type HouseSpot,
 } from '@whombat/core';
 import type { HouseLogger, HousePushPayload } from '../host/host.js';
 import type { HouseStore } from '../store/store.js';

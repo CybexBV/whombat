@@ -11,20 +11,6 @@ import type {
   HouseIntegrationId,
   HouseNativeFound,
   HouseServiceActResult,
-  HouseServiceAutomationsAckNoticesParams,
-  HouseServiceAutomationsAckRunsParams,
-  HouseServiceAutomationsHelperParams,
-  HouseServiceAutomationsHelperResult,
-  HouseServiceAutomationsPresenceParams,
-  HouseServiceAutomationsRemoveParams,
-  HouseServiceAutomationsRemoveResult,
-  HouseServiceAutomationsRunNowParams,
-  HouseServiceAutomationsRunNowResult,
-  HouseServiceAutomationsSpotParams,
-  HouseServiceAutomationsSyncParams,
-  HouseServiceAutomationsSyncResult,
-  HouseServiceAutomationsUpsertParams,
-  HouseServiceAutomationsUpsertResult,
   HouseServiceDevicesResult,
   HouseServiceExportResult,
   HouseServiceInstanceDevices,
@@ -1454,58 +1440,6 @@ export class HouseHost {
         err instanceof Error ? err.message.slice(0, 300) : 'Backup export failed.',
       );
     }
-  }
-
-  onServerHello(syncAutomations: boolean): void {
-    this.#automations.onServerHello(syncAutomations);
-  }
-
-  onServerDisconnected(): void {
-    this.#automations.onServerDisconnected();
-  }
-
-  syncAutomations(params: HouseServiceAutomationsSyncParams): Promise<HouseServiceAutomationsSyncResult> {
-    return this.#automations.sync(params);
-  }
-
-  upsertAutomation(
-    params: HouseServiceAutomationsUpsertParams,
-  ): Promise<HouseServiceAutomationsUpsertResult> {
-    return this.#automations.upsert(params);
-  }
-
-  removeAutomation(
-    params: HouseServiceAutomationsRemoveParams,
-  ): Promise<HouseServiceAutomationsRemoveResult> {
-    return this.#automations.remove(params);
-  }
-
-  updateAutomationPresence(params: HouseServiceAutomationsPresenceParams): { applied: boolean } {
-    return this.#automations.updatePresence(params);
-  }
-
-  updateAutomationSpot(params: HouseServiceAutomationsSpotParams): { applied: boolean } {
-    return this.#automations.updateSpot(params);
-  }
-
-  updateAutomationHelper(
-    params: HouseServiceAutomationsHelperParams,
-  ): Promise<HouseServiceAutomationsHelperResult> {
-    return this.#automations.applyRemoteHelper(params);
-  }
-
-  runAutomationNow(
-    params: HouseServiceAutomationsRunNowParams,
-  ): Promise<HouseServiceAutomationsRunNowResult> {
-    return this.#automations.runNow(params);
-  }
-
-  ackAutomationRuns(params: HouseServiceAutomationsAckRunsParams): { acked: number } {
-    return this.#automations.ackRuns(params);
-  }
-
-  ackAutomationNotices(params: HouseServiceAutomationsAckNoticesParams): { acked: number } {
-    return this.#automations.ackNotices(params);
   }
 
   async stop(): Promise<void> {

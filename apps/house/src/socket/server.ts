@@ -104,7 +104,7 @@ export class HouseSocketServer {
           }
         }
         if (!hasOtherAuth) {
-          this.#host.onServerDisconnected();
+          this.#host.automations.onServerDisconnected();
         }
       }
     };
@@ -206,7 +206,7 @@ export class HouseSocketServer {
       if (req.params.localAddress !== undefined) {
         await this.#host.setLocalAddress(req.params.localAddress);
       }
-      this.#host.onServerHello(Boolean(req.params.syncAutomations));
+      this.#host.automations.onServerHello(Boolean(req.params.syncAutomations));
       this.#sendOk(peer, req.id, {
         v: peer.version,
         ready: this.#host.ready,
@@ -280,23 +280,23 @@ export class HouseSocketServer {
       case 'network':
         return { localAddress: await this.#host.setLocalAddress(req.params.localAddress) };
       case 'automations.sync':
-        return this.#host.syncAutomations(req.params);
+        return this.#host.automations.sync(req.params);
       case 'automations.upsert':
-        return this.#host.upsertAutomation(req.params);
+        return this.#host.automations.upsert(req.params);
       case 'automations.remove':
-        return this.#host.removeAutomation(req.params);
+        return this.#host.automations.remove(req.params);
       case 'automations.presence':
-        return this.#host.updateAutomationPresence(req.params);
+        return this.#host.automations.updatePresence(req.params);
       case 'automations.spot':
-        return this.#host.updateAutomationSpot(req.params);
+        return this.#host.automations.updateSpot(req.params);
       case 'automations.helper':
-        return this.#host.updateAutomationHelper(req.params);
+        return this.#host.automations.applyRemoteHelper(req.params);
       case 'automations.runNow':
-        return this.#host.runAutomationNow(req.params);
+        return this.#host.automations.runNow(req.params);
       case 'automations.ackRuns':
-        return this.#host.ackAutomationRuns(req.params);
+        return this.#host.automations.ackRuns(req.params);
       case 'automations.ackNotices':
-        return this.#host.ackAutomationNotices(req.params);
+        return this.#host.automations.ackNotices(req.params);
     }
   }
 
