@@ -321,6 +321,7 @@ export const financeStartAiRead = financeCommand({
       suggested: row.aiRead?.suggested ?? [],
       suggestedVat: row.aiRead?.suggestedVat ?? [],
       coverage: row.aiRead?.coverage ?? null,
+      ...(row.aiRead?.coverageUnknown ? { coverageUnknown: true } : {}),
     };
 
     const [updated] = await tx

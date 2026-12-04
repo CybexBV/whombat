@@ -1431,6 +1431,11 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       engines: ['hermes', 'digger'],
       waitMs: 0,
     });
+    // The read before couldn't tell how much of the document it saw: a retry that can't start still says so.
+    await db()
+      .update(financeDossiers)
+      .set({ aiRead: sql`${financeDossiers.aiRead} || '{"coverageUnknown": true}'::jsonb` })
+      .where(eq(financeDossiers.id, dossier.id));
     const refreshed = await getDossier(dossier.id);
     expect(
       (await call('POST', `/dossiers/${dossier.id}/ai-read`, { expectedVersion: refreshed.version - 1 }))
@@ -1445,6 +1450,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       problem: 'provider_not_ready',
       provider: 'claude',
       model: 'sonnet',
+      coverageUnknown: true,
     });
     const turns = await db().select().from(financeAiReads).where(eq(financeAiReads.dossierId, dossier.id));
     expect(turns.every((r) => r.provider !== 'local' || r.dispatchId === dispatch.id)).toBe(true);
