@@ -13,6 +13,7 @@ CREATE TABLE "finance_tax_assessments" (
 	CONSTRAINT "finance_tax_assessments_span" CHECK ("finance_tax_assessments"."period_to" >= "finance_tax_assessments"."period_from")
 );
 --> statement-breakpoint
+ALTER TABLE "finance_dossiers" ADD COLUMN "arrived_on" date;--> statement-breakpoint
 CREATE TABLE "finance_vat_filings" (
 	"id" text PRIMARY KEY NOT NULL,
 	"burrow_id" text NOT NULL,
@@ -27,6 +28,8 @@ CREATE TABLE "finance_vat_filings" (
 	"manual" jsonb NOT NULL,
 	"cutoff_entry_number" integer NOT NULL,
 	"settlement_proposal_id" text,
+	"quiet_accounts" jsonb DEFAULT '[]'::jsonb NOT NULL,
+	"change_found_on" date,
 	"created_at" timestamp with time zone NOT NULL,
 	"created_by" text,
 	"withdrawn_at" timestamp with time zone,

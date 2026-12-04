@@ -139,7 +139,8 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * schemes (`standard`, `kor`, `exempt`), gross purchase drafting, no-input-VAT reverse charge and scheme-aware VAT
  * reporting; minor 46 is the streamed period package for the accountant (`finance.exportsPackage`); minor 49 is a VAT
  * return marked filed, its settlement and payment, and *Set aside* (`finance.vatFiling`, `finance.vatFile`,
- * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`).
+ * `finance.vatFilingUndo`, `finance.taxAssessments`, `finance.taxAssessmentSet`, `finance.dossierArrival`,
+ * `finance.dossierArrivalSet`).
  */
 export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 49 };
 
@@ -253,8 +254,10 @@ export const FINANCE_PERIOD_PACKAGE_MINOR = 46;
 /**
  * Session protocol minor (major 5) for a VAT return marked *Filed* (`finance.vatFiling`, `finance.vatFile`,
  * `finance.vatFilingUndo`), *Set aside* on the Overview (`setAside`, `finance.taxAssessments`,
- * `finance.taxAssessmentSet`), the payment reference's reading on quick answers (`reference`) and the VAT items of the
- * list for your accountant. Below it the new fields and items are left out and the web hides *Filed* and *Set aside*.
+ * `finance.taxAssessmentSet`), the payment reference's reading on quick answers (`reference`), the VAT items of the
+ * list for your accountant and the day a purchase document arrived (`finance.dossierArrival`,
+ * `finance.dossierArrivalSet`). Below it the new fields and items are left out and the web hides *Filed*, *Set aside*
+ * and the arrival question.
  */
 export const FINANCE_VAT_FILED_MINOR = 49;
 

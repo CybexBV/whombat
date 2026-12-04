@@ -52,12 +52,14 @@ export const VatFilingUnavailable = z.enum([
   'unity',
   /** No regular return for this period (KOR or exempt, or the VAT filing isn't confirmed yet). */
   'no_regular_return',
-  /** Not one of the business's own VAT periods. */
+  /** Not a period of the VAT cadence the business had then. */
   'not_vat_period',
   /** The period ends before the business's first day. */
   'before_start',
   /** The period hasn't ended yet. */
   'not_ended',
+  /** A return marked filed for a period of another cadence already holds some of its days. */
+  'overlaps',
 ]);
 export type VatFilingUnavailable = z.infer<typeof VatFilingUnavailable>;
 
@@ -74,8 +76,16 @@ export const VatFilingBlock = z.discriminatedUnion('kind', [
     gap: z.enum(['no_statements', 'before', 'between', 'after']),
     after: FinanceDate.nullable(),
     before: FinanceDate.nullable(),
+    /**
+     * No statement runs to the period's end (or none at all): the owner can import one or confirm the account had no
+     * movement, which is kept with the filing.
+     */
+    confirmable: z.boolean(),
   }),
-  /** Documents dated in the period that aren't booked yet. */
+  /**
+   * Documents not booked yet whose booking day falls in the period: by their invoice date, a late purchase by the day
+   * it arrived, one without an invoice date by its arrival, and one whose arrival the owner still gives in its range.
+   */
   z.object({ kind: z.literal('documents'), count: z.number().int().min(1) }),
   /** Lines the return can't place yet. */
   z.object({ kind: z.literal('review'), count: z.number().int().min(1) }),
@@ -83,6 +93,10 @@ export const VatFilingBlock = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('role'), role: AccountRole }),
 ]);
 export type VatFilingBlock = z.infer<typeof VatFilingBlock>;
+
+/** One VAT account's balance. */
+export const VatAccountBalance = z.object({ accountCode: AccountCode, balance: MinorAmount });
+export type VatAccountBalance = z.infer<typeof VatAccountBalance>;
 
 /** One line of a settlement, drafted or as it would be drafted. */
 export const VatSettlementPreviewLine = z.object({
@@ -94,17 +108,22 @@ export const VatSettlementPreviewLine = z.object({
 });
 export type VatSettlementPreviewLine = z.infer<typeof VatSettlementPreviewLine>;
 
-/** A purchase document dated in a period that arrived after it ended, for the accountant to place. */
+/**
+ * A purchase document dated in a period that arrived after it ended, or whose arrival the owner is still asked for:
+ * its invoice date, the day it arrived and the day it is booked on, for the accountant to check.
+ */
 export const VatLateDocument = z.object({
   dossierId: FinanceDossierId,
   counterpartyName: Text(200).nullable(),
   invoiceNumber: Text(80).nullable(),
   /** The invoice's own date. */
   issueDate: FinanceDate,
-  /** The day it first reached Whombat (upload or mail), in the box's time zone. */
+  /** The day it arrived (the owner's, the mail's), or while the owner is still asked, the day Whombat stored it. */
   arrivedOn: FinanceDate,
+  /** The owner is still asked which day it arrived. */
+  asked: z.boolean(),
   status: DossierStatus,
-  /** The day it is booked on; null while it isn't. */
+  /** The day it is booked on, or would be (its draft's day, or the rule's); null while the owner is still asked. */
   entryDate: FinanceDate.nullable(),
 });
 export type VatLateDocument = z.infer<typeof VatLateDocument>;
@@ -116,11 +135,11 @@ export const VatFilingCorrection = z.object({
   liveFiveG: MinorAmount,
   /** `liveFiveG - filedFiveG`: positive is VAT paid too little, negative too much. */
   difference: MinorAmount,
-  /** The day the first change after the cut-off was booked. */
-  foundOn: FinanceDate,
+  /** The day the first booking after filing that changed its figures was made; null when no booking explains it. */
+  foundOn: FinanceDate.nullable(),
   /** `next_return` up to €1,000; `suppletie` above it; `too_late` past five years. */
   rule: z.enum(['next_return', 'suppletie', 'too_late']),
-  /** For a suppletie: eight weeks after `foundOn`. */
+  /** For a suppletie: eight weeks after `foundOn` (null when that day isn't known). */
   deadline: FinanceDate.nullable(),
   /** The last day the period can be corrected. */
   lastDay: FinanceDate,
@@ -151,10 +170,21 @@ export const VatFilingRecord = z.object({
   }),
   /** Paid (or received back) on `vat_settlement` for this period through the tax answers, net, in the 5g's sign. */
   paid: MinorAmount,
-  /** `nothing` when 5g is zero or unknown; `open`, `part` or `paid` by what the bank lines cover. */
-  payment: z.enum(['nothing', 'open', 'part', 'paid']),
-  /** The settlement is booked (or wasn't needed) and the payment covers the filed 5g. */
+  /** `unknown` without a 5g; `nothing` when it is zero; `open`, `part` or `paid` by what the bank lines cover. */
+  payment: z.enum(['unknown', 'nothing', 'open', 'part', 'paid']),
+  /** The books have the period's VAT settled (as they stand now, reversals counted) and the payment covers the 5g. */
   settled: z.boolean(),
+  /** Bank accounts the owner confirmed had no movement up to the period's end when marking it filed. */
+  quietAccounts: z
+    .array(
+      z.object({
+        bankAccountId: FinanceBankAccountId,
+        bankAccountName: Text(80),
+        /** The last day a statement covered, or null without any. */
+        lastDay: FinanceDate.nullable(),
+      }),
+    )
+    .max(20),
 });
 export type VatFilingRecord = z.infer<typeof VatFilingRecord>;
 
@@ -173,13 +203,21 @@ export const FinanceVatFilingView = z.object({
   reference5g: MinorAmount.nullable(),
   /** Sent back with *Filed*: refused when the books changed since this was read. */
   figuresKey: z.string().min(1).max(128),
-  /** Boxes with lines that Whombat works out only in part: the owner checks them. */
+  /** Boxes Whombat works out only in part, with lines or without: the owner checks them. */
   checkYourself: z.array(VatRubric).max(20),
   /** “For your accountant” items dated in the period. */
   accountantItems: z.number().int().min(0),
-  /** Balance on the VAT accounts from before the first period filed in Whombat, for the accountant to settle. */
+  /**
+   * Balance on the VAT accounts from before the first period filed in Whombat, for the accountant to settle: shown
+   * whenever any of them holds one, with each account's own balance (they can cancel out in the total).
+   */
   openingBalance: z
-    .object({ asOf: FinanceDate, balance: MinorAmount, accountCodes: z.array(AccountCode).min(1).max(20) })
+    .object({
+      asOf: FinanceDate,
+      balance: MinorAmount,
+      accountCodes: z.array(AccountCode).min(1).max(20),
+      accounts: z.array(VatAccountBalance).min(1).max(20),
+    })
     .nullable(),
   /** Settlements booked by hand that already moved this period's VAT: *Filed* settles only the rest. */
   handSettlements: z
@@ -221,6 +259,8 @@ export const FinanceVatFileBody = z.object({
     .max(4)
     .refine((m) => new Set(m.map((f) => f.rubric)).size === m.length, 'one figure per box'),
   figuresKey: z.string().min(1).max(128),
+  /** Bank accounts whose missing statements the owner confirms as no movement up to the period's end. */
+  quietAccounts: z.array(FinanceBankAccountId).max(20).optional(),
 });
 export type FinanceVatFileBody = z.infer<typeof FinanceVatFileBody>;
 
@@ -264,8 +304,8 @@ export const FinanceTaxAssessments = z.object({
   administrationId: FinanceAdministrationId,
   /** The kind this business can enter: corporate tax for a BV, income tax for an eenmanszaak; null for neither. */
   kind: FinanceTaxAssessmentKind.nullable(),
-  /** The years offered: this one, the one before and the one after. */
-  years: z.array(z.object({ from: FinanceDate, to: FinanceDate })).max(5),
+  /** The years offered: this one, the one before and the one after, and every year with a saved assessment. */
+  years: z.array(z.object({ from: FinanceDate, to: FinanceDate })).max(45),
   items: z.array(FinanceTaxAssessment).max(40),
 });
 export type FinanceTaxAssessments = z.infer<typeof FinanceTaxAssessments>;
@@ -284,3 +324,40 @@ export const FinanceTaxAssessmentSetBody = z.object({
   paid: NonNegativeAmount.optional(),
 });
 export type FinanceTaxAssessmentSetBody = z.infer<typeof FinanceTaxAssessmentSetBody>;
+
+// ---------------------------------------------------------------------------------------------------------------
+// The day a purchase document arrived
+// ---------------------------------------------------------------------------------------------------------------
+
+export const FinanceDossierArrivalQuery = z.object({ dossierId: FinanceDossierId });
+export type FinanceDossierArrivalQuery = z.infer<typeof FinanceDossierArrivalQuery>;
+
+/**
+ * `finance.dossierArrival`: the day a purchase document reached the business, which decides the VAT return its input
+ * VAT goes in. `ask` when Whombat stored it only after its invoice's period ended and nothing says when it came in: the
+ * document's page asks the owner, `suggested` being the day it was stored.
+ */
+export const FinanceDossierArrival = z.object({
+  dossierId: FinanceDossierId,
+  /** False for a document whose arrival doesn't decide its booking day (a sale, one not for a business). */
+  applies: z.boolean(),
+  state: z.enum(['on_time', 'late', 'ask', 'unknown']),
+  /** The arrival day as known (the mail's day, the owner's), or null while asked. */
+  arrivedOn: FinanceDate.nullable(),
+  /** The day Whombat stored it, offered when the owner is asked. */
+  suggested: FinanceDate.nullable(),
+  /** Whether the day is the owner's own answer (they can change it while the document isn't booked). */
+  byOwner: z.boolean(),
+  /** The last day of the VAT period its invoice date falls in, when it has one. */
+  periodEnd: FinanceDate.nullable(),
+  /** The day it is (or would be) booked on, when known. */
+  bookingDay: FinanceDate.nullable(),
+});
+export type FinanceDossierArrival = z.infer<typeof FinanceDossierArrival>;
+
+/** `finance.dossierArrivalSet`: the owner says on which day a purchase document arrived. */
+export const FinanceDossierArrivalSetBody = z.object({
+  dossierId: FinanceDossierId,
+  arrivedOn: FinanceDate,
+});
+export type FinanceDossierArrivalSetBody = z.infer<typeof FinanceDossierArrivalSetBody>;

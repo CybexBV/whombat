@@ -345,6 +345,11 @@ export const financeDossiers = pgTable(
      * It counts only while the status is `not_invoice`; the owner's reopen clears both.
      */
     privateAt: ts('private_at'),
+    /**
+     * The day the business received it, as the owner gave it on the document's page: asked for a purchase Whombat stored
+     * only after its invoice's VAT period ended, since the return its input VAT goes in follows that day.
+     */
+    arrivedOn: day('arrived_on'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -1008,6 +1013,16 @@ export const financeVatFilings = pgTable(
     cutoffEntryNumber: integer('cutoff_entry_number').notNull(),
     /** The settlement drafted when filed; null when nothing was needed. */
     settlementProposalId: text('settlement_proposal_id').references(() => financeProposals.id),
+    /** Bank accounts the owner confirmed had no movement up to the period's end, as they stood then. */
+    quietAccounts: jsonb('quiet_accounts')
+      .$type<{ bankAccountId: string; bankAccountName: string; lastDay: string | null }[]>()
+      .notNull()
+      .default([]),
+    /**
+     * The day the first booking made after filing that changes the return's figures was posted, set once: the day the
+     * mistake was found, from which a correction's eight weeks count.
+     */
+    changeFoundOn: day('change_found_on'),
     createdAt: ts('created_at').notNull(),
     createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
     withdrawnAt: ts('withdrawn_at'),

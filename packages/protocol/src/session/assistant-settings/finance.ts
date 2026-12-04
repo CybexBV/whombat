@@ -75,6 +75,8 @@ export const FINANCE_SETTINGS = {
   'finance.vatFilingUndo': NONE,
   'finance.taxAssessments': NONE,
   'finance.taxAssessmentSet': NONE,
+  'finance.dossierArrival': NONE,
+  'finance.dossierArrivalSet': NONE,
   'finance.mailSourcesList': NONE,
   'finance.mailSourcesFolders': NONE,
   'finance.mailSourcesUpsert': NONE,

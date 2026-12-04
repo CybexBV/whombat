@@ -107,6 +107,8 @@ export type BookingMissing =
   | 'fx_rate'
   // A credit note linked to an invoice it can't settle safely: the owner decides first.
   | 'credit_link'
+  // A purchase stored only after its period, whose arrival day the owner gives first (its VAT's return depends on it).
+  | 'arrival'
   | `role:${AccountRole}`;
 
 /** What the owner should know about a proposal that was built. */

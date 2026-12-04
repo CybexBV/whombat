@@ -500,7 +500,7 @@
       "class": "expand",
       "readers": "0000_baseline",
       "writers": "0000_baseline",
-      "note": "Whombat Finance (docs/decisions/finance.md): new tables finance_vat_filings (a VAT return marked filed: its frozen figures, the journal's cut-off and the settlement draft it made) and finance_tax_assessments (provisional assessments the owner entered for Set aside). The release before it never reads or writes them; a settlement draft it finds is an ordinary memorial draft. Floors stay at the baseline: a rollback stays read-write."
+      "note": "Whombat Finance (docs/decisions/finance.md): new tables finance_vat_filings (a VAT return marked filed: its frozen figures, the journal's cut-off, the settlement draft it made, the bank accounts confirmed quiet and the day a later change was found) and finance_tax_assessments (provisional assessments the owner entered for Set aside), and a nullable finance_dossiers.arrived_on (the day the owner says a purchase document arrived). The release before it never reads or writes them, and its dossier inserts leave arrived_on null; a settlement draft it finds is an ordinary memorial draft. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

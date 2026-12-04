@@ -5,6 +5,9 @@
  */
 import { z } from 'zod';
 import {
+  FinanceDossierArrival,
+  FinanceDossierArrivalQuery,
+  FinanceDossierArrivalSetBody,
   FinanceTaxAssessmentSetBody,
   FinanceTaxAssessments,
   FinanceTaxAssessmentsQuery,
@@ -66,5 +69,24 @@ export const financeVatFilingEndpoints = {
     params: B,
     body: FinanceTaxAssessmentSetBody,
     response: FinanceTaxAssessments,
+  }),
+  dossierArrival: endpoint({
+    id: 'finance.dossierArrival',
+    method: 'GET',
+    path: `${P}/dossiers/arrival`,
+    summary:
+      'The day a purchase document reached the business, which decides the VAT return it goes in; asks when only the day it was stored is known.',
+    params: B,
+    query: FinanceDossierArrivalQuery,
+    response: FinanceDossierArrival,
+  }),
+  dossierArrivalSet: endpoint({
+    id: 'finance.dossierArrivalSet',
+    method: 'POST',
+    path: `${P}/dossiers/arrival`,
+    summary: 'Say on which day a purchase document arrived; a document waiting on it is drafted.',
+    params: B,
+    body: FinanceDossierArrivalSetBody,
+    response: FinanceDossierArrival,
   }),
 } as const;

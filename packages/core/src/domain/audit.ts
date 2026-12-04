@@ -302,6 +302,8 @@ export const EVENT_TYPES = {
   'finance.vat_filed': 'System',
   'finance.vat_filing_undone': 'System',
   'finance.tax_assessment_set': 'System',
+  // The day a purchase document arrived, as the owner gave it: ids only.
+  'finance.dossier_arrival_set': 'System',
   // Drafts Whombat made by itself from ready dossiers or new bank lines, one per run: counts and ids only.
   'finance.drafts_made': 'System',
   'finance.bank_line_changed': 'System',

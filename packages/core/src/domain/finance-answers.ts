@@ -28,7 +28,7 @@ import {
   PeriodKey,
   VatFiling,
 } from './finance.js';
-import { VatFilingCorrection, VatLateDocument } from './finance-vat-filing.js';
+import { VatAccountBalance, VatFilingCorrection, VatLateDocument } from './finance-vat-filing.js';
 
 const Name = z.string().trim().min(1).max(200);
 const Text = (max: number) => z.string().max(max);
@@ -385,6 +385,8 @@ export const AccountantReportItem = z.discriminatedUnion('kind', [
     accountCodes: z.array(AccountCode).min(1).max(20),
     asOf: FinanceDate,
     balance: MinorAmount,
+    /** Each account's own balance: they can cancel out in the total. */
+    accounts: z.array(VatAccountBalance).min(1).max(20),
   }),
   /** What a filed return's settlement put on suspense: manual boxes, a filed 5g that differs from the books. */
   z.object({

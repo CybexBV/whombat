@@ -1015,6 +1015,8 @@ const TABLE = {
   'finance.vatFilingUndo': DESTRUCTIVE_NEVER,
   'finance.taxAssessments': READ,
   'finance.taxAssessmentSet': NEVER,
+  'finance.dossierArrival': READ,
+  'finance.dossierArrivalSet': NEVER,
   'finance.mailSourcesList': READ,
   'finance.mailSourcesFolders': READ,
   'finance.mailSourcesUpsert': NEVER,

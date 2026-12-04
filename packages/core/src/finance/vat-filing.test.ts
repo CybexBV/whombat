@@ -2,11 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   arrivedAfterItsPeriod,
   betalingskenmerkCheckDigit,
+  documentArrival,
   lateInvoiceDay,
   readTaxPaymentReference,
-  statementGaps,
+  sameSettlement,
   taxReferencePick,
   type VatSettlementInput,
+  vatCadenceOn,
   vatCorrection,
   vatPeriodFromReference,
   vatSettlementDay,
@@ -96,46 +98,6 @@ describe('the payment reference', () => {
   });
 });
 
-describe('statements for every day', () => {
-  const s = (fromDate: string, toDate: string, openingBalance: number, closingBalance: number) => ({
-    fromDate,
-    toDate,
-    openingBalance,
-    closingBalance,
-  });
-
-  it('knows the days between statements whose balances meet', () => {
-    expect(
-      statementGaps(
-        [s('2025-01-01', '2025-01-31', 0, 500), s('2025-03-01', '2025-03-31', 500, 0)],
-        '2025-01-01',
-        '2025-03-31',
-      ),
-    ).toEqual([]);
-  });
-
-  it('names what is missing: none at all, a start, a statement between, the end', () => {
-    expect(statementGaps([], '2025-01-01', '2025-03-31')).toEqual([{ kind: 'no_statements' }]);
-    expect(statementGaps([s('2025-02-01', '2025-03-31', 100, 100)], '2025-01-01', '2025-03-31')).toEqual([
-      { kind: 'before', firstDay: '2025-02-01' },
-    ]);
-    expect(
-      statementGaps(
-        [s('2025-01-01', '2025-01-31', 0, 500), s('2025-03-01', '2025-03-31', 700, 0)],
-        '2025-01-01',
-        '2025-03-31',
-      ),
-    ).toEqual([{ kind: 'between', after: '2025-01-31', before: '2025-03-01' }]);
-    expect(statementGaps([s('2025-01-01', '2025-02-28', 0, 300)], '2025-01-01', '2025-03-31')).toEqual([
-      { kind: 'after', lastDay: '2025-02-28' },
-    ]);
-  });
-
-  it('takes an account left at zero before the period as closed', () => {
-    expect(statementGaps([s('2024-01-01', '2024-12-31', 0, 0)], '2025-01-01', '2025-03-31')).toEqual([]);
-  });
-});
-
 describe('the settlement', () => {
   const base: VatSettlementInput = {
     vatAccounts: [
@@ -197,15 +159,62 @@ describe('the settlement', () => {
     expect(signed(vatSettlementPlan(open))).toEqual({ '1500': 2_100, '1520': -2_100 });
   });
 
+  it('drafts rounding and the difference on their own lines, also when they cancel out', () => {
+    // €21.42 owed and €2.42 back: €19.00 in cents, €18 on the rounded return; the return filed at €19.
+    const plan = vatSettlementPlan({
+      ...base,
+      vatAccounts: [
+        { code: '1500', movement: -2_142, settled: 0 },
+        { code: '1520', movement: 242, settled: 0 },
+      ],
+      computedCents: 1_900,
+      computedWhole: 18,
+      filedCents: 1_900,
+    });
+    expect(plan).toMatchObject({ kind: 'lines', rounding: -100, difference: 100 });
+    expect(signed(plan)).toEqual({ '1500': 2_142, '1520': -242, '1540': -1_900, '4990': -100, '1990': 100 });
+  });
+
   it('asks for the account a role needs', () => {
     expect(vatSettlementPlan({ ...base, settlementCode: null })).toEqual({
       kind: 'missing',
       role: 'vat_settlement',
     });
+    expect(vatSettlementPlan({ ...base, roundingCode: null })).toEqual({ kind: 'missing', role: 'rounding' });
     expect(vatSettlementPlan({ ...base, filedCents: 2_000, suspenseCode: null })).toEqual({
       kind: 'missing',
       role: 'suspense',
     });
+  });
+
+  it('still drafts nothing for a return settled in full, whatever its rounding', () => {
+    const settled: VatSettlementInput = {
+      ...base,
+      vatAccounts: base.vatAccounts.map((a) => ({ ...a, settled: -a.movement })),
+      settlementSettled: -1_800,
+      roundingCode: null,
+    };
+    expect(vatSettlementPlan(settled)).toEqual({ kind: 'nothing' });
+  });
+
+  it('tells the same settlement from one with other lines or another day', () => {
+    const lines = [
+      { accountCode: '1500', debit: 100, credit: 0 },
+      { accountCode: '1540', debit: 0, credit: 100 },
+    ];
+    expect(
+      sameSettlement(
+        { entryDate: '2025-03-31', lines },
+        { entryDate: '2025-03-31', lines: [...lines].reverse() },
+      ),
+    ).toBe(true);
+    expect(sameSettlement({ entryDate: '2025-03-31', lines }, { entryDate: '2025-04-01', lines })).toBe(false);
+    expect(
+      sameSettlement(
+        { entryDate: '2025-03-31', lines },
+        { entryDate: '2025-03-31', lines: [lines[0] as (typeof lines)[0]] },
+      ),
+    ).toBe(false);
   });
 
   it('is booked on the period’s last day, or the first open month after it', () => {
@@ -230,6 +239,14 @@ describe('a return that changed after filing', () => {
   it('can’t be corrected after the fifth year', () => {
     expect(vatCorrection('2025-Q1', 500, '2031-01-02', '2031-01-02').rule).toBe('too_late');
   });
+
+  it('gives no deadline when no booking says when the change was found', () => {
+    expect(vatCorrection('2025-Q1', 200_000, null, '2025-06-02')).toEqual({
+      rule: 'suppletie',
+      deadline: null,
+      lastDay: '2030-12-31',
+    });
+  });
 });
 
 describe('a purchase invoice that arrives after its period', () => {
@@ -242,5 +259,39 @@ describe('a purchase invoice that arrives after its period', () => {
   it('is booked on the day it arrived, or the first open month after it', () => {
     expect(lateInvoiceDay('2025-04-25', new Set())).toBe('2025-04-25');
     expect(lateInvoiceDay('2025-04-25', new Set(['2025-04']))).toBe('2025-05-01');
+  });
+
+  it('arrives on the mail’s own day, the owner’s day, or asks when only stored after its period', () => {
+    const q1 = { periodEnd: '2025-03-31', ownerDay: null, mailDays: [], storedDays: [] };
+    expect(documentArrival({ ...q1, storedDays: ['2025-03-20'] })).toEqual({ kind: 'on_time', day: '2025-03-20' });
+    expect(documentArrival({ ...q1, mailDays: ['2025-04-05'], storedDays: [] })).toEqual({
+      kind: 'late',
+      day: '2025-04-05',
+    });
+    // Backfilled mail: stored in June, received on time in March.
+    expect(documentArrival({ ...q1, mailDays: ['2025-03-28'] })).toEqual({ kind: 'on_time', day: '2025-03-28' });
+    // An upload after the period asks, suggesting the day it was stored.
+    expect(documentArrival({ ...q1, storedDays: ['2025-05-10'] })).toEqual({
+      kind: 'ask',
+      suggested: '2025-05-10',
+    });
+    expect(documentArrival({ ...q1, ownerDay: '2025-03-12', storedDays: ['2025-05-10'] })).toEqual({
+      kind: 'on_time',
+      day: '2025-03-12',
+    });
+    expect(documentArrival({ ...q1, ownerDay: '2025-04-02', storedDays: ['2025-05-10'] })).toEqual({
+      kind: 'late',
+      day: '2025-04-02',
+    });
+    expect(documentArrival(q1)).toBeNull();
+  });
+});
+
+describe('the VAT cadence a day had', () => {
+  it('takes today’s cadence back through the changes that count from later days', () => {
+    const changes = [{ effectiveFrom: '2025-04-01', from: 'quarter' as const, to: 'month' as const }];
+    expect(vatCadenceOn('2025-01-15', 'month', changes)).toBe('quarter');
+    expect(vatCadenceOn('2025-04-01', 'month', changes)).toBe('month');
+    expect(vatCadenceOn('2025-01-15', 'month', [])).toBe('month');
   });
 });

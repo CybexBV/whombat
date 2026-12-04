@@ -42,6 +42,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.vatFile',
   'finance.vatFilingUndo',
   'finance.taxAssessmentSet',
+  'finance.dossierArrivalSet',
   'finance.mailSourcesUpsert',
   'finance.mailSourcesRemove',
   'finance.mailSourcesBackfill',

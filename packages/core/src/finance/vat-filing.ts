@@ -1,22 +1,27 @@
 /**
  * A VAT return the owner or the accountant filed (Whombat finance.md, “VAT return: filed, settled, paid”): the pure
  * rules beside the server's reads. Whombat files nothing; *Filed* records that someone did, freezes the figures and
- * drafts the settlement the owner approves. Here: reading the tax office's payment reference (betalingskenmerk), which
- * days the bank statements leave unknown, the settlement's lines, the correction rule for a return that changed after
- * it was filed, and the day a settlement or a late purchase invoice is booked on.
+ * drafts the settlement the owner approves. Here: reading the tax office's payment reference (betalingskenmerk), the
+ * settlement's lines, the correction rule for a return that changed after it was filed, the day a settlement or a late
+ * purchase invoice is booked on, the day a purchase document arrived and the VAT cadence a day had.
  *
- * Facts from the tax office, read on 2026-12-03:
+ * Facts from the tax office, read on 2026-12-03 and again on 2026-12-04:
  * - The payment reference's layout and its check digit: the Belastingdienst's own “Betalingskenmerk bepaling” v1.5
  *   (https://odb.belastingdienst.nl/wp-content/uploads/2025/07/Specificatie-Betalingskenmerk_bepaling_1.5.pdf) and the
  *   period codes and check-digit weights of its lookup tool
  *   (https://www.belastingdienst.nl/rekenhulpen/betalingskenmerk/, script `common/js/iah/betalingskenmerk.js`).
  * - Corrections: up to €1,000 too much or too little goes in the next return; above it a correction form (suppletie)
- *   within 8 weeks of finding the mistake; corrections reach back 5 years after the year they are about; VAT owed
- *   through a correction is paid once the tax office sends its additional assessment
+ *   within 8 weeks of finding the mistake (“binnen 8 weken nadat u de fout ontdekte”); corrections reach back 5 years
+ *   after the year they are about; VAT owed through a correction is paid once the tax office sends its additional
+ *   assessment (“Wacht met betalen tot u van ons een naheffingsaanslag krijgt”), read 2026-12-04
  *   (https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/btw_aangifte_doen_en_betalen/aangifte_corrigeren/aangifte_corrigeren).
  * - Input VAT is deducted from the invoices received in the period the return is for; the VAT can't be deducted before
- *   the invoice is received, also when the supplier sends it late
+ *   the invoice is received, also when the supplier sends it late (“U kunt de btw pas aftrekken als u de factuur hebt
+ *   ontvangen, ook als de leverancier u de factuur te laat stuurt”), read 2026-12-04
  *   (https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/btw_aangifte_doen_en_betalen/bereken_het_bedrag/hoe_berekent_u_het_btw_bedrag/factuurstelsel).
+ * - Under the cash scheme (kasstelsel) the VAT on sales counts once the money is in; input VAT still follows the
+ *   invoices received (“De factuurdatum bepaalt in welk tijdvak u de btw aftrekt”), read 2026-12-04
+ *   (https://www.belastingdienst.nl/wps/wcm/connect/bldcontentnl/belastingdienst/zakelijk/btw/btw_aangifte_doen_en_betalen/bereken_het_bedrag/hoe_berekent_u_het_btw_bedrag/kasstelsel).
  */
 import type { FinanceDate, PeriodKey, VatPeriod } from '../domain/finance.js';
 import { addDays, addMonths, monthOf, periodKind, periodRange, vatPeriodOf } from './periods.js';
@@ -211,59 +216,6 @@ export function taxReferencePick(
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// Bank statements for every account and day
-// ---------------------------------------------------------------------------------------------------------------
-
-/** What `statementGaps` reads of a statement. */
-export interface StatementSpan {
-  fromDate: FinanceDate;
-  toDate: FinanceDate;
-  openingBalance: number;
-  closingBalance: number;
-}
-
-/**
- * Days of `from`–`to` one bank account's statements leave unknown. A bank sends a statement only for days with
- * movements, so a day between two statements is known when the second opens at the first's closing balance; a missing
- * statement shows as the balances not meeting. Before the first statement the days are unknown unless it opens at
- * zero (the account opened then); after the last one they stay unknown until a later statement shows what happened,
- * unless the account was left at zero before the period began.
- */
-export type StatementGap =
-  | { kind: 'no_statements' }
-  | { kind: 'before'; firstDay: FinanceDate }
-  | { kind: 'between'; after: FinanceDate; before: FinanceDate }
-  | { kind: 'after'; lastDay: FinanceDate };
-
-export function statementGaps(
-  statements: readonly StatementSpan[],
-  from: FinanceDate,
-  to: FinanceDate,
-): StatementGap[] {
-  if (statements.length === 0) return [{ kind: 'no_statements' }];
-  const sorted = [...statements].sort((a, b) =>
-    a.toDate < b.toDate ? -1 : a.toDate > b.toDate ? 1 : a.fromDate < b.fromDate ? -1 : 1,
-  );
-  const gaps: StatementGap[] = [];
-  const first = sorted.reduce((a, b) => (b.fromDate < a.fromDate ? b : a));
-  if (first.fromDate > from && first.openingBalance !== 0)
-    gaps.push({ kind: 'before', firstDay: first.fromDate });
-  for (let i = 1; i < sorted.length; i++) {
-    const prev = sorted[i - 1] as StatementSpan;
-    const next = sorted[i] as StatementSpan;
-    if (next.openingBalance === prev.closingBalance) continue;
-    // Only a gap that touches the period's days counts for it.
-    if (prev.toDate >= to || next.fromDate <= from) continue;
-    gaps.push({ kind: 'between', after: prev.toDate, before: next.fromDate });
-  }
-  const last = sorted[sorted.length - 1] as StatementSpan;
-  // An account left at zero before the period began is taken as closed: nothing is missing from it.
-  const closedBefore = last.closingBalance === 0 && last.toDate < from;
-  if (last.toDate < to && !closedBefore) gaps.push({ kind: 'after', lastDay: last.toDate });
-  return gaps;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
 // The settlement
 // ---------------------------------------------------------------------------------------------------------------
 
@@ -304,7 +256,7 @@ export interface VatSettlementLine {
 
 export type VatSettlementPlan =
   | { kind: 'nothing' }
-  | { kind: 'missing'; role: 'vat_settlement' | 'suspense' }
+  | { kind: 'missing'; role: 'vat_settlement' | 'suspense' | 'rounding' }
   | {
       kind: 'lines';
       lines: VatSettlementLine[];
@@ -329,21 +281,23 @@ const signedLine = (
  * The settlement of a filed return, coded `none` so no return counts it again: each VAT account's movement in the
  * period, less what settlements already in the books moved, brought to zero; `vat_settlement` takes the filed 5g
  * (less what those settlements put there); the computed whole-euro difference goes to rounding (less what they put
- * there); whatever else is left (manual boxes, a 5g that differs) goes to suspense for the accountant. Nothing when
- * every line comes to zero, so filing a second time, or a nil return after a settlement by hand, drafts nothing.
+ * there); whatever else is left (manual boxes, a 5g that differs) goes to suspense for the accountant. Rounding and the
+ * difference are each drafted on their own line, also when they cancel out, so the accountant sees both. Nothing when
+ * the VAT accounts and `vat_settlement` are settled already, so filing a second time, or a nil return after a
+ * settlement by hand, drafts nothing.
  */
 export function vatSettlementPlan(input: VatSettlementInput): VatSettlementPlan {
   const vat = input.vatAccounts.map((a) => ({ code: a.code, signed: -(a.movement + a.settled) }));
   const settlement = -input.filedCents - input.settlementSettled;
+  if (vat.every((a) => a.signed === 0) && settlement === 0) return { kind: 'nothing' };
   const placed = vat.reduce((sum, a) => sum + a.signed, 0) + settlement;
   const needed = -placed;
-  const computedRounding = input.computedWhole * 100 - input.computedCents - input.roundingSettled;
-  const rounding = input.roundingCode === null || needed === 0 ? 0 : computedRounding;
+  const rounding = input.computedWhole * 100 - input.computedCents - input.roundingSettled;
   const difference = needed - rounding;
-  const lines = [...vat.filter((a) => a.signed !== 0).map((a) => signedLine(a.code, a.signed, 'vat'))];
-  if (lines.length === 0 && settlement === 0 && needed === 0) return { kind: 'nothing' };
   if (settlement !== 0 && input.settlementCode === null) return { kind: 'missing', role: 'vat_settlement' };
+  if (rounding !== 0 && input.roundingCode === null) return { kind: 'missing', role: 'rounding' };
   if (difference !== 0 && input.suspenseCode === null) return { kind: 'missing', role: 'suspense' };
+  const lines = vat.filter((a) => a.signed !== 0).map((a) => signedLine(a.code, a.signed, 'vat'));
   if (settlement !== 0 && input.settlementCode !== null)
     lines.push(signedLine(input.settlementCode, settlement, 'settlement'));
   if (rounding !== 0 && input.roundingCode !== null)
@@ -352,6 +306,19 @@ export function vatSettlementPlan(input: VatSettlementInput): VatSettlementPlan 
     lines.push(signedLine(input.suspenseCode, difference, 'difference'));
   if (lines.length < 2) return { kind: 'nothing' };
   return { kind: 'lines', lines, rounding, difference };
+}
+
+/** Whether two settlements book the same lines on the same day (in any order). */
+export function sameSettlement(
+  a: { entryDate: FinanceDate; lines: readonly Pick<VatSettlementLine, 'accountCode' | 'debit' | 'credit'>[] },
+  b: { entryDate: FinanceDate; lines: readonly Pick<VatSettlementLine, 'accountCode' | 'debit' | 'credit'>[] },
+): boolean {
+  if (a.entryDate !== b.entryDate || a.lines.length !== b.lines.length) return false;
+  const key = (l: Pick<VatSettlementLine, 'accountCode' | 'debit' | 'credit'>) =>
+    `${l.accountCode}:${l.debit}:${l.credit}`;
+  const left = a.lines.map(key).sort();
+  const right = b.lines.map(key).sort();
+  return left.every((k, i) => k === right[i]);
 }
 
 /**
@@ -379,7 +346,7 @@ export const VAT_CORRECTION_YEARS = 5;
 export interface VatCorrection {
   /** `next_return`: in the next return; `suppletie`: the correction form; `too_late`: past the five years. */
   rule: 'next_return' | 'suppletie' | 'too_late';
-  /** For a suppletie: 8 weeks after the change was found. */
+  /** For a suppletie: 8 weeks after the change was found; null when that day isn't known. */
   deadline: FinanceDate | null;
   /** The last day the period can still be corrected (the end of the fifth year after it). */
   lastDay: FinanceDate;
@@ -387,24 +354,68 @@ export interface VatCorrection {
 
 /**
  * What a filed return that changed since needs, by the tax office's rule: `difference` is the change in its 5g, in
- * cents, either way; `foundOn` the day the change was booked.
+ * cents, either way; `foundOn` the day the first booking that changed it was made (null when no booking explains it,
+ * and then no deadline is guessed).
  */
 export function vatCorrection(
   period: PeriodKey,
   difference: number,
-  foundOn: FinanceDate,
+  foundOn: FinanceDate | null,
   today: FinanceDate,
 ): VatCorrection {
   const lastDay = `${Number(periodRange(period).to.slice(0, 4)) + VAT_CORRECTION_YEARS}-12-31`;
   if (today > lastDay) return { rule: 'too_late', deadline: null, lastDay };
   if (Math.abs(difference) <= VAT_CORRECTION_NEXT_RETURN_MAX_CENTS)
     return { rule: 'next_return', deadline: null, lastDay };
-  return { rule: 'suppletie', deadline: addDays(foundOn, VAT_SUPPLETIE_DAYS), lastDay };
+  return {
+    rule: 'suppletie',
+    deadline: foundOn === null ? null : addDays(foundOn, VAT_SUPPLETIE_DAYS),
+    lastDay,
+  };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // A purchase invoice that arrives after its period
 // ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The day a purchase document reached the business, as far as Whombat can tell, against the end of the VAT period its
+ * invoice date falls in (`periodEnd`, null without an invoice date):
+ * - `ownerDay`: the day the owner gave on the document's page;
+ * - `mailDays`: the days the mails it came in were received (the mailbox's own date, backfilled mail too);
+ * - `storedDays`: the days Whombat stored it by any other way (an upload, a photo, an import), which the business can
+ *   have received earlier.
+ *
+ * `on_time` when it was in by the period's end; `late` with the day it arrived; `ask` when it was stored only after the
+ * period ended and nothing says when it came in: the owner is asked, `suggested` being the day it was stored. A
+ * document is never booked on the day Whombat happened to store it.
+ */
+export type DocumentArrival =
+  | { kind: 'on_time'; day: FinanceDate }
+  | { kind: 'late'; day: FinanceDate }
+  | { kind: 'ask'; suggested: FinanceDate };
+
+export function documentArrival(input: {
+  periodEnd: FinanceDate | null;
+  ownerDay: FinanceDate | null;
+  mailDays: readonly FinanceDate[];
+  storedDays: readonly FinanceDate[];
+}): DocumentArrival | null {
+  const min = (days: readonly FinanceDate[]) =>
+    days.length === 0 ? null : days.reduce((a, b) => (b < a ? b : a));
+  const mail = min(input.mailDays);
+  const stored = min(input.storedDays);
+  if (input.ownerDay !== null) {
+    const late = input.periodEnd !== null && input.ownerDay > input.periodEnd;
+    return { kind: late ? 'late' : 'on_time', day: input.ownerDay };
+  }
+  const first = min([...(mail ? [mail] : []), ...(stored ? [stored] : [])]);
+  if (first === null) return null;
+  if (input.periodEnd === null || first <= input.periodEnd) return { kind: 'on_time', day: first };
+  // A mail says the day it came in; stored any other way first, the business may have had it before.
+  if (mail !== null && (stored === null || mail <= stored)) return { kind: 'late', day: mail };
+  return { kind: 'ask', suggested: stored ?? first };
+}
 
 /** Whether a document arrived after the VAT period its invoice date falls in had ended. */
 export function arrivedAfterItsPeriod(
@@ -416,15 +427,41 @@ export function arrivedAfterItsPeriod(
 }
 
 /**
- * The day a purchase invoice is booked on when the VAT period of its invoice date was already filed and it arrived
- * after that period: the day it arrived, or the first day of the first open month after it when that month is closed,
- * so its input VAT counts in the return of the period it was received in, never in a return already filed.
+ * The day a purchase invoice is booked on when it arrived after the VAT period of its invoice date: the day it
+ * arrived, or the first day of the first open month after it when that month is closed, so its input VAT counts in the
+ * return of the period it was received in, whether or not the earlier return is marked filed yet.
  */
 export function lateInvoiceDay(arrivedOn: FinanceDate, closedMonths: ReadonlySet<PeriodKey>): FinanceDate {
   if (!closedMonths.has(monthOf(arrivedOn))) return arrivedOn;
   let month = addMonths(monthOf(arrivedOn), 1);
   while (closedMonths.has(month)) month = addMonths(month, 1);
   return `${month}-01`;
+}
+
+/** A change of a business's VAT cadence as its settings recorded it. */
+export interface VatCadenceChange {
+  /** The day it counts from. */
+  effectiveFrom: FinanceDate;
+  from: VatPeriod;
+  to: VatPeriod;
+}
+
+/**
+ * The VAT cadence a business had on `day`: today's, taken back through each recorded change that counts from a later
+ * day (newest first), so a period keeps the cadence it was filed under after the business changes it.
+ */
+export function vatCadenceOn(
+  day: FinanceDate,
+  current: VatPeriod,
+  changes: readonly VatCadenceChange[],
+): VatPeriod {
+  let cadence = current;
+  const newestFirst = [...changes].sort((a, b) => (a.effectiveFrom < b.effectiveFrom ? 1 : -1));
+  for (const change of newestFirst) {
+    if (change.effectiveFrom <= day) break;
+    cadence = change.from;
+  }
+  return cadence;
 }
 
 /** Whether `period` is a whole VAT period of `cadence` (the key's own kind). */
