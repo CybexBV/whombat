@@ -25,7 +25,7 @@ import { RetriedTests } from './vitest-retried/retried.js';
 export const LOCAL_RUN = process.env.CI !== 'true';
 
 /** A folder that outlives the run on a machine whose checkout doesn't (fast-test's runs on the build server). */
-const KEPT_CACHE = process.env.FAST_TEST_CACHE_DIR;
+export const KEPT_CACHE = process.env.FAST_TEST_CACHE_DIR;
 
 /** fast-test's steps: a failing test runs once more by itself. */
 const UNDER_FAST_TEST = process.env.FAST_TEST === '1';
