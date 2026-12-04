@@ -157,26 +157,32 @@ export function useImportHouseHaAutomations(burrow: string) {
   });
 }
 
-/** Turns a brought-over automation on or off; the reply says whether to offer switching Home Assistant’s off. */
+/**
+ * Turns a brought-over automation on or off; the reply says whether to offer switching Home Assistant’s off. A move
+ * waiting for Whombat's copy offers that next, so the moves are read again too, also after a lost answer.
+ */
 export function useSetHouseHaAutomationEnabled(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   return useMutation<HouseHaAutomationSetEnabledResponse, Error, HouseHaAutomationSetEnabledBody>({
     mutationFn: async (body) => okOrThrow(await client.request(haSetEnabled, { params: { burrow }, body })),
-    onSuccess: () => invalidateHouseHaAutomations(qc),
+    onSettled: () => {
+      invalidateHouseHaAutomations(qc);
+      invalidateHouseMoves(qc);
+    },
   });
 }
 
 /**
  * Switches Home Assistant’s original off (`confirmManual: true` when the owner did it there). A move that holds the
- * automation records it too, so its moves are read again.
+ * automation records it too, so its moves are read again, also after a refusal or a lost answer.
  */
 export function useSwitchOffHaAutomation(burrow: string) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   return useMutation<HouseHaAutomationSwitchOffHaResponse, Error, HouseHaAutomationSwitchOffHaBody>({
     mutationFn: async (body) => okOrThrow(await client.request(haSwitchOff, { params: { burrow }, body })),
-    onSuccess: () => {
+    onSettled: () => {
       invalidateHouseHaAutomations(qc);
       invalidateHouseMoves(qc);
     },
