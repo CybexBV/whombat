@@ -19,6 +19,12 @@ import {
   useHouseRoomWatch,
   useHouseTapState,
 } from '@whombat/client/house/react';
+import {
+  houseDeviceFromHomeAssistant,
+  houseHistoryAvailable,
+  houseReadingHasHistory,
+} from '@whombat/client/house-history';
+import { useMyRole, useSessionProtocol } from '@whombat/client/react';
 import type { HouseWatchReporter } from '@whombat/client/session';
 import type { Principal, ProjectedHouseCapability } from '@whombat/core';
 import { Fragment, useEffect, useRef, useState } from 'react';
@@ -27,6 +33,7 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
+import { HouseCapabilityHistoryChart } from './HouseCapabilityHistoryChart';
 import { BackGlyph, CloseGlyph, HouseGlyph } from './HouseIcons';
 import { HouseSettingRow } from './HouseSettingRow';
 import { useDialogFocus } from './useDialogFocus';
@@ -78,9 +85,73 @@ export function HouseDeviceDetailView({
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';
   const detail = useHouseDevicePages(burrow, deviceId);
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
+  const owner = useMyRole(burrow).role === 'owner';
+  const [readingId, setReadingId] = useState<string | null>(null);
   const name = detail.device
     ? formatHouseName(detail.device.name, detail.device.nameKey, detail.device.nameNumber, null, locale)
     : t('house.moreDetail');
+  const reading = readingId ? (detail.allReadings.find((c) => c.id === readingId) ?? null) : null;
+
+  // Escape on a reading's page goes back to the device first, before the sheet goes back a page.
+  useEffect(() => {
+    if (!readingId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setReadingId(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [readingId]);
+
+  if (reading && detail.device) {
+    const label = formatHouseName(reading.name, reading.nameKey, reading.nameNumber, reading.phase, locale);
+    return (
+      <>
+        <div className={styles.shd}>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.btnSq)}
+            onClick={() => setReadingId(null)}
+            aria-label={t('house.device.backToRoom')}
+          >
+            <BackGlyph size={18} strokeWidth={1.8} />
+          </button>
+          <div>
+            <h2>{label}</h2>
+            <small>{name}</small>
+          </div>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.btnSq, styles.shdEnd)}
+            onClick={onClose}
+            aria-label={t('common.close')}
+          >
+            <CloseGlyph size={18} strokeWidth={1.8} />
+          </button>
+        </div>
+        <div className={styles.sbd}>
+          <div className={styles.ctl}>
+            <div className={styles.ctlTx}>
+              <b>{label}</b>
+            </div>
+            <div className={styles.ctlEnd}>
+              <span className={styles.val}>{formatReadingValue(reading, locale)}</span>
+            </div>
+          </div>
+          <HouseCapabilityHistoryChart
+            burrow={burrow}
+            deviceId={detail.device.id}
+            capabilityId={reading.id}
+            name={label}
+            timeZone={Intl.DateTimeFormat().resolvedOptions().timeZone}
+            canImportFromHa={owner && houseDeviceFromHomeAssistant(detail.allReadings)}
+          />
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -124,6 +195,22 @@ export function HouseDeviceDetailView({
                 locale={locale}
                 disabled={detail.sourcesNotAnswering.length > 0}
               />
+            ) : historyOn && houseReadingHasHistory(cap) ? (
+              // A reading with a history opens its page: the value now, then how it went.
+              <button
+                key={cap.id}
+                type="button"
+                className={cx(styles.ctl, styles.ctlRowBtn)}
+                data-house-history-row=""
+                onClick={() => setReadingId(cap.id)}
+              >
+                <span className={styles.ctlTx}>
+                  <b>{label}</b>
+                </span>
+                <span className={styles.ctlEnd}>
+                  <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
+                </span>
+              </button>
             ) : (
               <div key={cap.id} className={styles.ctl}>
                 <div className={styles.ctlTx}>

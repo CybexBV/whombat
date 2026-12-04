@@ -33,6 +33,15 @@ export const NL_HOUSE_HISTORY = {
   'houseHistory.importUnavailable': 'Home Assistant gaf geen antwoord. Probeer het later opnieuw.',
   'houseHistory.importDenied': 'Home Assistant deelde zijn geschiedenis niet.',
   'houseHistory.importNothing': 'Home Assistant heeft geen geschiedenis van dit apparaat.',
+  'houseHistory.sourceRow': 'Geschiedenis uit Home Assistant',
+  'houseHistory.sourceRunning': {
+    one: '{done} van {count} sensor tot nu toe overgezet',
+    other: '{done} van {count} sensoren tot nu toe overgezet',
+  },
+  'houseHistory.sourceDone': {
+    one: '{count} uur overgezet · {when}',
+    other: '{count} uur overgezet · {when}',
+  },
 
   'houseEnergy.title': 'Energie',
   'houseEnergy.period.label': 'Energieperiode',

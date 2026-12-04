@@ -14,11 +14,13 @@ import {
   useHouseRoomsSet,
   useHouseSettings,
 } from '@whombat/client/house/react';
+import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
-import { useBootstrap } from '@whombat/client/react';
+import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseSettingsResponse, HouseTempUnit } from '@whombat/core';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
@@ -27,6 +29,7 @@ import { BackGlyph, CloseGlyph } from './HouseIcons';
 import { HouseNativeAddSource, HouseNativeInstancePage, type NativeEscape } from './HouseNativeScreens';
 import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
 import { HouseSetupFlow } from './HouseSetupSteps';
+import { HouseSourceHistoryRow } from './HouseSourceHistory';
 import { useDialogFocus } from './useDialogFocus';
 
 type SettingsSubView =
@@ -103,6 +106,19 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   }, [confirmRemove, sub, onClose, native.length, popNative]);
 
   const settings = settingsQuery.data;
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
+  const hasHaSource = settings?.sources.some((src) => src.engine === 'homeassistant') ?? false;
+  const historyImports = useHouseHistoryImports(
+    historyOn && hasHaSource ? burrow : null,
+    { limit: 20 },
+    {
+      // Follow a running import so the row counts up.
+      refetchInterval: (q) =>
+        q.state.data?.imports.some((job) => job.state === 'pending' || job.state === 'running')
+          ? 3_000
+          : false,
+    },
+  );
   const roomGroups = (settings?.groups ?? []).filter((g) => g.kind === 'rooms');
 
   const handleSaveError = (err: unknown) => {
@@ -277,33 +293,38 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                           })
                         : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
                 return (
-                  <div key={src.id} className={styles.ctl}>
-                    <div className={styles.ctlTx}>
-                      <b>{src.name}</b>
-                      <small>{line}</small>
+                  <Fragment key={src.id}>
+                    <div className={styles.ctl}>
+                      <div className={styles.ctlTx}>
+                        <b>{src.name}</b>
+                        <small>{line}</small>
+                      </div>
+                      {src.connectionId ? (
+                        <div className={styles.ctlEnd}>
+                          <AppLink
+                            href={`/things/connection:${encodeURIComponent(src.connectionId)}`}
+                            className={cx(styles.btn, styles.btnSm)}
+                            onClick={onClose}
+                          >
+                            {t('house.settings.connection')}
+                          </AppLink>
+                        </div>
+                      ) : src.nativeInstanceId ? (
+                        <div className={styles.ctlEnd}>
+                          <button
+                            type="button"
+                            className={cx(styles.btn, styles.btnSm)}
+                            onClick={() => openInstance(src.nativeInstanceId as string)}
+                          >
+                            {nw.addSource.open}
+                          </button>
+                        </div>
+                      ) : null}
                     </div>
-                    {src.connectionId ? (
-                      <div className={styles.ctlEnd}>
-                        <AppLink
-                          href={`/things/connection:${encodeURIComponent(src.connectionId)}`}
-                          className={cx(styles.btn, styles.btnSm)}
-                          onClick={onClose}
-                        >
-                          {t('house.settings.connection')}
-                        </AppLink>
-                      </div>
-                    ) : src.nativeInstanceId ? (
-                      <div className={styles.ctlEnd}>
-                        <button
-                          type="button"
-                          className={cx(styles.btn, styles.btnSm)}
-                          onClick={() => openInstance(src.nativeInstanceId as string)}
-                        >
-                          {nw.addSource.open}
-                        </button>
-                      </div>
+                    {src.engine === 'homeassistant' && historyImports.data ? (
+                      <HouseSourceHistoryRow sourceId={src.id} jobs={historyImports.data.imports} />
                     ) : null}
-                  </div>
+                  </Fragment>
                 );
               })}
               {(nativeInstances.data?.instances ?? [])

@@ -366,6 +366,8 @@ export interface WebFixtureOptions {
   house?: HouseFixtureKind;
   /** The house's own integrations (`houseFixtures.ts`): `seeded` set up and found, `starting` a fresh box, else `off`. */
   houseNative?: HouseNativeFixtureKind;
+  /** The house's made-up history and energy (`houseFixtures.ts`); off unless asked for. */
+  houseHistory?: boolean;
   /** How long a made-up button press or pairing window waits before it answers (ms). */
   houseNativeWaitMs?: number;
   /**
@@ -1180,6 +1182,7 @@ export function houseFixturesFor(options: WebFixtureOptions) {
     kind: options.house,
     native: options.houseNative,
     nativeWaitMs: options.houseNativeWaitMs,
+    history: options.houseHistory,
   });
   houseWorlds.set(options, made);
   return made;

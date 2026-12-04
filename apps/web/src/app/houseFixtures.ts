@@ -59,14 +59,36 @@ export function houseNativeFixtureKind(option?: HouseNativeFixtureKind): HouseNa
   return 'off';
 }
 
+/** Where a browser keeps the fixture house's made-up history being on (`seeded`). */
+export const HOUSE_HISTORY_FIXTURE_KEY = 'whombat:fixture-house-history';
+
+/**
+ * The fixture house's made-up history and energy: explicit option, then `VITE_FIXTURE_HOUSE_HISTORY=seeded`, then
+ * `localStorage['whombat:fixture-house-history']`, else off (the reference comparisons keep a house with none).
+ */
+export function houseHistoryFixtureOn(option?: boolean): boolean {
+  if (option !== undefined) return option;
+  const env = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_FIXTURE_HOUSE_HISTORY;
+  if (env === 'seeded') return true;
+  try {
+    return globalThis.localStorage?.getItem(HOUSE_HISTORY_FIXTURE_KEY) === 'seeded';
+  } catch {
+    return false;
+  }
+}
+
 export function createHouseFixtures(
   options: {
     kind?: HouseFixtureKind | undefined;
     native?: HouseNativeFixtureKind | undefined;
     nativeWaitMs?: number | undefined;
+    history?: boolean | undefined;
   } = {},
 ) {
-  const house = createHouseFixtureWorld({ kind: houseFixtureKind(options.kind) });
+  const house = createHouseFixtureWorld({
+    kind: houseFixtureKind(options.kind),
+    history: houseHistoryFixtureOn(options.history),
+  });
   const native = createHouseNativeFixtureWorld(
     {
       kind: houseNativeFixtureKind(options.native),

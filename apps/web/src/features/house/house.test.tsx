@@ -349,6 +349,43 @@ describe('Whombat House on the web', () => {
     expect(within(tech).queryByRole('textbox', { name: 'New value for Hot water target' })).toBeNull();
   });
 
+  it('opens a reading’s history, shows the house’s energy and what Home Assistant brought over', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded', houseHistory: true }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'More detail' }));
+    const tech = await screen.findByRole('dialog', { name: 'Technical' });
+
+    // Energy sits in Technical once the house has recorded some.
+    const energy = await within(tech).findByRole('region', { name: 'Energy' });
+    expect(within(energy).getByRole('button', { name: 'Day', pressed: true })).toBeTruthy();
+    expect(within(energy).getByText('Grid in')).toBeTruthy();
+
+    // A reading opens its own page: the value now, then its history, ending now.
+    await user.click(within(tech).getByRole('button', { name: /Warmtepomp/ }));
+    await user.click(await within(tech).findByRole('button', { name: /Supply temperature/ }));
+    expect(await within(tech).findByRole('heading', { name: 'Supply temperature', level: 2 })).toBeTruthy();
+    const card = within(tech).getByRole('region', { name: 'Supply temperature history, 24h' });
+    expect(await within(card).findByText('Avg')).toBeTruthy();
+    await user.click(within(card).getByRole('button', { name: '7d' }));
+    expect(await within(tech).findByRole('region', { name: 'Supply temperature history, 7d' })).toBeTruthy();
+    // The owner may bring the device's history over from Home Assistant.
+    expect(within(tech).getByRole('button', { name: 'Import from Home Assistant' })).toBeTruthy();
+    // Escape goes back to the device first.
+    await user.keyboard('{Escape}');
+    expect(await within(tech).findByRole('button', { name: /Supply temperature/ })).toBeTruthy();
+    expect(within(tech).getByText('Mode').closest('button')).toBeNull();
+
+    // House settings says, under the Home Assistant source, what came over.
+    await user.click(within(tech).getByRole('button', { name: 'Close' }));
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+    const row = (await within(sheet).findByText('History from Home Assistant')).closest(
+      '[data-house-source-history]',
+    ) as HTMLElement;
+    expect(within(row).getByText(/hours brought over/)).toBeTruthy();
+  });
+
   it('lists, adds, changes and removes room screens in House settings', async () => {
     const user = userEvent.setup();
     renderApp('/house', fixtureServices({ house: 'seeded' }));
