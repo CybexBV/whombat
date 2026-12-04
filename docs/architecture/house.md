@@ -817,11 +817,11 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   | Shelly Gen2+ control / button | `{MAC}-{comp}:{N}` | `A8032AB12345-switch:0` | `haUniqueIds` and `channel: N` |
   | Shelly Gen2+ reading / input | `{MAC}-{comp}:{N}-{key}` | `A8032AB12345-switch:0-power` | `haUniqueIds` |
   | Shelly Gen1 control | `{MAC}-{relay\|roller\|light}_{N}` | `B8032AB12345-relay_0` | `haUniqueIds` and `channel: N` |
-  | Shelly Gen1 reading / input | `{MAC}-{block}_{N}-{attr}` | `B8032AB12345-relay_0-power` | `haUniqueIds` |
+  | Shelly Gen1 reading / input | `{MAC}-{block}_{N}-{attr}` or `{MAC}-device-{attr}` | `B8032AB12345-relay_0-power`, `B8032AB12345-device-deviceTemp` | `haUniqueIds` |
   | Shelly BLU (BTHome) | `{AA:BB:CC:DD:EE:FF}-{key}[_{N}]` | `A4:C1:38:12:34:56-window` | `haUniqueIds` |
   | HomeWizard | `{productType}_{serial}_{key}` (external P1: `homewizard_{type}_{id}`) | `HWE-P1_5c2faf123456_total_power_import_kwh` | `haUniqueIds` (`battery_count` omitted: no HA entity) |
   | ESPHome | `{MAC}/{deviceId}/{type}/{name}` and legacy `{MAC}-{type}-{objectId}[@{deviceId}]` (`text` → `text_info`) | `11:22:33:44:55:AA/0/sensor/Shed Temp` | `haUniqueIds` |
-  | KNX | UI: `knx_es_<ULID>`; YAML: user/option tuple | — | none (random ULID for UI entities) |
+  | KNX | UI: `knx_es_<ULID>`; YAML: group addresses | — | none (UI entities get random ULIDs; YAML entities' ids come from group addresses and usually have no HA device to pair with) |
   | Nibe (`nibe_heatpump`) | `{config_entry.entry_id}-{coilAddress}` | — | none (random HA config entry id) |
   | Sonos | `{rinconUuid}` | `RINCON_A8032AB1234501400` | `haUniqueIds` |
   | Motion Blinds (`motion_blinds`) | `{mac}`, `{mac}-Top`/`-Bottom`, `{mac}[-Top\|-Bottom]-battery`, `{mac}-RSSI` | `a8032ab123450001-Top` | `haUniqueIds` |
