@@ -87,7 +87,12 @@ export {
 } from './move-gates';
 
 import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
-import { openInventoryAdminToken, readHaRelated } from './ha-inventory';
+import {
+  type HaRelatedItem,
+  openInventoryAdminToken,
+  readHaRelatedMany,
+  relatedItemKey,
+} from './ha-inventory';
 import {
   droppedCapabilitiesOf,
   haAnsweringDeviceIdsFor,
@@ -539,30 +544,33 @@ async function collectDependantsForMove(
     if (row?.catalogId === 'homeassistant' && row.status === 'active') connRow = row;
   }
   const heldTok = await resolveHeldTokenForSource(services, burrowId, houseId, haSource.id);
+  const itemOf = (plan: HouseMoveDevicePlan): HaRelatedItem | null =>
+    plan.haDeviceId
+      ? { itemType: 'device', itemId: plan.haDeviceId }
+      : plan.haEntityIds[0]
+        ? { itemType: 'entity', itemId: plan.haEntityIds[0] }
+        : null;
+  // One read for every moving device; what Home Assistant didn't answer in time comes from the stored list below.
+  const live = connRow
+    ? await readHaRelatedMany(services, connRow, {
+        adminToken: heldTok.token,
+        items: devicePlans.flatMap((p) => itemOf(p) ?? []),
+      })
+    : null;
+  if (live?.accessDenied) haAccessDenied = true;
 
   for (const plan of devicePlans) {
     const relatedAreaIds: string[] = [];
-    if (connRow && (plan.haDeviceId || plan.haEntityIds[0])) {
-      const outcome = await readHaRelated(services, connRow, {
-        adminToken: heldTok.token,
-        itemType: plan.haDeviceId ? 'device' : 'entity',
-        itemId: plan.haDeviceId ?? (plan.haEntityIds[0] as string),
-      });
-      if (outcome.ok) {
-        if (outcome.accessDenied) {
-          haAccessDenied = true;
-        } else {
-          for (const id of outcome.related.automation ?? []) haAutoIds.add(id);
-          for (const id of outcome.related.script ?? []) haScriptIds.add(id);
-          for (const id of outcome.related.scene ?? []) haSceneIds.add(id);
-          for (const id of outcome.related.group ?? []) haGroupIds.add(id);
-          for (const id of outcome.related.area ?? []) {
-            haAreaIds.add(id);
-            relatedAreaIds.push(id);
-          }
-        }
-      } else {
-        haAccessDenied = true;
+    const item = itemOf(plan);
+    const related = item && !live?.accessDenied ? live?.related.get(relatedItemKey(item)) : undefined;
+    if (related) {
+      for (const id of related.automation ?? []) haAutoIds.add(id);
+      for (const id of related.script ?? []) haScriptIds.add(id);
+      for (const id of related.scene ?? []) haSceneIds.add(id);
+      for (const id of related.group ?? []) haGroupIds.add(id);
+      for (const id of related.area ?? []) {
+        haAreaIds.add(id);
+        relatedAreaIds.push(id);
       }
     }
 
@@ -696,6 +704,7 @@ async function collectDependantsForMove(
   return {
     dependants: {
       haAccessDenied,
+      ...(live && !live.complete ? { haFromStoredList: true } : {}),
       haAutomations: toRefs(haAutoIds, autoNames),
       haScripts: toRefs(haScriptIds, scriptNames),
       haScenes: toRefs(haSceneIds, sceneNames),

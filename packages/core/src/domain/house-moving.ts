@@ -179,6 +179,11 @@ export type HouseMoveAutomationPlan = z.infer<typeof HouseMoveAutomationPlan>;
 
 export const HouseMoveDependants = z.object({
   haAccessDenied: z.boolean(),
+  /**
+   * Home Assistant didn't answer for every moving device in time, so what uses them comes from the inventory Whombat
+   * read from it earlier (which finds automations by their entities and devices).
+   */
+  haFromStoredList: z.boolean().optional(),
   haAutomations: z.array(HouseInventoryRelatedRef),
   haScripts: z.array(HouseInventoryRelatedRef),
   haScenes: z.array(HouseInventoryRelatedRef),

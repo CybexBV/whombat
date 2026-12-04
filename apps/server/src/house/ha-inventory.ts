@@ -7,7 +7,8 @@
  *   never disturb the shared live trigger socket.
  * - Falls back gracefully when no admin token is held: reads what a non-admin user may (registries,
  *   states, services, scenes) and records structured `missingParts` for everything refused.
- * - Reads `search/related` on demand for a single device or entity, never in bulk during refresh.
+ * - Reads `search/related` on demand for a single device or entity, or for a move's devices together, never in bulk
+ *   during refresh.
  */
 import {
   type HouseInventoryMissingPart,
@@ -665,6 +666,115 @@ export async function readHaRelated(
     }
     return { ok: false, reason: 'unreachable' };
   }
+}
+
+/** One thing to ask `search/related` about: a Home Assistant device, or an entity without one. */
+export interface HaRelatedItem {
+  itemType: 'device' | 'entity';
+  itemId: string;
+}
+
+export interface ReadHaRelatedManyOutcome {
+  /** What Home Assistant said for each item it answered, by `relatedItemKey`. */
+  related: Map<string, Record<string, string[]>>;
+  /** Home Assistant refused the question (no admin token, or it was rejected). */
+  accessDenied: boolean;
+  /** False when Home Assistant didn't answer for every item in time: the caller says it used the stored list. */
+  complete: boolean;
+}
+
+/** All of a move's related reads together, so a preview of a thousand KNX entities still answers quickly. */
+export const RELATED_MANY_LIMIT_MS = 15_000;
+const RELATED_MANY_CONCURRENCY = 8;
+/** A preview's answers serve the prepare that follows it, so confirming never waits for the same reads again. */
+const RELATED_REUSE_MS = 2 * 60_000;
+const RELATED_REUSE_MAX = 10_000;
+const relatedReads = new Map<string, { at: number; related: Record<string, string[]> }>();
+/** A connection whose reads just ran out of time: until then its moves use the stored list straight away. */
+const relatedTooSlow = new Map<string, number>();
+
+export const relatedItemKey = (item: HaRelatedItem): string => `${item.itemType}:${item.itemId}`;
+
+function relatedOf(res: HaResult): Record<string, string[]> {
+  const raw = res.success ? (asRecord(res.result) ?? {}) : {};
+  const related: Record<string, string[]> = {};
+  for (const [k, v] of Object.entries(raw)) {
+    if (Array.isArray(v)) related[k] = v.filter((x): x is string => typeof x === 'string' && x.length > 0);
+  }
+  return related;
+}
+
+/**
+ * Asks Home Assistant's `search/related` about many devices and entities over one socket, a few at a time, within one
+ * time limit. What it answered in the last two minutes isn't asked again; after a read ran out of time the connection
+ * isn't asked for two minutes, and the caller falls back to the stored inventory for whatever is missing.
+ */
+export async function readHaRelatedMany(
+  services: Services,
+  row: CatalogConnectionRow,
+  options: {
+    adminToken: string | null;
+    items: readonly HaRelatedItem[];
+    limitMs?: number;
+    now?: () => number;
+    withSocket?: <T>(timeoutMs: number, fn: (ha: Pick<HaLive, 'call'>) => Promise<T>) => Promise<T>;
+  },
+): Promise<ReadHaRelatedManyOutcome> {
+  const now = options.now ?? Date.now;
+  const started = now();
+  const deadline = started + (options.limitMs ?? RELATED_MANY_LIMIT_MS);
+  const related = new Map<string, Record<string, string[]>>();
+  const missingByKey = new Map<string, HaRelatedItem>();
+  for (const item of options.items) {
+    const key = relatedItemKey(item);
+    const hit = relatedReads.get(`${row.id}\u0000${key}`);
+    if (hit && started - hit.at < RELATED_REUSE_MS) related.set(key, hit.related);
+    else missingByKey.set(key, item);
+  }
+  const missing = [...missingByKey.values()];
+  if (missing.length === 0) return { related, accessDenied: false, complete: true };
+  if ((relatedTooSlow.get(row.id) ?? 0) > started) return { related, accessDenied: false, complete: false };
+
+  const withSocket =
+    options.withSocket ??
+    (<T>(timeoutMs: number, fn: (ha: Pick<HaLive, 'call'>) => Promise<T>) =>
+      haLivePoolFor(services).withReadSocket(
+        row,
+        timeoutMs,
+        fn,
+        options.adminToken ? { accessToken: options.adminToken } : undefined,
+      ));
+  let accessDenied = false;
+  let failed = false;
+  const stop = () => accessDenied || failed || now() >= deadline;
+  try {
+    await withSocket(Math.min(RELATED_SOCKET_TIMEOUT_MS, deadline - started), (ha) =>
+      mapBounded(missing, RELATED_MANY_CONCURRENCY, stop, async (item) => {
+        const left = deadline - now();
+        if (left <= 0) return;
+        const res = await ha.call(
+          'search/related',
+          { item_type: item.itemType, item_id: item.itemId },
+          Math.min(RELATED_CALL_TIMEOUT_MS, left),
+        );
+        if (isAccessDenied(res)) accessDenied = true;
+        else if (!res.success) failed = true;
+        else {
+          const key = relatedItemKey(item);
+          const answer = relatedOf(res);
+          related.set(key, answer);
+          if (relatedReads.size >= RELATED_REUSE_MAX) relatedReads.clear();
+          relatedReads.set(`${row.id}\u0000${key}`, { at: now(), related: answer });
+        }
+      }),
+    );
+  } catch (err) {
+    if (err instanceof HaAuthInvalid && options.adminToken) accessDenied = true;
+    else failed = true;
+  }
+  const complete = [...missingByKey.keys()].every((key) => related.has(key));
+  if (!complete && !accessDenied && now() >= deadline) relatedTooSlow.set(row.id, now() + RELATED_REUSE_MS);
+  return { related, accessDenied, complete: complete || accessDenied };
 }
 
 /**
