@@ -4,15 +4,11 @@
  * shows it (`../shelf`); dossiers (staging included) with what the owner does with them and the payment Whombat sees for
  * one, and Finance's questions.
  */
-import {
-  type AnyEndpoint,
-  api,
-  type FinanceDossier,
-  type FinanceSameSupplierAnswer,
-  type JsonValue,
-} from '@whombat/core';
+import { type AnyEndpoint, api, type FinanceDossier, type JsonValue } from '@whombat/core';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
 import { asc, desc, eq } from 'drizzle-orm';
+import type { z } from 'zod';
+import type { CommandDef } from '../../commit/types';
 import { financeDocumentSources, financeDossierDocuments, sessionUploads } from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
@@ -22,10 +18,11 @@ import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
 import {
+  type AnsweredWithOffer,
+  financeActOnDossierOffering,
+  financeRouteDossierOffering,
   financeSameSupplier,
   readsSameSupplier,
-  sameSupplierOffer,
-  waitsForBusiness,
 } from '../documents/same-supplier';
 import { dossierForMinor, dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
 import { dossierRates } from '../fx/page-rates';
@@ -35,8 +32,6 @@ import { archiveList, archiveTree } from '../shelf';
 import { readsEcbRates, readsFinanceAiReading, routingFor } from '../views';
 
 const F = api.finance;
-
-/** The most text one `documentsContent` answer carries; the rest is cut and the answer says so. */
 
 /**
  * A dossier as a session at `minor` reads it: a routing rule it doesn't know is sent as none, a receipt's facts are left
@@ -62,26 +57,27 @@ async function dossierChange(minor: number | undefined, change: () => Promise<Fi
 
 /**
  * The owner's answer to “Which business?” for one invoice (a business, or private): when it was that question, the
- * answer also lists the other invoices from the supplier that still wait for it, so the app can offer the same for them.
+ * answer's own command also lists the other invoices from the supplier that still wait for it, so the app can offer the
+ * same for them. An app from before the offer gets the answer alone.
  */
-async function answerForBusiness(
-  {
-    services,
-    access,
-    protocolMinor,
-  }: Pick<HandlerContext<AnyEndpoint>, 'services' | 'access' | 'protocolMinor'>,
-  dossierId: string,
-  given: FinanceSameSupplierAnswer,
-  change: () => Promise<FinanceDossier>,
+async function answerForBusiness<S extends z.ZodType>(
+  ctx: Pick<HandlerContext<AnyEndpoint>, 'services' | 'access' | 'protocolMinor'>,
+  command: CommandDef<S, FinanceDossier>,
+  offering: CommandDef<S, AnsweredWithOffer>,
+  input: z.input<S>,
 ) {
-  const asked =
-    readsSameSupplier(protocolMinor) && (await waitsForBusiness(services.db, access.burrow.id, dossierId));
-  const answer = await dossierChange(protocolMinor, change);
-  const sameSupplier = asked
-    ? await sameSupplierOffer(services.db, access.burrow.id, dossierId, given)
-    : null;
-  return sameSupplier ? { ...answer, sameSupplier } : answer;
+  if (!readsSameSupplier(ctx.protocolMinor))
+    return dossierChange(ctx.protocolMinor, () => commitAs(ctx, command, input));
+  const made: Pick<AnsweredWithOffer, 'sameSupplier'> = { sameSupplier: null };
+  const answer = await dossierChange(ctx.protocolMinor, async () => {
+    const answered = await commitAs(ctx, offering, input);
+    made.sameSupplier = answered.sameSupplier;
+    return answered.dossier;
+  });
+  return made.sameSupplier ? { ...answer, sameSupplier: made.sameSupplier } : answer;
 }
+
+/** The most text one `documentsContent` answer carries; the rest is cut and the answer says so. */
 export const DOCUMENT_TEXT_MAX_CHARS = 400_000;
 
 export const financeDocumentRoutes: RouteDef[] = [
@@ -170,25 +166,22 @@ export const financeDocumentRoutes: RouteDef[] = [
   ),
 
   financeRoute(F.dossiersRoute, (ctx) =>
-    answerForBusiness(
-      ctx,
-      ctx.params.dossierId,
-      { to: 'business', administrationId: ctx.body.administrationId },
-      () => commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
-    ),
+    answerForBusiness(ctx, financeRouteDossier, financeRouteDossierOffering, {
+      dossierId: ctx.params.dossierId,
+      ...ctx.body,
+    }),
   ),
 
   financeRoute(F.dossiersAct, (ctx) => {
-    const change = () =>
-      commitAs(ctx, financeActOnDossier, {
-        dossierId: ctx.params.dossierId,
-        act: ctx.body,
-        seesAi: readsFinanceAiReading(ctx.protocolMinor),
-      });
+    const input = {
+      dossierId: ctx.params.dossierId,
+      act: ctx.body,
+      seesAi: readsFinanceAiReading(ctx.protocolMinor),
+    };
     // Private is an answer to “Which business?” too: for none of them.
     return ctx.body.action === 'private'
-      ? answerForBusiness(ctx, ctx.params.dossierId, { to: 'private' }, change)
-      : dossierChange(ctx.protocolMinor, change);
+      ? answerForBusiness(ctx, financeActOnDossier, financeActOnDossierOffering, input)
+      : dossierChange(ctx.protocolMinor, () => commitAs(ctx, financeActOnDossier, input));
   }),
 
   financeRoute(F.dossiersSameSupplier, (ctx) =>

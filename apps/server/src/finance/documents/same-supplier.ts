@@ -1,14 +1,16 @@
 /**
  * The same answer for a supplier's other invoices (docs/architecture/finance.md, “Dossiers, routing and questions”).
- * Once the owner answers “Which business?” for one invoice, the answer lists the other invoices from that supplier that
- * still wait for the same question and may take that answer (`sameSupplierOffer`). The owner's yes sends that offer
- * back (`finance_same_supplier`): while the answered invoice still carries the answer and supplier offered, each listed
- * one that still waits gets exactly what answering it alone does, oldest first. Nothing the offer didn't list, and
- * nothing remembered as a rule: without the owner's yes nothing happens.
+ * Once the owner answers “Which business?” for one invoice, the answer's own command lists the other invoices from that
+ * supplier that still wait for the same question and may take that answer (`withSameSupplierOffer`), read from the row
+ * it just saved. The owner's yes sends that offer back (`finance_same_supplier`): while the answer still holds on the
+ * answered invoice, for the supplier and side offered, each listed one that still waits gets exactly what answering it
+ * alone does, oldest first. Nothing the offer didn't list, and nothing remembered as a rule: without the owner's yes
+ * nothing happens.
  */
 import {
   FINANCE_SAME_SUPPLIER_MAX,
   FinanceCounterpartyId,
+  type FinanceDossier,
   FinanceDossierId,
   type FinanceRouting,
   type FinanceSameSupplier,
@@ -19,11 +21,12 @@ import {
 import { FINANCE_SAME_SUPPLIER_MINOR } from '@whombat/protocol/session';
 import { and, asc, eq, inArray, isNull, ne, not, notInArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import type { CommandDef } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import { financeCounterparties, financeDossiers, financeQuestions } from '../../db/schema/index';
 import { financeCommand, financeError } from '../module';
 import { financeActOnDossier, financeRouteDossier, lockDossier } from './commands';
-import type { DossierRow } from './views';
+import { type DossierRow, isSetAside } from './views';
 
 type Reader = Pick<Db | Tx, 'select'>;
 
@@ -117,12 +120,24 @@ function stillWaits(row: DossierRow, o: Offered): boolean {
   );
 }
 
-/** Whether the answered invoice still carries the supplier, side and answer the offer named. */
-function carries(source: DossierRow, o: Omit<Offered, 'burrowId' | 'sourceId'>): boolean {
+/**
+ * Whether the answer is still in effect on the answered invoice, for the supplier and side the offer named: a business
+ * while it is a live invoice in that business by the person's own choice (not set aside, no copy, not private); private
+ * while it is put aside as private. Otherwise the offer repeats an answer the owner has since taken back.
+ */
+function inEffect(source: DossierRow, o: Omit<Offered, 'burrowId' | 'sourceId'>): boolean {
   if (source.counterpartyId !== o.counterpartyId || sideOf(source.kind) !== o.side) return false;
-  return o.answer.to === 'private'
-    ? source.privateAt !== null
-    : source.privateAt === null && source.adminId === o.answer.administrationId;
+  if (o.answer.to === 'private') return source.privateAt !== null && isSetAside(source);
+  return (
+    source.adminId === o.answer.administrationId &&
+    source.routing?.decision === 'assigned' &&
+    source.routing.rule === 'person' &&
+    source.status !== 'not_invoice' &&
+    source.status !== 'duplicate' &&
+    source.duplicateOf === null &&
+    source.setAsideAt === null &&
+    source.privateAt === null
+  );
 }
 
 /** The offer for what waits like `o`: how many in all, and the oldest `max` of them. */
@@ -154,7 +169,7 @@ async function offerFor(db: Reader, o: Offered, max: number): Promise<FinanceSam
 }
 
 /** Whether the dossier waits for “Which business?” now: read before an answer, so only that answer offers more. */
-export async function waitsForBusiness(db: Reader, burrowId: string, dossierId: string): Promise<boolean> {
+async function waitsForBusiness(db: Reader, burrowId: string, dossierId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: financeDossiers.id })
     .from(financeDossiers)
@@ -168,7 +183,11 @@ export async function waitsForBusiness(db: Reader, burrowId: string, dossierId: 
   return !!row;
 }
 
-/** After the owner's `answer` to one invoice: the others from its supplier that wait for the same question, if any. */
+/**
+ * After the owner's `answer` to one invoice: the others from its supplier that wait for the same question, if any, and
+ * only while the answer is in effect on it. Read in the answer's own transaction, so it counts for the supplier and side
+ * the answer saved.
+ */
 export async function sameSupplierOffer(
   db: Reader,
   burrowId: string,
@@ -188,8 +207,50 @@ export async function sameSupplierOffer(
     side: sideOf(source.kind),
     answer,
   };
-  return offerFor(db, offered, max);
+  return inEffect(source, offered) ? offerFor(db, offered, max) : null;
 }
+
+/** An answer to one invoice, and the offer for its supplier's others when it answered “Which business?”. */
+export interface AnsweredWithOffer {
+  dossier: FinanceDossier;
+  sameSupplier: FinanceSameSupplier | null;
+}
+
+/**
+ * `command` (an answer to one invoice) that also makes the offer, in its own transaction under the write lock: whether
+ * the invoice waited for “Which business?” is read before the answer and the offer after it, from the row it saved, so
+ * no other change comes in between. It is the same command to the pipeline (its name, input and key), so it records,
+ * asks and refuses as the answer alone does. `answerOf` says which answer an input gives, or null when it gives none.
+ */
+export function withSameSupplierOffer<S extends z.ZodType>(
+  command: CommandDef<S, FinanceDossier>,
+  answerOf: (input: z.output<S>) => { dossierId: string; answer: FinanceSameSupplierAnswer } | null,
+): CommandDef<S, AnsweredWithOffer> {
+  return {
+    name: command.name,
+    schema: command.schema,
+    ...(command.requiredKey ? { requiredKey: command.requiredKey } : {}),
+    async apply(tx, ctx, input) {
+      const given = answerOf(input);
+      const asked = given ? await waitsForBusiness(tx, ctx.burrow.id, given.dossierId) : false;
+      const dossier = await command.apply(tx, ctx, input);
+      const sameSupplier =
+        given && asked ? await sameSupplierOffer(tx, ctx.burrow.id, given.dossierId, given.answer) : null;
+      return { dossier, sameSupplier };
+    },
+  };
+}
+
+/** The owner's choice of a business for one invoice, with the offer for the supplier's others. */
+export const financeRouteDossierOffering = withSameSupplierOffer(financeRouteDossier, (input) => ({
+  dossierId: input.dossierId,
+  answer: { to: 'business', administrationId: input.administrationId },
+}));
+
+/** What the owner does with one invoice; calling it private is an answer to “Which business?” too (for none). */
+export const financeActOnDossierOffering = withSameSupplierOffer(financeActOnDossier, (input) =>
+  input.act.action === 'private' ? { dossierId: input.dossierId, answer: { to: 'private' } } : null,
+);
 
 export const financeSameSupplier = financeCommand({
   name: 'finance_same_supplier',
@@ -205,9 +266,9 @@ export const financeSameSupplier = financeCommand({
   // Only the owner's own yes: the assistant answers one invoice at a time, on its card.
   async apply(tx, ctx, input): Promise<FinanceSameSupplierDone> {
     const source = await lockDossier(tx, ctx, input.dossierId);
-    // An offer left on screen after the answer or the supplier changed elsewhere would give the wrong invoices the wrong
-    // answer: the owner answers again and gets a fresh offer.
-    if (!carries(source, input))
+    // An offer left on screen after the answer was taken back, or the supplier changed, elsewhere would give the wrong
+    // invoices an answer the owner no longer gives: they answer again and get a fresh offer.
+    if (!inEffect(source, input))
       throw financeError('not_ready', 'This invoice changed since you answered it. Answer it again first.', {
         reason: 'same_supplier_changed',
       });

@@ -710,7 +710,10 @@ made refuses the change with `has_draft` until they reject it. *Not an invoice* 
 
 **The same answer for the supplier's other invoices** (`documents/same-supplier.ts`). When the owner's
 `dossiersRoute`, or `dossiersAct` with `private`, answers a dossier whose `choose_administration` question was open,
-the answer carries `sameSupplier` from session minor 74 (`FINANCE_SAME_SUPPLIER_MINOR`): the offer, made by the box. It
+the answer carries `sameSupplier` from session minor 74 (`FINANCE_SAME_SUPPLIER_MINOR`): the offer, made by the box in
+the answer's own command (`withSameSupplierOffer` around `finance_route_dossier` and `finance_act_on_dossier`, the same
+name, input and key to the pipeline), in its transaction under the write lock: whether the question was open is read
+before the answer and the offer after it, from the row it saved, and only while the answer is in effect on it. It
 names the supplier (its counterparty and name), the side (bought or sold), the answer given (`{ to: 'business',
 administrationId }` or `{ to: 'private' }`), the other invoices it counted, oldest first and at most 200
 (`FINANCE_SAME_SUPPLIER_MAX`), and how many wait in all. Counted are the supplier's invoices on that side that still
@@ -721,8 +724,10 @@ choice), no field the assistant set, and nothing on them pointing elsewhere: for
 `not_ours`, as for a private supplier's next invoices). With none waiting, after any other change, on a read and for an
 older app there is no `sameSupplier`. The owner's yes is `dossiersSameSupplier` with the offer as shown (supplier,
 side, answer, the listed ids): one `finance_same_supplier` command, the owner's only. Under the box's write lock it
-first checks that the answered dossier still has that supplier, side and answer, and refuses otherwise (`not_ready`,
-reason `same_supplier_changed`) without changing anything; then it runs `finance_route_dossier`, or
+first checks that the answer is still in effect on the answered dossier, for that supplier and side: for a business,
+a live invoice (not set aside, not “not an invoice”, not a copy, not private) in that business with routing rule
+`person`; for *Private*, still put aside as private. Otherwise it refuses (`not_ready`, reason
+`same_supplier_changed`) without changing anything; then it runs `finance_route_dossier`, or
 `finance_act_on_dossier`'s `private`, on each listed one that still waits, oldest first, at its version. Each gets
 exactly what its own answer gives: routing rule `person`, its questions answered, the supplier marked private, ready
 and drafted by booking once it has everything. One placed, set aside or booked since the offer stays as it is, and one
