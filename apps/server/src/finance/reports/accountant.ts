@@ -55,13 +55,14 @@ import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspen
 import { inSnapshot } from '../ledger/snapshot';
 import { vatAccountantItems } from '../vat-filing/accountant';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import { type AdministrationRow, readsFinanceVatFiled } from '../views';
+import { type AdministrationRow, readsFinanceReceipts, readsFinanceVatFiled } from '../views';
 import {
   checkAccountantBalances,
   checkAccountantDocsAnomaliesAndGaps,
   checkAccountantTransitAndIgnored,
   monthEndsInSpan,
 } from './accountant-checks';
+import { receiptCheckItems } from './accountant-receipts';
 import { exactCents } from './balances';
 
 type Reader = Db | Tx;
@@ -121,17 +122,26 @@ async function readAccountantReport(
     activeUntil: a.activeUntil,
   }));
 
-  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, vatSchemes, vatFiled] =
-    await Promise.all([
-      loadSuspenseClearing(db, admin.id),
-      classifyBankLineEntries(db, admin, chart, from, to),
-      checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
-      checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
-      checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
-      loadAdminVatSchemes(db, admin),
-      // Filed returns' items, for an app that reads them.
-      readsFinanceVatFiled(protocolMinor) ? vatAccountantItems(db, burrowId, admin, from, to, today) : null,
-    ]);
+  const [
+    suspense,
+    bankLineItems,
+    balanceItems,
+    transitItems,
+    docAnomalyGapItems,
+    receiptItems,
+    vatSchemes,
+    vatFiled,
+  ] = await Promise.all([
+    loadSuspenseClearing(db, admin.id),
+    classifyBankLineEntries(db, admin, chart, from, to),
+    checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
+    checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
+    checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
+    readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
+    loadAdminVatSchemes(db, admin),
+    // Filed returns' items, for an app that reads them.
+    readsFinanceVatFiled(protocolMinor) ? vatAccountantItems(db, burrowId, admin, from, to, today) : null,
+  ]);
 
   const items: AccountantReportItem[] = [];
 
@@ -219,6 +229,7 @@ async function readAccountantReport(
     ...balanceItems,
     ...transitItems,
     ...docAnomalyGapItems,
+    ...receiptItems,
     ...(vatFiled?.items ?? []),
   );
 

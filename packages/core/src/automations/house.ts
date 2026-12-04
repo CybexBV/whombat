@@ -6,7 +6,8 @@
  */
 import { z } from 'zod';
 import type { HouseStep, HouseTrigger } from '../domain/automation.js';
-import { coreTranslator } from '../i18n/catalog.js';
+import { type CoreMessageKey, type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
+import { formatLocaleNumber } from '../i18n/format.js';
 import { HouseCapabilityId, HouseDeviceId, HouseId } from '../ids.js';
 
 /** The signed event of a house capability a live automation names changing state. */
@@ -54,6 +55,55 @@ export function houseStateKey(state: string): string {
 
 const same = (a: string, b: string) => houseStateKey(a) === houseStateKey(b);
 
+const STATE_WORDS: Record<string, CoreMessageKey> = {
+  on: 'houseWhen.state.on',
+  off: 'houseWhen.state.off',
+  open: 'houseWhen.state.open',
+  closed: 'houseWhen.state.closed',
+  opening: 'houseWhen.state.opening',
+  closing: 'houseWhen.state.closing',
+  locked: 'houseWhen.state.locked',
+  unlocked: 'houseWhen.state.unlocked',
+  locking: 'houseWhen.state.locking',
+  unlocking: 'houseWhen.state.unlocking',
+  jammed: 'houseWhen.state.jammed',
+  home: 'houseWhen.state.home',
+  not_home: 'houseWhen.state.not_home',
+  playing: 'houseWhen.state.playing',
+  paused: 'houseWhen.state.paused',
+  idle: 'houseWhen.state.idle',
+  unavailable: 'houseWhen.state.unavailable',
+  armed_home: 'houseWhen.state.armed_home',
+  armed_away: 'houseWhen.state.armed_away',
+  armed_night: 'houseWhen.state.armed_night',
+  armed_vacation: 'houseWhen.state.armed_vacation',
+  disarmed: 'houseWhen.state.disarmed',
+  triggered: 'houseWhen.state.triggered',
+};
+
+/**
+ * A house state token as a trigger's words say it, in the viewer's language: `unlocked` is “unlocked” or “van het
+ * slot”, a reading's number is written as the language writes numbers (`21,5` in Dutch), and any other state as the
+ * source named it.
+ */
+export function houseStateWords(state: string, locale?: string | null): string {
+  return stateWords(coreTranslator(locale), state);
+}
+
+function stateWords(tr: CoreTranslator, state: string): string {
+  const key = houseStateKey(state);
+  const words = Object.hasOwn(STATE_WORDS, key) ? STATE_WORDS[key] : undefined;
+  if (words) return tr.t(words);
+  const n = Number(key);
+  if (key !== '' && Number.isFinite(n) && /^[-+]?[\d.]/.test(key)) return houseNumberWords(n, tr.locale);
+  return state;
+}
+
+/** A number in a house automation's words, as the viewer's language writes it (`21.5`, `21,5`). */
+export function houseNumberWords(value: number, locale?: string | null): string {
+  return formatLocaleNumber(value, locale, { maximumFractionDigits: 2, useGrouping: false });
+}
+
 /** Whether a change fires the trigger: its device and capability, to its state, from its state if it names one. */
 export function houseStateTriggerMatches(trigger: HouseTrigger, facts: HouseStateFacts): boolean {
   const t = trigger.trigger;
@@ -72,22 +122,26 @@ export function houseChangeSummary(
   locale?: string | null,
 ): string {
   const tr = coreTranslator(locale);
-  return tr.t('houseWhen.now', { device: change.name ?? tr.t('houseWhen.aDevice'), state: change.to });
+  return tr.t('houseWhen.now', {
+    device: change.name ?? tr.t('houseWhen.aDevice'),
+    state: stateWords(tr, change.to),
+  });
 }
 
-/** “When Living room lamp turns on”, “When Front door has been open for 10 minutes”. */
+/** “When Living room lamp is on”, “When Front door has been open for 10 minutes”. */
 export function houseWhenText(trigger: HouseTrigger, locale?: string | null): string {
   const tr = coreTranslator(locale);
   const t = trigger.trigger;
   const device = trigger.deviceName ?? tr.t('houseWhen.aDevice');
+  const state = stateWords(tr, t.to);
   if (t.forSeconds)
     return tr.t('houseWhen.toFor', {
       device,
-      state: t.to,
+      state,
       duration: tr.tp('thingWhen.minutes', holdMinutes(t.forSeconds)),
     });
-  if (t.from) return tr.t('houseWhen.fromTo', { device, from: t.from, state: t.to });
-  return tr.t('houseWhen.to', { device, state: t.to });
+  if (t.from) return tr.t('houseWhen.fromTo', { device, from: stateWords(tr, t.from), state });
+  return tr.t('houseWhen.to', { device, state });
 }
 
 /** Under the plan card's line: “In House”. */

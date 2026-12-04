@@ -48,6 +48,7 @@ import {
   fixtureCanAnswer,
   syncFixtureAdminVatSchemes,
 } from './financeFixtureAnswers';
+import { fixtureForget, fixtureLinksAnswer, fixtureSaveLink, seedBankLinks } from './financeFixtureBankLink';
 import { createFixtureDeadlines, fixtureOpenItems } from './financeFixtureDeadlines';
 import { fixtureAtRate, fixtureEcbRate } from './financeFixtureFx';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
@@ -129,6 +130,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
   const deadlines = createFixtureDeadlines(world, startedAt);
+  const links = seedBankLinks(world, startedAt, kind === 'seeded');
   const today = () => new Date().toISOString().slice(0, 10);
 
   async function body<T>(req: Request): Promise<T> {
@@ -575,7 +577,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id:
-        return json(todoAnswer(world, query, today(), deadlines));
+        return json(todoAnswer(world, query, today(), deadlines, links));
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();
@@ -994,6 +996,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         for (const item of allCandidates) {
           const settles = item.side === 'receivable' ? l.amount : -l.amount;
           if (settles === 0 || Math.sign(settles) !== Math.sign(item.open)) continue;
+          // *Add receipt* lists only receipts of the line's amount, as the box does.
+          if (
+            q('receipts') === 'true' &&
+            (item.documentKind !== 'receipt' || Math.abs(item.open) !== Math.abs(l.amount))
+          )
+            continue;
           // Check pending proposals on other bank lines reserving this item.
           const holder = world.proposals.find(
             (p) =>
@@ -1452,6 +1460,26 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({ trial: fixtureMailTrial(params.trialId as string, startedAt) });
       case f.mailSourcesTrialStop.id:
         return json({ ok: true });
+      // The bank link, from financeFixtureBankLink.ts.
+      case f.bankLinks.id:
+        return json(fixtureLinksAnswer(links));
+      case f.bankLinkSave.id: {
+        const b = await body<{ clientId: string; linkId?: string }>(req);
+        return json(fixtureSaveLink(world, links, b, Date.now()));
+      }
+      case f.bankLinkRead.id: {
+        const link = links.links.find((l) => l.id === params.linkId);
+        if (!link) return notFound();
+        link.lastReadAt = new Date().toISOString();
+        return json(link);
+      }
+      case f.bankLinkRemove.id: {
+        links.links = links.links.filter((l) => l.id !== params.linkId);
+        return json({ ok: true });
+      }
+      case f.bankLinkAccountRemove.id:
+        return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));
+      // The VAT return, from financeFixtureVatFiling.ts.
       case f.vatFiling.id: {
         const v = vatFiling.view(q('administrationId') as string, q('period') as string, today());
         return v ? json(v) : notFound();

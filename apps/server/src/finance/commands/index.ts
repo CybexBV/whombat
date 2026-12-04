@@ -1,10 +1,13 @@
 /**
  * Every Finance command, one list per part (`settings`, `periods`, `documents`, `booking`, `bank`, `imports`,
- * `reports`, `mail`, `year-end`) and the ECB rates' store (`fx/rates.ts`), registered with the pipeline in
- * `commands/index.ts`.
+ * `reports`, `mail`, `year-end`, `deadlines`, and the bank link's in `../bank-link`), the ECB rates' store
+ * (`fx/rates.ts`) and receipts' own (`../receipts`), registered with the pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
+import { FINANCE_BANK_LINK_COMMANDS } from '../bank-link/commands';
 import { financeStoreFxRates } from '../fx/rates';
+import { financeItemAnswer } from '../receipts/items';
+import { financeReceiptType } from '../receipts/type';
 import { FINANCE_VAT_FILING_COMMANDS } from '../vat-filing/commands';
 import { FINANCE_BANK_COMMANDS } from './bank';
 import { FINANCE_BOOKING_COMMANDS } from './booking';
@@ -29,5 +32,8 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   financeStoreFxRates,
   ...FINANCE_YEAR_END_COMMANDS,
   ...FINANCE_DEADLINE_COMMANDS,
+  financeReceiptType,
+  financeItemAnswer,
+  ...FINANCE_BANK_LINK_COMMANDS,
   ...FINANCE_VAT_FILING_COMMANDS,
 ] as CommandDef[];

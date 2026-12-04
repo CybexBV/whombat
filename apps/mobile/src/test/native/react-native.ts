@@ -1,0 +1,79 @@
+/**
+ * React Native in the render tests (`vitest.config.ts` points `react-native` here): each component is a plain element
+ * of the same name, so a test reads what a screen draws (its words, labels and buttons) without a phone. Only what the
+ * rendered screens use is here; a screen that needs more fails loudly at import, and the missing piece goes here.
+ */
+import { createElement, forwardRef, type ReactNode } from 'react';
+
+type Props = Record<string, unknown> & { children?: ReactNode };
+
+function host(name: string) {
+  const Host = forwardRef<unknown, Props>(function Host(props, ref) {
+    return createElement(name, { ...props, ref });
+  });
+  Host.displayName = name;
+  return Host;
+}
+
+export const View = host('View');
+export const Text = host('Text');
+export const Image = host('Image');
+export const ScrollView = host('ScrollView');
+export const TextInput = host('TextInput');
+export const Switch = host('Switch');
+export const ActivityIndicator = host('ActivityIndicator');
+export const KeyboardAvoidingView = host('KeyboardAvoidingView');
+
+type PressState = { pressed: boolean; hovered: boolean };
+
+/** Drawn as it looks at rest: `style` and `children` may be functions of the press state. */
+export const Pressable = forwardRef<
+  unknown,
+  Props & { style?: unknown; children?: ReactNode | ((state: PressState) => ReactNode) }
+>(function Pressable({ style, children, ...rest }, ref) {
+  const state: PressState = { pressed: false, hovered: false };
+  return createElement(
+    'Pressable',
+    { ...rest, ref, style: typeof style === 'function' ? style(state) : style },
+    typeof children === 'function' ? children(state) : children,
+  );
+});
+
+/** A closed modal draws nothing, as on a phone. */
+export function Modal({ visible, children, ...rest }: Props & { visible?: boolean }) {
+  return visible === false ? null : createElement('Modal', rest, children);
+}
+
+function flatten(style: unknown): Record<string, unknown> {
+  if (Array.isArray(style)) return Object.assign({}, ...style.map(flatten));
+  return style && typeof style === 'object' ? (style as Record<string, unknown>) : {};
+}
+
+const fill = { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 } as const;
+
+export const StyleSheet = {
+  create: <T>(styles: T): T => styles,
+  flatten,
+  hairlineWidth: 1,
+  absoluteFill: fill,
+  absoluteFillObject: fill,
+};
+
+export const Platform = {
+  OS: 'android' as const,
+  Version: 35,
+  select: <T>(options: { android?: T; native?: T; default?: T }): T | undefined =>
+    options.android ?? options.native ?? options.default,
+};
+
+/** A 390-point-wide phone, the width the House screens are checked at. */
+export const useWindowDimensions = () => ({ width: 390, height: 844, scale: 3, fontScale: 1 });
+export const useColorScheme = () => 'light' as const;
+
+export const Appearance = {
+  getColorScheme: () => 'light' as const,
+  setColorScheme: () => {},
+  addChangeListener: () => ({ remove: () => {} }),
+};
+
+export const I18nManager = { isRTL: false, getConstants: () => ({ isRTL: false }) };

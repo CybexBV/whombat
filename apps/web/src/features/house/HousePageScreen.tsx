@@ -14,10 +14,20 @@ import {
   formatHouseTechnicalTileLines,
   formatHouseTemp,
   HOUSE_SETUP_PATH,
+  houseAlarmArmNotice,
+  houseAlarmUrgent,
+  houseAlarmWords,
   houseDeviceTileLit,
   houseDeviceTileQuick,
   houseDoorButtons,
+  houseMemberForYouHint,
+  houseMemberNotShared,
+  houseMembersWords,
+  houseNeedsLookLine,
+  houseOwnerName,
   houseRefusal,
+  houseRoomAlertNote,
+  houseRoomLineWithAlert,
   houseTechnicalLineParts,
   houseTileRefKey,
   houseTileRefOf,
@@ -27,17 +37,27 @@ import {
   useHouseDoor,
   useHouseForYouSet,
   useHouseOverview,
+  useHouseSceneRunner,
   useHouseTapState,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
-import { useBootstrap, useMyRole, useSubscription, useTheAgent } from '@whombat/client/react';
+import {
+  useBootstrap,
+  useChannelPeople,
+  useMyRole,
+  useSubscription,
+  useTheAgent,
+} from '@whombat/client/react';
 import {
   HOUSE_FOR_YOU_MAX,
   type HouseDoorActionKind,
+  type HouseDoorSummary,
   type HouseTile,
   type HouseTileRef,
+  shortNameOf,
   topics,
 } from '@whombat/core';
+import { interpolate } from '@whombat/core/i18n';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigateHref } from '../../app/routing/navigation';
 import { cx } from '../../components/cx';
@@ -54,9 +74,19 @@ import {
   PlusGlyph,
   TechGlyph,
 } from './HouseIcons';
+import {
+  HouseAlarmCard,
+  HouseAlarmTile,
+  HouseAlertList,
+  HouseMySharingSheet,
+  HousePeopleSection,
+  HouseSceneTile,
+} from './HouseLater';
+import later from './HouseLater.module.css';
+import { HouseMovingNeedsWord } from './HouseMovingScreens';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
-import { HouseSettingsSheet } from './HouseSettingsSheet';
+import { type HouseSettingsPage, HouseSettingsSheet } from './HouseSettingsSheet';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -71,7 +101,8 @@ type OpenSheet =
   | { kind: 'room'; roomId: string; groupName?: string }
   | { kind: 'tech' }
   | { kind: 'pick' }
-  | { kind: 'settings' }
+  | { kind: 'settings'; page?: HouseSettingsPage; sub?: 'alarm' }
+  | { kind: 'mine' }
   | null;
 
 interface DoorConfirmState {
@@ -87,7 +118,12 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const navigate = useNavigateHref();
   const myRole = useMyRole(burrow);
   const isMember = myRole.known && myRole.role !== 'owner';
-  const overviewQuery = useHouseOverview(isMember ? null : { params: { burrow } });
+  // A member's page is the owner's as the box projects it for them (what Sam lets them do), without House settings.
+  const overviewQuery = useHouseOverview({ params: { burrow } });
+  const people = useChannelPeople(isMember ? burrow : null).data?.people;
+  const ownerName = isMember ? houseOwnerName(people) : null;
+  const mw = houseMembersWords(locale);
+  const isOwner = myRole.known && myRole.role === 'owner';
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
   // Subscribe to the burrow's live House frames only while a House screen is open.
   useSubscription(bootstrap?.burrow.id && overviewQuery.data ? topics.house(bootstrap.burrow.id) : null);
@@ -109,6 +145,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
   }, []);
+  const scenes = useHouseSceneRunner(burrow, locale, showToast);
 
   useEffect(() => {
     if (!toastMsg) return;
@@ -125,17 +162,6 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
     return () => window.removeEventListener('keydown', onKey);
   }, [confirmDoor]);
 
-  if (isMember) {
-    return (
-      <div className={styles.screen} data-screen="house">
-        <div className={styles.emptyState}>
-          <h2>{t('house.place')}</h2>
-          <p>{t('house.memberNotReady')}</p>
-        </div>
-      </div>
-    );
-  }
-
   if (overviewQuery.isLoading && !overviewQuery.data) {
     return (
       <div className={styles.screen} data-screen="house">
@@ -148,6 +174,16 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
 
   if (overviewQuery.error || !overviewQuery.data) {
     const status = (overviewQuery.error as { status?: number } | null)?.status;
+    if (isMember && (status === 404 || status === 403)) {
+      return (
+        <div className={styles.screen} data-screen="house">
+          <div className={styles.emptyState}>
+            <h2>{t('house.place')}</h2>
+            <p>{houseMemberNotShared(ownerName, locale)}</p>
+          </div>
+        </div>
+      );
+    }
     const forbidden = status === 403;
     return (
       <div className={styles.screen} data-screen="house">
@@ -176,9 +212,30 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
 
   const overview = overviewQuery.data;
   const summaryParts = formatHouseSummaryParts(overview.summary, { locale });
+  const needsLook = houseNeedsLookLine(overview.summary.needsLookCount, locale);
+  // Alerts say their times in the house's own time zone.
+  const timeZone = bootstrap?.burrow.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const downSource = overview.sourcesNotAnswering[0] ?? null;
   const downWords = downSource ? formatHouseSourceNotAnswering(downSource, locale) : null;
   const haDown = overview.sourcesNotAnswering.some((s) => s.engine === 'homeassistant');
+
+  const doors = overview.doors ?? [];
+  const urgentAlarms = doors.filter(houseAlarmUrgent);
+  const calmDoors = doors.filter((door) => !houseAlarmUrgent(door));
+  const alarmCard = (door: HouseDoorSummary) => (
+    <HouseAlarmCard
+      key={door.capabilityId}
+      burrow={burrow}
+      door={door}
+      locale={locale}
+      busy={taps.busy(`door:${door.capabilityId}`)}
+      canChangeSettings={isOwner && door.isWhombatAlarm === true}
+      onCommand={(command, asksFirst) =>
+        onDoorPress(door.deviceId, door.capabilityId, door.name, command, asksFirst)
+      }
+      onSettings={() => setSheet({ kind: 'settings', sub: 'alarm' })}
+    />
+  );
 
   const sendDoorCommand = async (target: DoorConfirmState) => {
     // Once per door until the box answers: a quick second press never sends the command twice.
@@ -205,7 +262,10 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
       );
       return;
     }
-    if (target.command === 'open') showToast(t('house.toast.opened', { name: target.name }));
+    // Arming names what it left out and what isn't reporting; the alarm card shows the rest.
+    const armNotice = houseAlarmArmNotice(res.bypassedSensors, locale);
+    if (armNotice) showToast(armNotice);
+    else if (target.command === 'open') showToast(t('house.toast.opened', { name: target.name }));
     else if (target.command === 'close') showToast(t('house.toast.closed', { name: target.name }));
     else if (target.command === 'unlock') showToast(t('house.toast.unlocked', { name: target.name }));
     else if (target.command === 'lock') showToast(t('house.toast.locked', { name: target.name }));
@@ -254,8 +314,9 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
       <header className={styles.hhead}>
         <div>
           <h1>{t('house.place')}</h1>
-          {summaryParts.length > 0 ? (
+          {summaryParts.length > 0 || needsLook ? (
             <div className={styles.sum}>
+              {needsLook ? <span className={later.sumWarn}>{needsLook}</span> : null}
               {summaryParts.map((part) => (
                 <span key={part}>{part}</span>
               ))}
@@ -263,18 +324,23 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           ) : null}
         </div>
         <div className={styles.hacts}>
-          <AppLink href="/chat" className={styles.ask}>
-            {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
-            <span>{t('house.askField', { name: assistantName })}</span>
-          </AppLink>
-          <button
-            type="button"
-            className={cx(styles.btn, styles.btnSq)}
-            aria-label={t('house.settingsButton')}
-            onClick={() => setSheet({ kind: 'settings' })}
-          >
-            <GearGlyph size={18} strokeWidth={1.8} />
-          </button>
+          {/* Asking the assistant about the house is the owner's, as the reference shows it. */}
+          {isMember ? null : (
+            <AppLink href="/chat" className={styles.ask}>
+              {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
+              <span>{t('house.askField', { name: assistantName })}</span>
+            </AppLink>
+          )}
+          {isMember ? null : (
+            <button
+              type="button"
+              className={cx(styles.btn, styles.btnSq)}
+              aria-label={t('house.settingsButton')}
+              onClick={() => setSheet({ kind: 'settings' })}
+            >
+              <GearGlyph size={18} strokeWidth={1.8} />
+            </button>
+          )}
         </div>
       </header>
 
@@ -285,20 +351,43 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
               <b>{downWords.title}</b>
               <p>{downWords.subtitle}</p>
             </div>
-            <button
-              type="button"
-              className={cx(styles.btn, styles.btnSm, styles.alertEnd)}
-              onClick={() => setSheet({ kind: 'settings' })}
-            >
-              {downWords.settingsButton}
-            </button>
+            {isMember ? null : (
+              <button
+                type="button"
+                className={cx(styles.btn, styles.btnSm, styles.alertEnd)}
+                onClick={() => setSheet({ kind: 'settings' })}
+              >
+                {downWords.settingsButton}
+              </button>
+            )}
           </div>
+        ) : null}
+
+        <HouseMovingNeedsWord
+          burrow={isMember ? null : burrow}
+          onOpenMove={(moveId) => setSheet({ kind: 'settings', page: { kind: 'move', moveId } })}
+          onOpenAutomations={() =>
+            setSheet({ kind: 'settings', page: { kind: 'haAutomations', sourceId: null } })
+          }
+        />
+
+        {urgentAlarms.length > 0 ? (
+          // While it sounds or counts down, the alarm sits at the top where nobody can miss it.
+          <section aria-label={houseAlarmWords(locale).title}>
+            <div className={styles.doors}>{urgentAlarms.map(alarmCard)}</div>
+          </section>
         ) : null}
 
         <section aria-labelledby="house-foryou-heading">
           <div className={styles.sh}>
             <h2 id="house-foryou-heading">{t('house.forYou')}</h2>
-            <span>{t('house.forYouOwnRow')}</span>
+            <span>
+              {isMember && bootstrap?.me.name
+                ? interpolate(mw.page.ownRow, {
+                    name: shortNameOf({ name: bootstrap.me.name, kind: 'person' }),
+                  })
+                : t('house.forYouOwnRow')}
+            </span>
             <button type="button" className={styles.shLink} onClick={() => setEditing((v) => !v)}>
               {editing ? t('house.forYouDone') : t('house.forYouChange')}
             </button>
@@ -313,14 +402,18 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                   if (tile.kind === 'room') {
                     const lit = tile.lightsOn > 0;
                     const roomLine = formatHouseRoomLine(tile, locale);
-                    const sub = [
-                      tile.temperature != null
-                        ? formatHouseTemp(tile.temperature, tile.tempUnit, { decimals: 1 })
-                        : null,
-                      roomLine,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ');
+                    const alertNote = houseRoomAlertNote(tile.alert ? [tile.alert] : null, locale);
+                    const sub = houseRoomLineWithAlert(
+                      {
+                        temperature:
+                          tile.temperature != null
+                            ? formatHouseTemp(tile.temperature, tile.tempUnit, { decimals: 1, locale })
+                            : null,
+                        roomLine,
+                        lightsOn: tile.lightsOn,
+                      },
+                      alertNote,
+                    );
                     return (
                       <div
                         key={key}
@@ -355,8 +448,22 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           </span>
                           <span className={styles.tileNm}>{tile.name}</span>
                         </div>
-                        <span className={styles.tileLn}>{sub}</span>
+                        <span className={cx(styles.tileLn, alertNote && later.tileLnWarn)}>{sub}</span>
                       </div>
+                    );
+                  }
+                  if (tile.kind === 'scene') {
+                    return (
+                      <HouseSceneTile
+                        key={key}
+                        tile={tile}
+                        locale={locale}
+                        editing={editing}
+                        stale={haDown || !scenes.available}
+                        busy={scenes.busy(tile.sceneId)}
+                        onRun={() => void scenes.run(tile.sceneId, tile.name)}
+                        onRemove={() => void removeForYouTile(tile)}
+                      />
                     );
                   }
                   if (tile.kind === 'technical') {
@@ -398,6 +505,23 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                           </span>
                         ))}
                       </div>
+                    );
+                  }
+                  if (tile.kind === 'door' && tile.doorKind === 'alarm') {
+                    return (
+                      <HouseAlarmTile
+                        key={key}
+                        burrow={burrow}
+                        tile={tile}
+                        doors={doors}
+                        locale={locale}
+                        editing={editing}
+                        busy={taps.busy(`door:${tile.capabilityId}`)}
+                        onCommand={(command, asksFirst) =>
+                          onDoorPress(tile.deviceId, tile.capabilityId, tile.name, command, asksFirst)
+                        }
+                        onRemove={() => void removeForYouTile(tile)}
+                      />
                     );
                   }
                   if (tile.kind === 'door') {
@@ -556,18 +680,46 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                   </button>
                 ) : null}
               </div>
-              <p className={styles.hint}>{editing ? t('house.forYouEditHint') : t('house.forYouHint')}</p>
+              <p className={styles.hint}>
+                {editing
+                  ? isMember
+                    ? mw.page.editHint
+                    : t('house.forYouEditHint')
+                  : isMember
+                    ? houseMemberForYouHint(ownerName, locale)
+                    : t('house.forYouHint')}
+              </p>
             </>
           )}
         </section>
+
+        <HouseAlertList
+          overview={overview}
+          locale={locale}
+          timeZone={timeZone}
+          onShow={(line) => {
+            if (line.roomId) {
+              setSheet({ kind: 'room', roomId: line.roomId, groupName: groupNameOfRoom(line.roomId) });
+            }
+          }}
+        />
+
+        <HousePeopleSection
+          people={overview.people}
+          meId={bootstrap?.me.id}
+          locale={locale}
+          onOpenMine={() => setSheet({ kind: 'mine' })}
+        />
 
         <section aria-labelledby="house-rooms-heading">
           <div className={styles.sh}>
             <h2 id="house-rooms-heading">{t('house.rooms')}</h2>
             <span>
-              {t('house.roomsOwnGroups', {
-                count: overview.groups.reduce((sum, g) => sum + g.rooms.length, 0),
-              })}
+              {isMember
+                ? mw.page.rooms(overview.groups.reduce((sum, g) => sum + g.rooms.length, 0))
+                : t('house.roomsOwnGroups', {
+                    count: overview.groups.reduce((sum, g) => sum + g.rooms.length, 0),
+                  })}
             </span>
           </div>
           {overview.groups.map((group) => (
@@ -577,14 +729,18 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                 {group.rooms.map((room) => {
                   const lit = room.lightsOn > 0;
                   const roomLine = formatHouseRoomLine(room, locale);
-                  const sub = [
-                    room.temperature != null
-                      ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1 })
-                      : null,
-                    roomLine,
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
+                  const alertNote = houseRoomAlertNote(room.alerts, locale);
+                  const sub = houseRoomLineWithAlert(
+                    {
+                      temperature:
+                        room.temperature != null
+                          ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1, locale })
+                          : null,
+                      roomLine,
+                      lightsOn: room.lightsOn,
+                    },
+                    alertNote,
+                  );
                   return (
                     <div
                       key={room.id}
@@ -602,7 +758,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
                         </span>
                         <span className={styles.tileNm}>{room.name}</span>
                       </div>
-                      <span className={styles.tileLn}>{sub}</span>
+                      <span className={cx(styles.tileLn, alertNote && later.tileLnWarn)}>{sub}</span>
                     </div>
                   );
                 })}
@@ -611,13 +767,14 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           ))}
         </section>
 
-        {overview.doors && overview.doors.length > 0 ? (
+        {calmDoors.length > 0 ? (
           <section aria-labelledby="house-doors-heading">
             <div className={styles.sh}>
               <h2 id="house-doors-heading">{t('house.doors')}</h2>
             </div>
             <div className={styles.doors}>
-              {overview.doors.map((door) => {
+              {calmDoors.map((door) => {
+                if (door.doorKind === 'alarm') return alarmCard(door);
                 const stateText = formatHouseDoorState(door, locale);
                 const isOpen = door.open === true || door.locked === false;
                 const buttons = houseDoorButtons(door);
@@ -696,6 +853,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           agent={agent}
           meName={bootstrap?.me.name}
           reporter={reporter}
+          member={isMember}
           onClose={() => setSheet(null)}
           onToast={showToast}
         />
@@ -709,6 +867,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           line={techParts[0] ?? ''}
           assistantName={assistantName}
           agent={agent}
+          member={isMember}
           onClose={() => setSheet(null)}
         />
       ) : null}
@@ -716,21 +875,26 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
       {sheet?.kind === 'pick' ? (
         <HousePickSheet
           burrow={burrow}
+          member={isMember}
           overview={overview}
           onPin={(ref) => void pinForYouTile(ref)}
           onClose={() => setSheet(null)}
         />
       ) : null}
 
-      {sheet?.kind === 'settings' ? (
+      {sheet?.kind === 'mine' ? <HouseMySharingSheet burrow={burrow} onClose={() => setSheet(null)} /> : null}
+
+      {sheet?.kind === 'settings' && !isMember ? (
         <HouseSettingsSheet
           burrow={burrow}
+          initialSub={sheet.sub}
           onClose={() => setSheet(null)}
           onRemoved={() => {
             setSheet(null);
             navigate('/chat');
           }}
           onToast={showToast}
+          initialPage={sheet.page}
         />
       ) : null}
 

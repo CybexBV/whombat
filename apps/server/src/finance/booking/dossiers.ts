@@ -47,6 +47,8 @@ import { draftRate } from '../fx/dossier-rate';
 import { emitFinanceHook, onFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
+import { receiptDraftFacts } from '../receipts/draft';
+import { followingReceipts, followReceiptPayment } from '../receipts/follow';
 import { lateInvoiceEntryDate } from '../vat-filing/late';
 import { creditedInvoiceBooking, loadAdminVatSchemes } from '../vat-schemes';
 import type { ProposalRow } from '../views';
@@ -155,7 +157,10 @@ export async function dossierDraft(
     if (err instanceof MoneyRangeError) return { ok: false, missing: ['fx_rate'], tooLarge: true };
     throw err;
   }
-  const counterparty = await bookingCounterparty(tx, chart, dossier.counterpartyId);
+  const learned = await bookingCounterparty(tx, chart, dossier.counterpartyId);
+  // A typed receipt books on the account for what was bought, on a day in an open month.
+  const receipt = await receiptDraftFacts(tx, chart, dossier, learned);
+  const counterparty = receipt ? receipt.counterparty : learned;
   const [useDossierKey, kept, schemes, creditedBooking] = await Promise.all([
     dossierUsesDossierKey(tx, dossier),
     keptTildeKey(tx, dossier),
@@ -190,6 +195,7 @@ export async function dossierDraft(
       vatScheme: schemeOnIssue,
       ...(purchaseMode !== undefined ? { purchaseMode } : {}),
       ...(credited.link === 'item' ? { creditedItemRef: credited.itemRef } : {}),
+      ...(receipt?.fallbackAccountCode ? { fallbackAccountCode: receipt.fallbackAccountCode } : {}),
     });
   } catch (err) {
     // A rate whose amounts pass what a number holds makes no draft: the owner's question stays.
@@ -205,8 +211,9 @@ export async function dossierDraft(
   // Lines a rate leaves out make a draft of less than a booking: that rate can't be meant.
   if (rate && foreign && built.lines.length < 2) return { ok: false, missing: ['fx_rate'], tooSmall: true };
   let lines = built.lines;
-  if (built.notes.includes('fallback_account')) {
-    // On the suspense account the owner still has to choose where it goes, and its VAT with it.
+  if (built.notes.includes('fallback_account') && !(receipt && dossier.receipt?.deductible === false)) {
+    // On the suspense account the owner still has to choose where it goes, and its VAT with it; a typed receipt
+    // with nothing deductible keeps its `none`.
     const suspense = chart.role('suspense')?.code;
     lines = lines.map((l) =>
       l.accountCode === suspense && l.vatBase !== null ? { ...l, vatCode: 'review' as const } : l,
@@ -215,11 +222,20 @@ export async function dossierDraft(
   const fxDate =
     rate?.source === 'ecb' && lines.some((l) => l.fxSource === 'ecb') ? (rate.date ?? null) : null;
   const fxFrom = own?.rate && lines.some((l) => l.fxRate) ? own.rate.from : null;
-  // A purchase's VAT is drafted by the scheme of its document's day (or of the day a late one books on): a later change
-  // of that day's scheme, or a move of the draft to a day of another, leaves a draft that no longer fits.
+  // A purchase's VAT is drafted by the scheme of its document's day (a receipt's own day, also when it is booked in
+  // the next open month; or the day a late one books on): a later change of that day's scheme, or a move of the draft
+  // to a day of another, leaves a draft that no longer fits.
   const vatSetUnder =
     issueDay && PURCHASE_KINDS.has(dossier.kind) ? { scheme: schemeOnIssue, day: issueDay } : null;
-  return { ok: true, built, lines, fxDate, fxFrom, vatSetUnder, administration: chart.administration };
+  return {
+    ok: true,
+    built: receipt ? { ...built, entryDate: receipt.entryDate } : built,
+    lines,
+    fxDate,
+    fxFrom,
+    vatSetUnder,
+    administration: chart.administration,
+  };
 }
 
 /**
@@ -339,7 +355,9 @@ export async function draftAtOwnersRate(
       skipped: 0,
     },
   });
-  publishFinanceChanged(ctx, ownerId, dossier.adminId, ['proposals', 'dossiers']);
+  for (const id of await followingReceipts(tx, [dossier.id]))
+    await followReceiptPayment(tx, ctx, id, ownerId);
+  publishFinanceChanged(ctx, ownerId, dossier.adminId, ['proposals', 'dossiers', 'bank']);
   const [now] = await tx.select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id));
   return now ?? dossier;
 }
@@ -408,6 +426,12 @@ export const financeDraftDossiers = financeCommand({
       // An invoice drafted again (its date corrected, say) may hold another rate: its credit notes follow.
       if (out.proposal.lines.some((l) => l.fxRate)) await redraftLinkedCredits(tx, ctx, dossier.id, ownerId);
     }
+    // A receipt added to a bank line: the line's payment follows its new draft.
+    for (const dossierId of await followingReceipts(
+      tx,
+      made.map((m) => m.dossierId),
+    ))
+      await followReceiptPayment(tx, ctx, dossierId, ownerId);
     skipped += input.dossierIds.length - rows.length;
     if (wantRates.size > 0)
       emitFinanceHook(ctx, 'ratesWanted', { burrowId: ctx.burrow.id, currencies: [...wantRates].sort() });

@@ -19,13 +19,18 @@ export function PaysItemModal({
   burrow,
   bankLine,
   relatedDossier,
+  itemRef,
   fmt,
   onClose,
 }: {
   burrow: string;
-  bankLine: FinanceBankLine;
+  bankLine: Pick<FinanceBankLine, 'id' | 'bookingDate' | 'amount' | 'currency' | 'counterpartyName'> & {
+    description: string | null;
+  };
   /** An unbooked document that fits this line: shown as a reminder to book it first, then pay it here. */
   relatedDossier?: FinanceDossierSummary | null | undefined;
+  /** An open item whose payment this line may be (To do's open invoice): listed first, marked as the one meant. */
+  itemRef?: string | undefined;
   fmt: FinanceFormat;
   onClose: () => void;
 }) {
@@ -35,10 +40,12 @@ export function PaysItemModal({
   const q = search.trim();
   const read = useFinanceBankPayItems({
     params: { burrow, bankLineId: bankLine.id },
-    query: q ? { q } : {},
+    // The item the owner came for goes with the read, so the box lists it whatever its rank.
+    query: { ...(q ? { q } : {}), ...(itemRef ? { itemRef } : {}) },
   });
   const pay = useFinanceChange(burrow, api.finance.bankPayItem);
   const data = read.data;
+  const listed = data ? chosenFirst(data.items, itemRef) : [];
   const currency = data?.currency ?? bankLine.currency;
   const party = bankLine.counterpartyName ?? t('fin.bank.unknownWho');
 
@@ -112,8 +119,9 @@ export function PaysItemModal({
         </p>
       ) : data ? (
         <div className={fin.paysList} data-pays-list="">
-          {data.items.map((item) => {
+          {listed.map((item) => {
             const taken = item.takenByDraft !== null;
+            const chosen = item.itemRef === itemRef;
             const absOpen = Math.abs(taken ? item.journalOpen : item.open);
             const absApplied = Math.abs(item.applied);
             const isPart = !taken && absApplied > 0 && absApplied < absOpen;
@@ -132,10 +140,12 @@ export function PaysItemModal({
               <button
                 key={`${item.side}:${item.itemRef}`}
                 type="button"
-                className={cx(fin.paysItem, taken && fin.paysItemTaken)}
+                className={cx(fin.paysItem, taken && fin.paysItemTaken, chosen && fin.paysItemChosen)}
                 disabled={taken || pay.isPending}
                 data-pays-item={item.itemRef}
                 data-taken={taken ? 'true' : undefined}
+                data-pays-chosen={chosen ? '' : undefined}
+                aria-current={chosen ? 'true' : undefined}
                 onClick={() => pick(item)}
               >
                 <span className={fin.paysItemTop}>
@@ -203,4 +213,13 @@ export function PaysItemModal({
       </div>
     </FinanceModal>
   );
+}
+
+/** The picker's items with the one meant first, when it is listed. */
+export function chosenFirst<T extends { itemRef: string }>(
+  items: readonly T[],
+  itemRef: string | undefined,
+): T[] {
+  const chosen = itemRef ? items.filter((i) => i.itemRef === itemRef) : [];
+  return [...chosen, ...items.filter((i) => !chosen.includes(i))];
 }

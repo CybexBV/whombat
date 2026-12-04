@@ -735,7 +735,7 @@ export class HouseAutomationEngine {
       change,
       prevState,
       capInfo,
-      originAutomationId: origin?.automationId ?? null,
+      originAutomationId: change.originAutomationId ?? origin?.automationId ?? null,
       now,
       holds: this.holds,
       automations: this.triggerEntries(),

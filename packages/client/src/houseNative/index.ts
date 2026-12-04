@@ -10,6 +10,7 @@ import {
   HOUSE_SERVER_REMOVE_WAIT_MS,
   HOUSE_SERVER_SETUP_BEGIN_WAIT_MS,
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
+  type HouseEngineKind,
   type HouseIntegrationId,
   type HouseNativeFound,
   type HouseNativeInstanceSummary,
@@ -28,7 +29,7 @@ import { interpolate } from '@whombat/core/i18n';
 import { formatBytes } from '@whombat/core/text';
 import { SESSION_MAX_DEADLINE_MS } from '@whombat/protocol';
 import { HOUSE_NATIVE_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
-import { houseRefusal } from '../house/index';
+import { houseErrorWords, houseRefusal } from '../house/index';
 import type { WhombatClient } from '../http/client';
 import { clientTree } from '../i18n/catalog';
 import { HOUSE_NATIVE_WORDS } from '../i18n/messages/houseNative';
@@ -82,6 +83,20 @@ export function integrationName(id: HouseIntegrationId): string {
 
 export function integrationMark(id: HouseIntegrationId): BrandMarkName {
   return HOUSE_INTEGRATION_META[id].mark;
+}
+
+/** The maker's mark of a connection House reads: Home Assistant's, Victron's, and Ubiquiti's for Protect. */
+export function houseEngineMark(engine: HouseEngineKind): BrandMarkName | null {
+  switch (engine) {
+    case 'homeassistant':
+      return 'homeassistant';
+    case 'victron':
+      return 'victron';
+    case 'protect':
+      return 'unifi_protect';
+    default:
+      return null;
+  }
 }
 
 /** A `single` integration pairs devices to its one running instance: its page offers “Add a device”. */
@@ -571,7 +586,8 @@ function refusalLine(code: string | null | undefined, locale?: string | null): s
     case 'upload_busy':
       return w.setup.fileBusy;
     default:
-      return null;
+      // Any other House refusal says what happened in its own words rather than a plain “didn’t work”.
+      return houseErrorWords(code, locale);
   }
 }
 

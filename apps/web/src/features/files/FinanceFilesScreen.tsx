@@ -10,7 +10,6 @@
  * deletes an original.
  */
 import {
-  blobChunkSource,
   type FilesUpload,
   type FilesUploadAction,
   filesCopy,
@@ -34,6 +33,7 @@ import {
   shelfUploadPurpose,
   shelfYears,
 } from '@whombat/client/finance/files';
+import { financeFileSource, financePhotoType } from '@whombat/client/finance/photo';
 import {
   useFinanceArchive,
   useFinanceArchiveFolder,
@@ -41,7 +41,7 @@ import {
   useFinanceUpload,
 } from '@whombat/client/finance/react';
 import { useFinanceStatus } from '@whombat/client/finance/status';
-import { useMyRole } from '@whombat/client/react';
+import { useMyRole, useSessionProtocol } from '@whombat/client/react';
 import {
   FINANCE_DOCUMENT_MAX_BYTES,
   type FinanceArchiveEntry,
@@ -49,6 +49,7 @@ import {
   formatFileSize,
   formatRecent,
 } from '@whombat/core';
+import { FINANCE_RECEIPTS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import {
   FileCode,
   File as FileIcon,
@@ -375,6 +376,7 @@ function Shelf({
   const folders = foldersAt(tree, place, thisYear, uiLocale);
   const totals = totalsAt(tree, place);
   const purpose = shelfUploadPurpose(place);
+  const receipts = protocolAtLeast(useSessionProtocol(), FINANCE_RECEIPTS_MINOR);
   const administrationId = shelfUploadBusiness(place);
   const list = useFinanceArchiveFolder(
     burrow,
@@ -406,25 +408,32 @@ function Shelf({
           continue;
         }
         dispatch({ type: 'add', item });
-        upload(blobChunkSource(file), {
-          purpose,
-          administrationId,
-          onProgress: (p) =>
-            dispatch({ type: 'progress', localId, progress: p.total ? p.sent / p.total : 0 }),
-        }).then(
-          () => {
-            dispatch({ type: 'saved', localId });
-            toast.show(purpose === 'keep' ? copy.addedKept : copy.addedRead);
-            setTimeout(() => dispatch({ type: 'dismiss', localId }), SAVED_CHIP_MS);
-          },
-          () => {
-            dispatch({ type: 'dismiss', localId });
-            toast.show(copy.addFailed(item.name));
-          },
-        );
+        // A photo is nearly always a receipt (in Purchases or Sales a paper invoice), and goes without its metadata.
+        const photo = file.type.startsWith('image/') || financePhotoType(file.name, file.type) !== null;
+        const filePurpose = shelfUploadPurpose(place, { photo, receipts }) ?? purpose;
+        financeFileSource(file)
+          .then((source) =>
+            upload(source, {
+              purpose: filePurpose,
+              administrationId,
+              onProgress: (p) =>
+                dispatch({ type: 'progress', localId, progress: p.total ? p.sent / p.total : 0 }),
+            }),
+          )
+          .then(
+            () => {
+              dispatch({ type: 'saved', localId });
+              toast.show(filePurpose === 'keep' ? copy.addedKept : copy.addedRead);
+              setTimeout(() => dispatch({ type: 'dismiss', localId }), SAVED_CHIP_MS);
+            },
+            () => {
+              dispatch({ type: 'dismiss', localId });
+              toast.show(copy.addFailed(item.name));
+            },
+          );
       }
     },
-    [purpose, administrationId, upload, toast, copy],
+    [purpose, place, receipts, administrationId, upload, toast, copy],
   );
 
   const dropProps = purpose

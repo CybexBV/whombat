@@ -1,10 +1,12 @@
 /**
  * Every Finance route, one file per part (`settings`, `documents`, `todo`, `booking`, `bank`, `imports`, `reports`, `mail`,
- * `year-end`, `deadlines`).
+ * `year-end`, `deadlines`, `bank-link`).
  * Each is made with `financeRoute` or `financeNotBuilt` (`../module`), so each checks the owner and the switch.
  */
 import type { RouteDef } from '../../routes/define';
+import { financeReceiptRoutes } from '../receipts/routes';
 import { financeBankRoutes } from './bank';
+import { financeBankLinkRoutes } from './bank-link';
 import { financeBookingRoutes } from './booking';
 import { financeDeadlineRoutes } from './deadlines';
 import { financeDocumentRoutes } from './documents';
@@ -27,5 +29,7 @@ export const financeRoutes: RouteDef[] = [
   ...financeMailRoutes,
   ...financeYearEndRoutes,
   ...financeDeadlineRoutes,
+  ...financeReceiptRoutes,
+  ...financeBankLinkRoutes,
   ...financeVatFilingRoutes,
 ];

@@ -2,7 +2,7 @@
  * House automations' side of the automations commands: checked at draft and publish, handed to the right engine when
  * published, switched or deleted. The house code is loaded when used, because it imports the automations code.
  */
-import type { AutomationDefinition } from '@whombat/core';
+import { type AutomationDefinition, startedByHouse } from '@whombat/core';
 import type { ApplyContext } from '../commit/types';
 import { conflict } from '../lib/errors';
 
@@ -35,7 +35,14 @@ export async function houseDropped(ctx: ApplyContext, automationId: string): Pro
   await dropHouseAutomation(ctx, automationId);
 }
 
-/** A house automation runs in its engine when its trigger happens; it has no run by hand yet. */
+/**
+ * A house automation runs in its engine when its trigger happens, and one a device in House starts runs when that
+ * device changes: neither has a run by hand or a test run, which would switch real devices.
+ */
 export function refuseHouseRunNow(def: AutomationDefinition): void {
   if (def.house) throw conflict('A house automation starts on its own when its trigger happens.');
+  if (startedByHouse(def))
+    throw conflict(
+      'This automation starts when a device in House changes, so it can’t be run or tried by hand.',
+    );
 }

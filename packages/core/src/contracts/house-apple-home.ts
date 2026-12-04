@@ -12,15 +12,15 @@ import {
   HouseAppleHomePicks,
 } from '../house/apple-home.js';
 import { HouseDeviceId, HouseRoomId } from '../ids.js';
-import { BurrowParam, endpoint, limitQuery } from './endpoint.js';
+import { BurrowParam, endpoint, limitQuery, QueryBool } from './endpoint.js';
 
 export const HOUSE_APPLE_HOME_DEVICES_DEFAULT_LIMIT = 40;
 export const HOUSE_APPLE_HOME_DEVICES_MAX_LIMIT = 60;
 
 /**
- * The owner's Apple Home page: whether it is on, the picks, and the bridge with its setup code and QR payload (a
- * secret, only in this owner-only read and in `house.appleHome.reset`). `available` is false on a box that can't run
- * the bridge (no house service yet, or the release a box would go back to lacks it).
+ * The owner's Apple Home page: whether it is on, the picks, and the bridge. Its setup code and QR payload (a secret,
+ * only in this owner-only read and in `house.appleHome.reset`) come only when asked for with `code`. `available` is
+ * false on a box that can't run the bridge (no house service yet, or the release a box would go back to lacks it).
  */
 export const HouseAppleHomeResponse = z.object({
   available: z.boolean(),
@@ -121,8 +121,10 @@ export const houseAppleHomeEndpoints = {
     method: 'GET',
     path: '/burrows/:burrow/house/apple-home',
     summary:
-      'Apple Home bridge: on or off, the picks, its status, setup code and QR payload (owner only, secret)',
+      'Apple Home bridge: on or off, the picks, its status; with code, its setup code and QR (owner only, secret)',
     params: z.object({ burrow: BurrowParam }),
+    /** `code`: also the setup code and QR payload, read from the bridge only then. */
+    query: z.object({ code: QueryBool.optional() }),
     response: HouseAppleHomeResponse,
   }),
 

@@ -17,7 +17,7 @@ import {
   vaultCopy,
 } from '@whombat/core/vault';
 import { useState } from 'react';
-import { Alert, ScrollView, View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { useBurrowBase } from '../data/BurrowProvider';
 import {
   checksAfterAdd,
@@ -40,7 +40,7 @@ import { useTheme } from '../theme/theme';
 import { FormField, FormMessage } from '../ui/formField';
 import { ListRow } from '../ui/ListRow';
 import { Button, CardNote, Chip } from '../ui/primitives';
-import { Sheet } from '../ui/sheet';
+import { Sheet, SheetScrollView } from '../ui/sheet';
 import { outcomeText, showNotice } from './feedback';
 
 export function AddToVaultSheet({
@@ -157,7 +157,7 @@ function AddForm({
 
   if (template === null)
     return (
-      <ScrollView contentContainerStyle={{ paddingBottom: 8, gap: 12 }}>
+      <SheetScrollView contentContainerStyle={{ paddingBottom: 8, gap: 12 }}>
         <View style={{ paddingHorizontal: 22, gap: 4 }}>
           <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
             {vaultCopyHere.add}
@@ -194,16 +194,13 @@ function AddForm({
         <View style={{ paddingHorizontal: 22 }}>
           <Button label={vaultFormTextHere.cancel} variant="secondary" onPress={onClose} />
         </View>
-      </ScrollView>
+      </SheetScrollView>
     );
 
   const fields = vaultFormFields(template, form, rawLocale);
   const choice = vaultTemplateChoice(template, rawLocale);
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}
-    >
+    <SheetScrollView contentContainerStyle={{ paddingHorizontal: 22, paddingBottom: 8, gap: 14 }}>
       <View style={{ gap: 4 }}>
         <Text size={19} weight={700} tracking={-0.01} accessibilityRole="header">
           {vaultCopyHere.add}
@@ -336,6 +333,6 @@ function AddForm({
         />
         <Button label={vaultFormTextHere.save} busy={busy} onPress={() => void save()} style={{ flex: 1 }} />
       </View>
-    </ScrollView>
+    </SheetScrollView>
   );
 }

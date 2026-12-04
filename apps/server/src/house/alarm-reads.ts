@@ -74,29 +74,41 @@ export async function readHouseAlarmSettings(
   ]);
 
   const svc = houseServiceFor(services);
-  const enabledSources = new Map(sourceRows.filter((s) => s.enabled).map((s) => [s.id, s]));
+  const sourceById = new Map(sourceRows.map((s) => [s.id, s]));
+  const savedConfig = alarmRow?.config ?? defaultHouseAlarmConfig();
+  const picked = new Set<string>([
+    ...savedConfig.sensors.map((s) => s.capabilityId),
+    ...savedConfig.sirens.map((s) => s.capabilityId),
+    ...savedConfig.safetySensors.extraSensorIds,
+    ...savedConfig.safetySensors.excludedSensorIds,
+  ]);
   const roomById = new Map(roomRows.map((r) => [r.id, r]));
   const deviceById = new Map(deviceRows.map((d) => [d.id, d]));
 
   const sensorOptions: HouseAlarmSensorOption[] = [];
   const sirenOptions: HouseAlarmSirenOption[] = [];
 
-  // Hidden devices are offered too: hiding is about screens, and the alarm keeps watching them.
+  // Hidden devices are offered too: hiding is about screens, and the alarm keeps watching them. A switched-off source's
+  // devices (one switched off for a while, or a move not yet done) are offered only when the alarm already uses them,
+  // as not reporting, so the editor keeps them and the owner can take them out.
   for (const cap of capRows) {
     const dev = deviceById.get(cap.deviceId);
     if (!dev || dev.goneAt !== null) continue;
-    const src = enabledSources.get(dev.sourceId);
-    if (!src) continue;
+    const src = sourceById.get(dev.sourceId);
+    if (!src || (!src.enabled && !picked.has(cap.id))) continue;
 
     const roomName = dev.roomId ? (roomById.get(dev.roomId)?.name ?? null) : null;
     const engine = svc.engineFor(dev.engine);
-    const live = engine?.stateOf(dev.sourceId, {
-      externalId: cap.externalId,
-      entityId: cap.entityId,
-      kind: cap.kind,
-      meta: cap.meta,
-    });
+    const live = !src.enabled
+      ? undefined
+      : engine?.stateOf(dev.sourceId, {
+          externalId: cap.externalId,
+          entityId: cap.entityId,
+          kind: cap.kind,
+          meta: cap.meta,
+        });
     const capAvailable =
+      src.enabled &&
       !dev.ambiguous &&
       dev.missingSince === null &&
       !cap.ambiguous &&
@@ -178,7 +190,7 @@ export async function readHouseAlarmSettings(
     deviceId: alarmRow?.deviceId ?? null,
     capabilityId: alarmRow?.capabilityId ?? null,
     revision: alarmRow?.revision ?? 0,
-    config: alarmRow?.config ?? defaultHouseAlarmConfig(),
+    config: savedConfig,
     runtime,
     sensorOptions,
     sirenOptions,

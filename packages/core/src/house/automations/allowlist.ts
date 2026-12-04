@@ -261,14 +261,15 @@ export function checkCapabilityActionAllowed(
     return { allowed: true };
   }
 
-  // Alarms: safe direction (arm) only; never disarm.
+  // Alarms: arm and disarm, as Home Assistant's automations do, so the owner's own can come over. Saving one that
+  // disarms says so plainly, and the alarm's log names the automation that did it.
   if (cap.kind === 'alarm') {
-    if (command.kind === 'door' && command.command === 'disarm') {
-      return { allowed: false, code: 'disarm_not_allowed' };
-    }
     if (
       command.kind !== 'door' ||
-      (command.command !== 'arm_home' && command.command !== 'arm_away' && command.command !== 'arm_night')
+      (command.command !== 'arm_home' &&
+        command.command !== 'arm_away' &&
+        command.command !== 'arm_night' &&
+        command.command !== 'disarm')
     ) {
       return { allowed: false, code: 'command_not_allowed' };
     }

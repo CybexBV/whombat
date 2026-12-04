@@ -4,7 +4,7 @@
  * shows it (`../shelf`); dossiers (staging included) with what the owner does with them and the payment Whombat sees for
  * one, and Finance's questions.
  */
-import { api, type FinanceRouting } from '@whombat/core';
+import { api, type FinanceDossier } from '@whombat/core';
 import { asc, desc, eq } from 'drizzle-orm';
 import { financeDocumentSources, financeDossierDocuments, sessionUploads } from '../../db/schema/index';
 import { commitAs } from '../../routes/burrows';
@@ -13,7 +13,7 @@ import { toFinanceDocument } from '../archive';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
-import { toFinanceDossier } from '../documents/views';
+import { dossierForMinor, toFinanceDossier } from '../documents/views';
 import { dossierRates } from '../fx/page-rates';
 import { financeRoute } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
@@ -24,14 +24,12 @@ const F = api.finance;
 
 /** The most text one `documentsContent` answer carries; the rest is cut and the answer says so. */
 
-/** A dossier as a session at `minor` reads it: a routing rule it doesn't know is sent as none. */
-const dossierFor = <D extends { routing: FinanceRouting | null }>(
-  dossier: D,
-  minor: number | undefined,
-): D => ({
-  ...dossier,
-  routing: routingFor(dossier.routing, minor),
-});
+/**
+ * A dossier as a session at `minor` reads it: a routing rule it doesn't know is sent as none, and a receipt's facts are
+ * left out below the receipts minor.
+ */
+const dossierFor = (dossier: FinanceDossier, minor: number | undefined): FinanceDossier =>
+  dossierForMinor({ ...dossier, routing: routingFor(dossier.routing, minor) }, minor);
 export const DOCUMENT_TEXT_MAX_CHARS = 400_000;
 
 export const financeDocumentRoutes: RouteDef[] = [

@@ -16,8 +16,12 @@
  *   line, built from the house's own devices (HOU-77, HOU-83): `[data-house-live]`, each to its own edge. The tile's
  *   name and the Technical sheet's subtitle are the house's own name for its heating group, as the reference's are,
  *   and compare unmasked; the tile's name also on its own, as one word is too little for the page's budget.
- * - Step 2 has no scenes, so For you's edit hint doesn't offer one (HOU-82); renamed in the reference.
- * - House settings: members' rows are step 1b (HOU-80), so the reference's member rows and their note are hidden.
+ * - House settings: what Home Assistant has (the inventory's row under its source) and Apple Home came after the
+ *   reference, so the reference gets the same rows in its own markup (`addLaterSettingsRows`).
+ * - House settings: the Room screens section sits where the reference, drawn before room screens, has This house's
+ *   head; its few changed pixels stay well inside the sheet's budget, so it compares unmasked.
+ * - House settings: the Doors and gates and Technical rows the reference doesn't draw (docs/decisions/house-settings.md)
+ *   are hidden in the app (`[data-house-settings-list]`); their own pages are checked in `house.test.tsx`.
  */
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -47,7 +51,6 @@ const BUDGET = 0.05;
 /** The reference's words the fixture world says differently, on purpose (see the header). */
 const REFERENCE_WORDS: Readonly<Record<string, string>> = {
   Dusty: 'Neo',
-  'a room, a light, a scene or a door': 'a room, a light or a door',
 };
 
 type HouseFixture = 'seeded' | 'down' | 'setup';
@@ -61,6 +64,33 @@ async function openHouseApp(page: Page, path: string, fixture: HouseFixture, the
     }
   }, fixture);
   await openApp(page, { path, theme });
+}
+
+/**
+ * The rows House settings gained after the reference, added to it in its own markup: what Home Assistant has, under its
+ * source, and the Apple Home section before This house.
+ */
+async function addLaterSettingsRows(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const row = (b: string, small: string, button: string) => {
+      const el = document.createElement('div');
+      el.className = 'ctl';
+      el.innerHTML = `<div class="tx"><b>${b}</b><small>${small}</small></div><div class="end"><button class="btn sm">${button}</button></div>`;
+      return el;
+    };
+    const rows = [...document.querySelectorAll<HTMLElement>('.sheet .ctl')];
+    rows
+      .find((el) => el.querySelector('b')?.textContent === 'Home Assistant · Thuis')
+      ?.after(row('What Home Assistant has', '10 integrations · 20 devices', 'Open'));
+    const thisHouse = [...document.querySelectorAll<HTMLElement>('.sheet h3')].find(
+      (h) => h.textContent === 'This house',
+    );
+    if (thisHouse) {
+      const title = document.createElement('h3');
+      title.textContent = 'Apple Home';
+      thisHouse.before(title, row('Show in Apple Home', 'On · 6 devices', 'Change'));
+    }
+  });
 }
 
 /**
@@ -344,21 +374,17 @@ test.describe('Whombat House visual comparison against house.html', () => {
           await p.getByRole('button', { name: 'House settings' }).click();
           await p.getByRole('dialog', { name: 'House settings' }).waitFor();
           await p.getByText('18 rooms in 4 groups').waitFor();
+          // The reference has no Doors and gates or Technical rows here (see the header).
+          await p.evaluate(() => {
+            for (const el of document.querySelectorAll<HTMLElement>('[data-house-settings-list]')) {
+              el.style.display = 'none';
+            }
+          });
         },
         openReference: async (p) => {
           await p.locator('[data-act="settings"]').first().click();
           await p.waitForSelector('.sheet');
-          // Members' rows are step 1b: hide the reference's member rows and their note.
-          await p.evaluate(() => {
-            for (const el of document.querySelectorAll<HTMLElement>('.sheet .ctl')) {
-              if (/\b(Anna|Mara|Tijn|Noor)\b/.test(el.querySelector('b')?.textContent ?? '')) {
-                el.style.display = 'none';
-              }
-            }
-            for (const hint of document.querySelectorAll<HTMLElement>('.sheet .hint')) {
-              if (hint.textContent?.includes('Settings → People')) hint.style.display = 'none';
-            }
-          });
+          await addLaterSettingsRows(p);
         },
       },
     ];

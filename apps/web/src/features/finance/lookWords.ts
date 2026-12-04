@@ -317,6 +317,10 @@ export function draftOriginSubtitle(
           : t('fin.todo.origin.answer', { day })
         : t('fin.bank.origin.answer');
     }
+    case 'item_answer':
+      return place === 'todo'
+        ? t(`fin.todo.origin.item_answer.${origin.answer}`, { day })
+        : t(`fin.bank.origin.item_answer.${origin.answer}`);
     case 'manual':
       if (proposal.madeBy === 'assistant') {
         return place === 'todo'

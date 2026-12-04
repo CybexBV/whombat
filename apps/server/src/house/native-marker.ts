@@ -45,7 +45,7 @@ async function setMarker(services: Services, enabled: boolean): Promise<boolean>
 }
 
 /** True when a house needs the house service by itself: a native source, or Apple Home on (its bridge runs there). */
-async function anyHouseNeedsIt(services: Services): Promise<boolean> {
+export async function anyHouseNeedsIt(services: Services): Promise<boolean> {
   const [native, appleHome] = await Promise.all([
     services.db
       .select({ id: houseSources.id })

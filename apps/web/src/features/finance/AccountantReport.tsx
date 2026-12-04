@@ -286,6 +286,19 @@ export function AccountantReport({
           amount: { cents: item.amount, currency: item.currency },
           bankTab: true,
         };
+      case 'receipt_check':
+        return {
+          key: `rc:${item.dossierId}`,
+          date: item.entryDate,
+          what: t('fin.acct.kind.receipt_check'),
+          detail: [
+            item.shop,
+            fmt.dayShort(item.date),
+            ...item.checks.map((c) => tr(`fin.rc.check.${c}`)),
+          ].join(' · '),
+          amount: { cents: item.total, currency },
+          dossierId: item.dossierId,
+        };
       case 'foreign_new_line':
         return {
           key: `fx:${item.bankLineId}`,

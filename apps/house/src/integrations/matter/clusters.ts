@@ -322,6 +322,11 @@ function disambiguateNameKeys(capabilities: NativeCapability[]): void {
 /**
  * Maps one Matter peer node snapshot into Whombat `NativeDevice`s (one device for a standalone node, or one per
  * bridged node for a Matter bridge) together with capability bindings and initial states.
+ *
+ * Leaves `haUniqueIds` and `channel` unset: Home Assistant 2026.12.0
+ * (`homeassistant/components/matter/{entity,helpers}.py`) builds
+ * `{compressed_fabric_id:016X}-{node_id:016X}-{postfix}-{endpoint_id}-{desc_key}-{cluster_id}-{attribute_id}`
+ * from HA's own Matter fabric and node ids (distinct from Whombat's Matter fabric), ending in `attribute_id`.
  */
 export function mapNodeToDevices(
   node: MatterNodeSnapshot,

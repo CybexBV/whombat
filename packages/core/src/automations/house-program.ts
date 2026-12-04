@@ -19,6 +19,7 @@ import {
 } from '../house/automations/model.js';
 import { type CoreTranslator, coreTranslator } from '../i18n/catalog.js';
 import type { GlanceNames } from './glance.js';
+import { houseNumberWords, houseStateWords } from './house.js';
 import type { AutomationFlowIcon, AutomationFlowItem, PlanNames } from './plan.js';
 import { describeSchedule } from './schedule.js';
 
@@ -54,6 +55,29 @@ function walkHouseSteps(
 /** Every step of a program, the ones inside branches and loops too. */
 function allHouseSteps(program: HouseAutomationProgram): HouseAutomationStep[] {
   return walkHouseSteps(program.steps).map((s) => s.step);
+}
+
+const disarms = (step: HouseAutomationStep): boolean =>
+  step.kind === 'capability' && step.command.kind === 'door' && step.command.command === 'disarm';
+
+/**
+ * Whether a house automation can turn an alarm off, in a step of its own or inside a branch, a loop or a named
+ * sequence it runs (`getSequence`, when the caller has them). The screens say so plainly wherever it is saved or shown.
+ */
+export function houseProgramCanDisarm(
+  program: Pick<HouseAutomationProgram, 'steps'>,
+  getSequence?: (id: string) => { steps: readonly HouseAutomationStep[] } | undefined,
+): boolean {
+  const seen = new Set<string>();
+  const walk = (steps: readonly HouseAutomationStep[]): boolean =>
+    walkHouseSteps(steps).some(({ step }) => {
+      if (disarms(step)) return true;
+      if (step.kind !== 'sequence' || !getSequence || seen.has(step.sequenceId)) return false;
+      seen.add(step.sequenceId);
+      const seq = getSequence(step.sequenceId);
+      return seq ? walk(seq.steps) : false;
+    });
+  return walk(program.steps);
 }
 
 /** Structural and foreign-step problems of a `HouseAutomationProgram` (device allowlist runs on the server). */
@@ -96,18 +120,21 @@ export function houseTriggerText(trigger: HouseAutomationTrigger, locale?: strin
     case 'state':
       return trigger.forSeconds
         ? tr.t('houseAuto.when.stateFor', {
-            state: trigger.to,
+            state: houseStateWords(trigger.to, tr.locale),
             duration: formatDuration(tr, trigger.forSeconds),
           })
-        : tr.t('houseAuto.when.state', { state: trigger.to });
+        : tr.t('houseAuto.when.state', { state: houseStateWords(trigger.to, tr.locale) });
     case 'numeric':
       if (trigger.above !== undefined && trigger.below !== undefined) {
-        return tr.t('houseAuto.when.numericBetween', { above: trigger.above, below: trigger.below });
+        return tr.t('houseAuto.when.numericBetween', {
+          above: houseNumberWords(trigger.above, tr.locale),
+          below: houseNumberWords(trigger.below, tr.locale),
+        });
       }
       if (trigger.above !== undefined) {
-        return tr.t('houseAuto.when.numericAbove', { above: trigger.above });
+        return tr.t('houseAuto.when.numericAbove', { above: houseNumberWords(trigger.above, tr.locale) });
       }
-      return tr.t('houseAuto.when.numericBelow', { below: trigger.below ?? 0 });
+      return tr.t('houseAuto.when.numericBelow', { below: houseNumberWords(trigger.below ?? 0, tr.locale) });
     case 'sun': {
       const base =
         trigger.event === 'sunrise' ? tr.t('houseAuto.when.sunrise') : tr.t('houseAuto.when.sunset');
@@ -169,20 +196,22 @@ export function houseStepSummary(
           return { title: tr.t('houseAuto.step.toggle'), detail: dur, icon: 'act' };
         case 'set_brightness':
           return {
-            title: tr.t('houseAuto.step.brightness', { value: cmd.brightness }),
+            title: tr.t('houseAuto.step.brightness', { value: houseNumberWords(cmd.brightness, tr.locale) }),
             detail: dur,
             icon: 'act',
           };
         case 'set_temperature':
           return {
-            title: tr.t('houseAuto.step.temperature', { value: cmd.temperature }),
+            title: tr.t('houseAuto.step.temperature', {
+              value: houseNumberWords(cmd.temperature, tr.locale),
+            }),
             detail: dur,
             icon: 'act',
           };
         case 'set_cover':
           if (cmd.position !== undefined) {
             return {
-              title: tr.t('houseAuto.step.position', { value: cmd.position }),
+              title: tr.t('houseAuto.step.position', { value: houseNumberWords(cmd.position, tr.locale) }),
               detail: dur,
               icon: 'act',
             };
@@ -196,6 +225,8 @@ export function houseStepSummary(
             return { title: tr.t('houseAuto.step.armAway'), detail: dur, icon: 'act' };
           if (cmd.command === 'arm_night')
             return { title: tr.t('houseAuto.step.armNight'), detail: dur, icon: 'act' };
+          if (cmd.command === 'disarm')
+            return { title: tr.t('houseAuto.step.disarm'), detail: dur, icon: 'act' };
           return { title: tr.t('houseAuto.step.capability'), detail: dur, icon: 'act' };
         default:
           return { title: tr.t('houseAuto.step.capability'), detail: dur, icon: 'act' };
@@ -371,6 +402,8 @@ export function housePlanSections(
     const s = houseStepSummary(step, names.agent, tr);
     doesLines.push(line(s.title, s.detail));
   }
+  if (houseProgramCanDisarm(program) || names.houseCanDisarm)
+    doesLines.push(line(tr.t('houseAuto.canDisarm')));
   const asks: AutomationPlanLine[] = [];
   for (const step of allHouseSteps(program)) {
     if (step.kind === 'foreign' && step.stepKind === 'request_approval') {
@@ -416,6 +449,8 @@ export function houseAutomationFlow(
       details: [
         ...others.map((o) => tr.t('flow.or', { text: o.charAt(0).toLowerCase() + o.slice(1) })),
         postLine,
+        // Said up front, where the page starts: it can switch the house's alarm off.
+        ...(houseProgramCanDisarm(program) || names.houseCanDisarm ? [tr.t('houseAuto.canDisarm')] : []),
       ],
     },
   ];
@@ -434,11 +469,16 @@ export function houseAutomationFlow(
       icon: s.icon,
       title: s.title,
       details: s.detail ? [s.detail] : [],
-      marks: walkHouseSteps([step]).some(
-        ({ step: s }) => s.kind === 'capability' || s.kind === 'scene' || s.kind === 'sequence',
-      )
-        ? [{ label: tr.t('houseAuto.mark.inHouse'), tone: 'changes' }]
-        : [],
+      marks: [
+        ...(walkHouseSteps([step]).some(
+          ({ step: s }) => s.kind === 'capability' || s.kind === 'scene' || s.kind === 'sequence',
+        )
+          ? [{ label: tr.t('houseAuto.mark.inHouse'), tone: 'changes' as const }]
+          : []),
+        ...(walkHouseSteps([step]).some(({ step: s }) => disarms(s))
+          ? [{ label: tr.t('houseAuto.mark.disarms'), tone: 'merges' as const }]
+          : []),
+      ],
     });
   });
   return items;

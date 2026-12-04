@@ -1,4 +1,10 @@
-import { ApiError, automationListRows, automationOverview, decisionWaiting } from '@whombat/client';
+import {
+  ApiError,
+  type AutomationState,
+  automationListRows,
+  automationOverview,
+  decisionWaiting,
+} from '@whombat/client';
 import {
   type AgentScheduleView,
   type Automation,
@@ -9,12 +15,14 @@ import {
   type AutomationRunStep,
   assessmentLine,
   assessmentMarkdown,
+  houseAutomationWhere,
 } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import {
   automationDeleteText,
   automationGone,
   automationListText,
+  automationStateCardLines,
   canDeleteAutomation,
   conditionStory,
   houseRows,
@@ -811,5 +819,45 @@ describe('house automations on the list', () => {
       [],
       null,
     ]);
+  });
+});
+
+describe('the lines beside a house automation’s switch', () => {
+  const house = (over: Partial<AutomationHouseState>): AutomationHouseState => ({
+    owner: 'house',
+    targetRunner: 'house',
+    placementReasons: ['all_native'],
+    state: 'running_in_house',
+    revision: 2,
+    houseAckRevision: 2,
+    pendingSince: null,
+    ...over,
+  });
+  const on: AutomationState = {
+    tone: 'on',
+    runs: 'on',
+    label: 'On',
+    line: 'Last run worked',
+    last: 'Last run worked',
+    next: null,
+    planWaits: null,
+    waitingRun: null,
+  };
+  const off: AutomationState = { ...on, tone: 'off', runs: 'off', label: 'Off' };
+  const lines = (state: AutomationState, h: AutomationHouseState, locale = 'en') =>
+    automationStateCardLines(state, false, houseAutomationWhere(h, locale, 'Neo').state);
+
+  it('says first what the house still has to do, where the owner just switched it', () => {
+    expect(lines(off, house({ state: 'turning_off', revision: 3 }))).toEqual([
+      'Turning off…',
+      'Last run worked',
+    ]);
+    expect(lines(on, house({ houseAckRevision: 1 }))).toEqual(['Waiting for the house…', 'Last run worked']);
+    expect(lines(on, house({ houseAckRevision: 1 }), 'nl')[0]).not.toBe('Waiting for the house…');
+  });
+
+  it('says only the usual lines once the house has taken it', () => {
+    expect(lines(on, house({}))).toEqual(['Last run worked']);
+    expect(automationStateCardLines(on, false, null)).toEqual(['Last run worked']);
   });
 });

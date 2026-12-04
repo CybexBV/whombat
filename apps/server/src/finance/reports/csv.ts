@@ -898,5 +898,19 @@ function accountantItemCsvRow(
         item.description,
         'Not booked, in another currency: book it with its rate.',
       ];
+    case 'receipt_check':
+      return [
+        'receipt to check',
+        item.entryDate,
+        item.entryNumber,
+        null,
+        null,
+        null,
+        null,
+        money(item.total),
+        item.date,
+        item.shop,
+        `Check: ${item.checks.join(', ')}.`,
+      ];
   }
 }

@@ -26,6 +26,7 @@ import { badRequest, conflict, notFound } from '../../lib/errors';
 import { dayStart } from '../../read/search';
 import { storeDocument } from '../archive';
 import { dayIn } from '../dates';
+import { routeWaitingAgainAfter } from '../documents/route-again';
 import { cursorJson, IntakeCursorSchema, readCursor, startScan } from '../mail/cursor';
 import { requireFinanceMailSigner } from '../mail/principal';
 import { type MailSourceRow, ownerMailConnection } from '../mail/sources';
@@ -154,6 +155,10 @@ export const financeMailSourceUpsert = financeCommand({
       .returning();
     if (!row) throw new Error('mail source not saved');
     await sourceSaved(ctx, ownerId, row.id, 'changed', { administrations: adminIds.length });
+    // Its waiting invoices may go to the businesses it reads for now.
+    const before = new Set(existing.adminIds);
+    if (adminIds.length !== before.size || adminIds.some((id) => !before.has(id)))
+      routeWaitingAgainAfter(ctx);
     return row;
   },
 });

@@ -9,15 +9,25 @@ import {
   formatHouseSourceNotAnswering,
   formatHouseStatus,
   formatHouseTemp,
+  houseAlertLines,
   houseRoomSheetEmpty,
   houseRoomSheetSections,
+  isHouseSetting,
 } from '@whombat/client/house';
 import {
   useHouseAct,
   useHouseDevicePages,
   useHouseRoomWatch,
+  useHouseSceneRunner,
   useHouseTapState,
+  useHouseTimeZone,
 } from '@whombat/client/house/react';
+import {
+  houseDeviceFromHomeAssistant,
+  houseHistoryAvailable,
+  houseReadingHasHistory,
+} from '@whombat/client/house-history';
+import { useBootstrap, useMyRole, useSessionProtocol } from '@whombat/client/react';
 import type { HouseWatchReporter } from '@whombat/client/session';
 import type { Principal, ProjectedHouseCapability } from '@whombat/core';
 import { Fragment, useEffect, useRef, useState } from 'react';
@@ -26,7 +36,11 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import styles from './House.module.css';
-import { BackGlyph, CloseGlyph, HouseGlyph } from './HouseIcons';
+import { HouseCapabilityHistoryChart } from './HouseCapabilityHistoryChart';
+import { BackGlyph, CloseGlyph, HouseGlyph, RowArrowGlyph } from './HouseIcons';
+import { HouseRoomScenes, HouseRoomStills } from './HouseLater';
+import later from './HouseLater.module.css';
+import { HouseSettingRow } from './HouseSettingRow';
 import { useDialogFocus } from './useDialogFocus';
 
 export interface HouseRoomSheetProps {
@@ -37,6 +51,8 @@ export interface HouseRoomSheetProps {
   agent?: Principal | undefined;
   meName?: string | null;
   reporter: HouseWatchReporter | null;
+  /** A member's sheet: no “ask the assistant” note, which is the owner's (members reach the assistant in channels). */
+  member?: boolean;
   onClose: () => void;
   onToast: (message: string) => void;
 }
@@ -45,9 +61,9 @@ function formatReadingValue(cap: ProjectedHouseCapability, locale: string): stri
   const s = cap.state;
   if (!cap.available) return formatHouseStatus({ kind: 'unavailable' }, locale);
   if (s.temperature != null) {
-    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C');
+    return formatHouseTemp(s.temperature, cap.meta.unit === '°F' ? 'F' : 'C', { locale });
   }
-  if (s.powerW != null) return formatHousePower(s.powerW);
+  if (s.powerW != null) return formatHousePower(s.powerW, { locale });
   if (typeof s.value === 'number') {
     return formatHouseStatus(
       { kind: 'reading', value: s.value, ...(s.unit ? { unit: s.unit } : {}) },
@@ -76,9 +92,74 @@ export function HouseDeviceDetailView({
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';
   const detail = useHouseDevicePages(burrow, deviceId);
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
+  const owner = useMyRole(burrow).role === 'owner';
+  const houseZone = useHouseTimeZone(burrow);
+  const [readingId, setReadingId] = useState<string | null>(null);
   const name = detail.device
     ? formatHouseName(detail.device.name, detail.device.nameKey, detail.device.nameNumber, null, locale)
     : t('house.moreDetail');
+  const reading = readingId ? (detail.allReadings.find((c) => c.id === readingId) ?? null) : null;
+
+  // Escape on a reading's page goes back to the device first, before the sheet goes back a page.
+  useEffect(() => {
+    if (!readingId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.stopPropagation();
+      setReadingId(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [readingId]);
+
+  if (reading && detail.device) {
+    const label = formatHouseName(reading.name, reading.nameKey, reading.nameNumber, reading.phase, locale);
+    return (
+      <>
+        <div className={styles.shd}>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.btnSq)}
+            onClick={() => setReadingId(null)}
+            aria-label={t('house.device.backToRoom')}
+          >
+            <BackGlyph size={18} strokeWidth={1.8} />
+          </button>
+          <div>
+            <h2>{label}</h2>
+            <small>{name}</small>
+          </div>
+          <button
+            type="button"
+            className={cx(styles.btn, styles.btnSq, styles.shdEnd)}
+            onClick={onClose}
+            aria-label={t('common.close')}
+          >
+            <CloseGlyph size={18} strokeWidth={1.8} />
+          </button>
+        </div>
+        <div className={styles.sbd}>
+          <div className={styles.ctl}>
+            <div className={styles.ctlTx}>
+              <b>{t('house.technicalNow')}</b>
+            </div>
+            <div className={styles.ctlEnd}>
+              <span className={styles.val}>{formatReadingValue(reading, locale)}</span>
+            </div>
+          </div>
+          <HouseCapabilityHistoryChart
+            burrow={burrow}
+            deviceId={detail.device.id}
+            capabilityId={reading.id}
+            name={label}
+            timeZone={houseZone}
+            canImportFromHa={owner && houseDeviceFromHomeAssistant(detail.allReadings)}
+          />
+        </div>
+      </>
+    );
+  }
 
   return (
     <>
@@ -109,16 +190,47 @@ export function HouseDeviceDetailView({
         {detail.isLoading ? (
           <p className={styles.hint}>{t('common.loading')}</p>
         ) : (
-          detail.allReadings.map((cap) => (
-            <div key={cap.id} className={styles.ctl}>
-              <div className={styles.ctlTx}>
-                <b>{formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale)}</b>
+          detail.allReadings.map((cap) => {
+            const label = formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale);
+            // A setting (a choice or a number) changes here; everything else is a reading.
+            return detail.device && isHouseSetting(cap) ? (
+              <HouseSettingRow
+                key={cap.id}
+                burrow={burrow}
+                deviceId={detail.device.id}
+                cap={cap}
+                label={label}
+                locale={locale}
+                disabled={detail.sourcesNotAnswering.length > 0}
+              />
+            ) : historyOn && houseReadingHasHistory(cap) ? (
+              // A reading with a history opens its page: the value now, then how it went.
+              <button
+                key={cap.id}
+                type="button"
+                className={cx(styles.ctl, styles.ctlRowBtn)}
+                data-house-history-row=""
+                onClick={() => setReadingId(cap.id)}
+              >
+                <span className={styles.ctlTx}>
+                  <b>{label}</b>
+                </span>
+                <span className={styles.ctlEnd}>
+                  <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
+                  <RowArrowGlyph className={styles.rowArrow} size={16} strokeWidth={1.8} aria-hidden="true" />
+                </span>
+              </button>
+            ) : (
+              <div key={cap.id} className={styles.ctl}>
+                <div className={styles.ctlTx}>
+                  <b>{label}</b>
+                </div>
+                <div className={styles.ctlEnd}>
+                  <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
+                </div>
               </div>
-              <div className={styles.ctlEnd}>
-                <span className={styles.val}>{formatReadingValue(cap, locale)}</span>
-              </div>
-            </div>
-          ))
+            );
+          })
         )}
         {detail.hasMore ? (
           <div className={styles.fieldRow}>
@@ -145,14 +257,19 @@ export function HouseRoomSheet({
   agent,
   meName,
   reporter,
+  member = false,
   onClose,
   onToast,
 }: HouseRoomSheetProps) {
   const { t, tag } = useWebI18n();
   const locale = tag ?? 'en';
   const roomQuery = useHouseRoomWatch(burrow, roomId, reporter);
+  const { data: bootstrap } = useBootstrap({ params: { burrow } });
+  // Alerts say their times in the house's own time zone.
+  const timeZone = bootstrap?.burrow.timeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const act = useHouseAct(burrow);
   const taps = useHouseTapState();
+  const sceneRunner = useHouseSceneRunner(burrow, locale, onToast);
   const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
   const [pickingModeCapId, setPickingModeCapId] = useState<string | null>(null);
   const sheetRef = useRef<HTMLDivElement>(null);
@@ -175,6 +292,7 @@ export function HouseRoomSheet({
   const stale = Boolean(room?.stale || downSource);
 
   const sections = houseRoomSheetSections(roomQuery.devices);
+  const roomAlerts = houseAlertLines(roomQuery.pages[0]?.alerts, locale, { timeZone });
   const { lights, covers, climates, controls, readings } = sections;
 
   const runAction = async (
@@ -195,7 +313,9 @@ export function HouseRoomSheet({
 
   const subtitleParts = [
     groupName,
-    room?.temperature != null ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1 }) : null,
+    room?.temperature != null
+      ? formatHouseTemp(room.temperature, room.tempUnit, { decimals: 1, locale })
+      : null,
     downWords?.lastHeard,
   ].filter(Boolean);
 
@@ -387,8 +507,10 @@ export function HouseRoomSheet({
                     const modes = cap.meta.hvacModes ?? [];
                     const nowLine =
                       current != null
-                        ? t('house.room.tempNow', { temp: formatHouseTemp(current, unit, { decimals: 1 }) })
-                        : formatHouseTemp(target, unit, { decimals: 1 });
+                        ? t('house.room.tempNow', {
+                            temp: formatHouseTemp(current, unit, { decimals: 1, locale }),
+                          })
+                        : formatHouseTemp(target, unit, { decimals: 1, locale });
                     // What heats the room, as the source names it (“Floor heating”).
                     const climateSub = formatHouseName(
                       device.name,
@@ -425,7 +547,7 @@ export function HouseRoomSheet({
                                 >
                                   −
                                 </button>
-                                <b>{formatHouseTemp(target, unit, { decimals: 1 })}</b>
+                                <b>{formatHouseTemp(target, unit, { decimals: 1, locale })}</b>
                                 <button
                                   type="button"
                                   aria-label={t('house.room.raiseTemp')}
@@ -438,7 +560,7 @@ export function HouseRoomSheet({
                             ) : (
                               <span className={styles.val}>
                                 {t('house.room.setTo', {
-                                  temp: formatHouseTemp(target, unit, { decimals: 1 }),
+                                  temp: formatHouseTemp(target, unit, { decimals: 1, locale }),
                                 })}
                               </span>
                             )}
@@ -497,6 +619,19 @@ export function HouseRoomSheet({
                   {controls.map(({ device, cap }) => {
                     const tap = taps.entries[cap.id];
                     const label = formatHouseName(cap.name, cap.nameKey, cap.nameNumber, cap.phase, locale);
+                    if (isHouseSetting(cap)) {
+                      return (
+                        <HouseSettingRow
+                          key={cap.id}
+                          burrow={burrow}
+                          deviceId={device.id}
+                          cap={cap}
+                          label={label}
+                          locale={locale}
+                          disabled={stale}
+                        />
+                      );
+                    }
                     const isOn =
                       typeof tap?.optimistic === 'boolean' ? tap.optimistic : Boolean(cap.state.on);
                     const canDo = cap.canAct && cap.available && !cap.state.stale && !stale;
@@ -553,11 +688,13 @@ export function HouseRoomSheet({
                   <h3>{formatHouseName(device.name, device.nameKey, device.nameNumber, null, locale)}</h3>
                   {caps.map((cap, idx) => {
                     const row = formatHouseReadingRow(cap, locale);
+                    const alertNote = roomAlerts.find((a) => a.capabilityId === cap.id)?.detail ?? null;
                     return (
                       <div key={cap.id} className={styles.ctl}>
                         <div className={styles.ctlTx}>
                           <b>{row.value}</b>
                           {row.line ? <small>{row.line}</small> : null}
+                          {alertNote ? <small className={later.warnLine}>{alertNote}</small> : null}
                         </div>
                         {idx === 0 && device.extraReadingCount > 0 ? (
                           <div className={styles.ctlEnd}>
@@ -592,6 +729,14 @@ export function HouseRoomSheet({
                 </div>
               ) : null}
 
+              <HouseRoomScenes
+                scenes={roomQuery.pages[0]?.scenes}
+                locale={locale}
+                disabled={stale}
+                runner={sceneRunner}
+              />
+              <HouseRoomStills burrow={burrow} devices={roomQuery.devices} locale={locale} />
+
               {roomQuery.hasMore ? (
                 <div className={styles.fieldRow}>
                   <button
@@ -609,7 +754,7 @@ export function HouseRoomSheet({
                 <p className={styles.hint}>{t('house.room.empty')}</p>
               ) : null}
 
-              {room && !stale ? (
+              {room && !stale && !member ? (
                 <AppLink href="/chat" className={styles.asknote}>
                   {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
                   <span>{t('house.room.askNote', { name: assistantName, room: room.name })}</span>

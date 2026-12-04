@@ -214,6 +214,27 @@ export function normalizeName(value: string | null | undefined): string | null {
 }
 
 /**
+ * The legal form a name carries at its ends, as compared (`Voorbeeld Holding B.V.` → `bv`, `Stichting Voorbeeld` →
+ * `stichting`), or null when it carries none: what tells `Voorbeeld B.V.` from `Voorbeeld C.V.`, which `normalizeName`
+ * makes one.
+ */
+export function legalFormOf(value: string | null | undefined): string | null {
+  const words = nameWords(value);
+  const form: string[] = [];
+  while (words.length > 1 && LEGAL_FORMS.has(words[words.length - 1] as string))
+    form.unshift(words.pop() as string);
+  while (words.length > 1 && LEGAL_FORMS.has(words[0] as string)) form.unshift(words.shift() as string);
+  return form.length > 0 ? form.join(' ') : null;
+}
+
+/** A legal form written on its own (`B.V.`, `N. V.`), as `legalFormOf` gives it (`bv`); null when empty. */
+export function legalFormKey(form: string | null | undefined): string | null {
+  if (!form?.trim()) return null;
+  // Read as the end of a name, so `B. V.` joins up as it would there; a form Finance doesn't know stays as written.
+  return legalFormOf(`naam ${form}`) ?? (nameWords(form).join(' ') || null);
+}
+
+/**
  * Whether a name carries a legal form at either end (`KernelPanic BV`, `Google Cloud EMEA Limited`, `Stichting
  * Voorbeeld`): a company's name, not a person's.
  */

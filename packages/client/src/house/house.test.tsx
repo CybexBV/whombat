@@ -52,7 +52,7 @@ describe('@whombat/client/house formatting (EN & NL)', () => {
     expect(formatHouseStatus({ kind: 'text', text: 'Charging', powerW: 7400 }, 'en')).toBe(
       'Charging · 7.4 kW',
     );
-    expect(formatHouseStatus({ kind: 'text', text: 'Charging', powerW: 7400 }, 'nl')).toBe('Laden · 7.4 kW');
+    expect(formatHouseStatus({ kind: 'text', text: 'Charging', powerW: 7400 }, 'nl')).toBe('Laden · 7,4 kW');
     expect(
       formatHouseStatus({ kind: 'off', since: '2026-12-03T06:35:00.000Z' }, 'en', { timeZone: 'UTC' }),
     ).toBe('Off since 06:35');
@@ -109,9 +109,9 @@ describe('@whombat/client/house formatting (EN & NL)', () => {
     ]);
     expect(formatHouseSummaryParts(summary, { locale: 'nl' })).toEqual([
       '11 lampen aan',
-      '21.4° binnen',
+      '21,4° binnen',
       '4° buiten, wind 3 Bft',
-      '1.2 kW van het net',
+      '1,2 kW van het net',
     ]);
 
     expect(

@@ -201,16 +201,20 @@ function bridgeFor(burrowId: string, settings: HouseAppleHomeSettings, services:
   return settings.enabled && feeder.burrowId === burrowId ? feeder : null;
 }
 
-/** `house.appleHome`: on or off, the picks, and the bridge with its setup code (the owner's only). */
+/**
+ * `house.appleHome`: on or off, the picks, and the bridge (the owner's only). The setup code is read from the bridge
+ * only when the owner asks to see it (`withCode`), so an ordinary visit never fetches it.
+ */
 export async function readHouseAppleHome(
   services: Services,
   access: BurrowAccess,
   protocolMinor?: number,
+  withCode = false,
 ): Promise<HouseAppleHomeResponse> {
   const { settings } = await requireAppleHomeOwner(services, access, protocolMinor);
   const feeder = bridgeFor(access.burrow.id, settings, services);
   const bridge = feeder
-    ? await feeder.readStatus(true)
+    ? await feeder.readStatus(withCode)
     : settings.enabled
       ? houseServiceFor(services).appleHome.status
       : APPLE_HOME_STATUS_OFF;

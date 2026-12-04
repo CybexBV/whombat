@@ -67,6 +67,26 @@ const COMPOUND_DOOR_WORD_RE = new RegExp(
   'iu',
 );
 
+/** Which kind of door a control's name says it is: why it starts as a door, in the viewer's own words. */
+export type HouseDoorWord = 'garage' | 'gate' | 'lock' | 'door';
+
+const GARAGE_WORD_RE = /garage/iu;
+const GATE_WORD_RE =
+  /(?<!irri)gates?(?!way)|poort|(?<!t)hek|slagb(?:oom|omen)|pforte|schranke|portail|portillon|barri(?:er|[èe]re)|(?<![\p{L}])tor(?![\p{L}])/iu;
+const LOCK_WORD_RE = /lock|slot|schlo(?:ss|ß)|riegel|serrure|verrou/iu;
+
+/**
+ * The kind of door word in a name `matchesDoorWords` took for a door (`Garage knop` a garage, `Poort relais` and
+ * `Tuinhek` a gate, `Voordeur slot` a lock, anything else a door), for the setup to say why it starts as one.
+ */
+export function houseDoorWord(name: string): HouseDoorWord {
+  const v = name.normalize('NFC');
+  if (GARAGE_WORD_RE.test(v)) return 'garage';
+  if (GATE_WORD_RE.test(v)) return 'gate';
+  if (LOCK_WORD_RE.test(v)) return 'lock';
+  return 'door';
+}
+
 export const DOOR_COVER_CLASSES: ReadonlySet<string> = new Set(['door', 'gate', 'garage']);
 
 export const EVERYDAY_COVER_CLASSES: ReadonlySet<string> = new Set([
@@ -210,6 +230,23 @@ export function namesADoor(input: {
   names: readonly (string | null | undefined)[];
 }): boolean {
   return !isSettingEntityCategory(input.entityCategory) && matchesDoorWords(...input.names);
+}
+
+/**
+ * Whether a capability is a door by what it is rather than by its name: a lock, the alarm, a cover of a door, gate or
+ * garage class, or anything its integration reports as a door, gate, garage door or lock (`doorKind`). The owner's
+ * mark never takes such a door out of Doors and gates; only a door found by its name, or one the owner marked, is
+ * theirs to take out.
+ */
+export function reportsADoor(input: {
+  kind: HouseCapabilityKind;
+  entityDeviceClass?: string | null;
+  doorKind?: HouseDoorKind | null;
+}): boolean {
+  if (input.kind === 'lock' || input.kind === 'alarm') return true;
+  if (input.doorKind) return true;
+  const dc = input.entityDeviceClass?.toLowerCase() ?? null;
+  return isClassifiableKind(input.kind) && Boolean(dc && DOOR_COVER_CLASSES.has(dc));
 }
 
 /** True when `haDomain` is set and not explicitly mapped to an everyday, door, camera or reading domain. */

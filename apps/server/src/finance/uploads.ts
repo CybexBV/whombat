@@ -18,6 +18,7 @@ import type { Services } from '../services';
 import { financeArchive, financeDir, toFinanceDocument } from './archive';
 import { financeStoreUpload, liveUpload } from './commands/documents';
 import { financeError, financeOwner, requireFinanceOn } from './module';
+import { fileHead, isHeifPhoto, UNSUPPORTED_PHOTO } from './receipts/photo';
 
 /** Where uploads wait for their last bytes: beside the archive, never inside its content-addressed folders. */
 function partialDir(services: Pick<Services, 'config'>): string {
@@ -96,6 +97,11 @@ export async function completeFinanceUpload(
     ) {
       await startOver(services, uploadId, path);
       throw financeError('upload_mismatch', 'The file doesn’t match what was reserved. Upload it again.');
+    }
+    // A receipt photo browsers can't show never becomes an original nobody can open.
+    if (row.purpose === 'receipt' && isHeifPhoto(await fileHead(path))) {
+      await startOver(services, uploadId, path);
+      throw financeError('unsupported_photo', UNSUPPORTED_PHOTO);
     }
     const result = await services.pipeline.commit(
       financeStoreUpload,

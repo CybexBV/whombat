@@ -2,7 +2,7 @@ import { HOUSE_ROOM_SCREENS_MINOR } from '@whombat/protocol/session';
 import { FIXTURE_ROOM_SCREEN_STATE } from '@whombat/screen';
 import { describe, expect, it, vi } from 'vitest';
 import { sessionOps } from './managed-ops';
-import { RoomScreenController } from './room-screen';
+import { ROOM_SCREEN_CAMERA_LINK_RENEW_MS, RoomScreenController } from './room-screen';
 import type {
   ApplianceSession,
   ConnectionState,
@@ -291,6 +291,63 @@ describe('RoomScreenController & room-screen sessionOps', () => {
     await flushMicrotasks();
     const img = await controller.loadCameraImage();
     expect(img).toEqual({ type: 'image/png', data: 'iVBORw0KGgo=' });
+    controller.close();
+  });
+
+  it('reads the room again for a new picture link when the box refuses the old one, and tries once more', async () => {
+    let states = 0;
+    const images: string[] = [];
+    const h = createHarness((op, input) => {
+      if (op === 'screen.house.state') {
+        states += 1;
+        const state = structuredClone(FIXTURE_ROOM_SCREEN_STATE);
+        if (state.camera) state.camera.imageRef = `${'r'.repeat(16)}${states}.${'s'.repeat(16)}`;
+        return { status: 200, body: state, requestId: `req_state_${states}` };
+      }
+      if (op === 'screen.house.image') {
+        const ref = (input as { ref: string }).ref;
+        images.push(ref);
+        if (ref.includes('r1.')) {
+          return {
+            status: 404,
+            body: { error: { code: 'not_found', message: 'Picture not found.' } },
+            requestId: 'req_img_old',
+          };
+        }
+        return { status: 200, body: { type: 'image/png', data: 'iVBORw0KGgo=' }, requestId: 'req_img' };
+      }
+      throw new Error(`unexpected ${op}`);
+    });
+    const controller = new RoomScreenController(h.session);
+    await flushMicrotasks();
+    expect(await controller.loadCameraImage()).toEqual({ type: 'image/png', data: 'iVBORw0KGgo=' });
+    expect(states).toBe(2);
+    expect(images).toHaveLength(2);
+    expect(images[1]).toContain('r2.');
+    controller.close();
+  });
+
+  it('renews the picture link on a screen that stays connected, before the box’s day-long link runs out', async () => {
+    let now = 1_000_000;
+    let states = 0;
+    const h = createHarness((op) => {
+      if (op === 'screen.house.state') {
+        states += 1;
+        return { status: 200, body: FIXTURE_ROOM_SCREEN_STATE, requestId: `req_state_${states}` };
+      }
+      if (op === 'screen.house.image') {
+        return { status: 200, body: { type: 'image/png', data: 'iVBORw0KGgo=' }, requestId: 'req_img' };
+      }
+      throw new Error(`unexpected ${op}`);
+    });
+    const controller = new RoomScreenController(h.session, { now: () => now });
+    await flushMicrotasks();
+    expect(states).toBe(1);
+    await controller.loadCameraImage();
+    expect(states).toBe(1);
+    now += ROOM_SCREEN_CAMERA_LINK_RENEW_MS;
+    await controller.loadCameraImage();
+    expect(states).toBe(2);
     controller.close();
   });
 

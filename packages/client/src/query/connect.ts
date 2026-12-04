@@ -191,6 +191,7 @@ export const TOPIC_ENDPOINTS: Record<TopicKind, readonly string[]> = {
     'finance.yearEnd',
     'finance.mailSourcesList',
     'finance.deadlinesList',
+    'finance.bankLinks',
   ],
   // The burrow's server events (contracts 0.80, CT-339): `hosts.server`, `hosts.guest`, `hosts.alert`, `hosts.task`,
   // `hosts.enrollment`, `hosts.resync`.

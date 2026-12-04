@@ -368,11 +368,11 @@ function resolveCode(
 
 /**
  * Where the other party is from: a VAT id first (the invoice's, then the one saved), then an address's country (the
- * invoice's, then the one saved); null when nothing says.
+ * invoice's, then the one saved); null when nothing says. A typed receipt asks it of its own evidence (`receipts.ts`).
  */
-function evidencedCountry(
+export function evidencedCountry(
   party: InvoiceFields['supplier'],
-  saved: BookingCounterparty | null,
+  saved: Pick<BookingCounterparty, 'vatId' | 'country'> | null,
 ): string | null {
   return (
     vatIdCountry(party.vatId) ??

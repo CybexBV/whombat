@@ -459,11 +459,11 @@ export class HouseAlarmMachine {
   }
 
   /**
-   * Disarms the alarm and silences all sirens. Permitted ONLY for a human `person` actor;
-   * automations and Dusty are always refused.
+   * Disarms the alarm and silences all sirens. A person may, and so may an automation the owner made (as Home
+   * Assistant's do, so the owner's own can come over); Dusty never does.
    */
   disarm(actor: HouseAlarmActorRef): HouseAlarmDisarmResult {
-    if (actor.kind !== 'person') {
+    if (actor.kind !== 'person' && actor.kind !== 'automation') {
       return { ok: false, code: 'not_allowed' };
     }
     if (!this.config.enabled) {

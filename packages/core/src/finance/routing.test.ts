@@ -125,8 +125,8 @@ describe('routing a purchase by its buyer', () => {
     expect(routing.evidence.map((e) => e.field)).toEqual(['buyer.name', 'buyer.address']);
   });
 
-  it('asks when there is only a name, a trade name, or an address', () => {
-    expect(route({ name: 'Voorbeeld Holding B.V.' })).toMatchObject({
+  it('asks when there is only a name without its legal form, a trade name, or an address', () => {
+    expect(route({ name: 'Voorbeeld Holding' })).toMatchObject({
       decision: 'ask',
       reason: 'weak_only',
       candidates: [HOLDING.id],
@@ -139,6 +139,58 @@ describe('routing a purchase by its buyer', () => {
     expect(route({ name: 'Someone Else', address: HOLDING_ADDRESS })).toMatchObject({
       decision: 'ask',
       reason: 'weak_only',
+    });
+  });
+
+  it('assigns by the full legal name with its legal form, wherever the invoice was sent', () => {
+    const elsewhere = { street: 'Thuisweg 3', postcode: '9999 ZZ', city: 'Ergens', country: 'NL' };
+    const routing = route({ name: 'VOORBEELD HOLDING BV', address: elsewhere });
+    expect(routing).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [HOLDING.id],
+    });
+    expect(routing.evidence.map((e) => e.field)).toEqual(['buyer.name']);
+    expect(route({ name: 'Voorbeeld Holding B.V.' })).toMatchObject({ rule: 'buyer_legal_name' });
+    // A former name counts until its end date.
+    expect(route({ name: 'Oude Voorbeeld B.V.' }, { date: '2026-11-03' })).toMatchObject({
+      rule: 'buyer_legal_name',
+    });
+    expect(route({ name: 'Oude Voorbeeld B.V.' }, { date: '2027-02-01' })).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+    });
+  });
+
+  it('reads the legal form apart from the legal name, and never takes another form or none', () => {
+    const holding = { ...HOLDING, legalName: 'Voorbeeld Holding', legalForm: 'B.V.' };
+    const administrations = [holding, TRADING];
+    expect(route({ name: 'Voorbeeld Holding BV' }, { administrations })).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [HOLDING.id],
+    });
+    for (const name of ['Voorbeeld Holding C.V.', 'Voorbeeld Holding', 'Stichting Voorbeeld Holding'])
+      expect(route({ name }, { administrations })).toMatchObject({ decision: 'ask', reason: 'weak_only' });
+    // A business whose legal form isn't known is never found by its name alone.
+    expect(
+      route(
+        { name: 'Voorbeeld Holding BV' },
+        { administrations: [{ ...holding, legalForm: null }, TRADING] },
+      ),
+    ).toMatchObject({ decision: 'ask', reason: 'weak_only' });
+  });
+
+  it('asks when the full name is one business’s and the address another’s', () => {
+    expect(route({ name: 'Voorbeeld Holding B.V.', address: TRADING.addresses[0] })).toMatchObject({
+      decision: 'ask',
+      reason: 'weak_only',
+      candidates: [HOLDING.id, TRADING.id],
+    });
+    // Or when the buyer's VAT id is nobody's.
+    expect(route({ name: 'Voorbeeld Holding B.V.', vatId: 'NL000099990B99' })).toMatchObject({
+      decision: 'ask',
+      reason: 'not_ours',
     });
   });
 

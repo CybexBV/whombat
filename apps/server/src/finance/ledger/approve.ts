@@ -548,7 +548,8 @@ async function checkBankLine(
  * A payment is any booking of a bank line, whatever kind it was saved as.
  */
 async function checkOpenItems(db: Reader, row: ProposalRow, line: CheckedBankLine | null): Promise<void> {
-  if (!isBankBooking(row, row.lines)) return;
+  // An own-money or cash answer pays its item as a bank line would, so it is held to the same checks.
+  if (!isBankBooking(row, row.lines) && row.origin?.kind !== 'item_answer') return;
   const withItem = row.lines.filter((l) => l.itemRef);
   if (withItem.length === 0) return;
   const accounts = await db

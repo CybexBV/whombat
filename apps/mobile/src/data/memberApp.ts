@@ -32,11 +32,15 @@ export function roleOfMe(
   return myRoleIn(me, burrow);
 }
 
-/** A member's tabs: Chat (the channels) and Settings (their own pages); the owner's add House once it exists. */
+/** A member's tabs: Chat (the channels) and Settings (their own pages). */
 export const MEMBER_TABS = ['ChatRoom', 'Settings'] as const satisfies readonly Tab[];
 
+/** A member's tabs once the owner shares House with them. */
+export const MEMBER_HOUSE_TABS = ['ChatRoom', 'House', 'Settings'] as const satisfies readonly Tab[];
+
+/** The tabs of the viewer: House joins once it exists and, for a member, once the owner shares it with them. */
 export function tabsFor(role: MyRole['role'], house = false): readonly Tab[] {
-  if (role === 'member') return MEMBER_TABS;
+  if (role === 'member') return house ? MEMBER_HOUSE_TABS : MEMBER_TABS;
   return house ? TABS : BASE_TABS;
 }
 

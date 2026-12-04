@@ -408,11 +408,13 @@ const oldFormRoute = createRoute({
 });
 
 /**
- * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, and a chat
- * address, which a link to a channel names and which opens the channels.
+ * The addresses a member may open (members-channels.md): the channels, their own settings, the legal pages, a chat
+ * address, which a link to a channel names and which opens the channels, and House, which says when the owner hasn't
+ * shared it with them (docs/decisions/house-members.md).
  */
 function memberPath(pathname: string): boolean {
   return (
+    pathname === '/house' ||
     pathname === '/channels' ||
     pathname.startsWith('/channels/') ||
     pathname.startsWith('/chats/') ||

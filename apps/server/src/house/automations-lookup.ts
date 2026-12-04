@@ -5,6 +5,7 @@
  */
 import {
   type AutomationDefinition,
+  alarmRuntimeToCapabilityState,
   checkHouseAutomationAllowed,
   classifyCapability,
   decideHouseAutomationPlacement,
@@ -28,10 +29,12 @@ import {
   type HouseServiceCapabilityMapping,
   type HouseTempUnit,
 } from '@whombat/core';
-import { eq } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
   burrows,
+  catalogConnections,
+  houseAlarms,
   houseAutomationState,
   houseCapabilities,
   houseDevices,
@@ -43,6 +46,7 @@ import {
 } from '../db/schema/index';
 import { placeOfBurrow } from '../place/store';
 import type { Services } from '../services';
+import { alarmRuntimeOfRow } from './alarm-runtime';
 import { houseServiceFor } from './service';
 
 export interface ResolvedHouseCapability {
@@ -53,6 +57,10 @@ export interface ResolvedHouseCapability {
   externalId: string;
   entityId: string | null;
   liveState: HouseCapabilityState | null;
+  /** Whombat's own alarm: the server's alarm runs what an automation asks of it, not a source's engine. */
+  ownAlarm?: true;
+  /** Read-only only because its connection is set to Look only: the owner can change that in Settings. */
+  lookOnly?: true;
 }
 
 export interface HouseAutomationCatalog {
@@ -88,7 +96,8 @@ export async function houseSpotOf(db: Db | Tx, burrowId: string): Promise<HouseA
   return place ? { lat: place.lat, lon: place.lon, timeZone: b.timeZone } : null;
 }
 
-function capKey(deviceId: string, capabilityId: string): string {
+/** The key of a capability in `HouseAutomationCatalog.capabilities`. */
+export function capKey(deviceId: string, capabilityId: string): string {
   return `${deviceId}\0${capabilityId}`;
 }
 
@@ -101,16 +110,32 @@ export async function loadHouseAutomationCatalog(
   const [house] = await db.select().from(houses).where(eq(houses.burrowId, burrowId));
   if (!house) return null;
 
-  const [sources, roomRows, deviceRows, capRows, helperRows, sequenceRows, stateRows] = await Promise.all([
-    db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
-    db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
-    db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
-    db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
-    db.select().from(houseHelpers).where(eq(houseHelpers.houseId, house.id)),
-    db.select().from(houseSequences).where(eq(houseSequences.houseId, house.id)),
-    db.select().from(houseAutomationState).where(eq(houseAutomationState.houseId, house.id)),
-  ]);
+  const [sources, roomRows, deviceRows, capRows, helperRows, sequenceRows, stateRows, alarmRows] =
+    await Promise.all([
+      db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
+      db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
+      db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
+      db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+      db.select().from(houseHelpers).where(eq(houseHelpers.houseId, house.id)),
+      db.select().from(houseSequences).where(eq(houseSequences.houseId, house.id)),
+      db.select().from(houseAutomationState).where(eq(houseAutomationState.houseId, house.id)),
+      db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
+    ]);
 
+  // A connection set to Look only changes nothing: its devices are only read, so no automation counts on acting there.
+  const connectionIds = sources.flatMap((s) => (s.connectionId ? [s.connectionId] : []));
+  const lookOnly = new Set(
+    connectionIds.length === 0
+      ? []
+      : (
+          await db
+            .select({ id: catalogConnections.id, access: catalogConnections.access })
+            .from(catalogConnections)
+            .where(inArray(catalogConnections.id, connectionIds))
+        )
+          .filter((c) => c.access === 'read')
+          .map((c) => c.id),
+  );
   const svc = houseServiceFor(services);
   const sourceById = new Map(sources.map((s) => [s.id, s]));
   const roomById = new Map(roomRows.map((r) => [r.id, r]));
@@ -133,6 +158,7 @@ export async function loadHouseAutomationCatalog(
       meta: cap.meta,
     });
 
+    const viaLookOnly = src.connectionId !== null && lookOnly.has(src.connectionId);
     const classification = classifyCapability({
       kind: cap.kind,
       engine: dev.engine,
@@ -145,7 +171,7 @@ export async function loadHouseAutomationCatalog(
       name: cap.name,
       entityId: cap.entityId,
       roomName,
-      readOnly: cap.readOnly || src.readOnly,
+      readOnly: cap.readOnly || src.readOnly || viaLookOnly,
       needsCode: cap.meta.needsCode,
     });
 
@@ -205,6 +231,7 @@ export async function loadHouseAutomationCatalog(
       externalId: cap.externalId,
       entityId: cap.entityId,
       liveState: live?.state ?? null,
+      ...(viaLookOnly && !cap.readOnly && !src.readOnly ? { lookOnly: true as const } : {}),
     };
     capabilities.set(capKey(dev.id, cap.id), resolved);
 
@@ -220,6 +247,11 @@ export async function loadHouseAutomationCatalog(
       }
     }
   }
+
+  const ownAlarm = alarmRows[0]
+    ? ownAlarmCapability(alarmRows[0], svc.alarm.runtimeStateFor(burrowId))
+    : null;
+  if (ownAlarm) capabilities.set(capKey(ownAlarm.info.deviceId, ownAlarm.info.capabilityId), ownAlarm);
 
   const helpers = new Map(helperRows.map((h) => [h.id, { definition: h.definition, state: h.state }]));
   const sequences = new Map(sequenceRows.map((s) => [s.id, s.definition]));
@@ -252,6 +284,56 @@ export async function loadHouseAutomationCatalog(
     sequences,
     scenes,
     lookup,
+  };
+}
+
+/**
+ * Whombat's own alarm as automations see it, while it is switched on: the same built-in capability people see. The
+ * server runs it (`isWhombatAlarm` places an automation that uses it there), with the running alarm's state or, before
+ * it runs, the stored one.
+ */
+function ownAlarmCapability(
+  row: typeof houseAlarms.$inferSelect,
+  running: ReturnType<typeof alarmRuntimeOfRow> | null,
+): ResolvedHouseCapability | null {
+  if (!row.config.enabled) return null;
+  return {
+    info: {
+      deviceId: row.deviceId,
+      capabilityId: row.capabilityId,
+      deviceName: row.config.name,
+      capabilityName: row.config.name,
+      roomName: null,
+      entityId: null,
+      engine: 'native',
+      placement: 'room',
+      deviceClass: 'door',
+      ownerSetClass: true,
+      available: true,
+      readOnly: false,
+      kind: 'alarm',
+      seenWith: 'doors',
+      actedWith: 'doors',
+      meta: {
+        deviceClass: 'alarm',
+        unit: null,
+        min: null,
+        max: null,
+        step: null,
+        doorKind: 'alarm',
+        needsCode: false,
+        supportsArmNight: true,
+        isWhombatAlarm: true,
+      },
+      deviceClimateLimits: null,
+    },
+    sourceId: row.sourceId,
+    connectionId: null,
+    nativeInstanceId: null,
+    externalId: 'whombat:alarm',
+    entityId: null,
+    liveState: alarmRuntimeToCapabilityState(running ?? alarmRuntimeOfRow(row)),
+    ownAlarm: true,
   };
 }
 

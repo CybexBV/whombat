@@ -944,3 +944,89 @@ describe('the inbox as a source', () => {
     expect((await dossierOf('m-home-3'))?.setAsideAt).toBeNull();
   });
 });
+
+describe('invoices that wait for a business', () => {
+  it('go to a business by its full legal name wherever they were sent, and to one added later once its folder reads for it', async () => {
+    const bills = fake.addUserLabel(FAKE_ACCESS_TOKEN, 'Waiting bills');
+    const folder = { connectionId, folderId: bills, folderName: 'Waiting bills', activeFrom };
+    const added = await call('PUT', '/mail-sources', { ...folder, administrationIds: [administrationId] });
+    expect(added.statusCode, added.body).toBe(200);
+    const folderSourceId = added.json().source.id;
+    const home = ['Thuisweg 3', '9999 ZZ Ergens'];
+    deliver('m-name-home', {
+      labels: [bills],
+      pdfBytes: bill({ number: 'NH-1', buyer: ['Voorbeeld Holding B.V.', ...home] }),
+    });
+    deliver('m-new-business', {
+      labels: [bills],
+      pdfBytes: bill({ number: 'NB-1', buyer: ['Nieuw Voorbeeld B.V.', ...home] }),
+    });
+    await readAllSources();
+    expect(await dossierOf('m-name-home')).toMatchObject({
+      adminId: administrationId,
+      routing: { decision: 'assigned', rule: 'buyer_legal_name' },
+    });
+    expect(await dossierOf('m-new-business')).toMatchObject({ adminId: null, routing: { decision: 'ask' } });
+
+    // A business added later: the folder reads only for the first one, so the invoice still waits.
+    const made = await call('POST', '/administrations', {
+      name: 'Nieuw',
+      legalName: 'Nieuw Voorbeeld',
+      legalForm: 'B.V.',
+      country: 'NL',
+      registrationId: null,
+      vatId: null,
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate: '2027-01-01',
+      vatPeriod: 'quarter',
+      officialFiler: 'accountant',
+      officialFilerNote: null,
+    });
+    expect(made.statusCode, made.body).toBe(201);
+    const nieuw = made.json().administration.id;
+    await t.services.background.settle();
+    expect((await dossierOf('m-new-business'))?.adminId).toBeNull();
+
+    // Once the folder reads for it too, the invoice that names it goes there, by Finance's own signer.
+    const both = await call('PUT', '/mail-sources', {
+      ...folder,
+      id: folderSourceId,
+      administrationIds: [administrationId, nieuw],
+    });
+    expect(both.statusCode, both.body).toBe(200);
+    await t.services.background.settle();
+    const moved = await dossierOf('m-new-business');
+    expect(moved).toMatchObject({
+      adminId: nieuw,
+      routing: { decision: 'assigned', rule: 'buyer_legal_name' },
+    });
+    const page = (await call('GET', `/dossiers/${moved?.id}`)).json().dossier;
+    expect(
+      page.questions
+        .filter((q: { status: string }) => q.status === 'open')
+        .map((q: { reason: string }) => q.reason),
+    ).not.toContain('choose_administration');
+    const [signed] = await t.services.db
+      .select()
+      .from(events)
+      .where(
+        and(eq(events.type, 'finance.dossier_routed'), sql`${events.payload}->>'dossierId' = ${moved?.id}`),
+      );
+    expect(signed?.payload).toEqual({
+      dossierId: moved?.id,
+      administrationId: nieuw,
+      rule: 'buyer_legal_name',
+      version: moved?.version,
+    });
+    const [signer] = await t.services.db
+      .select()
+      .from(principals)
+      .where(eq(principals.id, signed?.actorId ?? ''));
+    expect(signer?.system).toBe('finance');
+  });
+});

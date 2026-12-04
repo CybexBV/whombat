@@ -20,6 +20,8 @@
  */
 import {
   type AutomationDefinition,
+  alarmRuntimeToCapabilityState,
+  HouseAlarmCommand,
   type HouseAutomationDeadline,
   HouseAutomationEngine,
   type HouseAutomationEntry,
@@ -50,6 +52,7 @@ import {
   houses,
 } from '../db/schema/index';
 import type { Services } from '../services';
+import type { HouseAlarmChange } from './alarm-runtime';
 import {
   houseAutomationAllowedAgain,
   houseAutomationDeadlineAlert,
@@ -64,10 +67,12 @@ import {
   houseAutomationTurningOffNotice,
 } from './automations-commands';
 import {
+  capKey,
   type HouseAutomationCatalog,
   houseSpotOf,
   loadHouseAutomationCatalog,
   placeHouseProgram,
+  type ResolvedHouseCapability,
   refusedBySafetyRules,
 } from './automations-lookup';
 import { type HouseAutomationChange, onHouseAutomationsChanged } from './automations-notify';
@@ -78,7 +83,7 @@ import {
   nextOwnership,
   serverRuns,
 } from './automations-state';
-import { houseHaAutomationRuntimeAvailable } from './ha-automations-hook';
+import { houseHaAutomationRuntimeAvailable, setHouseHaAutomationRuntime } from './ha-automations-hook';
 import { registerHouseAutomationsReady } from './move-gates';
 import type { HouseServiceAutomationPush } from './native-engine';
 import { houseServiceFor } from './service';
@@ -108,6 +113,7 @@ interface AutomationRow {
   automationId: string;
   houseId: string;
   principalId: string;
+  name: string;
   deletedAt: Date | null;
   /** Switched on by its person (published, not disabled). */
   published: boolean;
@@ -126,6 +132,8 @@ interface ServerEngine {
   /** What each capability looked like when last fed to the engine. */
   seen: Map<string, string>;
   principals: Map<string, string>;
+  /** Each automation's name, for the alarm's log when one arms or disarms it. */
+  names: Map<string, string>;
   /** Its valves' and sirens' switch-off times, by id: one on a native device goes along with the action. */
   deadlines: Map<string, HouseAutomationDeadline>;
   started: boolean;
@@ -138,8 +146,6 @@ const realTimers: HouseEngineTimers = {
     return { cancel: () => clearTimeout(t) };
   },
 };
-
-const capKey = (deviceId: string, capabilityId: string) => `${deviceId}\0${capabilityId}`;
 
 /**
  * What the house service's safety rules read of the house, and whether house automations may run at all (the release
@@ -187,6 +193,13 @@ export class HouseAutomationsService {
       onConnected: () => this.#background('sync the house service', () => this.syncHouseService()),
       onPush: (push) => this.#background('house service push', () => this.handlePush(push)),
       onStateChanged: (sourceId) => this.#stateChanged(sourceId),
+      onAlarmChanged: (burrowId, change) => this.#alarmChanged(burrowId, change),
+    });
+    // Brought-over Home Assistant automations run here once turned on: turning one on adopts it into the Automations
+    // list, so this engine runs it like any house automation. A change to one settles its burrow.
+    setHouseHaAutomationRuntime(this.services, {
+      changed: ({ burrowId }) =>
+        this.#background('settle a brought-over automation', () => this.settle(burrowId)),
     });
     this.#background('say whether house automations run', () => this.#sayReady());
     this.#stopSweep = this.services.housekeeping.add(
@@ -202,6 +215,7 @@ export class HouseAutomationsService {
     registerHouseAutomationsReady(this.services, false);
     this.#stopSweep?.();
     onHouseAutomationsChanged(this.services, null);
+    setHouseHaAutomationRuntime(this.services, null);
     houseServiceFor(this.services).bindAutomations(null);
     for (const e of this.#engines.values()) e.engine.stop();
     this.#engines.clear();
@@ -346,6 +360,7 @@ export class HouseAutomationsService {
       .select({
         own: houseAutomations,
         principalId: automations.principalId,
+        name: automations.name,
         deletedAt: automations.deletedAt,
         status: automations.status,
         definition: automationVersions.definition,
@@ -374,6 +389,7 @@ export class HouseAutomationsService {
       automationId: r.own.automationId,
       houseId: r.own.houseId,
       principalId: r.principalId,
+      name: r.name,
       deletedAt: r.deletedAt,
       published: r.status === 'published',
       offReason: r.own.offReason,
@@ -421,16 +437,31 @@ export class HouseAutomationsService {
       e = this.#newEngine(burrowId, catalog);
       this.#engines.set(burrowId, e);
     }
+    // The alarm switched off: what the engine last heard of it goes too, so switched on again it starts from the
+    // alarm as it is then.
+    for (const c of e.catalog.capabilities.values()) {
+      const key = capKey(c.info.deviceId, c.info.capabilityId);
+      if (c.ownAlarm && !catalog.capabilities.has(key)) e.seen.delete(key);
+    }
     e.catalog = catalog;
-    for (const r of rows) e.principals.set(r.automationId, r.principalId);
+    for (const r of rows) {
+      e.principals.set(r.automationId, r.principalId);
+      e.names.set(r.automationId, r.name);
+    }
+    // Once a running engine holds the own alarm's state it hears each change one by one (`#alarmChanged`): the newest
+    // state here would make it miss the change it is about to hear. Until then (the alarm just switched on) it takes
+    // this one.
+    const fresh = (c: ResolvedHouseCapability) =>
+      c.liveState && !(e.started && c.ownAlarm && e.seen.has(capKey(c.info.deviceId, c.info.capabilityId)));
     e.engine.syncCapabilities(
       [...catalog.capabilities.values()].map((c) => ({
         info: c.info,
-        ...(c.liveState ? { state: c.liveState } : {}),
+        ...(fresh(c) && c.liveState ? { state: c.liveState } : {}),
       })),
     );
     for (const c of catalog.capabilities.values())
-      if (c.liveState) e.seen.set(capKey(c.info.deviceId, c.info.capabilityId), JSON.stringify(c.liveState));
+      if (fresh(c) && c.liveState)
+        e.seen.set(capKey(c.info.deviceId, c.info.capabilityId), JSON.stringify(c.liveState));
     e.engine.syncScenes([...catalog.scenes.values()]);
     e.engine.syncSequences([...catalog.sequences.values()]);
     e.engine.syncHelpers([...catalog.helpers.values()].map((h) => h.definition));
@@ -439,6 +470,8 @@ export class HouseAutomationsService {
     e.engine.setHouseClimateLimits(catalog.houseClimateLimits, catalog.houseTempUnit);
     e.engine.syncAutomations(mine.map((r) => this.#entry(r, true)));
     if (!e.started) {
+      // A change made while the catalog was read, before there was an engine to hear it: the alarm as it is now.
+      this.#takeOwnAlarmNow(burrowId, e);
       e.started = true;
       const deadlines = await this.services.db
         .select({ deadline: houseAutomationDeadlines.deadline })
@@ -464,6 +497,7 @@ export class HouseAutomationsService {
       catalog,
       seen: new Map(),
       principals: new Map(),
+      names: new Map(),
       deadlines: new Map(),
       started: false,
       engine: null as unknown as HouseAutomationEngine,
@@ -508,6 +542,7 @@ export class HouseAutomationsService {
   ): ReturnType<HouseAutomationHost['executeCapabilityAction']> {
     const cap = e.catalog.capabilities.get(capKey(req.deviceId, req.capabilityId));
     if (!cap) return { outcome: 'failed', errorCode: 'no_entity' };
+    if (cap.ownAlarm) return this.#actOnOwnAlarm(e, req);
     const svc = houseServiceFor(this.services);
     const engine = svc.engineFor(cap.info.engine);
     if (!engine) return { outcome: 'failed', errorCode: 'no_engine' };
@@ -550,6 +585,69 @@ export class HouseAutomationsService {
     } catch {
       return { outcome: 'failed', errorCode: 'failed' };
     }
+  }
+
+  /**
+   * A step on Whombat's own alarm. The alarm judges it by its own rules, as it does a person's: open sensors are left
+   * out, the exit delay runs, and an arm it refuses is a failed step with the alarm's reason. Its log names the
+   * automation.
+   */
+  async #actOnOwnAlarm(
+    e: ServerEngine,
+    req: Parameters<HouseAutomationHost['executeCapabilityAction']>[0],
+  ): ReturnType<HouseAutomationHost['executeCapabilityAction']> {
+    const command = req.command.kind === 'door' ? HouseAlarmCommand.safeParse(req.command.command) : null;
+    if (!command?.success) return { outcome: 'failed', errorCode: 'unsupported' };
+    const automationId = req.context.automationId;
+    try {
+      const res = await houseServiceFor(this.services).alarm.applyDoorCommand(
+        e.catalog.burrowId,
+        command.data,
+        {
+          kind: 'automation',
+          principalId: null,
+          name: (automationId && e.names.get(automationId)) || null,
+          ...(automationId ? { automationId } : {}),
+        },
+      );
+      return { outcome: res.outcome, errorCode: res.errorCode };
+    } catch {
+      return { outcome: 'failed', errorCode: 'failed' };
+    }
+  }
+
+  /** Gives a starting engine the own alarm's state as the alarm holds it now. */
+  #takeOwnAlarmNow(burrowId: string, e: ServerEngine): void {
+    const cap = [...e.catalog.capabilities.values()].find((c) => c.ownAlarm);
+    const running = cap ? houseServiceFor(this.services).alarm.runtimeStateFor(burrowId) : null;
+    if (!cap || !running) return;
+    const state = alarmRuntimeToCapabilityState(running);
+    e.engine.upsertCapability(cap.info, state);
+    e.seen.set(capKey(cap.info.deviceId, cap.info.capabilityId), JSON.stringify(state));
+  }
+
+  /**
+   * Whombat's own alarm changed state: the server's engine hears each change, with the state it changed to (a quick
+   * pending then triggered are two changes), and an automation that changed it isn't started by its own change.
+   */
+  #alarmChanged(burrowId: string, change: HouseAlarmChange): void {
+    const e = this.#engines.get(burrowId);
+    if (!e) return;
+    const cap = [...e.catalog.capabilities.values()].find((c) => c.ownAlarm);
+    if (!cap) return;
+    const state = alarmRuntimeToCapabilityState(change.state);
+    e.seen.set(capKey(cap.info.deviceId, cap.info.capabilityId), JSON.stringify(state));
+    // Still starting: it only takes the state, so it starts from the alarm as it is.
+    if (!e.started) {
+      e.engine.upsertCapability(cap.info, state);
+      return;
+    }
+    e.engine.onStateChange({
+      deviceId: cap.info.deviceId,
+      capabilityId: cap.info.capabilityId,
+      state,
+      originAutomationId: change.automationId,
+    });
   }
 
   /**
@@ -771,7 +869,7 @@ export class HouseAutomationsService {
       if (!e.started) continue;
       const svc = houseServiceFor(this.services);
       for (const cap of e.catalog.capabilities.values()) {
-        if (cap.sourceId !== sourceId) continue;
+        if (cap.sourceId !== sourceId || cap.ownAlarm) continue;
         const engine = svc.engineFor(cap.info.engine);
         const reading = engine?.stateOf(cap.sourceId, {
           externalId: cap.externalId,

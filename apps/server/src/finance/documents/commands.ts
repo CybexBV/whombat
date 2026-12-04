@@ -17,7 +17,13 @@ import {
   type JsonValue,
   type RoutingRule,
 } from '@whombat/core';
-import { isFxRate, normalizeInvoiceNumber, ourParty, routedAdministration } from '@whombat/core/finance';
+import {
+  isFxRate,
+  normalizeInvoiceNumber,
+  openReceiptDay,
+  ourParty,
+  routedAdministration,
+} from '@whombat/core/finance';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
@@ -33,10 +39,14 @@ import {
 import { badRequest, notFound } from '../../lib/errors';
 import { askDossierAct, askRoute } from '../assistant/cards';
 import { draftAtOwnersRate } from '../booking/dossiers';
-import { creditItem } from '../booking/facts';
+import { creditItem, postingBounds } from '../booking/facts';
 import { fxRefusal } from '../booking/fx-refusal';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
+import { receiptDecidedAgain, shopMoved } from '../receipts/decide';
+import { followReceiptPayment, withoutLine } from '../receipts/follow';
+import { receiptRefusal } from '../receipts/refusals';
+import { untypedReceiptUpload } from '../receipts/untyped';
 import { routeFor, routingAdministrations, sourceHints } from '../routing/facts';
 import { keptInOldDecimals } from './currency';
 import { checkFieldSources, FieldSource, sourceOf } from './field-sources';
@@ -56,7 +66,11 @@ import { areTwins, isSameKindNumberedTwin, NOT_LIVE_DOSSIER_STATUSES, recordAcce
 import { type DossierRow, isSetAside, toFinanceDossier } from './views';
 
 /** The dossier, locked for this change, or not found. */
-async function lockDossier(tx: Tx, ctx: Pick<ApplyContext, 'burrow'>, id: string): Promise<DossierRow> {
+export async function lockDossier(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow'>,
+  id: string,
+): Promise<DossierRow> {
   const [row] = await tx
     .select()
     .from(financeDossiers)
@@ -67,7 +81,7 @@ async function lockDossier(tx: Tx, ctx: Pick<ApplyContext, 'burrow'>, id: string
 }
 
 /** A change against another version than the dossier's: refused with the dossier as it is now. */
-async function expectVersion(tx: Tx, row: DossierRow, expected: number): Promise<void> {
+export async function expectVersion(tx: Tx, row: DossierRow, expected: number): Promise<void> {
   if (row.version !== expected) throw staleError((await toFinanceDossier(tx, row)) as unknown as JsonValue);
 }
 
@@ -89,7 +103,7 @@ function refuseBooking(row: DossierRow): void {
  * transaction (booking drafts again once the dossier is ready); one the owner or the assistant made is theirs, so the
  * change waits until they reject it. Tells the owner's apps when a draft went.
  */
-async function letDraftGo(tx: Tx, ctx: ApplyContext, row: DossierRow, ownerId: string): Promise<void> {
+export async function letDraftGo(tx: Tx, ctx: ApplyContext, row: DossierRow, ownerId: string): Promise<void> {
   refuseBooked(row);
   const live = await tx
     .select({ id: financeProposals.id, status: financeProposals.status, madeBy: financeProposals.madeBy })
@@ -109,7 +123,9 @@ async function letDraftGo(tx: Tx, ctx: ApplyContext, row: DossierRow, ownerId: s
         live.map((p) => p.id),
       ),
     );
-  publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
+  // A receipt's payment waited for this draft: it goes with it, until the receipt is drafted again.
+  await followReceiptPayment(tx, ctx, row.id, ownerId);
+  publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', 'bank']);
 }
 
 /** The kinds whose other side is the one who sent the owner the invoice: what they buy, or a kind not told. */
@@ -198,6 +214,44 @@ export function changedPaths(
   return { changed, gone };
 }
 
+/** The fields a typed receipt's VAT was decided from: they change only by typing the receipt again. */
+const RECEIPT_AMOUNTS = /^(totalNet|totalVat|totalGross|amountDue|vat|lines|currency)(\.|$)/;
+
+/**
+ * A typed receipt's facts after a field edit, with the fields they book: they go when the dossier stops being a receipt;
+ * its day and shop follow the fields (a day in a closed month marked again); its amounts are the receipt form's, so an
+ * edit of them is refused; a VAT number or address that places its shop elsewhere decides its VAT again.
+ */
+async function receiptAfterEdit(
+  tx: Tx,
+  row: DossierRow,
+  kind: DossierKind,
+  fields: InvoiceFields,
+  paths: readonly string[],
+): Promise<{ receipt: DossierRow['receipt']; fields: InvoiceFields }> {
+  const receipt = row.receipt;
+  if (!receipt || kind !== 'receipt') return { receipt: null, fields };
+  if (paths.some((p) => RECEIPT_AMOUNTS.test(p))) throw receiptRefusal('receipt_typed');
+  const date = fields.issueDate ?? receipt.date;
+  const shop = fields.supplier.name?.trim() || receipt.shop;
+  const moved = row.adminId !== null && shopMoved(row.fields, fields);
+  if (date === receipt.date && shop === receipt.shop && !moved) return { receipt, fields };
+  // A shop moved abroad, or a receipt moved to a day of another VAT scheme, has its VAT decided again.
+  const decided =
+    row.adminId && (moved || date !== receipt.date)
+      ? await receiptDecidedAgain(tx, row.adminId, receipt, fields)
+      : { receipt, fields };
+  const closed = row.adminId
+    ? (await postingBounds(tx, [row.adminId])).get(row.adminId)?.closedMonths
+    : undefined;
+  const late = openReceiptDay(date, closed ?? new Set()) !== date;
+  const checks = decided.receipt.checks.filter((c) => c !== 'late_month');
+  return {
+    receipt: { ...decided.receipt, date, shop, checks: late ? [...checks, 'late_month'] : checks },
+    fields: decided.fields,
+  };
+}
+
 export const financeUpdateDossierFields = financeCommand({
   name: 'finance_update_dossier_fields',
   schema: FinanceDossierFieldsBody.extend({
@@ -213,26 +267,26 @@ export const financeUpdateDossierFields = financeCommand({
     refuseBooked(row);
     const sources = input.sources ?? {};
     const kind = input.kind ?? (row.kind as DossierKind);
-    const fields = input.fields;
-    const { changed, gone } = changedPaths(row.fields, fields);
+    const { changed, gone } = changedPaths(row.fields, input.fields);
     const kindChanged = kind !== row.kind;
     if (changed.length === 0 && gone.length === 0 && !kindChanged && !row.problem)
       return toFinanceDossier(tx, row);
     // Amounts are in the currency's decimals: another currency with other decimals and the same amounts would read
     // each of them anew. Whoever corrects the currency gives every amount with it, moved or given anew.
-    if (keptInOldDecimals(row.fields, fields))
+    if (keptInOldDecimals(row.fields, input.fields))
       throw badRequest(
         'The amounts are in the old currency’s decimals: give them again with the new currency.',
       );
     const source = madeBy(ctx);
     // Each value the assistant sets says where it read it, and the words must be there.
-    const leaves = fieldLeaves(fields);
+    const leaves = fieldLeaves(input.fields);
     await checkFieldSources(
       tx,
       row.id,
       sources,
       source === 'assistant' ? changed.filter((path) => leaves.get(path) !== 'null') : [],
     );
+    const { receipt, fields } = await receiptAfterEdit(tx, row, kind, input.fields, [...changed, ...gone]);
     await letDraftGo(tx, ctx, row, ownerId);
 
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };
@@ -296,6 +350,7 @@ export const financeUpdateDossierFields = financeCommand({
       adminId,
       routing,
       problem: null,
+      receipt,
       version: row.version + 1,
     };
     if (
@@ -318,7 +373,7 @@ export const financeUpdateDossierFields = financeCommand({
 });
 
 /** Signs that a dossier's administration changed (ids and the rule only). */
-async function routed(ctx: ApplyContext, row: DossierRow): Promise<void> {
+export async function routed(ctx: ApplyContext, row: DossierRow): Promise<void> {
   await ctx.emit({
     type: 'finance.dossier_routed',
     kind: 'System',
@@ -414,6 +469,7 @@ export const financeActOnDossier = financeCommand({
         if (!row.adminId) throw financeError('not_ready', 'Choose the business first.');
         if (!row.counterpartyId)
           throw financeError('not_ready', 'Fill in who the invoice is from or to first.');
+        if (await untypedReceiptUpload(tx, row)) throw receiptRefusal('untyped_receipt');
         // The person checked the fields: what the checks found stays answered until the fields change.
         await answer(['check_fields', 'amounts_mismatch', 'unreadable'], {
           accepted: true,
@@ -435,8 +491,9 @@ export const financeActOnDossier = financeCommand({
       }
       case 'not_invoice': {
         refuseBooking(row);
+        // Set aside, a receipt lets the bank line it was added to go.
         const saved = await save(
-          { ...bumped, status: 'not_invoice', duplicateOf: null },
+          { ...bumped, status: 'not_invoice', duplicateOf: null, receipt: withoutLine(row.receipt) },
           {},
           {
             action: 'not_invoice',
@@ -451,7 +508,14 @@ export const financeActOnDossier = financeCommand({
         if (row.counterpartyId && boughtKind(row.kind))
           await markPrivate(tx, ctx, [row.counterpartyId], true);
         const saved = await save(
-          { ...bumped, status: 'not_invoice', duplicateOf: null, setAsideAt: ctx.now, privateAt: ctx.now },
+          {
+            ...bumped,
+            status: 'not_invoice',
+            duplicateOf: null,
+            setAsideAt: ctx.now,
+            privateAt: ctx.now,
+            receipt: withoutLine(row.receipt),
+          },
           {},
           { action: 'private' },
         );
@@ -476,7 +540,7 @@ export const financeActOnDossier = financeCommand({
         const original = of.duplicateOf && of.duplicateOf !== row.id ? of.duplicateOf : of.id;
         await answer(['possible_duplicate'], { duplicate: true });
         const saved = await save(
-          { ...bumped, status: 'duplicate', duplicateOf: original },
+          { ...bumped, status: 'duplicate', duplicateOf: original, receipt: withoutLine(row.receipt) },
           { duplicates: 'confirmed' },
           null,
         );

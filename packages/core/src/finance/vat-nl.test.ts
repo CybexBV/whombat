@@ -10,6 +10,7 @@ import {
   isPurchaseBaseAccount,
   NON_PURCHASE_ACCOUNT_ROLES,
   partyCountry,
+  RECEIPT_NON_PURCHASE_ROLES,
   rubricColumns,
   VAT_NL_MATRIX,
   VAT_NL_RUBRIC_COVERAGE,
@@ -720,7 +721,12 @@ describe('non-purchase roles in the VAT gates', () => {
       expect((AccountRole.options as readonly string[]).includes(role)).toBe(true);
     }
     expect([...FUTURE_NON_PURCHASE_ROLES]).toEqual([]);
-    expect([...ALL_NON_PURCHASE_ROLES]).toEqual([...NON_PURCHASE_ACCOUNT_ROLES]);
+    // The receipts' cash box is never a purchase base either.
+    expect([...RECEIPT_NON_PURCHASE_ROLES]).toEqual(['cash']);
+    expect([...ALL_NON_PURCHASE_ROLES]).toEqual([
+      ...NON_PURCHASE_ACCOUNT_ROLES,
+      ...RECEIPT_NON_PURCHASE_ROLES,
+    ]);
   });
 
   it('isPurchaseBaseAccount excludes all five non-purchase roles on every type and keeps today’s rule for receivables, payables and current_account', () => {

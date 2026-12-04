@@ -16,6 +16,7 @@ import type {
   DraftOrigin,
   FieldCheck,
   FieldEvidence,
+  FinanceReceiptFacts,
   FinanceRouting,
   ImportPreview,
   ImportProblem,
@@ -75,6 +76,12 @@ export const financeModule = pgTable('finance_module', {
   enabled: boolean('enabled').notNull().default(false),
   changedAt: ts('changed_at').notNull(),
   changedBy: text('changed_by').references(() => principals.id, { onDelete: 'set null' }),
+  /**
+   * Whether this box is in the bank link's pilot (the owner's own Ponto integration until Ponto Connect): only then
+   * does Settings offer a new link. Support turns it on through the runtime's root socket; links already made keep
+   * reading either way.
+   */
+  bankLinkPilot: boolean('bank_link_pilot').notNull().default(false),
 });
 
 /** The books of one legal entity, with the entity's facts. */
@@ -311,7 +318,7 @@ export const financeUploads = pgTable(
     sha256: text('sha256'),
     /** The administration the person uploaded it in, as a hint for routing. */
     adminId: text('admin_id').references(() => financeAdministrations.id),
-    purpose: text('purpose').$type<'dossier' | 'import' | 'keep'>().notNull(),
+    purpose: text('purpose').$type<'dossier' | 'import' | 'keep' | 'receipt'>().notNull(),
     status: text('status').$type<'uploading' | 'stored'>().notNull().default('uploading'),
     documentId: text('document_id').references(() => financeDocuments.id),
     createdAt: ts('created_at').notNull(),
@@ -358,6 +365,8 @@ export const financeDossiers = pgTable(
      * only after its invoice's VAT period ended, since the return its input VAT goes in follows that day.
      */
     arrivedOn: day('arrived_on'),
+    /** A receipt the owner typed: what they typed, whether its VAT is deducted, its checks and typing seconds. */
+    receipt: jsonb('receipt').$type<FinanceReceiptFacts>(),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -702,6 +711,11 @@ export const financeBankStatements = pgTable(
      */
     fromAt: ts('from_at'),
     toAt: ts('to_at'),
+    /**
+     * Whether the file wrote `to_at` without a zone (kept as if UTC: a clock reading, Brussels' for the bank link). Null
+     * without a time, and for statements stored before it was kept.
+     */
+    toAtLocal: boolean('to_at_local'),
     openingBalance: amount('opening_balance').notNull(),
     closingBalance: amount('closing_balance').notNull(),
     currency: text('currency').notNull(),
@@ -763,6 +777,13 @@ export const financeBankLines = pgTable(
      * after a rejection, reversal, supersede or restore; never backfilled for earlier lines).
      */
     waitingSince: ts('waiting_since'),
+    /**
+     * A line the bank link brought: the provider's own id for the transaction, and the bank's reference as the
+     * provider gives it (Ponto's `internalReference`, kept apart from `bank_ref` until it is known to be the bank's
+     * own `AcctSvcrRef`). Neither is part of the line's identity. Null for a line from a statement file.
+     */
+    providerTxId: text('provider_tx_id'),
+    providerRef: text('provider_ref'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),
   },
@@ -770,6 +791,98 @@ export const financeBankLines = pgTable(
     uniqueIndex('finance_bank_lines_hash_idx').on(t.bankAccountId, t.lineHash),
     index('finance_bank_lines_list_idx').on(t.adminId, t.status, t.bookingDate),
   ],
+);
+
+// ---------------------------------------------------------------------------------------------------------------
+// The bank link (stage 1b)
+// ---------------------------------------------------------------------------------------------------------------
+
+/**
+ * The owner's own read-only link to their bank through a provider (Ponto's custom integration): its client ID and
+ * secret, each sealed under the master key bound to this row (`finance_bank_link:<id>:client_id`, `…:client_secret`),
+ * like every other connection the box signs into and never in the Vault. Removing the link removes them.
+ */
+export const financeBankLinks = pgTable('finance_bank_links', {
+  id: text('id').primaryKey(),
+  burrowId: burrowId(),
+  provider: text('provider').$type<'ponto'>().notNull(),
+  clientIdEnc: text('client_id_enc').notNull(),
+  clientSecretEnc: text('client_secret_enc').notNull(),
+  /** The client ID's last characters, so the owner can find the integration on the provider's site. */
+  clientIdEnd: text('client_id_end').notNull(),
+  /** What keeps the whole link from reading (`refused`, `can_pay`, `unavailable`, `failed`), or null. */
+  problem: text('problem').$type<'refused' | 'can_pay' | 'unavailable' | 'failed'>(),
+  /** Since when that problem has kept it from reading (a provider that doesn't answer for a day needs the owner). */
+  problemSince: ts('problem_since'),
+  lastReadAt: ts('last_read_at'),
+  nextReadAt: ts('next_read_at'),
+  /**
+   * What the last read that stored something brought in, over all its accounts and passes, counts only, and whether
+   * the bank's balance agreed as it is or less its pending lines (`with_pending` when any store took them off).
+   */
+  lastStored: jsonb('last_stored').$type<{
+    at: string;
+    statements: number;
+    lines: number;
+    balance?: 'booked' | 'with_pending';
+  }>(),
+  createdAt: ts('created_at').notNull(),
+  updatedAt: ts('updated_at').notNull(),
+});
+
+/** Each account a link's provider gives, as the last read saw it, and how far its settled days are in the books. */
+export const financeBankLinkAccounts = pgTable(
+  'finance_bank_link_accounts',
+  {
+    linkId: text('link_id')
+      .notNull()
+      .references(() => financeBankLinks.id, { onDelete: 'cascade' }),
+    burrowId: burrowId(),
+    /** The provider's own id for the account. */
+    providerAccountId: text('provider_account_id').notNull(),
+    iban: text('iban'),
+    name: text('name').notNull().default(''),
+    subtype: text('subtype'),
+    currency: text('currency'),
+    /** When the bank's consent ends, as the provider expects it. */
+    consentEndsAt: ts('consent_ends_at'),
+    /** The provider's last fetch from the bank said the consent is no longer valid. */
+    consentInvalid: boolean('consent_invalid').notNull().default(false),
+    status: text('status').$type<'current' | 'behind' | 'waiting' | 'not_in_books'>().notNull(),
+    behind: text('behind').$type<
+      | 'balance'
+      | 'overlap'
+      | 'unreadable'
+      | 'consent'
+      | 'stale'
+      | 'gone'
+      | 'unfinished'
+      | 'partial'
+      | 'stalled'
+      | 'too_many'
+    >(),
+    behindSince: ts('behind_since'),
+    /** The last settled day read: its lines up to this day are in the books. */
+    through: day('through'),
+    /** The provider's last successful fetch from the bank for it (not the box's last read of the provider). */
+    fetchedAt: ts('fetched_at'),
+    /**
+     * Where the link started without a statement before it: the bank's balance proved `start_closing` (minor units) at
+     * the end of `start_day`, and the link's days begin the day after. The reader opens from it only while the account
+     * has no statement; the apps say the link's days begin there while no statement ends on or before it.
+     */
+    startDay: day('start_day'),
+    startClosing: amount('start_closing'),
+    /**
+     * Why a read last waited for it (nothing proved, nothing wrong: `balance_time`, `pending`, `cutoff` with how many
+     * minutes the lines' fetch was after the balance's time, …) and when; kept for support until the next wait.
+     */
+    lastWait: jsonb('last_wait').$type<{ reason: string; gapMinutes?: number; at: string }>(),
+    lastReadAt: ts('last_read_at'),
+    createdAt: ts('created_at').notNull(),
+    updatedAt: ts('updated_at').notNull(),
+  },
+  (t) => [primaryKey({ name: 'finance_bank_link_accounts_pk', columns: [t.linkId, t.providerAccountId] })],
 );
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -1100,6 +1213,25 @@ export const financeOpeningItemDates = pgTable(
     primaryKey({ name: 'finance_opening_item_dates_pk', columns: [t.importId, t.itemRef] }),
     index('finance_opening_item_dates_admin_idx').on(t.adminId, t.itemRef),
   ],
+);
+
+/**
+ * An open receipt's or invoice's own-money question the owner put off (*Later*): it asks again once the business's
+ * statements cover `until`. Gone once the item is settled or answered.
+ */
+export const financeItemWaits = pgTable(
+  'finance_item_waits',
+  {
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    itemRef: text('item_ref').notNull(),
+    burrowId: burrowId(),
+    until: day('until').notNull(),
+    createdAt: ts('created_at').notNull(),
+    createdBy: text('created_by').references(() => principals.id, { onDelete: 'set null' }),
+  },
+  (t) => [primaryKey({ name: 'finance_item_waits_pk', columns: [t.adminId, t.itemRef] })],
 );
 
 /**

@@ -119,6 +119,28 @@ export const FINANCE = splitPairs({
     'KVK annual accounts were due {date}',
     'Jaarrekening bij KVK moest uiterlijk {date} binnen zijn',
   ],
+  'finance.inbox.bank_link_problem': [
+    'The bank link can’t read your bank',
+    'De bankkoppeling kan je bank niet lezen',
+  ],
+  'finance.inbox.bank_link_ended': [
+    'Renew your bank’s consent for the bank link',
+    'Vernieuw de toestemming van je bank voor de bankkoppeling',
+  ],
+  'finance.inbox.bank_link_behind': [
+    {
+      one: '1 bank account is behind on the bank link',
+      other: '{count} bank accounts are behind on the bank link',
+    },
+    {
+      one: '1 bankrekening loopt achter op de bankkoppeling',
+      other: '{count} bankrekeningen lopen achter op de bankkoppeling',
+    },
+  ],
+  'finance.inbox.bank_link_ending': [
+    'Your bank’s consent for the bank link ends soon',
+    'De toestemming van je bank voor de bankkoppeling loopt bijna af',
+  ],
   'finance.inbox.forBusiness': ['For {business}.', 'Voor {business}.'],
   'finance.inbox.whichBusiness': [
     'Whombat can’t tell which business they’re for.',
@@ -602,6 +624,14 @@ export const FINANCE = splitPairs({
   'finance.card.close.after': [
     'Nothing can be booked in {month} until it’s reopened.',
     'In {month} kan niets meer geboekt worden tot je hem heropent.',
+  ],
+  'finance.card.close.linkBehind': [
+    'The bank link has brought in lines up to {day}. Lines it brings in later for {month} are kept, but can’t be booked until you reopen it.',
+    'De bankkoppeling heeft regels binnengehaald tot en met {day}. Regels die later nog voor {month} binnenkomen worden bewaard, maar kun je pas boeken als je hem heropent.',
+  ],
+  'finance.card.close.linkNotYet': [
+    'The bank link hasn’t brought in any lines yet. Lines it brings in later for {month} are kept, but can’t be booked until you reopen it.',
+    'De bankkoppeling heeft nog geen regels binnengehaald. Regels die later nog voor {month} binnenkomen worden bewaard, maar kun je pas boeken als je hem heropent.',
   ],
   'finance.card.reopen_month.title': ['Reopen {month} for {business}', '{month} heropenen voor {business}'],
   'finance.card.reopen_month.question': ['Reopen this month?', 'Deze maand heropenen?'],
