@@ -760,7 +760,7 @@ describe('zwave Command Class mapper', () => {
     expect(indToggle.meta.haDomain).toBe('input_boolean');
     expect(res.states.get(indToggle.key)?.on).toBe(false);
 
-    // Confirm server classifier classifies every device setting strictly as owner-only (never needsClass).
+    // Confirm server classifier classifies every device setting strictly as owner-only (never everyday).
     for (const setting of [ledMode, autoOff, btnLock, indBright, indToggle]) {
       const cls = classifyCapability({
         kind: setting.kind,

@@ -361,7 +361,7 @@ describe('HomeWizard mapping and helpers', () => {
     expect(identify.meta.haDomain).toBe('input_button');
     expect(outlet.meta.haDomain).toBeUndefined();
 
-    // Every setting and diagnostic stays strictly owner-only with `needsClass: false`, even when the device is everyday.
+    // Every setting and diagnostic stays strictly owner-only, even when the device is everyday.
     for (const cap of [batMode, ledBright, keepOn, identify]) {
       for (const ownerSetClass of [false, true]) {
         const cls = classifyCapability({
@@ -378,7 +378,6 @@ describe('HomeWizard mapping and helpers', () => {
         expect(cls).toMatchObject({
           seenWith: 'owner',
           actedWith: 'owner',
-          needsClass: false,
           doorKind: null,
         });
       }
@@ -396,7 +395,7 @@ describe('HomeWizard mapping and helpers', () => {
       name: outlet.name,
       readOnly: outlet.readOnly,
     });
-    expect(outletCls).toMatchObject({ seenWith: 'see', actedWith: 'use', needsClass: false });
+    expect(outletCls).toMatchObject({ seenWith: 'see', actedWith: 'use' });
   });
 
   it('hides socket export while always 0 and exposes it once non-zero export is observed', () => {

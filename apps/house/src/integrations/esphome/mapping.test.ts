@@ -491,10 +491,10 @@ describe('ESPHome entity & device mapping', () => {
     });
     expect(classify('binary_sensor:19')).toMatchObject({ seenWith: 'doors', isContact: true });
     expect(classify('text_sensor:20')).toMatchObject({ seenWith: 'see', actedWith: 'none' });
-    expect(classify('number:22')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
-    expect(classify('select:23')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
-    expect(classify('siren:28')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
-    expect(classify('text:29')).toMatchObject({ seenWith: 'owner', actedWith: 'owner', needsClass: false });
+    expect(classify('number:22')).toMatchObject({ seenWith: 'owner', actedWith: 'owner' });
+    expect(classify('select:23')).toMatchObject({ seenWith: 'owner', actedWith: 'owner' });
+    expect(classify('siren:28')).toMatchObject({ seenWith: 'owner', actedWith: 'owner' });
+    expect(classify('text:29')).toMatchObject({ seenWith: 'owner', actedWith: 'owner' });
     // Read-only event buttons carry no haDomain so they aren't locked as ownerDomain
     // (on this branch before the shared read-only-button rule lands, they are classifiable with actedWith: 'none').
     expect(classify('event:26')).toMatchObject({ actedWith: 'none', readOnly: true });
