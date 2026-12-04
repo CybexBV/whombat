@@ -46,6 +46,7 @@ import {
   receiptAiWaits,
   withAiShown,
 } from './aiReadingModel';
+import { copyFactsOf, copyQuestion } from './copyModel';
 import { DossierArrival } from './DossierArrival';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
 import { EndKorDialog } from './EndKor';
@@ -67,6 +68,7 @@ import { Original, shownDocument } from './Original';
 import {
   ChoiceList,
   ChoiceOption,
+  DossierLink,
   EmptyCard,
   FinanceModal,
   fin,
@@ -105,6 +107,11 @@ export function DossierScreen({
     dossier?.proposalId ? { params: { burrow, proposalId: dossier.proposalId } } : null,
   );
   const proposal = proposalQuery.data?.proposal ?? null;
+  // The document it may be a copy of: what the copy question says, and whether *Not a duplicate* is taken.
+  const originalQuery = useFinanceDossier(
+    dossier?.duplicateOf ? { params: { burrow, dossierId: dossier.duplicateOf } } : null,
+  );
+  const original = originalQuery.data?.dossier ?? null;
   const [field, setField] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [sameAs, setSameAs] = useState(false);
@@ -182,6 +189,11 @@ export function DossierScreen({
 
   const reason = dossier.questions.find((q) => q.status === 'open')?.reason ?? null;
   const chip = dossierChip(dossier, reason);
+  const copy =
+    original && original.id === dossier.duplicateOf
+      ? copyQuestion(copyFactsOf(dossier), copyFactsOf(original), fmt)
+      : null;
+  const asksCopy = dossier.questions.some((q) => q.status === 'open' && q.reason === 'possible_duplicate');
   const doc = shownDocument(dossier.documents);
   // What AI read shows in the fields that are still empty, marked AI's: Confirm fields confirms exactly these.
   const shown = withAiShown(dossier, doc?.id ?? null);
@@ -273,6 +285,7 @@ export function DossierScreen({
                 open={more}
                 onOpenChange={setMore}
                 dossier={dossier}
+                keepBoth={copy?.keepBoth ?? false}
                 proposal={proposal}
                 onAct={doAct}
                 onReject={() => setRejecting(true)}
@@ -313,6 +326,14 @@ export function DossierScreen({
             <span data-set-aside={dossier.private ? 'private' : ''}>
               {t(dossier.private ? 'fin.dos.privateNotice' : 'fin.dos.asideNotice')}
             </span>
+          </Notice>
+        ) : null}
+        {asksCopy && copy && original ? (
+          <Notice>
+            <span data-copy-line="">{t(copy.key, copy.values)}</span>{' '}
+            <DossierLink id={original.id} search={search} className={fin.linkish}>
+              {t('fin.dos.openOther')}
+            </DossierLink>
           </Notice>
         ) : null}
         {dossier.problem ? (
@@ -597,6 +618,7 @@ function MoreChoices({
   open,
   onOpenChange,
   dossier,
+  keepBoth,
   proposal,
   onAct,
   onReject,
@@ -605,6 +627,8 @@ function MoreChoices({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   dossier: FinanceDossier;
+  /** Whether the box takes *Not a duplicate*: never for two of one kind with one number. */
+  keepBoth: boolean;
   proposal: FinanceProposal | null;
   onAct: (body: {
     action: 'ready' | 'not_duplicate' | 'reopen' | 'not_invoice';
@@ -634,7 +658,7 @@ function MoreChoices({
       label: t('fin.dos.ready'),
       run: () => onAct({ action: 'ready', expectedVersion: v }),
     });
-  if (dossier.status === 'duplicate' || dossier.duplicateOf)
+  if ((dossier.status === 'duplicate' || dossier.duplicateOf) && keepBoth)
     choices.push({
       key: 'not_duplicate',
       label: t('fin.dos.notDuplicate'),

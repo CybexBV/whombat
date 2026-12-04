@@ -227,6 +227,7 @@ export const EN_FINANCE = {
   'fin.dos.notInvoice': 'Not an invoice',
   'fin.dos.sameAs': 'Same as another…',
   'fin.dos.notDuplicate': 'Not a duplicate',
+  'fin.dos.openOther': 'Open the other one',
   'fin.dos.ready': 'The fields are right',
   'fin.dos.reopen': 'Reopen',
   'fin.dos.isInvoice': 'It’s an invoice',
@@ -399,7 +400,7 @@ export const EN_FINANCE = {
   'fin.q.amounts_mismatch.line':
     'The lines and the total on the invoice differ. Check the numbers and correct them.',
   'fin.q.possible_duplicate': 'Is this a duplicate?',
-  'fin.q.possible_duplicate.line': 'Same supplier, number and amount as an invoice that’s already here.',
+  'fin.q.possible_duplicate.line': 'It may be a copy of an invoice that’s already here.',
   'fin.q.possible_duplicate.lineNoNumber':
     'Same supplier, amount and date as a document that’s already here.',
   'fin.q.unreadable': 'This document can’t be read',
@@ -1059,6 +1060,10 @@ export const EN_FINANCE = {
   'fin.todo.private': 'Private',
   'fin.todo.dupLine': 'Same supplier, number and amount as one from {day}. A copy?',
   'fin.todo.dupLineNoNumber': 'Same supplier, amount and date as one from {day}. A copy?',
+  'fin.todo.dupLineNumber': 'Same supplier and number as one from {day}. A copy?',
+  'fin.todo.dupLineOtherAmount':
+    'Same supplier and number as one from {day}, but {amount} instead of {other}. A copy?',
+  'fin.todo.dupLineOtherDay': 'Same supplier, number and amount as one from {day}, but dated {date}. A copy?',
   'fin.look.pending_twin':
     'Another document for this purchase is also waiting to be booked. Check if one is a duplicate.',
   'fin.todo.dupYes': 'Yes, a copy',

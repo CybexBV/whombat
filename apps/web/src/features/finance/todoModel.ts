@@ -15,6 +15,7 @@ import type {
   SamePurchaseReason,
 } from '@whombat/core';
 import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
+import { copyQuestion } from './copyModel';
 import { deadlinePeriodLabel } from './format';
 import {
   bankLineNoteText,
@@ -534,16 +535,12 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     }
     if (q.reason === 'possible_duplicate' && item.duplicateOf) {
       const of = item.duplicateOf;
-      const noNumber = !d.invoiceNumber || !of.invoiceNumber;
-      return row(
-        t(noNumber ? 'fin.todo.dupLineNoNumber' : 'fin.todo.dupLine', {
-          day: day(of.issueDate ?? of.createdAt),
-        }),
-        [
-          { kind: 'duplicate', dossierId: d.id, of: of.id },
-          { kind: 'not_duplicate', dossierId: d.id },
-        ],
-      );
+      // Only what the two share, and *No, keep both* only where the box takes it; else Open, to correct the number.
+      const copy = copyQuestion(d, of, ctx);
+      return row(t(copy.key, copy.values), [
+        { kind: 'duplicate', dossierId: d.id, of: of.id },
+        ...(copy.keepBoth ? [{ kind: 'not_duplicate' as const, dossierId: d.id }] : openAction),
+      ]);
     }
   }
   if (q) {

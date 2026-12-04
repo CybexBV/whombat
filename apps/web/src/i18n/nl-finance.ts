@@ -226,6 +226,7 @@ export const NL_FINANCE = {
   'fin.dos.notInvoice': 'Geen factuur',
   'fin.dos.sameAs': 'Zelfde als een andere…',
   'fin.dos.notDuplicate': 'Niet dubbel',
+  'fin.dos.openOther': 'Open de andere',
   'fin.dos.ready': 'De velden kloppen',
   'fin.dos.reopen': 'Heropenen',
   'fin.dos.isInvoice': 'Het is een factuur',
@@ -401,7 +402,7 @@ export const NL_FINANCE = {
   'fin.q.amounts_mismatch.line':
     'De regels en het totaal op de factuur verschillen. Controleer de bedragen en verbeter ze.',
   'fin.q.possible_duplicate': 'Is dit dubbel?',
-  'fin.q.possible_duplicate.line': 'Zelfde leverancier, nummer en bedrag als een factuur die er al is.',
+  'fin.q.possible_duplicate.line': 'Misschien een kopie van een factuur die er al is.',
   'fin.q.possible_duplicate.lineNoNumber':
     'Zelfde leverancier, bedrag en datum als een document dat er al is.',
   'fin.q.unreadable': 'Dit document is niet te lezen',
@@ -1077,6 +1078,11 @@ export const NL_FINANCE = {
   'fin.todo.private': 'Privé',
   'fin.todo.dupLine': 'Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie?',
   'fin.todo.dupLineNoNumber': 'Zelfde leverancier, bedrag en datum als die van {day}. Een kopie?',
+  'fin.todo.dupLineNumber': 'Zelfde leverancier en nummer als die van {day}. Een kopie?',
+  'fin.todo.dupLineOtherAmount':
+    'Zelfde leverancier en nummer als die van {day}, maar {amount} in plaats van {other}. Een kopie?',
+  'fin.todo.dupLineOtherDay':
+    'Zelfde leverancier, nummer en bedrag als die van {day}, maar met datum {date}. Een kopie?',
   'fin.look.pending_twin':
     'Er staat nog een document voor deze aankoop klaar om te boeken. Controleer of er één dubbel is.',
   'fin.todo.dupYes': 'Ja, een kopie',

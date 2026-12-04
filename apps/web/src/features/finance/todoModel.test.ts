@@ -130,11 +130,22 @@ describe('a To do row', () => {
       }),
       ctx,
     );
+    // One kind and one number can't both stay: the box refuses *No, keep both*, so Open (to correct the number).
     expect(copy.actions).toEqual([
       { kind: 'duplicate', dossierId: 'fds_1', of: 'fds_0' },
-      { kind: 'not_duplicate', dossierId: 'fds_1' },
+      { kind: 'open', target: { dossierId: 'fds_1' } },
     ]);
     expect(copy.line).toContain('fin.todo.dupLine ');
+    const receipt = todoRow(
+      item({
+        group: 'choice',
+        question: question('possible_duplicate'),
+        dossier: { ...dossier, kind: 'receipt' },
+        duplicateOf: { ...dossier, id: 'fds_0' },
+      }),
+      ctx,
+    );
+    expect(receipt.actions.map((a) => a.kind)).toEqual(['duplicate', 'not_duplicate']);
     const numberlessCopy = todoRow(
       item({
         group: 'choice',
@@ -150,6 +161,33 @@ describe('a To do row', () => {
       ctx,
     );
     expect(unnamed.actions.map((a) => a.kind)).toEqual(['open']);
+  });
+
+  it('says what differs when a possible copy has the same number but another amount or day', () => {
+    type Facts = Partial<Omit<typeof dossier, 'totalGross' | 'invoiceNumber'>> & {
+      totalGross?: number | null;
+      invoiceNumber?: string | null;
+    };
+    const ask = (copy: Facts, original: Facts = {}) =>
+      todoRow(
+        item({
+          group: 'choice',
+          question: question('possible_duplicate'),
+          dossier: { ...dossier, ...copy },
+          duplicateOf: { ...dossier, id: 'fds_0', issueDate: '2027-04-07', ...original },
+        }),
+        ctx,
+      ).line;
+    const otherAmount = ask({ totalGross: 354 }, { totalGross: 18000 });
+    expect(otherAmount).toContain('fin.todo.dupLineOtherAmount');
+    expect(otherAmount).toContain('"amount":"354"');
+    expect(otherAmount).toContain('"other":"18000"');
+    expect(otherAmount).toContain('"day":"2027-04-07"');
+    expect(ask({ currency: 'USD' })).toContain('fin.todo.dupLineOtherAmount');
+    expect(ask({ issueDate: '2027-04-09' })).toContain('fin.todo.dupLineOtherDay');
+    expect(ask({ issueDate: '2027-04-07' })).toContain('fin.todo.dupLine ');
+    expect(ask({ totalGross: null })).toContain('fin.todo.dupLineNumber');
+    expect(ask({}, { invoiceNumber: null })).toContain('fin.todo.dupLineNoNumber');
   });
 
   it('offers a bank line without a match a booking or not, and one whose invoice waits only that invoice', () => {
