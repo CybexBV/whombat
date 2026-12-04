@@ -9,7 +9,7 @@
 import { createHash } from 'node:crypto';
 import { googleScopesFor } from '@whombat/core';
 import { MAIL_FOLDER_INBOX, MAIL_FOLDER_RECEIVED } from '@whombat/core/finance';
-import { count, eq } from 'drizzle-orm';
+import { and, count, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addTestMember } from '../../channels/testing';
 import { storeGoogleConnection } from '../../connectors/store';
@@ -523,5 +523,49 @@ describe('a mailbox’s test run', () => {
     });
     expect(off.body.source).toMatchObject({ id: source.id, enabled: false });
     expect((await call('DELETE', `/mail-sources/${source.id}`)).statusCode).toBe(200);
+  });
+
+  it('lets root on the box add a business as the owner would in the business form', async () => {
+    const root = async <T = Record<string, unknown>>(method: string, path: string, body: unknown = {}) =>
+      (await rootAnswer(t.services, method, path, body)) as { status: number; body: T };
+    const facts = {
+      name: 'Tweede',
+      legalName: 'Tweede Voorbeeld',
+      legalForm: 'B.V.',
+      country: 'NL',
+      registrationId: null,
+      vatId: 'NL000099981B01',
+      vatTaxNumber: null,
+      tradeNames: [],
+      addresses: [],
+      formerNames: [],
+      baseCurrency: 'EUR',
+      fiscalYearStartMonth: 1,
+      startDate: '2027-01-01',
+      vatPeriod: 'quarter',
+      officialFiler: 'accountant',
+      officialFilerNote: null,
+      formKind: 'bv',
+    };
+    const added = await root<{ id: string; legalName: string }>('POST', '/finance/businesses', facts);
+    expect(added.status, JSON.stringify(added.body)).toBe(200);
+    const page = (await call('GET', `/administrations/${added.body.id}`)).json().administration;
+    expect(page).toMatchObject({ legalName: 'Tweede Voorbeeld', legalForm: 'B.V.', vatId: 'NL000099981B01' });
+    // Saved as the owner, through the commit pipeline.
+    const [saved] = await t.services.db
+      .select()
+      .from(events)
+      .where(
+        and(
+          eq(events.type, 'finance.administration_saved'),
+          sql`${events.payload}->>'administrationId' = ${added.body.id}`,
+        ),
+      );
+    expect(saved?.actorId).toBe(IDS.mara);
+    expect((await root('POST', '/finance/businesses', { ...facts, name: undefined })).status).toBe(400);
+    // A name another business has is refused as the form would refuse it.
+    await expect(root('POST', '/finance/businesses', facts)).rejects.toMatchObject({
+      message: expect.any(String),
+    });
   });
 });

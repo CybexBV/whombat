@@ -41,6 +41,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
   FINANCE_MINOR,
+  FINANCE_NAME_MATCH_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
@@ -147,7 +148,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_BANK_LINK_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_NAME_MATCH_MINOR });
+    expect(FINANCE_NAME_MATCH_MINOR).toBe(66);
     expect(FINANCE_BANK_LINK_MINOR).toBe(65);
     expect(HOUSE_ALARM_AUTOMATIONS_MINOR).toBe(64);
     expect(HOUSE_MEMBER_SCENES_MINOR).toBe(63);

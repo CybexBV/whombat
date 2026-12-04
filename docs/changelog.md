@@ -5,6 +5,10 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance puts an invoice in the right business when it names that business's full legal name, also when it was sent
+  to your home address.
+- Invoices that waited for you to choose a business move in by themselves once you add that business, or change its
+  details or which businesses a mail folder reads for.
 - On Whombats in the bank link pilot, Finance can bring your bank lines in by itself: link your bank through Ponto in
   Settings → Finance, and each day's lines arrive a few days later, checked against your bank's balance. Whombat can
   only read them, never pay.
