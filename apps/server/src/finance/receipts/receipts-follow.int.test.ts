@@ -2,7 +2,8 @@
  * A receipt and its bank line's payment, one each: the same file can't be typed for a second line once the first pays
  * it, and a line keeps the receipt added to it while its payment waits; the payment follows the receipt's draft when it
  * is edited, typed again or drafted late, and *Book all* finds it from the receipt's row. The link ends when the receipt's
- * draft is rejected, the owner edits or rejects the payment, or the line is set aside or booked; while it lasts, a
+ * draft is rejected or the receipt set aside, the owner edits or rejects the payment, or the line is set aside, booked or
+ * paired elsewhere (*Make a booking*, the matcher); while it lasts, a
  * receipt picked from a list or pointed to by To do can't take the line, and the refusal names the receipt holding it. A receipt's fields: one the owner added never drafts from what reading found; its
  * currency is asked when nobody read it and kept (in its own decimals); a field edit moves its day, its amounts stay the
  * form's, and another kind forgets it. A hotel bill and a closed month end to end, the accountant's list in the euros
@@ -10,7 +11,7 @@
  * dossiers, documents, drafts, bank lines and the journal are rows the commands change together.
  */
 import { randomBytes } from 'node:crypto';
-import { AccountRole, DraftOrigin, TodoKind } from '@whombat/core';
+import { AccountRole, DraftOrigin, newId, TodoKind } from '@whombat/core';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_RECEIPTS_MINOR } from '@whombat/protocol/session';
 import { and, eq, inArray } from 'drizzle-orm';
@@ -19,6 +20,7 @@ import { z } from 'zod';
 import {
   accounts as authAccounts,
   financeBankLines,
+  financeCounterparties,
   financeDocumentSources,
   financeDossiers,
   financeProposals,
@@ -30,6 +32,8 @@ import { ROUTES } from '../../routes/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { minimalPdf } from '../../test/pdf';
+import { matchStoredBankLines } from '../booking/bank-lines';
+import { draftReadyDossiers } from '../booking/dossiers';
 import { financeStoreExtraction } from '../documents/intake';
 import { startFinance } from '../start';
 import { receiptsWorld, typed } from './receipts-world';
@@ -383,6 +387,111 @@ describe('a line a receipt holds', () => {
       { bankLineId: lineId, expectedDraft: null },
     );
     expect(next.statusCode, next.body).toBe(200);
+  });
+
+  it('frees a held line once its receipt is marked not an invoice or a duplicate, for the right file', async () => {
+    const original = await book({ shop: 'Shop Example Ltd', date: '2026-03-25', total: 4200 });
+    for (const [action, total] of [
+      ['not_invoice', 5741],
+      ['duplicate', 5742],
+    ] as const) {
+      const lineId = await seedBankLine(-total, '2026-03-26');
+      const held = await typeReceipt(pounds('2026-03-25'), { bankLineId: lineId, expectedDraft: null });
+      expect(held.payment).toBeNull();
+      const right = typed({ date: '2026-03-26', total, vat: { kind: 'rate', rate: '21' } });
+      const refused = await typeRaw(right, { bankLineId: lineId, expectedDraft: null });
+      expect(refused.json().error.details).toMatchObject({ reason: 'line_has_receipt' });
+
+      const now = await dossier(held.dossier.id);
+      const set = await call('POST', `/dossiers/${held.dossier.id}/act`, {
+        action,
+        expectedVersion: now?.version,
+        ...(action === 'duplicate' ? { of: original } : {}),
+      });
+      expect(set.statusCode, set.body).toBe(200);
+      const next = await typeReceipt(right, { bankLineId: lineId, expectedDraft: null });
+      expect(next.payment).toMatchObject({ bankLineId: lineId });
+    }
+  });
+
+  it('frees a held line that Make a booking or the matcher pairs with another invoice', async () => {
+    // An open invoice of €60.50 whose number the bank lines name.
+    const supplier = newId('financeCounterparty');
+    await db()
+      .insert(financeCounterparties)
+      .values({
+        id: supplier,
+        burrowId: TEST_BURROW_ID,
+        name: 'Drukkerij Voorbeeld B.V.',
+        nameNorm: 'drukkerij voorbeeld',
+        country: 'NL',
+        defaultAccountCode: { [w.adminId]: '4200' },
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+    const invoice = async (number: string) => {
+      const id = newId('financeDossier');
+      await db()
+        .insert(financeDossiers)
+        .values({
+          id,
+          burrowId: TEST_BURROW_ID,
+          adminId: w.adminId,
+          kind: 'purchase_invoice',
+          status: 'ready',
+          counterpartyId: supplier,
+          fields: {
+            ...emptyInvoiceFields(),
+            documentType: 'invoice',
+            currency: 'EUR',
+            invoiceNumber: number,
+            issueDate: '2026-03-20',
+            supplier: { ...emptyInvoiceFields().supplier, name: 'Drukkerij Voorbeeld B.V.' },
+            totalNet: 5000,
+            totalVat: 1050,
+            totalGross: 6050,
+            amountDue: 6050,
+            vat: [{ vatCode: null, rate: '21', base: 5000, vat: 1050 }],
+          },
+          createdAt: new Date(),
+          updatedAt: new Date(),
+        });
+      await draftReadyDossiers(t.services, { burrowId: TEST_BURROW_ID, dossierIds: [id] });
+      const [draft] = await db().select().from(financeProposals).where(eq(financeProposals.dossierId, id));
+      await approve({ id: draft?.id ?? '', version: draft?.version ?? 0 });
+    };
+    const heldLine = async (number: string) => {
+      const lineId = await seedBankLine(-6050, '2026-03-27');
+      await db()
+        .update(financeBankLines)
+        .set({ description: `Factuur ${number}` })
+        .where(eq(financeBankLines.id, lineId));
+      const held = await typeReceipt(pounds('2026-03-26'), { bankLineId: lineId, expectedDraft: null });
+      expect(held.payment).toBeNull();
+      return { lineId, holder: held.dossier.id as string };
+    };
+    const right = typed({ date: '2026-03-27', total: 6050, vat: { kind: 'rate', rate: '21' } });
+
+    // *Make a booking*: the line pays the invoice its reference names, and the waiting receipt lets it go.
+    await invoice('F-2026-0327');
+    const made = await heldLine('F-2026-0327');
+    const proposed = await call('POST', `/bank/lines/${made.lineId}/act`, { action: 'propose' });
+    expect(proposed.statusCode, proposed.body).toBe(200);
+    const draft = proposed.json().proposal;
+    expect(settles(draft)).toBe(6050);
+    expect((await dossier(made.holder))?.receipt?.bankLineId).toBeUndefined();
+    // That draft rejected, the line is free for the right file.
+    const rejected = await call('POST', `/proposals/${draft.id}/reject`, { expectedVersion: draft.version });
+    expect(rejected.statusCode, rejected.body).toBe(200);
+    const added = await typeRaw(right, { bankLineId: made.lineId, expectedDraft: null });
+    expect(added.statusCode, added.body).toBe(200);
+
+    // The matcher, the same.
+    await invoice('F-2026-0328');
+    const matched = await heldLine('F-2026-0328');
+    await matchStoredBankLines(t.services, { burrowId: TEST_BURROW_ID, bankLineIds: [matched.lineId] });
+    expect(await paymentsOn(matched.lineId)).toHaveLength(1);
+    expect((await dossier(matched.holder))?.receipt?.bankLineId).toBeUndefined();
   });
 
   it('keeps a held line from a receipt picked from a list or pointed to, and names the receipt holding it', async () => {

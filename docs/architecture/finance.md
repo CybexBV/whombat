@@ -1339,7 +1339,8 @@ by the owner), replacing the earlier one, Finance's own draft on the line, or th
 (`expectedDraft`, `stale` on a mismatch). When the receipt's draft is let go because the dossier changed
 (`booking/proposals.ts`), the payment that waited for it goes too and the line waits for the next draft. The link ends
 when the receipt's draft is rejected (`receiptDraftRejected`), when the line is booked, set aside or paired with
-something else (`endLineHold`, under the line's lock, telling the apps), when the owner edits, approves or rejects that
+something else (a booking written by hand, *Make a booking*, an answer or the matcher: `endLineHold`, under the line's
+lock, telling the apps), when the owner edits, approves or rejects that
 payment, when the receipt is set aside or marked a duplicate, or when the dossier stops being a receipt; a second line can't take a receipt added to another line or whose payment is
 drafted (`paymentWaitsOn`). When the receipt isn't drafted yet, the answer carries no payment and the web says it follows. The
 payment's item isn't in the journal until the receipt posts, so its draft stays in `look` with `item_not_in_books`;
@@ -2283,7 +2284,7 @@ statement, *Later* pressed late with every account closed and To do on the busin
 tab, the `cash` gate and history, `Kas` with a closed month or VAT on it as Settings decides, an eenmanszaak's own
 money, fuel of a closed month), and `receipts-follow.int.test.ts` one receipt with one payment (double use, a line kept
 for its receipt, a re-uploaded file, the payment following edits, rejects and a receipt drafted later and the link
-ending; a held line set aside, booked and reversed, picked from a list or pointed to, with the holder named), *Book all* with `bookAfter`, a receipt PDF never drafted from its reading, the currency asked and kept in its
+ending; a held line set aside, booked and reversed, paired elsewhere by *Make a booking* or the matcher, freed by its receipt marked not an invoice or a duplicate, picked from a list or pointed to, with the holder named), *Book all* with `bookAfter`, a receipt PDF never drafted from its reading, the currency asked and kept in its
 decimals, a hotel bill (its food required, one rate), a shop placed abroad by its own receipt, by a later edit and by a PDF typed before it was read, `typeFirst`, a closed month, the accountant's list in the euros booked, the typing counts and the previous
 minor's schemas. Core's `finance/receipts.test.ts` covers the VAT rules and each account's days, `client`'s
 `finance/photo.test.ts` the metadata a photo loses and the pictures drawn again or refused, the phone's

@@ -239,6 +239,8 @@ export const financeBankAct = financeCommand({
           missing: out.missing,
         });
       proposal = out.proposal;
+      // *Make a booking* pairs the line with what the owner asked for: a receipt added to it lets it go.
+      await endLineHold(tx, ctx, line.id, ownerId, line.adminId);
     } else if (action === 'ignore') {
       if (line.status !== 'ignored') {
         // A line set aside keeps no draft: it isn't going to be booked.
