@@ -48,6 +48,7 @@ import { AUTOMATION_PAGE_TEXT, AUTOMATION_WAITING_TEXT } from '../../i18n/client
 import { useWebI18n } from '../../i18n/provider';
 import { PrincipalAvatar } from '../messaging/PrincipalAvatar';
 import { useBurrowViewer } from '../runs/useBurrowViewer';
+import flow from './AutomationFlow.module.css';
 import { follow, RunBars, StateDot } from './AutomationRow';
 import styles from './Automations.module.css';
 import { DeleteAutomationDialog, type DeleteTarget } from './DeleteAutomationDialog';
@@ -470,7 +471,7 @@ const FLOW_ICONS: Record<Exclude<AutomationFlowIcon, 'agent'>, LucideIcon> = {
   act: Power,
 };
 
-const MARK = { plain: undefined, changes: styles.markChanges, merges: styles.markMerges } as const;
+const MARK = { plain: undefined, changes: flow.markChanges, merges: flow.markMerges } as const;
 
 /**
  * What happens, step by step (AP-6332): a rail of round marks joined by a line — what starts it filled, the agent's
@@ -485,27 +486,27 @@ function Flow({
   agent: ReturnType<typeof useTheAgent>['agent'];
 }) {
   return (
-    <ol className={styles.flow}>
+    <ol className={flow.flow}>
       {items.map((item, i) => {
         const last = i === items.length - 1;
         if (item.kind === 'gate')
           return (
-            <li key={item.id} className={styles.flowItem} data-flow-gate="">
-              <span className={styles.flowRail} aria-hidden="true">
-                <i className={styles.flowDash} />
+            <li key={item.id} className={flow.flowItem} data-flow-gate="">
+              <span className={flow.flowRail} aria-hidden="true">
+                <i className={flow.flowDash} />
               </span>
-              <p className={styles.flowGate}>{item.text}</p>
+              <p className={flow.flowGate}>{item.text}</p>
             </li>
           );
         const when = item.kind === 'when';
         return (
           <li
             key={when ? 'when' : item.id}
-            className={styles.flowItem}
+            className={flow.flowItem}
             data-flow-step={when ? 'when' : item.icon}
           >
-            <span className={styles.flowRail} aria-hidden="true">
-              <span className={cx(styles.flowMark, when && styles.flowMarkWhen)}>
+            <span className={flow.flowRail} aria-hidden="true">
+              <span className={cx(flow.flowMark, when && flow.flowMarkWhen)}>
                 {when ? (
                   <Icon icon={Zap} size={15} />
                 ) : item.icon === 'agent' ? (
@@ -514,25 +515,25 @@ function Flow({
                   <Icon icon={FLOW_ICONS[item.icon]} size={15} />
                 )}
               </span>
-              {last ? null : <i className={styles.flowLine} />}
+              {last ? null : <i className={flow.flowLine} />}
             </span>
-            <div className={styles.flowBody}>
-              <p className={styles.flowTitle}>{when ? item.text : item.title}</p>
+            <div className={flow.flowBody}>
+              <p className={flow.flowTitle}>{when ? item.text : item.title}</p>
               {item.details.map((d) => (
-                <p key={d} className={styles.flowDetail}>
+                <p key={d} className={flow.flowDetail}>
                   {d}
                 </p>
               ))}
               {when && item.warning ? (
-                <p className={styles.flowWarning}>
+                <p className={flow.flowWarning}>
                   <Icon icon={ShieldAlert} size={16} />
                   {item.warning}
                 </p>
               ) : null}
               {!when && item.marks.length ? (
-                <ul className={styles.flowMarks}>
+                <ul className={flow.flowMarks}>
                   {item.marks.map((m) => (
-                    <li key={m.label} className={cx(styles.flowTag, MARK[m.tone])}>
+                    <li key={m.label} className={cx(flow.flowTag, MARK[m.tone])}>
                       <Icon icon={ArrowUpRight} size={12} />
                       {m.label}
                     </li>
