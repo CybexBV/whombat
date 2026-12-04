@@ -16,6 +16,7 @@ import {
   type HouseDoorKind,
   type HouseRgb,
   type HouseTempUnit,
+  isHaBridgeMediaAppId,
   mixRgbWhite,
   namesADoor,
   resolveClimateTarget,
@@ -278,6 +279,8 @@ export interface PlanHouseCallInput {
   entityCategory?: string | null;
   /** Home Assistant's registry platform (integration domain, e.g. `androidtv` or `motion_blinds`), when known. */
   haPlatform?: string | null;
+  /** Stored media source list fallback when the live state currently omits `source_list` (e.g. standby). */
+  mediaSources?: readonly string[] | null;
   /** Source temperature unit (`C` or `F`) used by the entity and for thermostat defaults when HA omits them. */
   temperatureUnit?: HouseTempUnit;
 }
@@ -736,8 +739,9 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         if (!(features & 2048)) throw houseBadRequest('unsupported', `${name} can’t switch input.`);
         const sourceList = Array.isArray(attrs.source_list)
           ? attrs.source_list.filter((s): s is string => typeof s === 'string')
-          : null;
-        if (sourceList && !sourceList.includes(action.source)) {
+          : (input.mediaSources ?? null);
+        const listed = sourceList !== null && sourceList.includes(action.source);
+        if (!listed && !isHaBridgeMediaAppId(input.haPlatform, action.source)) {
           throw houseBadRequest('unsupported', `${name} doesn’t have source “${action.source}”.`);
         }
         return {

@@ -959,4 +959,96 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
     expect(trigRefused.status).toBe('stays_in_ha');
     expect(trigRefused.reasons.map((r) => r.code)).toEqual(['unsupported_template']);
   });
+
+  it('C1: allows reverse-domain app ids on bridged androidtv players, keeping list rules for native and other integrations', () => {
+    const extraCaps = [
+      cap({
+        deviceId: 'hdv_android_tv',
+        capabilityId: 'hcp_android_tv',
+        deviceName: 'Example TV',
+        entityId: 'media_player.example_tv',
+        kind: 'media',
+        engine: 'homeassistant',
+        meta: meta({ mediaSources: ['Example App'], haPlatform: 'androidtv' }),
+      }),
+      cap({
+        deviceId: 'hdv_android_remote',
+        capabilityId: 'hcp_android_remote',
+        deviceName: 'Example TV remote',
+        entityId: 'media_player.example_tv_remote',
+        kind: 'media',
+        engine: 'homeassistant',
+        meta: meta({ mediaSources: ['Example App'], haPlatform: 'androidtv_remote' }),
+      }),
+      cap({
+        deviceId: 'hdv_unknown_tv',
+        capabilityId: 'hcp_unknown_tv',
+        deviceName: 'Example unknown TV',
+        entityId: 'media_player.example_unknown_tv',
+        kind: 'media',
+        engine: 'homeassistant',
+        meta: meta({ mediaSources: ['Example App'] }),
+      }),
+      cap({
+        deviceId: 'hdv_native_player',
+        capabilityId: 'hcp_native_player',
+        deviceName: 'Example native speaker',
+        entityId: 'media_player.example_native_speaker',
+        kind: 'media',
+        engine: 'native',
+        meta: meta({ mediaSources: ['Example App'], haPlatform: 'androidtv' }),
+      }),
+    ];
+
+    const selectOn = (entityId: string, source: string) =>
+      translateOne(
+        {
+          triggers: [{ trigger: 'sun', event: 'sunset' }],
+          actions: [
+            {
+              action: 'media_player.select_source',
+              target: { entity_id: entityId },
+              data: { source },
+            },
+          ],
+        },
+        extraCaps,
+      ).auto;
+
+    // Findings fixture: bridged Android TV (ADB) with source_list ['Example App'] launching 'com.example.app'
+    const appLaunch = selectOn('media_player.example_tv', 'com.example.app');
+    expect(appLaunch.status).toBe('can_move');
+    expect(appLaunch.reasons).toEqual([]);
+    expect(appLaunch.program?.steps[0]).toMatchObject({
+      kind: 'capability',
+      deviceId: 'hdv_android_tv',
+      command: { kind: 'set_media', source: 'com.example.app' },
+    });
+
+    // Listed source still works on the same player.
+    expect(selectOn('media_player.example_tv', 'Example App').status).toBe('can_move');
+
+    // Non-app-id and ADB stop-app (!package) stay refused on androidtv.
+    for (const bad of ['Unknown App', '!com.example.app', 'com.example.app/MainActivity']) {
+      const r = selectOn('media_player.example_tv', bad);
+      expect(r.status, bad).toBe('stays_in_ha');
+      expect(r.reasons, bad).toEqual([
+        expect.objectContaining({ code: 'unsupported_media_source', detail: bad }),
+      ]);
+    }
+
+    // androidtv_remote (no select_source in HA), unknown integration, native player, and receiver refuse app ids.
+    for (const entityId of [
+      'media_player.example_tv_remote',
+      'media_player.example_unknown_tv',
+      'media_player.example_native_speaker',
+      'media_player.example_receiver',
+    ]) {
+      const r = selectOn(entityId, 'com.example.app');
+      expect(r.status, entityId).toBe('stays_in_ha');
+      expect(r.reasons, entityId).toEqual([
+        expect.objectContaining({ code: 'unsupported_media_source', detail: 'com.example.app' }),
+      ]);
+    }
+  });
 });

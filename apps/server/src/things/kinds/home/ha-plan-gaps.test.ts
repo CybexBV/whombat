@@ -182,6 +182,43 @@ describe('HA bridge white channel and media source support', () => {
         }),
       ),
     ).toBe('unsupported');
+
+    // Bridged androidtv accepts a reverse-domain app id even when absent from source_list.
+    const appCall = planHouseHaCall({
+      entityId: 'media_player.example_tv',
+      capabilityKind: 'media',
+      doorKind: null,
+      name: 'Example TV',
+      state: { s: 'idle', a: { supported_features: 2048, source_list: ['Example App'] } },
+      action: { kind: 'set_media', source: 'com.example.app' },
+      haPlatform: 'androidtv',
+    });
+    expect(appCall.domain).toBe('media_player');
+    expect(appCall.service).toBe('select_source');
+    expect(appCall.data).toEqual({ entity_id: 'media_player.example_tv', source: 'com.example.app' });
+
+    // Unknown integration, androidtv_remote, and non-app-ids still refuse.
+    for (const [haPlatform, source] of [
+      [undefined, 'com.example.app'],
+      ['androidtv_remote', 'com.example.app'],
+      ['androidtv', 'Unknown App'],
+      ['androidtv', '!com.example.app'],
+    ] as const) {
+      expect(
+        captureCode(() =>
+          planHouseHaCall({
+            entityId: 'media_player.example_tv',
+            capabilityKind: 'media',
+            doorKind: null,
+            name: 'Example TV',
+            state: { s: 'idle', a: { supported_features: 2048, source_list: ['Example App'] } },
+            action: { kind: 'set_media', source },
+            haPlatform,
+          }),
+        ),
+        `${String(haPlatform)}:${source}`,
+      ).toBe('unsupported');
+    }
   });
 
   it('plans motion_blinds.set_absolute_position when a bridged Motionblinds cover sets both position and tilt', () => {

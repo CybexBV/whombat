@@ -112,6 +112,35 @@ export interface HouseAllowlistCheckContext extends HouseAllowlistLookup {
 
 const WATERING_VALVE_CLASSES: ReadonlySet<string> = new Set(['watering', 'irrigation']);
 
+/**
+ * Home Assistant bridge integrations whose `media_player.select_source` launches Android/Fire TV package ids
+ * directly even when unlisted in `source_list`. (`androidtv_remote` launches apps via `play_media`, not
+ * `select_source`, so it is excluded.)
+ */
+export const HA_BRIDGE_APP_ID_MEDIA_PLATFORMS: ReadonlySet<string> = new Set(['androidtv']);
+
+/** Reverse-domain Android package name (`com.example.app`), two or more identifier segments. */
+const ANDROID_APP_ID_RE = /^[a-z][a-z0-9_]*(?:\.[a-zA-Z][a-zA-Z0-9_]*)+$/;
+
+/** True when `source` is a reverse-domain app id that a bridged Home Assistant integration launches via `select_source`. */
+export function isHaBridgeMediaAppId(haPlatform: string | null | undefined, source: string): boolean {
+  if (!haPlatform) return false;
+  if (!HA_BRIDGE_APP_ID_MEDIA_PLATFORMS.has(haPlatform.trim().toLowerCase())) return false;
+  return ANDROID_APP_ID_RE.test(source);
+}
+
+/**
+ * Whether `source` is allowed on a media capability: listed in its `mediaSources`, or (for a player staying on the
+ * Home Assistant bridge whose integration launches app ids) a reverse-domain package name.
+ */
+export function isAllowedMediaSource(
+  cap: Pick<HouseAutomationCapabilityInfo, 'engine' | 'meta'>,
+  source: string,
+): boolean {
+  if (cap.meta.mediaSources?.includes(source)) return true;
+  return cap.engine === 'homeassistant' && isHaBridgeMediaAppId(cap.meta.haPlatform, source);
+}
+
 /** True when a capability represents a siren (explicit flag, Home Assistant siren domain, or siren class). */
 export function isSirenCapability(cap: Pick<HouseAutomationCapabilityInfo, 'isSiren' | 'meta'>): boolean {
   if (cap.isSiren) return true;
@@ -420,8 +449,7 @@ export function checkCapabilityActionAllowed(
       return { allowed: false, code: 'command_not_allowed' };
     }
     if (command.kind === 'set_media' && command.source !== undefined) {
-      const sources = cap.meta.mediaSources;
-      if (!sources?.includes(command.source)) {
+      if (!isAllowedMediaSource(cap, command.source)) {
         return { allowed: false, code: 'command_not_allowed' };
       }
     }

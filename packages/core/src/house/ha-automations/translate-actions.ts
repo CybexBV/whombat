@@ -5,6 +5,7 @@
  */
 import type { HouseActionCommand } from '../../domain/house.js';
 import type { HouseHaItemKind } from '../../domain/house-ha-automations.js';
+import { isAllowedMediaSource } from '../automations/allowlist.js';
 import type {
   HouseAutomationAction,
   HouseAutomationCapabilityInfo,
@@ -581,7 +582,7 @@ function translateCapabilityService(
             detail: 'source',
           });
           specificRefusal = true;
-        } else if (!cap.meta.mediaSources?.includes(source)) {
+        } else if (!isAllowedMediaSource(cap, source)) {
           c.reasons.push({
             code: 'unsupported_media_source',
             service: fullService,

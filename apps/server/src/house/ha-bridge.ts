@@ -1266,6 +1266,7 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
         temperatureUnit: sourceUnit,
         entityCategory: req.capabilityMeta?.entityCategory,
         haPlatform: req.capabilityMeta?.haPlatform,
+        mediaSources: req.capabilityMeta?.mediaSources,
       };
       const calls =
         req.action.kind === 'set_cover' &&
