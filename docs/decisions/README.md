@@ -257,12 +257,12 @@ them. How the split was made: `docs.md`.
 - `house-homekit-bridge.md` — the Apple Home bridge: what it shows, doors read-only by default, pairing and storage.
 - `house-history.md` — the history of House's readings and its energy figures: the tables, the recorder, reads, and
   Home Assistant's statistics brought along.
-- `house-alarm.md` — Whombat's own alarm mode: its states and delays, sensors and sirens, who may arm or disarm, and
-  restarts.
+- `house-alarm.md` — Whombat's own alarm mode: its states and delays, sensors and sirens, who may arm or disarm,
+  restarts, and what house automations may do with it.
 - `house-setup-screens.md` — setting up the house's own integrations in the apps: where, the step screens, words,
   waits, repair and removal.
 - `house-ha-automations.md` — Home Assistant's automations, scripts, scenes and helpers brought over: the translator,
-  the proposal, turning the brought-over one on and the original off.
+  the proposal, turning the brought-over one on (it becomes the box's own) and the original off.
 - `house-hue.md`, `house-shelly.md`, `house-homewizard.md`, `house-esphome.md`, `house-knx.md`, `house-nibe.md`,
   `house-sonos.md`, `house-motionblinds.md`, `house-doorbird.md`, `house-matter.md`, `house-zigbee.md`,
   `house-zwave.md` — the native integrations, one file each: how each talks to its devices, how it is set up, and what
