@@ -200,7 +200,7 @@ function AssistantLive() {
 
 function Tabs() {
   const theme = useTheme();
-  // A member has Chat and Settings only; the owner gets House once a house exists.
+  // A member has Chat and Settings, and House once the owner shares it; the owner gets House once a house exists.
   const { role } = useRole();
   const { slug } = useBurrowBase();
   const house = useHouseStatus(slug).shown;
@@ -339,7 +339,7 @@ function usePushTaps(navRef: typeof navigationRef) {
         shownTabWord(rawLocale),
         {
           deployments: true,
-          house: owner && readRememberedHouseStatus(slug)?.exists === true,
+          house: readRememberedHouseStatus(slug)?.exists === true,
         },
       );
       if (route) (navRef.navigate as (name: string, params?: object) => void)(route.name, route.params);
@@ -372,7 +372,7 @@ function usePushTaps(navRef: typeof navigationRef) {
         open.to === 'link' && open.burrow === slug
           ? routeForLink(open.link, currentBootstrap().sidebar, shownTabWord(rawLocale), {
               deployments: true,
-              house: owner && readRememberedHouseStatus(slug)?.exists === true,
+              house: readRememberedHouseStatus(slug)?.exists === true,
             })
           : null;
       if (route) {

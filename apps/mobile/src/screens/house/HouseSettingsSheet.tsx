@@ -14,13 +14,15 @@ import {
   useHouseRoomsSet,
   useHouseSettings,
 } from '@whombat/client/house/react';
+import { houseInventoryAvailable, houseInventoryWords } from '@whombat/client/house-inventory';
 import { houseNativeWords } from '@whombat/client/house-native';
 import { type BeginHouseSetup, useHouseNativeInstances } from '@whombat/client/house-native/react';
-import { useBootstrap } from '@whombat/client/react';
+import { useBootstrap, useSessionProtocol } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
-import { useCallback, useEffect, useState } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import { ScrollView, Switch, TextInput, View } from 'react-native';
+import { useTheAgentHere } from '../../data/useAgent';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
@@ -30,6 +32,8 @@ import { Button } from '../../ui/primitives';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel } from './HouseIcons';
+import { HouseInventoryPage, type InventoryBack, InventorySourceRow } from './HouseInventoryScreens';
+import { HouseMemberPage, HouseMemberRows } from './HouseMembersScreens';
 import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
 import { HouseSetupFlow } from './HouseNativeSetup';
 
@@ -46,6 +50,8 @@ type SettingsSubView =
   | 'insideTemp'
   | 'limits'
   | 'people'
+  | 'member'
+  | 'inventory'
   | 'remove';
 
 export interface HouseSettingsSheetProps {
@@ -77,6 +83,12 @@ export function HouseSettingsSheet({
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
 
   const [sub, setSub] = useState<SettingsSubView>('main');
+  const [memberId, setMemberId] = useState<string | null>(null);
+  const [inventorySource, setInventorySource] = useState<string | null>(null);
+  const inventoryBack: InventoryBack = useRef(null);
+  const protocol = useSessionProtocol();
+  const inventory = houseInventoryAvailable({ protocol, owner: true });
+  const assistantName = useTheAgentHere()?.name ?? '';
   const [removeTyped, setRemoveTyped] = useState('');
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [native, setNative] = useState<readonly NativeView[]>([]);
@@ -100,6 +112,8 @@ export function HouseSettingsSheet({
       // Closing the sheet leaves a setup too: its view unmounts and cancels it.
       setNative([]);
       setSub('main');
+      setMemberId(null);
+      setInventorySource(null);
       setRemoveTyped('');
       setErrorMsg(null);
     }
@@ -197,6 +211,8 @@ export function HouseSettingsSheet({
       <Touchable
         onPress={() => {
           setErrorMsg(null);
+          // The inventory goes back a page of its own first.
+          if (!nativeTop && sub === 'inventory' && inventoryBack.current?.()) return;
           if (nativeTop) popNative();
           else setSub('main');
         }}
@@ -253,6 +269,10 @@ export function HouseSettingsSheet({
           backHeader(t('house.settings.tempLimits'))
         ) : sub === 'people' ? (
           backHeader(t('house.settings.haUsers'))
+        ) : sub === 'member' ? (
+          backHeader(t('house.settings.people'))
+        ) : sub === 'inventory' ? (
+          backHeader(houseInventoryWords(locale).title)
         ) : (
           backHeader(t('house.settings.removeHouse'))
         )}
@@ -314,51 +334,63 @@ export function HouseSettingsSheet({
                             })
                           : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
                   return (
-                    <View
-                      key={src.id}
-                      style={{
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        paddingVertical: 10,
-                        borderTopWidth: idx === 0 ? 0 : 1,
-                        borderTopColor: theme.colors.line,
-                      }}
-                    >
-                      <View style={{ flex: 1, minWidth: 0 }}>
-                        <Text size={15} weight={600}>
-                          {src.name}
-                        </Text>
-                        <Text size={12.5} color={src.answering ? theme.colors.mut : theme.colors.warnText}>
-                          {line}
-                        </Text>
+                    <Fragment key={src.id}>
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          paddingVertical: 10,
+                          borderTopWidth: idx === 0 ? 0 : 1,
+                          borderTopColor: theme.colors.line,
+                        }}
+                      >
+                        <View style={{ flex: 1, minWidth: 0 }}>
+                          <Text size={15} weight={600}>
+                            {src.name}
+                          </Text>
+                          <Text size={12.5} color={src.answering ? theme.colors.mut : theme.colors.warnText}>
+                            {line}
+                          </Text>
+                        </View>
+                        {src.nativeInstanceId && !src.connectionId ? (
+                          <Button
+                            label={nw.addSource.open}
+                            variant="secondary"
+                            onPress={() => openInstance(src.nativeInstanceId as string)}
+                          />
+                        ) : null}
+                        {src.connectionId ? (
+                          <Button
+                            label={t('house.settings.sourceOpenConnection')}
+                            variant="secondary"
+                            onPress={() => {
+                              const connId = src.connectionId;
+                              onClose();
+                              if (connId) {
+                                navigation.navigate('Thing', {
+                                  thingId: `connection:${connId}`,
+                                  title: src.name,
+                                  back: t('house.place'),
+                                });
+                              }
+                            }}
+                          />
+                        ) : null}
                       </View>
-                      {src.nativeInstanceId && !src.connectionId ? (
-                        <Button
-                          label={nw.addSource.open}
-                          variant="secondary"
-                          onPress={() => openInstance(src.nativeInstanceId as string)}
-                        />
-                      ) : null}
-                      {src.connectionId ? (
-                        <Button
-                          label={t('house.settings.sourceOpenConnection')}
-                          variant="secondary"
-                          onPress={() => {
-                            const connId = src.connectionId;
-                            onClose();
-                            if (connId) {
-                              navigation.navigate('Thing', {
-                                thingId: `connection:${connId}`,
-                                title: src.name,
-                                back: t('house.place'),
-                              });
-                            }
+                      {inventory && src.engine === 'homeassistant' ? (
+                        <InventorySourceRow
+                          burrow={burrow}
+                          sourceId={src.id}
+                          onOpen={() => {
+                            setErrorMsg(null);
+                            setInventorySource(src.id);
+                            setSub('inventory');
                           }}
                         />
                       ) : null}
-                    </View>
+                    </Fragment>
                   );
                 })}
                 {(nativeInstances.data?.instances ?? [])
@@ -462,6 +494,15 @@ export function HouseSettingsSheet({
                   action={t('house.settings.check')}
                   first
                   onPress={() => setSub('people')}
+                />
+                <HouseMemberRows
+                  members={settings.members ?? []}
+                  assistantName={assistantName}
+                  onOpen={(principalId) => {
+                    setErrorMsg(null);
+                    setMemberId(principalId);
+                    setSub('member');
+                  }}
                 />
               </View>
             </View>
@@ -627,6 +668,39 @@ export function HouseSettingsSheet({
                 handleSaveError(err);
               }
             }}
+          />
+        ) : null}
+
+        {settings && !nativeTop && sub === 'member'
+          ? (() => {
+              const member = (settings.members ?? []).find((m) => m.principalId === memberId);
+              return member ? (
+                <HouseMemberPage
+                  key={member.principalId}
+                  burrow={burrow}
+                  member={member}
+                  assistantName={assistantName}
+                  onSaved={(message) => {
+                    onToast(message);
+                    setSub('main');
+                  }}
+                  onError={setErrorMsg}
+                  onPeople={() => {
+                    onClose();
+                    navigation.navigate('SettingsPeople');
+                  }}
+                />
+              ) : null;
+            })()
+          : null}
+
+        {settings && !nativeTop && sub === 'inventory' && inventorySource ? (
+          <HouseInventoryPage
+            key={inventorySource}
+            burrow={burrow}
+            sourceId={inventorySource}
+            backRef={inventoryBack}
+            onToast={onToast}
           />
         ) : null}
 
