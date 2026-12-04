@@ -767,7 +767,10 @@ let
       render=software
       ${lib.optionalString cfg.gpu ''
         # Bounded: a probe stuck in the driver must not keep tty1 black (the text console only comes once this fails).
-        choice=$(timeout -k 5 40 whombat-kiosk-render choose) || choice="software (the choice failed or took too long)"
+        if ! choice=$(timeout -k 5 40 whombat-kiosk-render choose); then
+          whombat-kiosk-render abandon || true
+          choice="software (the choice failed or took too long)"
+        fi
         read -r render card node drv key renderer <<<"$choice"
         if [ "$render" = gpu ]; then
           echo "whombat-kiosk: drawing with the graphics chip ($drv on $card: $renderer)" >&2
@@ -803,6 +806,10 @@ let
           # A minute on the chip without a failure, in this start of the unit: it stays. (This timer may outlive
           # cage in the session; the start it names is gone then, and it changes nothing.)
           (sleep 60 && whombat-kiosk-render ok "$key" "''${INVOCATION_ID:-none}") </dev/null &
+        else
+          # In software as on a box without drivers: neither cage nor Chromium's browser process (which opens render
+          # nodes through GBM even with --disable-gpu) touches a chip that may have hung.
+          export GBM_BACKENDS_PATH=${pkgs.emptyDirectory} __EGL_VENDOR_LIBRARY_DIRS=${pkgs.emptyDirectory}
         fi
       ''}
       [ "$render" = gpu ] || export WLR_RENDERER=pixman

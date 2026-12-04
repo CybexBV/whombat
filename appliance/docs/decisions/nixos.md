@@ -6868,16 +6868,21 @@ without drivers.
   own GPU blocklist and crash fallback as they are, Mesa's shader cache on the kiosk's tmpfs (64 MB at most). The
   policy `HardwareAccelerationModeEnabled` is on wherever `gpu` is; software adds `--disable-software-rasterizer` to
   `--disable-gpu`, so Chromium doesn't fall back to SwiftShader.
-- **The fallback:** what happened is kept in `/var/lib/whombat-kiosk` (StateDirectory) per chip, driver build and
-  kernel: “trying”, written and synced before the probe opens the chip, until the screen ran a minute in that start
-  of the unit (its INVOCATION_ID: a timer left from an earlier start counts for nothing), then “ok”. A start that ends
-  without being asked to while “trying” (cage or Chromium failed, or ended by themselves), a “trying” found at the
-  next start (the probe or the start froze the box and it was switched off), a probe that fails, or two failures a
-  day apart or less once “ok”, make it “failed”: software from then on, until the chip, the driver build or the kernel
+- **The fallback:** what happened is kept in `/var/lib/whombat-kiosk` (StateDirectory), written and synced before the
+  probe opens the chip: per chip, driver build and kernel a verdict (“trying” until the screen ran a minute in that
+  start of the unit, then “ok”; “failed”), and `current`, the start on the chip under way (its INVOCATION_ID, marked
+  once it ran its minute; a timer left from an earlier start counts for nothing). The chip becomes “failed” when a
+  start ends before its minute without being asked to (cage or Chromium failed or ended by themselves, the probe
+  failed, or the launcher gave up on a choice after 40 s), when the next start finds an unmarked `current` from
+  another start (it froze the box and was switched off, even on a chip that was “ok”), or at the second failure a
+  day or less after another once “ok”. “Failed” draws in software until the chip, the driver build or the kernel
   changes. ExecStop= first tells a requested stop from one by itself (systemd sets MAINPID only for the first; before
-  Chromium is killed, after which cage may end on its own); ExecStopPost= decides, for its own start only (a note
-  left from before a power cut keeps its “trying”); a lock keeps them in turn. With the chip `StartLimitBurst` is 4: the
-  start that failed on the chip doesn't shorten the software starts before the text console takes tty1 (CG-05).
+  Chromium is killed, after which cage may end on its own); ExecStopPost= decides, for its own start only; a lock
+  (not held while the probe runs) keeps them in turn, and a choice whose start was stopped meanwhile changes nothing.
+  In software, cage and Chromium see no drivers (`GBM_BACKENDS_PATH` and the EGL vendor folder empty), as on a box
+  without them: Chromium's browser process opens render nodes through GBM even with `--disable-gpu`.
+  With the chip `StartLimitBurst` is 4: the start that failed on the chip doesn't shorten the software starts before
+  the text console takes tty1 (CG-05).
 - **By hand:** `whombat.kiosk.render=software` or `=gpu` on the kernel's command line, or that word in
   `/var/lib/whombat-kiosk/render` (support), overrides the choice; `gpu` ignores an earlier failure but not the probe.
 - **Not covered:** a screen that freezes while everything keeps running (a GPU reset cage doesn't handle) isn't

@@ -16,6 +16,7 @@ let
     case $FAKE_PROBE in
       fail) echo "whombat-gpu-probe: no GBM device (no driver for this chip)" >&2; exit 1 ;;
       hang) trap "" TERM; echo "stuck" >&2; sleep 30 & wait; sleep 30 ;;
+      slow) sleep 3; printf '%s\n' "$FAKE_SLOW" ;;
       *) printf '%s\n' "$FAKE_PROBE" ;;
     esac
   '';
@@ -114,7 +115,35 @@ runCommand "kiosk-render-check" { } ''
   INVOCATION_ID=lastboot expect "gpu card1 *"
   INVOCATION_ID=thisboot MAINPID=42 $render stopping; INVOCATION_ID=thisboot $render stopped
   want_verdict "trying *"
-  INVOCATION_ID=thisboot expect "software (the chip didn't bring the screen up last time*"
+  INVOCATION_ID=thisboot expect "software (the chip failed before*"
+
+  echo "== a chip that was fine, then a start that froze the box: off"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=a expect "gpu card1 *"; $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" a; want_verdict ok
+  INVOCATION_ID=a MAINPID=1 $render stopping; INVOCATION_ID=a $render stopped
+  INVOCATION_ID=b expect "gpu card1 *"
+  INVOCATION_ID=c expect "software (the chip failed before*"
+  echo "== a chip that ran its minute, then the power went: still the chip"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  INVOCATION_ID=a expect "gpu card1 *"; $render ok "$(cut -d' ' -f1 $WHOMBAT_RENDER_STATE/current)" a
+  INVOCATION_ID=b expect "gpu card1 *"; want_verdict ok
+
+  echo "== a stop while the probe runs: no verdict, and the choice changes nothing after"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  FAKE_SLOW=$amd FAKE_PROBE=slow INVOCATION_ID=a $render choose > $root/choice &
+  chooser=$!
+  sleep 1
+  INVOCATION_ID=a MAINPID=1 $render stopping; INVOCATION_ID=a $render stopped
+  wait $chooser
+  grep -q "software (the kiosk stopped while the chip was tried)" $root/choice
+  [ -z "$(verdict)" ] && [ ! -e $WHOMBAT_RENDER_STATE/current ]
+
+  echo "== a choice the launcher gave up on: the chip is off"
+  fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
+  FAKE_SLOW=$amd FAKE_PROBE=slow INVOCATION_ID=a timeout 1 $render choose || true
+  INVOCATION_ID=a $render abandon; want_verdict "failed *"
+  [ ! -e $WHOMBAT_RENDER_STATE/current ]
+  INVOCATION_ID=b expect "software (the chip failed before*"
 
   echo "== failures more than a day apart on a chip that was fine: still the chip"
   fresh; card 1 amdgpu 1 renderD128 0x1002 eDP-1=connected
