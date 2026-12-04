@@ -18,6 +18,7 @@ import {
 } from './finance-deadlines.js';
 import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
+import { FinanceSetAside } from './finance-set-aside.js';
 import {
   CountryCode,
   CurrencyCode,
@@ -58,8 +59,10 @@ import {
 export * from './finance-ai-reading.js';
 export * from './finance-comparison.js';
 export * from './finance-imports.js';
+export * from './finance-limits.js';
 export * from './finance-pairs.js';
 export * from './finance-receipt-types.js';
+export * from './finance-set-aside.js';
 export * from './finance-types.js';
 
 const Name = z.string().trim().min(1).max(200);
@@ -676,6 +679,8 @@ export const DraftOrigin = z.discriminatedUnion('kind', [
     answer: DraftAnswer,
     /** *VAT*: the return period it pays, as the VAT return's period key. */
     vatPeriod: PeriodKey.optional(),
+    /** *VAT*: the return or an additional assessment, as its payment reference says (never kept); else left out. */
+    vatFor: z.enum(['return', 'additional_assessment']).optional(),
     /** *Payroll*: the part and the payroll-tax return period it pays. */
     payroll: z.object({ part: PayrollPart, period: PayrollPeriod }).optional(),
     /** *Corporate tax (VPB)*: the fiscal year, first and last day, so a broken or long first year fits. */
@@ -1309,6 +1314,8 @@ export const FinanceTodoItem = z.object({
     .array(z.object({ id: FinanceProposalId, version: z.number().int().min(1), description: Text(200) }))
     .max(20)
     .optional(),
+  /** `arrival`: the draft waits for the day its document arrived, asked on its page (from FINANCE_VAT_FILED_MINOR). */
+  waitsOn: z.enum(['arrival']).optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 
@@ -1426,16 +1433,7 @@ export const FinanceBusinessFigures = z.object({
   overdueSalesCount: z.number().int().min(0).optional(),
   /** Next upcoming or overdue tax, KVK or handover date (omitted below FINANCE_DEADLINES_MINOR). */
   nextDeadline: FinanceDeadlineSummary.nullable().optional(),
+  /** VAT owed and the owner's provisional assessments, less what was paid; null when there is nothing to count (omitted below FINANCE_VAT_FILED_MINOR). */
+  setAside: FinanceSetAside.nullable().optional(),
 });
 export type FinanceBusinessFigures = z.infer<typeof FinanceBusinessFigures>;
-
-// ---------------------------------------------------------------------------------------------------------------
-// Limits
-// ---------------------------------------------------------------------------------------------------------------
-
-/** The largest file the finance archive takes (an invoice, a statement, an audit file). */
-export const FINANCE_DOCUMENT_MAX_BYTES = 50 * 1024 * 1024;
-/** Administrations on one Whombat. */
-export const FINANCE_ADMINISTRATIONS_MAX = 50;
-/** Rows a list answers at once. */
-export const FINANCE_LIST_MAX = 200;

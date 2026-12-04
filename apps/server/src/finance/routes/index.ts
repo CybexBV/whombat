@@ -17,6 +17,7 @@ import { financePairRoutes } from './pairs';
 import { financeReportRoutes } from './reports';
 import { financeSettingsRoutes } from './settings';
 import { financeTodoRoutes } from './todo';
+import { financeVatFilingRoutes } from './vat-filing';
 import { financeYearEndRoutes } from './year-end';
 
 export const financeRoutes: RouteDef[] = [
@@ -34,4 +35,5 @@ export const financeRoutes: RouteDef[] = [
   ...financeBankLinkRoutes,
   ...financePairRoutes,
   ...financeAiReadingRoutes,
+  ...financeVatFilingRoutes,
 ];

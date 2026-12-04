@@ -54,6 +54,7 @@ import { createFixtureDeadlines, fixtureOpenItems } from './financeFixtureDeadli
 import { fixtureAtRate, fixtureEcbRate } from './financeFixtureFx';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
+import { createVatFilingFixture } from './financeFixtureVatFiling';
 import {
   addDocument,
   addDossier,
@@ -150,6 +151,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   const answered = new Set<string>();
   const corrected = new Set<string>();
   const vatAnswers = new Map<string, unknown>();
+  const vatFiling = createVatFilingFixture(world);
   /**
    * The bank line that pays a document, as the box finds it: one of its business for the invoice's total, naming its
    * number or its supplier, with that line's draft or booking.
@@ -595,14 +597,13 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           const open = (await read(f.reportsOpenItems, {})) as { items: OpenItem[] };
           // Trading claims VAT back this quarter, as the mock has it; Holding pays what its return says.
           const vat5g = a.id === TRADE ? -21400 : (vat.rubrics.find((r) => r.rubric === '5g')?.vat ?? 0);
-          businesses.push(
-            businessFigures(world, a.id, day, {
-              vat5g,
-              toReview: a.id === TRADE ? 0 : vat.toReview.length,
-              items: open.items,
-              deadlines,
-            }),
-          );
+          const figures = businessFigures(world, a.id, day, {
+            vat5g,
+            toReview: a.id === TRADE ? 0 : vat.toReview.length,
+            items: open.items,
+            deadlines,
+          });
+          businesses.push(figures ? { ...figures, setAside: vatFiling.setAside(a.id) } : figures);
         }
         return json({ businesses });
       }
@@ -1482,6 +1483,33 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       case f.bankLinkAccountRemove.id:
         return ((link) => (link ? json(link) : notFound()))(fixtureForget(links, params));
+      // The VAT return, from financeFixtureVatFiling.ts.
+      case f.vatFiling.id: {
+        const v = vatFiling.view(q('administrationId') as string, q('period') as string, today());
+        return v ? json(v) : notFound();
+      }
+      case f.vatFile.id:
+        return json(vatFiling.file(await body(req)));
+      case f.vatFilingUndo.id: {
+        const b = await body<{ administrationId: string; period: string }>(req);
+        return vatFiling.undo(b.administrationId, b.period) ? json({ ok: true }) : notFound();
+      }
+      case f.taxAssessments.id: {
+        const r = vatFiling.taxAssessments(q('administrationId') as string, today());
+        return r ? json(r) : notFound();
+      }
+      case f.taxAssessmentSet.id: {
+        const r = vatFiling.setAssessment(await body(req), today());
+        return r ? json(r) : notFound();
+      }
+      case f.dossierArrival.id: {
+        const r = vatFiling.arrival(q('dossierId') as string, today());
+        return r ? json(r) : notFound();
+      }
+      case f.dossierArrivalSet.id: {
+        const r = vatFiling.setArrival(await body(req), today());
+        return r ? json(r) : notFound();
+      }
       default: {
         const ai = await handleFixtureAiReading({
           epId: ep.id,

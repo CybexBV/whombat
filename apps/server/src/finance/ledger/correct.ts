@@ -35,6 +35,7 @@ import { conflict, notFound } from '../../lib/errors';
 import { keptFxDate } from '../booking/fx-change';
 import { redraftCreditNotesOf } from '../booking/vat-redraft';
 import { financeError, publishFinanceChanged } from '../module';
+import { afterVatBooksChanged } from '../vat-filing/refresh';
 import { type ApprovedSnapshot, reverseEntry } from './approve';
 import { bankLedgerAccountIds, checkedRole } from './bank-accounts';
 import { inClosedPeriod } from './problems';
@@ -204,6 +205,8 @@ export async function setEntryVat(
       idempotencyKey: input.idempotencyKey,
     },
     ownerId,
+    // The VAT returns are refreshed once, after the copy: a filed return never looks whole in between.
+    { refreshVat: false },
   );
 
   const snapshot: ApprovedSnapshot = {
@@ -272,6 +275,7 @@ export async function setEntryVat(
           eq(financeBankLines.proposalId, original.id),
         ),
       );
+  await afterVatBooksChanged(tx, ctx, ownerId, admin.id, [entry.entryDate]);
   await ctx.emit({
     type: 'finance.proposal_posted',
     kind: 'System',

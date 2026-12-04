@@ -1,0 +1,36 @@
+/* Overview → a business's card: keep aside for tax. */
+.aside {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--line);
+}
+
+.main {
+  flex: 1;
+  min-width: 0;
+}
+
+/* One year of the assessments dialog: its figures and Save in one row. */
+.year {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.field {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.wide {
+  flex-basis: 100%;
+}
+
+.wide:empty {
+  display: none;
+}

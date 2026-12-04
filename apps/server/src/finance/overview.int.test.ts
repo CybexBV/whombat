@@ -270,6 +270,8 @@ describe('the overview', () => {
         overdue: false,
         daysUntil: 77,
       },
+      // The open quarter's VAT owed, and no provisional assessment entered.
+      setAside: { amount: 2_100, vat: 2_100, vatRefund: 0, assessments: [] },
     });
     // No statement yet: the books' balance; books from this year only: no last year to compare with.
     expect(tr).toMatchObject({

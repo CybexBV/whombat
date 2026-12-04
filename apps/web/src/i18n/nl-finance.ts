@@ -8,6 +8,7 @@ import { NL_FINANCE_LINK } from './nl-finance-link';
 import { NL_FINANCE_PACKAGE } from './nl-finance-package';
 import { NL_FINANCE_PAIRS } from './nl-finance-pairs';
 import { NL_FINANCE_RECEIPTS } from './nl-finance-receipts';
+import { NL_FINANCE_VAT_FILING } from './nl-finance-vat-filing';
 import { NL_FINANCE_VAT_SCHEME } from './nl-finance-vat-scheme';
 import { NL_FINANCE_YEAR_END } from './nl-finance-year-end';
 
@@ -108,6 +109,18 @@ export const NL_FINANCE = {
   'fin.err.too_large': 'Dat bestand is te groot.',
   'fin.err.upload_mismatch': 'Het bestand kwam niet heel aan. Probeer het opnieuw.',
   'fin.err.not_built': 'Dit deel van Financiën staat nog niet op deze Whombat. Het komt met een update.',
+  'fin.err.arrival':
+    'Zeg eerst op de pagina van deze factuur wanneer hij bij je binnenkwam: de btw hoort in de aangifte van die dag.',
+  'fin.err.arrival_day':
+    'Deze factuur hoort in de btw-aangifte van de dag waarop hij binnenkwam, en de boeking heeft een andere dag. Zeg op de pagina wanneer hij binnenkwam, of pas zelf de datum van de boeking aan.',
+  'fin.err.vat_settlement_codes':
+    'Elke regel van een btw-verrekening blijft op “Geen btw”, zodat geen aangifte hem nog eens telt. Zet dat terug, of wijs de verrekening af.',
+  'fin.err.vat_settlement_amounts':
+    'Een btw-verrekening boekt elk deel op zijn eigen rekening zoals de ingediende aangifte het nodig heeft: de btw-rekeningen, de rekening voor de btw-verrekening, de afronding en een eventueel verschil, en verder niets. Zet die terug, of wijs de verrekening af.',
+  'fin.err.vat_settlement_day':
+    'Een btw-verrekening staat in zijn btw-periode of erna, in een maand die nog open is. Kies een andere dag.',
+  'fin.err.vat_settled_elsewhere':
+    'Een verrekening in je boeken dekt een deel van deze dagen al voor een andere periode. Draai die eerst terug, of wijs deze verrekening af.',
   'fin.err.not_ready':
     'Dit kan nog niet klaarstaan: er moet een bedrijf en een leverancier of klant bij, de open vragen moeten beantwoord zijn en het mag geen dubbele zijn.',
   'fin.err.duplicate_number':
@@ -1076,6 +1089,7 @@ export const NL_FINANCE = {
   'fin.todo.paymentWaits': 'de betaling van {day} wacht hierop',
   'fin.todo.cantBook': 'Kan nog niet worden geboekt: {problem}',
   'fin.todo.checkFails': 'Een controle klopt niet. Open het om te zien welke.',
+  'fin.todo.arrival': 'Zeg wanneer hij binnenkwam: de btw hoort in de aangifte van die dag.',
   'fin.todo.unread': 'Whombat kon het niet lezen. Open het om het in te vullen.',
   'fin.todo.differs': '{period} wijkt af van die van je accountant',
   'fin.todo.diffLine': '{what}: {difference}',
@@ -1315,4 +1329,5 @@ export const NL_FINANCE = {
   ...NL_FINANCE_LINK,
   ...NL_FINANCE_PAIRS,
   ...NL_FINANCE_AI_READING,
+  ...NL_FINANCE_VAT_FILING,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

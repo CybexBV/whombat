@@ -219,6 +219,19 @@ export function lastFinishedPeriod(periods: readonly string[], day: string): str
   return periods.find((p) => periodRange(p).to < day) ?? periods[0];
 }
 
+/**
+ * `periods` with `more` added (the VAT periods the box names: those filed, and those the cadence of their day gave), each
+ * once, newest first; of two that start on one day, the longer first.
+ */
+export function withPeriods(periods: readonly string[], more: readonly string[] | undefined): string[] {
+  if (!more?.length) return [...periods];
+  return [...new Set([...periods, ...more])]
+    .map((p) => ({ p, ...periodRange(p) }))
+    .sort((a, b) => (a.from !== b.from ? (a.from < b.from ? 1 : -1) : a.to < b.to ? 1 : a.to > b.to ? -1 : 0))
+    .map((r) => r.p)
+    .slice(0, PERIOD_CHOICES_MAX);
+}
+
 /** The fiscal years to choose from, newest first: the one `day` is in back to the one the first day is in. */
 export function fiscalYearsSince(day: string, since: string, startMonth: number): string[] {
   const last = fiscalYearOf(day, startMonth);
@@ -1126,6 +1139,12 @@ export type RefusalKey =
   | 'fin.err.vat_period_mismatch'
   | 'fin.err.obligation_not_applicable'
   | 'fin.err.invoice_not_booked'
+  | 'fin.err.arrival'
+  | 'fin.err.arrival_day'
+  | 'fin.err.vat_settlement_codes'
+  | 'fin.err.vat_settlement_amounts'
+  | 'fin.err.vat_settlement_day'
+  | 'fin.err.vat_settled_elsewhere'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
@@ -1147,6 +1166,12 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   // Why a rate the owner gave was refused.
   ...Object.fromEntries(FINANCE_FX_REFUSALS.map((r) => [r, `fin.err.${r}` as const])),
   ...Object.fromEntries(RECEIPT_REFUSALS.map((reason) => [reason, `fin.err.${reason}` as const])),
+  arrival: 'fin.err.arrival',
+  arrival_day: 'fin.err.arrival_day',
+  vat_settlement_codes: 'fin.err.vat_settlement_codes',
+  vat_settlement_amounts: 'fin.err.vat_settlement_amounts',
+  vat_settlement_day: 'fin.err.vat_settlement_day',
+  vat_settled_elsewhere: 'fin.err.vat_settled_elsewhere',
 };
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */

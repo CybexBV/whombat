@@ -194,6 +194,7 @@ export const SECRET_OPS = [
   'finance.deadlinesSet',
   'finance.differencesExplain',
   'finance.documentsUpload',
+  'finance.dossierArrivalSet',
   'finance.dossiersAct',
   'finance.dossiersReadWithAi',
   'finance.dossiersRoute',
@@ -219,6 +220,9 @@ export const SECRET_OPS = [
   'finance.receiptType',
   'finance.referenceSetVat',
   'finance.setEnabled',
+  'finance.taxAssessmentSet',
+  'finance.vatFile',
+  'finance.vatFilingUndo',
   'finance.yearEndSave',
   'guides.act',
   // The person's mail server's password (1.1, CT-1308).
