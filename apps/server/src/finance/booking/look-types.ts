@@ -8,6 +8,7 @@ import type {
   DraftLookReason,
   DraftReadyNote,
   FormKind,
+  SamePurchaseReason,
   VatFiling,
   VatSchemePeriod,
 } from '@whombat/core';
@@ -195,6 +196,10 @@ export interface LookSnapshot {
   links: LookLinkFacts;
   /** Pending document drafts that open items bank drafts pay before the journal has them (`look-receipts.ts`). */
   itemOpeners?: ReadonlyMap<string, string> | undefined;
+  /** The double check on costs' holds, by draft id (`pairs.ts`). */
+  purchasePairs?: ReadonlyMap<string, SamePurchaseReason> | undefined;
+  /** The documents the owner answered *Different purchase* for, by cost draft id (`pairs.ts`). */
+  differentPurchases?: ReadonlyMap<string, ReadonlySet<string>> | undefined;
 }
 
 /**

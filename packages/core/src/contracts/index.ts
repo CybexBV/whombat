@@ -106,6 +106,7 @@ export * from './finance-fx.js';
 export * from './finance-icp-kor.js';
 export * from './finance-mail.js';
 export * from './finance-package.js';
+export * from './finance-pairs.js';
 export * from './finance-pays-item.js';
 export * from './finance-receipts.js';
 export * from './finance-todo.js';

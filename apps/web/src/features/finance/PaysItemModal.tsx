@@ -12,7 +12,7 @@ import { api } from '@whombat/core/contracts';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import type { FinanceFormat } from './format';
-import { lookReasonText, readyNoteText } from './lookWords';
+import { lookReasonText, lookWordFormat, readyNoteText } from './lookWords';
 import { DossierLink, FinanceModal, fin, Notice, Refusal } from './parts';
 
 export function PaysItemModal({
@@ -183,7 +183,7 @@ export function PaysItemModal({
 
                 {item.lookReasons.map((r) => (
                   <span key={r.code} className={fin.paysWarn} data-pays-look={r.code}>
-                    {lookReasonText(r, tr, { money: fmt.money, period: fmt.period, day: fmt.dayShort })}
+                    {lookReasonText(r, tr, lookWordFormat(fmt))}
                   </span>
                 ))}
 

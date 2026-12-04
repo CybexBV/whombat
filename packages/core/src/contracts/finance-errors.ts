@@ -60,6 +60,9 @@ export const FINANCE_ERROR_CODES = [
   'bank_link_twice',
   // Closing a month whose last days a bank link hasn't brought in yet waits for the owner to confirm (session minor 65).
   'bank_link_behind_month',
+  // A draft held by the double check on costs (`details.reason`: the `same_purchase` reason): the owner says whether
+  // its payment and the document are the same purchase first (from FINANCE_REMATCH_MINOR).
+  'same_purchase',
   // Ending KOR from the crossing day can’t apply as asked (`details.reason`): KOR doesn't apply that day (`not_kor`), a
   // later VAT period follows it (`later_period`), or the sale that passes €20,000 changed (`crossing_changed`, with
   // `details.crossingDay`).

@@ -20,6 +20,16 @@ export interface LookWordFormat {
   rate?: (rate: string) => string;
 }
 
+/** The formatters a screen's `useFinanceFormat` gives, as the look words take them: money, periods, days and rates. */
+export function lookWordFormat(fmt: {
+  money: (cents: number, currency?: string | null) => string;
+  period: (key: string) => string;
+  dayShort: (date: string) => string;
+  rate?: (rate: string) => string;
+}): LookWordFormat {
+  return { money: fmt.money, period: fmt.period, day: fmt.dayShort, ...(fmt.rate ? { rate: fmt.rate } : {}) };
+}
+
 function fallbackMoney(cents: number, currency?: string | null): string {
   const code = (currency ?? 'EUR').toUpperCase();
   const abs = Math.abs(cents);
@@ -160,6 +170,18 @@ export function lookReasonText(reason: DraftLookReason, t: FinanceTranslate, fmt
       return t(`fin.look.payroll_period_paid.${reason.part}`);
     case 'payroll_period_exceeds':
       return t('fin.look.payroll_period_exceeds', { period: fmtPeriod(reason.period) });
+    case 'same_purchase': {
+      const values = {
+        day: fmt?.day ? fmt.day(reason.lineDate) : reason.lineDate,
+        kind: t(`fin.pair.kind.${reason.documentKind}`),
+        party: reason.counterpartyName ?? '',
+      };
+      const asks = t(
+        reason.counterpartyName ? 'fin.look.same_purchase' : 'fin.look.same_purchase.noParty',
+        values,
+      );
+      return reason.canSame ? asks : `${asks} ${t('fin.look.same_purchase.byHand')}`;
+    }
   }
 }
 
@@ -333,6 +355,11 @@ export function draftOriginSubtitle(
         }
         case 'current_account': {
           const label = [t('fin.ans.current_account'), accountName].filter(Boolean).join(' · ');
+          return wrap(label);
+        }
+        case 'receipt_lost':
+        case 'no_receipt_kind': {
+          const label = [t(`fin.ans.${origin.answer}`), accountName].filter(Boolean).join(' · ');
           return wrap(label);
         }
       }

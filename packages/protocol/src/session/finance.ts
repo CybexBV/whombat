@@ -39,6 +39,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.receiptType',
   'finance.itemAnswer',
   'finance.yearEndSave',
+  'finance.purchasePair',
   'finance.importsPreview',
   'finance.importsRun',
   'finance.differencesExplain',

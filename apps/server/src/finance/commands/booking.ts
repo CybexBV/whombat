@@ -47,6 +47,7 @@ import {
   updateProposal,
   withProblems,
 } from '../booking/proposals';
+import { emitItemsBooked } from '../booking/rematch';
 import { financeRedraftForVatSchemes } from '../booking/vat-update-redraft';
 import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { approveAndPost, reverseEntry } from '../ledger/approve';
@@ -115,6 +116,7 @@ export const financeApproveProposal = financeCommand({
       await afterPosting(tx, ctx, out.proposal, ownerId);
       // A booked invoice's credit notes Whombat drafted at another rate are drafted again at the booked one.
       await redraftLinkedCredits(tx, ctx, out.proposal.dossierId, ownerId);
+      emitItemsBooked(ctx, out.proposal);
       // A line booked is done: a receipt added to it lets it go, so its reversal leaves the line free.
       if (out.proposal.bankLineId)
         await endLineHold(tx, ctx, out.proposal.bankLineId, ownerId, out.proposal.adminId);

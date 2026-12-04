@@ -1380,7 +1380,8 @@ Bank tab says on each account whether it comes in by itself and whether it is be
 ## Booking
 
 Finance's parts hand work to each other through `hooks.ts`. After a commit, `dossiersReady` names dossiers that became
-`ready`, and `bankLinesStored` names new bank lines. The listeners run as background work, one burrow at a time.
+`ready`, `bankLinesStored` names new bank lines, and `itemsBooked` names the items an approved document booked. The
+listeners run as background work, one burrow at a time.
 `startFinance` registers them when the server starts. They commit in chunks as Finance's own signer, `Finance`
 (`principal.ts`).
 
@@ -1570,6 +1571,24 @@ own-account rule on write and unedited approval (`own_account_line`), and always
 `Current account · personal tax` regardless of IBAN), and `for_accountant` / `decide_later` (bank ↔
 `suspense`, also answering `paid_by_other` lines while keeping the question open until the draft posts). Every answer
 checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallback` draft in the same command.
+**The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
+`booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 68) are offered on money out, never to the tax office, an
+own account or another business on the box, right before *For my accountant* / *Decide later*, and only while the release gate allows them
+(`financeCostAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
+check's migration). Each lists every cost account open on the line's day (an expense account without a role or with
+`bank_costs`; never a balance account) and starts at the account the line's party usually books on (the one
+counterparty holding its IBAN, else, when nobody holds it or the line has none, the one with its name), always among
+them. The draft is
+bank ↔ that account with VAT `none` (no receipt, no VAT to deduct), `origin` carrying the answer. While unedited it
+follows the chart as every answer does (`isChartBoundAnswerDraft`): look, approval and a chart or form change check that
+the account is still a cost account open on its day, else it is out of date (`draft_outdated`) and a change in
+Settings puts it aside. The double check on costs holds it like any cost booking; C1's document notes leave out only
+the document the check's own hold names and those the owner answered *Different purchase* for while the facts answered
+stand, also while another line's payment draft takes all that is open on one (`purchasePairs` and `differentPurchases`
+in the look snapshot; only live holds leave out a paid document), so a document the check doesn't reach keeps its
+note (a late payment that names its invoice). Once posted it is listed on *For your accountant* (`cost_answer`, whole,
+marked when changed), and as `answer_fits_document` when a document of its party is booked later outside the check's
+pairing (no answer name below minor 67).
 Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
 `transfer_already_booked`, `other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked
 through its other leg** works both ways: a line (or pending `transit` draft) whose bank account already carries a
@@ -1602,7 +1621,9 @@ what was VAT becomes cost or turnover. A code at another rate than the VAT booke
 `proposal_problems` (`vat_review`): the owner books that one again by hand. A fold that leaves nothing on the line, or
 has no line to fold into, is refused as `unbalanced`; a change that changes nothing is a conflict, and so are a reversal
 and an entry already reversed. The entry's month must be open (`closed_period`). The copy is a proposal of the owner's (`person`, `edited: false`, `linesBy: 'person'`), keeping the original's `origin`
-only when the original was posted unedited at version 1 (`finance_postings.proposal_version`), posted at once under the
+only when the original was posted unedited at version 1 (`finance_postings.proposal_version`); a cost without a receipt
+(*Receipt lost*, *No receipt for this kind*) keeps its origin however it was changed and its copy is `edited`, so *For
+your accountant* lists it as changed. The copy is posted at once under the
 key `<key>.copy` (a key the apps can't send) and keeping the entry's import; the
 reversal posts under the key itself, so the same key again answers the first correction and writes nothing. The
 dossier and the bank line stay booked, the bank line now by the copy, so the trail and the document's payment lead to
@@ -1626,6 +1647,83 @@ re-reads the line, any replaced draft (`replacesDraft`), the item, its dossier, 
 refusing as `stale` if any changed; drafts today's payment (`buildPaymentProposal`) with `origin: { kind: 'pays_item' }`,
 `madeBy: 'person'` and `linesBy: 'rule'` (so moving only the date sets `edited` without making it hand work); supersedes
 any replaced draft in the same transaction; and marks the line `proposed`.
+
+**Re-matching after a booking** (`booking/rematch.ts`, session minor 67 `FINANCE_REMATCH_MINOR`). When the owner
+approves a document's draft, the items it booked go to `itemsBooked`, and Finance's signer runs
+`finance_rematch_items` for at most 50 of them. Before the write lock, `rematchCandidates` finds the lines that could
+pay or contest one (at most 200): the item's invoice number or payment reference in a line's description or end-to-end
+id, both normalised as the matcher does (NFKD, upper case with `ß` as `SS`, letters and digits only) and as long as the matcher needs
+(7+ characters alone, 5–6 only with the IBAN or exactly what is open, 4 only with the IBAN); its end-to-end id; or its
+IBAN with exactly what is open. The search reads each waiting line of the business once: a materialised step
+normalises its words, end-to-end id and IBAN once, and one pass compares them with every reference (about 0.1 s for
+20,000 waiting lines and 30 references). Under the lock the command runs the same search again, so a line restored or
+added in between still contests, and locks only the lines both searches found (`for update`). A line is drafted only
+when all of these hold: it is
+`new`, or its only draft is Finance's unedited *For my accountant* or *Decide later* answer; it is in the books'
+currency, not a batch (`transactionCount`), in an open month on or after the first day, not to an own account and
+without an open question; it is dated on or after the item's document; it takes no more than is open after pending
+drafts; the matcher's standout for it is that item, strong, by the invoice number or payment reference (A1's rules for
+short references); no other line that could take the item (in the books' currency, an open month on or after the
+first day, not to an own account, still waiting: no draft, or only a parked answer or Finance's placeholder, and held
+by no receipt but the item's own document) has it as its standout, so a line drafted for something else, also earlier
+in the same run, or one a receipt holds for another document never contests; and no earlier
+draft of that line named the
+item (one the owner rejected, or a posting that was reversed); and no receipt holds the line (`receipts/holds.ts`) but
+the item's own document. The draft is `buildPaymentProposal`'s, made by `rule`
+with `origin: { kind: 'match' }`, superseding the parked answer as *Pays an invoice* does; the line becomes `proposed`
+and keeps its waiting day. It never asks anything: an item that two lines name, or a line the IBAN and amount alone
+point to, waits for the owner, and *Pays an invoice* lists that item first. Approval checks the item as for any
+payment.
+
+**The double check on costs** (`booking/pairs.ts`, `booking/pairs-command.ts`, from minor 67). A cost booking is a
+draft, or a posted entry not reversed, that carries the bank line, whatever kind it was saved as (a bank draft or a
+memorial), with exactly one bank line and every other line a cost (an expense, or an asset without a role that is not
+a bank ledger) or VAT, and nothing on an item or on a placeholder. It pairs with a purchase invoice, receipt or
+purchase credit note that is not a duplicate, not marked not an invoice and not set aside, when the amounts are exactly
+the same (the document's total, else its amount due, `documentGross`), in the direction the document's kind and sign say (an invoice for less than
+nothing pairs with money coming in) and in the same currency, and the line's day is from 14 days before the document's
+day to 60 days after it (C1's window). A booking that carries the document itself (`dossierId`) is that document's
+booking, never a pair with it, and a booked document that has its payment holds no new cost (`paidDocuments`): its own
+booking carries its bank line, its own item is settled in its own business (items keyed by business, side, party and
+number), or the open item it is the document of has nothing left the payment's way after pending payment drafts. Its
+own item is one its booking opens (a payable credited, a receivable debited), or one its booking is on that no other
+document's booking opens (a standalone credit note's, settled once its refund posts). A booked document with no item
+of its own the books know (a receipt an earlier runtime booked without one, a credit note booked on the invoice it
+corrects, also once that invoice is paid) stays in the check; only the items these documents' bookings are on are
+read. The pair
+holds when line and document are of the same party (core's `pairParties`): the line's IBAN among the party's; else,
+unless another counterparty is known to hold the line's IBAN, the line naming the document's number (5+ characters) or
+payment reference (6+) in full, whatever name it carries, as a payment provider (Mollie, Adyen, PayPal, Stripe)
+collects under its own; else names that match as matching compares them. Two known IBANs that differ, or two names that
+don't match, are different parties; with nothing either way the amount alone never holds. `purchasePairHolds` gives each held draft its `same_purchase` reason:
+the cost draft, and the document's draft while the payment's cost booking stands. One reading serves `look` and
+approval (`checkPurchasePair` refuses with `same_purchase`), and a session below minor 67 never sees the reason.
+`finance.purchasePair` (owner only, no assistant form) answers against the versions the row showed (`stale`
+otherwise) and records the answer in `finance_purchase_pairs`, a second answer replacing the first, with a key of the
+facts it answered (`pairFactsKey`: the document's kind, amount, currency, number, payment reference, counterparty and
+printed supplier name and IBAN; the cost booking's accounts, amounts and currency). *Different purchase* frees the pair
+for that cost booking (its proposal id) while both sides still give that key: a corrected document or a cost draft
+moved to another account is checked again, while approving the same facts or new words keep the answer; a new cost
+booking of the same line and document is checked again. *Same purchase* frees nothing: offered only for one simple booking (one cost line, at most one VAT line,
+no foreign currency) that books no document itself, in an open month, it supersedes a pending cost draft (the line
+waits again from now) or reverses a posted one on its own date, and when the document is booked, what is open takes
+the whole payment the right way (`takesNoMoreThanOpen`) and no other receipt holds the line, drafts the line's payment
+of it as *Pays an invoice* does;
+with nothing open it drafts nothing and the reply says so (`paymentWaits`). With the document not booked yet the reply
+says the payment is drafted once it is (`paymentWhenBooked`): booking it hands its items to `itemsBooked`, whose
+listener (`booking/items-booked.ts`) first has Finance's signer run `finance_pair_payments`, drafting each such line's
+payment under the lock while the document and the cost booking still give the key the answer was given on
+(`answeredDocument`: a document corrected to another supplier, amount or reference drafts nothing; booking either
+side unchanged keeps it) and the document's own posting put its item on the books as that document says
+(`ownPostingFits`: its lines on the item on its party, for its amount, the way its payment is owed; a booking edited by
+hand to another amount or party drafts nothing, a payment booked on the item elsewhere changes nothing), with A2's
+guards (the line `new` without a draft, or with only Finance's unedited *For my
+accountant* or *Decide later* answer, which the payment supersedes; no other receipt holding the line; what is open
+takes it; no earlier draft of the line naming the item), then re-matches. Otherwise the refusal names why (foreign currency, a second VAT line, more than
+one cost, a closed month). A pair whose amounts match but whose parties don't holds nothing; it goes on *For your
+accountant*. An app below minor 67 gets a held draft's approval refused as `needs_look`, from minor 40 with C1's reason
+for a held cost (`document_unbooked`, or `invoice_booked_use_pays` once the document is booked and open;
+`olderPairRefusal`).
 
 **Live `look` evaluation** (`booking/look.ts`). One pure function (`evaluateDraftLook`) evaluates every draft's live
 `look` reasons, non-blocking `readyNotes` and whether approval would refuse it (`refuses`, agreeing with
@@ -2098,7 +2196,14 @@ proposal; else none.
   (`bv_account_on_eenmanszaak`), non-bank `transit` entries since B's day (earliest
   `transit` role placement in `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month
   or stale foreign `new` lines, posted answers whose matching invoice was booked later, statement gaps and (from minor
-  62, `receipt_check`) posted receipts whose typed facts leave a case to the accountant. Posted entries are classified by
+  62, `receipt_check`) posted receipts whose typed facts leave a case to the accountant, and (from minor 67) every pair
+  the double check finds by the cost booking's day (`possibly_same_purchase`, with `partyMatch`): each hold while
+  either side is a draft (`held`), each same-party pair booked on both sides without *Different purchase* for those
+  facts, and a posted cost booking that a booked document matches by amount alone (`partiesDiffer` when the parties are
+  known to differ, so the note says another supplier was paid only then); and each payment booked as a cost without a
+  receipt (`cost_answer`), found by its origin whatever the owner made of it, with every line of its posting but the
+  bank's (a split across costs, part of it on a loan; a CSV row each), `edited` unless posted at its first version,
+  never edited (a VAT correction after posting counts as changed). Posted entries are classified by
   their first-version `origin` when posted unedited and otherwise by account role; payment references are masked to the
   last four digits, and normal invoice payments and balanced payroll are omitted. Also available as CSV (`accountant`)
   and through the assistant's `finance_report` (`kind: 'accountant'`).
@@ -3065,7 +3170,30 @@ were each rounded, and checks that the return lists a sale written before the ch
 fit, and stops listing the sale once it is reversed in the same quarter. An entry reversed in a later quarter stays
 listed in its own and its reversal is listed in the later one, while the year's return lists neither; an invoice whose
 lines were each rounded, reversed in the next quarter, is listed in neither. `booking/line-links.int.test.ts` checks a line's
-counterparty, open item and document at saving and at posting. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
+counterparty, open item and document at saving and at posting. `booking/pairs.int.test.ts` books invoices after their
+payments and checks what re-matching drafts and leaves (more than is open, dated before, a batch, a short reference,
+two payments, a rejected draft, a reversed payment, two documents on one item, a payment reference, an IBAN and
+amount contest, a recurring invoice, references normalised before the lock and only those lines read under it, a line
+a receipt holds, as a pick or a contender), the double check on costs (both sides held, each answer, a stale answer, an
+agent refused, *Same purchase* never freeing a later cost booking, a combined draft never held against its own
+document, two suppliers with one invoice number, *Same purchase* with less open than the payment or kept until the
+document is booked (not after a correction to another supplier or a larger total, nor after its booking was edited to
+another amount, superseding a parked answer, never on a line another receipt holds), a cost saved as a memorial, an
+invoice with only an amount due, *Different purchase* bound to the facts, a payment provider's payment, a paid document
+(a standalone credit note once refunded, an invoice paid in one business while another business's of the same party
+and number is open), a booked receipt without an item and a credit note booked on its invoice still checked, also once
+the invoice is paid, a line restored between the search and the lock, `ß` in a reference, the refusal an older app
+reads, and the accountant's held, amount-only and cost-answer rows: a split, part on a loan, a VAT correction after
+posting) and the
+cost answers (offered from their minor and on money out only, cost accounts only, the party's usual account by name
+when nobody holds its IBAN, hidden and refused through the route and the command while the release gate is closed,
+refused to the tax office, an own account and another business, booked on the account picked without VAT, held by the
+double check also after *Same purchase*, C1's note kept on a payment after the check's window and given way only to the
+check's own hold (an invoice with only an amount due) and to *Different purchase* (before and after the document is
+booked, and while its payment is drafted), a posted answer linked to an invoice booked after it, and an account reclassified before approval);
+`rematch.test.ts` and core's `pairs.test.ts` check the pure rules, a refund invoice among them, and `answers-cost.test.ts`
+a chart with more than 300 cost accounts, the preferred one past the 300th, and one past the most a choice carries,
+the preferred account kept among them. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency. `reports/zip-stream.test.ts`,
 `reports/exif-strip.test.ts` and `reports/package.test.ts` check the ZIP against a strict reader and the independent

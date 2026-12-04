@@ -8,6 +8,7 @@ import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
 import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
+import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -1284,4 +1285,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_RECEIPTS,
   ...EN_FINANCE_VAT_SCHEME,
   ...EN_FINANCE_LINK,
+  ...EN_FINANCE_PAIRS,
 } as const;

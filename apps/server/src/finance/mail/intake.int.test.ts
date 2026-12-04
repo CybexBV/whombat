@@ -989,8 +989,10 @@ describe('invoices that wait for a business', () => {
     });
     expect(made.statusCode, made.body).toBe(201);
     const nieuw = made.json().administration.id;
+    const waiting = await dossierOf('m-new-business');
     await t.services.background.settle();
-    expect((await dossierOf('m-new-business'))?.adminId).toBeNull();
+    // Routing sees it as before, so it isn't saved again.
+    expect(await dossierOf('m-new-business')).toMatchObject({ adminId: null, version: waiting?.version });
 
     // Once the folder reads for it too, the invoice that names it goes there, by Finance's own signer.
     const both = await call('PUT', '/mail-sources', {

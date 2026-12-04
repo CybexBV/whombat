@@ -118,6 +118,13 @@ export const HOUSE_AUTOMATIONS_SCHEMA = '0095_house_automations';
  */
 export const FINANCE_RECEIPTS_SCHEMA = '0097_finance_receipts';
 
+/**
+ * The first schema of a release with Finance's double check on costs (`finance_purchase_pairs`): the cost answers
+ * (*Receipt lost*, *No receipt for this kind*) are offered only when the release the box would go back to recorded this
+ * migration or a later one, so a box that goes back never has the answers without the check.
+ */
+export const FINANCE_COST_CHECK_SCHEMA = '0099_finance_purchase_pairs';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -326,6 +333,9 @@ export const schemaKnowsHouseMoving = (schema: string | null): boolean =>
 /** Whether a recorded schema is `HOUSE_AUTOMATIONS_SCHEMA` or later. */
 export const schemaKnowsHouseAutomations = (schema: string | null): boolean =>
   schema !== null && schema >= HOUSE_AUTOMATIONS_SCHEMA;
+/** Whether a recorded schema is `FINANCE_COST_CHECK_SCHEMA` or later. */
+export const schemaKnowsFinanceCostCheck = (schema: string | null): boolean =>
+  schema !== null && schema >= FINANCE_COST_CHECK_SCHEMA;
 
 /**
  * Whether this box may make, turn on and run automations the release before them can't run. Off in production until
@@ -359,7 +369,10 @@ export class NewerAutomationsGate {
   /** Releases found there with a schema that runs house automations. */
   readonly #knowsHouseAutomations = new Set<string>();
 
+  /** Releases found there with a schema that knows Finance's `cash` role. */
   readonly #knowsFinanceReceipts = new Set<string>();
+  /** Releases found there with a schema that holds Finance's double check on costs. */
+  readonly #knowsFinanceCostCheck = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -482,6 +495,14 @@ export class NewerAutomationsGate {
    */
   async financeReceiptsReady(): Promise<boolean> {
     return this.#schemaReady(schemaKnowsFinanceReceipts, this.#knowsFinanceReceipts);
+  }
+
+  /**
+   * Whether Finance may offer and take the cost answers: only while the release the box would go back to recorded
+   * `FINANCE_COST_CHECK_SCHEMA` or later, so its drafts stay held by the double check after a rollback.
+   */
+  async financeCostAnswersReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsFinanceCostCheck, this.#knowsFinanceCostCheck);
   }
 
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {

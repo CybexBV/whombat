@@ -213,6 +213,7 @@ export const SECRET_OPS = [
   'finance.proposalsCreate',
   'finance.proposalsReject',
   'finance.proposalsUpdate',
+  'finance.purchasePair',
   'finance.receiptType',
   'finance.referenceSetVat',
   'finance.setEnabled',

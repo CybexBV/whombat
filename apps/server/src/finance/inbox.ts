@@ -767,6 +767,7 @@ function forQuestionsPage(item: NeedsYouItem): NeedsYouItem {
 
 const isBankLinkItem = (item: NeedsYouItem) =>
   item.ref.kind === FINANCE_REF_KIND && item.ref.id.endsWith(BANK_LINK_SUFFIX);
+
 const isThresholdItem = (i: NeedsYouItem) =>
   i.ref?.kind === FINANCE_REF_KIND && i.ref.id.endsWith(':vat_threshold');
 

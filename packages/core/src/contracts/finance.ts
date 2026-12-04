@@ -87,6 +87,7 @@ import { financeDeadlineEndpoints } from './finance-deadlines.js';
 import { financeIcpEndpoints } from './finance-icp-kor.js';
 import { financeMailEndpoints } from './finance-mail.js';
 import { financePackageEndpoints } from './finance-package.js';
+import { financePairEndpoints } from './finance-pairs.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
 import { financeTodoEndpoints } from './finance-todo.js';
@@ -1273,6 +1274,7 @@ export const financeEndpoints = {
   }),
   ...financePaysItemEndpoints,
   ...financeReceiptEndpoints,
+  ...financePairEndpoints,
   ...financeAnswerEndpoints,
   ...financeYearEndEndpoints,
   bankAnswer: endpoint({

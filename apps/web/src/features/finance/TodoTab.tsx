@@ -34,13 +34,15 @@ import {
 } from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
+import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import { BankAnswerModal } from './BankAnswerModal';
 import { BankLinkTodo, useBankLinkOn } from './BankLink';
 import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { lookReasonText, parseDraftLookReason } from './lookWords';
+import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
 import { ReceiptModal } from './ReceiptModal';
@@ -52,7 +54,14 @@ import {
   type ReceiptBankLine,
 } from './receiptModel';
 import { type FinanceSearch, STAGING } from './search';
-import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
+import {
+  purchasePairBody,
+  type TodoAction,
+  type TodoContext,
+  type TodoRow,
+  type TodoTarget,
+  todoRow,
+} from './todoModel';
 import { YearEndTodo } from './YearEndTodo';
 
 const f = api.finance;
@@ -527,11 +536,7 @@ function BookAll({
           if (refusal?.code !== 'needs_look') return null;
           const parsed = parseDraftLookReason(refusal.reason);
           return parsed
-            ? lookReasonText(parsed, (key, values) => t(key as never, values), {
-                money: fmt.money,
-                period: fmt.period,
-                day: fmt.dayShort,
-              })
+            ? lookReasonText(parsed, (key, values) => t(key as never, values), lookWordFormat(fmt))
             : t('fin.err.needs_look');
         },
         // A draft an earlier booking of this run made again (a credit note following its invoice) is skipped too.
@@ -615,6 +620,8 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   const approve = useApproveProposal(burrow);
+  const toast = useToast();
+  const { t } = useWebI18n();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const ok = <T,>(result: { status: string; data?: T }): T => {
@@ -700,6 +707,16 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
           }),
         );
         return;
+      case 'purchase_pair': {
+        const out = ok(
+          await client.request(f.purchasePair, { params: { burrow }, body: purchasePairBody(a) }),
+        );
+        // Same purchase found nothing open on the document for this payment: it waits for the owner in To do. With the
+        // document not booked yet, its payment is drafted once it is.
+        if (out.paymentWaits) toast.show(t('fin.pair.waits'));
+        else if (out.paymentWhenBooked) toast.show(t('fin.pair.whenBooked'));
+        return;
+      }
       case 'pays_item':
       case 'add_receipt':
       case 'type_receipt':
@@ -773,6 +790,8 @@ function TodoRowView({
           );
         }
         return t(a.answer === 'for_accountant' ? 'fin.ans.for_accountant' : 'fin.ans.decide_later');
+      case 'purchase_pair':
+        return t(a.answer === 'same' ? 'fin.pair.same' : 'fin.pair.different');
       case 'book':
         return t('fin.todo.book');
       case 'reject':

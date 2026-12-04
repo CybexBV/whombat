@@ -1,5 +1,5 @@
 {
-  "id": "8d1ba45e-83f4-42cb-8a71-a88197fd123c",
+  "id": "6a415375-b0ff-446b-8787-4f51cf9471c0",
   "prevId": "2c839bdd-2758-418a-b0a6-4471757fee99",
   "version": "7",
   "dialect": "postgresql",
@@ -13591,12 +13591,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "revenue_kind": {
-          "name": "revenue_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
         "default_vat_code": {
           "name": "default_vat_code",
           "type": "text",
@@ -14000,54 +13994,6 @@
         "vat_schemes_caught_up_at": {
           "name": "vat_schemes_caught_up_at",
           "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icp_period": {
-          "name": "icp_period",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icp_yearly_permit": {
-          "name": "icp_yearly_permit",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "icp_yearly_permit_due": {
-          "name": "icp_yearly_permit_due",
-          "type": "date",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "eu_kor": {
-          "name": "eu_kor",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "eu_kor_countries": {
-          "name": "eu_kor_countries",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "distance_sales_foreign_vat": {
-          "name": "distance_sales_foreign_vat",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "distance_sales_opted_foreign": {
-          "name": "distance_sales_opted_foreign",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "kor_ended_on": {
-          "name": "kor_ended_on",
-          "type": "date",
           "primaryKey": false,
           "notNull": false
         },
@@ -18380,6 +18326,175 @@
         }
       },
       "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.finance_purchase_pairs": {
+      "name": "finance_purchase_pairs",
+      "schema": "",
+      "columns": {
+        "dossier_id": {
+          "name": "dossier_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "bank_line_id": {
+          "name": "bank_line_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer": {
+          "name": "answer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "dossier_version": {
+          "name": "dossier_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_proposal_id": {
+          "name": "cost_proposal_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "cost_version": {
+          "name": "cost_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "facts_key": {
+          "name": "facts_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_by": {
+          "name": "created_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "finance_purchase_pairs_line_idx": {
+          "name": "finance_purchase_pairs_line_idx",
+          "columns": [
+            {
+              "expression": "bank_line_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_purchase_pairs_dossier_id_finance_dossiers_id_fk": {
+          "name": "finance_purchase_pairs_dossier_id_finance_dossiers_id_fk",
+          "tableFrom": "finance_purchase_pairs",
+          "tableTo": "finance_dossiers",
+          "columnsFrom": [
+            "dossier_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_purchase_pairs_bank_line_id_finance_bank_lines_id_fk": {
+          "name": "finance_purchase_pairs_bank_line_id_finance_bank_lines_id_fk",
+          "tableFrom": "finance_purchase_pairs",
+          "tableTo": "finance_bank_lines",
+          "columnsFrom": [
+            "bank_line_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_purchase_pairs_burrow_id_burrows_id_fk": {
+          "name": "finance_purchase_pairs_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_purchase_pairs",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "finance_purchase_pairs_admin_id_finance_administrations_id_fk": {
+          "name": "finance_purchase_pairs_admin_id_finance_administrations_id_fk",
+          "tableFrom": "finance_purchase_pairs",
+          "tableTo": "finance_administrations",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_purchase_pairs_created_by_principals_id_fk": {
+          "name": "finance_purchase_pairs_created_by_principals_id_fk",
+          "tableFrom": "finance_purchase_pairs",
+          "tableTo": "principals",
+          "columnsFrom": [
+            "created_by"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "finance_purchase_pairs_pk": {
+          "name": "finance_purchase_pairs_pk",
+          "columns": [
+            "dossier_id",
+            "bank_line_id"
+          ]
+        }
+      },
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
