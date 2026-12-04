@@ -2,23 +2,33 @@
  * The copy rules Finance settles by itself (`copies.ts`): the same mail, or the same text sent again, in both arrival
  * orders, and which of an invoice and its payment receipt is kept. Pure: no database.
  */
+
+import type { FinanceRouting, InvoiceFields } from '@whombat/core';
+import { emptyInvoiceFields } from '@whombat/core/finance';
 import { describe, expect, it } from 'vitest';
 import {
   type CopySide,
   copyReason,
+  decidedAfter,
   evenText,
+  inDecidedOrder,
+  invoiceTitle,
   isOwnAnswer,
   mailKey,
+  mayTakeBusiness,
   oneNumberPair,
   RECEIPT_DAYS,
   readsAsPaymentReceipt,
   sameMailCopy,
   sameTextCopy,
+  sameTwinFacts,
   stillCopyOf,
   takesReceiptsPlace,
   wholeText,
 } from './copies';
+import { planDossier } from './plan';
 import { PDF_TEXT_MAX_CHARS } from './read';
+import type { DossierRow } from './views';
 
 const MAIL = mailKey({ connectionId: 'con_1', messageId: '<m1@example.com>' }) as string;
 const OTHER_MAIL = mailKey({ connectionId: 'con_1', messageId: '<m2@example.com>' }) as string;
@@ -197,15 +207,24 @@ describe('a copy Finance settled', () => {
 });
 
 describe('Not a duplicate', () => {
-  const row = { kind: 'purchase_invoice', invoiceNumberNorm: 'A1', counterpartyId: 'fcp_1' };
-  it('is refused for one supplier, kind and number while the other one is live', () => {
+  const row = {
+    kind: 'purchase_invoice',
+    invoiceNumberNorm: 'A1',
+    counterpartyId: 'fcp_1',
+    adminId: 'fad_1',
+  };
+  it('is refused for one supplier, kind and number while the other one is live in its business', () => {
     expect(oneNumberPair(row, { ...row, status: 'needs_review' })).toBe(true);
     expect(oneNumberPair(row, { ...row, status: 'booked' })).toBe(true);
+    // One of them still waits for a business: it would only be settled as the copy again.
+    expect(oneNumberPair({ ...row, adminId: null }, { ...row, status: 'ready' })).toBe(true);
+    expect(oneNumberPair(row, { ...row, adminId: null, status: 'ready' })).toBe(true);
   });
 
-  it('is taken across kinds, suppliers, or once the other is no invoice of its own', () => {
+  it('is taken across kinds, suppliers, businesses, or once the other is no invoice of its own', () => {
     expect(oneNumberPair(row, { ...row, kind: 'receipt', status: 'ready' })).toBe(false);
     expect(oneNumberPair(row, { ...row, counterpartyId: 'fcp_2', status: 'ready' })).toBe(false);
+    expect(oneNumberPair(row, { ...row, adminId: 'fad_2', status: 'ready' })).toBe(false);
     expect(oneNumberPair(row, { ...row, status: 'not_invoice' })).toBe(false);
     expect(oneNumberPair(row, { ...row, status: 'duplicate' })).toBe(false);
     expect(
@@ -214,6 +233,71 @@ describe('Not a duplicate', () => {
         { ...row, invoiceNumberNorm: null, status: 'ready' },
       ),
     ).toBe(false);
+  });
+});
+
+describe('a waiting invoice taking its receipt’s business', () => {
+  const routing = (reason: FinanceRouting['reason'], candidates: string[]): FinanceRouting => ({
+    decision: 'ask',
+    rule: null,
+    evidence: [],
+    candidates,
+    reason,
+  });
+
+  it('may when its own evidence names no business, or names that one', () => {
+    expect(mayTakeBusiness(null, 'fad_a')).toBe(true);
+    expect(mayTakeBusiness(routing('no_evidence', ['fad_b']), 'fad_a')).toBe(true);
+    expect(mayTakeBusiness(routing('not_ours', ['fad_b']), 'fad_a')).toBe(true);
+    expect(mayTakeBusiness(routing('several', ['fad_a', 'fad_b']), 'fad_a')).toBe(true);
+    expect(mayTakeBusiness(routing('weak_only', []), 'fad_a')).toBe(true);
+  });
+
+  it('may not when its own name or VAT id point to other businesses', () => {
+    expect(mayTakeBusiness(routing('several', ['fad_b', 'fad_c']), 'fad_a')).toBe(false);
+    expect(mayTakeBusiness(routing('conflict', ['fad_b', 'fad_c']), 'fad_a')).toBe(false);
+    expect(mayTakeBusiness(routing('weak_only', ['fad_b']), 'fad_a')).toBe(false);
+  });
+});
+
+describe('what twins compare, wherever each is', () => {
+  const fieldsOf = (over: Partial<InvoiceFields> = {}) =>
+    ({
+      currency: 'EUR',
+      totalGross: 18000,
+      amountDue: null,
+      issueDate: '2026-04-07',
+      ...over,
+    }) as InvoiceFields;
+  const doc = (over: Record<string, unknown> = {}) => ({
+    counterpartyId: 'fcp_1',
+    kind: 'purchase_invoice',
+    invoiceNumberNorm: 'ABC00120001',
+    fields: fieldsOf(),
+    ...over,
+  });
+
+  it('still says the same with the same supplier, kind group and number, whatever the amount or day', () => {
+    expect(sameTwinFacts(doc(), doc())).toBe(true);
+    expect(sameTwinFacts(doc({ kind: 'receipt' }), doc())).toBe(true);
+    expect(
+      sameTwinFacts(doc({ fields: fieldsOf({ totalGross: 354, issueDate: '2026-04-09' }) }), doc()),
+    ).toBe(true);
+  });
+
+  it('no longer does once a number, the supplier or the kind group differs', () => {
+    expect(sameTwinFacts(doc({ invoiceNumberNorm: 'ABC00120003' }), doc())).toBe(false);
+    expect(sameTwinFacts(doc({ counterpartyId: 'fcp_2' }), doc())).toBe(false);
+    expect(sameTwinFacts(doc({ counterpartyId: null }), doc({ counterpartyId: null }))).toBe(false);
+    expect(sameTwinFacts(doc({ kind: 'purchase_credit_note' }), doc())).toBe(false);
+  });
+
+  it('compares the amount and day when one has no number, and never two without one', () => {
+    expect(sameTwinFacts(doc({ invoiceNumberNorm: null }), doc())).toBe(true);
+    expect(
+      sameTwinFacts(doc({ invoiceNumberNorm: null, fields: fieldsOf({ issueDate: '2026-04-08' }) }), doc()),
+    ).toBe(false);
+    expect(sameTwinFacts(doc({ invoiceNumberNorm: null }), doc({ invoiceNumberNorm: null }))).toBe(false);
   });
 });
 
@@ -244,7 +328,40 @@ describe('a payment receipt', () => {
     );
     // A label is no title: a receipt that prints the invoice's number is still a receipt.
     expect(readsAsPaymentReceipt(`Example Cloud\nInvoice number\nABC-12\n${paid}`)).toBe(true);
+    expect(readsAsPaymentReceipt(`Example Cloud\nInvoice number ABC-12\n${paid}`)).toBe(true);
+    expect(readsAsPaymentReceipt(`Example Cloud\nInvoice date April 9\n${paid}`)).toBe(true);
+    expect(readsAsPaymentReceipt(`Example Cloud\nInvoice: ABC-12\n${paid}`)).toBe(true);
     expect(readsAsPaymentReceipt(`Receipt from Example Cloud\nInvoice #INV-0012\n${paid}`)).toBe(true);
+  });
+
+  it('is not an invoice headed with its number or other words on the same line', () => {
+    const paid = 'Date paid April 9, 2026\nAmount paid €180.00';
+    expect(readsAsPaymentReceipt(`Invoice 54DB670A 0012\nExample Cloud\n${paid}`)).toBe(false);
+    expect(readsAsPaymentReceipt(`Invoice   Acme\n${paid}`)).toBe(false);
+    expect(
+      readsAsPaymentReceipt(
+        `Example Cloud B.V.\nFactuur april 2026\nBetaaldatum 9 april\nBetaald bedrag € 10,00`,
+      ),
+    ).toBe(false);
+    expect(invoiceTitle('Invoice - April 2026')).toBe(true);
+    expect(invoiceTitle('Rechnung Nr. 12345')).toBe(true);
+    for (const label of ['Invoice number 12', 'Invoice No: 12', 'Invoice ID', 'Invoice paid', 'Invoiced to'])
+      expect(invoiceTitle(label)).toBe(false);
+  });
+
+  it('keeps such an invoice over its receipt, whichever arrived first', () => {
+    const paid = 'Date paid April 9, 2026\nAmount paid €180.00';
+    for (const head of ['Invoice 54DB670A 0012', 'Invoice   Acme']) {
+      const inv = side({ paymentReceipt: readsAsPaymentReceipt(`${head}\nExample Cloud\n${paid}`) });
+      const rec = side({
+        ...receipt,
+        paymentReceipt: readsAsPaymentReceipt(`Receipt from Example Cloud\n${paid}`),
+      });
+      expect(takesReceiptsPlace(inv, rec)).toBe(true);
+      expect(takesReceiptsPlace(rec, inv)).toBe(false);
+      expect(copyReason(rec, inv)).toBe('same_mail');
+      expect(copyReason(inv, rec)).toBe('same_mail');
+    }
   });
 
   it('is not an invoice that only says what is due', () => {
@@ -257,6 +374,31 @@ describe('a payment receipt', () => {
   });
 });
 
+describe('Finance making a dossier a copy', () => {
+  it('makes it one also when its own document couldn’t be read, before reading anything', async () => {
+    const row = {
+      id: 'fds_receipt',
+      status: 'needs_review',
+      problem: 'no_text',
+      fields: emptyInvoiceFields(),
+      duplicateOf: null,
+    } as unknown as DossierRow;
+    // Nothing is read: a database that answers nothing.
+    const plan = await planDossier({} as never, row, {
+      today: '2026-12-04',
+      promote: true,
+      duplicates: 'keep',
+      copyOf: { of: 'fds_invoice', because: 'same_mail' },
+    });
+    expect(plan).toMatchObject({
+      status: 'duplicate',
+      duplicateOf: 'fds_invoice',
+      copiedBecause: 'same_mail',
+    });
+    expect([...plan.wanted]).toEqual([]);
+  });
+});
+
 describe('records and keys', () => {
   it('tells Finance’s own answer from a person’s', () => {
     expect(isOwnAnswer({ status: 'withdrawn', answer: { duplicate: true, automatic: 'same_mail' } })).toBe(
@@ -264,6 +406,45 @@ describe('records and keys', () => {
     );
     expect(isOwnAnswer({ status: 'answered', answer: { duplicate: true } })).toBe(false);
     expect(isOwnAnswer({ status: 'withdrawn', answer: null })).toBe(false);
+  });
+
+  it('orders copy answers made at one instant: a person’s first, Finance’s own after it, either way round', () => {
+    const at = new Date('2026-12-04T10:00:00Z');
+    const persons = {
+      id: 'fqs_b',
+      status: 'answered' as const,
+      answer: { duplicate: false, of: 'fds_a' },
+      answeredAt: at,
+      createdAt: at,
+    };
+    const own = {
+      id: 'fqs_a',
+      status: 'withdrawn' as const,
+      answer: { duplicate: true, automatic: 'same_mail', of: 'fds_c' },
+      answeredAt: at,
+      createdAt: at,
+    };
+    for (let i = 0; i < 50; i++) {
+      const ids = i % 2 === 0 ? ['fqs_a', 'fqs_b'] : ['fqs_b', 'fqs_a'];
+      const rows = [
+        { ...persons, id: ids[0] as string },
+        { ...own, id: ids[1] as string },
+      ];
+      expect(inDecidedOrder(i % 3 === 0 ? rows : [...rows].reverse()).at(-1)?.answer).toBe(own.answer);
+    }
+  });
+
+  it('keeps each new copy decision a moment after the latest one', () => {
+    const now = new Date('2026-12-04T10:00:00Z');
+    const kept = { status: 'withdrawn' as const, answeredAt: now, createdAt: now };
+    expect(decidedAfter([], now)).toEqual(now);
+    expect(decidedAfter([kept], now).getTime()).toBe(now.getTime() + 1);
+    expect(decidedAfter([{ ...kept, answeredAt: new Date(now.getTime() + 1) }], now).getTime()).toBe(
+      now.getTime() + 2,
+    );
+    expect(decidedAfter([{ ...kept, answeredAt: new Date(now.getTime() - 5) }], now)).toEqual(now);
+    // An open question is no decision.
+    expect(decidedAfter([{ status: 'open', answeredAt: null, createdAt: now }], now)).toEqual(now);
   });
 
   it('keys a mail by its connection and message, and evens out whitespace', () => {

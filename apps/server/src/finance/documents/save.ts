@@ -20,7 +20,14 @@ import { dayIn } from '../dates';
 import { emitFinanceHook } from '../hooks';
 import { publishFinanceChanged } from '../module';
 import { copyState, type Placement, placementOf, recordOwnCopy } from './copies';
-import { copyPlanChanges, type PlanOptions, planDossier, relatedThatFits, unlinkElsewhere } from './plan';
+import {
+  copyPlanChanges,
+  linkWaitingCreditNotes,
+  type PlanOptions,
+  planDossier,
+  relatedThatFits,
+  unlinkElsewhere,
+} from './plan';
 import { type QuestionChanges, type Settled, syncQuestions } from './questions';
 import { currencyOfFields, grossOfFields, NOT_LIVE_DOSSIER_STATUSES } from './twins';
 import type { DossierRow } from './views';
@@ -204,6 +211,8 @@ export async function saveDossier(
     publishHomeChanged(ctx, [options.ownerId], ['needsYou']);
   if (row.status === 'ready')
     emitFinanceHook(ctx, 'dossiersReady', { burrowId: ctx.burrow.id, dossierIds: [row.id] });
+  // Credit notes that pointed to the receipt it took the place of point to it, now that it is written.
+  if (plan.displaces) await relinkCreditNotes(tx, ctx, plan.displaces.id, row.id, options.ownerId);
   // Documents from its mail that wait for a business become its copies; a waiting invoice takes its receipt's place.
   for (const waiting of plan.gathers) await becomeCopy(tx, ctx, waiting, row, options.ownerId);
   if (plan.lifts) await liftInvoice(tx, ctx, plan.lifts, row, options.ownerId);
@@ -256,13 +265,24 @@ export async function planCopyAgain(
   if ((await copyState(tx, row.id)).person) return false;
   const plan = planAgain(ctx);
   if (!(await copyPlanChanges(tx, row, plan))) return false;
-  await saveDossier(
+  const saved = await saveDossier(
     tx,
     ctx,
     { ...row, version: row.version + 1 },
     { ownerId, plan, settled: { by: null }, from: row.adminId },
   );
+  if (saved.row.status !== 'duplicate') await wentLive(tx, ctx, saved.row);
   return true;
+}
+
+/**
+ * An invoice Finance's own planning made live gets what one that arrives gets: credit notes that wait for its number
+ * are linked to it, and it is read with AI where it needs that.
+ */
+async function wentLive(tx: Tx, ctx: ApplyContext, row: DossierRow): Promise<void> {
+  await linkWaitingCreditNotes(tx, ctx, row);
+  if (dossierNeedsAutoAiRead(row))
+    emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: row.id });
 }
 
 /** Finance's own copies of `originalId` planned again: it changed what twins compare, or stopped being live. */
@@ -288,8 +308,8 @@ async function planCopiesOf(tx: Tx, ctx: ApplyContext, originalId: string, owner
 
 /**
  * A live payment receipt gives way to the invoice from its mail (`invoice`, about to be written, in the business it will
- * be in): it becomes the invoice's copy. Its copies are planned again once the invoice is written, so none of them
- * takes the place first.
+ * be in): it becomes the invoice's copy. Its copies are planned again, and its credit notes linked to the invoice, once
+ * the invoice is written, so none of them takes the place first or points to an invoice not there yet.
  */
 async function giveWay(
   tx: Tx,
@@ -298,7 +318,7 @@ async function giveWay(
   invoice: Pick<DossierRow, 'id' | 'adminId' | 'routing'>,
   ownerId: string,
 ): Promise<void> {
-  await becomeCopy(tx, ctx, receipt, invoice, ownerId, { cascade: false });
+  await becomeCopy(tx, ctx, receipt, invoice, ownerId, { cascade: false, relink: false });
 }
 
 /**
@@ -311,7 +331,7 @@ async function becomeCopy(
   copy: DossierRow,
   of: Pick<DossierRow, 'id' | 'adminId' | 'routing'>,
   ownerId: string,
-  options: { cascade?: boolean } = {},
+  options: { cascade?: boolean; relink?: boolean } = {},
 ): Promise<void> {
   const [row] = await tx.select().from(financeDossiers).where(eq(financeDossiers.id, copy.id)).for('update');
   if (!row || !isLive(row.status) || row.status === 'booked') return;
@@ -340,7 +360,7 @@ async function becomeCopy(
       ...(options.cascade === false ? { cascade: false } : {}),
     },
   );
-  await relinkCreditNotes(tx, ctx, row.id, of.id);
+  if (options.relink !== false) await relinkCreditNotes(tx, ctx, row.id, of.id, ownerId);
 }
 
 /**
@@ -360,30 +380,56 @@ async function liftInvoice(
     .where(eq(financeDossiers.id, invoice.id))
     .for('update');
   if (!row || !isLive(row.status) || row.adminId !== null || !receipt.adminId) return;
-  await saveDossier(
+  const saved = await saveDossier(
     tx,
     ctx,
     { ...row, adminId: receipt.adminId, routing: receipt.routing, version: row.version + 1 },
     { ownerId, plan: planAgain(ctx), settled: { by: null }, from: row.adminId },
   );
-  await relinkCreditNotes(tx, ctx, receipt.id, row.id);
+  await relinkCreditNotes(tx, ctx, receipt.id, row.id, ownerId);
+  if (saved.row.status !== 'duplicate') await wentLive(tx, ctx, saved.row);
 }
 
-/** Credit notes, not booked, that point to a dossier that became a copy point to the invoice kept instead. */
+/**
+ * Credit notes, not booked, that point to a dossier that became a copy point to the invoice kept instead, and are
+ * planned again with that link, so whether their link needs a word is asked again. One under booking (a draft, or set
+ * aside) keeps its state: only its link moves, and the owner's apps hear of it.
+ */
 async function relinkCreditNotes(
   tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  ctx: ApplyContext,
   fromId: string,
   toId: string,
+  ownerId: string,
 ): Promise<void> {
-  await tx
-    .update(financeDossiers)
-    .set({ relatedDossierId: toId, version: sql`${financeDossiers.version} + 1`, updatedAt: ctx.now })
+  const notes = await tx
+    .select()
+    .from(financeDossiers)
     .where(
       and(
         eq(financeDossiers.burrowId, ctx.burrow.id),
         eq(financeDossiers.relatedDossierId, fromId),
         ne(financeDossiers.status, 'booked'),
       ),
-    );
+    )
+    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
+    .for('update');
+  for (const note of notes) {
+    const next: DossierRow = { ...note, relatedDossierId: toId, version: note.version + 1 };
+    if (note.status !== 'proposed' && isLive(note.status)) {
+      await saveDossier(tx, ctx, next, {
+        ownerId,
+        plan: planAgain(ctx),
+        settled: { by: null },
+        from: note.adminId,
+        cascade: false,
+      });
+      continue;
+    }
+    await tx
+      .update(financeDossiers)
+      .set({ relatedDossierId: toId, version: next.version, updatedAt: ctx.now })
+      .where(eq(financeDossiers.id, note.id));
+    publishFinanceChanged(ctx, ownerId, note.adminId, ['dossiers']);
+  }
 }

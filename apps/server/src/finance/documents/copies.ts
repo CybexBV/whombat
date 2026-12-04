@@ -23,6 +23,7 @@ import { and, asc, eq, inArray, isNotNull, ne, notInArray, or, sql } from 'drizz
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
+  financeAcceptedTwinPairs,
   financeDocumentPages,
   financeDocumentSources,
   financeDocuments,
@@ -36,6 +37,8 @@ import { PDF_TEXT_MAX_CHARS } from './read';
 import {
   currencyOfFields,
   grossOfFields,
+  isCrossKindNumberedTwin,
+  isNumberlessTwin,
   isSameKindNumberedTwin,
   liveTwins,
   NOT_LIVE_DOSSIER_STATUSES,
@@ -86,10 +89,26 @@ export function evenText(text: string): string {
 // “Invoice number” and is read as an invoice; this tells the two apart for copies only.
 const RECEIPT_TITLE =
   /^(?:payment\s+)?(?:receipt|betaalbewijs|betalingsbewijs|kwitantie|ontvangstbewijs|quittance|re[çc]u|quittung|zahlungsbeleg|zahlungsbest[äa]tigung)\b/i;
-// An invoice's title: the word alone, or with the invoice's own number (one with a digit), never a label such as
-// “Invoice number” or “Invoice date”, which a receipt prints too.
-const INVOICE_TITLE =
-  /^(?:tax\s+|vat\s+|btw[-\s]?)?(?:invoice|factuur|rechnung|facture|fattura|factura)(?:\s*(?:#|no\.?|nr\.?)?\s*(?=[\w\-/.]*\d)[\w\-/.]+)?\s*:?$/i;
+// An invoice's heading word at the start of a line, and what follows it on that line.
+const INVOICE_WORD =
+  /^(?:tax\s+|vat\s+|btw[-\s]?)?(?:invoice|factuur|rechnung|facture|fattura|factura)(?![\p{L}\d])\s*(.*)$/iu;
+// The invoice's own number after the word (“Invoice #INV-0012”, “Factuur nr. 2026-001”).
+const OWN_NUMBER = /^(?:#|(?:no|nr)\.?)?\s*(?=[\w\-/.]*\d)[\w\-/.]+\s*:?$/i;
+// A label a receipt prints too: “Invoice number …”, “Invoice date”, “Invoice: 12”, “Invoice paid”.
+const INVOICE_LABEL =
+  /^(?::\s*\S|[-_.\s]*(?:number|nummer|numero|numéro|num|nr|no|id|ref|reference|referentie|date|datum|period|periode|due|total|totaal|amount|bedrag|paid|betaald|details|address|adres)(?!\p{L}))/iu;
+
+/**
+ * Whether a line is an invoice's title: the word alone, with its own number, or with other words after it (a number
+ * with a space in it, the supplier's name), but never a label such as “Invoice number” or “Invoice date”.
+ */
+export function invoiceTitle(line: string): boolean {
+  const rest = INVOICE_WORD.exec(line)?.[1];
+  if (rest === undefined) return false;
+  if (rest === '' || rest === ':' || OWN_NUMBER.test(rest)) return true;
+  return !INVOICE_LABEL.test(rest);
+}
+
 /** How many lines from the top of page 1 a title may stand. */
 const TITLE_LINES = 8;
 // Stripe's receipt has both of these (“Date paid”, “Amount paid”); a paid invoice says what is due.
@@ -111,7 +130,7 @@ export function readsAsPaymentReceipt(page1: string): boolean {
     .slice(0, TITLE_LINES);
   for (const line of lines) {
     if (RECEIPT_TITLE.test(line)) return true;
-    if (INVOICE_TITLE.test(line)) return false;
+    if (invoiceTitle(line)) return false;
   }
   return PAID_PAIRS.some(([when, much]) => when.test(page1) && much.test(page1));
 }
@@ -293,6 +312,43 @@ export async function copySide(
 }
 
 /**
+ * Finance's copies (status `duplicate`) whose documents came in one of `mails` (keys from `mailKey`), other than `row`:
+ * the hourly round plans a mail's invoice before its payment receipt.
+ */
+export async function mailCopies(
+  db: Reader,
+  row: Pick<DossierRow, 'id' | 'burrowId'>,
+  mails: readonly string[],
+) {
+  const messageIds = [...new Set(mails.map((m) => m.slice(m.indexOf('\u0000') + 1)))];
+  if (messageIds.length === 0) return [];
+  const rows = await db
+    .select({ dossier: financeDossiers, ref: financeDocumentSources.sourceRef })
+    .from(financeDocumentSources)
+    .innerJoin(
+      financeDossierDocuments,
+      eq(financeDossierDocuments.documentId, financeDocumentSources.documentId),
+    )
+    .innerJoin(financeDossiers, eq(financeDossiers.id, financeDossierDocuments.dossierId))
+    .where(
+      and(
+        eq(financeDossiers.burrowId, row.burrowId),
+        eq(financeDossiers.status, 'duplicate'),
+        ne(financeDossiers.id, row.id),
+        eq(financeDocumentSources.source, 'mail'),
+        inArray(sql`${financeDocumentSources.sourceRef}->>'messageId'`, messageIds),
+      ),
+    )
+    .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id));
+  const found = new Map<string, DossierRow>();
+  for (const r of rows) {
+    const key = mailKey(r.ref);
+    if (key && mails.includes(key)) found.set(r.dossier.id, r.dossier);
+  }
+  return [...found.values()];
+}
+
+/**
  * A document's text as one string, or null unless it is whole: every page it has (its page count known) has text, and
  * nothing came near the reader's limit, where the rest would have been cut.
  */
@@ -349,8 +405,8 @@ const NONE: CopyOutcome = { kind: 'none', gathers: [] };
 /**
  * Whether nothing about a dossier is anyone's yet, so Finance may make it a copy or move it by itself: live and not
  * booked, no booking but a draft booking's rules made (none approved, posted or rejected), no field a person or the
- * assistant set, not typed, and no question a person answered. A person's “Which business?” doesn't count: where it is
- * a copy, its invoice is in that same business.
+ * assistant set, not typed, no question a person answered, and no pair the owner kept apart. A person's “Which
+ * business?” doesn't count: where it is a copy, its invoice is in that same business.
  */
 export async function mayGiveWay(db: Reader, receipt: DossierRow): Promise<boolean> {
   if (receipt.status === 'booked' || NOT_LIVE_DOSSIER_STATUSES.includes(receipt.status as DossierStatus))
@@ -364,7 +420,7 @@ async function nobodysYet(db: Reader, receipt: DossierRow): Promise<boolean> {
   if (receipt.receipt !== null) return false;
   if (Object.values(receipt.evidence).some((e) => e.source === 'person' || e.source === 'assistant'))
     return false;
-  const [proposals, answered] = await Promise.all([
+  const [proposals, answered, paired] = await Promise.all([
     db
       .select({ status: financeProposals.status, madeBy: financeProposals.madeBy })
       .from(financeProposals)
@@ -381,9 +437,39 @@ async function nobodysYet(db: Reader, receipt: DossierRow): Promise<boolean> {
         ),
       )
       .limit(1),
+    // The owner said it and another one are both invoices: its place is theirs to change.
+    db
+      .select({ id: financeAcceptedTwinPairs.dossierAId })
+      .from(financeAcceptedTwinPairs)
+      .where(
+        or(
+          eq(financeAcceptedTwinPairs.dossierAId, receipt.id),
+          eq(financeAcceptedTwinPairs.dossierBId, receipt.id),
+        ),
+      )
+      .limit(1),
   ]);
   if (proposals.some((p) => p.status !== 'draft' || p.madeBy !== 'rule')) return false;
-  return answered.length === 0;
+  return answered.length === 0 && paired.length === 0;
+}
+
+/**
+ * Whether a waiting dossier may take `adminId` from another document of its mail: its own routing names no business of
+ * the owner's, or names that one among others. One that points elsewhere keeps asking “Which business?”.
+ */
+export function mayTakeBusiness(routing: FinanceRouting | null, adminId: string): boolean {
+  if (!routing || routing.reason === 'no_evidence' || routing.reason === 'not_ours') return true;
+  return routing.candidates.length === 0 || routing.candidates.includes(adminId);
+}
+
+/** The live twins `row` would have in `adminId` besides `except`: where it would be written live, they come first. */
+async function twinsThere(
+  db: Reader,
+  row: DossierRow,
+  adminId: string,
+  except: string,
+): Promise<DossierRow[]> {
+  return (await liveTwins(db, { ...row, adminId })).filter((t) => t.id !== except);
 }
 
 /**
@@ -431,15 +517,35 @@ export async function copyOutcome(
   const [first] = matched;
   if (!first) return NONE;
   if (row.adminId === null) {
-    if (matched.length === 1 && takesReceiptsPlace(mine, first.side) && (await mayGiveWay(db, first.row)))
-      return { kind: 'displaces', receipt: first.row };
+    // The invoice of a payment receipt from its mail takes the receipt's business only where its own evidence allows
+    // that one; else it keeps asking which business, as its own.
+    const invoiceOfIt = takesReceiptsPlace(mine, first.side);
+    const there = first.row.adminId;
+    if (invoiceOfIt && there && !mayTakeBusiness(row.routing, there)) return NONE;
+    if (matched.length === 1 && invoiceOfIt && (await mayGiveWay(db, first.row))) {
+      // Written live in the receipt's business, it would stand beside its twins there: it is planned against them.
+      const [other] = there ? await twinsThere(db, row, there, first.row.id) : [];
+      if (!other) return { kind: 'displaces', receipt: first.row };
+      const theirs = await copySide(db, other);
+      const because = refused.has(other.id) ? null : copyReason({ ...mine, adminId: there }, theirs);
+      return { kind: 'copy', of: other, because, lifts: false };
+    }
     return { kind: 'copy', of: first.row, because: 'same_mail', lifts: false };
   }
-  // Placed, with documents from its mail still waiting: the invoice is kept, and the others become its copies.
-  if (matched.length === 1 && takesReceiptsPlace(first.side, mine) && (await nobodysYet(db, row)))
-    return { kind: 'copy', of: first.row, because: 'same_mail', lifts: true };
+  // Placed, with documents from its mail still waiting: the invoice is kept, and the others become its copies. A
+  // waiting invoice of this receipt takes its business only where its own evidence allows, and never beside its twins.
+  const placedIn = row.adminId;
+  const invoiceWaits = (m: { side: CopySide }) => takesReceiptsPlace(m.side, mine);
+  if (matched.length === 1 && invoiceWaits(first)) {
+    if (!mayTakeBusiness(first.row.routing, placedIn)) return NONE;
+    if ((await nobodysYet(db, row)) && (await twinsThere(db, first.row, placedIn, row.id)).length === 0)
+      return { kind: 'copy', of: first.row, because: 'same_mail', lifts: true };
+  }
   const gathers: DossierRow[] = [];
-  for (const m of matched) if (await mayGiveWay(db, m.row)) gathers.push(m.row);
+  for (const m of matched) {
+    if (invoiceWaits(m) && !mayTakeBusiness(m.row.routing, placedIn)) continue;
+    if (await mayGiveWay(db, m.row)) gathers.push(m.row);
+  }
   return { kind: 'none', gathers };
 }
 
@@ -457,61 +563,153 @@ export function placementOf(
   return row.adminId === to.adminId ? null : { adminId: to.adminId, routing: to.routing };
 }
 
-/** What a copy Finance settled does now: where it points, whether it asks, and the business it follows. */
+/** What one of Finance's own copies does now: where it points, whether it asks, and the business it follows. */
 export type Following =
-  /** It is no longer anyone's copy (its original became its copy): it is planned from today's facts. */
+  /** It is no longer anyone's copy: it is planned from today's facts. */
   { kind: 'free' } | { kind: 'copy'; of: string; because: CopyReason | null; place: Placement | null };
 
+const FREE: Following = { kind: 'free' };
+
+const loadDossier = async (db: Reader, id: string): Promise<DossierRow | null> =>
+  (await db.select().from(financeDossiers).where(eq(financeDossiers.id, id)))[0] ?? null;
+
+/** Whether a copy's question is open: whose copy it is isn't sure yet. */
+async function asks(db: Reader, dossierId: string): Promise<boolean> {
+  const [open] = await db
+    .select({ id: financeQuestions.id })
+    .from(financeQuestions)
+    .where(
+      and(
+        eq(financeQuestions.dossierId, dossierId),
+        eq(financeQuestions.reason, 'possible_duplicate'),
+        eq(financeQuestions.status, 'open'),
+      ),
+    )
+    .limit(1);
+  return open !== undefined;
+}
+
 /**
- * A copy Finance settled (`because`), or one that asks since its original changed, follows its original: through an
- * original that became a copy to that one's original, into its business; quiet while the original is set aside or still
- * says the same, asking once it doesn't. It never goes live by itself.
+ * Whether two dossiers still say the same as twins compare them, wherever each is: the same supplier and kind group,
+ * and the same number, or (one of them without a number) the same currency, total and day.
+ */
+export function sameTwinFacts(
+  a: Pick<DossierRow, 'counterpartyId' | 'kind' | 'invoiceNumberNorm' | 'fields'>,
+  b: Pick<DossierRow, 'counterpartyId' | 'kind' | 'invoiceNumberNorm' | 'fields'>,
+): boolean {
+  if (!a.counterpartyId || a.counterpartyId !== b.counterpartyId) return false;
+  if (twinKindGroup(a.kind) !== twinKindGroup(b.kind)) return false;
+  return isSameKindNumberedTwin(a, b) || isCrossKindNumberedTwin(a, b) || isNumberlessTwin(a, b);
+}
+
+/**
+ * Past an original that became a copy itself, to the one it points to, as long as `next` allows the step: never past a
+ * copy that still asks (whose copy it is isn't sure). Null when the chain is gone or runs in a ring; `free` when it
+ * comes back to `row` (its original became its copy).
+ */
+async function pastCopies(
+  db: Reader,
+  row: DossierRow,
+  first: DossierRow | null,
+  next: (to: DossierRow) => boolean = () => true,
+): Promise<DossierRow | null | 'free'> {
+  let original = first;
+  const seen = new Set<string>([row.id]);
+  while (original?.status === 'duplicate') {
+    if (!original.duplicateOf || seen.has(original.id) || seen.size >= 10) return null;
+    if (await asks(db, original.id)) return original;
+    seen.add(original.id);
+    if (original.duplicateOf === row.id) return 'free';
+    const after = await loadDossier(db, original.duplicateOf);
+    if (after && !next(after)) return original;
+    original = after;
+  }
+  return original;
+}
+
+/**
+ * A copy Finance settled (`settled`: of what and why), also one that asks since its original changed, follows its
+ * original: past an original that became a copy that doesn't ask, into its business; quiet while the original is set
+ * aside or still says the same, asking once it doesn't. Of an original it wasn't settled of (one it reached past
+ * another), it is settled only when it is surely a copy by the rules on arrival (the same mail, or the same text);
+ * else it asks. It never goes live by itself.
  */
 export async function followOriginal(
   db: Reader,
   row: DossierRow,
-  because: CopyReason,
+  settled: { of: string | null; because: CopyReason },
   open: boolean,
   documentIds?: readonly string[],
 ): Promise<Following> {
-  const load = async (id: string) =>
-    (await db.select().from(financeDossiers).where(eq(financeDossiers.id, id)))[0] ?? null;
   const direct = row.duplicateOf as string;
-  let original = await load(direct);
-  const seen = new Set<string>([row.id]);
-  while (
-    original?.status === 'duplicate' &&
-    original.duplicateOf &&
-    !seen.has(original.id) &&
-    seen.size < 10
-  ) {
-    seen.add(original.id);
-    if (original.duplicateOf === row.id) return { kind: 'free' };
-    original = await load(original.duplicateOf);
-  }
+  const original = await pastCopies(db, row, await loadDossier(db, direct));
+  if (original === 'free') return FREE;
   // Gone, or a ring of copies: it keeps pointing where it did and asks.
-  if (!original || original.status === 'duplicate')
-    return { kind: 'copy', of: direct, because: null, place: null };
+  if (!original) return { kind: 'copy', of: direct, because: null, place: null };
   const place = placementOf(row, original);
-  if (original.status === 'not_invoice')
-    return { kind: 'copy', of: original.id, because: open ? null : because, place };
   const [mine, theirs] = await Promise.all([copySide(db, row, documentIds), copySide(db, original)]);
-  return {
-    kind: 'copy',
-    of: original.id,
-    because: stillCopyOf(mine, theirs, because) ? because : null,
-    place,
-  };
+  if (original.id !== settled.of) {
+    const refused = await notCopiesOf(db, row.id);
+    const sure = refused.has(original.id) ? null : copyReason({ ...mine, adminId: original.adminId }, theirs);
+    return { kind: 'copy', of: original.id, because: sure, place };
+  }
+  if (original.status === 'not_invoice')
+    return { kind: 'copy', of: original.id, because: open ? null : settled.because, place };
+  const still = stillCopyOf(mine, theirs, settled.because);
+  return { kind: 'copy', of: original.id, because: still ? settled.because : null, place };
 }
 
-/** A dossier's copy questions, newest last. */
+/**
+ * Finance's open guess (a copy that asks and was never settled) follows its original while the two still say the same
+ * as twins compare them: into its business, past an original that became a copy that doesn't ask while that one's
+ * original says the same too, asking all along. It is planned from today's facts (`free`) once the two no longer say
+ * the same (a number read again), or while the original is live in its own business, where twins find it again. So a
+ * guess never goes live because its original moved, was set aside, made private or called no invoice.
+ */
+export async function followGuess(db: Reader, row: DossierRow): Promise<Following> {
+  const direct = row.duplicateOf ? await loadDossier(db, row.duplicateOf) : null;
+  if (!direct || !sameTwinFacts(row, direct)) return FREE;
+  const original = await pastCopies(db, row, direct, (to) => sameTwinFacts(row, to));
+  if (original === 'free') return FREE;
+  const target = original ?? direct;
+  const live = !NOT_LIVE_DOSSIER_STATUSES.includes(target.status as DossierStatus);
+  if (live && target.adminId !== null && target.adminId === row.adminId) return FREE;
+  return { kind: 'copy', of: target.id, because: null, place: placementOf(row, target) };
+}
+
+/** A dossier's copy questions, in the order they were decided, the latest last. */
 async function copyQuestions(db: Reader, dossierId: string): Promise<QuestionRow[]> {
   const rows = await db
     .select()
     .from(financeQuestions)
     .where(and(eq(financeQuestions.dossierId, dossierId), eq(financeQuestions.reason, 'possible_duplicate')));
-  const when = (q: QuestionRow) => (q.answeredAt ?? q.createdAt).getTime();
-  return rows.sort((a, b) => when(a) - when(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  return inDecidedOrder(rows);
+}
+
+const decidedAt = (q: Pick<QuestionRow, 'answeredAt' | 'createdAt'>) =>
+  (q.answeredAt ?? q.createdAt).getTime();
+
+/**
+ * Copy questions in the order they were decided, the latest last. At one instant a person's answer comes before
+ * Finance's own: in one change the person's word is kept first and Finance settles from it. Each record is also kept a
+ * moment after the one before it (`decidedAfter`), so two of Finance's own answers in one change keep their order.
+ */
+export function inDecidedOrder<
+  Q extends Pick<QuestionRow, 'id' | 'status' | 'answer' | 'answeredAt' | 'createdAt'>,
+>(rows: readonly Q[]): Q[] {
+  const own = (q: Q) => (isOwnAnswer(q) ? 1 : 0);
+  return [...rows].sort(
+    (a, b) => decidedAt(a) - decidedAt(b) || own(a) - own(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  );
+}
+
+/** When a new decision on a copy is kept: now, or just after the latest one already kept, so it is the latest. */
+export function decidedAfter(
+  rows: readonly Pick<QuestionRow, 'status' | 'answeredAt' | 'createdAt'>[],
+  now: Date,
+): Date {
+  const latest = Math.max(0, ...rows.filter((q) => q.status !== 'open').map(decidedAt));
+  return latest >= now.getTime() ? new Date(latest + 1) : now;
 }
 
 /** Whether a closed copy question is Finance's own answer (settled by itself), not a person's. */
@@ -557,7 +755,8 @@ export function settledCopySql() {
       select q.status = 'withdrawn' and q.answer->>'automatic' is not null
       from finance_questions q
       where q.dossier_id = ${financeDossiers.id} and q.reason = 'possible_duplicate'
-      order by coalesce(q.answered_at, q.created_at) desc, q.id desc
+      order by coalesce(q.answered_at, q.created_at) desc,
+        (q.status = 'withdrawn' and q.answer->>'automatic' is not null) desc, q.id desc
       limit 1
     ) is true
   )`;
@@ -610,7 +809,8 @@ export async function recordOwnCopy(
   const answer: JsonObject = { duplicate: true, automatic: because, of: row.duplicateOf };
   const questions = await copyQuestions(tx, row.id);
   const open = questions.filter((q) => q.status === 'open');
-  if (open.length > 0) return closeQuestions(tx, ctx, open, { by: null, answer });
+  if (open.length > 0)
+    return closeQuestions(tx, { ...ctx, now: decidedAfter(questions, ctx.now) }, open, { by: null, answer });
   const latest = questions.at(-1);
   if (
     latest &&
@@ -651,13 +851,17 @@ export async function recordPersonsNotCopy(
   await keepClosed(tx, ctx, row, 'answered', { duplicate: false, of }, by);
 }
 
-/** Whether the box refuses *Not a duplicate* for `row`, a copy of `original`: one supplier, kind and number. */
+/**
+ * Whether the box refuses *Not a duplicate* for `row`, a copy of `original`: one supplier, kind and number, while the
+ * other is live in the same business or one of them still waits for one. In two businesses both can be invoices.
+ */
 export function oneNumberPair(
-  row: Pick<DossierRow, 'kind' | 'invoiceNumberNorm' | 'counterpartyId'>,
-  original: Pick<DossierRow, 'kind' | 'invoiceNumberNorm' | 'counterpartyId' | 'status'>,
+  row: Pick<DossierRow, 'kind' | 'invoiceNumberNorm' | 'counterpartyId' | 'adminId'>,
+  original: Pick<DossierRow, 'kind' | 'invoiceNumberNorm' | 'counterpartyId' | 'adminId' | 'status'>,
 ): boolean {
   return (
     !NOT_LIVE_DOSSIER_STATUSES.includes(original.status as DossierStatus) &&
+    (row.adminId === null || original.adminId === null || row.adminId === original.adminId) &&
     row.counterpartyId !== null &&
     row.counterpartyId === original.counterpartyId &&
     isSameKindNumberedTwin(row, original)
@@ -673,6 +877,7 @@ async function keepClosed(
   by: string | null,
 ): Promise<void> {
   const id = newId('financeQuestion');
+  const at = decidedAfter(await copyQuestions(tx, row.id), ctx.now);
   await tx.insert(financeQuestions).values({
     id,
     burrowId: ctx.burrow.id,
@@ -682,8 +887,8 @@ async function keepClosed(
     status,
     dossierVersion: row.version,
     answer,
-    createdAt: ctx.now,
-    answeredAt: ctx.now,
+    createdAt: at,
+    answeredAt: at,
     answeredBy: by,
   });
   await ctx.emit({

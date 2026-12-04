@@ -4,8 +4,9 @@
  * twin become live again, and those it can now tell for sure settle without a question. Copies that ask come first,
  * then those Finance settled, each walked with a cursor of its own so every copy is reached in a bounded number of
  * rounds; a round looks at no more than a batch, oldest first, and saves each change by one short command signed by
- * Finance's own signer. A copy is first planned with reads only, so a round where nothing changes writes nothing. A
- * copy a person called one is never touched.
+ * Finance's own signer. A payment receipt's turn takes its mail's invoice first, so the pair settles in one round. A copy
+ * is first planned with reads only, so a round where nothing changes writes nothing. A copy a person called one is
+ * never touched.
  */
 import { FinanceDossierId } from '@whombat/core';
 import { and, asc, eq, isNotNull, type SQL, sql } from 'drizzle-orm';
@@ -17,11 +18,12 @@ import { loggedError } from '../log';
 import { financeCommand } from '../module';
 import { financePrincipal } from '../principal';
 import { lockDossier } from './commands';
-import { askingCopySql, settledCopySql } from './copies';
+import { askingCopySql, copySide, copyState, mailCopies, settledCopySql } from './copies';
 import { copyPlanChanges } from './plan';
 import { planCopyAgain } from './save';
+import type { DossierRow } from './views';
 
-/** How many copies one round looks at, those that ask first. */
+/** How many copies one round looks at, those that ask first (all but one place). */
 export const COPIES_AGAIN_BATCH = 200;
 
 export const financePlanCopyAgain = financeCommand({
@@ -45,8 +47,10 @@ const walks = new WeakMap<Services, { asking: Cursor | null; settled: Cursor | n
 
 /**
  * Plans Finance's own copies again on every box with Finance on: those that ask first, then those Finance settled, at
- * most `batch` in all, each walk going on from where the last round left it and starting over once it reached the end.
- * Each one that would change is saved by its own command; one that fails is logged and tried in a later round.
+ * most `batch` looked at in all, each walk going on from where the last round left it and starting over once it reached
+ * the end. A payment receipt's turn plans the copies of its mail's invoice first, so the receipt finds its invoice live
+ * and settles as its copy rather than going live between two rounds. Each one that would change is saved by its own
+ * command; one that fails is logged and tried in a later round.
  */
 export async function planCopiesAgain(
   services: Services,
@@ -58,6 +62,18 @@ export async function planCopiesAgain(
   const walk = walks.get(services) ?? { asking: null, settled: null };
   walks.set(services, walk);
   const actors = new Map<string, string>();
+  const seen = new Set<string>();
+
+  const look = async (id: string, timeZone: string) => {
+    seen.add(id);
+    done.looked++;
+    try {
+      if (await planOne(services, id, timeZone, actors)) done.changed++;
+    } catch (err) {
+      done.failed++;
+      services.log.warn({ err: loggedError(err), dossierId: id }, 'finance: a copy wasn’t planned again');
+    }
+  };
 
   const round = async (which: 'asking' | 'settled', limit: number) => {
     if (limit <= 0) return;
@@ -78,28 +94,50 @@ export async function planCopiesAgain(
       )
       .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id))
       .limit(limit);
-    // A walk that came to its end starts over in the next round.
-    const last = rows.at(-1)?.row;
-    walk[which] = rows.length < limit || !last ? null : { createdAt: last.createdAt, id: last.id };
+    let last: Cursor | null = null;
+    let stopped = false;
     for (const { row, timeZone } of rows) {
-      if (signal?.aborted) return;
-      done.looked++;
-      try {
-        if (await planOne(services, row.id, timeZone, actors)) done.changed++;
-      } catch (err) {
-        done.failed++;
-        services.log.warn(
-          { err: loggedError(err), dossierId: row.id },
-          'finance: a copy wasn’t planned again',
-        );
+      if (signal?.aborted) {
+        stopped = true;
+        break;
       }
+      const turn = (await invoicesFirst(services, row)).filter((id) => !seen.has(id));
+      // A mail's copies are looked at in one round; the batch is full once the next ones wouldn't fit. A walk always
+      // takes its first turn, so each walk moves on every round.
+      if (last !== null && done.looked + turn.length > batch) {
+        stopped = true;
+        break;
+      }
+      for (const id of turn) await look(id, timeZone);
+      last = { createdAt: row.createdAt, id: row.id };
     }
+    // A walk that came to its end starts over in the next round; one stopped early goes on after the last it looked at.
+    walk[which] = !stopped && rows.length < limit ? null : (last ?? after);
   };
 
-  await round('asking', batch);
+  // Those that ask go first, leaving the settled walk a place each round, so it moves on too.
+  await round('asking', batch > 1 ? batch - 1 : batch);
   await round('settled', batch - done.looked);
   if (done.changed > 0 || done.failed > 0) services.log.info(done, 'finance: copies planned again');
   return done;
+}
+
+/**
+ * The copies one turn plans: `row`, and when it reads as a payment receipt, first the copies from its mail that don't
+ * (its invoice). Reads only; one that can't be read is planned alone.
+ */
+async function invoicesFirst(services: Services, row: DossierRow): Promise<string[]> {
+  try {
+    const side = await copySide(services.db, row);
+    if (!side.paymentReceipt || side.mails.length === 0) return [row.id];
+    const invoices: string[] = [];
+    for (const other of await mailCopies(services.db, row, side.mails))
+      if (!(await copySide(services.db, other)).paymentReceipt) invoices.push(other.id);
+    return [...invoices, row.id];
+  } catch (err) {
+    services.log.warn({ err: loggedError(err), dossierId: row.id }, 'finance: a copy’s mail wasn’t read');
+    return [row.id];
+  }
 }
 
 /** After `cursor` in the walk's order (oldest first, then by id). */
@@ -114,7 +152,9 @@ async function planOne(
   actors: Map<string, string>,
 ): Promise<boolean> {
   const [now] = await services.db.select().from(financeDossiers).where(eq(financeDossiers.id, id));
-  if (now?.status !== 'duplicate') return false;
+  if (now?.status !== 'duplicate' || !now.duplicateOf) return false;
+  // A copy a person called one is theirs: never planned again.
+  if ((await copyState(services.db, now.id)).person) return false;
   const plan = {
     today: dayIn(new Date(), timeZone),
     promote: true,
