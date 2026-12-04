@@ -496,18 +496,23 @@ describe('one booking teaches the supplier’s waiting drafts', () => {
         }),
       ),
     );
+    const [id0, id1, id2] = ids;
+    expect(id0 && id1 && id2).toBeTruthy();
     const drafts = await Promise.all(ids.map((id) => draftForDossier(id)));
+    const [d0, d1, d2] = drafts;
+    expect(d0 && d1 && d2).toBeTruthy();
+    if (!id1 || !id2 || !d0 || !d1 || !d2) return;
     const pressId = `press_${key().slice(0, 12)}`;
     // Approve draft 1 via Book all: defaultVatCode changes to nl_high, yet drafts 2 and 3 keep their ids/versions.
     const first = await t.commit(IDS.mara, financeApproveProposal, {
-      proposalId: drafts[0]!.id,
-      expectedVersion: drafts[0]!.version,
+      proposalId: d0.id,
+      expectedVersion: d0.version,
       idempotencyKey: key(),
       bookAll: { pressId },
     });
     expect(first.status).toBe('ok');
-    expect((await pendingDraftOf(ids[1]!))?.id).toBe(drafts[1]!.id);
-    expect((await pendingDraftOf(ids[2]!))?.id).toBe(drafts[2]!.id);
+    expect((await pendingDraftOf(id1))?.id).toBe(d1.id);
+    expect((await pendingDraftOf(id2))?.id).toBe(d2.id);
 
     // Approving drafts 2 and 3 via the same Book all press succeeds cleanly and leaves no pending drafts.
     for (const draft of drafts.slice(1)) {

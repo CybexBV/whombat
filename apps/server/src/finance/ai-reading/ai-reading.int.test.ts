@@ -56,8 +56,8 @@ import { forgetAheadSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
 import { mcpClient } from '../../test/mcp';
-import { addPersonalAgent } from '../../test/personal';
 import { minimalPdfPages } from '../../test/pdf';
+import { addPersonalAgent } from '../../test/personal';
 import { waitFor } from '../../test/runner';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive, storeDocument } from '../archive';
@@ -1906,12 +1906,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
 
   it('starts AI reading on missing invoice number and after read-again changes a dossier that still misses required fields', async () => {
     const missingNumberPdf = minimalPdfPages([
-      [
-        'Factuur',
-        'Voorbeeld Studio B.V.',
-        'Factuurdatum: 2026-04-03',
-        'Totaal: EUR 121,00',
-      ],
+      ['Factuur', 'Voorbeeld Studio B.V.', 'Factuurdatum: 2026-04-03', 'Totaal: EUR 121,00'],
     ]);
 
     // Upload into adminAId (AI reading ON): missing invoice number triggers AI reading automatically.
@@ -1929,12 +1924,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     const docOff = await uploadFile({
       name: 'missing-number-off.pdf',
       bytes: minimalPdfPages([
-        [
-          'Factuur',
-          'Voorbeeld Studio B.V.',
-          'Factuurdatum: 2026-04-04',
-          'Totaal: EUR 242,00',
-        ],
+        ['Factuur', 'Voorbeeld Studio B.V.', 'Factuurdatum: 2026-04-04', 'Totaal: EUR 242,00'],
       ]),
       purpose: 'dossier',
       administrationId: adminBId,

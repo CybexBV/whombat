@@ -619,7 +619,8 @@ Finance's signer, checks all that again under the dossier's lock and saves its f
 business as the intake would for a new one (its mail folder's businesses as they are today). A dossier that reads the
 same, or can't be read now, keeps what it has and only gets today's reader version, so it isn't read again. One that
 reads otherwise loses its rule-made draft in the same command (`letDraftGo`), and booking drafts it again once it is
-ready; a possible copy stays one with its question as it is.
+ready; a possible copy stays one with its question as it is. When the changed dossier still qualifies for automatic AI
+reading (`dossierNeedsAutoAiRead`), `finance_read_again` emits `dossierNeedsAiRead`.
 
 **Questions** (`documents/questions.ts`) are one open row per dossier and reason. The server asks and withdraws the
 document questions as the dossier changes. The owner's own action answers them. Booking's own questions
@@ -751,10 +752,13 @@ It never sends, marks, moves or labels anything.
   `no_documents`, or `skipped` when it had PDF or XML attachments but none could be taken (too large, refused by the
   provider, empty, without an id, or gone from a message that is still in the folder). Its PDF and XML attachments (by type or name, up to 10 MB each, at most 50 a message; the rest are
   logged with counts) are downloaded and staged outside any transaction. From the inbox or all received mail, or once
-  the owner called any supplier private, each is read first (`readDocumentBytes`, the same reading as below) and what
-  Finance leaves alone is dropped there, never stored; a message left with none is `no_documents`. The rest are stored
-  with the record in one
-  commit (`finance_mail_record`, with `storeDocument`, source `mail`). The source ref names the source, connection,
+  the owner called any supplier private, each is read first (`readDocumentBytes`, the same reading as below, keeping
+  evidence with a null document id) and what Finance leaves alone is dropped there, never stored; a message left with
+  none is `no_documents`. The rest are stored with the record in one commit (`finance_mail_record`, with
+  `storeDocument`, source `mail`), handing their readings to `documents/process.ts` through a bounded, short-lived
+  per-server cache keyed by burrow and content hash (`rememberExtraction`/`takeExtraction`, re-binding evidence with
+  `withEvidenceDocumentId`) so each kept file is read once (falling back to reading from the archive after a restart or
+  expiry). The source ref names the source, connection,
   folder, message, Message-ID, the sender's address (`sender`, lower case) and attachment, and carries the source's
   administrations (`adminIds`) for routing. The
   record names the connection and folder the message was read from (`readFrom`) and the source as the run saw it
@@ -1588,7 +1592,12 @@ After a posting:
 - the dossier and the bank line become `booked` (the bank line only while it waits on this proposal);
 - the main line's account and VAT code of an invoice become the counterparty's defaults in that administration. A
   booking teaches only when it books a dossier of that counterparty (an invoice, credit note or receipt) and no bank
-  line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase). In a
+  line, and its main line is on the dossier's own side (revenue for a sale, an expense or asset for a purchase). When
+  `learnDefaults` changes that counterparty's `defaultAccountCode` or `defaultVatCode` in that business,
+  `redraftForLearnedDefaults` (`booking/vat-redraft.ts`) makes again that counterparty's other untouched rule-made
+  drafts (`madeBy: 'rule'`, unedited) on the same side in that business through `buildDossierDraft` and
+  `replaceUntouchedDraft`, preserving every VAT rule, FX source and date and leaving unchanged drafts with their
+  existing id and version. In a
   `kor` or `exempt` period (read from the dated VAT scheme on `entryDate`, or on a gross purchase credit note),
   `learnDefaults` learns `defaultAccountCode` while never storing `none` as `defaultVatCode`, so switching back to
   `standard` drafts future invoices from that supplier at their VAT rate without review. Purchases and receipts dated in
@@ -2154,8 +2163,9 @@ no longer listed shows as unavailable; one whose route moved asks the owner to a
 are optional and omitted below minor 71 (`dossierForMinor` and `detailsForMinor`, also for `finance.receiptType`'s
 answer, a receipt's `aiPrefilled` and a 409's dossier).
 
-**Starting a read.** When a receipt photo or a PDF the deterministic reader could not read arrives in (or is routed
-to) a business with AI reading on, or the owner clicks *Read with AI* (`finance.dossiersReadWithAi`, not offered on a
+**Starting a read.** When a receipt photo, a scanned PDF, or a PDF missing any required field (`requiredMissing`,
+checked by `dossierNeedsAutoAiRead`) arrives in, is routed to, or is changed by read-again in a business with AI
+reading on, or the owner clicks *Read with AI* (`finance.dossiersReadWithAi`, not offered on a
 typed receipt), `finance_start_ai_read` records a `finance_ai_reads` row with the route it may go to and queues a
 private quiet turn (`trigger: 'finance_read'`) pinned to the business's provider and model. A model that isn't ready
 fails the read (`provider_not_ready`), also a turn the gateway's route refuses at its claim; no other model is tried, by
@@ -2281,8 +2291,12 @@ and `deadlines` from `FINANCE_DEADLINES_MINOR`) filters apply after counting, th
 by the cursor `group|date|key`. Only the page's items are filled in: the dossier's summary, the business routing leans to
 (`suggestedAdministrationId`: a routing that asks with one candidate it had evidence for), the dossier a possible
 duplicate copies, what is related, each bank line's live `notes` (`bank/notes.ts`) and (from session minor 37)
-`canPaysItem` (`booking/pays-item.ts`), and (from session minor 36) each draft's main account (`draftAccount`: code and
-name) so the web doesn't load charts for To do. A bank line and a document
+`canPaysItem` (`booking/pays-item.ts`), (from session minor 36) each draft's main account (`draftAccount`: code and
+name) so the web doesn't load charts for To do, and (from session minor 75, `FINANCE_NO_DRAFT_REASON_MINOR`) why each
+`ready` dossier without a draft on the page got no draft (`noDraftReason`, evaluated read-only by
+`readyDossierNoDraftReasons`: unconfirmed AI fields, `dossierDraft` refusal such as ECB/manual FX rate or missing
+account role, rejected draft, reversed booking, or waiting draft) so To do shows the real reason and its settling
+action. A bank line and a document
 relate when the line doesn't name another of the business's own bank accounts and core's `scoreBankMatch` finds the exact
 amount and one more sign (an invoice number, payment reference, IBAN or name) in the same business, and exactly one
 fits.

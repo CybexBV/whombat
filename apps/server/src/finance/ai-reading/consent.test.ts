@@ -110,7 +110,12 @@ describe('dossierNeedsAutoAiRead', () => {
     ).toBe(true);
     expect(
       dossierNeedsAutoAiRead(
-        dossier({ kind: 'receipt', problem: 'no_text', fields: emptyInvoiceFields(), extractorVersion: 'none-1' }),
+        dossier({
+          kind: 'receipt',
+          problem: 'no_text',
+          fields: emptyInvoiceFields(),
+          extractorVersion: 'none-1',
+        }),
       ),
     ).toBe(true);
     expect(
@@ -183,9 +188,9 @@ describe('dossierNeedsAutoAiRead', () => {
       suggestedVat: [],
     };
     expect(dossierNeedsAutoAiRead(dossier({ fields: missing, aiRead: aiBase }))).toBe(false);
-    expect(
-      dossierNeedsAutoAiRead(dossier({ fields: missing, aiRead: { ...aiBase, status: 'done' } })),
-    ).toBe(false);
+    expect(dossierNeedsAutoAiRead(dossier({ fields: missing, aiRead: { ...aiBase, status: 'done' } }))).toBe(
+      false,
+    );
     // A failed read (e.g. `not_yet` waiting for update) remains eligible to start when resumed.
     expect(
       dossierNeedsAutoAiRead(
