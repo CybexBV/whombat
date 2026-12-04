@@ -17,6 +17,8 @@ import {
   integrationMark,
   integrationName,
   optionLabel,
+  pinInput,
+  pinReady,
   secondsLeft,
   setupDoneText,
   setupProblemLines,
@@ -322,7 +324,7 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
     (step.kind === 'form'
       ? !tried || Object.keys(problems).length === 0
       : step.kind === 'pin'
-        ? pin.trim().length > 0
+        ? pinReady(step, pin)
         : step.kind === 'file'
           ? Boolean(file) && !fileIssue
           : true);
@@ -342,7 +344,7 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
         onAnswer({ kind: 'pairing_open' });
         return;
       case 'pin':
-        if (pin.trim()) onAnswer({ kind: 'pin', pin: pin.trim() });
+        if (pinReady(step, pin)) onAnswer({ kind: 'pin', pin });
         return;
       case 'file':
         if (file && !fileIssue) onFile(file);
@@ -504,14 +506,15 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
             value={pin}
             maxLength={step.length}
             editable={!busy}
+            keyboardType="number-pad"
             autoCapitalize="none"
             autoCorrect={false}
             textContentType="oneTimeCode"
             accessibilityLabel={w.code}
-            onChangeText={setPin}
+            onChangeText={(text) => setPin(pinInput(step, text))}
           />
           <Text size={12.5} color={theme.colors.mut}>
-            {w.codeHint}
+            {interpolate(w.codeHint, { length: step.length })}
           </Text>
         </View>
       ) : null}

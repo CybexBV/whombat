@@ -129,8 +129,20 @@ describe('a setup step, whatever the integration sends', () => {
     );
     const code = screen.getByLabelText(/Code/);
     expect(code.getAttribute('maxlength')).toBe('5');
-    await user.type(code, '12345');
-    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    // A number keypad, and a hint that says how long the code is (no QR code here).
+    expect(code.getAttribute('inputmode')).toBe('numeric');
+    expect(screen.getByText(/5-digit code/)).toBeTruthy();
+    expect(screen.queryByText(/QR/)).toBeNull();
+    const next = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement;
+    // Only digits go in, and only the whole code goes out.
+    await user.type(code, '12a3');
+    expect((code as HTMLInputElement).value).toBe('123');
+    expect(next.disabled).toBe(true);
+    await user.click(next);
+    expect(onAnswer).not.toHaveBeenCalled();
+    await user.type(code, '45');
+    expect(next.disabled).toBe(false);
+    await user.click(next);
     expect(onAnswer).toHaveBeenCalledWith({ kind: 'pin', pin: '12345' });
   });
 

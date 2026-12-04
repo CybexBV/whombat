@@ -37,6 +37,8 @@ import {
   instanceHealthText,
   integrationsByName,
   optionLabel,
+  pinInput,
+  pinReady,
   removeAsksDevice,
   secondsLeft,
   setupDoneText,
@@ -237,6 +239,18 @@ describe('form steps', () => {
       kind: 'form',
       values: { host: '192.0.2.20', password: 'pw', port: 8080, mode: 'a', db: true },
     });
+  });
+});
+
+describe('a code from the device', () => {
+  it('takes digits only, up to the code’s length, and sends only a whole code', () => {
+    const step = { length: 5 };
+    expect(pinInput(step, '12-34 5')).toBe('12345');
+    expect(pinInput(step, '1234567')).toBe('12345');
+    expect(pinInput(step, 'MT:Y.K90')).toBe('90');
+    expect(pinReady(step, '1234')).toBe(false);
+    expect(pinReady(step, '12345')).toBe(true);
+    expect(pinReady(step, '1234a')).toBe(false);
   });
 });
 

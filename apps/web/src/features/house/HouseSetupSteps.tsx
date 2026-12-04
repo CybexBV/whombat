@@ -20,6 +20,8 @@ import {
   integrationMark,
   integrationName,
   optionLabel,
+  pinInput,
+  pinReady,
   secondsLeft,
   setupDoneText,
   setupProblemLines,
@@ -259,7 +261,7 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
     (step.kind === 'form'
       ? !tried || Object.keys(problems).length === 0
       : step.kind === 'pin'
-        ? pin.trim().length > 0
+        ? pinReady(step, pin)
         : step.kind === 'file'
           ? Boolean(file) && !fileIssue
           : true);
@@ -279,7 +281,7 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
         onAnswer({ kind: 'pairing_open' });
         return;
       case 'pin':
-        if (pin.trim()) onAnswer({ kind: 'pin', pin: pin.trim() });
+        if (pinReady(step, pin)) onAnswer({ kind: 'pin', pin });
         return;
       case 'file':
         if (file && !fileIssue) onFile(file);
@@ -344,13 +346,15 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
           <input
             className={cx(styles.input, styles.nativeCode)}
             value={pin}
+            inputMode="numeric"
+            pattern="[0-9]*"
             maxLength={step.length}
             autoComplete="one-time-code"
             spellCheck={false}
             disabled={Boolean(busy)}
-            onChange={(e) => setPin(e.target.value)}
+            onChange={(e) => setPin(pinInput(step, e.target.value))}
           />
-          <small className={styles.nativeFieldHint}>{w.codeHint}</small>
+          <small className={styles.nativeFieldHint}>{interpolate(w.codeHint, { length: step.length })}</small>
         </label>
       ) : null}
 

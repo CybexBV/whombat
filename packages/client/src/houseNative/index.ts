@@ -520,6 +520,22 @@ export function setupDoneText(
   return { title: interpolate(w.doneTitle, vars), line: done.inHouse ? w.doneLine : w.notInHouse };
 }
 
+/** A code step's input as the person types or pastes it: digits only, never longer than the code. */
+export function pinInput(
+  step: Pick<Extract<HouseSetupStep, { kind: 'pin' }>, 'length'>,
+  raw: string,
+): string {
+  return raw.replace(/\D/g, '').slice(0, step.length);
+}
+
+/** Whether a code step's code is complete: exactly as many digits as the step asks for. */
+export function pinReady(
+  step: Pick<Extract<HouseSetupStep, { kind: 'pin' }>, 'length'>,
+  pin: string,
+): boolean {
+  return pin.length === step.length && /^\d+$/.test(pin);
+}
+
 /** Seconds a press-button or pairing wait has left, counted from when the answer went out. */
 export function secondsLeft(since: number, seconds: number, now: number): number {
   return Math.max(0, seconds - Math.floor((now - since) / 1000));
