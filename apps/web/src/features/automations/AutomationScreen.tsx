@@ -123,7 +123,7 @@ function AutomationPage({ burrow, detail }: { burrow: string; detail: Automation
   const start = useStartRun(burrow);
   const talk = useTalk(burrow);
   const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
-  const page = automationPage(automation, { now: new Date(), timeZone: viewer.timeZone, names });
+  const page = automationPage(automation, { now: new Date(), timeZone: viewer.timeZone, names, locale: tag });
   // A house automation says where it runs: in the house, or in Whombat when it needs something only Whombat has.
   const where = automation.house ? houseAutomationWhere(automation.house, tag, names.agent) : null;
   // Deleted from this page: its own `automation.deleted` frame can land before the answer, which then never reaches
@@ -406,10 +406,10 @@ function RecentRuns({
     query: { automation: automationId, limit: 10 },
   });
   const navigate = useNavigateHref();
-  const { t } = useWebI18n();
+  const { t, tag } = useWebI18n();
   if (isPending) return <SkeletonRows count={2} lines={1} />;
   if (error) return <ErrorNote message={t('automations.runsLoadFailed')} onRetry={() => void refetch()} />;
-  const rows = automationRunRows(data.runs, new Date(), timeZone);
+  const rows = automationRunRows(data.runs, new Date(), timeZone, tag);
   if (!rows.length) return null;
   // The last few as small bars, oldest left; each run below says its result in words.
   const { bars } = runBars(data.runs);
