@@ -6,7 +6,7 @@
  *   engine outside the burrow lock catching every error, and settles via `house.settle_action`.
  *   Receipts hold only `{ actionId, outcome, errorCode?, detail? }`.
  * - `house.recover_actions`: startup sweep turning open `pending` actions into `not_confirmed` without resending.
- * - `house.prune_actions`: drops action records older than 30 days.
+ * - `house.prune_actions`: drops action records and resolved alert episodes older than 30 days.
  */
 import {
   classifyCapability,
@@ -30,8 +30,9 @@ import {
   resolveClimateTarget,
   Timestamp,
   viewerCanActCapability,
+  viewerCanSeeCapability,
 } from '@whombat/core';
-import { and, eq, inArray, lt } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { currentCommandScope, externalEffect } from '../commit/scope';
@@ -41,6 +42,7 @@ import type { Db, Tx } from '../db/client';
 import {
   catalogConnections,
   houseActions,
+  houseAlertEvents,
   houseCapabilities,
   houseDevices,
   houseRooms,
@@ -48,11 +50,12 @@ import {
   houses,
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
-import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
+import { houseViewerForPrincipal } from './access';
 import { houseServiceFor } from './service';
+import { evaluateDeviceVisibility } from './visibility';
 
 function normalizeLimits(
   limits: HouseClimateLimits | null | undefined,
@@ -90,15 +93,16 @@ export async function viewerForActor(
   burrowId: string,
   actorId: string,
 ): Promise<HouseViewer | null> {
-  const owner = await thePerson(db, burrowId);
-  if (owner && owner.id === actorId) return { role: 'owner' };
-  return null;
+  return houseViewerForPrincipal(db, burrowId, actorId);
 }
 
 /**
- * Loads fresh DB rows and validates viewer permission, device/capability availability, classification,
- * op separation (`house.act` vs `house.door`), climate limits (unit-safe), and door action support.
- * Run both inside the commit transaction and again in the `complete` continuation before sending.
+ * Loads fresh DB rows and validates viewer visibility & permission, device/capability availability,
+ * classification, op separation (`house.act` vs `house.door`), climate limits (unit-safe), and door action
+ * support. Run both inside the commit transaction and again in the `complete` continuation before sending.
+ *
+ * Visibility is checked before availability/read-only/action checks so anything a member cannot see
+ * always answers plain `not_found` on commit; during continuation, revoked permissions settle as `not_allowed`.
  */
 export async function validateHouseActionTarget(
   db: Db | Tx,
@@ -110,10 +114,21 @@ export async function validateHouseActionTarget(
     deviceId: string;
     capabilityId: string;
     action: HouseActionCommand;
+    phase?: 'commit' | 'continuation';
   },
 ) {
+  const phase = params.phase ?? 'commit';
   const viewer = params.viewer ?? (await viewerForActor(db, params.burrowId, params.actorId));
-  if (!viewer) throw ownerOnlyError('House is for the owner of this Whombat only.');
+  if (!viewer) {
+    if (phase === 'continuation') {
+      throw taggedError('forbidden', 'not_allowed', 'You are no longer allowed to run that control.');
+    }
+    const actor = await loadPrincipalRow(db, params.actorId);
+    if (actor && actor.kind === 'person' && actor.memberAccess !== null) {
+      throw notFound('House');
+    }
+    throw ownerOnlyError('House is for the owner of this Whombat only.');
+  }
 
   const [house] = await db.select().from(houses).where(eq(houses.burrowId, params.burrowId));
   if (!house) throw notFound('House');
@@ -123,42 +138,68 @@ export async function validateHouseActionTarget(
     .from(houseDevices)
     .where(and(eq(houseDevices.id, params.deviceId), eq(houseDevices.houseId, house.id)));
   if (!dev || dev.hidden || dev.goneAt !== null) throw notFound('Device');
-  if (dev.ambiguous || dev.missingSince !== null) {
-    throw taggedError('conflict', 'unavailable', `${dev.name} is currently unavailable.`);
-  }
 
-  const [cap] = await db
+  const allCaps = await db
     .select()
     .from(houseCapabilities)
-    .where(and(eq(houseCapabilities.id, params.capabilityId), eq(houseCapabilities.deviceId, dev.id)));
+    .where(and(eq(houseCapabilities.houseId, house.id), eq(houseCapabilities.deviceId, dev.id)));
+  const cap = allCaps.find((c) => c.id === params.capabilityId);
   if (!cap) throw notFound('Capability');
-  if (cap.ambiguous || cap.missingSince !== null) {
-    throw taggedError('conflict', 'unavailable', `${cap.name} is currently unavailable.`);
-  }
 
   const [src] = await db.select().from(houseSources).where(eq(houseSources.id, dev.sourceId));
-  if (!src?.enabled) throw taggedError('conflict', 'source_changed', 'This device’s source is not enabled.');
-  if (src.readOnly) throw taggedError('forbidden', 'read_only', 'This device is read only through House.');
-
   const roomName = dev.roomId
     ? ((await db.select({ name: houseRooms.name }).from(houseRooms).where(eq(houseRooms.id, dev.roomId)))[0]
         ?.name ?? null)
     : null;
 
-  const classification = classifyCapability({
-    kind: cap.kind,
-    engine: dev.engine,
-    placement: dev.placement,
-    deviceClass: dev.deviceClass,
-    ownerSetClass: dev.ownerSetClass,
-    entityDeviceClass: cap.meta.deviceClass,
-    haDomain: cap.meta.haDomain,
-    name: cap.name,
-    entityId: cap.entityId,
-    roomName,
-    readOnly: cap.readOnly || src.readOnly,
-    needsCode: cap.meta.needsCode,
-  });
+  const classifiedCaps = allCaps.map((c) => ({
+    cap: c,
+    classification: classifyCapability({
+      kind: c.kind,
+      engine: dev.engine,
+      placement: dev.placement,
+      deviceClass: dev.deviceClass,
+      ownerSetClass: dev.ownerSetClass,
+      entityDeviceClass: c.meta.deviceClass,
+      haDomain: c.meta.haDomain,
+      name: c.name,
+      entityId: c.entityId,
+      roomName,
+      readOnly: c.readOnly || (src?.readOnly ?? false),
+      needsCode: c.meta.needsCode,
+    }),
+  }));
+  const targetEntry = classifiedCaps.find((entry) => entry.cap.id === cap.id);
+  if (!targetEntry) throw notFound('Capability');
+  const classification = targetEntry.classification;
+
+  // Check visibility BEFORE availability, read-only, or op separation so hidden/unpermitted devices answer not_found.
+  if (viewer.role !== 'owner') {
+    if (!src?.enabled) {
+      if (phase === 'continuation') {
+        throw taggedError('conflict', 'source_changed', 'This device’s source is not enabled.');
+      }
+      throw notFound('Device');
+    }
+    const devVis = evaluateDeviceVisibility(viewer, dev, classifiedCaps);
+    const canSeeCap = devVis.visible && viewerCanSeeCapability(viewer, classification);
+    if (!canSeeCap) {
+      if (phase === 'continuation') {
+        throw taggedError('forbidden', 'not_allowed', 'You are no longer allowed to run that control.');
+      }
+      throw notFound('Device');
+    }
+  }
+
+  if (dev.ambiguous || dev.missingSince !== null) {
+    throw taggedError('conflict', 'unavailable', `${dev.name} is currently unavailable.`);
+  }
+  if (cap.ambiguous || cap.missingSince !== null) {
+    throw taggedError('conflict', 'unavailable', `${cap.name} is currently unavailable.`);
+  }
+
+  if (!src?.enabled) throw taggedError('conflict', 'source_changed', 'This device’s source is not enabled.');
+  if (src.readOnly) throw taggedError('forbidden', 'read_only', 'This device is read only through House.');
 
   if (params.op === 'house.act' && classification.doorKind !== null) {
     throw taggedError('bad_request', 'not_allowed', 'Door, lock and gate controls must use house.door.');
@@ -168,7 +209,8 @@ export async function validateHouseActionTarget(
   }
 
   const capabilityUnit = parseTempUnit(cap.meta.unit) ?? src.temperatureUnit;
-  const tempUnits = { houseUnit: house.temperatureUnit, capabilityUnit };
+  const climateStep = cap.meta.step ?? (capabilityUnit === 'F' ? 1 : 0.5);
+  const tempUnits = { houseUnit: house.temperatureUnit, capabilityUnit, step: climateStep };
   const deviceLimits = normalizeLimits(dev.climateLimits, house.temperatureUnit);
   const houseLimits = normalizeLimits(house.climateLimits, house.temperatureUnit);
   const effectiveLimits =
@@ -188,7 +230,7 @@ export async function validateHouseActionTarget(
     }
     const resolved = resolveClimateTarget({
       target: params.action.temperature,
-      targetUnit: house.temperatureUnit,
+      targetUnit: params.action.unit ?? house.temperatureUnit,
       sourceUnit: capabilityUnit,
       deviceMin: cap.meta.min ?? (capabilityUnit === 'F' ? 45 : 7),
       deviceMax: cap.meta.max ?? (capabilityUnit === 'F' ? 95 : 35),
@@ -283,7 +325,12 @@ async function prepareAndRunHouseAction(
   tx: Tx,
   ctx: ApplyContext,
   op: 'house.act' | 'house.door',
-  input: { deviceId: string; capabilityId: string; action: HouseActionCommand },
+  input: {
+    deviceId: string;
+    capabilityId: string;
+    action: HouseActionCommand;
+    expectedCallTarget?: string | null;
+  },
 ): Promise<HouseActionResult> {
   const checked = await validateHouseActionTarget(tx, {
     burrowId: ctx.burrow.id,
@@ -311,7 +358,7 @@ async function prepareAndRunHouseAction(
       .select()
       .from(catalogConnections)
       .where(eq(catalogConnections.id, src.connectionId));
-    const writable = assertHaWritable(conn);
+    const writable = assertHaWritable(conn, input.expectedCallTarget ?? undefined);
     boundCallTarget = callTarget(writable);
 
     // Validate domain/service fit against live HA state and source unit before committing intent.
@@ -326,7 +373,10 @@ async function prepareAndRunHouseAction(
       deviceClimateLimits: deviceLimits,
       houseClimateLimits: houseLimits,
       isOwner: viewer.role === 'owner',
-      targetTemperatureUnit: house.temperatureUnit,
+      targetTemperatureUnit:
+        input.action.kind === 'set_temperature'
+          ? (input.action.unit ?? house.temperatureUnit)
+          : house.temperatureUnit,
       temperatureUnit: capabilityUnit,
     });
     doorAuditTitle = preview.title;
@@ -392,6 +442,7 @@ async function prepareAndRunHouseAction(
         deviceId,
         capabilityId,
         action: actionPayload,
+        phase: 'continuation',
       });
 
       if (rechecked.src.id !== sourceId || rechecked.src.engine !== engineKind) {
@@ -474,6 +525,7 @@ export const houseAct = defineCommand({
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     action: HouseEverydayAction,
+    expectedCallTarget: z.string().min(1).max(200).nullable().optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.act', input);
@@ -486,6 +538,7 @@ export const houseDoor = defineCommand({
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     action: HouseDoorCommand,
+    expectedCallTarget: z.string().min(1).max(200).nullable().optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.door', input);
@@ -532,7 +585,7 @@ export const houseRecoverActions = defineCommand({
   },
 });
 
-/** Deletes house action records older than 30 days. */
+/** Deletes house action records and resolved house alert episodes older than 30 days. */
 export const housePruneActions = defineCommand({
   name: 'house.prune_actions',
   schema: z.object({}),
@@ -543,7 +596,17 @@ export const housePruneActions = defineCommand({
       .delete(houseActions)
       .where(and(eq(houseActions.burrowId, ctx.burrow.id), lt(houseActions.createdAt, cutoff)))
       .returning({ id: houseActions.id });
-    return { deleted: deleted.length };
+    const deletedAlerts = await tx
+      .delete(houseAlertEvents)
+      .where(
+        and(
+          eq(houseAlertEvents.burrowId, ctx.burrow.id),
+          isNotNull(houseAlertEvents.resolvedAt),
+          lt(houseAlertEvents.resolvedAt, cutoff),
+        ),
+      )
+      .returning({ id: houseAlertEvents.id });
+    return { deleted: deleted.length, deletedAlerts: deletedAlerts.length };
   },
 });
 

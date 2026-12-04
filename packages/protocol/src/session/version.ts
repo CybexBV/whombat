@@ -141,9 +141,18 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * is Finance for an eenmanszaak (the `nl_eenmanszaak` chart template, `private_withdrawals` and `private_deposits`
  * account roles, and *Money to you* / *Money from you* quick answers on bank lines); minor 44 is Finance's year-end
  * checklist (`finance.yearEnd`, `finance.yearEndSave` and To do's `yearEnd`); minor 45 is the ECB's reference rates
- * for invoices in another currency.
+ * for invoices in another currency; minor 46 is Whombat House for members (`house.permissions.set`, `house.changed`,
+ * member allowlist for House ops, and the `house` backup category; apps below minor 46 get no House for members and no
+ * `house` category in backup lists); minor 47 is the owner's Home Assistant inventory (`house.inventory.*`, owner
+ * only); minor 48 adds Whombat scenes (`house.scenes`, `house.scene.set`, `house.scene.remove`, `house.scene.run`,
+ * per-room All off, and room scene lists); minor 49 adds Whombat House presence (`house.presence`,
+ * `house.presence.set`, `spot`, `people`), house alerts (`alerts`, `coldWatch`, `house_alert` pushes and `HouseLink`),
+ * and camera stills (`house.image` via export stream); minor 50 adds Whombat House room screens (`house.roomScreens.*`,
+ * `screen.house.*`, `welcome.screenKind`, room-screen enrollment via `enroll.display.status`, and read-only room-scoped
+ * `house` subscriptions); minor 51 adds House setup preview (`house.preview`), initial `deviceClasses` on
+ * `house.setup`, and Beaufort wind force (`windBft`) on outside weather.
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 45 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 51 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -271,6 +280,45 @@ export const FINANCE_EENMANSZAAK_MINOR = 43;
  * `finance.yearEndSave` and To do's `yearEnd` rows. Below it To do leaves `yearEnd` out and the web shows no checklist.
  */
 export const FINANCE_YEAR_END_MINOR = 44;
+
+/**
+ * Session protocol minor (major 5) with Whombat House for members (`house.permissions.set`, `house.changed`,
+ * member allowlist for House reads/actions/For you/watch, and the `house` backup category). Apps below this
+ * minor receive no House for members and no `house` category in backup lists.
+ */
+export const HOUSE_MEMBERS_MINOR = 46;
+
+/**
+ * Session protocol minor (major 5) with the owner's Home Assistant inventory (`house.inventory.*`).
+ * Older apps below this minor get `not_found` from inventory ops.
+ */
+export const HOUSE_INVENTORY_MINOR = 47;
+
+/**
+ * Session protocol minor (major 5) with Whombat scenes (`house.scenes`, `house.scene.set`, `house.scene.remove`,
+ * `house.scene.run`, per-room built-in All off, and `HouseRoomDetail.scenes`). Apps below this minor omit room
+ * scenes and receive `not_found` for the scene operations.
+ */
+export const HOUSE_SCENES_MINOR = 48;
+
+/**
+ * Session protocol minor (major 5) for Whombat House presence (`house.presence`, `house.presence.set`,
+ * `spot`, `people`), house alerts (`alerts`, `coldWatch`, `HouseLink`), and camera stills (`house.image` over export
+ * stream). Older sessions below this minor omit the new optional fields and receive `/house` external links on push tap.
+ */
+export const HOUSE_PRESENCE_ALERTS_MINOR = 49;
+
+/**
+ * Session protocol minor (major 5) with Whombat House room screens (`house.roomScreens.*`, `screen.house.*`,
+ * `welcome.screenKind`, and read-only room-scoped `house` subscriptions).
+ */
+export const HOUSE_ROOM_SCREENS_MINOR = 50;
+
+/**
+ * Session protocol minor (major 5) adding House setup preview (`house.preview`), initial `deviceClasses` on
+ * `house.setup`, and optional Beaufort wind force (`windBft`) on the House summary's outside weather.
+ */
+export const HOUSE_SETUP_PREVIEW_MINOR = 51;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

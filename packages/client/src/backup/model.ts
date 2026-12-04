@@ -89,11 +89,11 @@ export function backupFileText(locale?: string | null) {
 /* Download a backup ------------------------------------------------------------------------------------------------ */
 
 /**
- * Categories the download panel lists only once the estimate says this Whombat offers them (AP-4411): servers, which
- * only a Whombat that watches servers can put in a file (BF-13). Before the estimate is in they stay out, and an older
- * Whombat's estimate doesn't list them at all.
+ * Categories the download panel lists only once the estimate says this Whombat offers them: servers (only where this
+ * Whombat watches servers) and house (only where a house exists). Before the estimate is in they stay out, and an
+ * older Whombat's estimate doesn't list them at all.
  */
-export const BACKUP_OFFERED_ONLY: readonly BackupCategoryId[] = Object.freeze(['servers']);
+export const BACKUP_OFFERED_ONLY: readonly BackupCategoryId[] = Object.freeze(['servers', 'house']);
 
 /**
  * The categories the download panel lists, in order (AP-4411): those the estimate offers (`offered`, CT-901; absent

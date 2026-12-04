@@ -202,6 +202,13 @@ import {
   HostWifiForgetInput,
   HostWifiJoinInput,
   HostWifiScanOutput,
+  HouseRoomScreensAddInput,
+  HouseRoomScreensAddOutput,
+  HouseRoomScreensListInput,
+  HouseRoomScreensListOutput,
+  HouseRoomScreensRemoveInput,
+  HouseRoomScreensUpdateInput,
+  HouseRoomScreensUpdateOutput,
   HouseWatchInput,
   HouseWatchOutput,
   LicenceRefreshOutput,
@@ -238,6 +245,12 @@ import {
   RemoteHelpTranscriptInput,
   RemoteHelpVisitsInput,
   RemoteHelpVisitsOutput,
+  ScreenHouseActInput,
+  ScreenHouseActOutput,
+  ScreenHouseImageInput,
+  ScreenHouseImageOutput,
+  ScreenHouseStateInput,
+  ScreenHouseStateOutput,
   ScreenImage,
   ScreenImageInput,
   ScreenLock,
@@ -1257,6 +1270,79 @@ export const sessionOps = {
   /** Tell the box which House room this session currently has open (or null when none). */
   houseWatch: (s: ApplianceSession, input: z.input<typeof HouseWatchInput>, o?: CallOptions) =>
     run(s, 'house.watch', HouseWatchInput.parse(input), HouseWatchOutput, o),
+  /*
+   * House room screens (minor 50): owner management (`house.roomScreens.*`) and room-screen runtime
+   * (`screen.house.*`, strictly isolated on room-screen sessions).
+   */
+  /** List enrolled room screens, whether another can be added, and available camera options (owner only). */
+  houseRoomScreensList: (s: ApplianceSession, o?: CallOptions) =>
+    run(s, 'house.roomScreens.list', HouseRoomScreensListInput.parse({}), HouseRoomScreensListOutput, {
+      ...o,
+      read: true,
+    }),
+  /** Enroll a room screen from the 6-letter code it shows and assign it to a room (owner only; secret op). */
+  houseRoomScreensAdd: (
+    s: ApplianceSession,
+    input: z.input<typeof HouseRoomScreensAddInput>,
+    o?: CallOptions,
+  ) => run(s, 'house.roomScreens.add', HouseRoomScreensAddInput.parse(input), HouseRoomScreensAddOutput, o),
+  /** Rename a room screen, move it to another room, or pick/clear its optional camera still (owner only). */
+  houseRoomScreensUpdate: (
+    s: ApplianceSession,
+    input: z.input<typeof HouseRoomScreensUpdateInput>,
+    o?: CallOptions,
+  ) =>
+    run(
+      s,
+      'house.roomScreens.update',
+      HouseRoomScreensUpdateInput.parse(input),
+      HouseRoomScreensUpdateOutput,
+      o,
+    ),
+  /** Remove a room screen and revoke its endpoint key and signing principal at once (owner only). */
+  houseRoomScreensRemove: (s: ApplianceSession, screenId: string, o?: CallOptions) =>
+    run(s, 'house.roomScreens.remove', HouseRoomScreensRemoveInput.parse({ screenId }), OkOutput, o),
+  /** Room-scoped read-only state for an enrolled room screen. */
+  screenHouseState: (
+    s: ApplianceSession,
+    input: z.input<typeof ScreenHouseStateInput> = {},
+    o?: CallOptions,
+  ) =>
+    run(s, 'screen.house.state', ScreenHouseStateInput.parse(input), ScreenHouseStateOutput, {
+      ...o,
+      read: true,
+    }),
+  /** Signed light, everyday blind, or safe scene action from a room screen in its own room. */
+  screenHouseAct: (s: ApplianceSession, input: z.input<typeof ScreenHouseActInput>, o?: CallOptions) =>
+    run(s, 'screen.house.act', ScreenHouseActInput.parse(input), ScreenHouseActOutput, o),
+  /**
+   * Optional camera still assigned to this room screen. Small stills come inline; larger ones
+   * (`too_large` with `use_export_stream`) fall back to an export stream.
+   */
+  screenHouseImage: async (
+    s: ApplianceSession,
+    input: z.input<typeof ScreenHouseImageInput>,
+    o: { signal?: AbortSignal } = {},
+  ) => {
+    const parsed = ScreenHouseImageInput.parse(input);
+    try {
+      return await run(s, 'screen.house.image', parsed, ScreenHouseImageOutput, { ...o, read: true });
+    } catch (error) {
+      const tooLarge =
+        error instanceof OperationError &&
+        error.code === 'too_large' &&
+        (error.details as { code?: unknown } | undefined)?.code === 'use_export_stream';
+      if (!tooLarge) throw error;
+      return exportRun(
+        s,
+        'screen.house.image',
+        parsed,
+        ScreenHouseImageOutput,
+        SCREEN_IMAGE_JSON_MAX_BYTES,
+        o,
+      );
+    }
+  },
   /**
    * A visit's command-line record (text/plain, ANSI already taken out by the runtime) through an export stream, at most
    * `REMOTE_HELP_LIMITS.transcriptBytesPerVisit`; `not_found` when the visit has none.
@@ -1283,3 +1369,8 @@ export type BackupDestinationInput = z.input<typeof BackupConfigureDestinationIn
 export type BackupPlacesList = z.output<typeof BackupPlacesOutput>;
 export type BackupPlaceByHand = z.output<typeof BackupPlaceByHandOutput>;
 export type BackupDestinationResult = z.output<typeof BackupConfigureDestinationOutput>;
+export type HouseRoomScreensList = z.output<typeof HouseRoomScreensListOutput>;
+export type HouseRoomScreensAdd = z.input<typeof HouseRoomScreensAddInput>;
+export type HouseRoomScreensUpdate = z.input<typeof HouseRoomScreensUpdateInput>;
+export type ScreenHouseAct = z.input<typeof ScreenHouseActInput>;
+export type ScreenHouseImage = z.output<typeof ScreenHouseImageOutput>;

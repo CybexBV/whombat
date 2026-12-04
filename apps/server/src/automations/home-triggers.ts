@@ -287,6 +287,21 @@ export interface HomeEntityNow {
 const FLAP_MAX = 20;
 const FLAP_WINDOW_MS = 10 * 60_000;
 const TRIGGERS_SUB_KEY = 'triggers';
+const TRIGGERS_REG_SUB_KEY = 'triggers:reg:entity';
+const TRIGGER_EXCLUSION_RETRY_MS = 24 * 60 * 60_000;
+const TRIGGER_EXCLUSION_ERROR_BACKOFF_MS = 60 * 60_000;
+
+function parseTriggerRegistryEvent(event: unknown): { action: string | null; entityIds: string[] } {
+  const rec = (event ?? {}) as Record<string, unknown>;
+  const data = rec.data && typeof rec.data === 'object' ? (rec.data as Record<string, unknown>) : rec;
+  const action = typeof data.action === 'string' ? data.action : null;
+  const ids = new Set<string>();
+  if (typeof data.entity_id === 'string' && data.entity_id.includes('.')) ids.add(data.entity_id);
+  if (typeof data.old_entity_id === 'string' && data.old_entity_id.includes('.')) {
+    ids.add(data.old_entity_id);
+  }
+  return { action, entityIds: [...ids] };
+}
 
 interface TriggerBatch {
   key: string;
@@ -304,8 +319,10 @@ class HomeFollower {
   /** Followed entities Home Assistant removed, or didn't list when their batch started. */
   readonly #gone = new Set<string>();
   readonly #signedAt = new Map<string, number[]>();
-  /** Single entities proven too large for the 4 MiB live socket on their own. */
-  readonly #excluded = new Set<string>();
+  /** Single entities proven too large for the 4 MiB live socket on their own (entityId → excludedAtMs), kept across unwatch. */
+  readonly #excluded: Map<string, number>;
+  readonly #probing = new Set<string>();
+  #watchingRegistry = false;
   readonly #batches = new Map<string, TriggerBatch>();
   #nextBatchId = 1;
   #watched: Map<string, Set<string>>;
@@ -318,9 +335,11 @@ class HomeFollower {
     row: CatalogConnectionRow,
     readonly version: string,
     watched: Map<string, Set<string>>,
+    excluded: Map<string, number>,
   ) {
     this.#row = row;
     this.#watched = watched;
+    this.#excluded = excluded;
     this.#key = [...watched.keys()].sort().join(',');
   }
 
@@ -329,7 +348,7 @@ class HomeFollower {
   }
 
   excludedEntities(): string[] {
-    return [...this.#excluded].sort();
+    return [...this.#excluded.keys()].sort();
   }
 
   /** Updates the cached connection row when only non-target metadata (such as an OAuth token refresh) changed. */
@@ -338,6 +357,7 @@ class HomeFollower {
   }
 
   start(): void {
+    this.#syncRegistrySub();
     const entities = [...this.#watched.keys()].filter((e) => !this.#excluded.has(e)).sort();
     if (entities.length === 0) return;
     const batch: TriggerBatch = { key: TRIGGERS_SUB_KEY, entities, live: false };
@@ -351,13 +371,15 @@ class HomeFollower {
     forgetUnwatched(this.#known, watched);
     forgetUnwatched(this.#signedAt, watched);
     forgetUnwatched(this.#gone, watched);
-    for (const eid of [...this.#excluded]) {
-      if (!watched.has(eid)) this.#excluded.delete(eid);
-    }
+    // Keep exclusions of entities nobody watches right now; prune only when HA removes them or a 4 MiB probe succeeds.
     const key = [...watched.keys()].sort().join(',');
     if (key === this.#key) return;
     this.#key = key;
+    this.#reconcileBatches();
+  }
 
+  #reconcileBatches(): void {
+    const watched = this.#watched;
     const pool = haLivePoolFor(this.services);
     const assigned = new Set<string>();
     const dirty: TriggerBatch[] = [];
@@ -404,6 +426,89 @@ class HomeFollower {
     for (const batch of dirty) this.#subscribeBatch(batch);
   }
 
+  /** Keeps an `entity_registry_updated` subscription active whenever this connection has excluded trigger entities. */
+  #syncRegistrySub(): void {
+    if (this.#closed) return;
+    const pool = haLivePoolFor(this.services);
+    if (this.#excluded.size > 0 && !this.#watchingRegistry) {
+      this.#watchingRegistry = true;
+      pool.setSubscription(this.#row, TRIGGERS_REG_SUB_KEY, {
+        type: 'subscribe_events',
+        data: { event_type: 'entity_registry_updated' },
+        onEvent: (ev) => {
+          const { action, entityIds } = parseTriggerRegistryEvent(ev);
+          if (action === 'remove') {
+            for (const eid of entityIds) this.#excluded.delete(eid);
+            this.#syncRegistrySub();
+          } else {
+            const matched = entityIds.filter((eid) => this.#excluded.has(eid));
+            if (matched.length > 0) this.retryExclusions(matched);
+          }
+        },
+      });
+    } else if (this.#excluded.size === 0 && this.#watchingRegistry) {
+      this.#watchingRegistry = false;
+      pool.removeSubscription(this.row.id, TRIGGERS_REG_SUB_KEY);
+    }
+  }
+
+  /** Tests excluded trigger entities on a short-lived 4 MiB socket so the shared socket never drops. */
+  retryExclusions(entityIds?: readonly string[]): boolean {
+    if (this.#closed || this.#excluded.size === 0) return false;
+    const targets = (
+      entityIds ? entityIds.filter((eid) => this.#excluded.has(eid)) : [...this.#excluded.keys()]
+    ).filter((eid) => !this.#probing.has(eid));
+    if (targets.length === 0) return false;
+    for (const eid of targets) {
+      this.#probing.add(eid);
+      void this.#probeExcluded(eid);
+    }
+    return true;
+  }
+
+  retryDueExclusions(): boolean {
+    const nowMs = this.services.clock().getTime();
+    const due: string[] = [];
+    for (const [eid, atMs] of this.#excluded.entries()) {
+      if (nowMs - atMs >= TRIGGER_EXCLUSION_RETRY_MS) due.push(eid);
+    }
+    return due.length > 0 ? this.retryExclusions(due) : false;
+  }
+
+  async #probeExcluded(entityId: string): Promise<void> {
+    try {
+      if (this.#closed || !this.#excluded.has(entityId)) return;
+      const pool = haLivePoolFor(this.services);
+      const res = await pool.probeEntityWithinLimit(this.#row, entityId);
+      if (this.#closed || !this.#excluded.has(entityId)) return;
+      if (res.status === 'oversized') {
+        this.#excluded.set(entityId, this.services.clock().getTime());
+        return;
+      }
+      if (res.status !== 'ok') {
+        // Back off ~1 hour on transient probe errors so the 30 s tick doesn't open a new 4 MiB socket every tick while HA is down.
+        this.#excluded.set(
+          entityId,
+          this.services.clock().getTime() - TRIGGER_EXCLUSION_RETRY_MS + TRIGGER_EXCLUSION_ERROR_BACKOFF_MS,
+        );
+        return;
+      }
+      this.#excluded.delete(entityId);
+      this.#syncRegistrySub();
+      if (res.present && this.#watched.has(entityId)) {
+        const batch: TriggerBatch = {
+          key: `${TRIGGERS_SUB_KEY}:b${++this.#nextBatchId}`,
+          entities: [entityId],
+          live: false,
+        };
+        this.#batches.set(batch.key, batch);
+        this.#subscribeBatch(batch);
+      }
+    } finally {
+      this.#probing.delete(entityId);
+    }
+  }
+
   /**
    * The entity's state now and when it changed; `gone` when Home Assistant removed it or doesn't have it; null when
    * Whombat doesn't know it (not connected, excluded, or not said).
@@ -427,10 +532,15 @@ class HomeFollower {
     if (this.#closed) return;
     this.#closed = true;
     const pool = haLivePoolFor(this.services);
+    if (this.#watchingRegistry) {
+      this.#watchingRegistry = false;
+      pool.removeSubscription(this.row.id, TRIGGERS_REG_SUB_KEY);
+    }
     for (const bKey of [...this.#batches.keys()]) {
       pool.removeSubscription(this.row.id, bKey);
     }
     this.#batches.clear();
+    this.#probing.clear();
   }
 
   #subscribeBatch(batch: TriggerBatch): void {
@@ -457,20 +567,21 @@ class HomeFollower {
   #splitCulpritBatch(batch: TriggerBatch): void {
     if (this.#closed || this.#batches.get(batch.key) !== batch) return;
     const pool = haLivePoolFor(this.services);
-    this.#batches.delete(batch.key);
-    pool.removeSubscription(this.row.id, batch.key);
 
     if (batch.entities.length <= 1) {
       const entityId = batch.entities[0];
       if (entityId) {
-        this.#excluded.add(entityId);
+        this.#excluded.set(entityId, this.services.clock().getTime());
         this.#known.delete(entityId);
         this.#gone.delete(entityId);
         this.services.log.warn(
           { connectionId: this.row.id, entityId },
           'excluding Home Assistant trigger entity whose live state exceeds the 4 MiB socket limit',
         );
+        this.#syncRegistrySub();
       }
+      this.#batches.delete(batch.key);
+      pool.removeSubscription(this.row.id, batch.key);
     } else {
       const mid = Math.ceil(batch.entities.length / 2);
       const left: TriggerBatch = {
@@ -483,10 +594,13 @@ class HomeFollower {
         entities: batch.entities.slice(mid),
         live: false,
       };
+      // Add the split halves BEFORE removing the culprit so the pool never drops idle and resets its reconnect cap.
       this.#batches.set(left.key, left);
       this.#batches.set(right.key, right);
       this.#subscribeBatch(left);
       this.#subscribeBatch(right);
+      this.#batches.delete(batch.key);
+      pool.removeSubscription(this.row.id, batch.key);
     }
 
     pool.scheduleFastReconnect(this.row.id);
@@ -536,6 +650,8 @@ const TICK_MS = 30_000;
  */
 export class SmartHomeTriggers {
   readonly #followers = new Map<string, HomeFollower>();
+  /** Per-connection excluded trigger entities (entityId → excludedAtMs), kept even while unwatched. */
+  readonly #excludedByConn = new Map<string, Map<string, number>>();
   #listened: Listened = { home: new Map(), protect: new Map() };
   readonly #sighted = new Set<string>();
   readonly #chains = new Map<string, Promise<void>>();
@@ -545,6 +661,15 @@ export class SmartHomeTriggers {
 
   constructor(private readonly services: Services) {}
 
+  #excludedMapFor(connectionId: string): Map<string, number> {
+    let map = this.#excludedByConn.get(connectionId);
+    if (!map) {
+      map = new Map();
+      this.#excludedByConn.set(connectionId, map);
+    }
+    return map;
+  }
+
   start(): void {
     if (this.#stops.length || this.#closed) return;
     this.#stops.push(
@@ -553,6 +678,7 @@ export class SmartHomeTriggers {
         if (event.type === 'tiers') return;
         this.#followers.get(event.connectionId)?.close();
         this.#followers.delete(event.connectionId);
+        if (event.type === 'removed') this.#excludedByConn.delete(event.connectionId);
         void this.tick();
       }),
     );
@@ -598,6 +724,9 @@ export class SmartHomeTriggers {
       if (!row || f.version !== callTarget(row)) {
         f.close();
         this.#followers.delete(id);
+        if (row && f.version !== callTarget(row)) {
+          this.#excludedByConn.delete(id);
+        }
       }
     }
     if (this.#closed) return;
@@ -607,10 +736,19 @@ export class SmartHomeTriggers {
       if (f) {
         f.updateRow(row);
         f.follow(watched);
+        f.retryDueExclusions();
       } else {
-        const follower = new HomeFollower(this, services, row, callTarget(row), watched);
+        const follower = new HomeFollower(
+          this,
+          services,
+          row,
+          callTarget(row),
+          watched,
+          this.#excludedMapFor(row.id),
+        );
         this.#followers.set(row.id, follower);
         follower.start();
+        follower.retryDueExclusions();
       }
     }
   }
@@ -626,7 +764,22 @@ export class SmartHomeTriggers {
 
   /** Trigger entities excluded on this connection for exceeding the 4 MiB live socket limit on their own. */
   excludedEntities(connectionId: string): string[] {
-    return this.#followers.get(connectionId)?.excludedEntities() ?? [];
+    return [...(this.#excludedByConn.get(connectionId)?.keys() ?? [])].sort();
+  }
+
+  /** Probes excluded trigger entities on a short-lived 4 MiB socket (daily or on named registry updates). */
+  retryExclusions(connectionId: string, entityIds?: readonly string[]): boolean {
+    return this.#followers.get(connectionId)?.retryExclusions(entityIds) ?? false;
+  }
+
+  /** Probes excluded trigger entities whose exclusion is at least 24 hours old. */
+  retryDueExclusions(connectionId?: string): boolean {
+    if (connectionId) return this.#followers.get(connectionId)?.retryDueExclusions() ?? false;
+    let any = false;
+    for (const f of this.#followers.values()) {
+      if (f.retryDueExclusions()) any = true;
+    }
+    return any;
   }
 
   /**

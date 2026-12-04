@@ -20,8 +20,10 @@ import { HomePart } from '../domain/home.js';
 import { HostAlert, HostGuestState, HostServer } from '../domain/hosts.js';
 import { HostInstallState, HostRepointState } from '../domain/hosts-enroll.js';
 import {
+  HouseAlert,
   HouseDoorSummary,
   HouseLiveVersion,
+  HousePersonPresence,
   HouseRoomSummary,
   HouseServerStartId,
   HouseSourceNotAnswering,
@@ -353,6 +355,8 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     watchedRoom: HouseWatchedRoomUpdate.nullable().optional(),
     doors: z.array(HouseDoorSummary).nullable().optional(),
     technical: z.array(HouseTechnicalDevice).nullable().optional(),
+    people: z.array(HousePersonPresence).optional(),
+    alerts: z.array(HouseAlert).nullable().optional(),
     sourcesNotAnswering: z.array(HouseSourceNotAnswering).optional(),
   }),
   /**
@@ -364,6 +368,12 @@ export const RealtimeEvent = z.discriminatedUnion('type', [
     revision: z.number().int().min(1),
     serverStartId: HouseServerStartId,
   }),
+  /**
+   * Content-free signal on a member's own `me` topic when their House access is granted, changed, or revoked
+   * (session minor 46). Carries no house or permission fields: clients clear House caches and re-read
+   * `house.status` and `house.overview`.
+   */
+  ev('house.changed', {}),
 ]);
 export type RealtimeEvent = z.infer<typeof RealtimeEvent>;
 export type RealtimeEventType = RealtimeEvent['type'];
@@ -428,6 +438,7 @@ export const REALTIME_EVENT_TOPICS: Record<RealtimeEventType, readonly TopicKind
   'finance.changed': ['me'],
   'house.update': ['house'],
   'house.reset': ['house'],
+  'house.changed': ['me'],
 };
 
 /** How long a typing / thinking indicator lives without a refresh. */

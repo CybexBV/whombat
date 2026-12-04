@@ -62,6 +62,8 @@ export * from './hosts-platforms.js';
 export * from './hosts-screen.js';
 export * from './hosts-settings.js';
 export * from './house.js';
+export * from './house-inventory.js';
+export * from './house-native.js';
 export * from './incidents.js';
 export * from './job-result.js';
 export * from './links.js';

@@ -12,6 +12,7 @@ export * from './managed-ops';
 export * from './member-bootstrap';
 export * from './realtime';
 export * from './resources';
+export * from './room-screen';
 export * from './scope';
 export { createSecureSession } from './secure';
 export { errorResponse } from './secure-policy';

@@ -10,7 +10,7 @@ import {
   NotificationKind,
   PushProvider,
 } from '../domain/notification.js';
-import { ApprovalId, DeviceId, NotificationId, RunId } from '../ids.js';
+import { ApprovalId, DeviceId, HouseAlertEventId, NotificationId, RunId } from '../ids.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 import { OkResponse } from './errors.js';
 
@@ -187,6 +187,7 @@ export const PushPayload = z.object({
     'direct',
     'reply',
     'message',
+    'house_alert',
     'run_progress',
     'approval_updated',
   ]),
@@ -198,6 +199,8 @@ export const PushPayload = z.object({
     .object({ number: z.number().int(), progress: z.number(), activity: z.string(), status: z.string() })
     .optional(),
   approval: z.object({ number: z.number().int(), state: z.string(), label: z.string() }).optional(),
+  /** Present on `house_alert` pushes so managed push refs resolve back to the house alert event. */
+  houseAlertId: HouseAlertEventId.optional(),
   /** Present on `run_progress` / `approval_updated` pushes: the live activity's full content state. */
   liveActivity: LiveActivityPush.optional(),
   /** False when the recipient turned off notification previews; renderers must show localized generic copy. */

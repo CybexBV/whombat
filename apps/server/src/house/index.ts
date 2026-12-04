@@ -7,6 +7,7 @@ import { and, eq, lt } from 'drizzle-orm';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { catalogConnections, houseActions, houseSources, houses } from '../db/schema/index';
 import type { Services } from '../services';
+import { syncHouseAlertsPass } from './alerts';
 import {
   housePruneActions,
   houseRecoverActions,
@@ -14,11 +15,15 @@ import {
   houseSyncSource,
 } from './commands';
 import type { ExcludedEntityRecord } from './ha-bridge';
+import { pruneExpiredInventoryTokens } from './inventory-reads';
+import { checkHousePresenceTransitions } from './presence';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
 const PRUNE_EVERY_MS = 24 * 60 * 60 * 1000;
+const INVENTORY_TOKEN_PRUNE_MS = 15 * 60 * 1000;
 const VICTRON_REFRESH_MS = 30_000;
+const ALERTS_CHECK_MS = 30_000;
 const SYNC_EVERY_MS = 60 * 60 * 1000;
 const SYNC_RETRY_FIRST_MS = 5_000;
 const SYNC_RETRY_MAX_MS = 5 * 60 * 1000;
@@ -99,10 +104,11 @@ async function runOneSyncPass(
   if (!engine) return { complete: true, changed: false };
 
   // A source whose connection was removed or switched off stops retrying and stays marked not answering.
-  if (src.engine === 'homeassistant' || src.engine === 'victron') {
+  if (src.engine === 'homeassistant' || src.engine === 'victron' || src.engine === 'protect') {
     if (!src.connectionId) {
       if (src.engine === 'homeassistant') svc.ha.markDisconnected(src.id, src.name, null);
-      else svc.victron.markDisconnected(src.id, src.name, null);
+      else if (src.engine === 'victron') svc.victron.markDisconnected(src.id, src.name, null);
+      else svc.protect.markDisconnected(src.id, src.name, null);
       return { complete: true, changed: false };
     }
     const [conn] = await services.db
@@ -111,7 +117,8 @@ async function runOneSyncPass(
       .where(eq(catalogConnections.id, src.connectionId));
     if (conn?.status !== 'active') {
       if (src.engine === 'homeassistant') svc.ha.markDisconnected(src.id, src.name, src.connectionId);
-      else svc.victron.markDisconnected(src.id, src.name, src.connectionId);
+      else if (src.engine === 'victron') svc.victron.markDisconnected(src.id, src.name, src.connectionId);
+      else svc.protect.markDisconnected(src.id, src.name, src.connectionId);
       return { complete: true, changed: false };
     }
   }
@@ -314,6 +321,13 @@ export function startHouseService(services: Services): void {
     );
   });
 
+  void pruneExpiredInventoryTokens(services, startedAt).catch((err) => {
+    services.log.warn(
+      { err: err instanceof Error ? err.message : String(err) },
+      'house startup inventory token sweep failed',
+    );
+  });
+
   // Attach live bridges for any existing houses and run an initial startup registry sync.
   void (async () => {
     const existing = await services.db.select({ burrowId: houses.burrowId }).from(houses);
@@ -338,18 +352,41 @@ export function startHouseService(services: Services): void {
     await pruneOldHouseActions(services);
   });
 
+  services.housekeeping.add('house prune inventory tokens', INVENTORY_TOKEN_PRUNE_MS, async () => {
+    await pruneExpiredInventoryTokens(services);
+  });
+
   services.housekeeping.add('house victron poll', VICTRON_REFRESH_MS, async () => {
-    const victronSources = await services.db
+    const polledSources = await services.db
       .select({
         id: houseSources.id,
+        engine: houseSources.engine,
         connectionId: houseSources.connectionId,
         burrowId: houseSources.burrowId,
       })
       .from(houseSources)
-      .where(and(eq(houseSources.engine, 'victron'), eq(houseSources.enabled, true)));
-    for (const s of victronSources) {
-      await svc.victron.refresh(s.id, s.connectionId);
-      svc.scheduleUpdate(s.burrowId);
+      .where(eq(houseSources.enabled, true));
+    for (const s of polledSources) {
+      if (s.engine === 'victron') {
+        await svc.victron.refresh(s.id, s.connectionId);
+        svc.scheduleUpdate(s.burrowId);
+      } else if (s.engine === 'protect') {
+        await svc.protect.refresh(s.id, s.connectionId);
+        svc.scheduleUpdate(s.burrowId);
+      }
+    }
+  });
+
+  services.housekeeping.add('house alerts check', ALERTS_CHECK_MS, async () => {
+    await checkHousePresenceTransitions(services);
+    const allHouses = await services.db.select({ burrowId: houses.burrowId }).from(houses);
+    for (const h of allHouses) {
+      const snapshot = await loadHouseSnapshot(services, h.burrowId, { includeAlerts: false });
+      if (!snapshot) continue;
+      const result = await syncHouseAlertsPass(services, h.burrowId, snapshot);
+      if (result.openedCount > 0 || result.resolvedCount > 0) {
+        svc.scheduleUpdate(h.burrowId);
+      }
     }
   });
 }
@@ -372,15 +409,25 @@ export function closeHouseService(services: Services): void {
 }
 
 export * from './access';
+export * from './alerts';
 export * from './commands';
+export * from './commands-inventory';
 export * from './engine';
 export * from './ha-bridge';
+export * from './ha-inventory';
 export * from './ha-mapper';
+export * from './inventory-reads';
+export * from './presence';
+export * from './protect-engine';
 export * from './reads';
+export * from './room-screens';
 export * from './routes';
 export * from './service';
 export * from './snapshot';
+export * from './stills';
+export * from './tools';
 export * from './victron-engine';
+export * from './visibility';
 export * from './watch';
 export * from './weather';
 export * from './why-on';

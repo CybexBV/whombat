@@ -6,22 +6,21 @@
  * outage notice is derived strictly from the projected view.
  */
 import {
-  EMPTY_HOUSE_PERMISSIONS,
-  FULL_HOUSE_PERMISSIONS,
   HOUSE_FOR_YOU_MAX,
-  type HouseActionCommand,
+  HOUSE_TECHNICAL_GROUP_NAME,
+  type HouseAlert,
   type HouseCapability,
-  type HouseCapabilityGate,
   type HouseClimateLimits,
   type HouseDevice,
   type HouseDeviceClass,
   type HouseDeviceDetail,
   type HouseDoorSummary,
-  type HouseMemberPermissions,
+  type HouseGroup,
   type HouseOverview,
   type HouseOverviewGroup,
   type HouseReadingSummary,
   type HouseRoomDetail,
+  type HouseRoomSceneSummary,
   type HouseRoomSummary,
   type HouseSnapshot,
   type HouseSourceNotAnswering,
@@ -37,15 +36,43 @@ import {
 } from '../domain/house.js';
 import { utf8ByteLength } from '../text/utf8.js';
 import {
+  compareHouseRoomDevices,
+  type HouseRoomDeviceSortKey,
+  normalizeHousePermissions,
+  viewerCanActCapability,
+  viewerCanPass,
+  viewerCanSeeCapability,
+  viewerHasHouse,
+  viewerPermissions,
+} from './access.js';
+import { projectHouseAlerts } from './alerts.js';
+import {
   convertTemp,
   convertTempStep,
   type EffectiveClimateLimits,
   effectiveClimateLimits,
   formatTempUnit,
   parseTempUnit,
-  resolveClimateTarget,
 } from './classify.js';
 import { doorActionsForCapability } from './doors.js';
+import { projectPeoplePresence } from './presence.js';
+import {
+  indexSnapshotForScenes,
+  projectRoomSceneSummaries,
+  projectSceneById,
+  type SceneProjectionIndex,
+} from './scenes.js';
+
+export {
+  compareHouseRoomDevices,
+  type HouseRoomDeviceSortKey,
+  normalizeHousePermissions,
+  viewerCanActCapability,
+  viewerCanPass,
+  viewerCanSeeCapability,
+  viewerHasHouse,
+  viewerPermissions,
+};
 
 /** Maximum number of primary controls shown per device in a room sheet before "More detail". */
 export const MAX_PRIMARY_CONTROLS = 4;
@@ -61,82 +88,6 @@ export const HOUSE_ROOM_MAX_BYTES = 48 * 1024;
 
 function utf8Bytes(value: unknown): number {
   return utf8ByteLength(JSON.stringify(value));
-}
-
-/** Enforces the rule that every other member permission requires `see`. */
-export function normalizeHousePermissions(permissions: HouseMemberPermissions): HouseMemberPermissions {
-  if (!permissions.see) return { ...EMPTY_HOUSE_PERMISSIONS };
-  return { ...permissions };
-}
-
-/** Effective permissions of a viewer (owner holds every permission; members require `see`). */
-export function viewerPermissions(viewer: HouseViewer): HouseMemberPermissions {
-  if (viewer.role === 'owner') return { ...FULL_HOUSE_PERMISSIONS };
-  return normalizeHousePermissions(viewer.permissions);
-}
-
-/** True when this viewer has access to House at all (owner, or member with `see`). */
-export function viewerHasHouse(viewer: HouseViewer): boolean {
-  return viewer.role === 'owner' || viewer.permissions.see;
-}
-
-/** True when `viewer` satisfies a capability permission gate. */
-export function viewerCanPass(viewer: HouseViewer, gate: HouseCapabilityGate): boolean {
-  if (gate === 'none') return false;
-  if (gate === 'owner') return viewer.role === 'owner';
-  if (viewer.role === 'owner') return true;
-  if (!viewer.permissions.see) return false;
-  return viewer.permissions[gate];
-}
-
-export function viewerCanSeeCapability(
-  viewer: HouseViewer,
-  cap: Pick<HouseCapability, 'seenWith' | 'alsoSeenWith'>,
-): boolean {
-  if (!viewerCanPass(viewer, cap.seenWith)) return false;
-  if (cap.alsoSeenWith) {
-    for (const extra of cap.alsoSeenWith) {
-      if (!viewerCanPass(viewer, extra)) return false;
-    }
-  }
-  return true;
-}
-
-export function viewerCanActCapability(
-  viewer: HouseViewer,
-  cap: Pick<HouseCapability, 'readOnly' | 'actedWith' | 'modeActedWith' | 'meta'>,
-  action?: HouseActionCommand,
-  limits?: EffectiveClimateLimits,
-  units?: { houseUnit: HouseTempUnit; capabilityUnit: HouseTempUnit },
-): boolean {
-  if (cap.readOnly) return false;
-  if (action?.kind === 'set_climate_mode') {
-    const modeGate = cap.modeActedWith ?? 'owner';
-    return viewerCanPass(viewer, modeGate);
-  }
-  if (!viewerCanPass(viewer, cap.actedWith)) return false;
-  if (viewer.role !== 'owner' && limits === 'none') return false;
-  if (action?.kind === 'set_temperature') {
-    const houseUnit = units?.houseUnit ?? 'C';
-    const sourceUnit = units?.capabilityUnit ?? houseUnit;
-    const resolved = resolveClimateTarget({
-      target: action.temperature,
-      targetUnit: houseUnit,
-      sourceUnit,
-      deviceMin: cap.meta.min ?? null,
-      deviceMax: cap.meta.max ?? null,
-      step: cap.meta.step ?? null,
-      deviceLimits: limits && limits !== 'none' ? limits : null,
-      houseLimits: null,
-      isOwner: viewer.role === 'owner',
-    });
-    if (!resolved.ok) return false;
-  }
-  if (action?.kind === 'door') {
-    const actions = doorActionsForCapability(cap);
-    return actions.some((a) => a.kind === action.command);
-  }
-  return true;
 }
 
 function isReadingCapability(cap: HouseCapability): boolean {
@@ -218,11 +169,13 @@ export function projectCapability(
     meta = { ...meta, unit: formatTempUnit(houseUnit) };
   }
 
+  const climateStep = cap.meta.step ?? (capUnit === 'F' ? 1 : 0.5);
   const mergedLimits: EffectiveClimateLimits | undefined =
     cap.kind === 'climate'
       ? effectiveClimateLimits(opts.deviceLimits, opts.houseLimits, cap.meta.min, cap.meta.max, {
           houseUnit,
           capabilityUnit: capUnit,
+          step: climateStep,
         })
       : undefined;
   // The owner sees the device's own range (converted to the house unit); members see the merged limits.
@@ -398,24 +351,6 @@ function indexCapabilities(devices: readonly HouseDevice[]): Map<string, HouseCa
     for (const c of d.capabilities) map.set(c.id, c);
   }
   return map;
-}
-
-/** Stable sort key for devices within a room: owner position, case-folded name, exact name, then id. */
-export interface HouseRoomDeviceSortKey {
-  position: number;
-  name: string;
-  id: string;
-}
-
-/** Deterministic, locale-independent order for devices in a room (never moves with live state). */
-export function compareHouseRoomDevices(a: HouseRoomDeviceSortKey, b: HouseRoomDeviceSortKey): number {
-  if (a.position !== b.position) return a.position - b.position;
-  const al = a.name.toLowerCase();
-  const bl = b.name.toLowerCase();
-  if (al !== bl) return al < bl ? -1 : 1;
-  if (a.name !== b.name) return a.name < b.name ? -1 : 1;
-  if (a.id !== b.id) return a.id < b.id ? -1 : 1;
-  return 0;
 }
 
 /** Encodes a room page cursor naming the last device's sort key and id (fits within `Cursor`'s 512-char limit). */
@@ -683,6 +618,7 @@ function summarizeRoom(
   room: HouseSnapshot['rooms'][number],
   projectedDevices: readonly { device: ProjectedHouseDevice; allCapabilities: ProjectedHouseCapability[] }[],
   houseTempUnit: HouseTempUnit,
+  roomAlerts?: readonly HouseAlert[] | null,
 ): HouseRoomSummary {
   let lightsOn = 0;
   let lightsTotal = 0;
@@ -735,6 +671,7 @@ function summarizeRoom(
     status,
     deviceCount: projectedDevices.length,
     stale,
+    ...(roomAlerts && roomAlerts.length > 0 ? { alerts: [...roomAlerts] } : {}),
   };
 }
 
@@ -973,6 +910,8 @@ function projectForYouTiles(
   refs: readonly HouseTileRef[],
   viewer: HouseViewer,
   ctx: {
+    snapshot: HouseSnapshot;
+    sceneIndex: SceneProjectionIndex;
     houseTempUnit: HouseTempUnit;
     roomsById: ReadonlyMap<string, HouseRoomSummary>;
     devicesById: ReadonlyMap<
@@ -980,9 +919,9 @@ function projectForYouTiles(
       { device: ProjectedHouseDevice; allCapabilities: ProjectedHouseCapability[]; roomName: string | null }
     >;
     doorsByCapId: ReadonlyMap<string, HouseDoorSummary>;
-    scenesById: ReadonlyMap<string, HouseSnapshot['scenes'][number]>;
     technical: HouseTechnicalDevice[] | null;
     gridPower: HouseSummaryLine['gridPower'];
+    alerts: readonly HouseAlert[] | null;
   },
 ): HouseTile[] {
   const tiles: HouseTile[] = [];
@@ -991,6 +930,7 @@ function projectForYouTiles(
     if (ref.kind === 'room') {
       const room = ctx.roomsById.get(ref.roomId);
       if (!room) continue;
+      const roomAlert = room.alerts?.[0] ?? null;
       tiles.push({
         kind: 'room',
         roomId: room.id,
@@ -1002,6 +942,7 @@ function projectForYouTiles(
         tempUnit: room.tempUnit,
         status: room.status ?? null,
         stale: room.stale,
+        ...(roomAlert ? { alert: roomAlert } : {}),
       });
     } else if (ref.kind === 'device') {
       const found = ctx.devicesById.get(ref.deviceId);
@@ -1010,6 +951,7 @@ function projectForYouTiles(
       if (!primary) continue;
       const doorKind = primary.meta.doorKind ?? null;
       const doorActions = doorKind ? (primary.doorActions ?? []) : undefined;
+      const deviceAlert = ctx.alerts?.find((a) => a.deviceId === found.device.id) ?? null;
       tiles.push({
         kind: 'device',
         deviceId: found.device.id,
@@ -1026,10 +968,13 @@ function projectForYouTiles(
         stale: primary.state.stale,
         canAct: doorKind !== null ? primary.canAct && (doorActions?.length ?? 0) > 0 : primary.canAct,
         status: buildDeviceTileStatus(primary, ctx.houseTempUnit),
+        ...(deviceAlert ? { alert: deviceAlert } : {}),
       });
     } else if (ref.kind === 'door') {
       const door = ctx.doorsByCapId.get(ref.capabilityId);
       if (!door || door.deviceId !== ref.deviceId) continue;
+      const doorAlert =
+        ctx.alerts?.find((a) => a.capabilityId === door.capabilityId || a.deviceId === door.deviceId) ?? null;
       tiles.push({
         kind: 'door',
         deviceId: door.deviceId,
@@ -1042,15 +987,22 @@ function projectForYouTiles(
         stale: door.stale,
         canAct: door.canAct,
         actions: door.actions,
+        ...(doorAlert ? { alert: doorAlert } : {}),
       });
     } else if (ref.kind === 'scene') {
-      const scene = ctx.scenesById.get(ref.sceneId);
-      if (!scene || !viewerCanPass(viewer, scene.seenWith)) continue;
+      const projected = projectSceneById(ctx.snapshot, ref.sceneId, viewer, ctx.sceneIndex);
+      if (!projected) continue;
       tiles.push({
         kind: 'scene',
-        sceneId: scene.id,
-        name: scene.name,
-        canAct: viewerCanPass(viewer, scene.actedWith),
+        sceneId: projected.id,
+        name: projected.name,
+        ...(projected.roomId !== null ? { roomId: projected.roomId } : {}),
+        ...(projected.roomName !== null ? { roomName: projected.roomName } : {}),
+        ...(projected.icon !== null ? { icon: projected.icon } : {}),
+        ...(projected.builtIn ? { builtIn: projected.builtIn } : {}),
+        ...(projected.actionCount > 0 ? { actionCount: projected.actionCount } : {}),
+        canAct: projected.canAct,
+        ...(projected.stale ? { stale: true } : {}),
       });
     } else if (ref.kind === 'technical') {
       if (!ctx.technical) continue;
@@ -1077,11 +1029,40 @@ function projectForYouTiles(
   return tiles;
 }
 
+/** The name the house gave its Technical group, or null while it keeps the one Whombat gives it at setup. */
+export function houseTechnicalGroupName(groups: readonly Pick<HouseGroup, 'kind' | 'name'>[]): string | null {
+  const group = groups.find((g) => g.kind === 'technical');
+  return group && group.name !== HOUSE_TECHNICAL_GROUP_NAME ? group.name : null;
+}
+
+/** A name as a device carries it: a Whombat-given `nameKey` is worded per language. */
+export type HouseTechnicalOwnName = Pick<HouseTechnicalDevice, 'name' | 'nameKey' | 'nameNumber'>;
+
+/**
+ * The house's own name for its Technical part: its Technical group's name when the house gave it one, else its one
+ * Technical device's name, else null (no single one). The device comes from the overview's live `technical` list, so
+ * a renamed device renames the tile without a new read.
+ */
+export function houseTechnicalName(
+  groupName: string | null | undefined,
+  technical: readonly HouseTechnicalOwnName[],
+): HouseTechnicalOwnName | null {
+  if (groupName) return { name: groupName };
+  const only = technical.length === 1 ? technical[0] : undefined;
+  if (!only) return null;
+  return {
+    name: only.name,
+    ...(only.nameKey != null ? { nameKey: only.nameKey } : {}),
+    ...(only.nameNumber != null ? { nameNumber: only.nameNumber } : {}),
+  };
+}
+
 /** Projects the full house overview for `viewer`, or returns null when the viewer has no House access. */
 export function projectOverview(
   snapshot: HouseSnapshot,
   viewer: HouseViewer,
   forYouRefs: readonly HouseTileRef[] = [],
+  opts?: { roomScreen?: boolean },
 ): HouseOverview | null {
   if (!viewerHasHouse(viewer)) return null;
 
@@ -1150,6 +1131,26 @@ export function projectOverview(
     }
   }
 
+  const projectedAlerts =
+    snapshot.alerts !== undefined
+      ? projectHouseAlerts(snapshot.alerts, viewer, {
+          visibleCapIds: new Set(visibleCapsById.keys()),
+          visibleDeviceIds: new Set(devicesById.keys()),
+          visibleSourceIds,
+          includeAllSourcesForOwner: true,
+        })
+      : null;
+
+  const alertsByRoom = new Map<string, HouseAlert[]>();
+  if (projectedAlerts) {
+    for (const alert of projectedAlerts) {
+      if (!alert.roomId) continue;
+      const list = alertsByRoom.get(alert.roomId) ?? [];
+      list.push(alert);
+      alertsByRoom.set(alert.roomId, list);
+    }
+  }
+
   const roomsById = new Map<string, HouseRoomSummary>();
   let totalLightsOn = 0;
   let totalLights = 0;
@@ -1158,7 +1159,7 @@ export function projectOverview(
     const entries = (roomDevices.get(room.id) ?? []).sort((a, b) =>
       compareHouseRoomDevices(a.sortKey, b.sortKey),
     );
-    const summary = summarizeRoom(room, entries, houseTempUnit);
+    const summary = summarizeRoom(room, entries, houseTempUnit, alertsByRoom.get(room.id) ?? null);
     roomsById.set(room.id, summary);
     totalLightsOn += summary.lightsOn;
     totalLights += summary.lightsTotal;
@@ -1178,6 +1179,7 @@ export function projectOverview(
       .map((r) => roomsById.get(r.id) as HouseRoomSummary),
   }));
 
+  const technicalGroupName = canSeeTechnical ? houseTechnicalGroupName(snapshot.groups) : null;
   const gridPower = canSeeTechnical ? snapshot.gridPower : null;
   const summary: HouseSummaryLine = {
     lightsOn: totalLightsOn,
@@ -1185,19 +1187,36 @@ export function projectOverview(
     insideTemp: computeInsideTemp(snapshot, visibleCapsById, houseTempUnit),
     outsideWeather: convertOutsideWeather(snapshot.outsideWeather, houseTempUnit),
     gridPower,
-    needsLookCount: canSeeAlerts ? snapshot.needsLookCount : null,
+    needsLookCount:
+      snapshot.alerts !== undefined
+        ? projectedAlerts !== null
+          ? projectedAlerts.length
+          : null
+        : canSeeAlerts
+          ? snapshot.needsLookCount
+          : null,
   };
 
-  const scenesById = new Map(snapshot.scenes.map((s) => [s.id, s]));
+  const sceneIndex = indexSnapshotForScenes(snapshot);
   const forYou = projectForYouTiles(forYouRefs, viewer, {
+    snapshot,
+    sceneIndex,
     houseTempUnit,
     roomsById,
     devicesById,
     doorsByCapId,
-    scenesById,
     technical: canSeeTechnical ? technicalList : null,
     gridPower,
+    alerts: projectedAlerts,
   });
+
+  const people =
+    snapshot.people !== undefined
+      ? projectPeoplePresence(snapshot.people, viewer, {
+          now: snapshot.now,
+          roomScreen: opts?.roomScreen,
+        })
+      : null;
 
   return {
     houseId: snapshot.houseId,
@@ -1211,6 +1230,9 @@ export function projectOverview(
     groups,
     doors: canSeeDoors ? doorsList : null,
     technical: canSeeTechnical ? technicalList : null,
+    ...(people !== null ? { people } : {}),
+    ...(snapshot.alerts !== undefined ? { alerts: projectedAlerts } : {}),
+    technicalGroupName,
     sourcesNotAnswering: projectSourcesNotAnswering(snapshot.sourcesNotAnswering, visibleSourceIds, viewer, {
       includeAllForOwner: true,
     }),
@@ -1221,6 +1243,7 @@ export interface ProjectedWatchedRoom {
   room: HouseRoomSummary;
   devices: ProjectedHouseDevice[];
   sortKeys: HouseRoomDeviceSortKey[];
+  alerts?: HouseAlert[] | null;
   sourcesNotAnswering: HouseSourceNotAnswering[];
 }
 
@@ -1265,7 +1288,22 @@ export function projectWatchedRoom(
 
   projectedEntries.sort((a, b) => compareHouseRoomDevices(a.sortKey, b.sortKey));
 
-  const roomSummary = summarizeRoom(room, projectedEntries, houseTempUnit);
+  const visibleCapIds = new Set<string>();
+  const visibleDeviceIds = new Set<string>();
+  for (const entry of projectedEntries) {
+    visibleDeviceIds.add(entry.device.id);
+    for (const cap of entry.allCapabilities) visibleCapIds.add(cap.id);
+  }
+  const roomAlerts =
+    snapshot.alerts !== undefined
+      ? projectHouseAlerts(
+          snapshot.alerts.filter((a) => a.roomId === roomId),
+          viewer,
+          { visibleCapIds, visibleDeviceIds, visibleSourceIds },
+        )
+      : undefined;
+
+  const roomSummary = summarizeRoom(room, projectedEntries, houseTempUnit, roomAlerts ?? null);
   const sourcesNotAnswering = projectSourcesNotAnswering(
     snapshot.sourcesNotAnswering,
     visibleSourceIds,
@@ -1276,6 +1314,7 @@ export function projectWatchedRoom(
     room: roomSummary,
     devices: projectedEntries.map((e) => e.device),
     sortKeys: projectedEntries.map((e) => e.sortKey),
+    ...(roomAlerts !== undefined ? { alerts: roomAlerts } : {}),
     sourcesNotAnswering,
   };
 }
@@ -1288,7 +1327,7 @@ export function projectRoom(
   snapshot: HouseSnapshot,
   roomId: string,
   viewer: HouseViewer,
-  page: { cursor?: string; limit?: number; maxBytes?: number } = {},
+  page: { cursor?: string; limit?: number; maxBytes?: number; includeScenes?: boolean } = {},
 ): HouseRoomDetail | null {
   const full = projectWatchedRoom(snapshot, roomId, viewer);
   if (!full) return null;
@@ -1309,8 +1348,10 @@ export function projectRoom(
 
   const liveVersion = snapshot.liveVersion ?? 1;
   const serverStartId = snapshot.serverStartId ?? 'local';
-  // Reserve room for the worst-case encoded keyset cursor (~256 bytes) when budgeting each device.
-  const overheadBytes =
+  const includeFirstPageScenes = Boolean(page.includeScenes && !page.cursor);
+
+  // Reserve room for the worst-case encoded keyset cursor (~256 bytes) when budgeting scenes and devices.
+  const baseOverheadBytes =
     utf8Bytes({
       houseId: snapshot.houseId,
       liveVersion,
@@ -1319,13 +1360,31 @@ export function projectRoom(
       devices: [],
       totalDevices,
       nextCursor: null,
+      ...(includeFirstPageScenes ? { scenes: [] } : {}),
+      ...(full.alerts !== undefined ? { alerts: full.alerts } : {}),
       sourcesNotAnswering: full.sourcesNotAnswering,
     }) + 256;
 
+  const end = Math.min(totalDevices, start + limit);
+  const firstDev = start < end ? full.devices[start] : undefined;
+  const firstDevBytes = firstDev ? utf8Bytes(firstDev) + 1 : 0;
+
+  let pageScenes: HouseRoomSceneSummary[] | undefined;
+  let runningBytes = baseOverheadBytes;
+  if (includeFirstPageScenes) {
+    const allScenes = projectRoomSceneSummaries(snapshot, roomId, viewer);
+    pageScenes = [];
+    for (const summary of allScenes) {
+      const sceneBytes = utf8Bytes(summary) + 1;
+      // Keep enough budget for at least the first device on the page when the room has devices.
+      if (runningBytes + sceneBytes + firstDevBytes > maxBytes) break;
+      pageScenes.push(summary);
+      runningBytes += sceneBytes;
+    }
+  }
+
   const pageDevices: ProjectedHouseDevice[] = [];
   let lastKey: HouseRoomDeviceSortKey | null = null;
-  let runningBytes = overheadBytes;
-  const end = Math.min(totalDevices, start + limit);
   for (let i = start; i < end; i++) {
     const dev = full.devices[i];
     const key = full.sortKeys[i];
@@ -1350,6 +1409,8 @@ export function projectRoom(
     devices: pageDevices,
     totalDevices,
     nextCursor,
+    ...(pageScenes !== undefined ? { scenes: pageScenes } : {}),
+    ...(full.alerts !== undefined ? { alerts: full.alerts } : {}),
     sourcesNotAnswering: full.sourcesNotAnswering,
   };
 }
@@ -1381,6 +1442,15 @@ export function projectDeviceDetail(
   const slice = projected.allCapabilities.slice(offset, offset + limit);
   const nextCursor = offset + slice.length < totalReadings ? String(offset + slice.length) : null;
   const visibleSourceIds = new Set([raw.source.sourceId]);
+  const visibleCapIds = new Set(projected.allCapabilities.map((c) => c.id));
+  const deviceAlerts =
+    snapshot.alerts !== undefined
+      ? projectHouseAlerts(
+          snapshot.alerts.filter((a) => a.deviceId === deviceId),
+          viewer,
+          { visibleCapIds, visibleDeviceIds: new Set([deviceId]), visibleSourceIds },
+        )
+      : undefined;
 
   return {
     houseId: snapshot.houseId,
@@ -1390,6 +1460,7 @@ export function projectDeviceDetail(
     allReadings: slice,
     totalReadings,
     nextCursor,
+    ...(deviceAlerts !== undefined ? { alerts: deviceAlerts } : {}),
     sourcesNotAnswering: projectSourcesNotAnswering(snapshot.sourcesNotAnswering, visibleSourceIds, viewer),
   };
 }

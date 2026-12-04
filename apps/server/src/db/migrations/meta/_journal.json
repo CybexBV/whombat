@@ -582,6 +582,34 @@
       "when": 1796324395609,
       "tag": "0082_finance_ecb_rates",
       "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796331611451,
+      "tag": "0083_house_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796335000000,
+      "tag": "0084_house_scenes",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796340000000,
+      "tag": "0085_house_presence_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796345000000,
+      "tag": "0086_house_room_screens",
+      "breakpoints": true
     }
   ]
 }
