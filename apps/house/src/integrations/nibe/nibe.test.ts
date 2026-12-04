@@ -322,7 +322,7 @@ describe('Nibe integration metadata, firewall ports and discovery', () => {
   it('declares exact firewall ports, rejects undeclared ports in config schema, and matches TEXT.md keys', () => {
     expect(nibe.id).toBe('nibe');
     expect(nibe.sharing).toBe('takeover');
-    expect(nibe.network.udpListen).toEqual([{ port: 9999 }]);
+    expect(nibe.network.udpListen).toEqual([{ port: 9999 }, { port: 10000 }]);
     expect(nibe.network.homePorts).toEqual([502, 9999, 10000]);
     expect(INTEGRATIONS.some((i) => i.id === 'nibe')).toBe(true);
 
@@ -896,11 +896,15 @@ describe('NibeGW live instance (push, active poll, word order, keepalive, owner 
     if (!dev) throw new Error('expected device');
     expect(dev.manufacturer).toBe('NIBE');
     expect(dev.model).toBe('F1255-12');
+    expect(dev.identifiers).toMatchObject({ protocol: 'nibegw', gatewayHost: '192.0.2.20' });
 
-    // Every capability uses Nibe's own register title as `name` and never sets `meta.nameKey`.
+    // Every capability uses Nibe's own register title as `name`, carries its coil `registerAddress`, and never sets `meta.nameKey`.
     for (const cap of dev.capabilities) {
       expect(cap.meta.nameKey).toBeUndefined();
+      expect(typeof cap.registerAddress).toBe('number');
     }
+    expect(dev.capabilities.find((c) => c.key === 'reg:40004')?.registerAddress).toBe(40004);
+    expect(dev.capabilities.find((c) => c.key === 'reg:47011')?.registerAddress).toBe(47011);
 
     const matterCaps = dev.capabilities.filter((c) => c.meta.matter === true);
     expect(matterCaps).toHaveLength(4);

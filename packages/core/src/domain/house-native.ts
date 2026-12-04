@@ -66,8 +66,46 @@ export const HouseNativeDeviceIdentifiers = z.object({
   groupAddresses: z.array(z.string().min(5).max(16)).max(KNX_DEVICE_GROUP_ADDRESSES_MAX).optional(),
   /** Optional transport/protocol variant when an integration supports both shared and takeover modes (e.g. `modbus` vs `nibegw` for Nibe). */
   protocol: z.string().min(1).max(40).nullable().optional(),
+  /** Gateway IP or host when a takeover integration talks through a single-target gateway (e.g. NibeGW). */
+  gatewayHost: z.string().min(1).max(255).nullable().optional(),
+  /** Active read-only side-by-side relay target (`host:port`) when forwarding gateway frames to Home Assistant. */
+  relayTarget: z.string().min(1).max(255).nullable().optional(),
 });
 export type HouseNativeDeviceIdentifiers = z.infer<typeof HouseNativeDeviceIdentifiers>;
+
+/**
+ * Read-only side-by-side relay target for a NibeGW UDP gateway (usually Home Assistant's address).
+ * Home Assistant receives heat-pump frames and read replies; Whombat alone sends writes.
+ */
+export const HouseNibeRelaySetting = z.object({
+  targetHost: z.string().trim().min(1).max(255),
+  targetPort: z.number().int().min(1).max(65535).default(9999),
+  /** Always true: two writers on NibeGW's stateless `0x6C` write replies would collide. */
+  readOnly: z.literal(true).default(true),
+});
+export type HouseNibeRelaySetting = z.infer<typeof HouseNibeRelaySetting>;
+
+/** Setpoint shift parameters applied to a native KNX climate capability (e.g. carried over from Home Assistant). */
+export const HouseKnxSetpointShiftOverride = z.object({
+  capabilityKey: z.string().min(1).max(200),
+  step: z.number().positive().max(5),
+  min: z.number().min(-30).max(0).optional(),
+  max: z.number().min(0).max(30).optional(),
+});
+export type HouseKnxSetpointShiftOverride = z.infer<typeof HouseKnxSetpointShiftOverride>;
+
+/** Narrow live configuration updates supported on an already-set-up native integration instance. */
+export const HouseNativeInstancePatch = z.discriminatedUnion('kind', [
+  z.object({
+    kind: z.literal('nibe_relay'),
+    relay: HouseNibeRelaySetting.nullable(),
+  }),
+  z.object({
+    kind: z.literal('knx_setpoint_shifts'),
+    overrides: z.array(HouseKnxSetpointShiftOverride).min(1).max(200),
+  }),
+]);
+export type HouseNativeInstancePatch = z.infer<typeof HouseNativeInstancePatch>;
 
 /** Something an integration found on the home network that could be set up. */
 export const HouseNativeFound = z.object({

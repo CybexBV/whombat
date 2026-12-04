@@ -28,7 +28,7 @@ describe('Home Assistant KNX unique ids', () => {
     expect(ids('cover', { positionStatusGa: ref('2/1/4', '5.001') })).toEqual([]);
   });
 
-  it('builds a climate from its temperature and setpoint addresses, never with a setpoint shift', () => {
+  it('builds a climate from its temperature, setpoint and setpoint-shift addresses', () => {
     const sp = { temperatureGa: ref('3/1/1', '9.001'), setpointGa: ref('3/1/2', '9.001') };
     expect(ids('climate', { ...sp, setpointStatusGa: ref('3/1/3', '9.001') })).toEqual([
       '3/1/1_3/1/3_3/1/2_None',
@@ -39,6 +39,22 @@ describe('Home Assistant KNX unique ids', () => {
     expect(
       ids('climate', { temperatureGa: ref('3/1/1', '9.001'), setpointStatusGa: ref('3/1/3', '9.001') }),
     ).toEqual(['3/1/1_3/1/3_None_None']);
+    // Setpoint-shift thermostat (shift-only): pairs with Home Assistant's `{temp}_{state}_None_{shift}` id.
+    expect(
+      ids('climate', {
+        temperatureGa: ref('3/1/1', '9.001'),
+        setpointStatusGa: ref('3/1/3', '9.001'),
+        setpointShiftGa: ref('3/1/6', '6.010'),
+      }),
+    ).toEqual(['3/1/1_3/1/3_None_3/1/6']);
+    // Thermostat with both direct setpoint write and setpoint shift: pairs with either HA configuration.
+    expect(
+      ids('climate', {
+        ...sp,
+        setpointStatusGa: ref('3/1/3', '9.001'),
+        setpointShiftGa: ref('3/1/6', '6.010'),
+      }),
+    ).toEqual(['3/1/1_3/1/3_None_3/1/6', '3/1/1_3/1/3_3/1/2_3/1/6', '3/1/1_3/1/3_3/1/2_None']);
     // Home Assistant needs both the temperature and a setpoint.
     expect(ids('climate', { setpointGa: ref('3/1/2', '9.001') })).toEqual([]);
     expect(ids('climate', { temperatureGa: ref('3/1/1', '9.001'), modeGa: ref('3/1/4', '20.102') })).toEqual(
@@ -128,5 +144,63 @@ describe('KNX devices reported to the house', () => {
     const [first] = devices;
     if (!first) throw new Error('no device');
     expect(new Set(knxGroupAddressesOf(first)).size).toBe(knxGroupAddressesOf(first).length);
+  });
+
+  it('groups an ETS setpoint-shift thermostat (6.010 and 9.002) and emits its HA shift unique id', () => {
+    const shiftProject: EtsProject = {
+      format: 'xml',
+      name: 'Heating house',
+      groupAddresses: [
+        {
+          id: null,
+          address: '3/1/1',
+          name: 'Living room actual temperature',
+          dpt: '9.001',
+          groupPath: ['Heating', 'Living room'],
+          description: null,
+        },
+        {
+          id: null,
+          address: '3/1/3',
+          name: 'Living room target temperature',
+          dpt: '9.001',
+          groupPath: ['Heating', 'Living room'],
+          description: null,
+        },
+        {
+          id: null,
+          address: '3/1/6',
+          name: 'Living room setpoint shift',
+          dpt: '6.010',
+          groupPath: ['Heating', 'Living room'],
+          description: '0.5K per step',
+        },
+        {
+          id: null,
+          address: '3/1/7',
+          name: 'Living room setpoint shift status',
+          dpt: '6.010',
+          groupPath: ['Heating', 'Living room'],
+          description: null,
+        },
+      ],
+      functions: [],
+    };
+    const grouped = groupEtsProject(shiftProject);
+    expect(grouped).toHaveLength(1);
+    const cap = grouped[0]?.capabilities[0];
+    expect(cap).toMatchObject({
+      kind: 'climate',
+      readOnly: false,
+      setpointShiftStep: 0.5,
+      addresses: {
+        temperatureGa: { ga: '3/1/1', dpt: '9.001' },
+        setpointStatusGa: { ga: '3/1/3', dpt: '9.001' },
+        setpointShiftGa: { ga: '3/1/6', dpt: '6.010' },
+        setpointShiftStatusGa: { ga: '3/1/7', dpt: '6.010' },
+      },
+    });
+    const nat = toNativeDevices(grouped);
+    expect(nat[0]?.capabilities[0]?.haUniqueIds).toEqual(['3/1/1_3/1/3_None_3/1/6']);
   });
 });

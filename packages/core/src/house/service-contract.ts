@@ -28,6 +28,8 @@ import {
   HouseIntegrationSharing,
   HouseNativeDeviceIdentifiers,
   HouseNativeFound,
+  HouseNativeInstancePatch,
+  HouseNibeRelaySetting,
   HouseSetupAnswer,
   HouseSetupTurn,
   HouseTextKey,
@@ -211,6 +213,11 @@ export const HouseServiceNativeCapability = z.object({
    * for the entity. Never the number in an entity id or a name: Home Assistant counts those from 1.
    */
   channel: z.number().int().min(0).max(4096).optional(),
+  /**
+   * Numeric register/coil address in the device's own protocol table (such as a Nibe heat pump coil address `40004` or
+   * `47370`), used to pair readings and settings against Home Assistant entities by exact address.
+   */
+  registerAddress: z.number().int().min(0).max(65535).optional(),
 });
 export type HouseServiceNativeCapability = z.infer<typeof HouseServiceNativeCapability>;
 
@@ -246,6 +253,12 @@ export const HouseServiceInstanceInfo = z.object({
   downSince: Timestamp.nullable(),
   reason: HouseSourceDownReason.nullable().optional(),
   deviceCount: z.number().int().min(0),
+  /** Optional protocol variant (`nibegw` vs `modbus` for Nibe). */
+  protocol: z.string().min(1).max(40).nullable().optional(),
+  /** Gateway IP/host for a single-target gateway instance (e.g. NibeGW). */
+  gatewayHost: z.string().min(1).max(255).nullable().optional(),
+  /** Read-only side-by-side relay target when active on a NibeGW instance. */
+  relay: HouseNibeRelaySetting.nullable().optional(),
 });
 export type HouseServiceInstanceInfo = z.infer<typeof HouseServiceInstanceInfo>;
 
@@ -365,6 +378,15 @@ export type HouseServiceDeviceRemoveResult = z.infer<typeof HouseServiceDeviceRe
 export const HouseServiceInstanceToggleResult = z.object({
   instance: HouseServiceInstanceInfo,
 });
+export const HouseServiceInstanceConfigureParams = z.object({
+  instanceId: HouseServiceId,
+  patch: HouseNativeInstancePatch,
+});
+export type HouseServiceInstanceConfigureParams = z.infer<typeof HouseServiceInstanceConfigureParams>;
+export const HouseServiceInstanceConfigureResult = z.object({
+  instance: HouseServiceInstanceInfo,
+});
+export type HouseServiceInstanceConfigureResult = z.infer<typeof HouseServiceInstanceConfigureResult>;
 
 export const HouseServiceDevicesParams = z.object({
   instanceId: HouseServiceId.optional(),
@@ -743,6 +765,11 @@ export const HouseServiceRequest = z.discriminatedUnion('method', [
   z.object({ ...reqBase, method: z.literal('device.remove'), params: HouseServiceDeviceRemoveParams }),
   z.object({ ...reqBase, method: z.literal('instance.enable'), params: HouseServiceInstanceIdParams }),
   z.object({ ...reqBase, method: z.literal('instance.disable'), params: HouseServiceInstanceIdParams }),
+  z.object({
+    ...reqBase,
+    method: z.literal('instance.configure'),
+    params: HouseServiceInstanceConfigureParams,
+  }),
   z.object({ ...reqBase, method: z.literal('devices'), params: HouseServiceDevicesParams }),
   z.object({ ...reqBase, method: z.literal('act'), params: HouseServiceActParams }),
   z.object({ ...reqBase, method: z.literal('still'), params: HouseServiceStillParams }),
@@ -932,6 +959,7 @@ export const HOUSE_SERVICE_RESULT_SCHEMAS = {
   'device.remove': HouseServiceDeviceRemoveResult,
   'instance.enable': HouseServiceInstanceToggleResult,
   'instance.disable': HouseServiceInstanceToggleResult,
+  'instance.configure': HouseServiceInstanceConfigureResult,
   devices: HouseServiceDevicesResult,
   act: HouseServiceActResult,
   still: HouseServiceStillResult,

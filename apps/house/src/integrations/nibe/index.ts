@@ -45,7 +45,8 @@ export function createNibeIntegration(deps: NibeIntegrationDeps = {}): Integrati
     sharing: 'takeover',
     network: {
       mdns: ['_esphomelib._tcp', '_modbus._tcp'],
-      udpListen: [{ port: NIBEGW_DEFAULT_LISTEN_PORT }],
+      // 9999: NibeGW gateway frames + HA relay reads; 10000: HA relay write port (refused read-only).
+      udpListen: [{ port: NIBEGW_DEFAULT_LISTEN_PORT }, { port: NIBEGW_DEFAULT_WRITE_PORT }],
       // 502: S-series Modbus TCP; 9999/10000: NibeGW read and write ports.
       homePorts: [MODBUS_DEFAULT_PORT, NIBEGW_DEFAULT_READ_PORT, NIBEGW_DEFAULT_WRITE_PORT],
     },
@@ -54,6 +55,39 @@ export function createNibeIntegration(deps: NibeIntegrationDeps = {}): Integrati
     beginSetup: (ctx, from) => beginNibeSetup(ctx, from),
     continueSetup: (ctx, state, answer) => continueNibeSetup(ctx, state, answer, setupDeps),
     start: (ctx, config, events) => startNibeInstance(ctx, config, events, runtimeDeps),
+    instanceMeta: (config) => ({
+      protocol: config.transport,
+      gatewayHost: config.host,
+      relay: config.transport === 'nibegw' ? (config.relay ?? null) : null,
+    }),
+    configureConfig: (config, patch) => {
+      if (patch.kind !== 'nibe_relay') {
+        throw new Error(`Unsupported Nibe configuration patch: ${patch.kind}`);
+      }
+      if (config.transport !== 'nibegw') {
+        throw new Error('Side-by-side UDP relay is only supported for NibeGW heat pumps.');
+      }
+      if (patch.relay === null) {
+        return { ...config, relay: null };
+      }
+      const targetHost = patch.relay.targetHost.trim();
+      if (
+        !targetHost ||
+        targetHost.length > 255 ||
+        !/^[a-zA-Z0-9._:-]+$/.test(targetHost) ||
+        targetHost.toLowerCase() === config.host.toLowerCase()
+      ) {
+        throw new Error('Relay target must be a valid local host different from the NibeGW gateway.');
+      }
+      return {
+        ...config,
+        relay: {
+          targetHost,
+          targetPort: patch.relay.targetPort,
+          readOnly: true,
+        },
+      };
+    },
     textKeys: NIBE_TEXT_KEYS,
   };
 }

@@ -7,7 +7,7 @@ import {
   type HouseRgb,
   mixRgbWhite,
 } from '@whombat/core';
-import { decodeDpt, encodeDpt, type KnxRgbwValue } from './dpt.js';
+import { decodeDpt, dptMainType, encodeDpt, type KnxRgbwValue } from './dpt.js';
 import type { KnxAddressRef, KnxCapabilityConfig } from './mapping.js';
 import { ApciType, type KnxCemiTelegram } from './protocol.js';
 
@@ -15,10 +15,26 @@ import { ApciType, type KnxCemiTelegram } from './protocol.js';
 // Incoming telegram -> HouseCapabilityState
 // ---------------------------------------------------------------------------------------------------------------
 
+/** Runtime tracking for a setpoint-shift KNX thermostat: base temperature = effective target − shift. */
+export interface KnxClimateShiftState {
+  /** Most recently heard setpoint shift in Kelvin (after applying DPT 6.010 step or DPT 9.002 value). */
+  shiftK: number | null;
+  /** Derived actuator base temperature in °C once both effective target temperature and shift have been heard. */
+  baseTemp: number | null;
+}
+
 export interface AppliedTelegram {
   state: HouseCapabilityState;
   pressed?: boolean;
+  /** Updated shift runtime state when a climate target or setpoint shift telegram was applied. */
+  climateShift?: KnxClimateShiftState;
 }
+
+const DEFAULT_SETPOINT_SHIFT_STEP = 0.1;
+const DEFAULT_SETPOINT_SHIFT_MIN = -6;
+const DEFAULT_SETPOINT_SHIFT_MAX = 6;
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
 
 /**
  * Applies an incoming KNX group telegram (GroupValue_Write or GroupValue_Response) to one capability's
@@ -29,6 +45,7 @@ export function applyTelegramToCapability(
   prev: HouseCapabilityState | null,
   telegram: KnxCemiTelegram,
   timestampIso: string,
+  prevClimateShift?: KnxClimateShiftState | null,
 ): AppliedTelegram | null {
   if (telegram.apci !== ApciType.GROUP_VALUE_WRITE && telegram.apci !== ApciType.GROUP_VALUE_RESPONSE) {
     return null;
@@ -156,7 +173,35 @@ export function applyTelegramToCapability(
     if (spRef && spRef.ga === ga) {
       const val = decodeDpt(spRef.dpt, telegram.shortData, telegram.payload);
       if (typeof val !== 'number') return null;
-      return { state: { ...base, targetTemp: val, unit: '°C' } };
+      const shiftK = prevClimateShift?.shiftK ?? null;
+      const climateShift: KnxClimateShiftState | undefined =
+        a.setpointShiftGa || a.setpointShiftStatusGa
+          ? { shiftK, baseTemp: shiftK !== null ? round2(val - shiftK) : null }
+          : undefined;
+      return {
+        state: { ...base, targetTemp: val, unit: '°C' },
+        ...(climateShift ? { climateShift } : {}),
+      };
+    }
+    const shiftRef = a.setpointShiftStatusGa ?? a.setpointShiftGa;
+    if (shiftRef && shiftRef.ga === ga) {
+      const raw = decodeDpt(shiftRef.dpt, telegram.shortData, telegram.payload);
+      if (typeof raw !== 'number') return null;
+      const shiftK =
+        dptMainType(shiftRef.dpt) === 6
+          ? round2(raw * (cap.setpointShiftStep ?? DEFAULT_SETPOINT_SHIFT_STEP))
+          : round2(raw);
+      const baseTemp =
+        prevClimateShift?.baseTemp ??
+        (typeof prev?.targetTemp === 'number' ? round2(prev.targetTemp - shiftK) : null);
+      const nextTarget = baseTemp !== null ? round2(baseTemp + shiftK) : prev?.targetTemp;
+      return {
+        state: {
+          ...base,
+          ...(typeof nextTarget === 'number' ? { targetTemp: nextTarget, unit: '°C' } : {}),
+        },
+        climateShift: { shiftK, baseTemp },
+      };
     }
     const modeRef = a.modeStatusGa ?? a.modeGa;
     if (modeRef && modeRef.ga === ga) {
@@ -271,6 +316,10 @@ export function statusAddressForWrite(cap: KnxCapabilityConfig, writeGa: string)
   if (a.setpointGa?.ga === writeGa && a.setpointStatusGa && a.setpointStatusGa.ga !== writeGa) {
     return a.setpointStatusGa.ga;
   }
+  if (a.setpointShiftGa?.ga === writeGa) {
+    if (a.setpointShiftStatusGa && a.setpointShiftStatusGa.ga !== writeGa) return a.setpointShiftStatusGa.ga;
+    if (a.setpointStatusGa && a.setpointStatusGa.ga !== writeGa) return a.setpointStatusGa.ga;
+  }
   if (a.modeGa?.ga === writeGa && a.modeStatusGa && a.modeStatusGa.ga !== writeGa) {
     return a.modeStatusGa.ga;
   }
@@ -298,6 +347,7 @@ export function planKnxAction(
   cap: KnxCapabilityConfig,
   currentState: HouseCapabilityState | null,
   action: HouseActionCommand,
+  climateShift?: KnxClimateShiftState | null,
 ): KnxActionPlan {
   if (cap.readOnly) return { ok: false, errorCode: 'read_only' };
   const a = cap.addresses;
@@ -471,13 +521,37 @@ export function planKnxAction(
 
   if (cap.kind === 'climate') {
     if (action.kind === 'set_temperature') {
-      if (!a.setpointGa) return { ok: false, errorCode: 'unsupported' };
+      if (!a.setpointGa && !a.setpointShiftGa) return { ok: false, errorCode: 'unsupported' };
       if (
         (typeof cap.min === 'number' && action.temperature < cap.min) ||
         (typeof cap.max === 'number' && action.temperature > cap.max)
       ) {
         return { ok: false, errorCode: 'out_of_range' };
       }
+      if (a.setpointShiftGa) {
+        const baseTemp =
+          climateShift?.baseTemp ??
+          (typeof currentState?.targetTemp === 'number' && typeof climateShift?.shiftK === 'number'
+            ? round2(currentState.targetTemp - climateShift.shiftK)
+            : null);
+        if (baseTemp !== null) {
+          const deltaK = round2(action.temperature - baseTemp);
+          const minShift = cap.setpointShiftMin ?? DEFAULT_SETPOINT_SHIFT_MIN;
+          const maxShift = cap.setpointShiftMax ?? DEFAULT_SETPOINT_SHIFT_MAX;
+          if (deltaK < minShift - 1e-6 || deltaK > maxShift + 1e-6) {
+            return { ok: false, errorCode: 'out_of_range' };
+          }
+          if (dptMainType(a.setpointShiftGa.dpt) === 6) {
+            const step = cap.setpointShiftStep ?? DEFAULT_SETPOINT_SHIFT_STEP;
+            const counts = Math.round(deltaK / step);
+            if (counts < -128 || counts > 127) return { ok: false, errorCode: 'out_of_range' };
+            return { ok: true, writes: [encodeWrite(a.setpointShiftGa, counts)], isDoor: false };
+          }
+          return { ok: true, writes: [encodeWrite(a.setpointShiftGa, deltaK)], isDoor: false };
+        }
+        if (!a.setpointGa) return { ok: false, errorCode: 'unknown_state' };
+      }
+      if (!a.setpointGa) return { ok: false, errorCode: 'unsupported' };
       return { ok: true, writes: [encodeWrite(a.setpointGa, action.temperature)], isDoor: false };
     }
     if (action.kind === 'set_climate_mode') {

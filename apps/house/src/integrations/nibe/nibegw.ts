@@ -123,6 +123,37 @@ export function encodeNibeGwWriteRequest(
   return frame;
 }
 
+export type ParsedNibeGwRequest =
+  | { kind: 'read_request'; registerId: number }
+  | { kind: 'write_request'; registerId: number; raw32: number }
+  | { kind: 'invalid' };
+
+/**
+ * Parses a host-to-gateway NibeGW UDP request (`0xC0 0x69 0x02 ...` read or `0xC0 0x6B 0x06 ...` write),
+ * verifying frame length and XOR checksum. Used by the read-only side-by-side relay for Home Assistant.
+ */
+export function parseNibeGwRequest(packet: Uint8Array): ParsedNibeGwRequest {
+  if (packet.length < 6 || packet[0] !== NIBE_REQ_START) return { kind: 'invalid' };
+  const cmd = packet[1] ?? 0;
+  const len = packet[2] ?? 0;
+  if (cmd === NIBE_CMD_READ_REQ && len === 0x02 && packet.length >= 6) {
+    const calc = xorChecksum(packet, 0, 5);
+    if (!verifyNibeChecksum(calc, packet[5] ?? 0)) return { kind: 'invalid' };
+    const registerId = (packet[3] ?? 0) | ((packet[4] ?? 0) << 8);
+    return { kind: 'read_request', registerId };
+  }
+  if (cmd === NIBE_CMD_WRITE_REQ && len === 0x06 && packet.length >= 10) {
+    const calc = xorChecksum(packet, 0, 9);
+    if (!verifyNibeChecksum(calc, packet[9] ?? 0)) return { kind: 'invalid' };
+    const registerId = (packet[3] ?? 0) | ((packet[4] ?? 0) << 8);
+    const raw32 =
+      ((packet[5] ?? 0) | ((packet[6] ?? 0) << 8) | ((packet[7] ?? 0) << 16) | ((packet[8] ?? 0) << 24)) >>>
+      0;
+    return { kind: 'write_request', registerId, raw32 };
+  }
+  return { kind: 'invalid' };
+}
+
 /**
  * Builds a pump-to-host NibeGW frame the way the RS-485 bus does: 0x5C bytes in the payload are doubled,
  * LEN counts the wire bytes after doubling, and the XOR checksum covers those wire bytes.
@@ -317,7 +348,7 @@ export function createNodeUdpSocket(): UdpSocketLike {
   };
 }
 
-export type NibeGwFailure = 'timeout' | 'closed' | 'send_failed' | 'resolve_failed';
+export type NibeGwFailure = 'timeout' | 'closed' | 'send_failed' | 'resolve_failed' | 'invalid_relay';
 
 export class NibeGwError extends Error {
   constructor(
@@ -329,6 +360,12 @@ export class NibeGwError extends Error {
   }
 }
 
+export interface NibeGwRelayOptions {
+  targetHost: string;
+  targetPort: number;
+  readOnly: true;
+}
+
 export interface NibeGwClientOptions {
   host: string;
   listenPort: number;
@@ -337,9 +374,13 @@ export interface NibeGwClientOptions {
   ctx: Pick<IntegrationContext, 'setTimeout' | 'now' | 'log'>;
   socketFactory?: UdpSocketFactory;
   resolveHost?: HostResolver;
+  /** Optional read-only side-by-side relay (usually Home Assistant); Whombat alone writes to the gateway. */
+  relay?: NibeGwRelayOptions | null;
+  relayReadTimeoutMs?: number;
   onData?: (entries: readonly NibeDataEntry[]) => void;
   onProductInfo?: (info: { version: number; model: string | null }) => void;
   onValidFrame?: (frame: ParsedNibeGwFrame, fromAddress: string) => void;
+  onRelayWriteRefused?: (info: { registerId: number; fromAddress: string }) => void;
 }
 
 type PendingWait =
@@ -357,17 +398,39 @@ type PendingWait =
       timer: { cancel(): void };
     };
 
+/** Maximum queued read requests relayed from Home Assistant so it cannot starve Whombat's own reads or writes. */
+const MAX_RELAY_READ_QUEUE = 16;
+const DEFAULT_RELAY_READ_TIMEOUT_MS = 2_000;
+const WRITE_DENIED_FRAME = buildIncomingNibeGwFrame(
+  NIBE_MODBUS40_ADDR,
+  NIBE_CMD_WRITE_RESP,
+  Uint8Array.of(0x00),
+);
+
+interface ResolvedRelay {
+  targetHost: string;
+  targetPort: number;
+  allowedSources: ReadonlySet<string>;
+}
+
 /**
  * UDP client talking to an ESPHome or classic NibeGW gateway: accepts datagrams only from the gateway's
  * resolved IPv4 address(es), serializes read (`0x69`) and write (`0x6B`) requests, and enforces a full
  * cooldown window after any write timeout so a late `0x6C` reply can never confirm the next write.
+ *
+ * When `relay` is set, forwards valid gateway frames (excluding Whombat's `0x6C` write responses) to Home Assistant,
+ * queues Home Assistant's `0x69` read requests through the same serialized queue, and refuses Home Assistant's `0x6B`
+ * write requests with a `0x6C` denied frame so two controllers can never corrupt writes on the single-slot gateway.
  */
 export class NibeGwClient {
   private readonly socket: UdpSocketLike;
+  private readonly relayWriteSocket: UdpSocketLike | null;
+  private readonly relay: ResolvedRelay | null;
   private readonly opts: NibeGwClientOptions;
   private readonly targetHost: string;
   private readonly allowedSources: ReadonlySet<string>;
   private queue: Promise<unknown> = Promise.resolve();
+  private pendingRelayReads = 0;
   private pending: PendingWait | null = null;
   private cooldownWaiter: { cancel(): void } | null = null;
   private writeCooldownUntil = 0;
@@ -375,18 +438,28 @@ export class NibeGwClient {
 
   private constructor(
     socket: UdpSocketLike,
+    relayWriteSocket: UdpSocketLike | null,
+    relay: ResolvedRelay | null,
     opts: NibeGwClientOptions,
     targetHost: string,
     allowedSources: ReadonlySet<string>,
   ) {
     this.socket = socket;
+    this.relayWriteSocket = relayWriteSocket;
+    this.relay = relay;
     this.opts = opts;
     this.targetHost = targetHost;
     this.allowedSources = allowedSources;
-    socket.onMessage((msg, rinfo) => this.handleDatagram(msg, rinfo.address));
+    socket.onMessage((msg, rinfo) => this.handleDatagram(msg, rinfo.address, 'listen'));
     socket.onError((err) => {
       this.opts.ctx.log.warn('NibeGW UDP socket error', { error: err.message });
     });
+    if (relayWriteSocket) {
+      relayWriteSocket.onMessage((msg, rinfo) => this.handleDatagram(msg, rinfo.address, 'write'));
+      relayWriteSocket.onError((err) => {
+        this.opts.ctx.log.warn('NibeGW relay write UDP socket error', { error: err.message });
+      });
+    }
   }
 
   static async open(opts: NibeGwClientOptions): Promise<NibeGwClient> {
@@ -404,16 +477,48 @@ export class NibeGwClient {
     if (!targetHost) {
       throw new NibeGwError('resolve_failed', `No IPv4 address found for ${opts.host}.`);
     }
+    const allowedSources = new Set(addresses);
+
+    let resolvedRelay: ResolvedRelay | null = null;
+    if (opts.relay) {
+      let relayAddrs: string[];
+      try {
+        relayAddrs = (await resolver(opts.relay.targetHost)).map(normalizeIpv4).filter(Boolean);
+      } catch (err) {
+        throw new NibeGwError(
+          'invalid_relay',
+          err instanceof Error ? err.message : `Could not resolve relay target ${opts.relay.targetHost}.`,
+        );
+      }
+      const relayHost = relayAddrs[0];
+      if (!relayHost || relayAddrs.some((ip) => allowedSources.has(ip))) {
+        throw new NibeGwError(
+          'invalid_relay',
+          'Relay target must resolve to an IPv4 address different from the NibeGW gateway.',
+        );
+      }
+      resolvedRelay = {
+        targetHost: relayHost,
+        targetPort: opts.relay.targetPort,
+        allowedSources: new Set(relayAddrs),
+      };
+    }
 
     const factory = opts.socketFactory ?? createNodeUdpSocket;
     const socket = factory();
+    let relayWriteSocket: UdpSocketLike | null = null;
     try {
       await socket.bind(opts.listenPort);
+      if (resolvedRelay && opts.writePort !== opts.listenPort) {
+        relayWriteSocket = factory();
+        await relayWriteSocket.bind(opts.writePort);
+      }
     } catch (err) {
+      await relayWriteSocket?.close().catch(() => undefined);
       await socket.close().catch(() => undefined);
       throw err;
     }
-    return new NibeGwClient(socket, opts, targetHost, new Set(addresses));
+    return new NibeGwClient(socket, relayWriteSocket, resolvedRelay, opts, targetHost, allowedSources);
   }
 
   /** Sends one `0x69` read request and waits for the matching `0x6A` reply. */
@@ -447,7 +552,7 @@ export class NibeGwClient {
       p.timer.cancel();
       p.reject(new NibeGwError('closed', 'NibeGW connection was closed.'));
     }
-    await this.socket.close();
+    await Promise.all([this.socket.close(), this.relayWriteSocket?.close() ?? Promise.resolve()]);
   }
 
   private enqueue<T>(fn: () => Promise<T>): Promise<T> {
@@ -534,13 +639,34 @@ export class NibeGwClient {
     });
   }
 
-  private handleDatagram(msg: Uint8Array, fromAddress: string): void {
+  private handleDatagram(msg: Uint8Array, fromAddress: string, portKind: 'listen' | 'write'): void {
     if (this.closed) return;
     const normalizedFrom = normalizeIpv4(fromAddress);
-    if (!this.allowedSources.has(normalizedFrom)) return;
+
+    // Relay peer (Home Assistant) -> Whombat: accept `0x69` reads through the serialized queue; refuse `0x6B` writes.
+    if (this.relay?.allowedSources.has(normalizedFrom)) {
+      this.handleRelayPeerRequest(msg, normalizedFrom, portKind);
+      return;
+    }
+
+    // Only accept pump frames from the gateway on the listen port.
+    if (portKind !== 'listen' || !this.allowedSources.has(normalizedFrom)) return;
 
     const frame = parseNibeGwFrame(msg);
     if (frame.kind === 'invalid') return;
+
+    // Forward every valid gateway frame except `0x6C` write replies to the read-only relay target.
+    if (this.relay && frame.kind !== 'write_response') {
+      const relay = this.relay;
+      void this.socket.send(msg, relay.targetPort, relay.targetHost).catch((err: unknown) => {
+        if (!this.closed) {
+          this.opts.ctx.log.warn('NibeGW relay forward failed', {
+            target: relay.targetHost,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      });
+    }
 
     this.opts.onValidFrame?.(frame, normalizedFrom);
 
@@ -564,5 +690,39 @@ export class NibeGwClient {
         p.resolve({ accepted: frame.accepted, code: frame.code });
       }
     }
+  }
+
+  private handleRelayPeerRequest(msg: Uint8Array, fromAddress: string, portKind: 'listen' | 'write'): void {
+    const relay = this.relay;
+    if (!relay) return;
+    const req = parseNibeGwRequest(msg);
+    if (req.kind === 'invalid') return;
+
+    if (req.kind === 'write_request') {
+      this.opts.ctx.log.warn('NibeGW relay refused write request from peer (read-only relay)', {
+        register: req.registerId,
+        from: fromAddress,
+      });
+      this.opts.onRelayWriteRefused?.({ registerId: req.registerId, fromAddress });
+      // Reply immediately with 0x6C denied (0x00) so Home Assistant's nibe library stops retrying cleanly.
+      void this.socket.send(WRITE_DENIED_FRAME, relay.targetPort, relay.targetHost).catch(() => undefined);
+      return;
+    }
+
+    if (portKind !== 'listen') return;
+    if (this.pendingRelayReads >= MAX_RELAY_READ_QUEUE) return;
+    this.pendingRelayReads++;
+    const timeoutMs = this.opts.relayReadTimeoutMs ?? DEFAULT_RELAY_READ_TIMEOUT_MS;
+    void this.enqueue(async () => {
+      try {
+        // Sending through the same serialized queue guarantees HA reads never collide with Whombat writes or cooldowns;
+        // the gateway's 0x6A reply flows back to HA automatically via `handleDatagram`.
+        await this.sendRead(req.registerId, timeoutMs);
+      } catch {
+        // Timeout or close: Home Assistant retries its own reads on its polling schedule.
+      } finally {
+        this.pendingRelayReads = Math.max(0, this.pendingRelayReads - 1);
+      }
+    });
   }
 }

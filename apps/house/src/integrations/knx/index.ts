@@ -61,6 +61,28 @@ export function createKnxIntegration(transport: KnxTransportFactory = nodeKnxTra
     start(ctx, config, events) {
       return startKnxInstance(ctx, transport, config, events);
     },
+    configureConfig(config, patch) {
+      if (patch.kind !== 'knx_setpoint_shifts') {
+        throw new Error(`Unsupported KNX configuration patch: ${patch.kind}`);
+      }
+      const byKey = new Map(patch.overrides.map((o) => [o.capabilityKey, o]));
+      return {
+        ...config,
+        devices: config.devices.map((dev) => ({
+          ...dev,
+          capabilities: dev.capabilities.map((cap) => {
+            const ov = byKey.get(cap.key);
+            if (!ov || cap.kind !== 'climate' || !cap.addresses.setpointShiftGa) return cap;
+            return {
+              ...cap,
+              setpointShiftStep: ov.step,
+              ...(ov.min !== undefined ? { setpointShiftMin: ov.min } : {}),
+              ...(ov.max !== undefined ? { setpointShiftMax: ov.max } : {}),
+            };
+          }),
+        })),
+      };
+    },
     textKeys: KNX_TEXT_KEYS,
   });
 }

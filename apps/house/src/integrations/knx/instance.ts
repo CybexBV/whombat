@@ -15,6 +15,7 @@ import { KnxBusClient } from './client.js';
 import {
   applyTelegramToCapability,
   type KnxCapabilityConfig,
+  type KnxClimateShiftState,
   planKnxAction,
   readableAddressesOf,
   statusAddressForWrite,
@@ -68,6 +69,7 @@ function collectListeningAddresses(cap: KnxCapabilityConfig): string[] {
   } else if (cap.kind === 'climate') {
     add(a.temperatureGa?.ga);
     add((a.setpointStatusGa ?? a.setpointGa)?.ga);
+    add((a.setpointShiftStatusGa ?? a.setpointShiftGa)?.ga);
     add((a.modeStatusGa ?? a.modeGa)?.ga);
   } else if (
     cap.kind === 'sensor' ||
@@ -90,6 +92,7 @@ export async function startKnxInstance(
   const capByPair = new Map<string, KnxCapabilityConfig>();
   const targetsByGa = new Map<string, CapTarget[]>();
   const states = new Map<string, HouseCapabilityState>();
+  const climateShifts = new Map<string, KnxClimateShiftState>();
   const knownGas = new Set<string>();
   const readableGas = readableAddressesOf(config.devices);
 
@@ -248,8 +251,15 @@ export async function startKnxInstance(
     for (const { deviceKey, cap } of targets) {
       const pairKey = `${deviceKey}\0${cap.key}`;
       const prev = states.get(pairKey) ?? null;
-      const applied = applyTelegramToCapability(cap, prev, telegram, timestampIso);
+      const applied = applyTelegramToCapability(
+        cap,
+        prev,
+        telegram,
+        timestampIso,
+        climateShifts.get(pairKey) ?? null,
+      );
       if (!applied) continue;
+      if (applied.climateShift) climateShifts.set(pairKey, applied.climateShift);
       states.set(pairKey, applied.state);
       events.state(deviceKey, cap.key, applied.state);
       if (applied.pressed) {
@@ -357,7 +367,12 @@ export async function startKnxInstance(
         return { outcome: 'failed', errorCode: 'no_entity', detail: null };
       }
 
-      const plan = planKnxAction(cap, states.get(pairKey) ?? null, req.action);
+      const plan = planKnxAction(
+        cap,
+        states.get(pairKey) ?? null,
+        req.action,
+        climateShifts.get(pairKey) ?? null,
+      );
       if (!plan.ok) {
         return { outcome: 'failed', errorCode: plan.errorCode, detail: null };
       }

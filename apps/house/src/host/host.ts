@@ -9,6 +9,8 @@ import {
   type HouseEngineTimers,
   type HouseIntegrationId,
   type HouseNativeFound,
+  type HouseNativeInstancePatch,
+  type HouseNibeRelaySetting,
   HouseServiceActResult,
   type HouseServiceDeviceRemoveResult,
   type HouseServiceDevicesResult,
@@ -165,6 +167,11 @@ interface InstanceRuntime {
   pendingConfigTimer: NodeJS.Timeout | null;
   lastFaultAt: number | null;
   faultBackoffMs: number | null;
+  meta: {
+    protocol?: string | null;
+    gatewayHost?: string | null;
+    relay?: HouseNibeRelaySetting | null;
+  };
 }
 
 type DistributeOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -392,9 +399,30 @@ export class HouseHost {
       pendingConfigTimer: null,
       lastFaultAt: null,
       faultBackoffMs: null,
+      meta: this.#extractInstanceMeta(stored.id, stored.integration),
     };
     this.#runtimes.set(stored.id, rt);
     return rt;
+  }
+
+  #extractInstanceMeta(
+    instanceId: string,
+    integrationId: HouseIntegrationId,
+    knownConfig?: unknown,
+  ): InstanceRuntime['meta'] {
+    const def = this.#integrations.get(integrationId);
+    if (!def?.instanceMeta) return {};
+    try {
+      let config = knownConfig;
+      if (config === undefined) {
+        const unsealed = this.store.unsealInstanceConfig(instanceId);
+        if (!unsealed) return {};
+        config = parseStoredInstanceConfig(def, unsealed.instance.configVersion, unsealed.config).config;
+      }
+      return def.instanceMeta(config);
+    } catch {
+      return {};
+    }
   }
 
   #buildContext(signal: AbortSignal, scope: string, opts: BuildContextOptions = {}): IntegrationContext {
@@ -872,6 +900,7 @@ export class HouseHost {
       if (!updated) return false;
       rt.stored = { ...rt.stored, configVersion: def.configVersion, updatedAt: now };
       rt.lastConfigSavedAt = now;
+      rt.meta = this.#extractInstanceMeta(rt.stored.id, rt.stored.integration, config);
       this.#log.info('integration config updated and re-sealed', {
         instanceId: rt.stored.id,
         integration: rt.stored.integration,
@@ -944,6 +973,9 @@ export class HouseHost {
       downSince: answering ? null : rt.downSince !== null ? new Date(rt.downSince).toISOString() : null,
       ...(reason ? { reason } : {}),
       deviceCount: rt.devices.length,
+      ...(rt.meta.protocol !== undefined ? { protocol: rt.meta.protocol } : {}),
+      ...(rt.meta.gatewayHost !== undefined ? { gatewayHost: rt.meta.gatewayHost } : {}),
+      ...(rt.meta.relay !== undefined ? { relay: rt.meta.relay } : {}),
     };
   }
 
@@ -1156,6 +1188,51 @@ export class HouseHost {
     const rt = this.#runtimes.get(instanceId) ?? this.#hydrateRuntime(updated);
     rt.stored = updated;
     await this.#stopRuntime(rt, true);
+    return { instance: this.#instanceInfo(rt) };
+  }
+
+  async configureInstance(
+    instanceId: string,
+    patch: HouseNativeInstancePatch,
+  ): Promise<{ instance: HouseServiceInstanceInfo }> {
+    if (this.#paused) {
+      throw new HouseHostError('paused', 'House service is paused.');
+    }
+    const rt = this.#runtimes.get(instanceId);
+    if (!rt) {
+      throw new HouseHostError('instance_not_found', `Unknown instance: ${instanceId}`);
+    }
+    const def = this.#integrations.get(rt.stored.integration);
+    if (!def?.configureConfig) {
+      throw new HouseHostError(
+        'not_supported',
+        `Integration ${rt.stored.integration} does not support live settings.`,
+      );
+    }
+    this.#flushPendingConfig(rt);
+    const unsealed = this.store.unsealInstanceConfig(instanceId);
+    if (!unsealed) {
+      throw new HouseHostError('instance_not_found', `Unknown instance: ${instanceId}`);
+    }
+    const { config: currentConfig } = parseStoredInstanceConfig(
+      def,
+      unsealed.instance.configVersion,
+      unsealed.config,
+    );
+    let nextConfig: unknown;
+    try {
+      nextConfig = def.configureConfig(currentConfig, patch);
+    } catch (err) {
+      if (err instanceof HouseHostError) throw err;
+      throw new HouseHostError('bad_request', err instanceof Error ? err.message : 'Invalid configuration.');
+    }
+    const saved = this.#saveWholeConfig(instanceId, def, nextConfig);
+    if (!saved) {
+      throw new HouseHostError('bad_request', 'Updated configuration did not validate.');
+    }
+    if (this.#started && !this.#paused && !this.#closed && rt.stored.enabled) {
+      await this.#restart(rt);
+    }
     return { instance: this.#instanceInfo(rt) };
   }
 

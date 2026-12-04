@@ -15,6 +15,7 @@ import {
   NibeGwClient,
   NibeGwError,
   parseNibeGwFrame,
+  parseNibeGwRequest,
   type UdpSocketLike,
   verifyNibeChecksum,
 } from './nibegw.js';
@@ -344,5 +345,150 @@ describe('NibeGwClient security, cooldown and socket binding', () => {
 
     await client.close();
     expect(fake.closed).toBe(true);
+  });
+
+  it('parses host-to-gateway read and write requests and rejects corrupt checksums', () => {
+    const read = encodeNibeGwReadRequest(40004);
+    expect(parseNibeGwRequest(read)).toEqual({ kind: 'read_request', registerId: 40004 });
+
+    const write = encodeNibeGwWriteRequest(47011, -2, 's8');
+    expect(parseNibeGwRequest(write)).toEqual({
+      kind: 'write_request',
+      registerId: 47011,
+      raw32: 0xffff_fffe,
+    });
+
+    const bad = new Uint8Array(write);
+    bad[bad.length - 1] = (bad[bad.length - 1] ?? 0) ^ 0xff;
+    expect(parseNibeGwRequest(bad)).toEqual({ kind: 'invalid' });
+    expect(parseNibeGwRequest(Uint8Array.of(0xc0, 0x69, 0x02))).toEqual({ kind: 'invalid' });
+  });
+
+  it('relays gateway frames and Home Assistant reads both ways while refusing HA writes read-only', async () => {
+    const ctx = fakeContext();
+    const sockets: ReturnType<typeof makeFakeUdpSocket>[] = [];
+    const refusedWrites: { registerId: number; fromAddress: string }[] = [];
+
+    const client = await NibeGwClient.open({
+      host: '10.100.0.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      relay: { targetHost: '10.100.0.50', targetPort: 9999, readOnly: true },
+      relayReadTimeoutMs: 1_500,
+      ctx,
+      socketFactory: () => {
+        const s = makeFakeUdpSocket();
+        sockets.push(s);
+        return s.socket;
+      },
+      onRelayWriteRefused: (info) => refusedWrites.push(info),
+    });
+
+    // Listen socket (9999) + relay write socket (10000) both bound.
+    expect(sockets).toHaveLength(2);
+    const listenSock = sockets[0] as ReturnType<typeof makeFakeUdpSocket>;
+    const writeSock = sockets[1] as ReturnType<typeof makeFakeUdpSocket>;
+    expect(listenSock.boundPort).toBe(9999);
+    expect(writeSock.boundPort).toBe(10000);
+
+    // 1. Gateway -> HA: 0x68 data push forwarded verbatim to Home Assistant.
+    const dataFrame = buildIncomingNibeGwFrame(
+      NIBE_MODBUS40_ADDR,
+      NIBE_CMD_DATA,
+      Uint8Array.from([0x44, 0x9c, 0xd7, 0x00]),
+    );
+    listenSock.emit(dataFrame, '10.100.0.20');
+    expect(listenSock.sent).toHaveLength(1);
+    expect(listenSock.sent[0]).toEqual({ data: dataFrame, port: 9999, host: '10.100.0.50' });
+
+    // 2. HA -> Gateway -> HA: HA sends 0x69 read request; Whombat forwards to gateway and relays 0x6A reply back to HA.
+    const haReadReq = encodeNibeGwReadRequest(40008);
+    listenSock.emit(haReadReq, '10.100.0.50');
+    await Promise.resolve();
+    expect(listenSock.sent.at(-1)).toEqual({ data: haReadReq, port: 9999, host: '10.100.0.20' });
+
+    const gwReadResp = buildIncomingNibeGwFrame(
+      NIBE_MODBUS40_ADDR,
+      NIBE_CMD_READ_RESP,
+      Uint8Array.from([0x48, 0x9c, 0x54, 0x01, 0x00, 0x00]),
+    );
+    listenSock.emit(gwReadResp, '10.100.0.20');
+    expect(listenSock.sent.at(-1)).toEqual({ data: gwReadResp, port: 9999, host: '10.100.0.50' });
+    const flush = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    };
+    await flush();
+
+    // 3. Whombat write + queued HA read: Whombat writes to gateway; gateway's 0x6C reply is NOT forwarded to HA!
+    const writeP = client.writeRegister(47011, 2, 's8', 2_000);
+    await flush();
+    const haQueuedRead = encodeNibeGwReadRequest(40012);
+    listenSock.emit(haQueuedRead, '10.100.0.50');
+    await flush();
+    // HA's read waits behind Whombat's active write.
+    expect(listenSock.sent.at(-1)).toMatchObject({ host: '10.100.0.20', port: 10000 });
+
+    const sentCountBeforeAck = listenSock.sent.length;
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '10.100.0.20',
+    );
+    expect(await writeP).toEqual({ accepted: true, code: 1 });
+    await flush();
+    // 0x6C was never forwarded to HA; instead the queued HA read was released to the gateway!
+    expect(listenSock.sent.slice(sentCountBeforeAck)).toEqual([
+      { data: haQueuedRead, port: 9999, host: '10.100.0.20' },
+    ]);
+    // Answer the queued read so the queue drains.
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0x4c, 0x9c, 0x20, 0x01, 0x00, 0x00]),
+      ),
+      '10.100.0.20',
+    );
+    await Promise.resolve();
+
+    // 4. HA -> Gateway write (0x6B) on port 10000: NEVER forwarded to gateway; Whombat replies 0x6C 0x00 (denied) to HA.
+    const gwCountBefore = listenSock.sent.filter((p) => p.host === '10.100.0.20').length;
+    writeSock.emit(encodeNibeGwWriteRequest(47011, 5, 's8'), '10.100.0.50');
+    expect(refusedWrites).toEqual([{ registerId: 47011, fromAddress: '10.100.0.50' }]);
+    expect(listenSock.sent.filter((p) => p.host === '10.100.0.20')).toHaveLength(gwCountBefore);
+    const denial = listenSock.sent.at(-1);
+    expect(denial?.host).toBe('10.100.0.50');
+    expect(denial?.port).toBe(9999);
+    expect(parseNibeGwFrame(denial?.data ?? new Uint8Array())).toEqual({
+      kind: 'write_response',
+      addr: NIBE_MODBUS40_ADDR,
+      accepted: false,
+      code: 0,
+    });
+
+    // 5. Unknown third IP is ignored on both ports.
+    const sentBeforeUnknown = listenSock.sent.length;
+    listenSock.emit(encodeNibeGwReadRequest(40004), '10.100.0.99');
+    writeSock.emit(encodeNibeGwWriteRequest(47011, 5, 's8'), '10.100.0.99');
+    expect(listenSock.sent).toHaveLength(sentBeforeUnknown);
+
+    await client.close();
+    expect(listenSock.closed).toBe(true);
+    expect(writeSock.closed).toBe(true);
+  });
+
+  it('refuses a relay target that resolves to the same IP as the NibeGW gateway (loop guard)', async () => {
+    const ctx = fakeContext();
+    await expect(
+      NibeGwClient.open({
+        host: '10.100.0.20',
+        listenPort: 9999,
+        readPort: 9999,
+        writePort: 10000,
+        relay: { targetHost: '10.100.0.20', targetPort: 9999, readOnly: true },
+        ctx,
+        socketFactory: () => makeFakeUdpSocket().socket,
+      }),
+    ).rejects.toMatchObject({ reason: 'invalid_relay' });
   });
 });

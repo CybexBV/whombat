@@ -21,5 +21,9 @@ move into the apps’ `src/i18n/` catalogs.
 | `nibe.point_gateway.box_address_hint` | Set this IP address as both the UDP target and an allowed source (`udp.source` in ESPHome NibeGW) on your gateway. | Stel dit IP-adres in als zowel het UDP-doel als een toegestane bron (`udp.source` in ESPHome NibeGW) op je gateway. |
 | `nibe.point_gateway.listen_port` | UDP target port | UDP-doelpoort |
 | `nibe.point_gateway.listen_port_hint` | Set target port 9999, read port 9999 and write port 10000 in NibeGW. | Stel doelpoort 9999, leespoort 9999 en schrijfpoort 10000 in op NibeGW. |
+| `nibe.point_gateway.relay_host` | Home Assistant address (optional) | Adres van Home Assistant (optioneel) |
+| `nibe.point_gateway.relay_host_hint` | Forward heat pump readings to Home Assistant side by side (read-only for Home Assistant; Whombat alone writes). | Stuur metingen van de warmtepomp door naar Home Assistant naast Whombat (alleen-lezen voor Home Assistant; alleen Whombat schrijft). |
+| `nibe.point_gateway.relay_port` | Relay UDP port | Relay UDP-poort |
+| `nibe.point_gateway.relay_port_hint` | Port Home Assistant listens on for NibeGW frames (default 9999). | Poort waarop Home Assistant luistert voor NibeGW-berichten (standaard 9999). |
 | `nibe.register_export` | Import your heat pump’s register export (from Nibe ModbusManager for F-series or menu 7.5.9 on an S-series pump). | Importeer het registerbestand van je warmtepomp (uit Nibe ModbusManager voor F-serie of menu 7.5.9 op een S-serie pomp). |
 | `nibe.choose_registers` | Choose which readings and owner settings to bring in. | Kies welke metingen en instellingen je wilt toevoegen. |

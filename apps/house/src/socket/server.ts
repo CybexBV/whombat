@@ -334,6 +334,8 @@ export class HouseSocketServer {
         return this.#host.enableInstance(req.params.instanceId);
       case 'instance.disable':
         return this.#host.disableInstance(req.params.instanceId);
+      case 'instance.configure':
+        return this.#host.configureInstance(req.params.instanceId, req.params.patch);
       case 'devices':
         return this.#host.devices(req.params.instanceId);
       case 'act': {

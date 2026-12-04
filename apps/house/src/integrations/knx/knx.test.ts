@@ -2225,4 +2225,183 @@ describe('KNX integration end-to-end', () => {
     expect(gw.disconnects).toBe(discBefore + 1);
     expect(net.openUdpSockets.size).toBe(0);
   });
+
+  it('drives setpoint-shift thermostats over DPT 6.010 and DPT 9.002 using recorded bus frames', async () => {
+    const ctx = fakeContext();
+    const net = new FakeKnxNetwork(() => ctx.now());
+    const gw = net.addGateway({
+      host: '203.0.113.55',
+      port: KNX_DEFAULT_PORT,
+      name: 'Heating KNX Gateway',
+      individualAddress: '1.1.255',
+      serialHex: '001122334455',
+      mac: [0x00, 0x11, 0x22, 0x33, 0x44, 0x55],
+      supportedFamilies: [
+        [ServiceFamily.CORE, 1],
+        [ServiceFamily.TUNNELLING, 1],
+      ],
+    });
+    const knx = createKnxIntegration(net.transport());
+    const config: KnxConfig = {
+      mode: 'tunnel_udp',
+      host: gw.host,
+      port: KNX_DEFAULT_PORT,
+      multicastAddress: KNX_MULTICAST_ADDRESS,
+      serialNumber: '001122334455',
+      individualAddress: gw.individualAddress,
+      clientAddress: DEFAULT_KNX_CLIENT_ADDRESS,
+      name: 'Shift House',
+      devices: [
+        {
+          key: 'ga:3/1/6',
+          name: 'Living thermostat',
+          suggestedRoom: 'Living room',
+          capabilities: [
+            {
+              key: 'climate:3/1/6',
+              kind: 'climate',
+              name: 'Living thermostat',
+              readOnly: false,
+              deviceClass: null,
+              unit: '°C',
+              matter: true,
+              min: 5,
+              max: 35,
+              step: 0.5,
+              setpointShiftStep: 0.5,
+              setpointShiftMin: -6,
+              setpointShiftMax: 6,
+              addresses: {
+                temperatureGa: { ga: '3/1/1', dpt: '9.001' },
+                setpointStatusGa: { ga: '3/1/3', dpt: '9.001' },
+                setpointShiftGa: { ga: '3/1/6', dpt: '6.010' },
+                setpointShiftStatusGa: { ga: '3/1/7', dpt: '6.010' },
+              },
+            },
+          ],
+        },
+        {
+          key: 'ga:3/2/6',
+          name: 'Study thermostat',
+          suggestedRoom: 'Study',
+          capabilities: [
+            {
+              key: 'climate:3/2/6',
+              kind: 'climate',
+              name: 'Study thermostat',
+              readOnly: false,
+              deviceClass: null,
+              unit: '°C',
+              matter: true,
+              min: 5,
+              max: 35,
+              step: 0.5,
+              setpointShiftMin: -5,
+              setpointShiftMax: 5,
+              addresses: {
+                temperatureGa: { ga: '3/2/1', dpt: '9.001' },
+                setpointStatusGa: { ga: '3/2/3', dpt: '9.001' },
+                setpointShiftGa: { ga: '3/2/6', dpt: '9.002' },
+                setpointShiftStatusGa: { ga: '3/2/7', dpt: '9.002' },
+              },
+            },
+          ],
+        },
+      ],
+    };
+
+    const rec = recordEvents();
+    const inst = await knx.start(ctx, config, rec);
+
+    // Before targetTemp and shift are heard from the bus, writing a shift refuses with unknown_state.
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/1/6',
+          capabilityKey: 'climate:3/1/6',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 22 },
+        }),
+      ),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'unknown_state' });
+    expect(gw.receivedWrites).toHaveLength(0);
+
+    // Startup reads include temperature, setpoint status, and setpoint shift status.
+    for (let i = 0; i < 8; i++) {
+      ctx.advance(KNX_STARTUP_READ_PACE_MS + 10);
+      await flushMicrotasks();
+    }
+    expect(gw.receivedReads.map((r) => r.ga)).toEqual(
+      expect.arrayContaining(['3/1/1', '3/1/3', '3/1/7', '3/2/1', '3/2/3', '3/2/7']),
+    );
+
+    // DPT 6.010 (0.5K step): bus reports effective target 21.5°C and shift +2 (+1.0K) -> baseTemp = 20.5°C.
+    net.pushBusTelegram(gw, '3/1/1', '9.001', 20.8);
+    net.pushBusTelegram(gw, '3/1/3', '9.001', 21.5);
+    net.pushBusTelegram(gw, '3/1/7', '6.010', 2);
+    expect(inst.stateOf('ga:3/1/6', 'climate:3/1/6')).toMatchObject({
+      temperature: 20.8,
+      targetTemp: 21.5,
+    });
+
+    // Set 22.0°C -> delta +1.5K -> +3 counts (0x03) on DPT 6.010.
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/1/6',
+          capabilityKey: 'climate:3/1/6',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 22.0 },
+        }),
+      ),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '3/1/6', payload: new Uint8Array([0x03]) });
+
+    // Set 19.0°C -> delta -1.5K -> -3 counts (0xfd) on DPT 6.010.
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/1/6',
+          capabilityKey: 'climate:3/1/6',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 19.0 },
+        }),
+      ),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({ ga: '3/1/6', payload: new Uint8Array([0xfd]) });
+
+    // Out of shift bounds (+9.5K > +6K): rejected without sending a bus write.
+    const countBefore = gw.receivedWrites.length;
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/1/6',
+          capabilityKey: 'climate:3/1/6',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 30.0 },
+        }),
+      ),
+    ).toMatchObject({ outcome: 'failed', errorCode: 'out_of_range' });
+    expect(gw.receivedWrites).toHaveLength(countBefore);
+
+    // DPT 9.002 (Kelvin float16): bus reports target 21.0°C and shift -0.5K -> baseTemp = 21.5°C.
+    net.pushBusTelegram(gw, '3/2/3', '9.001', 21.0);
+    net.pushBusTelegram(gw, '3/2/7', '9.002', -0.5);
+    expect(
+      await inst.act(
+        actionRequest({
+          deviceKey: 'ga:3/2/6',
+          capabilityKey: 'climate:3/2/6',
+          kind: 'climate',
+          action: { kind: 'set_temperature', temperature: 22.5 },
+        }),
+      ),
+    ).toEqual({ outcome: 'done', errorCode: null, detail: null });
+    expect(gw.receivedWrites.at(-1)).toMatchObject({
+      ga: '3/2/6',
+      payload: encodeDpt('9.002', 1.0).payload,
+    });
+
+    await inst.stop();
+  });
 });
