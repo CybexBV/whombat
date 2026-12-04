@@ -1,1 +1,0 @@
-- On the Software page, each line is now a faint thread with a short dash travelling from the model to the work it feeds.
