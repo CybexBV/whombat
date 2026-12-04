@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { clearRememberedHouseStatus } from '@whombat/client/house/status';
+import { houseMovingWords } from '@whombat/client/house-moving';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fixtureServices, renderApp } from '../../test/renderApp';
 
@@ -153,6 +154,50 @@ describe('Let Whombat take over card and guided flow (web)', () => {
     expect(await within(sheet).findByText('Eettafel')).toBeTruthy();
     expect(within(sheet).getByText('Keuken spots')).toBeTruthy();
     expect(within(sheet).getByRole('button', { name: 'Get it ready' })).toBeTruthy();
+  });
+
+  it('shows a needs_attention staying device in the take-over preview while keeping the rest ready to move', async () => {
+    const user = userEvent.setup();
+    const s = fixtureServices({
+      house: 'seeded',
+      houseNative: 'seeded',
+      houseNativeWaitMs: 0,
+      houseMoving: 'seeded',
+    });
+    const origCall = s.client.session.call.bind(s.client.session);
+    vi.spyOn(s.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      const res = await origCall(ep, input, options);
+      if (ep.id === 'house.move.preview' && res.body && typeof res.body === 'object') {
+        const preview = res.body as {
+          stayingDevices?: { deviceId: string; deviceName: string; reason: string }[];
+        };
+        return {
+          ...res,
+          body: {
+            ...preview,
+            stayingDevices: [
+              { deviceId: 'hdv_hall_chandelier', deviceName: 'Hall chandelier', reason: 'needs_attention' },
+              ...(preview.stayingDevices ?? []),
+            ],
+          },
+        };
+      }
+      return res;
+    });
+
+    renderApp('/house', s);
+
+    const reviewBtn = await screen.findByRole('button', { name: 'Review and move: Hue Bridge' });
+    await user.click(reviewBtn);
+
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+    expect(await within(sheet).findByText('Eettafel')).toBeTruthy();
+    expect(within(sheet).getByText('Hall chandelier')).toBeTruthy();
+    expect(
+      within(sheet).getByText(houseMovingWords('en').preview.stayingDeviceReason.needs_attention),
+    ).toBeTruthy();
+    const ready = within(sheet).getByRole('button', { name: 'Get it ready' });
+    expect((ready as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('hides the take-over card for members', async () => {

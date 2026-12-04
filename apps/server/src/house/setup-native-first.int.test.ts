@@ -131,6 +131,7 @@ class FakeHueHouseSocket {
   seq = 0;
   setups = new Map<string, { integration: 'hue' }>();
   instances = new Map<string, FakeInstance>();
+  extraDevices: HouseServiceDeviceWithStates[] = [];
   foundItems: HouseNativeFound[] = [
     {
       integration: 'hue',
@@ -299,7 +300,7 @@ class FakeHueHouseSocket {
           enabled: true,
           answering: true,
           downSince: null,
-          devices: HUE_DEVICES,
+          devices: [...HUE_DEVICES, ...this.extraDevices],
         });
         this.sendOk(socket, req.id, {
           kind: 'done',
@@ -549,10 +550,92 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
             },
           ],
         },
+        {
+          externalId: 'ha-hue-hall',
+          deviceExternalId: 'ha-hue-hall',
+          entityId: 'light.hall_upper',
+          unregistered: false,
+          ambiguous: false,
+          name: 'Hall chandelier',
+          externalAreaId: 'woonkamer',
+          defaultPlacement: 'room',
+          capabilities: [
+            {
+              externalId: 'light.hall_upper',
+              deviceExternalId: 'ha-hue-hall',
+              entityId: 'light.hall_upper',
+              unregistered: false,
+              ambiguous: false,
+              kind: 'light',
+              name: 'Upper light',
+              readOnly: false,
+              meta: meta({ haDomain: 'light', haPlatform: 'hue', supportsBrightness: true }),
+              position: 0,
+            },
+            {
+              externalId: 'light.hall_lower',
+              deviceExternalId: 'ha-hue-hall',
+              entityId: 'light.hall_lower',
+              unregistered: false,
+              ambiguous: false,
+              kind: 'light',
+              name: 'Lower light',
+              readOnly: false,
+              meta: meta({ haDomain: 'light', haPlatform: 'hue', supportsBrightness: true }),
+              position: 1,
+            },
+          ],
+        },
       ],
       people: [],
       temperatureUnit: 'C',
     });
+
+    // Add a matched Hue device with two unproved lights so S5 places it in stayingDevices (`needs_attention`)
+    // without blocking the rest of the take-over batch.
+    if (!fakeSocket) throw new Error('expected fakeSocket');
+    fakeSocket.extraDevices = [
+      {
+        key: 'hue-lamp-hall',
+        name: 'Hall chandelier',
+        manufacturer: 'Signify',
+        model: 'LCT015',
+        suggestedRoom: 'Woonkamer',
+        identifiers: { zigbeeIeee: '00:17:88:01:00:cc:00:03' },
+        capabilities: [
+          {
+            key: 'light-a',
+            kind: 'light',
+            name: 'Light A',
+            readOnly: false,
+            meta: meta({ supportsBrightness: true }),
+          },
+          {
+            key: 'light-b',
+            kind: 'light',
+            name: 'Light B',
+            readOnly: false,
+            meta: meta({ supportsBrightness: true }),
+          },
+        ],
+        states: {
+          'light-a': {
+            available: true,
+            stale: false,
+            on: false,
+            brightness: 0,
+            lastChanged: '2026-12-04T10:00:00.000Z',
+          },
+          'light-b': {
+            available: true,
+            stale: false,
+            on: false,
+            brightness: 0,
+            lastChanged: '2026-12-04T10:00:00.000Z',
+          },
+        },
+      },
+    ];
 
     // HA is answering, with no external network calls.
     const haHealth = vi.spyOn(svc.ha, 'health').mockImplementation((sourceId) => ({
@@ -584,7 +667,7 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
         engine: 'homeassistant',
         selected: false,
         roomCount: 3,
-        deviceCount: 3,
+        deviceCount: 4,
       });
 
       // Older clients below minor 83 still receive HA pre-selected (`selected: true`).
@@ -610,7 +693,8 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       const livingDev = haDevs.find((d) => d.name === 'Reading lamp');
       const kitchenDev = haDevs.find((d) => d.name === 'Kitchen pendant');
       const atticDev = haDevs.find((d) => d.name === 'Attic lamp');
-      if (!livingDev || !kitchenDev || !atticDev) throw new Error('expected all three HA devices');
+      const hallDev = haDevs.find((d) => d.name === 'Hall chandelier');
+      if (!livingDev || !kitchenDev || !atticDev || !hallDev) throw new Error('expected all four HA devices');
       await db
         .update(houseDevices)
         .set({
@@ -632,13 +716,20 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
           haConnections: [['zigbee', '00:17:88:01:00:cc:00:99']],
         })
         .where(eq(houseDevices.id, atticDev.id));
+      await db
+        .update(houseDevices)
+        .set({
+          haIdentifiers: [['hue', 'hall-1']],
+          haConnections: [['zigbee', '00:17:88:01:00:cc:00:03']],
+        })
+        .where(eq(houseDevices.id, hallDev.id));
 
-      // 3. Before Hue is set up, `house.move.matches` reveals 3 Hue devices on HA, and `house.native.found`
+      // 3. Before Hue is set up, `house.move.matches` reveals 4 Hue devices on HA, and `house.native.found`
       //    finds the Hue bridge on the network — everything the Take-over card needs.
       const matchesBefore = okOut<HouseMoveMatchesResponse>(
         await owner.request('house.move.matches', { params: B }),
       );
-      expect(matchesBefore.matches.filter((entry) => entry.haIntegrationDomain === 'hue')).toHaveLength(3);
+      expect(matchesBefore.matches.filter((entry) => entry.haIntegrationDomain === 'hue')).toHaveLength(4);
       expect(matchesBefore.matches.every((entry) => entry.status === 'unmatched')).toBe(true);
 
       const found = okOut<HouseNativeFoundResponse>(await owner.request('house.native.found', { params: B }));
@@ -706,6 +797,11 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
           deviceName: 'Attic lamp',
           reason: 'unmatched',
         }),
+        expect.objectContaining({
+          deviceId: hallDev.id,
+          deviceName: 'Hall chandelier',
+          reason: 'needs_attention',
+        }),
       ]);
 
       // 6. Execute Move all matched: prepare -> switch -> check -> confirm.
@@ -742,14 +838,16 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       ).move;
       expect(confirmed.state).toBe('confirmed');
 
-      // 7. Verify matched devices now run on Whombat's native Hue source while Attic lamp and HA stay side by side.
+      // 7. Verify matched devices now run on Whombat's native Hue source while Attic lamp, Hall chandelier and HA stay side by side.
       const afterDevs = await db.select().from(houseDevices).where(eq(houseDevices.houseId, setup.houseId));
       const livingAfter = afterDevs.find((d) => d.id === livingDev.id);
       const kitchenAfter = afterDevs.find((d) => d.id === kitchenDev.id);
       const atticAfter = afterDevs.find((d) => d.id === atticDev.id);
+      const hallAfter = afterDevs.find((d) => d.id === hallDev.id);
       expect(livingAfter?.sourceId).toBe(hueSourceId);
       expect(kitchenAfter?.sourceId).toBe(hueSourceId);
       expect(atticAfter?.sourceId).toBe(haSourceId);
+      expect(hallAfter?.sourceId).toBe(haSourceId);
 
       const afterSources = await db
         .select()
@@ -765,6 +863,7 @@ describe('Native-first House setup and guided Home Assistant take-over', () => {
       const [houseRow] = await db.select().from(houses).where(eq(houses.id, setup.houseId));
       expect(houseRow?.name).toBe('Thuis');
     } finally {
+      if (fakeSocket) fakeSocket.extraDevices = [];
       haDiscover.mockRestore();
       haHealth.mockRestore();
       haState.mockRestore();
