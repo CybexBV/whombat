@@ -398,6 +398,8 @@ export function useHouseSetup(burrow: string) {
     },
     onSettled: () => {
       invalidateHouseQueries(qc, HOUSE_READS);
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.native.found') });
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.native.instances') });
     },
   });
 }
@@ -432,6 +434,8 @@ export function useHouseRoomsSet(burrow: string) {
     mutationFn: async (body) => okOrThrow(await client.request(h['rooms.set'], { params: { burrow }, body })),
     onSettled: () => {
       invalidateHouseQueries(qc, HOUSE_READS);
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.native.found') });
+      void qc.invalidateQueries({ queryKey: queryKeys.scope('house.native.instances') });
     },
   });
 }

@@ -4,7 +4,9 @@ import { validateDefinition } from '../automations/validate.js';
 import type { AutomationDefinition } from '../domain/automation.js';
 import type { HouseAutomationCapabilityInfo } from './automations/model.js';
 import {
+  extractFoundKeyTokens,
   extractHaCoilAddress,
+  extractHaFoundMatchTokens,
   type HaCapabilityMatchInput,
   type HaDeviceMatchCandidate,
   haWordForHouseState,
@@ -279,6 +281,27 @@ describe('matchHaAndNativeDevices', () => {
       ['hdv_two_to_one_a', 'ambiguous', null],
       ['hdv_two_to_one_b', 'ambiguous', null],
     ]);
+  });
+
+  it('extracts normalized found-key and HA tokens for device integrations without IP or mDNS fallbacks', () => {
+    const hwHa = extractHaFoundMatchTokens({
+      deviceId: 'hdv_hw_1',
+      deviceName: 'P1 Meter',
+      haDeviceId: 'ha_hw_1',
+      haIntegrationDomain: 'homewizard',
+      identifiers: [['homewizard', 'HWE-P1_5c2faf112233']],
+    });
+    expect(hwHa).toContain('mac:5c2faf112233');
+    expect(extractFoundKeyTokens('homewizard', 'hwe-p1-5c2faf112233')).toContain('mac:5c2faf112233');
+
+    expect(extractFoundKeyTokens('shelly', 'aabbccddeeff')).toContain('mac:aabbccddeeff');
+    expect(extractFoundKeyTokens('esphome', 'aa:bb:cc:11:22:33')).toContain('mac:aabbcc112233');
+    expect(extractFoundKeyTokens('esphome', 'mdns:office-plug.local')).toEqual([]);
+    const sonosTokens = extractFoundKeyTokens('sonos', 'RINCON_000E58A1B2C301400');
+    expect(sonosTokens).toContain('integration_uid:sonos:rincon_000e58a1b2c301400');
+    expect(sonosTokens).toContain('mac:000e58a1b2c3');
+    expect(extractFoundKeyTokens('doorbird', '1ccae3701122')).toContain('mac:1ccae3701122');
+    expect(extractFoundKeyTokens('doorbird', '192.0.2.55')).toEqual([]);
   });
 });
 

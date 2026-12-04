@@ -13,7 +13,6 @@
 import {
   HOUSE_FOR_YOU_MAX,
   HOUSE_POSITION_MAX,
-  HOUSE_TECHNICAL_GROUP_NAME,
   HouseCapabilityId,
   HouseClimateLimits,
   HouseColdWatch,
@@ -115,14 +114,12 @@ import {
 import {
   houseSetExcludedEntities,
   houseSyncSource,
-  INSERT_CHUNK_SIZE,
-  insertChunked,
   insertDiscoveredDevices,
   SetupSourceInput,
   upsertDiscoveredPeople,
 } from './commands-sync';
 import { seedHouseEnergyPicksTx } from './energy-picks';
-import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import type { EngineDiscovery } from './engine';
 import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { moveHoldOnRemoval, moveHoldOnSources } from './move-holds';
@@ -132,6 +129,7 @@ import { HOUSE_PRESENCE_KEY_COMMANDS } from './presence-keys';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
 import { HOUSE_ROOM_SCREEN_COMMANDS } from './room-screens';
 import { houseServiceFor } from './service';
+import { seedSetupGroupsAndRooms } from './setup-rooms';
 import { removeHaSourceChecked } from './switch-off';
 import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer, memberPinnableScenes } from './visibility';
 
@@ -212,117 +210,8 @@ export const houseSetup = defineCommand({
       updatedAt: ctx.now,
     });
 
-    // Collect floors and areas once across initial sources to seed rooms and groups.
-    const floorGroupByExt = new Map<string, string>();
-    const roomByAreaId = new Map<string, { id: string; name: string }>();
-    let groupPos = 0;
-
-    const allFloors: DiscoveredGroup[] = [];
-    const allRooms: DiscoveredRoom[] = [];
-    const seenFloors = new Set<string>();
-    const seenAreas = new Set<string>();
-    for (const src of input.sources) {
-      for (const f of src.discovery.groups) {
-        if (!seenFloors.has(f.externalFloorId)) {
-          seenFloors.add(f.externalFloorId);
-          allFloors.push(f);
-        }
-      }
-      for (const r of src.discovery.rooms) {
-        if (!seenAreas.has(r.externalAreaId)) {
-          seenAreas.add(r.externalAreaId);
-          allRooms.push(r);
-        }
-      }
-    }
-
-    const groupValues: (typeof houseGroups.$inferInsert)[] = [];
-    for (const f of allFloors) {
-      const gid = newId('houseGroup');
-      floorGroupByExt.set(f.externalFloorId, gid);
-      groupValues.push({
-        id: gid,
-        houseId,
-        name: f.name,
-        kind: 'rooms',
-        position: groupPos++,
-        externalFloorId: f.externalFloorId,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
-    }
-
-    // Fallback rooms group when areas have no floor or when no floors exist.
-    let fallbackGroupId: string | null = null;
-    const needsFallback =
-      allFloors.length === 0 ||
-      allRooms.some((r) => !r.externalFloorId || !floorGroupByExt.has(r.externalFloorId));
-    if (needsFallback) {
-      fallbackGroupId = newId('houseGroup');
-      groupValues.push({
-        id: fallbackGroupId,
-        houseId,
-        name: allFloors.length === 0 ? 'Rooms' : 'Other rooms',
-        kind: 'rooms',
-        position: groupPos++,
-        externalFloorId: null,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
-    }
-
-    // Technical and Unplaced are the only non-room groups.
-    groupValues.push(
-      {
-        id: newId('houseGroup'),
-        houseId,
-        name: HOUSE_TECHNICAL_GROUP_NAME,
-        kind: 'technical',
-        position: groupPos++,
-        externalFloorId: null,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      },
-      {
-        id: newId('houseGroup'),
-        houseId,
-        name: 'Unplaced',
-        kind: 'unplaced',
-        position: groupPos++,
-        externalFloorId: null,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      },
-    );
-    await tx.insert(houseGroups).values(groupValues);
-
-    // Insert rooms from discovered areas in one batch.
-    let roomPos = 0;
-    const firstFloorGroupId = [...floorGroupByExt.values()][0];
-    const roomValues: (typeof houseRooms.$inferInsert)[] = [];
-    for (const r of allRooms) {
-      const groupId =
-        (r.externalFloorId ? floorGroupByExt.get(r.externalFloorId) : null) ??
-        fallbackGroupId ??
-        firstFloorGroupId;
-      if (!groupId) continue;
-      const roomId = newId('houseRoom');
-      roomByAreaId.set(r.externalAreaId, { id: roomId, name: r.name });
-      roomValues.push({
-        id: roomId,
-        houseId,
-        groupId,
-        name: r.name,
-        icon: r.icon,
-        position: roomPos++,
-        externalAreaId: r.externalAreaId,
-        createdAt: ctx.now,
-        updatedAt: ctx.now,
-      });
-    }
-    if (roomValues.length > 0) {
-      await insertChunked(roomValues, INSERT_CHUNK_SIZE, (chunk) => tx.insert(houseRooms).values(chunk));
-    }
+    // Floors and areas are read once across the initial sources to seed groups and rooms.
+    const roomByAreaId = await seedSetupGroupsAndRooms(tx, { houseId, sources: input.sources, now: ctx.now });
 
     // Index optional owner classifications from setup preview by connectionId + externalId.
     const overridesByConn = new Map<string, Map<string, z.output<typeof HouseDeviceClass>>>();

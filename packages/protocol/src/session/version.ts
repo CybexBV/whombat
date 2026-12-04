@@ -237,7 +237,10 @@ export const HOUSE_SWITCH_OFF_MINOR = 74;
  * minor 82 (`HOUSE_IMPORT_LEFTOVERS_MINOR`) adds trigger-device alert parts (`trigger_device`), button event kinds
  * (`lastEventKind`, `eventTypes`), additional helper kinds (`select`, `text`, `datetime`, `schedule`, `number_reset`,
  * dynamic `input_datetime` time bounds), sequence plain-words `summaries` on `house.automations.sequences`, and `or`
- * group `checks` in `HouseHaSummaryCondition`.
+ * group `checks` in `HouseHaSummaryCondition`;
+ * minor 83 (`HOUSE_SETUP_FIRST_MINOR`) makes House setup native-first: `house.preview` lists running native
+ * integrations (`nativeSources`) and their rooms first and marks catalog connections (Home Assistant, Victron,
+ * Protect) as optional imports (`selected: false`), while older sessions keep the previous catalog-only preview.
  */
 export const HOUSE_WIRING_MINOR = 75;
 
@@ -259,7 +262,14 @@ export const HOUSE_HEATING_MOVES_MINOR = 78;
  */
 export const HOUSE_IMPORT_LEFTOVERS_MINOR = 82;
 
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_IMPORT_LEFTOVERS_MINOR };
+/**
+ * Session protocol minor (major 5) for native-first House setup: `house.preview` includes `nativeSources` and tags
+ * native rooms and groups with `nativeInstanceId`, and marks catalog connections (Home Assistant, Victron, Protect) as
+ * optional imports (`selected: false`). Older sessions omit `nativeSources` and keep catalog sources selected.
+ */
+export const HOUSE_SETUP_FIRST_MINOR = 83;
+
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: HOUSE_SETUP_FIRST_MINOR };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's

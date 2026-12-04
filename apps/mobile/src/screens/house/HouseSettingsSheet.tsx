@@ -24,7 +24,7 @@ import {
 } from '@whombat/client/house-history';
 import { useHouseHistoryImports } from '@whombat/client/house-history/react';
 import { houseInventoryAvailable, houseInventoryWords } from '@whombat/client/house-inventory';
-import { houseMovingWords } from '@whombat/client/house-moving';
+import { type HouseTakeoverOffer, houseMovingWords } from '@whombat/client/house-moving';
 import {
   type HouseMovePreviewQuery,
   useHouseMoveMatches,
@@ -101,6 +101,7 @@ import {
 } from './HouseSettingsPages';
 import { HouseSourceHistoryRow } from './HouseSourceHistory';
 import { HaNeedsSourceRow, HouseHaNeedsPage, KeptHaSourceRow } from './HouseSwitchOffScreens';
+import { HouseTakeoverFlow } from './HouseTakeoverScreens';
 import { type HeaderSave, SettingsPageContext, type SettingsPageFrame } from './settingsGuard';
 
 /** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
@@ -110,13 +111,14 @@ type NativeView =
   | { kind: 'moveSource'; haSourceId: string }
   | { kind: 'movePreview'; query: HouseMovePreviewQuery }
   | { kind: 'move'; moveId: string }
+  | { kind: 'takeover'; offer: HouseTakeoverOffer }
   | { kind: 'haAutomations'; sourceId: string | null }
   | { kind: 'haAutomation'; target: HouseHaAutomationTarget };
 
 /** A page House settings can open on, such as a move the House screen asks about. */
 export type HouseSettingsPage = Extract<
   NativeView,
-  { kind: 'move' | 'moveSource' | 'haAutomations' | 'haAutomation' }
+  { kind: 'move' | 'moveSource' | 'takeover' | 'haAutomations' | 'haAutomation' }
 >;
 
 type SettingsSubView =
@@ -209,11 +211,12 @@ export function HouseSettingsSheet({
   const nw = houseNativeWords(locale);
   const movingWords = houseMovingWords(locale);
   const switchOffWords = houseSwitchOffWords(locale);
-  // A move's preview gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
+  // A move's preview or take-over gives way to the move once it is ready, so Back doesn't offer getting it ready twice.
   const openMove = useCallback(
     (moveId: string) =>
       setNative((stack) => {
-        const rest = stack[stack.length - 1]?.kind === 'movePreview' ? stack.slice(0, -1) : stack;
+        const lastKind = stack[stack.length - 1]?.kind;
+        const rest = lastKind === 'movePreview' || lastKind === 'takeover' ? stack.slice(0, -1) : stack;
         return [...rest, { kind: 'move', moveId }];
       }),
     [],
@@ -452,6 +455,8 @@ export function HouseSettingsSheet({
       case 'movePreview':
       case 'move':
         return movingWords.section.title;
+      case 'takeover':
+        return movingWords.takeover.title;
       case 'haAutomations':
       case 'haAutomation':
         return houseHaAutomationsText(locale).title;
@@ -617,6 +622,16 @@ export function HouseSettingsSheet({
               burrow={burrow}
               moveId={nativeTop.moveId}
               onOpenHaAutomation={(target) => pushNative({ kind: 'haAutomation', target })}
+            />
+          ) : null}
+          {settings && nativeTop?.kind === 'takeover' ? (
+            <HouseTakeoverFlow
+              key={nativeTop.offer.key}
+              burrow={burrow}
+              offer={nativeTop.offer}
+              onPrepared={openMove}
+              onOpenMove={openMove}
+              onClose={popNative}
             />
           ) : null}
           {settings && nativeTop?.kind === 'haAutomations' ? (

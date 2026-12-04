@@ -79,6 +79,7 @@ import {
   HOUSE_PROTECT_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
+  HOUSE_SETUP_FIRST_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
   HOUSE_SWITCH_OFF_MINOR,
   HOUSE_WALL_SCREENS_MINOR,
@@ -164,7 +165,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_IMPORT_LEFTOVERS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_SETUP_FIRST_MINOR });
+    expect(HOUSE_SETUP_FIRST_MINOR).toBeGreaterThan(HOUSE_IMPORT_LEFTOVERS_MINOR);
     expect(HOUSE_IMPORT_LEFTOVERS_MINOR).toBeGreaterThan(HOUSE_PHONE_PRESENCE_MINOR);
     expect(HOUSE_PHONE_PRESENCE_MINOR).toBeGreaterThan(HOUSE_ALARM_MOVE_MINOR);
     expect(HOUSE_ALARM_MOVE_MINOR).toBeGreaterThan(HOUSE_PROTECT_MINOR);

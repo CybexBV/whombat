@@ -127,7 +127,7 @@ const HUE_UNIQUEID_RE = /^([0-9a-f]{2}:){7}[0-9a-f]{2}(?:-[0-9a-f]{2,4})?$/i;
 const ZWAVE_NODE_RE = /^(\d+)-(\d+)(?:-[\d:]+)?$/;
 const SONOS_RINCON_RE = /^rincon_([0-9a-f]{12})\d*$/i;
 const SHELLY_ID_MAC_RE = /^[a-z0-9_]+-([0-9a-f]{12})$/i;
-const HOMEWIZARD_MAC_RE = /^[a-z0-9_]+_([0-9a-f]{12})$/i;
+const HOMEWIZARD_MAC_RE = /^[a-z0-9_-]+[_-]([0-9a-f]{12})$/i;
 const MOTIONBLINDS_MAC_RE = /^([0-9a-f]{12})(?:[-_][0-9a-f]{4})?$/i;
 
 export function normalizeMac(raw: string): string | null {
@@ -318,6 +318,54 @@ export function extractHaDeviceIdentifiers(ha: HaDeviceMatchCandidate): Normaliz
   }
 
   return { tokens, impliedIntegrations };
+}
+
+const FOUND_KEY_IPV4_RE = /^\d{1,3}(\.\d{1,3}){3}$/;
+const TAKEOVER_TOKEN_PREFIXES = ['mac:', 'serial:', 'integration_uid:'] as const;
+
+/**
+ * Extracts normalized hardware/protocol tokens (`mac:...`, `serial:...`, `integration_uid:...`) for a Home Assistant
+ * device so owner-only take-over offers can match found devices by proof without sending raw registries to clients.
+ */
+export function extractHaFoundMatchTokens(ha: HaDeviceMatchCandidate): string[] {
+  const { tokens } = extractHaDeviceIdentifiers(ha);
+  const out: string[] = [];
+  for (const key of tokens.keys()) {
+    if (TAKEOVER_TOKEN_PREFIXES.some((p) => key.startsWith(p))) {
+      out.push(key);
+    }
+  }
+  out.sort();
+  return out.slice(0, 32);
+}
+
+/**
+ * Extracts normalized hardware/protocol tokens from a discovered device's `key` (or instance `uniqueKey`) using the
+ * same MAC, serial, and integration-uid normalisers as strict device matching. Never guesses from names or IP fallbacks.
+ */
+export function extractFoundKeyTokens(integration: HouseIntegrationId, key: string): string[] {
+  const trimmed = key.trim();
+  if (!trimmed) return [];
+  const lower = trimmed.toLowerCase();
+  // Never turn synthetic mDNS or IP-address fallbacks (e.g. DoorBird without MAC) into hardware proof tokens.
+  if (lower.startsWith('mdns:') || FOUND_KEY_IPV4_RE.test(lower)) return [];
+
+  const { tokens } = extractNativeDeviceIdentifiers({
+    nativeSourceId: '',
+    nativeIntegration: integration,
+    deviceKey: trimmed,
+    deviceName: '',
+  });
+  const serial = normalizeSerial(trimmed);
+  if (serial) addToken(tokens, 'serial', serial);
+  const out: string[] = [];
+  for (const tok of tokens.keys()) {
+    if (TAKEOVER_TOKEN_PREFIXES.some((p) => tok.startsWith(p))) {
+      out.push(tok);
+    }
+  }
+  out.sort();
+  return out;
 }
 
 /**

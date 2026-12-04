@@ -512,3 +512,5 @@ export function houseMoveAnswersLine(
 export function houseMovingWords(locale?: string | null) {
   return movingWords(locale);
 }
+
+export * from './takeover';

@@ -263,6 +263,7 @@ decision gets a row in the section it belongs to.
 | HOU-897 | Hourly house history travels in month-sized records per reading; 5-minute rows stay on the box. (`house-backup-file.md`) |
 | HOU-898 | House records in a file name `device` and `capability`, carry the alarm's settings and sequences as checked JSON, and reuse the file's note codes. (`house-backup-file.md`) |
 | HOU-899 | Making a file never fails on the house service: without its copy the file notes which House sign-ins need setting up again. (`house-backup-file.md`) |
+| HOU-900…HOU-903 | House setup leads with Whombat's integrations (Home Assistant optional), and houses on Home Assistant show an owner-only take-over card into Move all matched. (`house-setup-screens.md`) |
 | HOU-1000…HOU-1004 | A locked iPhone reports through a presence-only key that may only report Home or Away, directly, and goes with its device, sharing or House. (`house-presence-alerts.md`) |
 
 ## Conversations and behaviour

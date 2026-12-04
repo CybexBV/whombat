@@ -4,6 +4,7 @@
  */
 import {
   appleHomeBridgesForEntities,
+  extractHaFoundMatchTokens,
   findIndirectTargetsInSnapshot,
   type HaDeviceMatchCandidate,
   type HouseDeviceMoveOffer,
@@ -22,6 +23,7 @@ import {
   integrationMoveScope,
   knxHaUniqueIdShape,
   mapHaDomainToMoveIntegration,
+  matchDeviceCapabilities,
   matchHaAndNativeDevices,
   matchSingleNibePump,
   type NativeDeviceMatchCandidate,
@@ -37,17 +39,28 @@ import {
   houseRooms,
   houseScenes,
   houseSources,
-  type houses,
+  houses,
   screens,
 } from '../db/schema/index';
 import type { Services } from '../services';
-import { protocolKnowsHouseHeatingMoves, protocolKnowsHouseProtect } from './access';
+import {
+  protocolKnowsHouseHeatingMoves,
+  protocolKnowsHouseProtect,
+  protocolKnowsHouseSetupFirst,
+} from './access';
 import { ACTIVE_MOVE_STATES } from './commands-moving';
 import { readHaKnxUiEntityConfigs, readHaRelatedMany, relatedItemKey, relatedItemOf } from './ha-inventory';
-import { type EntityMatches, entityIntegrations, matchEntitiesForHouse } from './move-entities';
+import {
+  type EntityMatches,
+  entityIntegrations,
+  matchEntitiesForHouse,
+  movedNativeHolders,
+} from './move-entities';
+import { houseMoveGatesFor } from './move-gates';
 import {
   droppedCapabilitiesOf,
   leftoverBlocks,
+  movedCapability,
   moveRewriteTargets,
   olderAutomationPlans,
   olderAutomationRewrites,
@@ -192,6 +205,7 @@ export async function collectMatchesForHouse(
   const haCandidates: HaDeviceMatchCandidate[] = [];
   const haDomainByDeviceId = new Map<string, string | null>();
   const haIntegrationByDeviceId = new Map<string, HouseMoveIntegrationId>();
+  const haTokensByDeviceId = new Map<string, string[]>();
   for (const d of haDeviceRows) {
     const invInfo = d.deviceExternalId
       ? invDevBySourceAndHaDevId.get(`${d.sourceId}\u0000${d.deviceExternalId}`)
@@ -215,7 +229,7 @@ export async function collectMatchesForHouse(
       null;
     if (integration) haIntegrationByDeviceId.set(d.id, integration);
 
-    haCandidates.push({
+    const candidate: HaDeviceMatchCandidate = {
       deviceId: d.id,
       deviceName: d.name,
       haDeviceId: d.deviceExternalId,
@@ -223,7 +237,10 @@ export async function collectMatchesForHouse(
       identifiers: mergedIdentifiers,
       connections: mergedConnections,
       serialNumber,
-    });
+    };
+    haCandidates.push(candidate);
+    const tokens = extractHaFoundMatchTokens(candidate);
+    if (tokens.length > 0) haTokensByDeviceId.set(d.id, tokens);
   }
 
   // An entity without a device has no Home Assistant device to name its integration: its own platform does.
@@ -342,10 +359,240 @@ export async function collectMatchesForHouse(
     }
   }
 
+  // Identify matched shared-integration devices that have a per-device problem (`needs_attention` in Move all matched)
+  // using local DB + native capability checks (no Home Assistant network calls) so take-over cards stay quiet once
+  // everything movable has moved.
+  const needsAttentionByDeviceId = new Set<string>();
+  const haSourceById = new Map(haSources.map((s) => [s.id, s]));
+  const haDevById = new Map(haDeviceRows.map((d) => [d.id, d]));
+  const sharedMatchedEntries: {
+    dev: (typeof haDeviceRows)[number];
+    haSource: (typeof haSources)[number];
+    nativeSource: (typeof nativeSources)[number];
+    natDev: HouseServiceNativeDevice;
+    proofs: HouseMoveMatchProof[];
+  }[] = [];
   for (const d of haDeviceRows) {
+    if (entities.items.has(d.id) || activeMoveByDeviceId.has(d.id)) continue;
+    const res = resultByDeviceId.get(d.id);
+    if (res?.status !== 'matched' || !res.match) continue;
+    const meta = nativeMetaBySourceAndKey.get(`${res.match.nativeSourceId}\u0000${res.match.deviceKey}`);
+    if (!meta) continue;
+    const scopeInfo = integrationMoveScope({
+      integration: res.match.nativeIntegration,
+      protocol: meta.device.identifiers?.protocol ?? null,
+    });
+    if (scopeInfo.sharing !== 'shared') continue;
+    const haSource = haSourceById.get(d.sourceId);
+    if (!haSource) continue;
+    sharedMatchedEntries.push({
+      dev: d,
+      haSource,
+      nativeSource: meta.source,
+      natDev: meta.device,
+      proofs: res.proofs,
+    });
+  }
+
+  if (sharedMatchedEntries.length > 0) {
+    const uniqueNativeSourceIds = [...new Set(sharedMatchedEntries.map((e) => e.nativeSource.id))];
+    const [roomRows, houseRows, holdersEntries] = await Promise.all([
+      services.db
+        .select({ id: houseRooms.id, name: houseRooms.name })
+        .from(houseRooms)
+        .where(eq(houseRooms.houseId, houseId)),
+      options.burrowId
+        ? services.db
+            .select({ climateLimits: houses.climateLimits, temperatureUnit: houses.temperatureUnit })
+            .from(houses)
+            .where(eq(houses.id, houseId))
+        : Promise.resolve([]),
+      Promise.all(
+        uniqueNativeSourceIds.map(async (id) => [id, await movedNativeHolders(services.db, id)] as const),
+      ),
+    ]);
+    const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
+    const houseRow = houseRows[0] ?? null;
+    const holdersByNativeSource = new Map(holdersEntries);
+    const gates = houseMoveGatesFor(services);
+    const plansByPair = new Map<
+      string,
+      {
+        haSource: (typeof haSources)[number];
+        nativeSource: (typeof nativeSources)[number];
+        plans: HouseMoveDevicePlan[];
+      }
+    >();
+
+    for (const entry of sharedMatchedEntries) {
+      const { dev, haSource, nativeSource, natDev, proofs } = entry;
+      const targetIntegration = moveIntegrationOfSource(nativeSource);
+      if (!targetIntegration) continue;
+      const holder = holdersByNativeSource.get(nativeSource.id)?.byKey.get(natDev.key);
+      if (holder && holder.id !== dev.id) {
+        needsAttentionByDeviceId.add(dev.id);
+        continue;
+      }
+      const haCaps = (capsByHaDevId.get(dev.id) ?? []).sort((a, b) => a.position - b.position);
+      const haEntityIds = haCaps.map((c) => c.entityId).filter((e): e is string => Boolean(e));
+      if (dev.entityId && !haEntityIds.includes(dev.entityId)) haEntityIds.unshift(dev.entityId);
+
+      const capMatch = matchDeviceCapabilities(
+        natDev.key,
+        haCaps.map((c) => ({
+          id: c.id,
+          externalId: c.externalId,
+          entityId: c.entityId,
+          name: c.name,
+          kind: c.kind,
+          readOnly: c.readOnly,
+          meta: c.meta,
+        })),
+        natDev.capabilities.map((c) => ({
+          key: c.key,
+          ...(nativeSource.engine === 'protect' ? { externalId: c.key } : {}),
+          name: c.name,
+          kind: c.kind,
+          readOnly: c.readOnly,
+          meta: c.meta,
+          ...(c.haUniqueIds ? { haUniqueIds: c.haUniqueIds } : {}),
+          ...(c.channel !== undefined ? { channel: c.channel } : {}),
+          ...(c.registerAddress !== undefined ? { registerAddress: c.registerAddress } : {}),
+        })),
+      );
+      if (capMatch.ambiguous.length > 0) {
+        needsAttentionByDeviceId.add(dev.id);
+        continue;
+      }
+      const roomName = dev.roomId ? (roomNameById.get(dev.roomId) ?? null) : null;
+      const loosened = capMatch.matched.some((m) => {
+        const cap = haCaps.find((c) => c.id === m.haCapabilityId);
+        const nativeCap = natDev.capabilities.find((c) => c.key === m.nativeCapabilityKey);
+        return (
+          cap &&
+          nativeCap &&
+          movedCapability({
+            dev,
+            cap,
+            native: nativeCap,
+            match: m,
+            roomName,
+            haSourceReadOnly: haSource.readOnly,
+            nativeSourceReadOnly: nativeSource.readOnly,
+            targetEngine: nativeSource.engine,
+          }).looser
+        );
+      });
+      if (loosened) {
+        needsAttentionByDeviceId.add(dev.id);
+        continue;
+      }
+      const snapshot = snapshotByHaSource.get(haSource.id) ?? null;
+      const exposedToAppleHome = snapshot
+        ? appleHomeBridgesForEntities(snapshot, haEntityIds).length > 0
+        : false;
+      if (exposedToAppleHome && !gates.appleHomeBridgeReady) {
+        needsAttentionByDeviceId.add(dev.id);
+        continue;
+      }
+      const pairKey = `${haSource.id}\u0000${nativeSource.id}`;
+      const bucket = plansByPair.get(pairKey) ?? { haSource, nativeSource, plans: [] };
+      bucket.plans.push({
+        deviceId: dev.id,
+        deviceName: dev.name,
+        haDeviceId: dev.deviceExternalId,
+        haExternalId: dev.externalId,
+        haEntityIds,
+        nativeSourceId: nativeSource.id,
+        nativeIntegration: targetIntegration,
+        nativeDeviceKey: natDev.key,
+        nativeDeviceName: natDev.name,
+        proofs,
+        matchedCapabilities: capMatch.matched,
+        unmatchedHaCapabilities: capMatch.unmatchedHa,
+        unmatchedNativeCapabilities: capMatch.unmatchedNative,
+        exposedToAppleHome,
+      });
+      plansByPair.set(pairKey, bucket);
+    }
+
+    for (const { haSource, nativeSource, plans } of plansByPair.values()) {
+      const lBlocks = await leftoverBlocks(services.db, {
+        houseId,
+        plans,
+        devices: haDevById,
+        capabilities: capsByHaDevId,
+        roomNames: roomNameById,
+        haSourceReadOnly: haSource.readOnly,
+      });
+      for (const b of lBlocks) {
+        if (b.deviceId) needsAttentionByDeviceId.add(b.deviceId);
+      }
+
+      if (options.burrowId && houseRow) {
+        const nativeDevsByKey = new Map(
+          (nativeDevicesBySource.get(nativeSource.id) ?? []).map((nd) => [nd.key, nd]),
+        );
+        const targets = moveRewriteTargets({
+          plans,
+          devices: haDevById,
+          capabilities: capsByHaDevId,
+          roomNames: roomNameById,
+          nativeTempUnit: nativeSource.temperatureUnit,
+          haSourceReadOnly: haSource.readOnly,
+          nativeSourceReadOnly: nativeSource.readOnly,
+          targetEngine: nativeSource.engine,
+          nativeNow: (deviceKey, capabilityKey) => {
+            const cap = nativeDevsByKey.get(deviceKey)?.capabilities.find((c) => c.key === capabilityKey);
+            return cap ? { name: cap.name, readOnly: cap.readOnly, meta: cap.meta } : null;
+          },
+        });
+        const nativeKeys = plans.map((p) => p.nativeDeviceKey);
+        const haDeviceIdByNativeKey = new Map(plans.map((p) => [p.nativeDeviceKey, p.deviceId]));
+        const nativeCopies = nativeKeys.length
+          ? await services.db
+              .select({ id: houseDevices.id, externalId: houseDevices.externalId })
+              .from(houseDevices)
+              .where(
+                and(eq(houseDevices.sourceId, nativeSource.id), inArray(houseDevices.externalId, nativeKeys)),
+              )
+          : [];
+        const nativeCopyToHaDeviceId = new Map<string, string>();
+        for (const c of nativeCopies) {
+          const haDevId = haDeviceIdByNativeKey.get(c.externalId);
+          if (haDevId) nativeCopyToHaDeviceId.set(c.id, haDevId);
+        }
+        const droppedCapabilities = droppedCapabilitiesOf(plans, capsByHaDevId);
+        const droppedCapabilityToDeviceId = new Map<string, string>();
+        for (const plan of plans) {
+          const kept = new Set(plan.matchedCapabilities.map((m) => m.haCapabilityId));
+          for (const c of capsByHaDevId.get(plan.deviceId) ?? []) {
+            if (!kept.has(c.id)) droppedCapabilityToDeviceId.set(c.id, plan.deviceId);
+          }
+        }
+        const rewrites = await olderAutomationRewrites(services.db, {
+          burrowId: options.burrowId,
+          haConnectionId: haSource.connectionId,
+          entities: targets,
+          house: { climateLimits: houseRow.climateLimits, temperatureUnit: houseRow.temperatureUnit },
+          nativeCopyDeviceIds: new Set(nativeCopies.map((c) => c.id)),
+          nativeCopyToHaDeviceId,
+          droppedCapabilities,
+          droppedCapabilityToDeviceId,
+        });
+        for (const b of olderAutomationPlans(rewrites).blocks) {
+          if (b.deviceId) needsAttentionByDeviceId.add(b.deviceId);
+        }
+      }
+    }
+  }
+
+  for (const d of haDeviceRows) {
+    const haTokens = haTokensByDeviceId.get(d.id);
+    const tokensField = haTokens && haTokens.length > 0 ? { haTokens } : {};
     const entityItem = entities.items.get(d.id);
     if (entityItem) {
-      matches.push(entityItem);
+      matches.push({ ...entityItem, ...tokensField });
       const offer = entities.offers.get(d.id);
       if (offer) offersByDeviceId.set(d.id, offer);
       if (offer && d.deviceExternalId) offersByHaDeviceId.set(d.deviceExternalId, offer);
@@ -378,6 +625,7 @@ export async function collectMatchesForHouse(
         candidateKeys: [],
         activeMoveId,
         requiresOwnerConfirm: true,
+        ...tokensField,
       });
       const offer: HouseDeviceMoveOffer = {
         haSourceId: d.sourceId,
@@ -412,6 +660,7 @@ export async function collectMatchesForHouse(
         proofs: [],
         candidateKeys: nibeAmb,
         activeMoveId,
+        ...tokensField,
       });
       continue;
     }
@@ -440,6 +689,8 @@ export async function collectMatchesForHouse(
         proofs: res.proofs,
         candidateKeys: res.candidateKeys,
         activeMoveId,
+        ...(needsAttentionByDeviceId.has(d.id) ? { needsAttention: true } : {}),
+        ...tokensField,
       });
       const offer: HouseDeviceMoveOffer = {
         haSourceId: d.sourceId,
@@ -470,6 +721,7 @@ export async function collectMatchesForHouse(
         proofs: [],
         candidateKeys: res?.candidateKeys ?? [],
         activeMoveId,
+        ...tokensField,
       });
     }
   }
@@ -801,8 +1053,10 @@ export function projectMatchItemForProtocol(
   item: HouseMoveMatchItem,
   protocolMinor?: number,
 ): HouseMoveMatchItem {
-  if (protocolKnowsHouseHeatingMoves(protocolMinor)) return item;
-  const { requiresOwnerConfirm: _omit, ...rest } = item;
+  if (protocolKnowsHouseSetupFirst(protocolMinor)) return item;
+  const { needsAttention: _na, haTokens: _ht, ...withoutSetupFirst } = item;
+  if (protocolKnowsHouseHeatingMoves(protocolMinor)) return withoutSetupFirst;
+  const { requiresOwnerConfirm: _omit, ...rest } = withoutSetupFirst;
   return { ...rest, proofs: projectProofsForProtocol(item.proofs, protocolMinor) };
 }
 

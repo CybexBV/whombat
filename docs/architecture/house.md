@@ -64,13 +64,15 @@ state and people's coordinates never enter Postgres.
   `house.native.configure` from 78, `HOUSE_HEATING_MOVES_MINOR`; UniFi Protect moves and `smart_detection` from 79,
   `HOUSE_PROTECT_MINOR`; the alarm's trial run and moved Home Assistant alarm panels from 80,
   `HOUSE_ALARM_MOVE_MINOR`; Home or Away from a locked phone from 81, `HOUSE_PHONE_PRESENCE_MINOR`; button event kinds, trigger-device alert parts, expanded helper kinds, sequence summaries
-  and `or`-group summary checks from 82, `HOUSE_IMPORT_LEFTOVERS_MINOR`):
+  and `or`-group summary checks from 82, `HOUSE_IMPORT_LEFTOVERS_MINOR`; native-first setup preview from 83,
+  `HOUSE_SETUP_FIRST_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
   `house.scene.run`, `house.forYou.set`, `house.settings` including owner-only `excludedEntities`, `spot`, and
   `houseThingId`, and active members' House permissions alongside Dusty access, `house.devices`, `house.preview`,
-  `house.setup` with optional owner `deviceClasses`,
+  `house.setup` with optional owner `deviceClasses`, and `houseSetup` merging same-named rooms (case and spacing folded)
+  on the same floor across catalog and native sources (preserving the catalog `externalAreaId`; `setup-rooms.ts`),
   `house.remove`, `house.rooms.set`, `house.devices.set` including `coldWatch`, `house.people.set`,
   `house.permissions.set`, `house.presence`, `house.presence.set`, and `house.image` listed in `EXPORT_READ_OPS`, plus
   declared `HOUSE_ERROR_CODES` returned in `details.code` on pre-commit refusals),
@@ -674,9 +676,13 @@ form:
   house doesn't fit one page); `page.ts` names the Technical tile as the house does (“Technical” when it has no single name) and words the Technical row and tile from the house's own Technical devices,
   says what a pinned device tile looks like and does by its capability, and which door buttons show (kept, switched
   off, while a source is down); `useHouseTapState().runOnce` sends a door's or a blind's command once until the box
-  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`, every
-  eligible source) and filters rooms in the app as sources are toggled; it asks about no switch, button or cover (the
-  preview's `needsWord` is always empty, and the apps show its section only when an older box fills it). Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
+  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`; from
+  `HOUSE_SETUP_FIRST_MINOR` listing running native integrations in `nativeSources` and their rooms first and marking
+  catalog connections optional with `selected: false`), pairs it with `house.native.found` and inline `HouseSetupFlow`
+  setup (`addToHouse: false`) so the owner can add native hubs before a house exists, deduplicates room chips per floor
+  as sources are toggled, and submits `nativeInstanceIds` alongside optional `connectionIds`; it asks about no switch,
+  button or cover (the preview's `needsWord` is always empty, and the apps show its section only when an older box fills
+  it). Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
 - House settings' Doors and gates and Technical (owner only; `docs/decisions/house-settings.md`) list devices from
@@ -707,6 +713,17 @@ form:
   it is used. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
   the turn's own English `words`, then a plain line; never a raw key. A box below `HOUSE_NATIVE_MINOR` keeps the connections list.
   `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
+  On a house with an enabled Home Assistant source (checked from `house.settings`, owner only, after role is known,
+  with a 5-minute `staleTime` and no focus/reconnect refetch so native-only houses never call `house.move.matches`),
+  a calm “Let Whombat take over” card (`HouseTakeoverCard` and `HouseTakeoverFlow` in `HouseTakeoverScreens.tsx`,
+  offers and per-integration grouping in `@whombat/client/house-moving`'s `houseTakeoverOffers` / `groupTakeoverOffers`)
+  lists shared integrations Whombat runs side by side (`hue`, `shelly`, `homewizard`, `esphome`, `sonos`, `motionblinds`,
+  `doorbird`): `move_matched` counts only movable matched devices (excluding `needsAttention` items exposed on
+  `house.move.matches` at `HOUSE_SETUP_FIRST_MINOR`), hub integrations (`hue`, `motionblinds`) stop offering another hub
+  once one runs, and device integrations match found keys strictly against `haTokens` via core's `extractFoundKeyTokens`.
+  Opening a row stacks into House settings, sets up or attaches the native integration if needed, and hands straight into
+  the `scope: 'matched'` move preview (or a calm “Connected to Whombat” card when nothing matched after step 1) so
+  nothing moves without the owner's yes and Home Assistant stays running side by side.
 - A member sees House in their own app once `house.status` says the owner shares it (remembered per box): a sidebar
   row after Chat on the web (`BurrowShell`), a tab after Chat on the phone (`MEMBER_HOUSE_TABS` in `memberApp.ts`).
   The page is the owner's page as the box projects it for them, with their own row heading For you, no House
