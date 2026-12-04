@@ -56,7 +56,9 @@ state and people's coordinates never enter Postgres.
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
   from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`; light white
-  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`):
+  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`;
+  button event kinds, trigger-device alert parts, expanded helper kinds, sequence summaries and `or`-group summary
+  checks from 82, `HOUSE_IMPORT_LEFTOVERS_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
@@ -898,29 +900,48 @@ One pure model and engine run House automations in the house service and in the 
 are in [house-automations.md](../decisions/house-automations.md) and
 [house-automation-model-2.md](../decisions/house-automation-model-2.md).
 
-- **Model (`model.ts`)**: a `HouseAutomationProgram` has triggers, conditions and steps; a named sequence
-  (`HouseSequenceDefinition`) has steps. Steps act on a device, a scene or a helper, notify, wait a fixed time, call a
-  named sequence, or run a server step (`foreign`), and they nest: `if` (`then`, `else`), `choose` (up to ten options
-  and a `default`), `repeat` (a count up to 100, or `while`/`until` a check holds), `wait_for` (until a trigger fires
-  or a device check holds, for at most a day, going on, ending the steps or ending the whole run when the time runs
-  out) and `condition` (ends the steps quietly when it doesn't hold). The schema is built level by level for at most
-  five nested branch or loop steps; `validateHouseAutomationStructure` checks step ids, check depth, cycles, the
-  shared depth of branches and sequence calls, the 500 expanded steps (a counted loop counts as often as it repeats)
-  and that no `wait_timed_out` check sits among the automation's own checks. `nestedStepLists`
-  and `stepOwnConditions` let every checker walk inside a step.
+- **Model (`model.ts`, `helpers.ts`, `notify-format.ts`)**: a `HouseAutomationProgram` has triggers, conditions and
+  steps; a named sequence (`HouseSequenceDefinition`) has steps. Helpers come in seven kinds: `mode` (on/off switch),
+  `number` (bounded value/counter with `number_reset` and `numeric.equals`), `timer`, `select` (2–64 options), `text`,
+  `datetime` (date, time, or date-time with `datetime_at` clock triggers and `afterHelperId`/`beforeHelperId` time-window
+  bounds), and `schedule` (weekly on/off blocks evaluated live and ticked at boundaries). Steps act on a device, a scene
+  or a helper, notify (with plain text, fixed capability readings, or `trigger_device` parts naming the triggering
+  device and/or its room), wait a fixed time, call a named sequence, or run a server step (`foreign`), and they nest:
+  `if` (`then`, `else`), `choose` (up to ten options and a `default`), `repeat` (a count up to 100, or `while`/`until`
+  a check holds), `wait_for` (until a trigger fires or a device check holds, for at most a day, going on, ending the steps
+  or ending the whole run when the time runs out) and `condition` (ends the steps quietly when it doesn't hold). The
+  schema is built level by level for at most five nested branch or loop steps; `validateHouseAutomationStructure` checks
+  step ids, check depth, cycles, the shared depth of branches and sequence calls, the 500 expanded steps (a counted loop
+  counts as often as it repeats) and that no `wait_timed_out` check sits among the automation's own checks.
+  `nestedStepLists` and `stepOwnConditions` let every checker walk inside a step.
+- **Button events on the server path (`ha-mapper.ts`, `base-capabilities.ts`, `native-engine.ts`, `automations-service.ts`)**:
+  Home Assistant `event.*` entities map to read-only `button` capabilities (`meta.eventTypes`, `state.lastPressedAt` and
+  `state.lastEventKind`) and stay in the base live subscription so presses arrive even when no room is open. Native
+  integration `event` pushes flow through `HouseEngine.onDeviceEvent` on the server path with their exact `eventKind`
+  (such as `short_press`, `double_press`, `long_press`, `double_short_release`), while Home Assistant `event.*` updates
+  emit `lastEventKind` when `lastPressedAt` advances.
 - **Safety and placement (`allowlist.ts`, `placement.ts`)**: the allowlist judges every step inside every branch and
   loop as it judges a top-level one, at save time and again right before each device action; placement reads every
   step, check and wait trigger, so one bridged device anywhere puts the automation on the server.
-- **Engine (`engine.ts`, `engine-flow.ts`, `engine-waits.ts`, `engine-executor.ts`)**: a run is a stack of frames (its
-  own steps, a named sequence, the path a branch took, a loop's round) that `driveHouseRun` works through; every
-  device, scene, helper or notify step goes through `executeAutomationStep`, so deadlines, siren and watering rules
-  apply wherever it sits. A failed `condition`, or a `wait_for` that runs out without going on, ends the named sequence
+- **Engine (`engine.ts`, `engine-flow.ts`, `engine-waits.ts`, `engine-executor.ts`, `engine-schedules.ts`)**: a run is a
+  stack of frames (its own steps, a named sequence, the path a branch took, a loop's round) that `driveHouseRun` works
+  through; every device, scene, helper or notify step goes through `executeAutomationStep`, so deadlines, siren and
+  watering rules apply wherever it sits. `notify` steps with `trigger_device` parts resolve the triggering capability's
+  device name and room name from the engine's snapshot at firing time in both the server and house service. `datetime_at`
+  triggers reschedule whenever their `datetime` helper changes, and `schedule` helpers tick at their weekly block
+  boundaries. A failed `condition`, or a `wait_for` that runs out without going on, ends the named sequence
   it is in or else the run (`run_completed` with `endedBy`); a `wait_for` with `onTimeout: 'end_run'` ends the whole
   run. A `wait_for` on triggers is matched by a stand-in entry next to the automations, so held triggers work the same
   there; a stand-in entry only ever ends its run's wait and never starts a run. A loop round that sent a device command
   without waiting pauses 250 ms (`REPEAT_ROUND_PAUSE_MS`) before the next, and reads its checks after the pause; a
   loop that doesn't let go stops the run after 100 rounds (`repeat_limit_reached`), and every run has a 500-step
   budget. Waits end when the engine stops and nothing resumes them at the next start.
+- **Helpers and sequences screens (`@whombat/client/house`, `HouseAutomationsScreens.tsx`)**: House settings on web and
+  phone gives the owner Helpers and Sequences screens (`house.automations.helpers`, `house.automations.helperSet`,
+  `house.automations.sequences`). Helpers show every helper's live value (with live `schedule` evaluation on the server)
+  and interactive controls for switches, numbers/counters, timers, choices, text, and date/times; sequences list every
+  named sequence and open its indented plain-words steps using server-resolved `summaries` at minor 82+ (with a local
+  fallback on older boxes).
 
 ## Home Assistant automations
 
@@ -936,31 +957,37 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   refusal carrying its exact code). Parts switched off in Home Assistant are skipped. What can't be expressed exactly
   is refused or named as a change, never dropped: device triggers, conditions and actions resolve their entity through
   the read's registry-id map (`entityRegistryIds`); each service call may carry only the settings listed for it
-  (`SERVICE_DATA_KEYS`); button presses stay in Home Assistant; an overnight time window on weekdays becomes two
-  one-sided windows on the same days; a check is lifted into the conditions only where it would end the whole run in
-  Home Assistant too. Branches, loops and waits come over as their own steps (`translate-steps.ts`): `if`/`else`,
-  `choose` with its default, `repeat` with a count, `while` or `until`, `wait_for_trigger` with its timeout, and a
-  `wait_template` that is a plain device check; a check between steps becomes a `condition` step at the top of an
-  automation or script and an `if` around the rest of any other block, since Home Assistant ends only that block. A
-  wait without a timeout ends the whole run after a day, and every automation that runs that script names the change.
-  Templates (also on what a wait caught), `for_each`, waits on the clock, waits side by side (also in a script a
-  `parallel` runs), empty or unreadable `choose` options and branches nested too deep stay in Home Assistant with their
-  reasons. Translated steps stop at a failure unless the original had
-  `continue_on_error: true`, and skip an unavailable target (`skipUnavailable`) the way Home Assistant does; a
-  `script.turn_on` runs in line, refused when steps follow it (after its branch too, and a loop's next rounds) and the
-  script waits or has a step that can stop the run. Light settings go through `light-values.ts`: brightness
-  in whole percent (any above zero at least 1 %, the same function the readings use), a brightness limit split the
-  way Home Assistant's 0–255 one is, and values Home Assistant refuses refused. A notification (`notify.*`, a plain
-  `telegram_bot.send_message`) keeps only its words; phone settings that change what the person gets are refused,
-  looks-only ones named. A zero `for` or `delay` is none. `sun.sun` above or below the horizon is the sun check or
-  trigger; an area Home Assistant's registry shows holds nothing a call reaches is skipped. `projectHouseHaProposal` pages the list under 48 KiB with counts;
-  `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose: an `and`
-  opens into its checks, a `not` of an `or` into each check turned round, an overnight `or` of two times into one time
-  window, and an `or` keeps only its count; the steps inside a branch or loop are lines one `depth` deeper than its
-  head line, which both pages indent. The words come from one vocabulary in core (`houseKnownStateWords`, the alarm's
-  modes as its card says them, exactly every armed mode as “on (any mode)”); a trigger is named by its own words,
-  never its id, and an alert's preview names a live reading in plain words. The automation page and plan card word
-  every house check the same way (`describeHouseConditions`), with “a house device” where this page names one.
+  (`SERVICE_DATA_KEYS`); button triggers (`event.*` state triggers, button device triggers, and unambiguous
+  `hue_event`/`shelly.click` events) translate into `HouseEventTrigger` while ambiguous multi-button triggers stay in
+  Home Assistant; an overnight time window on weekdays becomes two one-sided windows on the same days; a check is lifted
+  into the conditions only where it would end the whole run in Home Assistant too. Helpers translate `input_boolean`,
+  2-option `input_select` (`mode`), 3–64-option `input_select` (`select`), `input_number` and `counter` (`number`),
+  `timer`, non-password `input_text` (`text`), `input_datetime` (`datetime`), and `schedule` (weekly blocks fetched via
+  `schedule/list`); `input_text` with `mode: password` stays in Home Assistant. Branches, loops and waits come over as
+  their own steps (`translate-steps.ts`): `if`/`else`, `choose` with its default, `repeat` with a count, `while` or
+  `until`, `wait_for_trigger` with its timeout, and a `wait_template` that is a plain device check; a check between steps
+  becomes a `condition` step at the top of an automation or script and an `if` around the rest of any other block, since
+  Home Assistant ends only that block. A wait without a timeout ends the whole run after a day, and every automation that
+  runs that script names the change. Templates (except supported fixed-reading and trigger-device notification templates
+  such as `trigger.to_state.name`, `device_attr` and `area_name`), `for_each`, waits on the clock, waits side by side
+  (also in a script a `parallel` runs), empty or unreadable `choose` options and branches nested too deep stay in Home
+  Assistant with their reasons. Translated steps stop at a failure unless the original had `continue_on_error: true`, and
+  skip an unavailable target (`skipUnavailable`) the way Home Assistant does; a `script.turn_on` runs in line, refused
+  when steps follow it (after its branch too, and a loop's next rounds) and the script waits or has a step that can stop
+  the run. Light settings go through `light-values.ts`: brightness in whole percent (any above zero at least 1 %, the
+  same function the readings use), a brightness limit split the way Home Assistant's 0–255 one is, and values Home
+  Assistant refuses refused. A notification (`notify.*`, a plain `telegram_bot.send_message`) keeps its words, fixed
+  live readings and trigger-device parts; phone settings that change what the person gets are refused, looks-only ones
+  named. A zero `for` or `delay` is none. `sun.sun` above or below the horizon is the sun check or trigger; an area Home
+  Assistant's registry shows holds nothing a call reaches is skipped. `projectHouseHaProposal` pages the list under
+  48 KiB with counts; `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose:
+  an `and` opens into its checks, a `not` of an `or` into each check turned round, an overnight `or` of two times into
+  one time window, and an `or` group carries its inner `checks` at minor 82+ (stripped to a count for older apps); the
+  steps inside a branch or loop are lines one `depth` deeper than its head line, which both pages indent. The words come
+  from one vocabulary in core (`houseKnownStateWords`, the alarm's modes as its card says them, exactly every armed mode
+  as “on (any mode)”); a trigger is named by its own words, never its id, and an alert's preview names a live reading or
+  trigger device in plain words. The automation page and plan card word every house check the same way
+  (`describeHouseConditions`), with “a house device” where this page names one.
 - **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
   with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`
   loads the translation context; `commands-ha-automations.ts` holds the commit-pipeline commands (`save_snapshot`,

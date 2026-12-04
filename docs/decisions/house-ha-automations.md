@@ -1,4 +1,4 @@
-# Home Assistant automations become Whombat's (HOU-570…HOU-597, HOU-650…HOU-659, HOU-700…HOU-706, HOU-720…HOU-729, HOU-730…HOU-733, HOU-741…HOU-746)
+# Home Assistant automations become Whombat's (HOU-570…HOU-597, HOU-650…HOU-659, HOU-700…HOU-706, HOU-720…HOU-729, HOU-730…HOU-733, HOU-741…HOU-746, HOU-874…HOU-877)
 
 Design choices for step D2: translating Home Assistant automations, scripts, scenes and helpers into the Whombat House
 automation model, proposing which ones can move, bringing the owner's picks over, and offering to switch off the
@@ -105,3 +105,14 @@ card hiding them. One set of words now serves the Home Assistant page, the autom
 | HOU-744 | **Devices next to each other that must each not be in the same state read as one line**, “None of these is on: Smoke hall, Smoke attic”, with up to three names and then “and 2 more”. | It is what “none of these on” means, and it stays short. |
 | HOU-745 | **An alert's live reading shows by its name in plain words, never in brackets**: the translator's preview drops them, and the automation page and plan card build the preview from the alert's parts, so one brought over earlier reads the same. | Brackets read like a template; a styled chip would need new parts on two screens for one word. |
 | HOU-746 | **The automation page and plan card give every house check words**, in the Home Assistant page's sentences with “a house device” or “a house reading” where that page names one, since neither has device names. | “Only when its house conditions hold” hid what the automation checks; the same sentence on all three places reads as one product. |
+
+## Button triggers, trigger-device alerts, more helpers and `or`-group checks (HOU-874…HOU-877)
+
+Session minor 82 (`HOUSE_IMPORT_LEFTOVERS_MINOR`).
+
+| # | Decision | Why |
+|---|---|---|
+| HOU-874 | **Home Assistant button triggers translate into `HouseEventTrigger`** for `event.*` state triggers (`event_type` attribute or any press), entity-bearing or uniquely resolvable button device triggers (Hue, Shelly, generic), and unambiguous `hue_event`/`shelly.click` events; multi-button devices without an unambiguous button match stay in Home Assistant. | Brings over real household button automations without ever guessing which button on a multi-button dimmer was meant. |
+| HOU-875 | **Common Home Assistant trigger-device notify templates translate to `trigger_device` parts** (`trigger.to_state.name`, `friendly_name`, `from_state.name`, `state_attr`, `device_attr`, `area_name`); arbitrary Jinja templates keep staying in Home Assistant. | Covers the standard door/sensor alert templates while keeping the strict no-arbitrary-templates guarantee. |
+| HOU-876 | **Home Assistant helper import covers 3–64-option `input_select` (`select`), `counter` (`number`), non-password `input_text` (`text`), `input_datetime` (`datetime`), and `schedule` (weekly blocks fetched via `schedule/list`)**; 2-option `input_select` keeps mapping to `mode`, and `input_text` with `mode: password` stays in Home Assistant. | Moves everyday household helpers cleanly while refusing secret password inputs that should never enter automation state. |
+| HOU-877 | **An `or` (`any`) group summary carries optional inner `checks` at minor 82+**, and apps below `HOUSE_IMPORT_LEFTOVERS_MINOR` have `logic.checks`, minor-82 helpers, triggers, conditions, steps, and sequence `summaries` stripped or downgraded cleanly (superseding the `or`-count-only part of HOU-741). | Apps on minor 82+ show every check in an `or` group in plain words while older apps never fail schema validation on new shapes. |

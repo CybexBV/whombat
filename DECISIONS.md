@@ -200,6 +200,8 @@ decision gets a row in the section it belongs to.
 | HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
+| HOU-870…HOU-873 | Button events keep their kind on the server, alerts can name the triggering device, five helper kinds join the model, and House settings adds Helpers and Sequences screens. (`house-automations.md`) |
+| HOU-874…HOU-877 | Home Assistant button triggers, trigger-device alert templates, five more helper kinds and `or`-group summary checks come over, gated and downgraded at minor 82. (`house-ha-automations.md`) |
 
 ## Conversations and behaviour
 

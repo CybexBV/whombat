@@ -156,7 +156,7 @@ export function computeNextDatetimeHelperTrigger(
   afterMs: number,
   timeZone: string,
 ): number | null {
-  if (!state || state.kind !== 'datetime' || !state.value) return null;
+  if (state?.kind !== 'datetime' || !state.value) return null;
   const v = state.value.trim();
 
   if (def.mode === 'time') {

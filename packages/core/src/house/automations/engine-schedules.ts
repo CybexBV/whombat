@@ -50,7 +50,7 @@ export function computeNextClockTrigger(
   if (trigger.kind === 'helper' && trigger.change === 'datetime_at') {
     if (!spot?.timeZone || !helpers) return null;
     const def = helpers.getHelperDef(trigger.helperId);
-    if (!def || def.kind !== 'datetime') return null;
+    if (def?.kind !== 'datetime') return null;
     const state = helpers.getHelperState(trigger.helperId);
     return computeNextDatetimeHelperTrigger(def, state, trigger.days, afterMs, spot.timeZone);
   }

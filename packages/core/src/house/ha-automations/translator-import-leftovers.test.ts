@@ -242,7 +242,9 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
       { info: hueOffBtn, state: { available: true, stale: false, lastChanged: null } },
       { info: lamp, state: { available: true, stale: false, lastChanged: null, on: false } },
     ]);
-    h.engine.syncAutomations([{ id: 'aut_dimmer', enabled: true, program: tr!.program! }]);
+    const trProgram = tr?.program;
+    if (!trProgram) throw new Error('expected translated dimmer program');
+    h.engine.syncAutomations([{ id: 'aut_dimmer', enabled: true, program: trProgram }]);
     await h.engine.start();
 
     h.engine.onEvent({
@@ -442,9 +444,12 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
       }
     }
     h.engine.syncHelpers(defs, states);
+    const morningProgram = morning?.program;
+    const resetProgram = reset?.program;
+    if (!morningProgram || !resetProgram) throw new Error('expected translated programs');
     h.engine.syncAutomations([
-      { id: 'aut_morning', enabled: true, program: morning!.program! },
-      { id: 'aut_reset', enabled: true, program: reset!.program! },
+      { id: 'aut_morning', enabled: true, program: morningProgram },
+      { id: 'aut_reset', enabled: true, program: resetProgram },
     ]);
     await h.engine.start();
 
@@ -452,10 +457,10 @@ describe('HA import: button triggers + trigger_device alerts + new helper kinds'
     await h.advanceTimers(5 * 60_000);
     expect(h.actions.map((a) => a.command)).toContainEqual({ kind: 'turn_on' });
 
-    const modeId = bundle.helperByEntityId.get('input_select.house_mode')!.definition!.id;
-    const noteId = bundle.helperByEntityId.get('input_text.daily_note')!.definition!.id;
-    const wakeId = bundle.helperByEntityId.get('input_datetime.morning_time')!.definition!.id;
-    const countId = bundle.helperByEntityId.get('counter.door_opens')!.definition!.id;
+    const modeId = bundle.helperByEntityId.get('input_select.house_mode')?.definition?.id ?? '';
+    const noteId = bundle.helperByEntityId.get('input_text.daily_note')?.definition?.id ?? '';
+    const wakeId = bundle.helperByEntityId.get('input_datetime.morning_time')?.definition?.id ?? '';
+    const countId = bundle.helperByEntityId.get('counter.door_opens')?.definition?.id ?? '';
     const snap = h.engine.snapshotHelperStates();
     expect(snap[modeId]).toMatchObject({ kind: 'select', option: 'Guest' });
     expect(snap[noteId]).toMatchObject({ kind: 'text', value: 'done' });

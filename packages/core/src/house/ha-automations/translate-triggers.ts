@@ -106,7 +106,7 @@ function translateStateTriggerForEntity(
   // when Whombat has that button capability, otherwise keep the clear refusal.
   if (eid.startsWith('event.')) {
     const cap = c.index.byEntityId.get(eid);
-    if (!cap || cap.kind !== 'button') {
+    if (cap?.kind !== 'button') {
       c.reasons.push({ code: 'button_press_not_brought_over', platform: 'state', entityId: eid });
       return [];
     }
