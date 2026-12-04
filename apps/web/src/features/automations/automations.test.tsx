@@ -282,6 +282,26 @@ describe('house automations', () => {
     });
   });
 
+  it('says next to its switch what it waits for: Turning off… once off, Waiting for the house… once on again', async () => {
+    const user = userEvent.setup();
+    renderApp('/automations/aut_hall-lights', mockedServices(recordingWorld({ automations: true }).fetch));
+    const card = () => document.querySelector('[data-automation-state]') as HTMLElement;
+    const toggle = await screen.findByRole('switch', { name: 'Hall lights at sunset' });
+    await waitFor(() => expect(card().textContent).not.toContain('…'));
+    await user.click(toggle);
+    await waitFor(() => expect(card().textContent).toContain('Turning off…'));
+    await user.click(screen.getByRole('switch', { name: 'Hall lights at sunset' }));
+    await waitFor(() => expect(card().textContent).toContain('Waiting for the house…'));
+    // Where it runs keeps the place; what is under way is said once, beside the switch.
+    const where = screen.getByRole('region', { name: 'WHERE IT RUNS' });
+    expect(within(where).queryByText(/Waiting for the house/)).toBeNull();
+    // The list says it too, after where it runs.
+    await user.click(screen.getByRole('link', { name: 'AUTOMATIONS' }));
+    await waitFor(() =>
+      expect(row('aut_hall-lights').textContent).toContain('In the house · Waiting for the house…'),
+    );
+  });
+
   it('hides What Whombat watches from anyone the read is refused to', async () => {
     let refused = false;
     const { fetch } = recordingWorld({ automations: true }, (call, res) => {
@@ -291,7 +311,7 @@ describe('house automations', () => {
     });
     renderApp('/automations/aut_garden', mockedServices(fetch));
     const where = await screen.findByRole('region', { name: 'WHERE IT RUNS' });
-    expect(within(where).getByText('In Whombat · Moving to the house…')).toBeTruthy();
+    expect(within(where).getByText('In Whombat')).toBeTruthy();
     await waitFor(() => expect(refused).toBe(true));
     await screen.findByRole('region', { name: 'RECENT RUNS' });
     expect(screen.queryByRole('region', { name: 'WHAT WHOMBAT WATCHES' })).toBeNull();

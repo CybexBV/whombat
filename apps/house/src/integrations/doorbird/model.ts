@@ -59,6 +59,12 @@ export function buildDoorBirdDevice(
   const relays = info ? info.relays : config.relays;
   const model = info?.deviceType ?? config.deviceType ?? null;
   const name = model ?? `DoorBird (${config.host})`;
+  // Home Assistant 2026.12.0 (`homeassistant/components/doorbird/camera.py`, `button.py`, `event.py`):
+  // camera and button entities use `{MAC_UPPER}_live`, `{MAC_UPPER}_{relayId}`, and `{MAC_UPPER}___ir_light__`.
+  // Event entities (`doorbell`, `motion`) build `{MAC_UPPER}_{station_slug}_{event_name}` from the user-chosen
+  // Home Assistant station name and options-flow event list, so they cannot be built here.
+  const rawHaMac = config.mac ? config.mac.replace(/[^0-9a-f]/gi, '').toUpperCase() : '';
+  const haMac = rawHaMac.length === 12 ? rawHaMac : null;
 
   const capabilities: NativeCapability[] = [];
 
@@ -108,6 +114,7 @@ export function buildDoorBirdDevice(
     name: 'Camera',
     readOnly: true,
     meta: { matter: true, nameKey: 'camera' },
+    ...(haMac ? { haUniqueIds: [`${haMac}_live`] } : {}),
   });
 
   for (const relayId of relays) {
@@ -124,6 +131,7 @@ export function buildDoorBirdDevice(
         matter: false,
         ...(relayNum !== null ? { nameKey: 'relay', nameNumber: relayNum } : {}),
       },
+      ...(haMac ? { haUniqueIds: [`${haMac}_${relayId}`] } : {}),
     });
   }
 
@@ -134,6 +142,7 @@ export function buildDoorBirdDevice(
     name: 'IR light',
     readOnly: false,
     meta: { matter: false, nameKey: 'ir_light' },
+    ...(haMac ? { haUniqueIds: [`${haMac}___ir_light__`] } : {}),
   });
 
   return {
@@ -208,7 +217,12 @@ export function devicesEqual(a: NativeDevice, b: NativeDevice): boolean {
       ca.meta.doorKind !== cb.meta.doorKind ||
       ca.meta.matter !== cb.meta.matter ||
       ca.meta.nameKey !== cb.meta.nameKey ||
-      ca.meta.nameNumber !== cb.meta.nameNumber
+      ca.meta.nameNumber !== cb.meta.nameNumber ||
+      ca.channel !== cb.channel ||
+      (ca.haUniqueIds?.length ?? 0) !== (cb.haUniqueIds?.length ?? 0) ||
+      (ca.haUniqueIds !== undefined &&
+        cb.haUniqueIds !== undefined &&
+        ca.haUniqueIds.some((u, idx) => u !== cb.haUniqueIds?.[idx]))
     ) {
       return false;
     }

@@ -21,6 +21,7 @@ import {
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
+  HOUSE_MEMBER_SCENES_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
   HOUSE_MOVING_MINOR,
@@ -76,6 +77,15 @@ export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
 /** True when the asking app knows Whombat scenes (or when called outside a versioned session). */
 export function protocolKnowsHouseScenes(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_SCENES_MINOR;
+}
+
+/** True when the asking app knows scenes for this principal: an owner's from minor 48, a member's from minor 62. */
+export function protocolKnowsHouseScenesFor(
+  principal: Pick<PrincipalRow, 'memberAccess'>,
+  protocolMinor?: number,
+): boolean {
+  if (principal.memberAccess === null) return protocolKnowsHouseScenes(protocolMinor);
+  return protocolMinor === undefined || protocolMinor >= HOUSE_MEMBER_SCENES_MINOR;
 }
 
 /** True when the asking app knows House presence, alerts and camera stills (minor 49). */

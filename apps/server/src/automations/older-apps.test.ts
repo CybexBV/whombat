@@ -614,6 +614,7 @@ describe('house automations, for an app below HOUSE_AUTOMATIONS_MINOR', () => {
       revision: 2,
       houseAckRevision: 2,
       pendingSince: null,
+      canDisarm: false,
     },
   };
   const evening: AutomationRun = {

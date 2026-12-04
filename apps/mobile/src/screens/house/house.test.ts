@@ -14,10 +14,11 @@ import { pickedFileKeeper } from './pickedFile';
 import { HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
 describe('Whombat House on the phone', () => {
-  it('adds the House tab after Inbox for the owner once a house exists and leaves tabs untouched without one', () => {
+  it('adds the House tab after Inbox for the owner once a house exists, and after Chat for a member it is shared with', () => {
     expect(tabsFor('owner', false)).toEqual(BASE_TABS);
     expect(tabsFor('owner', true)).toEqual(['ChatRoom', 'NeedsYou', 'House', 'Automations', 'Settings']);
-    expect(tabsFor('member', true)).toEqual(['ChatRoom', 'Settings']);
+    expect(tabsFor('member', true)).toEqual(['ChatRoom', 'House', 'Settings']);
+    expect(tabsFor('member', false)).toEqual(['ChatRoom', 'Settings']);
     expect(tabFor('owner', 'House', false)).toBe('ChatRoom');
     expect(tabFor('owner', 'House', true)).toBe('House');
     expect(TABS.map((t) => tabWords('en')[t])).toEqual(['Chat', 'Inbox', 'House', 'Automations', 'Settings']);
@@ -207,6 +208,13 @@ describe('Whombat House on the phone', () => {
     expect(houseTileWidth(343)).toBe(166);
     expect(2 * (houseTileWidth(343) as number) + HOUSE_TILE_GAP).toBeLessThanOrEqual(343);
     expect(houseTileWidth(0)).toBe('48%');
+    // A size or two larger still fits; larger text than that puts one tile to a row, so no word breaks inside.
+    expect(houseTileWidth(343, 1.12)).toBe(166);
+    expect(houseTileWidth(343, 1.35)).toBe(343);
+    expect(houseTileWidth(0, 1.35)).toBe('100%');
+    // Before the row is measured the page's width less its padding decides, so the first frame keeps its columns.
+    expect(houseTileWidth(0, 1.12, 375)).toBe(houseTileWidth(375 - 32, 1.12));
+    expect(houseTileWidth(0, 1.35, 375)).toBe(houseTileWidth(375 - 32, 1.35));
     const src = readFileSync(new URL('./HouseScreen.tsx', import.meta.url), 'utf8');
     expect(src).not.toMatch(/flexGrow: 1/);
     expect(src.match(/width: tileWidth/g)?.length).toBe(5);
@@ -226,6 +234,25 @@ describe('Whombat House on the phone', () => {
     expect(src).not.toMatch(/numberOfLines=\{2\}>\s*\{techNames\}/);
     // The Technical tile carries the house's own name for its Technical part, as the web's does.
     expect(src).toContain('formatHouseTechnicalName(overview, locale)');
+  });
+
+  it('serves the later house through the fixture server: scenes, people, the alarm and a camera still', async () => {
+    const server = createFixtureServer({
+      inner: async () => new Response(null, { status: 404 }),
+      now: () => new Date(),
+      house: 'later',
+    });
+    const base = 'http://fixtures.local/api/v1/burrows/thuis/house';
+    const overview = await (await server.fetch(`${base}/overview`)).json();
+    expect(overview.summary.needsLookCount).toBe(1);
+    expect(overview.people.map((p: { name: string }) => p.name)).toContain('Noor');
+    expect(overview.doors.some((d: { doorKind: string }) => d.doorKind === 'alarm')).toBe(true);
+    expect(overview.forYou.some((t: { kind: string }) => t.kind === 'scene')).toBe(true);
+
+    const scenes = await (await server.fetch(`${base}/scenes?includeBuiltIn=false`)).json();
+    expect(scenes.scenes.map((s: { id: string }) => s.id)).toEqual(['hsc_goedemorgen', 'hsc_goedenavond']);
+    const still = await server.fetch(`${base}/cameras/hcp_cam_oprit/image?size=640`);
+    expect(still.ok).toBe(true);
   });
 
   it('uses only @whombat/tokens theme colors (zero hex literals) across mobile House screens', () => {

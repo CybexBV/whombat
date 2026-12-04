@@ -20,14 +20,14 @@ import {
   isAccountGroup,
 } from '@whombat/client/desk';
 import { useEffect, useMemo, useState } from 'react';
-import { ScrollView, TextInput, View } from 'react-native';
+import { TextInput, View } from 'react-native';
 import { useAgentWords } from '../../data/useAgent';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Check, CircleUser, type LucideIcon, Plus, Search } from '../../ui/icons';
 import { SectionLabel } from '../../ui/primitives';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { accountShows } from './catalog';
 import type { TileLabel } from './tiles';
@@ -125,7 +125,7 @@ export function AddWidgetSheet({
           </Text>
         ) : null}
       </View>
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 8 }}>
+      <SheetScrollView contentContainerStyle={{ paddingBottom: 8 }}>
         {own ? <OwnTiles section={own} onAdd={onAdd} /> : null}
         {left.length > 0 && !searching ? (
           <View>
@@ -188,7 +188,7 @@ export function AddWidgetSheet({
             {fillDeskWords(E.ask, { assistant })}
           </Text>
         </View>
-      </ScrollView>
+      </SheetScrollView>
     </Sheet>
   );
 }

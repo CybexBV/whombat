@@ -67,12 +67,14 @@ import {
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
   HELPDESK_MINOR,
+  HOUSE_ALARM_AUTOMATIONS_MINOR,
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
+  HOUSE_MEMBER_SCENES_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
   HOUSE_MOVING_MINOR,
@@ -126,7 +128,9 @@ describe('the edition (CT-1300, CT-1301)', () => {
   });
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_VAT_SCHEME_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_ALARM_AUTOMATIONS_MINOR });
+    expect(HOUSE_ALARM_AUTOMATIONS_MINOR).toBe(63);
+    expect(HOUSE_MEMBER_SCENES_MINOR).toBe(62);
     expect(FINANCE_VAT_SCHEME_MINOR).toBe(61);
     expect(HOUSE_AUTOMATIONS_MINOR).toBe(60);
     expect(HOUSE_HISTORY_MINOR).toBe(59);

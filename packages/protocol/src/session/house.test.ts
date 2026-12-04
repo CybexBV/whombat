@@ -10,6 +10,7 @@ import {
   ROOM_SCREEN_OPS,
   ScreenHouseActInput,
 } from './house.js';
+import { memberSessionOp } from './members.js';
 import { UploadTarget, Welcome } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import {
@@ -27,6 +28,7 @@ import {
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
+  HOUSE_MEMBER_SCENES_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
   HOUSE_MOVING_MINOR,
@@ -49,6 +51,8 @@ const MEMBER_HOUSE_OPS = [
   'house.presence',
   'house.presence.set',
   'house.image',
+  'house.scenes',
+  'house.scene.run',
 ] as const;
 
 const OWNER_ONLY_HOUSE_OPS = [
@@ -261,6 +265,15 @@ describe('Whombat House protocol surface (minors 42 to 49, alarm 55)', () => {
       // Admins cannot manage House or set House permissions either.
       expect(allowlist.resolve(op, { enrolled: true, member: true, admin: true }).ok, op).toBe(false);
     }
+  });
+
+  it('lets members list and run scenes from minor 62, never change or delete them', () => {
+    expect(HOUSE_MEMBER_SCENES_MINOR).toBe(62);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_MEMBER_SCENES_MINOR);
+    expect(memberSessionOp('house.scenes')).toBe(true);
+    expect(memberSessionOp('house.scene.run')).toBe(true);
+    expect(memberSessionOp('house.scene.set')).toBe(false);
+    expect(memberSessionOp('house.scene.remove')).toBe(false);
   });
 
   it('registers all five House inventory ops at minor 47 with token marked secret and never resent', () => {

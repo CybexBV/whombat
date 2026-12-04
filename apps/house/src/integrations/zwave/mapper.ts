@@ -139,6 +139,57 @@ function endpointNameMeta(
   };
 }
 
+// Home Assistant 2026.12.0 (`homeassistant/components/zwave_js/helpers.py:get_unique_id`, `entity.py`,
+// `binary_sensor.py` + `zwave-js-server-python==0.75.0` `zwave_js_server/model/value.py:get_value_id_str`):
+// `_attr_unique_id` is `{homeId}.{nodeId}-{cc}-{endpoint}-{property}[-{propertyKey}]`, with `.{stateKey}` appended
+// for Notification CC (113) binary sensors.
+function zwaveHaUniqueId(
+  homeId: number | null | undefined,
+  nodeId: number,
+  vid: ZwaveValueKeyParts,
+): string | null {
+  if (typeof homeId !== 'number' || !Number.isFinite(homeId) || homeId <= 0) return null;
+  const uintHomeId = Math.trunc(homeId) >>> 0;
+  const ep = vid.endpoint ?? 0;
+  let valueId = `${nodeId}-${vid.commandClass}-${ep}-${vid.property}`;
+  if (vid.propertyKey !== undefined) {
+    valueId += `-${vid.propertyKey}`;
+  }
+  const uid = `${uintHomeId}.${valueId}`;
+  return uid.length >= 1 && uid.length <= 255 ? uid : null;
+}
+
+function zwaveNotificationHaUniqueIds(
+  homeId: number | null | undefined,
+  nodeId: number,
+  vid: ZwaveValueKeyParts,
+  mode: 'notification_nonzero' | 'notification_door_state' | 'notification_opening' | 'notification_mains',
+  states: Readonly<Record<string, string>> | undefined,
+): string[] | undefined {
+  const base = zwaveHaUniqueId(homeId, nodeId, vid);
+  if (!base) return undefined;
+  let raw: string[];
+  if (mode === 'notification_door_state') {
+    raw = [`${base}.22`, `${base}.5632`];
+  } else if (mode === 'notification_opening') {
+    raw =
+      String(vid.propertyKey ?? '').toLowerCase() === 'door tilt state'
+        ? [`${base}.1`, `${base}.2`]
+        : [`${base}.1`];
+  } else if (mode === 'notification_mains') {
+    raw = [`${base}.3`];
+  } else {
+    const keys = Object.keys(states ?? {})
+      .filter((k) => /^\d+$/.test(k) && Number(k) > 0)
+      .sort((a, b) => Number(a) - Number(b))
+      .slice(0, 8);
+    if (keys.length === 0) return undefined;
+    raw = keys.map((k) => `${base}.${k}`);
+  }
+  const valid = raw.filter((id) => id.length >= 1 && id.length <= 255);
+  return valid.length > 0 ? valid : undefined;
+}
+
 /**
  * Maps a single Z-Wave node snapshot into Whombat's `NativeDevice`, capability bindings, value-to-capability
  * reverse lookup map, and initial capability states.
@@ -161,6 +212,10 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
   const bindings = new Map<string, ZwaveCapabilityBinding>();
   const valueToCaps = new Map<string, string[]>();
   const readingPriorities = new Map<string, number>();
+  const haUid = (vid: ZwaveValueKeyParts): { haUniqueIds?: string[] } => {
+    const uid = zwaveHaUniqueId(snapshot.homeId, snapshot.id, vid);
+    return uid ? { haUniqueIds: [uid] } : {};
+  };
 
   const addCap = (
     cap: NativeCapability,
@@ -271,6 +326,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               max: 100,
               step: 1,
             },
+            ...haUid(curId),
           },
           {
             type: 'window_covering',
@@ -330,6 +386,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
                 max: 100,
                 step: 1,
               },
+              ...haUid(curId),
             },
             {
               type: 'multilevel_cover',
@@ -349,6 +406,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               name: labelWithEndpoint('Fan', ep, multiCounts.ml),
               readOnly: false,
               meta: { ...endpointNameMeta('fan', ep, multiCounts.ml), min: 0, max: 100, step: 1 },
+              ...haUid(curId),
             },
             {
               type: 'multilevel_fan',
@@ -379,6 +437,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
                     }
                   : {}),
               },
+              ...haUid(curId),
             },
             {
               type: 'multilevel_light',
@@ -462,6 +521,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             name: labelWithEndpoint(baseName, ep, multiCounts.bin),
             readOnly: false,
             meta,
+            ...haUid(curId),
           },
           {
             type: 'binary_switch',
@@ -498,6 +558,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
                 }
               : {}),
           },
+          ...haUid(colorBinding.currentColorId),
         },
         {
           type: 'color_only_light',
@@ -605,6 +666,22 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
           });
         }
 
+        const climateHaUniqueIds: string[] = [];
+        if (modeId) {
+          const uid = zwaveHaUniqueId(snapshot.homeId, snapshot.id, modeId);
+          if (uid) climateHaUniqueIds.push(uid);
+        } else {
+          for (const spType of setpointTypes.slice(0, 8)) {
+            const uid = zwaveHaUniqueId(snapshot.homeId, snapshot.id, {
+              commandClass: ZWAVE_CC.ThermostatSetpoint,
+              endpoint: ep,
+              property: 'setpoint',
+              propertyKey: spType,
+            });
+            if (uid) climateHaUniqueIds.push(uid);
+          }
+        }
+
         addCap(
           {
             key: valueCapabilityKey(snapshot.id, anchorId),
@@ -619,6 +696,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               step: 0.5,
               ...(hvacModes.length > 0 ? { hvacModes } : {}),
             },
+            ...(climateHaUniqueIds.length > 0 ? { haUniqueIds: climateHaUniqueIds } : {}),
           },
           {
             type: 'climate',
@@ -694,6 +772,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               doorKind: 'lock',
               needsCode: false,
             },
+            ...haUid(curId),
           },
           {
             type: 'door_lock',
@@ -731,6 +810,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
                 isContact: true,
                 matter: true,
               },
+              ...haUid(dsId),
             },
             {
               type: 'binary',
@@ -790,6 +870,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               supportsTilt: false,
               supportsStop: false,
             },
+            ...haUid(curId),
           },
           {
             type: 'barrier_operator',
@@ -841,6 +922,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               unit: v.metadata?.unit ?? (cls.metric === 'power' ? 'W' : 'kWh'),
               matter: cls.matter,
             },
+            ...haUid(vid),
           },
           {
             type: 'energy',
@@ -866,6 +948,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               unit: v.metadata?.unit ?? null,
               matter: cls.matter,
             },
+            ...haUid(vid),
           },
           {
             type: 'sensor',
@@ -907,6 +990,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               unit: v.metadata?.unit ?? 'W',
               matter: cls.matter,
             },
+            ...haUid(vid),
           },
           {
             type: 'energy',
@@ -932,6 +1016,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               unit: v.metadata?.unit ?? null,
               matter: cls.matter,
             },
+            ...haUid(vid),
           },
           {
             type: 'sensor',
@@ -971,6 +1056,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             ...(cls.isContact ? { isContact: true } : {}),
             matter: cls.matter,
           },
+          ...haUid(vid),
         },
         {
           type: 'binary',
@@ -998,6 +1084,13 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
         propertyKey: v.propertyKey,
       };
       const label = v.metadata?.label ?? String(v.propertyKey ?? v.property);
+      const notifUids = zwaveNotificationHaUniqueIds(
+        snapshot.homeId,
+        snapshot.id,
+        vid,
+        cls.mode,
+        v.metadata?.states,
+      );
       addCap(
         {
           key: valueCapabilityKey(snapshot.id, vid),
@@ -1010,6 +1103,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
             ...(cls.isContact ? { isContact: true } : {}),
             matter: cls.matter,
           },
+          ...(notifUids ? { haUniqueIds: notifUids } : {}),
         },
         {
           type: 'binary',
@@ -1053,6 +1147,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               : {}),
             matter: false,
           },
+          ...haUid(vid),
         },
         {
           type: 'central_scene',
@@ -1087,6 +1182,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               max: 100,
               matter: true,
             },
+            ...haUid(vid),
           },
           {
             type: 'sensor',
@@ -1116,6 +1212,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               deviceClass: 'battery',
               matter: false,
             },
+            ...haUid(vid),
           },
           {
             type: 'binary',
@@ -1158,6 +1255,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               haDomain: 'input_boolean',
               matter: false,
             },
+            ...haUid(vid),
           },
           {
             type: 'setting_boolean',
@@ -1179,6 +1277,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               options: Object.values(states).map((s) => s.slice(0, 120)),
               matter: false,
             },
+            ...haUid(vid),
           },
           {
             type: 'setting_select',
@@ -1204,6 +1303,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               unit: v.metadata?.unit ?? null,
               matter: false,
             },
+            ...haUid(vid),
           },
           {
             type: 'setting_number',
@@ -1242,6 +1342,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               haDomain: 'input_boolean',
               matter: false,
             },
+            ...haUid(vid),
           },
           {
             type: 'setting_boolean',
@@ -1266,6 +1367,7 @@ export function mapZwaveNode(snapshot: ZwaveNodeSnapshot, stale = false): Mapped
               unit: v.metadata?.unit ?? null,
               matter: false,
             },
+            ...haUid(vid),
           },
           {
             type: 'setting_number',

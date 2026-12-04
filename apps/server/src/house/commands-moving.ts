@@ -51,6 +51,8 @@ import {
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { requireHouseOwner } from './access';
+import { houseAutomationsAfterCommit } from './automations-notify';
+import { runningReplacementOf } from './ha-automations-follow';
 import {
   droppedCapabilitiesOf,
   leftoverBlocks,
@@ -305,8 +307,12 @@ function capabilityRowOf(
   };
 }
 
-/** Reopens House's live view after a move changed where devices come from, and lets the trigger followers catch up. */
+/**
+ * Reopens House's live view after a move changed where devices come from, and lets the trigger followers catch up.
+ * House automations look again too, so a step on a moved device goes through the engine that runs it now.
+ */
 function afterSourceChange(ctx: ApplyContext, houseId: string, revision: number): void {
+  houseAutomationsAfterCommit(ctx, null);
   const services = ctx.services;
   const burrowId = ctx.burrow.id;
   ctx.after(async () => {
@@ -414,20 +420,23 @@ export const houseMovePrepare = defineCommand({
       .returning();
     if (!inserted) throw new ApiError('internal', 'Failed to save move record.');
 
-    // Home Assistant's own automations for the device keep running; each waits for its Whombat replacement.
+    // Home Assistant's own automations for the device keep running; each waits for its Whombat replacement, or starts
+    // out offered for switching off when its brought-over copy is on already.
     const seen = new Set<string>();
     const handoffValues: (typeof houseHaAutomationHandoffs.$inferInsert)[] = [];
     for (const a of input.dependants.haAutomations) {
       const entityId = a.id.trim().toLowerCase();
       if (!entityId.startsWith('automation.') || seen.has(entityId)) continue;
       seen.add(entityId);
+      const replacement = await runningReplacementOf(tx, house.id, input.haSourceId, entityId);
       handoffValues.push({
         houseId: house.id,
         moveId,
         haSourceId: input.haSourceId,
         haAutomationEntityId: entityId,
         haAutomationName: a.name.slice(0, 160) || entityId,
-        status: 'waiting_replacement',
+        status: replacement ? 'offer_turn_off' : 'waiting_replacement',
+        ...(replacement ? { replacementOn: true, replacementAutomationId: replacement } : {}),
         createdAt: ctx.now,
         updatedAt: ctx.now,
       });
@@ -1405,6 +1414,7 @@ export const houseMoveHaAutomationTurnOffRecord = defineCommand({
     if (!handoff)
       throw moveError('not_found', 'invalid_target', 'Home Assistant automation handoff not found.');
     const settling = input.status === 'turned_off' || input.status === 'manual_required';
+    let replacement: string | null = null;
     if (settling) {
       // Only the call this intent started settles it: whatever the replacement did meanwhile, this is what happened.
       if (handoff.status !== 'turning_off')
@@ -1414,8 +1424,10 @@ export const houseMoveHaAutomationTurnOffRecord = defineCommand({
     } else if (input.status === 'turning_off' || input.status === 'manual_done') {
       if (handoff.status === 'turned_off' || handoff.status === 'manual_done')
         throw moveError('conflict', 'move_invalid_state', 'It is off already.', { state: handoff.status });
-      // Checked here, under the move's lock, so the replacement can't go off between the check and the call.
-      if (!handoff.replacementOn)
+      // The brought-over record itself, locked with the move, so the replacement can't go off between the check and
+      // the call, and a notice a restart lost can't hold the owner back.
+      replacement = await runningReplacementOf(tx, house.id, move.haSourceId, entityId);
+      if (!replacement)
         throw moveError('conflict', 'replacement_not_ready', 'Its Whombat replacement isn’t on yet.');
     } else throw moveError('bad_request', 'invalid_target', 'Not a switch-off status.');
     const [changed] = await tx
@@ -1424,6 +1436,7 @@ export const houseMoveHaAutomationTurnOffRecord = defineCommand({
         status: input.status,
         haContextId: input.haContextId,
         turnedOffAt: input.turnedOffAt ? new Date(input.turnedOffAt) : handoff.turnedOffAt,
+        ...(replacement ? { replacementOn: true, replacementAutomationId: replacement } : {}),
         updatedAt: ctx.now,
       })
       .where(

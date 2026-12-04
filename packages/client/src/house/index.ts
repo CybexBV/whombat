@@ -5,6 +5,7 @@
  */
 import type { HouseClimateRangeReason, HouseErrorCode } from '@whombat/core/contracts';
 import {
+  HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
   HOUSE_SETUP_PREVIEW_MINOR,
   type ProtocolVersion,
@@ -13,8 +14,13 @@ import {
 import { ApiError } from '../http/errors';
 
 export * from './alarm';
+export * from './appleHome';
 export * from './format';
+export * from './members';
 export * from './page';
+export * from './people';
+export * from './scenes';
+export * from './setting';
 export * from './sheet';
 
 /** House's main page address on the web. */
@@ -24,19 +30,27 @@ export const HOUSE_SETUP_PATH = '/house/setup';
 /** Delay before an unanswered tap shows as pending (ms). */
 export const HOUSE_PENDING_DELAY_MS = 300;
 
-/** What decides whether House can show for this viewer (owner-only in milestone 1a). */
+/** What decides whether House can show for this viewer. */
 export interface HouseShownInput {
-  /** The negotiated session protocol: House needs a box at `HOUSE_MINOR` or later. */
+  /** The negotiated session protocol: House needs `HOUSE_MINOR` for the owner, `HOUSE_MEMBERS_MINOR` for a member. */
   protocol: ProtocolVersion | null | undefined;
-  /** The viewer is the box's owner (members join in step 1b). */
+  /** The viewer is the box's owner; anyone else is a member, who sees House once the owner shares it. */
   owner: boolean;
   /** `house.status`'s `exists`; undefined or null while unknown. */
   exists?: boolean | null | undefined;
 }
 
-/** Whether the box can have House at all for this viewer: owner on a box that speaks House. */
+/** Whether the box can have House at all for this viewer: owner on a box that speaks House (setting it up). */
 export function houseAvailable(input: Pick<HouseShownInput, 'protocol' | 'owner'>): boolean {
   return input.owner && protocolAtLeast(input.protocol, HOUSE_MINOR);
+}
+
+/**
+ * Whether this viewer may ask the box about House: the owner on a box that speaks House, a member on one that shares
+ * House with members. A member sees it only once the owner gives them See (`house.status` says so).
+ */
+export function houseReadable(input: Pick<HouseShownInput, 'protocol' | 'owner'>): boolean {
+  return protocolAtLeast(input.protocol, input.owner ? HOUSE_MINOR : HOUSE_MEMBERS_MINOR);
 }
 
 /** Whether the box supports read-only setup preview (`house.preview`). */
@@ -44,9 +58,9 @@ export function houseSetupPreviewAvailable(protocol: ProtocolVersion | null | un
   return protocolAtLeast(protocol, HOUSE_SETUP_PREVIEW_MINOR);
 }
 
-/** Whether the House place shows in navigation: owner, protocol speaks House, and a house exists. */
+/** Whether the House place shows in navigation: the box speaks House to this viewer and a house exists for them. */
 export function houseShown(input: HouseShownInput): boolean {
-  return houseAvailable(input) && input.exists === true;
+  return houseReadable(input) && input.exists === true;
 }
 
 /** Structured refusal extracted from a failed House API call (`error.details`). */
@@ -54,6 +68,8 @@ export interface HouseRefusal {
   code: HouseErrorCode | (string & {});
   reason?: HouseClimateRangeReason | undefined;
   revision?: number | undefined;
+  /** The automation a refusal is about, when it names one. */
+  automationName?: string | undefined;
   status: number;
 }
 
@@ -75,8 +91,26 @@ export function houseRefusal(error: unknown): HouseRefusal | null {
   if (details && typeof details.revision === 'number' && Number.isInteger(details.revision)) {
     out.revision = details.revision;
   }
+  if (details && typeof details.name === 'string' && details.name) out.automationName = details.name;
   return out;
 }
+
+/**
+ * Whether a House call's answer was lost rather than refused: the connection dropped, or the box failed or timed out
+ * without saying why. The change may have happened all the same, so the apps say to check the device instead of
+ * giving a reason the box never gave.
+ */
+export function houseAnswerLost(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  if (error.status === 408 || error.status === 0) return true;
+  if (error.status < 500) return false;
+  // A failed or timed-out call carries the transport's own code (also copied into `details`); House's reasons differ.
+  const details = (error.details ?? null) as Record<string, unknown> | null;
+  const code = details && typeof details.code === 'string' ? details.code : null;
+  return code === null || TRANSPORT_CODES.has(code);
+}
+
+const TRANSPORT_CODES: ReadonlySet<string> = new Set(['unavailable', 'timeout', 'internal', 'unknown']);
 
 /** True when a `house.rooms.set` call was refused because settings changed elsewhere first. */
 export function isHouseStaleRefusal(error: unknown): boolean {

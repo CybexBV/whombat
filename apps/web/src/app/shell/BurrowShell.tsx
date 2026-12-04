@@ -345,6 +345,13 @@ function MemberShell({ burrow }: { burrow: string }) {
     [channelList, location, viewer, tag, t, assistant],
   );
   const chatRow = useMemo(() => memberChatRow(location, channels), [location, channels]);
+  // House, once the owner shares it with them (docs/decisions/house-members.md): right after Chat.
+  const house = useHouseStatus(burrow).shown;
+  const houseLabel = t('house.place');
+  const houseRow = useMemo(
+    () => (house ? memberHouseRow(location, houseLabel) : null),
+    [house, location, houseLabel],
+  );
   const burrowInfo = bootstrap?.burrow;
   const me = bootstrap?.me;
   const model = useMemo(
@@ -354,7 +361,7 @@ function MemberShell({ burrow }: { burrow: string }) {
             burrowName: burrowInfo.name,
             burrowSlug: burrowInfo.slug,
             ask: null,
-            nav: [chatRow],
+            nav: houseRow ? [chatRow, houseRow] : [chatRow],
             roomPaths: [],
             servers: null,
             things: [],
@@ -372,7 +379,7 @@ function MemberShell({ burrow }: { burrow: string }) {
             member: true,
           }
         : null,
-    [burrowInfo, me, channels, chatRow],
+    [burrowInfo, me, channels, chatRow, houseRow],
   );
   const paths = useMemo(() => (channels?.rows ?? []).map((r) => r.href), [channels]);
   useBurrowRealtime(burrow, bootstrap?.realtime.topics);
@@ -423,6 +430,21 @@ function MemberShell({ burrow }: { burrow: string }) {
       </ShellLayout>
     </MessageFilesProvider>
   );
+}
+
+/** A member's House row, as the owner's sidebar has it. */
+function memberHouseRow(location: ShellLocation, label: string): AssistantNavRow {
+  return {
+    id: 'house',
+    label,
+    href: '/house',
+    selected: location.kind === 'house',
+    badge: null,
+    badgeTone: null,
+    unread: null,
+    mark: null,
+    ariaLabel: label,
+  };
 }
 
 /**

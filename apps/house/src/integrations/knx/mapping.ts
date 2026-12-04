@@ -1082,6 +1082,10 @@ export function toNativeDevices(devices: readonly KnxDeviceConfig[]): NativeDevi
   }));
 }
 
+// Home Assistant 2026.12.0 (`homeassistant/components/knx/storage/config_store.py`, `knx/entity.py`):
+// UI-configured KNX entities get a random HA ULID (`knx_es_<ULID>`) and YAML entities allow custom unique_ids or
+// combine YAML-only address tuples (with `None` for omitted addresses). Leaving `haUniqueIds` and `channel` unset
+// avoids blocking 1-to-1 matching against UI entities.
 function toNativeCapability(cap: KnxCapabilityConfig): NativeCapability {
   const meta: Partial<HouseCapabilityMeta> = {
     deviceClass: cap.deviceClass,

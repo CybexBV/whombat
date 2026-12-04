@@ -20,12 +20,15 @@ import {
   type HouseOverview,
   type HousePermissionsSetResponse,
   type HouseRoomDetail,
+  type HouseSceneRunResult,
+  type HouseSceneSetResponse,
+  type HouseScenesPageResponse,
   type HouseSettingsResponse,
   type HouseStatusResponse,
   type RealtimeEvent,
   topics,
 } from '@whombat/core';
-import { HOUSE_MEMBERS_MINOR, HOUSE_MINOR } from '@whombat/protocol/session';
+import { HOUSE_MEMBER_SCENES_MINOR, HOUSE_MEMBERS_MINOR, HOUSE_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { WebSocket, WebSocketServer } from 'ws';
@@ -1842,6 +1845,152 @@ describe('Whombat House members (milestone 1b)', () => {
       }
     } finally {
       m.runtime.events.setHouseViewerLookupHookForTest(null);
+    }
+  });
+  it('lets a member list and run only the scenes they may use, from minor 62, and never change one', async () => {
+    await ok(owner, 'house.permissions.set', {
+      params: B,
+      body: {
+        principalId: noorPrincipalId,
+        permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true, use: true },
+      },
+    });
+    const lampScene = await ok<HouseSceneSetResponse>(owner, 'house.scene.set', {
+      params: B,
+      body: {
+        name: 'Lamp on',
+        roomId: livingRoomId,
+        actions: [{ deviceId: ids.lamp.dev, capabilityId: ids.lamp.cap, action: { kind: 'turn_on' } }],
+      },
+    });
+    // 25 °C is above the members' 22 °C limit, so this scene is the owner's alone.
+    const warmScene = await ok<HouseSceneSetResponse>(owner, 'house.scene.set', {
+      params: B,
+      body: {
+        name: 'Warm boost',
+        roomId: livingRoomId,
+        actions: [
+          {
+            deviceId: ids.thermo.dev,
+            capabilityId: ids.thermo.cap,
+            action: { kind: 'set_temperature', temperature: 25 },
+          },
+        ],
+      },
+    });
+    const older = await m.client(noorIdentity, { minor: HOUSE_MEMBER_SCENES_MINOR - 1 });
+    const current = await m.client(noorIdentity, { minor: HOUSE_MEMBER_SCENES_MINOR });
+    try {
+      await expectError(older, 'house.scenes', { params: B, query: {} }, 'not_found');
+      await expectError(
+        older,
+        'house.scene.run',
+        { params: B, body: { sceneId: lampScene.scene.id } },
+        'not_found',
+      );
+      // A member pins a scene they may run; an older member app then gets no scenes it couldn't run: none in the
+      // room, no scene tile on For you.
+      await ok(current, 'house.forYou.set', {
+        params: B,
+        body: {
+          tiles: [
+            { kind: 'room', roomId: livingRoomId },
+            { kind: 'scene', sceneId: lampScene.scene.id },
+          ],
+        },
+      });
+      const olderRoom = await ok<HouseRoomDetail>(older, 'house.room', {
+        params: { ...B, roomId: livingRoomId },
+        query: {},
+      });
+      expect(olderRoom.scenes ?? []).toEqual([]);
+      const olderOverview = await ok<HouseOverview>(older, 'house.overview', { params: B });
+      expect(olderOverview.forYou.map((t) => t.kind)).toEqual(['room']);
+      const currentRoom = await ok<HouseRoomDetail>(current, 'house.room', {
+        params: { ...B, roomId: livingRoomId },
+        query: {},
+      });
+      expect(currentRoom.scenes?.map((sc) => sc.id)).toContain(lampScene.scene.id);
+      const currentOverview = await ok<HouseOverview>(current, 'house.overview', { params: B });
+      expect(currentOverview.forYou.map((t) => t.kind)).toEqual(['room', 'scene']);
+
+      const listed = await ok<HouseScenesPageResponse>(current, 'house.scenes', { params: B, query: {} });
+      const listedIds = listed.scenes.map((sc) => sc.id);
+      expect(listedIds).toContain(lampScene.scene.id);
+      expect(listedIds).not.toContain(warmScene.scene.id);
+      const inRoom = await ok<HouseScenesPageResponse>(current, 'house.scenes', {
+        params: B,
+        query: { roomId: livingRoomId },
+      });
+      expect(inRoom.scenes.map((sc) => sc.id)).toContain(lampScene.scene.id);
+
+      const callsBefore = fakeHa.serviceCalls.length;
+      const ran = await ok<HouseSceneRunResult>(current, 'house.scene.run', {
+        params: B,
+        body: { sceneId: lampScene.scene.id },
+      });
+      expect(ran.sceneId).toBe(lampScene.scene.id);
+      await waitFor(() =>
+        fakeHa.serviceCalls.slice(callsBefore).some((c) => c.domain === 'light' && c.service === 'turn_on'),
+      );
+      const [row] = await m.t.services.db
+        .select()
+        .from(houseActions)
+        .where(and(eq(houseActions.sceneId, lampScene.scene.id), eq(houseActions.actorId, noorPrincipalId)));
+      expect(row?.op).toBe('house.scene.run');
+
+      await expectError(
+        current,
+        'house.scene.run',
+        { params: B, body: { sceneId: warmScene.scene.id } },
+        'not_found',
+      );
+      await expectError(
+        current,
+        'house.scene.set',
+        {
+          params: B,
+          body: {
+            sceneId: lampScene.scene.id,
+            name: 'Mine now',
+            actions: [{ deviceId: ids.lamp.dev, capabilityId: ids.lamp.cap, action: { kind: 'turn_off' } }],
+          },
+        },
+        'unknown_op',
+      );
+      await expectError(
+        current,
+        'house.scene.remove',
+        { params: B, body: { sceneId: lampScene.scene.id } },
+        'unknown_op',
+      );
+
+      // A scene they may not run can't be pinned.
+      await expectError(
+        current,
+        'house.forYou.set',
+        { params: B, body: { tiles: [{ kind: 'scene', sceneId: warmScene.scene.id }] } },
+        'not_found',
+      );
+
+      // Without `use` the scene leaves their list, and running it answers “not found”.
+      await ok(owner, 'house.permissions.set', {
+        params: B,
+        body: { principalId: noorPrincipalId, permissions: { ...EMPTY_HOUSE_PERMISSIONS, see: true } },
+      });
+      const seeOnly = await ok<HouseScenesPageResponse>(current, 'house.scenes', { params: B, query: {} });
+      expect(seeOnly.scenes.map((sc) => sc.id)).not.toContain(lampScene.scene.id);
+      await expectError(
+        current,
+        'house.scene.run',
+        { params: B, body: { sceneId: lampScene.scene.id } },
+        'not_found',
+      );
+    } finally {
+      await older.close();
+      await current.close();
+      await ok(owner, 'house.scene.remove', { params: B, body: { sceneId: lampScene.scene.id } });
+      await ok(owner, 'house.scene.remove', { params: B, body: { sceneId: warmScene.scene.id } });
     }
   });
 });

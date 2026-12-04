@@ -1,13 +1,16 @@
 import { formatHouseName, formatHouseStatus } from '@whombat/client/house';
+import { houseHistoryAvailable } from '@whombat/client/house-history';
+import { useSessionProtocol } from '@whombat/client/react';
 import type { HouseTechnicalDevice, Principal } from '@whombat/core';
 import { useEffect, useState } from 'react';
-import { ScrollView, View } from 'react-native';
+import { View } from 'react-native';
 import { PrincipalAvatar, WhombatAvatar } from '../../avatars/Avatars';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
-import { Sheet } from '../../ui/sheet';
+import { Sheet, SheetScrollView } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
+import { HouseEnergySection } from './HouseEnergySection';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseDeviceDetailView } from './HouseRoomSheet';
 
@@ -21,6 +24,8 @@ export interface HouseTechnicalSheetProps {
   line: string;
   assistantName: string;
   agent?: Principal | undefined;
+  /** A member's sheet: no “ask the assistant” note, which is the owner's. */
+  member?: boolean;
   onClose: () => void;
 }
 
@@ -32,6 +37,7 @@ export function HouseTechnicalSheet({
   line,
   assistantName,
   agent,
+  member = false,
   onClose,
 }: HouseTechnicalSheetProps) {
   const { rawLocale } = useI18n();
@@ -39,6 +45,7 @@ export function HouseTechnicalSheet({
   const { t } = useMobileT();
   const theme = useTheme();
   const [detailDeviceId, setDetailDeviceId] = useState<string | null>(null);
+  const historyOn = houseHistoryAvailable(useSessionProtocol());
 
   useEffect(() => {
     if (!visible) setDetailDeviceId(null);
@@ -53,7 +60,7 @@ export function HouseTechnicalSheet({
           onBack={() => setDetailDeviceId(null)}
         />
       ) : (
-        <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
+        <SheetScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
           <View>
             <Text size={22} weight={700}>
               {t('house.technical')}
@@ -99,25 +106,28 @@ export function HouseTechnicalSheet({
             })}
           </View>
 
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              paddingHorizontal: 14,
-              paddingVertical: 12,
-              borderRadius: 12,
-              backgroundColor: theme.colors.sf,
-              borderWidth: 1,
-              borderColor: theme.colors.line,
-            }}
-          >
-            {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
-            <Text size={13.5} color={theme.colors.mut} style={{ flex: 1 }}>
-              {t('house.tech.askNote', { assistant: assistantName })}
-            </Text>
-          </View>
-        </ScrollView>
+          {member ? null : (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+                borderRadius: 12,
+                backgroundColor: theme.colors.sf,
+                borderWidth: 1,
+                borderColor: theme.colors.line,
+              }}
+            >
+              {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
+              <Text size={13.5} color={theme.colors.mut} style={{ flex: 1 }}>
+                {t('house.tech.askNote', { assistant: assistantName })}
+              </Text>
+            </View>
+          )}
+          {historyOn ? <HouseEnergySection burrow={burrow} hideWhenEmpty /> : null}
+        </SheetScrollView>
       )}
     </Sheet>
   );

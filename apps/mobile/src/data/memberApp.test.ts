@@ -43,9 +43,11 @@ describe('roleOfMe', () => {
 });
 
 describe('a member’s shell', () => {
-  it('has only Chat and Settings, and a kept tab they lack opens Chat', () => {
+  it('has Chat and Settings, House once it is shared with them, and a kept tab they lack opens Chat', () => {
     expect(tabsFor('member')).toEqual(['ChatRoom', 'Settings']);
-    expect(tabsFor('member', true)).toEqual(['ChatRoom', 'Settings']);
+    expect(tabsFor('member', true)).toEqual(['ChatRoom', 'House', 'Settings']);
+    expect(tabFor('member', 'House', false)).toBe('ChatRoom');
+    expect(tabFor('member', 'House', true)).toBe('House');
     expect(tabsFor('owner')).toEqual(BASE_TABS);
     expect(tabsFor('owner', true)).toEqual(TABS);
     for (const tab of TABS) expect(tabsFor('member')).toContain(tabFor('member', tab));
