@@ -421,8 +421,16 @@ export async function readHouseSettings(
 
   const svc = houseServiceFor(services);
   const deviceCountsBySource = new Map<string, number>();
+  // Each source's own rooms, not the whole house's: “4 devices in 2 rooms”.
+  const roomsBySource = new Map<string, Set<string>>();
   for (const d of deviceRows) {
-    if (!d.goneAt) deviceCountsBySource.set(d.sourceId, (deviceCountsBySource.get(d.sourceId) ?? 0) + 1);
+    if (d.goneAt) continue;
+    deviceCountsBySource.set(d.sourceId, (deviceCountsBySource.get(d.sourceId) ?? 0) + 1);
+    if (d.roomId) {
+      const rooms = roomsBySource.get(d.sourceId) ?? new Set<string>();
+      rooms.add(d.roomId);
+      roomsBySource.set(d.sourceId, rooms);
+    }
   }
 
   const activeConnIds = new Set(connRows.map((c) => c.id));
@@ -450,6 +458,7 @@ export async function readHouseSettings(
       answering,
       downSince,
       deviceCount: deviceCountsBySource.get(s.id) ?? 0,
+      roomCount: roomsBySource.get(s.id)?.size ?? 0,
     };
   });
 

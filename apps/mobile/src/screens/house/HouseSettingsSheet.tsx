@@ -506,12 +506,7 @@ export function HouseSettingsSheet({
                         ? src.engine === 'victron'
                           ? t('house.settings.sourceReadOnly')
                           : t('house.settings.sourceReadOnlyGeneric')
-                        : settings.rooms.length > 0
-                          ? t('house.settings.sourceAnswering', {
-                              devices: src.deviceCount,
-                              rooms: settings.rooms.length,
-                            })
-                          : t('house.settings.sourceAnsweringNoRooms', { devices: src.deviceCount });
+                        : sourceAnsweringLine(t, src.deviceCount, src.roomCount ?? 0);
                   return (
                     <Fragment key={src.id}>
                       <View
@@ -1105,4 +1100,18 @@ function SettingsActionRow({
       <Button label={action} accessibilityLabel={actionLabel} variant="secondary" onPress={onPress} />
     </View>
   );
+}
+
+/** “Answering · 4 devices in 2 rooms”: the rooms this source's devices are in, with one and many said right. */
+function sourceAnsweringLine(
+  t: ReturnType<typeof useMobileT>['t'],
+  devices: number,
+  rooms: number,
+): string {
+  if (devices === 1) {
+    return rooms > 0 ? t('house.settings.sourceAnsweringOneDeviceRoom') : t('house.settings.sourceAnsweringOneDevice');
+  }
+  if (rooms === 1) return t('house.settings.sourceAnsweringOneRoom', { devices });
+  if (rooms > 1) return t('house.settings.sourceAnswering', { devices, rooms });
+  return t('house.settings.sourceAnsweringNoRooms', { devices });
 }
