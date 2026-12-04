@@ -668,14 +668,15 @@ export function isCleared(
 }
 
 /**
- * Whether a stored answer still answers its pair: the document is live and it and the cost booking the answer was given
- * for have the facts the owner saw (`pairFactsKey`: the document's kind, amount, references and party, the booking's
- * accounts and amounts, the line's amount with them). Booking either side unchanged bumps its version and keeps them.
+ * The document a stored answer still answers, or null: the document is live and it and the cost booking the answer was
+ * given for have the facts the owner saw (`pairFactsKey`: the document's kind, amount, references and party, the
+ * booking's accounts and amounts, the line's amount with them). Booking either side unchanged bumps its version and
+ * keeps them.
  */
-export async function answeredFactsStand(
+export async function answeredDocument(
   db: Reader,
   answer: { dossierId: string; costProposalId: string; factsKey: string },
-): Promise<boolean> {
+): Promise<PairDocument | null> {
   const [[docRow], [cost]] = await Promise.all([
     db
       .select(docCols)
@@ -688,9 +689,60 @@ export async function answeredFactsStand(
       .where(eq(financeProposals.id, answer.costProposalId)),
   ]);
   if (!docRow || !cost || docRow.setAsideAt || ['duplicate', 'not_invoice'].includes(docRow.status))
-    return false;
+    return null;
   const doc = pairDocumentOf(docRow);
-  return doc !== null && pairFactsKey(doc, { answerFacts: costAnswerFacts(cost.lines) }) === answer.factsKey;
+  return doc && pairFactsKey(doc, { answerFacts: costAnswerFacts(cost.lines) }) === answer.factsKey
+    ? doc
+    : null;
+}
+
+/**
+ * Whether the document's own posting (one that stands) put `item` on the books as the answered document says: its
+ * lines on the item are on the document's party and come to its amount, the way its payment is owed. Read from the
+ * document's own lines, so a payment or a credit note booked on the item elsewhere is no change, while a booking edited
+ * by hand to another amount, party or direction is.
+ */
+export async function ownPostingFits(
+  db: Reader,
+  doc: PairDocument,
+  item: { administrationId: string; itemRef: string; side: 'receivable' | 'payable' },
+): Promise<boolean> {
+  const total = doc.facts.totalGross;
+  const owed = (item.side === 'receivable' ? 1 : -1) * pairPaymentSign(doc.facts);
+  if (!total || owed === 0 || !doc.facts.counterpartyId || item.administrationId !== doc.adminId)
+    return false;
+  const lines = await db
+    .select({
+      debit: financeLines.debit,
+      credit: financeLines.credit,
+      counterpartyId: financeLines.counterpartyId,
+      sourceCurrency: financeLines.sourceCurrency,
+      sourceAmount: financeLines.sourceAmount,
+    })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .innerJoin(financeProposals, eq(financeProposals.entryId, financeLines.entryId))
+    .where(
+      and(
+        eq(financeProposals.dossierId, doc.id),
+        postingStands,
+        eq(financeLines.adminId, item.administrationId),
+        eq(financeLines.itemRef, item.itemRef),
+        eq(financeAccounts.role, item.side === 'receivable' ? 'receivables' : 'payables'),
+      ),
+    );
+  if (lines.length === 0) return false;
+  let moved = 0;
+  for (const l of lines) {
+    if (l.counterpartyId !== doc.facts.counterpartyId) return false;
+    // In the document's own currency when the line carries it, as the answer compared the amounts.
+    const inDocCurrency =
+      l.sourceAmount !== null && l.sourceCurrency?.toUpperCase() === doc.facts.currency?.toUpperCase();
+    const amount = inDocCurrency ? Math.abs(l.sourceAmount as number) : l.debit + l.credit;
+    const opens = item.side === 'receivable' ? l.debit > 0 : l.credit > 0;
+    moved += opens ? amount : -amount;
+  }
+  return moved === owed * Math.abs(total);
 }
 
 /** Whether the document and the cost booking pair at all: never a booking with its own document. */

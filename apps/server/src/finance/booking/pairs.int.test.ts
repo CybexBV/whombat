@@ -1941,6 +1941,45 @@ describe('the double check and re-matching, kept to their own facts', () => {
     expect((await view(later?.id as string)).status).toBe('superseded');
   });
 
+  it('drafts no remembered Same purchase when the document’s booking was changed to another amount', async () => {
+    const stall = await counterparty('Canal Stall Example');
+    const doc = await dossier({
+      cpId: stall,
+      name: 'Canal Stall Example',
+      totalGross: 7399,
+      issueDate: '2026-11-02',
+      invoiceNumber: 'CSE-7399',
+    });
+    const line = await bankLine({
+      amount: -7399,
+      bookingDate: '2026-11-02',
+      counterpartyName: 'Canal Stall Example',
+      counterpartyIban: null,
+    });
+    const hold = await heldBy((await costDraft(line, 7399, '2026-11-02')).id);
+    if (!hold) throw new Error('not held');
+    expect((await pairAnswer(hold, 'same')).status).toBe('ok');
+    // The owner puts €90 on the payable in the booking's editor; the document's fields stay as they were.
+    const draft = await documentDraft(doc, stall, 'CSE-7399', 7399, '2026-11-02');
+    const edited = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: draft.id,
+      expectedVersion: draft.version,
+      lines: [
+        pLine(expenseCode, 9000, 0, { vatCode: 'none' }),
+        pLine(payablesCode, 0, 9000, { counterpartyId: stall, itemRef: itemRefFor(stall, 'CSE-7399') }),
+      ],
+    });
+    if (edited.status !== 'ok') throw new Error(`save failed: ${JSON.stringify(edited)}`);
+    const stop = listenForBookedItems();
+    try {
+      expect((await approve(edited.result)).status).toBe('ok');
+      await t.services.background.settle();
+    } finally {
+      stop();
+    }
+    expect(await lineRow(line)).toMatchObject({ status: 'new', proposalId: null });
+  });
+
   it('counts a standalone credit note as paid once its refund posts', async () => {
     const desk = await counterparty('Return Desk Example');
     const refundLine = (bookingDate: string) =>

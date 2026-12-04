@@ -1288,8 +1288,11 @@ with nothing open it drafts nothing and the reply says so (`paymentWaits`). With
 says the payment is drafted once it is (`paymentWhenBooked`): booking it hands its items to `itemsBooked`, whose
 listener (`booking/items-booked.ts`) first has Finance's signer run `finance_pair_payments`, drafting each such line's
 payment under the lock while the document and the cost booking still give the key the answer was given on
-(`answeredFactsStand`: a document corrected to another supplier, amount or reference drafts nothing; booking either
-side unchanged keeps it), with A2's guards (the line `new` without a draft, or with only Finance's unedited *For my
+(`answeredDocument`: a document corrected to another supplier, amount or reference drafts nothing; booking either
+side unchanged keeps it) and the document's own posting put its item on the books as that document says
+(`ownPostingFits`: its lines on the item on its party, for its amount, the way its payment is owed; a booking edited by
+hand to another amount or party drafts nothing, a payment booked on the item elsewhere changes nothing), with A2's
+guards (the line `new` without a draft, or with only Finance's unedited *For my
 accountant* or *Decide later* answer, which the payment supersedes; no other receipt holding the line; what is open
 takes it; no earlier draft of the line naming the item), then re-matches. Otherwise the refusal names why (foreign currency, a second VAT line, more than
 one cost, a closed month). A pair whose amounts match but whose parties don't holds nothing; it goes on *For your
@@ -2261,7 +2264,7 @@ a receipt holds), and the
 double check on costs: both sides held, each answer, a stale answer, an agent refused, *Same purchase* never freeing a
 later cost booking, a combined draft never held against its own document, two suppliers with one invoice number,
 *Same purchase* with less open than the payment or kept until the document is booked (not after a correction to
-another supplier or a larger total, superseding a parked answer,
+another supplier or a larger total, nor after its booking was edited to another amount, superseding a parked answer,
 never on a line another receipt holds), a cost saved as a memorial, an invoice with only an amount due, *Different
 purchase* bound to the facts, a payment provider's payment, a paid document (a standalone credit note once refunded,
 an invoice paid in one business while another business's of the same party and number is open), a booked receipt
