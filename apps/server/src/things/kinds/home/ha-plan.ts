@@ -740,7 +740,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         const sourceList = Array.isArray(attrs.source_list)
           ? attrs.source_list.filter((s): s is string => typeof s === 'string')
           : (input.mediaSources ?? null);
-        const listed = sourceList !== null && sourceList.includes(action.source);
+        const listed = sourceList?.includes(action.source) ?? false;
         if (!listed && !isHaBridgeMediaAppId(input.haPlatform, action.source)) {
           throw houseBadRequest('unsupported', `${name} doesn’t have source “${action.source}”.`);
         }

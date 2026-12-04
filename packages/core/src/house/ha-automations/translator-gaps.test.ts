@@ -603,9 +603,11 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
               { condition: 'trigger', id: 'wind' },
               {
                 condition: 'template',
-                value_template: "{{ (state_attr('cover.example_roof_window', 'current_position') | int(0)) > 0 }}",
+                value_template:
+                  "{{ (state_attr('cover.example_roof_window', 'current_position') | int(0)) > 0 }}",
               },
             ],
+            // biome-ignore lint/suspicious/noThenProperty: Home Assistant if-step fixture uses the `then` key
             then: [
               {
                 action: 'notify.notify',
@@ -940,7 +942,10 @@ describe('HA automation translator gaps G1, G4, G5, C1', () => {
     ]) {
       const refused = check(tmpl);
       expect(refused.status, tmpl).toBe('stays_in_ha');
-      expect(refused.reasons.map((r) => r.code), tmpl).toEqual(['unsupported_template']);
+      expect(
+        refused.reasons.map((r) => r.code),
+        tmpl,
+      ).toEqual(['unsupported_template']);
     }
 
     // Template trigger with startswith('armed_') stays refused (state trigger would over-fire across armed modes).

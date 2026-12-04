@@ -353,9 +353,9 @@ describe('media actions and allowlist', () => {
         triggers: [{ kind: 'sun', event: 'sunset' }],
         steps: [{ kind: 'capability', deviceId, capabilityId, command: { kind: 'set_media', source } }],
       });
-    expect(checkHouseAutomationAllowed(appProgram('hdv_atv', 'hcp_atv', 'com.example.app'), atvLookup)).toEqual(
-      { allowed: true },
-    );
+    expect(
+      checkHouseAutomationAllowed(appProgram('hdv_atv', 'hcp_atv', 'com.example.app'), atvLookup),
+    ).toEqual({ allowed: true });
     expect(
       checkHouseAutomationAllowed(appProgram('hdv_atv', 'hcp_atv', 'Unknown App'), atvLookup),
     ).toMatchObject({ allowed: false, code: 'command_not_allowed' });

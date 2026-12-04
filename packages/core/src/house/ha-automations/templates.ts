@@ -378,10 +378,9 @@ function parseEntityListStateCount(s: string, negated: boolean): SimpleTemplateE
   if (expandMatch) {
     const entityIds = parseLiteralEntityList(expandMatch[1] ?? '');
     if (!entityIds) return null;
-    const sel =
-      /^selectattr\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(
-        filterPart,
-      );
+    const sel = /^selectattr\(\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*,\s*(['"][^'"]+['"])\s*\)$/.exec(
+      filterPart,
+    );
     if (!sel) return null;
     const attr = unquote(sel[1] ?? '');
     const testOp = unquote(sel[2] ?? '');
@@ -413,8 +412,7 @@ function parseAtomic(raw: string): SimpleTemplateExpr | null {
   }
 
   // `states('alarm_control_panel.x').startswith('armed_')` (and its `not` twin)
-  const startswithMatch =
-    /^states\(\s*(['"][^'"]+['"])\s*\)\.startswith\(\s*(['"][^'"]+['"])\s*\)$/.exec(s);
+  const startswithMatch = /^states\(\s*(['"][^'"]+['"])\s*\)\.startswith\(\s*(['"][^'"]+['"])\s*\)$/.exec(s);
   if (startswithMatch) {
     const eid = unquote(startswithMatch[1] ?? '')?.toLowerCase();
     const prefix = unquote(startswithMatch[2] ?? '');
