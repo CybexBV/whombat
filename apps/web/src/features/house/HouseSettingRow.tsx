@@ -5,17 +5,13 @@
  */
 import {
   checkHouseSettingNumber,
-  formatHouseError,
   formatHouseSettingRange,
   formatHouseSettingValue,
-  type HouseSetting,
   houseControlsWords,
-  houseRefusal,
-  houseSetting,
-  houseSettingAction,
   houseSettingDraft,
+  houseSettingNeedsMinus,
 } from '@whombat/client/house';
-import { useHouseAct } from '@whombat/client/house/react';
+import { useHouseSettingChange } from '@whombat/client/house/react';
 import type { ProjectedHouseCapability } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { type FormEvent, useId, useState } from 'react';
@@ -40,48 +36,14 @@ export function HouseSettingRow({
 }) {
   const w = houseControlsWords(locale);
   const id = useId();
-  const act = useHouseAct(burrow);
+  const change = useHouseSettingChange(burrow, deviceId, cap, locale);
+  const { setting, shown, problem, setProblem, send } = change;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const [sent, setSent] = useState<string | number | null>(null);
-  const setting = houseSetting(cap);
-  if (!setting) return null;
+  if (!setting || !shown) return null;
   const canChange = cap.canAct && cap.available && !cap.state.stale && !disabled;
-  const busy = act.isPending;
-  // What it shows while a change is on its way: the value sent, as the setting would say it.
-  const shown: HouseSetting =
-    sent === null
-      ? setting
-      : setting.kind === 'select'
-        ? { ...setting, value: String(sent) }
-        : { ...setting, value: Number(sent) };
+  const busy = change.sending;
   const range = setting.kind === 'number' ? formatHouseSettingRange(setting, locale) : null;
-
-  const send = async (value: string | number) => {
-    setProblem(null);
-    setSent(value);
-    try {
-      const res = await act.mutateAsync({
-        deviceId,
-        capabilityId: cap.id,
-        action: houseSettingAction(value),
-      });
-      if (res.outcome !== 'done') {
-        setProblem(
-          formatHouseError(
-            res.errorCode ?? (res.outcome === 'not_confirmed' ? 'not_confirmed' : 'failed'),
-            locale,
-          ),
-        );
-      }
-    } catch (err) {
-      const ref = houseRefusal(err);
-      setProblem(formatHouseError(ref?.code, locale, { reason: ref?.reason }));
-    } finally {
-      setSent(null);
-    }
-  };
 
   const submitNumber = (e: FormEvent) => {
     e.preventDefault();
@@ -100,7 +62,11 @@ export function HouseSettingRow({
       <div className={styles.ctl} data-house-setting={setting.kind}>
         <div className={styles.ctlTx}>
           <b>{label}</b>
-          <small>{[formatHouseSettingValue(shown, locale), range].filter(Boolean).join(' · ')}</small>
+          <small aria-live="polite">
+            {[change.sendingLine ?? formatHouseSettingValue(shown, locale), range]
+              .filter(Boolean)
+              .join(' · ')}
+          </small>
           {problem ? (
             <small className={styles.settingProblem} id={`${id}-problem`} role="alert">
               {problem}
@@ -117,6 +83,13 @@ export function HouseSettingRow({
                 // biome-ignore lint/a11y/noAutofocus: opened by the person's own Change, as the Mode picker
                 autoFocus
                 onBlur={() => setEditing(false)}
+                onKeyDown={(e) => {
+                  // Escape closes the choices only, not the sheet around them.
+                  if (e.key === 'Escape') {
+                    e.stopPropagation();
+                    setEditing(false);
+                  }
+                }}
                 onChange={(e) => {
                   setEditing(false);
                   if (e.target.value && e.target.value !== setting.value) void send(e.target.value);
@@ -150,7 +123,10 @@ export function HouseSettingRow({
         <form className={cx(styles.fieldRow, styles.settingForm)} onSubmit={submitNumber} noValidate>
           <input
             className={cx(styles.input, styles.settingInput)}
-            inputMode="decimal"
+            // A range below zero needs a keyboard with a minus; phones' number pads have none.
+            {...(houseSettingNeedsMinus(setting)
+              ? { inputMode: 'text' as const, pattern: '[\\-−]?[0-9]*[.,]?[0-9]*' }
+              : { inputMode: 'decimal' as const })}
             aria-label={interpolate(w.numberLabel, { name: label })}
             aria-invalid={problem ? true : undefined}
             {...(problem ? { 'aria-describedby': `${id}-problem` } : {})}

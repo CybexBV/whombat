@@ -170,6 +170,34 @@ export function checkHouseSettingNumber(
   return { ok: true, value };
 }
 
+/** How long a device has to show a value the box sent before the row says it didn't take it. */
+export const HOUSE_SETTING_TAKE_MS = 30_000;
+
+/** The setting as it reads with `value` on it: the row shows the value on its way until the device has it. */
+export function houseSettingWithValue(setting: HouseSetting, value: string | number): HouseSetting {
+  return setting.kind === 'select'
+    ? { ...setting, value: String(value) }
+    : { ...setting, value: typeof value === 'number' ? value : numberOrNull(value) };
+}
+
+/** Whether the device is on `value` now (a number within half a step, as the device rounds it). */
+export function houseSettingMatches(setting: HouseSetting, value: string | number): boolean {
+  if (setting.value === null) return false;
+  if (setting.kind === 'select') return setting.value === String(value);
+  const want = typeof value === 'number' ? value : numberOrNull(value);
+  if (want === null) return false;
+  const slack = setting.step !== null ? setting.step / 2 : 1e-6;
+  return Math.abs(setting.value - want) < slack;
+}
+
+/**
+ * Whether a number setting's field needs a minus on the keyboard: a range that goes below zero (a sensor's
+ * calibration, an offset). Phone number pads without one can't type it.
+ */
+export function houseSettingNeedsMinus(setting: Pick<HouseNumberSetting, 'min'>): boolean {
+  return setting.min === null || setting.min < 0;
+}
+
 /** The command that changes a setting: `set_value` with the option or the number. */
 export function houseSettingAction(value: string | number): HouseEverydayAction {
   return { kind: 'set_value', value };

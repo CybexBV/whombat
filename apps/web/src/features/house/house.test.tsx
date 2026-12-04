@@ -349,6 +349,61 @@ describe('Whombat House on the web', () => {
     expect(within(tech).queryByRole('textbox', { name: 'New value for Hot water target' })).toBeNull();
   });
 
+  it('says a setting is on its way, sends it once, and says so when the box refuses it or no answer comes', async () => {
+    const user = userEvent.setup();
+    const acts: unknown[] = [];
+    let answer!: (res: Response | Error) => void;
+    const settings = houseFetch(async (url, _base, req) => {
+      if (req.method === 'POST' && url.pathname.endsWith('/house/act')) {
+        acts.push(await req.clone().json());
+        const res = await new Promise<Response | Error>((r) => {
+          answer = r;
+        });
+        if (res instanceof Error) throw res;
+        return res;
+      }
+      return null;
+    });
+    renderApp('/house', mockedServices(settings));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'More detail' }));
+    const tech = await screen.findByRole('dialog', { name: 'Technical' });
+    await user.click(within(tech).getByRole('button', { name: /Warmtepomp/ }));
+    await within(tech).findByText('Hot water target');
+    const row = () => within(tech).getByText('Hot water target').closest('[data-house-setting]') as HTMLElement;
+    const setTo = async (value: string) => {
+      await user.click(within(row()).getByRole('button', { name: 'Change' }));
+      const field = within(tech).getByRole('textbox', { name: 'New value for Hot water target' });
+      await user.clear(field);
+      await user.type(field, `${value}{Enter}`);
+    };
+
+    // On its way: said as such, and a second tap sends nothing until the box answers.
+    await setTo('55');
+    expect(await within(row()).findByText(/Setting to 55°C…/)).toBeTruthy();
+    const change = within(row()).getByRole('button', { name: 'Change' });
+    expect((change as HTMLButtonElement).disabled).toBe(true);
+    await user.click(change);
+    expect(acts).toHaveLength(1);
+
+    // Refused: the box's reason, and the value the device still has.
+    answer(
+      Response.json(
+        { error: { code: 'conflict', message: 'Busy', details: { code: 'busy' } } },
+        { status: 409 },
+      ),
+    );
+    expect((await within(row()).findByRole('alert')).textContent).toMatch(/busy/);
+    expect(within(row()).getByText(/^50°C/)).toBeTruthy();
+
+    // No answer at all: it may have changed, so it says to check the device.
+    await setTo('45');
+    await waitFor(() => expect(acts).toHaveLength(2));
+    answer(new TypeError('Failed to fetch'));
+    expect((await within(row()).findByRole('alert')).textContent).toMatch(/confirmation/);
+    expect(within(row()).getByText(/^50°C/)).toBeTruthy();
+  });
+
   it('opens a reading’s history, shows the house’s energy and what Home Assistant brought over', async () => {
     const user = userEvent.setup();
     renderApp('/house', fixtureServices({ house: 'seeded', houseHistory: true }));

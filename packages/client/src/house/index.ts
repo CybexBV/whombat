@@ -79,6 +79,23 @@ export function houseRefusal(error: unknown): HouseRefusal | null {
   return out;
 }
 
+/**
+ * Whether a House call's answer was lost rather than refused: the connection dropped, or the box failed or timed out
+ * without saying why. The change may have happened all the same, so the apps say to check the device instead of
+ * giving a reason the box never gave.
+ */
+export function houseAnswerLost(error: unknown): boolean {
+  if (!(error instanceof ApiError)) return true;
+  if (error.status === 408 || error.status === 0) return true;
+  if (error.status < 500) return false;
+  // A failed or timed-out call carries the transport's own code (also copied into `details`); House's reasons differ.
+  const details = (error.details ?? null) as Record<string, unknown> | null;
+  const code = details && typeof details.code === 'string' ? details.code : null;
+  return code === null || TRANSPORT_CODES.has(code);
+}
+
+const TRANSPORT_CODES: ReadonlySet<string> = new Set(['unavailable', 'timeout', 'internal', 'unknown']);
+
 /** True when a `house.rooms.set` call was refused because settings changed elsewhere first. */
 export function isHouseStaleRefusal(error: unknown): boolean {
   return houseRefusal(error)?.code === 'stale';

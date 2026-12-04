@@ -20,7 +20,8 @@ export const HOUSE_CONTROLS_WORDS = treeCatalogs(
     outOfRange: 'Pick a number from {min} to {max}.',
     belowMin: 'Pick {min} or more.',
     aboveMax: 'Pick {max} or less.',
-    setTo: '{name} set to {value}.',
+    settingTo: 'Setting to {value}…',
+    notTaken: 'The device didn’t take {value}.',
   },
   {
     change: 'Aanpassen',
@@ -36,6 +37,7 @@ export const HOUSE_CONTROLS_WORDS = treeCatalogs(
     outOfRange: 'Kies een getal van {min} tot {max}.',
     belowMin: 'Kies {min} of meer.',
     aboveMax: 'Kies {max} of minder.',
-    setTo: '{name} staat nu op {value}.',
+    settingTo: 'Bezig met instellen op {value}…',
+    notTaken: 'Het apparaat heeft {value} niet overgenomen.',
   },
 );

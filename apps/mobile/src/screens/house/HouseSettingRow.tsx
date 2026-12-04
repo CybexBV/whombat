@@ -5,17 +5,13 @@
  */
 import {
   checkHouseSettingNumber,
-  formatHouseError,
   formatHouseSettingRange,
   formatHouseSettingValue,
-  type HouseSetting,
   houseControlsWords,
-  houseRefusal,
-  houseSetting,
-  houseSettingAction,
   houseSettingDraft,
+  houseSettingNeedsMinus,
 } from '@whombat/client/house';
-import { useHouseAct } from '@whombat/client/house/react';
+import { useHouseSettingChange } from '@whombat/client/house/react';
 import type { ProjectedHouseCapability } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { useState } from 'react';
@@ -45,48 +41,14 @@ export function HouseSettingRow({
 }) {
   const theme = useTheme();
   const w = houseControlsWords(locale);
-  const act = useHouseAct(burrow);
+  const change = useHouseSettingChange(burrow, deviceId, cap, locale);
+  const { setting, shown, problem, setProblem, send } = change;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState('');
-  const [problem, setProblem] = useState<string | null>(null);
-  const [sent, setSent] = useState<string | number | null>(null);
-  const setting = houseSetting(cap);
-  if (!setting) return null;
+  if (!setting || !shown) return null;
   const canChange = cap.canAct && cap.available && !cap.state.stale && !disabled;
-  const busy = act.isPending;
-  // What it shows while a change is on its way: the value sent, as the setting would say it.
-  const shown: HouseSetting =
-    sent === null
-      ? setting
-      : setting.kind === 'select'
-        ? { ...setting, value: String(sent) }
-        : { ...setting, value: Number(sent) };
+  const busy = change.sending;
   const range = setting.kind === 'number' ? formatHouseSettingRange(setting, locale) : null;
-
-  const send = async (value: string | number) => {
-    setProblem(null);
-    setSent(value);
-    try {
-      const res = await act.mutateAsync({
-        deviceId,
-        capabilityId: cap.id,
-        action: houseSettingAction(value),
-      });
-      if (res.outcome !== 'done') {
-        setProblem(
-          formatHouseError(
-            res.errorCode ?? (res.outcome === 'not_confirmed' ? 'not_confirmed' : 'failed'),
-            locale,
-          ),
-        );
-      }
-    } catch (err) {
-      const ref = houseRefusal(err);
-      setProblem(formatHouseError(ref?.code, locale, { reason: ref?.reason }));
-    } finally {
-      setSent(null);
-    }
-  };
 
   const submitNumber = () => {
     if (setting.kind !== 'number') return;
@@ -113,8 +75,10 @@ export function HouseSettingRow({
           <Text size={15} weight={600}>
             {label}
           </Text>
-          <Text size={12.5} color={theme.colors.mut}>
-            {[formatHouseSettingValue(shown, locale), range].filter(Boolean).join(' · ')}
+          <Text size={12.5} color={theme.colors.mut} accessibilityLiveRegion="polite">
+            {[change.sendingLine ?? formatHouseSettingValue(shown, locale), range]
+              .filter(Boolean)
+              .join(' · ')}
           </Text>
           {problem ? (
             <Text size={12.5} color={theme.colors.bad} accessibilityLiveRegion="polite">
@@ -168,7 +132,8 @@ export function HouseSettingRow({
               fontSize: 15,
             }}
             accessibilityLabel={interpolate(w.numberLabel, { name: label })}
-            keyboardType="decimal-pad"
+            // A range below zero needs a keyboard with a minus; the iPhone's number pad has none.
+            keyboardType={houseSettingNeedsMinus(setting) ? 'numbers-and-punctuation' : 'decimal-pad'}
             returnKeyType="done"
             autoFocus
             value={draft}
