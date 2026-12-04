@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance puts an invoice in your business when it names the business without “BV”, unless it was sent to another of
+  your businesses’ addresses.
 - Finance's VAT return can be marked filed once you or your accountant filed it: Whombat then drafts the settlement for
   you to approve and shows when it's paid.
 - Finance's Overview shows what to keep aside for tax: the VAT you owe and your provisional assessments, less what you
