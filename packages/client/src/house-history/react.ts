@@ -2,8 +2,16 @@
  * React hooks for Whombat House history, energy figures, and Home Assistant long-term statistics
  * imports (provisional minor 53). Works in both React DOM (web) and React Native (phone).
  */
-import { type InfiniteData, useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  skipToken,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import type {
+  HouseCapabilityHistoryResponse,
   HouseEnergyPeriod,
   HouseEnergyResponse,
   HouseHistoryImportJobView,
@@ -13,10 +21,11 @@ import type {
 import { api, type HouseHistoryImportBody } from '@whombat/core/contracts';
 import { useEffect, useRef } from 'react';
 import type { CallInput, CommitResult } from '../http/types';
-import { infiniteEndpointKey, queryKeys } from '../query/keys';
+import { endpointKey, infiniteEndpointKey, queryKeys } from '../query/keys';
 import { useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
-import { houseHistoryImportStatus, invalidateHouseHistory } from './index';
+import { useScreenFocusEnabled } from '../react/screenFocus';
+import { houseHistoryImportStatus, invalidateHouseHistory, readWholeHistoryRange } from './index';
 
 const historyRead = api.house.history;
 const energyRead = api.house.energy;
@@ -30,7 +39,6 @@ function okOrThrow<T>(res: CommitResult<T>): T {
   return res.data;
 }
 
-const useHistoryReadRaw = queryHook(historyRead);
 const useEnergyReadRaw = queryHook(energyRead);
 const useImportsListRaw = queryHook(importsList);
 
@@ -39,21 +47,46 @@ export interface HouseCapabilityHistoryQuery {
   from?: string;
   to?: string;
   resolution?: HouseHistoryResolutionQuery;
-  cursor?: string;
-  limit?: number;
 }
 
-/** Reads one page of history statistics for a single capability. Pass null burrow/capabilityId to wait. */
+/** The page size the history card asks for: the most a page may hold, so a range takes few reads. */
+const HISTORY_PAGE_LIMIT = 400;
+
+/**
+ * Reads a capability's history over a whole range, every page of it, so the chart ends at now; the summary is the
+ * range's own. Pass null burrow/capabilityId to wait.
+ */
 export function useHouseCapabilityHistory(
   burrow: string | null | undefined,
   capabilityId: string | null | undefined,
   query: HouseCapabilityHistoryQuery = {},
-  options?: QueryHookOptions<typeof historyRead>,
+  options: { enabled?: boolean } = {},
 ) {
-  return useHistoryReadRaw(burrow && capabilityId ? { params: { burrow, capabilityId }, query } : null, {
+  const { client } = useWhombat();
+  const pageQuery = { ...query, limit: HISTORY_PAGE_LIMIT };
+  const queryKey = endpointKey(historyRead, {
+    params: { burrow: burrow ?? '', capabilityId: capabilityId ?? '' },
+    query: pageQuery,
+  });
+  const enabled = useScreenFocusEnabled(options.enabled, queryKey);
+  return useQuery<HouseCapabilityHistoryResponse, Error>({
+    queryKey,
+    enabled,
     retry: false,
     staleTime: 60_000,
-    ...options,
+    queryFn:
+      burrow && capabilityId
+        ? ({ signal }) =>
+            readWholeHistoryRange(async (cursor) =>
+              okOrThrow(
+                await client.request(historyRead, {
+                  params: { burrow, capabilityId },
+                  query: { ...pageQuery, ...(cursor ? { cursor } : {}) },
+                  signal,
+                } as CallInput<typeof historyRead>),
+              ),
+            )
+        : skipToken,
   });
 }
 
@@ -113,7 +146,7 @@ export function useHouseEnergyInfinite(
 /** Lists active and recent Home Assistant statistics import jobs (owner only). */
 export function useHouseHistoryImports(
   burrow: string | null | undefined,
-  query: { deviceId?: string; limit?: number } = {},
+  query: { deviceId?: string; limit?: number; cursor?: string } = {},
   options?: QueryHookOptions<typeof importsList>,
 ) {
   return useImportsListRaw(burrow ? { params: { burrow }, query } : null, {

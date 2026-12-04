@@ -2,7 +2,11 @@
  * The apps' helpers for House history and energy (`@whombat/client/house-history`): what an import shows, the energy
  * chart's stack, axis ticks, period stepping and House's refusal codes.
  */
-import type { HouseEnergyResponse, HouseHistoryImportJobView } from '@whombat/core';
+import type {
+  HouseCapabilityHistoryResponse,
+  HouseEnergyResponse,
+  HouseHistoryImportJobView,
+} from '@whombat/core';
 import { HOUSE_HISTORY_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import { describe, expect, it } from 'vitest';
 import { ApiError } from '../http/errors';
@@ -13,6 +17,7 @@ import {
   houseHistoryImportStatus,
   houseHistoryRefusal,
   niceHistoryAxis,
+  readWholeHistoryRange,
   shiftEnergyDate,
 } from './index';
 
@@ -147,11 +152,109 @@ describe('house history helpers', () => {
     };
     const model = buildEnergyChartModel(energy, 'en-GB');
     expect(model.empty).toBe(false);
-    // Three kilowatt-hours used at noon set the scale, not the nine sent back.
-    expect(model.max).toBeGreaterThanOrEqual(3);
-    expect(model.max).toBeLessThan(9);
+    // At noon the sun made 2 kWh and 9 went back to the grid: none of the sun's energy was used by the home then, so
+    // the 1 kWh from the grid sets the scale, not the 2 made nor the 9 sent back.
+    expect(model.max).toBeGreaterThanOrEqual(1);
+    expect(model.max).toBeLessThan(2);
     expect(model.gridIn).toEqual([0.5, 1, null]);
+    expect(model.solarUsed).toEqual([0, 0, null]);
     expect(model.timeTicks.map((tick) => tick.label)).toEqual(['00:00', '12:00', '13:00']);
+  });
+
+  it('stacks only the sun’s energy the home used itself', () => {
+    const energy: HouseEnergyResponse = {
+      houseId: 'hse_example',
+      period: 'day',
+      date: '2026-12-01',
+      timeZone: 'UTC',
+      rangeStart: '2026-12-01T00:00:00.000Z',
+      rangeEnd: '2026-12-02T00:00:00.000Z',
+      bucketResolution: 'hour',
+      hasHouseFlow: true,
+      totals: {
+        gridInKwh: 0.2,
+        gridOutKwh: 1,
+        solarKwh: 3,
+        batteryInKwh: 0.5,
+        batteryOutKwh: 0,
+        homeKwh: 1.7,
+        selfSufficiencyPct: null,
+      },
+      buckets: [
+        {
+          start: '2026-12-01T12:00:00.000Z',
+          end: '2026-12-01T13:00:00.000Z',
+          labelKey: '2026-12-01T12',
+          gridInKwh: 0.2,
+          gridOutKwh: 1,
+          solarKwh: 3,
+          batteryInKwh: 0.5,
+          batteryOutKwh: 0,
+        },
+      ],
+      devices: [],
+      totalDevices: 0,
+      nextCursor: null,
+    };
+    const model = buildEnergyChartModel(energy, 'en-GB');
+    // 3 made, 1 to the grid and 0.5 into the battery: 1.5 used, and 0.2 from the grid on top makes 1.7.
+    expect(model.solarUsed).toEqual([1.5]);
+    expect(model.max).toBeGreaterThanOrEqual(1.7);
+    expect(model.max).toBeLessThan(3);
+  });
+
+  it('reads every page of a range, so the chart ends at now', async () => {
+    const now = Date.UTC(2026, 11, 4, 12);
+    const hour = 3_600_000;
+    // Thirty days of hours: 720 points, two pages of 400.
+    const all = Array.from({ length: 720 }, (_, i) => ({
+      start: new Date(now - (720 - i) * hour).toISOString(),
+      end: new Date(now - (719 - i) * hour).toISOString(),
+      mean: i,
+      min: i,
+      max: i,
+      sum: null,
+      state: null,
+      change: null,
+      samples: 1,
+      origin: 'whombat' as const,
+    }));
+    const page = (cursor: string | undefined): HouseCapabilityHistoryResponse => {
+      const offset = cursor ? Number(cursor) : 0;
+      const points = all.slice(offset, offset + 400);
+      return {
+        houseId: 'hse_example',
+        deviceId: 'hdv_example',
+        capabilityId: 'hcp_example',
+        name: 'Living room',
+        statKind: 'measurement',
+        unit: '°C',
+        resolution: '1h',
+        rangeStart: all[0]?.start ?? '',
+        rangeEnd: new Date(now).toISOString(),
+        summary: { mean: 359.5, min: 0, max: 719, totalChange: null, latestState: null, pointCount: 720 },
+        points,
+        nextCursor: offset + 400 < all.length ? String(offset + 400) : null,
+      };
+    };
+    const cursors: (string | undefined)[] = [];
+    const whole = await readWholeHistoryRange(async (cursor) => {
+      cursors.push(cursor);
+      return page(cursor);
+    });
+    expect(cursors).toEqual([undefined, '400']);
+    expect(whole.points).toHaveLength(720);
+    expect(whole.points.at(-1)?.end).toBe(new Date(now).toISOString());
+    expect(whole.summary.max).toBe(719);
+    expect(whole.nextCursor).toBeNull();
+
+    // A range that never ends stops after the most pages a card reads.
+    let reads = 0;
+    await readWholeHistoryRange(async () => {
+      reads += 1;
+      return { ...page(undefined), nextCursor: 'again' };
+    }, 3);
+    expect(reads).toBe(3);
   });
 
   it('draws clean axes', () => {

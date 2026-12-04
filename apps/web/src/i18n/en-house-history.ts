@@ -42,6 +42,7 @@ export const EN_HOUSE_HISTORY = {
   'houseEnergy.flow.gridIn': 'Grid in',
   'houseEnergy.flow.gridOut': 'Grid out',
   'houseEnergy.flow.solar': 'Solar',
+  'houseEnergy.flow.solarUsed': 'Solar used',
   'houseEnergy.flow.battery': 'Battery',
   'houseEnergy.flow.batteryIn': 'Battery charged',
   'houseEnergy.flow.batteryOut': 'Battery used',

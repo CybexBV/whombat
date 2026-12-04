@@ -45,6 +45,7 @@ export const NL_HOUSE_HISTORY = {
   'houseEnergy.flow.gridIn': 'Net in',
   'houseEnergy.flow.gridOut': 'Net uit',
   'houseEnergy.flow.solar': 'Zon',
+  'houseEnergy.flow.solarUsed': 'Zon gebruikt',
   'houseEnergy.flow.battery': 'Batterij',
   'houseEnergy.flow.batteryIn': 'Batterij geladen',
   'houseEnergy.flow.batteryOut': 'Batterij gebruikt',

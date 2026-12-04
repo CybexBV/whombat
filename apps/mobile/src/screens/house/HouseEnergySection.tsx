@@ -78,9 +78,9 @@ export function HouseEnergySection({ burrow, initialPeriod = 'day', initialDate 
     if (first.totals.solarKwh !== null) {
       list.push({
         key: 'solar',
-        label: t('houseEnergy.flow.solar'),
+        label: t('houseEnergy.flow.solarUsed'),
         swatch: 'chart3',
-        values: chartModel.solar,
+        values: chartModel.solarUsed,
       });
     }
     if (first.totals.batteryOutKwh !== null) {
@@ -91,7 +91,7 @@ export function HouseEnergySection({ burrow, initialPeriod = 'day', initialDate 
         values: chartModel.batteryOut,
       });
     }
-    // The columns stack what the home had to use; what went back to the grid is its own figure above.
+    // The columns stack what the home used, by where it came from; what went back to the grid is its own figure above.
     return list;
   }, [chartModel, first, t]);
 

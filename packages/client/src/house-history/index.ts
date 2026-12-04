@@ -326,8 +326,51 @@ export function buildCapabilityChartModel(
   };
 }
 
+/** Pages one range's history card reads at most: a year of days or two months of hours take four. */
+export const HOUSE_HISTORY_MAX_PAGES = 12;
+
+/** One range's history pages joined into one answer, oldest point first; every page carries the range's summary. */
+export function joinHistoryPages(
+  pages: readonly HouseCapabilityHistoryResponse[],
+): HouseCapabilityHistoryResponse | null {
+  const first = pages[0];
+  if (!first) return null;
+  const seen = new Set<string>();
+  const points = [];
+  for (const page of pages) {
+    for (const point of page.points) {
+      if (seen.has(point.start)) continue;
+      seen.add(point.start);
+      points.push(point);
+    }
+  }
+  return { ...first, points, nextCursor: pages[pages.length - 1]?.nextCursor ?? null };
+}
+
+/**
+ * Reads a whole range of history, following `nextCursor` to the end, so the card shows the range up to now and not
+ * only its oldest page. Stops after `maxPages`.
+ */
+export async function readWholeHistoryRange(
+  readPage: (cursor: string | undefined) => Promise<HouseCapabilityHistoryResponse>,
+  maxPages = HOUSE_HISTORY_MAX_PAGES,
+): Promise<HouseCapabilityHistoryResponse> {
+  const pages: HouseCapabilityHistoryResponse[] = [];
+  let cursor: string | undefined;
+  do {
+    const page = await readPage(cursor);
+    pages.push(page);
+    cursor = page.nextCursor ?? undefined;
+  } while (cursor && pages.length < maxPages);
+  const joined = joinHistoryPages(pages);
+  if (!joined) throw new Error('house history read returned no page');
+  return joined;
+}
+
 export interface EnergyChartModel {
   gridIn: (number | null)[];
+  /** The sun's energy the home used itself: what the panels made less what went to the grid and the battery. */
+  solarUsed: (number | null)[];
   solar: (number | null)[];
   gridOut: (number | null)[];
   batteryOut: (number | null)[];
@@ -344,10 +387,14 @@ export function buildEnergyChartModel(data: HouseEnergyResponse, locale = 'en-GB
   const solar = data.buckets.map((b) => b.solarKwh);
   const gridOut = data.buckets.map((b) => b.gridOutKwh);
   const batteryOut = data.buckets.map((b) => b.batteryOutKwh);
+  // Solar that went back to the grid or into the battery was not used by the home then: only the rest is stacked.
+  const solarUsed = data.buckets.map((b) =>
+    b.solarKwh === null ? null : Math.max(0, b.solarKwh - (b.gridOutKwh ?? 0) - (b.batteryInKwh ?? 0)),
+  );
 
-  // The chart stacks the energy the home had to use: the grid, the sun and the battery.
-  const stackTotals = data.buckets.map((b) => {
-    const s = (b.gridInKwh ?? 0) + (b.solarKwh ?? 0) + (b.batteryOutKwh ?? 0);
+  // The chart stacks the energy the home used, by where it came from: the grid, the sun and the battery.
+  const stackTotals = data.buckets.map((b, i) => {
+    const s = (b.gridInKwh ?? 0) + (solarUsed[i] ?? 0) + (b.batteryOutKwh ?? 0);
     return s > 0 ? s : null;
   });
   const empty = stackTotals.every((v) => v === null);
@@ -429,6 +476,7 @@ export function buildEnergyChartModel(data: HouseEnergyResponse, locale = 'en-GB
 
   return {
     gridIn,
+    solarUsed,
     solar,
     gridOut,
     batteryOut,
