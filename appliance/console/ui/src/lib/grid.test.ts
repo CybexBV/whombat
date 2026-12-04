@@ -1,8 +1,23 @@
 import { OWN_WIDGETS, SCREEN_WORDS, VIEW_KINDS, WIDGET_TYPES } from '@whombat/screen';
+import {
+  FIXTURE_FLOWS_VIEW,
+  FIXTURE_FLOWS_VIEW_DOWN,
+  FIXTURE_FLOWS_VIEW_EMPTY,
+  FIXTURE_FLOWS_VIEW_LOCKED,
+  FIXTURE_SOFTWARE_GRID,
+} from '@whombat/screen/fixtures';
 import { describe, expect, it } from 'vitest';
 import { constList, deskScreensSource, deskSocketSource, weatherSource } from './contractsSource';
 import {
   DESK_ATTENTION_MAX,
+  DESK_FLOW_ELDERS,
+  DESK_FLOW_MAKERS,
+  DESK_FLOW_MINUTES,
+  DESK_FLOW_POSES,
+  DESK_FLOW_SOURCES,
+  DESK_FLOW_STATES,
+  DESK_FLOW_THREAD_ID_RE,
+  DESK_FLOW_THREADS_MAX,
   DESK_GRID_MAX,
   DESK_OUTPUT_KEY_RE,
   DESK_OUTPUTS_MAX,
@@ -556,6 +571,163 @@ describe('the screen of widgets as the page reads it', () => {
     expect(parseView(bare)).toEqual(bare);
   });
 
+  it('takes the Software page, and reads its flows member by member', () => {
+    for (const v of [
+      FIXTURE_FLOWS_VIEW,
+      FIXTURE_FLOWS_VIEW_LOCKED,
+      FIXTURE_FLOWS_VIEW_EMPTY,
+      FIXTURE_FLOWS_VIEW_DOWN,
+    ])
+      expect(parseView(v)).toEqual(v);
+    expect(parseGrid(FIXTURE_SOFTWARE_GRID)).toEqual(FIXTURE_SOFTWARE_GRID);
+
+    // What can't be read goes; the rest of the page stays.
+    const flows = {
+      kind: 'flows',
+      id: 'w_software',
+      title: 'Software',
+      at: '2026-10-27T13:00:00Z',
+      makers: [
+        {
+          id: 'claude',
+          name: 'Claude',
+          rate: 1174,
+          busy: 4,
+          minutes: [1200, 'lots', -3, 900],
+          limits: [
+            { label: 'Max 1', pct: 62 },
+            { label: 'Max 2', pct: 140 },
+          ],
+        },
+        { id: 'claude', name: 'Claude again', busy: 1 },
+        { id: 'mistral', name: 'Mistral', busy: 1 },
+      ],
+      threads: [
+        {
+          id: 'th_receipts',
+          title: 'Finance reads receipts',
+          who: 'claude',
+          state: 'working',
+          since: 'a while ago',
+          helpers: 2,
+          assistant: true,
+        },
+        { id: 'th_receipts', title: 'The same thread again', who: 'claude', state: 'working' },
+        { id: 'th', title: 'An id too short', who: 'claude', state: 'working' },
+        { id: 'th_notes', title: 'Notes', who: 'openai', state: 'asleep' },
+        { id: 'th_local', title: 'A local model', who: 'other', state: 'starting' },
+      ],
+      more: 3,
+      done: -1,
+      council: {
+        topic: 'How to build the page',
+        round: 2,
+        rounds: 4,
+        seats: [
+          { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'answered' },
+          { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees', score: 11 },
+          { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'gnome', pose: 'thinking' },
+        ],
+      },
+      ship: {
+        tests: [
+          { label: 'thetitan', what: 't3/house', state: 'running', progress: 66 },
+          { label: 'the-falcon', state: 'exploded' },
+        ],
+        land: { queue: ['t3/notes', 42] },
+        ci: 'Buildbot',
+        release: {
+          beta: { version: '0.366.0', at: '2026-10-27T12:58:00Z' },
+          production: { at: '2026-10-26T09:12:00Z' },
+        },
+        apps: [
+          {
+            platform: 'android',
+            version: '3.235.0',
+            to: 'Downloads',
+            job: { label: 'thetitan', state: 'passed' },
+          },
+          { platform: 'windows', job: { label: 'thetitan', state: 'idle' } },
+          { platform: 'ios', version: '3.235.0' },
+        ],
+      },
+      missing: ['builds', 'builds', 'weather'],
+      down: [],
+    };
+    expect(parseView(flows)).toEqual({
+      kind: 'flows',
+      id: 'w_software',
+      title: 'Software',
+      at: '2026-10-27T13:00:00Z',
+      makers: [
+        {
+          id: 'claude',
+          name: 'Claude',
+          rate: 1174,
+          busy: 4,
+          minutes: [1200, 900],
+          limits: [{ label: 'Max 1', pct: 62 }],
+        },
+      ],
+      threads: [
+        {
+          id: 'th_receipts',
+          title: 'Finance reads receipts',
+          who: 'claude',
+          state: 'working',
+          helpers: 2,
+          assistant: true,
+        },
+        { id: 'th_local', title: 'A local model', who: 'other', state: 'starting' },
+      ],
+      more: 3,
+      council: {
+        topic: 'How to build the page',
+        round: 2,
+        rounds: 4,
+        seats: [
+          { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'answered' },
+          { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees' },
+        ],
+      },
+      ship: {
+        tests: [{ label: 'thetitan', what: 't3/house', state: 'running', progress: 66 }],
+        land: { queue: ['t3/notes'] },
+        ci: [],
+        release: { beta: { version: '0.366.0', at: '2026-10-27T12:58:00Z' } },
+        apps: [
+          {
+            platform: 'android',
+            version: '3.235.0',
+            to: 'Downloads',
+            job: { label: 'thetitan', state: 'passed' },
+          },
+        ],
+      },
+      missing: ['builds'],
+    });
+    // A council without a seat the page can draw, and a ship that isn't one, go; the page still draws.
+    const bare = parseView({
+      ...flows,
+      council: { topic: 'A council', seats: [{ name: 'Neon' }] },
+      ship: 'soon',
+    });
+    expect(bare?.kind === 'flows' && [bare.council, bare.ship, bare.threads.length]).toEqual([
+      undefined,
+      undefined,
+      2,
+    ]);
+    // Without its makers and threads lists it is still the page, saying what isn't connected.
+    expect(parseView({ kind: 'flows', id: 'w_software', title: 'Software', missing: ['models'] })).toEqual({
+      kind: 'flows',
+      id: 'w_software',
+      title: 'Software',
+      makers: [],
+      threads: [],
+      missing: ['models'],
+    });
+  });
+
   it('reads the monitors’ screens', () => {
     const o = parseOutputGrids([
       { key: 'hdmi-a-1', name: 'DELL U2720Q', grid: grid({ screen: 'out_hdmi-a-1' }) },
@@ -707,6 +879,17 @@ describe('a grid the page shows locked itself (Whombat away, an unlock that ran 
       rows: [],
     });
   });
+
+  it('keeps the Software page’s work out of A summary', () => {
+    const s = lockedGrid(FIXTURE_SOFTWARE_GRID, 'summary', title);
+    const v = s?.views.find((x) => x.id === FIXTURE_FLOWS_VIEW.id);
+    expect(v).toMatchObject({ locked: true });
+    expect(v?.kind).not.toBe('flows');
+    expect(JSON.stringify(v)).not.toContain(FIXTURE_FLOWS_VIEW.threads[0]?.title);
+    expect(lockedGrid(FIXTURE_SOFTWARE_GRID, 'everything', title)?.views).toEqual(
+      FIXTURE_SOFTWARE_GRID.views,
+    );
+  });
 });
 
 describe('the copies of the contract', () => {
@@ -748,6 +931,17 @@ describe('the copies of the contract', () => {
     expect([...DESK_SPOTLIGHT_REASONS]).toEqual(constList(deskScreensSource, 'DESK_SPOTLIGHT_REASONS'));
     expect([...DESK_SPOTLIGHT_REASONS]).toEqual(Object.keys(SCREEN_WORDS.spotlight));
     for (const k of VIEW_KINDS) expect(deskScreensSource).toContain(`kind: z.literal('${k}')`);
+  });
+
+  it('are the Software page’s in the vendored desk-screens.ts', () => {
+    expect([...DESK_FLOW_MAKERS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_MAKERS'));
+    expect([...DESK_FLOW_STATES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_STATES'));
+    expect([...DESK_FLOW_ELDERS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_ELDERS'));
+    expect([...DESK_FLOW_POSES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_POSES'));
+    expect([...DESK_FLOW_SOURCES]).toEqual(constList(deskScreensSource, 'DESK_FLOW_SOURCES'));
+    expect(DESK_FLOW_THREADS_MAX).toBe(constant(deskScreensSource, 'DESK_FLOW_THREADS_MAX'));
+    expect(DESK_FLOW_MINUTES).toBe(constant(deskScreensSource, 'DESK_FLOW_MINUTES'));
+    expect(deskScreensSource).toContain(`id: z.string().regex(${String(DESK_FLOW_THREAD_ID_RE)})`);
   });
 
   it('are the vendored weather.ts', () => {

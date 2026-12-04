@@ -177,9 +177,9 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * answers' names in a draft's origin); minor 68 is the cost answers *Receipt lost* and *No receipt for this kind*
  * (`FINANCE_COST_ANSWERS_MINOR`); minor 69 extends house automations with light white levels, trigger ids and
  * `trigger` conditions, calendar `months` on time checks, live reading `parts` on notify steps, and `source` on
- * `set_media`.
+ * `set_media`; minor 70 is the screens' Software page (the `software` widget and its `flows` view).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 69 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 70 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -592,6 +592,13 @@ export const SCREEN_TIMES_MINOR = 15;
  * this minor or later, and a box leaves those widgets out of what an older session reads.
  */
 export const WEATHER_NEWS_MINOR = 16;
+
+/**
+ * Session protocol minor (major 5) that has the screens' Software page: the `software` widget and its `flows` view
+ * (Whombat software-page.md). A box leaves both out of what an older session reads and puts a Software widget back where
+ * it was when such an app saves a layout.
+ */
+export const SOFTWARE_PAGE_MINOR = 70;
 
 /** Session protocol minor (major 5) that checks for updates on demand (`appliance.update.check`); an app checks it first. */
 export const UPDATE_CHECK_MINOR = 13;

@@ -39,6 +39,7 @@
  * stripped), requests strict.
  */
 
+import { LocaleTag } from '@whombat/core/i18n';
 import { LinkCode, LinkPageUrl, LinkState } from '@whombat/protocol';
 import { ClaimLetters, ClaimLookup, ScreenSignInLetters } from '@whombat/protocol/claim';
 import { LicencePlan, LicenceReason, LicenceState, LicenceToken } from '@whombat/protocol/licence';
@@ -62,6 +63,7 @@ import {
   TailscaleName,
   TailscaleStatus,
   TimeZoneName,
+  UpdateWindowHour,
   WifiPassphrase,
   WifiScan,
 } from '@whombat/protocol/session';
@@ -125,6 +127,12 @@ export const MANAGER_PATHS = {
    * the release list or control can't be read; an older manager answers 404.
    */
   updateCheck: '/v1/update/check',
+  /**
+   * Runtime (the owner's “When to update”; Whombat update-window.md): `UpdateWindowRequest` → `UpdateWindowResponse`,
+   * the hours in which updates may install. The manager keeps it in its own journal and enforces it; an older manager
+   * answers 404.
+   */
+  updateWindow: '/v1/update/window',
   /** Lock holders (the backup service). */
   lock: '/v1/maintenance/lock',
   unlock: '/v1/maintenance/unlock',
@@ -310,6 +318,15 @@ export const MANAGER_PATHS = {
    * 503 `unavailable`; 502 `control_refused` (Link not running, the owner's choice says no, the day's limit).
    */
   mailSend: '/v1/runtime/mail',
+  /**
+   * Runtime (4.20; Whombat one-passkey.md OPK-07): the device ops `passkey.record.put` and `passkey.record.get`, bodies
+   * and answers exactly theirs (`RuntimePasskeyRecordPut*`, `RuntimePasskeyRecordGet*`): the list of a personal passkey
+   * carried to control and fetched back. 404 `unavailable` while Link doesn't run (or from an older manager); 503
+   * `control_unreachable`; 502 `control_refused` with control's code first in the message (`stale`, `invalid`); 413
+   * `too_large`. The manager gives up after 25 s: wait at least 35 s.
+   */
+  passkeyRecordPut: '/v1/link/passkey-record',
+  passkeyRecordGet: '/v1/link/passkey-record/get',
   /** Runtime (4.4): `UpdateChannelRequest` → `UpdateChannelResponse`. 404 `update.channel_unavailable`. */
   updateChannel: '/v1/update/channel',
   /** Runtime (the owner's, 4.4): `UpdateChannelSetRequest` → `UpdateChannelResponse`. 409 `busy` while an update runs. */
@@ -989,6 +1006,8 @@ export const ConsoleState = z.object({
   alert: ConsoleAlert.optional(),
   /** How the box is reached: Link's code and state, Tailscale's sign-in (4.4), in any state. */
   reach: ConsoleReach.optional(),
+  /** The owner's BCP-47 locale (`en-GB`, `nl-NL`) for console screens and date formatting. */
+  locale: LocaleTag.optional(),
 });
 export type ConsoleState = z.infer<typeof ConsoleState>;
 
@@ -1048,8 +1067,33 @@ export const UpdateWaiting = z.object({
   reason: UpdateWaitReason,
   since: Rfc3339,
   blockers: z.array(z.object({ kind: ident(), count: z.number().int().min(0).max(1_000_000) })).max(16),
+  /**
+   * When it installs at the earliest, for a `window` wait: the first moment the owner's “When to update” and the
+   * assignment's notBefore both allow (Whombat update-window.md). Absent otherwise, and from an older manager.
+   */
+  until: Rfc3339.optional(),
+  /**
+   * True for a `window` wait only the rollout's start (the assignment's notBefore) holds, the owner's hours being open
+   * by then or skipped: “Update now” couldn't help, so the app doesn't offer it. Absent otherwise, and from an older
+   * manager.
+   */
+  rollout: z.boolean().optional(),
 });
 export type UpdateWaiting = z.infer<typeof UpdateWaiting>;
+
+/**
+ * The owner's “When to update” (Whombat update-window.md): `anyTime` (the default), or every update waits for the hours
+ * from `start` to `end` (whole hours, `HH:00`; it may cross midnight, so `22:00`–`02:00` is four hours), counted in
+ * `timeZone` (an IANA zone, the burrow's; the manager counts in UTC for one it doesn't know). `start` and `end` are kept
+ * while `anyTime` is on, so the app can offer them again.
+ */
+export const UpdateWindow = z.object({
+  anyTime: z.boolean(),
+  start: UpdateWindowHour,
+  end: UpdateWindowHour,
+  timeZone: TimeZoneName,
+});
+export type UpdateWindow = z.infer<typeof UpdateWindow>;
 
 /** The last update that went through (CT-138): the release now running, the one before it (null: unknown), when. */
 export const LastUpdate = z.object({
@@ -1088,6 +1132,10 @@ export const UpdateFacts = z.object({
    * before it installs. Absent from a manager that can't hold updates for the owner, so the app offers no switch.
    */
   askFirst: z.boolean().optional(),
+  /**
+   * The owner's “When to update”: absent from a manager that can't keep it, so the app offers no choice there.
+   */
+  window: UpdateWindow.optional(),
   /** The box's update channel is paused by its release key; absent when not paused. */
   paused: z.boolean().optional(),
 });
@@ -1103,9 +1151,27 @@ export const UpdateAskResponse = z.object({ v: V, askFirst: z.boolean() });
 export type UpdateAskResponse = z.infer<typeof UpdateAskResponse>;
 
 /**
+ * `POST /v1/update/window`: the owner's “When to update”. Answers the setting the manager now keeps. 400 `bad_request`
+ * when `start` and `end` are the same hour. An update that waits for the window installs when it opens; one already
+ * installing finishes.
+ */
+export const UpdateWindowRequest = z.strictObject({
+  v: V,
+  anyTime: z.boolean(),
+  start: UpdateWindowHour,
+  end: UpdateWindowHour,
+  timeZone: TimeZoneName,
+});
+export type UpdateWindowRequest = z.infer<typeof UpdateWindowRequest>;
+export const UpdateWindowResponse = z.object({ v: V, window: UpdateWindow });
+export type UpdateWindowResponse = z.infer<typeof UpdateWindowResponse>;
+
+/**
  * `POST /v1/update/approve` (4.2): the owner approves `release`, the update waiting for them, which then installs at
- * the next safe moment as any update does. An approval covers that release only. 409 `not_waiting`: no update waits
- * for the owner, or another release does (the app shows the one waiting again).
+ * the next safe moment as any update does. An approval covers that release only. It is also the owner's “Update now”
+ * for a release waiting for their “When to update” (`window`): that release doesn't wait for the window, and where it
+ * waits for both, one approval covers both. 409 `not_waiting`: no update waits for the owner or their window, or another
+ * release does (the app shows the one waiting again).
  */
 export const UpdateApproveRequest = z.strictObject({ v: V, release: ReleaseId });
 export type UpdateApproveRequest = z.infer<typeof UpdateApproveRequest>;

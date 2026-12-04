@@ -576,7 +576,8 @@ describe('exif-strip', () => {
     const out = Buffer.concat(pieces);
     expect(out.includes(Buffer.from('VP8X-BIG-GPS'))).toBe(false);
     expect(out[20]).toBe(0);
-    expect(out.subarray(21, 20 + vp8x.length)).toEqual(vp8x.subarray(1));
+    // Buffer.equals: a deep `toEqual` walks the 2 MB byte by byte and takes seconds on a busy machine.
+    expect(out.subarray(21, 20 + vp8x.length).equals(vp8x.subarray(1))).toBe(true);
   });
 
   it('keeps a PNG’s image and colour chunks, its Orientation, and drops private chunks', async () => {

@@ -55,6 +55,7 @@ import {
   useDeskScreenViews,
   useDeskWidgets,
 } from '@whombat/client/desk/react';
+import { useCatalogConnections } from '@whombat/client/react';
 import { newsWords, weatherWords } from '@whombat/core';
 import { cellRect, type Grid, screenGrid, serverShow, sizeOf, type WidgetSize } from '@whombat/screen';
 import { WidgetPreview } from '@whombat/screen/react';
@@ -87,6 +88,7 @@ import {
   Sparkles,
   Thermometer,
   TriangleAlert,
+  Workflow,
 } from 'lucide-react';
 import { type PointerEvent as ReactPointerEvent, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -99,6 +101,7 @@ import { currentLocale } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { GroupLabel, LevelRow, OptionMark, ServerRows } from '../../desk/ShowsPart';
 import { AppLink } from '../../things/parts';
+import { COUNCIL_ART } from '../drawing';
 import e from './Editor.module.css';
 import type { ScreenEditor } from './useScreenEditor';
 
@@ -124,6 +127,7 @@ const OWN_ICONS: Record<string, LucideIcon> = {
   done: CalendarCheck,
   weather: CloudSun,
   news: Newspaper,
+  software: Workflow,
 };
 
 /** A widget's name in the editor: Whombat's own by the contract's words, the rest by the catalogue or its view. */
@@ -196,6 +200,8 @@ const pickOf = (group: DeskCatalogGroup, item: DeskCatalogItem): CatalogPick => 
 });
 
 export interface WidgetPanelProps {
+  /** The Whombat's burrow: the Software widget lists its API connections for its build feed. */
+  burrow: string;
   api: DeskApi;
   screen: DeskScreenDetail;
   desk: DeskScreen | undefined;
@@ -646,6 +652,7 @@ function PeekPreview({
             timeZone={timeZone}
             now={now}
             loadImage={loadImage}
+            {...COUNCIL_ART}
           />
         ) : (
           <span className={e.peekWait}>{E.peekReading}</span>
@@ -665,6 +672,7 @@ function PeekPreview({
 const PRIVATE_VIEWS = new Set(['posters', 'camera']);
 
 function ChosenPanel({
+  burrow,
   api,
   screen,
   desk,
@@ -741,6 +749,7 @@ function ChosenPanel({
           timeZone={timeZone}
           now={now}
           loadImage={loadImage}
+          {...COUNCIL_ART}
         />
       </div>
 
@@ -754,6 +763,13 @@ function ChosenPanel({
         </SettingsLink>
       ) : null}
       {widget.type === 'server' ? <ServerField catalog={catalog} widget={widget} ed={ed} /> : null}
+      {widget.type === 'software' ? (
+        <BuildsField
+          burrow={burrow}
+          value={widget.opts.builds ?? ''}
+          onChange={(v) => setOpt('builds', v || null)}
+        />
+      ) : null}
       {widget.type === 'panel' || widget.type === 'figures' ? (
         <ThingField catalog={catalog} widget={widget} ed={ed} />
       ) : null}
@@ -786,8 +802,10 @@ function ChosenPanel({
           onChange={(v) => setOpt('limits', v === 'used' ? null : v)}
         />
       ) : null}
-      {(widget.type === 'panel' || widget.type === 'server') &&
-      (found?.item.private ?? (widget.type === 'panel' && kind !== undefined && PRIVATE_VIEWS.has(kind))) ? (
+      {widget.type === 'software' ||
+      ((widget.type === 'panel' || widget.type === 'server') &&
+        (found?.item.private ??
+          (widget.type === 'panel' && kind !== undefined && PRIVATE_VIEWS.has(kind)))) ? (
         <LockField
           value={widget.opts.lock === 'show' ? 'show' : 'hide'}
           onChange={(v) => setOpt('lock', v)}
@@ -1137,6 +1155,46 @@ function LimitsField({
       />
       <span className={e.fieldHint} id={`${id}-hint`}>
         {E.limitsHint}
+      </span>
+    </div>
+  );
+}
+
+/** The Software page's build feed: one of the Whombat's API connections, or none. */
+function BuildsField({
+  burrow,
+  value,
+  onChange,
+}: {
+  burrow: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  const id = useId();
+  const list = useCatalogConnections({ params: { burrow } }, { retry: false });
+  const apis = (list.data?.connections ?? []).filter((c) => c.catalogId === 'custom_api');
+  return (
+    <div className={e.field}>
+      <label className={e.fieldLabel} htmlFor={`${id}-builds`}>
+        {E.builds}
+      </label>
+      <select
+        id={`${id}-builds`}
+        className={e.select}
+        value={value}
+        aria-describedby={`${id}-hint`}
+        onChange={(ev) => onChange(ev.target.value)}
+      >
+        <option value="">{E.buildsNone}</option>
+        {value && !apis.some((c) => c.id === value) ? <option value={value}>{value}</option> : null}
+        {apis.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.label}
+          </option>
+        ))}
+      </select>
+      <span className={e.fieldHint} id={`${id}-hint`}>
+        {E.buildsHint}
       </span>
     </div>
   );

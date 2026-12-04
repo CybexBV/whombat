@@ -364,6 +364,18 @@ describe('what kind of document it is', () => {
     expect(guessPdfFields([page]).fields).toMatchObject({ documentType: 'receipt', totalGross: 41 });
   });
 
+  it('reads an invoice that writes the word inside another', () => {
+    for (const title of [
+      'Je verzamelfactuur',
+      'MAANDFACTUUR',
+      'Kopie factuurDatum 01-06-2026',
+      'Factuurnummer: 0042',
+    ])
+      expect(guessPdfFields([[title, 'Totaal € 12,10'].join('\n')]).fields.documentType).toBe('invoice');
+    for (const title of ['Proformafactuur', 'Offerte'])
+      expect(guessPdfFields([[title, 'Totaal € 12,10'].join('\n')]).fields.documentType).toBe('unknown');
+  });
+
   it('reads an invoice’s annex as no invoice of its own', () => {
     const page = [
       'Factuurbijlage OP1000001',
@@ -632,6 +644,96 @@ describe('the owner’s own businesses on an invoice', () => {
     const guess = guessPdfFields([page], [], KNOWN);
     expect(guess.fields.buyer.vatId).toBeNull();
     expect(guess.fields.supplier.vatId).toBeNull();
+  });
+});
+
+describe('whom the invoice is addressed to', () => {
+  const supplierFooter = [
+    'Voorbeeldweg 28',
+    '7900 AA Ergens',
+    'K.v.K. Meppel nr. 00099995',
+    'BTW nr. NL000099995B12',
+  ];
+
+  it('reads “Aan u geleverd:” as a sentence, and the owner’s business without its legal form above an address', () => {
+    const page = [
+      'Verkoop - Verhuur - Onderhoud',
+      'Voorbeeld Holding',
+      'Thuisweg 12',
+      '1000 AA AMSTERDAM',
+      'Factuurnummer : 20220001 FACTUUR Factuurdatum : 25-5-2022',
+      'Aan u geleverd:',
+      '1,00 Aanhangwagen 100,00 100,00',
+      ...supplierFooter,
+    ].join('\n');
+    const guess = guessPdfFields([page], [], KNOWN);
+    expect(guess.fields.buyer).toMatchObject({
+      name: 'Voorbeeld Holding',
+      address: { street: 'Thuisweg 12', postcode: '1000 AA', city: 'AMSTERDAM' },
+    });
+    expect(guess.fields.supplier.vatId).toBe('NL000099995B12');
+    // Without the owner's businesses nothing is read as the buyer's name, never the sentence.
+    expect(guessPdfFields([page]).fields.buyer.name).toBeNull();
+  });
+
+  it('takes the invoice address’s block over a customer’s line, without its label', () => {
+    const page = [
+      'Ordernummer: 7400000001',
+      'Klant: J. Jansen',
+      'Eindgebruiker: Voorbeeld Holding BV',
+      'Factuuradres:',
+      'Voorbeeld Holding BV',
+      'J. Jansen',
+      'Voorbeeldlaan 12 H',
+      '1000 AA, Amsterdam',
+      'Leveringsadres:',
+      'Thuisweg 7',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields.buyer).toMatchObject({
+      name: 'Voorbeeld Holding BV',
+      address: { street: 'Voorbeeldlaan 12 H', postcode: '1000 AA' },
+    });
+    const labelled = [
+      'Factuur',
+      'Factuur aan:',
+      'Bedrijfsnaam: Voorbeeld Holding B.V.',
+      'Thuisweg 7',
+      '1000 AA Amsterdam',
+    ];
+    expect(guessPdfFields([labelled.join('\n')]).fields.buyer.name).toBe('Voorbeeld Holding B.V.');
+  });
+
+  it('reads no label as a name: “Ship to:” beside “Bill to:”, “Customer Reference:”', () => {
+    const page = [
+      'Invoice Date: Oct 22, 2026',
+      'Customer Reference: J. Jansen',
+      'Bill to: Ship to:',
+      'J. Jansen',
+      'Thuisweg 7',
+      'Amsterdam, 1000 AA',
+      'Invoice: INV-0001',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields.buyer.name).toBe('J. Jansen');
+  });
+
+  it('ends the owner’s city where the other column’s label starts', () => {
+    const page = [
+      'Factuur',
+      'Voorbeeld Holding Factuurdatum: 16.04.2026',
+      'Thuisweg 12 Factuurnummer: 20260000017',
+      '1000 AA Amsterdam BTW nummer:',
+      'Nederland Debiteurnummer: 400001',
+      'Acme Supplies BV Rabobank NL30RABO0140087303',
+      'Voorbeeldstraat 1 KVK 00099995',
+      '1234 AB Utrecht BTW NL000099995B12',
+      'Totaal (incl. BTW) EUR 6,05',
+    ].join('\n');
+    expect(guessPdfFields([page], [], KNOWN).fields.buyer.address).toEqual({
+      street: 'Thuisweg 12',
+      postcode: '1000 AA',
+      city: 'Amsterdam',
+      country: 'NL',
+    });
   });
 });
 

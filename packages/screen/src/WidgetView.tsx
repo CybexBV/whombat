@@ -5,6 +5,7 @@
  * what Whombat's own opened before.
  */
 import { type CSSProperties, memo, type ReactNode, useEffect, useRef, useState } from 'react';
+import { FlowsView } from './FlowsView';
 import {
   BOARD_TILE_STACKED,
   chartForm,
@@ -32,7 +33,6 @@ import {
   WEATHER_DAY_H,
   weatherCredit,
   weatherForm,
-  weatherHourPicks,
 } from './forms';
 import {
   Bar,
@@ -76,9 +76,10 @@ import type {
   ScreenCalm,
 } from './types';
 import { WeatherIcon } from './WeatherIcon';
+import { degrees, WeatherDays, WeatherHours } from './WeatherRows';
 import { weatherAmountText } from './weather';
 import s from './widgets.module.css';
-import { clockText, dateText, fillWords, screenNumberText, screenWords, weekdayText } from './words';
+import { clockText, dateText, fillWords, screenNumberText, screenWords } from './words';
 
 export interface WidgetViewProps {
   widget: Pick<DeskWidget, 'id' | 'type' | 'opts'> & { ref?: string | undefined };
@@ -1286,77 +1287,6 @@ function TextBody({ v }: { v: DeskTextView }) {
 
 /* The weather and the news ------------------------------------------------------------------------------------------ */
 
-const degrees = (t: number, locale?: string) => `${weatherAmountText(t, locale)}°`;
-
-/** The next hours as columns: “Now”, then each hour's time, its sign and its temperature (and its rain, with `rain`). */
-function WeatherHours({ v, inner, rain }: { v: DeskWeatherView; inner: number; rain?: boolean }) {
-  const { timeZone, locale } = useEnv();
-  const words = screenWords(locale);
-  const picks = weatherHourPicks(v.hours.length, inner);
-  return (
-    <div className={s.wxHours} style={{ gridTemplateColumns: `repeat(${picks.length}, minmax(0, 1fr))` }}>
-      {picks.map((i, n) => {
-        const hour = v.hours[i];
-        if (!hour) return null;
-        const wet = rain && hour.rainMm !== undefined && hour.rainMm >= 0.1;
-        return (
-          <div key={hour.at} className={s.wxHour}>
-            <span className={s.wxAt}>
-              {n === 0 ? words.weather.now : clockText(Date.parse(hour.at), timeZone, locale)}
-            </span>
-            <WeatherIcon symbol={hour.symbol} size={28} />
-            <b>{degrees(hour.temp, locale)}</b>
-            {rain && (
-              <span className={s.wxWet}>
-                {wet
-                  ? fillWords(words.weather.rain, { mm: weatherAmountText(hour.rainMm ?? 0, locale) })
-                  : ''}
-              </span>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-}
-
-/** The days ahead as rows: the day, its sign, its rain, its lowest and highest on the week's scale. */
-function WeatherDays({ v, max, inner }: { v: DeskWeatherView; max: number; inner: number }) {
-  const { locale } = useEnv();
-  const words = screenWords(locale);
-  // A narrow card leaves the rain out rather than squeeze it.
-  const rain = inner >= 420;
-  const days = v.days.slice(0, max);
-  const lo = Math.min(...v.days.map((d) => d.low));
-  const hi = Math.max(...v.days.map((d) => d.high));
-  const span = hi - lo || 1;
-  return (
-    <div className={s.wxDays}>
-      {days.map((d, i) => (
-        <div key={d.date} className={cx(s.wxDay, !rain && s.wxDayDry)}>
-          <span className={s.wxDayName}>{i === 0 ? words.weather.today : weekdayText(d.date, locale)}</span>
-          <WeatherIcon symbol={d.symbol} size={26} />
-          {rain && (
-            <span className={s.wxWet}>
-              {d.rainMm !== undefined && d.rainMm >= 0.1
-                ? fillWords(words.weather.rain, { mm: weatherAmountText(d.rainMm, locale) })
-                : ''}
-            </span>
-          )}
-          <span className={s.wxLow}>{degrees(d.low, locale)}</span>
-          <span className={s.wxRange} aria-hidden="true">
-            <i
-              className={s.wxSpan}
-              style={{ left: `${((d.low - lo) / span) * 100}%`, right: `${((hi - d.high) / span) * 100}%` }}
-            />
-          </span>
-          <b className={s.wxHigh}>{degrees(d.high, locale)}</b>
-        </div>
-      ))}
-    </div>
-  );
-}
-
 /**
  * The weather in the form it has room for (Whombat weather-news.md): the sign and the temperature, then the highest and
  * lowest and what the sky does, the next hours, the days; MET Norway's credit wherever there's room.
@@ -1592,7 +1522,8 @@ function Body(props: WidgetViewProps) {
         {v.problem.detail && <div className={cx(s.d, s.wrap)}>{v.problem.detail}</div>}
       </>
     );
-  if (v?.locked && v.kind !== 'camera' && v.kind !== 'photo')
+  // A camera and a photo have a locked form of their own; the Software page's words come already hidden.
+  if (v?.locked && v.kind !== 'camera' && v.kind !== 'photo' && v.kind !== 'flows')
     return (
       <>
         {head}
@@ -1646,6 +1577,8 @@ function Body(props: WidgetViewProps) {
       return <BoardBody v={v} w={w} pw={pw} ph={ph} />;
     case 'weather':
       return <WeatherBody v={v} w={w} h={h} pw={pw} ph={ph} />;
+    case 'flows':
+      return <FlowsView v={v} pw={pw} ph={ph} />;
   }
 }
 
@@ -1677,13 +1610,16 @@ function WidgetViewInner(props: WidgetViewProps) {
   const bare = BARE.has(widget.type);
   const tone = bare ? null : viewTone(view);
   // A picture fills its card: a camera's still, a photo view's picture (not its empty or problem form).
+  // The Software page is a page of cards of its own: no card around it.
+  const page = view?.kind === 'flows' && !view.problem;
   const flush =
+    page ||
     view?.kind === 'camera' ||
     (view?.kind === 'photo' && !view.problem && (view.locked || view.items.length > 0));
   return (
     <div
-      className={cx(s.w, bare && s.bare, flush && s.flush, props.className)}
-      data-tone={tone ?? undefined}
+      className={cx(s.w, (bare || page) && s.bare, flush && s.flush, props.className)}
+      data-tone={page ? undefined : (tone ?? undefined)}
       data-widget={widget.id}
       data-type={widget.type}
       data-view={view?.kind}

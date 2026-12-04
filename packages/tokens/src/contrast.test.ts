@@ -21,6 +21,7 @@ import {
   councilRoomColors,
   houseColors,
   MIN_TEXT_CONTRAST,
+  makerColors,
   meetsTextContrast,
   statusTextColors,
   themeColors,
@@ -129,6 +130,15 @@ describe('token contrast (TODO 16.2)', () => {
           expect(ratio, `${theme}: ${name} on ${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
         }
     }
+  });
+
+  it('the AI makers’ colours (the Software page’s lines and areas) reach 3:1 on the page and card backgrounds', () => {
+    for (const theme of ['light', 'dark'] as const)
+      for (const [name, value] of Object.entries(makerColors[theme]))
+        for (const surface of ['bg', 'sf'] as const) {
+          const ratio = contrastRatio(value, themeColors[theme][surface]);
+          expect(ratio, `${theme}: ${name} on ${surface} = ${ratio.toFixed(2)}:1`).toBeGreaterThanOrEqual(3);
+        }
   });
 
   it('house lit colours reach 4.5:1 for text and icon pairings in both themes', () => {

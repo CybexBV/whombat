@@ -103,6 +103,7 @@ import { CONSOLE_ASKED_MS, PRESENCE_CHECK_MS, setPresenceFor } from './presence'
 import { unlockPushWhat } from './push-link';
 import { DeskRefused, DeskService } from './service';
 import type { DeskPower } from './shapes';
+import { softwareRootAnswer } from './software-root';
 import {
   loadDeskRow,
   loadOwnName,
@@ -2190,6 +2191,26 @@ describe('screens of widgets (DK-126…DK-149)', () => {
     });
     expect(replaced.page.id).toBe(made.page.id);
     expect((await desk.screenGet(mara, { screen: 'box' })).pages).toBe(6);
+    await desk.screenUpdate(mara, { screen: 'box', layout });
+  });
+
+  it('puts the Software page second for support, and moves it again without making another', async () => {
+    const services = m.t.services;
+    await desk.screenUpdate(mara, { screen: 'box', layout });
+    expect((await softwareRootAnswer(services, desk, 'POST', ['software'], {})).status).toBe(200);
+    const names = async () => (await desk.screenGet(mara, { screen: 'box' })).layout.pages.map((p) => p.name);
+    expect(await names()).toEqual(['Overview', 'Software', 'Media']);
+    const moved = await softwareRootAnswer(services, desk, 'POST', ['software'], {
+      builds: 'con_builds01',
+      position: 3,
+    });
+    expect(moved.status).toBe(200);
+    expect(await names()).toEqual(['Overview', 'Media', 'Software']);
+    const read = await softwareRootAnswer(services, desk, 'GET', ['software'], {});
+    expect(read.body).toMatchObject({
+      pages: [{ name: 'Software', position: 3, opts: { builds: 'con_builds01' } }],
+    });
+    expect((await softwareRootAnswer(services, null, 'GET', ['software'], {})).status).toBe(503);
     await desk.screenUpdate(mara, { screen: 'box', layout });
   });
 

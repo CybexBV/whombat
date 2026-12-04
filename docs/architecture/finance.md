@@ -435,21 +435,27 @@ upload meant for an import.
   without dotted leaders. A label whose value the text has elsewhere (Google draws a column of values before their
   labels) is read from those lines; the stored text is tried first, and only the text is kept.
 - Whose a VAT id, KVK number or IBAN is comes from the words on its line or the block a heading opens (`Factuur aan`,
-  `Factuuradres`, `Bill to`, `Supplier`, …). A block's name is its first line with a legal form before the street
-  (`Voorbeeld Holding BV` under a contact person), else its first line. Once the buyer's VAT id is read, the one other
-  VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above it; a buyer's VAT id
-  is never worked out that way.
+  `Factuuradres`, `Bill to`, `Supplier`, …); a bare `Aan`, `Klant`, `Afnemer` or `Customer` opens one only as a heading
+  of its own (with a colon or alone on its line), never in a sentence or label (`Aan u geleverd:`, `Klant naam:`). Of
+  several buyer blocks, the invoice address's counts (`Factuuradres` over `Klant:`). A block's name is its first line
+  with a legal form before the street (`Voorbeeld Holding BV` under a contact person), else its first line, without a
+  label before it (`Eindgebruiker:`); a label alone (`Ship to:` beside `Bill to:`) is no name. Once the buyer's VAT id
+  is read, the one other VAT id after a VAT label is the supplier's, named by the nearest line with a legal form above
+  it; a buyer's VAT id is never worked out that way.
 - The reader is given the owner's businesses (`knownBusinesses`: VAT ids, VAT tax numbers, KvK numbers, names and
-  addresses). One of their addresses under a person's name or under none is the buyer's address, never on the
-  owner's own sale or in an issuer's footer.
-  Their identifiers and their names with a legal form are the buyer's wherever they stand, once someone else is plainly
-  the other party or the buyer's identifiers are the owner's; next to an IBAN or KvK footer they stay the supplier's.
-  The buyer's address is the street and postcode line right under that name. Then the one other VAT id and KvK number
-  are the supplier's, named by the nearest company name that isn't the owner's (`legalNamesIn` in core finds the
-  names inside a line, `Voorbeeld Holding BV Acme Hosting BV` giving both).
+  addresses). One of their addresses under a person's name or under none is the buyer's address, never on the owner's
+  own sale or in an issuer's footer. Their identifiers and their names with a legal form are the buyer's wherever they
+  stand, once someone else is plainly the other party or the buyer's identifiers are the owner's; next to an IBAN or KvK
+  footer they stay the supplier's. One of their names on a line of its own with a street and a postcode line under it is
+  the addressee also without its legal form (`Voorbeeld Holding`, which routing then only suggests). The buyer's address
+  is the street and postcode line right under that name, its city ending at another column's label (`BTW nummer:`). Then
+  the one other VAT id and KvK number are the supplier's, named by the nearest company name that isn't the owner's
+  (`legalNamesIn` in core finds the names inside a line, `Voorbeeld Holding BV Acme Hosting BV` giving both).
 - The totals are the amount without VAT, the VAT and the total that add up at a rate of VAT that exists
   (`formats/pdf-totals.ts`), from the lines that sum the invoice up; what is still owed is read apart. A credit note
-  says so in a title, an annex (`Factuurbijlage`) is no invoice, and an invoice number in two parts keeps both.
+  says so in a title, an annex (`Factuurbijlage`) is no invoice, a document that writes the word inside another
+  (`verzamelfactuur`, `factuurDatum`, never a pro forma) or labels an invoice number is an invoice, and an invoice
+  number in two parts keeps both. The reader's version is kept on the dossier (`extractor_version`, now `pdf-text-5`).
 - An invoice that says the VAT is shifted to the buyer (“btw verlegd”, “omzetbelasting verlegd”, “reverse charge”;
   “verlegd” only beside “btw” or “omzetbelasting”) and charges no VAT keeps that line as evidence on its VAT groups.
   Between a Dutch supplier and a Dutch buyer (VAT id, else address country, else IBAN prefix) the groups get
@@ -497,8 +503,8 @@ the pages' text and works out the dossier:
    `buyer_address`), unless a name on the invoice points to another business or two such businesses share the
    address. An app below minor 41 gets that rule as none and never sees the field. An invoice billed to a business's
    full legal name with its legal form (the form the name carries, else the business's legal form) is that business's
-   wherever it was sent (rule `buyer_legal_name`), unless its address is another business's; a name without its form,
-   or with another, still asks. An app below minor 66 gets that rule as none.
+   wherever it was sent (rule `buyer_legal_name`), also to another business's address (two businesses in one building);
+   a name without its form, or with another, still asks. An app below minor 66 gets that rule as none.
 3. Its **supplier or customer**, from the other side, through `findOrCreateCounterparty` (see The ledger).
 4. The **same invoice in the other format**: a UBL file and a PDF that came with the same mail, or have the same
    supplier, kind, number and total, make one dossier (document roles `ubl` and `pdf`). Nothing the two say may
@@ -544,6 +550,15 @@ most 2,000 a round: in no business, routing asking, not set aside or private, no
 that came by mail counts with the businesses its mail folder (`sourceRef.mailSourceId`) reads for today. Each one
 routing now sees otherwise is saved by one `finance_route_again` command, signed by Finance's signer and planned as the
 intake plans a new one, so it may become ready; a round where nothing changed only reads.
+
+**Read again** (`documents/read-again.ts`). A dossier an older PDF reader made (`extractor_version` another
+`pdf-text-…` than today's) is read again from its archived file by the hourly round, oldest first and at most 100 a
+round, when nobody touched it: `new` or `needs_review`, one document and that a PDF, no field a person or the assistant
+set, not placed by a person, no question answered, no draft, not set aside, private or a typed receipt. The reading
+happens outside any transaction with the businesses the owner has today; one `finance_read_again` command, signed by
+Finance's signer, checks all that again under the dossier's lock and saves its fields, kind, supplier or customer and
+business as the intake would for a new one (its mail folder's businesses as they are today). A dossier that reads the
+same, or can't be read now, keeps what it has and only gets today's reader version, so it isn't read again.
 
 **Questions** (`documents/questions.ts`) are one open row per dossier and reason. The server asks and withdraws the
 document questions as the dossier changes. The owner's own action answers them. Booking's own questions

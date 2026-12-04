@@ -181,13 +181,22 @@ describe('routing a purchase by its buyer', () => {
     ).toMatchObject({ decision: 'ask', reason: 'weak_only' });
   });
 
-  it('asks when the full name is one business’s and the address another’s', () => {
-    expect(route({ name: 'Voorbeeld Holding B.V.', address: TRADING.addresses[0] })).toMatchObject({
-      decision: 'ask',
-      reason: 'weak_only',
-      candidates: [HOLDING.id, TRADING.id],
+  it('goes by the full name when the address is another business’s, asks when an id is nobody’s', () => {
+    // Two businesses in one building: the supplier sent it to the other's unit.
+    const routing = route({ name: 'Voorbeeld Holding B.V.', address: TRADING.addresses[0] });
+    expect(routing).toMatchObject({
+      decision: 'assigned',
+      rule: 'buyer_legal_name',
+      candidates: [HOLDING.id],
     });
-    // Or when the buyer's VAT id is nobody's.
+    expect(routing.evidence.map((e) => e.field)).toEqual(['buyer.name']);
+    expect(
+      route(
+        { name: 'Voorbeeld Holding B.V.', address: HOLDING_ADDRESS },
+        { administrations: [HOLDING, { ...TRADING, matchByAddress: true, addresses: [HOLDING_ADDRESS] }] },
+      ),
+    ).toMatchObject({ rule: 'legal_name_and_address', candidates: [HOLDING.id] });
+    // A buyer's VAT id that is nobody's still asks.
     expect(route({ name: 'Voorbeeld Holding B.V.', vatId: 'NL000099990B99' })).toMatchObject({
       decision: 'ask',
       reason: 'not_ours',
@@ -203,12 +212,14 @@ describe('routing a purchase by its buyer', () => {
       candidates: [HOLDING.id],
     });
     expect(route({ address: HOLDING_ADDRESS }, { administrations })).toMatchObject({ rule: 'buyer_address' });
-    // A name that points to another business, or a buyer's VAT id that is nobody's, still asks.
+    // A name that points to another business goes there; one without its legal form asks.
     expect(
       route({ name: 'Example Trading B.V.', address: HOLDING_ADDRESS }, { administrations }),
-    ).toMatchObject({
+    ).toMatchObject({ decision: 'assigned', rule: 'buyer_legal_name', candidates: [TRADING.id] });
+    expect(route({ name: 'Example Trading', address: HOLDING_ADDRESS }, { administrations })).toMatchObject({
       decision: 'ask',
     });
+    // A buyer's VAT id that is nobody's still asks.
     expect(route({ vatId: 'NL000099993B33', address: HOLDING_ADDRESS }, { administrations })).toMatchObject({
       decision: 'ask',
       reason: 'not_ours',

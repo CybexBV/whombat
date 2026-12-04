@@ -650,6 +650,11 @@ export const DESK_MESSAGES = splitPairs({
     'Headlines from the news sites you chose',
     'Koppen van de nieuwssites die je koos',
   ],
+  'desk.screens.own.software.name': ['Software', 'Software'],
+  'desk.screens.own.software.line': [
+    'Models, coding threads, the council and builds as live flows',
+    'Modellen, codethreads, de raad en builds als live stromen',
+  ],
   'desk.screens.groups.own': ['Whombat and {assistant}', 'Whombat en {assistant}'],
   'desk.screens.groups.servers': ['Servers', 'Servers'],
   'desk.screens.groups.widgets': ['Made by {assistant}', 'Gemaakt door {assistant}'],

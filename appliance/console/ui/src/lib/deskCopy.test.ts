@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deskScreensSource, deskWordsSource, taskCardSource } from './contractsSource';
+import { deskCatalog, deskWordsSource, taskCardSource } from './contractsSource';
 import type { DeskPower } from './desk';
 import {
   ago,
@@ -32,9 +32,9 @@ const literal = (w: string) => (w.includes(NBSP) ? `\`${w.replaceAll(NBSP, '\u00
 
 describe('SCREEN_WORDS', () => {
   it.each(leaves(SCREEN_WORDS).map((l) => [l.path.join('.'), l.word]))(
-    '%s is the contracts’ word under the same key',
+    '%s is the contracts’ English word under the same key',
     (path, word) => {
-      expect(deskScreensSource).toContain(`${path.split('.').at(-1)}: ${literal(word)}`);
+      expect(deskCatalog.get(`desk.screens.${path}`)).toBe(word);
     },
   );
 });
@@ -43,12 +43,11 @@ describe('DESK_WORDS', () => {
   it.each(leaves(DESK_WORDS).map((l) => [l.path.join('.'), l.word]))(
     '%s is the contracts’ word under the same key',
     (path, word) => {
-      const key = path.split('.').at(-1) ?? '';
-      // A key that isn't a name is quoted there (`'24h': 'Last 24 hours'`, 0.115).
-      const quoted = /^[A-Za-z_$][\w$]*$/.test(key) ? key : `'${key}'`;
-      // A task row's states are core's task card words, which desk.ts takes as they are (0.116).
-      const source = path.startsWith('tasks.') ? taskCardSource : deskWordsSource;
-      expect(source).toContain(`${quoted}: ${literal(word)}`);
+      // A task row's states are core's task card words, which desk.ts takes as they are (0.116); the rest are core's
+      // catalog's `desk.*` under the same path.
+      if (path.startsWith('tasks.'))
+        expect(taskCardSource).toContain(`${path.split('.').at(-1)}: ${literal(word)}`);
+      else expect(deskCatalog.get(`desk.${path}`)).toBe(word);
     },
   );
 
