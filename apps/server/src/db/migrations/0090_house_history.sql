@@ -1,5 +1,4 @@
 CREATE TABLE "house_history_hourly" (
-	"house_id" text NOT NULL,
 	"capability_id" text NOT NULL,
 	"bucket_start" timestamp with time zone NOT NULL,
 	"stat_kind" text NOT NULL,
@@ -18,7 +17,6 @@ CREATE TABLE "house_history_hourly" (
 );
 --> statement-breakpoint
 CREATE TABLE "house_history_short" (
-	"house_id" text NOT NULL,
 	"capability_id" text NOT NULL,
 	"bucket_start" timestamp with time zone NOT NULL,
 	"stat_kind" text NOT NULL,

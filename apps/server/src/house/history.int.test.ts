@@ -43,12 +43,18 @@ import type { HouseEngine } from './engine';
 import type { RawHaArea, RawHaDevice, RawHaEntity, RawHaExtendedEntity, RawHaFullState } from './ha-mapper';
 import {
   closeHistoryImportWorkers,
+  reopenHistoryImportWorkers,
   resumePendingHistoryImports,
   setHistoryImportOptionsForTest,
   waitForHistoryImportsForTest,
 } from './history-import';
 import { HISTORY_DELETE_BATCH, HouseHistoryRecorder, houseHistoryRecorderFor } from './history-recorder';
-import { hourlyWithLiveRows } from './history-sql';
+import {
+  type CounterBaselineRow,
+  counterBaselinesStatement,
+  hourlyWithLiveRows,
+  newestCounterBaseline,
+} from './history-sql';
 import { bindHouseService, closeHouseService, syncHouseSource } from './index';
 import { HouseService, houseServiceFor, setHouseServiceForTest } from './service';
 
@@ -244,7 +250,7 @@ async function startFakeHa() {
     'sensor.old_wasmachine_energy': totalStatistic('Wh', null, 250, 40_000),
     // An old smart meter with six counters, each counting its own amount an hour.
     'sensor.oude_meter_energie_tarief_1': totalStatistic('kWh', 'energy', 0.11, 100),
-    'sensor.oude_meter_energie_tarief_2': totalStatistic('kWh', 'energy', 0.12, 200),
+    'sensor.oude_meter_energy_tariff_2': totalStatistic('kWh', 'energy', 0.12, 200),
     'sensor.oude_meter_teruglevering_tarief_1': totalStatistic('kWh', 'energy', 0.13, 300),
     'sensor.oude_meter_teruglevering_tarief_2': totalStatistic('kWh', 'energy', 0.14, 400),
     'sensor.oude_meter_energie_totaal': totalStatistic('kWh', 'energy', 0.23, 500),
@@ -830,12 +836,52 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     }
   });
 
+  it('still sends a live update for a history-only reading in a room someone has open', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const plugCap = caps['sensor.wasmachine_energy'] ?? '';
+    const [capRow] = await m.t.services.db
+      .select()
+      .from(houseCapabilities)
+      .where(eq(houseCapabilities.id, plugCap));
+    const [dev] = await m.t.services.db
+      .select()
+      .from(houseDevices)
+      .where(eq(houseDevices.id, capRow?.deviceId ?? ''));
+    expect(dev?.roomId).toBeTruthy();
+    // Someone opens the kitchen after House worked out which readings are history-only.
+    await svc.setWatch('history-session', TEST_BURROW_ID, dev?.roomId ?? null);
+    const recorder = houseHistoryRecorderFor(m.t.services);
+    const seen: string[] = [];
+    const record = recorder.recordSourceStates.bind(recorder);
+    recorder.recordSourceStates = (sourceId, eng, changedIds) => {
+      seen.push(...(changedIds ?? []));
+      record(sourceId, eng, changedIds);
+    };
+    let updates = 0;
+    const schedule = svc.scheduleUpdate.bind(svc);
+    svc.scheduleUpdate = (burrowId: string) => {
+      updates += 1;
+      schedule(burrowId);
+    };
+    try {
+      updates = 0;
+      fakeHa.pushEntityUpdate('sensor.wasmachine_energy', '52400');
+      // The update is scheduled in the same callback that records the reading.
+      await waitFor(() => seen.includes('sensor.wasmachine_energy'));
+      expect(updates).toBeGreaterThan(0);
+    } finally {
+      recorder.recordSourceStates = record;
+      svc.scheduleUpdate = schedule;
+      await svc.setWatch('history-session', TEST_BURROW_ID, null);
+    }
+  });
+
   it('weights an hour by how long each value held, merges flushes, writes a busy sensor once per bucket and prunes old 5-minute rows', async () => {
     const rec = new HouseHistoryRecorder(m.t.services);
     const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
     const powerCap = caps['sensor.p1_power'] ?? '';
     const temp = (value: number, atMs: number) =>
-      rec.recordSample({ houseId, capabilityId: tempCap, statKind: 'measurement', unit: '°C', value, atMs });
+      rec.recordSample({ capabilityId: tempCap, statKind: 'measurement', unit: '°C', value, atMs });
     try {
       // 20 °C for 45 minutes, then 24 °C for 15: the hour's mean is 21, not the readings' 22. Two flushes merge.
       const h = NOW_HOUR_MS - 30 * HOUR;
@@ -872,7 +918,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
       const p = NOW_HOUR_MS - 50 * HOUR;
       for (let s = 0; s < 3600; s++) {
         rec.recordSample({
-          houseId,
           capabilityId: powerCap,
           statKind: 'measurement',
           unit: 'W',
@@ -894,7 +939,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
       const oldRec = new HouseHistoryRecorder(m.t.services);
       for (const at of [old, old + 10 * MIN]) {
         oldRec.recordSample({
-          houseId,
           capabilityId: tempCap,
           statKind: 'measurement',
           unit: '°C',
@@ -920,7 +964,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     const svc = houseServiceFor(m.t.services);
     const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
     const sample = (value: number, atMs: number) => ({
-      houseId,
       capabilityId: tempCap,
       statKind: 'measurement' as const,
       unit: '°C',
@@ -987,6 +1030,143 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     expect(left).toHaveLength(0);
   });
 
+  it('reads each counter’s newest state back from the end of its history, however long that history is', async () => {
+    const db = m.t.services.db;
+    const id = (name: string) => `hcp_baseline_${name}`;
+    const ids = ['long', 'short_newer', 'tie', 'short_measured', 'no_state', 'nothing'].map(id);
+    const newest = NOW_HOUR_MS - 10 * HOUR;
+    const hour = (
+      capabilityId: string,
+      at: number,
+      extra: Partial<typeof houseHistoryHourly.$inferInsert> = {},
+    ) => ({
+      capabilityId,
+      bucketStart: new Date(at),
+      statKind: 'total' as const,
+      unit: 'kWh',
+      sum: at / HOUR,
+      state: 1000 + at / HOUR,
+      change: 1,
+      samples: 12,
+      coveredMs: HOUR,
+      origin: 'whombat' as const,
+      updatedAt: new Date(),
+      ...extra,
+    });
+    const fiveMinutes = (
+      capabilityId: string,
+      at: number,
+      extra: Partial<typeof houseHistoryShort.$inferInsert> = {},
+    ) => ({
+      capabilityId,
+      bucketStart: new Date(at),
+      statKind: 'total' as const,
+      unit: 'kWh',
+      sum: 7,
+      state: 2000,
+      change: 0.1,
+      samples: 1,
+      coveredMs: 5 * MIN,
+      updatedAt: new Date(),
+      ...extra,
+    });
+    // Three thousand hours of the first counter, and an imported hour after them that must not count.
+    const long = Array.from({ length: 3000 }, (_, i) => hour(id('long'), newest - i * HOUR));
+    try {
+      for (let i = 0; i < long.length; i += 1000)
+        await db.insert(houseHistoryHourly).values(long.slice(i, i + 1000));
+      await db
+        .insert(houseHistoryHourly)
+        .values([
+          hour(id('long'), newest + HOUR, { origin: 'ha_import', state: 99_999 }),
+          hour(id('short_newer'), newest),
+          hour(id('tie'), newest),
+          hour(id('short_measured'), newest),
+          hour(id('no_state'), newest, { state: null }),
+        ]);
+      await db
+        .insert(houseHistoryShort)
+        .values([
+          fiveMinutes(id('short_newer'), newest + HOUR + 5 * MIN),
+          fiveMinutes(id('tie'), newest, { state: 3000, sum: 9 }),
+          fiveMinutes(id('short_measured'), newest + HOUR, { statKind: 'measurement', unit: 'W' }),
+        ]);
+      await db.execute(sql`ANALYZE house_history_hourly`);
+      await db.execute(sql`ANALYZE house_history_short`);
+
+      // The same newest rows as reading every stored row and keeping each capability's newest.
+      const rows = [...(await db.execute<CounterBaselineRow>(counterBaselinesStatement(ids)))];
+      const byId = new Map(rows.map((r) => [r.capability_id, r]));
+      expect(rows).toHaveLength(ids.length);
+      for (const [table, prefix, origin] of [
+        ['house_history_hourly', 'hourly', sql`AND origin = 'whombat'`],
+        ['house_history_short', 'short', sql``],
+      ] as const) {
+        const every = await db.execute<{
+          capability_id: string;
+          ms: number;
+          stat_kind: string;
+          state: number | null;
+          sum: number | null;
+        }>(sql`
+          SELECT DISTINCT ON (capability_id) capability_id, (extract(epoch FROM bucket_start) * 1000)::float8 AS ms,
+                 stat_kind, state, sum
+            FROM ${sql.raw(table)}
+           WHERE capability_id IN (${sql.join(
+             ids.map((x) => sql`${x}`),
+             sql`, `,
+           )}) ${origin}
+           ORDER BY capability_id, bucket_start DESC`);
+        const expected = new Map([...every].map((r) => [r.capability_id, r]));
+        for (const capId of ids) {
+          const got = byId.get(capId);
+          const want = expected.get(capId);
+          expect(got?.[`${prefix}_ms`] ?? null).toBe(want?.ms ?? null);
+          expect(got?.[`${prefix}_kind`] ?? null).toBe(want?.stat_kind ?? null);
+          expect(got?.[`${prefix}_state`] ?? null).toBe(want?.state ?? null);
+          expect(got?.[`${prefix}_sum`] ?? null).toBe(want?.sum ?? null);
+        }
+      }
+      expect(byId.get(id('long'))?.hourly_state).toBe(1000 + newest / HOUR);
+      expect(byId.get(id('nothing'))?.hourly_ms).toBeNull();
+
+      // Each counter's rows are read from the end of the key index: a couple of rows, not its three thousand hours.
+      const [plan] = await db.execute<{ 'QUERY PLAN': unknown }>(
+        sql`EXPLAIN (ANALYZE, FORMAT JSON) ${counterBaselinesStatement(ids)}`,
+      );
+      let hourlyRowsRead = 0;
+      const walk = (node: Record<string, unknown>) => {
+        if (node['Relation Name'] === 'house_history_hourly') {
+          const loops = Number(node['Actual Loops'] ?? 1);
+          hourlyRowsRead +=
+            (Number(node['Actual Rows'] ?? 0) + Number(node['Rows Removed by Filter'] ?? 0)) * loops;
+        }
+        for (const child of (node.Plans as Record<string, unknown>[] | undefined) ?? []) walk(child);
+      };
+      const raw = plan?.['QUERY PLAN'];
+      const tree = (typeof raw === 'string' ? JSON.parse(raw) : raw) as { Plan: Record<string, unknown> }[];
+      walk(tree[0]?.Plan ?? {});
+      expect(hourlyRowsRead).toBeGreaterThan(0);
+      expect(hourlyRowsRead).toBeLessThanOrEqual(3 * ids.length);
+
+      // What a start takes as each counter's baseline: the newest row, the 5-minute one on a tie, never an
+      // imported hour or a row of another kind.
+      const baseline = (name: string) => {
+        const row = byId.get(id(name));
+        return row ? newestCounterBaseline(row) : undefined;
+      };
+      expect(baseline('long')).toEqual({ state: 1000 + newest / HOUR, sum: newest / HOUR });
+      expect(baseline('short_newer')).toEqual({ state: 2000, sum: 7 });
+      expect(baseline('tie')).toEqual({ state: 3000, sum: 9 });
+      expect(baseline('short_measured')).toEqual({ state: 1000 + newest / HOUR, sum: newest / HOUR });
+      expect(baseline('no_state')).toBeNull();
+      expect(baseline('nothing')).toBeNull();
+    } finally {
+      await db.delete(houseHistoryHourly).where(inArray(houseHistoryHourly.capabilityId, ids));
+      await db.delete(houseHistoryShort).where(inArray(houseHistoryShort.capabilityId, ids));
+    }
+  });
+
   it('pages a capability’s history under the reply limit, rolls days up in the house’s time zone and hides it from older apps', async () => {
     const owner = await m.client(mara);
     const older = await m.client(mara, { minor: HOUSE_HISTORY_MINOR - 1 });
@@ -995,7 +1175,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     // A thousand stored hours, long ago.
     const start = NOW_HOUR_MS - 9600 * HOUR;
     const rows = Array.from({ length: 1000 }, (_, i) => ({
-      houseId,
       capabilityId: tempCap,
       bucketStart: new Date(start + i * HOUR),
       statKind: 'measurement' as const,
@@ -1094,7 +1273,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     const quiet = Array.from({ length: 60 }, (_, i) => NOW_HOUR_MS - (170 - i) * HOUR);
     await m.t.services.db.insert(houseHistoryHourly).values(
       [...quiet, NOW_HOUR_MS - 2 * HOUR].map((at, i) => ({
-        houseId,
         capabilityId: tempCap,
         bucketStart: new Date(at),
         statKind: 'measurement' as const,
@@ -1115,7 +1293,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     const nowMs = Date.now();
     try {
       rec.recordSample({
-        houseId,
         capabilityId: tempCap,
         statKind: 'measurement',
         unit: '°C',
@@ -1181,7 +1358,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
         for (const [eid, c] of Object.entries(counters)) {
           if (t > D.startMs) c.value += c.step(localHour);
           rec.recordSample({
-            houseId,
             capabilityId: caps[eid] ?? '',
             statKind: 'total',
             unit: 'kWh',
@@ -1322,7 +1498,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     let two = e.startMs;
     while (wallHourOf(two) !== 14) two += HOUR;
     await m.t.services.db.insert(houseHistoryHourly).values({
-      houseId,
       capabilityId: capId,
       bucketStart: new Date(two),
       statKind: 'measurement',
@@ -1667,7 +1842,7 @@ describe('House history, energy and the Home Assistant statistics import', () =>
         [500, movedAt + MIN],
         [500.4, movedAt + 30 * MIN],
       ] as const) {
-        rec.recordSample({ houseId, capabilityId: tariff1, statKind: 'total', unit: 'kWh', value, atMs });
+        rec.recordSample({ capabilityId: tariff1, statKind: 'total', unit: 'kWh', value, atMs });
       }
       await rec.flush();
     } finally {
@@ -1675,7 +1850,8 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     }
 
     try {
-      // The move paired two counters; the four it couldn't pair would each fit four counters, so none is guessed.
+      // The move paired two counters; the four it couldn't pair would each fit four counters, so none is guessed (the
+      // first says it counts energy, which all four left do).
       const job = await svc.onDeviceMoved({
         deviceId,
         pairs: [
@@ -1683,7 +1859,7 @@ describe('House history, energy and the Home Assistant statistics import', () =>
           { haEntityId: 'sensor.oude_meter_teruglevering_tarief_1', capabilityId: back1 },
         ],
         haEntityIds: [
-          'sensor.oude_meter_energie_tarief_2',
+          'sensor.oude_meter_energy_tariff_2',
           'sensor.oude_meter_teruglevering_tarief_2',
           'sensor.oude_meter_energie_totaal',
           'sensor.oude_meter_teruglevering_totaal',
@@ -1721,7 +1897,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
       const again = new HouseHistoryRecorder(m.t.services);
       try {
         again.recordSample({
-          houseId,
           capabilityId: tariff1,
           statKind: 'total',
           unit: 'kWh',
@@ -1771,6 +1946,48 @@ describe('House history, energy and the Home Assistant statistics import', () =>
       expect((await jobRow(jobId)).state).toBe('pending');
     } finally {
       await m.t.services.db.delete(houseHistoryImports).where(eq(houseHistoryImports.id, jobId));
+    }
+  });
+
+  it('gives a move its own import while the owner’s import of the same device waits', async () => {
+    const owner = await m.client(mara);
+    const svc = houseServiceFor(m.t.services);
+    const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
+    const jobIds: string[] = [];
+    // It moved a quarter past the hour three hours ago, its thermometer paired with its old sensor.
+    const moveHour = NOW_HOUR_MS - 3 * HOUR;
+    const move = {
+      deviceId: devices.Thermometer ?? '',
+      pairs: [{ haEntityId: 'sensor.woonkamer_temperatuur', capabilityId: tempCap }],
+      movedAt: new Date(moveHour + 15 * MIN),
+    };
+    closeHistoryImportWorkers(m.t.services);
+    try {
+      const ownerJob = await okResult<HouseHistoryImportJobView>(owner, 'house.history.import', {
+        params: B,
+        body: { deviceId: devices.Thermometer },
+      });
+      jobIds.push(ownerJob.id);
+      expect(ownerJob.state).toBe('pending');
+
+      const moved = await svc.onDeviceMoved(move);
+      const movedId = moved?.id ?? '';
+      jobIds.push(movedId);
+      expect(movedId).not.toBe('');
+      expect(movedId).not.toBe(ownerJob.id);
+      const waiting = await jobRow(movedId);
+      expect(waiting.moveAt?.getTime()).toBe(move.movedAt.getTime());
+      expect(waiting.mappings.map((mp) => mp.capabilityId)).toEqual([tempCap]);
+      // The same move told twice is still one job.
+      expect((await svc.onDeviceMoved(move))?.id).toBe(movedId);
+
+      await resumePendingHistoryImports(m.t.services);
+      await waitFor(async () => (await jobRow(movedId)).state === 'done', 10_000);
+      await waitFor(async () => (await jobRow(ownerJob.id)).state === 'done', 10_000);
+      expect((await jobRow(movedId)).mappings[0]?.moveHourDone).toBe(true);
+    } finally {
+      reopenHistoryImportWorkers(m.t.services);
+      await m.t.services.db.delete(houseHistoryImports).where(inArray(houseHistoryImports.id, jobIds));
     }
   });
 
@@ -1901,6 +2118,61 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     }
   });
 
+  it('clears the history of hundreds of removed readings in one housekeeping run', async () => {
+    const db = m.t.services.db;
+    const ids = Array.from({ length: 450 }, (_, i) => `hcp_forget_${String(i).padStart(4, '0')}`);
+    const at = new Date(NOW_HOUR_MS - 48 * HOUR);
+    const row = (capabilityId: string) => ({
+      capabilityId,
+      bucketStart: at,
+      statKind: 'measurement' as const,
+      unit: '°C',
+      mean: 20,
+      min: 20,
+      max: 20,
+      sum: null,
+      state: 20,
+      change: null,
+      samples: 1,
+      coveredMs: 5 * MIN,
+      updatedAt: new Date(),
+    });
+    const left = async () => {
+      const [h] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(houseHistoryHourly)
+        .where(inArray(houseHistoryHourly.capabilityId, ids));
+      const [s] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(houseHistoryShort)
+        .where(inArray(houseHistoryShort.capabilityId, ids));
+      const [f] = await db
+        .select({ n: sql<number>`count(*)::int` })
+        .from(houseHistoryForget)
+        .where(inArray(houseHistoryForget.capabilityId, ids));
+      return { history: (h?.n ?? 0) + (s?.n ?? 0), marks: f?.n ?? 0 };
+    };
+    try {
+      await db
+        .insert(houseHistoryHourly)
+        .values(ids.map((id) => ({ ...row(id), origin: 'whombat' as const })));
+      await db.insert(houseHistoryShort).values(ids.map(row));
+      // Removed two hours ago, past the hour a mark waits after its history is gone.
+      await db
+        .insert(houseHistoryForget)
+        .values(ids.map((capabilityId) => ({ capabilityId, markedAt: new Date(Date.now() - 2 * HOUR) })));
+      expect(await left()).toEqual({ history: 900, marks: 450 });
+
+      const deleted = await houseHistoryRecorderFor(m.t.services).forgetRemovedHistory();
+      expect(deleted).toBeGreaterThanOrEqual(900);
+      expect(await left()).toEqual({ history: 0, marks: 0 });
+    } finally {
+      await db.delete(houseHistoryHourly).where(inArray(houseHistoryHourly.capabilityId, ids));
+      await db.delete(houseHistoryShort).where(inArray(houseHistoryShort.capabilityId, ids));
+      await db.delete(houseHistoryForget).where(inArray(houseHistoryForget.capabilityId, ids));
+    }
+  });
+
   it('removes the house without deleting its history in the commit, and housekeeping deletes it in batches', async () => {
     const owner = await m.client(mara);
     const tempCap = caps['sensor.woonkamer_temperatuur'] ?? '';
@@ -1909,7 +2181,6 @@ describe('House history, energy and the Home Assistant statistics import', () =>
     for (let i = 0; i < 12_000; i += 1000) {
       await m.t.services.db.insert(houseHistoryHourly).values(
         Array.from({ length: 1000 }, (_, k) => ({
-          houseId,
           capabilityId: tempCap,
           bucketStart: new Date(start + (i + k) * HOUR),
           statKind: 'measurement' as const,
@@ -1927,15 +2198,21 @@ describe('House history, energy and the Home Assistant statistics import', () =>
         })),
       );
     }
+    const houseCapIds = (
+      await m.t.services.db
+        .select({ id: houseCapabilities.id })
+        .from(houseCapabilities)
+        .where(eq(houseCapabilities.houseId, houseId))
+    ).map((c) => c.id);
     const historyOfHouse = async () => {
       const [h] = await m.t.services.db
         .select({ n: sql<number>`count(*)::int` })
         .from(houseHistoryHourly)
-        .where(eq(houseHistoryHourly.houseId, houseId));
+        .where(inArray(houseHistoryHourly.capabilityId, houseCapIds));
       const [s] = await m.t.services.db
         .select({ n: sql<number>`count(*)::int` })
         .from(houseHistoryShort)
-        .where(eq(houseHistoryShort.houseId, houseId));
+        .where(inArray(houseHistoryShort.capabilityId, houseCapIds));
       return (h?.n ?? 0) + (s?.n ?? 0);
     };
     expect(await historyOfHouse()).toBeGreaterThan(12_000);

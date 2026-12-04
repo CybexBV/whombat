@@ -240,8 +240,8 @@ const nullable = (v: number | string | null | undefined): number | null => {
 function historySource(short: boolean, capabilityId: string, from: Date, to: Date, liveFrom: Date) {
   if (!short) return hourlyWithLiveRows([capabilityId], from, to, liveFrom);
   return sql`(
-    SELECT house_id, capability_id, bucket_start, stat_kind, unit, mean, min, max, sum, state, change, samples,
-           covered_ms, 'whombat'::text AS origin
+    SELECT capability_id, bucket_start, stat_kind, unit, mean, min, max, sum, state, change, samples, covered_ms,
+           'whombat'::text AS origin
       FROM house_history_short
      WHERE capability_id = ${capabilityId} AND bucket_start >= ${tsParam(from)} AND bucket_start < ${tsParam(to)}
   )`;

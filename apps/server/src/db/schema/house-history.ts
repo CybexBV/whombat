@@ -26,8 +26,8 @@ export const houseHistoryHourly = pgTable(
   'house_history_hourly',
   {
     // No foreign keys: removing a house or a device marks its capabilities in `house_history_forget`, and
-    // housekeeping deletes their history in batches, never inside the removal's commit.
-    houseId: text('house_id').notNull(),
+    // housekeeping deletes their history in batches, never inside the removal's commit. No house id either: every
+    // read and delete goes by capability, and a row is about 11% smaller without it.
     capabilityId: text('capability_id').notNull(),
     bucketStart: ts('bucket_start').notNull(),
     statKind: text('stat_kind').$type<HouseHistoryStatKind>().notNull(),
@@ -51,8 +51,8 @@ export const houseHistoryShort = pgTable(
   'house_history_short',
   {
     // No foreign keys: removing a house or a device marks its capabilities in `house_history_forget`, and
-    // housekeeping deletes their history in batches, never inside the removal's commit.
-    houseId: text('house_id').notNull(),
+    // housekeeping deletes their history in batches, never inside the removal's commit. No house id either: every
+    // read and delete goes by capability, and a row is about 11% smaller without it.
     capabilityId: text('capability_id').notNull(),
     bucketStart: ts('bucket_start').notNull(),
     statKind: text('stat_kind').$type<HouseHistoryStatKind>().notNull(),

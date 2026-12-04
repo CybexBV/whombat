@@ -236,23 +236,29 @@ export const houseHistoryImportEnqueue = defineCommand({
       eq(houseHistoryImports.deviceId, dev.id),
     );
 
-    // A job already waiting or running for this device is the answer.
-    const [active] = await tx
+    // The same job is one for the same sensors and the same move. A move's own pairs and the part of its hour before
+    // it need a job of their own, even while the owner's import of the device waits or runs.
+    const moveAtMs = input.moveAt ? Date.parse(input.moveAt) : null;
+    const sameJob = (job: typeof houseHistoryImports.$inferSelect) =>
+      (job.moveAt?.getTime() ?? null) === moveAtMs && sameSensors(job.mappings, input.mappings);
+
+    // A job already waiting or running for it is the answer.
+    const actives = await tx
       .select()
       .from(houseHistoryImports)
       .where(and(forDevice, inArray(houseHistoryImports.state, ['pending', 'running'])))
-      .orderBy(asc(houseHistoryImports.createdAt))
-      .limit(1);
+      .orderBy(asc(houseHistoryImports.createdAt));
+    const active = actives.find(sameJob);
     if (active) return { job: toHistoryImportJobView(active), reused: true };
 
-    // Asking again after a stopped job for the same sensors carries on from its checkpoints.
+    // Asking again after a stopped job for it carries on from its checkpoints.
     const [lastFailed] = await tx
       .select()
       .from(houseHistoryImports)
       .where(and(forDevice, eq(houseHistoryImports.state, 'failed')))
       .orderBy(desc(houseHistoryImports.createdAt))
       .limit(1);
-    if (lastFailed && sameSensors(lastFailed.mappings, input.mappings)) {
+    if (lastFailed && sameJob(lastFailed)) {
       const [resumed] = await tx
         .update(houseHistoryImports)
         .set({
@@ -284,7 +290,7 @@ export const houseHistoryImportEnqueue = defineCommand({
         attempts: 0,
         errorCode: null,
         errorDetail: null,
-        moveAt: input.moveAt ? new Date(input.moveAt) : null,
+        moveAt: moveAtMs === null ? null : new Date(moveAtMs),
         notBefore: null,
         startedAt: null,
         completedAt: null,
@@ -863,7 +869,6 @@ function mergeOlderPartSet(table: typeof houseHistoryShort | typeof houseHistory
 async function mergeMoveHour(
   tx: Parameters<Parameters<Services['pipeline']['transactAccount']>[0]>[0],
   services: Services,
-  houseId: string,
   mapping: HouseHistoryImportSensorState,
   moveAtMs: number,
   haRow: NormalizedHaHourRow,
@@ -892,7 +897,6 @@ async function mergeMoveHour(
 
   const now = services.clock();
   const part = {
-    houseId,
     capabilityId: mapping.capabilityId,
     bucketStart: hourStart,
     statKind: haRow.statKind,
@@ -1161,7 +1165,6 @@ async function runOneImportJob(
                   .insert(houseHistoryHourly)
                   .values(
                     chunk.map((r) => ({
-                      houseId: job.houseId,
                       capabilityId: mapping.capabilityId,
                       bucketStart: new Date(r.bucketStartMs),
                       statKind: r.statKind,
@@ -1261,7 +1264,7 @@ async function runOneImportJob(
                 .select({ id: houseCapabilities.id })
                 .from(houseCapabilities)
                 .where(eq(houseCapabilities.id, mapping.capabilityId));
-              if (capExists && (await mergeMoveHour(tx, services, job.houseId, mapping, moveAtMs, haRow))) {
+              if (capExists && (await mergeMoveHour(tx, services, mapping, moveAtMs, haRow))) {
                 mapping.importedHours += 1;
               }
             }

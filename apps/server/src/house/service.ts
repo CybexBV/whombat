@@ -122,8 +122,8 @@ export class HouseService {
   /** Sources whose connection is currently missing or inactive so re-enabling/re-attaching triggers a sync. */
   readonly #disconnectedSources = new Set<string>();
   /**
-   * sourceId → the Home Assistant entities followed only to keep their history (a meter nobody has open): a change
-   * of only those is recorded and sends nobody a live update.
+   * sourceId → the Home Assistant entities followed only to keep their history (a meter in no room House shows live):
+   * a change of only those, outside every room someone has open, is recorded and sends nobody a live update.
    */
   readonly #historyOnlyEntities = new Map<string, Set<string>>();
   readonly #frameThrottleMs: number;
@@ -155,8 +155,15 @@ export class HouseService {
       exclusionRetryMs: options.exclusionRetryMs,
       onStateChanged: (sourceId, entityIds) => {
         houseHistoryRecorderFor(this.services).recordSourceStates(sourceId, this.ha, entityIds);
+        // A room someone opens after the set was made shows its readings live, so the open rooms are asked now.
         const historyOnly = this.#historyOnlyEntities.get(sourceId);
-        if (historyOnly && entityIds.length > 0 && entityIds.every((id) => historyOnly.has(id))) return;
+        if (
+          historyOnly &&
+          entityIds.length > 0 &&
+          entityIds.every((id) => historyOnly.has(id) && !this.ha.inWatchedRoom(sourceId, id))
+        ) {
+          return;
+        }
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
       onRegistryChanged: (sourceId) => {

@@ -35,7 +35,6 @@ export function bucketStartMs(atMs: number, bucketWidthMs: number): number {
 }
 
 export interface PendingHistoryBucket {
-  houseId: string;
   capabilityId: string;
   bucketStartMs: number;
   statKind: HouseHistoryStatKind;
@@ -72,7 +71,6 @@ export interface TotalTrackerState {
 }
 
 export interface HistorySampleInput {
-  houseId: string;
   capabilityId: string;
   statKind: HouseHistoryStatKind;
   unit: string;
@@ -169,7 +167,6 @@ export function rollUpBuckets(
 }
 
 interface HeldMeasurement {
-  houseId: string;
   unit: string;
   value: number;
   sinceMs: number;
@@ -237,7 +234,6 @@ export class HouseHistoryAccumulator {
       const held = this.#held.get(sample.capabilityId);
       if (held && held.unit === sample.unit) this.#integrate(sample.capabilityId, held, sample.atMs);
       this.#held.set(sample.capabilityId, {
-        houseId: sample.houseId,
         unit: sample.unit,
         value: sample.value,
         sinceMs: held && held.unit === sample.unit ? Math.max(held.sinceMs, sample.atMs) : sample.atMs,
@@ -246,7 +242,6 @@ export class HouseHistoryAccumulator {
 
     const isMeasurement = sample.statKind === 'measurement';
     const base: Omit<PendingHistoryBucket, 'bucketStartMs'> = {
-      houseId: sample.houseId,
       capabilityId: sample.capabilityId,
       statKind: sample.statKind,
       unit: sample.unit,
@@ -291,7 +286,6 @@ export class HouseHistoryAccumulator {
       const segEnd = Math.min(end, shortStart + HOUSE_HISTORY_SHORT_BUCKET_MS);
       const dur = segEnd - t;
       const part: Omit<PendingHistoryBucket, 'bucketStartMs'> = {
-        houseId: held.houseId,
         capabilityId,
         statKind: 'measurement',
         unit: held.unit,

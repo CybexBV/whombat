@@ -36,20 +36,25 @@ import {
   type PendingHistoryBucket,
   pendingBucketMean,
 } from '@whombat/core';
-import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { outsideCommandScope } from '../commit/scope';
 import {
   houseCapabilities,
   houseDevices,
   houseHistoryForget,
-  houseHistoryHourly,
   houseHistoryShort,
   houseSources,
 } from '../db/schema/index';
 import { dbWrite } from '../db/writes';
 import type { Services } from '../services';
 import type { HouseEngine } from './engine';
-import { rollUpHoursStatement, tsParam } from './history-sql';
+import {
+  type CounterBaselineRow,
+  counterBaselinesStatement,
+  newestCounterBaseline,
+  rollUpHoursStatement,
+  tsParam,
+} from './history-sql';
 
 export const HISTORY_FLUSH_INTERVAL_MS = 60_000;
 export const HISTORY_FLUSH_THRESHOLD = 2_000;
@@ -74,7 +79,6 @@ interface CachedCap {
 
 interface CachedSource {
   sourceId: string;
-  houseId: string;
   engine: HouseEngineKind;
   temperatureUnit: HouseTempUnit;
   caps: CachedCap[];
@@ -234,7 +238,6 @@ export class HouseHistoryRecorder {
       const [src] = await this.services.db
         .select({
           id: houseSources.id,
-          houseId: houseSources.houseId,
           engine: houseSources.engine,
           enabled: houseSources.enabled,
           temperatureUnit: houseSources.temperatureUnit,
@@ -303,7 +306,6 @@ export class HouseHistoryRecorder {
 
       const cached: CachedSource = {
         sourceId: src.id,
-        houseId: src.houseId,
         engine: src.engine,
         temperatureUnit: src.temperatureUnit,
         caps,
@@ -322,52 +324,13 @@ export class HouseHistoryRecorder {
 
   /** The newest stored state and running sum of each counter, so the first reading after a restart has a baseline. */
   async #hydrateTotalBaselines(capabilityIds: readonly string[]): Promise<void> {
-    const latest = new Map<string, { bucketMs: number; state: number; sum: number }>();
-
     for (const chunk of chunkArray(capabilityIds, UPSERT_CHUNK_SIZE)) {
-      const [shortRows, hourlyRows] = await Promise.all([
-        this.services.db
-          .selectDistinctOn([houseHistoryShort.capabilityId], {
-            capabilityId: houseHistoryShort.capabilityId,
-            bucketStart: houseHistoryShort.bucketStart,
-            statKind: houseHistoryShort.statKind,
-            state: houseHistoryShort.state,
-            sum: houseHistoryShort.sum,
-          })
-          .from(houseHistoryShort)
-          .where(inArray(houseHistoryShort.capabilityId, chunk))
-          .orderBy(houseHistoryShort.capabilityId, desc(houseHistoryShort.bucketStart)),
-        this.services.db
-          .selectDistinctOn([houseHistoryHourly.capabilityId], {
-            capabilityId: houseHistoryHourly.capabilityId,
-            bucketStart: houseHistoryHourly.bucketStart,
-            statKind: houseHistoryHourly.statKind,
-            state: houseHistoryHourly.state,
-            sum: houseHistoryHourly.sum,
-          })
-          .from(houseHistoryHourly)
-          // An imported hour's state is Home Assistant's counter, not the one this device counts on.
-          .where(
-            and(inArray(houseHistoryHourly.capabilityId, chunk), eq(houseHistoryHourly.origin, 'whombat')),
-          )
-          .orderBy(houseHistoryHourly.capabilityId, desc(houseHistoryHourly.bucketStart)),
-      ]);
-
-      for (const row of [...hourlyRows, ...shortRows]) {
-        if (row.statKind !== 'total' || row.state === null || !Number.isFinite(row.state)) continue;
-        const ms = row.bucketStart.getTime();
-        const prev = latest.get(row.capabilityId);
-        if (!prev || ms >= prev.bucketMs) {
-          latest.set(row.capabilityId, {
-            bucketMs: ms,
-            state: row.state,
-            sum: row.sum !== null && Number.isFinite(row.sum) ? row.sum : 0,
-          });
-        }
+      const rows = await this.services.db.execute<CounterBaselineRow>(counterBaselinesStatement(chunk));
+      for (const row of rows) {
+        const baseline = newestCounterBaseline(row);
+        if (baseline) this.#acc.hydrateTotal(row.capability_id, baseline.state, baseline.sum);
       }
     }
-
-    for (const [capId, info] of latest.entries()) this.#acc.hydrateTotal(capId, info.state, info.sum);
   }
 
   /**
@@ -418,7 +381,6 @@ export class HouseHistoryRecorder {
       }
       if (onlyChanges && this.#acc.lastValue(cap.capabilityId) === reading.canonicalValue) continue;
       this.#acc.observe({
-        houseId: cached.houseId,
         capabilityId: cap.capabilityId,
         statKind: reading.statKind,
         unit: reading.canonicalUnit,
@@ -556,38 +518,41 @@ export class HouseHistoryRecorder {
 
   /**
    * Housekeeping for removed houses, sources, devices and capabilities: their capabilities were marked in
-   * `house_history_forget` by the removal's commit, and their history goes here, in batches. A mark is cleared an
-   * hour after its history is gone, so a flush that raced the removal leaves nothing behind.
+   * `house_history_forget` by the removal's commit, and their history goes here, in batches of rows taken from many
+   * capabilities at once, so a removed house of thousands of readings clears in a few runs. A mark is cleared an hour
+   * after its history is gone, so a flush that raced the removal leaves nothing behind.
    */
   async forgetRemovedHistory(): Promise<number> {
     if (this.services.schemaAccess === 'read-only') return 0;
     const marks = await this.services.db
       .select({ capabilityId: houseHistoryForget.capabilityId })
-      .from(houseHistoryForget)
-      .orderBy(houseHistoryForget.markedAt)
-      .limit(1000);
+      .from(houseHistoryForget);
+    if (marks.length === 0) return 0;
+    for (const { capabilityId } of marks) this.#acc.forgetCapability(capabilityId);
+
     let deleted = 0;
     let batches = 0;
-    for (const { capabilityId } of marks) {
-      this.#acc.forgetCapability(capabilityId);
-      for (const table of ['house_history_hourly', 'house_history_short'] as const) {
-        const t = sql.raw(table);
-        const n = await this.#deleteInBatches(
-          sql`DELETE FROM ${t} WHERE ctid = ANY(ARRAY(
-            SELECT ctid FROM ${t} WHERE capability_id = ${capabilityId} LIMIT ${HISTORY_DELETE_BATCH}))`,
-          HISTORY_DELETE_MAX_BATCHES - batches,
-        );
-        deleted += n.rows;
-        batches += n.batches;
-      }
-      if (batches >= HISTORY_DELETE_MAX_BATCHES) break;
-      await dbWrite(this.services.db, (w) =>
-        w.execute(sql`DELETE FROM house_history_forget
-          WHERE capability_id = ${capabilityId} AND marked_at < now() - ${FORGET_GRACE}
-            AND NOT EXISTS (SELECT 1 FROM house_history_hourly WHERE capability_id = ${capabilityId})
-            AND NOT EXISTS (SELECT 1 FROM house_history_short WHERE capability_id = ${capabilityId})`),
+    for (const table of ['house_history_hourly', 'house_history_short'] as const) {
+      const t = sql.raw(table);
+      const n = await this.#deleteInBatches(
+        sql`DELETE FROM ${t} WHERE ctid = ANY(ARRAY(
+          SELECT x.ctid FROM house_history_forget f
+           CROSS JOIN LATERAL (
+             SELECT ctid FROM ${t} WHERE capability_id = f.capability_id LIMIT ${HISTORY_DELETE_BATCH}
+           ) x
+           LIMIT ${HISTORY_DELETE_BATCH}))`,
+        HISTORY_DELETE_MAX_BATCHES - batches,
       );
+      deleted += n.rows;
+      batches += n.batches;
+      if (batches >= HISTORY_DELETE_MAX_BATCHES) break;
     }
+    await dbWrite(this.services.db, (w) =>
+      w.execute(sql`DELETE FROM house_history_forget f
+        WHERE f.marked_at < now() - ${FORGET_GRACE}
+          AND NOT EXISTS (SELECT 1 FROM house_history_hourly h WHERE h.capability_id = f.capability_id)
+          AND NOT EXISTS (SELECT 1 FROM house_history_short s WHERE s.capability_id = f.capability_id)`),
+    );
     return deleted;
   }
 
@@ -614,7 +579,6 @@ export class HouseHistoryRecorder {
 function toRow(b: PendingHistoryBucket, now: Date) {
   const isMeasurement = b.statKind === 'measurement';
   return {
-    houseId: b.houseId,
     capabilityId: b.capabilityId,
     bucketStart: new Date(b.bucketStartMs),
     statKind: b.statKind,

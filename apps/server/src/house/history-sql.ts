@@ -27,13 +27,12 @@ export function idList(ids: readonly string[]): SQL {
 
 /**
  * The hourly rows made from `house_history_short` rows (aliased `h` in `where`), one per capability and hour, with
- * the columns of `house_history_hourly` in its order: house_id, capability_id, bucket_start, stat_kind, unit, mean,
- * min, max, sum, state, change, samples, covered_ms, origin.
+ * the columns of `house_history_hourly` in its order: capability_id, bucket_start, stat_kind, unit, mean, min, max,
+ * sum, state, change, samples, covered_ms, origin.
  */
 export function rolledUpShortRows(where: SQL): SQL {
   return sql`
-    SELECT min(s.house_id) AS house_id,
-           s.capability_id,
+    SELECT s.capability_id,
            (s.hour AT TIME ZONE 'UTC') AS bucket_start,
            min(s.last_kind) AS stat_kind,
            min(s.last_unit) AS unit,
@@ -68,8 +67,8 @@ export function rollUpHoursStatement(fromMs: number, toMs: number, now: Date, on
   const where = sql`h.bucket_start >= ${tsParam(fromMs)} AND h.bucket_start < ${tsParam(toMs)}`;
   return sql`
     INSERT INTO house_history_hourly
-      (house_id, capability_id, bucket_start, stat_kind, unit, mean, min, max, sum, state, change, samples, covered_ms,
-       origin, updated_at)
+      (capability_id, bucket_start, stat_kind, unit, mean, min, max, sum, state, change, samples, covered_ms, origin,
+       updated_at)
     SELECT r.*, ${tsParam(now)} FROM (${rolledUpShortRows(where)}) r
     ON CONFLICT (capability_id, bucket_start) DO UPDATE SET
       stat_kind = excluded.stat_kind,
@@ -96,8 +95,8 @@ export function hourlyWithLiveRows(capIds: readonly string[], from: Date, to: Da
   const ids = idList(capIds);
   const liveStart = liveFrom.getTime() > from.getTime() ? liveFrom : from;
   return sql`(
-    SELECT house_id, capability_id, bucket_start, stat_kind, unit, mean, min, max, sum, state, change, samples,
-           covered_ms, origin
+    SELECT capability_id, bucket_start, stat_kind, unit, mean, min, max, sum, state, change, samples, covered_ms,
+           origin
       FROM house_history_hourly
      WHERE capability_id IN (${ids}) AND bucket_start >= ${tsParam(from)} AND bucket_start < ${tsParam(to)}
     UNION ALL
@@ -107,4 +106,62 @@ export function hourlyWithLiveRows(capIds: readonly string[], from: Date, to: Da
          WHERE x.capability_id = h.capability_id
            AND x.bucket_start = (${HOUR_OF} AT TIME ZONE 'UTC'))`)}
   )`;
+}
+
+/** One row of `counterBaselinesStatement`: a capability's newest 5-minute row and newest hourly row of Whombat's own. */
+export type CounterBaselineRow = {
+  capability_id: string;
+  short_ms: number | null;
+  short_kind: string | null;
+  short_state: number | null;
+  short_sum: number | null;
+  hourly_ms: number | null;
+  hourly_kind: string | null;
+  hourly_state: number | null;
+  hourly_sum: number | null;
+};
+
+/**
+ * The newest 5-minute row and the newest hourly row Whombat recorded itself of each capability in `ids`, one row per
+ * capability. Each is read from the end of the key index, so a start takes as long after ten years as after one day.
+ * An imported hour doesn't count: its state is Home Assistant's counter, not the one the device counts on now.
+ */
+export function counterBaselinesStatement(ids: readonly string[]): SQL {
+  return sql`
+    SELECT c.id AS capability_id,
+           (extract(epoch FROM s.bucket_start) * 1000)::float8 AS short_ms, s.stat_kind AS short_kind,
+           s.state AS short_state, s.sum AS short_sum,
+           (extract(epoch FROM h.bucket_start) * 1000)::float8 AS hourly_ms, h.stat_kind AS hourly_kind,
+           h.state AS hourly_state, h.sum AS hourly_sum
+      FROM unnest(ARRAY[${idList(ids)}]::text[]) AS c(id)
+      LEFT JOIN LATERAL (
+        SELECT bucket_start, stat_kind, state, sum FROM house_history_short
+         WHERE capability_id = c.id
+         ORDER BY bucket_start DESC LIMIT 1
+      ) s ON true
+      LEFT JOIN LATERAL (
+        SELECT bucket_start, stat_kind, state, sum FROM house_history_hourly
+         WHERE capability_id = c.id AND origin = 'whombat'
+         ORDER BY bucket_start DESC LIMIT 1
+      ) h ON true`;
+}
+
+/**
+ * The newest counter state and running sum of `row`'s two newest rows; the 5-minute row wins a tie. A row of another
+ * kind (the sensor stopped counting) or without a state gives no baseline.
+ */
+export function newestCounterBaseline(row: CounterBaselineRow): { state: number; sum: number } | null {
+  let best: { ms: number; state: number; sum: number } | null = null;
+  const candidates = [
+    [row.hourly_ms, row.hourly_kind, row.hourly_state, row.hourly_sum],
+    [row.short_ms, row.short_kind, row.short_state, row.short_sum],
+  ] as const;
+  for (const [ms, kind, rawState, rawSum] of candidates) {
+    if (ms === null || kind !== 'total' || rawState === null) continue;
+    const state = Number(rawState);
+    if (!Number.isFinite(state) || (best && Number(ms) < best.ms)) continue;
+    const sum = rawSum === null ? 0 : Number(rawSum);
+    best = { ms: Number(ms), state, sum: Number.isFinite(sum) ? sum : 0 };
+  }
+  return best && { state: best.state, sum: best.sum };
 }

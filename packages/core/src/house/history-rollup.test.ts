@@ -24,7 +24,6 @@ const MIN = 60_000;
 const T0 = Date.UTC(2026, 10, 2, 10, 0, 0); // a whole hour
 
 const power = (value: number, atMs: number) => ({
-  houseId: 'hse_a',
   capabilityId: 'hcp_power',
   statKind: 'measurement' as const,
   unit: 'W',
@@ -32,7 +31,6 @@ const power = (value: number, atMs: number) => ({
   atMs,
 });
 const meter = (value: number, atMs: number) => ({
-  houseId: 'hse_a',
   capabilityId: 'hcp_meter',
   statKind: 'total' as const,
   unit: 'kWh',

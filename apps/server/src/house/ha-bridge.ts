@@ -781,6 +781,14 @@ export class HomeAssistantBridgeEngine implements HouseEngine {
     this.#reconcileScope(rt, scope, valid);
   }
 
+  /** Whether a room someone has open on this source shows `entityId`. */
+  inWatchedRoom(sourceId: string, entityId: string): boolean {
+    const rt = this.#sources.get(sourceId);
+    if (!rt) return false;
+    for (const scope of rt.roomScopes.values()) if (scope.desiredEntities.has(entityId)) return true;
+    return false;
+  }
+
   /** Removes a watched-room subscription and drops its non-base live entries so old values never read current. */
   unwatchRoom(sourceId: string, roomId: string): void {
     const rt = this.#sources.get(sourceId);
