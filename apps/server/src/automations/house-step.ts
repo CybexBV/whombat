@@ -45,9 +45,9 @@ function codeOf(err: unknown): string | null {
   return err.code === 'not_found' ? 'not_found' : null;
 }
 
-export async function runHouseStep(lease: LeasedRun, row: AutomationStepRow, step: HouseStep): Promise<void> {
-  const { services, run } = lease;
-  const locale = await burrowLocale(services, run.burrowId);
+/** How a house step's end is committed: done, or not done for a reason (failed or skipped, by its `onError`). */
+async function houseStepSettler(lease: LeasedRun, row: AutomationStepRow, step: HouseStep) {
+  const locale = await burrowLocale(lease.services, lease.run.burrowId);
   const settle = (state: 'succeeded' | 'skipped' | 'failed', line: string, extra: JsonObject = {}) =>
     lease.commit({
       op: 'settle',
@@ -64,6 +64,22 @@ export async function runHouseStep(lease: LeasedRun, row: AutomationStepRow, ste
       houseStepProblemText(problem, step, locale),
       extra,
     );
+  return { locale, settle, notDone };
+}
+
+/** A house step found running after a restart: it may have switched already, so it isn't sent again. */
+export async function recoverHouseStep(
+  lease: LeasedRun,
+  row: AutomationStepRow,
+  step: HouseStep,
+): Promise<void> {
+  const { notDone } = await houseStepSettler(lease, row, step);
+  await notDone('not_confirmed');
+}
+
+export async function runHouseStep(lease: LeasedRun, row: AutomationStepRow, step: HouseStep): Promise<void> {
+  const { services, run } = lease;
+  const { locale, settle, notDone } = await houseStepSettler(lease, row, step);
 
   const who = await publisherCheck(services.db, run.burrowId, run.publishedById);
   if (!who.ok)

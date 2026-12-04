@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { evaluateCondition, parseExpr, printExpr } from '../automations/expr.js';
 import { validateDefinition } from '../automations/validate.js';
 import type { AutomationDefinition } from '../domain/automation.js';
 import type { HouseAutomationCapabilityInfo } from './automations/model.js';
@@ -724,5 +725,170 @@ describe('rewriteOlderAutomation', () => {
       canRewrite: false,
       refusalCode: 'ha_template_reference',
     });
+  });
+});
+
+describe('pairing a device’s channels when it moves', () => {
+  const relay = (
+    id: string,
+    name: string,
+    entityId: string,
+    haUniqueId?: string,
+  ): HaCapabilityMatchInput => ({
+    id,
+    externalId: `reg_${id}`,
+    entityId,
+    name,
+    kind: 'switch',
+    meta: { deviceClass: null, unit: null, ...(haUniqueId ? { haUniqueId } : {}) },
+  });
+  const channel = (
+    key: string,
+    extra: Partial<NativeCapabilityMatchInput> = {},
+  ): NativeCapabilityMatchInput => ({
+    key,
+    name: `Relay ${key}`,
+    kind: 'switch',
+    meta: { deviceClass: null, unit: null },
+    ...extra,
+  });
+
+  it('never pairs Home Assistant’s channel 1 with the device’s relay 1: without proof both wait', () => {
+    // Home Assistant numbers the porch relay 1 and the gate relay 2; the device calls them relay 0 and relay 1.
+    const res = matchDeviceCapabilities(
+      'shelly-2pm',
+      [
+        relay('hcp_porch', 'Porch', 'switch.shelly_relay_1'),
+        relay('hcp_gate', 'Gate', 'switch.shelly_relay_2'),
+      ],
+      [channel('relay:0'), channel('relay:1')],
+    );
+    expect(res.matched).toEqual([]);
+    expect(res.ambiguous.map((a) => a.capabilityId)).toEqual(['hcp_porch', 'hcp_gate']);
+  });
+
+  it('pairs them on Home Assistant’s unique id, in the device’s own numbering', () => {
+    const ha = [
+      relay('hcp_porch', 'Porch', 'switch.shelly_relay_1', 'a4cf12f00d01-switch:0'),
+      relay('hcp_gate', 'Gate', 'switch.shelly_relay_2', 'a4cf12f00d01-switch:1'),
+    ];
+    const byChannel = matchDeviceCapabilities('shelly-2pm', ha, [
+      channel('relay:1', { channel: 1 }),
+      channel('relay:0', { channel: 0 }),
+    ]);
+    expect(byChannel.matched.map((m) => [m.haName, m.nativeCapabilityKey])).toEqual([
+      ['Porch', 'relay:0'],
+      ['Gate', 'relay:1'],
+    ]);
+    const byUniqueId = matchDeviceCapabilities('shelly-2pm', ha, [
+      channel('b', { haUniqueIds: ['a4cf12f00d01-switch:1'] }),
+      channel('a', { haUniqueIds: ['a4cf12f00d01-switch:0'] }),
+    ]);
+    expect(byUniqueId.matched.map((m) => [m.haName, m.nativeCapabilityKey])).toEqual([
+      ['Porch', 'a'],
+      ['Gate', 'b'],
+    ]);
+    expect(byUniqueId.ambiguous).toEqual([]);
+  });
+
+  it('never breaks a tie by id order: the same two channels wait whichever ids they have', () => {
+    for (const [first, second] of [
+      ['hcp_aaa', 'hcp_zzz'],
+      ['hcp_zzz', 'hcp_aaa'],
+    ] as const) {
+      const res = matchDeviceCapabilities(
+        'dev',
+        [relay(first, 'Left', 'switch.left'), relay(second, 'Right', 'switch.right')],
+        [channel('x'), channel('y')],
+      );
+      expect(res.matched).toEqual([]);
+      expect(res.ambiguous).toHaveLength(2);
+    }
+  });
+
+  it('still pairs the one control of a kind each side has', () => {
+    const res = matchDeviceCapabilities(
+      'dev',
+      [relay('hcp_only', 'Pump', 'switch.pump')],
+      [channel('relay:0')],
+    );
+    expect(res.matched.map((m) => m.nativeCapabilityKey)).toEqual(['relay:0']);
+    expect(res.ambiguous).toEqual([]);
+  });
+});
+
+describe('a condition on the trigger’s state after the move', () => {
+  const contact = capInfo({
+    deviceId: DEV_DOOR,
+    capabilityId: CAP_CONTACT,
+    deviceName: 'Front door sensor',
+    capabilityName: 'Contact',
+    entityId: 'binary_sensor.front_door',
+    kind: 'binary',
+    readOnly: true,
+    actedWith: 'none',
+    meta: { deviceClass: 'door', unit: null, min: null, max: null, step: null, isContact: true },
+  });
+  const rewriteWith = (condition: string) =>
+    rewriteOlderAutomation({
+      definition: {
+        version: 1,
+        conversationId: CONV_ID,
+        triggers: [
+          { kind: 'home_state', connectionId: HA_CONN, entity: 'binary_sensor.front_door', to: 'on' },
+        ],
+        steps: [
+          { id: 'check', kind: 'condition', if: condition, else: 'stop', retries: 0 },
+          {
+            id: 'tell',
+            kind: 'post_message',
+            text: 'The front door opened',
+            conversation: 'run',
+            thread: 'run',
+            attachFrom: [],
+            retries: 0,
+          },
+        ],
+        limits: { runTimeoutMinutes: 60, maxConcurrentRuns: 1, maxRunsPerDay: 50 },
+      },
+      haConnectionId: HA_CONN,
+      entities: new Map([
+        [
+          'binary_sensor.front_door',
+          {
+            haEntityId: 'binary_sensor.front_door',
+            matched: true,
+            deviceId: DEV_DOOR,
+            capabilityId: CAP_CONTACT,
+            capabilityInfo: contact,
+          },
+        ],
+      ]),
+    });
+  const conditionOf = (res: ReturnType<typeof rewriteWith>) =>
+    res.relevant && res.canRewrite
+      ? (res.definition.steps.find((s) => s.kind === 'condition') as { if: string } | undefined)?.if
+      : null;
+
+  it('compares with House’s words: a door contact’s on is open', () => {
+    const res = rewriteWith("trigger.to == 'on' && trigger.from != 'on'");
+    const text = conditionOf(res);
+    expect(text).toContain("'open'");
+    expect(text).not.toContain("'on'");
+    expect(evaluateCondition(text as string, { trigger: { to: 'open', from: 'closed' } })).toBe(true);
+    expect(evaluateCondition(text as string, { trigger: { to: 'closed', from: 'open' } })).toBe(false);
+  });
+
+  it('stops the move when a value has no exact word or the state is used another way', () => {
+    expect(rewriteWith("trigger.to == 'jammed'")).toMatchObject({ refusalCode: 'ha_template_reference' });
+    expect(rewriteWith("contains(trigger.to, 'on')")).toMatchObject({ refusalCode: 'ha_template_reference' });
+    expect(rewriteWith("trigger.entity == 'binary_sensor.front_door'")).toMatchObject({
+      refusalCode: 'ha_template_reference',
+    });
+  });
+
+  it('writes a condition back that parses to the same thing', () => {
+    const src = "!(trigger.to == 'it\\'s') || (length(steps.a.text) > 3 && trigger.from != null)";
+    expect(parseExpr(printExpr(parseExpr(src)))).toEqual(parseExpr(src));
   });
 });

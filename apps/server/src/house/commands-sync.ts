@@ -43,6 +43,7 @@ import { ApiError } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import type { DiscoveredCapability, DiscoveredDevice, DiscoveredPerson, EngineDiscovery } from './engine';
 import { type DeviceLifecycleChange, diffSourceDiscovery, initialClassForDevice } from './ha-mapper';
+import { keepMovedStrictness } from './move-plan';
 import { houseServiceFor } from './service';
 
 export const INSERT_CHUNK_SIZE = 250;
@@ -432,18 +433,30 @@ export const houseSyncSource = defineCommand({
         : Promise.resolve([]),
     ]);
 
-    // The bridge keeps a moved device's entities; House leaves them out while the native device is the source. By entity
-    // id only: one Home Assistant device can be several House devices (one per area), and only the moved one goes.
+    // The bridge keeps a moved device's entities; House leaves them out while the native device is the source. By the
+    // moved entities' ids and registry ids (a rename in Home Assistant keeps the registry id), not by Home Assistant's
+    // device: one Home Assistant device can be several House devices (one per area), and only the moved one goes. Once
+    // a move is confirmed, the moved House device's own grouping is left out whole, so an entity Home Assistant adds to
+    // that device later doesn't bring a second copy back.
     let effectiveDiscovery = input.discovery as EngineDiscovery;
     if (src.engine === 'homeassistant' && hiddenBridgeRows.length > 0) {
       const hiddenEntityIds = new Set<string>();
-      for (const h of hiddenBridgeRows) if (h.haEntityId) hiddenEntityIds.add(h.haEntityId.toLowerCase());
+      const hiddenRegistryIds = new Set<string>();
+      const hiddenDevices = new Set<string>();
+      for (const h of hiddenBridgeRows) {
+        if (h.haEntityId) {
+          hiddenEntityIds.add(h.haEntityId.toLowerCase());
+          if (h.haExternalId) hiddenRegistryIds.add(h.haExternalId);
+        } else if (h.permanent && h.haExternalId) hiddenDevices.add(h.haExternalId);
+      }
+      const hiddenCap = (c: { entityId: string | null; externalId: string }) =>
+        (c.entityId !== null && hiddenEntityIds.has(c.entityId.toLowerCase())) ||
+        hiddenRegistryIds.has(c.externalId);
       const filteredDevices: DiscoveredDevice[] = [];
       for (const dev of effectiveDiscovery.devices) {
+        if (hiddenDevices.has(dev.externalId)) continue;
         if (dev.entityId && hiddenEntityIds.has(dev.entityId.toLowerCase())) continue;
-        const keptCaps = dev.capabilities.filter(
-          (c) => !c.entityId || !hiddenEntityIds.has(c.entityId.toLowerCase()),
-        );
+        const keptCaps = dev.capabilities.filter((c) => !hiddenCap(c));
         if (keptCaps.length === 0) continue;
         filteredDevices.push(
           keptCaps.length === dev.capabilities.length ? dev : { ...dev, capabilities: keptCaps },
@@ -666,7 +679,10 @@ export const houseSyncSource = defineCommand({
             claimedCapExts.has(cap.externalId));
         const nextCapExtId = capExtCollision ? match.externalId : cap.externalId;
         const nextCapAmbiguous = cap.ambiguous || capExtCollision;
-        const metaChanged = canonicalJson(match.meta) !== canonicalJson(cap.meta);
+        // A capability moved off Home Assistant keeps the strictness House gave it there (a door stays a door, an
+        // unmarked switch the owner's) whatever its native source says on a later read.
+        const capMeta = match.originHaEntityId ? keepMovedStrictness(match.meta, cap.meta) : cap.meta;
+        const metaChanged = canonicalJson(match.meta) !== canonicalJson(capMeta);
         if (
           match.deviceId !== targetDeviceId ||
           match.externalId !== nextCapExtId ||
@@ -695,7 +711,7 @@ export const houseSyncSource = defineCommand({
             readOnly: cap.readOnly,
             unregistered: cap.unregistered,
             ambiguous: nextCapAmbiguous,
-            meta: cap.meta,
+            meta: capMeta,
             position: cap.position,
           });
         }

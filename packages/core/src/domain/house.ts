@@ -388,6 +388,11 @@ export const HouseCapabilityMeta = z.object({
   needsClass: z.boolean().optional(),
   /** Options for select-style owner settings. */
   options: z.array(z.string().max(120)).optional(),
+  /**
+   * Home Assistant's `unique_id` of a bridged entity: built by its integration from the device's own ids (a Shelly's
+   * `…-switch:0`), so it tells two channels of one device apart when the device moves. Never sent to the apps.
+   */
+  haUniqueId: z.string().max(255).nullable().optional(),
   /** Key for a reading Whombat named itself (such as Victron flow and GX readings). */
   nameKey: HouseNameKey.nullable().optional(),
   /** Optional number beside `nameKey` (such as AC input 1 or 2). */

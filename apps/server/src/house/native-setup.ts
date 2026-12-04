@@ -38,6 +38,7 @@ import { ok } from '../routes/define';
 import type { Services } from '../services';
 import { protocolKnowsHouseNative, requireHouseOwner } from './access';
 import { houseDetachNativeSource, houseDevicesSet } from './commands';
+import { moveHoldOnRemoval } from './commands-moving';
 import { HouseServiceRpcError } from './native-engine';
 import { releaseHouseServiceIfUnused, wantHouseService } from './native-marker';
 import { houseServiceFor } from './service';
@@ -473,10 +474,19 @@ export async function removeHouseNativeDevice(
     .where(eq(houses.burrowId, access.burrow.id));
   if (!house) throw notFound('House');
   const [dev] = await services.db
-    .select({ id: houseDevices.id, sourceId: houseDevices.sourceId, externalId: houseDevices.externalId })
+    .select({
+      id: houseDevices.id,
+      sourceId: houseDevices.sourceId,
+      externalId: houseDevices.externalId,
+      originHaEntityIds: houseDevices.originHaEntityIds,
+      originHaExternalId: houseDevices.originHaExternalId,
+    })
     .from(houseDevices)
     .where(and(eq(houseDevices.id, deviceId), eq(houseDevices.houseId, house.id)));
   if (!dev) throw notFound('Device');
+  // Asked before the device is unpaired: a device an unfinished move needs is refused while it is still paired. The
+  // removal's commit asks again.
+  await moveHoldOnRemoval(services.db, house.id, dev);
   const [src] = await services.db
     .select({ engine: houseSources.engine, nativeInstanceId: houseSources.nativeInstanceId })
     .from(houseSources)

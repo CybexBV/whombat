@@ -67,7 +67,7 @@ import {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
-import { HOUSE_MOVING_COMMANDS } from './commands-moving';
+import { HOUSE_MOVING_COMMANDS, moveHoldOnRemoval } from './commands-moving';
 import {
   houseSetExcludedEntities,
   houseSyncSource,
@@ -667,12 +667,14 @@ export const houseDevicesSet = defineCommand({
     const nextRevision = house.revision + 1;
 
     if (input.remove) {
+      const hold = await moveHoldOnRemoval(tx, house.id, dev);
       const roomName = dev.roomId
         ? ((
             await tx.select({ name: houseRooms.name }).from(houseRooms).where(eq(houseRooms.id, dev.roomId))
           )[0]?.name ?? null)
         : null;
       const snapshotItem = buildSettingsDeviceItem(dev, caps, roomName, src?.readOnly ?? false);
+      await hold.dropHidden(tx);
       await tx.delete(houseDevices).where(eq(houseDevices.id, dev.id));
       await tx
         .update(houses)

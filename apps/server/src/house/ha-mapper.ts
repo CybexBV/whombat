@@ -501,6 +501,8 @@ export function mapHaRegistries(input: {
       capabilities: extCaps,
       state: liveState,
     });
+    const uniqueId = str(raw.unique_id);
+    if (uniqueId) meta.haUniqueId = uniqueId.slice(0, 255);
 
     const isReading = kind === 'sensor' || kind === 'binary' || kind === 'energy' || kind === 'camera';
 

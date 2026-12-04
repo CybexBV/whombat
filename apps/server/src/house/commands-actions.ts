@@ -160,6 +160,7 @@ export async function validateHouseActionTarget(
     roomName,
     readOnly: cap.readOnly || src.readOnly,
     needsCode: cap.meta.needsCode,
+    needsClass: cap.meta.needsClass,
   });
 
   if (params.op === 'house.act' && classification.doorKind !== null) {

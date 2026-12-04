@@ -2,7 +2,8 @@
  * Devices in House as automation triggers (docs/decisions/house-moving.md): an older Whombat automation whose
  * `home_state` trigger was rewritten when its device moved off Home Assistant listens to the device's own state now.
  * Only the capabilities a live automation's `house` trigger names are followed. Each time a source says its state
- * changed, the followed capabilities of that house are read as House reads them; a state that changed is signed through
+ * changed, the followed capabilities of that house are read as House reads them; a change into or out of a state a
+ * trigger names is signed through
  * the commit pipeline as the burrow's smart home signer (`house.state_changed`, no text: it shows in no feed), and the
  * trigger scan starts the runs. Everything stays on the box.
  */
@@ -12,6 +13,7 @@ import {
   type HouseCapabilityMeta,
   HouseStateChanged,
   houseListenedOf,
+  houseStateKey,
   readCapabilityState,
 } from '@whombat/core';
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
@@ -83,6 +85,8 @@ interface Followed {
   entityId: string | null;
   kind: HouseCapabilityKind;
   meta: HouseCapabilityMeta;
+  /** The states its triggers name (`houseStateKey`s): only a change into or out of one is signed. */
+  states: ReadonlySet<string>;
 }
 
 /** A capability's state token now and the source's time of its last change (ms since 1970, null when it didn't say). */
@@ -97,8 +101,10 @@ const FLAP_WINDOW_MS = 10 * 60_000;
 const TICK_MS = 60_000;
 const TOKEN_MAX = 64;
 
-/** The capabilities live automations' `house` triggers name, by burrow (pure over the rows). */
-export async function listenedHouse(services: Services): Promise<Map<string, Map<string, Set<string>>>> {
+/** What live automations' `house` triggers follow, by burrow: device → capability → the states they name. */
+export async function listenedHouse(
+  services: Services,
+): Promise<Map<string, Map<string, Map<string, Set<string>>>>> {
   const rows = await services.db
     .select({ burrowId: automations.burrowId, definition: automationVersions.definition })
     .from(automations)
@@ -167,9 +173,11 @@ export class HouseTriggers {
     // While the release the box would go back to can't run these automations, nothing is followed or signed.
     const ready =
       (await services.newerAutomations.directReady()) && (await services.newerAutomations.houseMovingReady());
-    const listened = ready ? await listenedHouse(services) : new Map<string, Map<string, Set<string>>>();
+    const listened = ready
+      ? await listenedHouse(services)
+      : new Map<string, Map<string, Map<string, Set<string>>>>();
     const wanted = [...listened.values()].flatMap((devices) =>
-      [...devices.values()].flatMap((caps) => [...caps]),
+      [...devices.values()].flatMap((caps) => [...caps.keys()]),
     );
     const rows = wanted.length
       ? await services.db
@@ -182,8 +190,8 @@ export class HouseTriggers {
     const followed = new Map<string, Map<string, Followed>>();
     const gone = new Set(wanted);
     for (const { cap, dev, src } of rows) {
-      const caps = listened.get(src.burrowId)?.get(dev.id);
-      if (!caps?.has(cap.id) || dev.goneAt !== null) continue;
+      const states = listened.get(src.burrowId)?.get(dev.id)?.get(cap.id);
+      if (!states || dev.goneAt !== null) continue;
       gone.delete(cap.id);
       const f: Followed = {
         burrowId: src.burrowId,
@@ -197,6 +205,7 @@ export class HouseTriggers {
         entityId: cap.entityId,
         kind: cap.kind,
         meta: cap.meta,
+        states,
       };
       const inBurrow = followed.get(f.burrowId) ?? new Map<string, Followed>();
       inBurrow.set(cap.id, f);
@@ -254,10 +263,13 @@ export class HouseTriggers {
       const heard = this.#read(f);
       if (!heard) continue;
       const last = this.#last.get(f.capabilityId);
-      if (last === heard.state) continue;
+      if (last !== undefined && houseStateKey(last) === houseStateKey(heard.state)) continue;
       this.#last.set(f.capabilityId, heard.state);
       // First seen now (it wasn't readable when it was followed): that is where it starts, not a change.
       if (last === undefined) continue;
+      // A washer's power reads all day; only going to (or leaving) the 0 a trigger waits for is news, so ordinary
+      // readings never use up the limit below.
+      if (!f.states.has(houseStateKey(heard.state)) && !f.states.has(houseStateKey(last))) continue;
       const recent = (this.#signedAt.get(f.capabilityId) ?? []).filter((t) => now - t < FLAP_WINDOW_MS);
       if (recent.length >= FLAP_MAX) {
         this.#signedAt.set(f.capabilityId, recent);

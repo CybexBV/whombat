@@ -10,7 +10,7 @@
  *
  * Pure module: no I/O, no Node-only APIs.
  */
-import { parseExpr } from '../automations/expr.js';
+import { EXPR_MAX_LENGTH, type Expr, parseExpr, printExpr } from '../automations/expr.js';
 import { templatePaths } from '../automations/template.js';
 import { validateDefinition } from '../automations/validate.js';
 import type {
@@ -185,7 +185,8 @@ function addToken(
   if (!out.has(key)) out.set(key, { kind, value });
 }
 
-function mapHaDomainToNative(domain: string, value?: string): HouseIntegrationId | null {
+/** The House integration a Home Assistant integration's devices belong to (`mqtt` with a Zigbee2MQTT id: Zigbee). */
+export function mapHaDomainToNative(domain: string, value?: string): HouseIntegrationId | null {
   const lower = domain.trim().toLowerCase();
   if (lower === 'mqtt' && value && value.toLowerCase().startsWith('zigbee2mqtt')) {
     return 'zigbee';
@@ -540,7 +541,7 @@ export interface HaCapabilityMatchInput {
   entityId: string | null;
   name: string;
   kind: HouseCapabilityKind;
-  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'doorKind' | 'isContact'>;
+  meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'doorKind' | 'isContact' | 'haUniqueId'>;
 }
 
 export interface NativeCapabilityMatchInput {
@@ -548,6 +549,10 @@ export interface NativeCapabilityMatchInput {
   name: string;
   kind: HouseCapabilityKind;
   meta: Pick<HouseCapabilityMeta, 'deviceClass' | 'unit' | 'doorKind' | 'isContact'>;
+  /** Home Assistant's `unique_id`s for this capability's entity, when the native integration can build them. */
+  haUniqueIds?: readonly string[];
+  /** The channel number in the device's own numbering, as it ends Home Assistant's `unique_id`. */
+  channel?: number;
 }
 
 function isDoorCoverCap(cap: {
@@ -570,17 +575,26 @@ function isContactBinaryCap(cap: {
   return dc === 'door' || dc === 'garage_door' || dc === 'window' || dc === 'opening';
 }
 
-function suffixScore(ha: HaCapabilityMatchInput, nat: NativeCapabilityMatchInput): number {
-  const haName = ha.name.trim().toLowerCase();
-  const natName = nat.name.trim().toLowerCase();
-  if (haName && haName === natName) return 3;
-  const haEnt = (ha.entityId ?? ha.externalId).toLowerCase();
-  const natKey = nat.key.toLowerCase();
-  const haNum = /(\d+)$/.exec(haEnt)?.[1] ?? /(\d+)$/.exec(haName)?.[1];
-  const natNum = /(\d+)$/.exec(natKey)?.[1] ?? /(\d+)$/.exec(natName)?.[1];
-  if (haNum && natNum && haNum === natNum) return 2;
-  if (haEnt.endsWith(`_${natKey}`) || haEnt.endsWith(`.${natKey}`)) return 1;
-  return 0;
+/**
+ * Whether the two capabilities prove they are the same channel (`same`), prove they aren't (`different`), or say
+ * nothing (null). Only Home Assistant's `unique_id` counts: its integration builds it from the device's own ids, in the
+ * device's own numbering. Numbers in entity ids and names never count (Home Assistant numbers those from 1, devices
+ * often from 0), and neither does a name.
+ */
+function channelEvidence(
+  ha: HaCapabilityMatchInput,
+  nat: NativeCapabilityMatchInput,
+): 'same' | 'different' | null {
+  const uid = ha.meta.haUniqueId?.trim().toLowerCase();
+  if (!uid) return null;
+  if (nat.haUniqueIds?.length)
+    return nat.haUniqueIds.some((u) => u.trim().toLowerCase() === uid) ? 'same' : 'different';
+  if (nat.channel !== undefined) {
+    const n = /(\d+)$/.exec(uid)?.[1];
+    if (n === undefined) return null;
+    return Number(n) === nat.channel ? 'same' : 'different';
+  }
+  return null;
 }
 
 /**
@@ -588,6 +602,9 @@ function suffixScore(ha: HaCapabilityMatchInput, nat: NativeCapabilityMatchInput
  *
  * - Controls match by kind (and compatible cover/door classification).
  * - Readings (`sensor`, `binary`, `energy`) match by kind + deviceClass + normalized unit.
+ * - A pair is made only when it can't be another: the two prove it (`channelEvidence`), or each is the other's only
+ *   possible partner. Several of one kind without proof stay unmatched and are listed as `ambiguous`, never paired by
+ *   name, number or id order: a tap on “Porch” must never drive the gate.
  * - Returns matched pairs plus explicit lists of unmatched HA capabilities and new native capabilities.
  */
 export function matchDeviceCapabilities(
@@ -598,6 +615,8 @@ export function matchDeviceCapabilities(
   matched: HouseCapabilityMatch[];
   unmatchedHa: HouseUnmatchedHaCapability[];
   unmatchedNative: HouseUnmatchedNativeCapability[];
+  /** Home Assistant capabilities that could be one of several native ones: the move waits for proof. */
+  ambiguous: HouseUnmatchedHaCapability[];
 } {
   const matched: HouseCapabilityMatch[] = [];
   const usedHa = new Set<string>();
@@ -620,12 +639,13 @@ export function matchDeviceCapabilities(
     });
   };
 
-  const scoreCandidate = (
+  const compatible = (
     ha: HaCapabilityMatchInput,
     nat: NativeCapabilityMatchInput,
     pass: 'strict' | 'relaxed',
-  ): number => {
-    if (ha.kind !== nat.kind) return -1;
+  ): boolean => {
+    if (ha.kind !== nat.kind) return false;
+    if (channelEvidence(ha, nat) === 'different') return false;
 
     const haDc = normalizeDeviceClass(ha.meta.deviceClass);
     const natDc = normalizeDeviceClass(nat.meta.deviceClass);
@@ -633,80 +653,76 @@ export function matchDeviceCapabilities(
     const natUnit = normalizeCapabilityUnit(nat.meta.unit);
 
     if (READING_KINDS.has(ha.kind)) {
-      if (ha.kind === 'binary') {
-        if (isContactBinaryCap(ha) !== isContactBinaryCap(nat)) return -1;
-      }
-      if (pass === 'strict') {
-        if (haDc !== natDc) return -1;
-        if (haUnit !== natUnit) return -1;
-        // Require at least one distinguishing attribute (deviceClass, unit, or unique reading of its kind).
-        if (!haDc && !haUnit && ha.kind !== 'binary') {
-          const sameKindHa = haCapabilities.filter((c) => c.kind === ha.kind).length;
-          const sameKindNat = nativeCapabilities.filter((c) => c.kind === nat.kind).length;
-          if (sameKindHa > 1 || sameKindNat > 1) return -1;
-        }
-        return 100 + suffixScore(ha, nat);
-      }
-      // Relaxed reading match: never conflict on explicit deviceClass or explicit unit.
-      if (haDc && natDc && haDc !== natDc) return -1;
-      if (haUnit && natUnit && haUnit !== natUnit) return -1;
-      // Require either deviceClass match or unit match (don't pair two unrelated readings).
-      if ((haDc && haDc === natDc) || (haUnit && haUnit === natUnit)) {
-        return (
-          50 +
-          (haDc && haDc === natDc ? 10 : 0) +
-          (haUnit && haUnit === natUnit ? 10 : 0) +
-          suffixScore(ha, nat)
-        );
-      }
-      return -1;
+      if (ha.kind === 'binary' && isContactBinaryCap(ha) !== isContactBinaryCap(nat)) return false;
+      if (pass === 'strict') return haDc === natDc && haUnit === natUnit;
+      // Relaxed: never against an explicit class or unit, and only with one of them in common.
+      if (haDc && natDc && haDc !== natDc) return false;
+      if (haUnit && natUnit && haUnit !== natUnit) return false;
+      return Boolean((haDc && haDc === natDc) || (haUnit && haUnit === natUnit));
     }
 
     // Controls: never pair a door cover with a non-door blind.
-    if (ha.kind === 'cover' && isDoorCoverCap(ha) !== isDoorCoverCap(nat)) return -1;
-
-    if (pass === 'strict') {
-      if (haDc !== natDc) return -1;
-      return 100 + suffixScore(ha, nat);
-    }
-
-    // Relaxed control match: allow matching when one side omits deviceClass.
-    if (haDc && natDc && haDc !== natDc) return -1;
-    return 50 + suffixScore(ha, nat);
+    if (ha.kind === 'cover' && isDoorCoverCap(ha) !== isDoorCoverCap(nat)) return false;
+    if (pass === 'strict') return haDc === natDc;
+    return !(haDc && natDc && haDc !== natDc);
   };
 
   for (const pass of ['strict', 'relaxed'] as const) {
-    const pairs: { ha: HaCapabilityMatchInput; nat: NativeCapabilityMatchInput; score: number }[] = [];
+    // Proof first: a pair both sides prove, when neither proves itself to another as well.
     for (const ha of haCapabilities) {
       if (usedHa.has(ha.id)) continue;
-      for (const nat of nativeCapabilities) {
-        if (usedNat.has(nat.key)) continue;
-        const score = scoreCandidate(ha, nat, pass);
-        if (score >= 0) pairs.push({ ha, nat, score });
-      }
+      const proven = nativeCapabilities.filter(
+        (nat) => !usedNat.has(nat.key) && compatible(ha, nat, pass) && channelEvidence(ha, nat) === 'same',
+      );
+      const nat = proven.length === 1 ? proven[0] : undefined;
+      if (!nat) continue;
+      const rivals = haCapabilities.filter(
+        (other) =>
+          other.id !== ha.id &&
+          !usedHa.has(other.id) &&
+          compatible(other, nat, pass) &&
+          channelEvidence(other, nat) === 'same',
+      );
+      if (rivals.length === 0) claim(ha, nat);
     }
-    pairs.sort(
-      (a, b) => b.score - a.score || a.ha.id.localeCompare(b.ha.id) || a.nat.key.localeCompare(b.nat.key),
-    );
-    for (const p of pairs) {
-      if (usedHa.has(p.ha.id) || usedNat.has(p.nat.key)) continue;
-      claim(p.ha, p.nat);
+    // Then the pairs that can't be anything else: each is the other's only possible partner. Pairing one can leave
+    // another pair with one partner each, so this goes round until nothing changes.
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const ha of haCapabilities) {
+        if (usedHa.has(ha.id)) continue;
+        const options = nativeCapabilities.filter(
+          (nat) => !usedNat.has(nat.key) && compatible(ha, nat, pass),
+        );
+        const nat = options.length === 1 ? options[0] : undefined;
+        if (!nat) continue;
+        const others = haCapabilities.filter(
+          (other) => !usedHa.has(other.id) && other.id !== ha.id && compatible(other, nat, pass),
+        );
+        if (others.length > 0) continue;
+        claim(ha, nat);
+        changed = true;
+      }
     }
   }
 
   const haOrder = new Map(haCapabilities.map((c, idx) => [c.id, idx]));
   matched.sort((a, b) => (haOrder.get(a.haCapabilityId) ?? 0) - (haOrder.get(b.haCapabilityId) ?? 0));
 
-  const unmatchedHa: HouseUnmatchedHaCapability[] = haCapabilities
-    .filter((c) => !usedHa.has(c.id))
-    .map((c) => ({
-      capabilityId: c.id,
-      entityId: c.entityId,
-      name: c.name,
-      kind: c.kind,
-      deviceClass: c.meta.deviceClass ?? null,
-      unit: c.meta.unit ?? null,
-    }));
+  const unmatchedOf = (c: HaCapabilityMatchInput): HouseUnmatchedHaCapability => ({
+    capabilityId: c.id,
+    entityId: c.entityId,
+    name: c.name,
+    kind: c.kind,
+    deviceClass: c.meta.deviceClass ?? null,
+    unit: c.meta.unit ?? null,
+  });
+  const leftHa = haCapabilities.filter((c) => !usedHa.has(c.id));
+  const unmatchedHa = leftHa.map(unmatchedOf);
+  // Left over while a native capability could still be its partner: unclear, not missing.
+  const ambiguous = leftHa
+    .filter((ha) => nativeCapabilities.some((nat) => !usedNat.has(nat.key) && compatible(ha, nat, 'relaxed')))
+    .map(unmatchedOf);
 
   const unmatchedNative: HouseUnmatchedNativeCapability[] = nativeCapabilities
     .filter((c) => !usedNat.has(c.key))
@@ -718,7 +734,7 @@ export function matchDeviceCapabilities(
       unit: c.meta.unit ?? null,
     }));
 
-  return { matched, unmatchedHa, unmatchedNative };
+  return { matched, unmatchedHa, unmatchedNative, ambiguous };
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -839,7 +855,7 @@ function exprUsesHaTriggerField(expr: string): boolean {
     const walk = (node: unknown): boolean => {
       if (!node || typeof node !== 'object') return false;
       const n = node as Record<string, unknown>;
-      if (n.kind === 'path' && Array.isArray(n.parts)) {
+      if (n.k === 'path' && Array.isArray(n.parts)) {
         const joined = n.parts.join('.');
         if (HA_TRIGGER_PATHS.has(joined)) return true;
       }
@@ -856,6 +872,69 @@ function exprUsesHaTriggerField(expr: string): boolean {
   } catch {
     return false;
   }
+}
+
+const STATE_PATHS = new Set(['trigger.to', 'trigger.from']);
+
+/** Whether a capability's states have other words in House than in Home Assistant (a door contact's `on` is `open`). */
+function stateWordsChange(cap: HouseAutomationCapabilityInfo): boolean {
+  return cap.kind === 'valve' || (cap.kind === 'binary' && isContactBinaryCap(cap));
+}
+
+/**
+ * A condition's values compared with `trigger.to` or `trigger.from`, in House's words (`map`), so the condition keeps
+ * its meaning after the move. Not ok when a value has no exact word, or the condition uses those fields in another way
+ * (a `contains`, an order) while the words change.
+ */
+function rewriteStateCondition(
+  src: string,
+  map: (value: string) => string | null,
+  wordsChange: boolean,
+): { ok: true; text: string } | { ok: false } {
+  let ast: Expr;
+  try {
+    ast = parseExpr(src);
+  } catch {
+    return { ok: true, text: src };
+  }
+  let changed = false;
+  let bad = false;
+  const isStatePath = (n: Expr) => n.k === 'path' && STATE_PATHS.has(n.parts.join('.'));
+  const walk = (n: Expr): Expr => {
+    if (n.k === 'bin' && (n.op === '==' || n.op === '!=')) {
+      const pathFirst = isStatePath(n.a) && n.b.k === 'lit';
+      const litFirst = isStatePath(n.b) && n.a.k === 'lit';
+      const lit = pathFirst ? n.b : litFirst ? n.a : null;
+      if (lit?.k === 'lit') {
+        if (typeof lit.v !== 'string') {
+          if (wordsChange) bad = true;
+          return n;
+        }
+        const word = map(lit.v);
+        if (word === null) {
+          bad = true;
+          return n;
+        }
+        if (word === lit.v) return n;
+        changed = true;
+        const next: Expr = { k: 'lit', v: word };
+        return pathFirst ? { ...n, b: next } : { ...n, a: next };
+      }
+    }
+    if (isStatePath(n)) {
+      if (wordsChange) bad = true;
+      return n;
+    }
+    if (n.k === 'call') return { ...n, args: n.args.map(walk) };
+    if (n.k === 'not') return { ...n, e: walk(n.e) };
+    if (n.k === 'bin') return { ...n, a: walk(n.a), b: walk(n.b) };
+    return n;
+  };
+  const out = walk(ast);
+  if (bad) return { ok: false };
+  if (!changed) return { ok: true, text: src };
+  const text = printExpr(out);
+  return text.length > EXPR_MAX_LENGTH ? { ok: false } : { ok: true, text };
 }
 
 function stepUsesHaTriggerField(step: AutomationStep): boolean {
@@ -926,6 +1005,8 @@ export function rewriteOlderAutomation(input: {
   const { definition, haConnectionId, entities } = input;
   let relevant = false;
   let rewroteHomeStateTrigger = false;
+  /** The capabilities of the rewritten triggers: `trigger.to` and `trigger.from` now carry their words. */
+  const movedTriggerCaps: HouseAutomationCapabilityInfo[] = [];
 
   const nextTriggers: AutomationTrigger[] = [];
   for (const t of definition.triggers) {
@@ -958,6 +1039,7 @@ export function rewriteOlderAutomation(input: {
           };
         }
         rewroteHomeStateTrigger = true;
+        movedTriggerCaps.push(target.capabilityInfo);
         const rewrittenTrigger: HouseTrigger = {
           kind: 'house',
           deviceName: target.capabilityInfo.deviceName,
@@ -1079,6 +1161,31 @@ export function rewriteOlderAutomation(input: {
           allowlistCode: null,
         };
       }
+    }
+    // A condition comparing the trigger's state keeps its meaning: its values get House's words when each moved trigger
+    // has exactly one for it; a Home Assistant trigger left beside them still gives Home Assistant's words, so then a
+    // value can't change at all.
+    const keepsHaWords = nextTriggers.some((t) => t.kind === 'home_state');
+    const wordsChange = movedTriggerCaps.some(stateWordsChange);
+    const word = (value: string): string | null => {
+      const words = new Set(movedTriggerCaps.map((cap) => mapHaStateToHouseToken(cap, value)));
+      const [only] = [...words];
+      if (words.size !== 1 || only === null || only === undefined) return null;
+      return keepsHaWords && only !== value ? null : only;
+    };
+    for (const [i, step] of nextSteps.entries()) {
+      if (step.kind !== 'condition') continue;
+      const rewritten = rewriteStateCondition(step.if, word, wordsChange);
+      if (!rewritten.ok)
+        return {
+          relevant: true,
+          canRewrite: false,
+          refusalCode: 'ha_template_reference',
+          entityId: null,
+          stepId: step.id,
+          allowlistCode: null,
+        };
+      if (rewritten.text !== step.if) nextSteps[i] = { ...step, if: rewritten.text };
     }
   }
 

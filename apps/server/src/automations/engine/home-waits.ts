@@ -14,6 +14,7 @@ import {
   type HouseStateFacts,
   type HouseTrigger,
   homeStateTriggerMatches,
+  houseStateKey,
   houseStateTriggerMatches,
 } from '@whombat/core';
 import { and, asc, eq, gt, lte, sql } from 'drizzle-orm';
@@ -181,8 +182,6 @@ export type HouseNow = (
 const houseKeyOf = (facts: Pick<HouseStateFacts, 'deviceId' | 'capabilityId'>) =>
   `house:${facts.deviceId}:${facts.capabilityId}`;
 
-const sameState = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
-
 const houseTriggersOn = (definition: Pick<AutomationDefinition, 'triggers'>, facts: HouseStateFacts) =>
   definition.triggers.filter(
     (t): t is HouseTrigger =>
@@ -268,7 +267,9 @@ export function houseHeldAtItsTime(
     return false;
   return houseTriggersOn(definition, facts).some(
     (t) =>
-      !!t.trigger.forSeconds && houseStateTriggerMatches(t, facts) && sameState(t.trigger.to, heard.state),
+      !!t.trigger.forSeconds &&
+      houseStateTriggerMatches(t, facts) &&
+      houseStateKey(t.trigger.to) === houseStateKey(heard.state),
   );
 }
 

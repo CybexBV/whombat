@@ -39,7 +39,20 @@ export interface HouseStateFacts {
   changedAt: number | null;
 }
 
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+/**
+ * A state token as triggers compare it: trimmed and lower case, and a number by its value, so a power reading of
+ * `0.0` is the trigger's `0` (a source may write either).
+ */
+export function houseStateKey(state: string): string {
+  const s = state.trim().toLowerCase();
+  if (/^[-+]?(\d+\.?\d*|\.\d+)(e[-+]?\d+)?$/.test(s)) {
+    const n = Number(s);
+    if (Number.isFinite(n)) return String(n === 0 ? 0 : n);
+  }
+  return s;
+}
+
+const same = (a: string, b: string) => houseStateKey(a) === houseStateKey(b);
 
 /** Whether a change fires the trigger: its device and capability, to its state, from its state if it names one. */
 export function houseStateTriggerMatches(trigger: HouseTrigger, facts: HouseStateFacts): boolean {
@@ -137,18 +150,27 @@ export function startedByHouse(definition: { triggers: readonly { kind: string }
   return definition.triggers.some((t) => t.kind === 'house');
 }
 
-/** The capabilities a set of live definitions' house triggers name, as `deviceId` → capability ids (pure). */
-export function houseListenedOf(definitions: readonly unknown[]): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
+/**
+ * What a set of live definitions' house triggers follow, as `deviceId` → capability id → the states they name (`to`,
+ * and `from` when given, as `houseStateKey`s; pure). Only a change into or out of one of those states matters to them.
+ */
+export function houseListenedOf(definitions: readonly unknown[]): Map<string, Map<string, Set<string>>> {
+  const out = new Map<string, Map<string, Set<string>>>();
   for (const d of definitions) {
     const triggers = (d as { triggers?: unknown } | null)?.triggers;
     if (!Array.isArray(triggers)) continue;
     for (const t of triggers) {
       if (!t || typeof t !== 'object' || (t as { kind?: unknown }).kind !== 'house') continue;
-      const inner = (t as { trigger?: { deviceId?: unknown; capabilityId?: unknown } }).trigger;
+      const inner = (
+        t as { trigger?: { deviceId?: unknown; capabilityId?: unknown; to?: unknown; from?: unknown } }
+      ).trigger;
       if (typeof inner?.deviceId !== 'string' || typeof inner.capabilityId !== 'string') continue;
-      const caps = out.get(inner.deviceId) ?? new Set<string>();
-      caps.add(inner.capabilityId);
+      if (typeof inner.to !== 'string') continue;
+      const caps = out.get(inner.deviceId) ?? new Map<string, Set<string>>();
+      const states = caps.get(inner.capabilityId) ?? new Set<string>();
+      states.add(houseStateKey(inner.to));
+      if (typeof inner.from === 'string') states.add(houseStateKey(inner.from));
+      caps.set(inner.capabilityId, states);
       out.set(inner.deviceId, caps);
     }
   }

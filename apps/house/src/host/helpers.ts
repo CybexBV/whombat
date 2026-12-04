@@ -118,6 +118,8 @@ export function sanitizeDevices(raw: unknown): { devices: HouseServiceNativeDevi
               name: clip(cap.name, 120) ?? capKey.slice(0, 120),
               readOnly: cap.readOnly,
               meta: { ...meta.data, matter: meta.data.matter ?? true },
+              ...(cap.haUniqueIds !== undefined ? { haUniqueIds: cap.haUniqueIds } : {}),
+              ...(cap.channel !== undefined ? { channel: cap.channel } : {}),
             })
           : null;
       if (!parsed?.success || capabilityKeys.has(parsed.data.key)) {

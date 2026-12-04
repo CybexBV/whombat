@@ -6,8 +6,11 @@
 import {
   type AutomationDefinition,
   AutomationDefinition as AutomationDefinitionSchema,
+  type CapabilityClassification,
   classifyCapability,
   type HouseAutomationCapabilityInfo,
+  type HouseCapabilityGate,
+  type HouseCapabilityKind,
   type HouseCapabilityMeta,
   type HouseMoveAutomationPlan,
   type HouseMoveBlock,
@@ -37,18 +40,125 @@ export interface NativeCapabilityNow {
   meta: HouseCapabilityMeta;
 }
 
-/** A matched capability as it will be once the device runs natively: the native meta, with Home Assistant's domain kept. */
-export function movedCapabilityMeta(
-  cap: Pick<CapabilityRow, 'meta'>,
-  native: NativeCapabilityNow | null,
-  match: Pick<HouseMoveDevicePlan['matchedCapabilities'][number], 'deviceClass' | 'unit'>,
-): HouseCapabilityMeta {
-  if (native) return { ...native.meta, haDomain: native.meta.haDomain ?? cap.meta.haDomain ?? null };
-  return {
-    ...cap.meta,
-    deviceClass: match.deviceClass ?? cap.meta.deviceClass,
-    unit: match.unit ?? cap.meta.unit,
+type Gate = HouseCapabilityGate;
+/** How far members get past a gate: the owner gaining a control nobody had (a read-only bridge) opens nothing to them. */
+const OPENNESS: Record<Gate, number> = {
+  none: 0,
+  owner: 0,
+  doors: 1,
+  cameras: 1,
+  alerts: 1,
+  technical: 1,
+  see: 2,
+  use: 2,
+};
+
+/** Whether `after` lets a member see or use the capability whom `before` didn't let. */
+function looserThan(before: CapabilityClassification, after: CapabilityClassification): boolean {
+  const looser = (a: Gate, b: Gate) =>
+    OPENNESS[b] > OPENNESS[a] || (OPENNESS[a] === 1 && OPENNESS[b] === 1 && a !== b);
+  if (looser(before.seenWith, after.seenWith) || looser(before.actedWith, after.actedWith)) return true;
+  if (before.modeActedWith && after.modeActedWith && looser(before.modeActedWith, after.modeActedWith))
+    return true;
+  return (before.doorKind !== null && after.doorKind === null) || (before.needsClass && !after.needsClass);
+}
+
+/** A matched capability once the device runs natively, and whether members would get more of it than now. */
+export interface MovedCapability {
+  meta: HouseCapabilityMeta;
+  readOnly: boolean;
+  classified: CapabilityClassification;
+  looser: boolean;
+}
+
+/**
+ * A matched capability as it will be once the device runs natively: the native meta with Home Assistant's domain, and
+ * House's strictness for it carried over. A door stays a door and a control still waiting on the owner's mark stays
+ * owner-only, whatever the native integration calls it (its names lose the door words House saw in the entity id).
+ * `looser` when members would still see or use it more than now: the switch refuses then.
+ */
+export function movedCapability(input: {
+  dev: Pick<DeviceRow, 'engine' | 'placement' | 'deviceClass' | 'ownerSetClass' | 'name'>;
+  cap: Pick<CapabilityRow, 'kind' | 'name' | 'entityId' | 'readOnly' | 'meta'>;
+  native: NativeCapabilityNow;
+  match: Pick<HouseMoveDevicePlan['matchedCapabilities'][number], 'kind' | 'nativeName'>;
+  roomName: string | null;
+  haSourceReadOnly: boolean;
+  nativeSourceReadOnly: boolean;
+}): MovedCapability {
+  const { dev, cap, native, roomName } = input;
+  const classify = (meta: HouseCapabilityMeta, side: 'before' | 'after') =>
+    classifyCapability({
+      kind: input.match.kind,
+      engine: side === 'before' ? dev.engine : 'native',
+      placement: dev.placement,
+      deviceClass: dev.deviceClass,
+      ownerSetClass: dev.ownerSetClass,
+      entityDeviceClass: meta.deviceClass,
+      doorKind: meta.doorKind,
+      haDomain: meta.haDomain,
+      name: side === 'before' ? cap.name : native.name,
+      entityId: side === 'before' ? cap.entityId : null,
+      deviceName: side === 'before' ? null : dev.name,
+      roomName,
+      readOnly:
+        side === 'before'
+          ? cap.readOnly || input.haSourceReadOnly
+          : native.readOnly || input.nativeSourceReadOnly,
+      needsCode: meta.needsCode,
+      needsClass: meta.needsClass,
+    });
+  const before = classify(cap.meta, 'before');
+  const meta: HouseCapabilityMeta = {
+    ...native.meta,
+    haDomain: native.meta.haDomain ?? cap.meta.haDomain ?? null,
+    ...(before.doorKind !== null && !native.meta.doorKind ? { doorKind: before.doorKind } : {}),
+    ...(before.needsClass ? { needsClass: true } : {}),
   };
+  const classified = classify(meta, 'after');
+  return { meta, readOnly: native.readOnly, classified, looser: looserThan(before, classified) };
+}
+
+/**
+ * What a moved capability keeps from House's view when its native source syncs it again: the door kind and the owner's
+ * pending mark carried at the switch, when the native meta doesn't say otherwise.
+ */
+export function keepMovedStrictness(
+  stored: HouseCapabilityMeta,
+  fresh: HouseCapabilityMeta,
+): HouseCapabilityMeta {
+  return {
+    ...fresh,
+    ...(stored.doorKind && !fresh.doorKind ? { doorKind: stored.doorKind } : {}),
+    ...(stored.needsClass && fresh.needsClass === undefined ? { needsClass: true } : {}),
+  };
+}
+
+/**
+ * Why a saved plan no longer fits the devices, or null: since prepare, the native device's capabilities changed (one
+ * came, went or changed kind) or the Home Assistant device's did. The owner prepares again and sees the new plan.
+ */
+export function planStaleReason(
+  plan: Pick<
+    HouseMoveDevicePlan,
+    'matchedCapabilities' | 'unmatchedHaCapabilities' | 'unmatchedNativeCapabilities'
+  >,
+  haNow: readonly Pick<CapabilityRow, 'id' | 'kind'>[],
+  nativeNow: readonly { key: string; kind: HouseCapabilityKind }[],
+): 'native_capabilities_changed' | 'ha_capabilities_changed' | null {
+  const plannedNative = new Map<string, HouseCapabilityKind>([
+    ...plan.matchedCapabilities.map((m) => [m.nativeCapabilityKey, m.kind] as const),
+    ...plan.unmatchedNativeCapabilities.map((u) => [u.capabilityKey, u.kind] as const),
+  ]);
+  if (plannedNative.size !== nativeNow.length || nativeNow.some((c) => plannedNative.get(c.key) !== c.kind))
+    return 'native_capabilities_changed';
+  const plannedHa = new Map<string, HouseCapabilityKind>([
+    ...plan.matchedCapabilities.map((m) => [m.haCapabilityId, m.kind] as const),
+    ...plan.unmatchedHaCapabilities.map((u) => [u.capabilityId, u.kind] as const),
+  ]);
+  if (plannedHa.size !== haNow.length || haNow.some((c) => plannedHa.get(c.id) !== c.kind))
+    return 'ha_capabilities_changed';
+  return null;
 }
 
 /**
@@ -61,6 +171,8 @@ export function moveRewriteTargets(input: {
   capabilities: ReadonlyMap<string, readonly CapabilityRow[]>;
   roomNames: ReadonlyMap<string, string>;
   nativeTempUnit: HouseTempUnit;
+  haSourceReadOnly: boolean;
+  nativeSourceReadOnly: boolean;
   nativeNow: (deviceKey: string, capabilityKey: string) => NativeCapabilityNow | null;
 }): Map<string, MovingEntityRewriteTarget> {
   const out = new Map<string, MovingEntityRewriteTarget>();
@@ -75,22 +187,16 @@ export function moveRewriteTargets(input: {
       const cap = capById.get(m.haCapabilityId);
       if (!cap || !m.haEntityId) continue;
       const native = input.nativeNow(plan.nativeDeviceKey, m.nativeCapabilityKey);
-      const meta = movedCapabilityMeta(cap, native, m);
-      const readOnly = native ? native.readOnly : cap.readOnly;
-      const classified = classifyCapability({
-        kind: m.kind,
-        engine: 'native',
-        placement: dev.placement,
-        deviceClass: dev.deviceClass,
-        ownerSetClass: dev.ownerSetClass,
-        entityDeviceClass: meta.deviceClass,
-        doorKind: meta.doorKind,
-        haDomain: meta.haDomain,
-        name: m.nativeName,
-        entityId: null,
+      // A capability the native device no longer has can't take an automation: it stops the move, as unmatched.
+      if (!native) continue;
+      const { meta, classified } = movedCapability({
+        dev,
+        cap,
+        native,
+        match: m,
         roomName,
-        readOnly,
-        needsCode: meta.needsCode,
+        haSourceReadOnly: input.haSourceReadOnly,
+        nativeSourceReadOnly: input.nativeSourceReadOnly,
       });
       const info: HouseAutomationCapabilityInfo = {
         deviceId: dev.id,
@@ -143,6 +249,20 @@ export function moveRewriteTargets(input: {
   return out;
 }
 
+/** Whether a definition's house triggers or steps name one of these House devices. */
+function namesHouseDevice(definition: unknown, deviceIds: ReadonlySet<string>): boolean {
+  if (deviceIds.size === 0 || !definition || typeof definition !== 'object') return false;
+  const d = definition as { triggers?: unknown; steps?: unknown };
+  const named = (list: unknown, inner: 'trigger' | 'step') =>
+    Array.isArray(list) &&
+    list.some((item) => {
+      const it = item as Record<string, unknown> | null;
+      const target = it?.kind === 'house' ? (it[inner] as { deviceId?: unknown } | undefined) : undefined;
+      return typeof target?.deviceId === 'string' && deviceIds.has(target.deviceId);
+    });
+  return named(d.triggers, 'trigger') || named(d.steps, 'step');
+}
+
 /** One older Whombat automation that names a moving entity: its rewrite, or why it can't be rewritten. */
 export interface OlderAutomationRewrite {
   automationId: string;
@@ -170,9 +290,12 @@ export async function olderAutomationRewrites(
     haConnectionId: string | null;
     entities: ReadonlyMap<string, MovingEntityRewriteTarget>;
     house: Pick<HouseRow, 'climateLimits' | 'temperatureUnit'>;
+    /** Rows the native integration already added for the moving devices: the switch absorbs them. */
+    nativeCopyDeviceIds?: ReadonlySet<string>;
   },
 ): Promise<OlderAutomationRewrite[]> {
-  if (!input.haConnectionId || input.entities.size === 0) return [];
+  const copies = input.nativeCopyDeviceIds ?? new Set<string>();
+  if ((!input.haConnectionId || input.entities.size === 0) && copies.size === 0) return [];
   const rows = await db
     .select()
     .from(automations)
@@ -205,18 +328,25 @@ export async function olderAutomationRewrites(
     const live = row.currentVersion !== null ? vers.find((v) => v.n === row.currentVersion) : undefined;
     const draft = row.draftJson ? AutomationDefinitionSchema.safeParse(row.draftJson) : null;
     const rewrite = (definition: AutomationDefinition) =>
-      rewriteOlderAutomation({
-        definition,
-        haConnectionId: input.haConnectionId as string,
-        entities: input.entities,
-        houseClimateLimits: input.house.climateLimits,
-        houseTempUnit: input.house.temperatureUnit,
-      });
+      input.haConnectionId
+        ? rewriteOlderAutomation({
+            definition,
+            haConnectionId: input.haConnectionId,
+            entities: input.entities,
+            houseClimateLimits: input.house.climateLimits,
+            houseTempUnit: input.house.temperatureUnit,
+          })
+        : null;
     const liveResult = live ? rewrite(live.definition) : null;
     const draftResult = draft?.success ? rewrite(draft.data) : null;
-    if (!liveResult?.relevant && !draftResult?.relevant) continue;
+    // Made on the native integration's own copy of a moving device: the switch absorbs that copy, so this one would
+    // point at nothing. The move waits until the owner changes it.
+    const onCopy = namesHouseDevice(live?.definition, copies) || namesHouseDevice(row.draftJson, copies);
+    if (!liveResult?.relevant && !draftResult?.relevant && !onCopy) continue;
 
-    let refusal: OlderAutomationRewrite['refusal'] = { stepId: null };
+    let refusal: OlderAutomationRewrite['refusal'] = onCopy
+      ? { refusalCode: 'names_native_copy', stepId: null }
+      : { stepId: null };
     for (const res of [liveResult, draftResult]) {
       if (res?.relevant && !res.canRewrite && !refusal.refusalCode) {
         refusal = {

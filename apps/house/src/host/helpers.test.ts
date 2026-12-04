@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { type AnyIntegration, defineIntegration, type InstanceEvents } from '../integrations/integration.js';
 import { createMemoryStore, recordEvents } from '../integrations/testing.js';
 import { HouseStore } from '../store/store.js';
-import { parseLiveConfigUpdate } from './helpers.js';
+import { parseLiveConfigUpdate, sanitizeDevices } from './helpers.js';
 import { HouseHost, type HousePushPayload } from './host.js';
 
 const KEY = Buffer.alloc(32, 0x3b);
@@ -405,5 +405,37 @@ describe('HouseHost health reasons, whole config updates and repair', () => {
 
     await host.stop();
     store.close();
+  });
+});
+
+describe('a device list from an integration', () => {
+  it('keeps what proves which channel a control is, for moving it off Home Assistant', () => {
+    const cap = (key: string, extra: Record<string, unknown>) => ({
+      key,
+      kind: 'switch',
+      name: key,
+      readOnly: false,
+      meta: { deviceClass: null, unit: null, min: null, max: null, step: null },
+      ...extra,
+    });
+    const { devices, dropped } = sanitizeDevices([
+      {
+        key: 'shellypro2-a8032ab12345',
+        name: 'Shelly Pro 2',
+        manufacturer: null,
+        model: null,
+        suggestedRoom: null,
+        identifiers: { macs: ['a8:03:2a:b1:23:45'] },
+        capabilities: [
+          cap('switch:0', { channel: 0, haUniqueIds: ['a8032ab12345-switch:0'] }),
+          cap('switch:1', { channel: -1 }),
+        ],
+      },
+    ]);
+    expect(dropped).toBe(1);
+    expect(devices[0]?.identifiers).toEqual({ macs: ['a8:03:2a:b1:23:45'] });
+    expect(devices[0]?.capabilities).toEqual([
+      expect.objectContaining({ key: 'switch:0', channel: 0, haUniqueIds: ['a8032ab12345-switch:0'] }),
+    ]);
   });
 });

@@ -142,6 +142,12 @@ export const HOUSE_ERROR_CODES = [
   'native_device_missing',
   'replacement_not_ready',
   'manual_turn_off_required',
+  'ambiguous_capability_match',
+  'integration_device_unmatched',
+  'move_plan_stale',
+  'move_would_loosen_access',
+  'move_check_failed',
+  'move_in_progress',
   'already_set_up',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);

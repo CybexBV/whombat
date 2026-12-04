@@ -69,6 +69,9 @@ export const HOUSE_MOVE_BLOCK_CODES = [
   'device_already_moved',
   'no_devices_to_move',
   'release_gate_closed',
+  'ambiguous_capability_match',
+  'integration_device_unmatched',
+  'move_would_loosen_access',
 ] as const;
 export const HouseMoveBlockCode = z.enum(HOUSE_MOVE_BLOCK_CODES);
 export type HouseMoveBlockCode = z.infer<typeof HouseMoveBlockCode>;
@@ -80,6 +83,7 @@ export const HOUSE_MOVE_AUTOMATION_REFUSAL_CODES = [
   'trigger_state_unsupported',
   'ha_template_reference',
   'unsupported_direct_target',
+  'names_native_copy',
 ] as const;
 export const HouseMoveAutomationRefusalCode = z.enum(HOUSE_MOVE_AUTOMATION_REFUSAL_CODES);
 export type HouseMoveAutomationRefusalCode = z.infer<typeof HouseMoveAutomationRefusalCode>;
@@ -221,6 +225,8 @@ export type HouseMoveCheckResult = z.infer<typeof HouseMoveCheckResult>;
 export const HOUSE_HA_AUTOMATION_HANDOFF_STATUSES = [
   'waiting_replacement',
   'offer_turn_off',
+  // Whombat is switching it off in Home Assistant now: recorded before the call, settled after it.
+  'turning_off',
   'turned_off',
   'manual_required',
   'manual_done',

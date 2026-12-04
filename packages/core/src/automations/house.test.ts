@@ -11,6 +11,7 @@ import {
   HouseStateChanged,
   houseChangeSummary,
   houseListenedOf,
+  houseStateKey,
   houseStateTriggerMatches,
   houseStepDoneText,
   houseStepProblemText,
@@ -67,14 +68,28 @@ describe('house trigger', () => {
     expect(houseStateTriggerMatches(trigger(), facts('on', 'on'))).toBe(false);
   });
 
-  it('lists the capabilities live definitions follow, and ignores what isn’t a house trigger', () => {
+  it('compares numbers as numbers: a power of 0.0 is the trigger’s 0', () => {
+    expect(houseStateKey('0.0')).toBe(houseStateKey('0'));
+    expect(houseStateKey(' 12.50 ')).toBe('12.5');
+    expect(houseStateKey('-0')).toBe('0');
+    expect(houseStateKey(' ON ')).toBe('on');
+    expect(houseStateKey('1e3')).toBe('1000');
+    expect(houseStateKey('v1.2')).toBe('v1.2');
+    expect(houseStateTriggerMatches(trigger({ to: '0' }), facts('1500.0', '0.0'))).toBe(true);
+    expect(houseStateTriggerMatches(trigger({ to: '0' }), facts('0', '0.00'))).toBe(false);
+  });
+
+  it('lists the capabilities and states live definitions follow, and ignores what isn’t a house trigger', () => {
     const listened = houseListenedOf([
       { triggers: [trigger(), { kind: 'manual' }] },
-      { triggers: [trigger({ capabilityId: 'hcp_lamp02' })] },
+      { triggers: [trigger({ capabilityId: 'hcp_lamp02', to: '0.0', from: 'ON' })] },
       { triggers: 'nonsense' },
       null,
     ]);
-    expect([...(listened.get(DEVICE) ?? [])].sort()).toEqual([CAP, 'hcp_lamp02']);
+    const caps = listened.get(DEVICE);
+    expect([...(caps?.keys() ?? [])].sort()).toEqual([CAP, 'hcp_lamp02']);
+    expect([...(caps?.get(CAP) ?? [])]).toEqual(['on']);
+    expect([...(caps?.get('hcp_lamp02') ?? [])].sort()).toEqual(['0', 'on']);
     expect(startedByHouse({ triggers: [trigger()] })).toBe(true);
     expect(startedByHouse({ triggers: [{ kind: 'manual' }] })).toBe(false);
   });

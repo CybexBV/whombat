@@ -12,7 +12,7 @@ import {
   findIndirectTargetsInSnapshot,
   type HaDeviceMatchCandidate,
   type HouseDeviceMoveOffer,
-  type HouseHaAutomationHandoff,
+  type HouseIntegrationId,
   type HouseInventoryRelatedRef,
   type HouseInventoryStoredSnapshot,
   type HouseMoveBlock,
@@ -30,6 +30,7 @@ import {
   type HouseMoveScope,
   type HouseServiceNativeDevice,
   integrationMoveScope,
+  mapHaDomainToNative,
   matchDeviceCapabilities,
   matchHaAndNativeDevices,
   type NativeDeviceMatchCandidate,
@@ -67,7 +68,12 @@ import {
   houseMoveSwitch,
 } from './commands-moving';
 import { openInventoryAdminToken, readHaRelated, turnOffHaAutomation } from './ha-inventory';
-import { moveRewriteTargets, olderAutomationPlans, olderAutomationRewrites } from './move-plan';
+import {
+  movedCapability,
+  moveRewriteTargets,
+  olderAutomationPlans,
+  olderAutomationRewrites,
+} from './move-plan';
 import { houseServiceFor } from './service';
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -208,6 +214,8 @@ interface HouseMatchContext {
   haDeviceRows: (typeof houseDevices.$inferSelect)[];
   haCapRows: (typeof houseCapabilities.$inferSelect)[];
   activeMoveByDeviceId: Map<string, string>;
+  /** The House integration each Home Assistant device's own integration stands for, when it has one. */
+  haIntegrationByDeviceId: Map<string, HouseIntegrationId>;
 }
 
 async function collectMatchesForHouse(
@@ -312,6 +320,7 @@ async function collectMatchesForHouse(
 
   const haCandidates: HaDeviceMatchCandidate[] = [];
   const haDomainByDeviceId = new Map<string, string | null>();
+  const haIntegrationByDeviceId = new Map<string, HouseIntegrationId>();
   for (const d of haDeviceRows) {
     const invInfo = d.deviceExternalId
       ? invDevBySourceAndHaDevId.get(`${d.sourceId}\u0000${d.deviceExternalId}`)
@@ -327,6 +336,11 @@ async function collectMatchesForHouse(
     const serialNumber = d.haSerialNumber ?? invInfo?.serialNumber ?? null;
     const domain = invInfo?.domain ?? mergedIdentifiers[0]?.[0] ?? null;
     haDomainByDeviceId.set(d.id, domain);
+    const integration =
+      (domain ? mapHaDomainToNative(domain) : null) ??
+      mergedIdentifiers.map(([dom, value]) => mapHaDomainToNative(dom, value)).find((i) => i !== null) ??
+      null;
+    if (integration) haIntegrationByDeviceId.set(d.id, integration);
 
     haCandidates.push({
       deviceId: d.id,
@@ -420,6 +434,7 @@ async function collectMatchesForHouse(
     haDeviceRows,
     haCapRows,
     activeMoveByDeviceId,
+    haIntegrationByDeviceId,
   };
 }
 
@@ -630,16 +645,26 @@ async function collectDependantsForMove(
     capabilities: capsByDeviceId,
     roomNames: roomNameById,
     nativeTempUnit: nativeSource.temperatureUnit,
+    haSourceReadOnly: haSource.readOnly,
+    nativeSourceReadOnly: nativeSource.readOnly,
     nativeNow: (deviceKey, capabilityKey) => {
       const cap = nativeDevicesByKey.get(deviceKey)?.capabilities.find((c) => c.key === capabilityKey);
       return cap ? { name: cap.name, readOnly: cap.readOnly, meta: cap.meta } : null;
     },
   });
+  const nativeKeys = devicePlans.map((p) => p.nativeDeviceKey);
+  const nativeCopies = nativeKeys.length
+    ? await services.db
+        .select({ id: houseDevices.id })
+        .from(houseDevices)
+        .where(and(eq(houseDevices.sourceId, nativeSource.id), inArray(houseDevices.externalId, nativeKeys)))
+    : [];
   const rewrites = await olderAutomationRewrites(services.db, {
     burrowId,
     haConnectionId: haSource.connectionId,
     entities: targets,
     house: { climateLimits: params.houseClimateLimits, temperatureUnit: params.houseTempUnit },
+    nativeCopyDeviceIds: new Set(nativeCopies.map((c) => c.id)),
   });
   const { plans: whombatAutomations, blocks } = olderAutomationPlans(rewrites);
 
@@ -805,11 +830,26 @@ export async function readHouseMovePreview(
         deviceName: amb.deviceName,
       });
     }
+    // The whole integration moves or none of it: a device of it Whombat can't find natively would be left behind on
+    // a network Home Assistant no longer runs.
+    for (const m of ctx.matches) {
+      if (m.haSourceId !== haSource.id || m.status !== 'unmatched') continue;
+      if (ctx.haIntegrationByDeviceId.get(m.deviceId) !== nativeSource.nativeIntegration) continue;
+      blocks.push({ code: 'integration_device_unmatched', deviceId: m.deviceId, deviceName: m.deviceName });
+    }
     if (targetMatchItems.length === 0 && ambiguousForInteg.length === 0) {
       blocks.push({ code: 'no_devices_to_move' });
     }
   }
 
+  const roomNames = new Map(
+    (
+      await services.db
+        .select({ id: houseRooms.id, name: houseRooms.name })
+        .from(houseRooms)
+        .where(eq(houseRooms.houseId, house.id))
+    ).map((r) => [r.id, r.name]),
+  );
   const devicePlans: HouseMoveDevicePlan[] = [];
   for (const item of targetMatchItems) {
     if (item.activeMoveId) {
@@ -845,8 +885,38 @@ export async function readHouseMovePreview(
         name: c.name,
         kind: c.kind,
         meta: c.meta,
+        ...(c.haUniqueIds ? { haUniqueIds: c.haUniqueIds } : {}),
+        ...(c.channel !== undefined ? { channel: c.channel } : {}),
       })),
     );
+    const [unclear] = capMatch.ambiguous;
+    if (unclear)
+      blocks.push({
+        code: 'ambiguous_capability_match',
+        deviceId: devRow.id,
+        deviceName: devRow.name,
+        ...(unclear.entityId ? { entityId: unclear.entityId } : {}),
+      });
+    const roomName = devRow.roomId ? (roomNames.get(devRow.roomId) ?? null) : null;
+    const loosened = capMatch.matched.some((m) => {
+      const cap = haCaps.find((c) => c.id === m.haCapabilityId);
+      const native = natDev.capabilities.find((c) => c.key === m.nativeCapabilityKey);
+      return (
+        cap &&
+        native &&
+        movedCapability({
+          dev: devRow,
+          cap,
+          native,
+          match: m,
+          roomName,
+          haSourceReadOnly: haSource.readOnly,
+          nativeSourceReadOnly: nativeSource.readOnly,
+        }).looser
+      );
+    });
+    if (loosened)
+      blocks.push({ code: 'move_would_loosen_access', deviceId: devRow.id, deviceName: devRow.name });
 
     const exposedToAppleHome = snapshot
       ? appleHomeBridgesForEntities(snapshot, haEntityIds).length > 0
@@ -1278,29 +1348,8 @@ export async function turnOffMoveHaAutomation(
       details: { code: 'move_not_found' },
     });
   }
-
   const entityId = body.haAutomationEntityId.trim().toLowerCase();
-  const [handoff] = await services.db
-    .select()
-    .from(houseHaAutomationHandoffs)
-    .where(
-      and(
-        eq(houseHaAutomationHandoffs.moveId, move.id),
-        eq(houseHaAutomationHandoffs.haAutomationEntityId, entityId),
-      ),
-    );
-  if (!handoff) {
-    throw new ApiError('not_found', 'Home Assistant automation handoff not found.', {
-      details: { code: 'invalid_target' },
-    });
-  }
-  if (!handoff.replacementOn) {
-    throw new ApiError(
-      'conflict',
-      'Turn on the Whombat replacement automation before switching off the Home Assistant automation.',
-      { details: { code: 'replacement_not_ready' } },
-    );
-  }
+  const as = { burrowId: access.burrow.id, actorId: access.principal.id };
 
   if (body.manualDone) {
     const saved = ok(
@@ -1313,31 +1362,62 @@ export async function turnOffMoveHaAutomation(
           haContextId: null,
           turnedOffAt: services.clock().toISOString(),
         },
-        { burrowId: access.burrow.id, actorId: access.principal.id },
+        as,
       ),
     );
-    return { move: saved.move, handoff: saved.handoff as HouseHaAutomationHandoff, outcome: 'manual_done' };
+    return { move: saved.move, handoff: saved.handoff, outcome: 'manual_done' };
   }
+  return switchOffHaAutomationForMove(services, { ...as, houseId: house.id, move, entityId });
+}
 
-  const [haSrc] = await services.db.select().from(houseSources).where(eq(houseSources.id, move.haSourceId));
-  const heldTok = await resolveHeldTokenForSource(services, access.burrow.id, house.id, move.haSourceId);
-
-  if (!heldTok.active || !heldTok.token || !haSrc?.connectionId) {
-    const saved = ok(
+/**
+ * The one way Whombat switches a Home Assistant automation off for a move, commit-then-act: the intent is committed
+ * first (it checks, under the move's lock, that the Whombat replacement is on), then Home Assistant is called, then
+ * what happened is committed. A call that fails before Home Assistant answers leaves the intent, and the owner's next
+ * try calls again (switching off twice is the same). The owner's yes is the caller's to have asked.
+ */
+export async function switchOffHaAutomationForMove(
+  services: Services,
+  input: {
+    burrowId: string;
+    actorId: string;
+    houseId: string;
+    move: typeof houseMoves.$inferSelect;
+    entityId: string;
+  },
+): Promise<HouseMoveHaAutomationTurnOffResponse> {
+  const { move, entityId } = input;
+  const as = { burrowId: input.burrowId, actorId: input.actorId };
+  const record = async (
+    status: 'turning_off' | 'turned_off' | 'manual_required',
+    haContextId: string | null,
+  ) =>
+    ok(
       await services.pipeline.commit(
         houseMoveHaAutomationTurnOffRecord,
         {
           moveId: move.id,
           haAutomationEntityId: entityId,
-          status: 'manual_required',
-          haContextId: null,
-          turnedOffAt: null,
+          status,
+          haContextId,
+          turnedOffAt: status === 'turned_off' ? services.clock().toISOString() : null,
         },
-        { burrowId: access.burrow.id, actorId: access.principal.id },
+        as,
       ),
     );
-    return { move: saved.move, handoff: saved.handoff, outcome: 'manual_required' };
-  }
+  const settled = async (
+    status: 'turned_off' | 'manual_required',
+    haContextId: string | null,
+  ): Promise<HouseMoveHaAutomationTurnOffResponse> => {
+    const saved = await record(status, haContextId);
+    return { move: saved.move, handoff: saved.handoff, outcome: status };
+  };
+
+  await record('turning_off', null);
+
+  const [haSrc] = await services.db.select().from(houseSources).where(eq(houseSources.id, move.haSourceId));
+  const heldTok = await resolveHeldTokenForSource(services, input.burrowId, input.houseId, move.haSourceId);
+  if (!heldTok.active || !heldTok.token || !haSrc?.connectionId) return settled('manual_required', null);
 
   const [connRow] = await services.db
     .select()
@@ -1349,54 +1429,24 @@ export async function turnOffMoveHaAutomation(
     });
   }
 
-  const outcome = await turnOffHaAutomation(services, connRow, {
-    adminToken: heldTok.token,
-    entityId,
-  });
-
-  if (!outcome.ok) {
-    if (outcome.reason === 'admin_token_rejected') {
-      const actorId = await smartHomePrincipal.ensure(services, access.burrow.id);
-      await services.pipeline
-        .commit(houseInventoryPruneTokens, { sourceId: haSrc.id }, { burrowId: access.burrow.id, actorId })
-        .catch(() => undefined);
-      throw new ApiError('bad_request', 'Home Assistant refused the admin token.', {
-        details: { code: 'admin_token_rejected' },
-      });
-    }
-    if (outcome.reason === 'access_denied') {
-      const saved = ok(
-        await services.pipeline.commit(
-          houseMoveHaAutomationTurnOffRecord,
-          {
-            moveId: move.id,
-            haAutomationEntityId: entityId,
-            status: 'manual_required',
-            haContextId: null,
-            turnedOffAt: null,
-          },
-          { burrowId: access.burrow.id, actorId: access.principal.id },
-        ),
-      );
-      return { move: saved.move, handoff: saved.handoff, outcome: 'manual_required' };
-    }
-    throw new ApiError('bad_request', 'Home Assistant could not switch off the automation.', {
-      details: { code: 'source_unavailable' },
+  const outcome = await turnOffHaAutomation(services, connRow, { adminToken: heldTok.token, entityId });
+  if (outcome.ok) return settled('turned_off', outcome.haContextId);
+  if (outcome.reason === 'access_denied') return settled('manual_required', null);
+  if (outcome.reason === 'admin_token_rejected') {
+    const signer = await smartHomePrincipal.ensure(services, input.burrowId);
+    await services.pipeline
+      .commit(
+        houseInventoryPruneTokens,
+        { sourceId: haSrc.id },
+        { burrowId: input.burrowId, actorId: signer },
+      )
+      .catch(() => undefined);
+    await settled('manual_required', null);
+    throw new ApiError('bad_request', 'Home Assistant refused the admin token.', {
+      details: { code: 'admin_token_rejected' },
     });
   }
-
-  const saved = ok(
-    await services.pipeline.commit(
-      houseMoveHaAutomationTurnOffRecord,
-      {
-        moveId: move.id,
-        haAutomationEntityId: entityId,
-        status: 'turned_off',
-        haContextId: outcome.haContextId,
-        turnedOffAt: services.clock().toISOString(),
-      },
-      { burrowId: access.burrow.id, actorId: access.principal.id },
-    ),
-  );
-  return { move: saved.move, handoff: saved.handoff, outcome: 'turned_off' };
+  throw new ApiError('bad_request', 'Home Assistant could not switch off the automation.', {
+    details: { code: 'source_unavailable' },
+  });
 }

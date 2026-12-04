@@ -25,13 +25,13 @@ import {
   newId,
   Timestamp,
 } from '@whombat/core';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull, or } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import { publishAutomation } from '../automations/store';
 import { followTriggers } from '../automations/trigger-checks';
 import { type ApplyContext, defineCommand } from '../commit/types';
-import type { Tx } from '../db/client';
+import type { Db, Tx } from '../db/client';
 import {
   automations,
   automationVersions,
@@ -50,10 +50,11 @@ import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { requireHouseOwner } from './access';
 import {
-  movedCapabilityMeta,
+  movedCapability,
   moveRewriteTargets,
   type NativeCapabilityNow,
   olderAutomationRewrites,
+  planStaleReason,
 } from './move-plan';
 import { houseServiceFor } from './service';
 
@@ -108,6 +109,67 @@ export function formatHouseMoveRecord(row: MoveRow, handoffRows: readonly Handof
     checkedAt: iso(row.checkedAt),
     confirmedAt: iso(row.confirmedAt),
     rolledBackAt: iso(row.rolledBackAt),
+  };
+}
+
+/**
+ * Removing a device from House, as the moves allow it. Never while an unfinished move holds it or moves onto it: Move
+ * back would need it. After a confirmed move it may go, and the bridge's hidden rows for it go with it in the same
+ * commit (`dropHidden` in the removing transaction), so Home Assistant's copy shows in House again.
+ */
+export async function moveHoldOnRemoval(
+  db: Db | Tx,
+  houseId: string,
+  dev: Pick<DeviceRow, 'id' | 'sourceId' | 'externalId' | 'originHaEntityIds' | 'originHaExternalId'>,
+): Promise<{ dropHidden: (tx: Tx) => Promise<void> }> {
+  const moves = await db
+    .select({
+      id: houseMoves.id,
+      state: houseMoves.state,
+      deviceIds: houseMoves.deviceIds,
+      nativeSourceId: houseMoves.nativeSourceId,
+      plan: houseMoves.plan,
+    })
+    .from(houseMoves)
+    .where(
+      and(eq(houseMoves.houseId, houseId), inArray(houseMoves.state, [...ACTIVE_MOVE_STATES, 'confirmed'])),
+    );
+  const holds = (m: (typeof moves)[number]) =>
+    m.deviceIds.includes(dev.id) ||
+    (m.nativeSourceId === dev.sourceId && m.plan.some((p) => p.nativeDeviceKey === dev.externalId));
+  const unfinished = moves.find((m) => m.state !== 'confirmed' && holds(m));
+  if (unfinished)
+    throw moveError(
+      'conflict',
+      'move_in_progress',
+      'This device is being moved: finish or move back first.',
+      {
+        moveId: unfinished.id,
+      },
+    );
+  const confirmed = moves
+    .filter((m) => m.state === 'confirmed' && m.deviceIds.includes(dev.id))
+    .map((m) => m.id);
+  const entityIds = (dev.originHaEntityIds ?? []).map((e) => e.toLowerCase());
+  return {
+    dropHidden: async (tx) => {
+      if (confirmed.length === 0) return;
+      const mine = [
+        ...(entityIds.length ? [inArray(houseBridgeHidden.haEntityId, entityIds)] : []),
+        ...(dev.originHaExternalId
+          ? [
+              and(
+                isNull(houseBridgeHidden.haEntityId),
+                eq(houseBridgeHidden.haExternalId, dev.originHaExternalId),
+              ),
+            ]
+          : []),
+      ];
+      if (mine.length === 0) return;
+      await tx
+        .delete(houseBridgeHidden)
+        .where(and(inArray(houseBridgeHidden.moveId, confirmed), or(...mine)));
+    },
   };
 }
 
@@ -432,6 +494,7 @@ export const houseMoveSwitch = defineCommand({
     ]);
     const devById = new Map(devRows.map((d) => [d.id, d]));
     const capsByDevice = byDevice(capRows);
+    const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
     for (const plan of move.plan) {
       const dev = devById.get(plan.deviceId);
       if (!dev || dev.goneAt !== null || dev.sourceId !== move.haSourceId || dev.engine !== 'homeassistant')
@@ -443,15 +506,71 @@ export const houseMoveSwitch = defineCommand({
             deviceId: plan.deviceId,
           },
         );
+      // The pairs were made for the capabilities both sides had at prepare: with one more, one less or one changed,
+      // a saved pair could point an automation at a capability that's gone. The owner prepares again.
+      const stale = planStaleReason(
+        plan,
+        capsByDevice.get(dev.id) ?? [],
+        nativeByKey.get(plan.nativeDeviceKey)?.capabilities ?? [],
+      );
+      if (stale)
+        throw moveError('conflict', 'move_plan_stale', 'The plan is out of date: prepare the move again.', {
+          deviceId: plan.deviceId,
+          reason: stale,
+        });
+      // Members never get more of a device by its move: a door stays a door, an unmarked switch stays the owner's.
+      const roomName = dev.roomId ? (roomNameById.get(dev.roomId) ?? null) : null;
+      for (const m of plan.matchedCapabilities) {
+        const cap = capsByDevice.get(dev.id)?.find((c) => c.id === m.haCapabilityId);
+        const native = nativeNow(plan.nativeDeviceKey, m.nativeCapabilityKey);
+        if (!cap || !native) continue;
+        const moved = movedCapability({
+          dev,
+          cap,
+          native,
+          match: m,
+          roomName,
+          haSourceReadOnly: haSrc.readOnly,
+          nativeSourceReadOnly: nativeSrc.readOnly,
+        });
+        if (moved.looser)
+          throw moveError(
+            'conflict',
+            'move_would_loosen_access',
+            'Members would get more of this device on Whombat than they have now.',
+            { deviceId: plan.deviceId, capabilityId: cap.id },
+          );
+      }
     }
+
+    // Rows the native integration already made for the moving devices are absorbed by the switch: an automation made
+    // on one would point at nothing afterwards, so it stops the move like one that can't be rewritten.
+    const nativeCopyIds = new Set(
+      (
+        await tx
+          .select({ id: houseDevices.id })
+          .from(houseDevices)
+          .where(
+            and(
+              eq(houseDevices.sourceId, move.nativeSourceId),
+              inArray(
+                houseDevices.externalId,
+                move.plan.map((p) => p.nativeDeviceKey),
+              ),
+            ),
+          )
+      ).map((r) => r.id),
+    );
 
     // Older Whombat automations are rewritten in this same commit; one that can't be stops the whole switch.
     const targets = moveRewriteTargets({
       plans: move.plan,
       devices: devById,
       capabilities: capsByDevice,
-      roomNames: new Map(roomRows.map((r) => [r.id, r.name])),
+      roomNames: roomNameById,
       nativeTempUnit: nativeSrc.temperatureUnit,
+      haSourceReadOnly: haSrc.readOnly,
+      nativeSourceReadOnly: nativeSrc.readOnly,
       nativeNow,
     });
     const rewrites = await olderAutomationRewrites(tx, {
@@ -459,6 +578,7 @@ export const houseMoveSwitch = defineCommand({
       haConnectionId: haSrc.connectionId,
       entities: targets,
       house,
+      nativeCopyDeviceIds: nativeCopyIds,
     });
     const refused = rewrites.find((r) => r.refusal.refusalCode);
     if (refused)
@@ -567,8 +687,9 @@ export const houseMoveSwitch = defineCommand({
             ),
           );
 
-      // The same device row, now from the native source. Its name and class are pinned so the native integration's
-      // own names never rename what the household knows; Home Assistant's ids stay on it as where it came from.
+      // The same device row, now from the native source. Its name is pinned so the native integration's own names
+      // never rename what the household knows; its class stays the owner's only when the owner chose it (House's own
+      // guess pinned as the owner's would let members use an unmarked switch). Home Assistant's ids stay on it.
       const originEntityIds = [
         ...new Set(
           [dev.entityId, ...plan.haEntityIds, ...caps.map((c) => c.entityId)]
@@ -585,7 +706,6 @@ export const houseMoveSwitch = defineCommand({
           deviceExternalId: native.key,
           entityId: null,
           ownerSetName: true,
-          ownerSetClass: true,
           originHaSourceId: move.haSourceId,
           originHaDeviceId: plan.haDeviceId ?? dev.deviceExternalId,
           originHaExternalId: dev.externalId,
@@ -600,12 +720,22 @@ export const houseMoveSwitch = defineCommand({
       // Matched capabilities keep their ids (tiles, scenes and automations point at them) and take the native values,
       // exactly what the native integration's next read would write.
       const nativePos = new Map(native.capabilities.map((c, i) => [c.key, i]));
+      const roomName = dev.roomId ? (roomNameById.get(dev.roomId) ?? null) : null;
       const matched = new Set<string>();
       for (const m of plan.matchedCapabilities) {
         const cap = caps.find((c) => c.id === m.haCapabilityId);
         const now = native.capabilities.find((c) => c.key === m.nativeCapabilityKey);
         if (!cap || !now) continue;
         matched.add(cap.id);
+        const moved = movedCapability({
+          dev,
+          cap,
+          native: now,
+          match: m,
+          roomName,
+          haSourceReadOnly: haSrc.readOnly,
+          nativeSourceReadOnly: nativeSrc.readOnly,
+        });
         await tx
           .update(houseCapabilities)
           .set({
@@ -616,7 +746,7 @@ export const houseMoveSwitch = defineCommand({
             entityId: null,
             originHaEntityId: cap.entityId ?? m.haEntityId,
             readOnly: now.readOnly,
-            meta: movedCapabilityMeta(cap, now, m),
+            meta: moved.meta,
             unregistered: false,
             ambiguous: false,
             missingSince: null,
@@ -657,20 +787,27 @@ export const houseMoveSwitch = defineCommand({
         });
       }
 
-      // The bridge keeps the device in Home Assistant; House stops showing its entities while the native one runs.
+      // The bridge keeps the device in Home Assistant; House stops showing its entities while the native one runs. Each
+      // by its entity id and its registry id (`externalId`), which stays when the entity is renamed in Home Assistant;
+      // the device's own row hides, once confirmed, what Home Assistant adds to that device later.
+      const registryIdOf = new Map(
+        caps.filter((c) => c.entityId).map((c) => [(c.entityId as string).toLowerCase(), c.externalId]),
+      );
+      const hiddenRow = (haEntityId: string | null, haExternalId: string) => ({
+        id: newId('houseBridgeHidden'),
+        houseId: house.id,
+        moveId: move.id,
+        haSourceId: move.haSourceId,
+        haDeviceId: plan.haDeviceId,
+        haExternalId,
+        haEntityId,
+        permanent: false,
+        createdAt: ctx.now,
+        updatedAt: ctx.now,
+      });
       for (const entityId of originEntityIds)
-        hidden.push({
-          id: newId('houseBridgeHidden'),
-          houseId: house.id,
-          moveId: move.id,
-          haSourceId: move.haSourceId,
-          haDeviceId: plan.haDeviceId,
-          haExternalId: dev.externalId,
-          haEntityId: entityId,
-          permanent: false,
-          createdAt: ctx.now,
-          updatedAt: ctx.now,
-        });
+        hidden.push(hiddenRow(entityId, registryIdOf.get(entityId) ?? entityId));
+      hidden.push(hiddenRow(null, dev.externalId));
     }
     if (hidden.length) await tx.insert(houseBridgeHidden).values(hidden);
 
@@ -833,14 +970,17 @@ export const houseMoveConfirm = defineCommand({
   async apply(tx, ctx, input) {
     const house = await requireOwner(tx, ctx);
     const { move, handoffs } = await lockMove(tx, house.id, input.moveId);
-    if (move.state !== 'switched' && move.state !== 'checked')
+    if (move.state !== 'checked')
+      throw moveError('conflict', 'move_invalid_state', 'Check the device answers through Whombat first.', {
+        state: move.state,
+      });
+    // After the confirm there's no Move back: only a check that found every device answering through Whombat counts.
+    const check = move.checkResult;
+    if (!check?.nativeAnswering || check.devices.length === 0 || check.devices.some((d) => !d.available))
       throw moveError(
         'conflict',
-        'move_invalid_state',
-        'This move can only be confirmed after switching to Whombat.',
-        {
-          state: move.state,
-        },
+        'move_check_failed',
+        'Not every device answered through Whombat: check again.',
       );
     // From now on the bridge's entities for these devices stay out of House for good.
     await tx
@@ -1062,14 +1202,20 @@ export const houseMoveHaAutomationHandoffSet = defineCommand({
       );
     let updated = 0;
     for (const r of rows) {
-      // Once it is off in Home Assistant, a replacement going away doesn't switch it back on.
+      // Once it is off in Home Assistant, a replacement going away doesn't switch it back on. While Whombat is switching
+      // it off, the call settles the status; the replacement's state is still recorded for it.
       if (r.status === 'turned_off' || r.status === 'manual_done') continue;
       await tx
         .update(houseHaAutomationHandoffs)
         .set({
           replacementAutomationId: input.replacementAutomationId ?? r.replacementAutomationId,
           replacementOn: input.replacementOn,
-          status: input.replacementOn ? 'offer_turn_off' : 'waiting_replacement',
+          status:
+            r.status === 'turning_off'
+              ? 'turning_off'
+              : input.replacementOn
+                ? 'offer_turn_off'
+                : 'waiting_replacement',
           updatedAt: ctx.now,
         })
         .where(
@@ -1084,7 +1230,11 @@ export const houseMoveHaAutomationHandoffSet = defineCommand({
   },
 });
 
-/** Records how a Home Assistant automation was switched off (by Whombat, or by the owner by hand), or that it must be. */
+/**
+ * Records a Home Assistant automation's switch-off: Whombat's intent before it calls Home Assistant (`turning_off`, only
+ * while the replacement is on), how that call ended (`turned_off`, or `manual_required` when Home Assistant wouldn't),
+ * or the owner's word that they did it by hand (`manual_done`).
+ */
 export const houseMoveHaAutomationTurnOffRecord = defineCommand({
   name: 'house.move.ha_automation_turn_off',
   schema: z.object({
@@ -1109,8 +1259,20 @@ export const houseMoveHaAutomationTurnOffRecord = defineCommand({
       );
     if (!handoff)
       throw moveError('not_found', 'invalid_target', 'Home Assistant automation handoff not found.');
-    if (!handoff.replacementOn)
-      throw moveError('conflict', 'replacement_not_ready', 'Its Whombat replacement isn’t on yet.');
+    const settling = input.status === 'turned_off' || input.status === 'manual_required';
+    if (settling) {
+      // Only the call this intent started settles it: whatever the replacement did meanwhile, this is what happened.
+      if (handoff.status !== 'turning_off')
+        throw moveError('conflict', 'move_invalid_state', 'Nothing is being switched off now.', {
+          state: handoff.status,
+        });
+    } else if (input.status === 'turning_off' || input.status === 'manual_done') {
+      if (handoff.status === 'turned_off' || handoff.status === 'manual_done')
+        throw moveError('conflict', 'move_invalid_state', 'It is off already.', { state: handoff.status });
+      // Checked here, under the move's lock, so the replacement can't go off between the check and the call.
+      if (!handoff.replacementOn)
+        throw moveError('conflict', 'replacement_not_ready', 'Its Whombat replacement isn’t on yet.');
+    } else throw moveError('bad_request', 'invalid_target', 'Not a switch-off status.');
     const [changed] = await tx
       .update(houseHaAutomationHandoffs)
       .set({
@@ -1127,7 +1289,7 @@ export const houseMoveHaAutomationTurnOffRecord = defineCommand({
       )
       .returning();
     if (!changed) throw new ApiError('internal', 'Failed to update automation handoff.');
-    if (input.status !== 'manual_required')
+    if (input.status === 'turned_off' || input.status === 'manual_done')
       await ctx.emit({
         type: 'house.move.ha_automation_turned_off',
         kind: 'System',
