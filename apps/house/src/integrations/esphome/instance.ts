@@ -2,7 +2,9 @@
 // node MAC identity, re-looks up DHCP address changes by MAC over mDNS, reconnects with
 // exponential backoff, handles deep-sleep wake windows, executes confirmed commands, and
 // captures camera stills on demand.
+
 import type { HouseCapabilityState, HouseRgb } from '@whombat/core';
+import { notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -525,6 +527,8 @@ export async function startEsphomeInstance(
         };
       }
 
+      // Checked right before the write: nothing goes to the node once the person was told it wasn't confirmed.
+      if (tooLate(req, ctx.now())) return notSent();
       // Never retry a command after writing it to the wire: report `not_confirmed` if unanswered.
       const result = await active.sendCommand(planned.messageId, planned.payload);
       if (result.status === 'write_failed') {

@@ -1520,6 +1520,91 @@ describe('HomeWizard Energy integration', () => {
       await inst2.stop();
     });
 
+    it('sends no command once the action’s deadline passed or its signal fired, and lets the signal end a request', async () => {
+      const { transport, httpsCalls } = fakeTransport([
+        {
+          match: 'GET https://192.0.2.42:443/api/measurement',
+          body: { power_w: 250, energy_import_kwh: 10 },
+        },
+        { match: 'GET https://192.0.2.42:443/api/system', body: { status_led_brightness_pct: 60 } },
+        { match: 'PUT https://192.0.2.42:443/api/system/identify', status: 204, body: '' },
+      ]);
+      const ctx = fakeContext([
+        {
+          match: 'GET http://192.0.2.31/api/v1/data',
+          body: { active_power_w: 80, total_power_import_kwh: 10 },
+        },
+        { match: 'GET http://192.0.2.31/api/v1/state', body: { power_on: true, switch_lock: false } },
+        { match: 'PUT http://192.0.2.31/api/v1/state', body: { power_on: false } },
+      ]);
+      const integ = createHomeWizardIntegration({ transport });
+      const socket = await integ.start(
+        ctx,
+        {
+          apiVersion: 'v1',
+          host: '192.0.2.31',
+          port: 80,
+          serial: '112233445566',
+          productType: 'HWE-SKT',
+          productName: 'Energy Socket',
+          firmwareVersion: '5.13',
+        },
+        recordEvents(),
+      );
+      const off = (extra: { notAfter?: number; signal?: AbortSignal }) =>
+        socket.act(
+          actionRequest({
+            deviceKey: '112233445566',
+            capabilityKey: 'switch',
+            kind: 'switch',
+            action: { kind: 'turn_off' },
+            ...extra,
+          }),
+        );
+      const notReached = { outcome: 'failed', errorCode: 'not_reached', detail: null };
+      expect(await off({ notAfter: ctx.now() })).toEqual(notReached);
+      const gaveUp = new AbortController();
+      gaveUp.abort();
+      expect(await off({ signal: gaveUp.signal })).toEqual(notReached);
+      expect(ctx.calls.filter((c) => c.method === 'PUT')).toHaveLength(0);
+      await socket.stop();
+
+      const meter = await integ.start(
+        fakeContext(),
+        {
+          apiVersion: 'v2',
+          host: '192.0.2.42',
+          port: 443,
+          serial: 'bb22cc33dd44',
+          productType: 'HWE-KWH1',
+          productName: 'kWh Meter 1-Phase',
+          firmwareVersion: '6.00',
+          apiSemver: '2.1.0',
+          certId: 'appliance/energymeter/bb22cc33dd44',
+          userName: 'local/whombat',
+          token: '0123456789ABCDEF0123456789ABCDEF',
+        },
+        recordEvents(),
+      );
+      const live = new AbortController();
+      expect(
+        await meter.act(
+          actionRequest({
+            deviceKey: 'bb22cc33dd44',
+            capabilityKey: 'identify',
+            kind: 'button',
+            action: { kind: 'press' },
+            signal: live.signal,
+          }),
+        ),
+      ).toMatchObject({ outcome: 'done' });
+      const identify = httpsCalls.find((c) => c.path === '/api/system/identify');
+      expect(identify?.signal?.aborted).toBe(false);
+      live.abort();
+      expect(identify?.signal?.aborted).toBe(true);
+      await meter.stop();
+    });
+
     it('uses legacy battery mode payloads on API 2.1 and handles unauthorized/not_reached action errors', async () => {
       const { transport, sockets, httpsCalls } = fakeTransport([
         {
