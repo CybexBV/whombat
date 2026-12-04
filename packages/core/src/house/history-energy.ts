@@ -491,9 +491,14 @@ function dedupeGuessed(list: ClassifiedEnergyCapability[]): ClassifiedEnergyCapa
  * The energy counters that make up the house's figures, each with its role.
  *
  * Precedence:
- * 1. Whombat's own house picks (`energyPicks`, keyed by capability id): flow and device picks apply exactly as saved,
- *    surviving device moves and Home Assistant pauses. When seeded from Home Assistant with an empty `devices` list
- *    (`origin: 'ha_seed'`), non-flow device meters are still guessed by name; owner-saved picks are exact for every role.
+ * 1. Whombat's own house picks (`energyPicks`, keyed by capability id):
+ *    - Owner-saved picks (`origin: 'owner'`) apply exactly as saved for every role.
+ *    - Home Assistant seeded picks (`origin: 'ha_seed'`) keep their picked meters across moves and Home Assistant
+ *      pauses, and keep devices that have a picked meter exact (so a moved native P1's extra total counter is not
+ *      counted twice). For devices without a picked meter: meters on other sources (Victron, native, another Home
+ *      Assistant without an energy setup) still guess every role with duplicate removal; meters on (or moved off)
+ *      a Home Assistant source with an energy setup only guess device meters when neither that setup nor the seeded
+ *      picks listed any devices.
  * 2. Home Assistant's energy setup (`prefsBySource`, keyed by source and entity id): flow counters and listed devices
  *    apply exactly, guessing non-flow devices only when it lists none.
  * 3. Name-based guesses with duplicate-meter deduplication (overall over phase/tariff, lifetime over daily).
@@ -516,13 +521,17 @@ export function selectEnergyCapabilities(
     for (const id of setting.picks.gridOut) pickedRoles.set(id, 'grid_out');
     for (const id of setting.picks.gridIn) pickedRoles.set(id, 'grid_in');
 
-    const flowDevices = new Set<string>();
+    const pickedDevices = new Set<string>();
     for (const c of kwhTotals) {
-      const role = pickedRoles.get(c.capabilityId);
-      if (role && role !== 'device') flowDevices.add(c.deviceId);
+      if (pickedRoles.has(c.capabilityId)) pickedDevices.add(c.deviceId);
     }
 
-    const guessUnlistedDevices = setting.origin === 'ha_seed' && setting.picks.devices.length === 0;
+    const haSetupSourceOf = (c: EnergyCapabilityCandidate): string | null => {
+      if (prefsBySource?.has(c.sourceId)) return c.sourceId;
+      if (c.originHaSourceId && prefsBySource?.has(c.originHaSourceId)) return c.originHaSourceId;
+      return null;
+    };
+
     const explicit: ClassifiedEnergyCapability[] = [];
     const byDeviceRole = new Map<string, ClassifiedEnergyCapability[]>();
     for (const c of kwhTotals) {
@@ -531,11 +540,28 @@ export function selectEnergyCapabilities(
         explicit.push({ ...c, role: picked });
         continue;
       }
-      if (!guessUnlistedDevices || flowDevices.has(c.deviceId)) continue;
-      if (classifyEnergyCapability(c) !== 'device') continue;
-      const key = `${c.deviceId}:device`;
+      if (setting.origin !== 'ha_seed') continue;
+      // Devices that already have a picked meter stay exact so an unpicked sibling counter (such as a moved
+      // P1 meter's overall total beside its picked tariff counters) is never double-counted.
+      if (pickedDevices.has(c.deviceId)) continue;
+
+      const haSetupSrc = haSetupSourceOf(c);
+      let guessed: HouseEnergyRole | null;
+      if (haSetupSrc) {
+        // On (or moved off) a Home Assistant source with an energy setup, HA's setup owns its flow meters;
+        // only guess device meters when neither HA's setup nor the seeded picks listed any devices.
+        const listsDevices = (prefsBySource?.get(haSetupSrc)?.devices.length ?? 0) > 0;
+        if (listsDevices || setting.picks.devices.length > 0) continue;
+        guessed = classifyEnergyCapability(c) === 'device' ? 'device' : null;
+      } else {
+        // Meters on other sources (Victron, native, or a second Home Assistant without an energy setup)
+        // keep name-based guessing for every role with the same duplicate-meter deduplication.
+        guessed = classifyEnergyCapability(c);
+      }
+      if (!guessed) continue;
+      const key = `${c.deviceId}:${guessed}`;
       const list = byDeviceRole.get(key) ?? [];
-      list.push({ ...c, role: 'device' });
+      list.push({ ...c, role: guessed });
       byDeviceRole.set(key, list);
     }
 

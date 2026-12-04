@@ -24,6 +24,7 @@ import {
   type HouseEnergyPicksResponse,
   HouseEnergyPicksSetBody,
   type HouseEnergyPicksSetting,
+  haPrefsMapFromSources,
   mapHaEnergyPrefsToPicks,
   normalizeHouseEnergyPicks,
   parseHouseEnergyPicksSetting,
@@ -32,7 +33,7 @@ import {
   suggestEnergyPicks,
 } from '@whombat/core';
 import { utf8ByteLength } from '@whombat/core/text/utf8';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { and, eq, isNull } from 'drizzle-orm';
 import { z } from 'zod';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomePrincipal } from '../automations/home-triggers';
@@ -270,62 +271,68 @@ export const houseEnergyPicksSet = defineCommand({
 export const HOUSE_ENERGY_PICKS_COMMANDS = [houseEnergyPicksSeed, houseEnergyPicksSet];
 
 /**
- * Ensures `houses.energy_picks` has been seeded once if `energy_prefs` is available on a Home Assistant source.
- * Fast-exits with zero writes when picks already exist, no HA prefs exist, or the box is read-only.
+ * Ensures `houses.energy_picks` has been seeded once if `energy_prefs` on a Home Assistant source maps to at least one
+ * capability in this house. Fast-exits with zero writes when picks already exist, no HA prefs map to anything in the
+ * rows already loaded, or the box is read-only. Falls back to `null` (so the read uses Home Assistant's settings) if
+ * the seed commit fails.
  */
 export async function ensureHouseEnergyPicksSeeded(
   services: Services,
   burrowId: string,
   house: Pick<typeof houses.$inferSelect, 'id' | 'energyPicks'>,
   sourceRows: readonly SourceRow[],
+  deviceRows: readonly DeviceRow[],
+  capRows: readonly CapabilityRow[],
 ): Promise<HouseEnergyPicksSetting | null> {
   const existing = parseHouseEnergyPicksSetting(house.energyPicks);
   if (existing) return existing;
-  const hasHaPrefs = sourceRows.some((s) => s.engine === 'homeassistant' && s.energyPrefs !== null);
-  if (!hasHaPrefs || services.schemaAccess === 'read-only') return null;
+  if (services.schemaAccess === 'read-only') return null;
 
-  const actorId = await smartHomePrincipal.ensure(services, burrowId);
-  const res = await services.pipeline.commit(houseEnergyPicksSeed, {}, { burrowId, actorId });
-  return res.status === 'ok' ? res.result.setting : null;
+  const haSources = toHaEnergyPrefsSources(sourceRows);
+  if (!haSources.some((s) => s.energyPrefs !== null)) return null;
+
+  const mapped = mapHaEnergyPrefsToPicks(haSources, toMappableCapabilities(sourceRows, deviceRows, capRows));
+  if (!mapped) return null;
+
+  try {
+    const actorId = await smartHomePrincipal.ensure(services, burrowId);
+    const res = await services.pipeline.commit(houseEnergyPicksSeed, {}, { burrowId, actorId });
+    return res.status === 'ok' ? res.result.setting : null;
+  } catch {
+    return null;
+  }
 }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Owner Picker Reads & Writes
 // ---------------------------------------------------------------------------------------------------------------
 
+type PickerEnergyCandidate = EnergyCapabilityCandidate & {
+  sourceName: string;
+  engine: SourceRow['engine'];
+  sourceEnabled: boolean;
+};
+
 interface LoadedEnergyPickerState {
   houseId: string;
   setting: HouseEnergyPicksSetting | null;
-  candidates: (EnergyCapabilityCandidate & {
-    sourceName: string;
-    engine: SourceRow['engine'];
-    sourceEnabled: boolean;
-  })[];
+  candidates: PickerEnergyCandidate[];
   suggested: ReturnType<typeof suggestEnergyPicks>;
   effectivePicks: HouseEnergyPicksResponse['picks'];
 }
 
-async function loadEnergyPickerState(services: Services, burrowId: string): Promise<LoadedEnergyPickerState> {
-  const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
-  if (!house) throw notFound('House');
-
-  const [sourceRows, roomRows, deviceRows, capRows] = await Promise.all([
-    services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
-    services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
-    services.db
-      .select()
-      .from(houseDevices)
-      .where(and(eq(houseDevices.houseId, house.id), isNull(houseDevices.goneAt))),
-    services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
-  ]);
-
-  const setting = await ensureHouseEnergyPicksSeeded(services, burrowId, house, sourceRows);
-  const pickedIds = new Set(setting ? allEnergyPickIds(setting.picks) : []);
+function buildEnergyCandidates(
+  sourceRows: readonly SourceRow[],
+  roomRows: readonly RoomRow[],
+  deviceRows: readonly DeviceRow[],
+  capRows: readonly CapabilityRow[],
+  pickedIds: ReadonlySet<string>,
+): PickerEnergyCandidate[] {
   const sourceById = new Map(sourceRows.map((s) => [s.id, s]));
   const roomById = new Map<string, RoomRow>(roomRows.map((r) => [r.id, r]));
   const deviceById = new Map(deviceRows.map((d) => [d.id, d]));
 
-  const candidates: LoadedEnergyPickerState['candidates'] = [];
+  const candidates: PickerEnergyCandidate[] = [];
   for (const cap of capRows) {
     const dev = deviceById.get(cap.deviceId);
     const src = dev ? sourceById.get(dev.sourceId) : undefined;
@@ -365,11 +372,39 @@ async function loadEnergyPickerState(services: Services, burrowId: string): Prom
       sourceEnabled: src.enabled,
     });
   }
+  return candidates;
+}
+
+async function loadEnergyPickerState(services: Services, burrowId: string): Promise<LoadedEnergyPickerState> {
+  const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, burrowId));
+  if (!house) throw notFound('House');
+
+  const [sourceRows, roomRows, deviceRows, capRows] = await Promise.all([
+    services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
+    services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
+    services.db
+      .select()
+      .from(houseDevices)
+      .where(and(eq(houseDevices.houseId, house.id), isNull(houseDevices.goneAt))),
+    services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+  ]);
+
+  const setting = await ensureHouseEnergyPicksSeeded(
+    services,
+    burrowId,
+    house,
+    sourceRows,
+    deviceRows,
+    capRows,
+  );
+  const pickedIds = new Set(setting ? allEnergyPickIds(setting.picks) : []);
+  const candidates = buildEnergyCandidates(sourceRows, roomRows, deviceRows, capRows, pickedIds);
 
   const haSources = toHaEnergyPrefsSources(sourceRows);
+  const prefsBySource = haPrefsMapFromSources(haSources);
   const suggested = suggestEnergyPicks(candidates, haSources);
   const effectivePicks = setting
-    ? energyPicksFromClassified(selectEnergyCapabilities(candidates, undefined, setting))
+    ? energyPicksFromClassified(selectEnergyCapabilities(candidates, prefsBySource, setting))
     : suggested.picks;
 
   return { houseId: house.id, setting, candidates, suggested, effectivePicks };
@@ -488,8 +523,9 @@ export async function setHouseEnergyPicks(
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Reports every energy pick in `houses.energy_picks` for `houseId` that still points at a capability owned by
- * `sourceIds`. Returns an empty list when no picks are stored or none point at those sources.
+ * Reports every effective energy meter pick for `houseId` that belongs to `sourceIds` (the exact meters
+ * `house.energy` would read: stored owner/seeded picks, Home Assistant's `energy_prefs` mapping when not yet stored,
+ * or name guesses, including guessed device meters).
  */
 export async function houseEnergyPicksOnSources(
   db: Db | Tx,
@@ -502,30 +538,35 @@ export async function houseEnergyPicksOnSources(
     .select({ energyPicks: houses.energyPicks })
     .from(houses)
     .where(eq(houses.id, houseId));
-  const setting = parseHouseEnergyPicksSetting(house?.energyPicks);
-  if (!setting) return [];
+  if (!house) return [];
 
-  const pickedIds = allEnergyPickIds(setting.picks);
-  if (pickedIds.length === 0) return [];
+  const [sourceRows, roomRows, deviceRows, capRows] = await Promise.all([
+    db.select().from(houseSources).where(eq(houseSources.houseId, houseId)),
+    db.select().from(houseRooms).where(eq(houseRooms.houseId, houseId)),
+    db
+      .select()
+      .from(houseDevices)
+      .where(and(eq(houseDevices.houseId, houseId), isNull(houseDevices.goneAt))),
+    db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, houseId)),
+  ]);
 
-  const rows = await db
-    .select({
-      id: houseCapabilities.id,
-      deviceId: houseCapabilities.deviceId,
-      sourceId: houseCapabilities.sourceId,
-      name: houseCapabilities.name,
-      deviceName: houseDevices.name,
-    })
-    .from(houseCapabilities)
-    .innerJoin(houseDevices, eq(houseDevices.id, houseCapabilities.deviceId))
-    .where(
-      and(
-        eq(houseCapabilities.houseId, houseId),
-        inArray(houseCapabilities.id, pickedIds),
-        inArray(houseCapabilities.sourceId, targets),
-        isNull(houseDevices.goneAt),
-      ),
-    );
+  const setting = parseHouseEnergyPicksSetting(house.energyPicks);
+  const pickedIds = new Set(setting ? allEnergyPickIds(setting.picks) : []);
+  const candidates = buildEnergyCandidates(sourceRows, roomRows, deviceRows, capRows, pickedIds);
+  const prefsBySource = haPrefsMapFromSources(toHaEnergyPrefsSources(sourceRows));
+  const effectivePicks = energyPicksFromClassified(
+    selectEnergyCapabilities(candidates, prefsBySource, setting),
+  );
 
-  return energyPicksOnSource(setting, rows, targets);
+  return energyPicksOnSource(
+    effectivePicks,
+    candidates.map((c) => ({
+      id: c.capabilityId,
+      deviceId: c.deviceId,
+      sourceId: c.sourceId,
+      name: c.capName,
+      deviceName: c.deviceName,
+    })),
+    targets,
+  );
 }

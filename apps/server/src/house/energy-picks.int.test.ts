@@ -26,7 +26,7 @@ import {
 } from '@whombat/core';
 import { HOUSE_ENERGY_PICKS_MINOR } from '@whombat/protocol/session';
 import { eq } from 'drizzle-orm';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { smartHomePrincipal } from '../automations/home-triggers';
 import {
   accounts,
@@ -900,6 +900,286 @@ describe('Whombat-owned energy meter picks', () => {
       const olderAns = await older.request(op, input);
       expect(olderAns.t).toBe('error');
       if (olderAns.t === 'error') expect(olderAns.code).toBe('not_found');
+    }
+  });
+
+  it('keeps a second source’s solar and EV charger figures after seeding, avoids pointless seed commits, falls back when seeding fails, and reports HA dependencies even when unseeded', async () => {
+    const db = m.t.services.db;
+    const owner = await m.client(mara);
+    const now = new Date();
+    const at = { createdAt: now, updatedAt: now };
+    const noon = new Date(DAY_START_MS + 12 * HOUR);
+
+    // Add a Victron source with a solar yield meter and a native EV charger (not moved off HA).
+    const victronSourceId = newId('houseSource');
+    const victronPvDeviceId = newId('houseDevice');
+    const victronPvCapId = newId('houseCapability');
+    const evDeviceId = newId('houseDevice');
+    const evCapId = newId('houseCapability');
+
+    await db.insert(houseSources).values({
+      id: victronSourceId,
+      houseId,
+      burrowId: TEST_BURROW_ID,
+      engine: 'victron',
+      name: 'Victron GX',
+      ...at,
+    });
+    await db.insert(houseDevices).values([
+      {
+        id: victronPvDeviceId,
+        houseId,
+        sourceId: victronSourceId,
+        engine: 'victron',
+        placement: 'technical',
+        roomId: null,
+        name: 'Victron GX',
+        deviceClass: 'everyday',
+        externalId: 'victron_pv_1',
+        deviceExternalId: 'victron_pv_1',
+        ...at,
+      },
+      {
+        id: evDeviceId,
+        houseId,
+        sourceId: nativeSourceId,
+        engine: 'native',
+        placement: 'room',
+        roomId,
+        name: 'Laadpaal',
+        deviceClass: 'everyday',
+        externalId: 'native_ev_1',
+        deviceExternalId: 'native_ev_1',
+        ...at,
+      },
+    ]);
+    await db.insert(houseCapabilities).values([
+      {
+        id: victronPvCapId,
+        houseId,
+        deviceId: victronPvDeviceId,
+        sourceId: victronSourceId,
+        kind: 'sensor',
+        name: 'Solar yield total',
+        externalId: 'victron:pv_yield',
+        deviceExternalId: 'victron_pv_1',
+        entityId: null,
+        readOnly: true,
+        meta: ENERGY_META,
+        position: 0,
+        ...at,
+      },
+      {
+        id: evCapId,
+        houseId,
+        deviceId: evDeviceId,
+        sourceId: nativeSourceId,
+        kind: 'sensor',
+        name: 'Verbruik',
+        externalId: 'native_ev_1:energy',
+        deviceExternalId: 'native_ev_1',
+        entityId: null,
+        readOnly: true,
+        meta: ENERGY_META,
+        position: 0,
+        ...at,
+      },
+    ]);
+    await db.insert(houseHistoryHourly).values([
+      {
+        capabilityId: victronPvCapId,
+        bucketStart: noon,
+        statKind: 'total',
+        unit: 'kWh',
+        mean: null,
+        min: null,
+        max: null,
+        sum: 2.4,
+        state: 502.4,
+        change: 2.4,
+        samples: 12,
+        coveredMs: HOUR,
+        origin: 'whombat',
+        updatedAt: now,
+      },
+      {
+        capabilityId: evCapId,
+        bucketStart: noon,
+        statKind: 'total',
+        unit: 'kWh',
+        mean: null,
+        min: null,
+        max: null,
+        sum: 4.5,
+        state: 204.5,
+        change: 4.5,
+        samples: 12,
+        coveredMs: HOUR,
+        origin: 'whombat',
+        updatedAt: now,
+      },
+    ]);
+
+    try {
+      // 1. Mixed house: HA's energy setup picks P1 tariff 1+2 and washer (not HA's pv), while Victron provides
+      //    solar (2.4 kWh) and native provides the EV charger (4.5 kWh).
+      const mixedHaPrefs: HouseHaEnergyPrefs = {
+        gridIn: ['sensor.p1_energy_import_t1', 'sensor.p1_energy_import_t2'],
+        gridOut: ['sensor.p1_energy_export_t1', 'sensor.p1_energy_export_t2'],
+        solar: [],
+        batteryIn: [],
+        batteryOut: [],
+        devices: ['sensor.wasmachine_energy'],
+      };
+      await db.update(houses).set({ energyPicks: null }).where(eq(houses.id, houseId));
+      await db.update(houseSources).set({ energyPrefs: mixedHaPrefs }).where(eq(houseSources.id, haSourceId));
+
+      // First read while seeding fails -> falls back to HA's settings for that read and preserves Victron solar + EV.
+      const failSpy = vi.spyOn(m.t.services.pipeline, 'commit').mockRejectedValueOnce(new Error('lock busy'));
+      const beforeSeed = await okResult<HouseEnergyResponse>(owner, 'house.energy', {
+        params: B,
+        query: { period: 'day', date: DAY_KEY },
+      });
+      failSpy.mockRestore();
+      expect(beforeSeed.totals.gridInKwh).toBeCloseTo(4.0, 6);
+      expect(beforeSeed.totals.solarKwh).toBeCloseTo(2.4, 6);
+      expect(beforeSeed.devices.map((d) => [d.deviceId, d.energyKwh])).toEqual(
+        expect.arrayContaining([
+          [washerDeviceId, 0.5],
+          [evDeviceId, 4.5],
+        ]),
+      );
+      expect(beforeSeed.devices).toHaveLength(2);
+
+      // Next read seeds houses.energy_picks (`ha_seed`): Victron solar and native EV stay identical.
+      const afterSeed = await okResult<HouseEnergyResponse>(owner, 'house.energy', {
+        params: B,
+        query: { period: 'day', date: DAY_KEY },
+      });
+      const [seededRow] = await db
+        .select({ energyPicks: houses.energyPicks })
+        .from(houses)
+        .where(eq(houses.id, houseId));
+      expect(seededRow?.energyPicks?.origin).toBe('ha_seed');
+      expect(afterSeed.totals).toEqual(beforeSeed.totals);
+      expect(afterSeed.devices).toEqual(beforeSeed.devices);
+
+      // Picker and reset agree with the mixed-house read too.
+      const picksView = await okResult<HouseEnergyPicksResponse>(owner, 'house.energy.picks', { params: B });
+      expect(picksView.picks.solar).toEqual([victronPvCapId]);
+      expect([...picksView.picks.devices].sort()).toEqual([capIds.washerEnergy, evCapId].sort());
+      expect(picksView.suggested).toEqual(picksView.picks);
+
+      await okResult<HouseEnergyPicksResponse>(owner, 'house.energy.picks.set', {
+        params: B,
+        body: {
+          picks: {
+            gridIn: [capIds.p1ImportTotal],
+            gridOut: [],
+            solar: [],
+            batteryIn: [],
+            batteryOut: [],
+            devices: [],
+          },
+        },
+      });
+      const resetMixed = await okResult<HouseEnergyPicksResponse>(owner, 'house.energy.picks.set', {
+        params: B,
+        body: { reset: true },
+      });
+      expect(resetMixed.source).toBe('ha_seed');
+      expect(resetMixed.picks).toEqual(picksView.picks);
+
+      // 2. When HA's energy_prefs map to nothing in this house, reads never invoke pipeline.commit.
+      await db.update(houses).set({ energyPicks: null }).where(eq(houses.id, houseId));
+      await db
+        .update(houseSources)
+        .set({
+          energyPrefs: {
+            gridIn: ['sensor.nonexistent_meter'],
+            gridOut: [],
+            solar: [],
+            batteryIn: [],
+            batteryOut: [],
+            devices: [],
+          },
+        })
+        .where(eq(houseSources.id, haSourceId));
+      const noCommitSpy = vi.spyOn(m.t.services.pipeline, 'commit');
+      try {
+        await okResult<HouseEnergyResponse>(owner, 'house.energy', {
+          params: B,
+          query: { period: 'day', date: DAY_KEY },
+        });
+        await okResult<HouseEnergyPicksResponse>(owner, 'house.energy.picks', { params: B });
+        expect(noCommitSpy).not.toHaveBeenCalled();
+      } finally {
+        noCommitSpy.mockRestore();
+      }
+
+      // 3. Switch-off helper (`houseEnergyPicksOnSources`) works when nothing is stored AND includes guessed
+      //    device meters (both with HA's energy_prefs listing no devices and with pure name guesses).
+      const prefsNoDevices: HouseHaEnergyPrefs = {
+        gridIn: ['sensor.p1_energy_import_t1', 'sensor.p1_energy_import_t2'],
+        gridOut: [],
+        solar: ['sensor.pv_energy'],
+        batteryIn: [],
+        batteryOut: [],
+        devices: [],
+      };
+      await db
+        .update(houseSources)
+        .set({ energyPrefs: prefsNoDevices })
+        .where(eq(houseSources.id, haSourceId));
+      const unseededWithPrefs = await houseEnergyPicksOnSources(db, houseId, haSourceId);
+      expect(unseededWithPrefs.map((r) => [r.capabilityId, r.role])).toEqual(
+        expect.arrayContaining([
+          [capIds.pvEnergy, 'solar'],
+          [capIds.washerEnergy, 'device'],
+          [capIds.dishwasherEnergy, 'device'],
+        ]),
+      );
+      expect(unseededWithPrefs).toHaveLength(3);
+
+      // Seeded with devices: [] -> still includes the guessed HA device meters alongside seeded picks.
+      await okResult<HouseEnergyResponse>(owner, 'house.energy', {
+        params: B,
+        query: { period: 'day', date: DAY_KEY },
+      });
+      const seededNoDevices = await houseEnergyPicksOnSources(db, houseId, haSourceId);
+      expect(seededNoDevices.map((r) => [r.capabilityId, r.role])).toEqual(
+        expect.arrayContaining([
+          [capIds.pvEnergy, 'solar'],
+          [capIds.washerEnergy, 'device'],
+          [capIds.dishwasherEnergy, 'device'],
+        ]),
+      );
+      expect(seededNoDevices).toHaveLength(3);
+
+      // Unseeded and no HA energy_prefs -> pure name guesses still flag HA meters.
+      await db.update(houses).set({ energyPicks: null }).where(eq(houses.id, houseId));
+      await db.update(houseSources).set({ energyPrefs: null }).where(eq(houseSources.id, haSourceId));
+      const pureGuessed = await houseEnergyPicksOnSources(db, houseId, haSourceId);
+      expect(pureGuessed.map((r) => [r.capabilityId, r.role])).toEqual(
+        expect.arrayContaining([
+          [capIds.pvEnergy, 'solar'],
+          [capIds.washerEnergy, 'device'],
+          [capIds.dishwasherEnergy, 'device'],
+        ]),
+      );
+      expect(pureGuessed).toHaveLength(3);
+    } finally {
+      await db.delete(houseHistoryHourly).where(eq(houseHistoryHourly.capabilityId, victronPvCapId));
+      await db.delete(houseHistoryHourly).where(eq(houseHistoryHourly.capabilityId, evCapId));
+      await db.delete(houseCapabilities).where(eq(houseCapabilities.id, victronPvCapId));
+      await db.delete(houseCapabilities).where(eq(houseCapabilities.id, evCapId));
+      await db.delete(houseDevices).where(eq(houseDevices.id, victronPvDeviceId));
+      await db.delete(houseDevices).where(eq(houseDevices.id, evDeviceId));
+      await db.delete(houseSources).where(eq(houseSources.id, victronSourceId));
+      await db
+        .update(houseSources)
+        .set({ energyPrefs: INITIAL_HA_PREFS })
+        .where(eq(houseSources.id, haSourceId));
     }
   });
 });

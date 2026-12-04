@@ -265,21 +265,36 @@ export function mapHaEnergyPrefsToPicks(
   return energyPicksHasAny(normalized) ? normalized : null;
 }
 
+/** Builds the `sourceId -> energyPrefs` map for every Home Assistant source that holds an energy setup. */
+export function haPrefsMapFromSources(
+  haSources?: readonly HaEnergyPrefsSource[],
+): Map<string, HouseHaEnergyPrefs> {
+  const map = new Map<string, HouseHaEnergyPrefs>();
+  for (const s of haSources ?? []) {
+    if (s.energyPrefs) map.set(s.sourceId, s.energyPrefs);
+  }
+  return map;
+}
+
 /**
  * Computes what Whombat suggests for a house's energy meter picks right now: Home Assistant's `energy_prefs` mapped to
- * capability ids when available (filling in guessed non-flow devices when HA lists none, matching `house.energy`),
- * otherwise name-based guesses with duplicate-meter deduplication.
+ * capability ids when available (keeping mixed-source name guesses and HA's unlisted device guesses through
+ * `selectEnergyCapabilities`, matching `house.energy`), otherwise name-based guesses with duplicate-meter deduplication.
  */
 export function suggestEnergyPicks(
   candidates: readonly EnergyCapabilityCandidate[],
   haSources?: readonly HaEnergyPrefsSource[],
 ): { picks: HouseEnergyPicks; fromHa: boolean } {
+  const prefsBySource = haPrefsMapFromSources(haSources);
   const fromHa = haSources ? mapHaEnergyPrefsToPicks(haSources, candidates) : null;
   if (fromHa) {
-    const selected = selectEnergyCapabilities(candidates, undefined, { picks: fromHa, origin: 'ha_seed' });
+    const selected = selectEnergyCapabilities(candidates, prefsBySource, {
+      picks: fromHa,
+      origin: 'ha_seed',
+    });
     return { picks: energyPicksFromClassified(selected), fromHa: true };
   }
-  const selected = selectEnergyCapabilities(candidates);
+  const selected = selectEnergyCapabilities(candidates, prefsBySource);
   return { picks: energyPicksFromClassified(selected), fromHa: false };
 }
 

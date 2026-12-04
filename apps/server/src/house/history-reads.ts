@@ -521,14 +521,17 @@ export async function readHouseEnergy(
     access.burrow.id,
     house,
     sourceRows,
+    deviceRows,
+    capRows,
   );
   const pickedIds = new Set(energyPicksSetting ? allEnergyPickIds(energyPicksSetting.picks) : []);
 
   const sourceById = new Map(sourceRows.map((s) => [s.id, s]));
-  // Fallback when Whombat picks are not set yet (e.g. read-only mode): read HA's energy setup.
+  // Home Assistant sources that hold an energy setup (used as fallback when picks are not saved yet and to tell
+  // mixed-source `ha_seed` selection which sources already have an HA setup).
   const prefsBySource = new Map<string, HouseHaEnergyPrefs>();
   for (const s of sourceRows) {
-    if (s.enabled && s.engine === 'homeassistant' && s.energyPrefs) prefsBySource.set(s.id, s.energyPrefs);
+    if (s.engine === 'homeassistant' && s.energyPrefs) prefsBySource.set(s.id, s.energyPrefs);
   }
   const roomNameById = new Map(roomRows.map((r) => [r.id, r.name]));
   const deviceById = new Map(deviceRows.map((d) => [d.id, d]));

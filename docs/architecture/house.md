@@ -1200,9 +1200,12 @@ The house's history of its readings, its energy figures and the import of Home A
   name guesses (grid in and out, solar, battery in and out, device use; an overall counter over phase and tariff
   counters, a lifetime counter over a daily one, an inverter never a device; Victron flow power times the time it
   covered when there is no counter). `apps/server/src/house/energy-picks.ts` seeds `houses.energy_picks` once from Home
-  Assistant's `energy_prefs` when first available (on setup, source attach, sync, device move switch, history import
-  enqueue, or first read) and keeps picked capabilities readable even while their source is disabled;
-  `houseEnergyPicksOnSources` reports which picked meters still belong to given sources. `house.energy` lets Postgres
+  Assistant's `energy_prefs` when first available and mapped (on setup, source attach, sync, device move switch,
+  history import enqueue, or first read, falling back to Home Assistant's setup if a lazy seed fails); in `ha_seed`
+  mode devices with a picked meter stay exact while unpicked devices on other sources (Victron, native, another Home
+  Assistant without a setup) keep name-based guessing for every role. Picked capabilities remain readable even while
+  their source is disabled, and `houseEnergyPicksOnSources` reports every effective energy meter (stored, mapped, or
+  guessed) belonging to given sources. `house.energy` lets Postgres
   add up the hourly `change` per local hour, day or month of the house's time zone (`buildEnergyPeriodSpec`,
   `energyGroupFormat`), and returns totals, home use, self-sufficiency, buckets and paged devices
   (`aggregateHouseEnergy`). Both use House's own resolver (`houseViewerFor`): the owner sees everything, a member what their House

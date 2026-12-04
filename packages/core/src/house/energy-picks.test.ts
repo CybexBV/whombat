@@ -7,6 +7,7 @@ import {
   energyPicksFromClassified,
   energyPicksOnSource,
   energyPicksWithin,
+  haPrefsMapFromSources,
   mapHaEnergyPrefsToPicks,
   normalizeHouseEnergyPicks,
   parseHouseEnergyPicksSetting,
@@ -240,5 +241,151 @@ describe('energy picks helpers', () => {
         role: 'grid_in',
       },
     ]);
+  });
+
+  it('keeps mixed-source name guesses in ha_seed mode while keeping picked and HA-setup devices exact', () => {
+    const haPrefs: HouseHaEnergyPrefs = {
+      gridIn: ['sensor.p1_import_t1', 'sensor.p1_import_t2'],
+      gridOut: [],
+      solar: [],
+      batteryIn: [],
+      batteryOut: [],
+      devices: ['sensor.washer_kwh'],
+    };
+    const haSources = [{ sourceId: 'hsr_ha', enabled: true, energyPrefs: haPrefs }];
+    const prefsBySource = haPrefsMapFromSources(haSources);
+
+    // Moved P1 meter on native source: tariff 1 + 2 are picked; its extra total counter must NOT be guessed.
+    const p1T1 = candidate({
+      capabilityId: 'hcp_t1',
+      deviceId: 'hdv_p1',
+      sourceId: 'hsr_native',
+      originHaSourceId: 'hsr_ha',
+      originHaEntityId: 'sensor.p1_import_t1',
+      deviceName: 'Slimme meter',
+      capName: 'Tariff 1 import',
+    });
+    const p1T2 = candidate({
+      capabilityId: 'hcp_t2',
+      deviceId: 'hdv_p1',
+      sourceId: 'hsr_native',
+      originHaSourceId: 'hsr_ha',
+      originHaEntityId: 'sensor.p1_import_t2',
+      deviceName: 'Slimme meter',
+      capName: 'Tariff 2 import',
+    });
+    const p1ExtraTotal = candidate({
+      capabilityId: 'hcp_p1_total',
+      deviceId: 'hdv_p1',
+      sourceId: 'hsr_native',
+      originHaSourceId: 'hsr_ha',
+      originHaEntityId: 'sensor.p1_import_total',
+      deviceName: 'Slimme meter',
+      capName: 'Total import',
+    });
+    // Picked washer on HA.
+    const haWasher = candidate({
+      capabilityId: 'hcp_washer',
+      deviceId: 'hdv_washer',
+      sourceId: 'hsr_ha',
+      entityId: 'sensor.washer_kwh',
+      deviceName: 'Wasmachine',
+      capName: 'Energie',
+    });
+    // Unpicked solar on HA and unpicked solar moved off HA: HA's setup intentionally left them out.
+    const haUnpickedSolar = candidate({
+      capabilityId: 'hcp_ha_pv',
+      deviceId: 'hdv_ha_pv',
+      sourceId: 'hsr_ha',
+      entityId: 'sensor.ha_solar_yield',
+      deviceName: 'Old inverter',
+      capName: 'Solar yield',
+    });
+    const movedUnpickedSolar = candidate({
+      capabilityId: 'hcp_moved_pv',
+      deviceId: 'hdv_moved_pv',
+      sourceId: 'hsr_native',
+      originHaSourceId: 'hsr_ha',
+      originHaEntityId: 'sensor.moved_solar_yield',
+      deviceName: 'Moved inverter',
+      capName: 'Solar yield',
+    });
+    // Unpicked plug on HA: HA listed devices (`washer`), so unlisted HA plugs stay out.
+    const haUnpickedDryer = candidate({
+      capabilityId: 'hcp_ha_dryer',
+      deviceId: 'hdv_ha_dryer',
+      sourceId: 'hsr_ha',
+      entityId: 'sensor.dryer_kwh',
+      deviceName: 'Droger',
+      capName: 'Energie',
+    });
+    // Victron PV with daily + lifetime counters: guessed as solar and deduplicated to lifetime only.
+    const victronPvDaily = candidate({
+      capabilityId: 'hcp_victron_pv_daily',
+      deviceId: 'hdv_victron_pv',
+      sourceId: 'hsr_victron',
+      deviceName: 'Victron GX',
+      capName: 'Solar yield today',
+    });
+    const victronPvTotal = candidate({
+      capabilityId: 'hcp_victron_pv_total',
+      deviceId: 'hdv_victron_pv',
+      sourceId: 'hsr_victron',
+      deviceName: 'Victron GX',
+      capName: 'Solar yield total',
+    });
+    // Native EV charger (not moved off HA): guessed as a device meter.
+    const nativeEv = candidate({
+      capabilityId: 'hcp_ev',
+      deviceId: 'hdv_ev',
+      sourceId: 'hsr_native',
+      deviceName: 'Laadpaal',
+      capName: 'Verbruik',
+    });
+
+    const all = [
+      p1T1,
+      p1T2,
+      p1ExtraTotal,
+      haWasher,
+      haUnpickedSolar,
+      movedUnpickedSolar,
+      haUnpickedDryer,
+      victronPvDaily,
+      victronPvTotal,
+      nativeEv,
+    ];
+
+    const mapped = mapHaEnergyPrefsToPicks(haSources, all);
+    expect(mapped).not.toBeNull();
+    if (!mapped) throw new Error('expected HA mapping');
+
+    // Before seeding (HA prefs directly), after seeding (ha_seed), and suggestEnergyPicks all agree.
+    const beforeSeed = energyPicksFromClassified(selectEnergyCapabilities(all, prefsBySource, null));
+    const afterSeed = energyPicksFromClassified(
+      selectEnergyCapabilities(all, prefsBySource, { origin: 'ha_seed', picks: mapped }),
+    );
+    const suggested = suggestEnergyPicks(all, haSources);
+
+    const expected: HouseEnergyPicks = {
+      gridIn: ['hcp_t1', 'hcp_t2'],
+      gridOut: [],
+      solar: ['hcp_victron_pv_total'],
+      batteryIn: [],
+      batteryOut: [],
+      devices: ['hcp_washer', 'hcp_ev'],
+    };
+    expect(beforeSeed).toEqual(expected);
+    expect(afterSeed).toEqual(expected);
+    expect(suggested).toEqual({ picks: expected, fromHa: true });
+
+    // If a seeded solar pick is later deleted, Victron's PV meter still fills solar.
+    const withDeletedSolar = energyPicksFromClassified(
+      selectEnergyCapabilities(all, prefsBySource, {
+        origin: 'ha_seed',
+        picks: { ...mapped, solar: ['hcp_deleted_ha_pv'] },
+      }),
+    );
+    expect(withDeletedSolar).toEqual(expected);
   });
 });
