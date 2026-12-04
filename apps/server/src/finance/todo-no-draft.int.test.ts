@@ -9,13 +9,16 @@
 import type { FinanceTodoList } from '@whombat/core/contracts';
 import { emptyInvoiceFields } from '@whombat/core/finance';
 import { FINANCE_NO_DRAFT_REASON_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
-import { beforeAll, describe, expect, it } from 'vitest';
-import { financeDossiers } from '../db/schema/index';
-import { IDS } from '../seed/test-world';
+import { and, eq } from 'drizzle-orm';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { financeAccounts, financeDossiers } from '../db/schema/index';
+import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
+import { financeDraftDossiers, readyDossierNoDraftReasons } from './booking/dossiers';
+import { bookingChart } from './booking/facts';
 import { financeApproveProposal, financeRejectProposal, financeReverseEntry } from './commands/booking';
+import { financeClosePeriod } from './commands/periods';
 
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
@@ -206,5 +209,147 @@ describe('To do ready-without-draft reasons', () => {
       expect(row).toBeDefined();
       expect('noDraftReason' in (row as Record<string, unknown>)).toBe(false);
     }
+  });
+
+  it('uses the late-purchase booking-day scheme when computing noDraftReason instead of showing drafting forever', async () => {
+    // Business was under KOR in Q1 (closed month 2026-03) and switched to standard VAT in Q2, with no vat_receivable role.
+    const adminId = (
+      await apiCall('finance.administrationsCreate', {
+        body: adminBody('NoDraftLate', {
+          formKind: 'eenmanszaak',
+          legalForm: 'Eenmanszaak',
+          vatPeriod: 'quarter',
+          vatFiling: 'returns',
+          vatSchemes: [
+            { startsOn: '2026-01-01', endsOn: '2026-03-31', scheme: 'kor' },
+            { startsOn: '2026-04-01', endsOn: null, scheme: 'standard' },
+          ],
+        }),
+      })
+    ).administration.id as string;
+
+    // Remove the vat_receivable role from the chart so standard VAT drafting fails while KOR gross drafting succeeds.
+    await db()
+      .update(financeAccounts)
+      .set({ role: null })
+      .where(and(eq(financeAccounts.adminId, adminId), eq(financeAccounts.role, 'vat_receivable')));
+
+    // Close March 2026 so a receipt dated in March drafts on 2026-04-01 (in Q2, standard VAT).
+    const closed = await t.commit(IDS.mara, financeClosePeriod, {
+      administrationId: adminId,
+      period: '2026-03',
+    });
+    expect(closed.status).toBe('ok');
+
+    const supplier = await seedParty(adminId, 'Voorbeeld Winkel B.V.', {
+      country: 'NL',
+      vatId: 'NL001122341B01',
+      accountCode: '4220',
+      vatCode: 'nl_high',
+    });
+
+    // Receipt dated in Q1 (KOR, closed March) with arrivedOn in Q3 (standard VAT):
+    // issue-day drafting succeeds under KOR, yet booking-day drafting fails for missing `vat_receivable`.
+    const lateReceipt = await seedDossier({
+      adminId,
+      counterpartyId: supplier,
+      kind: 'receipt',
+      issueDate: '2026-03-15',
+      invoiceNumber: 'RCP-LATE-1',
+      net: 10000,
+      vat: 2100,
+      vatRate: '21',
+    });
+    await db()
+      .update(financeDossiers)
+      .set({
+        arrivedOn: '2026-07-10',
+        receipt: {
+          shop: 'Voorbeeld Winkel B.V.',
+          date: '2026-03-15',
+          total: 12100,
+          currency: 'EUR',
+          bought: 'other',
+          vat: { kind: 'amounts', parts: [{ rate: '21', vat: 2100 }] },
+          shopAddress: true,
+          abroad: false,
+          typingSeconds: 5,
+          deductible: true,
+          checks: [],
+        },
+      })
+      .where(eq(financeDossiers.id, lateReceipt));
+
+    // Confirm booking itself cannot draft this dossier (it stays ready without a draft).
+    const drafted = await t.commit(IDS.mara, financeDraftDossiers, { dossierIds: [lateReceipt] });
+    expect(drafted.status).toBe('ok');
+    if (drafted.status === 'ok') expect(drafted.result.made).toHaveLength(0);
+
+    const todo = await apiCall<FinanceTodoList>(
+      'finance.todo',
+      { query: { administrationId: adminId, limit: 50 } },
+      FINANCE_NO_DRAFT_REASON_MINOR,
+    );
+    const row = todo.items.find((i) => i.key === `d:${lateReceipt}`);
+    expect(row?.noDraftReason).toEqual({ code: 'missing_role', role: 'vat_receivable' });
+  });
+
+  it('caches bookingChart once per business in readyDossierNoDraftReasons', async () => {
+    const adminA = (
+      await apiCall('finance.administrationsCreate', {
+        body: adminBody('NoDraftCacheA', {
+          vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
+        }),
+      })
+    ).administration.id as string;
+    const adminB = (
+      await apiCall('finance.administrationsCreate', {
+        body: adminBody('NoDraftCacheB', {
+          chart: 'empty',
+          vatSchemes: [{ startsOn: '2026-01-01', endsOn: null, scheme: 'standard' }],
+        }),
+      })
+    ).administration.id as string;
+
+    const a1 = await seedDossier({
+      adminId: adminA,
+      issueDate: '2026-05-01',
+      invoiceNumber: 'CA-1',
+      net: 1000,
+      vat: 210,
+      vatRate: '21',
+    });
+    const a2 = await seedDossier({
+      adminId: adminA,
+      issueDate: '2026-05-02',
+      invoiceNumber: 'CA-2',
+      net: 2000,
+      vat: 420,
+      vatRate: '21',
+    });
+    const a3 = await seedDossier({
+      adminId: adminA,
+      issueDate: '2026-05-03',
+      invoiceNumber: 'CA-3',
+      net: 3000,
+      vat: 630,
+      vatRate: '21',
+    });
+    const b1 = await seedDossier({
+      adminId: adminB,
+      issueDate: '2026-05-04',
+      invoiceNumber: 'CB-1',
+      net: 4000,
+      vat: 840,
+      vatRate: '21',
+    });
+
+    const loadChart = vi.fn(bookingChart);
+    const reasons = await readyDossierNoDraftReasons(db(), TEST_BURROW_ID, [a1, a2, a3, b1], { loadChart });
+    expect(loadChart).toHaveBeenCalledTimes(2);
+    expect(reasons.get(a1)).toEqual({ code: 'drafting' });
+    expect(reasons.get(a2)).toEqual({ code: 'drafting' });
+    expect(reasons.get(a3)).toEqual({ code: 'drafting' });
+    expect(reasons.get(b1)).toEqual({ code: 'missing_role', role: 'payables' });
   });
 });

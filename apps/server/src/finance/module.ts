@@ -346,9 +346,9 @@ export type FinanceAssistant<I> = 'direct' | FinanceAsk<I>;
  * Finance's own two signers and the background commands each one runs: Finance's (`finance`) reads a stored document
  * into its dossier, drafts bookings from ready dossiers and new bank lines, withdraws `paid_by_other` questions on
  * lines naming another of the business's own bank accounts, stores the ECB's reference rates, once makes again the
- * drafts an older release made before dated VAT schemes, reads the bank link (where its accounts stand, and the days
- * it settled), routes waiting dossiers again when what routing reads changed and plans its own copies again; the mail
- * reader's (`finance-mail`)
+ * drafts an older release made before dated VAT schemes and waiting suspense drafts for learned accounts, reads the
+ * bank link (where its accounts stand, and the days it settled), routes waiting dossiers again when what routing reads
+ * changed and plans its own copies again; the mail reader's (`finance-mail`)
  * keeps its place in a folder and stores what it found. Re-matching after a booking (`finance_rematch_items`) and the
  * payments the owner's *Same purchase* waits for (`finance_pair_payments`) are Finance's too. No other system signer
  * acts on the owner's books, and neither runs anything else (approving, reversing, closing a month, the switch).
@@ -361,6 +361,7 @@ const SIGNER_COMMANDS: Readonly<Record<string, ReadonlySet<string>>> = {
     'finance_close_own_account_questions',
     'finance_store_fx_rates',
     'finance_redraft_for_vat_schemes',
+    'finance_redraft_for_learned_defaults',
     'finance_bank_link_state',
     'finance_bank_link_store',
     'finance_route_again',

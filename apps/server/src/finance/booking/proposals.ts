@@ -792,7 +792,7 @@ export async function afterPosting(
     await redraftCreditNotesOf(tx, ctx, ownerId, bookedDossier);
   }
   if (learned) {
-    // Untouched rule drafts of this counterparty in this business follow what was just learned.
+    // Untouched suspense rule drafts of this counterparty in this business follow its learned account.
     await redraftForLearnedDefaults(
       tx,
       ctx,
@@ -867,7 +867,16 @@ async function learnDefaults(
   const main = proposal.lines
     .filter((l) => !l.itemRef && onSide(l.accountCode))
     .sort((a, b) => b.debit + b.credit - (a.debit + a.credit))[0];
-  if (!main) return null;
+  if (!main) {
+    // Even if this invoice booked on a non-side account, any waiting suspense drafts can follow an already-learned account.
+    const [party] = await tx
+      .select({ defaultAccountCode: financeCounterparties.defaultAccountCode })
+      .from(financeCounterparties)
+      .where(eq(financeCounterparties.id, proposal.counterpartyId));
+    return party?.defaultAccountCode[proposal.adminId]
+      ? { adminId: proposal.adminId, counterpartyId: proposal.counterpartyId, sale }
+      : null;
+  }
   const [party] = await tx
     .select()
     .from(financeCounterparties)
@@ -901,15 +910,15 @@ async function learnDefaults(
   const account = { ...party.defaultAccountCode, [proposal.adminId]: main.accountCode };
   const vatCodes = { ...party.defaultVatCode };
   if (vat) vatCodes[proposal.adminId] = vat;
-  if (
-    party.defaultAccountCode[proposal.adminId] === main.accountCode &&
-    (!vat || party.defaultVatCode[proposal.adminId] === vat)
-  )
-    return null;
-  await tx
-    .update(financeCounterparties)
-    .set({ defaultAccountCode: account, defaultVatCode: vatCodes, updatedAt: ctx.now })
-    .where(eq(financeCounterparties.id, party.id));
+  const changed =
+    party.defaultAccountCode[proposal.adminId] !== main.accountCode ||
+    (vat !== null && party.defaultVatCode[proposal.adminId] !== vat);
+  if (changed) {
+    await tx
+      .update(financeCounterparties)
+      .set({ defaultAccountCode: account, defaultVatCode: vatCodes, updatedAt: ctx.now })
+      .where(eq(financeCounterparties.id, party.id));
+  }
   return { adminId: proposal.adminId, counterpartyId: party.id, sale };
 }
 

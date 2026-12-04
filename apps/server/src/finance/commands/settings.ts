@@ -67,8 +67,8 @@ import {
 } from '../booking/answers';
 import { reopenBankLinesForMatching } from '../booking/bank-lines';
 import { draftStrandedDossiers } from '../booking/dossiers';
+import { catchUpDraftsOnEnable, markLearnedDefaultsCaughtUp } from '../booking/learned-update-redraft';
 import { redraftForSchemeChange } from '../booking/vat-redraft';
-import { redraftForVatSchemesOnce } from '../booking/vat-update-redraft';
 import { normalizeIban } from '../counterparties';
 import { dayIn } from '../dates';
 import { routeWaitingAgainAfter } from '../documents/route-again';
@@ -403,10 +403,8 @@ export const financeSetEnabled = financeCommand({
         },
         `finance-hook:${burrowId}`,
       );
-      // The startup's catch-up of an older release's drafts passed this box over while Finance was off.
-      ctx.background('finance drafts after dated VAT schemes', async () => {
-        await redraftForVatSchemesOnce(services, burrowId);
-      });
+      // The startup's catch-ups of an older release's drafts passed this box over while Finance was off.
+      catchUpDraftsOnEnable(ctx);
     }
     return { enabled: input.enabled };
   },
@@ -478,6 +476,7 @@ export const financeCreateAdministration = financeCommand({
       })
       .returning();
     if (!row) throw new Error('administration not stored');
+    await markLearnedDefaultsCaughtUp(tx, row.id, ctx.now);
     if (resolvedSchemes.periods.length > 0) {
       await replaceVatSchemes(tx, burrowId, row.id, resolvedSchemes.periods, ctx.now);
     }

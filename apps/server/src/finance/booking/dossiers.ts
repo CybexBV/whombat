@@ -39,6 +39,7 @@ import { z } from 'zod';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
+  burrows,
   financeDossierDocuments,
   financeDossiers,
   financeModule,
@@ -60,7 +61,7 @@ import { lateInvoiceEntryDate } from '../vat-filing/late';
 import { creditedInvoiceBooking, loadAdminVatSchemes } from '../vat-schemes';
 import type { ProposalRow } from '../views';
 import { type DraftProposalInput, storeDraftProposal } from './drafts';
-import { bookingChart, bookingCounterparty, creditItem, keptTildeKey } from './facts';
+import { type BookingChart, bookingChart, bookingCounterparty, creditItem, keptTildeKey } from './facts';
 import { fxRefusal } from './fx-refusal';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
@@ -96,7 +97,9 @@ export type DossierDraft =
       fxFrom: 'ecb' | 'invoice' | null;
       vatSetUnder: VatSetUnder | null;
       /** The business, which dates a late purchase (`lateInvoiceEntryDate`). */
-      administration: Awaited<ReturnType<typeof bookingChart>>['administration'];
+      administration: BookingChart['administration'];
+      /** The loaded chart, reused when `buildDossierDraft` evaluates a late purchase on its booking day. */
+      chart: BookingChart;
     }
   | {
       ok: false;
@@ -112,10 +115,7 @@ export type DossierDraft =
     };
 
 /** Why a dossier got no draft (`DossierDraft`'s refusal without its flag). */
-type NoDossierDraft = Pick<
-  Extract<DossierDraft, { ok: false }>,
-  'missing' | 'tooLarge' | 'tooSmall' | 'wantsEcbRate'
->;
+type NoDossierDraft = Omit<Extract<DossierDraft, { ok: false }>, 'ok'>;
 
 /**
  * The draft of one dossier with an administration, as booking would make it now, or why none can be (no issue date, no
@@ -132,11 +132,13 @@ export async function dossierDraft(
   fx: (FxChoice & { date?: string | null }) | null = null,
   /** The day whose VAT scheme drafts it: its document's day, unless it books on another (a late purchase). */
   schemeDay: FinanceDate | null = null,
+  /** Preloaded chart for `dossier.adminId` so batch callers load each business's chart once. */
+  preloadedChart?: BookingChart,
 ): Promise<DossierDraft> {
   if (!dossier.adminId) return { ok: false, missing: ['kind'] };
   // Never draft from a dossier that still has unconfirmed AI-read fields.
   if (hasUnconfirmedAiFields(dossier)) return { ok: false, missing: ['amounts'] };
-  const chart = await bookingChart(tx, burrowId, dossier.adminId);
+  const chart = preloadedChart ?? (await bookingChart(tx, burrowId, dossier.adminId));
   const books = chart.administration.baseCurrency;
   const currency = dossier.fields.currency ?? books;
   const foreign = currency !== books;
@@ -257,21 +259,23 @@ export async function dossierDraft(
     fxFrom,
     vatSetUnder,
     administration: chart.administration,
+    chart,
   };
 }
 
 /**
  * Builds the draft of one dossier with an administration (`dossierDraft`), without storing it. `missing` says why none
- * could be built.
+ * could be built. Read-only: safe to call from To do as well as from booking commands.
  */
 export async function buildDossierDraft(
-  tx: Tx,
-  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  tx: Db | Tx,
+  ctx: { burrow: Pick<ApplyContext['burrow'], 'id' | 'timeZone'> },
   dossier: DossierRow,
   madeBy: ProposalRow['madeBy'],
   fx: FxChoice | null = null,
+  options: { chart?: BookingChart } = {},
 ): Promise<{ draft: DraftProposalInput } | NoDossierDraft> {
-  let draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx);
+  let draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx, null, options.chart);
   if (!draft.ok) {
     const { ok: _, ...why } = draft;
     return why;
@@ -294,7 +298,7 @@ export async function buildDossierDraft(
     vatSchemeOn(await loadAdminVatSchemes(tx, draft.administration), entryDate, filing) !==
       draft.vatSetUnder.scheme
   ) {
-    draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx, entryDate);
+    draft = await dossierDraft(tx, ctx.burrow.id, dossier, fx, entryDate, options.chart ?? draft.chart);
     if (!draft.ok) {
       const { ok: _, ...why } = draft;
       return why;
@@ -562,9 +566,9 @@ const BOOKING_ACCOUNT_ROLES: ReadonlySet<BookingAccountRole> = new Set([
   'suspense',
 ]);
 
-/** Turns a `dossierDraft` refusal into the structured reason To do shows for a `ready` dossier without a draft. */
+/** Turns a `buildDossierDraft` refusal into the structured reason To do shows for a `ready` dossier without a draft. */
 export function noDraftReasonFromMissing(
-  refusal: Extract<DossierDraft, { ok: false }>,
+  refusal: NoDossierDraft,
   fallbackCurrency: string | null = null,
 ): FinanceNoDraftReason {
   if (refusal.missing.includes('fx_rate')) {
@@ -594,13 +598,15 @@ export function noDraftReasonFromMissing(
 
 /**
  * Why each `ready` dossier in `dossierIds` currently has no draft booking, for Finance's To do: evaluates the same
- * `dossierDraft` checks booking uses, and when drafting would succeed checks whether the last proposal was rejected or
- * its booking was reversed. Read-only, run only for `ready` dossiers on the requested To do page.
+ * `buildDossierDraft` builder booking uses (read-only, including late-purchase booking-day schemes, with each
+ * business's chart cached once per call), and when drafting would succeed checks whether the last proposal was
+ * rejected or its booking was reversed. Run only for `ready` dossiers on the requested To do page.
  */
 export async function readyDossierNoDraftReasons(
   db: Db | Tx,
   burrowId: string,
   dossierIds: readonly string[],
+  options: { timeZone?: string; loadChart?: typeof bookingChart } = {},
 ): Promise<Map<string, FinanceNoDraftReason>> {
   const out = new Map<string, FinanceNoDraftReason>();
   if (dossierIds.length === 0) return out;
@@ -616,15 +622,31 @@ export async function readyDossierNoDraftReasons(
     );
   if (rows.length === 0) return out;
   const readyIds = rows.map((r) => r.id);
-  const proposals = await db
-    .select({ dossierId: financeProposals.dossierId, status: financeProposals.status })
-    .from(financeProposals)
-    .where(inArray(financeProposals.dossierId, readyIds))
-    .orderBy(desc(financeProposals.createdAt), desc(financeProposals.id));
+  const loadChart = options.loadChart ?? bookingChart;
+  const adminIds = [
+    ...new Set(rows.flatMap((r) => (!hasUnconfirmedAiFields(r) && r.adminId ? [r.adminId] : []))),
+  ];
+  const [proposals, chartEntries, resolvedTimeZone] = await Promise.all([
+    db
+      .select({ dossierId: financeProposals.dossierId, status: financeProposals.status })
+      .from(financeProposals)
+      .where(inArray(financeProposals.dossierId, readyIds))
+      .orderBy(desc(financeProposals.createdAt), desc(financeProposals.id)),
+    Promise.all(adminIds.map(async (id) => [id, await loadChart(db, burrowId, id)] as const)),
+    options.timeZone !== undefined
+      ? Promise.resolve(options.timeZone)
+      : db
+          .select({ timeZone: burrows.timeZone })
+          .from(burrows)
+          .where(eq(burrows.id, burrowId))
+          .then((b) => b[0]?.timeZone ?? 'UTC'),
+  ]);
+  const charts = new Map<string, BookingChart>(chartEntries);
   const lastStatus = new Map<string, string>();
   for (const p of proposals) {
     if (p.dossierId && !lastStatus.has(p.dossierId)) lastStatus.set(p.dossierId, p.status);
   }
+  const ctx = { burrow: { id: burrowId, timeZone: resolvedTimeZone } };
   for (const dossier of rows) {
     if (hasUnconfirmedAiFields(dossier)) {
       out.set(dossier.id, { code: 'ai_unconfirmed' });
@@ -634,9 +656,11 @@ export async function readyDossierNoDraftReasons(
       out.set(dossier.id, { code: 'kind' });
       continue;
     }
-    const draft = await dossierDraft(db, burrowId, dossier);
-    if (!draft.ok) {
-      out.set(dossier.id, noDraftReasonFromMissing(draft, dossier.fields.currency));
+    const built = await buildDossierDraft(db, ctx, dossier, 'rule', null, {
+      chart: charts.get(dossier.adminId),
+    });
+    if ('missing' in built) {
+      out.set(dossier.id, noDraftReasonFromMissing(built, dossier.fields.currency));
       continue;
     }
     const prev = lastStatus.get(dossier.id);
