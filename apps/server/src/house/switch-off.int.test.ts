@@ -47,6 +47,7 @@ import { houseAlarmSet } from './alarm-commands';
 import { houseForYouSet } from './commands';
 import { houseInventoryDecide } from './commands-inventory';
 import { readHouseCapabilityHistory } from './history-reads';
+import { readHouseSettings } from './reads';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 import {
@@ -509,6 +510,12 @@ describe('what still needs Home Assistant', () => {
       limit: 100,
     } as never);
     expect(history.points.length).toBeGreaterThan(0);
+
+    // House settings show them as kept, counted, and an app from before this doesn't see them at all.
+    const settings = await readHouseSettings(w.services, access);
+    expect(settings.sources.find((s) => s.id === keptId)).toMatchObject({ retired: true, deviceCount: 3 });
+    const before74 = await readHouseSettings(w.services, access, 73);
+    expect(before74.sources.map((s) => s.id)).not.toContain(keptId);
 
     // The connection goes on its own now; the kept devices stay.
     await w.ok(IDS.mara, removeConnection, { connectionId: haId });

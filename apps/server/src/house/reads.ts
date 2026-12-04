@@ -420,8 +420,10 @@ export async function readHouseSettings(
   const deviceCountsBySource = new Map<string, number>();
   // Each source's own rooms, not the whole house's: “4 devices in 2 rooms”.
   const roomsBySource = new Map<string, Set<string>>();
+  // The source keeping a removed Home Assistant's devices counts them all: every one of them is gone on purpose.
+  const keptSourceIds = new Set(sourceRows.filter((s) => s.retiredAt !== null).map((s) => s.id));
   for (const d of deviceRows) {
-    if (d.goneAt) continue;
+    if (d.goneAt && !keptSourceIds.has(d.sourceId)) continue;
     deviceCountsBySource.set(d.sourceId, (deviceCountsBySource.get(d.sourceId) ?? 0) + 1);
     if (d.roomId) {
       const rooms = roomsBySource.get(d.sourceId) ?? new Set<string>();
