@@ -54,7 +54,7 @@ describe('createHouseFixtureWorld', () => {
     const doors = api.house.devices.response.parse((await call(world, '/house/devices?filter=doors')).body);
     expect(doors.devices.map((d) => [d.name, d.doorChoice])).toEqual([
       ['Poort', true],
-      ['Garagedeur', true],
+      ['Garagedeur', false],
       ['Achterdeur', false],
       ['Voordeur', false],
     ]);

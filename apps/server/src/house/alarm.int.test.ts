@@ -17,7 +17,9 @@ import {
   type HouseAlarmSettingsResponse,
   HouseAutomationEngine,
   type HouseCapabilityState,
+  type HouseDevicesPageResponse,
   type HouseOverview,
+  type HouseSettingsResponse,
   type HouseViewer,
   newId,
   type PushPayload,
@@ -621,6 +623,19 @@ describe('Whombat House alarm mode (Postgres integration)', () => {
       { kind: 'arm_night', asksFirst: false },
       { kind: 'disarm', asksFirst: true },
     ]);
+
+    // House settings lists and counts it under Doors and gates, always shown.
+    const settingsDoors = await okResult<HouseDevicesPageResponse>(owner, 'house.devices', {
+      params: B,
+      query: { filter: 'doors', limit: 60 },
+    });
+    expect(settingsDoors.devices.find((d) => d.id === alarmDeviceId)).toMatchObject({
+      door: true,
+      doorChoice: false,
+      primaryKinds: ['alarm'],
+    });
+    const settingsCounts = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
+    expect(settingsCounts.counts.doors).toBe(settingsDoors.total);
 
     const snapshot = await loadHouseSnapshot(m.t.services, TEST_BURROW_ID);
     expect(snapshot).not.toBeNull();

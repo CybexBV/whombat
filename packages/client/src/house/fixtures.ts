@@ -1448,10 +1448,12 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
       primaryKinds: d.primaryKinds,
       pairedContactId: d.pairedContactId,
       door: d.ownerSetClass && d.deviceClass === 'door' && opens(d.primaryKinds),
-      doorChoice: opens(d.primaryKinds),
+      // As the server: a device kept to the owner, or one still waiting for their word, isn't offered.
+      doorChoice: opens(d.primaryKinds) && !d.needsClass && !(d.ownerSetClass && d.deviceClass === 'owner'),
     }));
     for (const d of doors) {
-      const choice = d.doorKind !== 'lock' && d.doorKind !== 'alarm';
+      // Only the relay found by its name may be taken out; the garage cover and the locks are doors by what they are.
+      const choice = d.doorKind === 'pulse';
       const unmarked = unmarkedDoors.has(d.deviceId);
       items.push(
         settingsItem({

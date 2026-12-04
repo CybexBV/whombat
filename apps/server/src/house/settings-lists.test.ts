@@ -5,7 +5,13 @@
 import type { HouseCapabilityKind, HouseCapabilityMeta, HouseDeviceClass } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { houseCapabilities, houseDevices } from '../db/schema/index';
-import { compareInDevicesList, deviceDoorFacts, deviceNeedsClass, inDevicesList } from './settings-lists';
+import {
+  alarmDoorItem,
+  compareInDevicesList,
+  deviceDoorFacts,
+  deviceNeedsClass,
+  inDevicesList,
+} from './settings-lists';
 
 type DeviceRow = typeof houseDevices.$inferSelect;
 type CapabilityRow = typeof houseCapabilities.$inferSelect;
@@ -98,14 +104,53 @@ describe('deviceDoorFacts', () => {
       door: false,
       doorChoice: true,
     });
-    // “Only you” hides it from members but leaves it a door.
-    expect(deviceDoorFacts(device(marked('owner')), relay, 'Buiten', false).door).toBe(true);
+    // “Only you” hides it from members but leaves it a door, and the owner's mark stays theirs: no switch.
+    expect(deviceDoorFacts(device(marked('owner')), relay, 'Buiten', false)).toEqual({
+      door: true,
+      doorChoice: false,
+    });
+  });
+
+  it('never lets the owner take out a door known by what it is', () => {
+    const garage = [capability('cover', 'Garage', 'cover.garage', { deviceClass: 'garage' })];
+    expect(deviceDoorFacts(device(), garage, 'Garage', false)).toEqual({ door: true, doorChoice: false });
+    expect(deviceDoorFacts(device(marked('door')), garage, 'Garage', false)).toEqual({
+      door: true,
+      doorChoice: false,
+    });
+    const gate = [capability('switch', 'Relay 1', 'switch.relay1', { doorKind: 'pulse' })];
+    expect(deviceDoorFacts(device({ engine: 'native' }), gate, 'Buiten', false)).toEqual({
+      door: true,
+      doorChoice: false,
+    });
+    // One taken out before can still be put back: that only narrows who may open it.
+    expect(deviceDoorFacts(device(marked('everyday')), garage, 'Garage', false)).toEqual({
+      door: false,
+      doorChoice: true,
+    });
   });
 
   it('makes a plain switch a door once the owner marks it one', () => {
     const coffee = [capability('switch', 'Koffiemachine', 'switch.koffie')];
-    expect(deviceDoorFacts(device(), coffee, 'Keuken', false)).toEqual({ door: false, doorChoice: true });
-    expect(deviceDoorFacts(device(marked('door')), coffee, 'Keuken', false).door).toBe(true);
+    expect(deviceDoorFacts(device(marked('everyday')), coffee, 'Keuken', false)).toEqual({
+      door: false,
+      doorChoice: true,
+    });
+    expect(deviceDoorFacts(device(marked('door')), coffee, 'Keuken', false)).toEqual({
+      door: true,
+      doorChoice: true,
+    });
+  });
+
+  it('never offers a switch the owner keeps to themselves, nor one still waiting for their word', () => {
+    const coffee = [capability('switch', 'Koffiemachine', 'switch.koffie')];
+    // Marked a door, people with door access could use what only the owner can now.
+    expect(deviceDoorFacts(device(marked('owner')), coffee, 'Keuken', false)).toEqual({
+      door: false,
+      doorChoice: false,
+    });
+    // Needs a word: it has its own place in House settings.
+    expect(deviceDoorFacts(device(), coffee, 'Keuken', false)).toEqual({ door: false, doorChoice: false });
   });
 
   it('gives a light or a reading nothing to mark', () => {
@@ -156,6 +201,21 @@ describe('inDevicesList', () => {
     expect(inDevicesList({ ...base, gone: true }, 'technical_choices')).toBe(false);
   });
 
+  it('leaves a switched-off source’s devices out of the lists of what House shows', () => {
+    for (const filter of ['doors', 'door_choices', 'technical', 'technical_choices'] as const) {
+      const item = {
+        ...base,
+        door: filter === 'doors',
+        doorChoice: filter === 'door_choices',
+        placement: filter === 'technical' ? ('technical' as const) : ('room' as const),
+      };
+      expect(inDevicesList(item, filter, true)).toBe(true);
+      expect(inDevicesList(item, filter, false)).toBe(false);
+    }
+    expect(inDevicesList({ ...base, placement: 'unplaced' }, 'to_place', false)).toBe(true);
+    expect(inDevicesList(base, 'all', false)).toBe(true);
+  });
+
   it('keeps the older lists as they were', () => {
     expect(inDevicesList({ ...base, placement: 'unplaced' }, 'to_place')).toBe(true);
     expect(inDevicesList({ ...base, ambiguous: true }, 'to_place')).toBe(true);
@@ -190,4 +250,24 @@ describe('compareInDevicesList', () => {
       'a',
     ]);
   });
+});
+
+describe('alarmDoorItem', () => {
+  const alarm = { deviceId: 'hdv_alarm', sourceId: 'hsr_alarm', config: { name: 'Alarm', enabled: true } };
+
+  it('lists Whombat’s own alarm under Doors and gates while it is on, always shown', () => {
+    expect(alarmDoorItem(alarm)).toMatchObject({
+      id: 'hdv_alarm',
+      name: 'Alarm',
+      primaryKinds: ['alarm'],
+      door: true,
+      doorChoice: false,
+    });
+    expect(inDevicesList(alarmDoorItem(alarm) ?? base(), 'doors')).toBe(true);
+    expect(alarmDoorItem({ ...alarm, config: { ...alarm.config, enabled: false } })).toBeNull();
+  });
+
+  function base() {
+    return { placement: 'room' as const, ambiguous: false, needsClass: false, gone: false, hidden: false };
+  }
 });

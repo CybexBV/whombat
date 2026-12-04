@@ -31,6 +31,7 @@ import {
   inferDeviceClass,
   isReadingThatMatters,
   matchesDoorWords,
+  reportsADoor,
   resolveClimateTarget,
   withinClimateLimits,
 } from './classify.js';
@@ -657,6 +658,22 @@ describe('classification rules', () => {
       false,
     );
     expect(isReadingThatMatters({ kind: 'sensor', deviceClass: null })).toBe(false);
+  });
+});
+
+describe('reportsADoor', () => {
+  it('knows a door by what it is: a lock, the alarm, a door, gate or garage cover, or a door its integration reports', () => {
+    expect(reportsADoor({ kind: 'lock' })).toBe(true);
+    expect(reportsADoor({ kind: 'alarm' })).toBe(true);
+    expect(reportsADoor({ kind: 'cover', entityDeviceClass: 'garage' })).toBe(true);
+    expect(reportsADoor({ kind: 'cover', entityDeviceClass: 'Gate' })).toBe(true);
+    expect(reportsADoor({ kind: 'switch', doorKind: 'pulse' })).toBe(true);
+  });
+
+  it('leaves a door found by its name, a blind and a plain switch to the owner', () => {
+    expect(reportsADoor({ kind: 'switch', entityDeviceClass: null })).toBe(false);
+    expect(reportsADoor({ kind: 'cover', entityDeviceClass: 'blind' })).toBe(false);
+    expect(reportsADoor({ kind: 'sensor', entityDeviceClass: 'garage' })).toBe(false);
   });
 });
 

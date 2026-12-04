@@ -51,6 +51,7 @@ import { and, asc, eq, isNotNull, isNull } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import {
   catalogConnections,
+  houseAlarms,
   houseCapabilities,
   houseDevices,
   houseForYou,
@@ -76,7 +77,13 @@ import {
 } from './access';
 import { computeMoveOffersForHouse } from './moving';
 import { houseServiceFor } from './service';
-import { compareInDevicesList, deviceDoorFacts, deviceNeedsClass, inDevicesList } from './settings-lists';
+import {
+  alarmDoorItem,
+  compareInDevicesList,
+  deviceDoorFacts,
+  deviceNeedsClass,
+  inDevicesList,
+} from './settings-lists';
 import { loadHouseSnapshot } from './snapshot';
 
 const INSIDE_SENSOR_OPTIONS_MAX = 100;
@@ -364,7 +371,7 @@ export async function readHouseSettings(
   const [house] = await services.db.select().from(houses).where(eq(houses.burrowId, access.burrow.id));
   if (!house) throw notFound('House');
 
-  const [sourceRows, groupRows, roomRows, deviceRows, capRows, peopleRows, connRows, memberRows, permRows] =
+  const [sourceRows, groupRows, roomRows, deviceRows, capRows, peopleRows, connRows, memberRows, permRows, alarmRows] =
     await Promise.all([
       services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
       services.db.select().from(houseGroups).where(eq(houseGroups.houseId, house.id)),
@@ -397,6 +404,7 @@ export async function readHouseSettings(
         )
         .orderBy(asc(principals.createdAt), asc(principals.id)),
       services.db.select().from(housePermissions).where(eq(housePermissions.houseId, house.id)),
+      services.db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
     ]);
 
   const svc = houseServiceFor(services);
@@ -451,6 +459,7 @@ export async function readHouseSettings(
 
   const roomById = new Map(roomRows.map((r) => [r.id, r]));
   const sourceReadOnly = new Map(sourceRows.map((s) => [s.id, s.readOnly]));
+  const sourceOn = new Map(sourceRows.map((s) => [s.id, s.enabled]));
   const capsByDevice = new Map<string, (typeof capRows)[number][]>();
   for (const cap of capRows) {
     const list = capsByDevice.get(cap.deviceId) ?? [];
@@ -458,12 +467,13 @@ export async function readHouseSettings(
     capsByDevice.set(cap.deviceId, list);
   }
 
+  const alarmRow = alarmRows[0];
   const counts: HouseSettingsCounts = {
     toPlace: 0,
     toMark: 0,
     gone: 0,
     total: deviceRows.length,
-    doors: 0,
+    doors: alarmRow && alarmDoorItem(alarmRow) ? 1 : 0,
     technical: 0,
   };
   const insideSensorOptions: HouseInsideSensorOption[] = [];
@@ -479,12 +489,10 @@ export async function readHouseSettings(
       if (deviceNeedsClass(dev, caps, roomName, readOnly)) {
         counts.toMark += 1;
       }
-      if (!dev.hidden && dev.placement === 'technical') counts.technical = (counts.technical ?? 0) + 1;
-      if (
-        !dev.hidden &&
-        dev.placement !== 'unplaced' &&
-        deviceDoorFacts(dev, caps, roomName, readOnly).door
-      ) {
+      // As the lists count them: what the House page shows there (`inDevicesList`).
+      const shown = !dev.hidden && (sourceOn.get(dev.sourceId) ?? false);
+      if (shown && dev.placement === 'technical') counts.technical = (counts.technical ?? 0) + 1;
+      if (shown && dev.placement !== 'unplaced' && deviceDoorFacts(dev, caps, roomName, readOnly).door) {
         counts.doors = (counts.doors ?? 0) + 1;
       }
       if (!dev.hidden && insideSensorOptions.length < INSIDE_SENSOR_OPTIONS_MAX) {
@@ -637,15 +645,17 @@ export async function readHouseDevices(
     .where(eq(houses.burrowId, access.burrow.id));
   if (!house) throw notFound('House');
 
-  const [sourceRows, roomRows, deviceRows, capRows] = await Promise.all([
+  const [sourceRows, roomRows, deviceRows, capRows, alarmRows] = await Promise.all([
     services.db.select().from(houseSources).where(eq(houseSources.houseId, house.id)),
     services.db.select().from(houseRooms).where(eq(houseRooms.houseId, house.id)),
     services.db.select().from(houseDevices).where(eq(houseDevices.houseId, house.id)),
     services.db.select().from(houseCapabilities).where(eq(houseCapabilities.houseId, house.id)),
+    services.db.select().from(houseAlarms).where(eq(houseAlarms.houseId, house.id)),
   ]);
 
   const roomById = new Map(roomRows.map((r) => [r.id, r]));
   const sourceReadOnly = new Map(sourceRows.map((s) => [s.id, s.readOnly]));
+  const sourceOn = new Map(sourceRows.map((s) => [s.id, s.enabled]));
   const capsByDevice = new Map<string, (typeof capRows)[number][]>();
   for (const cap of capRows) {
     const list = capsByDevice.get(cap.deviceId) ?? [];
@@ -660,12 +670,21 @@ export async function readHouseDevices(
     const roomName = dev.roomId ? (roomById.get(dev.roomId)?.name ?? null) : null;
     const item = buildSettingsDeviceItem(dev, caps, roomName, sourceReadOnly.get(dev.sourceId) ?? false);
 
-    if (!inDevicesList(item, query.filter)) continue;
+    if (!inDevicesList(item, query.filter, sourceOn.get(dev.sourceId) ?? false)) continue;
     if (query.sourceId && dev.sourceId !== query.sourceId) continue;
     if (search && !item.name.toLowerCase().includes(search) && !roomName?.toLowerCase().includes(search)) {
       continue;
     }
     listed.push({ item, position: dev.position });
+  }
+  const alarm = alarmRows[0] ? alarmDoorItem(alarmRows[0]) : null;
+  if (
+    alarm &&
+    query.filter === 'doors' &&
+    !query.sourceId &&
+    (!search || alarm.name.toLowerCase().includes(search))
+  ) {
+    listed.push({ item: alarm, position: 0 });
   }
 
   listed.sort((a, b) => compareInDevicesList(query.filter, a, b));

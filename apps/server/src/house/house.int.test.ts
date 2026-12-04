@@ -1615,12 +1615,16 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const doors = await list('doors');
     expect(doors.find((d) => d.id === lockDeviceId)).toMatchObject({ door: true, doorChoice: false });
     expect(doors.some((d) => d.id === coffeeDeviceId)).toBe(false);
+    // Marking never widens: a switch still waiting for the owner's word, or kept to them, isn't offered as a door.
+    const markCoffee = (deviceClass: 'everyday' | 'door' | 'owner') =>
+      okResult(owner, 'house.devices.set', { params: B, body: { deviceId: coffeeDeviceId, deviceClass } });
+    expect((await list('door_choices')).some((d) => d.id === coffeeDeviceId)).toBe(false);
+    await markCoffee('owner');
+    expect((await list('door_choices')).some((d) => d.id === coffeeDeviceId)).toBe(false);
+    await markCoffee('everyday');
     expect((await list('door_choices')).find((d) => d.id === coffeeDeviceId)?.doorChoice).toBe(true);
-    await okResult(owner, 'house.devices.set', {
-      params: B,
-      body: { deviceId: coffeeDeviceId, deviceClass: 'door' },
-    });
-    expect((await list('doors')).some((d) => d.id === coffeeDeviceId)).toBe(true);
+    await markCoffee('door');
+    expect((await list('doors')).find((d) => d.id === coffeeDeviceId)).toMatchObject({ door: true, doorChoice: true });
     expect((await list('door_choices')).some((d) => d.id === coffeeDeviceId)).toBe(false);
     const technical = await list('technical');
     expect(technical.length).toBe(settings.counts.technical);
@@ -1641,6 +1645,17 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     const techChoices = await list('technical_choices');
     expect(techChoices.some((d) => d.id === lightDeviceId)).toBe(true);
     expect(techChoices.some((d) => d.placement === 'technical')).toBe(false);
+    // A switched-off source's devices leave the lists and their counts, as they leave the House page.
+    const technicalSourceId = technical[0]?.sourceId ?? '';
+    const fromSource = technical.filter((d) => d.sourceId === technicalSourceId).length;
+    await m.t.services.db.update(houseSources).set({ enabled: false }).where(eq(houseSources.id, technicalSourceId));
+    try {
+      expect((await list('technical')).some((d) => d.sourceId === technicalSourceId)).toBe(false);
+      const off = await okResult<HouseSettingsResponse>(owner, 'house.settings', { params: B });
+      expect(off.counts.technical).toBe(technical.length - fromSource);
+    } finally {
+      await m.t.services.db.update(houseSources).set({ enabled: true }).where(eq(houseSources.id, technicalSourceId));
+    }
 
     const updatedDev = await okResult<{ device: { id: string; deviceClass: string }; removed: boolean }>(
       owner,
