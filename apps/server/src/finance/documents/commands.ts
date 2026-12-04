@@ -342,19 +342,21 @@ export const financeUpdateDossierFields = financeCommand({
     await letDraftGo(tx, ctx, row, ownerId);
 
     const evidence: Record<string, FieldEvidence> = { ...row.evidence };
+    const setHere = (path: string) => {
+      // Set as a whole (`supplier`), its leaves (`supplier.name`) were read where it was.
+      const from = sourceOf(sources, path);
+      evidence[path] = {
+        source,
+        documentId: from?.documentId ?? null,
+        page: from?.page ?? null,
+        path: null,
+        text: from?.text ?? null,
+      };
+    };
     for (const path of gone) delete evidence[path];
-    for (const path of changed)
-      if (path.length <= 60) {
-        // Set as a whole (`supplier`), its leaves (`supplier.name`) were read where it was.
-        const from = sourceOf(sources, path);
-        evidence[path] = {
-          source,
-          documentId: from?.documentId ?? null,
-          page: from?.page ?? null,
-          path: null,
-          text: from?.text ?? null,
-        };
-      }
+    for (const path of changed) if (path.length <= 60) setHere(path);
+    // The kind is read from the document type: whoever changes the kind set that, as they set a field.
+    if (kindChanged && !changed.includes('documentType')) setHere('documentType');
 
     const touches = (prefix: string) =>
       changed.some((p) => p.startsWith(prefix)) || gone.some((p) => p.startsWith(prefix));

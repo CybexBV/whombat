@@ -9,6 +9,7 @@ import { describe, expect, it } from 'vitest';
 import {
   type CopySide,
   copyReason,
+  correctedOnOriginal,
   decidedAfter,
   evenText,
   inDecidedOrder,
@@ -298,6 +299,30 @@ describe('what twins compare, wherever each is', () => {
       sameTwinFacts(doc({ invoiceNumberNorm: null, fields: fieldsOf({ issueDate: '2026-04-08' }) }), doc()),
     ).toBe(false);
     expect(sameTwinFacts(doc({ invoiceNumberNorm: null }), doc({ invoiceNumberNorm: null }))).toBe(false);
+  });
+
+  describe('when a person changed the kind', () => {
+    const by = (source: 'person' | 'assistant' | 'pdf_text') => ({
+      documentType: { source, documentId: null, page: null, path: null, text: null },
+    });
+    const guess = { ...doc(), evidence: {} };
+
+    it('on the original only, the guess keeps asking about it', () => {
+      const original = { ...doc({ kind: 'purchase_credit_note' }), evidence: by('person') };
+      expect(correctedOnOriginal(guess, original)).toBe(true);
+      expect(correctedOnOriginal(guess, { ...original, evidence: by('assistant') })).toBe(true);
+      // A sale reads whom it is from out of the other block: that changed with the kind.
+      const sale = { ...doc({ kind: 'sales_invoice', counterpartyId: 'fcp_9' }), evidence: by('person') };
+      expect(correctedOnOriginal(guess, sale)).toBe(true);
+    });
+
+    it('by a reader, or on the guess itself, the guess is planned from its facts', () => {
+      const read = { ...doc({ kind: 'purchase_credit_note' }), evidence: by('pdf_text') };
+      expect(correctedOnOriginal(guess, read)).toBe(false);
+      const changed = { ...doc({ kind: 'purchase_credit_note' }), evidence: by('person') };
+      expect(correctedOnOriginal(changed, { ...doc(), evidence: {} })).toBe(false);
+      expect(correctedOnOriginal({ ...guess, evidence: by('person') }, changed)).toBe(false);
+    });
   });
 });
 

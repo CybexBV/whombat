@@ -635,7 +635,8 @@ Each save goes through `documents/save.ts`, which plans the dossier first (`docu
   still pointing at it, and settles again when it does. One that only asks (Finance's open guess, `followGuess`)
   follows its original too while the two say the same as twins compare them (`sameTwinFacts`: supplier, kind group and
   number, or currency, total and day where one has no number), or while every such fact that differs was set by a
-  person or the assistant on the original and not on the guess (`correctedOnOriginal`): it keeps asking and points at
+  person or the assistant on the original and not on the guess (`correctedOnOriginal`; a kind counts as the document
+  type it is read from): it keeps asking and points at
   it, also when the original is set aside, private, not an invoice or a copy that doesn't ask (then past it, while that
   one's original says the same too). It moves into the original's business only where nothing of its own decided its
   business (`decidedOwnBusiness`: a person's or the assistant's choice, or its own evidence that doesn't allow that
@@ -711,7 +712,8 @@ document questions as the dossier changes. The owner's own action answers them. 
 
 The owner answers through three commands (`documents/commands.ts`), each against the dossier's `expectedVersion`:
 
-- `dossiersUpdateFields` stores the fields as the owner's (evidence `person`) and runs the checks again. A changed
+- `dossiersUpdateFields` stores the fields as the owner's (evidence `person`), and a changed kind as theirs at
+  `documentType`, the field the kind is read from, and runs the checks again. A changed
   buyer, kind or invoice day routes the dossier again, unless a person chose its administration. Fields the assistant sets
   (evidence `assistant`) never move the dossier into, out of or to another administration: routing then keeps the
   dossier where it is and its routing question stays open for the owner's card. When they point a dossier that is in

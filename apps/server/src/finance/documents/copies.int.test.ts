@@ -263,6 +263,17 @@ async function edit(id: string, change: Partial<InvoiceFields>) {
   expect(done.status).toBe('ok');
 }
 
+/** The owner changes a dossier's kind on its page, its fields as they are. */
+async function setKind(id: string, kind: string) {
+  const now = await row(id);
+  const done = await t.services.pipeline.commit(
+    financeUpdateDossierFields,
+    { dossierId: id, expectedVersion: now.version, kind, fields: now.fields },
+    { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
+  );
+  expect(done.status).toBe('ok');
+}
+
 /** An invoice and its payment receipt from one mail, the invoice first: the receipt its quiet copy. */
 async function pair(mail: string, number: string, supplier?: string) {
   const invoice = await arrives(mail, { number, day: '2026-07-01', supplier });
@@ -1429,6 +1440,39 @@ describe('an invoice that goes live by Finance’s own planning', () => {
     } finally {
       stop();
     }
+  });
+});
+
+describe('a guess whose invoice’s kind changes', () => {
+  it('keeps asking when the owner changes the invoice’s kind, and is planned from its facts when its own', async () => {
+    const original = await arrives('<m-3101a@example.com>', { number: 'KIND-3101', day: '2026-08-24' });
+    const guess = await arrives('<m-3101b@example.com>', {
+      number: 'KIND-3101',
+      day: '2026-08-24',
+      extra: '\nSent again',
+    });
+    expect(await openCopyQuestion(guess)).toBe(true);
+    await setKind(original, 'purchase_credit_note');
+    expect((await row(original)).evidence.documentType).toMatchObject({ source: 'person' });
+    await planCopiesAgain(t.services);
+    await draftReady();
+    expect(await row(guess)).toMatchObject({ status: 'duplicate', duplicateOf: original });
+    expect(await openCopyQuestion(guess)).toBe(true);
+    expect(await drafts(guess)).toEqual([]);
+
+    // The owner changes the kind of a guess itself: it says something else now, an invoice of its own.
+    const other = await arrives('<m-3102a@example.com>', { number: 'KIND-3102', day: '2026-08-24' });
+    const own = await arrives('<m-3102b@example.com>', {
+      number: 'KIND-3102',
+      day: '2026-08-24',
+      extra: '\nSent again',
+    });
+    expect(await openCopyQuestion(own)).toBe(true);
+    await setKind(own, 'purchase_credit_note');
+    expect(await row(own)).toMatchObject({ duplicateOf: null, kind: 'purchase_credit_note' });
+    expect((await row(own)).status).not.toBe('duplicate');
+    expect(await openCopyQuestion(own)).toBe(false);
+    expect((await row(other)).status).not.toBe('duplicate');
   });
 });
 

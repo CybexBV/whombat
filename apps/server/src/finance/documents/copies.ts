@@ -770,16 +770,21 @@ const setByPerson = (evidence: Record<string, FieldEvidence>, path: string): boo
 /**
  * Whether everything twins compare that differs between a guess and its original was set by a person (or the
  * assistant) on the original and not on the guess: they corrected that one, which doesn't answer whether this is its
- * copy. What a reader changed (a number read again) or what they corrected on the guess itself does.
+ * copy. What a reader changed (a number read again) or what they corrected on the guess itself does. The kind counts
+ * as the document type it is read from.
  */
 export function correctedOnOriginal(
   row: Pick<DossierRow, 'kind' | 'counterpartyId' | 'invoiceNumberNorm' | 'fields' | 'evidence'>,
   original: Pick<DossierRow, 'kind' | 'counterpartyId' | 'invoiceNumberNorm' | 'fields' | 'evidence'>,
 ): boolean {
-  if (twinKindGroup(row.kind) !== twinKindGroup(original.kind)) return false;
   const differs: string[][] = [];
-  if (row.counterpartyId !== original.counterpartyId)
-    differs.push([ourParty(original.kind as DossierKind) === 'supplier' ? 'buyer.' : 'supplier.']);
+  if (twinKindGroup(row.kind) !== twinKindGroup(original.kind)) differs.push(['documentType']);
+  if (row.counterpartyId !== original.counterpartyId) {
+    const side = ourParty(original.kind as DossierKind);
+    // A kind on the other side reads whom it is from out of the other block: changing the kind changed that too.
+    const flipped = side !== ourParty(row.kind as DossierKind);
+    differs.push([side === 'supplier' ? 'buyer.' : 'supplier.', ...(flipped ? ['documentType'] : [])]);
+  }
   if (row.invoiceNumberNorm !== original.invoiceNumberNorm) differs.push(['invoiceNumber']);
   if (row.invoiceNumberNorm === null || original.invoiceNumberNorm === null) {
     if (currencyOfFields(row.fields) !== currencyOfFields(original.fields)) differs.push(['currency']);
