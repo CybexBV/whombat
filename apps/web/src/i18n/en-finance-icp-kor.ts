@@ -95,6 +95,16 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.icp.hintDates': 'Whombat files nothing: copy the figures or send the CSV to your accountant.',
   'fin.icp.hintKor': 'Under KOR or a full exemption you don’t file an Opgaaf ICP for this period.',
 
+  // Settings → Finance → Accounts: what a revenue account holds, for the VAT limits
+  'fin.acc.revenueKind': 'What it holds',
+  'fin.acc.revenueKind.none': 'Not said',
+  'fin.acc.revenueKind.goods': 'Goods',
+  'fin.acc.revenueKind.services': 'Services',
+  'fin.acc.revenueKind.digital_services': 'Digital services',
+  'fin.acc.revenueKind.rent': 'Rent of property',
+  'fin.acc.revenueKind.financial': 'Financial or insurance services',
+  'fin.acc.revenueKind.not_sale': 'Not a sale (interest, grants)',
+
   // Reports → VAT return → KOR, EU-KOR and goods sent to private customers in the EU
   'fin.thr.title': 'VAT limits ({year})',
   'fin.thr.sub': 'Counted per calendar year, as the tax office counts turnover. Whombat files nothing.',
@@ -107,13 +117,22 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.thr.kor.statusNear': 'Close to €20,000',
   'fin.thr.kor.statusExceeded': 'Over €20,000',
   'fin.thr.kor.exemptCounted': {
-    one: 'Counted: 1 exempt sale on a rent account ({amount}).',
-    other: 'Counted: {n} exempt sales on a rent account ({amount}).',
+    one: 'Counted: 1 exempt sale of rent or financial or insurance services ({amount}).',
+    other: 'Counted: {n} exempt sales of rent or financial or insurance services ({amount}).',
   },
   'fin.thr.kor.exemptToCheck': {
     one: 'Not counted yet: 1 exempt sale ({amount}). Rent and financial or insurance services count for KOR, other exempt sales such as care or lessons don’t. Check it.',
     other:
       'Not counted yet: {n} exempt sales ({amount}). Rent and financial or insurance services count for KOR, other exempt sales such as care or lessons don’t. Check them.',
+  },
+  'fin.thr.kor.incomeToCheck': {
+    one: 'Not counted yet: 1 booking without VAT on an account that may not hold sales ({amount}), such as a grant. Check it.',
+    other:
+      'Not counted yet: {n} bookings without VAT on an account that may not hold sales ({amount}), such as a grant. Check them.',
+  },
+  'fin.thr.setAccounts': {
+    one: 'Say what {accounts} holds in Settings → Finance → Accounts.',
+    other: 'Say what {accounts} hold in Settings → Finance → Accounts.',
   },
   'fin.thr.kor.excluded': 'Left out: {items}.',
   'fin.thr.kor.exAbroad': 'sales taxed abroad {amount}',
@@ -163,20 +182,21 @@ export const EN_FINANCE_ICP_KOR = {
     other: '{n} EU sales ({amount}) can’t be placed in a country. Add the customers’ country or VAT id.',
   },
 
-  'fin.thr.dist.title': 'Sales to private customers in the EU (€10,000)',
+  'fin.thr.dist.title': 'Goods and digital services to private customers in the EU (€10,000)',
   'fin.thr.dist.foreignVat': 'You charge the customer’s country’s VAT on these sales.',
   'fin.thr.dist.opted':
     'You chose to charge the customer’s country’s VAT below €10,000 from {date}. That choice lasts at least two years.',
   'fin.thr.dist.exceeded':
-    'Sales to private customers in other EU countries passed €10,000. From the sale that passed it you charge the customer’s country’s VAT.',
-  'fin.thr.dist.near': 'Sales to private customers in other EU countries are close to €10,000.',
-  'fin.thr.dist.ok': 'Below €10,000: Dutch VAT applies to these sales.',
+    'Goods sent and digital services sold to private customers in other EU countries passed €10,000. From the sale that passed it you charge the customer’s country’s VAT on them. Other services stay Dutch.',
+  'fin.thr.dist.near':
+    'Goods sent and digital services sold to private customers in other EU countries are close to €10,000. Other services don’t count.',
+  'fin.thr.dist.ok': 'Below €10,000: Dutch VAT applies to these sales. Other services don’t count.',
   'fin.thr.dist.none':
     'No goods or digital services sold to private customers in other EU countries in {year}.',
   'fin.thr.dist.toCheck': {
-    one: 'Check 1 sale to a customer elsewhere in the EU ({amount}): add the VAT id if it’s a business. A service counts here only when it’s digital.',
+    one: 'Check 1 sale to a customer elsewhere in the EU ({amount}): add the VAT id if it’s a business. Goods and digital services count here, other services don’t. Until then it stays Dutch.',
     other:
-      'Check {n} sales to customers elsewhere in the EU ({amount}): add the VAT id where it’s a business. A service counts here only when it’s digital.',
+      'Check {n} sales to customers elsewhere in the EU ({amount}): add the VAT id where it’s a business. Goods and digital services count here, other services don’t. Until then they stay Dutch.',
   },
 
   // Overview: notes about the limits
@@ -190,11 +210,11 @@ export const EN_FINANCE_ICP_KOR = {
   'fin.ov.thr.eu_kor.exceeded':
     'EU-KOR turnover in {year} passed {limit} ({amount}). Tell the tax office within 15 days.',
   'fin.ov.thr.distance_sales.prevExceeded':
-    'Sales to private customers in other EU countries passed {limit} last year: charge the customer’s country’s VAT in {year}.',
+    'Goods and digital services to private customers in other EU countries passed {limit} last year: charge the customer’s country’s VAT on them in {year}.',
   'fin.ov.thr.distance_sales.near':
-    'Goods sent to private customers in other EU countries: {amount} of {limit} in {year}.',
+    'Goods and digital services to private customers in other EU countries: {amount} of {limit} in {year}.',
   'fin.ov.thr.distance_sales.exceeded':
-    'Goods sent to private customers in other EU countries passed {limit} in {year} ({amount}). Charge the customer’s country’s VAT.',
+    'Goods and digital services to private customers in other EU countries passed {limit} in {year} ({amount}). Charge the customer’s country’s VAT on them.',
   'fin.ov.thr.icp_goods.near': 'Goods to EU businesses in {quarter}: {amount} of {limit}.',
   'fin.ov.thr.icp_goods.exceeded':
     'Goods to EU businesses passed {limit} in {quarter} ({amount}). File the Opgaaf ICP every month.',

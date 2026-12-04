@@ -91,8 +91,14 @@ export function VatThresholds({
 
   const crossing = kor.crossingSale;
   const canEndKorNow = kor.korActiveOnCrossing && crossing !== null && crossing.entryDate <= day;
-  const counted = (key: string, b: ThresholdBookings) =>
-    fmt.tp(key as never, b.count, { amount: fmt.money(b.amount, cur) });
+  // A list about accounts names them and says where to tell what they hold.
+  const counted = (key: string, b: ThresholdBookings) => {
+    const text = fmt.tp(key as never, b.count, { amount: fmt.money(b.amount, cur) });
+    const accounts = b.accounts ?? [];
+    if (accounts.length === 0) return text;
+    const names = accounts.map((a) => `${a.code} ${a.name}`).join(', ');
+    return `${text} ${fmt.tp('fin.thr.setAccounts', accounts.length, { accounts: names })}`;
+  };
 
   return (
     <section className={fin.card} data-vat-thresholds={report.year}>
@@ -133,6 +139,14 @@ export function VatThresholds({
                 {counted('fin.thr.kor.exemptToCheck', kor.exemptToCheck)}
               </small>
               <BookingLinks admin={admin} bookings={kor.exemptToCheck} fmt={fmt} />
+            </>
+          ) : null}
+          {kor.incomeToCheck.count > 0 ? (
+            <>
+              <small className={fin.warnText} data-kor-income-to-check={kor.incomeToCheck.count}>
+                {counted('fin.thr.kor.incomeToCheck', kor.incomeToCheck)}
+              </small>
+              <BookingLinks admin={admin} bookings={kor.incomeToCheck} fmt={fmt} />
             </>
           ) : null}
           {excludedParts.length > 0 ? (
@@ -298,7 +312,7 @@ export function VatThresholds({
         </div>
       ) : null}
 
-      {/* Goods sent to private customers in other EU countries (€10,000) */}
+      {/* Goods sent and digital services sold to private customers in other EU countries (€10,000) */}
       <div className={fin.row} data-threshold-distance-sales={distanceSales.status}>
         <div className={fin.tx}>
           <div className={fin.stateLine}>

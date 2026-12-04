@@ -137,19 +137,24 @@ function yearCoverage(year: number, startDate: FinanceDate) {
 // ---------------------------------------------------------------------------------------------------------------
 
 /**
- * Whether a sale counts towards the €10,000 by its evidence, whatever its VAT code (`qualifying`: a customer in
- * another EU country without a VAT id, on a sales account that doesn't say it holds services), is a sale the books
- * can't place (`to_check`: an EU goods or services supply without a valid VAT id, which is a business invoice missing
- * its id or a sale booked as one; a service, which counts only when digital; a sale without a VAT code yet), or is
- * neither (a business, the Netherlands, outside the EU, reverse charge, exempt, not a sale).
+ * Whether a sale to a customer in another EU country without a VAT id counts towards the €10,000 by its evidence,
+ * whatever its VAT code (`qualifying`: its account holds goods or digital services), is one the books can't place
+ * (`to_check`: an EU goods or services supply without a valid VAT id, which is a business invoice missing its id or a
+ * sale booked as one; a sale without a VAT code yet), is on an account that doesn't say what it holds
+ * (`account_check`: listed to check, and Dutch turnover meanwhile), or is neither (a business, the Netherlands, outside
+ * the EU, other services, reverse charge, exempt, not a sale).
  */
-export function distanceSaleClass(line: RevenueThresholdLine): 'qualifying' | 'to_check' | null {
+export function distanceSaleClass(
+  line: RevenueThresholdLine,
+): 'qualifying' | 'to_check' | 'account_check' | null {
   const country = line.customerCountry;
   if (!country || country === 'NL' || !isEuCountry(country)) return null;
   if (isOtherEuVatId(line.customerVatId)) return null;
   const code = line.vatCode;
   const account = line.account ?? UNTOLD_SALES_ACCOUNT;
-  if (!account.sales && (code === null || code === 'none' || code === 'nl_exempt')) return null;
+  // Not a sale, or maybe not one (KOR lists that): never counted here.
+  if ((!account.sales || account.unclear) && (code === null || code === 'none' || code === 'nl_exempt'))
+    return null;
   if (
     code === 'nl_reverse_charge' ||
     code === 'nl_exempt' ||
@@ -160,8 +165,16 @@ export function distanceSaleClass(line: RevenueThresholdLine): 'qualifying' | 't
     return null;
   }
   if (code === null || code === 'review' || code === 'eu_goods' || code === 'eu_services') return 'to_check';
-  return account.services ? 'to_check' : 'qualifying';
+  if (account.supply === 'goods' || account.supply === 'digital') return 'qualifying';
+  // Other services to private customers are taxed in the Netherlands.
+  if (account.supply === 'services') return null;
+  return 'account_check';
 }
+
+const listedToCheck = (line: RevenueThresholdLine) => {
+  const c = distanceSaleClass(line);
+  return c === 'to_check' || c === 'account_check';
+};
 
 /** Where a year's qualifying distance sales are taxed, and the year's €10,000 counter. */
 export interface DistancePlacement {
@@ -229,7 +242,7 @@ export function placeDistanceSales(
     total: sumMinor(qualifying.map((l) => l.amount)),
     byCountry,
     crossingSale: crossingSaleOf(c),
-    toCheck: thresholdBookings(lines.filter((l) => distanceSaleClass(l) === 'to_check')),
+    toCheck: thresholdBookings(lines.filter(listedToCheck), (l) => distanceSaleClass(l) === 'account_check'),
     isAbroad: (line) => {
       if (distanceSaleClass(line) !== 'qualifying') return false;
       const original = line.creditsEntryId
@@ -305,6 +318,7 @@ function countKorYear(
   const counted: RevenueThresholdLine[] = [];
   const exempt: RevenueThresholdLine[] = [];
   const exemptCheck: RevenueThresholdLine[] = [];
+  const saleCheck: RevenueThresholdLine[] = [];
   const needsVat: RevenueThresholdLine[] = [];
   const review: RevenueThresholdLine[] = [];
   const abroad: number[] = [];
@@ -314,6 +328,7 @@ function countKorYear(
     if (korCounts(treatment)) counted.push(line);
     if (treatment === 'exempt') exempt.push(line);
     else if (treatment === 'exempt_check') exemptCheck.push(line);
+    else if (treatment === 'sale_check') saleCheck.push(line);
     else if (treatment === 'needs_vat') needsVat.push(line);
     else if (treatment === 'review') review.push(line);
     else if (treatment === 'abroad') abroad.push(line.amount);
@@ -326,7 +341,8 @@ function countKorYear(
   return {
     counted: sumMinor(counted.map((l) => l.amount)),
     exemptCounted: thresholdBookings(exempt),
-    exemptToCheck: thresholdBookings(exemptCheck),
+    exemptToCheck: thresholdBookings(exemptCheck, () => true),
+    incomeToCheck: thresholdBookings(saleCheck, () => true),
     needsVat: thresholdBookings(needsVat),
     toReview: thresholdBookings(review),
     abroadExcluded: sumMinor(abroad),
@@ -397,6 +413,7 @@ function korTurnover(input: KorTurnoverInput): {
     status: thresholdStatus(curr.counted, previousYearExceeded, NL_KOR_TURNOVER_LIMIT_CENTS),
     exemptCounted: curr.exemptCounted,
     exemptToCheck: curr.exemptToCheck,
+    incomeToCheck: curr.incomeToCheck,
     abroadExcluded: curr.abroadExcluded,
     noneOnStandardExcluded: curr.noneOnStandardExcluded,
     needsVat: curr.needsVat,
@@ -466,7 +483,9 @@ export function euKorCountryOfLine(
   const code = line.vatCode;
   const account = line.account ?? UNTOLD_SALES_ACCOUNT;
   if (code === 'review' || code === 'nl_private_use' || code === 'non_eu_services') return null;
-  if (!account.sales && (code === null || code === 'none' || code === 'nl_exempt')) return null;
+  // Not a sale, or maybe not one (KOR lists that).
+  if ((!account.sales || account.unclear) && (code === null || code === 'none' || code === 'nl_exempt'))
+    return null;
   if (code === 'eu_services') {
     const check = checkIcpCustomerVatId(line.customerVatId, 'services');
     return check.ok ? countryOfVatId(check.vatId) : 'UNKNOWN';

@@ -97,6 +97,16 @@ export const NL_FINANCE_ICP_KOR = {
   'fin.icp.hintDates': 'Whombat dient niets in: neem de bedragen over of stuur de CSV naar je accountant.',
   'fin.icp.hintKor': 'Onder de KOR of een volledige vrijstelling doe je voor dit tijdvak geen Opgaaf ICP.',
 
+  // Instellingen → Financiën → Grootboekrekeningen: wat er op een opbrengstrekening staat, voor de btw-grenzen
+  'fin.acc.revenueKind': 'Wat erop staat',
+  'fin.acc.revenueKind.none': 'Niet gezegd',
+  'fin.acc.revenueKind.goods': 'Goederen',
+  'fin.acc.revenueKind.services': 'Diensten',
+  'fin.acc.revenueKind.digital_services': 'Digitale diensten',
+  'fin.acc.revenueKind.rent': 'Verhuur van vastgoed',
+  'fin.acc.revenueKind.financial': 'Financiële of verzekeringsdiensten',
+  'fin.acc.revenueKind.not_sale': 'Geen verkoop (rente, subsidies)',
+
   // Rapporten → Btw-aangifte → KOR, EU-KOR en goederen naar particulieren in de EU
   'fin.thr.title': 'Btw-grenzen ({year})',
   'fin.thr.sub': 'Geteld per kalenderjaar, zoals de Belastingdienst omzet telt. Whombat dient niets in.',
@@ -109,13 +119,22 @@ export const NL_FINANCE_ICP_KOR = {
   'fin.thr.kor.statusNear': 'Bijna €20.000',
   'fin.thr.kor.statusExceeded': 'Boven €20.000',
   'fin.thr.kor.exemptCounted': {
-    one: 'Meegeteld: 1 vrijgestelde verkoop op een huurrekening ({amount}).',
-    other: 'Meegeteld: {n} vrijgestelde verkopen op een huurrekening ({amount}).',
+    one: 'Meegeteld: 1 vrijgestelde verkoop van huur of financiële of verzekeringsdiensten ({amount}).',
+    other: 'Meegeteld: {n} vrijgestelde verkopen van huur of financiële of verzekeringsdiensten ({amount}).',
   },
   'fin.thr.kor.exemptToCheck': {
     one: 'Nog niet meegeteld: 1 vrijgestelde verkoop ({amount}). Huur en financiële of verzekeringsdiensten tellen mee voor de KOR, andere vrijgestelde verkopen zoals zorg of lessen niet. Kijk hem na.',
     other:
       'Nog niet meegeteld: {n} vrijgestelde verkopen ({amount}). Huur en financiële of verzekeringsdiensten tellen mee voor de KOR, andere vrijgestelde verkopen zoals zorg of lessen niet. Kijk ze na.',
+  },
+  'fin.thr.kor.incomeToCheck': {
+    one: 'Nog niet meegeteld: 1 boeking zonder btw op een rekening die misschien geen verkopen heeft ({amount}), zoals een subsidie. Kijk hem na.',
+    other:
+      'Nog niet meegeteld: {n} boekingen zonder btw op een rekening die misschien geen verkopen heeft ({amount}), zoals een subsidie. Kijk ze na.',
+  },
+  'fin.thr.setAccounts': {
+    one: 'Zeg bij Instellingen → Financiën → Grootboekrekeningen wat er op {accounts} staat.',
+    other: 'Zeg bij Instellingen → Financiën → Grootboekrekeningen wat er op {accounts} staat.',
   },
   'fin.thr.kor.excluded': 'Niet meegeteld: {items}.',
   'fin.thr.kor.exAbroad': 'verkopen belast in het buitenland {amount}',
@@ -167,19 +186,21 @@ export const NL_FINANCE_ICP_KOR = {
       '{n} EU-verkopen ({amount}) horen nog bij geen land. Vul het land of het btw-id van de klanten aan.',
   },
 
-  'fin.thr.dist.title': 'Verkopen aan particulieren in de EU (€10.000)',
+  'fin.thr.dist.title': 'Goederen en digitale diensten aan particulieren in de EU (€10.000)',
   'fin.thr.dist.foreignVat': 'Je rekent de btw van het land van de klant op deze verkopen.',
   'fin.thr.dist.opted':
     'Je koos ervoor om onder €10.000 de btw van het land van de klant te rekenen, vanaf {date}. Die keuze geldt minstens twee jaar.',
   'fin.thr.dist.exceeded':
-    'Verkopen aan particulieren in andere EU-landen kwamen boven €10.000. Vanaf de verkoop waarmee dat gebeurde reken je de btw van het land van de klant.',
-  'fin.thr.dist.near': 'Verkopen aan particulieren in andere EU-landen zijn bijna €10.000.',
-  'fin.thr.dist.ok': 'Onder €10.000: op deze verkopen geldt Nederlandse btw.',
+    'Goederen en digitale diensten aan particulieren in andere EU-landen kwamen boven €10.000. Vanaf de verkoop waarmee dat gebeurde reken je daarop de btw van het land van de klant. Andere diensten blijven Nederlands.',
+  'fin.thr.dist.near':
+    'Goederen en digitale diensten aan particulieren in andere EU-landen zijn bijna €10.000. Andere diensten tellen niet mee.',
+  'fin.thr.dist.ok':
+    'Onder €10.000: op deze verkopen geldt Nederlandse btw. Andere diensten tellen niet mee.',
   'fin.thr.dist.none': 'Geen goederen of digitale diensten aan particulieren in andere EU-landen in {year}.',
   'fin.thr.dist.toCheck': {
-    one: 'Kijk 1 verkoop aan een klant elders in de EU na ({amount}): vul het btw-id aan als het een bedrijf is. Een dienst telt hier alleen mee als hij digitaal is.',
+    one: 'Kijk 1 verkoop aan een klant elders in de EU na ({amount}): vul het btw-id aan als het een bedrijf is. Goederen en digitale diensten tellen hier mee, andere diensten niet. Tot dan blijft hij Nederlands.',
     other:
-      'Kijk {n} verkopen aan klanten elders in de EU na ({amount}): vul het btw-id aan waar het een bedrijf is. Een dienst telt hier alleen mee als hij digitaal is.',
+      'Kijk {n} verkopen aan klanten elders in de EU na ({amount}): vul het btw-id aan waar het een bedrijf is. Goederen en digitale diensten tellen hier mee, andere diensten niet. Tot dan blijven ze Nederlands.',
   },
 
   // Overzicht: notities over de grenzen
@@ -194,11 +215,11 @@ export const NL_FINANCE_ICP_KOR = {
   'fin.ov.thr.eu_kor.exceeded':
     'Je omzet voor de EU-KOR in {year} kwam boven {limit} ({amount}). Meld het binnen 15 dagen aan de Belastingdienst.',
   'fin.ov.thr.distance_sales.prevExceeded':
-    'Verkopen aan particulieren in andere EU-landen kwamen vorig jaar boven {limit}: reken in {year} de btw van het land van de klant.',
+    'Goederen en digitale diensten aan particulieren in andere EU-landen kwamen vorig jaar boven {limit}: reken daarop in {year} de btw van het land van de klant.',
   'fin.ov.thr.distance_sales.near':
-    'Goederen naar particulieren in andere EU-landen: {amount} van {limit} in {year}.',
+    'Goederen en digitale diensten aan particulieren in andere EU-landen: {amount} van {limit} in {year}.',
   'fin.ov.thr.distance_sales.exceeded':
-    'Goederen naar particulieren in andere EU-landen kwamen in {year} boven {limit} ({amount}). Reken de btw van het land van de klant.',
+    'Goederen en digitale diensten aan particulieren in andere EU-landen kwamen in {year} boven {limit} ({amount}). Reken daarop de btw van het land van de klant.',
   'fin.ov.thr.icp_goods.near': 'Goederen naar EU-ondernemers in {quarter}: {amount} van {limit}.',
   'fin.ov.thr.icp_goods.exceeded':
     'Goederen naar EU-ondernemers kwamen in {quarter} boven {limit} ({amount}). Dien de Opgaaf ICP elke maand in.',

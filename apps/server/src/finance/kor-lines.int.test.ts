@@ -4,7 +4,9 @@
  *   documented normal treatment (reverse charge, 0% export) ends KOR instead;
  * - pending credits and drafts marked as duplicates don't make room under the write lock;
  * - *Book* and *Book all* agree on an exempt day after KOR;
- * - only turnover that counts: rent counts, other exemptions go to check, interest isn't a sale;
+ * - only turnover that counts: rent and financial services count, other exemptions go to check, interest isn't a sale;
+ * - what the owner says an account holds: goods and digital services count towards €10,000, other services stay Dutch,
+ *   an account that doesn't say is listed by name, and an app below the minor keeps the saved choice;
  * - a pending sale to a private customer abroad is placed as it will be once booked, and each year's €10,000 reads the
  *   year before it.
  *
@@ -360,9 +362,108 @@ describe('only turnover that counts', () => {
   });
 });
 
+describe('what an account holds', () => {
+  it('counts a shipment on a goods account towards €10,000, keeps a photo shoot on a services account Dutch, and lists an account that doesn’t say', async () => {
+    const adminId = await korBusiness('KorAccountKindsBiz');
+    const consumer = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
+    await revenueAccount(adminId, '8040', 'Omzet webshop', null, 'goods');
+    await revenueAccount(adminId, '8050', 'Fotografie', null, 'services');
+    await revenueAccount(adminId, '8060', 'Omzet overig', null);
+    const sale = (code: string) => [
+      receivableLine(600_000, consumer),
+      saleLine(code, 600_000, 'none', consumer),
+    ];
+    await postSale(adminId, '2026-02-01', sale('8040'), consumer);
+    await postSale(adminId, '2026-03-01', sale('8050'), consumer);
+    await postSale(adminId, '2026-04-01', sale('8060'), consumer);
+    const report = await thresholdsOf(adminId);
+    expect(report.distanceSales).toMatchObject({ thisYear: 600_000, status: 'ok' });
+    expect(report.distanceSales.toCheck).toMatchObject({
+      count: 1,
+      amount: 600_000,
+      accounts: [{ code: '8060', name: 'Omzet overig' }],
+    });
+    // The shoot and the untold sale stay Dutch KOR turnover.
+    expect(report.kor).toMatchObject({ thisYear: 1_800_000, abroadExcluded: 0 });
+    // A second shipment passes €10,000: only it leaves KOR.
+    await postSale(adminId, '2026-05-01', sale('8040'), consumer);
+    expect((await thresholdsOf(adminId)).kor).toMatchObject({ thisYear: 1_800_000, abroadExcluded: 600_000 });
+  });
+
+  it('counts insurance brokerage like rent, lists care, and lists a grant on 8900 after KOR ended without holding it', async () => {
+    const adminId = await korUntilMarch('KorBrokerageBiz', 'standard');
+    await revenueAccount(adminId, '8300', 'Huurontvangsten', 'WOvbHuo');
+    await revenueAccount(adminId, '8310', 'Provisie verzekeringen', null, 'financial');
+    const exempt = (code: string, amount: number) => [
+      receivableLine(amount),
+      saleLine(code, amount, 'nl_exempt'),
+    ];
+    await postSale(adminId, '2026-01-10', exempt('8300', 800_000));
+    await postSale(adminId, '2026-02-10', exempt('8310', 700_000));
+    await postSale(adminId, '2026-03-10', exempt('8030', 900_000));
+    // A grant after KOR ended, on the template's other income: maybe not a sale, so not held.
+    const grant = await draftSale(
+      adminId,
+      '2026-05-01',
+      [debitLine('1100', 300_000), saleLine('8900', 300_000, 'none')],
+      null,
+      null,
+      'bank',
+    );
+    expect(await lookOf(grant.id)).toEqual([]);
+    await book(grant);
+    const report = await thresholdsOf(adminId);
+    expect(report.kor).toMatchObject({ thisYear: 1_500_000 });
+    expect(report.kor.exemptCounted).toMatchObject({ count: 2, amount: 1_500_000 });
+    expect(report.kor.exemptToCheck.accounts).toEqual([{ code: '8030', name: 'Omzet vrijgesteld' }]);
+    expect(report.kor.incomeToCheck).toMatchObject({
+      count: 1,
+      amount: 300_000,
+      accounts: [{ code: '8900', name: 'Overige opbrengsten' }],
+    });
+    expect(report.kor.needsVat.count).toBe(0);
+  });
+
+  it('keeps the choice when an app below the minor saves the account, and hides it from that app', async () => {
+    const adminId = await korBusiness('KorKindOlderAppBiz');
+    await revenueAccount(adminId, '8040', 'Omzet webshop', null, 'goods');
+    const older = FINANCE_ICP_MINOR - 1;
+    await rawApiCall(
+      'finance.accountsUpsert',
+      {
+        params: { administrationId: adminId },
+        body: {
+          expectedVersion: await versionOf(adminId),
+          accounts: [
+            {
+              code: '8040',
+              name: 'Omzet winkel',
+              type: 'revenue',
+              rgsCode: null,
+              defaultVatCode: null,
+              role: null,
+              activeFrom: null,
+              activeUntil: null,
+            },
+          ],
+        },
+      },
+      older,
+    );
+    const chartAt = async (minor: number) =>
+      (
+        await rawApiCall('finance.accountsList', { params: { administrationId: adminId } }, minor)
+      ).accounts.find((a: { code: string }) => a.code === '8040');
+    expect(await chartAt(FINANCE_ICP_MINOR)).toMatchObject({ name: 'Omzet winkel', revenueKind: 'goods' });
+    expect(await chartAt(older)).not.toHaveProperty('revenueKind');
+  });
+});
+
 describe('sales to private customers abroad', () => {
   it('places a pending sale as it will be once booked', async () => {
     const adminId = await korBusiness('KorDistanceDraftBiz');
+    // Its sales account says it holds goods, which count towards €10,000.
+    await revenueAccount(adminId, '8000', 'Omzet hoog tarief', null, 'goods');
     const consumer = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
     // Last year's sales to private customers in Belgium passed €10,000: this year's are taxed there.
     await postSale(adminId, '2025-03-01', untaxedSale(1_100_000, 'none', consumer), consumer);
@@ -378,6 +479,8 @@ describe('sales to private customers abroad', () => {
       startDate: '2024-01-01',
       vatSchemes: [{ startsOn: '2024-01-01', endsOn: null, scheme: 'kor' }],
     });
+    // Its sales account says it holds goods, which count towards €10,000.
+    await revenueAccount(adminId, '8000', 'Omzet hoog tarief', null, 'goods');
     const consumer = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
     await postSale(adminId, '2024-03-01', untaxedSale(1_100_000, 'none', consumer), consumer);
     await postSale(adminId, '2025-03-01', untaxedSale(200_000, 'none', consumer), consumer);

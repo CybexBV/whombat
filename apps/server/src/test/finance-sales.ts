@@ -2,7 +2,7 @@
  * Booking lines and posted sales for Finance's ICP and KOR integration tests (`../finance/icp-kor.int.test.ts`,
  * `../finance/kor-end.int.test.ts`), on the chart `nl_small_business` (8000 revenue, 1300 debtors, 1500 VAT due).
  */
-import type { ProposalLine } from '@whombat/core';
+import type { ProposalLine, RevenueKind } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { financeAdministrations } from '../db/schema/index';
 import { financeApproveProposal, financeCreateProposal } from '../finance/commands/booking';
@@ -148,7 +148,14 @@ export function salesKit(t: TestServer, key: () => string) {
   }
 
   /** A revenue account with its Dutch reference chart code (RGS), as the owner or an import sets it. */
-  async function revenueAccount(adminId: string, code: string, name: string, rgsCode: string | null) {
+  /** Adds or changes a revenue account, with what it holds when `revenueKind` is given. */
+  async function revenueAccount(
+    adminId: string,
+    code: string,
+    name: string,
+    rgsCode: string | null,
+    revenueKind?: RevenueKind | null,
+  ) {
     const [admin] = await t.services.db
       .select({ version: financeAdministrations.version })
       .from(financeAdministrations)
@@ -162,6 +169,7 @@ export function salesKit(t: TestServer, key: () => string) {
           name,
           type: 'revenue',
           rgsCode,
+          ...(revenueKind !== undefined ? { revenueKind } : {}),
           defaultVatCode: null,
           role: null,
           activeFrom: null,

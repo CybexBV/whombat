@@ -26,7 +26,7 @@ import { streamPeriodPackage } from './reports/package';
 const t = useTestServer({ seed: true });
 const kit = financeVatKit(t);
 const { db, key, apiCall: rawApiCall, adminBody, versionOf, seedParty, seedDossier } = kit;
-const { postSale } = salesKit(t, key);
+const { postSale, revenueAccount } = salesKit(t, key);
 const apiCall: typeof rawApiCall = (id, input, minor = FINANCE_ICP_MINOR) => rawApiCall(id, input, minor);
 
 beforeAll(() => kit.init());
@@ -120,6 +120,8 @@ describe('EU-KOR over the year', () => {
 
   it('places a credit in the country of the sale it credits', async () => {
     const adminId = await business('EuKorCreditBiz', { euKor: true, euKorCountries: ['BE', 'DE'] });
+    // Its sales account says it holds goods, which count towards €10,000.
+    await revenueAccount(adminId, '8000', 'Omzet hoog tarief', null, 'goods');
     const be = await seedParty(adminId, 'Jan Voorbeeld', { vatId: null, country: 'BE' });
     const de = await seedParty(adminId, 'Anna Beispiel', { vatId: null, country: 'DE' });
     const invoice = (issueDate: string, net: number, credits: string | null = null) =>

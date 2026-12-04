@@ -309,6 +309,7 @@ export function toFinanceAccount(row: AccountRow): FinanceAccount {
     name: row.name,
     type: row.type,
     rgsCode: row.rgsCode,
+    revenueKind: row.revenueKind,
     defaultVatCode: row.defaultVatCode,
     role: row.role as AccountRole | null,
     activeFrom: row.activeFrom,

@@ -81,7 +81,13 @@ import {
   stopFinanceDownloads,
 } from '../module';
 import { fiscalYearStart } from '../reports/balances';
-import { allowedTemplateRoles, NEW_RELEASE_B_ROLES, resolveAccountSave, roleVisibleTo } from '../roles';
+import {
+  allowedTemplateRoles,
+  NEW_RELEASE_B_ROLES,
+  resolveAccountSave,
+  roleVisibleTo,
+  savedRevenueKind,
+} from '../roles';
 import {
   loadAdminVatSchemes,
   replaceVatSchemes,
@@ -292,6 +298,7 @@ async function insertAccounts(
         name: a.name,
         type: a.type,
         rgsCode: a.rgsCode,
+        revenueKind: a.revenueKind ?? null,
         defaultVatCode: a.defaultVatCode,
         role: a.role,
         activeFrom: a.activeFrom,
@@ -982,6 +989,7 @@ const ACCOUNT_FIELDS = [
   'name',
   'type',
   'rgsCode',
+  'revenueKind',
   'defaultVatCode',
   'role',
   'activeFrom',
@@ -1012,10 +1020,11 @@ export const financeUpsertAccounts = financeCommand({
     const byCode = new Map(existing.map((a) => [a.code, a]));
     // Before any diff or check: keep a stored role the saving app or this runtime doesn't know when the save sends
     // none, and refuse replacing that role or changing that account's type.
-    const accounts = input.accounts.map((a) => ({
-      raw: a,
-      ...resolveAccountSave(a, byCode.get(a.code), input.protocolMinor),
-    }));
+    const accounts = input.accounts.map((a) => {
+      const before = byCode.get(a.code);
+      const revenueKind = savedRevenueKind(a.revenueKind, before, input.protocolMinor);
+      return { raw: a, ...resolveAccountSave({ ...a, revenueKind }, before, input.protocolMinor) };
+    });
     // Check release gate, account type and legal form whenever a role is being given/changed or an account's type changes.
     // Renaming or closing an existing account that already holds an odd role is never refused.
     let rolesReady: boolean | null = null;

@@ -48,6 +48,8 @@ export const NL_KOR_COUNTED_CODES: ReadonlySet<VatCode> = new Set([
  * - `needs_vat`: no VAT on a standard VAT day after KOR ended, counted (it needs VAT);
  * - `abroad`: taxed in another country or outside the EU, or private use, left out;
  * - `not_sale`: no VAT or exempt on an account that doesn't hold sales (interest, a grant), left out;
+ * - `sale_check`: no VAT or exempt on an account that may not hold sales and doesn't say (the template's other income
+ *   without the owner's choice), listed to check, neither counted nor held;
  * - `none_standard`: no VAT on a day outside KOR, left out;
  * - `review`: marked to review, or no VAT code on a day outside KOR, left out and listed.
  * Selling a business asset is booked on its asset account, never a revenue line, so it stays out by itself.
@@ -59,6 +61,7 @@ export type KorLineTreatment =
   | 'needs_vat'
   | 'abroad'
   | 'not_sale'
+  | 'sale_check'
   | 'none_standard'
   | 'review';
 
@@ -76,7 +79,9 @@ export function korLineTreatment(input: {
   const code = input.vatCode;
   const account = input.account ?? UNTOLD_SALES_ACCOUNT;
   if (code === 'review') return 'review';
-  if (!account.sales && (code === null || code === 'none' || code === 'nl_exempt')) return 'not_sale';
+  const noVat = code === null || code === 'none' || code === 'nl_exempt';
+  if (!account.sales && noVat) return 'not_sale';
+  if (account.unclear && noVat) return 'sale_check';
   if (code === 'nl_private_use' || code === 'eu_services' || code === 'non_eu_services') return 'abroad';
   if (input.placedAbroad) return 'abroad';
   if (code === 'nl_exempt') return account.exemptCounts ? 'exempt' : 'exempt_check';
@@ -208,10 +213,24 @@ export function timelineFromLines(
   return [...byEntry.values()];
 }
 
-/** Bookings for a panel to list: per entry, by date, with the first 20 spelled out. */
-export function thresholdBookings(
-  lines: readonly { entryId: string; entryNumber: number; entryDate: FinanceDate; amount: number }[],
-): ThresholdBookings {
+/**
+ * Bookings for a panel to list: per entry, by date, with the first 20 spelled out, and the accounts whose choice in
+ * Settings → Accounts would settle them (`nameAccount`).
+ */
+export function thresholdBookings<
+  L extends {
+    entryId: string;
+    entryNumber: number;
+    entryDate: FinanceDate;
+    amount: number;
+    account?: RevenueAccountKind | undefined;
+  },
+>(lines: readonly L[], nameAccount: (line: L) => boolean = () => false): ThresholdBookings {
+  const accounts = new Map<string, { code: string; name: string }>();
+  for (const l of lines) {
+    const label = l.account?.label;
+    if (label && nameAccount(l)) accounts.set(label.code, { code: label.code, name: label.name });
+  }
   const byEntry = new Map<string, ThresholdBooking>();
   for (const l of lines) {
     const prev = byEntry.get(l.entryId);
@@ -231,6 +250,9 @@ export function thresholdBookings(
     count: entries.length,
     amount: sumMinor(entries.map((e) => e.amount)),
     entries: entries.slice(0, 20),
+    ...(accounts.size > 0
+      ? { accounts: [...accounts.values()].sort((a, b) => a.code.localeCompare(b.code)).slice(0, 20) }
+      : {}),
   };
 }
 
@@ -260,7 +282,7 @@ export function korDraftSaleStats<Line extends { vatCode: VatCode | null; debit:
       placedAbroad: placedAbroad(line),
       account: account.kind,
     });
-    if (treatment === 'not_sale') continue;
+    if (treatment === 'not_sale' || treatment === 'sale_check') continue;
     if (korCounts(treatment)) amounts.push(amount);
     if (!korLineHasTreatment(code) && amount !== 0) noVat.push(amount);
   }

@@ -21,6 +21,7 @@ import {
   formatEuro,
   type JsonValue,
   type ProposalLine,
+  type RevenueKind,
 } from '@whombat/core';
 import {
   currencyExponent,
@@ -58,7 +59,7 @@ import { checkDraftFits, checkVatHold } from '../ledger/approve';
 import { inSnapshot } from '../ledger/snapshot';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
-import { KNOWN_ACCOUNT_ROLES, NEW_RELEASE_B_ROLES, resolveAccountSave } from '../roles';
+import { KNOWN_ACCOUNT_ROLES, NEW_RELEASE_B_ROLES, resolveAccountSave, savedRevenueKind } from '../roles';
 
 type Reader = Db | Tx;
 
@@ -948,6 +949,7 @@ const ACCOUNT_FIELDS = [
   'name',
   'type',
   'role',
+  'revenueKind',
   'defaultVatCode',
   'rgsCode',
   'activeFrom',
@@ -961,6 +963,7 @@ type AccountValues = { code: string; name: string; type: string } & Partial<
 /** One field of an account as the owner reads it: its kind and role in words, nothing as “empty”. */
 export function accountValue(field: AccountField, value: string | null | undefined, t: Words): string {
   if (field === 'type' && value) return t(`finance.card.kind.${value}` as ServerMessageKey);
+  if (field === 'revenueKind') return t(`finance.card.revenueKind.${value ?? 'none'}` as ServerMessageKey);
   if (field === 'role') {
     if (!value) return t('finance.card.role.none');
     return t(
@@ -1045,7 +1048,12 @@ export const askAccounts: FinanceAsk<{
   const byCode = new Map(allAccounts.map((a) => [a.code, a]));
   const resolved = input.accounts.map((a) => {
     const now = byCode.get(a.code);
-    return { now, ...resolveAccountSave(a, now, input.protocolMinor) };
+    const revenueKind = savedRevenueKind(
+      a.revenueKind as RevenueKind | null | undefined,
+      now,
+      input.protocolMinor,
+    );
+    return { now, ...resolveAccountSave({ ...a, revenueKind }, now, input.protocolMinor) };
   });
   const adminFormKind = (admin.formKind as FormKind | null) ?? null;
   const allowedForForm = new Set(rolesFor(adminFormKind));

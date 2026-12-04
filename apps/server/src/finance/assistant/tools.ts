@@ -688,6 +688,7 @@ async function settings(ctx: ToolContext, input: In<'finance_settings'>): Promis
               rgsCode: old?.rgsCode ?? null,
               defaultVatCode:
                 a.defaultVatCode !== undefined ? a.defaultVatCode : (old?.defaultVatCode ?? null),
+              revenueKind: a.revenueKind !== undefined ? a.revenueKind : (old?.revenueKind ?? null),
               role: AccountRole.nullable()
                 .catch(null)
                 .parse(old?.role ?? null),

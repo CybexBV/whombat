@@ -313,6 +313,7 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 61 → 62) tolerant dec
         status: 'exceeded' as const,
         exemptCounted: { count: 0, amount: 0, entries: [] },
         exemptToCheck: { count: 0, amount: 0, entries: [] },
+        incomeToCheck: { count: 0, amount: 0, entries: [] },
         abroadExcluded: 0,
         noneOnStandardExcluded: 0,
         needsVat: { count: 0, amount: 0, entries: [] },

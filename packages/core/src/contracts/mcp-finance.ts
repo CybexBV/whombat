@@ -51,6 +51,7 @@ import {
   ProposalStatus,
   QuarterKey,
   QuestionReason,
+  RevenueKind,
   VatCode,
   VatFiling,
   VatPeriod,
@@ -453,6 +454,11 @@ export const FinanceAccountFacts = z.object({
   name: z.string().trim().min(1).max(200),
   type: AccountType,
   defaultVatCode: VatCode.nullable().optional(),
+  revenueKind: RevenueKind.nullable()
+    .optional()
+    .describe(
+      'What a revenue account holds, for the VAT limits; null when the owner does not say; left out keeps it',
+    ),
 });
 
 /** The Finance settings the assistant may change, each on the owner's card (Finance's own switch is never one). */

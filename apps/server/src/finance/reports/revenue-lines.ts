@@ -198,6 +198,7 @@ export async function loadEnrichedRevenueLines(
         accountCode: financeAccounts.code,
         accountName: financeAccounts.name,
         accountRgs: financeAccounts.rgsCode,
+        accountRevenueKind: financeAccounts.revenueKind,
       })
       .from(financeLines)
       .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
@@ -330,7 +331,12 @@ export async function loadEnrichedRevenueLines(
         normalizeCountryCode(cp?.country) ??
         countryFromVatId(vatId),
       customerVatId: vatId,
-      account: revenueAccountKind({ code: r.accountCode, name: r.accountName, rgsCode: r.accountRgs }),
+      account: revenueAccountKind({
+        code: r.accountCode,
+        name: r.accountName,
+        rgsCode: r.accountRgs,
+        revenueKind: r.accountRevenueKind,
+      }),
       creditsEntryId: creditsEntryOf(r),
       invoiceDate: own?.issueDate ?? r.entryDate,
       supplyDate: own?.supplyDate ?? null,

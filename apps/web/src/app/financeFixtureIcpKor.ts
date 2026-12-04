@@ -277,6 +277,7 @@ export function fixtureThresholdsReport(
       status: isHold ? 'near' : 'exceeded',
       exemptCounted: none,
       exemptToCheck: none,
+      incomeToCheck: none,
       abroadExcluded: 450_000,
       noneOnStandardExcluded: 0,
       needsVat: none,

@@ -341,6 +341,11 @@ export const ThresholdBookings = z.object({
   count: z.number().int().min(0),
   amount: MinorAmount,
   entries: z.array(ThresholdBooking).max(20),
+  /** The accounts whose choice in Settings → Accounts (what the account holds) would settle these bookings. */
+  accounts: z
+    .array(z.object({ code: Text(20), name: Text(200) }))
+    .max(20)
+    .optional(),
 });
 export type ThresholdBookings = z.infer<typeof ThresholdBookings>;
 
@@ -356,13 +361,18 @@ export const KorTurnoverSummary = z.object({
   thisYearExceeded: z.boolean(),
   previousYearExceeded: z.boolean(),
   status: VatThresholdStatus,
-  /** Exempt sales the books show are rent of property (`revenueAccountKind`), counted. */
+  /** Exempt sales the books show are rent of property or financial or insurance services (`revenueAccountKind`), counted. */
   exemptCounted: ThresholdBookings,
   /**
    * Exempt sales whose kind the books can't tell, listed to check and not counted: rent of property and financial and
    * insurance services count, other exempt sales (care, lessons) don't. They never make a crossing on their own.
    */
   exemptToCheck: ThresholdBookings,
+  /**
+   * Income without VAT on an account that may not hold sales and doesn't say (a grant on other income), listed to
+   * check: neither counted nor held for VAT.
+   */
+  incomeToCheck: ThresholdBookings,
   /** Sales taxed in another EU country or outside the EU (and private use), left out. */
   abroadExcluded: MinorAmount,
   /** Revenue without VAT that isn't a sale (on a day outside KOR, or interest and grants), left out. */

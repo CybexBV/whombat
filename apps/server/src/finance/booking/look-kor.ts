@@ -84,6 +84,7 @@ async function loadKorAccounts(db: Reader, adminIds: readonly string[]): Promise
             code: financeAccounts.code,
             name: financeAccounts.name,
             rgsCode: financeAccounts.rgsCode,
+            revenueKind: financeAccounts.revenueKind,
             type: financeAccounts.type,
             role: financeAccounts.role,
           })

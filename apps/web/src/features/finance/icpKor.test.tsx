@@ -8,7 +8,7 @@
  * - Settings: the ICP, EU-KOR and foreign VAT fields, with the day a change counts from.
  * - The words of a sales draft held at the KOR limit.
  */
-import { waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { FinanceAdministration, VatThresholdsReport } from '@whombat/core';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
@@ -278,7 +278,11 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
           const data = (await res.clone().json()) as VatThresholdsReport;
           return jsonAnswer({
             ...data,
-            kor: { ...data.kor, exemptToCheck: toCheck },
+            kor: {
+              ...data.kor,
+              exemptToCheck: toCheck,
+              incomeToCheck: { ...toCheck, accounts: [{ code: '8900', name: 'Other income' }] },
+            },
             distanceSales: {
               ...data.distanceSales,
               thisYear: 0,
@@ -295,6 +299,13 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
     });
     await waitFor(() => expect(document.querySelector('[data-kor-exempt-to-check="1"]')).toBeTruthy());
     expect(document.querySelector('[data-distance-to-check="1"]')).toBeTruthy();
+    // A list about an account names it and says where to tell what it holds.
+    expect(document.querySelector('[data-kor-income-to-check="1"]')?.textContent).toContain(
+      '8900 Other income',
+    );
+    expect(document.querySelector('[data-kor-income-to-check="1"]')?.textContent).toContain(
+      'Settings → Finance → Accounts',
+    );
     expect(document.querySelector('[data-distance-note]')?.getAttribute('data-distance-note')).toBe('ok');
   });
 });
@@ -407,6 +418,59 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
         // Kept with the day it counts from, so earlier periods keep the settings they had.
         effectiveFrom: '2026-09-23',
       });
+    });
+  });
+});
+
+describe('Settings → Accounts: what a revenue account holds', () => {
+  const editAccount = async (code: string) => {
+    const user = userEvent.setup();
+    const group = (await screen.findByRole('heading', { name: 'Accounts' })).parentElement as HTMLElement;
+    const row = (await within(group).findByText('Voorbeeld Holding B.V.')).closest('div')
+      ?.parentElement as HTMLElement;
+    await user.click(within(row).getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(await within(dialog).findByText(code));
+    return { user, dialog };
+  };
+
+  it('asks for a revenue account at FINANCE_ICP_MINOR and saves the choice', async () => {
+    const { calls } = open(`/settings?tab=finance`);
+    const { user, dialog } = await editAccount('8000');
+    const holds = within(dialog).getByLabelText('What it holds') as HTMLSelectElement;
+    expect(holds.value).toBe('');
+    expect([...holds.options].map((o) => o.value)).toEqual([
+      '',
+      'goods',
+      'services',
+      'digital_services',
+      'rent',
+      'financial',
+      'not_sale',
+    ]);
+    await user.selectOptions(holds, 'goods');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      const put = calls.find(
+        (c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`),
+      );
+      expect(put?.body).toMatchObject({ accounts: [{ code: '8000', revenueKind: 'goods' }] });
+    });
+  });
+
+  it('doesn’t ask below FINANCE_ICP_MINOR, and sends nothing for it', async () => {
+    const { calls } = open(`/settings?tab=finance`, { protocolMinor: FINANCE_ICP_MINOR - 1 });
+    const { user, dialog } = await editAccount('8000');
+    expect(within(dialog).queryByLabelText('What it holds')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      const put = calls.find(
+        (c) => c.method === 'PUT' && c.path.endsWith(`/administrations/${HOLD}/accounts`),
+      );
+      expect(put).toBeTruthy();
+      expect((put?.body as { accounts: object[] } | undefined)?.accounts[0]).not.toHaveProperty(
+        'revenueKind',
+      );
     });
   });
 });
