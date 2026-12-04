@@ -1410,7 +1410,7 @@ export const financeEndpoints = {
   // Tax, KVK and handover deadlines (session minor FINANCE_DEADLINES_MINOR).
   ...financeDeadlineEndpoints,
 
-  // Reading receipt photos and unreadable PDFs with AI, opt-in per business (session minor 54).
+  // Reading receipt photos and unreadable PDFs with AI, opt-in per business (session minor 65).
   ...financeAiReadingEndpoints,
 } as const;
 

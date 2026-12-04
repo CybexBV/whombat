@@ -169,9 +169,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 62 is Finance's receipts with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 63 lets members
  * list and run the scenes they may use (`house.scenes`, `house.scene.run`); minor 64 shows when a house automation
  * can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may
- * turn one on.
+ * turn one on; minor 65 is opt-in per-business AI reading for receipt photos and unreadable PDFs
+ * (`FINANCE_AI_READING_MINOR`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 64 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 65 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -439,7 +440,7 @@ export const HOUSE_ALARM_AUTOMATIONS_MINOR = 64;
  * `finance.dossiersUpdateFields`. Below it each new field is omitted (`'ai'` maps to `'assistant'`) and the apps send
  * none of the new ops or fields.
  */
-export const FINANCE_AI_READING_MINOR = 54;
+export const FINANCE_AI_READING_MINOR = 65;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
