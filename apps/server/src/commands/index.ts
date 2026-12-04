@@ -34,6 +34,7 @@ import { FOLLOWED_TASK_COMMANDS } from '../hosts/followed';
 import { HOUSE_APPLE_HOME_COMMANDS } from '../house/apple-home';
 import { HOUSE_AUTOMATION_COMMANDS } from '../house/automations-commands';
 import { HOUSE_COMMANDS } from '../house/commands';
+import { HOUSE_NATIVE_RELEASE_COMMANDS } from '../house/native-release';
 import { INCIDENT_COMMANDS } from '../incidents/store';
 import { THING_WATCH_COMMANDS } from '../incidents/thing-watch';
 import { MAIL_TRIGGER_COMMANDS } from '../mail-triggers/index';
@@ -256,6 +257,7 @@ export const COMMANDS: CommandDef[] = [
   // Whombat House (docs/decisions/house.md).
   ...HOUSE_COMMANDS,
   ...HOUSE_APPLE_HOME_COMMANDS,
+  ...HOUSE_NATIVE_RELEASE_COMMANDS,
   ...HOUSE_AUTOMATION_COMMANDS,
   // The agent's T3 Code thread launches (idempotent launch record and unanswered notice).
   ...T3_LAUNCH_COMMANDS,

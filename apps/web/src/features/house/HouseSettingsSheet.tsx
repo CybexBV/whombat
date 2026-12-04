@@ -1141,7 +1141,10 @@ function HouseRestoredRow({
           disabled={release.isPending}
           onClick={() =>
             release.mutate(undefined, {
-              onSuccess: () => onStarted(words.started),
+              // “Started” only when the hold really ended; nothing waiting any more just removes the row.
+              onSuccess: (res) => {
+                if (res.released) onStarted(words.started);
+              },
               onError: () => onFailed(words.failed),
             })
           }

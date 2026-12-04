@@ -92,13 +92,13 @@ import {
   rollbackHouseMove,
   switchHouseMove,
 } from './moving';
+import { releaseHouseNative } from './native-release';
 import {
   beginHouseNativeSetup,
   cancelHouseNativeSetup,
   continueHouseNativeSetup,
   readHouseNativeFound,
   readHouseNativeInstances,
-  releaseHouseNative,
   removeHouseNativeDevice,
   removeHouseNativeInstance,
   requireHouseServiceReleaseGate,
