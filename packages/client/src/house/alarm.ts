@@ -280,7 +280,8 @@ export function withAlarmRecipient(config: HouseAlarmConfig, principalId: string
 
 /**
  * The saved settings with only what can still be picked: sensors still offered, sirens that can still sound, people
- * who still have Alerts. A pick that left the lists can't be unticked in the editor, so it would stop every Save.
+ * who still have Alerts. A pick that left the lists can't be unticked in the editor, so it would stop every Save. Only
+ * what is gone for good leaves them: a sensor or siren that isn't reporting right now is still offered, and stays.
  */
 export function houseAlarmConfigForOptions(
   data: Pick<HouseAlarmSettingsResponse, 'config' | 'sensorOptions' | 'sirenOptions' | 'recipientOptions'>,

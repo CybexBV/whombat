@@ -388,6 +388,36 @@ describe('changing the alarm settings', () => {
     expect(houseAlarmConfigForOptions(data)).toEqual(data.config);
   });
 
+  it('keeps a sensor and a siren that only aren’t reporting right now', () => {
+    const data = sampleSettings();
+    const sirenId = newId('houseCapability');
+    const sensor = data.sensorOptions[0];
+    if (!sensor) throw new Error('no sensor in the sample');
+    const quiet = {
+      ...data,
+      config: {
+        ...data.config,
+        sirens: [{ deviceId: newId('houseDevice'), capabilityId: sirenId }],
+        safetySensors: { ...data.config.safetySensors, extraSensorIds: [SENSOR_CAP_ID] },
+      },
+      // What the server offers while the source is switched off: the picks stay listed, as not reporting.
+      sensorOptions: [{ ...sensor, available: false }],
+      sirenOptions: [
+        {
+          deviceId: newId('houseDevice'),
+          capabilityId: sirenId,
+          name: 'Siren',
+          deviceName: 'Siren',
+          roomId: null,
+          roomName: null,
+          engine: 'homeassistant' as const,
+          available: false,
+        },
+      ],
+    } as HouseAlarmSettingsResponse;
+    expect(houseAlarmConfigForOptions(quiet)).toEqual(quiet.config);
+  });
+
   it('steps delays within the list and names sensors and errors in both languages', () => {
     expect(houseAlarmStep(HOUSE_ALARM_DELAY_STEPS, 30, 1)).toBe(45);
     expect(houseAlarmStep(HOUSE_ALARM_DELAY_STEPS, 30, -1)).toBe(20);
