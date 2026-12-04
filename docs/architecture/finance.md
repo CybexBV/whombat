@@ -729,32 +729,35 @@ itself (`rule`) is superseded, and booking drafts again once the dossier is read
 made refuses the change with `has_draft` until they reject it. *Not an invoice* and *duplicate* are refused with
 `has_draft` while the dossier is `proposed`.
 
-**The same answer for the supplier's other invoices** (`documents/same-supplier.ts`). When the owner's
-`dossiersRoute`, or `dossiersAct` with `private`, answers a dossier whose `choose_administration` question was open,
-the answer carries `sameSupplier` from session minor 74 (`FINANCE_SAME_SUPPLIER_MINOR`): the offer, made by the box in
-the answer's own command (`withSameSupplierOffer` around `finance_route_dossier` and `finance_act_on_dossier`, the same
-name, input and key to the pipeline), in its transaction under the write lock: whether the question was open is read
-before the answer and the offer after it, from the row it saved, and only while the answer is in effect on it. It
-names the supplier (its counterparty and name), the side (bought or sold), the answer given (`{ to: 'business',
-administrationId }` or `{ to: 'private' }`), the other invoices it counted, oldest first and at most 200
-(`FINANCE_SAME_SUPPLIER_MAX`), and how many wait in all. Counted are the supplier's invoices on that side that still
-wait for that question as nobody answered it: in no business with routing asking, not set aside, private, a duplicate
-or booked, no `choose_administration` answered before (an invoice brought back after *Private* is the owner's own
-choice), no field the assistant set, and nothing on them pointing elsewhere: for a business, routing names no business
-(`candidates` empty) or names that one among others; for *Private*, routing names none at all (`no_evidence` or
-`not_ours`, as for a private supplier's next invoices). With none waiting, after any other change, on a read and for an
-older app there is no `sameSupplier`. The owner's yes is `dossiersSameSupplier` with the offer as shown (supplier,
-side, answer, the listed ids): one `finance_same_supplier` command, the owner's only. Under the box's write lock it
-first checks that the answer is still in effect on the answered dossier, for that supplier and side: for a business,
-a live invoice (not set aside, not “not an invoice”, not a copy, not private) in that business with routing rule
-`person`; for *Private*, still put aside as private. Otherwise it refuses (`not_ready`, reason
-`same_supplier_changed`) without changing anything; then it runs `finance_route_dossier`, or
-`finance_act_on_dossier`'s `private`, on each listed one that still waits, oldest first, at its version. Each gets
-exactly what its own answer gives: routing rule `person`, its questions answered, the supplier marked private, ready
-and drafted by booking once it has everything. One placed, set aside or booked since the offer stays as it is, and one
-the offer didn't list (it arrived since) is not touched. The answer says how many it did and how many still wait
-(`{ done, left, next }`), with `next` the box's new offer for those, for another yes. Nothing is remembered as a rule,
-and the assistant answers one invoice at a time on its card.
+**The same answer for the supplier's other invoices** (`documents/same-supplier.ts`). When the owner's `dossiersRoute`,
+or `dossiersAct` with `private`, answers a dossier bought from a supplier (a purchase invoice, credit note or receipt,
+or a kind not told) whose `choose_administration` question was open, the answer carries `sameSupplier` from session
+minor 74 (`FINANCE_SAME_SUPPLIER_MINOR`): the offer, made by the box in the answer's own command
+(`withSameSupplierOffer` around `finance_route_dossier` and `finance_act_on_dossier`, the same name, input and key to
+the pipeline), in its transaction under the write lock: whether the question was open is read before the answer and the
+offer after it, from the row it saved, and only while the answer is in effect on it. It names the supplier (its
+counterparty and name), the answer given (`{ to: 'business', administrationId }` or `{ to: 'private' }`), the other
+invoices it counted, oldest first and at most 200 (`FINANCE_SAME_SUPPLIER_MAX`), and how many wait in all. Counted are
+the documents bought from that supplier that still wait for that question as nobody answered it: in no business with
+routing asking, not set aside, private, a duplicate or booked, no `choose_administration` answered before (an invoice
+brought back after *Private* is the owner's own choice), no field the assistant set, and nothing on them pointing
+elsewhere: for a business, routing names no business (`candidates` empty) or names that one among others; for *Private*,
+routing names none at all (`no_evidence` or `not_ours`, as for a private supplier's next invoices). For a sale, with
+none waiting, after any other change, on a read and for an older app there is no `sameSupplier`; nor when the answer
+made the answered receipt its waiting invoice's copy (the invoice took its place and business: such pairs settle as
+their mail arrives). The owner's yes is `dossiersSameSupplier` with the offer as shown (supplier, answer, the listed
+ids): one `finance_same_supplier` command, the owner's only. Under the box's write lock it first checks that the answer
+is still in effect on the answered dossier, for that supplier, and still bought: for a business, a live invoice (not set
+aside, not “not an invoice”, not a copy, not private) in that business with routing rule `person`; for *Private*, still
+put aside as private. Otherwise it refuses (`not_ready`, reason `same_supplier_changed`) without changing anything; then
+it runs `finance_route_dossier`, or `finance_act_on_dossier`'s `private` putting aside (`putAsidePrivate`), on each
+listed one that still waits, oldest first, at its version. Each gets what its own answer gives: routing rule `person`,
+its questions answered, ready and drafted by booking once it has everything. A yes to *Private* never marks the supplier
+private: only the owner's own answer to one invoice does, so an old offer never sets the mark again after the owner took
+it back. One placed, set aside or booked since the offer stays as it is, and one the offer didn't list (it arrived
+since) is not touched. The answer says how many it did and how many still wait (`{ done, left, next }`), with `next` the
+box's new offer for those, for another yes. Nothing is remembered as a rule, and the assistant answers one invoice at a
+time on its card.
 
 `dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
 not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or
