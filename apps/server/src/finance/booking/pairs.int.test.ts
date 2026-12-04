@@ -1323,7 +1323,8 @@ describe('the cost answers', () => {
         kind: 'cost_answer',
         answer: 'no_receipt_kind',
         bankLineId: line,
-        debit: 350,
+        edited: false,
+        lines: [expect.objectContaining({ accountCode: expenseCode, debit: 350, credit: 0 })],
       }),
     );
   });
