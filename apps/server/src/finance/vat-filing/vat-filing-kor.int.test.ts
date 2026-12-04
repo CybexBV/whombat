@@ -1,9 +1,9 @@
 /**
  * Where the VAT return meets the ICP and KOR release (docs/architecture/finance.md, “VAT return: filed, settled, paid”
  * and “VAT limits”): the settlement a filed return drafts is no sale, so neither the KOR hold nor its €20,000 count takes
- * it; and ending KOR is a change of scheme, so the period KOR ended in has no regular return and *Keep aside* counts VAT
- * from the day it ended. Needs Postgres: each case books, ends KOR, files and approves through the commit pipeline and
- * reads the journal back.
+ * it; ending KOR is a change of scheme, so the period KOR ended in has no regular return and *Keep aside* counts VAT from
+ * the day it ended; and a late purchase that books after KOR ended is drafted again by that day. Needs Postgres: each
+ * case books, ends KOR, files and approves through the commit pipeline and reads the journal back.
  */
 import { randomBytes } from 'node:crypto';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
@@ -13,13 +13,13 @@ import { sendMessage } from '../../commands/messages';
 import { financeAccounts, financeAdministrations, financeProposals } from '../../db/schema/index';
 import { callTool } from '../../mcp/server';
 import { IDS } from '../../seed/test-world';
-import { line, vat, vatFilingKit } from '../../test/finance-vat-filing';
+import { draftDossier, line, vat, vatFilingKit } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
 import { agentTokenFor } from '../../test/tokens';
 
 const t = useTestServer({ seed: true });
 const kit = vatFilingKit(t);
-const { db, post, sale, covered, view, fileAsComputed, setAside } = kit;
+const { db, post, sale, covered, view, fileAsComputed, setAside, purchaseDossier } = kit;
 
 beforeAll(() => kit.init());
 
@@ -165,5 +165,35 @@ describe('ending KOR in a period', () => {
     await endKor(admin, '2025-03-03');
     expect((await view(admin, '2025-Q1')).unavailable).toBe('no_regular_return');
     expect((await setAside(admin)).vat).toBe(4_200);
+  });
+});
+
+describe('a late purchase after KOR ended', () => {
+  it('is drafted again with its input VAT when KOR ends before the day it books on', async () => {
+    const { admin } = await covered('Kor ended late BV', {
+      vatFiling: 'kor',
+      vatSchemes: [
+        { startsOn: '2025-01-01', endsOn: '2025-03-31', scheme: 'standard' },
+        { startsOn: '2025-04-01', endsOn: null, scheme: 'kor' },
+      ],
+    });
+    await sale(admin, '2025-02-03', 418_950);
+    // A 28 March invoice mailed on 5 April books on 5 April, a KOR day: its VAT is part of the cost.
+    const mailed = new Date('2025-04-05T08:00:00Z');
+    const late = await purchaseDossier(admin, '2025-03-28', mailed, 'ready', mailed);
+    const drafted = await t.commit(IDS.mara, draftDossier, { dossierId: late });
+    if (drafted.status !== 'ok' || !drafted.result) throw new Error(JSON.stringify(drafted));
+    expect(drafted.result.entryDate).toBe('2025-04-05');
+    expect((await proposal(drafted.result.id)).lines.map((l) => l.accountCode)).not.toContain('1520');
+
+    // A sale on 3 April passes €20,000 and KOR ends from it: 5 April is a standard day, 28 March stays one.
+    await sale(admin, '2025-04-03', 2_100);
+    await endKor(admin, '2025-04-03');
+    const [live] = await db()
+      .select()
+      .from(financeProposals)
+      .where(and(eq(financeProposals.dossierId, late), eq(financeProposals.status, 'draft')));
+    expect(live?.entryDate).toBe('2025-04-05');
+    expect(live?.lines.map((l) => l.accountCode)).toContain('1520');
   });
 });

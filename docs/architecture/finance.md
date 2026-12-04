@@ -2729,7 +2729,9 @@ was.
   only when the draft charges Dutch VAT. A taxed crossing waits in Book all and offers End KOR in the dossier and the
   panel. *End KOR from {date}* (`finance.korEnd`, `commands/kor-end.ts`) checks the crossing again as it stands, ends
   the dated `kor` period the day before and starts standard VAT on that day whatever `vatFiling` says, makes unedited
-  rule-made purchase drafts again with the VAT that can now be claimed back (`redraftedDrafts`), and refuses with
+  rule-made purchase and receipt drafts again with the VAT that can now be claimed back when their invoice day or the
+  day they book on moved out of KOR (`redraftForSchemeChange`, `redraftedDrafts`; a late purchase books on the day it
+  arrived), and refuses with
   `kor_end_refused` (`reason`: `not_kor`, `later_period`, `crossing_changed`) or `closed_period`.
 - **EU-KOR (€100,000):** from the day it applies (never before 1 January 2025 or the books' first day), turnover across
   the EU, the 15-day notice above €100,000, and the quarterly turnover report for each quarter it applied in on any day
