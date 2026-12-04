@@ -21,6 +21,7 @@ import type {
   DeskFlowSeat,
   DeskFlowShip,
   DeskFlowThread,
+  DeskFlowWeek,
   DeskGrid,
   DeskImage,
   DeskLayout,
@@ -97,6 +98,8 @@ export const DESK_FLOW_MINUTES = 60;
 /** The machines the software is made on, side by side, and their hour of points. */
 export const DESK_FLOW_MACHINES_MAX = 2;
 export const DESK_FLOW_MACHINE_POINTS = 60;
+/** How many of a maker's subscriptions the page adds up at most: its week can say up to 100 % for each. */
+export const DESK_FLOW_SUBSCRIPTIONS_MAX = 64;
 /** What the newest thing that happened on the page can be: the screen has words for each. */
 export const DESK_FLOW_NEWS = [
   'started',
@@ -396,7 +399,16 @@ function parseFlowMaker(v: unknown): DeskFlowMaker | null {
     busy,
     minutes,
     limits: limits.length > 0 ? limits : undefined,
+    week: parseFlowWeek(v.week),
   });
+}
+
+/** What is left of a maker's subscriptions this week together (300 for three untouched), of how many. */
+function parseFlowWeek(v: unknown): DeskFlowWeek | undefined {
+  if (!isObj(v)) return undefined;
+  const left = int(v.left, 0, 100 * DESK_FLOW_SUBSCRIPTIONS_MAX);
+  const of = int(v.of, 1, DESK_FLOW_SUBSCRIPTIONS_MAX);
+  return left !== undefined && of !== undefined ? defined({ left, of, tone: tone(v.tone) }) : undefined;
 }
 
 /** The makers' tokens flowing into a card now, one per maker; without a rate where nothing measures them. */

@@ -19,6 +19,7 @@ import {
   DESK_FLOW_POSES,
   DESK_FLOW_SOURCES,
   DESK_FLOW_STATES,
+  DESK_FLOW_SUBSCRIPTIONS_MAX,
   DESK_FLOW_THREAD_ID_RE,
   DESK_FLOW_THREADS_MAX,
   DESK_FLOW_TO,
@@ -602,8 +603,10 @@ describe('the screen of widgets as the page reads it', () => {
             { label: 'Max 1', pct: 62 },
             { label: 'Max 2', pct: 140 },
           ],
+          week: { left: 179, of: 3, tone: 'loud' },
         },
         { id: 'claude', name: 'Claude again', busy: 1 },
+        { id: 'openai', name: 'ChatGPT', busy: 0, week: { left: 154, of: 0 } },
         { id: 'mistral', name: 'Mistral', busy: 1 },
       ],
       threads: [
@@ -707,7 +710,9 @@ describe('the screen of widgets as the page reads it', () => {
           busy: 4,
           minutes: [1200, 900],
           limits: [{ label: 'Max 1', pct: 62 }],
+          week: { left: 179, of: 3 },
         },
+        { id: 'openai', name: 'ChatGPT', busy: 0 },
       ],
       threads: [
         {
@@ -1007,6 +1012,7 @@ describe('the copies of the contract', () => {
     expect(DESK_FLOW_MINUTES).toBe(constant(deskScreensSource, 'DESK_FLOW_MINUTES'));
     expect(DESK_FLOW_MACHINES_MAX).toBe(constant(deskScreensSource, 'DESK_FLOW_MACHINES_MAX'));
     expect(DESK_FLOW_MACHINE_POINTS).toBe(constant(deskScreensSource, 'DESK_FLOW_MACHINE_POINTS'));
+    expect(DESK_FLOW_SUBSCRIPTIONS_MAX).toBe(constant(deskScreensSource, 'DESK_FLOW_SUBSCRIPTIONS_MAX'));
     expect([...DESK_FLOW_NEWS]).toEqual(constList(deskScreensSource, 'DESK_FLOW_NEWS'));
     expect(deskScreensSource).toContain(`id: z.string().regex(${String(DESK_FLOW_THREAD_ID_RE)})`);
   });
