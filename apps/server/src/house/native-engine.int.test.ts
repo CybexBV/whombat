@@ -60,6 +60,7 @@ import { ManagerSocketClient } from '../managed/manager-client';
 import { TEST_WAYS, type TestIdentity, type TestSessionClient, testIdentity } from '../managed/testing';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
 import { useManagedRuntime } from '../test/managed';
+import { validateHouseActionTarget } from './commands-actions';
 import { bindHouseService, closeHouseService } from './index';
 import { syncHouseNativeMarker, useHouseManager } from './native-marker';
 import { sweepExpiredHouseSetups, sweepHouseSetupUploads } from './native-setup';
@@ -132,6 +133,10 @@ class FakeHouseSocketServer {
   cancelledSetups: string[] = [];
   /** The next `act` closes the connection without answering (as if the house service stopped mid-way). */
   dropNextAct = false;
+  /** The next `act` answers with something that doesn't fit the contract. */
+  garbleNextAct = false;
+  /** The next `device.remove` closes the connection without answering. */
+  dropNextDeviceRemove = false;
   /** The next `setup.begin` fails with this error. */
   nextBeginError: { code: string; message: string } | null = null;
   private files = new Map<string, Buffer[]>();
@@ -459,8 +464,9 @@ class FakeHouseSocketServer {
                     kind: 'switch',
                     name: 'Relay 1',
                     readOnly: false,
+                    // The relay says "outlet": only its device's name tells it is a gate.
                     meta: {
-                      deviceClass: null,
+                      deviceClass: 'outlet',
                       unit: null,
                       min: null,
                       max: null,
@@ -594,6 +600,11 @@ class FakeHouseSocketServer {
           socket.destroy();
           return;
         }
+        if (this.garbleNextAct) {
+          this.garbleNextAct = false;
+          this.sendOk(socket, req.id, { outcome: 'maybe' });
+          return;
+        }
         const inst = this.instances.get(req.params.instanceId);
         const dev = inst?.devices.find((d) => d.key === req.params.deviceKey);
         if (dev && req.params.action.kind === 'turn_on') {
@@ -630,6 +641,11 @@ class FakeHouseSocketServer {
           instanceId: req.params.instanceId,
           deviceKey: req.params.deviceKey,
         });
+        if (this.dropNextDeviceRemove) {
+          this.dropNextDeviceRemove = false;
+          socket.destroy();
+          return;
+        }
         const override = this.nextDeviceRemoveResult;
         this.nextDeviceRemoveResult = null;
         const result = override ?? { removed: true, outcome: 'unpaired' as const, detail: null };
@@ -944,6 +960,56 @@ describe('Whombat House native engine & session ops', () => {
     expect(JSON.stringify(cutOff)).not.toContain('not_answering');
     await waitFor(() => native.connected);
 
+    // An answer the server can't read may still follow a gate that opened: "not confirmed", never "failed".
+    fakeHouse.garbleNextAct = true;
+    const garbled = await owner.request('house.door', {
+      params: B,
+      body: { deviceId: gateDeviceId, capabilityId: gateCapId, action: { kind: 'door', command: 'open' } },
+    });
+    expect(garbled, JSON.stringify(garbled)).toMatchObject({
+      t: 'result',
+      output: { outcome: 'not_confirmed' },
+    });
+
+    // Renaming the gate keeps it a gate: the name its hub reported decides, not the owner's new one. A member may
+    // switch the lamp, never the gate's relay.
+    expect(
+      await owner.request('house.devices.set', {
+        params: B,
+        body: { deviceId: gateDeviceId, name: 'Oprit' },
+      }),
+    ).toMatchObject({ t: 'result' });
+    const renamedGate = okOut<{
+      devices: {
+        id: string;
+        name: string;
+        deviceClass?: string;
+        capabilities: { meta: { doorKind?: string | null } }[];
+      }[];
+    }>(await owner.request('house.room', { params: { ...B, roomId } })).devices.find(
+      (d) => d.id === gateDeviceId,
+    );
+    expect(renamedGate?.name).toBe('Oprit');
+    expect(renamedGate?.deviceClass).toBe('door');
+    expect(renamedGate?.capabilities[0]?.meta.doorKind).toBe('pulse');
+    const memberViewer = {
+      role: 'member' as const,
+      permissions: { see: true, use: true, doors: false, cameras: false, alerts: false, technical: false },
+    };
+    const memberTries = (op: 'house.act' | 'house.door', deviceId: string, capabilityId: string) =>
+      validateHouseActionTarget(m.t.services.db, {
+        burrowId: TEST_BURROW_ID,
+        actorId: IDS.mara,
+        viewer: memberViewer,
+        op,
+        deviceId,
+        capabilityId,
+        action: op === 'house.act' ? { kind: 'turn_on' } : { kind: 'door', command: 'open' },
+      });
+    await expect(memberTries('house.act', lampDeviceId, lampCapId)).resolves.toBeDefined();
+    await expect(memberTries('house.act', gateDeviceId, gateCapId)).rejects.toThrow();
+    await expect(memberTries('house.door', gateDeviceId, gateCapId)).rejects.toThrow();
+
     // A native button with meta.doorKind='pulse' named "Relay 1" is classified as a door: house.act refuses it, house.door sends it.
     const actRelay = await owner.request('house.act', {
       params: B,
@@ -987,6 +1053,23 @@ describe('Whombat House native engine & session ops', () => {
       await owner.request('house.room', { params: { ...B, roomId } }),
     ).devices.find((d) => d.id === relayDeviceId);
     expect(keptRelay).toBeTruthy();
+
+    // Sent and then cut off: it may have let go already, so "not confirmed", and the device stays until asked again.
+    fakeHouse.dropNextDeviceRemove = true;
+    const rmCutOff = await owner.request('house.native.deviceRemove', {
+      params: B,
+      body: { deviceId: relayDeviceId },
+    });
+    expect(rmCutOff, JSON.stringify(rmCutOff)).toMatchObject({
+      t: 'result',
+      output: { removed: false, outcome: 'not_confirmed', detail: null },
+    });
+    expect(
+      okOut<{ devices: { id: string }[] }>(
+        await owner.request('house.room', { params: { ...B, roomId } }),
+      ).devices.some((d) => d.id === relayDeviceId),
+    ).toBe(true);
+    await waitFor(() => native.connected);
 
     // `forgotten`: removed here, the person resets the device too; the device leaves the house.
     fakeHouse.nextDeviceRemoveResult = { removed: true, outcome: 'forgotten', detail: null };
@@ -1139,6 +1222,8 @@ describe('Whombat House native engine & session ops', () => {
       await owner.waitFor((x) => x.t === 'chunk_ack' && x.stream === opened.stream && x.index === index);
     };
     await sendPiece(0);
+    // Pieces still arriving keep the setup, even 15 minutes after its last turn: the rest arrives and finishes it.
+    sweepExpiredHouseSetups(m.t.services, Date.now() + 16 * 60_000);
 
     // One large setup file at a time on a box: a second setup's upload waits while the first is still arriving.
     const otherBegin = await owner.request('house.native.setupBegin', {
@@ -1205,17 +1290,32 @@ describe('Whombat House native engine & session ops', () => {
       await owner.request('house.native.setupBegin', { params: B, body: { integration: 'hue' } }),
     ).toMatchObject({ t: 'error', code: 'conflict', details: { code: 'already_set_up' } });
 
-    // A setup the person leaves is cancelled in the house service: when their session closes…
-    const leaving = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR });
-    const leftBegin = await leaving.request('house.native.setupBegin', {
+    // A setup whose session ends waits 2 minutes for its owner (a phone's connection dropping for a moment): carried on
+    // from a new session it goes on; left alone, the house service is told to cancel it.
+    const sessionsBefore = m.runtime.sessions.size;
+    const dropping = await m.client(ownerId, { minor: HOUSE_NATIVE_MINOR });
+    const beginKnx = async () =>
+      okOut<{ setupId: string }>(
+        await dropping.request('house.native.setupBegin', { params: B, body: { integration: 'knx' } }),
+      ).setupId;
+    const keptId = await beginKnx();
+    const leftId = await beginKnx();
+    dropping.close();
+    await waitFor(() => m.runtime.sessions.size === sessionsBefore);
+    expect(sweepExpiredHouseSetups(m.t.services, Date.now() + 60_000)).toBe(0);
+    const carriedOn = await owner.request('house.native.setupContinue', {
       params: B,
-      body: { integration: 'hue' },
+      body: { setupId: keptId, answer: { kind: 'pressed' } },
     });
-    const leftId = okOut<{ setupId: string }>(leftBegin).setupId;
-    leaving.close();
+    expect(JSON.stringify(carriedOn)).not.toContain('setup_not_found');
+    sweepExpiredHouseSetups(m.t.services, Date.now() + 3 * 60_000);
     await waitFor(() => fakeHouse.cancelledSetups.includes(leftId));
+    expect(fakeHouse.cancelledSetups).not.toContain(keptId);
+    expect(
+      await owner.request('house.native.setupCancel', { params: B, body: { setupId: keptId } }),
+    ).toMatchObject({ t: 'result', output: { cancelled: true } });
 
-    // …and when its 15 minutes run out without a turn.
+    // A setup is also cancelled when its 15 minutes run out without a turn.
     const staleBegin = await owner.request('house.native.setupBegin', {
       params: B,
       body: { integration: 'hue' },
@@ -1746,9 +1846,26 @@ describe('Whombat House native engine & session ops', () => {
       ).toMatchObject({ t: 'result' });
       expect(turnedOff()).toBe(false);
 
-      // The last one goes: nothing is left, so the house service is no longer wanted.
+      // The last one goes while another hub's setup is open: the house service stays for that setup, which finishes.
+      const openSetupId = okOut<{ setupId: string }>(
+        await owner.request('house.native.setupBegin', { params: B, body: { integration: 'hue' } }),
+      ).setupId;
       expect(
         await owner.request('house.native.instanceRemove', { params: B, body: { instanceId: knxId } }),
+      ).toMatchObject({ t: 'result' });
+      expect(turnedOff()).toBe(false);
+      const lastId = okOut<{ instanceId: string }>(
+        await owner.request('house.native.setupContinue', {
+          params: B,
+          body: { setupId: openSetupId, answer: { kind: 'pressed' } },
+        }),
+      ).instanceId;
+
+      // The last one goes with nothing open: the house service is no longer wanted. (Setups earlier tests left open
+      // are swept first.)
+      sweepExpiredHouseSetups(m.t.services, Date.now() + 16 * 60_000);
+      expect(
+        await owner.request('house.native.instanceRemove', { params: B, body: { instanceId: lastId } }),
       ).toMatchObject({ t: 'result' });
       expect(m.manager.houseNativeEnabled).toBe(false);
     } finally {
@@ -1766,6 +1883,22 @@ describe('Whombat House native engine & session ops', () => {
     });
     setHouseServiceForTest(m.t.services, slow);
     try {
+      // A restored box waiting in quarantine says so at once, rather than wait for the house service to start.
+      m.t.services.maintenance.quarantined = true;
+      try {
+        for (const asked of [
+          await owner.request('house.native.found', { params: B }),
+          await owner.request('house.native.setupBegin', { params: B, body: { integration: 'hue' } }),
+        ]) {
+          expect(asked, JSON.stringify(asked)).toMatchObject({
+            t: 'error',
+            code: 'conflict',
+            details: { code: 'paused_for_restore' },
+          });
+        }
+      } finally {
+        m.t.services.maintenance.quarantined = false;
+      }
       expect(await owner.request('house.native.found', { params: B })).toMatchObject({
         t: 'error',
         code: 'conflict',

@@ -98,6 +98,7 @@ export const HOUSE_ERROR_CODES = [
   'release_gate_closed',
   'house_service_unavailable',
   'house_service_starting',
+  'paused_for_restore',
   'setup_not_found',
   'use_upload_stream',
   'upload_busy',
@@ -398,10 +399,17 @@ export const HouseNativeDeviceRemoveBody = z.object({
 });
 export type HouseNativeDeviceRemoveBody = z.infer<typeof HouseNativeDeviceRemoveBody>;
 
+/**
+ * What became of a device removal: the house service's own outcome, or `not_confirmed` when its answer never came (cut
+ * off, too late). The device stays in the house then; asking again finishes it.
+ */
+export const HouseNativeDeviceRemoveOutcome = z.enum([...HouseDeviceRemoveOutcome.options, 'not_confirmed']);
+export type HouseNativeDeviceRemoveOutcome = z.infer<typeof HouseNativeDeviceRemoveOutcome>;
+
 export const HouseNativeDeviceRemoveResponse = z.object({
   /** True when the device left the house: `unpaired`, or `forgotten` (the person resets the device too). */
   removed: z.boolean(),
-  outcome: HouseDeviceRemoveOutcome,
+  outcome: HouseNativeDeviceRemoveOutcome,
   /** The integration's reason when `refused` (a light behind a bridge: remove the bridge). */
   detail: z.string().max(300).nullable(),
 });

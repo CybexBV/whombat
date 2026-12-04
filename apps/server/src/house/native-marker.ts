@@ -5,8 +5,8 @@
  *
  * - On: the first time the owner opens Add a source or begins a native setup (`wantHouseService`), and at every start
  *   and sync while any house has a native source (`syncHouseNativeMarker`).
- * - Off: only after an instance removal leaves the house service with no instance and no house with a native source
- *   (`releaseHouseServiceIfUnused`). A sync never turns it off: a hub set up but not joined yet, a source removed from
+ * - Off: only after an instance removal leaves the house service with no instance, no setup open and no house with a
+ *   native source (`releaseHouseServiceIfUnused`). A sync never turns it off: a hub set up but not joined yet, a source removed from
  *   the house or switched off still need the program running.
  *
  * The marker lives on the box's root filesystem, which outlasts a reboot, so it is its own memory of "wanted".
@@ -64,14 +64,12 @@ export async function syncHouseNativeMarker(services: Services): Promise<boolean
 }
 
 /**
- * After an instance removal: turns the marker off when the house service has no instance left (`instanceCount`, from
- * its own list) and no house has a native source. Returns whether it turned the marker off.
+ * After an instance removal: turns the marker off when nothing uses the house service any more (`inUse`: the
+ * instances on its own list and the setups still open) and no house has a native source. Returns whether it turned
+ * the marker off.
  */
-export async function releaseHouseServiceIfUnused(
-  services: Services,
-  instanceCount: number,
-): Promise<boolean> {
-  if (instanceCount > 0) return false;
+export async function releaseHouseServiceIfUnused(services: Services, inUse: number): Promise<boolean> {
+  if (inUse > 0) return false;
   if (await anyNativeSource(services)) return false;
   return setMarker(services, false);
 }

@@ -41,6 +41,7 @@ import {
   type HouseSetupAnswer,
   type HouseSourceDownReason,
   type HouseTempUnit,
+  matchesDoorWords,
   nativeRoomAreaId,
   parseTempUnit,
   resolveClimateTarget,
@@ -113,6 +114,25 @@ interface InstanceHealthCache {
   reason: HouseSourceDownReason | null;
 }
 
+/**
+ * A native device has no entity id, so a gate is often known only by its name ("Front gate" with a "Relay 1"). That
+ * name is read here, as the integration reported it, and kept in the capability's meta: the owner renaming the device
+ * later ("Oprit") must not turn its relay into an everyday switch members may press.
+ */
+function doorMetaFromReportedName(
+  reportedName: string,
+  cap: HouseServiceDeviceWithStates['capabilities'][number],
+): HouseServiceDeviceWithStates['capabilities'][number]['meta'] {
+  if (!matchesDoorWords(reportedName)) return cap.meta;
+  if ((cap.kind === 'switch' || cap.kind === 'button' || cap.kind === 'cover') && !cap.meta.doorKind) {
+    return { ...cap.meta, doorKind: cap.kind === 'cover' ? 'cover' : 'pulse' };
+  }
+  if (cap.kind === 'binary' && cap.meta.deviceClass === 'opening') {
+    return { ...cap.meta, deviceClass: 'door' };
+  }
+  return cap.meta;
+}
+
 function mapNativeDevicesToDiscovery(devices: readonly HouseServiceDeviceWithStates[]): EngineDiscovery {
   const roomIndex = new Map<string, DiscoveredRoom>();
   const discoveredDevices: DiscoveredDevice[] = [];
@@ -155,7 +175,7 @@ function mapNativeDevicesToDiscovery(devices: readonly HouseServiceDeviceWithSta
         kind: cap.kind,
         name: cap.name,
         readOnly: cap.readOnly,
-        meta: cap.meta,
+        meta: doorMetaFromReportedName(dev.name, cap),
         position,
       };
     });
@@ -512,6 +532,8 @@ export class NativeHouseEngine implements HouseEngine {
         detail: res.detail ?? null,
       };
     } catch (err) {
+      // Only an answer saying the house service refused the request before acting is a failure; everything else (cut
+      // off, no answer in time, an answer that can't be read) may follow a command that went out.
       if (err instanceof HouseServiceRpcError) {
         if (
           err.code === 'house_service_unavailable' ||
@@ -520,21 +542,14 @@ export class NativeHouseEngine implements HouseEngine {
         ) {
           return { outcome: 'failed', haContextId: null, errorCode: 'not_answering', detail: err.message };
         }
-        // Sent and then cut off, or no answer in time: it may have happened.
-        if (err.code === 'timeout' || err.code === 'connection_lost') {
-          return { outcome: 'not_confirmed', haContextId: null, errorCode: 'not_confirmed', detail: null };
-        }
         if (err.code === 'not_found' || err.code === 'instance_not_found') {
           return { outcome: 'failed', haContextId: null, errorCode: 'no_entity', detail: err.message };
         }
-        return { outcome: 'failed', haContextId: null, errorCode: 'failed', detail: err.message };
+        if (err.code === 'bad_request' || err.code === 'unauthorized' || err.code === 'unsupported_version') {
+          return { outcome: 'failed', haContextId: null, errorCode: 'failed', detail: err.message };
+        }
       }
-      return {
-        outcome: 'failed',
-        haContextId: null,
-        errorCode: 'failed',
-        detail: err instanceof Error ? err.message : null,
-      };
+      return { outcome: 'not_confirmed', haContextId: null, errorCode: 'not_confirmed', detail: null };
     }
   }
 
