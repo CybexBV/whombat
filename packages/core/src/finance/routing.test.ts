@@ -300,6 +300,22 @@ describe('routing a purchase by its buyer', () => {
     ).toMatchObject({ decision: 'ask', reason: 'conflict', candidates: [TRADING.id, HOLDING.id] });
   });
 
+  it('asks when the VAT id is one business’s and the full name with its form another’s, wherever it was sent', () => {
+    expect(route({ vatId: TRADING.vatId, name: 'Voorbeeld Holding BV' })).toMatchObject({
+      decision: 'ask',
+      reason: 'conflict',
+      candidates: [TRADING.id, HOLDING.id],
+    });
+    expect(route({ vatId: TRADING.vatId, name: 'Voorbeeld Holding' })).toMatchObject({
+      decision: 'assigned',
+      candidates: [TRADING.id],
+    });
+    expect(route({ vatId: TRADING.vatId, name: 'Example Trading B.V.' })).toMatchObject({
+      decision: 'assigned',
+      candidates: [TRADING.id],
+    });
+  });
+
   it('asks with one administration too when nothing on the document names it', () => {
     expect(route({}, { administrations: [HOLDING] })).toMatchObject({
       decision: 'ask',
