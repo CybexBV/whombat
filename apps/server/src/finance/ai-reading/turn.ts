@@ -27,11 +27,13 @@ import {
   type GatewayDispatchContext,
   type LocalModelDispatchContext,
   newId,
+  sameAiRoute,
 } from '@whombat/core';
 import { and, asc, eq } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import type { StoredLocalModel } from '../../db/schema/index';
 import {
+  catalogConnections,
   financeAdministrations,
   financeAiReads,
   financeDocumentPages,
@@ -250,8 +252,8 @@ export interface FinanceReadBinding {
 
 /**
  * The route a `finance_read` turn really takes: the model on the network from the same configuration the turn is told
- * of, its name resolved once; a cloud model through the gateway the claim chose (known by its connection), or the
- * vendor directly. A turn moved to another sign-in has no route a business agreed to.
+ * of, its name resolved once; a cloud model through the gateway the claim chose (known by its connection and that
+ * connection's address), or the vendor directly. A turn moved to another sign-in has no route a business agreed to.
  */
 export async function financeReadBinding(
   services: Services,
@@ -276,10 +278,39 @@ export async function financeReadBinding(
     };
   }
   if (input.fellBack) return none;
-  const where = input.gateway
-    ? gatewayWhere(input.provider, input.gateway.connectionId, input.gateway.name)
-    : cloudWhere(input.provider);
+  if (!input.gateway) return { where: cloudWhere(input.provider), localModel: null, endpoint: null };
+  const [connection] = await services.db
+    .select({ id: catalogConnections.id, baseUrl: catalogConnections.baseUrl })
+    .from(catalogConnections)
+    .where(eq(catalogConnections.id, input.gateway.connectionId));
+  if (!connection) return none;
+  const where = gatewayWhere(input.provider, {
+    connectionId: connection.id,
+    name: input.gateway.name,
+    baseUrl: connection.baseUrl,
+  });
   return { where, localModel: null, endpoint: null };
+}
+
+/**
+ * Whether the AI gateway relay may forward a `finance_read` turn's request through `connection`: only to the place the
+ * owner agreed to for its read (the connection, its address and the vendor behind it), so a gateway edited or replaced
+ * after the document's files were fetched gets nothing of it.
+ */
+export async function financeReadRelayAllowed(
+  db: Db,
+  dispatch: Pick<DispatchRow, 'id' | 'burrowId'>,
+  provider: 'claude' | 'codex',
+  connection: { id: string; baseUrl: string; name: string },
+): Promise<boolean> {
+  const read = await aiReadOfTurn(db, dispatch.burrowId, dispatch.id);
+  if (!read?.route) return false;
+  const through = gatewayWhere(provider, {
+    connectionId: connection.id,
+    name: connection.name,
+    baseUrl: connection.baseUrl,
+  });
+  return sameAiRoute(read.route, through);
 }
 
 /**

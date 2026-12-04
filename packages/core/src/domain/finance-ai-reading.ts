@@ -35,9 +35,11 @@ export const FinanceAiModelWhere = z.object({
   label: Text(160).nullable(),
   /** The address's host for `local` and `internet` (`10.100.0.5:11434`), the vendor for `gateway`. */
   host: Text(200).nullable(),
+  /** The AI gateway's address as people read it (`gateway.example.com`), for `gateway`. */
+  address: Text(200).nullable().optional(),
   /**
    * What the place is, whatever it is called: the scheme, address, port and path of a model on the network
-   * (`https://10.100.0.5:11434/v1`), the AI gateway's connection and the vendor behind it, or the vendor. Renaming a
+   * (`https://10.100.0.5:11434/v1`), the AI gateway's connection, its address and the vendor behind it, or the vendor. Renaming a
    * model or a connection, or picking another default model at the same address, leaves it as it is.
    */
   id: Text(400).optional(),

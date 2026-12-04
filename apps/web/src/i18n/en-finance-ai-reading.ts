@@ -20,6 +20,8 @@ export const EN_FINANCE_AI_READING = {
   'fin.ai.where.local': 'Uses {model} on your own network. Documents stay on your network.',
   'fin.ai.where.gateway':
     'Uses {model} in the cloud ({vendor} via {gateway}). Only that document leaves your Whombat.',
+  'fin.ai.where.gatewayAt':
+    'Uses {model} in the cloud ({vendor} via {gateway} at {address}). Only that document leaves your Whombat.',
   'fin.ai.where.cloud': 'Uses {model} in the cloud ({vendor}). Only that document leaves your Whombat.',
   'fin.ai.where.internet': 'Uses {model} at {host} on the internet. Only that document leaves your Whombat.',
   'fin.ai.where.unreachable': 'Whombat can’t reach {model} where it is set up, so nothing is sent.',

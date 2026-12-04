@@ -25,6 +25,8 @@ export const NL_FINANCE_AI_READING = {
   'fin.ai.where.local': 'Gebruikt {model} op je eigen netwerk. Documenten blijven binnen je netwerk.',
   'fin.ai.where.gateway':
     'Gebruikt {model} in de cloud ({vendor} via {gateway}). Alleen dat document verlaat je Whombat.',
+  'fin.ai.where.gatewayAt':
+    'Gebruikt {model} in de cloud ({vendor} via {gateway} op {address}). Alleen dat document verlaat je Whombat.',
   'fin.ai.where.cloud': 'Gebruikt {model} in de cloud ({vendor}). Alleen dat document verlaat je Whombat.',
   'fin.ai.where.internet': 'Gebruikt {model} op {host} op internet. Alleen dat document verlaat je Whombat.',
   'fin.ai.where.unreachable':

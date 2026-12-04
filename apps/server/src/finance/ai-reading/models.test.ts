@@ -1,6 +1,7 @@
 /**
  * Where a Finance read goes is known by the place, not by its name: renaming a model or the AI gateway's connection, or
- * picking another default model at the same address, keeps the owner's consent; another address or connection doesn't.
+ * picking another default model at the same address, keeps the owner's consent; another address or connection doesn't,
+ * also when the AI gateway's connection itself is edited to another address.
  */
 import { sameAiRoute } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
@@ -42,11 +43,34 @@ describe('a Finance read’s route', () => {
       expect(sameAiRoute(agreed, await local({ baseUrl, model: 'llama-a' })), baseUrl).toBe(false);
   });
 
-  it('through the AI gateway, stays its connection when that is renamed, and changes with another connection', () => {
-    const agreed = gatewayWhere('claude', 'con_gateway_1', 'Gateway');
-    expect(sameAiRoute(agreed, gatewayWhere('claude', 'con_gateway_1', 'Renamed gateway'))).toBe(true);
-    expect(sameAiRoute(agreed, gatewayWhere('claude', 'con_gateway_2', 'Gateway'))).toBe(false);
-    expect(sameAiRoute(agreed, gatewayWhere('codex', 'con_gateway_1', 'Gateway'))).toBe(false);
+  it('through the AI gateway, stays its connection when that is renamed, and changes with another connection or address', () => {
+    const at = (connectionId: string, name: string, baseUrl = 'https://office.example.com/v1') => ({
+      connectionId,
+      name,
+      baseUrl,
+    });
+    const agreed = gatewayWhere('claude', at('con_gateway_1', 'Gateway'));
+    expect(agreed).toMatchObject({ kind: 'gateway', address: 'office.example.com' });
+    expect(sameAiRoute(agreed, gatewayWhere('claude', at('con_gateway_1', 'Renamed gateway')))).toBe(true);
+    expect(
+      sameAiRoute(
+        agreed,
+        gatewayWhere('claude', at('con_gateway_1', 'Gateway', 'https://office.example.com/v1/')),
+      ),
+    ).toBe(true);
+    expect(sameAiRoute(agreed, gatewayWhere('claude', at('con_gateway_2', 'Gateway')))).toBe(false);
+    expect(sameAiRoute(agreed, gatewayWhere('codex', at('con_gateway_1', 'Gateway')))).toBe(false);
     expect(sameAiRoute(agreed, cloudWhere('claude'))).toBe(false);
+    // The same connection edited to another address is another place.
+    for (const baseUrl of [
+      'https://hosted.example.com/v1',
+      'https://office.example.com:8443/v1',
+      'https://office.example.com/v2',
+      'http://office.example.com/v1',
+    ])
+      expect(
+        sameAiRoute(agreed, gatewayWhere('claude', at('con_gateway_1', 'Gateway', baseUrl))),
+        baseUrl,
+      ).toBe(false);
   });
 });

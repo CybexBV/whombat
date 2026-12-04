@@ -126,6 +126,7 @@ export type WhereLineKey =
   | 'fin.ai.where.local'
   | 'fin.ai.where.internet'
   | 'fin.ai.where.gateway'
+  | 'fin.ai.where.gatewayAt'
   | 'fin.ai.where.cloud'
   | 'fin.ai.where.unreachable';
 
@@ -148,14 +149,11 @@ export function whereLineSpec(
     return { key: 'fin.ai.where.internet', values: { model: modelLabel, host: where.host ?? '' } };
   }
   if (where.kind === 'gateway') {
-    return {
-      key: 'fin.ai.where.gateway',
-      values: {
-        model: modelLabel,
-        vendor: where.host ?? 'cloud',
-        gateway: where.label ?? 'AI gateway',
-      },
-    };
+    const values = { model: modelLabel, vendor: where.host ?? 'cloud', gateway: where.label ?? 'AI gateway' };
+    // The gateway's address is part of the place the owner agrees to.
+    return where.address
+      ? { key: 'fin.ai.where.gatewayAt', values: { ...values, address: where.address } }
+      : { key: 'fin.ai.where.gateway', values };
   }
   return {
     key: 'fin.ai.where.cloud',

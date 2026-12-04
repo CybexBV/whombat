@@ -67,6 +67,11 @@ describe('aiReadingModel', () => {
       key: 'fin.ai.where.gateway',
       values: { model: 'GPT-5.4', vendor: 'OpenAI', gateway: 'My Gateway' },
     });
+    // The gateway's address is named, as part of the place the owner agrees to.
+    expect(whereLineSpec('GPT-5.4', { ...gateway.where, address: 'gateway.example.com' } as never)).toEqual({
+      key: 'fin.ai.where.gatewayAt',
+      values: { model: 'GPT-5.4', vendor: 'OpenAI', gateway: 'My Gateway', address: 'gateway.example.com' },
+    });
   });
 
   it('says own network only for a private address, and nothing is sent where Whombat can’t reach the model', () => {

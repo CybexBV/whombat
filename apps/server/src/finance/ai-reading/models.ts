@@ -10,6 +10,8 @@ import {
   type FinanceAiModelChoice,
   type FinanceAiModelWhere,
   type LocalModelView,
+  parseVaultUrl,
+  vaultEntryAddress,
 } from '@whombat/core';
 import { burrowLocalModel, providerModels } from '../../chats/thread-runtime';
 import type { Db } from '../../db/client';
@@ -35,13 +37,15 @@ export async function currentAiRoute(
     return route ? localWhere(route) : null;
   }
   const gateway = await switchedGateway(services.db as Db, burrowId, provider);
-  return gateway
-    ? gatewayWhere(
-        provider,
-        gateway.stored.connectionId,
-        gateway.connection ? gatewayName(gateway.connection) : null,
-      )
-    : cloudWhere(provider);
+  if (!gateway) return cloudWhere(provider);
+  // A switch left on for a connection that is gone goes nowhere: a gateway is known by its address.
+  return gateway.connection
+    ? gatewayWhere(provider, {
+        connectionId: gateway.connection.id,
+        name: gatewayName(gateway.connection),
+        baseUrl: gateway.connection.baseUrl,
+      })
+    : null;
 }
 
 /** A model on the network as a read's route: shown by its address, known by its scheme, address, port and path. */
@@ -51,18 +55,25 @@ export function localWhere(route: LocalModelRoute): FinanceAiModelWhere {
 
 const vendorOf = (provider: 'claude' | 'codex') => (provider === 'claude' ? 'Anthropic' : 'OpenAI');
 
-/** A cloud model through the AI gateway: known by the gateway connection and the vendor behind it, not by its name. */
+/**
+ * A cloud model through the AI gateway: known by the gateway connection, its address (scheme, address, port and path)
+ * and the vendor behind it, not by its name. The same connection at another address is another place.
+ */
 export function gatewayWhere(
   provider: 'claude' | 'codex',
-  connectionId: string,
-  name: string | null,
+  gateway: { connectionId: string; name: string | null; baseUrl: string },
 ): FinanceAiModelWhere {
   const vendor = vendorOf(provider);
+  const parsed = parseVaultUrl(gateway.baseUrl);
+  const place = parsed.ok
+    ? `${parsed.url.scheme}://${parsed.url.hostKind === 'ipv6' ? `[${parsed.url.host}]` : parsed.url.host}:${parsed.url.port}${parsed.url.basePath}`
+    : gateway.baseUrl.trim();
   return {
     kind: 'gateway',
-    label: name ?? 'AI gateway',
+    label: gateway.name ?? 'AI gateway',
     host: vendor,
-    id: `gateway:${connectionId}:${vendor}`,
+    address: vaultEntryAddress(gateway.baseUrl).slice(0, 200),
+    id: `gateway:${gateway.connectionId}:${vendor}:${place}`.slice(0, 400),
   };
 }
 

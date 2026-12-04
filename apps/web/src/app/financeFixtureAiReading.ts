@@ -55,7 +55,8 @@ export const FIXTURE_AI_MODELS: readonly FinanceAiModelChoice[] = [
       kind: 'gateway',
       label: 'Cloudflare AI Gateway',
       host: 'OpenAI',
-      id: 'gateway:con_fxgateway:OpenAI',
+      address: 'gateway.example.com',
+      id: 'gateway:con_fxgateway:OpenAI:https://gateway.example.com:443/v1',
     },
   },
 ];

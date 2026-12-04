@@ -421,6 +421,9 @@ export class RunnerRuntime {
         if (signal?.aborted) return this.giveBack(row, unsent);
         const outcome = await resolveClaimRouteAndEngine(this.services, row, body.providers, engines);
         if (outcome.kind === 'refused') {
+          // A Finance document read the gateway can't take ends now, saying so, rather than at the next tidy pass.
+          if (row.trigger === 'finance_read')
+            await stopRefusedAiRead(this.services, row, 'provider_not_ready');
           // Refused before the runner got it: the turn didn't run, and its session is as it was.
           await this.finalize(
             row.id,
