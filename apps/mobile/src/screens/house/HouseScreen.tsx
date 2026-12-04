@@ -471,7 +471,7 @@ export function HouseScreen() {
             </Text>
             <Button
               label={editing ? t('house.forYouDone') : t('house.forYouChange')}
-              variant="quiet"
+              variant="secondary"
               onPress={() => setEditing((v) => !v)}
             />
           </View>
