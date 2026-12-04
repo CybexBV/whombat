@@ -81,17 +81,17 @@ describe('totals that add up', () => {
   it('ignores parenthetical included-VAT notes and never matches a 100% VAT ratio on a one-cent line', () => {
     expect(
       settleTotals([
-        at('Subtotaal (Inclusief € 0,21 btw) € 2,53', 21, 253),
-        at('Totaal € 31,76', 3176),
-        at('Te betalen € 34,29', 3429),
+        at('Subtotaal (Inclusief € 0,25 btw) € 3,00', 25, 300),
+        at('Totaal € 37,50', 3750),
+        at('Te betalen € 40,50', 4050),
       ]),
     ).toBeNull();
     expect(
       settleTotals([
         at('Service Period Total (excl. VAT) Tax Total'),
         at('Project A 01/2026 € 0.01 € 0.00 € 0.01', 1, 0, 1),
-        at('Project B 01/2026 € 32.15 € 0.00 € 32.15', 3215, 0, 3215),
-        at('Total € 32.16 € 0.00 € 32.16', 3216, 0, 3216),
+        at('Project B 01/2026 € 40.00 € 0.00 € 40.00', 4000, 0, 4000),
+        at('Total € 40.01 € 0.00 € 40.01', 4001, 0, 4001),
       ]),
     ).toBeNull();
   });

@@ -142,6 +142,7 @@ describe('normalizers', () => {
     expect(legalNamesIn('KvK 00099995 123lamp B.V.')).toEqual(['123lamp B.V.']);
     expect(legalNamesIn('1234AB Voorbeeld B.V.')).toEqual(['Voorbeeld B.V.']);
     expect(legalNamesIn('Voorbeeld Coöperatie C.V.B.A.')).toEqual(['Voorbeeld Coöperatie C.V.B.A.']);
+    expect(legalNamesIn('VAT Number: SE000099995001Voorbeeld AB')).toEqual(['Voorbeeld AB']);
     expect(legalNamesIn('factuur van de Voorbeeld B.V.')).toEqual(['Voorbeeld B.V.']);
   });
 

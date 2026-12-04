@@ -29,7 +29,7 @@ export interface SettledTotals<L> {
 /** Lines that sum an invoice up: totals, subtotals, VAT, what to pay. */
 const SUMMARY =
   /\b(sub\s?tota(?:al|l)|tota(?:al|l)|totaalbedrag|totaalprijs|factuurbedrag|factuurtotaal|eindtotaal|(?:factuur)?eindbedrag|te\s*betalen|te\s*voldoen|amount\s*due|balance|btw|vat|omzetbelasting|tax(?:es)?|netto|bruto|excl(?:\.|usief|uding)?|incl(?:\.|usief|uding)?|orderprijs|base\s*amount|basisbedrag|nl-(?:21|9|0|hoog|laag))\b/i;
-/** Strip included/excluded VAT qualifiers (`(incl. 9% BTW: -10,54)`, `incl. btw`) before checking if a line states VAT. */
+/** Strip included/excluded VAT qualifiers (`(incl. 9% BTW: -9,00)`, `incl. btw`) before checking if a line states VAT. */
 const QUALIFIED_VAT =
   /\(\s*(?:incl|excl)(?:\.|usief|uding)?\b[^)]*\b(?:btw|vat|omzetbelasting|tax)\b[^)]*\)|\b(?:incl|excl)(?:\.|usief|uding)?\.?\s+(?:btw|vat|omzetbelasting|tax)\b/gi;
 const cleanVatText = (text: string) => text.replace(QUALIFIED_VAT, ' ');
@@ -119,7 +119,7 @@ export function settleTotals<L>(lines: readonly AmountLine<L>[]): SettledTotals<
     if (says !== GROSS_WORD.test(best.grossAt.text)) return says;
     return at.order > best.grossAt.order;
   };
-  // Single-row `(net, vat, gross)` triples inside a VAT/summary table (`21% € 115,62 € 24,28 € 139,90`).
+  // Single-row `(net, vat, gross)` triples inside a VAT/summary table (`21% € 100,00 € 21,00 € 121,00`).
   for (const row of summary) {
     if (!row.inTable || row.amounts.length < 3) continue;
     const rowRate = explicitRateOf(row.text);

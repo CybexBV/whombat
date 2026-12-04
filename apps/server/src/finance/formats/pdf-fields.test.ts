@@ -642,7 +642,7 @@ describe('invoice numbers and dates written another way', () => {
         'Date due May 12, 2026',
         'Subtotal $20.00',
         'VAT 21% $4.20',
-        '€3.58',
+        '€3.50',
         'Total $24.20',
         'Amount due $24.20 USD',
       ].join('\n'),
@@ -1180,5 +1180,156 @@ describe('the supplier’s name, wherever its numbers stand', () => {
     expect(block.fields.supplier.name).toBeNull();
     const tie = guessPdfFields(['Acme B.V. Example B.V.\nBTW NL000099995B12\nFactuur 12\nTotaal € 10,00']);
     expect(tie.fields.supplier.name).toBeNull();
+  });
+
+  it('ignores bank names in bank details and factoring cession prose', () => {
+    const page = [
+      'Invoice 100001',
+      'Total € 100.00',
+      'Voorbeeld Hosting GmbH Industriestr. 10 Bank details:',
+      'CEO: A. Example 90000 Exampletown | Germany Example Bank AG Town',
+      'VAT Reg. No.: DE123456789 IBAN: DE89370400440532013000',
+      'BIC: COBADEFFXXX',
+    ].join('\n');
+    expect(guessPdfFields([page]).fields.supplier.name).toBe('Voorbeeld Hosting GmbH');
+
+    const cession = [
+      'FACTUUR #I26.00001',
+      'Voorbeeld VR B.V.',
+      'BTW ID: NL000099995B12',
+      'KVK nr: 00099995',
+      'De vordering uit deze factuur is verpand aan Factoring Nederland',
+      'B.V. te Utrecht.',
+    ].join('\n');
+    expect(guessPdfFields([cession]).fields.supplier.name).toBe('Voorbeeld VR B.V.');
+  });
+
+  it('corrects a stream-ordered buyer/supplier swap using visual rows', () => {
+    const text = [
+      'FACTUUR AAN',
+      'VOORBEELD VR BV',
+      'J. Jansen',
+      'Thuisweg 7',
+      '1000 AA Amsterdam',
+      '',
+      'BTW ID: NL000099995B12',
+      'KVK nr: 00099995',
+      'Totaal € 121,00',
+    ].join('\n');
+    const rows = [
+      'VOORBEELD VR BV',
+      'BTW ID: NL000099995B12 KVK nr: 00099995',
+      'FACTUUR AAN VERZENDEN NAAR',
+      'J. Jansen J. Jansen',
+      'Thuisweg 7 Thuisweg 7',
+      '1000 AA Amsterdam 1000 AA Amsterdam',
+      'Totaal € 121,00',
+    ].join('\n');
+    const guess = guessPdfFields([text], [rows]);
+    expect(guess.fields.buyer.name).toBe('J. Jansen');
+    expect(guess.fields.supplier.name).toBe('VOORBEELD VR BV');
+  });
+
+  it('reads glued t.n.v., colon-less Seller/Afzender, Factuur namens, 4-line and single-line footers', () => {
+    expect(
+      guessPdfFields([
+        'Factuur\nGelieve te voldoen op NL91ABNA0417164300t.n.v. Voorbeeld Service & Onderhoud\nTotaal € 121,00',
+      ]).fields.supplier.name,
+    ).toBe('Voorbeeld Service & Onderhoud');
+
+    const afzender = guessPdfFields([
+      'Factuur\nafzender Voorbeeld Bond\nBTW nr NL0000.99.995B12\nTotaal € 50,00',
+    ]);
+    expect(afzender.fields.supplier).toMatchObject({ name: 'Voorbeeld Bond', vatId: 'NL000099995B12' });
+
+    const seller = guessPdfFields([
+      'Buyer\nJ. Jansen\nSeller\nVoorbeeldshop.nl\nNL000099995B12\nTotaal 121.00 EUR',
+    ]);
+    expect(seller.fields.buyer.name).toBe('J. Jansen');
+    expect(seller.fields.supplier).toMatchObject({ name: 'Voorbeeldshop.nl', vatId: 'NL000099995B12' });
+
+    const namens = guessPdfFields(
+      [
+        'FACTUUR\nVereniging van Eigenaars Voorbeeldplein 12, gevestigd te Utrecht\nFactuur namens\nFactuurnummer:\n2026-005',
+      ],
+      [
+        'FACTUUR\nFactuur namens\nVereniging van Eigenaars Voorbeeldplein 12, gevestigd te Utrecht\nFactuurnummer: 2026-005',
+      ],
+    );
+    expect(namens.fields.supplier.name).toBe('Vereniging van Eigenaars Voorbeeldplein 12');
+
+    const fourLine = guessPdfFields([
+      [
+        'Verbond Voorbeeld',
+        'Voorbeeldstraat 4',
+        'Utrecht',
+        '1234 AB',
+        'BTW NL000099995B12',
+        'Totaal € 121,00',
+      ].join('\n'),
+    ]);
+    expect(fourLine.fields.supplier.name).toBe('Verbond Voorbeeld');
+
+    const dashFooter = guessPdfFields([
+      [
+        'Factuur',
+        'Voorbeeld-it.nl - Voorbeeldweg 6 - 1234 AB Plaats - Internet: www.voorbeeld-it.nl',
+        'KvK: 00099995 - BTW-nr.: NL000099995B12',
+      ].join('\n'),
+    ]);
+    expect(dashFooter.fields.supplier.name).toBe('Voorbeeld-it.nl');
+
+    const spaceFooter = guessPdfFields([
+      [
+        'Factuur',
+        'Voorbeeld Online Nederland Voorbeeldstraat 10 1234 AB Plaats',
+        'KvK Nummer: 00099995 BTW-Nr.: NL000099995B12',
+      ].join('\n'),
+    ]);
+    expect(spaceFooter.fields.supplier.name).toBe('Voorbeeld Online Nederland');
+  });
+
+  it('reads a lone foreign company name, page-1 letterhead, and last-resort website domain in the registration block', () => {
+    const foreign = guessPdfFields([
+      [
+        'Invoice',
+        'Invoice number ABCD1234 0001',
+        'Example Labs Inc.',
+        '100 Main St',
+        'Bill to',
+        'J. Jansen',
+        'Total $20.00',
+      ].join('\n'),
+    ]);
+    expect(foreign.fields.supplier.name).toBe('Example Labs Inc.');
+
+    const letterhead = guessPdfFields([
+      [
+        'J. Jansen',
+        'Thuisweg 7',
+        '1000 AA, Amsterdam',
+        'Voorbeeldshop',
+        'Marktweg 20',
+        '2000 BB, Utrecht',
+        'E-mail: info@voorbeeldshop.nl',
+        'Factuurnummer: 1000042',
+        'Totaal € 121,00',
+        'KVK 00099995 | BTW NL000099995B12',
+      ].join('\n'),
+    ]);
+    expect(letterhead.fields.supplier.name).toBe('Voorbeeldshop');
+
+    const imageLogo = guessPdfFields([
+      [
+        'Factuur',
+        'Factuurnummer: 100042',
+        'Totaal € 121,00',
+        'info@voorbeeld-afval.nl',
+        'www.voorbeeld-afval.nl',
+        'KvK : 00099995',
+        'BTW nr. : 000099995B12',
+      ].join('\n'),
+    ]);
+    expect(imageLogo.fields.supplier.name).toBe('voorbeeld-afval.nl');
   });
 });

@@ -306,7 +306,7 @@ const NAME_PARTICLES: ReadonlySet<string> = new Set([
 const NAME_WORDS_MAX = 5;
 /** Hard cap on total tokens (including particles such as `van`, `de`, `&`) before the legal form. */
 const NAME_TOKENS_MAX = 9;
-/** Alphanumeric brand word starting with digits (`123led`, `247Hosting`), never a postcode (`1234AB`) or amount (`100EUR`). */
+/** Alphanumeric brand word starting with digits (`123lamp`, `247Hosting`), never a postcode (`1234AB`) or amount (`100EUR`). */
 const DIGIT_BRAND_WORD =
   /^(?!\d+(?:EUR|USD|GBP|CHF|PLN|SEK|DKK|NOK|CAD|AUD|Mbps|Gbps|kWh|MWh)$)\d+[A-Za-z]{3,}$/i;
 
@@ -314,7 +314,7 @@ const DIGIT_BRAND_WORD =
  * The company names a line of text carries, each ending in its legal form, as written: `KvK: 00099995 Acme Energie
  * B.V.` gives `Acme Energie B.V.`, `Voorbeeld Holding BV Acme Hosting BV` gives both, `Cloudvoorbeeld, Inc. @cloudvoorbeeld Bill
  * to` gives `Cloudvoorbeeld, Inc.`. A name is at most five content words before its form (particles such as `van`, `de`,
- * `en` and `&` do not spend that budget); a number (other than a digit-led brand word such as `123led`), a label
+ * `en` and `&` do not spend that budget); a number (other than a digit-led brand word such as `123lamp`), a label
  * (`Datum:`), an address (`@`, `://`), another form or a word in lower case that isn't a particle ends it, except a
  * trade right before the form (`Voorbeeld Wevers notarissen B.V.`); a label before it (`ADRES`) is left out.
  */
@@ -341,6 +341,12 @@ export function legalNamesIn(text: string): string[] {
     let contentWords = 0;
     for (let j = i - 1; j > used && contentWords < NAME_WORDS_MAX && words.length < NAME_TOKENS_MAX; j--) {
       const word = tokens[j] as string;
+      // A PDF stream may glue a VAT id right onto the start of the company name (`SE000099995001Voorbeeld AB`).
+      const afterVat = /^[A-Z]{2}\d{6,}([A-Z][a-z][\p{L}'’.-]*)$/u.exec(word)?.[1];
+      if (afterVat) {
+        words.unshift(afterVat);
+        break;
+      }
       const bare = word.replace(/[,;]$/, '');
       const isParticle = NAME_PARTICLES.has(bare);
       if (
