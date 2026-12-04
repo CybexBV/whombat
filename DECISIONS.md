@@ -186,6 +186,7 @@ decision gets a row in the section it belongs to.
 | HOU-570…HOU-597 | Home Assistant automations, scripts, scenes and helpers translate in core; what can't move exactly stays, and brought-over ones start off until the owner turns them on. (`house-ha-automations.md`) |
 | HOU-600…HOU-619 | The house service runs one Apple Home bridge per box from `houses.apple_home`; its writes run as the Apple Home signer through `house.act` and `house.door`, checked again. (`house-homekit-bridge.md`) |
 | HOU-620…HOU-639 | House automations branch, wait for something and repeat, with safety checks inside every branch; Home Assistant's forms of these come over. (`house-automation-model-2.md`) |
+| HOU-670…HOU-679 | The owner's mark decides whether a switch, button or cover is under Doors and gates (off means everyday); locks and the alarm always are, and Technical keeps the owner's order. (`house-settings.md`) |
 
 ## Conversations and behaviour
 
