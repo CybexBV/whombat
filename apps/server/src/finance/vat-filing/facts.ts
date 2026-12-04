@@ -17,6 +17,7 @@ import {
   financePostings,
   financeProposals,
   financeVatFilings,
+  financeVatSettledPeriods,
 } from '../../db/schema/index';
 import { type Bounds, rowBounds } from '../bank/order';
 
@@ -89,36 +90,43 @@ export async function liveFilings(db: Reader, adminId: string): Promise<Map<stri
 }
 
 /**
- * The periods whose return was marked not filed after all while the settlement it posted stays in force, and no live
- * filing of the same period took it over: their days are settled already.
+ * The periods whose return was marked not filed after all while a settlement counted for it stays in force (the one it
+ * posted, or one booked by hand stored with its period), and no live filing of the same period took it over: their days
+ * are settled already.
  */
 export async function undoneSettledPeriods(db: Reader, adminId: string): Promise<Set<PeriodKey>> {
-  const rows = await db
-    .select({ periodKey: financeVatFilings.periodKey, proposalId: financeVatFilings.settlementProposalId })
-    .from(financeVatFilings)
-    .where(
-      and(
-        eq(financeVatFilings.adminId, adminId),
-        isNotNull(financeVatFilings.withdrawnAt),
-        isNotNull(financeVatFilings.settlementProposalId),
-      ),
-    );
-  if (rows.length === 0) return new Set();
-  const posted = await db
-    .select({ id: financeProposals.id })
-    .from(financeProposals)
-    .where(
-      and(
-        inArray(
-          financeProposals.id,
-          rows.map((r) => r.proposalId as string),
+  const [drafted, byHand] = await Promise.all([
+    db
+      .select({ periodKey: financeVatFilings.periodKey })
+      .from(financeVatFilings)
+      .innerJoin(financeProposals, eq(financeProposals.id, financeVatFilings.settlementProposalId))
+      .where(
+        and(
+          eq(financeVatFilings.adminId, adminId),
+          isNotNull(financeVatFilings.withdrawnAt),
+          eq(financeProposals.status, 'posted'),
+          sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
         ),
-        eq(financeProposals.status, 'posted'),
-        sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
       ),
-    );
-  const inForce = new Set(posted.map((p) => p.id));
-  return new Set(rows.filter((r) => r.proposalId && inForce.has(r.proposalId)).map((r) => r.periodKey));
+    db
+      .select({ periodKey: financeVatFilings.periodKey })
+      .from(financeVatFilings)
+      .innerJoin(
+        financeVatSettledPeriods,
+        and(
+          eq(financeVatSettledPeriods.adminId, financeVatFilings.adminId),
+          eq(financeVatSettledPeriods.periodKey, financeVatFilings.periodKey),
+        ),
+      )
+      .where(
+        and(
+          eq(financeVatFilings.adminId, adminId),
+          isNotNull(financeVatFilings.withdrawnAt),
+          sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeVatSettledPeriods.entryId})`,
+        ),
+      ),
+  ]);
+  return new Set([...drafted, ...byHand].map((r) => r.periodKey));
 }
 
 /** Every filing's settlement draft, live or withdrawn, with its period, by proposal id. */

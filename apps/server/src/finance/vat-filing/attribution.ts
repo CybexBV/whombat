@@ -3,9 +3,11 @@
  * paid”). A settlement is an entry that moves VAT off the VAT accounts with lines coded `none`, touching no bank account,
  * not an imported opening balance and not a reversal: a filed return's own posted settlement, or one booked by hand.
  *
- * A filed return's own settlement counts for its period. One booked by hand is weighed once, in the order the journal
- * numbered them, against the books as they stood when it was booked (entries numbered before it, and for a return marked
- * filed no further than its cut-off: the figures as filed), so nothing booked later moves it to another period:
+ * A filed return's own settlement counts for its period. One booked by hand keeps the period it was counted for the
+ * first time, stored then (`finance_vat_settled_periods`), so neither a later booking nor a change of cadence moves it.
+ * Until it is stored it is weighed once, in the order the journal numbered them, against the books as they stood when
+ * it was booked (entries numbered before it, and for a return marked filed no further than its cut-off: the figures as
+ * filed):
  * - dated in a period, up to the due date of the period before it, it counts for that period before when it takes
  *   exactly what that period still had unsettled off each VAT account it touches (its movement less the settlements
  *   already counted for it, so a period settled already never takes the next one's);
@@ -19,7 +21,7 @@ import type { FinanceDate, PeriodKey } from '@whombat/core';
 import { periodRange, vatDueDate } from '@whombat/core/finance';
 import { and, eq, inArray, isNull, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { financeEntries, financeLines } from '../../db/schema/index';
+import { financeEntries, financeLines, financeVatSettledPeriods } from '../../db/schema/index';
 import { exactCents } from '../reports/balances';
 import { type CadenceOn, periodBefore, periodOn } from './cadence';
 import {
@@ -51,6 +53,8 @@ export interface SettlementEntry {
   rounding: number;
   /** A filed return's own settlement: that return's period. */
   own: PeriodKey | null;
+  /** One by hand whose period was stored when it was first counted. */
+  stored: boolean;
   /** The period it counts for, or `BEFORE_BOOKS`. */
   bucket: string;
 }
@@ -74,7 +78,11 @@ export async function vatSettlements(
   const settlementIds = new Set(chart.filter((a) => a.role === 'vat_settlement').map((a) => a.id));
   const roundingIds = new Set(chart.filter((a) => a.role === 'rounding').map((a) => a.id));
   const vatSet = new Set(vatIds);
-  const [own, filings] = await Promise.all([settlementEntries(db, adminId), liveFilings(db, adminId)]);
+  const [own, filings, stored] = await Promise.all([
+    settlementEntries(db, adminId),
+    liveFilings(db, adminId),
+    storedSettledPeriods(db, adminId),
+  ]);
   const settles = sql`exists (select 1 from finance_lines vl where vl.entry_id = ${financeEntries.id}
     and vl.vat_code = 'none' and vl.account_id in (${sql.join(
       vatIds.map((id) => sql`${id}`),
@@ -124,7 +132,8 @@ export async function vatSettlements(
         settlement: 0,
         rounding: 0,
         own: ownPeriod,
-        bucket: ownPeriod ?? periodOn(r.entryDate, cadenceOn),
+        stored: ownPeriod === null && stored.has(r.entryId),
+        bucket: ownPeriod ?? stored.get(r.entryId) ?? periodOn(r.entryDate, cadenceOn),
       };
       byId.set(r.entryId, entry);
     }
@@ -139,11 +148,11 @@ export async function vatSettlements(
   // The period before each one's, when it is dated up to that period's due date.
   const candidate = new Map<string, PeriodKey>();
   for (const s of entries) {
-    if (s.own !== null) continue;
+    if (s.own !== null || s.stored) continue;
     const before = periodBefore(periodOn(s.entryDate, cadenceOn), cadenceOn);
     if (s.entryDate <= vatDueDate(before)) candidate.set(s.entryId, before);
   }
-  const loose = entries.filter((s) => s.own === null);
+  const loose = entries.filter((s) => s.own === null && !s.stored);
   if (loose.length === 0) return entries;
 
   // The limit (exclusive) each weighing reads the books up to: the settlement's own number, and for a return marked
@@ -177,8 +186,8 @@ export async function vatSettlements(
     counted.set(bucket, [...(counted.get(bucket) ?? []), s]);
   };
   for (const s of entries) {
-    if (s.own !== null) {
-      count(s, s.own);
+    if (s.own !== null || s.stored) {
+      count(s, s.bucket);
       continue;
     }
     const touched = [...s.vat].filter(([, v]) => v !== 0);
@@ -199,6 +208,15 @@ export async function vatSettlements(
     else count(s, periodOn(s.entryDate, cadenceOn));
   }
   return entries;
+}
+
+/** The period each settlement by hand was stored with when it was first counted, by entry id. */
+export async function storedSettledPeriods(db: Reader, adminId: string): Promise<Map<string, string>> {
+  const rows = await db
+    .select({ entryId: financeVatSettledPeriods.entryId, periodKey: financeVatSettledPeriods.periodKey })
+    .from(financeVatSettledPeriods)
+    .where(eq(financeVatSettledPeriods.adminId, adminId));
+  return new Map(rows.map((r) => [r.entryId, r.periodKey]));
 }
 
 /**

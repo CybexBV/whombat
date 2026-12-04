@@ -17751,6 +17751,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "rule_day": {
+          "name": "rule_day",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
         "approved_snapshot": {
           "name": "approved_snapshot",
           "type": "jsonb",
@@ -19072,6 +19078,111 @@
           "value": "\"finance_vat_schemes\".\"ends_on\" is null or \"finance_vat_schemes\".\"ends_on\" >= \"finance_vat_schemes\".\"starts_on\""
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.finance_vat_settled_periods": {
+      "name": "finance_vat_settled_periods",
+      "schema": "",
+      "columns": {
+        "entry_id": {
+          "name": "entry_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "burrow_id": {
+          "name": "burrow_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "admin_id": {
+          "name": "admin_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "period_key": {
+          "name": "period_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "counted_at": {
+          "name": "counted_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "finance_vat_settled_periods_admin_idx": {
+          "name": "finance_vat_settled_periods_admin_idx",
+          "columns": [
+            {
+              "expression": "admin_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "period_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "finance_vat_settled_periods_entry_id_finance_entries_id_fk": {
+          "name": "finance_vat_settled_periods_entry_id_finance_entries_id_fk",
+          "tableFrom": "finance_vat_settled_periods",
+          "tableTo": "finance_entries",
+          "columnsFrom": [
+            "entry_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_vat_settled_periods_burrow_id_burrows_id_fk": {
+          "name": "finance_vat_settled_periods_burrow_id_burrows_id_fk",
+          "tableFrom": "finance_vat_settled_periods",
+          "tableTo": "burrows",
+          "columnsFrom": [
+            "burrow_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "finance_vat_settled_periods_admin_id_finance_administrations_id_fk": {
+          "name": "finance_vat_settled_periods_admin_id_finance_administrations_id_fk",
+          "tableFrom": "finance_vat_settled_periods",
+          "tableTo": "finance_administrations",
+          "columnsFrom": [
+            "admin_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.finance_year_ends": {

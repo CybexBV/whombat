@@ -512,6 +512,12 @@ export const financeProposals = pgTable(
      * VAT of its lines. Null on other drafts and older ones.
      */
     vatSetUnder: jsonb('vat_set_under').$type<VatSetUnder>(),
+    /**
+     * The day Whombat's rules dated this draft on, kept when the owner or the assistant first changes it: while the
+     * draft keeps that day, the rules' dating checks still hold (a late purchase's arrival); a day they pick is theirs.
+     * Null while the rules' own draft is unchanged, and on a draft the rules didn't date.
+     */
+    ruleDay: day('rule_day'),
     /** The proposal exactly as approved: what was posted, whatever changes later. */
     approvedSnapshot: jsonb('approved_snapshot').$type<JsonObject>(),
     approvedAt: ts('approved_at'),
@@ -1172,6 +1178,27 @@ export const financeVatFilings = pgTable(
     index('finance_vat_filings_burrow_idx').on(t.burrowId, t.adminId),
     check('finance_vat_filings_filed_by', sql`${t.filedBy} in ('owner', 'accountant')`),
   ],
+);
+
+/**
+ * The VAT period a settlement booked by hand counts for, stored the first time it is counted (`vat-filing/
+ * attribution.ts`), so a later change of cadence never moves it to another period. `opening` for the balance from
+ * before the books.
+ */
+export const financeVatSettledPeriods = pgTable(
+  'finance_vat_settled_periods',
+  {
+    entryId: text('entry_id')
+      .primaryKey()
+      .references(() => financeEntries.id),
+    burrowId: keptBurrowId(),
+    adminId: text('admin_id')
+      .notNull()
+      .references(() => financeAdministrations.id),
+    periodKey: text('period_key').notNull(),
+    countedAt: ts('counted_at').notNull(),
+  },
+  (t) => [index('finance_vat_settled_periods_admin_idx').on(t.adminId, t.periodKey)],
 );
 
 /** A provisional tax assessment the owner entered, for *Set aside*: one per business, tax and year. */

@@ -17,16 +17,31 @@ import {
   type VatSettlementPlan,
   vatDueDate,
 } from '@whombat/core/finance';
-import { and, eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
-import { financeAdministrations, financeProposals, financeVatFilings } from '../../db/schema/index';
+import {
+  financeAdministrations,
+  financeEntries,
+  financeProposals,
+  financeVatFilings,
+  financeVatSettledPeriods,
+} from '../../db/schema/index';
 import { storeDraftProposal } from '../booking/drafts';
 import { dayIn } from '../dates';
 import { financeError, publishFinanceChanged } from '../module';
 import { vatReturnWhole } from '../reports/vat';
 import type { ProposalRow } from '../views';
-import { closedMonths, type FilingRow, filingChart, liveFilings } from './facts';
+import { vatSettlements } from './attribution';
+import {
+  closedMonths,
+  type FilingRow,
+  filingChart,
+  liveFilings,
+  OPENING_IMPORT_SQL,
+  TOUCHES_BANK_SQL,
+  VAT_ACCOUNT_ROLES,
+} from './facts';
 import { vatCadence } from './movement';
 import { filedSettlementPlan } from './plan';
 
@@ -99,6 +114,7 @@ export async function afterVatBooksChanged(
   adminId: string,
   days: readonly string[],
 ): Promise<void> {
+  await storeSettledPeriods(tx, ctx, adminId, days);
   const filings = [...(await liveFilings(tx, adminId)).values()];
   if (filings.length === 0) return;
   const [admin] = await tx
@@ -192,6 +208,63 @@ export async function afterVatBooksChanged(
     }
   }
   if (changed) publishFinanceChanged(ctx, ownerId, adminId, ['reports', 'proposals']);
+}
+
+/**
+ * Stores the period each settlement booked by hand on `days` counts for, the first time it is counted, so it keeps that
+ * period whatever is booked or changed later (`attribution.ts`). Reads the books only when such a settlement isn't
+ * stored yet.
+ */
+async function storeSettledPeriods(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'burrow' | 'now'>,
+  adminId: string,
+  days: readonly string[],
+): Promise<void> {
+  if (days.length === 0) return;
+  const chart = await filingChart(tx, adminId);
+  const vatIds = chart.filter((a) => a.role !== null && VAT_ACCOUNT_ROLES.has(a.role)).map((a) => a.id);
+  if (vatIds.length === 0) return;
+  const [unstored] = await tx
+    .select({ id: financeEntries.id })
+    .from(financeEntries)
+    .where(
+      and(
+        eq(financeEntries.adminId, adminId),
+        inArray(financeEntries.entryDate, [...new Set(days)]),
+        isNull(financeEntries.reversesEntryId),
+        sql`not ${OPENING_IMPORT_SQL}`,
+        sql`not ${TOUCHES_BANK_SQL}`,
+        sql`exists (select 1 from finance_lines vl where vl.entry_id = ${financeEntries.id} and vl.vat_code = 'none'
+          and vl.account_id in (${sql.join(
+            vatIds.map((id) => sql`${id}`),
+            sql`, `,
+          )}))`,
+        sql`not exists (select 1 from finance_vat_settled_periods kept where kept.entry_id = ${financeEntries.id})`,
+      ),
+    )
+    .limit(1);
+  if (!unstored) return;
+  const [admin] = await tx
+    .select({
+      id: financeAdministrations.id,
+      vatPeriod: financeAdministrations.vatPeriod,
+      startDate: financeAdministrations.startDate,
+    })
+    .from(financeAdministrations)
+    .where(eq(financeAdministrations.id, adminId));
+  if (!admin) return;
+  const settlements = await vatSettlements(tx, adminId, chart, await vatCadence(tx, admin));
+  const rows = settlements
+    .filter((s) => s.own === null && !s.stored)
+    .map((s) => ({
+      entryId: s.entryId,
+      burrowId: ctx.burrow.id,
+      adminId,
+      periodKey: s.bucket,
+      countedAt: ctx.now,
+    }));
+  if (rows.length > 0) await tx.insert(financeVatSettledPeriods).values(rows).onConflictDoNothing();
 }
 
 /** Why a settlement draft doesn't settle what its filed return needs, or null when it does. */

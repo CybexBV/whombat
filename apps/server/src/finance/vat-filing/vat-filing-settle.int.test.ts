@@ -160,6 +160,30 @@ describe('undo and the days it settled', () => {
     expect(free.unavailable).toBeNull();
     expect((await file(admin, '2025-01', free.fiveGWhole, free.figuresKey)).status).toBe('ok');
   });
+  it('holds the days of an undone return settled by hand too, until that is reversed, through approval', async () => {
+    const { admin } = await covered('Undone Hand BV');
+    await sale(admin, '2025-01-20', 21_000);
+    const draft = (await fileAsComputed(admin, '2025-Q1')) as string;
+    // 30 April: the accountant settles Q1 by hand; the waiting draft goes.
+    const hand = await handSettlement(admin, '2025-04-30', 21_000);
+    expect((await proposal(draft)).status).toBe('superseded');
+    expect((await undo(admin, '2025-Q1')).status).toBe('ok');
+    await kit.update(admin, { vatPeriod: 'month' }, '2025-01-01');
+
+    const january = await view(admin, '2025-01');
+    expect(january.unavailable).toBe('settled_undone');
+    await refused(file(admin, '2025-01', january.fiveGWhole, january.figuresKey), 'not_ready');
+
+    await kit.reverse(hand, '2025-05-01');
+    const free = await view(admin, '2025-01');
+    expect(free.unavailable).toBeNull();
+    const filed = await file(admin, '2025-01', free.fiveGWhole, free.figuresKey);
+    if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+    await approve(filed.result.settlementProposalId as string);
+    // One settlement in force: January's.
+    expect(await balance(admin, '1500')).toBe(0);
+    expect(await balance(admin, '1540')).toBe(-21_000);
+  });
 });
 
 describe('an edited settlement draft', () => {
