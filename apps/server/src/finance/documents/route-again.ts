@@ -26,10 +26,10 @@ import { loggedError } from '../log';
 import { financeCommand, financeEnabled } from '../module';
 import { financePrincipal } from '../principal';
 import { type RoutingAdministration, routeFor, routingAdministrations, sourceHints } from '../routing/facts';
-import { lockDossier, routed } from './commands';
+import { lockDossier } from './commands';
 import { meantForDossier } from './intake';
 import { creditedInvoice, linkWaitingCreditNotes } from './plan';
-import { saveDossier } from './save';
+import { routed, saveDossier } from './save';
 import type { DossierRow } from './views';
 
 /** The most waiting dossiers one round looks at, oldest first. */

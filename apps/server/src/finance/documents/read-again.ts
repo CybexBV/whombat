@@ -30,12 +30,12 @@ import { loggedError } from '../log';
 import { financeCommand } from '../module';
 import { financePrincipal } from '../principal';
 import { routingAdministrations } from '../routing/facts';
-import { letDraftGo, lockDossier, routed } from './commands';
+import { letDraftGo, lockDossier } from './commands';
 import { ExtractionInput, invoiceFacts, withoutNul } from './intake';
 import { creditedInvoice, linkWaitingCreditNotes } from './plan';
 import { EXTRACTORS, knownBusinesses, type ReadDeps, readFinanceDocument } from './read';
 import { sameRouting, sourcesToday } from './route-again';
-import { planCopyAgain, saveDossier } from './save';
+import { planCopyAgain, routed, saveDossier } from './save';
 import type { DossierRow } from './views';
 
 /** How many dossiers one round reads again, oldest first. */

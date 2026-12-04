@@ -32,7 +32,9 @@ import {
   copyState,
   followGuess,
   followOriginal,
+  ownBusiness,
   type Placement,
+  placedIn,
   placementOf,
 } from './copies';
 import { DOCUMENT_REASONS, type DocumentReason, openQuestionsOf } from './questions';
@@ -196,8 +198,8 @@ export async function linkWaitingCreditNotes(
 /**
  * What a change does with a dossier that is `duplicate`: `keep` it so (Finance's own copy is planned again when Finance
  * settles copies), `confirmed` (the person said so: no question), or `recheck` (the person corrected its fields: a copy
- * that asks is planned from today's facts once it no longer says what its original says, so a corrected number makes it
- * live; the person's own copy stays one, and a copy Finance settled follows its original).
+ * that asks is planned from today's facts once it no longer says what its original says, so correcting its own number
+ * makes it live; the person's own copy stays one, and a copy Finance settled follows its original).
  */
 export type DuplicateRule = 'keep' | 'confirmed' | 'recheck';
 
@@ -274,9 +276,9 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
     return plan('duplicate', [], options.copyOf.of, options.copyOf.because, {
       place: options.copyOf.place ?? null,
     });
-  if (next.problem) return plan(next.problem === 'no_text' ? 'needs_review' : 'error', ['unreadable']);
 
   const open = await openQuestionsOf(tx, next.id);
+  // A copy keeps with its original before its own document's problem counts: one that can't be read stays a copy.
   if (current === 'duplicate' && next.duplicateOf) {
     const asking = open.some((q) => q.reason === 'possible_duplicate');
     if (options.duplicates === 'confirmed') return plan('duplicate', [], next.duplicateOf);
@@ -299,19 +301,34 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
       // No longer a copy of it: planned below from what twins say now.
     }
   }
-  const copy = await copyOutcome(tx, next, {
-    settles: options.settlesCopies === true,
-    documentIds: options.documentIds,
-  });
+  if (next.problem)
+    return plan(next.problem === 'no_text' ? 'needs_review' : 'error', ['unreadable'], null, null, {
+      place: current === 'duplicate' ? placedIn(next, ownBusiness(next)) : null,
+    });
+
+  const settles = { settles: options.settlesCopies === true, documentIds: options.documentIds };
+  let base = next;
+  let copy = await copyOutcome(tx, next, settles);
+  // A copy that is an invoice of its own again goes where its own routing puts it: the business it followed its
+  // original into was nobody's choice for it. Its twins there are found again.
+  if (current === 'duplicate' && copy.kind !== 'copy' && ownBusiness(next) !== next.adminId) {
+    base = { ...next, adminId: ownBusiness(next) };
+    copy = await copyOutcome(tx, base, settles);
+  }
   if (copy.kind === 'copy')
     return plan('duplicate', copy.because ? [] : ['possible_duplicate'], copy.of.id, copy.because, {
-      // A copy is in its original's business; one that lifts its waiting invoice stays to hand it on.
-      place: copy.lifts ? null : placementOf(next, copy.of),
+      // A copy is in its original's business; one that lifts its waiting invoice stays to hand it on, and one that asks
+      // about another business's stays in its own.
+      place: copy.lifts || copy.stays ? placedIn(next, base.adminId) : placementOf(next, copy.of),
       lifts: copy.lifts ? copy.of : null,
     });
   const displaces = copy.kind === 'displaces' ? copy.receipt : null;
-  // An invoice that waits for a business takes its payment receipt's.
-  const place = displaces ? placementOf(next, displaces) : null;
+  // An invoice that waits for a business takes its payment receipt's; one that keeps asking which keeps waiting, its
+  // receipt with it.
+  const place =
+    displaces && copy.kind === 'displaces' && copy.takesPlace && displaces.adminId !== base.adminId
+      ? { adminId: displaces.adminId, routing: displaces.routing }
+      : placedIn(next, base.adminId);
   const placed: DossierRow = place ? { ...next, adminId: place.adminId, routing: place.routing } : next;
 
   const wanted = new Set<DocumentReason>();

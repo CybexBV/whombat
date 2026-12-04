@@ -4,10 +4,11 @@
  * apps (Finance, and the Inbox when a question came or went), and hand a dossier that is ready to booking.
  *
  * Every save lets Finance settle copies (`copies.ts`): an invoice that takes its mail's payment receipt's place makes
- * that receipt its copy first, in the same transaction, so the one-live-invoice index never sees both live; documents
- * from its mail that wait for a business become its copies after it is written (or, when it is the receipt, the
- * waiting invoice takes its place and business); and when a dossier changes what twins compare, or stops being live,
- * Finance's own copies of it are planned again after it.
+ * that receipt its copy first, in the same transaction, so the one-live-invoice index never sees both live (and one
+ * that keeps waiting for a business takes the receipt along to wait with it); documents from its mail that wait for a
+ * business become its copies after it is written (or, when it is the receipt, the waiting invoice takes its place and
+ * business); and when a dossier changes what twins compare, or stops being live, Finance's own copies of it are planned
+ * again after it.
  */
 import { type DossierStatus, newId } from '@whombat/core';
 import { and, asc, eq, ne, sql } from 'drizzle-orm';
@@ -271,18 +272,36 @@ export async function planCopyAgain(
     { ...row, version: row.version + 1 },
     { ownerId, plan, settled: { by: null }, from: row.adminId },
   );
-  if (saved.row.status !== 'duplicate') await wentLive(tx, ctx, saved.row);
+  if (saved.row.status !== 'duplicate') await wentLive(tx, ctx, saved.row, row.adminId);
   return true;
 }
 
 /**
  * An invoice Finance's own planning made live gets what one that arrives gets: credit notes that wait for its number
- * are linked to it, and it is read with AI where it needs that.
+ * are linked to it, and it is read with AI where it needs that. One that moved to another business on the way is
+ * signed as routed, as any routing is.
  */
-async function wentLive(tx: Tx, ctx: ApplyContext, row: DossierRow): Promise<void> {
+async function wentLive(tx: Tx, ctx: ApplyContext, row: DossierRow, from: string | null): Promise<void> {
+  if (row.adminId !== from && row.adminId) await routed(ctx, row);
   await linkWaitingCreditNotes(tx, ctx, row);
   if (dossierNeedsAutoAiRead(row))
     emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: row.id });
+}
+
+/** Signs that a dossier's administration changed (ids and the rule only). */
+export async function routed(ctx: ApplyContext, row: DossierRow): Promise<void> {
+  await ctx.emit({
+    type: 'finance.dossier_routed',
+    kind: 'System',
+    text: null,
+    where: null,
+    payload: {
+      dossierId: row.id,
+      administrationId: row.adminId,
+      rule: row.routing?.rule ?? null,
+      version: row.version,
+    },
+  });
 }
 
 /** Finance's own copies of `originalId` planned again: it changed what twins compare, or stopped being live. */
@@ -307,9 +326,10 @@ async function planCopiesOf(tx: Tx, ctx: ApplyContext, originalId: string, owner
 }
 
 /**
- * A live payment receipt gives way to the invoice from its mail (`invoice`, about to be written, in the business it will
- * be in): it becomes the invoice's copy. Its copies are planned again, and its credit notes linked to the invoice, once
- * the invoice is written, so none of them takes the place first or points to an invoice not there yet.
+ * A live payment receipt gives way to the invoice from its mail (`invoice`, about to be written, in the business it
+ * will be in, or waiting for one): it becomes the invoice's copy, there with it. Its copies are planned again, and its
+ * credit notes linked to the invoice, once the invoice is written, so none of them takes the place first or points to
+ * an invoice not there yet.
  */
 async function giveWay(
   tx: Tx,
@@ -387,7 +407,7 @@ async function liftInvoice(
     { ownerId, plan: planAgain(ctx), settled: { by: null }, from: row.adminId },
   );
   await relinkCreditNotes(tx, ctx, receipt.id, row.id, ownerId);
-  if (saved.row.status !== 'duplicate') await wentLive(tx, ctx, saved.row);
+  if (saved.row.status !== 'duplicate') await wentLive(tx, ctx, saved.row, row.adminId);
 }
 
 /**

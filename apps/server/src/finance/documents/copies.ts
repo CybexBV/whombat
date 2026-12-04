@@ -9,18 +9,25 @@
  * they left it. Every other copy is Finance's own. One Finance settled follows its original: it moves with it, points
  * past it when the original becomes a copy that doesn't ask, and asks when the original no longer says the same; it
  * never goes live by itself. One that only asks (Finance's open guess) follows its original too while the two say the
- * same as twins compare them, so a purchase is never booked twice; once they don't, it is planned again from today's
- * facts and goes live when nothing is its twin. Finance's decision is kept as its own answer to the copy question
- * (withdrawn, with `automatic` and why), so the two can't be confused later; a person's is an answered question.
+ * same as twins compare them (or a person corrected only the original), so a purchase is never booked twice; it moves
+ * with it only where nothing of its own decided its business. Once they don't say the same, it is planned again from
+ * today's facts and goes live when nothing is its twin. A copy that follows keeps its own routing, so its business
+ * never looks chosen and, live again, it goes where its own routing puts it. One mail's invoice and payment receipt
+ * never stand in two businesses: the receipt waits with its waiting invoice, or the later one asks. Finance's decision
+ * is kept as its own answer to the copy question (withdrawn, with `automatic` and why), so the two can't be confused
+ * later; a person's is an answered question, kept after every decision before it.
  */
 import {
+  type DossierKind,
   type DossierStatus,
+  type FieldEvidence,
   type FinanceRouting,
   type InvoiceFields,
   type JsonObject,
   newId,
 } from '@whombat/core';
-import { and, asc, eq, inArray, isNotNull, ne, notInArray, or, sql } from 'drizzle-orm';
+import { ourParty, routedAdministration } from '@whombat/core/finance';
+import { and, asc, eq, inArray, isNotNull, isNull, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -33,7 +40,7 @@ import {
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
-import { closeQuestions } from './questions';
+import { closeQuestions, type Settled } from './questions';
 import { PDF_TEXT_MAX_CHARS } from './read';
 import {
   currencyOfFields,
@@ -367,8 +374,8 @@ export function wholeText(
 
 /**
  * Live dossiers that may be the same invoice from the same mail as `row` (the same supplier, kind group and number):
- * for a dossier that waits for a business, those waiting or placed; for a placed one, those that wait. Twins in one
- * business are found by `liveTwins`.
+ * for a dossier that waits for a business, those waiting or placed; for a placed one, those that wait or are in
+ * another business. Twins in one business are found by `liveTwins`.
  */
 async function sameMailNamesakes(db: Reader, row: DossierRow): Promise<DossierRow[]> {
   if (!row.counterpartyId || !row.invoiceNumberNorm) return [];
@@ -383,7 +390,9 @@ async function sameMailNamesakes(db: Reader, row: DossierRow): Promise<DossierRo
         eq(financeDossiers.invoiceNumberNorm, row.invoiceNumberNorm),
         notInArray(financeDossiers.status, NOT_LIVE_DOSSIER_STATUSES),
         ne(financeDossiers.id, row.id),
-        ...(row.adminId ? [sql`${financeDossiers.adminId} is null`] : []),
+        ...(row.adminId
+          ? [or(isNull(financeDossiers.adminId), ne(financeDossiers.adminId, row.adminId))]
+          : []),
       ),
     )
     .orderBy(asc(financeDossiers.createdAt), asc(financeDossiers.id));
@@ -395,11 +404,15 @@ export type CopyOutcome =
   | { kind: 'none'; gathers: DossierRow[] }
   /**
    * A copy of `of`: settled by Finance (`because`), or asking the owner (`because` null). `lifts`: `of` waits for a
-   * business and takes this one's (an invoice taking its payment receipt's place).
+   * business and takes this one's (an invoice taking its payment receipt's place). `stays`: it asks about one in
+   * another business and stays in its own.
    */
-  | { kind: 'copy'; of: DossierRow; because: CopyReason | null; lifts: boolean }
-  /** An invoice that takes the place of its mail's payment receipt, which becomes its copy. */
-  | { kind: 'displaces'; receipt: DossierRow };
+  | { kind: 'copy'; of: DossierRow; because: CopyReason | null; lifts: boolean; stays?: boolean }
+  /**
+   * An invoice that takes the place of its mail's payment receipt, which becomes its copy; `takesPlace`: the invoice
+   * takes the receipt's business too, else the receipt waits with it for one.
+   */
+  | { kind: 'displaces'; receipt: DossierRow; takesPlace: boolean };
 
 const NONE: CopyOutcome = { kind: 'none', gathers: [] };
 
@@ -463,6 +476,42 @@ export function mayTakeBusiness(routing: FinanceRouting | null, adminId: string)
   return routing.candidates.length === 0 || routing.candidates.includes(adminId);
 }
 
+/** Whether a person or the assistant chose a dossier's business. */
+export const chosenBusiness = (routing: FinanceRouting | null): boolean =>
+  routing?.rule === 'person' || routing?.rule === 'assistant';
+
+/**
+ * The business a dossier's own routing gives it: the one it names (or a person or the assistant chose), the one it is
+ * in while it asks between that one and others, else none (it waits for the owner). A copy that followed its original
+ * elsewhere goes back there once it is an invoice of its own.
+ */
+export function ownBusiness(row: Pick<DossierRow, 'adminId' | 'routing'>): string | null {
+  const routing = row.routing;
+  if (!routing) return row.adminId;
+  if (routing.decision === 'assigned') return routedAdministration(routing) ?? row.adminId;
+  return routing.reason === 'conflict' && row.adminId !== null && routing.candidates.includes(row.adminId)
+    ? row.adminId
+    : null;
+}
+
+/**
+ * Whether something of a copy's own decided its business, so it doesn't follow its original to `to`: a person's or the
+ * assistant's choice, or its own evidence, which doesn't allow `to` (or, for `to` none, names a business itself).
+ */
+export function decidedOwnBusiness(row: Pick<DossierRow, 'adminId' | 'routing'>, to: string | null): boolean {
+  if (chosenBusiness(row.routing)) return true;
+  return to === null ? ownBusiness(row) !== null : !mayTakeBusiness(row.routing, to);
+}
+
+/**
+ * Whether a payment receipt may wait with its invoice that waits for a business, as its copy: it may give way, and
+ * nobody chose its business.
+ */
+async function waitsWith(db: Reader, receipt: DossierRow, planned = false): Promise<boolean> {
+  if (chosenBusiness(receipt.routing)) return false;
+  return planned ? nobodysYet(db, receipt) : mayGiveWay(db, receipt);
+}
+
 /** The live twins `row` would have in `adminId` besides `except`: where it would be written live, they come first. */
 async function twinsThere(
   db: Reader,
@@ -501,7 +550,7 @@ export async function copyOutcome(
       takesReceiptsPlace(mine, theirs) &&
       (await mayGiveWay(db, twin))
     )
-      return { kind: 'displaces', receipt: twin };
+      return { kind: 'displaces', receipt: twin, takesPlace: true };
     return { kind: 'copy', of: twin, because, lifts: false };
   }
   // Only the same mail settles across waiting and placed, and only by itself: a waiting document never asks it.
@@ -511,6 +560,12 @@ export async function copyOutcome(
   const matched: { row: DossierRow; side: CopySide }[] = [];
   for (const candidate of namesakes) {
     const theirs = await copySide(db, candidate);
+    // Placed in two businesses, one mail's purchase would be booked twice: this one asks about the other.
+    if (row.adminId !== null && candidate.adminId !== null) {
+      if (sharesMail(mine, theirs) && samePurchase(mine, theirs))
+        return { kind: 'copy', of: candidate, because: null, lifts: false, stays: true };
+      continue;
+    }
     // The waiting one is the copy side: the same business is asked of a placed copy only.
     if (row.adminId === null ? sameMailCopy(mine, theirs) : sameMailCopy(theirs, mine))
       matched.push({ row: candidate, side: theirs });
@@ -519,14 +574,18 @@ export async function copyOutcome(
   if (!first) return NONE;
   if (row.adminId === null) {
     // The invoice of a payment receipt from its mail takes the receipt's business only where its own evidence allows
-    // that one; else it keeps asking which business, as its own.
+    // that one; else it keeps asking which business, as its own, and its receipt, while nobody's, waits with it as its
+    // copy, so one answer places both.
     const invoiceOfIt = takesReceiptsPlace(mine, first.side);
     const there = first.row.adminId;
-    if (invoiceOfIt && there && !mayTakeBusiness(row.routing, there)) return NONE;
+    if (invoiceOfIt && there && !mayTakeBusiness(row.routing, there))
+      return matched.length === 1 && (await waitsWith(db, first.row))
+        ? { kind: 'displaces', receipt: first.row, takesPlace: false }
+        : NONE;
     if (matched.length === 1 && invoiceOfIt && (await mayGiveWay(db, first.row))) {
       // Written live in the receipt's business, it would stand beside its twins there: it is planned against them.
       const [other] = there ? await twinsThere(db, row, there, first.row.id) : [];
-      if (!other) return { kind: 'displaces', receipt: first.row };
+      if (!other) return { kind: 'displaces', receipt: first.row, takesPlace: true };
       const theirs = await copySide(db, other);
       const because = refused.has(other.id) ? null : copyReason({ ...mine, adminId: there }, theirs);
       return { kind: 'copy', of: other, because, lifts: false };
@@ -534,11 +593,15 @@ export async function copyOutcome(
     return { kind: 'copy', of: first.row, because: 'same_mail', lifts: false };
   }
   // Placed, with documents from its mail still waiting: the invoice is kept, and the others become its copies. A
-  // waiting invoice of this receipt takes its business only where its own evidence allows, and never beside its twins.
+  // waiting invoice of this receipt takes its business only where its own evidence allows, and never beside its twins;
+  // where it may not, this receipt, while nobody's, waits with it as its copy.
   const placedIn = row.adminId;
   const invoiceWaits = (m: { side: CopySide }) => takesReceiptsPlace(m.side, mine);
   if (matched.length === 1 && invoiceWaits(first)) {
-    if (!mayTakeBusiness(first.row.routing, placedIn)) return NONE;
+    if (!mayTakeBusiness(first.row.routing, placedIn))
+      return (await waitsWith(db, row, true))
+        ? { kind: 'copy', of: first.row, because: 'same_mail', lifts: false }
+        : NONE;
     if ((await nobodysYet(db, row)) && (await twinsThere(db, first.row, placedIn, row.id)).length === 0)
       return { kind: 'copy', of: first.row, because: 'same_mail', lifts: true };
   }
@@ -556,12 +619,24 @@ export interface Placement {
   routing: FinanceRouting | null;
 }
 
-/** The business `to` is in, for a dossier that should be there, or null when it is there already. */
-export function placementOf(
-  row: Pick<DossierRow, 'adminId'>,
-  to: Pick<DossierRow, 'adminId' | 'routing'>,
+/**
+ * The business `adminId`, for a dossier that should be there, or null when it is there already. It keeps its own
+ * routing: following another document never makes that business anyone's choice for it, so read-again still reads it
+ * and, as an invoice of its own again, it goes where its own routing puts it (`ownBusiness`).
+ */
+export function placedIn(
+  row: Pick<DossierRow, 'adminId' | 'routing'>,
+  adminId: string | null,
 ): Placement | null {
-  return row.adminId === to.adminId ? null : { adminId: to.adminId, routing: to.routing };
+  return row.adminId === adminId ? null : { adminId, routing: row.routing };
+}
+
+/** The business `to` is in, for a copy that should be there with it, or null when it is there already. */
+export function placementOf(
+  row: Pick<DossierRow, 'adminId' | 'routing'>,
+  to: Pick<DossierRow, 'adminId'>,
+): Placement | null {
+  return placedIn(row, to.adminId);
 }
 
 /** What one of Finance's own copies does now: where it points, whether it asks, and the business it follows. */
@@ -662,20 +737,61 @@ export async function followOriginal(
 
 /**
  * Finance's open guess (a copy that asks and was never settled) follows its original while the two still say the same
- * as twins compare them: into its business, past an original that became a copy that doesn't ask while that one's
- * original says the same too, asking all along. It is planned from today's facts (`free`) once the two no longer say
- * the same (a number read again), or while the original is live in its own business, where twins find it again. So a
- * guess never goes live because its original moved, was set aside, made private or called no invoice.
+ * as twins compare them, or while what differs is only what a person corrected on the original (that says nothing
+ * about this one): past an original that became a copy that doesn't ask while that one's original says the same too,
+ * asking all along. It moves into the original's business only where nothing of its own decided its own; else it stays
+ * there and asks across businesses. It is planned from today's facts (`free`) once the two no longer say the same (a
+ * number read again, or corrected on this one), or while the original is live beside it, where twins find it again.
+ * So a guess never goes live because its original moved, was set aside, made private or called no invoice.
  */
 export async function followGuess(db: Reader, row: DossierRow): Promise<Following> {
   const direct = row.duplicateOf ? await loadDossier(db, row.duplicateOf) : null;
-  if (!direct || !sameTwinFacts(row, direct)) return FREE;
-  const original = await pastCopies(db, row, direct, (to) => sameTwinFacts(row, to));
+  if (!direct) return FREE;
+  const same = sameTwinFacts(row, direct);
+  if (!same && !correctedOnOriginal(row, direct)) return FREE;
+  const original = same ? await pastCopies(db, row, direct, (to) => sameTwinFacts(row, to)) : direct;
   if (original === 'free') return FREE;
   const target = original ?? direct;
   const live = !NOT_LIVE_DOSSIER_STATUSES.includes(target.status as DossierStatus);
-  if (live && target.adminId !== null && target.adminId === row.adminId) return FREE;
-  return { kind: 'copy', of: target.id, because: null, place: placementOf(row, target) };
+  const home = decidedOwnBusiness(row, target.adminId) ? ownBusiness(row) : target.adminId;
+  if (same && live && target.adminId !== null && target.adminId === row.adminId && home === row.adminId)
+    return FREE;
+  return { kind: 'copy', of: target.id, because: null, place: placedIn(row, home) };
+}
+
+/** Whether a person or the assistant set a dossier's field at `path` (a leaf, or any under a block like `supplier.`). */
+const setByPerson = (evidence: Record<string, FieldEvidence>, path: string): boolean =>
+  Object.entries(evidence).some(
+    ([at, e]) =>
+      (e.source === 'person' || e.source === 'assistant') &&
+      (path.endsWith('.') ? at.startsWith(path) : at === path),
+  );
+
+/**
+ * Whether everything twins compare that differs between a guess and its original was set by a person (or the
+ * assistant) on the original and not on the guess: they corrected that one, which doesn't answer whether this is its
+ * copy. What a reader changed (a number read again) or what they corrected on the guess itself does.
+ */
+export function correctedOnOriginal(
+  row: Pick<DossierRow, 'kind' | 'counterpartyId' | 'invoiceNumberNorm' | 'fields' | 'evidence'>,
+  original: Pick<DossierRow, 'kind' | 'counterpartyId' | 'invoiceNumberNorm' | 'fields' | 'evidence'>,
+): boolean {
+  if (twinKindGroup(row.kind) !== twinKindGroup(original.kind)) return false;
+  const differs: string[][] = [];
+  if (row.counterpartyId !== original.counterpartyId)
+    differs.push([ourParty(original.kind as DossierKind) === 'supplier' ? 'buyer.' : 'supplier.']);
+  if (row.invoiceNumberNorm !== original.invoiceNumberNorm) differs.push(['invoiceNumber']);
+  if (row.invoiceNumberNorm === null || original.invoiceNumberNorm === null) {
+    if (currencyOfFields(row.fields) !== currencyOfFields(original.fields)) differs.push(['currency']);
+    if (grossOfFields(row.fields) !== grossOfFields(original.fields))
+      differs.push(['totalGross', 'amountDue']);
+    if ((row.fields.issueDate ?? null) !== (original.fields.issueDate ?? null)) differs.push(['issueDate']);
+  }
+  const by = (evidence: Record<string, FieldEvidence>, paths: string[]) =>
+    paths.some((path) => setByPerson(evidence, path));
+  return (
+    differs.length > 0 && differs.every((paths) => by(original.evidence, paths) && !by(row.evidence, paths))
+  );
 }
 
 /** A dossier's copy questions, in the order they were decided, the latest last. */
@@ -810,8 +926,7 @@ export async function recordOwnCopy(
   const answer: JsonObject = { duplicate: true, automatic: because, of: row.duplicateOf };
   const questions = await copyQuestions(tx, row.id);
   const open = questions.filter((q) => q.status === 'open');
-  if (open.length > 0)
-    return closeQuestions(tx, { ...ctx, now: decidedAfter(questions, ctx.now) }, open, { by: null, answer });
+  if (open.length > 0) return closeCopyQuestions(tx, ctx, row.id, open, { by: null, answer });
   const latest = questions.at(-1);
   if (
     latest &&
@@ -822,6 +937,23 @@ export async function recordOwnCopy(
     return [];
   await keepClosed(tx, ctx, row, 'withdrawn', answer, null);
   return [];
+}
+
+/**
+ * Closes a dossier's open copy questions (others in `open` are left) as decided after every decision already kept on
+ * it, a person's answer as much as Finance's own: the latest decision is always the one that counts.
+ */
+export async function closeCopyQuestions(
+  tx: Tx,
+  ctx: Pick<ApplyContext, 'now' | 'emit'>,
+  dossierId: string,
+  open: readonly QuestionRow[],
+  settled: Settled,
+): Promise<QuestionRow[]> {
+  const asking = open.filter((q) => q.reason === 'possible_duplicate' && q.status === 'open');
+  if (asking.length === 0) return [];
+  const at = decidedAfter(await copyQuestions(tx, dossierId), ctx.now);
+  return closeQuestions(tx, { ...ctx, now: at }, asking, settled);
 }
 
 /**

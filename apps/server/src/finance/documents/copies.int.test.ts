@@ -6,7 +6,7 @@
  * Needs Postgres: the one-live-invoice rule is a unique index that every swap must keep happy inside one transaction,
  * questions are rows, and every change goes through the commit pipeline.
  */
-import type { InvoiceFields, InvoiceParty, JsonObject } from '@whombat/core';
+import { type InvoiceFields, type InvoiceParty, type JsonObject, newId } from '@whombat/core';
 import { emptyInvoiceFields, normalizeInvoiceNumber } from '@whombat/core/finance';
 import { and, eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
@@ -25,11 +25,14 @@ import { minimalPdfPages } from '../../test/pdf';
 import { sessionFor } from '../../test/tokens';
 import { financeArchive, storeDocument } from '../archive';
 import { draftStrandedDossiers } from '../booking/dossiers';
+import { onFinanceHook } from '../hooks';
 import { financeCommand } from '../module';
 import { financePrincipal } from '../principal';
 import { financeUpdateDossierFields } from './commands';
+import { copyState } from './copies';
 import { planCopiesAgain } from './copies-again';
 import { financeStoreExtraction } from './intake';
+import { copyPlanChanges } from './plan';
 
 const t = useTestServer({ seed: true, app: true });
 const BASE = '/api/v1/burrows/burrow-hq/finance';
@@ -93,6 +96,15 @@ const SHOP = {
   addresses: [{ street: 'Voorbeeldstraat 2', postcode: '1012 BB', city: 'Amsterdam', country: 'NL' }],
 };
 
+/** A routing whose own evidence names no business. */
+const NO_EVIDENCE = {
+  decision: 'ask' as const,
+  rule: null,
+  evidence: [],
+  candidates: [] as string[],
+  reason: 'no_evidence' as const,
+};
+
 /** What Finance read of one document: its number and day, whether it is the payment receipt, and its pages. */
 interface Read {
   number: string | null;
@@ -108,8 +120,10 @@ interface Read {
   /** Its page texts, and how many pages the file has (default: one page, read whole). */
   pages?: string[];
   pageCount?: number;
-  /** Who sent it (default the same supplier as the others). */
+  /** Who sent it (default the same supplier as the others); `supplierVat` its VAT id, `nameless` without its name. */
   supplier?: string;
+  supplierVat?: string;
+  nameless?: boolean;
   /** Whom it is to, as printed (default the holding, or the owner at home). */
   buyer?: Partial<InvoiceParty>;
   /** The businesses its mail was read for (default the holding). */
@@ -130,7 +144,11 @@ function fields(o: Read): InvoiceFields {
     invoiceNumber: o.number,
     issueDate: o.day,
     currency: 'EUR',
-    supplier: { ...empty.supplier, name: o.supplier ?? 'Example Cloud B.V.' },
+    supplier: {
+      ...empty.supplier,
+      name: o.nameless ? null : (o.supplier ?? 'Example Cloud B.V.'),
+      vatId: o.supplierVat ?? null,
+    },
     // Sent to the owner at home, it names no business: it waits for the owner to say which.
     buyer: {
       ...empty.buyer,
@@ -521,20 +539,39 @@ describe('what Finance never changes by itself', () => {
     });
     expect(await row(copy)).toMatchObject({ status: 'duplicate', duplicateOf: original });
     expect(await openCopyQuestion(copy)).toBe(true);
-    const now = await row(original);
-    const changed = await t.services.pipeline.commit(
-      financeUpdateDossierFields,
-      {
-        dossierId: original,
-        expectedVersion: now.version,
-        fields: { ...now.fields, invoiceNumber: 'ACME-0400' },
-      },
-      { burrowId: TEST_BURROW_ID, actorId: IDS.mara },
-    );
-    expect(changed.status).toBe('ok');
+    // A reader reads the original's number again: the copy no longer says the same and is an invoice of its own.
+    const before = await row(original);
+    await t.services.db
+      .update(financeDossiers)
+      .set({
+        fields: { ...before.fields, invoiceNumber: 'ACME-0400' },
+        invoiceNumberNorm: normalizeInvoiceNumber('ACME-0400'),
+      })
+      .where(eq(financeDossiers.id, original));
+    await planCopiesAgain(t.services);
     expect(await row(copy)).toMatchObject({ duplicateOf: null });
     expect((await row(copy)).status).not.toBe('duplicate');
     expect(await openCopyQuestion(copy)).toBe(false);
+  });
+
+  it('keeps a guess asking when the owner corrects only its original, and plans it once they correct it', async () => {
+    const original = await arrives('<m-0403@example.com>', { number: 'ACME-0403', day: '2026-06-02' });
+    const guess = await arrives('<m-0404@example.com>', {
+      number: 'ACME-0403',
+      day: '2026-06-02',
+      extra: '\nSent again',
+    });
+    expect(await openCopyQuestion(guess)).toBe(true);
+    await edit(original, { invoiceNumber: 'ACME-0413' });
+    await planCopiesAgain(t.services);
+    await draftReady();
+    expect(await row(guess)).toMatchObject({ status: 'duplicate', duplicateOf: original });
+    expect(await openCopyQuestion(guess)).toBe(true);
+    expect(await drafts(guess)).toEqual([]);
+    // The owner corrects the guess itself: it is planned from what it says now, an invoice of its own.
+    await edit(guess, { invoiceNumber: 'ACME-0423' });
+    expect(await row(guess)).toMatchObject({ duplicateOf: null, adminId: holding });
+    expect(await openCopyQuestion(guess)).toBe(false);
   });
 });
 
@@ -603,12 +640,24 @@ describe('the hourly round', () => {
         .update(financeDossiers)
         .set({ adminId: shop })
         .where(eq(financeDossiers.id, p.invoice));
+    // A mail's receipt and invoice that both keep asking: the receipt's turn takes its invoice along.
+    const other = await arrives('<m-1230@example.com>', { number: 'ROUND-1230', day: '2026-07-06' });
+    await arrives('<m-1231@example.com>', {
+      number: 'ROUND-1230',
+      day: '2026-07-06',
+      receipt: true,
+      gross: 900,
+    });
+    await arrives('<m-1231@example.com>', { number: 'ROUND-1230', day: '2026-07-06', extra: '\nAgain' });
+    expect((await row(other)).status).not.toBe('duplicate');
     let rounds = 0;
     const followed = async () =>
       (await Promise.all(pairs.map(async (p) => (await row(p.receipt)).adminId))).every((a) => a === shop);
     while (!(await followed()) && rounds < 40) {
       const done = await planCopiesAgain(t.services, undefined, { batch: 2 });
-      expect(done.looked).toBeLessThanOrEqual(2);
+      // A batch, and at most the invoice a receipt's turn takes along; the settled walk always gets a place.
+      expect(done.looked).toBeLessThanOrEqual(3);
+      expect(done.settled).toBeGreaterThanOrEqual(1);
       expect(done.failed).toBe(0);
       rounds++;
     }
@@ -850,6 +899,11 @@ describe('a copy that asks follows its invoice and never goes live by itself', (
     const made = await asked('2', 'Example Mailings B.V.');
     const not = await asked('3');
     const aside = await asked('4');
+    // Its own evidence names no business (an older release placed it beside its invoice): it moves with it.
+    await t.services.db
+      .update(financeDossiers)
+      .set({ routing: { ...NO_EVIDENCE, candidates: [holding, shop] } })
+      .where(eq(financeDossiers.id, moved.copy));
     expect((await route(moved.original, shop)).statusCode).toBe(200);
     expect((await act(made.original, { action: 'private' })).statusCode).toBe(200);
     expect((await act(not.original, { action: 'not_invoice' })).statusCode).toBe(200);
@@ -862,11 +916,70 @@ describe('a copy that asks follows its invoice and never goes live by itself', (
     await planCopiesAgain(t.services);
     await draftReady();
     expect(await row(moved.copy)).toMatchObject({ adminId: shop });
+    // It keeps its own routing: the owner chose the invoice's business, not this one's.
+    expect((await row(moved.copy)).routing).toMatchObject({ rule: null, reason: 'no_evidence' });
     for (const { original, copy } of [moved, made, not, aside]) {
       expect(await row(copy)).toMatchObject({ status: 'duplicate', duplicateOf: original });
       expect(await openCopyQuestion(copy)).toBe(true);
       expect(await drafts(copy)).toEqual([]);
     }
+    // Corrected by the owner, it is an invoice of its own where its own routing puts it: waiting for a business.
+    await edit(moved.copy, { invoiceNumber: 'ASK-2191' });
+    expect(await row(moved.copy)).toMatchObject({ duplicateOf: null, adminId: null });
+    expect(await openQuestions(moved.copy)).toContain('choose_administration');
+  });
+
+  it('stays in the business its own evidence names, asking across businesses', async () => {
+    const { original, copy } = await asked('6');
+    expect((await route(original, shop)).statusCode).toBe(200);
+    await planCopiesAgain(t.services);
+    expect(await row(copy)).toMatchObject({ status: 'duplicate', duplicateOf: original, adminId: holding });
+    expect(await openCopyQuestion(copy)).toBe(true);
+    // Across businesses both may be invoices: the owner's *No, keep both* is taken.
+    const kept = await act(copy, { action: 'not_duplicate' });
+    expect(kept.statusCode, kept.body).toBe(200);
+    expect(await row(copy)).toMatchObject({ duplicateOf: null, adminId: holding });
+  });
+
+  it('stays where the owner’s edit of its buyer puts it', async () => {
+    const both = { adminIds: [holding, shop] };
+    const original = await arrives('<m-2107a@example.com>', {
+      number: 'ASK-2107',
+      day: '2026-08-03',
+      ...both,
+    });
+    const copy = await arrives('<m-2107b@example.com>', {
+      number: 'ASK-2107',
+      day: '2026-08-03',
+      extra: '\nSent again',
+      ...both,
+    });
+    expect(await row(copy)).toMatchObject({ status: 'duplicate', duplicateOf: original, adminId: holding });
+    await edit(copy, {
+      buyer: { ...(await row(copy)).fields.buyer, name: SHOP.legalName, vatId: SHOP.vatId },
+    });
+    await planCopiesAgain(t.services);
+    expect(await row(copy)).toMatchObject({ status: 'duplicate', duplicateOf: original, adminId: shop });
+    expect(await openCopyQuestion(copy)).toBe(true);
+  });
+
+  it('stays where the owner placed it when its invoice moves, and goes live there once corrected', async () => {
+    const original = await arrives('<m-2108a@example.com>', { number: 'ASK-2108', day: '2026-08-03' });
+    const copy = await arrives('<m-2108b@example.com>', {
+      number: 'ASK-2108',
+      day: '2026-08-03',
+      extra: '\nSent again',
+      home: true,
+    });
+    expect(await row(copy)).toMatchObject({ adminId: null, duplicateOf: null });
+    expect((await route(copy, holding)).statusCode).toBe(200);
+    expect(await row(copy)).toMatchObject({ status: 'duplicate', duplicateOf: original, adminId: holding });
+    expect((await route(original, shop)).statusCode).toBe(200);
+    await planCopiesAgain(t.services);
+    expect(await row(copy)).toMatchObject({ status: 'duplicate', duplicateOf: original, adminId: holding });
+    expect(await openCopyQuestion(copy)).toBe(true);
+    await edit(copy, { invoiceNumber: 'ASK-2118' });
+    expect(await row(copy)).toMatchObject({ duplicateOf: null, adminId: holding });
   });
 });
 
@@ -879,7 +992,7 @@ describe('a waiting invoice whose own evidence names another business', () => {
     },
   };
 
-  it('keeps asking which business, whichever came first, its receipt in the holding', async () => {
+  it('keeps asking which business, whichever came first, its receipt waiting with it', async () => {
     const both = [holding, shop];
     const invoice1 = await arrives('<m-2201@example.com>', {
       number: 'OWN-2201',
@@ -907,18 +1020,60 @@ describe('a waiting invoice whose own evidence names another business', () => {
       ...toShop,
       adminIds: both,
     });
+    await draftReady();
     for (const [invoice, receipt] of [
       [invoice1, receipt1],
       [invoice2, receipt2],
     ] as const) {
       expect(await row(invoice)).toMatchObject({ adminId: null, duplicateOf: null });
       expect(await openQuestions(invoice)).toContain('choose_administration');
-      expect(await row(receipt)).toMatchObject({ adminId: holding, duplicateOf: null });
+      expect(await row(receipt)).toMatchObject({ status: 'duplicate', adminId: null, duplicateOf: invoice });
+      expect(await openQuestions(receipt)).toEqual([]);
+      expect(await live(receipt)).toEqual([]);
     }
-    // The owner says it is the holding's: the invoice takes its receipt's place.
+    // One answer places both, wherever the owner says.
+    expect((await route(invoice1, shop)).statusCode).toBe(200);
     expect((await route(invoice2, holding)).statusCode).toBe(200);
-    expect(await row(invoice2)).toMatchObject({ adminId: holding, duplicateOf: null });
-    expect(await row(receipt2)).toMatchObject({ status: 'duplicate', duplicateOf: invoice2 });
+    await draftReady();
+    for (const [invoice, receipt, there] of [
+      [invoice1, receipt1, shop],
+      [invoice2, receipt2, holding],
+    ] as const) {
+      expect(await row(invoice)).toMatchObject({ adminId: there, duplicateOf: null });
+      expect(await row(receipt)).toMatchObject({ status: 'duplicate', duplicateOf: invoice, adminId: there });
+      expect(await live(invoice)).toHaveLength(1);
+      expect(await live(receipt)).toEqual([]);
+    }
+  });
+
+  it('asks whether it is a copy of a booked receipt once the owner places it in another business', async () => {
+    const receipt = await arrives('<m-2203@example.com>', {
+      number: 'OWN-2203',
+      day: '2026-08-05',
+      receipt: true,
+      adminIds: [holding, shop],
+    });
+    await t.services.db
+      .update(financeDossiers)
+      .set({ status: 'booked' })
+      .where(eq(financeDossiers.id, receipt));
+    const invoice = await arrives('<m-2203@example.com>', {
+      number: 'OWN-2203',
+      day: '2026-08-04',
+      ...toShop,
+      adminIds: [holding, shop],
+    });
+    expect(await row(invoice)).toMatchObject({ adminId: null, duplicateOf: null });
+    expect((await route(invoice, shop)).statusCode).toBe(200);
+    await draftReady();
+    expect(await row(invoice)).toMatchObject({ status: 'duplicate', duplicateOf: receipt, adminId: shop });
+    expect(await openCopyQuestion(invoice)).toBe(true);
+    expect(await drafts(invoice)).toEqual([]);
+    expect(await row(receipt)).toMatchObject({ status: 'booked', adminId: holding });
+    // The owner's yes is taken across businesses: the copy goes with its receipt.
+    const yes = await act(invoice, { action: 'duplicate', of: receipt });
+    expect(yes.statusCode, yes.body).toBe(200);
+    expect(await row(invoice)).toMatchObject({ status: 'duplicate', duplicateOf: receipt, adminId: holding });
   });
 });
 
@@ -955,6 +1110,52 @@ describe('a waiting invoice never displaces its receipt into a collision', () =>
     expect((await row(photo2)).status).not.toBe('duplicate');
     expect((await row(receipt2)).status).not.toBe('duplicate');
     expect((await row(invoice2)).status).toBe('duplicate');
+  });
+
+  it('takes No, keep both about the photo: the receipt of its mail, nobody’s yet, gives way at once', async () => {
+    const photo = await arrives('<m-2306p@example.com>', { number: null, day: '2026-08-16' });
+    const receipt = await arrives('<m-2306@example.com>', {
+      number: 'BESIDE-2306',
+      day: '2026-08-18',
+      receipt: true,
+    });
+    const invoice = await arrives('<m-2306@example.com>', {
+      number: 'BESIDE-2306',
+      day: '2026-08-16',
+      home: true,
+    });
+    expect(await row(invoice)).toMatchObject({ status: 'duplicate', duplicateOf: photo });
+    const kept = await act(invoice, { action: 'not_duplicate' });
+    expect(kept.statusCode, kept.body).toBe(200);
+    expect(await row(invoice)).toMatchObject({ duplicateOf: null, adminId: holding });
+    expect((await row(invoice)).status).not.toBe('duplicate');
+    expect(await row(receipt)).toMatchObject({ status: 'duplicate', duplicateOf: invoice });
+    expect((await row(photo)).status).not.toBe('duplicate');
+  });
+
+  it('refuses No, keep both while a receipt that can’t give way has its number, naming that receipt', async () => {
+    const photo = await arrives('<m-2305p@example.com>', { number: null, day: '2026-08-26' });
+    const receipt = await arrives('<m-2305@example.com>', {
+      number: 'BESIDE-2305',
+      day: '2026-08-28',
+      receipt: true,
+    });
+    const invoice = await arrives('<m-2305@example.com>', {
+      number: 'BESIDE-2305',
+      day: '2026-08-26',
+      home: true,
+    });
+    expect(await row(invoice)).toMatchObject({ status: 'duplicate', duplicateOf: photo });
+    expect(await openCopyQuestion(invoice)).toBe(true);
+    await t.services.db
+      .update(financeDossiers)
+      .set({ status: 'booked' })
+      .where(eq(financeDossiers.id, receipt));
+    const refused = await act(invoice, { action: 'not_duplicate' });
+    expect(refused.statusCode).toBe(409);
+    expect(refused.json().error.details).toMatchObject({ code: 'duplicate_number', dossierId: receipt });
+    expect(refused.json().error.message).toContain('BESIDE-2305');
+    expect(await openCopyQuestion(invoice)).toBe(true);
   });
 
   it('nor takes the place of a receipt the owner kept beside an invoice of its number', async () => {
@@ -1102,6 +1303,132 @@ describe('the round and a mail’s invoice and receipt', () => {
     expect(await row(invoice)).toMatchObject({ duplicateOf: null });
     expect(await row(receipt)).toMatchObject({ status: 'duplicate', duplicateOf: invoice });
     expect(await row(note)).toMatchObject({ relatedDossierId: invoice });
+  });
+});
+
+describe('a person’s copy answer', () => {
+  it('counts over Finance’s own answer kept a moment later', async () => {
+    const original = await arrives('<m-2801@example.com>', { number: 'TIE-2801', day: '2026-08-20' });
+    const yes = await arrives('<m-2802@example.com>', {
+      number: 'TIE-2801',
+      day: '2026-08-20',
+      extra: '\nAgain',
+    });
+    const no = await arrives('<m-2803@example.com>', {
+      number: 'TIE-2801',
+      day: '2026-08-20',
+      extra: '\nOnce more',
+    });
+    // Finance's own answer, kept just after the person's change starts (a later bump of the same instant).
+    const later = new Date(Date.now() + 60_000);
+    for (const id of [yes, no])
+      await t.services.db.insert(financeQuestions).values({
+        id: newId('financeQuestion'),
+        burrowId: TEST_BURROW_ID,
+        dossierId: id,
+        adminId: holding,
+        reason: 'possible_duplicate',
+        status: 'withdrawn',
+        dossierVersion: (await row(id)).version,
+        answer: { duplicate: true, automatic: 'same_text', of: original },
+        createdAt: later,
+        answeredAt: later,
+        answeredBy: null,
+      });
+    expect((await act(yes, { action: 'duplicate', of: original })).statusCode).toBe(200);
+    expect(await copyState(t.services.db, yes)).toMatchObject({ person: true, settled: null });
+    await t.services.db.update(financeDossiers).set({ kind: 'receipt' }).where(eq(financeDossiers.id, no));
+    expect((await act(no, { action: 'not_duplicate' })).statusCode).toBe(200);
+    const answered = (await copyQuestions(no)).filter((q) => q.answeredBy === IDS.mara);
+    expect(answered).toHaveLength(1);
+    expect(answered[0]?.answeredAt?.getTime()).toBeGreaterThan(later.getTime());
+  });
+});
+
+describe('a copy Finance settled whose own file can’t be read', () => {
+  it('stays a quiet copy of its invoice', async () => {
+    const { invoice, receipt } = await pair('<m-2901@example.com>', 'PROBLEM-2901');
+    await t.services.db
+      .update(financeDossiers)
+      .set({ problem: 'no_text' })
+      .where(eq(financeDossiers.id, receipt));
+    // Planned again it stays as it is: nothing to change, and nothing that fails.
+    const plan = { today: '2026-08-01', promote: true, duplicates: 'keep' as const, settlesCopies: true };
+    expect(await copyPlanChanges(t.services.db, await row(receipt), plan)).toBe(false);
+    expect((await planCopiesAgain(t.services)).failed).toBe(0);
+    await planCopiesAgain(t.services);
+    await draftReady();
+    expect(await row(receipt)).toMatchObject({ status: 'duplicate', duplicateOf: invoice });
+    expect(await openQuestions(receipt)).toEqual([]);
+    expect(await drafts(receipt)).toEqual([]);
+  });
+});
+
+describe('an invoice that goes live by Finance’s own planning', () => {
+  it('is signed as routed when it takes its receipt’s business, and read with AI where it needs that', async () => {
+    const wanted: string[] = [];
+    const stop = onFinanceHook('dossierNeedsAiRead', async (_services, event) => {
+      wanted.push(event.dossierId);
+    });
+    // A supplier Finance knows by its VAT id; a document whose reader missed the name waits for AI reading.
+    const reads = { supplier: 'Example Reading B.V.', supplierVat: 'NL000099970B01' };
+    try {
+      await arrives('<m-3000@example.com>', { number: 'LIVE-3000', day: '2026-08-20', ...reads });
+      // Lifted: it waited for a business and takes its receipt's.
+      const lifted = await arrives('<m-3001@example.com>', {
+        number: 'LIVE-3001',
+        day: '2026-08-21',
+        home: true,
+        ...reads,
+        nameless: true,
+      });
+      expect(await row(lifted)).toMatchObject({ adminId: null });
+      await t.services.background.settle();
+      wanted.length = 0;
+      const receipt = await arrives('<m-3001@example.com>', {
+        number: 'LIVE-3001',
+        day: '2026-08-22',
+        receipt: true,
+        ...reads,
+      });
+      expect(await row(lifted)).toMatchObject({ adminId: holding, duplicateOf: null });
+      expect(await row(receipt)).toMatchObject({ status: 'duplicate', duplicateOf: lifted });
+      const signed = await t.services.db
+        .select({ payload: events.payload })
+        .from(events)
+        .where(
+          and(eq(events.type, 'finance.dossier_routed'), sql`${events.payload}->>'dossierId' = ${lifted}`),
+        );
+      expect(signed.map((e) => e.payload.administrationId)).toContain(holding);
+
+      // Made live by the round: a copy an older reader left under its invoice's cut number.
+      const kept = await arrives(
+        '<m-3002@example.com>',
+        { number: 'LIVE3002', day: '2026-08-01', ...reads },
+        'pdf-text-7',
+      );
+      const month = await arrives(
+        '<m-3003@example.com>',
+        { number: 'LIVE3002', day: '2026-07-01', ...reads, nameless: true },
+        'pdf-text-7',
+      );
+      expect(await row(month)).toMatchObject({ status: 'duplicate', duplicateOf: kept });
+      const before = await row(month);
+      await t.services.db
+        .update(financeDossiers)
+        .set({
+          fields: { ...before.fields, invoiceNumber: 'LIVE3002 0007' },
+          invoiceNumberNorm: normalizeInvoiceNumber('LIVE3002 0007'),
+          extractorVersion: 'pdf-text-8',
+        })
+        .where(eq(financeDossiers.id, month));
+      await planCopiesAgain(t.services);
+      expect(await row(month)).toMatchObject({ duplicateOf: null });
+      await t.services.background.settle();
+      expect(wanted).toEqual(expect.arrayContaining([lifted, month]));
+    } finally {
+      stop();
+    }
   });
 });
 
