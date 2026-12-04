@@ -45,6 +45,7 @@ import {
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
   HELPDESK_MINOR,
+  HOUSE_ALARM_AUTOMATIONS_MINOR,
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
   HOUSE_AUTOMATIONS_MINOR,
@@ -139,7 +140,8 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_AUTOMATIONS_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_ALARM_AUTOMATIONS_MINOR });
+    expect(HOUSE_ALARM_AUTOMATIONS_MINOR).toBe(58);
     expect(HOUSE_AUTOMATIONS_MINOR).toBe(57);
     expect(HOUSE_HISTORY_MINOR).toBe(56);
     expect(HOUSE_APPLE_HOME_MINOR).toBe(55);

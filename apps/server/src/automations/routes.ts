@@ -7,12 +7,14 @@ import {
   type AutomationSample,
   api,
   GITHUB_PR_EVENTS,
+  HouseAutomationProgram,
   validateDefinition,
 } from '@whombat/core';
 import { and, desc, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
-import { automationRuns, automations, automationVersions, repos } from '../db/schema/index';
+import { automationPlans, automationRuns, automations, automationVersions, repos } from '../db/schema/index';
 import { GitHubError } from '../github/adapter';
+import { refuseDisarmingForOlderApp } from '../house/alarm-older-apps';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { iso } from '../lib/time';
 import { githubScope } from '../managed/providers/github-adapter';
@@ -146,6 +148,15 @@ function openedAt(at: string | null): string {
  * Recent open issues and pull requests of the repo its GitHub triggers watch, newest first, of the kinds they start on
  * (automation-recipes.md: “Try it on …”).
  */
+
+/** The house program of a definition or draft, when it has a readable one. */
+function houseOf(definition: unknown): HouseAutomationProgram | null {
+  const parsed = HouseAutomationProgram.safeParse(
+    (definition as { house?: unknown } | null | undefined)?.house,
+  );
+  return parsed.success ? parsed.data : null;
+}
+
 export async function automationSamples(
   services: Services,
   access: BurrowAccess,
@@ -304,6 +315,15 @@ export const automationRoutes = [
   }),
 
   route(api.automations.publish, async (ctx) => {
+    if (ctx.body.enable) {
+      const row = await loadAutomationRow(ctx.services.db, ctx.access.burrow.id, ctx.params.id);
+      await refuseDisarmingForOlderApp(
+        ctx.services.db,
+        ctx.access.burrow.id,
+        houseOf(row.draftJson),
+        ctx.protocolMinor,
+      );
+    }
     await commitAs(ctx, publishAutomationDraft, {
       automationId: ctx.params.id,
       enable: ctx.body.enable,
@@ -314,6 +334,18 @@ export const automationRoutes = [
 
   // A plan the agent proposed in Chat: turned on, or not now (automation-chat.md).
   route(api.automations.acceptPlan, async (ctx) => {
+    const [plan] = await ctx.services.db
+      .select({ definition: automationPlans.definition })
+      .from(automationPlans)
+      .where(
+        and(eq(automationPlans.id, ctx.params.planId), eq(automationPlans.burrowId, ctx.access.burrow.id)),
+      );
+    await refuseDisarmingForOlderApp(
+      ctx.services.db,
+      ctx.access.burrow.id,
+      houseOf(plan?.definition),
+      ctx.protocolMinor,
+    );
     const { automationId } = await commitAs(ctx, acceptAutomationPlan, { planId: ctx.params.planId });
     return detail(ctx.services, ctx.access, automationId);
   }),
@@ -323,6 +355,16 @@ export const automationRoutes = [
   ),
 
   route(api.automations.setEnabled, async (ctx) => {
+    if (ctx.body.enabled) {
+      const row = await loadAutomationRow(ctx.services.db, ctx.access.burrow.id, ctx.params.id);
+      const live = await liveDefinition(ctx.services.db, row);
+      await refuseDisarmingForOlderApp(
+        ctx.services.db,
+        ctx.access.burrow.id,
+        houseOf(live),
+        ctx.protocolMinor,
+      );
+    }
     await commitAs(ctx, setAutomationEnabled, { automationId: ctx.params.id, enabled: ctx.body.enabled });
     return detail(ctx.services, ctx.access, ctx.params.id);
   }),

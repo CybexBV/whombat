@@ -6,6 +6,7 @@ import {
   definitionGrants,
   recipeDefinition,
 } from '@whombat/core';
+import { coreTranslator } from '@whombat/core/i18n';
 import { describe, expect, it } from 'vitest';
 import {
   automationListRow,
@@ -344,6 +345,30 @@ describe('an automation’s page (automation-page.md AP-6331…AP-6335)', () => 
       names,
     });
     expect(draft.run).toBeNull();
+  });
+
+  it('says a house automation can turn the alarm off when the server says a sequence it runs does', () => {
+    const program = {
+      revision: 1,
+      triggers: [],
+      conditions: [],
+      steps: [{ kind: 'sequence', sequenceId: 'hsq_leave_home' }],
+      mode: 'restart',
+      maxRunsPerHour: 60,
+    };
+    const house = { ...tracker, house: program } as unknown as AutomationDefinition;
+    const said = coreTranslator('en').t('houseAuto.canDisarm');
+    const pageOf = (canDisarm: boolean) =>
+      automationPage(
+        automation({ definition: house, house: { canDisarm } as unknown as Automation['house'] }),
+        { now, timeZone: zone, names },
+      );
+    const details = (canDisarm: boolean) => {
+      const first = pageOf(canDisarm).flow?.[0];
+      return first && 'details' in first ? first.details : [];
+    };
+    expect(details(false)).not.toContain(said);
+    expect(details(true)).toContain(said);
   });
 
   it('says the summary when there is no definition to read', () => {

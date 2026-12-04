@@ -1,32 +1,51 @@
 /**
  * House automations with Whombat's own alarm on real Postgres: one starts on the alarm's state, checks it in a
  * condition, arms it, turns it off (and the alarm's log names it), and an arm the alarm refuses is a failed step
- * with the alarm's reason.
+ * with the alarm's reason. Each change is heard once, with its own state, and never starts the automation that made
+ * it; one that turns the alarm off through a sequence says so, and an older app can't turn such an automation on.
  *
  * Needs Postgres: the alarm's settings and state (`house_alarms`), its log lines and the automations' runs go through
  * the commit pipeline. The Home Assistant bridge is a stand-in that only remembers what it was asked, so no device is
  * ever touched.
  */
-import type { AutomationDefinitionInput, HouseCapabilityState } from '@whombat/core';
+import {
+  type AutomationDefinitionInput,
+  HouseAutomationProgram,
+  type HouseCapabilityState,
+  HouseSequenceDefinition,
+} from '@whombat/core';
+import { HOUSE_ALARM_AUTOMATIONS_MINOR, HOUSE_AUTOMATIONS_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { setAutomationEnabled } from '../automations/commands';
+import { loadAutomationRow, toAutomation } from '../automations/store';
 import {
+  accounts as authAccounts,
   automationRunSteps,
   automationRuns,
+  burrows,
   events,
   houseAlarms,
   houseCapabilities,
   houseDevices,
   houseGroups,
+  houseHaAutomationImports,
   houseRooms,
   houseSources,
   houses,
+  principals,
 } from '../db/schema/index';
+import { runApiHandler } from '../managed/dispatcher';
+import { loadPrincipalRow } from '../read/principals';
+import { ROUTES } from '../routes/index';
 import { IDS, useAutomationWorld } from '../test/automations';
 import { houseAlarmSet } from './alarm-commands';
+import type { HouseAlarmChange } from './alarm-runtime';
+import { houseAutomationSequenceSet } from './automations-commands';
 import { HouseAutomationsService } from './automations-service';
 import { houseDoor } from './commands-actions';
 import type { EngineActionRequest } from './engine';
+import { setHouseHaAutomationEnabled } from './ha-automations-reads';
 import { houseServiceFor } from './service';
 
 const w = useAutomationWorld();
@@ -54,6 +73,7 @@ class FakeBridge {
 let bridge: FakeBridge;
 let svc: HouseAutomationsService;
 let alarm: { device: string; cap: string };
+let hooks: { onAlarmChanged?(burrowId: string, change: HouseAlarmChange): void } | null = null;
 
 async function seedHouse(): Promise<void> {
   const db = w.services.db;
@@ -189,6 +209,11 @@ async function runOnServer(automationId: string) {
   return { run: last, steps };
 }
 
+/** A minute later: the engine starts at most ten runs in ten seconds, and the test clock stands still otherwise. */
+function nextMoment(): void {
+  w.advance(60_000);
+}
+
 /** The owner puts the alarm back to disarmed for the next test. */
 async function disarmAsOwner(): Promise<void> {
   if (alarmState()?.state !== 'disarmed') await w.ok(IDS.mara, houseDoor, door('disarm'));
@@ -202,6 +227,11 @@ describe('house automations and Whombat’s own alarm', () => {
     const hs = houseServiceFor(w.services) as unknown as Record<string, unknown>;
     hs.engineFor = (kind: string) => (kind === 'homeassistant' ? bridge : null);
     hs.sourceHealthFor = () => null;
+    const bind = (hs.bindAutomations as (h: typeof hooks) => void).bind(hs);
+    hs.bindAutomations = (h: typeof hooks) => {
+      hooks = h;
+      bind(h);
+    };
     await setUpAlarm();
     svc = new HouseAutomationsService(w.services, { firstSweep: 'period', sweepMs: 3_600_000 });
     svc.start();
@@ -328,4 +358,179 @@ describe('house automations and Whombat’s own alarm', () => {
     });
     await disarmAsOwner();
   });
+  it('hears each alarm change once, with the state that change was to', async () => {
+    nextMoment();
+    const id = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'state', deviceId: alarm.device, capabilityId: alarm.cap, to: 'pending' }],
+        steps: [porchOn],
+      }),
+      { name: 'Porch on when someone comes in' },
+    );
+    await svc.idle();
+    await w.ok(IDS.mara, houseDoor, door('arm_away'));
+    const hs = houseServiceFor(w.services);
+    const doorState = (open: boolean) => ({
+      available: true,
+      stale: false,
+      lastChanged: w.now().toISOString(),
+      contactOpen: open,
+      on: open,
+    });
+    await hs.alarm.pushSensorState(w.burrowId, DOOR.device, DOOR.cap, doorState(true));
+    expect(alarmState()?.state).toBe('pending');
+    await vi.waitFor(async () => expect(await runs(id)).toHaveLength(1));
+    await hs.alarm.pushSensorState(w.burrowId, DOOR.device, DOOR.cap, doorState(false));
+    await disarmAsOwner();
+    await svc.idle();
+    expect(await runs(id)).toHaveLength(1);
+
+    // What the engine hears is the change's own state, not whatever the alarm is at by then (disarmed here).
+    const now = alarmState();
+    if (!now || !hooks?.onAlarmChanged) throw new Error('no alarm hooks');
+    hooks.onAlarmChanged(w.burrowId, { state: { ...now, state: 'pending' }, automationId: null });
+    await vi.waitFor(async () => expect(await runs(id)).toHaveLength(2));
+    hooks.onAlarmChanged(w.burrowId, { state: now, automationId: null });
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: id, enabled: false });
+    await svc.idle();
+  });
+
+  it('never starts an automation through the alarm change it made itself', async () => {
+    nextMoment();
+    const armedHome = { kind: 'state', deviceId: alarm.device, capabilityId: alarm.cap, to: 'armed_home' };
+    const itself = await w.publish(
+      def({ revision: 1, triggers: [armedHome], steps: [alarmStep('arm_home')] }),
+      {
+        name: 'Keep it armed at home',
+      },
+    );
+    const other = await w.publish(def({ revision: 1, triggers: [armedHome], steps: [porchOn] }), {
+      name: 'Porch on when armed at home',
+    });
+    await svc.idle();
+    const { run } = await runOnServer(itself);
+    expect(run.status).toBe('succeeded');
+    expect(alarmState()).toMatchObject({ state: 'armed_home', changedBy: { automationId: itself } });
+    await vi.waitFor(async () => expect(await runs(other)).toHaveLength(1));
+    await svc.idle();
+    expect(await runs(itself)).toHaveLength(1);
+    for (const automationId of [itself, other])
+      await w.ok(IDS.mara, setAutomationEnabled, { automationId, enabled: false });
+    await disarmAsOwner();
+  });
+
+  it('says it can turn the alarm off through a sequence, and an older app can’t turn it on', async () => {
+    const sequence = HouseSequenceDefinition.parse({
+      id: 'hsq_alarm_off',
+      name: 'Alarm off',
+      revision: 1,
+      steps: [alarmStep('disarm')],
+    });
+    await w.ok(IDS.mara, houseAutomationSequenceSet, { action: 'upsert', sequence });
+    const id = await w.publish(
+      def({
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunrise' }],
+        steps: [{ kind: 'sequence', sequenceId: sequence.id }],
+      }),
+      { name: 'Morning' },
+    );
+    const read = async () =>
+      toAutomation(w.services.db, await loadAutomationRow(w.services.db, w.burrowId, id));
+    expect((await read()).house?.canDisarm).toBe(true);
+
+    // The Automations list: refused for an app that wouldn't say so, fine for one that does.
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: id, enabled: false });
+    const setEnabled = (minor: number) => asOwner('automations.setEnabled', { id }, { enabled: true }, minor);
+    await expect(setEnabled(HOUSE_AUTOMATIONS_MINOR)).rejects.toMatchObject({
+      code: 'unavailable',
+      extra: { details: { code: 'update_app' } },
+    });
+    expect((await read()).status).toBe('disabled');
+    await setEnabled(HOUSE_ALARM_AUTOMATIONS_MINOR);
+    expect((await read()).status).toBe('published');
+    await w.ok(IDS.mara, setAutomationEnabled, { automationId: id, enabled: false });
+
+    // The Home Assistant page: a brought-over automation whose brought-over script turns the alarm off.
+    const at = w.now();
+    await w.services.db.insert(houseHaAutomationImports).values([
+      {
+        id: 'hsq_ha_alarm_off',
+        houseId: HOUSE,
+        sourceId: HA_SRC,
+        burrowId: w.burrowId,
+        itemKind: 'script',
+        haEntityId: 'script.alarm_off',
+        haSourceId: 'alarm_off',
+        name: 'Alarm off',
+        enabled: false,
+        revision: 1,
+        sequence: { ...sequence, id: 'hsq_ha_alarm_off' },
+        changes: [],
+        haEnabledLastSeen: false,
+        importedAt: at,
+        updatedAt: at,
+      },
+      {
+        id: 'aut_ha_morning',
+        houseId: HOUSE,
+        sourceId: HA_SRC,
+        burrowId: w.burrowId,
+        itemKind: 'automation',
+        haEntityId: 'automation.morning',
+        haSourceId: 'morning',
+        name: 'Morning',
+        enabled: false,
+        revision: 1,
+        program: HouseAutomationProgram.parse({
+          revision: 1,
+          triggers: [{ kind: 'sun', event: 'sunrise' }],
+          steps: [{ kind: 'sequence', sequenceId: 'hsq_ha_alarm_off' }],
+        }),
+        changes: [],
+        haEnabledLastSeen: true,
+        importedAt: at,
+        updatedAt: at,
+      },
+    ]);
+    await expect(
+      setHouseHaAutomationEnabled(
+        w.services,
+        await ownerAccess(),
+        { whombatId: 'aut_ha_morning', enabled: true },
+        HOUSE_AUTOMATIONS_MINOR,
+      ),
+    ).rejects.toMatchObject({ code: 'unavailable', extra: { details: { code: 'update_app' } } });
+  });
 });
+
+async function ownerAccess() {
+  const [burrow] = await w.services.db.select().from(burrows).where(eq(burrows.id, w.burrowId));
+  const principal = await loadPrincipalRow(w.services.db, IDS.mara);
+  if (!burrow || !principal) throw new Error('no owner');
+  return { burrow, principal };
+}
+
+const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
+
+/** An op as the owner's app at `minor` sends it. */
+async function asOwner(op: string, params: Record<string, string>, body: unknown, minor: number) {
+  const def = routeById.get(op);
+  if (!def) throw new Error(`missing route ${op}`);
+  const [owner] = await w.services.db.select().from(principals).where(eq(principals.id, IDS.mara));
+  const [account] = owner?.accountId
+    ? await w.services.db.select().from(authAccounts).where(eq(authAccounts.id, owner.accountId))
+    : [];
+  if (!account) throw new Error('no owner account');
+  const [burrow] = await w.services.db.select().from(burrows).where(eq(burrows.id, w.burrowId));
+  if (!burrow) throw new Error('no burrow');
+  return runApiHandler(
+    w.services,
+    def,
+    op,
+    account,
+    { params: { burrow: burrow.slug, ...params }, body },
+    minor,
+  );
+}

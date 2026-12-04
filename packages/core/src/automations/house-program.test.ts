@@ -139,4 +139,22 @@ describe('house automation definitions', () => {
     expect(marks).toContain(tr.t('houseAuto.mark.disarms'));
     expect(houseStepSummary(DISARM as never, 'Dusty', tr).title).toBe(tr.t('houseAuto.step.disarm'));
   });
+
+  it('says so for a sequence that turns the alarm off when the server says it does', () => {
+    const definition = AutomationDefinition.parse(nested({ kind: 'sequence', sequenceId: 'hsq_home' }));
+    const said = coreTranslator('en').t('houseAuto.canDisarm');
+    const names = { conversationTitle: () => 'Home', agent: 'Dusty' } as never;
+    const told = { ...(names as object), houseCanDisarm: true } as never;
+    const planLines = (n: never) =>
+      planSections(definition, [], n, 'en').flatMap((s) => s.lines.map((l) => l.text));
+    const flowDetails = (n: never) => {
+      const first = automationFlow(definition, [], n, 'en')[0];
+      return first && 'details' in first ? first.details : [];
+    };
+    // The app can't read the house's sequences: without the server's word it says nothing.
+    expect(planLines(names)).not.toContain(said);
+    expect(flowDetails(names)).not.toContain(said);
+    expect(planLines(told)).toContain(said);
+    expect(flowDetails(told)).toContain(said);
+  });
 });

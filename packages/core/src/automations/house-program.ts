@@ -396,7 +396,8 @@ export function housePlanSections(
     const s = houseStepSummary(step, names.agent, tr);
     doesLines.push(line(s.title, s.detail));
   }
-  if (houseProgramCanDisarm(program)) doesLines.push(line(tr.t('houseAuto.canDisarm')));
+  if (houseProgramCanDisarm(program) || names.houseCanDisarm)
+    doesLines.push(line(tr.t('houseAuto.canDisarm')));
   const asks: AutomationPlanLine[] = [];
   for (const step of allHouseSteps(program)) {
     if (step.kind === 'foreign' && step.stepKind === 'request_approval') {
@@ -443,7 +444,7 @@ export function houseAutomationFlow(
         ...others.map((o) => tr.t('flow.or', { text: o.charAt(0).toLowerCase() + o.slice(1) })),
         postLine,
         // Said up front, where the page starts: it can switch the house's alarm off.
-        ...(houseProgramCanDisarm(program) ? [tr.t('houseAuto.canDisarm')] : []),
+        ...(houseProgramCanDisarm(program) || names.houseCanDisarm ? [tr.t('houseAuto.canDisarm')] : []),
       ],
     },
   ];
