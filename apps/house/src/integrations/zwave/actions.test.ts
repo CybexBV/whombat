@@ -916,7 +916,13 @@ describe('zwave action safety and confirmation', () => {
       onSetDoorLock: async () => ({ status: 255 }),
       onPing: () => new Promise<boolean>((resolve) => (answerLate = resolve)),
     });
-    const slowRes = executeZwaveAction({ ctx, node: slow.node, binding, currentState: state, req: unlock });
+    const slowRes = executeZwaveAction({
+      ctx,
+      node: slow.node,
+      binding,
+      currentState: state,
+      req: actionRequest(unlock),
+    });
     await new Promise((r) => setImmediate(r));
     ctx.advance(DEFAULT_DOOR_DEADLINE_MS - MIN_DOOR_TIME_AFTER_PING_MS + 1);
     answerLate(true);
