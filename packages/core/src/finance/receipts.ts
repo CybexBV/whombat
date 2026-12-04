@@ -365,25 +365,34 @@ export function itemAskDay(item: {
   return item.dueDate ?? addDays(item.documentDate, INVOICE_DUE_DAYS);
 }
 
+/** A card paid monthly: the last day of the month after `day`'s, plus three days. */
+function cardDay(day: FinanceDate): FinanceDate {
+  const next = addMonths(day.slice(0, 7), 1);
+  const [year, month] = next.split('-').map(Number) as [number, number];
+  return addDays(`${next}-${String(daysInMonth(year, month)).padStart(2, '0')}`, RECEIPT_ASK_AFTER_DAYS);
+}
+
 /**
  * Until when *Later* puts the question off: a receipt (a card paid monthly) until the last day of the month after its
  * date plus three days; an invoice until fourteen days after the day statements cover now. Always past what statements
  * cover now (`covered`, a real day: `StatementsCoverage.through`), so the question goes until a later statement comes in.
+ * When every account closed (`unbounded`) no statement comes and the day itself brings the question back, so a day
+ * already past `today` (the business's) counts from today instead: the end of the month after it plus three days for a
+ * receipt, fourteen days for an invoice.
  */
 export function itemLaterUntil(item: {
   documentKind: 'receipt' | 'purchase_invoice';
   documentDate: FinanceDate;
   covered: FinanceDate;
+  unbounded: boolean;
+  today: FinanceDate;
 }): FinanceDate {
-  if (item.documentKind === 'purchase_invoice') return addDays(item.covered, INVOICE_LATER_DAYS);
-  const next = addMonths(item.documentDate.slice(0, 7), 1);
-  const [year, month] = next.split('-').map(Number) as [number, number];
-  const card = addDays(
-    `${next}-${String(daysInMonth(year, month)).padStart(2, '0')}`,
-    RECEIPT_ASK_AFTER_DAYS,
-  );
+  const invoice = item.documentKind === 'purchase_invoice';
   const past = addDays(item.covered, 1);
-  return card > past ? card : past;
+  const card = cardDay(item.documentDate);
+  const until = invoice ? addDays(item.covered, INVOICE_LATER_DAYS) : card > past ? card : past;
+  if (!item.unbounded || until > item.today) return until;
+  return invoice ? addDays(item.today, INVOICE_LATER_DAYS) : cardDay(item.today);
 }
 
 /**

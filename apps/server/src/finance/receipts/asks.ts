@@ -51,6 +51,8 @@ export interface ItemAskFound {
    * question off past.
    */
   covered: string;
+  /** Every account that could have paid closed with its statements (`StatementsCoverage.unbounded`). */
+  unbounded: boolean;
   /** The day a payment drafted from an answer is dated: the document's, at the earliest the books' start, in an open month. */
   entryDate: string;
 }
@@ -59,8 +61,8 @@ export interface ItemAskFound {
 export interface AskFilter {
   adminId?: string;
   itemRef?: string;
-  /** The business's day today (default: today in UTC): what a put-off waits for once every account closed. */
-  today?: string;
+  /** The business's day today: what a put-off waits for once every account closed. */
+  today: string;
 }
 
 /**
@@ -257,7 +259,7 @@ function receiptOf(dossier: {
 export async function loadItemAsks(
   db: Reader,
   burrowId: string,
-  filter: AskFilter = {},
+  filter: AskFilter,
 ): Promise<ItemAskFound[]> {
   const admins = await db
     .select({
@@ -273,7 +275,7 @@ export async function loadItemAsks(
       ),
     );
   if (admins.length === 0) return [];
-  const today = filter.today ?? new Date().toISOString().slice(0, 10);
+  const today = filter.today;
   const cover = await coverAccounts(
     db,
     admins.map((a) => a.id),
@@ -320,6 +322,7 @@ export async function loadItemAsks(
     open: number;
     documentDate: string;
     covered: string;
+    unbounded: boolean;
     until: string | null;
   }[] = [];
   for (const item of items) {
@@ -340,7 +343,7 @@ export async function loadItemAsks(
       !itemAsksNow({ documentKind, documentDate, dueDate: item.dueDate }, coverage, until, today)
     )
       continue;
-    asking.push({ item, open, documentDate, covered: coverage.through, until });
+    asking.push({ item, open, documentDate, covered: coverage.through, unbounded: coverage.unbounded, until });
   }
   if (asking.length === 0) return [];
 
@@ -370,7 +373,7 @@ export async function loadItemAsks(
     ),
   ]);
 
-  return asking.map(({ item, open, documentDate, covered, until }, i) => {
+  return asking.map(({ item, open, documentDate, covered, unbounded, until }, i) => {
     const admin = adminOf.get(item.administrationId) as (typeof admins)[number];
     const window = windows[i] as { from: string; to: string };
     const entryDate = memorialDay(documentDate, bounds.get(item.administrationId));
@@ -424,6 +427,7 @@ export async function loadItemAsks(
       },
       ask,
       covered,
+      unbounded,
       entryDate,
     };
   });

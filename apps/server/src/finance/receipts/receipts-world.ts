@@ -193,11 +193,12 @@ export function receiptsWorld(t: TestServer) {
     return row;
   }
 
-  const todo = (minor?: number) =>
-    financeTodo(db(), TEST_BURROW_ID, { administrationId: w.adminId, limit: 100 }, minor);
+  /** To do as an app of `minor` reads it, on the business's day `today` (default: the real one). */
+  const todo = (minor?: number, today?: string) =>
+    financeTodo(db(), TEST_BURROW_ID, { administrationId: w.adminId, limit: 100 }, minor, true, today);
 
-  async function askOf(dossierId: string) {
-    return askFor((await todo()).items, dossierId)?.itemAsk;
+  async function askOf(dossierId: string, today?: string) {
+    return askFor((await todo(undefined, today)).items, dossierId)?.itemAsk;
   }
 
   async function answer(dossierId: string, body: Record<string, unknown>) {

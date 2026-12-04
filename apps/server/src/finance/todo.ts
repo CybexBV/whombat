@@ -39,6 +39,7 @@ import {
 import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../db/client';
 import {
+  burrows,
   financeAccounts,
   financeAdministrations,
   financeBankAccounts,
@@ -60,6 +61,7 @@ import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
 import { withProblems } from './booking/proposals';
 import { SALES_KINDS, toFinanceQuestion } from './documents/views';
+import { dayIn } from './dates';
 import { inSnapshot } from './ledger/snapshot';
 import { dossierSummaries } from './reads';
 import { loadItemAsks } from './receipts/asks';
@@ -521,12 +523,23 @@ async function buildTodoStrips(
   });
 }
 
+/** Today in the box's own time zone. */
+async function burrowToday(db: Db | Tx, burrowId: string): Promise<string> {
+  const [burrow] = await db.select({ timeZone: burrows.timeZone }).from(burrows).where(eq(burrows.id, burrowId));
+  return dayIn(new Date(), burrow?.timeZone ?? 'UTC');
+}
+
+/**
+ * To do of the box. `today` is the business's day (the route gives it from the box's clock); without it, today in the
+ * box's own time zone.
+ */
 export async function financeTodo(
   db: Db,
   burrowId: string,
   query: TodoQuery,
   protocolMinor?: number,
   rolesReady = true,
+  today?: string,
 ): Promise<FinanceTodoList> {
   return inSnapshot(db, async (snapshot) => {
     const guards = readsFinanceGuards(protocolMinor);
@@ -604,7 +617,9 @@ export async function financeTodo(
       query.staging ? adminId === null : query.administrationId ? adminId === query.administrationId : true;
     // Open receipts and invoices the bank shows no payment of ask how they were paid (from the receipts minor).
     const asks =
-      readsFinanceReceipts(protocolMinor) && !query.staging ? await loadItemAsks(snapshot, burrowId) : [];
+      readsFinanceReceipts(protocolMinor) && !query.staging
+        ? await loadItemAsks(snapshot, burrowId, { today: today ?? (await burrowToday(snapshot, burrowId)) })
+        : [];
     const itemAsks = new Map(asks.map((a) => [a.place.key, a.ask]));
     const allPlaced =
       asks.length > 0 ? [...placed.items, ...asks.map((a) => a.place)].sort(compareTodo) : placed.items;
