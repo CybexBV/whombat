@@ -30,10 +30,11 @@ import {
   type HouseHaAutomationsRefreshBody,
   type HouseHaAutomationsRefreshResponse,
 } from '@whombat/core/contracts';
+import { HOUSE_HA_AUTOMATIONS_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { invalidateHouseMoves } from '../house-moving/index';
 import type { CallInput, CommitResult } from '../http/types';
 import { infiniteEndpointKey } from '../query/keys';
-import { useWhombat } from '../react/context';
+import { useSessionProtocol, useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import { invalidateHouseHaAutomations } from './index';
 
@@ -48,6 +49,13 @@ const haRemove = api.house['haAutomations.remove'];
 function okOrThrow<T>(res: CommitResult<T>): T {
   if (res.status !== 'ok') throw new Error(`Unexpected ${res.status} response from house automations`);
   return res.data;
+}
+
+/** Whether this box knows bringing Home Assistant's automations over (session minor 53); REST answers for itself. */
+export function useHouseHaAutomationsSupported(): boolean {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  return !client.session || protocolAtLeast(protocol, HOUSE_HA_AUTOMATIONS_MINOR);
 }
 
 const useReadRaw = queryHook(haRead);

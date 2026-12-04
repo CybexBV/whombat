@@ -13,8 +13,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { HouseMoveRecord, HouseMoveScope } from '@whombat/core';
 import { api, type HouseMovePrepareBody } from '@whombat/core/contracts';
+import { HOUSE_MOVING_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import type { CommitResult } from '../http/types';
-import { useWhombat } from '../react/context';
+import { useSessionProtocol, useWhombat } from '../react/context';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import { invalidateHouseMoves } from './index';
 
@@ -31,6 +32,16 @@ const rollbackOp = api.house['move.rollback'];
 function okOrThrow<T>(res: CommitResult<T>): T {
   if (res.status !== 'ok') throw new Error(`Unexpected ${res.status} response from a house move`);
   return res.data;
+}
+
+/**
+ * Whether this box knows moving devices (session minor 54); without a session (REST, fixtures) the box answers for
+ * itself. The screens are the owner's only, so they decide who sees them.
+ */
+export function useHouseMovingSupported(): boolean {
+  const { client } = useWhombat();
+  const protocol = useSessionProtocol();
+  return !client.session || protocolAtLeast(protocol, HOUSE_MOVING_MINOR);
 }
 
 const useMatchesRaw = queryHook(matchesOp);
