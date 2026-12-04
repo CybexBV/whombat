@@ -15,6 +15,7 @@
  *   day, not to an own account);
  * - the line takes no more than is open, is not a CAMT batch, is dated on or after the item, is in the books' currency
  *   in an open month on or after the first day, names none of the business's own accounts and has no open question;
+ * - no receipt holds the line but the item's own document (one bank line, one receipt);
  * - the item has one document (two documents on one item wait for the owner) and no earlier draft of the line named it
  *   (the owner rejected it, put another in its place, or reversed it);
  * - the line waits without a draft, or with only Finance's unedited *For my accountant* or *Decide later* answer, which
@@ -44,6 +45,7 @@ import { isOwnAccountLine, type OwnBankAccount, ownBankAccounts } from '../bank/
 import { emitFinanceHook } from '../hooks';
 import { financeCommand, publishFinanceChanged } from '../module';
 import { financeSigner } from '../principal';
+import { lineHolders } from '../receipts/holds';
 import type { ProposalRow } from '../views';
 import { type BankLineRow, bankLineFacts, ledgerCodeForBankAccount } from './bank-lines';
 import { isUnedited, storeDraftProposal } from './drafts';
@@ -176,11 +178,12 @@ const compactSql = (text: SQL) => {
 const containing = (value: string) => `%${value}%`;
 
 /**
- * The waiting lines of the business that could pay or contest one of `items`, read outside the write lock: their
- * words name one of the item's references strongly enough to count (`referenceKeys`, a short one only with the IBAN or
- * the amount it needs), their end-to-end id is the item's, or they pay one of its IBANs exactly what is open (before
- * and after what pending drafts take). The command reads only these lines again under the lock; null when there are
- * more than it reads, so none is drafted.
+ * The waiting lines of the business that could pay or contest one of `items`, read outside the write lock and again
+ * under it: their words name one of the item's references strongly enough to count (`referenceKeys`, a short one only
+ * with the IBAN or the amount it needs), their end-to-end id is the item's, or they pay one of its IBANs exactly what
+ * is open (before and after what pending drafts take). Each waiting line of the business is read once: its words, end-
+ * to-end id and IBAN are normalised once and then compared with every reference in one pass. The command reads only
+ * these lines again under the lock; null when there are more than it reads, so none is drafted.
  */
 export async function rematchCandidates(
   db: Db | Tx,
@@ -192,8 +195,13 @@ export async function rematchCandidates(
   > & { openBefore?: number })[],
 ): Promise<string[] | null> {
   const l = financeBankLines;
-  const text = compactSql(sql`${l.description} || ' ' || coalesce(${l.endToEndId}, '')`);
-  const lineIban = sql`regexp_replace(upper(coalesce(${l.counterpartyIban}, '')), '[[:space:].-]', '', 'g')`;
+  // The waiting line's facts as `waiting` below works them out once per line.
+  const words = sql.raw('waiting.words');
+  const lineE2e = sql.raw('waiting.e2e');
+  const lineIban = sql.raw('waiting.iban');
+  const lineAmount = sql.raw('waiting.amount');
+  const plain = new Set<string>();
+  const e2es = new Set<string>();
   const which: SQL[] = [];
   for (const item of items) {
     const ibans = [...new Set((item.counterpartyIbans ?? []).flatMap((i) => normalizeIban(i) ?? []))];
@@ -201,36 +209,45 @@ export async function rematchCandidates(
       (a) => a > 0,
     );
     const byIban = ibans.length > 0 ? inArray(lineIban, ibans) : null;
-    const byAmount = amounts.length > 0 ? inArray(sql`abs(${l.amount})`, amounts) : null;
+    const byAmount = amounts.length > 0 ? inArray(lineAmount, amounts) : null;
     for (const key of referenceKeys(item)) {
-      const named = sql`${text} like ${containing(key.compact)}`;
-      if (key.needs === 'nothing') which.push(named);
-      else if (key.needs === 'iban' && byIban) which.push(and(named, byIban) as SQL);
+      if (key.needs === 'nothing') {
+        plain.add(containing(key.compact));
+        continue;
+      }
+      const named = sql`${words} like ${containing(key.compact)}`;
+      if (key.needs === 'iban' && byIban) which.push(and(named, byIban) as SQL);
       else if (key.needs === 'iban_or_amount') {
         const corroborated = [byIban, byAmount].filter((c): c is SQL => c !== null);
         if (corroborated.length > 0) which.push(and(named, or(...corroborated)) as SQL);
       }
     }
     const e2e = normalizeInvoiceNumber(item.endToEndId);
-    if (e2e && e2e !== 'NOTPROVIDED')
-      which.push(sql`${compactSql(sql`coalesce(${l.endToEndId}, '')`)} = ${e2e}`);
+    if (e2e && e2e !== 'NOTPROVIDED') e2es.add(e2e);
     if (byIban && byAmount) which.push(and(byIban, byAmount) as SQL);
   }
+  if (plain.size > 0)
+    which.unshift(
+      sql`${words} like any (array[${sql.join(
+        [...plain].map((p) => sql`${p}::text`),
+        sql`, `,
+      )}])`,
+    );
+  if (e2es.size > 0) which.push(inArray(lineE2e, [...e2es]));
   if (which.length === 0) return [];
-  const rows = await db
-    .select({ id: l.id })
-    .from(l)
-    .where(
-      and(
-        eq(l.burrowId, burrowId),
-        eq(l.adminId, adminId),
-        inArray(l.status, ['new', 'proposed']),
-        or(...which),
-      ),
+  // Materialized, so each line's keys are worked out once, however many references they are compared with.
+  const rows = await db.execute<{ id: string }>(sql`
+    with waiting as materialized (
+      select ${l.id} as id, ${l.bookingDate} as booking_date,
+        ${compactSql(sql`${l.description} || ' ' || coalesce(${l.endToEndId}, '')`)} as words,
+        ${e2es.size > 0 ? compactSql(sql`coalesce(${l.endToEndId}, '')`) : sql`null::text`} as e2e,
+        regexp_replace(upper(coalesce(${l.counterpartyIban}, '')), '[[:space:].-]', '', 'g') as iban,
+        abs(${l.amount}) as amount
+      from ${l}
+      where ${l.burrowId} = ${burrowId} and ${l.adminId} = ${adminId} and ${l.status} in ('new', 'proposed')
     )
-    .orderBy(l.bookingDate, l.id)
-    .limit(LINES_MAX + 1);
-  return rows.length > LINES_MAX ? null : rows.map((r) => r.id);
+    select id from waiting where ${or(...which)} order by booking_date, id limit ${LINES_MAX + 1}`);
+  return rows.length > LINES_MAX ? null : [...rows].map((r) => r.id);
 }
 
 /** The candidate lines again under the lock, still waiting, locked for this command. */
@@ -290,7 +307,7 @@ export const financeRematchItems = financeCommand({
     ]);
     if (lines.length === 0) return { proposalIds };
     const lineIds = lines.map((l) => l.id);
-    const [chart, boundsByAdmin, ownByAdmin, asked, proposals] = await Promise.all([
+    const [chart, boundsByAdmin, ownByAdmin, asked, proposals, holders] = await Promise.all([
       bookingChart(tx, burrowId, input.adminId),
       postingBounds(tx, [input.adminId]),
       ownBankAccounts(tx, [input.adminId]),
@@ -299,6 +316,7 @@ export const financeRematchItems = financeCommand({
         .from(financeQuestions)
         .where(and(inArray(financeQuestions.bankLineId, lineIds), eq(financeQuestions.status, 'open'))),
       tx.select().from(financeProposals).where(inArray(financeProposals.bankLineId, lineIds)),
+      lineHolders(tx, burrowId, lineIds),
     ]);
     const bounds = boundsByAdmin.get(input.adminId);
     const own: OwnBankAccount[] = ownByAdmin.get(input.adminId) ?? [];
@@ -346,10 +364,16 @@ export const financeRematchItems = financeCommand({
       const day = itemDay(item);
       const named = (line: BankLineRow) =>
         (earlier.get(line.id) ?? []).some((p) => p.lines.some((pl) => pl.itemRef === item.itemRef));
+      // One bank line, one receipt: a line a receipt holds pays only that receipt.
+      const heldForOther = (line: BankLineRow) => {
+        const holder = holders.get(line.id);
+        return holder !== undefined && holder.dossierId !== item.dossierId;
+      };
       const picks = lines.filter(
         (line) =>
           line.bookingDate >= day &&
           eligible(line) &&
+          !heldForOther(line) &&
           !named(line) &&
           takesNoMoreThanOpen(line, item) &&
           standsOutByReference(facts.get(line.id) as BankLineFacts, item, items),

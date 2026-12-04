@@ -20,7 +20,13 @@
  * the commit pipeline.
  */
 import { randomBytes } from 'node:crypto';
-import { type FinanceProposal, type InvoiceFields, newId, type ProposalLine } from '@whombat/core';
+import {
+  type FinanceProposal,
+  type FinanceReceiptFacts,
+  type InvoiceFields,
+  newId,
+  type ProposalLine,
+} from '@whombat/core';
 import { emptyInvoiceFields, itemRefFor } from '@whombat/core/finance';
 import {
   FINANCE_ANSWERS_MINOR,
@@ -39,6 +45,7 @@ import {
   financeCounterparties,
   financeDocuments,
   financeDossiers,
+  financeLines,
   financeProposals,
   principals,
 } from '../../db/schema/index';
@@ -53,6 +60,7 @@ import {
   financeCreateProposal,
   financeRejectProposal,
   financeReverseEntry,
+  financeSetEntryVat,
   financeUpdateProposal,
 } from '../commands/booking';
 import { normalizeCounterpartyName } from '../counterparties';
@@ -78,6 +86,7 @@ let expenseCode = '';
 let otherExpenseCode = '';
 let payablesCode = '';
 let suspenseCode = '';
+let loanCode = '';
 let seq = 0;
 const names = new Map<string, string>();
 
@@ -215,7 +224,7 @@ async function bankLine(opts: {
 async function dossier(opts: {
   cpId: string;
   name: string;
-  kind?: 'purchase_invoice' | 'receipt';
+  kind?: 'purchase_invoice' | 'receipt' | 'purchase_credit_note';
   totalGross: number;
   issueDate: string;
   invoiceNumber?: string | null;
@@ -224,12 +233,16 @@ async function dossier(opts: {
   /** Only an amount due: no total with VAT, as some invoices print it. */
   amountDueOnly?: boolean;
   supplierIban?: string;
+  /** A credit note's invoice: its number, and the document it is linked to. */
+  credits?: { invoiceNumber: string; dossierId: string };
 }): Promise<string> {
   const id = newId('financeDossier');
   const fields: InvoiceFields = {
     ...emptyInvoiceFields(),
-    documentType: opts.kind === 'receipt' ? 'receipt' : 'invoice',
+    documentType:
+      opts.kind === 'receipt' ? 'receipt' : opts.kind === 'purchase_credit_note' ? 'credit_note' : 'invoice',
     invoiceNumber: opts.invoiceNumber ?? null,
+    creditedInvoiceNumber: opts.credits?.invoiceNumber ?? null,
     paymentReference: opts.paymentReference ?? null,
     issueDate: opts.issueDate,
     currency: 'EUR',
@@ -248,6 +261,7 @@ async function dossier(opts: {
       kind: opts.kind ?? 'purchase_invoice',
       status: opts.status ?? 'ready',
       counterpartyId: opts.cpId,
+      relatedDossierId: opts.credits?.dossierId ?? null,
       fields,
       checks: [],
       version: 1,
@@ -258,7 +272,7 @@ async function dossier(opts: {
 }
 
 async function create(input: {
-  kind: 'bank' | 'purchase' | 'memorial';
+  kind: 'bank' | 'purchase' | 'credit_note' | 'memorial';
   entryDate: string;
   lines: ProposalLine[];
   bankLineId?: string;
@@ -412,6 +426,22 @@ async function pairAnswerAtRoute(reason: Parameters<typeof pairAnswer>[0], answe
   );
 }
 
+/** A receipt the owner added to a line (*Add receipt*), still to be typed: it holds the line without a payment draft. */
+async function receiptHolding(
+  lineId: string,
+  cpId: string,
+  name: string,
+  totalGross: number,
+  issueDate: string,
+) {
+  const id = await dossier({ cpId, name, kind: 'receipt', totalGross, issueDate, status: 'needs_review' });
+  await db()
+    .update(financeDossiers)
+    .set({ receipt: { bankLineId: lineId } as unknown as FinanceReceiptFacts })
+    .where(eq(financeDossiers.id, id));
+  return id;
+}
+
 /** A payment booked by a cost answer, as the owner's answer drafts it (`origin` `receipt_lost`, Finance's lines). */
 async function costAnswerDraft(lineId: string, amount: number, entryDate: string) {
   const [row] = await db()
@@ -488,7 +518,9 @@ beforeAll(async () => {
   const otherExpense = accounts.find((a) => a.type === 'expense' && !a.role && a.code !== expense?.code);
   const payables = accounts.find((a) => a.role === 'payables');
   const suspense = accounts.find((a) => a.role === 'suspense');
-  if (!expense || !otherExpense || !payables || !suspense) throw new Error('chart incomplete');
+  const loan = accounts.find((a) => a.type === 'liability' && !a.role);
+  if (!expense || !otherExpense || !payables || !suspense || !loan) throw new Error('chart incomplete');
+  loanCode = loan.code;
   expenseCode = expense.code;
   otherExpenseCode = otherExpense.code;
   payablesCode = payables.code;
@@ -2057,10 +2089,12 @@ describe('the double check and re-matching, kept to the facts', () => {
 
     const items = await purchasePairItems(db(), adminId, '2026-08-20', '2026-08-20');
     const costs = items.flatMap((i) => (i.kind === 'cost_answer' ? [i] : []));
-    expect(costs.map((c) => [c.entryId === null, c.debit, c.edited])).toEqual([
-      [false, 7455, false],
-      [false, 7466, true],
-      [false, 7477, true],
+    expect(
+      costs.map((c) => [c.entryId === null, c.lines.map((l) => [l.accountCode, l.debit]), c.edited]),
+    ).toEqual([
+      [false, [[expenseCode, 7455]], false],
+      [false, [[otherExpenseCode, 7466]], true],
+      [false, [[expenseCode, 7477]], true],
     ]);
   });
 
@@ -2093,5 +2127,357 @@ describe('the double check and re-matching, kept to the facts', () => {
         bankLineId: line,
       }),
     );
+  });
+});
+
+describe('the double check and re-matching, kept to their own facts', () => {
+  it('keeps a booked document with no item of its own in the check: a receipt booked without one, a credit note on its invoice', async () => {
+    const bakery = await counterparty('Corner Bakery');
+    const bakeryLine = (amount: number, bookingDate: string) =>
+      bankLine({ amount, bookingDate, counterpartyName: 'Corner Bakery', counterpartyIban: null });
+    // A receipt booked as an earlier runtime booked one without a number: its payable has no item.
+    const receipt = await dossier({
+      cpId: bakery,
+      name: 'Corner Bakery',
+      kind: 'receipt',
+      totalGross: 7611,
+      issueDate: '2026-10-02',
+    });
+    const booking = await create({
+      kind: 'purchase',
+      entryDate: '2026-10-02',
+      dossierId: receipt,
+      counterpartyId: bakery,
+      lines: [
+        pLine(expenseCode, 7611, 0, { vatCode: 'none' }),
+        pLine(payablesCode, 0, 7611, { counterpartyId: bakery }),
+      ],
+    });
+    expect((await approve(booking)).status).toBe('ok');
+    const cost = await costDraft(await bakeryLine(-7611, '2026-10-05'), 7611, '2026-10-05');
+    expect(await heldBy(cost.id)).toMatchObject({ dossierId: receipt, documentBooked: true });
+    await expect(approve(cost)).rejects.toMatchObject({ extra: { details: { code: 'same_purchase' } } });
+
+    // A receipt booked with its own payment has it: another payment of its amount at the shop is another purchase.
+    const paid = await dossier({
+      cpId: bakery,
+      name: 'Corner Bakery',
+      kind: 'receipt',
+      totalGross: 7622,
+      issueDate: '2026-10-08',
+    });
+    const paidLine = await bakeryLine(-7622, '2026-10-08');
+    const withPayment = await create({
+      kind: 'bank',
+      entryDate: '2026-10-08',
+      bankLineId: paidLine,
+      dossierId: paid,
+      lines: [
+        pLine('1100', 0, 7622, { bankLineId: paidLine }),
+        pLine(expenseCode, 7622, 0, { bankLineId: paidLine, vatCode: 'none' }),
+      ],
+    });
+    expect((await approve(withPayment)).status).toBe('ok');
+    const next = await costDraft(await bakeryLine(-7622, '2026-10-12'), 7622, '2026-10-12');
+    expect(await heldBy(next.id)).toBeNull();
+
+    // A credit note booked on the invoice it corrects: the item is the invoice's, the refund booked as a cost is held.
+    const lamps = await counterparty('Harbor Lamps');
+    const invoice = await dossier({
+      cpId: lamps,
+      name: 'Harbor Lamps',
+      totalGross: 20000,
+      issueDate: '2026-10-10',
+      invoiceNumber: 'HL-2026-0310',
+    });
+    expect(
+      (await approve(await documentDraft(invoice, lamps, 'HL-2026-0310', 20000, '2026-10-10'))).status,
+    ).toBe('ok');
+    const note = await dossier({
+      cpId: lamps,
+      name: 'Harbor Lamps',
+      kind: 'purchase_credit_note',
+      totalGross: 7633,
+      issueDate: '2026-10-14',
+      invoiceNumber: 'HL-CN-0310',
+      credits: { invoiceNumber: 'HL-2026-0310', dossierId: invoice },
+    });
+    const noteBooking = await create({
+      kind: 'credit_note',
+      entryDate: '2026-10-14',
+      dossierId: note,
+      counterpartyId: lamps,
+      invoiceNumber: 'HL-CN-0310',
+      lines: [
+        pLine(payablesCode, 7633, 0, { counterpartyId: lamps, itemRef: itemRefFor(lamps, 'HL-2026-0310') }),
+        pLine(expenseCode, 0, 7633, { vatCode: 'none' }),
+      ],
+    });
+    expect((await approve(noteBooking)).status).toBe('ok');
+    const refundLine = await bankLine({
+      amount: 7633,
+      bookingDate: '2026-10-20',
+      counterpartyName: 'Harbor Lamps',
+      counterpartyIban: null,
+    });
+    const refund = await create({
+      kind: 'bank',
+      entryDate: '2026-10-20',
+      bankLineId: refundLine,
+      lines: [
+        pLine('1100', 7633, 0, { bankLineId: refundLine }),
+        pLine(expenseCode, 0, 7633, { bankLineId: refundLine, vatCode: 'none' }),
+      ],
+    });
+    expect(await heldBy(refund.id)).toMatchObject({ dossierId: note, documentBooked: true });
+    expect(await purchasePairItems(db(), adminId, '2026-10-01', '2026-10-31')).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'possibly_same_purchase', held: true, dossierId: receipt }),
+        expect.objectContaining({ kind: 'possibly_same_purchase', held: true, dossierId: note }),
+      ]),
+    );
+  });
+
+  it('drafts no payment on a line a receipt holds, by re-matching or by a remembered Same purchase', async () => {
+    const shop = await counterparty('Webshop Example');
+    const line = await bankLine({
+      amount: -7644,
+      bookingDate: '2026-10-21',
+      counterpartyName: 'Webshop Example',
+      counterpartyIban: null,
+      description: 'Factuur WS-2026-104411',
+    });
+    // The owner added the webshop's receipt to the line; it waits to be typed, so the line has no payment draft yet.
+    await receiptHolding(line, shop, 'Webshop Example', 7644, '2026-10-20');
+    const ref = await openItem(shop, 'WS-2026-104411', 7644, '2026-10-20');
+    expect(await rematchCandidateLines(db(), TEST_BURROW_ID, adminId, [ref])).toEqual([line]);
+    expect(await rematch([ref])).toEqual([]);
+    expect(await lineRow(line)).toMatchObject({ status: 'new', proposalId: null });
+
+    // Same purchase on a receipt not booked yet; before it is booked, the owner adds another receipt to the line.
+    const cafe = await counterparty('Lantern Cafe');
+    const first = await dossier({
+      cpId: cafe,
+      name: 'Lantern Cafe',
+      kind: 'receipt',
+      totalGross: 7655,
+      issueDate: '2026-10-22',
+    });
+    const cafeLine = await bankLine({
+      amount: -7655,
+      bookingDate: '2026-10-22',
+      counterpartyName: 'Lantern Cafe',
+      counterpartyIban: null,
+    });
+    const hold = await heldBy((await costDraft(cafeLine, 7655, '2026-10-22')).id);
+    if (!hold) throw new Error('not held');
+    expect((await pairAnswer(hold, 'same')).status).toBe('ok');
+    await receiptHolding(cafeLine, cafe, 'Lantern Cafe', 7655, '2026-10-22');
+    const stop = listenForBookedItems();
+    try {
+      expect((await approve(await documentDraft(first, cafe, 'LC-7655', 7655, '2026-10-22'))).status).toBe(
+        'ok',
+      );
+      await t.services.background.settle();
+    } finally {
+      stop();
+    }
+    expect(await lineRow(cafeLine)).toMatchObject({ status: 'new', proposalId: null });
+  });
+
+  it('drafts a remembered Same purchase only for the purchase answered, past a parked answer the line got since', async () => {
+    const stall = await counterparty('Market Stall Example');
+    /** An invoice not booked yet and a payment of its amount booked as a cost, answered *Same purchase*. */
+    const answered = async (number: string, amount: number, day: string) => {
+      const doc = await dossier({
+        cpId: stall,
+        name: 'Market Stall Example',
+        totalGross: amount,
+        issueDate: day,
+        invoiceNumber: number,
+      });
+      const line = await bankLine({
+        amount: -amount,
+        bookingDate: day,
+        counterpartyName: 'Market Stall Example',
+        counterpartyIban: null,
+      });
+      const hold = await heldBy((await costDraft(line, amount, day)).id);
+      if (!hold) throw new Error('not held');
+      expect((await pairAnswer(hold, 'same')).status).toBe('ok');
+      expect((await lineRow(line)).status).toBe('new');
+      return { doc, line };
+    };
+    const correct = async (doc: string, change: (fields: InvoiceFields) => InvoiceFields) => {
+      const [row] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, doc));
+      if (!row) throw new Error('no dossier');
+      const out = await t.commit(IDS.mara, financeUpdateDossierFields, {
+        dossierId: doc,
+        expectedVersion: row.version,
+        fields: change(row.fields),
+      });
+      expect(out.status, JSON.stringify(out)).toBe('ok');
+      const [after] = await db().select().from(financeDossiers).where(eq(financeDossiers.id, doc));
+      return after?.counterpartyId as string;
+    };
+    const book = async (doc: string, cpId: string, number: string, amount: number, day: string) => {
+      const stop = listenForBookedItems();
+      try {
+        expect((await approve(await documentDraft(doc, cpId, number, amount, day))).status).toBe('ok');
+        await t.services.background.settle();
+      } finally {
+        stop();
+      }
+    };
+
+    // Corrected to a larger total: the payment would be a part payment the owner never linked to it.
+    const larger = await answered('MSE-7666', 7666, '2026-10-24');
+    await correct(larger.doc, (f) => ({ ...f, totalGross: 9000, totalNet: 9000 }));
+    await book(larger.doc, stall, 'MSE-7666', 9000, '2026-10-24');
+    expect(await lineRow(larger.line)).toMatchObject({ status: 'new', proposalId: null });
+
+    // Corrected to another supplier.
+    const moved = await answered('MSE-7677', 7677, '2026-10-25');
+    const otherStall = await correct(moved.doc, (f) => ({
+      ...f,
+      supplier: { ...f.supplier, name: 'Willow Stall Example' },
+    }));
+    expect(otherStall).not.toBe(stall);
+    await book(moved.doc, otherStall, 'MSE-7677', 7677, '2026-10-25');
+    expect(await lineRow(moved.line)).toMatchObject({ status: 'new', proposalId: null });
+
+    // Unchanged, while the line got Finance's unedited *Decide later* answer: the payment supersedes it.
+    const parked = await answered('MSE-7688', 7688, '2026-10-26');
+    const [later] = await db()
+      .insert(financeProposals)
+      .values({
+        id: newId('financeProposal'),
+        burrowId: TEST_BURROW_ID,
+        adminId,
+        bankLineId: parked.line,
+        kind: 'bank',
+        status: 'draft',
+        version: 1,
+        entryDate: '2026-10-26',
+        description: 'Decide later',
+        lines: [
+          pLine('1100', 0, 7688, { bankLineId: parked.line }),
+          pLine(suspenseCode, 7688, 0, { bankLineId: parked.line }),
+        ],
+        madeBy: 'person',
+        origin: { kind: 'answer', answer: 'decide_later' },
+        edited: false,
+        linesBy: 'person',
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      })
+      .returning();
+    await db()
+      .update(financeBankLines)
+      .set({ status: 'proposed', proposalId: later?.id })
+      .where(eq(financeBankLines.id, parked.line));
+    await book(parked.doc, stall, 'MSE-7688', 7688, '2026-10-26');
+    const row = await lineRow(parked.line);
+    expect(row.proposalId).not.toBe(later?.id);
+    expect(await view(row.proposalId as string)).toMatchObject({ origin: { kind: 'pays_item' } });
+    expect((await view(later?.id as string)).status).toBe('superseded');
+  });
+
+  it('lists every cost answer whole: split across costs, partly a loan, or with its VAT corrected after posting', async () => {
+    const pays = (amount: number) =>
+      bankLine({
+        amount: -amount,
+        bookingDate: '2026-11-20',
+        counterpartyName: 'Parking Example',
+        counterpartyIban: null,
+      });
+    const save = async (draft: { id: string; version: number }, lines: ProposalLine[]) => {
+      const out = await t.commit(IDS.mara, financeUpdateProposal, {
+        proposalId: draft.id,
+        expectedVersion: draft.version,
+        lines,
+      });
+      if (out.status !== 'ok') throw new Error(`save failed: ${JSON.stringify(out)}`);
+      expect((await approve(out.result)).status).toBe('ok');
+    };
+    // €100 split before posting into a €60 fee and €40 of loan principal: no cost shape, still a cost answer.
+    const loanLine = await pays(10000);
+    await save(await costAnswerDraft(loanLine, 10000, '2026-11-20'), [
+      pLine('1100', 0, 10000, { bankLineId: loanLine, vatCode: 'none' }),
+      pLine(expenseCode, 6000, 0, { bankLineId: loanLine, vatCode: 'none' }),
+      pLine(loanCode, 4000, 0, { bankLineId: loanLine }),
+    ]);
+    // Split across two costs.
+    const splitLine = await pays(7699);
+    await save(await costAnswerDraft(splitLine, 7699, '2026-11-20'), [
+      pLine('1100', 0, 7699, { bankLineId: splitLine, vatCode: 'none' }),
+      pLine(expenseCode, 5000, 0, { bankLineId: splitLine, vatCode: 'none' }),
+      pLine(otherExpenseCode, 2699, 0, { bankLineId: splitLine, vatCode: 'none' }),
+    ]);
+    // Posted as Finance drafted it, then its VAT corrected; and one changed before posting, then corrected too.
+    const corrected: string[] = [];
+    for (const [amount, edit] of [
+      [7711, false],
+      [7722, true],
+    ] as const) {
+      const line = await pays(amount);
+      const draft = await costAnswerDraft(line, amount, '2026-11-20');
+      if (edit) {
+        const worded = await t.commit(IDS.mara, financeUpdateProposal, {
+          proposalId: draft.id,
+          expectedVersion: draft.version,
+          description: 'Parking garage',
+        });
+        if (worded.status !== 'ok') throw new Error('save failed');
+        expect((await approve(worded.result)).status).toBe('ok');
+      } else expect((await approve(draft)).status).toBe('ok');
+      const [posted] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
+      const [costLine] = await db()
+        .select()
+        .from(financeLines)
+        .where(eq(financeLines.entryId, posted?.entryId as string))
+        .then((rows) => rows.filter((r) => r.debit === amount));
+      const fixed = await t.commit(IDS.mara, financeSetEntryVat, {
+        entryId: posted?.entryId as string,
+        lineId: costLine?.id as string,
+        vatCode: 'nl_exempt',
+        idempotencyKey: key(),
+        reason: 'Test',
+      });
+      expect(fixed.status, JSON.stringify(fixed)).toBe('ok');
+      if (fixed.status === 'ok') corrected.push(fixed.result.correctionId);
+    }
+
+    const costs = (await purchasePairItems(db(), adminId, '2026-11-20', '2026-11-20')).flatMap((i) =>
+      i.kind === 'cost_answer' ? [i] : [],
+    );
+    const byLine = (line: string) => costs.find((c) => c.bankLineId === line);
+    expect(byLine(loanLine)).toMatchObject({
+      edited: true,
+      lines: [
+        { accountCode: expenseCode, debit: 6000 },
+        { accountCode: loanCode, debit: 4000 },
+      ],
+    });
+    expect(byLine(splitLine)).toMatchObject({
+      edited: true,
+      lines: [
+        { accountCode: expenseCode, debit: 5000 },
+        { accountCode: otherExpenseCode, debit: 2699 },
+      ],
+    });
+    // The corrected copies keep their answer and count as changed; the reversed originals are gone.
+    expect(costs.filter((c) => corrected.includes(c.entryId)).map((c) => [c.answer, c.edited])).toEqual([
+      ['receipt_lost', true],
+      ['receipt_lost', true],
+    ]);
+    expect(costs).toHaveLength(4);
+    // Its CSV has a row for each of those lines.
+    const csv = await call(
+      'GET',
+      `/exports/csv?administrationId=${adminId}&report=accountant&from=2026-11-20&to=2026-11-20`,
+    );
+    expect(csv.statusCode, csv.body).toBe(200);
+    expect(csv.body.split('\n').filter((row) => row.includes('cost without receipt'))).toHaveLength(6);
   });
 });

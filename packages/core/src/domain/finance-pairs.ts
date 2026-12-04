@@ -92,23 +92,31 @@ export const PossiblySamePurchaseItem = z.object({
 });
 export type PossiblySamePurchaseItem = z.infer<typeof PossiblySamePurchaseItem>;
 
+/** A line of a cost answer's posting other than the bank's: a cost, or what else the owner split the payment into. */
+export const CostAnswerLine = z.object({
+  accountCode: AccountCodeText,
+  accountName: z.string().trim().min(1).max(200),
+  debit: NonNegativeAmount,
+  credit: NonNegativeAmount,
+});
+export type CostAnswerLine = z.infer<typeof CostAnswerLine>;
+
 /**
  * On the accountant's list: a payment the owner booked as a cost without a receipt (*Receipt lost*, *No receipt for this
- * kind*), also when the owner changed it before posting (`edited`: VAT added, another account, other words).
+ * kind*), the whole posting, also when the owner changed it before posting or corrected its VAT after (`edited`: VAT
+ * added, another account, a split, other words).
  */
 export const CostAnswerItem = z.object({
   kind: z.literal('cost_answer'),
   answer: z.enum(['receipt_lost', 'no_receipt_kind']),
-  /** Posted from a later version than Whombat's answer, or changed by hand. */
+  /** Posted from a later version than Whombat's answer, changed by hand, or corrected after posting. */
   edited: z.boolean(),
   entryId: FinanceEntryId,
   entryNumber: z.number().int().min(1),
   entryDate: FinanceDate,
   bankLineId: FinanceBankLineId.nullable(),
-  accountCode: AccountCodeText,
-  accountName: z.string().trim().min(1).max(200),
-  debit: NonNegativeAmount,
-  credit: NonNegativeAmount,
+  /** Every line of the posting but the bank's. */
+  lines: z.array(CostAnswerLine).min(1).max(500),
   counterpartyName: Text(200).nullable(),
   description: Text(200),
 });

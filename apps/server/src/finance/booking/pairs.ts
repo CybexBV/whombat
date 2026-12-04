@@ -1,16 +1,17 @@
 /**
  * Finance's double check on costs (release C2's check, docs/architecture/finance.md): a draft that books a payment as a
- * cost waits while a purchase document of the same party has exactly its amount within the document window, and so
- * does that document's own draft while the payment's cost booking stands (pending or posted). A cost booking is any
- * booking that carries the bank line and books it on costs, whatever kind it was saved as (`isBankBooking`'s reading).
- * A booked document whose payment another line's booking already made, or a pending payment draft on another line
- * takes in full, holds nothing: it has its payment. Only *Different purchase* ends a hold, and only for the cost
- * booking and the facts it answered (`finance_purchase_pairs.facts_key`): when the document's amount, reference or
- * party, or the cost booking's lines change, the pair is checked again; a later cost booking of the same line is too,
- * and *Same purchase* undoes the booking it answered without freeing the pair. A booking that carries the document
- * itself is that document's booking, never a second one. The live `look` names the hold (`same_purchase`) and approval
- * refuses it (`same_purchase`) from this one reading, so the two never disagree. An amount-only pair holds nothing
- * (`reports/accountant-pairs.ts` lists it for the accountant).
+ * cost waits while a purchase document of the same party has exactly its amount within the document window, and so does
+ * that document's own draft while the payment's cost booking stands (pending or posted). A cost booking is any booking
+ * that carries the bank line and books it on costs, whatever kind it was saved as (`isBankBooking`'s reading). A booked
+ * document that has its payment holds nothing: its own booking carries its bank line, its own item is settled, or
+ * pending payment drafts take what is open on it in full. One with no item of its own the books know stays in the check
+ * (`paidDocuments`). Only *Different purchase* ends a hold, and only for the cost booking and the facts it answered
+ * (`finance_purchase_pairs.facts_key`): when the document's amount, reference or party, or the cost booking's lines
+ * change, the pair is checked again; a later cost booking of the same line is too, and *Same purchase* undoes the
+ * booking it answered without freeing the pair. A booking that carries the document itself is that document's booking,
+ * never a second one. The live `look` names the hold (`same_purchase`) and approval refuses it (`same_purchase`) from
+ * this one reading, so the two never disagree. An amount-only pair holds nothing (`reports/accountant-pairs.ts` lists
+ * it for the accountant).
  */
 import { createHash } from 'node:crypto';
 import type {
@@ -40,7 +41,7 @@ import {
   pairPaymentSign,
   purchasePairOf,
 } from '@whombat/core/finance';
-import { and, eq, gte, inArray, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
+import { and, eq, gte, inArray, isNotNull, isNull, lte, ne, notInArray, or, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeAccounts,
@@ -48,6 +49,7 @@ import {
   financeBankLines,
   financeCounterparties,
   financeDossiers,
+  financeLines,
   financeProposals,
   financePurchasePairs,
 } from '../../db/schema/index';
@@ -317,9 +319,77 @@ export interface PairDocumentItem {
   side: 'receivable' | 'payable';
 }
 
+/** What a booked document's own posted booking (one that stands) carries: its payment's bank line, and its items. */
+interface OwnBooking {
+  carriesLine: boolean;
+  /** The items its lines are on; `opened` when a line opens it (a payable credited, a receivable debited). */
+  items: { itemRef: string; side: 'receivable' | 'payable'; opened: boolean }[];
+}
+
+async function ownBookingsOf(db: Reader, dossierIds: readonly string[]): Promise<Map<string, OwnBooking>> {
+  const out = new Map<string, OwnBooking>();
+  if (dossierIds.length === 0) return out;
+  const postings = await db
+    .select({
+      dossierId: financeProposals.dossierId,
+      bankLineId: financeProposals.bankLineId,
+      entryId: financeProposals.entryId,
+    })
+    .from(financeProposals)
+    .where(
+      and(
+        inArray(financeProposals.dossierId, [...dossierIds]),
+        eq(financeProposals.status, 'posted'),
+        isNotNull(financeProposals.entryId),
+        sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeProposals.entryId})`,
+      ),
+    );
+  const dossierOfEntry = new Map<string, string>();
+  for (const p of postings) {
+    if (!p.dossierId || !p.entryId) continue;
+    dossierOfEntry.set(p.entryId, p.dossierId);
+    const own = out.get(p.dossierId) ?? { carriesLine: false, items: [] };
+    own.carriesLine ||= p.bankLineId !== null;
+    out.set(p.dossierId, own);
+  }
+  if (dossierOfEntry.size === 0) return out;
+  const lines = await db
+    .select({
+      entryId: financeLines.entryId,
+      itemRef: sql<string>`${financeLines.itemRef}`,
+      role: financeAccounts.role,
+      debit: financeLines.debit,
+      credit: financeLines.credit,
+    })
+    .from(financeLines)
+    .innerJoin(financeAccounts, eq(financeAccounts.id, financeLines.accountId))
+    .where(
+      and(
+        inArray(financeLines.entryId, [...dossierOfEntry.keys()]),
+        isNotNull(financeLines.itemRef),
+        inArray(financeAccounts.role, ['receivables', 'payables']),
+      ),
+    );
+  for (const l of lines) {
+    const own = out.get(dossierOfEntry.get(l.entryId) as string);
+    if (!own) continue;
+    const side = l.role === 'receivables' ? 'receivable' : 'payable';
+    own.items.push({
+      itemRef: l.itemRef,
+      side,
+      opened: side === 'receivable' ? l.debit > 0 : l.credit > 0,
+    });
+  }
+  return out;
+}
+
 /**
- * The booked documents among `docs` that have their payment (nothing open on their item, or pending payment drafts
- * take what is open in full), and the open item of each other booked one. One open-items read per business.
+ * The booked documents among `docs` that have their payment, and the open item of each one that waits for it. A
+ * booked document has its payment when its own booking carries a bank line, when its own item is settled (an item its
+ * booking opened, no longer open), or when what pending drafts take leaves nothing owed on its own open item (the open
+ * item it is the document of). One with no item of its own the books know (a receipt an earlier runtime booked without
+ * one, a credit note booked on the invoice it corrects) has no payment the books show: it stays in the check. Reads only
+ * the items these documents' bookings are on.
  */
 export async function paidDocuments(
   db: Reader,
@@ -329,27 +399,50 @@ export async function paidDocuments(
   const items = new Map<string, PairDocumentItem>();
   const booked = docs.filter((d) => d.status === 'booked');
   if (booked.length === 0) return { paid, items };
-  const wanted = new Set(booked.map((d) => d.id));
-  const open = (await openItems(db, [...new Set(booked.map((d) => d.adminId))])).filter(
-    (i) => i.open !== 0 && i.dossierId !== null && wanted.has(i.dossierId),
+  const own = await ownBookingsOf(
+    db,
+    booked.map((d) => d.id),
   );
+  const refs = [...new Set([...own.values()].flatMap((o) => o.items.map((i) => i.itemRef)))];
+  const open =
+    refs.length > 0
+      ? (await openItems(db, [...new Set(booked.map((d) => d.adminId))], { itemRefs: refs })).filter(
+          (i) => i.open !== 0,
+        )
+      : [];
+  const isOpen = (o: { itemRef: string; side: string }) =>
+    open.some((i) => i.itemRef === o.itemRef && i.side === o.side);
   for (const burrowId of new Set(booked.map((d) => d.burrowId))) {
-    const mine = open.filter((i) => booked.some((d) => d.burrowId === burrowId && d.id === i.dossierId));
-    if (mine.length === 0) continue;
-    const reservations = await loadItemReservations(db, burrowId, mine, {
-      itemRefs: new Set(mine.map((i) => i.itemRef)),
-    });
-    for (const i of mine) {
-      const doc = booked.find((d) => d.id === i.dossierId) as PairDocument;
-      const left =
-        reservations.byItem.get(itemReservationKey(i.administrationId, i.side, i.itemRef))?.remaining ??
-        i.open;
-      // What is left must still be owed the way the document's payment goes; open the other way it was paid over.
-      const owed = (i.side === 'receivable' ? 1 : -1) * pairPaymentSign(doc.facts);
-      if (left !== 0 && Math.sign(left) === owed) items.set(doc.id, { itemRef: i.itemRef, side: i.side });
+    const mine = booked.filter((d) => d.burrowId === burrowId);
+    const ownOpen = open.filter((i) => mine.some((d) => d.id === i.dossierId));
+    const reservations =
+      ownOpen.length > 0
+        ? await loadItemReservations(db, burrowId, ownOpen, {
+            itemRefs: new Set(ownOpen.map((i) => i.itemRef)),
+          })
+        : null;
+    for (const doc of mine) {
+      const booking = own.get(doc.id);
+      if (booking?.carriesLine) {
+        paid.add(doc.id);
+        continue;
+      }
+      const openItem = ownOpen.filter((i) => i.dossierId === doc.id);
+      if (openItem.length === 0) {
+        if (booking?.items.some((i) => i.opened && !isOpen(i))) paid.add(doc.id);
+        continue;
+      }
+      for (const i of openItem) {
+        const left =
+          reservations?.byItem.get(itemReservationKey(i.administrationId, i.side, i.itemRef))?.remaining ??
+          i.open;
+        // What is left must still be owed the way the document's payment goes; open the other way it was paid over.
+        const owed = (i.side === 'receivable' ? 1 : -1) * pairPaymentSign(doc.facts);
+        if (left !== 0 && Math.sign(left) === owed) items.set(doc.id, { itemRef: i.itemRef, side: i.side });
+      }
+      if (!items.has(doc.id)) paid.add(doc.id);
     }
   }
-  for (const d of booked) if (!items.has(d.id)) paid.add(d.id);
   return { paid, items };
 }
 
@@ -537,6 +630,32 @@ export function isCleared(
   cost: Pick<PairCostBooking, 'proposalId' | 'answerFacts'>,
 ): boolean {
   return cleared.get(clearedKey(doc.id, lineId, cost.proposalId)) === pairFactsKey(doc, cost);
+}
+
+/**
+ * Whether a stored answer still answers its pair: the document is live and it and the cost booking the answer was given
+ * for have the facts the owner saw (`pairFactsKey`: the document's kind, amount, references and party, the booking's
+ * accounts and amounts, the line's amount with them). Booking either side unchanged bumps its version and keeps them.
+ */
+export async function answeredFactsStand(
+  db: Reader,
+  answer: { dossierId: string; costProposalId: string; factsKey: string },
+): Promise<boolean> {
+  const [[docRow], [cost]] = await Promise.all([
+    db
+      .select(docCols)
+      .from(financeDossiers)
+      .leftJoin(financeCounterparties, eq(financeCounterparties.id, financeDossiers.counterpartyId))
+      .where(eq(financeDossiers.id, answer.dossierId)),
+    db
+      .select({ lines: financeProposals.lines })
+      .from(financeProposals)
+      .where(eq(financeProposals.id, answer.costProposalId)),
+  ]);
+  if (!docRow || !cost || docRow.setAsideAt || ['duplicate', 'not_invoice'].includes(docRow.status))
+    return false;
+  const doc = pairDocumentOf(docRow);
+  return doc !== null && pairFactsKey(doc, { answerFacts: costAnswerFacts(cost.lines) }) === answer.factsKey;
 }
 
 /** Whether the document and the cost booking pair at all: never a booking with its own document. */

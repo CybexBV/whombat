@@ -339,14 +339,20 @@ export function AccountantReport({
           what: t(`fin.acct.kind.cost_answer.${item.answer}`),
           detail: [
             item.counterpartyName ?? item.description,
-            t('fin.acct.note.account', { code: item.accountCode, name: item.accountName }),
+            // Every line of the posting but the bank's, each with its amount when there are more.
+            ...item.lines.map((l) => {
+              const account = t('fin.acct.note.account', { code: l.accountCode, name: l.accountName });
+              return item.lines.length > 1
+                ? `${account} ${fmt.money(l.debit - l.credit, currency)}`
+                : account;
+            }),
             t('fin.acct.note.entry', { entry: item.entryNumber }),
             item.edited ? t('fin.acct.note.changedByHand') : null,
           ]
             .filter(Boolean)
             .join(' · '),
           edited: item.edited,
-          amount: { cents: item.debit - item.credit, currency },
+          amount: { cents: item.lines.reduce((sum, l) => sum + l.debit - l.credit, 0), currency },
         };
       case 'foreign_new_line':
         return {

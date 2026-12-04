@@ -111,7 +111,7 @@ describe('the double check on the accountant’s list', () => {
           documentBooked: true,
           lineCounterpartyName: null,
         },
-        // Costs without a receipt: as answered, and changed by hand before posting.
+        // Costs without a receipt: as answered, and changed by hand before posting (split across two accounts).
         ...[false, true].map((edited, i) => ({
           kind: 'cost_answer' as const,
           answer: 'receipt_lost' as const,
@@ -120,10 +120,12 @@ describe('the double check on the accountant’s list', () => {
           entryNumber: 45 + i,
           entryDate: '2026-03-15',
           bankLineId: newId('financeBankLine'),
-          accountCode: '4500',
-          accountName: 'Office costs',
-          debit: 2875 + i,
-          credit: 0,
+          lines: edited
+            ? [
+                { accountCode: '4500', accountName: 'Office costs', debit: 1700, credit: 0 },
+                { accountCode: '4600', accountName: 'Travel costs', debit: 1176, credit: 0 },
+              ]
+            : [{ accountCode: '4500', accountName: 'Office costs', debit: 2875, credit: 0 }],
           counterpartyName: 'Corner Cafe',
           description: 'Card payment',
         })),
@@ -149,6 +151,10 @@ describe('the double check on the accountant’s list', () => {
     const costs = [...document.querySelectorAll('[data-acct-kind="cost_answer"]')];
     expect(costs.map((r) => r.hasAttribute('data-acct-edited'))).toEqual([false, true]);
     expect(costs[1]?.textContent).toContain(EN_FINANCE_PAIRS['fin.acct.note.changedByHand']);
+    // The whole posting: each account of a split, and what it came to together.
+    expect(costs[1]?.textContent).toContain('4500 Office costs');
+    expect(costs[1]?.textContent).toContain('4600 Travel costs');
+    expect(costs[1]?.textContent).toContain('28.76');
     // The draft has no entry number; the posted ones name theirs.
     expect(rows[0]?.textContent).not.toContain('41');
     expect(rows[1]?.textContent).toContain('41');
