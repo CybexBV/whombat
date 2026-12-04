@@ -88,6 +88,11 @@ export interface HaServiceCallResult {
   message: string | null;
 }
 
+export type HaEntityProbeResult =
+  | { status: 'ok'; present: boolean; event: unknown }
+  | { status: 'oversized' }
+  | { status: 'error' };
+
 interface SubEntry {
   spec: HaSubscriptionSpec;
   signature: string;
@@ -829,6 +834,68 @@ export class HaLivePool {
     const conn = this.#connections.get(connectionId);
     if (!conn) return () => undefined;
     return conn.onHealth(listener);
+  }
+
+  /**
+   * Opens a short-lived socket of its own with the 4 MiB live limit (`KIND_MAX_BYTES`) to test whether
+   * a single excluded entity's initial `subscribe_entities` event now fits, so the shared live socket
+   * (and any automations on it) never drops for an exclusion retry.
+   */
+  async probeEntityWithinLimit(
+    row: CatalogConnectionRow,
+    entityId: string,
+    timeoutMs = this.#timing.openMs,
+  ): Promise<HaEntityProbeResult> {
+    if (this.#closed) return { status: 'error' };
+    let ha: HaLive;
+    try {
+      ha = await this.opener(this.services, row, timeoutMs, { maxPayload: KIND_MAX_BYTES });
+    } catch {
+      return { status: 'error' };
+    }
+    try {
+      return await new Promise<HaEntityProbeResult>((resolve) => {
+        let settled = false;
+        const finish = (res: HaEntityProbeResult) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(res);
+        };
+        const timer = setTimeout(() => finish({ status: 'error' }), timeoutMs);
+        timer.unref?.();
+
+        void ha.closed.then(() => {
+          finish(ha.payloadTooLarge ? { status: 'oversized' } : { status: 'error' });
+        });
+
+        void ha
+          .subscribeHandle(
+            'subscribe_entities',
+            { entity_ids: [entityId] },
+            (ev) => {
+              const a = (ev as { a?: unknown } | null)?.a;
+              const present = Boolean(
+                a && typeof a === 'object' && Object.hasOwn(a as Record<string, unknown>, entityId),
+              );
+              finish({ status: 'ok', present, event: ev });
+            },
+            timeoutMs,
+          )
+          .then(
+            (sub) => {
+              if (!sub.result.success) {
+                finish(ha.payloadTooLarge ? { status: 'oversized' } : { status: 'error' });
+              }
+            },
+            () => {
+              finish(ha.payloadTooLarge ? { status: 'oversized' } : { status: 'error' });
+            },
+          );
+      });
+    } finally {
+      ha.close();
+    }
   }
 
   /**

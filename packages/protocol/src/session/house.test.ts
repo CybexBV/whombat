@@ -24,6 +24,7 @@ const HOUSE_API_OPS = [
   'house.settings',
   'house.devices',
   'house.setup',
+  'house.preview',
   'house.remove',
   'house.rooms.set',
   'house.devices.set',

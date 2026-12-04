@@ -16,6 +16,7 @@ import type {
   HouseSetupAnswer,
   HouseSetupErrorCode,
   HouseSetupStep,
+  HouseSetupWords,
   HouseTextKey,
 } from '@whombat/core';
 import type { z } from 'zod';
@@ -206,7 +207,7 @@ export interface NativeActionResult {
 /** An instance setup's answer. `done.config` is the instance's whole new config, stored by the host before it answers
  * "done" (null when unchanged); it names the device it added in `title`. */
 export type InstanceSetupResult =
-  | { kind: 'step'; step: HouseSetupStep; state: unknown }
+  | { kind: 'step'; step: HouseSetupStep; state: unknown; words?: HouseSetupWords }
   | {
       kind: 'error';
       errorCode: HouseSetupErrorCode;
@@ -215,6 +216,7 @@ export type InstanceSetupResult =
       detail: string | null;
       step: HouseSetupStep | null;
       state: unknown;
+      words?: HouseSetupWords;
     }
   | { kind: 'done'; config: unknown | null; title: string };
 
@@ -251,9 +253,12 @@ export interface IntegrationInstance {
   stop(): Promise<void>;
 }
 
-/** The answer to one setup turn: the next step, a refusal (with the step to try again), or the finished config. */
+/**
+ * The answer to one setup turn: the next step, a refusal (with the step to try again), or the finished config. `words`
+ * is the English for the turn's own keys, which an app older than the integration shows instead of a plain line.
+ */
 export type SetupResult<Config> =
-  | { kind: 'step'; step: HouseSetupStep; state: unknown }
+  | { kind: 'step'; step: HouseSetupStep; state: unknown; words?: HouseSetupWords }
   | {
       kind: 'error';
       errorCode: HouseSetupErrorCode;
@@ -262,6 +267,7 @@ export type SetupResult<Config> =
       detail: string | null;
       step: HouseSetupStep | null;
       state: unknown;
+      words?: HouseSetupWords;
     }
   | { kind: 'done'; config: Config; title: string; uniqueKey: string };
 

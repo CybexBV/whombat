@@ -1167,6 +1167,19 @@ describe('Whombat House native engine & session ops', () => {
     expect(tempAct?.action).toEqual({ kind: 'set_temperature', temperature: 21 });
   });
 
+  it('lists one integration’s own devices when house.devices names its source', async () => {
+    type Page = { devices: { id: string; sourceId: string }[]; total: number };
+    const ownList = okOut<Page>(
+      await owner.request('house.devices', { params: B, query: { sourceId: hueSourceId } }),
+    );
+    expect(ownList.devices.map((d) => d.id)).toEqual(expect.arrayContaining([lampDeviceId, thermoDeviceId]));
+    expect(ownList.devices.every((d) => d.sourceId === hueSourceId)).toBe(true);
+    const otherSource = okOut<Page>(
+      await owner.request('house.devices', { params: B, query: { sourceId: 'hsr_nosuchsource1' } }),
+    );
+    expect(otherSource.total).toBe(0);
+  });
+
   it('refuses oversized inline setup files with use_upload_stream and accepts large files over house-setup-file upload stream', async () => {
     const begin = await owner.request('house.native.setupBegin', {
       params: B,

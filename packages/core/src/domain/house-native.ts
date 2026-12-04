@@ -69,6 +69,12 @@ export const HouseSetupField = z.object({
 });
 export type HouseSetupField = z.infer<typeof HouseSetupField>;
 
+/**
+ * The longest a step may wait on the person (a button to press, a pairing window). With the house service's and the
+ * server's margins on top, one setup turn stays inside the five minutes a session request may take.
+ */
+export const HOUSE_SETUP_STEP_MAX_SECONDS = 270;
+
 /** One step of setting up an integration instance, shown as a card in the apps and filled by a person or Dusty. */
 export const HouseSetupStep = z.discriminatedUnion('kind', [
   /** A few fields to fill in (an address, a key printed on the device). */
@@ -81,7 +87,7 @@ export const HouseSetupStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('press_button'),
     stepKey: HouseTextKey,
-    seconds: z.number().int().min(5).max(600),
+    seconds: z.number().int().min(5).max(HOUSE_SETUP_STEP_MAX_SECONDS),
   }),
   /** A code shown on or printed on the device. */
   z.object({ kind: z.literal('pin'), stepKey: HouseTextKey, length: z.number().int().min(4).max(64) }),
@@ -100,7 +106,7 @@ export const HouseSetupStep = z.discriminatedUnion('kind', [
   z.object({
     kind: z.literal('pairing_window'),
     stepKey: HouseTextKey,
-    seconds: z.number().int().min(5).max(600),
+    seconds: z.number().int().min(5).max(HOUSE_SETUP_STEP_MAX_SECONDS),
   }),
   /** Choose some of what the integration found behind the hub (which KNX group addresses, which Nibe registers). */
   z.object({
@@ -121,6 +127,14 @@ export const HouseSetupStep = z.discriminatedUnion('kind', [
   }),
 ]);
 export type HouseSetupStep = z.infer<typeof HouseSetupStep>;
+
+/** The step as it goes out: a wait longer than one turn may take is cut to the longest one. */
+export function capSetupStepWait<S extends HouseSetupStep | null>(step: S): S {
+  if (!step || (step.kind !== 'press_button' && step.kind !== 'pairing_window')) return step;
+  return step.seconds > HOUSE_SETUP_STEP_MAX_SECONDS
+    ? { ...step, seconds: HOUSE_SETUP_STEP_MAX_SECONDS }
+    : step;
+}
 
 /** A person's (or Dusty's) answer to the current step. Files travel as base64 inside the session's own encryption. */
 export const HouseSetupAnswer = z.discriminatedUnion('kind', [
@@ -153,15 +167,30 @@ export const HOUSE_SETUP_ERROR_CODES = [
 export const HouseSetupErrorCode = z.enum(HOUSE_SETUP_ERROR_CODES);
 export type HouseSetupErrorCode = z.infer<typeof HouseSetupErrorCode>;
 
+/**
+ * English words an integration may send for its own keys (step, field, option and hint keys), so an app older than the
+ * integration still shows something readable. Apps use them only for a key their own catalogs lack.
+ */
+export const HouseSetupWords = z
+  .record(HouseTextKey, z.string().min(1).max(400))
+  .refine((words) => Object.keys(words).length <= 120, 'At most 120 words per turn');
+export type HouseSetupWords = z.infer<typeof HouseSetupWords>;
+
 /** What a setup turn answers: the next step, done, or a refusal with the step to try again. */
 export const HouseSetupTurn = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('step'), setupId: z.string().min(1).max(64), step: HouseSetupStep }),
+  z.object({
+    kind: z.literal('step'),
+    setupId: z.string().min(1).max(64),
+    step: HouseSetupStep,
+    words: HouseSetupWords.optional(),
+  }),
   z.object({
     kind: z.literal('error'),
     setupId: z.string().min(1).max(64),
     errorCode: HouseSetupErrorCode,
     /** Optional catalog key with plain-language guidance (e.g. `hue.update_bridge`). */
     hintKey: HouseTextKey.optional(),
+    words: HouseSetupWords.optional(),
     /** The device's or hub's own words, shown under More detail. */
     detail: z.string().max(300).nullable(),
     step: HouseSetupStep.nullable(),

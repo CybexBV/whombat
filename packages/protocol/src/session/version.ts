@@ -143,9 +143,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * house service setup (`house.native.*` ops and the `house-setup-file` upload target for large setup file imports; owner
  * only); minor 45 is Whombat House's alarm mode (`house.alarm.get`, `house.alarm.set`, `arm_night`); minor 46 is the
  * Home Assistant inventory (`house.inventory.*`, owner only); minor 47 is moving Home Assistant automations, scripts,
- * scenes and helpers into Whombat (`house.haAutomations.*`, owner only).
+ * scenes and helpers into Whombat (`house.haAutomations.*`, owner only); minor 48 is House setup preview
+ * (`house.preview`, `deviceClasses` on `house.setup`, `windBft`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 47 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 48 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -286,6 +287,12 @@ export const HOUSE_INVENTORY_MINOR = 46;
  * (`house.haAutomations.*`, owner only). Older apps below this minor get `not_found`.
  */
 export const HOUSE_HA_AUTOMATIONS_MINOR = 47;
+
+/**
+ * Session protocol minor (major 5) adding House setup preview (`house.preview`), initial `deviceClasses` on
+ * `house.setup`, and optional Beaufort wind force (`windBft`) on the House summary's outside weather.
+ */
+export const HOUSE_SETUP_PREVIEW_MINOR = 48;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

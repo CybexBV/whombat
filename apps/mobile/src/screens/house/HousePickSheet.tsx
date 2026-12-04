@@ -1,0 +1,151 @@
+import { type HouseForYouOptionKind, houseForYouOptions } from '@whombat/client/house';
+import { useHouseDevicesPages } from '@whombat/client/house/react';
+import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTileRef } from '@whombat/core';
+import { useState } from 'react';
+import { ScrollView, TextInput, View } from 'react-native';
+import { useMobileT } from '../../i18n';
+import { Text } from '../../theme/Text';
+import { useTheme } from '../../theme/theme';
+import { Button } from '../../ui/primitives';
+import { Sheet } from '../../ui/sheet';
+
+const KIND_WORD = {
+  room: 'house.kindRoom',
+  light: 'house.kindLight',
+  switch: 'house.kindSwitch',
+  cover: 'house.kindCover',
+  climate: 'house.kindClimate',
+  door: 'house.kindDoor',
+  technical: 'house.kindTechnical',
+} as const satisfies Record<HouseForYouOptionKind, string>;
+
+export interface HousePickSheetProps {
+  burrow: string;
+  visible: boolean;
+  overview: HouseOverview;
+  onPin: (ref: HouseTileRef) => void;
+  onClose: () => void;
+}
+
+export function HousePickSheet({ burrow, visible, overview, onPin, onClose }: HousePickSheetProps) {
+  const { t } = useMobileT();
+  return (
+    <Sheet visible={visible} onClose={onClose} label={t('house.pick.title')} maxHeight="88%">
+      {visible ? <HousePickSheetBody burrow={burrow} overview={overview} onPin={onPin} /> : null}
+    </Sheet>
+  );
+}
+
+function HousePickSheetBody({
+  burrow,
+  overview,
+  onPin,
+}: {
+  burrow: string;
+  overview: HouseOverview;
+  onPin: (ref: HouseTileRef) => void;
+}) {
+  const { t } = useMobileT();
+  const theme = useTheme();
+  const [query, setQuery] = useState('');
+  // The box pages its devices and searches them itself, so a house of hundreds can still pin any light.
+  const devices = useHouseDevicesPages(burrow, 'all', query);
+  // A house that fits on one page lists everything at once, as the reference does; a larger one gets a search.
+  const searchable = devices.hasMore || query.trim() !== '';
+  const full = overview.forYou.length >= HOUSE_FOR_YOU_MAX;
+  const technicalName = t('house.technical');
+  const options = houseForYouOptions(overview, devices.devices, { query, technicalName }).map((option) => ({
+    ...option,
+    label: option.name ?? technicalName,
+    kindLabel: [t(KIND_WORD[option.kind]), option.where].filter(Boolean).join(' · '),
+  }));
+
+  return (
+    <ScrollView contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 24, gap: 14 }}>
+      <View>
+        <Text size={22} weight={700}>
+          {t('house.pick.title')}
+        </Text>
+        <Text size={13} color={theme.colors.mut}>
+          {t('house.pick.subtitle', { count: overview.forYou.length, max: HOUSE_FOR_YOU_MAX })}
+        </Text>
+      </View>
+
+      {full ? (
+        <Text size={13.5} color={theme.colors.warnText}>
+          {t('house.pick.full')}
+        </Text>
+      ) : null}
+
+      {searchable ? (
+        <TextInput
+          style={{
+            minHeight: 44,
+            paddingHorizontal: 12,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: theme.colors.line2,
+            backgroundColor: theme.colors.sf,
+            color: theme.colors.ink,
+            fontSize: 15,
+          }}
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t('house.pick.search')}
+          placeholderTextColor={theme.colors.mut}
+          accessibilityLabel={t('house.pick.search')}
+          autoCapitalize="none"
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+        />
+      ) : null}
+
+      {options.length === 0 && !devices.isFetching ? (
+        <Text size={14} color={theme.colors.mut}>
+          {query.trim() ? t('house.pick.noMatch', { query: query.trim() }) : t('house.pick.empty')}
+        </Text>
+      ) : (
+        <View>
+          {options.map((opt, idx) => (
+            <View
+              key={opt.key}
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 12,
+                paddingVertical: 10,
+                borderTopWidth: idx === 0 ? 0 : 1,
+                borderTopColor: theme.colors.line,
+              }}
+            >
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text size={15} weight={600}>
+                  {opt.label}
+                </Text>
+                <Text size={12.5} color={theme.colors.mut}>
+                  {opt.kindLabel}
+                </Text>
+              </View>
+              <Button
+                label={t('house.pick.pin')}
+                variant="secondary"
+                disabled={full}
+                onPress={() => onPin(opt.ref)}
+              />
+            </View>
+          ))}
+        </View>
+      )}
+
+      {devices.hasMore ? (
+        <Button
+          label={t('house.pick.more')}
+          variant="secondary"
+          busy={devices.isFetching}
+          onPress={devices.more}
+        />
+      ) : null}
+    </ScrollView>
+  );
+}

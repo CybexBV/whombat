@@ -812,7 +812,6 @@ export class SessionConnection {
       );
       return;
     }
-    const prevHouseTopics = new Set(mine.houseTopics);
     mine.close?.({ replacing: true });
     mine.close = null;
     /**
@@ -874,7 +873,7 @@ export class SessionConnection {
         id: msg.sub,
         topics: msg.topics,
         after: msg.after ?? null,
-        previousHouseTopics: prevHouseTopics,
+        deferHouseSetup: true,
       },
     );
     if (!current()) {
@@ -886,7 +885,7 @@ export class SessionConnection {
     }
     if (result.snapshotRequired || reg.dropped !== null) {
       result.close();
-      if (prevHouseTopics.size > 0) {
+      if (mine.houseTopics.size > 0) {
         houseServiceFor(this.runtime.services).clearSubscription(`${this.scope.presenceKey}:${msg.sub}`);
       }
       mine.houseTopics.clear();
@@ -899,6 +898,8 @@ export class SessionConnection {
       );
       return;
     }
+    // Commit House subscription bookkeeping only after verifying this subscribe is still current.
+    result.commitHouse?.(mine.houseTopics);
     reg.registered = result.close;
     mine.close = result.close;
     mine.houseTopics = new Set(result.grantedHouseTopics);

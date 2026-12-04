@@ -190,6 +190,8 @@ export const HouseServiceIntegrationInfo = z.object({
   sharing: HouseIntegrationSharing,
   textKeys: z.array(HouseTextKey),
   canDiscover: z.boolean(),
+  /** One instance per box; later setups add devices to the running instance. */
+  single: z.boolean().optional(),
 });
 export type HouseServiceIntegrationInfo = z.infer<typeof HouseServiceIntegrationInfo>;
 

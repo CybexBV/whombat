@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { capSetupStepWait, HOUSE_SETUP_STEP_MAX_SECONDS, HouseSetupStep } from '../domain/house-native.js';
 import {
   decodeNativeCapabilityId,
   encodeNativeCapabilityId,
@@ -23,6 +24,22 @@ describe('house service socket contract', () => {
     // Anything else (a form, a file) gets a minute.
     expect(houseSetupTurnLimitMs({ kind: 'form' })).toBe(60_000);
     expect(houseSetupTurnLimitMs(null)).toBe(60_000);
+  });
+
+  it('keeps the longest step a person is given, with every margin, inside one session request', () => {
+    const longest = {
+      kind: 'pairing_window',
+      stepKey: 'zigbee.pairing_window',
+      seconds: HOUSE_SETUP_STEP_MAX_SECONDS,
+    } as const;
+    expect(HouseSetupStep.safeParse(longest).success).toBe(true);
+    expect(HouseSetupStep.safeParse({ ...longest, seconds: 600 }).success).toBe(false);
+    expect(capSetupStepWait({ ...longest, seconds: 600 })).toEqual(longest);
+    expect(capSetupStepWait({ kind: 'press_button', stepKey: 'hue.press_link', seconds: 30 })).toMatchObject({
+      seconds: 30,
+    });
+    // A session request may take five minutes at most.
+    expect(houseServerSetupTurnWaitMs(longest)).toBeLessThan(300_000);
   });
 
   it('carries an action deadline and setup files in pieces', () => {

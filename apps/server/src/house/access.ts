@@ -10,6 +10,7 @@ import {
   HOUSE_INVENTORY_MINOR,
   HOUSE_MINOR,
   HOUSE_NATIVE_MINOR,
+  HOUSE_SETUP_PREVIEW_MINOR,
 } from '@whombat/protocol/session';
 import type { BurrowAccess } from '../auth/request';
 import type { Db, Tx } from '../db/client';
@@ -49,6 +50,11 @@ export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
 /** True when the asking app knows Home Assistant automation migration (`HOUSE_HA_AUTOMATIONS_MINOR`). */
 export function protocolKnowsHouseHaAutomations(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_HA_AUTOMATIONS_MINOR;
+}
+
+/** True when the asking app knows House setup preview and Beaufort wind fields. */
+export function protocolKnowsHousePreview(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_PREVIEW_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

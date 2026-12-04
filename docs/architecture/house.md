@@ -146,8 +146,8 @@ never enters Postgres.
     was sent). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
     `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
   - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
-    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a turn
-    past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
+    go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (a step
+    waits at most 270 s, so a turn fits one session request; a turn past it ends the setup as `timed_out`), nothing a cancelled turn answers takes effect, setups end with a pause, when the socket peer that began them goes,
     and by themselves an hour after their last turn or file piece (the server ends them sooner); staging an earlier run
     left is cleared at start; setup files arrive in pieces (one file held at a time, sha256 checked), and a
     setup that finishes with an existing instance's `uniqueKey` asks to set it up again (repair: new config, same id,
@@ -296,6 +296,29 @@ commit pipeline in commit-then-act form:
   sequence gaps and reconnects keep `cancelRefetch: false`. `HouseWatchReporter` flushes again whenever an in-flight
   watch ends unsent while the session is open and the wanted room differs from what the server was told, and every
   session ready (new or resumed) re-sends `house.watch` for an open room and re-reads House without cancelling.
+- The owner's screens (`apps/web/src/features/house/`, `apps/mobile/src/screens/house/`) subscribe to the `house`
+  topic only while a House screen is open and re-read on opening. `packages/client/src/house/sheet.ts` decides for
+  both what a room sheet shows (lights, blinds and windows, temperature, controls, then each reading device under its
+  own name), how a reading reads, and what “Add to For you” offers (paged from `house.devices`, searched once the
+  house doesn't fit one page); `page.ts` words the Technical row and tile from the house's own Technical devices,
+  says what a pinned device tile looks like and does by its capability, and which door buttons show (kept, switched
+  off, while a source is down); `useHouseTapState().runOnce` sends a door's or a blind's command once until the box
+  answers. `format.ts` words every status in English and Dutch. Setting up reads `house.preview` once (a `GET`, every eligible source) and filters rooms and switches in the
+  app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
+  lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
+  (`filterHaHousePanels`).
+- The house's own integrations are set up from House settings (owner only; `docs/decisions/house-setup-screens.md`):
+  Add a source and each integration's page stack inside the settings sheet (`HouseNativeScreens.tsx`, with the step
+  renderer in `HouseSetupSteps.tsx` on web and `HouseNativeSetup.tsx` on the phone). `packages/client/src/houseNative/`
+  holds what both apps share: the hooks over `house.native.*` (each call waiting as long as the box may take for it,
+  asking again every 2 s while the house service starts, cancelling a setup when its screen closes, files the box
+  would count over 32 KiB through the `house-setup-file` upload, a new integration put into House with
+  `house.rooms.set`, a set up again that ends on another instance counted as a new integration), the device list from
+  `house.devices` filtered by `sourceId`, and the words. Matter, Zigbee and Z-Wave have no Set up again; Z-Wave's
+  device removal asks the person to press the device's button. The phone deletes a picked setup file's cached copy once
+  it is used. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
+  the turn's own English `words`, then a plain line; never a raw key. A box below `HOUSE_NATIVE_MINOR` keeps the connections list.
+  `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
 
 ## Alarm mode
 

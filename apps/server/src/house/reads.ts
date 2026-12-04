@@ -7,8 +7,10 @@
  */
 import {
   classifyCapability,
+  DOOR_COVER_CLASSES,
   decodeHouseRoomCursor,
   type HouseAvailableSource,
+  type HouseDeviceClass,
   type HouseDeviceDetail,
   type HouseDevicesFilter,
   type HouseDevicesPageResponse,
@@ -18,6 +20,11 @@ import {
   type HouseInsideSensorOption,
   type HouseOverview,
   type HousePersonMapping,
+  type HousePreviewGroup,
+  type HousePreviewNeedsWord,
+  type HousePreviewResponse,
+  type HousePreviewRoom,
+  type HousePreviewSource,
   type HouseRoomDetail,
   type HouseSettingsCounts,
   type HouseSettingsDeviceItem,
@@ -25,6 +32,8 @@ import {
   type HouseSourceSummary,
   type HouseStatusResponse,
   type HouseTileRef,
+  matchesDoorWords,
+  newId,
   projectDeviceDetail,
   projectOverview,
   projectRoom,
@@ -45,7 +54,7 @@ import {
 } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
 import type { Services } from '../services';
-import { houseViewerFor, protocolKnowsHouse, requireHouseOwner } from './access';
+import { houseViewerFor, protocolKnowsHouse, protocolKnowsHousePreview, requireHouseOwner } from './access';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
 
@@ -101,6 +110,10 @@ export async function readHouseOverview(
 
   const overview = projectOverview(snapshot, viewer, (forYouRow?.tiles ?? []) as HouseTileRef[]);
   if (!overview) throw notFound('House');
+  if (!protocolKnowsHousePreview(protocolMinor) && overview.summary.outsideWeather) {
+    const { windBft: _omit, ...weather } = overview.summary.outsideWeather;
+    return { ...overview, summary: { ...overview.summary, outsideWeather: weather } };
+  }
   return overview;
 }
 
@@ -437,7 +450,7 @@ export async function readHouseSettings(
 export async function readHouseDevices(
   services: Services,
   access: BurrowAccess,
-  query: { filter: HouseDevicesFilter; q?: string; cursor?: string; limit: number },
+  query: { filter: HouseDevicesFilter; q?: string; sourceId?: string; cursor?: string; limit: number },
   protocolMinor?: number,
 ): Promise<HouseDevicesPageResponse> {
   if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
@@ -487,6 +500,7 @@ export async function readHouseDevices(
     if (query.filter === 'to_place' && !(item.placement === 'unplaced' || item.ambiguous)) continue;
     if (query.filter === 'to_mark' && !item.needsClass) continue;
     if (query.filter === 'gone' && !item.gone) continue;
+    if (query.sourceId && dev.sourceId !== query.sourceId) continue;
     if (search && !item.name.toLowerCase().includes(search) && !roomName?.toLowerCase().includes(search)) {
       continue;
     }
@@ -503,4 +517,162 @@ export async function readHouseDevices(
     nextCursor,
     total: allItems.length,
   };
+}
+
+const PREVIEW_GROUPS_MAX = 50;
+const PREVIEW_ROOMS_MAX = 200;
+const PREVIEW_NEEDS_WORD_MAX = 100;
+
+/**
+ * Read-only preview of available sources, discovered floors/areas, and unclassified switches/buttons/covers
+ * before creating a house. Temporary engine discovery state is detached before returning.
+ */
+export async function previewHouseSetup(
+  services: Services,
+  access: BurrowAccess,
+  protocolMinor?: number,
+): Promise<HousePreviewResponse> {
+  if (!protocolKnowsHousePreview(protocolMinor)) throw notFound('House');
+  await requireHouseOwner(services.db, access);
+
+  const connRows = await services.db
+    .select()
+    .from(catalogConnections)
+    .where(and(eq(catalogConnections.burrowId, access.burrow.id), eq(catalogConnections.status, 'active')));
+
+  const eligible = connRows
+    .map((row) => {
+      const mapped = engineForCatalogId(row.catalogId);
+      return mapped ? { row, mapped } : null;
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+
+  const selectedIds = new Set(eligible.map((entry) => entry.row.id));
+
+  const svc = houseServiceFor(services);
+  const sources: HousePreviewSource[] = [];
+  const groups: HousePreviewGroup[] = [];
+  const rooms: HousePreviewRoom[] = [];
+  const needsWord: HousePreviewNeedsWord[] = [];
+  const seenFloors = new Set<string>();
+  const seenAreas = new Set<string>();
+  const areaNames = new Map<string, string>();
+  const tempSources: { sourceId: string; engine: HouseEngineKind }[] = [];
+
+  try {
+    for (const { row, mapped } of eligible) {
+      const selected = selectedIds.has(row.id);
+      const readOnly = mapped.readOnly || row.access !== 'manage';
+      if (!selected) {
+        sources.push({
+          connectionId: row.id,
+          engine: mapped.engine,
+          name: row.label,
+          readOnly,
+          selected: false,
+          answering: true,
+          roomCount: 0,
+          deviceCount: 0,
+        });
+        continue;
+      }
+
+      const tempSourceId = newId('houseSource');
+      tempSources.push({ sourceId: tempSourceId, engine: mapped.engine });
+      const engine = svc.engineFor(mapped.engine);
+      const discovery = engine
+        ? await engine.discover(tempSourceId, row.id)
+        : { complete: true, groups: [], rooms: [], devices: [], people: [], temperatureUnit: 'C' as const };
+
+      sources.push({
+        connectionId: row.id,
+        engine: mapped.engine,
+        name: row.label,
+        readOnly,
+        selected: true,
+        answering: discovery.complete,
+        roomCount: discovery.rooms.length,
+        deviceCount: discovery.devices.length,
+      });
+
+      for (const floor of discovery.groups) {
+        if (groups.length >= PREVIEW_GROUPS_MAX) break;
+        const floorKey = `${row.id}:${floor.externalFloorId}`;
+        if (seenFloors.has(floorKey)) continue;
+        seenFloors.add(floorKey);
+        groups.push({ connectionId: row.id, externalFloorId: floor.externalFloorId, name: floor.name });
+      }
+      for (const room of discovery.rooms) {
+        areaNames.set(room.externalAreaId, room.name);
+        if (rooms.length >= PREVIEW_ROOMS_MAX) continue;
+        const areaKey = `${row.id}:${room.externalAreaId}`;
+        if (seenAreas.has(areaKey)) continue;
+        seenAreas.add(areaKey);
+        rooms.push({
+          connectionId: row.id,
+          externalAreaId: room.externalAreaId,
+          externalFloorId: room.externalFloorId,
+          name: room.name,
+        });
+      }
+
+      for (const dev of discovery.devices) {
+        if (needsWord.length >= PREVIEW_NEEDS_WORD_MAX) break;
+        const roomName = dev.externalAreaId ? (areaNames.get(dev.externalAreaId) ?? null) : null;
+        const placement = dev.defaultPlacement === 'technical' ? 'technical' : roomName ? 'room' : 'unplaced';
+        let flaggedKind: 'switch' | 'button' | 'cover' | null = null;
+        let suggestedClass: HouseDeviceClass | null = null;
+        for (const cap of dev.capabilities) {
+          if (cap.kind !== 'switch' && cap.kind !== 'button' && cap.kind !== 'cover') continue;
+          const res = classifyCapability({
+            kind: cap.kind,
+            engine: mapped.engine,
+            placement,
+            deviceClass: 'everyday',
+            ownerSetClass: false,
+            entityDeviceClass: cap.meta.deviceClass,
+            haDomain: cap.meta.haDomain,
+            name: cap.name,
+            entityId: cap.entityId,
+            roomName,
+            readOnly: cap.readOnly || readOnly,
+            needsCode: cap.meta.needsCode,
+          });
+          if (res.needsClass) {
+            flaggedKind = cap.kind;
+            suggestedClass = null;
+            break;
+          }
+          const dc = cap.meta.deviceClass?.toLowerCase() ?? null;
+          if (
+            res.doorKind === 'pulse' ||
+            (cap.kind === 'cover' &&
+              !(dc && DOOR_COVER_CLASSES.has(dc)) &&
+              matchesDoorWords(cap.name, cap.entityId, roomName))
+          ) {
+            flaggedKind = cap.kind;
+            suggestedClass = 'door';
+            break;
+          }
+        }
+        if (flaggedKind) {
+          needsWord.push({
+            connectionId: row.id,
+            externalId: dev.externalId,
+            name: dev.name,
+            roomName,
+            what: flaggedKind,
+            suggestedClass,
+          });
+        }
+      }
+    }
+  } finally {
+    for (const s of tempSources) {
+      if (s.engine === 'homeassistant') svc.ha.detachSource(s.sourceId);
+      else if (s.engine === 'victron') svc.victron.detachSource(s.sourceId);
+    }
+  }
+
+  return { sources, groups, rooms, needsWord };
 }

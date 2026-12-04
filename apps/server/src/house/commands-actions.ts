@@ -271,7 +271,8 @@ export async function validateHouseActionTarget(
   }
 
   const capabilityUnit = parseTempUnit(cap.meta.unit) ?? src.temperatureUnit;
-  const tempUnits = { houseUnit: house.temperatureUnit, capabilityUnit };
+  const climateStep = cap.meta.step ?? (capabilityUnit === 'F' ? 1 : 0.5);
+  const tempUnits = { houseUnit: house.temperatureUnit, capabilityUnit, step: climateStep };
   const deviceLimits = normalizeLimits(dev.climateLimits, house.temperatureUnit);
   const houseLimits = normalizeLimits(house.climateLimits, house.temperatureUnit);
   const effectiveLimits =

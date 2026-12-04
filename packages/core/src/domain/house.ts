@@ -199,6 +199,7 @@ export const HOUSE_NAME_KEYS = [
   'wind_speed',
   'count',
   'total',
+  // Generic names the native integrations give (one key per meaning, shared by every integration).
   'motion',
   'illuminance',
   'button',
@@ -982,6 +983,8 @@ export const HouseSummaryLine = z.object({
       unit: HouseTempUnit,
       condition: z.string().max(80),
       source: z.enum(['whombat', 'homeassistant']),
+      /** WMO Beaufort wind force (0–12) when reported by the weather source. */
+      windBft: z.number().int().min(0).max(12).nullable().optional(),
     })
     .nullable(),
   /** Present only when the viewer holds `technical`. */
