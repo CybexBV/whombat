@@ -19,7 +19,7 @@ import {
   type HouseServicePush,
 } from '@whombat/core';
 import type * as HomeKitModule from '../homekit/index.js';
-import type { ServiceKv } from '../store/store.js';
+import type { HouseStore, ServiceKv } from '../store/store.js';
 import { HouseHostError, type HouseLogger } from './helpers.js';
 
 type HomeKit = typeof HomeKitModule;
@@ -34,6 +34,8 @@ type AppleHomePush = DistributeOmit<
 
 /** The store scope that holds the bridge's identity, pairings and HAP caches. */
 export const APPLE_HOME_STORE_SCOPE = 'apple_home';
+/** Which house the stored identity and pairings belong to. */
+const HOUSE_KEY = 'whombat.houseId';
 
 const RETRY_FIRST_MS = 2_000;
 const RETRY_MAX_MS = 60_000;
@@ -59,6 +61,29 @@ export interface AppleHomeHostOptions {
   answerTimeoutMs?: number;
   writeTtlMs?: number;
   serverGoneGraceMs?: number;
+}
+
+/** Tests: the bridge's loader, in-memory transport and short timings. */
+export type AppleHomeTestOptions = Pick<
+  AppleHomeHostOptions,
+  'load' | 'transport' | 'retryTiming' | 'answerTimeoutMs' | 'writeTtlMs' | 'serverGoneGraceMs'
+>;
+
+/** A house service's bridge: its pairing data sealed in the store, its port kept in the listener block. */
+export function appleHomeHostIn(
+  store: HouseStore,
+  listenPorts: { first: number; last: number } | null,
+  options: Omit<AppleHomeHostOptions, 'storage' | 'allocatePort'>,
+): AppleHomeHost {
+  return new AppleHomeHost({
+    ...options,
+    storage: store.serviceStore(APPLE_HOME_STORE_SCOPE),
+    allocatePort: () => {
+      const [port] = store.ensureIntegrationPorts('service:apple_home', 1, listenPorts);
+      if (port === undefined) throw new Error('No listener port block is configured.');
+      return port;
+    },
+  });
 }
 
 interface PendingWrite {
@@ -159,9 +184,11 @@ export class AppleHomeHost {
     if (houseChanged) this.#house = null;
     if (params.snapshot) this.#house = params.snapshot;
 
-    if (houseChanged && this.#bridge) {
-      // Another house: drop the bridged accessories of the old one; the bridge's identity and pairings stay.
-      await this.#serial(() => this.#dropBridge());
+    if (houseChanged) {
+      await this.#serial(async () => {
+        await this.#dropBridge();
+        if (this.#enabled && params.houseId) this.#bindHouse(params.houseId);
+      });
     } else if (this.#bridge) {
       this.#safely('update exposure', (bridge) => bridge.updateExposure(params.picks));
       if (params.snapshot)
@@ -362,6 +389,20 @@ export class AppleHomeHost {
         err: err instanceof Error ? err.message : String(err),
       });
     }
+  }
+
+  /**
+   * The identity and pairings belong to one house: Apple devices paired with another house (a removed one, or another
+   * household's on the same box) must never see this one, so a new house starts with a new bridge.
+   */
+  #bindHouse(houseId: string): void {
+    const storage = this.#opts.storage;
+    const previous = storage.get(HOUSE_KEY);
+    if (previous === houseId) return;
+    if (previous !== null) {
+      for (const key of storage.keys()) storage.delete(key);
+    }
+    storage.set(HOUSE_KEY, houseId);
   }
 
   /** Pairing and unpairing happen in Apple Home itself: tell the owner's screens when they do. */

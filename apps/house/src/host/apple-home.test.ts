@@ -386,6 +386,25 @@ describe('Apple Home host', () => {
     expect(offReset.pairing).toBeNull();
     expect(storage.keys()).toEqual([]);
   });
+
+  it('keeps pairings for the same house and starts a new bridge for another house', async () => {
+    const { host, bridges, transports } = makeHost();
+    await host.configure({ enabled: true, houseId: 'hse_1', picks: PICKS, snapshot: house() });
+    const first = host.status(true).pairing?.setupUri;
+    const hap = bridges[0]?.hapBridge();
+    if (!hap) throw new Error('no bridge');
+    transports[0]?.simulatePair(hap, 'controller-a', randomBytes(32));
+
+    await host.configure({ enabled: false, houseId: null, picks: PICKS, snapshot: null });
+    const again = await host.configure({ enabled: true, houseId: 'hse_1', picks: PICKS, snapshot: house() });
+    expect(again.paired).toBe(true);
+    expect(host.status(true).pairing?.setupUri).toBe(first);
+
+    await host.configure({ enabled: false, houseId: null, picks: PICKS, snapshot: null });
+    const other = await host.configure({ enabled: true, houseId: 'hse_2', picks: PICKS, snapshot: house() });
+    expect(other).toMatchObject({ state: 'running', paired: false, controllers: [] });
+    expect(host.status(true).pairing?.setupUri).not.toBe(first);
+  });
 });
 
 // ---------------------------------------------------------------------------------------------------------------

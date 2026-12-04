@@ -13,7 +13,6 @@ import type {
   HouseServiceExportResult,
   HouseServiceInstanceInfo,
   HouseServiceIntegrationInfo,
-  HouseServiceNativeDevice,
   HouseServicePush,
   HouseServiceStatusResult,
   HouseSetupAnswer,
@@ -26,7 +25,6 @@ import type {
   InstanceSetupResult,
   InstanceStore,
   IntegrationContext,
-  IntegrationInstance,
   NativeDevice,
   SetupResult,
 } from '../integrations/integration.js';
@@ -39,7 +37,7 @@ import {
 } from '../net/serial.js';
 import { HOUSE_SSDP_LOCAL_PORT, SsdpSearcher } from '../net/ssdp.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
-import { APPLE_HOME_STORE_SCOPE, AppleHomeHost, type AppleHomeHostOptions } from './apple-home.js';
+import { type AppleHomeHost, type AppleHomeTestOptions, appleHomeHostIn } from './apple-home.js';
 import {
   buildIntegrationContext,
   cleanupStagingDataDir,
@@ -63,6 +61,7 @@ import {
   pruneStaleStates,
   type StagingStore,
 } from './helpers.js';
+import type { ActiveSetup, InstanceRuntime } from './runtime.js';
 
 export { HouseHostError, type HouseLogger };
 
@@ -106,46 +105,7 @@ export interface HouseHostOptions {
   setupTtlMs?: number;
   /** Injectable serial device/bridge hooks for tests. */
   serial?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
-  /** Tests: the Apple Home bridge's loader, in-memory transport and short timings. */
-  appleHome?: Pick<
-    AppleHomeHostOptions,
-    'load' | 'transport' | 'retryTiming' | 'answerTimeoutMs' | 'writeTtlMs' | 'serverGoneGraceMs'
-  >;
-}
-
-interface InstanceRuntime {
-  stored: StoredInstance;
-  generation: number;
-  controller: AbortController | null;
-  instance: IntegrationInstance | null;
-  devices: HouseServiceNativeDevice[];
-  states: Map<string, Map<string, HouseCapabilityState>>;
-  answering: boolean;
-  downSince: number | null;
-  downReason: HouseSourceDownReason | null;
-  retryTimer: NodeJS.Timeout | null;
-  retryBackoffMs: number | null;
-  lastConfigSavedAt: number | null;
-  pendingConfig: { def: AnyIntegration; config: unknown } | null;
-  pendingConfigTimer: NodeJS.Timeout | null;
-}
-
-interface ActiveSetup {
-  setupId: string;
-  integration: AnyIntegration;
-  state: unknown;
-  controller: AbortController;
-  unlinkRuntimeAbort: (() => void) | null;
-  expiryTimer: NodeJS.Timeout | null;
-  stagingStore: StagingStore;
-  stagingDataDir: string | null;
-  /** Non-null when routing setup turns to an already-running `single` instance (does not create a new instance). */
-  targetInstanceId: string | null;
-  targetGeneration: number | null;
-  /** Non-null when a definition-level setup matched an existing instance's `uniqueKey` and awaits owner repair confirmation. */
-  pendingRepair: { instanceId: string; config: unknown; title: string } | null;
-  expiresAt: number;
-  busy: boolean;
+  appleHome?: AppleHomeTestOptions;
 }
 
 type DistributeOmit<T, K extends PropertyKey> = T extends unknown ? Omit<T, K> : never;
@@ -215,14 +175,8 @@ export class HouseHost {
       this.#integrations.set(def.id, def);
     }
 
-    this.appleHome = new AppleHomeHost({
+    this.appleHome = appleHomeHostIn(this.store, this.#listenPorts, {
       ...options.appleHome,
-      storage: this.store.serviceStore(APPLE_HOME_STORE_SCOPE),
-      allocatePort: () => {
-        const [port] = this.store.ensureIntegrationPorts('service:apple_home', 1, this.#listenPorts);
-        if (port === undefined) throw new Error('No listener port block is configured.');
-        return port;
-      },
       homeAddress: () => this.#localAddress,
       emit: (push) => this.#emitPush(push),
       log: this.#log,
@@ -1516,10 +1470,8 @@ export class HouseHost {
     this.#setups.clear();
     this.#mdns.close();
     this.#ssdp.close();
-    await Promise.allSettled([
-      ...[...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, false)),
-      this.appleHome.close(),
-    ]);
+    await this.appleHome.close();
+    await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, false)));
     this.#pushListeners.clear();
   }
 }
