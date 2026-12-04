@@ -5,6 +5,17 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance puts an invoice in your business when it names the business without “BV”, unless it was sent to another of
+  your businesses’ addresses.
+- Finance's VAT return can be marked filed once you or your accountant filed it: Whombat then drafts the settlement for
+  you to approve and shows when it's paid.
+- Finance's Overview shows what to keep aside for tax: the VAT you owe and your provisional assessments, less what you
+  paid.
+- A purchase invoice that reached you after its VAT quarter goes in the next return (one from December stays in its
+  own year), and To do asks you the day it arrived when Finance can't tell.
+- Finance can read receipt photos and scanned PDFs with AI when you turn it on per business in Settings → Finance:
+  you pick the model and see where your documents go, only that one document is sent, and nothing it read counts until
+  you confirm it. Add receipt on a bank line fills in the receipt for you while you type.
 - House automations read more clearly: the alarm says “on (any mode)” and its modes in words, “none of these on” names
   its sensors, branch steps are indented, checks show on the automation page and plan card, and a house plan no longer
   offers Try. Moving KNX now says Home Assistant keeps running it for the parts that stay.
