@@ -5,6 +5,11 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- A screen set to turn its pages when touched now stays on the page you chose, instead of going back to the first
+  page by itself.
+- The Software page shows where your AI tokens go: into each coding thread, the council, your Whombat and other
+  programs, with wider streams for more tokens. What's at work lights up and what's quiet dims, and the council's
+  elders stay on their bench, resting, when no council sits.
 - Finance makes your Opgaaf ICP: each supply in the period it was supplied, with its filing dates, corrections of
   earlier filings apart, a check against your VAT return, and a CSV for your accountant’s period package.
 - Finance follows the KOR, EU-KOR and €10,000 limits as the tax office counts them, never books a sale without VAT once

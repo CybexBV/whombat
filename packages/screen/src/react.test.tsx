@@ -13,6 +13,7 @@ import {
   FIXTURE_FLOWS_VIEW_DOWN,
   FIXTURE_FLOWS_VIEW_EMPTY,
   FIXTURE_FLOWS_VIEW_LOCKED,
+  FIXTURE_FLOWS_VIEW_QUIET,
   FIXTURE_LIMITS_VIEWS,
   FIXTURE_NOW,
   FIXTURE_OUTAGE,
@@ -25,7 +26,7 @@ import {
 } from './fixtures';
 import { AttentionModal, EnvProvider, Screen, type ScreenProps, WidgetPreview, WidgetView } from './react';
 import type { DeskFlowsView, DeskGrid, DeskWidget } from './types';
-import { SCREEN_WORDS, screenWords } from './words';
+import { fillWords, SCREEN_WORDS, screenWords } from './words';
 
 const draw = (grid: DeskGrid, more: Partial<ScreenProps> = {}) =>
   renderToStaticMarkup(
@@ -493,7 +494,8 @@ describe('the Software page', () => {
       </EnvProvider>,
     );
   const dashes = (html: string, maker: string) =>
-    html.match(new RegExp(`<g data-maker="${maker}">.*?</g>`))?.[0].match(/stroke-dasharray/g)?.length ?? 0;
+    html.match(new RegExp(`<g data-maker="${maker}"[^>]*>.*?</g>`))?.[0].match(/stroke-dasharray/g)?.length ??
+    0;
 
   it('draws the makers, the threads at work, the council and the builds', () => {
     const html = page(FIXTURE_FLOWS_VIEW, { pictures: true });
@@ -532,18 +534,52 @@ describe('the Software page', () => {
     expect(html).toContain('/art/room.webp');
   });
 
-  it('draws only live links: threads at work and elders that think', () => {
+  it('draws only live links: threads at work, elders that think, and where else the tokens go', () => {
     const html = page(FIXTURE_FLOWS_VIEW);
-    // Claude: three threads and Opus thinking; ChatGPT: one thread (Sol answered); Gemini: Neon thinking.
-    expect(dashes(html, 'claude')).toBe(4);
+    // Claude: three threads, Opus thinking and Elsewhere; ChatGPT: one thread (Sol answered); Gemini: Neon thinking.
+    expect(dashes(html, 'claude')).toBe(5);
     expect(dashes(html, 'openai')).toBe(1);
     expect(dashes(html, 'gemini')).toBe(1);
     const still = page({
       ...FIXTURE_FLOWS_VIEW,
+      makers: FIXTURE_FLOWS_VIEW.makers.map(({ to: _to, ...m }) => m),
       threads: FIXTURE_FLOWS_VIEW.threads.map((t) => ({ ...t, state: 'waiting' as const })),
       council: undefined,
     });
     expect(still).not.toContain('stroke-dasharray');
+  });
+
+  it('shows where else the tokens go, each place with its tokens a second', () => {
+    const html = page(FIXTURE_FLOWS_VIEW);
+    expect(html).toContain(SCREEN_WORDS.flows.elsewhere);
+    expect(html).toContain('Whombat · Home');
+    expect(html).toContain('Laptop');
+    expect(html).toContain('126');
+    // The coding agents' share goes into the threads, not Elsewhere.
+    expect(html).not.toContain('Claude Code');
+    // A maker none of whose threads is at work here: its coding agents' share is a place of its own.
+    const away = page({
+      ...FIXTURE_FLOWS_VIEW,
+      threads: FIXTURE_FLOWS_VIEW.threads.filter((t) => t.who !== 'openai'),
+    });
+    expect(away).toContain('Codex');
+    expect(dashes(away, 'openai')).toBe(1);
+  });
+
+  it('keeps the council on its bench, resting, while none sits', () => {
+    const html = page({ ...FIXTURE_FLOWS_VIEW, council: undefined }, { pictures: true });
+    expect(html).toContain(SCREEN_WORDS.flows.noCouncil);
+    for (const elder of ['scholar', 'tinker', 'weaver']) expect(html).toContain(`/art/${elder}-resting.webp`);
+    expect(html.match(new RegExp(SCREEN_WORDS.flows.pose.resting, 'g'))).toHaveLength(3);
+  });
+
+  it('lights what is at work and dims what is quiet', () => {
+    const html = page(FIXTURE_FLOWS_VIEW_QUIET);
+    expect(html).toMatch(/data-maker="claude" data-live="true"/);
+    expect(html).toMatch(/data-maker="openai" data-idle="true"/);
+    expect(html.match(/data-fed="claude"/g)).toHaveLength(4);
+    expect(html.match(/data-state="live"/g)?.length).toBeGreaterThanOrEqual(1);
+    expect(html).toContain(fillWords(SCREEN_WORDS.flows.running, { n: 1 }));
   });
 
   it('draws a plain room without the paintings', () => {

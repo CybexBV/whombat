@@ -17,6 +17,7 @@ import {
   FIXTURE_FLOWS_VIEW_DOWN,
   FIXTURE_FLOWS_VIEW_EMPTY,
   FIXTURE_FLOWS_VIEW_LOCKED,
+  FIXTURE_FLOWS_VIEW_QUIET,
   FIXTURE_KINDS_GRID,
   FIXTURE_LIMITS_VIEWS,
   FIXTURE_MONITOR_GRID,
@@ -34,8 +35,8 @@ import {
 import { cellRect, screenGrid } from '../src/grid';
 import { ChipIcon, EnvProvider, Screen, ScreenChip, type ScreenProps, WidgetView } from '../src/react';
 import type {
+  DeskElderPose,
   DeskFlowElder,
-  DeskFlowPose,
   DeskFlowsView,
   DeskGrid,
   DeskLayout,
@@ -391,7 +392,7 @@ function PhotoBoard() {
 /** The council's paintings, as the web app and the box's console give them (`@whombat/avatars`' files). */
 const COUNCIL_ART = process.env.COUNCIL_ART ?? '';
 const art = {
-  elderPicture: (elder: DeskFlowElder, pose: DeskFlowPose) => `${COUNCIL_ART}/${elder}-${pose}@2x.webp`,
+  elderPicture: (elder: DeskFlowElder, pose: DeskElderPose) => `${COUNCIL_ART}/${elder}-${pose}@2x.webp`,
   councilRoom: `${COUNCIL_ART}/room.webp`,
 };
 
@@ -502,6 +503,7 @@ export const SHOTS: Record<string, () => ReactNode> = {
   'f-limits': () => <Limits />,
   'f-software': () => software(FIXTURE_FLOWS_VIEW),
   'f-software-light': () => software(FIXTURE_FLOWS_VIEW, 'light'),
+  'f-software-quiet': () => software(FIXTURE_FLOWS_VIEW_QUIET),
   'f-software-locked': () => software(FIXTURE_FLOWS_VIEW_LOCKED),
   'f-software-down': () => software(FIXTURE_FLOWS_VIEW_DOWN),
   'f-software-empty': () => software(FIXTURE_FLOWS_VIEW_EMPTY),

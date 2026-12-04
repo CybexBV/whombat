@@ -22,6 +22,7 @@ import {
   type DeskFlowCouncil,
   type DeskFlowMaker,
   type DeskFlowMakerId,
+  type DeskFlowOutlet,
   type DeskFlowSeat,
   type DeskFlowShip,
   type DeskFlowThread,
@@ -164,16 +165,52 @@ const zero = (): Record<DeskFlowMakerId, number> => ({ claude: 0, openai: 0, gem
 /** Each Fusebox's tally, kept while the runtime runs (a restart starts the hour again from Fusebox's log). */
 const TALLIES = new Map<string, Tally>();
 
+/** The coding agents' programs as Fusebox names them from their requests (`client_app`). */
+const CODING_PROGRAMS = new Set(['Claude Code', 'Codex', 'Gemini CLI']);
+/** The most places a maker's output is said to go; the rest are counted as one more “other”. */
+const OUTLETS_MAX = 4;
+
+/**
+ * Where a request's output went, from who asked: a Whombat's own client key in Fusebox (`whombat-…`, named
+ * “Whombat · …”), a coding agent's program, or another program or client by its name. Null when the log doesn't say
+ * who asked (a Fusebox from before it did).
+ */
+export function outletOf(e: Record<string, unknown>): Omit<DeskFlowOutlet, 'rate'> | null {
+  const key = str(e.key);
+  const label = str(e.key_label)?.trim();
+  const program = str(e.client_app)?.trim();
+  if (key?.startsWith('whombat-')) return { to: 'whombat', name: (label ?? 'Whombat').slice(0, 24) };
+  if (program && CODING_PROGRAMS.has(program)) return { to: 'code', name: program };
+  const name = (label || program)?.slice(0, 24);
+  if (name) return { to: 'other', name };
+  return 'client' in e || 'key' in e ? { to: 'other' } : null;
+}
+
+/** A maker's outlets over the last minute, the most first: at most four, the smallest put together as “other”. */
+function outletsOf(found: Map<string, DeskFlowOutlet>): DeskFlowOutlet[] {
+  const all = [...found.values()]
+    .filter((o) => o.rate > 0)
+    .map((o) => ({ ...o, rate: Math.round(o.rate * 10) / 10 }))
+    .sort((a, b) => b.rate - a.rate);
+  if (all.length <= OUTLETS_MAX) return all;
+  const rest = all.slice(OUTLETS_MAX - 1).reduce((sum, o) => sum + o.rate, 0);
+  return [...all.slice(0, OUTLETS_MAX - 1), { to: 'other', rate: Math.round(rest * 10) / 10 }];
+}
+
 /**
  * Counts the request log's new entries (newest first, as Fusebox answers) into `tally`, keeps the last hour, and says
- * each maker's output over the last minute in tokens a second. A log whose ids went back (Fusebox started again) starts
- * the tally again.
+ * each maker's output over the last minute in tokens a second, and where it went (`to`: empty where the log doesn't
+ * say who asked). A log whose ids went back (Fusebox started again) starts the tally again.
  */
 export function tallyRequests(
   tally: Tally,
   body: unknown,
   now: Date,
-): { tally: Tally; rate: Record<DeskFlowMakerId, number> } {
+): {
+  tally: Tally;
+  rate: Record<DeskFlowMakerId, number>;
+  to: Record<DeskFlowMakerId, DeskFlowOutlet[]>;
+} {
   const entries = list(body)
     .map(rec)
     .flatMap((e) => {
@@ -181,7 +218,9 @@ export function tallyRequests(
       const at = Date.parse(str(e.ts) ?? '');
       const tokens = typeof e.output_tokens === 'number' && e.output_tokens > 0 ? e.output_tokens : 0;
       const maker = makerOfModel(str(e.model)) ?? makerOfProgram(str(e.provider));
-      return id !== null && Number.isFinite(at) && maker ? [{ id, at, tokens, maker }] : [];
+      return id !== null && Number.isFinite(at) && maker
+        ? [{ id, at, tokens, maker, outlet: outletOf(e) }]
+        : [];
     });
   const newest = entries.reduce((m, e) => Math.max(m, e.id), -1);
   const fresh: Tally = newest >= 0 && newest < tally.lastId ? { lastId: -1, minutes: new Map() } : tally;
@@ -196,9 +235,24 @@ export function tallyRequests(
   const from = Math.floor(now.getTime() / MIN) * MIN - (DESK_FLOW_MINUTES - 1) * MIN;
   for (const minute of minutes.keys()) if (minute < from) minutes.delete(minute);
   const rate = zero();
-  for (const e of entries)
-    if (now.getTime() - e.at <= MIN && e.at <= now.getTime() + 5_000) rate[e.maker] += e.tokens / 60;
-  return { tally: { lastId: Math.max(fresh.lastId, newest), minutes }, rate };
+  const found: Record<DeskFlowMakerId, Map<string, DeskFlowOutlet>> = {
+    claude: new Map(),
+    openai: new Map(),
+    gemini: new Map(),
+  };
+  for (const e of entries) {
+    if (now.getTime() - e.at > MIN || e.at > now.getTime() + 5_000) continue;
+    rate[e.maker] += e.tokens / 60;
+    if (!e.outlet || e.tokens === 0) continue;
+    const key = `${e.outlet.to}\n${e.outlet.to === 'code' ? '' : (e.outlet.name ?? '')}`;
+    const was = found[e.maker].get(key);
+    found[e.maker].set(key, { ...(was ?? e.outlet), rate: (was?.rate ?? 0) + e.tokens / 60 });
+  }
+  return {
+    tally: { lastId: Math.max(fresh.lastId, newest), minutes },
+    rate,
+    to: { claude: outletsOf(found.claude), openai: outletsOf(found.openai), gemini: outletsOf(found.gemini) },
+  };
 }
 
 /** A maker's tokens a minute over the last hour, oldest first. */
@@ -252,6 +306,7 @@ export function limitsOf(
 
 interface ModelsRead {
   rate: Record<DeskFlowMakerId, number>;
+  to: Record<DeskFlowMakerId, DeskFlowOutlet[]>;
   minutes: Record<DeskFlowMakerId, number[]>;
   limits: Map<DeskFlowMakerId, DeskFlowMaker['limits']>;
 }
@@ -265,10 +320,15 @@ async function readModels(services: Services, row: CatalogConnectionRow, now: Da
     ),
     gatewayUsageOf(services.db, row.id).catch(() => null),
   ]);
-  const { tally, rate } = tallyRequests(TALLIES.get(row.id) ?? { lastId: -1, minutes: new Map() }, log, now);
+  const { tally, rate, to } = tallyRequests(
+    TALLIES.get(row.id) ?? { lastId: -1, minutes: new Map() },
+    log,
+    now,
+  );
   TALLIES.set(row.id, tally);
   return {
     rate,
+    to,
     minutes: {
       claude: minutesOf(tally, 'claude', now),
       openai: minutesOf(tally, 'openai', now),
@@ -678,6 +738,7 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
       name: MAKER_NAMES[maker],
       ...(models ? { models } : {}),
       ...(p.models ? { rate: Math.round(p.models.rate[maker] * 10) / 10 } : {}),
+      ...(p.models?.to[maker].length ? { to: p.models.to[maker] } : {}),
       busy: busy(maker),
       ...(p.models ? { minutes: p.models.minutes[maker] } : {}),
       ...(limits?.length ? { limits } : {}),
@@ -723,6 +784,10 @@ export function lockedFlows(
   return {
     ...v,
     locked: true,
+    // Other programs go by their client's name in Fusebox, which may be someone's device: unnamed while locked.
+    makers: v.makers.map((m) =>
+      m.to ? { ...m, to: m.to.map((o) => (o.to === 'other' ? { to: o.to, rate: o.rate } : o)) } : m,
+    ),
     threads: v.threads.map(({ project: _p, step: _s, ...t }) => ({ ...t, title: hidden })),
     ...(v.council ? { council: { ...v.council, topic: hidden } } : {}),
     ...(v.ship

@@ -73,6 +73,10 @@ const both = {
     (x: Core.DeskFlowThread): Mine.DeskFlowThread => x,
     (x: Mine.DeskFlowThread): Core.DeskFlowThread => x,
   ],
+  flowOutlet: [
+    (x: Core.DeskFlowOutlet): Mine.DeskFlowOutlet => x,
+    (x: Mine.DeskFlowOutlet): Core.DeskFlowOutlet => x,
+  ],
   flowSeat: [(x: Core.DeskFlowSeat): Mine.DeskFlowSeat => x, (x: Mine.DeskFlowSeat): Core.DeskFlowSeat => x],
   flowCouncil: [
     (x: Core.DeskFlowCouncil): Mine.DeskFlowCouncil => x,

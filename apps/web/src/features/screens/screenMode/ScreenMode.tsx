@@ -350,6 +350,9 @@ function LiveScreen({ deps, onRemoved }: { deps: ScreenModeDeps; onRemoved: () =
   return (
     <div data-theme="dark" className={m.screenPage} data-screen-mode="screen">
       <Screen
+        // The clock alone is a screen of its own, so the page shown before comes back with the grid.
+        key={state.grid ? 'grid' : 'time'}
+        keep={state.grid ? state.screen.id : undefined}
         width={size.width}
         height={size.height}
         grid={grid}

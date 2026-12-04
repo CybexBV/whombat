@@ -1,6 +1,6 @@
 /**
- * Page turning (DK-133), pure with the clock passed in: *When touched* goes back to the screen's home after two
- * minutes untouched; *Every 30 seconds* and *Every minute* turn by themselves and wait while someone touches the screen.
+ * Page turning (DK-133, DK-215), pure with the clock passed in: *When touched* stays on the page someone chose until
+ * someone turns it; *Every 30 seconds* and *Every minute* turn by themselves and wait while someone touches the screen.
  * Pages turn within the rotation (`times.ts`): a page whose window closed goes home, and a window opening takes the
  * screen to its page once (after the screen rested a moment, so it never jumps under someone's finger).
  */
@@ -9,8 +9,6 @@ import type { DeskTurn } from './types';
 
 /** Seconds between pages turning by themselves (the contract's `DESK_TURN_S`). */
 export const TURN_S: Readonly<Record<DeskTurn, number | null>> = { touch: null, '30s': 30, '60s': 60 };
-/** A screen that turns when touched goes back to its first page after this long untouched (`DESK_FIRST_PAGE_AFTER_S`). */
-export const FIRST_PAGE_AFTER_S = 120;
 /** A window that opens while someone touches the screen waits this long after the last touch. */
 export const WINDOW_WAITS_TOUCH_S = 30;
 
@@ -42,7 +40,7 @@ const sameIds = (a: readonly string[], b: readonly string[]) =>
 
 /**
  * The pager at `now` within the rotation (or `count` pages, all in it): to a page whose window just opened, the next
- * page when it's time, home after a while, a page out of the rotation home.
+ * page when it's time, a page out of the rotation home. A screen that turns when touched stays where it was put.
  */
 export function pagerTick(p: Pager, now: number, rotation: Rotation | number, turn: DeskTurn): Pager {
   const r = rotationOf(rotation);
@@ -62,9 +60,6 @@ export function pagerTick(p: Pager, now: number, rotation: Rotation | number, tu
     page = opened.page;
   } else if (every !== null && r.pages.length > 1 && quiet >= every * 1000) {
     page = r.pages[(r.pages.indexOf(page) + 1) % r.pages.length] ?? r.home;
-    shownAt = now;
-  } else if (every === null && page !== r.home && quiet >= FIRST_PAGE_AFTER_S * 1000) {
-    page = r.home;
     shownAt = now;
   }
   const keepOpen = sameIds(open, was);
@@ -88,4 +83,18 @@ export function pagerProgress(p: Pager, now: number, turn: DeskTurn): number | n
   const every = TURN_S[turn];
   if (every === null) return null;
   return Math.max(0, Math.min(1, (now - quietSince(p)) / (every * 1000)));
+}
+
+/**
+ * The pagers of the screens a page draws, by the host's key (`keep`), so a screen drawn anew (after a card, a server's
+ * screen, *Welcome back*, a state without its grid for a moment) comes back on the page it showed, not its first.
+ */
+const kept = new Map<string, Pager>();
+
+export function keptPager(key: string | undefined): Pager | undefined {
+  return key === undefined ? undefined : kept.get(key);
+}
+
+export function keepPager(key: string | undefined, p: Pager): void {
+  if (key !== undefined) kept.set(key, p);
 }

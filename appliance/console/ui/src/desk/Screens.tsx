@@ -222,6 +222,7 @@ export function GridGlance(props: GridGlanceProps) {
         width={stage.width}
         height={stage.height}
         grid={props.grid}
+        keep="box"
         calm={calm}
         name={props.name}
         assistant={props.paired.assistant.name}
@@ -353,6 +354,7 @@ export function MonitorScreens({
                 height={o.logical.height}
                 scale={o.width / o.logical.width}
                 grid={grid}
+                keep={o.key}
                 calm={screenCalmOf}
                 name={name}
                 assistant={assistant}
