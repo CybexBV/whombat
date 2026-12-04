@@ -286,3 +286,12 @@ commit pipeline in commit-then-act form:
   app as sources are toggled. Once a house exists, the Home Assistant page drops what House covers (Rooms, and the
   lights, switches, covers, climate and locks in Controls and Home now) and keeps the rest
   (`filterHaHousePanels`).
+- The house's own integrations are set up from House settings (owner only; `docs/decisions/house-setup-screens.md`):
+  Add a source and each integration's page stack inside the settings sheet (`HouseNativeScreens.tsx`, with the step
+  renderer in `HouseSetupSteps.tsx` on web and `HouseNativeSetup.tsx` on the phone). `packages/client/src/houseNative/`
+  holds what both apps share: the hooks over `house.native.*` (asking again every 2 s while the house service
+  starts, cancelling a setup when its screen closes, files over 32 KiB through the `house-setup-file` upload, a new
+  integration put into House with `house.rooms.set`), the device list from `house.devices` filtered by `sourceId`, and
+  the words. Setup keys are phrased from the client's `houseSetup` catalog (keyed as the integrations send them), then
+  the turn's own English `words`, then a plain line; never a raw key. A box below minor 46 keeps the connections list.
+  `fixtures.ts` is a made-up integrations world for the fixture modes, off unless asked for.
