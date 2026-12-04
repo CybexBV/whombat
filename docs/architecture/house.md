@@ -145,8 +145,9 @@ never enters Postgres.
     (`not_reached`). Each integration checks both right before its command goes to the device, after any queue,
     connection, lock, ping or retry wait (`integrations/deadline.ts`), answers `not_reached` when nothing went out,
     ends its requests and waits with the action's signal and never retries past `notAfter`; Z-Wave's and Matter's door
-    deadlines and Zigbee's send gate (which every Zigbee action runs under, its requests sent at once, never kept for a
-    sleeping device) end by `notAfter` too. A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
+    deadlines and Zigbee's send gate end by `notAfter` too. A Zigbee door, lock, gate, valve, siren or alarm command
+    goes out at once or not at all; an everyday command to a sleeping Zigbee device waits in herdsman until the device
+    wakes and is answered `not_confirmed`, saying so (`zigbeeSendRule` in `zigbee/door-send-guard.ts`). A device removal asked again for a device the instance no longer lists answers `forgotten` at once.
     `events.config` is the instance's whole config, checked by its schema, latest wins within a minute.
   - `host/setups.ts`: setup sessions. A definition's setup makes a new instance; a `single` integration's later setups
     go to its running instance (`beginSetup`/`continueSetup` with a signal). Every turn has its step's limit (the
