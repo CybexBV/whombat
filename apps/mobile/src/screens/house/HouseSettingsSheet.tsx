@@ -1195,7 +1195,7 @@ function SettingsActionRow({
   title: string;
   sub: string;
   action: string;
-  /** What a screen reader says for the button, when its word alone doesn't say which row it changes. */
+  /** What a screen reader says for the button; the action and the row's title when not given. */
   actionLabel?: string;
   first?: boolean;
   onPress: () => void;
@@ -1221,7 +1221,12 @@ function SettingsActionRow({
           {sub}
         </Text>
       </View>
-      <Button label={action} accessibilityLabel={actionLabel} variant="secondary" onPress={onPress} />
+      <Button
+        label={action}
+        accessibilityLabel={actionLabel ?? `${action}: ${title}`}
+        variant="secondary"
+        onPress={onPress}
+      />
     </View>
   );
 }

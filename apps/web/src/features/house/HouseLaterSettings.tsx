@@ -120,13 +120,22 @@ function SmallButton({
   children,
   onClick,
   disabled,
+  label,
 }: {
   children: ReactNode;
   onClick: () => void;
   disabled?: boolean;
+  /** What a screen reader says, when the word alone doesn't say which row it changes. */
+  label?: string;
 }) {
   return (
-    <button type="button" className={cx(styles.btn, styles.btnSm)} onClick={onClick} disabled={disabled}>
+    <button
+      type="button"
+      className={cx(styles.btn, styles.btnSm)}
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={label}
+    >
       {children}
     </button>
   );
@@ -184,7 +193,14 @@ export function HouseLaterSettingsRows({
           <SettingsRow
             title={scenes.total > 0 ? sw.settings.count(scenes.total) : sw.settings.none}
             line={sw.settings.line}
-            action={<SmallButton onClick={() => onOpen('scenes')}>{sw.settings.change}</SmallButton>}
+            action={
+              <SmallButton
+                onClick={() => onOpen('scenes')}
+                label={`${sw.settings.change}: ${sw.settings.row}`}
+              >
+                {sw.settings.change}
+              </SmallButton>
+            }
           />
         </>
       ) : null}
@@ -194,7 +210,11 @@ export function HouseLaterSettingsRows({
           <SettingsRow
             title={aw.row.title}
             line={config?.enabled ? aw.row.on(config.sensors.length) : aw.row.off}
-            action={<SmallButton onClick={() => onOpen('alarm')}>{aw.row.change}</SmallButton>}
+            action={
+              <SmallButton onClick={() => onOpen('alarm')} label={`${aw.row.change}: ${aw.row.title}`}>
+                {aw.row.change}
+              </SmallButton>
+            }
           />
         </>
       ) : null}
@@ -204,7 +224,11 @@ export function HouseLaterSettingsRows({
           <SettingsRow
             title={pw.alerts.row}
             line={pw.alerts.rowLine}
-            action={<SmallButton onClick={() => onOpen('alerts')}>{sw.settings.change}</SmallButton>}
+            action={
+              <SmallButton onClick={() => onOpen('alerts')} label={`${sw.settings.change}: ${pw.alerts.row}`}>
+                {sw.settings.change}
+              </SmallButton>
+            }
           />
         </>
       ) : null}
@@ -222,7 +246,11 @@ export function HouseSpotRow({ settings, onOpen }: { settings: HouseSettingsResp
     <SettingsRow
       title={w.spot.row}
       line={houseSpotLine(settings.spot, locale)}
-      action={<SmallButton onClick={onOpen}>{houseScenesWords(locale).settings.change}</SmallButton>}
+      action={
+        <SmallButton onClick={onOpen} label={`${houseScenesWords(locale).settings.change}: ${w.spot.row}`}>
+          {houseScenesWords(locale).settings.change}
+        </SmallButton>
+      }
     />
   );
 }
@@ -1190,7 +1218,11 @@ function AlertSettings({
       <SettingsRow
         title={w.cold.row}
         line={watched > 0 ? w.cold.count(watched) : w.cold.none}
-        action={<SmallButton onClick={onCold}>{houseScenesWords(locale).settings.change}</SmallButton>}
+        action={
+          <SmallButton onClick={onCold} label={`${houseScenesWords(locale).settings.change}: ${w.cold.row}`}>
+            {houseScenesWords(locale).settings.change}
+          </SmallButton>
+        }
       />
     </>
   );

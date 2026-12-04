@@ -405,7 +405,7 @@ describe('Whombat House on the web', () => {
     await within(tech).findByText('Ventilation level');
     const level = within(tech).getByText('Ventilation level').closest('[data-house-setting]') as HTMLElement;
     expect(within(level).getByText('Normal')).toBeTruthy();
-    await user.click(within(level).getByRole('button', { name: 'Change' }));
+    await user.click(within(level).getByRole('button', { name: /^Change\b/ }));
     await user.selectOptions(
       within(level).getByRole('combobox', { name: 'Choose Ventilation level' }),
       'Boost',
@@ -419,7 +419,7 @@ describe('Whombat House on the web', () => {
     const target = () =>
       within(tech).getByText('Hot water target').closest('[data-house-setting]') as HTMLElement;
     expect(within(target()).getByText('50°C · 40 to 60°C')).toBeTruthy();
-    await user.click(within(target()).getByRole('button', { name: 'Change' }));
+    await user.click(within(target()).getByRole('button', { name: /^Change\b/ }));
     const field = within(tech).getByRole('textbox', { name: 'New value for Hot water target' });
     await user.clear(field);
     await user.type(field, '75{Enter}');
@@ -454,7 +454,7 @@ describe('Whombat House on the web', () => {
     const row = () =>
       within(tech).getByText('Hot water target').closest('[data-house-setting]') as HTMLElement;
     const setTo = async (value: string) => {
-      await user.click(within(row()).getByRole('button', { name: 'Change' }));
+      await user.click(within(row()).getByRole('button', { name: /^Change\b/ }));
       const field = within(tech).getByRole('textbox', { name: 'New value for Hot water target' });
       await user.clear(field);
       await user.type(field, `${value}{Enter}`);
@@ -463,7 +463,7 @@ describe('Whombat House on the web', () => {
     // On its way: said as such, and a second tap sends nothing until the box answers.
     await setTo('55');
     expect(await within(row()).findByText(/Setting to 55°C…/)).toBeTruthy();
-    const change = within(row()).getByRole('button', { name: 'Change' });
+    const change = within(row()).getByRole('button', { name: /^Change\b/ });
     expect((change as HTMLButtonElement).disabled).toBe(true);
     await user.click(change);
     expect(acts).toHaveLength(1);

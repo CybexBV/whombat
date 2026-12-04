@@ -370,8 +370,8 @@ export function HouseLaterSettingsRows({
   const aw = houseAlarmWords(locale);
   const pw = housePeopleWords(locale);
   const config = alarm.data?.config;
-  const change = (sub: HouseLaterSub) => (
-    <Button label={sw.settings.change} variant="secondary" onPress={() => onOpen(sub)} />
+  const change = (sub: HouseLaterSub, row: string) => (
+    <ChangeButton word={sw.settings.change} row={row} onPress={() => onOpen(sub)} />
   );
   return (
     <>
@@ -382,7 +382,7 @@ export function HouseLaterSettingsRows({
             first
             title={scenes.total > 0 ? sw.settings.count(scenes.total) : sw.settings.none}
             line={sw.settings.line}
-            action={change('scenes')}
+            action={change('scenes', sw.settings.row)}
           />
         </View>
       ) : null}
@@ -393,18 +393,28 @@ export function HouseLaterSettingsRows({
             first
             title={aw.row.title}
             line={config?.enabled ? aw.row.on(config.sensors.length) : aw.row.off}
-            action={<Button label={aw.row.change} variant="secondary" onPress={() => onOpen('alarm')} />}
+            action={<ChangeButton word={aw.row.change} row={aw.row.title} onPress={() => onOpen('alarm')} />}
           />
         </View>
       ) : null}
       {settings.houseThingId ? (
         <View style={{ gap: 6 }}>
           <HouseSectionLabel>{pw.alerts.section}</HouseSectionLabel>
-          <Row first title={pw.alerts.row} line={pw.alerts.rowLine} action={change('alerts')} />
+          <Row
+            first
+            title={pw.alerts.row}
+            line={pw.alerts.rowLine}
+            action={change('alerts', pw.alerts.row)}
+          />
         </View>
       ) : null}
     </>
   );
+}
+
+/** A row's Change, which tells a screen reader which row it changes. */
+function ChangeButton({ word, row, onPress }: { word: string; row: string; onPress: () => void }) {
+  return <Button label={word} accessibilityLabel={`${word}: ${row}`} variant="secondary" onPress={onPress} />;
 }
 
 /** “Where the house is” under People: the circle phones compare themselves with. */
@@ -417,7 +427,11 @@ export function HouseSpotRow({ settings, onOpen }: { settings: HouseSettingsResp
       title={housePeopleWords(locale).spot.row}
       line={houseSpotLine(settings.spot, locale)}
       action={
-        <Button label={houseScenesWords(locale).settings.change} variant="secondary" onPress={onOpen} />
+        <ChangeButton
+          word={houseScenesWords(locale).settings.change}
+          row={housePeopleWords(locale).spot.row}
+          onPress={onOpen}
+        />
       }
     />
   );
@@ -1340,7 +1354,7 @@ function AlertSettings({
           title={w.cold.row}
           line={watched > 0 ? w.cold.count(watched) : w.cold.none}
           action={
-            <Button label={houseScenesWords(locale).settings.change} variant="secondary" onPress={onCold} />
+            <ChangeButton word={houseScenesWords(locale).settings.change} row={w.cold.row} onPress={onCold} />
           }
         />
       </View>
