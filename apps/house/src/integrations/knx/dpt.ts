@@ -17,13 +17,21 @@ export interface KnxSceneControl {
   learn: boolean;
 }
 
+export interface KnxRgbwValue {
+  r?: number;
+  g?: number;
+  b?: number;
+  w?: number;
+}
+
 export type DptValue =
   | boolean
   | number
   | string
   | KnxDimmingControl
   | KnxSceneControl
-  | [number, number, number];
+  | [number, number, number]
+  | KnxRgbwValue;
 
 export interface EncodedDpt {
   /** Low 6 bits packed into APCI byte 1 for short (<= 6-bit) DPTs; 0 for byte-aligned DPTs. */
@@ -297,6 +305,40 @@ export function encodeDpt(dpt: string, value: unknown): EncodedDpt {
     return { shortData: 0, payload: new Uint8Array([r ?? 0, g ?? 0, b ?? 0]) };
   }
 
+  if (norm === '251.600') {
+    const clampByte = (n: number) => Math.min(255, Math.max(0, Math.round(n)));
+    if (Array.isArray(value) && value.length === 4) {
+      const [r, g, b, w] = value.map((c) => clampByte(Number(c)));
+      return { shortData: 0, payload: new Uint8Array([r ?? 0, g ?? 0, b ?? 0, w ?? 0, 0, 0x0f]) };
+    }
+    if (typeof value === 'object' && value !== null) {
+      const v = value as KnxRgbwValue;
+      let mask = 0;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      let w = 0;
+      if (v.r !== undefined) {
+        mask |= 0x08;
+        r = clampByte(v.r);
+      }
+      if (v.g !== undefined) {
+        mask |= 0x04;
+        g = clampByte(v.g);
+      }
+      if (v.b !== undefined) {
+        mask |= 0x02;
+        b = clampByte(v.b);
+      }
+      if (v.w !== undefined) {
+        mask |= 0x01;
+        w = clampByte(v.w);
+      }
+      return { shortData: 0, payload: new Uint8Array([r, g, b, w, 0, mask]) };
+    }
+    throw new RangeError('DPT 251.600 requires an [r, g, b, w] tuple or { r, g, b, w } object');
+  }
+
   throw new Error(`Unsupported KNX DPT: ${norm}`);
 }
 
@@ -379,6 +421,18 @@ export function decodeDpt(dpt: string, shortData: number, payload: Uint8Array): 
     return [payload[0] as number, payload[1] as number, payload[2] as number];
   }
 
+  if (norm === '251.600') {
+    if (payload.length < 6) return null;
+    const mask = (payload[5] as number) & 0x0f;
+    if (mask === 0) return null;
+    const out: KnxRgbwValue = {};
+    if (mask & 0x08) out.r = payload[0] as number;
+    if (mask & 0x04) out.g = payload[1] as number;
+    if (mask & 0x02) out.b = payload[2] as number;
+    if (mask & 0x01) out.w = payload[3] as number;
+    return out;
+  }
+
   return null;
 }
 
@@ -389,6 +443,7 @@ export function isSupportedDpt(dpt: string | null | undefined): boolean {
   const main = dptMainType(norm);
   if (main === 20) return norm === '20.102' || norm === '20.105';
   if (main === 232) return norm === '232.600';
+  if (main === 251) return norm === '251.600';
   return (
     main === 1 ||
     main === 3 ||

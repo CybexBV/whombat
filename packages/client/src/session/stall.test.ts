@@ -87,20 +87,36 @@ describe('a connection that goes quiet with work outstanding (AP-4401)', () => {
   });
 
   it('waits longer after a stuck connection, so a slow network is not dropped over and over', async () => {
-    const { appliance, session } = setup({}, { stallMs: 25 });
-    session.connect();
-    await opened(session);
-    appliance.faults.stall();
-    let started = Date.now();
-    await session.call(api.health.get, EMPTY);
-    const first = Date.now() - started;
-    appliance.faults.stall();
-    started = Date.now();
-    await session.call(api.health.get, EMPTY);
-    const second = Date.now() - started;
-    expect(appliance.stats().connects).toBe(3);
-    // The first is found after about 2 × 25 ms, the next after about 2 × 50 ms.
-    expect(second).toBeGreaterThan(first + 20);
+    // Fake timers and clock: the waits measured are the session's own, so a busy machine can't stretch the first one.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+    try {
+      const { appliance, session } = setup({}, { stallMs: 25 });
+      const settle = async (done: () => boolean) => {
+        for (let i = 0; i < 5000 && !done(); i++) await vi.advanceTimersByTimeAsync(1);
+        expect(done()).toBe(true);
+      };
+      const timedRead = async () => {
+        const started = Date.now();
+        let answered = false;
+        const read = session.call(api.health.get, EMPTY).then(() => {
+          answered = true;
+        });
+        await settle(() => answered);
+        await read;
+        return Date.now() - started;
+      };
+      session.connect();
+      await settle(() => session.state().status === 'open');
+      appliance.faults.stall();
+      const first = await timedRead();
+      appliance.faults.stall();
+      const second = await timedRead();
+      expect(appliance.stats().connects).toBe(3);
+      // The first is found after about 2 × 25 ms, the next after about 2 × 50 ms.
+      expect(second).toBeGreaterThan(first + 20);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

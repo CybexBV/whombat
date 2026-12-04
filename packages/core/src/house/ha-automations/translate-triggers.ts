@@ -24,11 +24,11 @@ import {
   lookupHelper,
   mapNumericAttribute,
   mapStateAttribute,
-  numericTemplateMatches,
   parseEntityIdList,
   parseHoldSeconds,
   parseStringOrList,
   resolveDeviceEntity,
+  resolveNumericTemplateBound,
   type TriggerConditionCollector,
 } from './translate-common.js';
 
@@ -409,7 +409,7 @@ function translateSimpleTemplateAsTrigger(
   forSeconds: number | undefined,
   c: TriggerConditionCollector,
 ): HouseAutomationTrigger[] {
-  if (expr.kind === 'state_eq' && !expr.negated) {
+  if (expr.kind === 'state_eq' && !expr.negated && !expr.conditionOnly) {
     return translateStateTriggerForEntity(
       expr.entityId,
       {
@@ -421,20 +421,12 @@ function translateSimpleTemplateAsTrigger(
     );
   }
   if (expr.kind === 'numeric_cmp') {
-    if (!numericTemplateMatches(expr, c)) return [];
-    const isAbove = expr.op === '>' || expr.op === '>=';
-    if (expr.op === '>=' || expr.op === '<=') {
-      c.changes.push({
-        code: 'comparison_boundary_strict',
-        entityId: expr.entityId,
-        from: expr.op,
-        to: isAbove ? '>' : '<',
-      });
-    }
+    const bound = resolveNumericTemplateBound(expr, c);
+    if (!bound) return [];
     return translateNumericTriggerForEntity(
       expr.entityId,
       {
-        ...(isAbove ? { above: expr.threshold } : { below: expr.threshold }),
+        ...(bound.side === 'above' ? { above: bound.threshold } : { below: bound.threshold }),
         ...(expr.attribute ? { attribute: expr.attribute } : {}),
       },
       forSeconds,
@@ -493,12 +485,41 @@ const BUTTON_DEVICE_DOMAINS = new Set([
 
 const BUTTON_WORDS = /press|click|button|release|hold|rotat|shake|tap|double|triple|long|short|remote/;
 
-function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollector): HouseAutomationTrigger[] {
+function translateSingleTrigger(
+  rawTrigger: unknown,
+  c: TriggerConditionCollector,
+  defaultId?: string,
+): HouseAutomationTrigger[] {
   const raw = asRecord(rawTrigger);
   if (!raw) {
     c.reasons.push({ code: 'unsupported_trigger', platform: 'unknown' });
     return [];
   }
+  let triggerId: string | undefined;
+  if (raw.id !== undefined && raw.id !== null) {
+    if (typeof raw.id === 'string') {
+      if (hasTemplateSyntax(raw.id)) {
+        c.reasons.push({ code: 'unsupported_template', platform: 'trigger_id' });
+        return [];
+      }
+      const trimmed = raw.id.trim();
+      if (trimmed) triggerId = trimmed.slice(0, 64);
+    } else if (typeof raw.id === 'number' && Number.isFinite(raw.id)) {
+      triggerId = String(raw.id);
+    }
+  }
+  if (!triggerId && defaultId !== undefined) {
+    triggerId = defaultId;
+  }
+  const translated = translateSingleTriggerBody(raw, c);
+  if (!triggerId) return translated;
+  return translated.map((t) => ({ ...t, id: triggerId }));
+}
+
+function translateSingleTriggerBody(
+  raw: Record<string, unknown>,
+  c: TriggerConditionCollector,
+): HouseAutomationTrigger[] {
   const platformRaw = raw.trigger ?? raw.platform;
   const platform = typeof platformRaw === 'string' ? platformRaw.trim().toLowerCase() : '';
 
@@ -859,6 +880,7 @@ function translateSingleTrigger(rawTrigger: unknown, c: TriggerConditionCollecto
 export function translateHaTriggers(
   rawTriggers: unknown,
   c: TriggerConditionCollector,
+  opts?: { includeDefaultIds?: boolean },
 ): HouseAutomationTrigger[] {
   const list = asList(rawTriggers);
   if (list.length === 0) {
@@ -866,9 +888,11 @@ export function translateHaTriggers(
     return [];
   }
   const out: HouseAutomationTrigger[] = [];
-  for (const item of list) {
+  // Home Assistant assigns unnamed triggers their 0-based index in the original trigger list, counting disabled ones.
+  for (let i = 0; i < list.length; i++) {
+    const item = list[i];
     if (!haItemEnabled(item, c)) continue;
-    out.push(...translateSingleTrigger(item, c));
+    out.push(...translateSingleTrigger(item, c, opts?.includeDefaultIds ? String(i) : undefined));
   }
   if (out.length === 0 && c.reasons.length === 0) {
     // Every trigger is switched off in Home Assistant: it never starts there, so nothing can start it here.

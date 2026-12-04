@@ -107,6 +107,7 @@ export function HouseSettingRow({
                 type="button"
                 className={cx(styles.btn, styles.btnSm)}
                 disabled={busy}
+                aria-label={`${w.change}: ${label}`}
                 onClick={() => {
                   setProblem(null);
                   if (setting.kind === 'number') setDraft(houseSettingDraft(setting, locale));

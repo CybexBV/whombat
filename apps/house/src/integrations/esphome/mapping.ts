@@ -13,6 +13,7 @@ import {
   ClimateAction,
   ClimateFeature,
   ClimateMode,
+  ColorMode,
   CoverOperation,
   type DeviceInfoResponseMsg,
   EntityCategory,
@@ -39,6 +40,7 @@ const ENERGY_DEVICE_CLASSES = new Set(['power', 'energy', 'apparent_power', 'rea
 const CONTACT_BINARY_CLASSES = new Set(['door', 'garage_door', 'window', 'opening', 'lock']);
 
 const COLOR_CAP_BRIGHTNESS = 1 << 1;
+const COLOR_CAP_WHITE = 1 << 2;
 const COLOR_CAP_COLOR_TEMP = 1 << 3;
 const COLOR_CAP_COLD_WARM_WHITE = 1 << 4;
 const COLOR_CAP_RGB = 1 << 5;
@@ -136,6 +138,7 @@ export function lightCapabilities(entity: LightEntity): {
   supportsBrightness: boolean;
   supportsColorTemp: boolean;
   supportsColor: boolean;
+  supportsWhite?: boolean;
   minColorTempK?: number;
   maxColorTempK?: number;
 } {
@@ -143,10 +146,14 @@ export function lightCapabilities(entity: LightEntity): {
   let supportsBrightness = entity.legacySupportsBrightness;
   let supportsColorTemp = entity.legacySupportsColorTemperature;
   let supportsColor = entity.legacySupportsRgb;
+  let supportsWhite = entity.legacySupportsRgb && entity.legacySupportsWhiteValue;
   if (modes.length > 0) {
     supportsBrightness = modes.some((m) => (m & COLOR_CAP_BRIGHTNESS) !== 0);
     supportsColorTemp = modes.some((m) => (m & (COLOR_CAP_COLOR_TEMP | COLOR_CAP_COLD_WARM_WHITE)) !== 0);
     supportsColor = modes.some((m) => (m & COLOR_CAP_RGB) !== 0);
+    // Only RgbWhite and RgbColdWarmWhite expose a real white channel; RgbColorTemperature (47) sets
+    // the white capability bit too but drives RGB and colour temperature separately.
+    supportsWhite = modes.some((m) => m === ColorMode.RgbWhite || m === ColorMode.RgbColdWarmWhite);
   }
   const minColorTempK =
     entity.maxMireds > 0 && Number.isFinite(entity.maxMireds)
@@ -160,6 +167,7 @@ export function lightCapabilities(entity: LightEntity): {
     supportsBrightness,
     supportsColorTemp,
     supportsColor,
+    ...(supportsWhite ? { supportsWhite: true } : {}),
     ...(minColorTempK !== undefined ? { minColorTempK } : {}),
     ...(maxColorTempK !== undefined ? { maxColorTempK } : {}),
   };
@@ -703,6 +711,16 @@ export function mapEsphomeState(
         Math.round(clamp01(msg.green) * 255),
         Math.round(clamp01(msg.blue) * 255),
       ] as HouseRgb;
+    }
+    if (lc.supportsWhite) {
+      if (
+        (msg.colorMode & COLOR_CAP_WHITE) !== 0 ||
+        (msg.colorMode === 0 && entity.legacySupportsWhiteValue)
+      ) {
+        state.white = Math.round(clamp01(msg.white) * 255);
+      } else if ((msg.colorMode & COLOR_CAP_COLD_WARM_WHITE) !== 0) {
+        state.white = Math.round(clamp01(Math.max(msg.coldWhite, msg.warmWhite)) * 255);
+      }
     }
     return state;
   }

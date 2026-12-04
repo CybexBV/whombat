@@ -665,6 +665,8 @@ async function validateRoomScreenStep(
         isOwner: false,
         targetTemperatureUnit: params.house.temperatureUnit,
         temperatureUnit: src.temperatureUnit,
+        haPlatform: cap.meta.haPlatform,
+        mediaSources: cap.meta.mediaSources,
       });
     }
   }

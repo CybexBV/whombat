@@ -20,6 +20,7 @@ import { Button } from '../../ui/primitives';
 import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseMarkButtons, HousePlaceButtons } from './HousePlaceMark';
+import { sameDraft, useHeaderSave, useUnsavedChanges } from './settingsGuard';
 
 export function MobileRoomsEditor({
   settings,
@@ -52,6 +53,36 @@ export function MobileRoomsEditor({
   );
   const [newGroup, setNewGroup] = useState('');
   const [newRoom, setNewRoom] = useState('');
+  const [opened] = useState(() => ({ name, groups, rooms }));
+  useUnsavedChanges(
+    !sameDraft({ name, groups, rooms }, opened) || Boolean(newGroup.trim() || newRoom.trim()),
+  );
+  const save = () =>
+    void onSave({
+      revision: settings.revision,
+      name: name.trim() || settings.name,
+      groups: groups.map((g, i) => ({
+        ...(g.id ? { id: g.id } : {}),
+        name: g.name.trim() || 'Rooms',
+        position: i,
+        externalFloorId: g.externalFloorId,
+      })),
+      rooms: rooms.map((r, i) => ({
+        ...(r.id ? { id: r.id } : {}),
+        ...(r.groupId ? { groupId: r.groupId } : { groupIndex: r.groupIndex ?? 0 }),
+        name: r.name.trim() || 'Room',
+        icon: r.icon,
+        position: i,
+        externalAreaId: r.externalAreaId,
+      })),
+    });
+  // A long page: Save sits in the header, in reach wherever the person is on it.
+  useHeaderSave({
+    label: saving ? t('house.settings.saving') : t('house.settings.save'),
+    busy: saving,
+    disabled: saving,
+    onPress: save,
+  });
 
   return (
     <View style={{ gap: 14 }}>
@@ -150,32 +181,6 @@ export function MobileRoomsEditor({
           />
         </View>
       </View>
-
-      <Button
-        label={saving ? t('house.settings.saving') : t('house.settings.save')}
-        variant="primary"
-        busy={saving}
-        onPress={() =>
-          void onSave({
-            revision: settings.revision,
-            name: name.trim() || settings.name,
-            groups: groups.map((g, i) => ({
-              ...(g.id ? { id: g.id } : {}),
-              name: g.name.trim() || 'Rooms',
-              position: i,
-              externalFloorId: g.externalFloorId,
-            })),
-            rooms: rooms.map((r, i) => ({
-              ...(r.id ? { id: r.id } : {}),
-              ...(r.groupId ? { groupId: r.groupId } : { groupIndex: r.groupIndex ?? 0 }),
-              name: r.name.trim() || 'Room',
-              icon: r.icon,
-              position: i,
-              externalAreaId: r.externalAreaId,
-            })),
-          })
-        }
-      />
     </View>
   );
 }
@@ -297,6 +302,14 @@ export function MobileInsideTempEditor({
   const { t } = useMobileT();
   const theme = useTheme();
   const [selected, setSelected] = useState<string[]>(settings.insideSensorIds);
+  useUnsavedChanges(!sameDraft([...selected].sort(), [...settings.insideSensorIds].sort()));
+  // A list as long as the house's sensors: Save sits in the header, in reach wherever the person is on it.
+  useHeaderSave({
+    label: saving ? t('house.settings.saving') : t('house.settings.save'),
+    busy: saving,
+    disabled: saving,
+    onPress: () => void onSave(selected),
+  });
 
   const toggle = (id: string) =>
     setSelected((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
@@ -351,12 +364,6 @@ export function MobileInsideTempEditor({
           );
         })}
       </View>
-      <Button
-        label={saving ? t('house.settings.saving') : t('house.settings.save')}
-        variant="primary"
-        busy={saving}
-        onPress={() => void onSave(selected)}
-      />
     </View>
   );
 }
@@ -382,6 +389,16 @@ export function MobileTempLimitsEditor({
     n != null ? formatLocaleNumber(n, locale, { maximumFractionDigits: 2, useGrouping: false }) : '';
   const [minText, setMinText] = useState(shown(settings.climateLimits?.minTemp));
   const [maxText, setMaxText] = useState(shown(settings.climateLimits?.maxTemp));
+  useUnsavedChanges(
+    !sameDraft(
+      { unit, minText, maxText },
+      {
+        unit: settings.temperatureUnit ?? 'C',
+        minText: shown(settings.climateLimits?.minTemp),
+        maxText: shown(settings.climateLimits?.maxTemp),
+      },
+    ),
+  );
 
   const parseNum = (s: string): number | null => parseLocaleNumber(s, locale);
 
@@ -458,6 +475,16 @@ export function MobilePeopleMappingEditor({
       confirmed: m.confirmed,
     })),
   );
+  const [opened] = useState(rows);
+  useUnsavedChanges(!sameDraft(rows, opened));
+  // A list as long as Home Assistant's people: Save sits in the header, in reach wherever the person is on it.
+  useHeaderSave({
+    label: saving ? t('house.settings.saving') : t('house.settings.save'),
+    busy: saving,
+    disabled: saving,
+    onPress: () =>
+      void onSave(rows.map((r) => ({ id: r.id, principalId: r.principalId, confirmed: r.confirmed }))),
+  });
 
   return (
     <View style={{ gap: 12 }}>
@@ -510,14 +537,6 @@ export function MobilePeopleMappingEditor({
           </View>
         ))}
       </View>
-      <Button
-        label={saving ? t('house.settings.saving') : t('house.settings.save')}
-        variant="primary"
-        busy={saving}
-        onPress={() =>
-          void onSave(rows.map((r) => ({ id: r.id, principalId: r.principalId, confirmed: r.confirmed })))
-        }
-      />
     </View>
   );
 }

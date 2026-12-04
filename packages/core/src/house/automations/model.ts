@@ -98,9 +98,17 @@ export const HouseStepId = z
   .regex(/^[a-z][a-z0-9_]{0,31}$/, { message: 'Step ids are lowercase letters, digits and _' });
 export type HouseStepId = z.infer<typeof HouseStepId>;
 
+/** Optional trigger identifier matching Home Assistant's trigger `id` (used by `trigger` conditions). */
+export const HouseTriggerId = z.string().trim().min(1).max(64);
+export type HouseTriggerId = z.infer<typeof HouseTriggerId>;
+
 /** Day of week: 0 = Sunday … 6 = Saturday. */
 export const HouseWeekday = z.number().int().min(0).max(6);
 export type HouseWeekday = z.infer<typeof HouseWeekday>;
+
+/** Calendar month: 1 = January … 12 = December. */
+export const HouseMonth = z.number().int().min(1).max(12);
+export type HouseMonth = z.infer<typeof HouseMonth>;
 
 /** Local wall-clock time `HH:MM` (00:00 through 23:59). */
 export const HouseClockTime = z
@@ -291,6 +299,7 @@ export function initialHelperState(def: HouseHelperDefinition, nowMs: number): H
 export const HouseStateTrigger = z
   .object({
     kind: z.literal('state'),
+    id: HouseTriggerId.optional(),
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     attribute: HouseStateAttribute.optional(),
@@ -304,6 +313,7 @@ export type HouseStateTrigger = z.infer<typeof HouseStateTrigger>;
 export const HouseNumericTrigger = z
   .object({
     kind: z.literal('numeric'),
+    id: HouseTriggerId.optional(),
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     attribute: HouseNumericAttribute.optional(),
@@ -323,6 +333,7 @@ export type HouseNumericTrigger = z.infer<typeof HouseNumericTrigger>;
 export const HouseSunTrigger = z
   .object({
     kind: z.literal('sun'),
+    id: HouseTriggerId.optional(),
     event: HouseSunEvent,
     offsetMinutes: z.number().int().min(-MAX_SUN_OFFSET_MINUTES).max(MAX_SUN_OFFSET_MINUTES).default(0),
     days: z.array(HouseWeekday).min(1).max(7).optional(),
@@ -371,6 +382,7 @@ export type HouseScheduleSpec = z.infer<typeof HouseScheduleSpec>;
 export const HouseScheduleTrigger = z
   .object({
     kind: z.literal('schedule'),
+    id: HouseTriggerId.optional(),
     schedule: HouseScheduleSpec,
     timeZone: z
       .string()
@@ -386,6 +398,7 @@ export type HouseScheduleTrigger = z.infer<typeof HouseScheduleTrigger>;
 export const HouseEventTrigger = z
   .object({
     kind: z.literal('event'),
+    id: HouseTriggerId.optional(),
     deviceId: HouseDeviceId,
     capabilityId: HouseCapabilityId,
     eventKind: z.string().trim().min(1).max(64).optional(),
@@ -399,6 +412,7 @@ export type HousePresenceTriggerEvent = z.infer<typeof HousePresenceTriggerEvent
 export const HousePresenceTrigger = z
   .object({
     kind: z.literal('presence'),
+    id: HouseTriggerId.optional(),
     event: HousePresenceTriggerEvent,
     personId: PrincipalId.optional(),
     forSeconds: z.number().int().min(1).max(MAX_HOLD_SECONDS).optional(),
@@ -413,6 +427,7 @@ export const HouseHelperTrigger = z.discriminatedUnion('change', [
   z
     .object({
       kind: z.literal('helper'),
+      id: HouseTriggerId.optional(),
       helperId: HouseHelperId,
       change: z.literal('mode'),
       to: z.boolean(),
@@ -422,6 +437,7 @@ export const HouseHelperTrigger = z.discriminatedUnion('change', [
   z
     .object({
       kind: z.literal('helper'),
+      id: HouseTriggerId.optional(),
       helperId: HouseHelperId,
       change: z.literal('numeric'),
       above: z.number().refine(Number.isFinite).optional(),
@@ -438,6 +454,7 @@ export const HouseHelperTrigger = z.discriminatedUnion('change', [
   z
     .object({
       kind: z.literal('helper'),
+      id: HouseTriggerId.optional(),
       helperId: HouseHelperId,
       change: z.literal('timer'),
       event: z.enum(['started', 'finished', 'cancelled', 'paused', 'resumed']),
@@ -517,6 +534,7 @@ export const HouseTimeCondition = z
     after: HouseClockTime.optional(),
     before: HouseClockTime.optional(),
     days: z.array(HouseWeekday).min(1).max(7).optional(),
+    months: z.array(HouseMonth).min(1).max(12).optional(),
     timeZone: z
       .string()
       .min(1)
@@ -525,9 +543,12 @@ export const HouseTimeCondition = z
       .optional(),
   })
   .strict()
-  .refine((v) => v.after !== undefined || v.before !== undefined || v.days !== undefined, {
-    message: 'Time condition requires after, before, or days',
-  });
+  .refine(
+    (v) => v.after !== undefined || v.before !== undefined || v.days !== undefined || v.months !== undefined,
+    {
+      message: 'Time condition requires after, before, days, or months',
+    },
+  );
 export type HouseTimeCondition = z.infer<typeof HouseTimeCondition>;
 
 export const HouseSunCondition = z.union([
@@ -614,6 +635,15 @@ export type HouseHelperCondition = z.infer<typeof HouseHelperCondition>;
 export const HouseWaitTimedOutCondition = z.object({ kind: z.literal('wait_timed_out') }).strict();
 export type HouseWaitTimedOutCondition = z.infer<typeof HouseWaitTimedOutCondition>;
 
+/** Holds when the run was started by a trigger whose `id` is in `ids`. */
+export const HouseTriggerCondition = z
+  .object({
+    kind: z.literal('trigger'),
+    ids: z.array(HouseTriggerId).min(1).max(MAX_AUTOMATION_TRIGGERS),
+  })
+  .strict();
+export type HouseTriggerCondition = z.infer<typeof HouseTriggerCondition>;
+
 export type HouseAutomationCondition =
   | HouseStateCondition
   | HouseNumericCondition
@@ -622,6 +652,7 @@ export type HouseAutomationCondition =
   | HouseSunCondition
   | HouseHelperCondition
   | HouseWaitTimedOutCondition
+  | HouseTriggerCondition
   | { kind: 'all'; conditions: HouseAutomationCondition[] }
   | { kind: 'any'; conditions: HouseAutomationCondition[] }
   | { kind: 'not'; condition: HouseAutomationCondition };
@@ -635,6 +666,7 @@ export const HouseAutomationCondition: z.ZodType<HouseAutomationCondition> = z.l
     HouseSunCondition,
     HouseHelperCondition,
     HouseWaitTimedOutCondition,
+    HouseTriggerCondition,
     z
       .object({
         kind: z.literal('all'),
@@ -740,12 +772,79 @@ export const HouseWaitAction = z
   .strict();
 export type HouseWaitAction = z.infer<typeof HouseWaitAction>;
 
+/** Capability state attribute that a live reading in an alert message may read. */
+export const HouseNotifyReadingAttribute = z.enum([
+  'value',
+  'on',
+  'brightness',
+  'colorTempK',
+  'white',
+  'position',
+  'tilt',
+  'coverState',
+  'temperature',
+  'targetTemp',
+  'hvacMode',
+  'hvacAction',
+  'lockState',
+  'alarmState',
+  'contactOpen',
+  'powerW',
+  'energyKwh',
+  'direction',
+  'mediaState',
+  'mediaSource',
+  'mediaTitle',
+  'mediaArtist',
+  'volume',
+  'muted',
+  'unit',
+  'available',
+]);
+export type HouseNotifyReadingAttribute = z.infer<typeof HouseNotifyReadingAttribute>;
+
+export const MAX_NOTIFY_PARTS = 17;
+
+/** One piece of a dynamic alert message: plain text or a live device/helper reading formatted when the step runs. */
+export const HouseNotifyMessagePart = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('text'), text: z.string().min(1).max(500) }).strict(),
+  z
+    .object({
+      kind: z.literal('reading'),
+      deviceId: HouseDeviceId,
+      capabilityId: HouseCapabilityId,
+      attribute: HouseNotifyReadingAttribute.optional(),
+      label: z.string().trim().min(1).max(120).optional(),
+      round: z.number().int().min(0).max(6).optional(),
+      asInt: z.boolean().optional(),
+    })
+    .strict()
+    .refine((v) => !(v.round !== undefined && v.asInt === true), {
+      message: 'Choose either round or asInt, not both',
+    }),
+  z
+    .object({
+      kind: z.literal('reading_helper'),
+      helperId: HouseHelperId,
+      label: z.string().trim().min(1).max(120).optional(),
+      round: z.number().int().min(0).max(6).optional(),
+      asInt: z.boolean().optional(),
+    })
+    .strict()
+    .refine((v) => !(v.round !== undefined && v.asInt === true), {
+      message: 'Choose either round or asInt, not both',
+    }),
+]);
+export type HouseNotifyMessagePart = z.infer<typeof HouseNotifyMessagePart>;
+
 export const HouseNotifyAction = z
   .object({
     kind: z.literal('notify'),
     id: HouseStepId.optional(),
     title: z.string().trim().min(1).max(120).optional(),
     message: z.string().trim().min(1).max(500),
+    /** Optional structured text and live reading parts rendered when the step runs; `message` stays a plain preview. */
+    parts: z.array(HouseNotifyMessagePart).min(1).max(MAX_NOTIFY_PARTS).optional(),
     roomId: HouseRoomId.nullable().optional(),
     severity: HouseNoticeSeverity.default('alert'),
   })

@@ -22,6 +22,7 @@ import { useMemo, useState } from 'react';
 import { TimeChart, type TimeSeries } from '../../components/charts';
 import { useWebI18n } from '../../i18n/provider';
 import styles from './HouseHistory.module.css';
+import { MonoFigures } from './MonoFigures';
 
 export interface HouseCapabilityHistoryChartProps {
   burrow: string;
@@ -152,27 +153,37 @@ export function HouseCapabilityHistoryChart({
             <>
               <div className={styles.statItem}>
                 <dt>{t('houseHistory.stat.avg')}</dt>
-                <dd>{formatHistoryValue(data.summary.mean, unit, locale)}</dd>
+                <dd>
+                  <MonoFigures>{formatHistoryValue(data.summary.mean, unit, locale)}</MonoFigures>
+                </dd>
               </div>
               <div className={styles.statItem}>
                 <dt>{t('houseHistory.stat.min')}</dt>
-                <dd>{formatHistoryValue(data.summary.min, unit, locale)}</dd>
+                <dd>
+                  <MonoFigures>{formatHistoryValue(data.summary.min, unit, locale)}</MonoFigures>
+                </dd>
               </div>
               <div className={styles.statItem}>
                 <dt>{t('houseHistory.stat.max')}</dt>
-                <dd>{formatHistoryValue(data.summary.max, unit, locale)}</dd>
+                <dd>
+                  <MonoFigures>{formatHistoryValue(data.summary.max, unit, locale)}</MonoFigures>
+                </dd>
               </div>
             </>
           ) : (
             <>
               <div className={styles.statItem}>
                 <dt>{t('houseHistory.stat.total')}</dt>
-                <dd>{formatHistoryValue(data.summary.totalChange, unit, locale)}</dd>
+                <dd>
+                  <MonoFigures>{formatHistoryValue(data.summary.totalChange, unit, locale)}</MonoFigures>
+                </dd>
               </div>
               {data.summary.latestState !== null ? (
                 <div className={styles.statItem}>
                   <dt>{t('houseHistory.stat.latest')}</dt>
-                  <dd>{formatHistoryValue(data.summary.latestState, unit, locale)}</dd>
+                  <dd>
+                    <MonoFigures>{formatHistoryValue(data.summary.latestState, unit, locale)}</MonoFigures>
+                  </dd>
                 </div>
               ) : null}
             </>

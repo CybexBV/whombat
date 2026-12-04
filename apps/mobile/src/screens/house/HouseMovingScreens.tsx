@@ -14,6 +14,7 @@ import {
 } from '@whombat/client/house-ha-automations/react';
 import {
   houseMoveActive,
+  houseMoveAnswersLine,
   houseMoveAsks,
   houseMoveAskText,
   houseMoveBlockText,
@@ -24,6 +25,8 @@ import {
   houseMoveProofText,
   houseMoveRefusalText,
   houseMoveSourceView,
+  houseMoveStateWord,
+  houseMoveStayingGroups,
   houseMoveSteps,
   houseMoveTitle,
   houseMovingWords,
@@ -42,7 +45,12 @@ import {
   useSwitchHouseMove,
 } from '@whombat/client/house-moving/react';
 import { integrationName } from '@whombat/client/house-native';
-import type { HouseHaAutomationHandoff, HouseIntegrationId, HouseSourceSummary } from '@whombat/core';
+import type {
+  HouseHaAutomationHandoff,
+  HouseIntegrationId,
+  HouseMoveEntities,
+  HouseSourceSummary,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import { type ReactNode, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -50,7 +58,9 @@ import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BrandMark } from '../../ui/BrandMark';
+import { ChevronDown } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
+import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel } from './HouseIcons';
 import { AskBox, Row } from './HouseNativeScreens';
 import { IntegrationMarkTile } from './HouseNativeSetup';
@@ -149,6 +159,55 @@ export function ProblemBox({ text, lines }: { text: string; lines?: readonly (st
           {l}
         </Text>
       ))}
+    </View>
+  );
+}
+
+/**
+ * For an integration whose parts move one by one (KNX): how many move, and, folded, the ones that stay in Home Assistant,
+ * grouped by why.
+ */
+function MovingEntities({
+  entities,
+  integration,
+  locale,
+}: {
+  entities: HouseMoveEntities;
+  integration: string;
+  locale: string;
+}) {
+  const theme = useTheme();
+  const w = houseMovingWords(locale);
+  const [open, setOpen] = useState(false);
+  return (
+    <View style={{ gap: 6 }}>
+      <Note>{w.entities.moving(entities.moving, { total: entities.total })}</Note>
+      {entities.staying.length > 0 ? (
+        <>
+          <Touchable
+            feedback="wash"
+            accessibilityRole="button"
+            accessibilityState={{ expanded: open }}
+            onPress={() => setOpen((was) => !was)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 4, minHeight: 44 }}
+          >
+            <Text size={13.5} color={theme.colors.mut} style={{ flexShrink: 1 }}>
+              {w.entities.staying(entities.staying.length, { integration })}
+            </Text>
+            <View style={{ transform: [{ rotate: open ? '180deg' : '0deg' }] }}>
+              <ChevronDown size={15} color={theme.colors.mut} strokeWidth={2} />
+            </View>
+          </Touchable>
+          {open
+            ? houseMoveStayingGroups(entities).map((g) => (
+                <View key={g.reason} style={{ gap: 6 }}>
+                  <Note>{w.entities.why[g.reason]}</Note>
+                  <Chips names={g.entities.map((e) => e.name)} />
+                </View>
+              ))
+            : null}
+        </>
+      ) : null}
     </View>
   );
 }
@@ -305,7 +364,7 @@ export function HouseMoveSourcePage({
                 first={idx === 0}
                 mark={m.nativeIntegration}
                 title={houseMoveTitle(m, locale)}
-                line={`${integrationName(m.nativeIntegration)} · ${w.move.states[m.state]}`}
+                line={`${integrationName(m.nativeIntegration)} · ${houseMoveStateWord(m, locale)}`}
                 end={
                   <Button
                     label={w.source.open}
@@ -462,7 +521,7 @@ export function HouseMoveFromHaSection({
             key={m.id}
             first={idx === 0}
             title={houseMoveTitle(m, locale)}
-            line={w.move.states[m.state]}
+            line={houseMoveStateWord(m, locale)}
             end={
               <Button
                 label={w.source.open}
@@ -613,6 +672,9 @@ export function HouseMovePreviewPage({
             />
           ))}
         </View>
+        {p.entities ? (
+          <MovingEntities entities={p.entities} integration={integration} locale={locale} />
+        ) : null}
       </Section>
       {added.length > 0 ? (
         <Section label={w.preview.newParts}>
@@ -660,6 +722,7 @@ export function HouseMovePreviewPage({
           </Note>
         ) : null}
         {dep.haAccessDenied ? <Note>{w.preview.noAccess}</Note> : null}
+        {dep.haFromStoredList ? <Note>{w.preview.storedList}</Note> : null}
         <Note>{w.moveBack[p.moveBack]}</Note>
       </Section>
 
@@ -795,7 +858,7 @@ export function HouseMovePage({
       <MovingHead
         integration={move.nativeIntegration}
         title={title}
-        sub={`${integration} · ${w.move.states[move.state]}`}
+        sub={`${integration} · ${houseMoveStateWord(move, locale)}`}
       />
 
       <View>
@@ -829,19 +892,18 @@ export function HouseMovePage({
             <Note tone="bad">{interpolate(w.move.notAnswering, { integration })}</Note>
           ) : null}
           <View>
-            {check.devices.map((d, idx) => (
-              <Row
-                key={d.deviceId}
-                first={idx === 0}
-                title={d.name}
-                line={
-                  d.available
-                    ? interpolate(w.move.answers, { live: d.liveCapabilities, total: d.totalCapabilities })
-                    : w.move.silent
-                }
-                lineColor={d.available ? theme.colors.mut : theme.colors.bad}
-              />
-            ))}
+            {check.devices.map((d, idx) => {
+              const said = houseMoveAnswersLine(d, locale);
+              return (
+                <Row
+                  key={d.deviceId}
+                  first={idx === 0}
+                  title={d.name}
+                  line={said.text}
+                  lineColor={said.answers ? theme.colors.mut : theme.colors.bad}
+                />
+              );
+            })}
           </View>
           <Note>
             {interpolate(w.move.checkedAt, { time: formatHouseTime(check.checkedAt, { locale }) })}
@@ -934,7 +996,7 @@ export function HouseMovePage({
               onPress={() => setAskBack(true)}
             />
           ) : null}
-          {canMoveBack ? (
+          {canMoveBack && !prepared ? (
             <Text size={12} color={theme.colors.mut} style={{ textAlign: 'center' }}>
               {w.moveBack[network ? 'needs_home_assistant' : 'until_confirmed']}
             </Text>
