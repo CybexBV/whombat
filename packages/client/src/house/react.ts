@@ -521,9 +521,14 @@ export function useHouseTapState(delayMs = HOUSE_PENDING_DELAY_MS) {
   // Keys with a command on its way, kept outside React state so a second tap in the same frame sees it.
   const inFlight = useRef<Set<string>>(new Set());
 
+  // Set once the screen is gone: a command that answers after that starts no timer and changes no state.
+  const gone = useRef(false);
+
   useEffect(() => {
     const map = timers.current;
+    gone.current = false;
     return () => {
+      gone.current = true;
       for (const t of map.values()) clearTimeout(t);
       map.clear();
     };
@@ -565,7 +570,7 @@ export function useHouseTapState(delayMs = HOUSE_PENDING_DELAY_MS) {
 
       try {
         const result = await action();
-        if (seqRef.current.get(key) !== runSeq) return result;
+        if (gone.current || seqRef.current.get(key) !== runSeq) return result;
         clearTimer(key);
         if (result.outcome === 'done') {
           // Successful tap settles cleanly; keep optimistic value briefly until refetch/frame lands.
@@ -597,7 +602,7 @@ export function useHouseTapState(delayMs = HOUSE_PENDING_DELAY_MS) {
         }
         return result;
       } catch (err) {
-        if (seqRef.current.get(key) !== runSeq) return null;
+        if (gone.current || seqRef.current.get(key) !== runSeq) return null;
         clearTimer(key);
         const details = (err as { details?: { code?: string; reason?: 'device_range' | 'member_limits' } })
           ?.details;
