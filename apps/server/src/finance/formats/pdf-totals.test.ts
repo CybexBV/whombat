@@ -50,4 +50,49 @@ describe('totals that add up', () => {
     ]);
     expect(settled?.gross.value).toBe(37158);
   });
+
+  it('reads a single-row net/VAT/gross triple under a VAT summary table header', () => {
+    const settled = settleTotals([
+      at('BTW-tarief Base Amount BTW-bedrag Subtotaal'),
+      at('21% € 100,00 € 21,00 € 121,00', 10000, 2100, 12100),
+    ]);
+    expect(settled).toMatchObject({
+      net: { value: 10000 },
+      vat: { value: 2100 },
+      gross: { value: 12100 },
+      rate: '21',
+    });
+  });
+
+  it('settles a gross-priced subtotal with a matching explicit VAT rate right above Totaal', () => {
+    const settled = settleTotals([
+      at('Subtotaal € 121,00', 12100),
+      at('BTW (21% VAT): € 21,00', 2100),
+      at('Totaal € 121,00', 12100),
+    ]);
+    expect(settled).toMatchObject({
+      net: { value: 10000 },
+      vat: { value: 2100 },
+      gross: { value: 12100 },
+      rate: '21',
+    });
+  });
+
+  it('ignores parenthetical included-VAT notes and never matches a 100% VAT ratio on a one-cent line', () => {
+    expect(
+      settleTotals([
+        at('Subtotaal (Inclusief € 0,25 btw) € 3,00', 25, 300),
+        at('Totaal € 37,50', 3750),
+        at('Te betalen € 40,50', 4050),
+      ]),
+    ).toBeNull();
+    expect(
+      settleTotals([
+        at('Service Period Total (excl. VAT) Tax Total'),
+        at('Project A 01/2026 € 0.01 € 0.00 € 0.01', 1, 0, 1),
+        at('Project B 01/2026 € 40.00 € 0.00 € 40.00', 4000, 0, 4000),
+        at('Total € 40.01 € 0.00 € 40.01', 4001, 0, 4001),
+      ]),
+    ).toBeNull();
+  });
 });

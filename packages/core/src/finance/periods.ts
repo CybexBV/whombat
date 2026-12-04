@@ -197,7 +197,7 @@ export const DATE_PATTERN = new RegExp(
   [
     String.raw`\d{4}-\d{1,2}-\d{1,2}`,
     String.raw`\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}`,
-    String.raw`\d{1,2}\s+(?:${MONTH_WORD})\.?\s+\d{4}`,
+    String.raw`\d{1,2}\s+(?:${MONTH_WORD})\.?,?\s+\d{4}`,
     String.raw`(?:${MONTH_WORD})\.?\s+\d{1,2},?\s+\d{4}`,
   ].join('|'),
   'i',
@@ -217,7 +217,7 @@ export function parseDateText(text: string): FinanceDate | null {
     const year = (m[3] as string).length === 2 ? 2000 + Number(m[3]) : Number(m[3]);
     return dateOf(year, Number(m[2]), Number(m[1]));
   }
-  m = new RegExp(String.raw`^(\d{1,2})\s+(${MONTH_WORD})\.?\s+(\d{4})$`).exec(s);
+  m = new RegExp(String.raw`^(\d{1,2})\s+(${MONTH_WORD})\.?,?\s+(\d{4})$`).exec(s);
   if (m) {
     const month = monthNumber(m[2] as string);
     return month ? dateOf(Number(m[3]), month, Number(m[1])) : null;

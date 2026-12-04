@@ -205,6 +205,7 @@ const LEGAL_FORMS: ReadonlySet<string> = new Set([
   'srl',
   'spa',
   'bvba',
+  'cvba',
   'plc',
   'ab',
   'oy',
@@ -301,15 +302,21 @@ const NAME_PARTICLES: ReadonlySet<string> = new Set([
   'le',
   '&',
 ]);
-/** How many words a name inside a line may have before its legal form. */
+/** How many content words a name inside a line may have before its legal form. */
 const NAME_WORDS_MAX = 5;
+/** Hard cap on total tokens (including particles such as `van`, `de`, `&`) before the legal form. */
+const NAME_TOKENS_MAX = 9;
+/** Alphanumeric brand word starting with digits (`123lamp`, `247Hosting`), never a postcode (`1234AB`) or amount (`100EUR`). */
+const DIGIT_BRAND_WORD =
+  /^(?!\d+(?:EUR|USD|GBP|CHF|PLN|SEK|DKK|NOK|CAD|AUD|Mbps|Gbps|kWh|MWh)$)\d+[A-Za-z]{3,}$/i;
 
 /**
  * The company names a line of text carries, each ending in its legal form, as written: `KvK: 00099995 Acme Energie
  * B.V.` gives `Acme Energie B.V.`, `Voorbeeld Holding BV Acme Hosting BV` gives both, `Cloudvoorbeeld, Inc. @cloudvoorbeeld Bill
- * to` gives `Cloudvoorbeeld, Inc.`. A name is at most five words before its form; a number, a label (`Datum:`), an address
- * (`@`, `://`), another form or a word in lower case that isn't a particle (`van`, `de`, `and`) ends it, except a trade
- * right before the form (`Voorbeeld Wevers notarissen B.V.`); a label before it (`ADRES`) is left out.
+ * to` gives `Cloudvoorbeeld, Inc.`. A name is at most five content words before its form (particles such as `van`, `de`,
+ * `en` and `&` do not spend that budget); a number (other than a digit-led brand word such as `123lamp`), a label
+ * (`Datum:`), an address (`@`, `://`), another form or a word in lower case that isn't a particle ends it, except a
+ * trade right before the form (`Voorbeeld Wevers notarissen B.V.`); a label before it (`ADRES`) is left out.
  */
 export function legalNamesIn(text: string): string[] {
   const tokens = text.split(/\s+/).filter(Boolean);
@@ -331,21 +338,31 @@ export function legalNamesIn(text: string): string[] {
       end = i + 1;
     else if (!form(tokens[i]) || LEADING_FORMS.has((tokens[i] as string).toLowerCase())) continue;
     const words: string[] = [];
-    for (let j = i - 1; j > used && words.length < NAME_WORDS_MAX; j--) {
+    let contentWords = 0;
+    for (let j = i - 1; j > used && contentWords < NAME_WORDS_MAX && words.length < NAME_TOKENS_MAX; j--) {
       const word = tokens[j] as string;
+      // A PDF stream may glue a VAT id right onto the start of the company name (`SE000099995001Voorbeeld AB`).
+      const afterVat = /^[A-Z]{2}\d{6,}([A-Z][a-z][\p{L}'’.-]*)$/u.exec(word)?.[1];
+      if (afterVat) {
+        words.unshift(afterVat);
+        break;
+      }
       const bare = word.replace(/[,;]$/, '');
+      const isParticle = NAME_PARTICLES.has(bare);
       if (
         form(word) ||
         /:$/.test(word) ||
         /[@]|:\/\/|^www\./i.test(word) ||
-        !/[A-Za-z]/.test(bare) ||
-        /^\d/.test(bare) ||
-        (/^[a-z]/.test(bare) && !NAME_PARTICLES.has(bare) && !(j === i - 1 && trade(j)))
+        (!isParticle && !/[A-Za-z]/.test(bare)) ||
+        (/^\d/.test(bare) && !DIGIT_BRAND_WORD.test(bare)) ||
+        (/^[a-z]/.test(bare) && !isParticle && !(j === i - 1 && trade(j)))
       )
         break;
       words.unshift(word);
+      if (!NAME_PARTICLES.has(bare.toLowerCase())) contentWords++;
     }
-    while (words.length > 0 && NAME_PARTICLES.has((words[0] as string).toLowerCase())) words.shift();
+    // Strip leading lowercase particles or `&` left over from prose (`van Voorbeeld B.V.`), keeping capitalised `De`/`Van`.
+    while (words.length > 0 && NAME_PARTICLES.has((words[0] as string).replace(/[,;]$/, ''))) words.shift();
     // A label before the name (`ADRES Voorbeeld BV`, `Afleveradres Voorbeeld BV`) is no part of it.
     while (words.length > 1 && NAME_LABELS.has((words[0] as string).toLowerCase())) words.shift();
     if (words.length > 0) {

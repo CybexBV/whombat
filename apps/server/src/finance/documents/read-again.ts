@@ -22,7 +22,7 @@ import {
 } from '../../db/schema/index';
 import type { Services } from '../../services';
 import { dayIn } from '../dates';
-import type { KnownBusiness } from '../formats/pdf-fields';
+import type { KnownBusiness } from '../formats/pdf-parties';
 import { loggedError } from '../log';
 import { financeCommand } from '../module';
 import { financePrincipal } from '../principal';
