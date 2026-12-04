@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { OutcomeUnknownError } from '@whombat/client';
 import { clearRememberedHouseStatus } from '@whombat/client/house/status';
+import { houseMovingWords } from '@whombat/client/house-moving';
 import type { HouseMovePreview, HouseMoveRecord } from '@whombat/core';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AppServices } from '../../app/services';
@@ -175,7 +176,7 @@ describe('moving devices off Home Assistant in House settings', () => {
     await user.click(within(fold).getByText(/^2 stay in Home Assistant/));
     expect(fold.open).toBe(true);
     expect(within(fold).getByText('Example study heating')).toBeTruthy();
-    expect(within(fold).getByText(/setpoint shift/)).toBeTruthy();
+    expect(within(fold).getByText(houseMovingWords('en').entities.why.setpoint_shift)).toBeTruthy();
     expect(within(fold).getByText(/Made in Home Assistant’s screens/)).toBeTruthy();
   });
 

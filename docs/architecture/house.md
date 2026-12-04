@@ -377,7 +377,8 @@ state and people's coordinates never enter Postgres.
   the automation's page on web and phone (`houseAutomationWhere`): the page says what is under way beside its On/Off
   switch (Turning off… until the house answers, Waiting for the house… while the house hasn't taken the newest
   revision, Moving to… during a move), Where it runs says the place and why, the list row says the place and then
-  what is under way, and neither offers Try it. Its `canDisarm` says whether the automation can turn an alarm off, the
+  what is under way, and neither offers Try it; nor does a house plan's card, which reads its automation to know
+  (`automationRunsInHouse`). Its `canDisarm` says whether the automation can turn an alarm off, the
   sequences it runs included (`alarm-older-apps.ts`), and the page and plan say so from it; an app below minor 64
   (`HOUSE_ALARM_AUTOMATIONS_MINOR`) can't turn such an automation on or make one switched on at once (`update_app`).
   Dusty's `automation_read` carries the house (`AgentHouseContext`) once
@@ -945,8 +946,13 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   `telegram_bot.send_message`) keeps only its words; phone settings that change what the person gets are refused,
   looks-only ones named. A zero `for` or `delay` is none. `sun.sun` above or below the horizon is the sun check or
   trigger; an area Home Assistant's registry shows holds nothing a call reaches is skipped. `projectHouseHaProposal` pages the list under 48 KiB with counts;
-  `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose; the steps
-  inside a branch or loop are lines one `depth` deeper than its head line.
+  `projectHouseHaProposalDetail` gives one item in full. Summaries are structured nodes, never prose: an `and`
+  opens into its checks, a `not` of an `or` into each check turned round, an overnight `or` of two times into one time
+  window, and an `or` keeps only its count; the steps inside a branch or loop are lines one `depth` deeper than its
+  head line, which both pages indent. The words come from one vocabulary in core (`houseKnownStateWords`, the alarm's
+  modes as its card says them, exactly every armed mode as “on (any mode)”); a trigger is named by its own words,
+  never its id, and an alert's preview names a live reading in plain words. The automation page and plan card word
+  every house check the same way (`describeHouseConditions`), with “a house device” where this page names one.
 - **Server (`apps/server/src/house/`)**: `ha-automations-reader.ts` reads the configs over a short-lived 32 MiB socket
   with the held admin token (scene configs over REST) and calls `automation.turn_off`; `ha-automations-context.ts`
   loads the translation context; `commands-ha-automations.ts` holds the commit-pipeline commands (`save_snapshot`,
@@ -1040,7 +1046,9 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   Whombat doesn't do yet, else `setpoint_differs`, and `unclear` for what the blocks above name, so the counts add up);
   only a door, lock, gate, alarm or climate control among them blocks (`move_unmatched_control`),
   so `integration_device_unmatched` doesn't apply to KNX. The move screens show the count under What moves and fold
-  what stays, grouped by why. Several House devices may pair with parts of one native device (`nativeDeviceRoles`): one with
+  what stays, grouped by why (a part kept by its device right after the thermostat reasons). When anything stays, the
+  preview's top line and What Home Assistant keeps say Whombat takes over what it can and Home Assistant keeps running
+  the integration for those; only when nothing stays do they say it stops. Several House devices may pair with parts of one native device (`nativeDeviceRoles`): one with
   a control (the thermostat, not its reading) takes the native key and the native capabilities nobody pairs with; each
   other one is a *part*, a native row whose `externalId` is the native id of the first capability it holds and whose
   `deviceExternalId` is the native key (`isNativePart`). Removing the device under the native key removes its parts in

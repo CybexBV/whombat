@@ -9,7 +9,6 @@
 import type { QueryClient } from '@tanstack/query-core';
 import {
   HOUSE_ERROR_CODES,
-  HOUSE_MOVE_STAYING_REASONS,
   type HouseErrorCode,
   type HouseHaAutomationHandoff,
   type HouseIntegrationId,
@@ -59,13 +58,31 @@ export function houseMoveRefusal(err: unknown): HouseErrorCode | null {
 }
 
 /**
+ * The order the sheet shows why parts stay: what the person made or named in Home Assistant first, then the
+ * thermostats that stay whole, right before the parts that stay with their device (often a thermostat's own reading),
+ * and Home Assistant's readings about its own connection last.
+ */
+export const HOUSE_MOVE_STAYING_ORDER: readonly HouseMoveStayingReason[] = [
+  'made_in_ha_ui',
+  'own_unique_id',
+  'not_in_project',
+  'read_differently',
+  'unclear',
+  'setpoint_shift',
+  'setpoint_differs',
+  'with_its_device',
+  'ha_connection',
+];
+
+/**
  * The parts that stay with Home Assistant when an integration's parts move one by one (KNX), grouped by why, in a fixed
- * order, each group by name: the sheet says each reason once (`houseMoving.entities.why.<reason>`) and lists its parts.
+ * order (`HOUSE_MOVE_STAYING_ORDER`), each group by name: the sheet says each reason once
+ * (`houseMoving.entities.why.<reason>`) and lists its parts.
  */
 export function houseMoveStayingGroups(
   entities: Pick<HouseMoveEntities, 'staying'>,
 ): { reason: HouseMoveStayingReason; entities: HouseMoveStayingEntity[] }[] {
-  return HOUSE_MOVE_STAYING_REASONS.map((reason) => ({
+  return HOUSE_MOVE_STAYING_ORDER.map((reason) => ({
     reason,
     entities: entities.staying
       .filter((e) => e.reason === reason)

@@ -455,7 +455,11 @@ export function HouseHaAutomationPage({
   const rec = item.imported;
   const haWritable = detail.data?.haWritable ?? false;
   const summary = w.describeSummary(item.summary);
-  const lines = [...summary.triggers, ...summary.conditions, ...summary.steps];
+  // A branch's or loop's steps sit one step in under its “If:” or “Repeat”, so it shows which step is whose.
+  const lines = [
+    ...[...summary.triggers, ...summary.conditions].map((text) => ({ text, depth: 0 })),
+    ...summary.stepLines,
+  ];
   const neededNow = item.dependencies.filter((d) => !d.imported && d.status !== 'stays_in_ha');
 
   // Nothing runs it when Whombat's copy is off and Home Assistant's is off too.
@@ -666,8 +670,16 @@ export function HouseHaAutomationPage({
           <h3>{w.whatItDoes}</h3>
           <ul className={styles.moveLines}>
             {lines.map((line, i) => (
-              // biome-ignore lint/suspicious/noArrayIndexKey: two steps may read the same
-              <li key={`${line}-${i}`}>{line}</li>
+              <li
+                // biome-ignore lint/suspicious/noArrayIndexKey: two steps may read the same
+                key={`${line.text}-${i}`}
+                className={line.depth > 0 ? styles.moveLineInner : undefined}
+                style={
+                  line.depth > 0 ? { marginInlineStart: `${Math.min(line.depth, 4) * 18}px` } : undefined
+                }
+              >
+                {line.text}
+              </li>
             ))}
             {summary.helperNow ? <li>{summary.helperNow}</li> : null}
           </ul>

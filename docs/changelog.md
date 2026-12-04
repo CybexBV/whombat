@@ -5,6 +5,9 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- House automations read more clearly: the alarm says “on (any mode)” and its modes in words, “none of these on” names
+  its sensors, branch steps are indented, checks show on the automation page and plan card, and a house plan no longer
+  offers Try. Moving KNX now says Home Assistant keeps running it for the parts that stay.
 - A Software page for your screens: watch your AI models, coding threads in T3 Code, the council and your builds flow
   live, one page of its own.
 - Finance reads better whom an invoice is addressed to, also when it names your business without “B.V.” above its

@@ -294,6 +294,15 @@ function trackerName(a: Automation, names: Pick<PlanNames, 'connectionLabel'> | 
   return (connectionId && names?.connectionLabel?.(connectionId)?.trim()) || null;
 }
 
+/**
+ * Whether an automation runs in the house, or a house device starts it (an older automation whose device moved to
+ * House): it has no run by hand and no test run, which would switch real devices, so neither its page nor its plan's
+ * card offers one.
+ */
+export function automationRunsInHouse(a: Pick<Automation, 'definition' | 'draft'>): boolean {
+  return [a.definition, a.draft].some((v) => !!v && (!!v.house || startedByHouse(v)));
+}
+
 /** The definition the page and the row describe: the live one, else the plan's draft. */
 function definitionOf(a: Automation) {
   return a.definition ?? a.draft;
@@ -655,10 +664,9 @@ export function automationPage(
   const sections = d ? planSections(d, a.grants, names, locale) : [];
   const lines = (id: string) => sections.find((s) => s.id === id)?.lines ?? [];
   const startsByHand = a.status === 'published' && !!a.definition?.triggers.some((t) => t.kind === 'manual');
-  // Try it runs what waits for a yes, else the live version. A house automation has no run by hand or test run: it
-  // would switch real devices. So has one a house device starts (an older automation whose device moved to House).
+  // Try it runs what waits for a yes, else the live version; a house automation has neither.
   const tried = a.draft ?? a.definition;
-  const house = [a.definition, a.draft].some((v) => !!v && (!!v.house || startedByHouse(v)));
+  const house = automationRunsInHouse(a);
   return {
     id: a.id,
     name: a.name,

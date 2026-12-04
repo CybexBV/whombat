@@ -1,6 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
+import { automationRunsInHouse } from '@whombat/client';
 import { findCachedMessage, queryKeys, upsertMessageEverywhere } from '@whombat/client/query';
-import { useApiMutation, useBootstrap, useTheAgent } from '@whombat/client/react';
+import { useApiMutation, useAutomation, useBootstrap, useTheAgent } from '@whombat/client/react';
 import {
   type AutomationPlanCard as AutomationPlanCardData,
   type AutomationPlanState,
@@ -73,6 +74,16 @@ function PlanCardLive({
     { retry: false },
   );
   const sample = newestSample(samples.data?.samples);
+  // A house plan never offers Try: a test run would switch real devices. The plan can't say so itself, so the card
+  // reads its automation, and shows Try once it knows (or when that read fails, as before).
+  const automation = useAutomation(
+    waiting && !member ? { params: { burrow, id: plan.automationId } } : null,
+    {
+      retry: false,
+    },
+  );
+  const offersTry =
+    automation.isError || (automation.data ? !automationRunsInHouse(automation.data.automation) : false);
   const timeZone = boot?.preferences.timeZone ?? boot?.burrow.timeZone ?? 'Europe/Amsterdam';
 
   // The card settles at once; the runtime's `message.updated` brings the same for every screen.
@@ -157,7 +168,7 @@ function PlanCardLive({
     <AutomationPlanCard
       plan={plan}
       agentName={words.name}
-      tryLabel={waiting && !member ? tryItLabel(plan.tryIt, sample) : null}
+      tryLabel={waiting && !member && offersTry ? tryItLabel(plan.tryIt, sample) : null}
       busy={busy ?? (start.busy ? 'try' : null)}
       {...(member
         ? {}

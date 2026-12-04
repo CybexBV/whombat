@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { AutomationDefinition } from '../domain/automation.js';
+import { HA_ALARM_ARMED_STATES } from '../house/ha-automations/templates.js';
 import { coreTranslator } from '../i18n/catalog.js';
+import { houseStateWords } from './house.js';
 import {
   houseAutomationFlow,
   houseAutomationGlance,
@@ -260,29 +262,34 @@ describe('house automation definitions', () => {
       ['en', en, 'October'],
       ['nl', nl, 'oktober'],
     ] as const) {
-      const trig = extended.house?.triggers[0];
-      if (!trig) throw new Error('missing trigger');
-      expect(houseTriggerText(trig, locale)).toContain('(dusk)');
+      const [trig, motion] = extended.house?.triggers ?? [];
+      if (!trig || !motion) throw new Error('missing trigger');
+      // A trigger never shows its id; “started by” says that trigger's own words.
+      const dusk = houseTriggerText(trig, locale);
+      const moved = houseTriggerText(motion, locale);
+      expect(dusk).not.toContain('dusk');
 
       const sections = housePlanSections(extended, [], names, tr);
       const whenLines = sections.find((s) => s.id === 'when')?.lines.map((l) => l.text) ?? [];
       const doesLines = sections.find((s) => s.id === 'does')?.lines ?? [];
       const doesText = doesLines.map((l) => `${l.text} ${l.detail ?? ''}`).join('\n');
 
-      expect(whenLines.join('\n')).toContain('(dusk)');
-      expect(whenLines.join('\n')).toContain('(motion)');
+      expect(whenLines).toEqual([dusk, moved]);
       expect(doesText).toContain(expectedMonth);
-      expect(doesText).toContain('“motion”');
+      expect(doesText).toContain(`“${moved}”`);
+      expect(doesText).toContain(`“${dusk}”`);
+      expect(doesText).not.toMatch(/dusk|motion/);
       expect(doesText).toContain('Radio');
       expect(doesText).toContain('35%');
-      expect(doesText).toContain('Basement humidity is [Basement humidity]%');
-      expect(doesText).toContain('“dusk”');
+      // An alert's live reading reads by its name, never in template brackets.
+      expect(doesText).toContain('Basement humidity');
+      expect(doesText).not.toMatch(/[[\]]/);
       expect(doesText).not.toMatch(/\{\w+\}/);
 
       const flow = houseAutomationFlow(extended, names, tr);
       const gate = flow.find((i) => i.kind === 'gate');
       expect(gate && gate.kind === 'gate' ? gate.text : '').toContain(expectedMonth);
-      expect(gate && gate.kind === 'gate' ? gate.text : '').toContain('“motion”');
+      expect(gate && gate.kind === 'gate' ? gate.text : '').toContain(`“${moved}”`);
       const stepTexts = flow
         .filter((i) => i.kind === 'step')
         .map((i) => (i.kind === 'step' ? `${i.title} ${i.details.join(' ')}` : ''))
@@ -323,5 +330,112 @@ describe('house automation definitions', () => {
     expect(nlUnrefPlan.find((s) => s.id === 'does')?.lines[0]?.text).toBe('Geluid weer aan');
     const nlUnrefFlow = houseAutomationFlow(unreferenced, names, nl);
     expect(nlUnrefFlow[0]?.kind === 'when' ? nlUnrefFlow[0].text : '').not.toContain('unused_id');
+  });
+
+  it('gives every house check words on plan cards and automation pages, in EN and NL', () => {
+    const state = (device: string, is: string | string[]) => ({
+      kind: 'state' as const,
+      deviceId: `hdv_${device}`,
+      capabilityId: `hcp_${device}`,
+      is,
+    });
+    const reading = { kind: 'numeric' as const, deviceId: 'hdv_lux', capabilityId: 'hcp_lux' };
+    const definition = AutomationDefinition.parse({
+      version: 1,
+      conversationId: 'cnv_home',
+      triggers: [],
+      steps: [],
+      house: {
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunset' }],
+        conditions: [
+          state('alarm', [...HA_ALARM_ARMED_STATES]),
+          state('alarm', ['armed_away', 'armed_night']),
+          { ...reading, below: 40 },
+          { kind: 'not', condition: { ...reading, above: 4.5 } },
+          {
+            kind: 'not',
+            condition: { kind: 'any', conditions: [state('smoke_hall', 'on'), state('smoke_attic', 'on')] },
+          },
+          {
+            kind: 'any',
+            conditions: [
+              { kind: 'presence', match: 'anyone_home' },
+              { kind: 'sun', is: 'night' },
+            ],
+          },
+          {
+            kind: 'any',
+            conditions: [
+              { kind: 'time', after: '22:00' },
+              { kind: 'time', before: '06:00' },
+            ],
+          },
+          { kind: 'helper', helperId: 'hhp_guest', check: 'mode', is: false },
+        ],
+        steps: [
+          {
+            kind: 'condition',
+            conditions: [
+              {
+                kind: 'all',
+                conditions: [state('porch', 'off'), { kind: 'presence', match: 'everyone_away' }],
+              },
+            ],
+          },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_hall',
+            capabilityId: 'hcp_hall',
+            command: { kind: 'turn_on' },
+          },
+          {
+            kind: 'condition',
+            conditions: [
+              { kind: 'state', deviceId: 'hdv_smoke_hall', capabilityId: 'hcp_smoke_hall', isNot: 'on' },
+              { kind: 'not', condition: state('smoke_attic', 'on') },
+            ],
+          },
+        ],
+      },
+    });
+    const names = { agent: 'Dusty', conversationTitle: () => 'Home' } as never;
+    for (const [locale, anyMode] of [
+      ['en', '(any mode)'],
+      ['nl', '(elke stand)'],
+    ] as const) {
+      const tr = coreTranslator(locale);
+      const does = housePlanSections(definition, [], names, tr).find((s) => s.id === 'does')?.lines ?? [];
+      const [anyArmed, modes, below, notAbove, noneOf, oneOf, overnight, helper] = does.map((l) => l.text);
+      expect(anyArmed).toContain(anyMode);
+      expect(modes).toContain(houseStateWords('armed_away', locale));
+      expect(modes).toContain(houseStateWords('armed_night', locale));
+      expect(below).toContain('40');
+      expect(notAbove).toContain(locale === 'nl' ? '4,5' : '4.5');
+      expect(noneOf).toBe(tr.t('houseAuto.cond.noneOf', { count: 2, states: houseStateWords('on', locale) }));
+      expect(oneOf).toContain(tr.t('houseAuto.cond.night').toLowerCase());
+      expect(overnight).toBe(tr.t('houseAuto.cond.timeBetween', { after: '22:00', before: '06:00' }));
+      expect(helper).toBe(tr.t('houseAuto.cond.helperOff'));
+      const check = does[8];
+      expect(check?.text).toBe(tr.t('houseAuto.step.condition'));
+      expect(check?.detail).toContain(houseStateWords('off', locale));
+      expect(check?.detail).toContain(tr.t('houseAuto.cond.presence.everyone_away'));
+      // Two devices that must each not be on read as one line, as the “none of these” above.
+      expect(does[10]?.detail).toBe(noneOf);
+      for (const line of does) expect(`${line.text} ${line.detail ?? ''}`).not.toMatch(/armed_|\{\w+\}/);
+
+      // The automation page says the same checks.
+      const gate = houseAutomationFlow(definition, names, tr).find((i) => i.kind === 'gate');
+      expect(gate?.kind === 'gate' ? gate.text.split(' · ') : []).toEqual([
+        anyArmed,
+        modes,
+        below,
+        notAbove,
+        noneOf,
+        oneOf,
+        overnight,
+        helper,
+      ]);
+    }
   });
 });
