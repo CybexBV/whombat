@@ -13,11 +13,12 @@
  *   new words don't clear it, nor does a change of other days hold the owner's own), a credit note follows how its
  *   invoice is booked now (also after *No VAT on it*, and its reverse charge beside input VAT), a cleared answer holds
  *   full-amount drafts, a reversal never moves a rebuilt KOR start, an older release's drafts and credit notes are made
- *   again once (also when Finance is switched on later or a Settings save came first), a redraft never replaces a draft
- *   changed after it read it, a business set up ahead reads by its first day, and a KOR quarter that deducts VAT says
- *   so everywhere.
+ *   again once (also when Finance is switched on later or a Settings save came first) and its owner's full-amount drafts
+ *   are held as set under KOR, a redraft never replaces a draft changed after it read it, a business set up ahead
+ *   reads by its first day, and a KOR quarter that deducts VAT says so everywhere.
  * Needs Postgres: administrations, dated schemes, dossiers, drafts, entries and bank answers work together here.
  */
+import { readFileSync } from 'node:fs';
 import {
   DraftLookReason,
   type FinanceAdministrationChange,
@@ -27,7 +28,7 @@ import {
 } from '@whombat/core';
 import { shiftFinanceDay, vatPeriodOf } from '@whombat/core/finance';
 import { FINANCE_VAT_SCHEME_MINOR } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
   financeAdminChanges,
@@ -1021,6 +1022,63 @@ describe('what a scheme change leaves behind', () => {
       });
       expect(await approveRefusal(draft)).toMatchObject({ code: 'needs_look', reasons: [vatDue] });
     }
+  });
+
+  it('holds an owner’s full-amount draft made before the update once a Settings save makes its day standard', async () => {
+    const adminId = await korBusiness('OlderOwned');
+    const supplier = await party(adminId, 'Voorbeeld Kozijnen B.V.');
+    const dossier = await invoiceOf(adminId, supplier, 'oe-1', '2026-05-12');
+    const draft = await draftForDossier(dossier);
+    expect(books(draft.lines, 'none')).toBe(true);
+    // As the release before left it: the owner's own draft at the full amount, with no record of its VAT's scheme.
+    expect((await editDescription(draft, 'Kozijnen')).status).toBe('ok');
+    await db().update(financeProposals).set({ vatSetUnder: null }).where(eq(financeProposals.id, draft.id));
+
+    // KOR really ended on 30 April: 12 May has VAT returns, and the €21 the owner could deduct is in the cost.
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: {
+        expectedVersion: await versionOf(adminId),
+        changes: {
+          vatSchemes: [
+            { startsOn: '2026-01-01', endsOn: '2026-04-30', scheme: 'kor' },
+            { startsOn: '2026-05-01', endsOn: null, scheme: 'standard' },
+          ],
+        },
+      },
+    });
+    const kept = await pendingDraftOf(dossier);
+    if (!kept) throw new Error('draft gone');
+    expect(kept.id).toBe(draft.id);
+    expect(kept.vatSetUnder).toBeNull();
+    expect(await lookOf(adminId, kept.id)).toContainEqual({ code: 'vat_gross_in_returns' });
+    expect(await approveRefusal(kept)).toMatchObject({ code: 'needs_look' });
+  });
+
+  it('records with the update the KOR answer an older release drafted a business’s purchases under', async () => {
+    const korId = await korBusiness('OlderRecord');
+    const standardId = await korBusiness('OlderRecordStandard', {
+      vatFiling: 'returns',
+      vatSchemes: standardOnly,
+    });
+    const drafts = await Promise.all(
+      [korId, standardId].map(async (adminId, i) => {
+        const supplier = await party(adminId, `Voorbeeld Glas ${i} B.V.`);
+        return draftForDossier(await invoiceOf(adminId, supplier, `or-${i}`, '2026-05-12'));
+      }),
+    );
+    for (const d of drafts)
+      await db().update(financeProposals).set({ vatSetUnder: null }).where(eq(financeProposals.id, d.id));
+
+    const migration = readFileSync(
+      new URL('../db/migrations/0081_finance_vat_schemes.sql', import.meta.url),
+      'utf8',
+    );
+    for (const statement of migration.split('--> statement-breakpoint').map((x) => x.trim()))
+      if (statement.startsWith('UPDATE')) await db().execute(sql.raw(statement));
+    const [kor, standard] = await Promise.all(drafts.map((d) => pendingDraftOf(d.dossierId as string)));
+    expect(kor?.vatSetUnder).toEqual({ scheme: 'kor', day: '2026-05-12' });
+    expect(standard?.vatSetUnder).toBeNull();
   });
 
   it('holds a full-amount draft of a purchase that shows VAT once the VAT answer is cleared', async () => {

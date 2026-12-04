@@ -646,6 +646,15 @@ export interface VatDraftFacts {
 }
 
 /**
+ * The scheme a draft's VAT was set under. A document draft made before the record was kept (an older release's, or an
+ * older runtime's after a rollback) counts as set under KOR when the business has a KOR or exempt period.
+ */
+function vatSetUnderScheme(draft: LookDraft, schemes: readonly VatSchemePeriod[]): VatScheme | null {
+  if (draft.vatSetUnder) return draft.vatSetUnder.scheme;
+  return draft.dossierId && schemes.some((p) => isNoVatScheme(p.scheme)) ? 'kor' : null;
+}
+
+/**
  * The day-bound VAT checks of one draft: whether its VAT holds it (`hold`), and its other reasons and ready notes for
  * unconfirmed VAT and KOR or exempt days.
  */
@@ -705,7 +714,7 @@ export function vatSchemeDraftCheck(
   // Its VAT went into the cost for a KOR or exempt day, and its day is standard now (the dates changed, or the draft was
   // moved): it would lose input VAT this business may deduct. VAT the owner put in the cost on a standard day (foreign
   // VAT, food and drink) is theirs, and cost on any day.
-  if (!followsInvoice && gross && isNoVatScheme(draft.vatSetUnder?.scheme))
+  if (!followsInvoice && gross && isNoVatScheme(vatSetUnderScheme(draft, schemes)))
     return { hold: { code: 'vat_gross_in_returns' }, notes, readyNotes: [] };
   return { hold: null, notes, readyNotes: [] };
 }
