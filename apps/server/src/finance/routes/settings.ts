@@ -9,11 +9,10 @@ import { financeAdminChanges, financeAdministrations } from '../../db/schema/ind
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { addressFinderFor } from '../address';
+import { financeClosePeriod, financeReopenPeriod } from '../commands/periods';
 import {
   financeApplyTemplate,
-  financeClosePeriod,
   financeCreateAdministration,
-  financeReopenPeriod,
   financeSetEnabled,
   financeUpdateAdministration,
   financeUpsertAccounts,

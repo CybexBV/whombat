@@ -61,7 +61,7 @@ the web app.
     `accountant-checks.ts`), the year-end checklist's reads (`year-end.ts`) and the CSV files;
   - `mail/`: the mail intake (`intake.ts`), its place in a folder (`cursor.ts`), its signer and its reads;
   - `commands/` and `routes/`, one file per area: settings, deadlines, documents, booking, bank, imports, reports, mail,
-    year end.
+    year end (closed months have their commands in `commands/periods.ts` and their routes in `routes/settings.ts`).
 - The tables: `apps/server/src/db/schema/finance.ts`, made by migration `0062_finance`. That migration also adds the
   journal's triggers in hand-written SQL. `0063_finance_dossier_problem` adds a dossier's `problem`.
   `0064_finance_details` adds a rejected draft's reason, a reversal's reason, a question's bank line, a statement's
@@ -145,8 +145,8 @@ A stale `expectedVersion` gets the object as it is now in `details.current`.
 
 ## Settings
 
-`commands/settings.ts` creates and changes administrations, their chart of accounts, their bank accounts and their
-months.
+`commands/settings.ts` creates and changes administrations, their chart of accounts and their bank accounts;
+`commands/periods.ts` closes and reopens their months.
 
 - **Administrations.** Creating one (unless explicit `chart: 'empty'`) and *Apply template* both resolve the chart
   template on the server via `templateForForm(formKind)`: `nl_eenmanszaak` for an eenmanszaak (the Dutch chart without

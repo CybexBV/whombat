@@ -64,7 +64,8 @@ import {
   financeReverseEntry,
   financeUpdateProposal,
 } from './commands/booking';
-import { financeClosePeriod, financeSetEnabled } from './commands/settings';
+import { financeClosePeriod } from './commands/periods';
+import { financeSetEnabled } from './commands/settings';
 import { normalizeCounterpartyName } from './counterparties';
 import { dayIn } from './dates';
 import { approveAndPost } from './ledger/approve';

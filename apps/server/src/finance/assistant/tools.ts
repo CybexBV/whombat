@@ -36,11 +36,10 @@ import {
   financeReverseEntry,
   financeUpdateProposal,
 } from '../commands/booking';
+import { financeClosePeriod, financeReopenPeriod } from '../commands/periods';
 import { financeExplainDifference, financeTrackDifferences } from '../commands/reports';
 import {
-  financeClosePeriod,
   financeCreateAdministration,
-  financeReopenPeriod,
   financeUpdateAdministration,
   financeUpsertAccounts,
   financeUpsertBankAccount,
