@@ -15,7 +15,7 @@ import type {
   HouseDoorSummary,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import type { CommitResult } from '../http/types';
 import { invalidateHouseQueries } from '../query/house';
 import { endpointKey } from '../query/keys';
@@ -24,6 +24,7 @@ import { useMyRole } from '../react/members';
 import { type QueryHookOptions, queryHook } from '../react/queries';
 import {
   alarmSkippedNames,
+  type HouseAlarmCardState,
   type HouseAlarmCardView,
   type HouseAlarmDoorCommand,
   houseAlarmCardState,
@@ -128,9 +129,16 @@ function subscribeNotReporting(listener: () => void): () => void {
 }
 
 /**
+ * The last state an alarm's card saw, by alarm capability. Kept outside the card: when the alarm starts or stops
+ * counting down it moves on the page and its card is drawn anew, and that change must still refresh the settings.
+ */
+const lastSeenState = new Map<string, HouseAlarmCardState>();
+
+/**
  * The alarm card's view at this moment. While the time to leave or to disarm runs it re-renders once a second, so the
- * countdown moves (never past the delay's full length); otherwise it doesn't tick at all. Sensors that weren't reporting at arming stay named on it until
- * the alarm is disarmed, and a change of state refreshes the alarm settings' “Now” line.
+ * countdown moves (never past the delay's full length); otherwise it doesn't tick at all. Sensors that weren't
+ * reporting at arming stay named on it until the alarm is disarmed, and a change of state refreshes the alarm
+ * settings' “Now” line, also when the card was drawn anew in its new place.
  */
 export function useHouseAlarmCardView(
   door: HouseDoorSummary,
@@ -157,10 +165,9 @@ export function useHouseAlarmCardView(
     () => NONE,
   );
   const state = houseAlarmCardState(door.alarmState);
-  const seen = useRef<string | null>(null);
   useEffect(() => {
-    const before = seen.current;
-    seen.current = state;
+    const before = lastSeenState.get(capabilityId) ?? null;
+    lastSeenState.set(capabilityId, state);
     const settled = state === 'disarmed' || state === 'disarming' || state === 'unknown';
     const kept = notReporting.get(capabilityId);
     // Forget silent sensors once the alarm is off: when the page sees it go off, or when the list is from an arm

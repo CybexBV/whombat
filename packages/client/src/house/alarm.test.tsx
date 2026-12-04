@@ -802,6 +802,41 @@ describe('houseAlarmCardView', () => {
     expect(hook.result.current.notes).toEqual([]);
   });
 
+  it('refreshes the alarm settings when a card drawn anew in its new place sees the state changed', () => {
+    const qc = new QueryClient();
+    const invalidate = vi.spyOn(qc, 'invalidateQueries');
+    const client = fakeClient(async () => new Response('{}', { status: 404 }));
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <WhombatClientProvider client={client} queryClient={qc} connect={false}>
+        {children}
+      </WhombatClientProvider>
+    );
+    const at = (alarmState: string) =>
+      ({
+        ...door,
+        deviceId: ALARM_DEV_ID,
+        capabilityId: 'hcp_alarm_moving',
+        roomId: null,
+        roomName: null,
+        name: 'Alarm',
+        doorKind: 'alarm',
+        open: null,
+        locked: null,
+        needsCode: false,
+        alarmState,
+      }) as unknown as HouseDoorSummary;
+    // Counting down it sits at the top of the page; armed it is back in Doors, in a card of its own.
+    renderHook(() => useHouseAlarmCardView(at('arming'), 'en'), { wrapper }).unmount();
+    invalidate.mockClear();
+    const armed = renderHook(() => useHouseAlarmCardView(at('armed_away'), 'en'), { wrapper });
+    expect(invalidate).toHaveBeenCalled();
+    armed.unmount();
+    // Drawn again with nothing changed: no refresh.
+    invalidate.mockClear();
+    renderHook(() => useHouseAlarmCardView(at('armed_away'), 'en'), { wrapper }).unmount();
+    expect(invalidate).not.toHaveBeenCalled();
+  });
+
   it('names what arming left out and what is not reporting', () => {
     const notice = houseAlarmArmNotice(
       [
