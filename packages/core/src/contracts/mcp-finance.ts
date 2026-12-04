@@ -48,7 +48,6 @@ import {
   ProposalKind,
   ProposalStatus,
   QuestionReason,
-  TrialBalance,
   VatCode,
   VatFiling,
   VatPeriod,
@@ -58,6 +57,7 @@ import {
   VatScheme,
 } from '../domain/finance.js';
 import { FinanceAccountantReport } from '../domain/finance-answers.js';
+import { TrialBalance } from '../domain/finance-ledger.js';
 import { commitOutcome } from './errors.js';
 import {
   FinanceBankAccountUpsertBody,

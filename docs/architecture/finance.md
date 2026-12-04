@@ -17,17 +17,17 @@ the web app.
 
 ## Where it lives
 
-- Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes in
-  `finance-answers.ts`, the year-end checklist's in `finance-year-end.ts` and overdue-sales and tax/filing deadline
-  shapes in `finance-deadlines.ts`) and `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per
-  operation, To do's and the overview's in `finance-todo.ts`, quick answers and the accountant's list in
-  `finance-answers.ts`, the year-end checklist in `finance-year-end.ts`, tax and filing deadlines in
-  `finance-deadlines.ts`, and `FINANCE_ERROR_CODES` in `finance-errors.ts`). Pure helpers are in `packages/core/src/finance/`, including the
-  chart template `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and
-  current-account thresholds), the year-end checklist's rules `year-end.ts`, the ECB rates' pick, rounding and
-  conversion `fx.ts`, and Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod`
-  as the single seam deciding whether a VAT period has returns). The assistant's tools are in
-  `packages/core/src/contracts/mcp-finance.ts`.
+- Contracts: `packages/core/src/domain/finance.ts` (shapes, ids, limits, with quick-answer and accountant-report shapes
+  in `finance-answers.ts`, the year-end checklist's in `finance-year-end.ts`, overdue-sales and tax/filing deadline
+  shapes in `finance-deadlines.ts`, and the trial balance, ledger and open items in `finance-ledger.ts`) and
+  `packages/core/src/contracts/finance.ts` (`api.finance`, one endpoint per operation, To do's and the overview's in
+  `finance-todo.ts`, quick answers and the accountant's list in `finance-answers.ts`, the year-end checklist in
+  `finance-year-end.ts`, tax and filing deadlines in `finance-deadlines.ts`, and `FINANCE_ERROR_CODES` in
+  `finance-errors.ts`). Pure helpers are in `packages/core/src/finance/`, including the chart template
+  `chart-template.ts`, quick-answer rules `answers.ts` (with verified Dutch tax-office IBANs and current-account
+  thresholds), the year-end checklist's rules `year-end.ts`, the ECB rates' pick, rounding and conversion `fx.ts`, and
+  Dutch filing-deadline and overdue-sales rules `deadlines.ts` (with `vatReturnAppliesForPeriod` as the single seam
+  deciding whether a VAT period has returns). The assistant's tools are in `packages/core/src/contracts/mcp-finance.ts`.
 - The session: `packages/protocol/src/session/finance.ts` (which ops change something, which read through an export
   stream), the Finance rows of `operation-safety.ts` and of `assistant-settings/finance.ts`.
 - The server: `apps/server/src/finance/`. It holds:

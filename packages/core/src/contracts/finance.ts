@@ -66,19 +66,17 @@ import {
   ImportKind,
   InvoiceFields,
   KnownCurrencyCode,
-  LedgerRow,
   MinorAmount,
-  OpenItem,
   PeriodKey,
   ProposalKind,
   ProposalLine,
   ProposalStatus,
   QuestionReason,
-  TrialBalance,
   VatCode,
   VatReport,
   VatRubric,
 } from '../domain/finance.js';
+import { LedgerRow, OpenItem, TrialBalance } from '../domain/finance-ledger.js';
 import { HOUSE_NUMBER_MAX } from '../finance/address.js';
 import { CHART_TEMPLATE_IDS } from '../finance/chart-template.js';
 import { idSchema } from '../ids.js';

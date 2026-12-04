@@ -2,7 +2,8 @@
  * The figures an owner reads first (Whombat finance.md): profit and loss from a period's balances, and the last day a
  * Dutch VAT return can be filed and paid. Pure, so the server's overview, the web's reports and the CSV agree.
  */
-import type { FinanceDate, PeriodKey, TrialBalance, TrialBalanceRow } from '../domain/finance.js';
+import type { FinanceDate, PeriodKey } from '../domain/finance.js';
+import type { TrialBalance, TrialBalanceRow } from '../domain/finance-ledger.js';
 import { addMonths, periodKind, periodRange } from './periods.js';
 
 /** One account's share of the result over the period: revenue counts up, expenses count down. */
