@@ -35,11 +35,12 @@ vi.mock('@whombat/client/finance/react', async (original) => {
     ...actual,
     useFinanceUpload: () => ({
       upload: async (source: { name: string }, options: FinanceUploadOptions) => {
-        const first = !finance.uploads.some((u) => u.name === source.name);
+        const before = finance.uploads.filter((u) => u.name === source.name).length;
         finance.uploads.push({ name: source.name, options });
-        if (first) await finance.held.get(source.name);
+        if (before === 0) await finance.held.get(source.name);
         return {
-          uploadId: 'fup_test',
+          // Every upload is its own, also of the same file.
+          uploadId: `fup_${source.name.replace(/\.jpg$/, '')}_${before + 1}`,
           documentId: DOCS[source.name]?.documentId ?? 'fdc_test',
           duplicate: false,
         };
@@ -133,11 +134,17 @@ const photo = (name: string) =>
   new File([new Uint8Array([0xff, 0xd8, 0xff, 0xd9])], name, { type: 'image/jpeg' });
 const input = (id: string) => document.querySelector(`#${id}`) as HTMLInputElement;
 
-/** The ids of the documents the form asked the box to drop. */
+/** The documents the form asked the box to drop, each with the upload named: `document/upload`. */
 const dropsOf = (spy: ReturnType<typeof readingThenDone>) =>
   spy.mock.calls
     .filter(([ep]) => ep.id === f.receiptDropEarly.id)
-    .map(([, call]) => (call as unknown as { params: { documentId: string } }).params.documentId);
+    .map(([, call]) => {
+      const { params, body } = call as unknown as {
+        params: { documentId: string };
+        body: { uploadId: string };
+      };
+      return `${params.documentId}/${body.uploadId}`;
+    });
 
 async function openAddReceipt(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(document.querySelector('[data-receipt-open]')).not.toBeNull());
@@ -221,7 +228,7 @@ describe('Add receipt with AI reading on', () => {
       }),
     );
     await user.upload(file, photo('other.jpg'));
-    await waitFor(() => expect(dropsOf(spy)).toEqual(['fdc_bon_a']));
+    await waitFor(() => expect(dropsOf(spy)).toEqual(['fdc_bon_a/fup_bon_1']));
     await waitFor(() => expect(shop.value).toBe(lineShop));
     expect(document.querySelector('[data-ai-field]')).toBeNull();
     // A's answer read again changes nothing now.
@@ -246,7 +253,7 @@ describe('Add receipt with AI reading on', () => {
     // B's early upload finishing after the save keeps the saved receipt.
     release();
     await waitFor(() => expect(finance.uploads.filter((u) => u.name === 'other.jpg')).toHaveLength(2));
-    expect(dropsOf(spy)).toEqual(['fdc_bon_a']);
+    expect(dropsOf(spy)).toEqual(['fdc_bon_a/fup_bon_1']);
   });
 
   it('drops a photo sent up early when the owner cancels, also one still going up', async () => {
@@ -259,7 +266,7 @@ describe('Add receipt with AI reading on', () => {
     await user.upload(document.querySelector('[data-receipt-file]') as HTMLInputElement, photo('bon.jpg'));
     await waitFor(() => expect(screen.getByText(/Reading this receipt with Qwen/)).toBeTruthy());
     await user.click(document.querySelector('[data-receipt-cancel]') as HTMLElement);
-    await waitFor(() => expect(dropsOf(spy)).toEqual(['fdc_bon_a']));
+    await waitFor(() => expect(dropsOf(spy)).toEqual(['fdc_bon_a/fup_bon_1']));
 
     // Again, cancelled while the photo is still going up: it is dropped once it is up.
     let release = () => {};
@@ -274,6 +281,6 @@ describe('Add receipt with AI reading on', () => {
     await waitFor(() => expect(finance.uploads.some((u) => u.name === 'other.jpg')).toBe(true));
     await user.click(document.querySelector('[data-receipt-cancel]') as HTMLElement);
     release();
-    await waitFor(() => expect(dropsOf(spy)).toEqual(['fdc_bon_a', 'fdc_bon_b']));
+    await waitFor(() => expect(dropsOf(spy)).toEqual(['fdc_bon_a/fup_bon_1', 'fdc_bon_b/fup_other_1']));
   });
 });

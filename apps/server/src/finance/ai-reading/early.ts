@@ -1,24 +1,25 @@
 /**
  * A receipt photo *Add receipt* sent up early, for AI to read while the owner types, that the owner then cancelled or
- * replaced with another photo (`finance_drop_early_receipt`). Its read stops and its dossier goes, so nothing stays
- * behind in To do; the file stays in the archive, as every original does, and its upload is marked dropped so the
- * catch-up round doesn't read it into a dossier again. The same file sent up again later is a new upload, read anew.
- *
- * Only a receipt nobody typed, planned, paid or linked yet, made from an upload of the owner's, is dropped: anything
- * else is left as it is.
+ * replaced with another photo (`finance_drop_early_receipt`). The archive keeps one document per file, so the drop
+ * names the upload: only that upload is marked dropped, and the catch-up round doesn't read it into a dossier again.
+ * Its receipt goes, read stopped, only when nothing else wants the file: no other upload or mail of the same file
+ * still counts, and nobody typed, planned, paid or linked the receipt yet. The file stays in the archive, as every
+ * original does; the same file sent up again later is a new upload, read anew.
  */
-import { FinanceDocumentId } from '@whombat/core';
+import { FinanceDocumentId, FinanceUploadId } from '@whombat/core';
 import { and, eq, or, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
   financeAcceptedTwinPairs,
   financeAiReads,
   financeDocumentSources,
+  financeDocuments,
   financeDossierDocuments,
   financeDossiers,
   financeProposals,
   financeQuestions,
 } from '../../db/schema/index';
+import { publishHomeChanged } from '../../home/notify';
 import { forbidden } from '../../lib/errors';
 import { DROPPED_UPLOAD } from '../documents/intake';
 import { financeCommand, publishFinanceChanged } from '../module';
@@ -27,26 +28,52 @@ import { stopAiReads } from './consent';
 
 export const financeDropEarlyReceipt = financeCommand({
   name: 'finance_drop_early_receipt',
-  schema: z.object({ documentId: FinanceDocumentId }),
+  schema: z.object({ documentId: FinanceDocumentId, uploadId: FinanceUploadId }),
   async apply(tx, ctx, input, { ownerId }): Promise<{ dropped: boolean }> {
     if (ctx.actor.kind !== 'person') throw forbidden('Only the owner drops a receipt they didn’t save.');
+    // The document first, as storing what was read takes it, so the two always meet in the same order.
+    const [document] = await tx
+      .select({ id: financeDocuments.id })
+      .from(financeDocuments)
+      .where(and(eq(financeDocuments.id, input.documentId), eq(financeDocuments.burrowId, ctx.burrow.id)))
+      .for('update');
+    if (!document) return { dropped: false };
     const sources = await tx
-      .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
+      .select({
+        id: financeDocumentSources.id,
+        source: financeDocumentSources.source,
+        sourceRef: financeDocumentSources.sourceRef,
+      })
       .from(financeDocumentSources)
       .where(
         and(
           eq(financeDocumentSources.burrowId, ctx.burrow.id),
-          eq(financeDocumentSources.documentId, input.documentId),
+          eq(financeDocumentSources.documentId, document.id),
         ),
       );
-    // Sent up as a receipt, and only that way: a file that also came by mail or as an invoice stays.
-    const asReceipt = sources.filter((s) => s.source === 'upload' && s.sourceRef.purpose === 'receipt');
-    if (asReceipt.length === 0 || asReceipt.length !== sources.length) return { dropped: false };
+    const mine = sources.find(
+      (s) =>
+        s.source === 'upload' && s.sourceRef.purpose === 'receipt' && s.sourceRef.uploadId === input.uploadId,
+    );
+    if (!mine) return { dropped: false };
+    const markDropped = () =>
+      tx
+        .update(financeDocumentSources)
+        .set({
+          sourceRef: sql`${financeDocumentSources.sourceRef} || ${JSON.stringify({ [DROPPED_UPLOAD]: true })}::jsonb`,
+        })
+        .where(eq(financeDocumentSources.id, mine.id));
+    // The same file also came another way (picked again from To do, sent up twice, by mail): its receipt is that
+    // way's, and stays. This upload no longer counts, so a later drop of the other one isn't held up by it.
+    if (sources.some((s) => s.id !== mine.id && s.sourceRef[DROPPED_UPLOAD] !== true)) {
+      await markDropped();
+      return { dropped: false };
+    }
 
     const links = await tx
       .select({ dossierId: financeDossierDocuments.dossierId })
       .from(financeDossierDocuments)
-      .where(eq(financeDossierDocuments.documentId, input.documentId));
+      .where(eq(financeDossierDocuments.documentId, document.id));
     const dossierIds = [...new Set(links.map((l) => l.dossierId))];
     if (dossierIds.length > 1) return { dropped: false };
     const dossierId = dossierIds[0];
@@ -101,18 +128,10 @@ export const financeDropEarlyReceipt = financeCommand({
       await tx.delete(financeDossierDocuments).where(eq(financeDossierDocuments.dossierId, row.id));
       await tx.delete(financeDossiers).where(eq(financeDossiers.id, row.id));
       publishFinanceChanged(ctx, ownerId, row.adminId, ['dossiers', 'questions', 'documents']);
+      // Its questions were in the owner's Needs you on Home too.
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
     }
-    await tx
-      .update(financeDocumentSources)
-      .set({
-        sourceRef: sql`${financeDocumentSources.sourceRef} || ${JSON.stringify({ [DROPPED_UPLOAD]: true })}::jsonb`,
-      })
-      .where(
-        and(
-          eq(financeDocumentSources.burrowId, ctx.burrow.id),
-          eq(financeDocumentSources.documentId, input.documentId),
-        ),
-      );
+    await markDropped();
     await ctx.emit({
       type: 'finance.receipt_dropped',
       kind: 'System',

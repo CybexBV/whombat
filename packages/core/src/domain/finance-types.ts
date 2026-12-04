@@ -14,6 +14,7 @@ export const FinanceAccountId = idSchema('fac');
 export const FinanceBankAccountId = idSchema('fbk');
 export const FinanceCounterpartyId = idSchema('fcp');
 export const FinanceDocumentId = idSchema('fdc');
+export const FinanceUploadId = idSchema('fup');
 export const FinanceDossierId = idSchema('fds');
 export const FinanceQuestionId = idSchema('fqs');
 export const FinanceProposalId = idSchema('fpp');

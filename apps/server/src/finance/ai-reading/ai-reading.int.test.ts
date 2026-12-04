@@ -17,7 +17,12 @@
 import { createHash } from 'node:crypto';
 import { writeFile } from 'node:fs/promises';
 import { ATTACHMENT_LIMITS } from '@whombat/agent-runtime';
-import type { FinanceAdministration, FinanceDossier, FinanceReceiptTyped } from '@whombat/core';
+import {
+  type FinanceAdministration,
+  type FinanceDossier,
+  type FinanceReceiptTyped,
+  topics,
+} from '@whombat/core';
 import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
 import { and, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 import { PNG } from 'pngjs';
@@ -32,6 +37,7 @@ import {
   financeAiReads,
   financeCounterparties,
   financeDocumentPages,
+  financeDocumentSources,
   financeDocuments,
   financeDossierDocuments,
   financeDossiers,
@@ -47,6 +53,7 @@ import { buildDispatchContext } from '../../runtime/context';
 import { forgetAheadSession } from '../../runtime/sessions';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
 import { useTestServer } from '../../test/harness';
+import { waitFor } from '../../test/runner';
 import { mcpClient } from '../../test/mcp';
 import { addPersonalAgent } from '../../test/personal';
 import { sessionFor } from '../../test/tokens';
@@ -195,6 +202,14 @@ async function uploadFile(opts: {
   purpose: 'receipt' | 'dossier';
   administrationId: string;
 }): Promise<string> {
+  return (await sendUp(opts)).documentId;
+}
+
+/** Sends a file up as the apps do: its upload, and the document the archive keeps it as (one per file). */
+async function sendUp(
+  opts: { name: string; bytes: Buffer; purpose: 'receipt' | 'dossier'; administrationId: string },
+  { settle = true } = {},
+): Promise<{ uploadId: string; documentId: string }> {
   const reserved = await call('POST', '/document-uploads', {
     name: opts.name,
     size: opts.bytes.length,
@@ -207,8 +222,27 @@ async function uploadFile(opts: {
   });
   await writeFile(target.path, opts.bytes);
   const stored = await target.complete(undefined);
-  await t.services.background.settle();
-  return stored.document.id;
+  if (settle) await t.services.background.settle();
+  return { uploadId: reserved.json().upload.id, documentId: stored.document.id };
+}
+
+/** Whether each of the document's uploads counts, by upload: false once the owner dropped it. */
+async function uploadsCounting(documentId: string): Promise<Record<string, boolean>> {
+  const rows = await db()
+    .select({ sourceRef: financeDocumentSources.sourceRef })
+    .from(financeDocumentSources)
+    .where(eq(financeDocumentSources.documentId, documentId));
+  return Object.fromEntries(rows.map((r) => [String(r.sourceRef.uploadId), r.sourceRef.dropped !== true]));
+}
+
+/** The parts of every `home.changed` the owner gets from now on. */
+function homeChanged() {
+  const parts: string[][] = [];
+  const stop = t.services.bus.onFrame((frame) => {
+    if (frame.topic === topics.me(IDS.mara) && frame.event.type === 'home.changed')
+      parts.push([...frame.event.parts]);
+  });
+  return { parts, stop };
 }
 
 async function dossierForDocument(documentId: string): Promise<FinanceDossier> {
@@ -1340,19 +1374,23 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
 
   it('drops a receipt photo sent up early that the owner cancelled: its read stops and nothing waits in To do', async () => {
     const bytes = uniqueJpeg('alpha-early');
-    const docId = await uploadFile({
-      name: 'alpha-early.jpg',
-      bytes,
-      purpose: 'receipt',
-      administrationId: adminAId,
-    });
+    const photo = { name: 'alpha-early.jpg', bytes, purpose: 'receipt' as const, administrationId: adminAId };
+    const sent = await sendUp(photo);
+    const docId = sent.documentId;
     const dossier = await dossierForDocument(docId);
     expect(dossier.aiRead?.status).toBe('reading');
     const { read, dispatch } = await readOf(dossier.id);
+    expect(
+      await db().select().from(financeQuestions).where(eq(financeQuestions.dossierId, dossier.id)),
+    ).not.toEqual([]);
 
-    const res = await call('POST', `/documents/${docId}/drop-early-receipt`, {});
+    const home = homeChanged();
+    const res = await call('POST', `/documents/${docId}/drop-early-receipt`, { uploadId: sent.uploadId });
+    home.stop();
     expect(res.statusCode, res.body).toBe(200);
     expect(res.json()).toEqual({ dropped: true });
+    // Its questions were in Needs you: Home is told.
+    expect(home.parts).toContainEqual(['needsYou']);
     const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
     expect(turn?.state).toBe('cancelled');
     expect(await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id))).toEqual([]);
@@ -1370,9 +1408,8 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     expect(await links()).toEqual([]);
 
     // The same photo sent up again is a receipt of its own; once typed it is never dropped.
-    expect(
-      await uploadFile({ name: 'alpha-early.jpg', bytes, purpose: 'receipt', administrationId: adminAId }),
-    ).toBe(docId);
+    const again = await sendUp(photo);
+    expect(again.documentId).toBe(docId);
     const back = await dossierForDocument(docId);
     expect(back.id).not.toBe(dossier.id);
     await apiAt('finance.receiptType', FINANCE_AI_READING_MINOR, {
@@ -1393,11 +1430,131 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
         } satisfies FinanceReceiptTyped,
       },
     });
-    const kept = await call('POST', `/documents/${docId}/drop-early-receipt`, {});
+    const kept = await call('POST', `/documents/${docId}/drop-early-receipt`, { uploadId: again.uploadId });
     expect(kept.json()).toEqual({ dropped: false });
     expect((await getDossier(back.id)).receipt).not.toBeNull();
+    expect((await uploadsCounting(docId))[again.uploadId]).toBe(true);
     // Typed while it was being read: no word of a stopped read on it.
     expect((await getDossier(back.id)).aiRead?.problem ?? null).toBeNull();
+  });
+
+  it('leaves a receipt waiting in To do when the same photo, picked again in Add receipt, is cancelled', async () => {
+    const photo = {
+      name: 'alpha-todo.jpg',
+      bytes: uniqueJpeg('alpha-todo'),
+      purpose: 'receipt' as const,
+      administrationId: adminAId,
+    };
+    // Put in Files first: it waits in To do, being read.
+    const first = await sendUp(photo);
+    const waiting = await dossierForDocument(first.documentId);
+    const { read, dispatch } = await readOf(waiting.id);
+    const questions = () =>
+      db()
+        .select({ id: financeQuestions.id })
+        .from(financeQuestions)
+        .where(eq(financeQuestions.dossierId, waiting.id));
+    const asked = await questions();
+    expect(asked).not.toEqual([]);
+
+    const picked = await sendUp(photo);
+    expect(picked.documentId).toBe(first.documentId);
+    const res = await call('POST', `/documents/${picked.documentId}/drop-early-receipt`, {
+      uploadId: picked.uploadId,
+    });
+    expect(res.json()).toEqual({ dropped: false });
+
+    const after = await getDossier(waiting.id);
+    expect(after.version).toBe(waiting.version);
+    expect(after.aiRead?.status).toBe('reading');
+    expect((await readOf(waiting.id)).read.id).toBe(read.id);
+    const [turn] = await db().select().from(dispatches).where(eq(dispatches.id, dispatch.id));
+    expect(turn?.state).not.toBe('cancelled');
+    expect(await questions()).toEqual(asked);
+    expect(await uploadsCounting(first.documentId)).toEqual({
+      [first.uploadId]: true,
+      [picked.uploadId]: false,
+    });
+    // A drop naming an upload of another file, or none of this one, changes nothing either.
+    const stray = await call('POST', `/documents/${first.documentId}/drop-early-receipt`, {
+      uploadId: 'fup_00000000000000000000000000',
+    });
+    expect(stray.json()).toEqual({ dropped: false });
+    expect(await dossierForDocument(first.documentId)).toMatchObject({ id: waiting.id });
+  });
+
+  it('drops the receipt of a photo sent up twice only when both uploads are cancelled', async () => {
+    const photo = {
+      name: 'alpha-twice.jpg',
+      bytes: uniqueJpeg('alpha-twice'),
+      purpose: 'receipt' as const,
+      administrationId: adminAId,
+    };
+    const one = await sendUp(photo);
+    const two = await sendUp(photo);
+    expect(two.documentId).toBe(one.documentId);
+    const dossier = await dossierForDocument(one.documentId);
+
+    const first = await call('POST', `/documents/${two.documentId}/drop-early-receipt`, {
+      uploadId: two.uploadId,
+    });
+    expect(first.json()).toEqual({ dropped: false });
+    expect(await dossierForDocument(one.documentId)).toMatchObject({ id: dossier.id });
+    expect(await uploadsCounting(one.documentId)).toEqual({ [one.uploadId]: true, [two.uploadId]: false });
+
+    const last = await call('POST', `/documents/${one.documentId}/drop-early-receipt`, {
+      uploadId: one.uploadId,
+    });
+    expect(last.json()).toEqual({ dropped: true });
+    expect(await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id))).toEqual([]);
+    expect(await uploadsCounting(one.documentId)).toEqual({ [one.uploadId]: false, [two.uploadId]: false });
+  });
+
+  it('never lets a drop and the box reading the same photo cross', async () => {
+    const photo = {
+      name: 'alpha-cross.jpg',
+      bytes: uniqueJpeg('alpha-cross'),
+      purpose: 'receipt' as const,
+      administrationId: adminAId,
+    };
+    const sent = await sendUp(photo);
+    const dossier = await dossierForDocument(sent.documentId);
+
+    // While the document is held, as storing what was read holds it, the drop waits for it.
+    const held: { drop?: ReturnType<typeof call> } = {};
+    await db().transaction(async (tx) => {
+      await tx.select().from(financeDocuments).where(eq(financeDocuments.id, sent.documentId)).for('update');
+      held.drop = call('POST', `/documents/${sent.documentId}/drop-early-receipt`, {
+        uploadId: sent.uploadId,
+      });
+      await waitFor(
+        async () => {
+          const waiting = await t.services.db.execute(
+            sql`select 1 from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`,
+          );
+          return waiting.length > 0;
+        },
+        5_000,
+        'the drop waiting for the document',
+      );
+    });
+    expect((await must(held.drop, 'drop')).json()).toEqual({ dropped: true });
+    expect(await db().select().from(financeDossiers).where(eq(financeDossiers.id, dossier.id))).toEqual([]);
+
+    // Sent up again and dropped at once, before the box read it: whichever comes first, nothing waits in To do.
+    const again = await sendUp(photo, { settle: false });
+    const res = await call('POST', `/documents/${again.documentId}/drop-early-receipt`, {
+      uploadId: again.uploadId,
+    });
+    expect(res.json()).toEqual({ dropped: true });
+    await t.services.background.settle();
+    await readWaitingDocuments(t.services);
+    expect(
+      await db()
+        .select()
+        .from(financeDossierDocuments)
+        .where(eq(financeDossierDocuments.documentId, again.documentId)),
+    ).toEqual([]);
   });
 
   it('drops a receipt’s AI suggestion once the document isn’t a receipt any more', async () => {

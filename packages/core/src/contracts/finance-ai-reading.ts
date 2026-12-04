@@ -16,6 +16,7 @@ import {
   FinanceDocumentId,
   FinanceDossier,
   FinanceDossierId,
+  FinanceUploadId,
 } from '../domain/index.js';
 import { BurrowParam, endpoint } from './endpoint.js';
 
@@ -76,8 +77,11 @@ export const FinanceDossierReadWithAiAnswer = z.object({
 });
 export type FinanceDossierReadWithAiAnswer = z.infer<typeof FinanceDossierReadWithAiAnswer>;
 
-/** A receipt photo sent up early for AI to read, which the owner cancelled or replaced before saving. */
-export const FinanceEarlyReceiptDropBody = z.strictObject({});
+/**
+ * A receipt photo sent up early for AI to read, which the owner cancelled or replaced before saving. The upload is
+ * named, because the archive keeps one document for the same file sent up more than once.
+ */
+export const FinanceEarlyReceiptDropBody = z.strictObject({ uploadId: FinanceUploadId });
 export const FinanceEarlyReceiptDropAnswer = z.object({ dropped: z.boolean() });
 export type FinanceEarlyReceiptDropAnswer = z.infer<typeof FinanceEarlyReceiptDropAnswer>;
 

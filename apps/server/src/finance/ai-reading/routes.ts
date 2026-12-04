@@ -103,6 +103,9 @@ export const financeAiReadingRoutes = [
   }),
 
   financeRoute(f.receiptDropEarly, async (ctx) =>
-    commitAs(ctx, financeDropEarlyReceipt, { documentId: ctx.params.documentId }),
+    commitAs(ctx, financeDropEarlyReceipt, {
+      documentId: ctx.params.documentId,
+      uploadId: ctx.body.uploadId,
+    }),
   ),
 ];

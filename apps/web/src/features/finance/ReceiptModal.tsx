@@ -138,6 +138,7 @@ function LineReceipt({
     protocolAtLeast(useSessionProtocol(), FINANCE_AI_READING_MINOR) && admin?.aiReading?.enabled === true;
   const [early, setEarly] = useState<{
     source: ReturnType<typeof financeFileSource>;
+    uploadId: string;
     documentId: string;
   } | null>(null);
   // What AI read counts only for the photo picked now: a late answer for an earlier one is never shown.
@@ -155,10 +156,17 @@ function LineReceipt({
   const saved = useRef(false);
   const left = useRef(early);
   left.current = early;
-  const dropEarly = (documentId: string) => {
+  // The upload is named: the same file sent up again (or already in To do) is the same document, and only what this
+  // form sent up goes.
+  const dropEarly = (sent: { uploadId: string; documentId: string }) => {
     if (saved.current) return;
     dropping.current = dropping.current.then(() =>
-      client.request(f.receiptDropEarly, { params: { burrow, documentId }, body: {} }).catch(() => null),
+      client
+        .request(f.receiptDropEarly, {
+          params: { burrow, documentId: sent.documentId },
+          body: { uploadId: sent.uploadId },
+        })
+        .catch(() => null),
     );
   };
   const dropOnLeave = useRef(dropEarly);
@@ -166,7 +174,7 @@ function LineReceipt({
   useEffect(
     () => () => {
       picked.current = null;
-      if (left.current) dropOnLeave.current(left.current.documentId);
+      if (left.current) dropOnLeave.current(left.current);
     },
     [],
   );
@@ -197,7 +205,7 @@ function LineReceipt({
     setFileProblem(null);
     picked.current = null;
     if (early) {
-      dropEarly(early.documentId);
+      dropEarly(early);
       setEarly(null);
     }
     if (!next) return;
@@ -223,10 +231,11 @@ function LineReceipt({
         purpose: 'receipt',
         administrationId: bankLine.administrationId,
       });
-      if (!stored.documentId) return;
+      const documentId = stored.documentId;
+      if (!documentId) return;
       // Picked away from, or the form left, while it went up: it goes too.
-      if (picked.current === source) setEarly({ source, documentId: stored.documentId });
-      else dropEarly(stored.documentId);
+      if (picked.current === source) setEarly({ source, uploadId: stored.uploadId, documentId });
+      else dropEarly({ uploadId: stored.uploadId, documentId });
     } catch (e) {
       if (picked.current === source) setError(e);
     }
