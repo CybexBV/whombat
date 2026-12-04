@@ -233,6 +233,13 @@ const MARK_LICENCES: Record<string, string> = {
   'CC-BY-SA-4.0 (Caesar Schinas)': 'CC BY-SA 4.0, by Caesar Schinas',
   'CC-BY-SA-3.0': 'CC BY-SA 3.0',
   'CC-BY-SA-2.5': 'CC BY-SA 2.5',
+  'CSA brand': 'the Connectivity Standards Alliance’s brand (Matter), drawn as published',
+  'Coulisse brand': 'Coulisse’s brand (Motion Blinds), drawn as published',
+  'DoorBird brand': 'DoorBird’s brand, drawn as published',
+  'HomeWizard brand': 'HomeWizard’s brand, drawn as published',
+  'KNX brand': 'KNX Association’s brand, drawn as published',
+  'NIBE brand': 'NIBE’s brand, drawn as published',
+  'Z-Wave brand': 'the Z-Wave Alliance’s brand, drawn as published',
   'Freshworks brand': 'Freshworks’ brand, drawn as published',
   'GPL-2.0-or-later (the SABnzbd team)':
     'GPL-2.0-or-later, by the SABnzbd team, carried under Whombat’s AGPL-3.0-only',

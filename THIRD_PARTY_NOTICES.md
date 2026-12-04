@@ -203,7 +203,7 @@ The mobile app loads its fonts from the `@expo-google-fonts` packages listed und
 ### Service and system marks (`packages/brand`)
 
 The marks of the services people connect and the systems their servers run, listed one by one with their sources in
-`packages/brand/assets/marks/SOURCES.md`. 85 of them are path data from Simple Icons (<https://simpleicons.org>), released under
+`packages/brand/assets/marks/SOURCES.md`. 89 of them are path data from Simple Icons (<https://simpleicons.org>), released under
 CC0 1.0 Universal. The others:
 
 | Mark | From | Licence |
@@ -213,6 +213,7 @@ CC0 1.0 Universal. The others:
 | API | Lucide `braces` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Debian | Simple Icons `debian` (<https://www.debian.org/logos>) | the Debian Open Use Logo, Copyright (c) 1999 Software in the Public Interest, Inc., and others: LGPL-3.0-or-later or, at your option, CC BY-SA 3.0 (<https://www.debian.org/logos/>) |
 | Devin | LobeHub Icons `devin` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
+| DoorBird | DoorBird's WebAdmin icon (`webadmin.doorbird.com/favicon.svg`): the two-tone origami bird emblem | DoorBird’s brand, drawn as published |
 | Website feedback | Lucide `message-square-text` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Fedora | Simple Icons `fedora` (<https://docs.fedoraproject.org/en-US/project/brand/>) | its owner’s brand terms |
 | Find My | drawn for Whombat in Lucide's stroke: a location pin over two people (never Apple's Find My icon) | Cybex BV’s own |
@@ -223,13 +224,18 @@ CC0 1.0 Universal. The others:
 | Gemini | LobeHub Icons `gemini` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its colour gradients left out | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Gentoo | Simple Icons `gentoo` (<https://wiki.gentoo.org/wiki/Project:Artwork/Artwork#Variations_of_the_.22g.22_logo>) | CC BY-SA 2.5 |
 | Google | Google's Sign-In branding “G” | Google’s brand terms |
+| HomeWizard | HomeWizard's lightning bolt mark on homewizard.com (`blackhwlogo.svg`), its gradient drawn as its blue `#00B9FF` | HomeWizard’s brand, drawn as published |
 | Email | Lucide `mail` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
+| KNX | KNX Association's logo (<https://commons.wikimedia.org/wiki/File:KNX_logo.svg>), centred on a square box | KNX Association’s brand, drawn as published |
 | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Matter | Matter's three-spoke symbol from the Connectivity Standards Alliance logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>), in `currentColor` | the Connectivity Standards Alliance’s brand (Matter), drawn as published |
 | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Microsoft | Microsoft's logo (four squares) | Microsoft’s brand terms |
 | Mollie | the “m” of docs.mollie.com `Mollie-Logo-Black-2023-Clearspace.svg`, on its app icon’s tile | Mollie’s brand, drawn as published |
 | Moneybird | moneybird.nl `/assets/images/moneybird-logo-mark-blue.svg` | Moneybird’s brand, drawn as published |
+| Motion Blinds | MotionBlinds' geometric M icon (`motionblinds.com/resources/general/dist/images/favicon/safari-pinned-tab.svg`), in `currentColor` | Coulisse’s brand (Motion Blinds), drawn as published |
+| Nibe | Nibe's red serif wordmark (<https://commons.wikimedia.org/wiki/File:Nibe_Industrier_logo.svg>), centred on a square box | NIBE’s brand, drawn as published |
 | NixOS | Simple Icons `nixos` (<https://brand.nixos.org/logos/nixos-logomark-black-flat-minimal.svg>) | CC BY 4.0 |
 | NZBHydra2 | NZBHydra2's `core/src/main/resources/static/img/favicon.svg` (<https://github.com/theotherp/nzbhydra2>, commit 4f8685dd2429), its green gradient drawn as its green and its clipped highlights as drawn | GPL-3.0, by theotherp (NZBHydra2), carried under Whombat’s AGPL-3.0-only |
 | Overseerr | Overseerr's `public/os_icon.svg` (<https://github.com/sct/overseerr>), its gradient drawn as one colour | MIT, Copyright (c) 2020 sct (the MIT License text under T3 Code above) |
@@ -246,6 +252,7 @@ CC0 1.0 Universal. The others:
 | Victron Energy | the coil of Victron Energy's logo on victronenergy.com (its header logo and app icon), in Victron's blue `#005FBE`, centred on a square box | Victron Energy’s brand, drawn as published |
 | Victron EV Charging Station | Victron Energy's coil, as `victron.svg` (a Victron product) | Victron Energy’s brand, drawn as published |
 | Grok | LobeHub Icons `grok` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>) | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
+| Z-Wave | Z-Wave Alliance's Z-disc and radio arcs mark (<https://commons.wikimedia.org/wiki/File:Z-Wave_logo.svg>), in `currentColor` | the Z-Wave Alliance’s brand, drawn as published |
 
 The marks and the names are trademarks of their owners; showing them names the service or system and implies no
 endorsement.
