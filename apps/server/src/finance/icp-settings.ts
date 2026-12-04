@@ -1,6 +1,6 @@
 /**
  * Validation, normalization and minor-gating helpers for ICP cadence, yearly ICP permit, EU-KOR and EU distance-sales
- * settings on an administration (`finance_administrations`, migration `0097_finance_icp_kor`).
+ * settings on an administration (`finance_administrations`, migration `0100_finance_icp_kor`).
  */
 import type { FinanceDate, JsonValue, VatPeriod } from '@whombat/core';
 import { isEuCountry, isValidFinanceDate } from '@whombat/core/finance';
@@ -155,7 +155,7 @@ export function defaultIcpKorColumns(incoming: IcpKorSettingValues): {
   };
 }
 
-/** Strips minor-62 ICP/EU-KOR/distance-sales keys from administration change history for older apps. */
+/** Strips minor-69 ICP/EU-KOR/distance-sales keys from administration change history for older apps. */
 export function stripIcpHistoryFields(
   changed: Record<string, { from: JsonValue; to: JsonValue }>,
   protocolMinor?: number,

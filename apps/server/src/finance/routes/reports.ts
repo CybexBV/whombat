@@ -40,7 +40,7 @@ import { readsFinanceIcp } from '../views';
 const F = api.finance;
 
 /**
- * The ICP listing and the thresholds (and their CSV) are read by apps from minor 62 on: an older app can't read what
+ * The ICP listing and the thresholds (and their CSV) are read by apps from minor 69 on: an older app can't read what
  * they answer, so it updates first. Without a session minor (the assistant, a test) it is today's.
  */
 function refuseBeforeIcp(protocolMinor: number | undefined): void {

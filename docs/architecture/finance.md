@@ -3376,9 +3376,9 @@ year too), the minor it needs, saving to disk,
 OPFS or memory (with its limit), the OPFS copy removed, nothing saved without the stream's summary, cancel, one
 download at a time, and Dutch copy. `icp-kor.int.test.ts`, `icp-dated.int.test.ts`, `kor-end.int.test.ts`,
 `kor-lines.int.test.ts`, `icp.test.ts`, `vat-thresholds.test.ts`, `kor-crossing.test.ts`, `icp-kor-decode.test.ts` and
-`icpKor.test.tsx` cover migration `0097` settings, Opgaaf ICP goods/services/box 3b/€50k crossing quarter/yearly
+`icpKor.test.tsx` cover migration `0100` settings, Opgaaf ICP goods/services/box 3b/€50k crossing quarter/yearly
 permit, settings changed partway through a year, KOR €20k turnover per sales line and owner-confirmed KOR end, EU-KOR
 €100k quarterly turnover report, €10k EU distance sales, credits placed with their sale, `icpPackageSection` parity,
-Overview notes, count-only Inbox alerts, assistant tools, older apps, and minor-61 tolerant decoding. Ending KOR gives an
+Overview notes, count-only Inbox alerts, assistant tools, older apps, and minor-68 tolerant decoding. Ending KOR gives an
 untouched receipt draft from that day its VAT back (`receipts.int.test.ts`), and a line the bank link brings in that is
 booked straight to revenue after KOR ended is held like any bank booking (`bank-link-owner.int.test.ts`).
