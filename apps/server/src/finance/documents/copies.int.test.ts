@@ -787,17 +787,17 @@ describe('a receipt whose business the owner chose', () => {
 describe('a credit note', () => {
   it('linked to a receipt that gives way points to the invoice kept', async () => {
     const receipt = await arrives('<m-1901@example.com>', {
-      number: 'CN-1901',
+      number: 'ACME-1901',
       day: '2026-07-18',
       receipt: true,
     });
     const note = await arrives('<m-1902@example.com>', {
-      number: 'CN-1901-C',
+      number: 'ACME-1901-C',
       day: '2026-07-20',
-      credits: 'CN-1901',
+      credits: 'ACME-1901',
     });
     expect(await row(note)).toMatchObject({ relatedDossierId: receipt });
-    const invoice = await arrives('<m-1901@example.com>', { number: 'CN-1901', day: '2026-07-17' });
+    const invoice = await arrives('<m-1901@example.com>', { number: 'ACME-1901', day: '2026-07-17' });
     expect(await row(receipt)).toMatchObject({ status: 'duplicate', duplicateOf: invoice });
     expect(await row(note)).toMatchObject({ relatedDossierId: invoice });
   });
