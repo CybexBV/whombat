@@ -35,7 +35,7 @@ import {
 } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
 import { financeApproveProposal, financeReverseEntry } from '../commands/booking';
-import { financeClosePeriod } from '../commands/settings';
+import { financeClosePeriod } from '../commands/periods';
 import { financeTaxAssessmentSet } from './commands';
 import { vatFilingPackageSection } from './package';
 import { setAsideOf } from './set-aside';

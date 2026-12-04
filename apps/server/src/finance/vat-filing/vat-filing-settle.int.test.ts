@@ -12,7 +12,7 @@ import { IDS } from '../../seed/test-world';
 import { line, net, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
 import { financeApproveProposal, financeUpdateProposal } from '../commands/booking';
-import { financeClosePeriod } from '../commands/settings';
+import { financeClosePeriod } from '../commands/periods';
 import { financeTaxAssessmentSet, financeVatFilingUndo } from './commands';
 
 const t = useTestServer({ seed: true });
