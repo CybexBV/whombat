@@ -19,6 +19,7 @@ import { HOST_OPTION_WORDS } from './hostOptions';
 import { HOUSE_WORDS } from './house';
 import { HOUSE_ALARM_WORDS } from './houseAlarm';
 import { HOUSE_APPLE_HOME_WORDS } from './houseAppleHome';
+import { HOUSE_AUTOMATIONS_WORDS } from './houseAutomations';
 import { HOUSE_CONTROLS_WORDS } from './houseControls';
 import { HOUSE_HA_AUTOMATIONS_WORDS } from './houseHaAutomations';
 import { HOUSE_INVENTORY_WORDS } from './houseInventory';
@@ -75,6 +76,7 @@ const AREAS = [
   HOUSE_MEMBERS_WORDS,
   HOUSE_INVENTORY_WORDS,
   HOUSE_APPLE_HOME_WORDS,
+  HOUSE_AUTOMATIONS_WORDS,
   HOUSE_SCENES_WORDS,
   HOUSE_PEOPLE_WORDS,
   ...CHAT_WORK_AREAS,

@@ -399,4 +399,88 @@ describe('placing what an automation needs', () => {
     expect(houseHaFix({ code: 'allowlist_refused', allowlistCode: 'switch_unmarked' })).toBeNull();
     expect(houseHaFix({ code: 'unmapped_device', deviceId: 'hdv_pump' })).toBeNull();
   });
+
+  it('lists each check inside an or-group summary and formats new helper triggers, checks and steps in EN and NL', () => {
+    const summary = {
+      triggers: [
+        { kind: 'helper' as const, helperName: 'House mode', change: 'select' as const, toText: 'Night' },
+        { kind: 'helper' as const, helperName: 'Wake time', change: 'datetime_at' as const, days: [1, 2] },
+        { kind: 'helper' as const, helperName: 'Morning heat', change: 'schedule' as const, to: true },
+        { kind: 'helper' as const, helperName: 'Door opens', change: 'numeric' as const, equals: 5 },
+      ],
+      conditions: [
+        {
+          kind: 'logic' as const,
+          operator: 'any' as const,
+          count: 2,
+          checks: [
+            { kind: 'state' as const, targetName: 'Front door', values: ['open'] },
+            { kind: 'helper' as const, helperName: 'Guests', check: 'mode' as const, is: true },
+          ],
+        },
+        { kind: 'logic' as const, operator: 'any' as const, count: 3 },
+        { kind: 'time' as const, afterHelperName: 'Wake time', before: '22:00' },
+        {
+          kind: 'helper' as const,
+          helperName: 'House mode',
+          check: 'select' as const,
+          values: ['Home', 'Guest'],
+        },
+        { kind: 'helper' as const, helperName: 'Morning heat', check: 'schedule' as const, is: true },
+        {
+          kind: 'helper' as const,
+          helperName: 'Wake time',
+          check: 'datetime' as const,
+          relation: 'after' as const,
+        },
+      ],
+      steps: [
+        { kind: 'helper' as const, helperName: 'Door opens', operation: { op: 'number_reset' as const } },
+        {
+          kind: 'helper' as const,
+          helperName: 'House mode',
+          operation: { op: 'select_option' as const, option: 'Away' },
+        },
+        {
+          kind: 'helper' as const,
+          helperName: 'Daily note',
+          operation: { op: 'text_set' as const, value: '' },
+        },
+        {
+          kind: 'helper' as const,
+          helperName: 'Wake time',
+          operation: { op: 'datetime_set' as const, value: '07:30' },
+        },
+      ],
+      helperCurrent: { kind: 'schedule' as const, on: true, blockCount: 5 },
+    };
+
+    for (const locale of ['en', 'nl']) {
+      const t = houseHaAutomationsText(locale);
+      const out = t.describeSummary(summary);
+      // Expanded `or` group names both inner checks rather than only a count.
+      expect(out.conditions[0]).toContain('Front door');
+      expect(out.conditions[0]).toContain('Guests');
+      // Without `checks` (older boxes), falls back to the count phrasing.
+      expect(out.conditions[1]).toContain('3');
+      expect(out.conditions[2]).toContain('Wake time');
+      expect(out.conditions[2]).toContain('22:00');
+      expect(out.conditions[3]).toContain('House mode');
+      expect(out.conditions[3]).toContain('“Home”');
+      expect(out.conditions[4]).toContain('Morning heat');
+      expect(out.conditions[5]).toContain('Wake time');
+      expect(out.triggers[0]).toContain('“Night”');
+      expect(out.triggers[1]).toContain('Wake time');
+      expect(out.triggers[2]).toContain('Morning heat');
+      expect(out.triggers[3]).toContain('5');
+      expect(out.steps[0]).toContain('Door opens');
+      expect(out.steps[1]).toContain('“Away”');
+      expect(out.steps[2]).toContain('Daily note');
+      expect(out.steps[3]).toContain('07:30');
+      expect(out.helperNow).toContain('5');
+      for (const line of [...out.triggers, ...out.conditions, ...out.steps, out.helperNow ?? '']) {
+        expect(line).not.toMatch(/\{\w+\}/);
+      }
+    }
+  });
 });

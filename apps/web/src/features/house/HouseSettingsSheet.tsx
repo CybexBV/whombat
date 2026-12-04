@@ -39,6 +39,15 @@ import { useWebI18n } from '../../i18n/provider';
 import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
 import { type AppleHomeBack, AppleHomeSettingsRow, HouseAppleHomeSubView } from './HouseAppleHomeScreens';
+import {
+  HouseAutomationsSettingsRows,
+  type HouseAutomationsSub,
+  HouseHelpersSubView,
+  HouseSequenceDetailSubView,
+  HouseSequencesSubView,
+  houseAutomationsParent,
+  isHouseAutomationsSub,
+} from './HouseAutomationsScreens';
 import { HouseHaAutomationPage, HouseHaAutomationsPage } from './HouseHaAutomationsScreens';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
 import { HouseInventorySubView, type InventoryBack } from './HouseInventoryScreens';
@@ -90,6 +99,7 @@ type SettingsSubView =
   | 'inventory'
   | 'appleHome'
   | 'roomScreen'
+  | HouseAutomationsSub
   | HouseLaterSub;
 
 /** A page on top of the sub-view it was opened from: the house's own integrations, and moving from Home Assistant. */
@@ -140,6 +150,7 @@ export function HouseSettingsSheet({
   // The member whose House permissions are open, and the Home Assistant source whose inventory is open.
   const [memberId, setMemberId] = useState<string | null>(null);
   const [inventorySource, setInventorySource] = useState<string | null>(null);
+  const [sequenceId, setSequenceId] = useState<string | null>(null);
   // What the open inventory does with Back and Escape first (close its dialog, go back a page).
   const inventoryBack: InventoryBack = useRef(null);
   const protocol = useSessionProtocol();
@@ -203,7 +214,13 @@ export function HouseSettingsSheet({
 
   // A page opened from far down the list starts at its top; Back, Save and Add come back to where the person was on
   // the page they came from.
-  const pageKey = nativeTop ? `native:${native.length}` : sub === 'member' ? `member:${memberId}` : sub;
+  const pageKey = nativeTop
+    ? `native:${native.length}`
+    : sub === 'member'
+      ? `member:${memberId}`
+      : sub === 'sequenceDetail'
+        ? `sequenceDetail:${sequenceId}`
+        : sub;
   const offsets = useRef(new Map<string, number>());
   const shownKey = useRef(pageKey);
   useLayoutEffect(() => {
@@ -221,7 +238,7 @@ export function HouseSettingsSheet({
     if (!nativeTop && sub === 'appleHome' && appleHomeBack.current?.()) return;
     leave(() => {
       if (nativeTop) popNative();
-      else setSub(houseLaterParent(sub));
+      else setSub(isHouseAutomationsSub(sub) ? houseAutomationsParent(sub) : houseLaterParent(sub));
     });
   };
   const close = () => leave(onClose);
@@ -784,6 +801,14 @@ export function HouseSettingsSheet({
 
                 <HouseLaterSettingsRows burrow={burrow} settings={settings} onOpen={setSub} />
 
+                <HouseAutomationsSettingsRows
+                  burrow={burrow}
+                  onOpen={(next) => {
+                    setErrorMsg(null);
+                    setSub(next);
+                  }}
+                />
+
                 {appleHome ? (
                   <AppleHomeSettingsRow
                     burrow={burrow}
@@ -835,6 +860,19 @@ export function HouseSettingsSheet({
                 onToast={onToast}
                 onError={setErrorMsg}
               />
+            ) : sub === 'helpers' ? (
+              <HouseHelpersSubView burrow={burrow} onToast={onToast} />
+            ) : sub === 'sequences' ? (
+              <HouseSequencesSubView
+                burrow={burrow}
+                onSelect={(id) => {
+                  setErrorMsg(null);
+                  setSequenceId(id);
+                  setSub('sequenceDetail');
+                }}
+              />
+            ) : sub === 'sequenceDetail' && sequenceId ? (
+              <HouseSequenceDetailSubView burrow={burrow} sequenceId={sequenceId} />
             ) : sub === 'addSource' ? (
               <HouseNativeAddSource
                 burrow={burrow}
@@ -1104,6 +1142,7 @@ function isBackTo(from: string, to: string): boolean {
   if (to === 'main') return true;
   const depth = (key: string) => (key.startsWith('native:') ? Number(key.slice(7)) : 0);
   if (depth(from) > depth(to)) return true;
+  if (from.startsWith('sequenceDetail:') && to === 'sequences') return true;
   return depth(from) === 0 && houseLaterParent(from) === to;
 }
 

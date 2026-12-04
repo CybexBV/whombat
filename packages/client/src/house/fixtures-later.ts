@@ -14,6 +14,9 @@ import type {
   HouseAlert,
   HouseCameraImage,
   HouseDoorSummary,
+  HouseHaPlainSummary,
+  HouseHelperOperation,
+  HouseHelperView,
   HouseMyPresence,
   HouseOverview,
   HousePersonPresence,
@@ -22,6 +25,7 @@ import type {
   HouseRoomSceneSummary,
   HouseSceneAction,
   HouseSceneRunResult,
+  HouseSequenceDefinition,
   HouseSettingsDeviceItem,
   HouseSettingsResponse,
   HouseSpot,
@@ -30,7 +34,14 @@ import type {
   ProjectedHouseScene,
   ThingWatch,
 } from '@whombat/core';
-import { allOffSceneId, doorActionsFor, formatHouseAlertCheckName, HOUSE_WATCH_CHECKS } from '@whombat/core';
+import {
+  allOffSceneId,
+  applyHelperOperationTransition,
+  doorActionsFor,
+  formatHouseAlertCheckName,
+  HOUSE_WATCH_CHECKS,
+  initialHelperState,
+} from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
 
 /** The seeded world this wraps (`createHouseFixtureWorld({ kind: 'seeded' })`). */
@@ -377,9 +388,257 @@ function openRaam(): RuntimeBypassed {
   };
 }
 
+function initialHelpers(): HouseHelperView[] {
+  const now = Date.parse(localIso(18, 40));
+  return [
+    {
+      definition: { kind: 'mode', id: 'hhp_guests', name: 'Guests', initial: false },
+      state: { kind: 'mode', on: false, changedAt: now },
+    },
+    {
+      definition: {
+        kind: 'select',
+        id: 'hhp_house_mode',
+        name: 'House mode',
+        options: ['Home', 'Away', 'Night', 'Guest'],
+        initial: 'Home',
+      },
+      state: { kind: 'select', option: 'Home', changedAt: now },
+    },
+    {
+      definition: {
+        kind: 'number',
+        id: 'hhp_door_opens',
+        name: 'Front door opens today',
+        min: 0,
+        max: 50,
+        step: 1,
+        initial: 0,
+      },
+      state: { kind: 'number', value: 4, changedAt: now },
+    },
+    {
+      definition: {
+        kind: 'timer',
+        id: 'hhp_hall_timer',
+        name: 'Hallway light timer',
+        defaultDurationSeconds: 300,
+      },
+      state: {
+        kind: 'timer',
+        status: 'running',
+        durationSeconds: 300,
+        endsAt: Date.now() + 180_000,
+        remainingMs: 180_000,
+        changedAt: now,
+      },
+    },
+    {
+      definition: {
+        kind: 'text',
+        id: 'hhp_daily_note',
+        name: 'Front door note',
+        minLength: 0,
+        maxLength: 80,
+        initial: '',
+      },
+      state: { kind: 'text', value: 'Bin day tomorrow', changedAt: now },
+    },
+    {
+      definition: {
+        kind: 'datetime',
+        id: 'hhp_wake_time',
+        name: 'Morning wake time',
+        mode: 'time',
+        initial: '07:00',
+      },
+      state: { kind: 'datetime', value: '07:00', changedAt: now },
+    },
+    {
+      definition: {
+        kind: 'schedule',
+        id: 'hhp_morning_heat',
+        name: 'Morning heating',
+        blocks: [
+          { day: 1, from: '06:30', to: '08:30' },
+          { day: 2, from: '06:30', to: '08:30' },
+          { day: 3, from: '06:30', to: '08:30' },
+          { day: 4, from: '06:30', to: '08:30' },
+          { day: 5, from: '06:30', to: '08:30' },
+          { day: 6, from: '08:00', to: '10:30' },
+          { day: 0, from: '08:00', to: '10:30' },
+        ],
+      },
+      state: { kind: 'schedule', on: true, changedAt: now },
+    },
+  ];
+}
+
+function initialSequences(): {
+  sequences: HouseSequenceDefinition[];
+  summaries: Record<string, HouseHaPlainSummary>;
+} {
+  const bedtime: HouseSequenceDefinition = {
+    id: 'hsq_bedtime',
+    name: 'Bedtime',
+    revision: 1,
+    mode: 'restart',
+    maxRunsPerHour: 30,
+    steps: [
+      {
+        kind: 'capability',
+        deviceId: 'hdv_woonkamer_c0',
+        capabilityId: 'hcp_woonkamer_c0',
+        command: { kind: 'set_cover', command: 'close' },
+        onError: 'continue',
+      },
+      {
+        kind: 'if',
+        conditions: [{ kind: 'helper', helperId: 'hhp_guests', check: 'mode', is: false }],
+        // biome-ignore lint/suspicious/noThenProperty: HouseIfAction schema field
+        then: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_woonkamer_l0',
+            capabilityId: 'hcp_woonkamer_l0',
+            command: { kind: 'turn_off' },
+            onError: 'continue',
+          },
+          {
+            kind: 'capability',
+            deviceId: 'hdv_keuken_l0',
+            capabilityId: 'hcp_keuken_l0',
+            command: { kind: 'turn_off' },
+            onError: 'continue',
+          },
+        ],
+        else: [
+          {
+            kind: 'capability',
+            deviceId: 'hdv_woonkamer_l1',
+            capabilityId: 'hcp_woonkamer_l1',
+            command: { kind: 'turn_on', brightness: 20 },
+            onError: 'continue',
+          },
+        ],
+      },
+      {
+        kind: 'helper',
+        helperId: 'hhp_house_mode',
+        operation: { op: 'select_option', option: 'Night' },
+        onError: 'continue',
+      },
+    ],
+  };
+
+  const morningCoffee: HouseSequenceDefinition = {
+    id: 'hsq_morning_coffee',
+    name: 'Morning coffee',
+    revision: 1,
+    mode: 'ignore',
+    maxRunsPerHour: 20,
+    steps: [
+      {
+        kind: 'capability',
+        deviceId: 'hdv_keuken_l0',
+        capabilityId: 'hcp_keuken_l0',
+        command: { kind: 'turn_on', brightness: 70 },
+        onError: 'continue',
+      },
+      {
+        kind: 'capability',
+        deviceId: 'hdv_keuken_l1',
+        capabilityId: 'hcp_keuken_l1',
+        command: { kind: 'turn_on' },
+        onError: 'continue',
+      },
+      {
+        kind: 'wait',
+        seconds: 120,
+      },
+      {
+        kind: 'helper',
+        helperId: 'hhp_door_opens',
+        operation: { op: 'number_reset' },
+        onError: 'continue',
+      },
+    ],
+  };
+
+  return {
+    sequences: [bedtime, morningCoffee],
+    summaries: {
+      [bedtime.id]: {
+        triggers: [],
+        conditions: [],
+        steps: [
+          {
+            kind: 'capability',
+            targetName: 'Gordijnen (Woonkamer)',
+            command: { kind: 'set_cover', command: 'close' },
+          },
+          {
+            kind: 'branch',
+            first: true,
+            conditions: [{ kind: 'helper', helperName: 'Guests', check: 'mode', is: false }],
+          },
+          {
+            kind: 'capability',
+            depth: 1,
+            targetName: 'Hanglamp (Woonkamer)',
+            command: { kind: 'turn_off' },
+          },
+          {
+            kind: 'capability',
+            depth: 1,
+            targetName: 'Spots (Keuken)',
+            command: { kind: 'turn_off' },
+          },
+          { kind: 'otherwise' },
+          {
+            kind: 'capability',
+            depth: 1,
+            targetName: 'Leeslamp (Woonkamer)',
+            command: { kind: 'turn_on', brightness: 20 },
+          },
+          {
+            kind: 'helper',
+            helperName: 'House mode',
+            operation: { op: 'select_option', option: 'Night' },
+          },
+        ],
+      },
+      [morningCoffee.id]: {
+        triggers: [],
+        conditions: [],
+        steps: [
+          {
+            kind: 'capability',
+            targetName: 'Spots (Keuken)',
+            command: { kind: 'turn_on', brightness: 70 },
+          },
+          {
+            kind: 'capability',
+            targetName: 'Kookeiland (Keuken)',
+            command: { kind: 'turn_on' },
+          },
+          { kind: 'wait', seconds: 120 },
+          {
+            kind: 'helper',
+            helperName: 'Front door opens today',
+            operation: { op: 'number_reset' },
+          },
+        ],
+      },
+    },
+  };
+}
+
 /** Wraps the seeded world with scenes, People, alerts, a camera still and the alarm. */
 export function withHouseLaterFixtures(base: HouseFixtureBase): HouseFixtureBase {
   let scenes = initialScenes();
+  let helpers = initialHelpers();
+  const seededSequences = initialSequences();
   let nextSceneNumber = 1;
   let people = initialPeople();
   let mySharing = true;
@@ -682,6 +941,56 @@ export function withHouseLaterFixtures(base: HouseFixtureBase): HouseFixtureBase
       }
       const out: HouseSceneRunResult = { sceneId: id, outcome: 'done', results };
       return json(out);
+    }
+
+    if (method === 'GET' && matchPath(api.house['automations.helpers'].path, path)) {
+      return json({ helpers });
+    }
+
+    if (method === 'POST' && matchPath(api.house['automations.helperSet'].path, path)) {
+      const b = await body();
+      const action = b.action;
+      if (action === 'operate' && typeof b.helperId === 'string' && b.operation) {
+        const idx = helpers.findIndex((h) => h.definition.id === b.helperId);
+        if (idx === -1) return errJson(404, 'not_found', 'Helper not found', { code: 'not_found' });
+        const current = helpers[idx] as HouseHelperView;
+        const { next } = applyHelperOperationTransition(
+          current.definition,
+          current.state,
+          b.operation as HouseHelperOperation,
+          Date.now(),
+        );
+        const updated: HouseHelperView = { definition: current.definition, state: next ?? current.state };
+        helpers = helpers.map((h, i) => (i === idx ? updated : h));
+        return json({ helper: updated });
+      }
+      if (action === 'upsert' && b.definition && typeof b.definition === 'object') {
+        const def = b.definition as HouseHelperView['definition'];
+        const existing = helpers.find((h) => h.definition.id === def.id);
+        const updated: HouseHelperView = {
+          definition: def,
+          state:
+            existing && existing.state.kind === def.kind
+              ? existing.state
+              : initialHelperState(def, Date.now()),
+        };
+        helpers = existing
+          ? helpers.map((h) => (h.definition.id === def.id ? updated : h))
+          : [...helpers, updated];
+        return json({ helper: updated });
+      }
+      if (action === 'remove' && typeof b.helperId === 'string') {
+        helpers = helpers.filter((h) => h.definition.id !== b.helperId);
+        return json({ helper: null, removed: true });
+      }
+      return errJson(400, 'bad_request', 'Invalid helper action');
+    }
+
+    if (method === 'GET' && matchPath(api.house['automations.sequences'].path, path)) {
+      return json({
+        sequences: seededSequences.sequences,
+        summaries: seededSequences.summaries,
+      });
     }
 
     if (method === 'GET' && matchPath(api.house.presence.path, path)) {

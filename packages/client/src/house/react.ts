@@ -49,6 +49,7 @@ import { rememberHouseStatus } from './status';
 
 export * from './alarm-react';
 export * from './appleHomeReact';
+export * from './automations-react';
 export * from './cold-watch-react';
 export * from './scenes-react';
 

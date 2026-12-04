@@ -58,11 +58,13 @@ function refusalDetails(err: unknown): Record<string, unknown> {
   return direct ?? body ?? {};
 }
 
-/** Re-reads the proposal and item pages, and the inventory (which shows what moved). */
+/** Re-reads the proposal and item pages, helpers, sequences, and the inventory (which shows what moved). */
 export function invalidateHouseHaAutomations(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.haAutomations.read') });
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.haAutomations.detail') });
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.inventory.read') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.automations.helpers') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.automations.sequences') });
 }
 
 type Words = ReturnType<typeof readWords>;
@@ -179,15 +181,40 @@ function triggerText(w: Words, lang: string, t: HouseHaSummaryTrigger): string {
     }
     case 'helper': {
       const helper = t.helperName;
-      if (t.change === 'timer') text = interpolate(s.timer[t.event ?? 'finished'], { helper });
+      let base: string;
+      if (t.change === 'timer') base = interpolate(s.timer[t.event ?? 'finished'], { helper });
       else if (t.change === 'mode') {
-        text =
+        base =
           t.to === undefined
             ? interpolate(s.helperChanges, { helper })
             : interpolate(t.to ? s.helperOn : s.helperOff, { helper });
-      } else if (t.above !== undefined) text = interpolate(s.helperAbove, { helper, above: num(t.above) });
-      else if (t.below !== undefined) text = interpolate(s.helperBelow, { helper, below: num(t.below) });
-      else text = interpolate(s.helperChanges, { helper });
+      } else if (t.change === 'schedule') {
+        base =
+          t.to === undefined
+            ? interpolate(s.helperChanges, { helper })
+            : interpolate(t.to ? s.helperScheduleOn : s.helperScheduleOff, { helper });
+      } else if (t.change === 'datetime_at') {
+        if (t.days?.length) {
+          const names = t.days.map((d) => w.summary.days[String(d) as keyof typeof w.summary.days]);
+          base = interpolate(s.helperDatetimeAtDays, { helper, days: listText(w, names) });
+        } else {
+          base = interpolate(s.helperDatetimeAt, { helper });
+        }
+      } else if (t.change === 'select' || t.change === 'text' || t.change === 'datetime') {
+        base =
+          t.toText === undefined
+            ? interpolate(s.helperChanges, { helper })
+            : t.toText === ''
+              ? interpolate(s.helperEmpty, { helper })
+              : interpolate(s.helperIs, { helper, value: t.toText });
+      } else if (t.equals !== undefined) {
+        base = interpolate(s.helperEquals, { helper, value: num(t.equals) });
+      } else if (t.above !== undefined && t.below !== undefined) {
+        base = interpolate(s.helperBetween, { helper, above: num(t.above), below: num(t.below) });
+      } else if (t.above !== undefined) base = interpolate(s.helperAbove, { helper, above: num(t.above) });
+      else if (t.below !== undefined) base = interpolate(s.helperBelow, { helper, below: num(t.below) });
+      else base = interpolate(s.helperChanges, { helper });
+      text = withDuration(w, base, t.forSeconds);
       break;
     }
   }
@@ -233,9 +260,11 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition, ctx: 
       });
     case 'time': {
       const parts: string[] = [];
-      if (c.after && c.before) parts.push(interpolate(s.timeBetween, { after: c.after, before: c.before }));
-      else if (c.after) parts.push(interpolate(s.after, { time: c.after }));
-      else if (c.before) parts.push(interpolate(s.before, { time: c.before }));
+      const after = c.after ?? c.afterHelperName;
+      const before = c.before ?? c.beforeHelperName;
+      if (after && before) parts.push(interpolate(s.timeBetween, { after, before }));
+      else if (after) parts.push(interpolate(s.after, { time: after }));
+      else if (before) parts.push(interpolate(s.before, { time: before }));
       if (c.days?.length) {
         const names = c.days.map((d) => w.summary.days[String(d) as keyof typeof w.summary.days]);
         parts.push(interpolate(s.onDays, { days: listText(w, names) }));
@@ -271,18 +300,44 @@ function conditionText(w: Words, lang: string, c: HouseHaSummaryCondition, ctx: 
     case 'helper': {
       const helper = c.helperName;
       if (c.check === 'mode') return interpolate(c.is === false ? s.helperOff : s.helperOn, { helper });
+      if (c.check === 'schedule') {
+        return interpolate(c.is === false ? s.helperScheduleOff : s.helperScheduleOn, { helper });
+      }
       if (c.check === 'timer') {
         return interpolate(s.helperTimer, {
           helper,
           status: w.summary.helperValue.timer[c.status ?? 'running'],
         });
       }
+      if (c.check === 'select' || c.check === 'text') {
+        const formatted = (c.values ?? []).map((v) => (v === '' ? s.emptyValue : `“${v}”`));
+        return interpolate(c.negated ? s.helperValuesNot : s.helperValues, {
+          helper,
+          values: listText(w, formatted, 'or'),
+        });
+      }
+      if (c.check === 'datetime') {
+        if (c.relation === 'after') return interpolate(s.helperDatetimeAfter, { helper });
+        if (c.relation === 'before') return interpolate(s.helperDatetimeBefore, { helper });
+        return interpolate(c.negated ? s.helperValuesNot : s.helperValues, {
+          helper,
+          values: listText(w, c.values ?? [], 'or'),
+        });
+      }
       if (c.equals !== undefined) return interpolate(s.helperEquals, { helper, value: num(c.equals) });
+      if (c.above !== undefined && c.below !== undefined) {
+        return interpolate(s.helperBetween, { helper, above: num(c.above), below: num(c.below) });
+      }
       if (c.above !== undefined) return interpolate(s.helperAbove, { helper, above: num(c.above) });
       return interpolate(s.helperBelow, { helper, below: num(c.below ?? 0) });
     }
-    case 'logic':
+    case 'logic': {
+      if (c.operator === 'any' && c.checks && c.checks.length > 0) {
+        const items = c.checks.map((sub) => conditionText(w, lang, sub, ctx));
+        return interpolate(s.anyChecks, { checks: listText(w, items, 'or') });
+      }
       return s[c.operator](c.count);
+    }
     case 'wait_timed_out':
       return c.negated ? s.waitCame : s.waitTimedOut;
   }
@@ -427,7 +482,17 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep, ctx: CheckCo
       return interpolate(s.sequence, { sequence: step.sequenceName });
     case 'helper': {
       const op = step.operation;
-      const value = op.op === 'number_set' ? num(op.value) : '';
+      if (op.op === 'text_set' && op.value === '') {
+        return interpolate(s.helper.text_clear, { helper: step.helperName });
+      }
+      const value =
+        op.op === 'number_set'
+          ? num(op.value)
+          : op.op === 'select_option'
+            ? op.option
+            : op.op === 'text_set' || op.op === 'datetime_set'
+              ? op.value
+              : '';
       return interpolate(s.helper[op.op], { helper: step.helperName, value });
     }
     case 'wait':
@@ -475,6 +540,20 @@ function helperNowText(w: Words, lang: string, current: HouseHaHelperCurrent): s
     case 'timer':
       value = `${v.timer[current.status]} · ${durationText(w, current.durationSeconds)}`;
       break;
+    case 'select':
+      value = current.option;
+      break;
+    case 'text':
+      value = current.value || v.empty;
+      break;
+    case 'datetime':
+      value = current.value ?? v.empty;
+      break;
+    case 'schedule': {
+      const status = current.on ? v.active : v.inactive;
+      value = current.blockCount > 0 ? `${status} · ${v.blocks(current.blockCount)}` : status;
+      break;
+    }
     default:
       value = current.state;
   }
