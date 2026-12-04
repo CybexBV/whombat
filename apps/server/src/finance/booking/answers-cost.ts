@@ -1,5 +1,5 @@
 /**
- * The cost answers on a money-out bank line, *Receipt lost* and *No receipt for this kind* (session minor 52): the
+ * The cost answers on a money-out bank line, *Receipt lost* and *No receipt for this kind* (session minor 66): the
  * accounts the owner picks from (cost accounts open on the line's day, never a balance account), the one to start with
  * (where this party's bookings usually go), and the account a draft books on. The double
  * check on costs (`pairs.ts`) holds such a draft like any cost booking, so a receipt or invoice of the same party with

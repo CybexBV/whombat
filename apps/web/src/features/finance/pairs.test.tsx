@@ -1,5 +1,5 @@
 /**
- * The double check on costs on the web (session minor 51): *For your accountant* lists each pair, a held one (a draft
+ * The double check on costs on the web (session minor 65): *For your accountant* lists each pair, a held one (a draft
  * on either side waiting in To do) marked as held, with the cost's entry or that it isn't booked yet, and the
  * document's day as the page writes days; an amount-only pair says "probably two purchases" only when the payment is
  * known to have gone to someone else; a cost without a receipt the owner changed is listed and marked as changed.

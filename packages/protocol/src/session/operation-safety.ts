@@ -998,7 +998,7 @@ const TABLE = {
   'finance.receiptType': NEVER,
   // *Not a receipt* reverses the receipt's entry (session minor 62).
   'finance.itemAnswer': DESTRUCTIVE_NEVER,
-  // *Same purchase* reverses a posted cost booking (session minor 51).
+  // *Same purchase* reverses a posted cost booking (session minor 65).
   'finance.purchasePair': DESTRUCTIVE_NEVER,
   'finance.importsList': READ,
   'finance.importsGet': READ,

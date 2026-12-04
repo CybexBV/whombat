@@ -169,12 +169,12 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * minor 62 is Finance's receipts with their payment and own money (`FINANCE_RECEIPTS_MINOR`); minor 63 lets members
  * list and run the scenes they may use (`house.scenes`, `house.scene.run`); minor 64 shows when a house automation
  * can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may
- * turn one on; minor 51 is re-matching payments after their invoice is booked and the double check on costs
+ * turn one on; minor 65 is re-matching payments after their invoice is booked and the double check on costs
  * (`FINANCE_REMATCH_MINOR`: `finance.purchasePair`, the `same_purchase` reason, refusal and list items, and the cost
- * answers' names in a draft's origin); minor 52 is the cost answers *Receipt lost* and *No receipt for this kind*
+ * answers' names in a draft's origin); minor 66 is the cost answers *Receipt lost* and *No receipt for this kind*
  * (`FINANCE_COST_ANSWERS_MINOR`).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 64 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 66 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -441,14 +441,14 @@ export const HOUSE_ALARM_AUTOMATIONS_MINOR = 64;
  * and `cost_answer` items, and the cost answers (`receipt_lost`, `no_receipt_kind`) in a draft's origin. Below it each is
  * left out (a held draft stays in `look`) and the apps send no pair answer.
  */
-export const FINANCE_REMATCH_MINOR = 51;
+export const FINANCE_REMATCH_MINOR = 65;
 
 /**
  * Session protocol minor (major 5) for the cost answers on a money-out bank line, *Receipt lost* and *No receipt for this
  * kind*: their choices in `finance.bankAnswers` (with the cost accounts to pick from) and their bodies in
  * `finance.bankAnswer`. Below it the choices are left out and the apps send neither.
  */
-export const FINANCE_COST_ANSWERS_MINOR = 52;
+export const FINANCE_COST_ANSWERS_MINOR = 66;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

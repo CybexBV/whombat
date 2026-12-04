@@ -123,7 +123,7 @@ export const FINANCE_RECEIPTS_SCHEMA = '0097_finance_receipts';
  * (*Receipt lost*, *No receipt for this kind*) are offered only when the release the box would go back to recorded this
  * migration or a later one, so a box that goes back never has the answers without the check.
  */
-export const FINANCE_COST_CHECK_SCHEMA = '0089_finance_purchase_pairs';
+export const FINANCE_COST_CHECK_SCHEMA = '0098_finance_purchase_pairs';
 
 type Json = unknown;
 

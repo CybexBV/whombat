@@ -1,5 +1,5 @@
 /**
- * *Receipt lost* and *No receipt for this kind* in the quick answer modal (session minor 52): the answer opens a panel
+ * *Receipt lost* and *No receipt for this kind* in the quick answer modal (session minor 66): the answer opens a panel
  * with the account the cost goes to, starting at where this party's bookings usually go, and books it without VAT.
  * The box offers these choices only from that minor, so the web sends them only there.
  */

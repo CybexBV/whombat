@@ -1365,7 +1365,7 @@ own-account rule on write and unedited approval (`own_account_line`), and always
 `suspense`, also answering `paid_by_other` lines while keeping the question open until the draft posts). Every answer
 checks `expectedDraft` (`stale` on mismatch) and supersedes an unedited `fallback` draft in the same command.
 **The cost answers** *Receipt lost* and *No receipt for this kind* (`receipt_lost`, `no_receipt_kind`,
-`booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 52) are offered on money out, never to the tax office, an
+`booking/answers-cost.ts`, from `FINANCE_COST_ANSWERS_MINOR` 66) are offered on money out, never to the tax office, an
 own account or another business on the box, right before *For my accountant* / *Decide later*, and only while the release gate allows them
 (`financeCostAnswersReady`: the release the box would go back to recorded `FINANCE_COST_CHECK_SCHEMA`, the double
 check's migration). Each lists every cost account open on the line's day (an expense account without a role or with
@@ -1381,7 +1381,7 @@ stand, also while another line's payment draft takes all that is open on one (`p
 in the look snapshot; only live holds leave out a paid document), so a document the check doesn't reach keeps its
 note (a late payment that names its invoice). Once posted it is listed on *For your accountant* (`cost_answer`, whole,
 marked when changed), and as `answer_fits_document` when a document of its party is booked later outside the check's
-pairing (no answer name below minor 51).
+pairing (no answer name below minor 65).
 Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
 `transfer_already_booked`, `other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked
 through its other leg** works both ways: a line (or pending `transit` draft) whose bank account already carries a
@@ -1441,7 +1441,7 @@ refusing as `stale` if any changed; drafts today's payment (`buildPaymentProposa
 `madeBy: 'person'` and `linesBy: 'rule'` (so moving only the date sets `edited` without making it hand work); supersedes
 any replaced draft in the same transaction; and marks the line `proposed`.
 
-**Re-matching after a booking** (`booking/rematch.ts`, session minor 51 `FINANCE_REMATCH_MINOR`). When the owner
+**Re-matching after a booking** (`booking/rematch.ts`, session minor 65 `FINANCE_REMATCH_MINOR`). When the owner
 approves a document's draft, the items it booked go to `itemsBooked`, and Finance's signer runs
 `finance_rematch_items` for at most 50 of them. Before the write lock, `rematchCandidates` finds the lines that could
 pay or contest one (at most 200): the item's invoice number or payment reference in a line's description or end-to-end
@@ -1468,7 +1468,7 @@ and keeps its waiting day. It never asks anything: an item that two lines name, 
 point to, waits for the owner, and *Pays an invoice* lists that item first. Approval checks the item as for any
 payment.
 
-**The double check on costs** (`booking/pairs.ts`, `booking/pairs-command.ts`, from minor 51). A cost booking is a
+**The double check on costs** (`booking/pairs.ts`, `booking/pairs-command.ts`, from minor 65). A cost booking is a
 draft, or a posted entry not reversed, that carries the bank line, whatever kind it was saved as (a bank draft or a
 memorial), with exactly one bank line and every other line a cost (an expense, or an asset without a role that is not
 a bank ledger) or VAT, and nothing on an item or on a placeholder. It pairs with a purchase invoice, receipt or
@@ -1490,7 +1490,7 @@ payment reference (6+) in full, whatever name it carries, as a payment provider 
 collects under its own; else names that match as matching compares them. Two known IBANs that differ, or two names that
 don't match, are different parties; with nothing either way the amount alone never holds. `purchasePairHolds` gives each held draft its `same_purchase` reason:
 the cost draft, and the document's draft while the payment's cost booking stands. One reading serves `look` and
-approval (`checkPurchasePair` refuses with `same_purchase`), and a session below minor 51 never sees the reason.
+approval (`checkPurchasePair` refuses with `same_purchase`), and a session below minor 65 never sees the reason.
 `finance.purchasePair` (owner only, no assistant form) answers against the versions the row showed (`stale`
 otherwise) and records the answer in `finance_purchase_pairs`, a second answer replacing the first, with a key of the
 facts it answered (`pairFactsKey`: the document's kind, amount, currency, number, payment reference, counterparty and
@@ -1514,7 +1514,7 @@ guards (the line `new` without a draft, or with only Finance's unedited *For my
 accountant* or *Decide later* answer, which the payment supersedes; no other receipt holding the line; what is open
 takes it; no earlier draft of the line naming the item), then re-matches. Otherwise the refusal names why (foreign currency, a second VAT line, more than
 one cost, a closed month). A pair whose amounts match but whose parties don't holds nothing; it goes on *For your
-accountant*. An app below minor 51 gets a held draft's approval refused as `needs_look`, from minor 40 with C1's reason
+accountant*. An app below minor 65 gets a held draft's approval refused as `needs_look`, from minor 40 with C1's reason
 for a held cost (`document_unbooked`, or `invoice_booked_use_pays` once the document is booked and open;
 `olderPairRefusal`).
 
@@ -1989,7 +1989,7 @@ proposal; else none.
   (`bv_account_on_eenmanszaak`), non-bank `transit` entries since B's day (earliest
   `transit` role placement in `finance_admin_changes`, else `c1_answers`), uncovered ignored own transfers, closed-month
   or stale foreign `new` lines, posted answers whose matching invoice was booked later, statement gaps and (from minor
-  62, `receipt_check`) posted receipts whose typed facts leave a case to the accountant, and (from minor 51) every pair
+  62, `receipt_check`) posted receipts whose typed facts leave a case to the accountant, and (from minor 65) every pair
   the double check finds by the cost booking's day (`possibly_same_purchase`, with `partyMatch`): each hold while
   either side is a draft (`held`), each same-party pair booked on both sides without *Different purchase* for those
   facts, and a posted cost booking that a booked document matches by amount alone (`partiesDiffer` when the parties are

@@ -39,7 +39,7 @@ export const EN_FINANCE_PAIRS = {
   'fin.acct.kind.cost_answer.no_receipt_kind': 'Cost without a receipt: none for this kind',
   'fin.acct.note.changedByHand': 'Changed by hand',
 
-  // Cost answers (session minor 52)
+  // Cost answers (session minor 66)
   'fin.ans.receipt_lost': 'Receipt lost',
   'fin.ans.no_receipt_kind': 'No receipt for this kind',
   'fin.ans.receipt_lost.hint': 'Booked as a cost without VAT, and listed for your accountant.',

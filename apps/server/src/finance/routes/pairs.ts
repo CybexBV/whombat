@@ -1,5 +1,5 @@
 /**
- * The route of the double check on costs' answer (`finance.purchasePair`): the owner's, from session minor 51.
+ * The route of the double check on costs' answer (`finance.purchasePair`): the owner's, from session minor 65.
  */
 import { api } from '@whombat/core';
 import { commitAs } from '../../routes/burrows';

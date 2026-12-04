@@ -1,5 +1,5 @@
 /**
- * Finance's double check on costs (`finance.purchasePair`, session minor 51, release C2's check): the owner's answer to
+ * Finance's double check on costs (`finance.purchasePair`, session minor 65, release C2's check): the owner's answer to
  * a held pair of a cost booking and a purchase document with the same party and amount. *Different purchase* records
  * the pair with the facts it answered, so neither draft waits on it while those stay; *Same purchase* undoes the one
  * simple standalone cost booking (its draft is put aside, or its posted entry reversed in an open month) and drafts the
@@ -60,7 +60,7 @@ export const financePairEndpoints = {
     method: 'POST',
     path: `${P}/purchase-pairs`,
     summary:
-      'Say whether a payment booked as a cost and a document of the same supplier and amount are the same purchase (owner only, session minor 51).',
+      'Say whether a payment booked as a cost and a document of the same supplier and amount are the same purchase (owner only, session minor 65).',
     params: B,
     body: FinancePurchasePairBody,
     response: FinancePurchasePairResult,
