@@ -36,12 +36,20 @@ describe('a value at a path', () => {
   it('tells when a warning holds', () => {
     expect(holds(10, { below: 15 })).toBe(true);
     expect(holds(20, { below: 15 })).toBe(false);
-    expect(holds(0.9, { above: 80 }, 100)).toBe(true);
+    expect(holds(0.9, { above: 80 }, { scale: 100 })).toBe(true);
     expect(holds(false, { equals: false })).toBe(true);
     expect(holds('ONLINE', { not: 'online' })).toBe(false);
     expect(holds([], { present: true })).toBe(false);
     expect(holds(['x'], { present: true })).toBe(true);
     expect(holds(MISSING, { equals: 1 })).toBe(false);
+  });
+
+  it('counts a list’s items for a warning, as the page shows them', () => {
+    expect(holds([{ id: 1 }, { id: 2 }, { id: 3 }], { above: 0 }, { format: 'count' })).toBe(true);
+    expect(holds([], { above: 0 }, { format: 'count' })).toBe(false);
+    expect(holds({ a: 1, b: 2 }, { above: 1 }, { format: 'count' })).toBe(true);
+    // An object without `count` is no number.
+    expect(holds({ a: 1, b: 2 }, { above: 1 })).toBe(false);
   });
 });
 
@@ -161,6 +169,47 @@ describe('the page a recipe builds', () => {
 
   it('keeps the numbers a trend and a count’s change need', () => {
     expect(recipePoints(recipe, answers)).toEqual({ [pointKey('lights')]: 4, [TREND_KEY]: 3.2 });
+  });
+});
+
+describe('a count of a list', () => {
+  const alerts = ConnectionPage.parse({
+    reads: [{ id: 'r', path: '/api/alerts' }],
+    counts: {
+      title: 'Alerts',
+      lines: [
+        {
+          id: 'alerts',
+          title: 'Open alerts',
+          value: { read: 'r', at: 'alerts', format: 'count' },
+          change: true,
+        },
+      ],
+    },
+    warnings: [
+      {
+        id: 'open',
+        title: 'There are open alerts',
+        value: { read: 'r', at: 'alerts', format: 'count' },
+        above: 0,
+        important: false,
+      },
+    ],
+  });
+  const read = new Map<string, ReadAnswer>([
+    ['r', { ok: true, value: { alerts: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] } }],
+  ]);
+
+  it('warns, keeps its number and says what changed on last week', () => {
+    expect(recipePoints(alerts, read)).toEqual({ [pointKey('alerts')]: 3 });
+    const points = new Map([[pointKey('alerts'), [at(7 * day, 1)]]]);
+    const built = buildRecipe(alerts, read, { now, timeZone: tz, name: 'Alerts', points });
+    expect(built.problems).toEqual([]);
+    const counts = built.view.panels.find((p) => p.id === 'counts');
+    expect(counts?.kind === 'list' && counts.items.map((i) => [i.figure?.value, i.figure?.note])).toEqual([
+      ['3', '+2 on last week'],
+    ]);
+    expect(built.view.notices.map((n) => n.id)).toEqual(['page-open']);
   });
 });
 
