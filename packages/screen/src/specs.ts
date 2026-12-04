@@ -16,6 +16,7 @@ export const OWN_WIDGETS = [
   'done',
   'weather',
   'news',
+  'software',
 ] as const;
 export type OwnWidget = (typeof OWN_WIDGETS)[number];
 export const WIDGET_TYPES = [...OWN_WIDGETS, 'server', 'figures', 'panel', 'widget'] as const;
@@ -31,6 +32,7 @@ export const VIEW_KINDS = [
   'photo',
   'board',
   'weather',
+  'flows',
 ] as const;
 export type ViewKind = (typeof VIEW_KINDS)[number];
 
@@ -64,6 +66,8 @@ export const OWN_SIZES: Readonly<Record<OwnWidget, WidgetSize>> = {
   // One cell is the symbol and the temperature; wider adds the hours, higher the days.
   weather: size([1, 1], [8, 4], [2, 2]),
   news: size([2, 1], [6, 5], [3, 2]),
+  // A page of its own: the flows need the room, so it starts as the whole of the usual screen and grows with a bigger one.
+  software: size([6, 4], [16, 9], [8, 5]),
 };
 
 /** A panel's, by what it draws. */
@@ -80,6 +84,7 @@ export const VIEW_SIZES: Readonly<Record<ViewKind, WidgetSize>> = {
   photo: size([2, 2], [8, 5], [4, 3]),
   board: size([2, 1], [8, 4], [4, 2]),
   weather: size([1, 1], [8, 4], [2, 2]),
+  flows: size([6, 4], [16, 9], [8, 5]),
 };
 
 /**

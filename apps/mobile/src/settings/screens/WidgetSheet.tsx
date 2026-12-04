@@ -29,9 +29,11 @@ import {
   type ViewOf,
   widgetSize,
 } from '@whombat/client/desk';
+import { useCatalogConnections } from '@whombat/client/react';
 import { type Grid, SERVER_SHOW_VIEWS, serverShow, serverShowWords } from '@whombat/screen';
 import { type ReactNode, useState } from 'react';
 import { ScrollView, View } from 'react-native';
+import { useBurrow } from '../../data/BurrowProvider';
 import { useI18n } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -529,6 +531,19 @@ function OwnSettings({
         </>
       );
     }
+    case 'software':
+      return (
+        <>
+          <BuildsPart
+            widget={widget}
+            onBuilds={(id) => {
+              const { builds: _was, ...rest } = widget.opts;
+              actions.setOpts(id ? { ...rest, builds: id } : rest);
+            }}
+          />
+          {lockable ? <LockPart widget={widget} onLock={(lock) => opt('lock', lock)} /> : null}
+        </>
+      );
     case 'panel':
     case 'figures':
     case 'widget':
@@ -642,6 +657,38 @@ function LimitsPart({ widget, onLimits }: { widget: DeskWidget; onLimits: (v: De
       />
       <Text size={13} lh={1.4} color={theme.colors.mut} style={{ paddingHorizontal: 6 }}>
         {E.limitsHint}
+      </Text>
+    </View>
+  );
+}
+
+/** *Builds from*: the Software page's build feed, one of the Whombat's API connections, or none. */
+function BuildsPart({ widget, onBuilds }: { widget: DeskWidget; onBuilds: (id: string | null) => void }) {
+  const { rawLocale } = useI18n();
+  const E = deskScreensText(rawLocale).editor;
+  const theme = useTheme();
+  const { slug } = useBurrow();
+  const list = useCatalogConnections({ params: { burrow: slug } }, { retry: false });
+  const apis = (list.data?.connections ?? []).filter((c) => c.catalogId === 'custom_api');
+  const chosen = widget.opts.builds ?? '';
+  return (
+    <View style={{ gap: 6 }}>
+      <SectionLabel>{E.builds.toUpperCase()}</SectionLabel>
+      <ChoiceCard label={E.builds}>
+        <ChoiceRow name={E.buildsNone} first chosen={!chosen} onPress={() => onBuilds(null)} />
+        {apis.map((c) => (
+          <ChoiceRow
+            key={c.id}
+            name={c.label}
+            logo={<WidgetLogo type="software" name={c.label} />}
+            first={false}
+            chosen={c.id === chosen}
+            onPress={() => onBuilds(c.id)}
+          />
+        ))}
+      </ChoiceCard>
+      <Text size={13} lh={1.4} color={theme.colors.mut} style={{ paddingHorizontal: 6 }}>
+        {E.buildsHint}
       </Text>
     </View>
   );

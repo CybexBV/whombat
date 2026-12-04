@@ -6,6 +6,7 @@
  */
 import type {
   DeskAttention,
+  DeskFlowsView,
   DeskGrid,
   DeskImage,
   DeskLayout,
@@ -1284,4 +1285,260 @@ export const FIXTURE_DOORBELL_GRID_LOCKED: DeskGrid = {
     ...FIXTURE_BOX_GRID.views,
     { kind: 'camera', id: 'w_spotlight', title: 'Front door', mark: 'unifi_protect', locked: true },
   ],
+};
+
+/* The Software page (Whombat software-page.md) ------------------------------------------------------------------- */
+
+const ago = (s: number) => new Date(FIXTURE_NOW - s * 1000).toISOString();
+/** Tokens a minute over the last hour, wandering between `lo` and `hi` thousand and ending near `end` thousand. */
+function tokenMinutes(seed: number, lo: number, hi: number, end: number): number[] {
+  const walk = fixtureSeries(seed, 60, 0, 100, 50).map((v) => lo + ((hi - lo) * v) / 100);
+  const last = walk.at(-1) ?? end;
+  // The last ten minutes lean towards `end`, so the chart ends where the cards' rates are.
+  return walk.map((v, i) => Math.round(Math.max(0, v + (end - last) * Math.max(0, (i - 49) / 10)) * 1000));
+}
+
+/**
+ * The Software page with everything at work: three makers, five coding threads (one waits for the person), a council in
+ * its second round with two elders thinking, and builds on their way to Beta and the phones. Stand-in names throughout.
+ */
+export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
+  kind: 'flows',
+  id: 'w_software',
+  title: 'Software',
+  at: ago(0),
+  makers: [
+    {
+      id: 'claude',
+      name: 'Claude',
+      models: 'Opus 5.5 · Fable 5.2',
+      rate: 1174,
+      busy: 4,
+      minutes: tokenMinutes(3, 40, 260, 70),
+      limits: [
+        { label: 'Max 1', pct: 62 },
+        { label: 'Max 2', pct: 41 },
+        { label: 'Max 3', pct: 18 },
+      ],
+    },
+    {
+      id: 'openai',
+      name: 'ChatGPT',
+      models: 'GPT-6.2 Sol',
+      rate: 85,
+      busy: 1,
+      minutes: tokenMinutes(7, 5, 110, 5),
+      limits: [
+        { label: 'Pro 1', pct: 34 },
+        { label: 'Pro 2', pct: 12 },
+      ],
+    },
+    {
+      id: 'gemini',
+      name: 'Gemini',
+      models: 'Gemini Neon 4',
+      rate: 847,
+      busy: 1,
+      minutes: tokenMinutes(11, 0, 60, 50),
+      limits: [{ label: 'Ultra', pct: 8 }],
+    },
+  ],
+  threads: [
+    {
+      id: 'th_finance',
+      title: 'Finance books receipts from mail',
+      project: 'Whombat',
+      who: 'claude',
+      model: 'Opus 5.5',
+      state: 'working',
+      step: 'fast-test on the-falcon · server tests · step 3 of 5',
+      since: ago(18 * 60 + 12),
+      helpers: 2,
+    },
+    {
+      id: 'th_house6',
+      title: 'House wave 6: room screens',
+      project: 'Whombat',
+      who: 'claude',
+      model: 'Fable 5.2',
+      state: 'working',
+      step: '› RoomScreen.tsx: the scene buttons, two rows on a phone',
+      since: ago(5 * 60 + 40),
+      helpers: 4,
+      assistant: true,
+    },
+    {
+      id: 'th_council',
+      title: 'Council lead · how to build the dev flows screen',
+      project: 'Whombat',
+      who: 'claude',
+      model: 'Opus 5.5',
+      state: 'council',
+      step: 'Round 2 · giving each reviewer the plan',
+      since: ago(22 * 60 + 5),
+      helpers: 3,
+      assistant: true,
+    },
+    {
+      id: 'th_notes',
+      title: 'Notes app: watch-only folders in the live feed',
+      project: 'Notes',
+      who: 'openai',
+      model: 'GPT-6.2 Sol',
+      state: 'working',
+      step: '› sync.rs: leave watch-only folders out of the load',
+      since: ago(40 * 60 + 30),
+      helpers: 1,
+    },
+    {
+      id: 'th_installer',
+      title: 'Installer retries a failed download',
+      project: 'Installer',
+      who: 'claude',
+      model: 'Opus 5.5',
+      state: 'waiting',
+      step: 'Asks you: keep the old image on the download page?',
+      since: ago(12 * 60 + 2),
+    },
+  ],
+  more: 3,
+  done: 16,
+  council: {
+    topic: 'How to build the dev flows screen',
+    round: 2,
+    rounds: 4,
+    // In the council's own order; the page seats them by their makers' lanes.
+    seats: [
+      { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'thinking' },
+      { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees', score: 7 },
+      { name: 'Neon', model: 'Gemini Neon 4', who: 'gemini', elder: 'weaver', pose: 'thinking' },
+    ],
+  },
+  ship: {
+    tests: [
+      { label: 'thetitan', what: 't3/house-wave-6', state: 'running', progress: 66, at: ago(30) },
+      {
+        label: 'the-falcon',
+        what: 't3/finance-receipts',
+        step: 'VMs 1 of 5',
+        state: 'running',
+        progress: 12,
+        at: ago(72),
+      },
+    ],
+    land: {
+      now: {
+        label: 'land',
+        what: 't3/finance-receipts',
+        state: 'running',
+        step: 'merging main',
+        at: ago(40),
+      },
+      queue: ['t3/house-wave-6', 't3/house-wave-5', 't3/notes-watch'],
+    },
+    ci: [
+      {
+        label: 'Buildbot',
+        what: 'nightly · every main',
+        state: 'passed',
+        at: '2026-10-27T01:57:00Z',
+      },
+      { label: 'Actions', what: 'public-ci · t3/notes-watch', state: 'running', at: ago(190) },
+    ],
+    release: {
+      candidate: {
+        label: 'whombat-20261027.4',
+        state: 'running',
+        step: 'deploying control',
+        progress: 45,
+        at: ago(260),
+      },
+      beta: { version: '0.366.0', at: '2026-10-27T12:58:00Z' },
+      production: { version: '0.361.2', at: '2026-10-26T09:12:00Z' },
+    },
+    apps: [
+      {
+        platform: 'android',
+        version: '3.235.0',
+        to: 'Downloads',
+        job: { label: 'thetitan', state: 'running', step: 'signing', progress: 78, at: ago(310) },
+      },
+      {
+        platform: 'ios',
+        version: '3.235.0',
+        to: 'TestFlight',
+        job: { label: 'Mac Studio', state: 'running', step: 'archiving', progress: 16, at: ago(95) },
+      },
+    ],
+  },
+};
+
+/**
+ * The same on a locked screen, as the runtime sends it: the flows and the states, and in place of what the work is
+ * about (titles, projects, steps, the topic, the branches) its words for “Unlock to see it”.
+ */
+const HIDDEN = 'Unlock to see it';
+const lockedJob = <J extends { what?: string | undefined; step?: string | undefined }>({
+  what: _w,
+  ...j
+}: J) => j;
+const shipToLock = FIXTURE_FLOWS_VIEW.ship as NonNullable<DeskFlowsView['ship']>;
+export const FIXTURE_FLOWS_VIEW_LOCKED: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  locked: true,
+  threads: FIXTURE_FLOWS_VIEW.threads.map(({ project: _p, step: _s, ...t }) => ({ ...t, title: HIDDEN })),
+  council: FIXTURE_FLOWS_VIEW.council && { ...FIXTURE_FLOWS_VIEW.council, topic: HIDDEN },
+  ship: {
+    ...shipToLock,
+    tests: shipToLock.tests.map(lockedJob),
+    land: { now: shipToLock.land.now && lockedJob(shipToLock.land.now), queue: [] },
+    ci: shipToLock.ci.map(lockedJob),
+    release: {
+      ...shipToLock.release,
+      candidate: shipToLock.release.candidate && lockedJob(shipToLock.release.candidate),
+    },
+    apps: shipToLock.apps.map((a) => ({ ...a, job: lockedJob(a.job) })),
+  },
+};
+
+/** Nothing connected yet: no gateway for the makers, no T3 Code, no build feed. */
+export const FIXTURE_FLOWS_VIEW_EMPTY: DeskFlowsView = {
+  kind: 'flows',
+  id: 'w_software',
+  title: 'Software',
+  at: ago(0),
+  makers: [],
+  threads: [],
+  missing: ['models', 'code', 'builds'],
+};
+
+/** Fusebox and the build feed connected but not answering just now: what they said last stays. */
+export const FIXTURE_FLOWS_VIEW_DOWN: DeskFlowsView = {
+  ...FIXTURE_FLOWS_VIEW,
+  down: ['models', 'builds'],
+};
+
+/** A screen whose one page is the Software page, the whole of it. */
+export const FIXTURE_SOFTWARE_LAYOUT: DeskLayout = {
+  pages: [
+    {
+      id: 'p_software',
+      name: 'Software',
+      layouts: {
+        '8x5': [{ id: 'w_software', type: 'software', opts: {}, x: 0, y: 0, w: 8, h: 5 }],
+        '9x6': [{ id: 'w_software', type: 'software', opts: {}, x: 0, y: 0, w: 9, h: 6 }],
+        '12x7': [{ id: 'w_software', type: 'software', opts: {}, x: 0, y: 0, w: 12, h: 7 }],
+      },
+      last: '9x6',
+    },
+  ],
+  turn: 'touch',
+  size: 'normal',
+};
+
+export const FIXTURE_SOFTWARE_GRID: DeskGrid = {
+  ...FIXTURE_BOX_GRID,
+  layout: FIXTURE_SOFTWARE_LAYOUT,
+  views: [FIXTURE_FLOWS_VIEW],
+  attention: FIXTURE_ATTENTION_NONE,
 };

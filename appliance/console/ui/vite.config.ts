@@ -22,6 +22,7 @@ export default defineConfig({
       { find: '@whombat/avatars/urls', replacement: vendor('avatars/src/urls.ts') },
       { find: '@whombat/avatars/figures', replacement: vendor('avatars/src/figures.ts') },
       { find: '@whombat/avatars/figure-urls', replacement: vendor('avatars/src/figureUrls.ts') },
+      { find: '@whombat/avatars/elder-urls', replacement: vendor('avatars/src/elderUrls.ts') },
       { find: '@whombat/avatars', replacement: vendor('avatars/src/index.ts') },
       { find: '@whombat/brand/react', replacement: vendor('brand/src/react.tsx') },
       { find: '@whombat/brand', replacement: vendor('brand/src/index.ts') },

@@ -224,9 +224,12 @@ describe('Add a widget (DK-139)', () => {
       'done',
       'weather',
       'news',
+      'software',
     ]);
     expect(own.items.find((i) => i.type === 'work')?.name).toContain('Dusty');
     expect(own.items.find((i) => i.type === 'weather')?.view).toBe('weather');
+    // The Software page names the work: a locked screen hides it unless chosen.
+    expect(own.items.find((i) => i.type === 'software')).toMatchObject({ view: 'flows', private: true });
     const fleet: DeskFleet = {
       cards: [card(), card({ id: undefined, name: 'no id' })],
       rows: new Map([['pve-01', { platform: 'proxmox', os: null, cpu: { cores: 16 } } as never]]),

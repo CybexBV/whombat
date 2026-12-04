@@ -67,6 +67,11 @@ export const deskScreensSource = readFileSync(
   new URL('../../vendor/whombat-contracts/desk-screens.ts', import.meta.url),
   'utf8',
 );
+/** Core's catalog of the desk's words (`@whombat/core` i18n/messages/desk.ts): the screen of widgets' `desk.screens.*`. */
+export const deskMessagesSource = readFileSync(
+  new URL('../../vendor/whombat-contracts/desk-messages.ts', import.meta.url),
+  'utf8',
+);
 
 /** The weather (`@whombat/core` domain/weather.ts): the forecast's bounds and MET's symbol, for the weather view. */
 export const weatherSource = readFileSync(

@@ -326,7 +326,7 @@ export async function startManaged(
   });
   await admin.listen(config.WHOMBAT_ADMIN_SOCKET);
   // What root on the box may ask: remote help on Look and fix tries a change the owner's way (remote-help.md RH-19).
-  const root = config.WHOMBAT_ROOT_SOCKET ? new RootSocket(services) : null;
+  const root = config.WHOMBAT_ROOT_SOCKET ? new RootSocket(services, () => runtime.desk) : null;
   await root?.listen(config.WHOMBAT_ROOT_SOCKET as string);
   // The desk screen (docs/decisions/desk-display.md DK-12): the console server's socket, beside the console file.
   const deskSocket = config.WHOMBAT_DESK_SOCKET

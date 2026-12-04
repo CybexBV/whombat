@@ -74,7 +74,7 @@ import { currentLocale, useWebI18n } from '../../../i18n/provider';
 import { useLocaleWords } from '../../../i18n/words';
 import { useDeskHere } from '../../desk/useDeskHere';
 import { draftKey, writeDraft } from '../../messaging/drafts';
-import { NO_ATTENTION, useScreenImages } from '../drawing';
+import { COUNCIL_ART, NO_ATTENTION, useScreenImages } from '../drawing';
 import s from '../Screens.module.css';
 import e from './Editor.module.css';
 import { type ScreenEditor, useScreenEditor } from './useScreenEditor';
@@ -566,6 +566,7 @@ function Editor({
                     locale={uiLocale}
                     now={now}
                     loadImage={loadImage}
+                    {...COUNCIL_ART}
                     editing
                     page={page}
                     widgets={shownWidgets}
@@ -654,6 +655,7 @@ function Editor({
             <KeysHint />
           </div>
           <WidgetPanel
+            burrow={burrow}
             api={api}
             screen={screen}
             desk={desk}

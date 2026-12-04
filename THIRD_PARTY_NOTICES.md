@@ -209,6 +209,7 @@ CC0 1.0 Universal. The others:
 | Mark | From | Licence |
 |---|---|---|
 | AI gateway | Lucide `sparkles` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| Android | Simple Icons `android` (<https://partnermarketinghub.withgoogle.com/brands/android/visual-identity/visual-identity/logo-lock-ups>): the Android robot is reproduced from work created and shared by Google and used according to the terms of the Creative Commons 3.0 Attribution License | CC BY 3.0 |
 | Antigravity | LobeHub Icons `antigravity` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blurred colours sampled into flat pieces of its arch | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | API | Lucide `braces` | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Debian | Simple Icons `debian` (<https://www.debian.org/logos>) | the Debian Open Use Logo, Copyright (c) 1999 Software in the Public Interest, Inc., and others: LGPL-3.0-or-later or, at your option, CC BY-SA 3.0 (<https://www.debian.org/logos/>) |
@@ -229,6 +230,7 @@ CC0 1.0 Universal. The others:
 | Kimi | LobeHub Icons `kimi` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its white letter in `currentColor` | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | KNX | KNX Association's logo (<https://commons.wikimedia.org/wiki/File:KNX_logo.svg>), centred on a square box | KNX Association’s brand, drawn as published |
 | Mac | Lucide `monitor` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
+| iPhone | Lucide `smartphone` (Apple’s logo is a trademark and isn’t drawn) | ISC (Lucide Icons and Contributors; the text comes with lucide-react, under Dependencies) |
 | Matter | Matter's three-spoke symbol from the Connectivity Standards Alliance logo (<https://commons.wikimedia.org/wiki/File:Logo_of_Matter_connectivity_standard.svg>), in `currentColor` | the Connectivity Standards Alliance’s brand (Matter), drawn as published |
 | Meta | LobeHub Icons `meta` as Fusebox's dashboard draws it (<https://github.com/lobehub/lobe-icons>), its blue gradients drawn as flat blues | MIT, Copyright (c) 2023 LobeHub (the MIT License text under T3 Code above) |
 | Microsoft | Microsoft's logo (four squares) | Microsoft’s brand terms |

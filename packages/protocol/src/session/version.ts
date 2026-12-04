@@ -171,9 +171,10 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * can turn an alarm off (`Automation.house.canDisarm`, the plan card's and page's line), and only apps from it may
  * turn one on; minor 65 is Finance's bank link (`finance.bankLinks`, `finance.bankLinkSave`, `finance.bankLinkRead`,
  * `finance.bankLinkRemove`, `finance.bankLinkAccountRemove` and To do's `bankLinks`); minor 66 is a business
- * recognised by its full legal name alone (the routing rule `buyer_legal_name`).
+ * recognised by its full legal name alone (the routing rule `buyer_legal_name`); minor 67 is the screens' Software
+ * page (the `software` widget and its `flows` view).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 66 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 67 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -564,6 +565,13 @@ export const SCREEN_TIMES_MINOR = 15;
  * this minor or later, and a box leaves those widgets out of what an older session reads.
  */
 export const WEATHER_NEWS_MINOR = 16;
+
+/**
+ * Session protocol minor (major 5) that has the screens' Software page: the `software` widget and its `flows` view
+ * (Whombat software-page.md). A box leaves both out of what an older session reads and puts a Software widget back where
+ * it was when such an app saves a layout.
+ */
+export const SOFTWARE_PAGE_MINOR = 67;
 
 /** Session protocol minor (major 5) that checks for updates on demand (`appliance.update.check`); an app checks it first. */
 export const UPDATE_CHECK_MINOR = 13;

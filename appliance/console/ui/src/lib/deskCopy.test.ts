@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deskScreensSource, deskWordsSource, taskCardSource } from './contractsSource';
+import { deskMessagesSource, deskWordsSource, taskCardSource } from './contractsSource';
 import type { DeskPower } from './desk';
 import {
   ago,
@@ -32,9 +32,9 @@ const literal = (w: string) => (w.includes(NBSP) ? `\`${w.replaceAll(NBSP, '\u00
 
 describe('SCREEN_WORDS', () => {
   it.each(leaves(SCREEN_WORDS).map((l) => [l.path.join('.'), l.word]))(
-    '%s is the contracts’ word under the same key',
+    '%s is the contracts’ English word under the same key',
     (path, word) => {
-      expect(deskScreensSource).toContain(`${path.split('.').at(-1)}: ${literal(word)}`);
+      expect(deskMessagesSource).toContain(`'desk.screens.${path}': [${literal(word)}`);
     },
   );
 });

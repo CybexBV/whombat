@@ -105,6 +105,8 @@ export function widgetPrivate(
   groups: readonly Pick<DeskCatalogGroup, 'items'>[],
   view: string | undefined,
 ): boolean {
+  // The Software page names the work: what it's about, the branches.
+  if (w.type === 'software') return true;
   if (w.type !== 'panel' && w.type !== 'figures' && w.type !== 'widget' && w.type !== 'server') return false;
   for (const g of groups)
     for (const item of g.items) if (sameWidget(item, w) && item.private !== undefined) return item.private;
