@@ -117,6 +117,8 @@ export const EN_FINANCE = {
     'A VAT settlement books each part on its own account by what the filed return needs: the VAT accounts, the VAT settlement account, the rounding and any difference, and nothing else. Put those back, or reject the settlement.',
   'fin.err.vat_settlement_day':
     'A VAT settlement is dated in its VAT period or after it, in a month that is still open. Pick another day.',
+  'fin.err.vat_settled_elsewhere':
+    'A settlement in your books already covers some of these days for another period. Reverse it first, or reject this settlement.',
   'fin.err.not_ready':
     'This can’t be ready yet: it needs a business and a supplier or customer, its open questions answered, and it can’t be a duplicate.',
   'fin.err.duplicate_number':

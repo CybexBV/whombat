@@ -1106,6 +1106,7 @@ export type RefusalKey =
   | 'fin.err.vat_settlement_codes'
   | 'fin.err.vat_settlement_amounts'
   | 'fin.err.vat_settlement_day'
+  | 'fin.err.vat_settled_elsewhere'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
@@ -1131,6 +1132,7 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   vat_settlement_codes: 'fin.err.vat_settlement_codes',
   vat_settlement_amounts: 'fin.err.vat_settlement_amounts',
   vat_settlement_day: 'fin.err.vat_settlement_day',
+  vat_settled_elsewhere: 'fin.err.vat_settled_elsewhere',
 };
 
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */

@@ -5,6 +5,7 @@
  * tax answers that paid them. Reads only; the rules are core's (`vat-filing.ts`).
  */
 import type { AccountType, PeriodKey } from '@whombat/core';
+import { periodRange } from '@whombat/core/finance';
 import { and, eq, inArray, isNotNull, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
@@ -90,11 +91,12 @@ export async function liveFilings(db: Reader, adminId: string): Promise<Map<stri
 }
 
 /**
- * The periods whose return was marked not filed after all while a settlement counted for it stays in force (the one it
- * posted, or one booked by hand stored with its period), and no live filing of the same period took it over: their days
- * are settled already.
+ * The periods a settlement in force in the books counts for, besides a live filing's own: the one a return marked not
+ * filed after all posted, and every one booked by hand, stored with the period it was counted for whether or not that
+ * period was ever marked filed. Their days are settled already: a return of another cadence that holds some of them
+ * may not settle them again (`settledByAnother`).
  */
-export async function undoneSettledPeriods(db: Reader, adminId: string): Promise<Set<PeriodKey>> {
+export async function settledPeriods(db: Reader, adminId: string): Promise<Set<PeriodKey>> {
   const [drafted, byHand] = await Promise.all([
     db
       .select({ periodKey: financeVatFilings.periodKey })
@@ -109,24 +111,29 @@ export async function undoneSettledPeriods(db: Reader, adminId: string): Promise
         ),
       ),
     db
-      .select({ periodKey: financeVatFilings.periodKey })
-      .from(financeVatFilings)
-      .innerJoin(
-        financeVatSettledPeriods,
-        and(
-          eq(financeVatSettledPeriods.adminId, financeVatFilings.adminId),
-          eq(financeVatSettledPeriods.periodKey, financeVatFilings.periodKey),
-        ),
-      )
+      .select({ periodKey: financeVatSettledPeriods.periodKey })
+      .from(financeVatSettledPeriods)
       .where(
         and(
-          eq(financeVatFilings.adminId, adminId),
-          isNotNull(financeVatFilings.withdrawnAt),
+          eq(financeVatSettledPeriods.adminId, adminId),
+          // The balance from before the books (`attribution.ts`) holds no days.
+          sql`${financeVatSettledPeriods.periodKey} <> 'opening'`,
           sql`not exists (select 1 from finance_entries rev where rev.reverses_entry_id = ${financeVatSettledPeriods.entryId})`,
         ),
       ),
   ]);
   return new Set([...drafted, ...byHand].map((r) => r.periodKey));
+}
+
+/** Whether a settlement in force counted for another period (`settledPeriods`) settled some of `period`'s days. */
+export function settledByAnother(period: PeriodKey, settled: ReadonlySet<PeriodKey>): boolean {
+  const { from, to } = periodRange(period);
+  for (const other of settled) {
+    if (other === period) continue;
+    const span = periodRange(other);
+    if (span.from <= to && span.to >= from) return true;
+  }
+  return false;
 }
 
 /** Every filing's settlement draft, live or withdrawn, with its period, by proposal id. */

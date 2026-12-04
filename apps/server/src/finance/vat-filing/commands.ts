@@ -32,11 +32,11 @@ import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
 import { dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
 import { lastCoveredDay, statementGaps } from './coverage';
-import { bankStatementSpans, lastEntryNumber, liveFilings, undoneSettledPeriods } from './facts';
+import { bankStatementSpans, lastEntryNumber, liveFilings, settledPeriods } from './facts';
 import { lateInvoiceEntryDate } from './late';
 import { vatCadence } from './movement';
 import { settlementPlanOf } from './plan';
-import { draftVatSettlement } from './refresh';
+import { draftVatSettlement, storeSettledPeriods } from './refresh';
 import { assessmentKindOf, taxAssessmentsOf } from './set-aside';
 import { filingBlocks, filingFacts, filingUnavailable } from './view';
 
@@ -59,7 +59,7 @@ const UNAVAILABLE: Record<VatFilingUnavailable, string> = {
   not_ended: 'That period hasn’t ended yet.',
   overlaps: 'A return marked filed already holds some of these days.',
   settled_undone:
-    'A return marked not filed after all still has its settlement in the books for some of these days. Reverse that settlement first.',
+    'A settlement in the books already covers some of these days for another period. Reverse it first.',
 };
 
 export const financeVatFile = financeCommand({
@@ -68,15 +68,17 @@ export const financeVatFile = financeCommand({
   async apply(tx, ctx, input, { ownerId }): Promise<FinanceVatFileResult> {
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
     const today = dayIn(ctx.now, ctx.burrow.timeZone);
-    const [schemes, filings, cadenceOn, undone] = await Promise.all([
+    // The settlements by hand this filing counts keep the period they count for now, whatever changes later.
+    await storeSettledPeriods(tx, ctx, admin.id);
+    const [schemes, filings, cadenceOn, settled] = await Promise.all([
       loadAdminVatSchemes(tx, admin),
       liveFilings(tx, admin.id),
       vatCadence(tx, admin),
-      undoneSettledPeriods(tx, admin.id),
+      settledPeriods(tx, admin.id),
     ]);
     if (filings.has(input.period))
       throw financeError('not_ready', 'This return is marked filed already.', { reason: 'filed' });
-    const unavailable = filingUnavailable(admin, input.period, today, schemes, cadenceOn, filings, undone);
+    const unavailable = filingUnavailable(admin, input.period, today, schemes, cadenceOn, filings, settled);
     if (unavailable === 'not_eur') throw financeError('vat_not_eur', UNAVAILABLE.not_eur);
     if (unavailable) throw financeError('not_ready', UNAVAILABLE[unavailable], { reason: unavailable });
     const { from, to } = periodRange(input.period);
@@ -161,6 +163,8 @@ export const financeVatFilingUndo = financeCommand({
       )
       .for('update');
     if (!row) throw notFound('Filing');
+    // Weighed while the filing still stands, the settlements by hand it counted keep its period once it is withdrawn.
+    await storeSettledPeriods(tx, ctx, admin.id);
     await tx.update(financeVatFilings).set({ withdrawnAt: ctx.now }).where(eq(financeVatFilings.id, row.id));
     // A settlement still in draft goes with it; one already posted stays in the books, and filing again reads it.
     if (row.settlementProposalId)

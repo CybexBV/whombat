@@ -9,7 +9,12 @@
 import { betalingskenmerkCheckDigit } from '@whombat/core/finance';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeLines, financeProposals, financeVatFilings } from '../../db/schema/index';
+import {
+  financeLines,
+  financeProposals,
+  financeVatFilings,
+  financeVatSettledPeriods,
+} from '../../db/schema/index';
 import { IDS } from '../../seed/test-world';
 import { baseOf, line, net, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
 import { useTestServer } from '../../test/harness';
@@ -179,6 +184,57 @@ describe('undo and the days it settled', () => {
     // One settlement in force: January's.
     expect(await balance(admin, '1500')).toBe(0);
     expect(await balance(admin, '1540')).toBe(-21_000);
+  });
+});
+
+describe('a settlement by hand in force holds its days, filed or not', () => {
+  /** As a settlement booked before this update: no period stored for it yet. */
+  const forgetStored = (admin: string) =>
+    db().delete(financeVatSettledPeriods).where(eq(financeVatSettledPeriods.adminId, admin));
+
+  it('keeps one booked before the update with its quarter through Filed, Undo and a switch to months', async () => {
+    const { admin } = await covered('Before Update BV');
+    await sale(admin, '2025-01-20', 21_000);
+    await handSettlement(admin, '2025-04-30', 21_000);
+    await forgetStored(admin);
+    expect(await fileAsComputed(admin, '2025-Q1')).toBeNull();
+    expect((await undo(admin, '2025-Q1')).status).toBe('ok');
+    await kit.update(admin, { vatPeriod: 'month' }, '2025-01-01');
+
+    const january = await view(admin, '2025-01');
+    expect(january.unavailable).toBe('settled_undone');
+    await refused(file(admin, '2025-01', january.fiveGWhole, january.figuresKey), 'not_ready');
+    expect(await balance(admin, '1500')).toBe(0);
+  });
+
+  it('keeps the accountant’s quarter with nothing marked filed through a switch to months dated back', async () => {
+    for (const [name, stored] of [
+      ['Accountant BV', true],
+      ['Accountant Before BV', false],
+    ] as const) {
+      const { admin } = await covered(name);
+      await sale(admin, '2025-01-20', 21_000);
+      await handSettlement(admin, '2025-04-30', 21_000);
+      if (!stored) await forgetStored(admin);
+      await kit.update(admin, { vatPeriod: 'month' }, '2025-01-01');
+
+      const january = await view(admin, '2025-01');
+      expect(january.unavailable, name).toBe('settled_undone');
+      await refused(file(admin, '2025-01', january.fiveGWhole, january.figuresKey), 'not_ready');
+      expect(await balance(admin, '1500')).toBe(0);
+    }
+  });
+
+  it('refuses a filed quarter’s waiting settlement once January is settled by hand under months', async () => {
+    const { admin } = await covered('Month Hand BV');
+    await sale(admin, '2025-01-20', 21_000);
+    const draft = (await fileAsComputed(admin, '2025-Q1')) as string;
+    await kit.update(admin, { vatPeriod: 'month' }, '2025-01-01');
+    await handSettlement(admin, '2025-02-28', 21_000);
+    await expect(approve(draft)).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'not_ready', reason: 'vat_settled_elsewhere' }) },
+    });
+    expect(await balance(admin, '1500')).toBe(0);
   });
 });
 

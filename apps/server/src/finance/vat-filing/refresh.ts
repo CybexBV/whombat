@@ -40,6 +40,8 @@ import {
   filingChart,
   liveFilings,
   OPENING_IMPORT_SQL,
+  settledByAnother,
+  settledPeriods,
   TOUCHES_BANK_SQL,
   VAT_ACCOUNT_ROLES,
 } from './facts';
@@ -169,12 +171,15 @@ export async function afterVatBooksChanged(
     return proposals.get(f.settlementProposalId)?.status === 'draft';
   });
   if (due.length > 0) {
-    const [chart, closed, cadenceOn] = await Promise.all([
+    const [chart, closed, cadenceOn, settled] = await Promise.all([
       filingChart(tx, adminId),
       closedMonths(tx, adminId),
       vatCadence(tx, admin),
+      settledPeriods(tx, adminId),
     ]);
     for (const filing of due) {
+      // Days a settlement in the books cleared for another period get no new draft; approving one waiting is refused.
+      const held = settledByAnother(filing.periodKey, settled);
       const { plan, settlementDay } = await filedSettlementPlan(
         tx,
         adminId,
@@ -191,7 +196,7 @@ export async function afterVatBooksChanged(
         settlementDraftProblem(draft, plan, { settlementDay, period: filing.periodKey, closed }) === null
       )
         continue;
-      if (!draft && plan.kind === 'nothing') continue;
+      if (!draft && (plan.kind === 'nothing' || held)) continue;
       if (filing.settlementProposalId && draft)
         await tx
           .update(financeProposals)
@@ -200,7 +205,7 @@ export async function afterVatBooksChanged(
             and(eq(financeProposals.id, filing.settlementProposalId), eq(financeProposals.status, 'draft')),
           );
       const next =
-        plan.kind === 'lines'
+        plan.kind === 'lines' && !held
           ? await draftVatSettlement(tx, ctx, adminId, filing.periodKey, settlementDay, plan.lines)
           : null;
       await tx
@@ -214,17 +219,18 @@ export async function afterVatBooksChanged(
 }
 
 /**
- * Stores the period each settlement booked by hand on `days` counts for, the first time it is counted, so it keeps that
- * period whatever is booked or changed later (`attribution.ts`). Reads the books only when such a settlement isn't
- * stored yet.
+ * Stores the period each settlement booked by hand counts for, the first time it is counted, so it keeps that period
+ * whatever is booked or changed later (`attribution.ts`). With `days`, after a booking on those days; without, before
+ * an act that relies on them (*Filed*, *Not filed after all*, a change of VAT cadence), so one booked before Whombat
+ * stored them keeps its period too. Reads the books only when such a settlement isn't stored yet.
  */
-async function storeSettledPeriods(
+export async function storeSettledPeriods(
   tx: Tx,
   ctx: Pick<ApplyContext, 'burrow' | 'now'>,
   adminId: string,
-  days: readonly string[],
+  days?: readonly string[],
 ): Promise<void> {
-  if (days.length === 0) return;
+  if (days?.length === 0) return;
   const chart = await filingChart(tx, adminId);
   const vatIds = chart.filter((a) => a.role !== null && VAT_ACCOUNT_ROLES.has(a.role)).map((a) => a.id);
   if (vatIds.length === 0) return;
@@ -234,7 +240,7 @@ async function storeSettledPeriods(
     .where(
       and(
         eq(financeEntries.adminId, adminId),
-        inArray(financeEntries.entryDate, [...new Set(days)]),
+        ...(days ? [inArray(financeEntries.entryDate, [...new Set(days)])] : []),
         isNull(financeEntries.reversesEntryId),
         sql`not ${OPENING_IMPORT_SQL}`,
         sql`not ${TOUCHES_BANK_SQL}`,
@@ -344,11 +350,18 @@ export async function checkVatSettlementFits(
     .from(financeAdministrations)
     .where(eq(financeAdministrations.id, row.adminId));
   if (!admin) throw financeError('draft_outdated', 'This VAT settlement’s business is gone.');
-  const [chart, closed, cadenceOn] = await Promise.all([
+  const [chart, closed, cadenceOn, settled] = await Promise.all([
     filingChart(db, admin.id),
     closedMonths(db, admin.id),
     vatCadence(db, admin),
+    settledPeriods(db, admin.id),
   ]);
+  if (settledByAnother(filing.periodKey, settled))
+    throw financeError(
+      'not_ready',
+      'A settlement in the books already covers some of these days for another period. Reverse it first, or reject this settlement.',
+      { reason: 'vat_settled_elsewhere' },
+    );
   const { plan, settlementDay } = await filedSettlementPlan(db, admin.id, filing, chart, cadenceOn, closed);
   if (plan.kind === 'missing')
     throw financeError('not_ready', 'The settlement needs an account for this role first.', {

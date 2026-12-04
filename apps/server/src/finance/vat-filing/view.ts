@@ -47,7 +47,8 @@ import {
   filingChart,
   liveFilings,
   paidOnPeriod,
-  undoneSettledPeriods,
+  settledByAnother,
+  settledPeriods,
 } from './facts';
 import {
   type CadenceOn,
@@ -64,8 +65,8 @@ type Reader = Db | Tx;
 
 /**
  * Why `period` can't be marked *Filed* in Whombat, or null when it can: the books in euros, no fiscal unity, not the
- * cash scheme, no other return marked filed holding some of its days, a whole period of the cadence the business had
- * then, standard VAT for all of it, and ended.
+ * cash scheme, no other return marked filed holding some of its days and no settlement in the books counted for another
+ * period over them, a whole period of the cadence the business had then, standard VAT for all of it, and ended.
  */
 export function filingUnavailable(
   admin: Pick<AdministrationRow, 'baseCurrency' | 'vatFiling' | 'vatCashScheme' | 'startDate'>,
@@ -74,7 +75,7 @@ export function filingUnavailable(
   schemes: readonly VatSchemePeriod[],
   cadenceOn: CadenceOn,
   filings: ReadonlyMap<PeriodKey, unknown>,
-  undone: ReadonlySet<PeriodKey> = new Set(),
+  settled: ReadonlySet<PeriodKey> = new Set(),
 ): VatFilingUnavailable | null {
   if (admin.baseCurrency !== 'EUR') return 'not_eur';
   if (admin.vatFiling === 'unity') return 'unity';
@@ -87,8 +88,9 @@ export function filingUnavailable(
   };
   // One stretch of days is filed once: a return of another cadence that holds some of them settled their VAT already.
   for (const other of filings.keys()) if (overlaps(other)) return 'overlaps';
-  // So is a return marked not filed after all whose settlement stays in the books: that settlement goes first.
-  for (const other of undone) if (!filings.has(other) && overlaps(other)) return 'settled_undone';
+  // So are the days a settlement in the books counted for another period, booked by hand or posted for a return marked
+  // not filed after all: that settlement goes first.
+  if (settledByAnother(period, settled)) return 'settled_undone';
   const kind = periodKind(period);
   if (kind !== cadenceOn(from) || kind !== cadenceOn(to)) return 'not_vat_period';
   if (to < admin.startDate) return 'before_start';
@@ -332,14 +334,14 @@ async function readFilingView(
   period: PeriodKey,
 ): Promise<FinanceVatFilingView> {
   const { from, to } = periodRange(period);
-  const [schemes, filings, cadenceOn, undone] = await Promise.all([
+  const [schemes, filings, cadenceOn, settled] = await Promise.all([
     loadAdminVatSchemes(db, admin),
     liveFilings(db, admin.id),
     vatCadence(db, admin),
-    undoneSettledPeriods(db, admin.id),
+    settledPeriods(db, admin.id),
   ]);
   const filing = filings.get(period) ?? null;
-  const unavailable = filingUnavailable(admin, period, ctx.today, schemes, cadenceOn, filings, undone);
+  const unavailable = filingUnavailable(admin, period, ctx.today, schemes, cadenceOn, filings, settled);
   const base: FinanceVatFilingView = {
     administrationId: admin.id,
     period,

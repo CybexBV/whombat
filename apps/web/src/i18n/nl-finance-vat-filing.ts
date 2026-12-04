@@ -51,7 +51,7 @@ export const NL_FINANCE_VAT_FILING = {
   'fin.vf.unavailable.overlaps':
     'Een aangifte voor andere data staat al als gedaan en dekt een deel van deze dagen.',
   'fin.vf.unavailable.settled_undone':
-    'Een aangifte die je toch op niet gedaan zette, heeft voor een deel van deze dagen nog haar verrekening in je boeken. Draai die verrekening eerst terug.',
+    'Een verrekening in je boeken dekt een deel van deze dagen al voor een andere periode. Draai die eerst terug.',
 
   // Rapporten → Btw-aangifte: na de aangifte
   'fin.vf.filed.owner': 'Aangifte gedaan op {day} door jou',

@@ -115,6 +115,8 @@ export const NL_FINANCE = {
     'Een btw-verrekening boekt elk deel op zijn eigen rekening zoals de ingediende aangifte het nodig heeft: de btw-rekeningen, de rekening voor de btw-verrekening, de afronding en een eventueel verschil, en verder niets. Zet die terug, of wijs de verrekening af.',
   'fin.err.vat_settlement_day':
     'Een btw-verrekening staat in zijn btw-periode of erna, in een maand die nog open is. Kies een andere dag.',
+  'fin.err.vat_settled_elsewhere':
+    'Een verrekening in je boeken dekt een deel van deze dagen al voor een andere periode. Draai die eerst terug, of wijs deze verrekening af.',
   'fin.err.not_ready':
     'Dit kan nog niet klaarstaan: er moet een bedrijf en een leverancier of klant bij, de open vragen moeten beantwoord zijn en het mag geen dubbele zijn.',
   'fin.err.duplicate_number':
