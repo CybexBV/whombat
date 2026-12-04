@@ -8,8 +8,8 @@
  *   dated back over them never counts them again;
  * - each period not filed yet (the open one among them): its own VAT on the VAT accounts, with what the settlements
  *   counted for it moved (`attribution.ts`: a settlement and its reversal stay with the period it settled) and what was
- *   paid for it; under the cash scheme the VAT of sales invoices not paid yet doesn't count, as it is owed only once
- *   the money is in;
+ *   paid for it; under the cash scheme a sales invoice's VAT counts in the period its money came in, by the share paid,
+ *   and not at all while it isn't paid (`cashSalesVat`);
  * - the balance from before the books: imported opening balances, the settlements counted for them and what was paid
  *   for a period before the books began.
  * A payment counts for a period when the *VAT* bank answer named it; one with an additional assessment's reference pays
@@ -19,7 +19,7 @@
  */
 import type { FinanceDate, PeriodKey } from '@whombat/core';
 import { periodRange } from '@whombat/core/finance';
-import { and, eq, inArray, isNull, lte, notInArray, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNotNull, isNull, lte, notInArray, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   burrows,
@@ -28,7 +28,6 @@ import {
   financePostings,
   financeProposals,
 } from '../../db/schema/index';
-import { openItems } from '../booking/facts';
 import { exactCents } from '../reports/balances';
 import type { AdministrationRow } from '../views';
 import { datingRules } from './arrival';
@@ -43,6 +42,7 @@ import {
   REVERSED_SQL,
   VAT_ACCOUNT_ROLES,
 } from './facts';
+import { compare } from './cadence';
 import { periodOn, vatCadence } from './movement';
 
 type Reader = Db | Tx;
@@ -139,10 +139,10 @@ export async function vatToKeepAside(
   }
   add(parts, BEFORE_BOOKS, onSettlement.opening);
 
-  // Under the cash scheme the VAT of a sales invoice is owed once it is paid.
+  // Under the cash scheme the VAT of a sales invoice is owed in the period its money comes in.
   if (admin.vatCashScheme) {
-    for (const [period, vat] of await unpaidSalesVat(db, admin.id, chart, today, periodOf))
-      if (!filed.has(partOf(period))) add(parts, partOf(period), -vat);
+    for (const [period, vat] of await cashSalesVat(db, admin.id, chart, today, periodOf))
+      if (!filed.has(partOf(period))) add(parts, partOf(period), vat);
   }
 
   let owed = 0;
@@ -306,11 +306,14 @@ async function taggedPayments(
 }
 
 /**
- * The VAT of sales invoices not paid yet today, in the share still open, by the period of the invoice. The share is of
- * what was billed less the credit notes on it, which took their VAT off already: a €1,210 invoice with a €605 credit note
- * and nothing paid still owes all of its €105 VAT.
+ * Under the cash scheme, how sales invoices' VAT moves between periods, credit positive: the VAT of an invoice and of
+ * its credit notes leaves the periods they are dated in, and counts in the period of each payment by the share of what
+ * was billed (less what was credited) that it paid, so a credit note offsets the invoice where it is paid. What isn't
+ * paid yet counts nowhere: the VAT is owed once the money is in (belastingdienst.nl, “Kasstelsel: btw berekenen op basis
+ * van uw kas- en bankadministratie”, read 4 December 2026). A €1,210 February invoice paid in April counts its €210 in
+ * April; with a €605 credit note in April and nothing paid, none of it counts yet.
  */
-async function unpaidSalesVat(
+async function cashSalesVat(
   db: Reader,
   adminId: string,
   chart: readonly FilingAccount[],
@@ -319,57 +322,63 @@ async function unpaidSalesVat(
 ): Promise<Map<string, number>> {
   const out = new Map<string, number>();
   const payable = chart.filter((a) => a.role === 'vat_payable').map((a) => a.id);
-  if (payable.length === 0) return out;
-  const open = (await openItems(db, [adminId], { at: today, side: 'receivable' })).filter(
-    (i) => i.open > 0 && i.original > 0,
+  const receivable = chart.filter((a) => a.role === 'receivables').map((a) => a.id);
+  if (payable.length === 0 || receivable.length === 0) return out;
+  const payableIn = sql.join(
+    payable.map((id) => sql`${id}`),
+    sql`, `,
   );
-  if (open.length === 0) return out;
-  // What each entry on an open item moved on it, up to today.
-  const items = await db
+  // What each entry moved on each sales item that carries VAT up to today, with the entry's own VAT (null when it books
+  // none: a payment, a refund).
+  const rows = await db
     .select({
-      itemRef: financeLines.itemRef,
+      itemRef: sql<string>`${financeLines.itemRef}`,
       entryId: financeLines.entryId,
+      entryDate: financeEntries.entryDate,
+      number: financeEntries.number,
       moved: sql<string>`coalesce(sum(${financeLines.debit} - ${financeLines.credit}), 0)::text`,
+      vat: sql<string | null>`(select sum(v.credit - v.debit)::text from finance_lines v
+        where v.entry_id = ${financeLines.entryId} and v.account_id in (${payableIn}))`,
     })
     .from(financeLines)
     .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
     .where(
       and(
         eq(financeLines.adminId, adminId),
+        inArray(financeLines.accountId, receivable),
+        isNotNull(financeLines.itemRef),
         lte(financeEntries.entryDate, today),
-        inArray(
-          financeLines.itemRef,
-          open.map((i) => i.itemRef),
-        ),
+        sql`${financeLines.itemRef} in (select l2.item_ref from finance_lines l2 where l2.admin_id = ${adminId}
+          and l2.item_ref is not null and exists (select 1 from finance_lines v2 where v2.entry_id = l2.entry_id
+          and v2.account_id in (${payableIn})))`,
       ),
     )
-    .groupBy(financeLines.itemRef, financeLines.entryId);
-  const entryIds = [...new Set(items.map((i) => i.entryId))];
-  const perEntry =
-    entryIds.length === 0
-      ? []
-      : await db
-          .select({
-            entryId: financeLines.entryId,
-            vat: sql<string>`coalesce(sum(${financeLines.credit} - ${financeLines.debit}), 0)::text`,
-          })
-          .from(financeLines)
-          .where(and(inArray(financeLines.entryId, entryIds), inArray(financeLines.accountId, payable)))
-          .groupBy(financeLines.entryId);
-  const vatOfEntry = new Map(perEntry.map((r) => [r.entryId, exactCents(r.vat)]));
-  const vatOf = new Map<string, number>();
-  // Billed less credited: what the entries carrying VAT (the invoice and its credit notes) moved on the item.
-  const billed = new Map<string, number>();
-  for (const i of items) {
-    if (!i.itemRef || !vatOfEntry.has(i.entryId)) continue;
-    add(vatOf, i.itemRef, vatOfEntry.get(i.entryId) ?? 0);
-    add(billed, i.itemRef, exactCents(i.moved));
-  }
-  for (const item of open) {
-    const vat = vatOf.get(item.itemRef) ?? 0;
-    const net = billed.get(item.itemRef) ?? 0;
-    if (vat <= 0 || net <= 0) continue;
-    add(out, periodOf(item.entryDate), Math.round((vat * Math.min(item.open, net)) / net));
+    .groupBy(financeLines.itemRef, financeLines.entryId, financeEntries.entryDate, financeEntries.number);
+  // An entry billing several items shares its VAT out by what it billed on each.
+  const billedBy = new Map<string, number>();
+  for (const r of rows) if (r.vat !== null) add(billedBy, r.entryId, exactCents(r.moved));
+  const byItem = new Map<string, typeof rows>();
+  for (const r of rows) byItem.set(r.itemRef, [...(byItem.get(r.itemRef) ?? []), r]);
+  for (const events of byItem.values()) {
+    events.sort((a, b) => compare(a.entryDate, b.entryDate) || a.number - b.number);
+    let vat = 0;
+    let billed = 0;
+    let paid = 0;
+    let due = 0;
+    for (const e of events) {
+      const moved = exactCents(e.moved);
+      const period = periodOf(e.entryDate);
+      if (e.vat !== null) {
+        const total = billedBy.get(e.entryId) ?? 0;
+        const share = total === 0 ? 0 : Math.round((exactCents(e.vat) * moved) / total);
+        vat += share;
+        billed += moved;
+        add(out, period, -share);
+      } else paid -= moved;
+      const now = billed > 0 ? Math.round((vat * Math.min(Math.max(paid, 0), billed)) / billed) : 0;
+      add(out, period, now - due);
+      due = now;
+    }
   }
   return out;
 }

@@ -481,6 +481,49 @@ describe('keep aside', () => {
     expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
   });
 
+  it('counts cash-scheme sales VAT in the period its money came in, and a credit note where it offsets', async () => {
+    /** An entry as read from an imported file, whose open-item links are the file's own. */
+    const imported = async (admin: string, day: string, lines: ProposalLine[]) => {
+      const r = await t.commit(IDS.mara, postWith, {
+        adminId: admin,
+        entryDate: day,
+        kind: 'memorial',
+        lines,
+        origin: null,
+        imported: true,
+      });
+      expect(r.status).toBe('ok');
+    };
+    const invoice = (admin: string, itemRef: string) =>
+      imported(admin, '2025-02-01', [
+        line('1300', 121_000, 0, { itemRef }),
+        line('8000', 0, 100_000, vat('nl_high', 100_000)),
+        line('1500', 0, 21_000, vat('nl_high', 100_000)),
+      ]);
+
+    // A February invoice collected in April: its VAT is Q2's, and paid with Q2 nothing is left either way.
+    const where = await covered('Cash Later BV', { vatCashScheme: true });
+    await invoice(where.admin, 'VF-CASH-L1');
+    expect(await setAside(where.admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+    await imported(where.admin, '2025-04-15', [
+      line('1100', 121_000, 0),
+      line('1300', 0, 121_000, { itemRef: 'VF-CASH-L1' }),
+    ]);
+    expect(await setAside(where.admin)).toMatchObject({ vat: 21_000, vatRefund: 0 });
+    await payVat(where, '2025-07-28', 21_000, '2025-Q2');
+    expect(await setAside(where.admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+
+    // The same invoice half credited in April and nothing collected: nothing owed, nothing to get back.
+    const { admin } = await covered('Cash Later Credit BV', { vatCashScheme: true });
+    await invoice(admin, 'VF-CASH-L2');
+    await imported(admin, '2025-04-10', [
+      line('1300', 0, 60_500, { itemRef: 'VF-CASH-L2' }),
+      line('8000', 50_000, 0, vat('nl_high', -50_000)),
+      line('1500', 10_500, 0, vat('nl_high', -50_000)),
+    ]);
+    expect(await setAside(admin)).toMatchObject({ vat: 0, vatRefund: 0 });
+  });
+
   it('counts a payment the VAT answer named for its own period, before the return is filed', async () => {
     const where = await covered('Paid BV');
     await sale(where.admin, '2025-02-01', 21_000);
