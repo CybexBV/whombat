@@ -85,6 +85,21 @@ describe('photo metadata', () => {
     expect([...clean.slice(-2)]).toEqual([0xff, 0xd9]);
   });
 
+  it('takes a JFXX thumbnail out, with the metadata inside it', () => {
+    const base = jpeg(1);
+    const thumbnail = [0xff, 0xd8, ...segment(0xe1, ascii('Exif\0\0Thumb GPS 52.37N')), 0xff, 0xd9];
+    // After the JFIF segment (2 + 18 bytes), a JFXX extension holding a JPEG thumbnail (code 0x10).
+    const withThumbnail = Uint8Array.from([
+      ...base.slice(0, 20),
+      ...segment(0xe0, [...ascii('JFXX\0'), 0x10, ...thumbnail]),
+      ...base.slice(20),
+    ]);
+    const t = text(stripPhotoMetadata(withThumbnail));
+    expect(t).not.toContain('JFXX');
+    expect(t).not.toContain('Thumb');
+    expect(t).toContain('JFIF');
+  });
+
   it('keeps a sideways photo’s orientation as the only Exif, and none for an upright one', () => {
     const sideways = text(stripPhotoMetadata(jpeg(6)));
     expect(sideways.split('Exif').length - 1).toBe(1);

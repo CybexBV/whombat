@@ -70,11 +70,8 @@ export const financeItemAnswer = financeCommand({
     if (dossier.adminId !== adminId || dossier.status !== 'booked' || !ASKING_KINDS.has(dossier.kind))
       throw financeError('stale', OUTDATED);
     // The same question To do showed, read again now: statements, put-offs, pending drafts and bank lines included.
-    const [found] = await loadItemAsks(tx, ctx.burrow.id, {
-      adminId,
-      itemRef: input.itemRef,
-      today: dayIn(ctx.now, ctx.burrow.timeZone),
-    });
+    const today = dayIn(ctx.now, ctx.burrow.timeZone);
+    const [found] = await loadItemAsks(tx, ctx.burrow.id, { adminId, itemRef: input.itemRef, today });
     if (!found || found.ask.dossierId !== dossier.id) throw financeError('stale', OUTDATED);
     if (found.ask.paidBy) throw receiptRefusal('paid_by_line');
     const { ask, entryDate } = found;
@@ -101,6 +98,8 @@ export const financeItemAnswer = financeCommand({
         documentKind: ask.documentKind,
         documentDate: found.place.date ?? entryDate,
         covered: found.covered,
+        unbounded: found.unbounded,
+        today,
       });
       await answered('later');
       await tx

@@ -35,6 +35,7 @@ import { type OpenItemRow, openItems, type PostingBounds, postingBounds } from '
 import { computeCanPaysItem } from '../booking/pays-item';
 import { itemReservationKey, loadItemReservations } from '../booking/reservations';
 import { ownMoneyAccount } from './accounts';
+import { lineHolders } from './holds';
 
 type Reader = Db | Tx;
 
@@ -50,6 +51,8 @@ export interface ItemAskFound {
    * question off past.
    */
   covered: string;
+  /** Every account that could have paid closed with its statements (`StatementsCoverage.unbounded`). */
+  unbounded: boolean;
   /** The day a payment drafted from an answer is dated: the document's, at the earliest the books' start, in an open month. */
   entryDate: string;
 }
@@ -58,8 +61,8 @@ export interface ItemAskFound {
 export interface AskFilter {
   adminId?: string;
   itemRef?: string;
-  /** The business's day today (default: today in UTC): what a put-off waits for once every account closed. */
-  today?: string;
+  /** The business's day today: what a put-off waits for once every account closed. */
+  today: string;
 }
 
 /**
@@ -84,6 +87,9 @@ async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<M
       from: financeBankStatements.fromDate,
       to: financeBankStatements.toDate,
       openingBalance: financeBankStatements.openingBalance,
+      closingBalance: financeBankStatements.closingBalance,
+      linesInFile: financeBankStatements.linesInFile,
+      linesTotal: financeBankStatements.linesTotal,
       activeFrom: financeAccounts.activeFrom,
       closedAfter: financeAccounts.activeUntil,
     })
@@ -103,17 +109,38 @@ async function coverAccounts(db: Reader, adminIds: readonly string[]): Promise<M
   }
   const out = new Map<string, CoverAccount[]>();
   for (const { adminId, ranges, first } of byAccount.values()) {
-    const openedFrom = first.activeFrom ?? (first.openingBalance === 0 ? first.from : null);
+    const openedFrom = first.activeFrom ?? (opensNew(first) ? first.from : null);
     out.set(adminId, [...(out.get(adminId) ?? []), { ranges, openedFrom, closedAfter: first.closedAfter }]);
   }
   return out;
 }
 
 /**
+ * Whether an account's first statement shows it newly opened: it opens at zero and its own lines add up to its closing
+ * balance from there. A file without an opening balance is kept as opening at zero too; its lines then don't add up to
+ * the closing balance (it started from what the account had), so an older account isn't taken for a new one. A statement
+ * stored before its lines were counted says nothing.
+ */
+function opensNew(s: {
+  openingBalance: number;
+  closingBalance: number;
+  linesInFile: number | null;
+  linesTotal: number | null;
+}): boolean {
+  return (
+    s.openingBalance === 0 &&
+    s.linesTotal !== null &&
+    (s.linesInFile ?? 0) > 0 &&
+    s.closingBalance === s.linesTotal
+  );
+}
+
+/**
  * Money-out bank lines nobody paired with anything yet (no draft, or only Finance's own draft that pays no item) of
  * these amounts, between these days, that could pay an item now as *Pays an invoice* and *Add receipt* would (not
  * another of the business's own accounts, in an open month from the books' first day, no open question, and no draft
- * those can't replace): each may be the payment of an open item of its amount.
+ * those can't replace): each may be the payment of an open item of its amount, unless a receipt holds it (`heldBy`:
+ * then only that receipt's).
  */
 async function unpairedLines(
   db: Reader,
@@ -122,7 +149,7 @@ async function unpairedLines(
   amounts: readonly number[],
   from: string,
   to: string,
-): Promise<FinanceItemPaidBy[]> {
+): Promise<(FinanceItemPaidBy & { heldBy: string | null })[]> {
   if (adminIds.length === 0 || amounts.length === 0) return [];
   const rows = await db
     .select({
@@ -156,7 +183,14 @@ async function unpairedLines(
         (r.draftMadeBy === 'rule' && !(r.draftLines ?? []).some((l) => l.itemRef !== null)),
     )
     .map((r) => r.line);
-  const canPay = await computeCanPaysItem(db, burrowId, unpaired);
+  const [canPay, holders] = await Promise.all([
+    computeCanPaysItem(db, burrowId, unpaired),
+    lineHolders(
+      db,
+      burrowId,
+      unpaired.map((l) => l.id),
+    ),
+  ]);
   return unpaired
     .filter((l) => canPay.get(l.id) === true)
     .map((l) => ({
@@ -167,6 +201,7 @@ async function unpairedLines(
       currency: l.currency,
       counterpartyName: l.counterpartyName,
       description: l.description ? l.description.slice(0, 500) : null,
+      heldBy: holders.get(l.id)?.dossierId ?? null,
     }));
 }
 
@@ -244,11 +279,7 @@ function receiptOf(dossier: {
  * The open receipts and purchase invoices that ask now (see the header), in every business of the box (To do scopes
  * them) or as `filter` says.
  */
-export async function loadItemAsks(
-  db: Reader,
-  burrowId: string,
-  filter: AskFilter = {},
-): Promise<ItemAskFound[]> {
+export async function loadItemAsks(db: Reader, burrowId: string, filter: AskFilter): Promise<ItemAskFound[]> {
   const admins = await db
     .select({
       id: financeAdministrations.id,
@@ -263,7 +294,7 @@ export async function loadItemAsks(
       ),
     );
   if (admins.length === 0) return [];
-  const today = filter.today ?? new Date().toISOString().slice(0, 10);
+  const today = filter.today;
   const cover = await coverAccounts(
     db,
     admins.map((a) => a.id),
@@ -310,6 +341,7 @@ export async function loadItemAsks(
     open: number;
     documentDate: string;
     covered: string;
+    unbounded: boolean;
     until: string | null;
   }[] = [];
   for (const item of items) {
@@ -330,7 +362,14 @@ export async function loadItemAsks(
       !itemAsksNow({ documentKind, documentDate, dueDate: item.dueDate }, coverage, until, today)
     )
       continue;
-    asking.push({ item, open, documentDate, covered: coverage.through, until });
+    asking.push({
+      item,
+      open,
+      documentDate,
+      covered: coverage.through,
+      unbounded: coverage.unbounded,
+      until,
+    });
   }
   if (asking.length === 0) return [];
 
@@ -360,22 +399,24 @@ export async function loadItemAsks(
     ),
   ]);
 
-  return asking.map(({ item, open, documentDate, covered, until }, i) => {
+  return asking.map(({ item, open, documentDate, covered, unbounded, until }, i) => {
     const admin = adminOf.get(item.administrationId) as (typeof admins)[number];
     const window = windows[i] as { from: string; to: string };
     const entryDate = memorialDay(documentDate, bounds.get(item.administrationId));
     const chart = accounts.filter((a) => a.adminId === item.administrationId);
     const own = ownMoneyAccount((admin.formKind as FormKind | null) ?? null, chart, entryDate);
     const cash = uniqueOpenRoleAccount(chart, 'cash', entryDate);
-    const paidBy =
-      lines.find(
-        (l) =>
-          l.administrationId === item.administrationId &&
-          l.amount === -open &&
-          l.currency.toUpperCase() === admin.baseCurrency.toUpperCase() &&
-          l.bookingDate >= window.from &&
-          l.bookingDate <= window.to,
-      ) ?? null;
+    // A line another receipt holds isn't this item's to point to.
+    const line = lines.find(
+      (l) =>
+        l.administrationId === item.administrationId &&
+        l.amount === -open &&
+        l.currency.toUpperCase() === admin.baseCurrency.toUpperCase() &&
+        l.bookingDate >= window.from &&
+        l.bookingDate <= window.to &&
+        (l.heldBy === null || l.heldBy === item.dossierId),
+    );
+    const paidBy: FinanceItemPaidBy | null = line ? (({ heldBy: _, ...rest }) => rest)(line) : null;
     const ask: FinanceItemAsk = {
       itemRef: item.itemRef,
       dossierId: item.dossierId as string,
@@ -412,6 +453,7 @@ export async function loadItemAsks(
       },
       ask,
       covered,
+      unbounded,
       entryDate,
     };
   });

@@ -132,6 +132,13 @@ describe('the receipt form', () => {
     expect(read.ok && read.receipt).toMatchObject({ currency: 'JPY', total: 5500 });
     const dinar = readReceiptForm(form({ currency: 'KWD', total: '1.250', vatKind: 'none' }), 1);
     expect(dinar.ok && dinar.receipt).toMatchObject({ currency: 'KWD', total: 1250 });
+    // Pasted with its currency code, it is the same amount; what can't be read one way is refused.
+    for (const total of ['KWD 1.250', '1,250 KWD', 'KWD1.250']) {
+      const pasted = readReceiptForm(form({ currency: 'KWD', total, vatKind: 'none' }), 1);
+      expect(pasted.ok && pasted.receipt.total, total).toBe(1250);
+    }
+    const unread = readReceiptForm(form({ currency: 'KWD', total: 'KD 1.250', vatKind: 'none' }), 1);
+    expect(unread).toEqual({ ok: false, problem: 'amount' });
   });
 
   it('sends what was typed, with the seconds it took and only the chosen kind’s questions', () => {
@@ -192,6 +199,29 @@ describe('the receipt form', () => {
     );
     expect(receiptOutcomeKey(form({ shop: '' }), 'returns')).toBeNull();
   });
+
+  it('starts a shop the receipt places abroad as abroad, and never deducts its VAT as Dutch', () => {
+    const fields = (vatId: string | null, country: string | null) => ({
+      ...emptyInvoiceFields(),
+      currency: 'EUR',
+      supplier: {
+        ...emptyInvoiceFields().supplier,
+        name: 'Boekhandel Voorbeeld',
+        vatId,
+        address: country ? { street: null, postcode: null, city: null, country } : null,
+      },
+      totalGross: 6050,
+      vat: [{ vatCode: null, rate: '21', base: 5000, vat: 1050 }],
+    });
+    const belgian = receiptFormFrom({ dossier: { fields: fields('BE0123456789', null) } });
+    expect(belgian).toMatchObject({ abroad: true, shopCountry: 'BE' });
+    const typedIn = { ...belgian, shop: 'Boekhandel Voorbeeld', date: '2026-03-05', shopAddress: true };
+    expect(receiptOutcomeKey(typedIn, 'returns')).toBe('fin.rc.outcome.abroad');
+    // Unticked, the receipt still says Belgium: its VAT stays out, and the words say what to correct.
+    expect(receiptOutcomeKey({ ...typedIn, abroad: false }, 'returns')).toBe('fin.rc.outcome.shop_abroad');
+    expect(receiptFormFrom({ dossier: { fields: fields(null, 'DE') } }).abroad).toBe(true);
+    expect(receiptFormFrom({ dossier: { fields: fields('NL000099998B57', null) } }).abroad).toBe(false);
+  });
 });
 
 describe('a hotel bill in the form', () => {
@@ -223,6 +253,38 @@ describe('a hotel bill in the form', () => {
       hotelFoodNone: false,
       hotelFood: '5',
     });
+  });
+
+  it('clears the whole bill’s read VAT when it turns out to be a hotel, so only the room’s is deducted', () => {
+    // A €83.40 bill read with two rates: the room's €10.50 at 21% and breakfast's €0.90 at 9%, and €12 city tax.
+    const read = receiptFormFrom({
+      dossier: {
+        fields: {
+          ...emptyInvoiceFields(),
+          currency: 'EUR',
+          issueDate: '2026-03-05',
+          supplier: { ...emptyInvoiceFields().supplier, name: 'Hotel Voorbeeld' },
+          totalGross: 8340,
+          totalVat: 1140,
+          vat: [
+            { vatCode: 'nl_high', rate: '21', base: 5000, vat: 1050 },
+            { vatCode: 'nl_low', rate: '9', base: 1000, vat: 90 },
+          ],
+        },
+      },
+    });
+    expect(read).toMatchObject({ vat: '10.50', second: { rate: '9', vat: '0.90' } });
+    const hotel = changeReceiptForm({ ...read, shopAddress: true }, { bought: 'hotel' });
+    // The breakfast's VAT was on the bill, so nothing read stays as the room's: the owner types it.
+    expect(hotel).toMatchObject({ vat: '', second: null, rate: '21' });
+    expect(readReceiptForm({ ...hotel, hotelFood: '10,90' }, 1)).toEqual({ ok: false, problem: 'amount' });
+    const typedRoom = [{ hotelFood: '10,90' }, { vat: '10,50' }].reduce(changeReceiptForm, hotel);
+    const sent = readReceiptForm(typedRoom, 1);
+    const parts = sent.ok ? receiptParts(sent.receipt) : null;
+    expect(parts?.ok && parts.parts.reduce((n, p) => n + (p.rate ? p.vat : 0), 0)).toBe(1050);
+    // VAT the owner typed is theirs: switching kinds afterwards keeps it.
+    const own = changeReceiptForm(changeReceiptForm(read, { vat: '10,50' }), { second: null });
+    expect(changeReceiptForm(own, { bought: 'hotel' })).toMatchObject({ vat: '10,50' });
   });
 
   it('books a bill that is all food and drink as one part without VAT', () => {

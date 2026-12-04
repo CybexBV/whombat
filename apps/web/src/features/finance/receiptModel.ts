@@ -23,6 +23,8 @@ import {
   minorToDecimal,
   parseAmount,
   receiptDecision,
+  receiptShopCountry,
+  shopAbroadByEvidence,
 } from '@whombat/core/finance';
 
 export const RECEIPT_BOUGHT: readonly ReceiptBought[] = [
@@ -65,8 +67,15 @@ export interface ReceiptForm {
   stay: 'own' | 'staff';
   shopAddress: boolean;
   abroad: boolean;
+  /** Where what was read on the receipt places its shop (its VAT id, else its address), or null when it doesn't say. */
+  shopCountry: string | null;
   /** The owner picked the rate: a hotel room's rate stops following the date. */
   rateChosen: boolean;
+  /**
+   * The VAT amounts are the whole bill's: read on the document (reading never tells a room's VAT from its meals'), or
+   * typed before for something other than a hotel. Switching to *Hotel* clears them, so the owner types the room's.
+   */
+  vatWholeBill: boolean;
 }
 
 /** Minor units as the form writes them back, with the currency's own decimals (`48.40`, `5000` yen). */
@@ -110,12 +119,14 @@ export function receiptFormFrom(input: {
   const typed = input.dossier?.receipt;
   const fields = input.dossier?.fields;
   const line = input.bankLine;
+  const shopCountry = fields ? receiptShopCountry(fields) : null;
   const currency = typed?.currency ?? fields?.currency ?? '';
   const exponent = currencyExponent(currency || null);
   const amounts = typed?.vat.kind === 'amounts' ? typed.vat.parts : null;
   const read = typed ? null : readVatParts(fields);
   const readParts = read && 'parts' in read ? read.parts : null;
   const parts = amounts ?? readParts;
+  const vat = asText(parts?.[0]?.vat ?? (read && 'total' in read ? read.total : null), exponent);
   const own = typed?.total ?? fields?.totalGross ?? null;
   const total =
     own !== null
@@ -131,7 +142,7 @@ export function receiptFormFrom(input: {
     bought: typed?.bought ?? 'other',
     vatKind: typed?.vat.kind ?? 'amounts',
     rate: parts?.[0]?.rate ?? (typed?.vat.kind === 'rate' ? typed.vat.rate : null),
-    vat: asText(parts?.[0]?.vat ?? (read && 'total' in read ? read.total : null), exponent),
+    vat,
     second: parts?.[1] ? { rate: parts[1].rate, vat: asText(parts[1].vat, exponent) } : null,
     horeca: typed?.horeca ?? false,
     deduct: typed?.deduct ?? false,
@@ -141,8 +152,11 @@ export function receiptFormFrom(input: {
     stay: typed?.stay ?? 'own',
     // Without the shop's address the VAT can't be deducted: the owner ticks it when the receipt shows it.
     shopAddress: typed?.shopAddress ?? false,
-    abroad: typed?.abroad ?? false,
+    // A shop what was read places abroad starts as abroad: its VAT isn't Dutch.
+    abroad: (typed?.abroad ?? false) || shopAbroadByEvidence(shopCountry),
+    shopCountry,
     rateChosen: Boolean(typed && typed.vat.kind !== 'none') || Boolean(readParts),
+    vatWholeBill: typed ? typed.bought !== 'hotel' && typed.vat.kind === 'amounts' : vat !== '',
   };
 }
 
@@ -151,10 +165,18 @@ const otherRate = (rate: ReceiptRate | null): ReceiptRate => RECEIPT_RATES.find(
 
 /**
  * The form after the owner changed `patch`: each rate stays once (the second follows the first), a hotel room's rate
- * follows the receipt's day until the owner picks one, and a food amount and *no food* exclude each other.
+ * follows the receipt's day until the owner picks one, a food amount and *no food* exclude each other, and switching to
+ * *Hotel* clears the whole bill's VAT (its meals' VAT is never the room's).
  */
 export function changeReceiptForm(form: ReceiptForm, patch: Partial<ReceiptForm>): ReceiptForm {
   const next = { ...form, ...patch };
+  if (patch.vat !== undefined || patch.second !== undefined) next.vatWholeBill = false;
+  if (patch.bought === 'hotel' && form.bought !== 'hotel' && form.vatWholeBill) {
+    next.vat = '';
+    next.second = null;
+    next.rateChosen = false;
+    next.vatWholeBill = false;
+  }
   if (patch.rate !== undefined) next.rateChosen = true;
   if (patch.second?.rate !== undefined && patch.second.rate === next.rate) {
     next.rate = otherRate(patch.second.rate);
@@ -193,13 +215,14 @@ export type ReceiptFormProblem = 'missing' | 'currency' | 'amount' | 'rate' | 'f
 /**
  * An amount as typed in the form, in the currency's minor units. One separator before three digits is read as the
  * thousands it usually is (`1.250` euros), except in a currency with three decimals, where it is the decimals the form
- * writes (`1.250` dinar).
+ * writes (`1.250` dinar), also pasted with its currency code (`KWD 1.250`): the number alone decides.
  */
 function formAmount(text: string, exponent: number): number | null {
   const typed = text.trim();
   if (!typed) return null;
-  const decimals = exponent === 3 && /^\d{1,3}[.,]\d{3}$/.test(typed);
-  return parseAmount(typed, { exponent, notation: decimals ? (typed.includes('.') ? 'en' : 'nl') : 'auto' });
+  const number = typed.replace(/[^\d.,]/g, '');
+  const decimals = exponent === 3 && /^\d{1,3}[.,]\d{3}$/.test(number);
+  return parseAmount(typed, { exponent, notation: decimals ? (number.includes('.') ? 'en' : 'nl') : 'auto' });
 }
 
 /** What the form sends, or what is missing or doesn't read. `seconds` is how long it was open. */
@@ -261,7 +284,8 @@ export function readReceiptForm(
 
 /**
  * The words key saying what happens to the receipt's VAT, as the box will decide it; null while the form is unread.
- * `foreign`: the receipt is in another currency than the books'.
+ * `foreign`: the receipt is in another currency than the books'. A shop the receipt places abroad isn't deducted even
+ * when the owner unticks *abroad*: the words then say what to correct.
  */
 export function receiptOutcomeKey(
   form: ReceiptForm,
@@ -270,7 +294,10 @@ export function receiptOutcomeKey(
 ): string | null {
   const read = readReceiptForm(form, 0);
   if (!read.ok) return null;
-  const decision = receiptDecision(read.receipt, vatFiling ?? null, foreign);
+  const byEvidence = shopAbroadByEvidence(form.shopCountry);
+  const decision = receiptDecision(read.receipt, vatFiling ?? null, foreign || byEvidence);
+  if (decision.why === 'abroad' && byEvidence && !foreign && !read.receipt.abroad)
+    return 'fin.rc.outcome.shop_abroad';
   return decision.deductible ? 'fin.rc.outcome.yes' : `fin.rc.outcome.${decision.why ?? 'by_choice'}`;
 }
 

@@ -24,11 +24,13 @@ const SEARCH_MAX = 100;
 /**
  * Search query for the *Pays an invoice* picker (`finance.bankPayItems`, session minor 37). `receipts` (from
  * FINANCE_RECEIPTS_MINOR): only open receipt items whose open amount after pending drafts is what the line pays, for
- * *Add receipt*.
+ * *Add receipt*. `itemRef` (from FINANCE_RECEIPTS_MINOR): the item the owner came for (To do's invoice), listed first
+ * whatever its rank while it can be picked.
  */
 export const FinanceBankPayItemsQuery = z.object({
   q: z.string().trim().max(SEARCH_MAX).optional(),
   receipts: QueryBool.optional(),
+  itemRef: z.string().min(1).max(140).optional(),
 });
 export type FinanceBankPayItemsQuery = z.infer<typeof FinanceBankPayItemsQuery>;
 

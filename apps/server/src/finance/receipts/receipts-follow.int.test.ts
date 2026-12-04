@@ -1,8 +1,9 @@
 /**
  * A receipt and its bank line's payment, one each: the same file can't be typed for a second line once the first pays
  * it, and a line keeps the receipt added to it while its payment waits; the payment follows the receipt's draft when it
- * is edited, rejected, typed again or drafted late, the owner editing or rejecting the payment ends the link, and *Book
- * all* finds it from the receipt's row. A receipt's fields: one the owner added never drafts from what reading found; its
+ * is edited, typed again or drafted late, and *Book all* finds it from the receipt's row. The link ends when the receipt's
+ * draft is rejected, the owner edits or rejects the payment, or the line is set aside or booked; while it lasts, a
+ * receipt picked from a list or pointed to by To do can't take the line, and the refusal names the receipt holding it. A receipt's fields: one the owner added never drafts from what reading found; its
  * currency is asked when nobody read it and kept (in its own decimals); a field edit moves its day, its amounts stay the
  * form's, and another kind forgets it. A hotel bill and a closed month end to end, the accountant's list in the euros
  * booked, the root socket's typing counts, and what an app before minor 45 decodes with its own schemas. Needs Postgres:
@@ -78,8 +79,14 @@ async function dossier(id: string) {
 const settles = (p: { lines: { itemRef: string | null; debit: number; credit: number }[] }) =>
   p.lines.filter((l) => l.itemRef !== null).reduce((sum, l) => sum + l.debit - l.credit, 0);
 
-/** A receipt the owner added, read by Finance with these fields (as intake stores what reading found). */
-async function readReceipt(fields: Partial<ReturnType<typeof emptyInvoiceFields>>) {
+/**
+ * A receipt the owner added (`purpose` `receipt`; `dossier` for one added in Documents), read by Finance with these
+ * fields (as intake stores what reading found).
+ */
+async function readReceipt(
+  fields: Partial<ReturnType<typeof emptyInvoiceFields>>,
+  purpose: 'receipt' | 'dossier' = 'receipt',
+) {
   const documentId = await photoDocument();
   await db()
     .insert(financeDocumentSources)
@@ -87,7 +94,7 @@ async function readReceipt(fields: Partial<ReturnType<typeof emptyInvoiceFields>
       burrowId: TEST_BURROW_ID,
       documentId,
       source: 'upload',
-      sourceRef: { purpose: 'receipt', administrationId: w.adminId },
+      sourceRef: { purpose, administrationId: w.adminId },
       seenAt: new Date(),
     });
   const base = emptyInvoiceFields();
@@ -146,7 +153,10 @@ describe('one receipt, one payment', () => {
 
     const second = await typeRaw(typed({ total: 5000 }), { bankLineId: line, expectedDraft: null });
     expect(second.statusCode).toBe(409);
-    expect(second.json().error.details).toMatchObject({ reason: 'line_has_receipt' });
+    expect(second.json().error.details).toMatchObject({
+      reason: 'line_has_receipt',
+      holder: { dossierId: first.dossier.id, shop: 'Shop Example Ltd' },
+    });
     expect(await paymentsOn(line)).toHaveLength(0);
 
     // Typed again from another line, the receipt stays with the line it was added to.
@@ -184,33 +194,23 @@ describe('one receipt, one payment', () => {
     expect(twice.statusCode).toBe(409);
   });
 
-  it('lets the payment go with the receipt’s draft and drafts it again with the next one', async () => {
+  it('frees the line when the receipt’s draft is rejected, for the sharp photo after the blurry one', async () => {
     const lineId = await seedBankLine(-1815, '2026-03-10');
-    const out = await typeReceipt(
-      typed({ date: '2026-03-09', total: 1815, vat: { kind: 'rate', rate: '21' } }),
-      {
-        bankLineId: lineId,
-        expectedDraft: null,
-      },
-    );
-    expect(out.payment).toBeTruthy();
-    const rejected = await call('POST', `/proposals/${out.proposal.id}/reject`, {
-      expectedVersion: out.proposal.version,
+    const receipt = typed({ date: '2026-03-09', total: 1815, vat: { kind: 'rate', rate: '21' } });
+    const blurry = await typeReceipt(receipt, { bankLineId: lineId, expectedDraft: null });
+    expect(blurry.payment).toBeTruthy();
+    const rejected = await call('POST', `/proposals/${blurry.proposal.id}/reject`, {
+      expectedVersion: blurry.proposal.version,
     });
     expect(rejected.statusCode, rejected.body).toBe(200);
     expect(await paymentsOn(lineId)).toHaveLength(0);
     const [line] = await db().select().from(financeBankLines).where(eq(financeBankLines.id, lineId));
     expect(line?.status).toBe('new');
+    expect((await dossier(blurry.dossier.id))?.receipt?.bankLineId).toBeUndefined();
 
-    const now = await dossier(out.dossier.id);
-    const ready = await call('POST', `/dossiers/${out.dossier.id}/act`, {
-      action: 'ready',
-      expectedVersion: now?.version,
-    });
-    expect(ready.statusCode, ready.body).toBe(200);
-    await t.services.background.settle();
+    const sharp = await typeReceipt(receipt, { bankLineId: lineId, expectedDraft: null });
     const [payment] = await paymentsOn(lineId);
-    expect(payment?.origin).toEqual({ kind: 'pays_item' });
+    expect(payment?.id).toBe(sharp.payment.id);
     expect(payment && settles(payment)).toBe(1815);
   });
 
@@ -332,6 +332,96 @@ describe('one receipt, one payment', () => {
   });
 });
 
+describe('a line a receipt holds', () => {
+  const pounds = (date: string) =>
+    typed({
+      shop: 'Shop Example Ltd',
+      date,
+      total: 4200,
+      currency: 'GBP',
+      abroad: true,
+      vat: { kind: 'none' },
+    });
+
+  it('lets the receipt go when its line is set aside, and the line brought back takes another', async () => {
+    const lineId = await seedBankLine(-1694, '2026-03-21');
+    const receipt = typed({ date: '2026-03-20', total: 1694, vat: { kind: 'rate', rate: '21' } });
+    const held = await typeReceipt(receipt, { bankLineId: lineId, expectedDraft: null });
+    expect(held.payment).toBeTruthy();
+
+    const act = (action: string) => call('POST', `/bank/lines/${lineId}/act`, { action });
+    expect((await act('ignore')).statusCode).toBe(200);
+    expect((await dossier(held.dossier.id))?.receipt?.bankLineId).toBeUndefined();
+    expect((await act('restore')).json().line.status).toBe('new');
+
+    const next = await typeReceipt(
+      { ...receipt, date: '2026-03-21' },
+      { bankLineId: lineId, expectedDraft: null },
+    );
+    expect(next.payment).toMatchObject({ bankLineId: lineId });
+  });
+
+  it('lets the receipt go once its payment is booked, so the line is free when that booking is reversed', async () => {
+    const lineId = await seedBankLine(-2057, '2026-03-22');
+    const receipt = typed({ date: '2026-03-21', total: 2057, vat: { kind: 'rate', rate: '21' } });
+    const held = await typeReceipt(receipt, { bankLineId: lineId, expectedDraft: null });
+    await approve(held.proposal);
+    const paid = await approve(await proposal(held.payment.id));
+    expect((await dossier(held.dossier.id))?.receipt?.bankLineId).toBeUndefined();
+
+    const reversed = await call('POST', `/entries/${paid.entry.id}/reverse`, {
+      entryDate: '2026-03-22',
+      reason: 'Wrong receipt',
+      idempotencyKey: `rv${randomBytes(10).toString('hex')}`,
+    });
+    expect(reversed.statusCode, reversed.body).toBe(200);
+    const [line] = await db().select().from(financeBankLines).where(eq(financeBankLines.id, lineId));
+    expect(line?.status).toBe('new');
+    const next = await typeRaw(
+      { ...receipt, date: '2026-03-22' },
+      { bankLineId: lineId, expectedDraft: null },
+    );
+    expect(next.statusCode, next.body).toBe(200);
+  });
+
+  it('keeps a held line from a receipt picked from a list or pointed to, and names the receipt holding it', async () => {
+    const lineId = await seedBankLine(-5687, '2026-03-24');
+    const held = await typeReceipt(pounds('2026-03-23'), { bankLineId: lineId, expectedDraft: null });
+    expect(held.payment).toBeNull();
+    const booked = await book({ shop: 'Drukkerij Voorbeeld', date: '2026-03-23', total: 5687 });
+
+    // To do doesn't point the booked receipt to the line another receipt holds.
+    const ask = (await todo()).items.find((i) => i.itemAsk?.dossierId === booked)?.itemAsk;
+    expect(ask).toBeTruthy();
+    expect(ask?.paidBy ?? null).toBeNull();
+
+    // The line's list of receipts and invoices says which receipt holds it.
+    const listed = await call('GET', `/bank/lines/${lineId}/pay-items?receipts=true`);
+    expect(listed.statusCode).toBe(409);
+    expect(listed.json().error.details).toMatchObject({
+      reason: 'line_has_receipt',
+      holder: { dossierId: held.dossier.id },
+    });
+
+    // Picked all the same (from another tab's list), it is refused the same way.
+    const otherLine = await seedBankLine(-5687, '2026-03-24');
+    const list = (await call('GET', `/bank/lines/${otherLine}/pay-items?receipts=true`)).json();
+    const choice = list.items.find((i: { dossierId: string | null }) => i.dossierId === booked);
+    expect(choice).toBeTruthy();
+    const picked = await call('POST', `/bank/lines/${lineId}/pay-item`, {
+      itemRef: choice.itemRef,
+      side: choice.side,
+      dossierId: choice.dossierId,
+      applied: choice.applied,
+      open: choice.open,
+      replacesDraft: null,
+    });
+    expect(picked.statusCode).toBe(409);
+    expect(picked.json().error.details).toMatchObject({ holder: { dossierId: held.dossier.id } });
+    expect(await paymentsOn(lineId)).toHaveLength(0);
+  });
+});
+
 describe('a receipt’s fields', () => {
   it('never drafts a receipt the owner added from what reading found alone', async () => {
     const dossierId = await readReceipt({
@@ -394,6 +484,35 @@ describe('a receipt’s fields', () => {
     const out = await typeReceipt(receipt, { documentId, bankLineId: lineId, expectedDraft: null });
     expect(out.dossier.fields.currency).toBe('EUR');
     expect(out.payment).toMatchObject({ bankLineId: lineId });
+  });
+
+  it('deducts no Dutch VAT on a euro receipt the receipt itself places abroad', async () => {
+    const dossierId = await readReceipt({
+      issueDate: '2026-03-24',
+      currency: 'EUR',
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Librairie Exemple', vatId: 'BE0123456789' },
+      totalNet: 5000,
+      totalVat: 1050,
+      totalGross: 6050,
+      amountDue: 6050,
+      vat: [{ vatCode: 'nl_high', rate: '21', base: 5000, vat: 1050 }],
+    });
+    const read = await dossier(dossierId);
+    // The owner left *abroad* unticked: the shop's Belgian VAT id decides.
+    const out = await typeReceipt(
+      typed({
+        shop: 'Librairie Exemple',
+        date: '2026-03-24',
+        total: 6050,
+        vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+        abroad: false,
+      }),
+      { dossierId, expectedVersion: read?.version },
+    );
+    expect(out.dossier.receipt).toMatchObject({ deductible: false });
+    expect(out.dossier.fields.totalVat).toBe(0);
+    const lines = out.proposal.lines as { vatCode: string | null }[];
+    expect(lines.some((l) => l.vatCode === 'nl_high' || l.vatCode === 'nl_low')).toBe(false);
   });
 
   it('keeps a yen receipt in whole yen, and waits for its rate', async () => {
@@ -502,6 +621,26 @@ describe('a receipt’s fields', () => {
     await approve(out.proposal);
   });
 
+  it('refuses a hotel bill whose food and drink wasn’t said, rather than reading it as none', async () => {
+    const bill = typed({
+      shop: 'Hotel Voorbeeld',
+      date: '2026-03-22',
+      total: 8340,
+      vat: { kind: 'amounts', parts: [{ rate: '21', vat: 1050 }] },
+      bought: 'hotel',
+      stay: 'own',
+    });
+    const omitted = await typeRaw(bill);
+    expect(omitted.statusCode).toBe(400);
+    expect(omitted.json().error.details).toMatchObject({ reason: 'food_needed' });
+    const out = await typeReceipt({ ...bill, hotelFood: 1090 });
+    const lines = out.proposal.lines as { vatCode: string | null; debit: number; credit: number }[];
+    // Only the room's €10.50 is deducted: breakfast and city tax book without VAT.
+    expect(out.dossier.receipt).toMatchObject({ deductible: true, hotelFood: 1090 });
+    expect(lines.filter((l) => l.vatCode === 'none').reduce((n, l) => n + l.debit, 0)).toBe(1200 + 1090);
+    expect(out.dossier.fields.totalVat).toBe(1050);
+  });
+
   it('drafts a receipt of a closed month on the next open month’s first day, for the accountant', async () => {
     const closed = await call('POST', `/administrations/${w.adminId}/periods/2026-01/close`);
     expect(closed.statusCode, closed.body).toBe(200);
@@ -588,7 +727,8 @@ describe('an app before minor 45', () => {
   const OLD = FINANCE_RECEIPTS_MINOR - 1;
   const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
   /** Receipts' own words: none may reach an app that can't decode them. */
-  const NEWER = /"receipt":|"waitsFor"|"item_answer"|"receipt_check"|"bookAfter"|"itemAsk"|"paidBy"/;
+  const NEWER =
+    /"receipt":|"waitsFor"|"item_answer"|"receipt_check"|"bookAfter"|"itemAsk"|"paidBy"|"typeFirst"/;
   /** A draft's origin as the minor before receipts knows it: every kind but an own-money or cash answer. */
   const OLD_ORIGIN = DraftOrigin.nullable().refine((o) => o?.kind !== 'item_answer', 'item_answer');
   const OLD_PROPOSAL = z.object({ origin: OLD_ORIGIN });
@@ -657,6 +797,32 @@ describe('an app before minor 45', () => {
       // biome-ignore lint/suspicious/noExplicitAny: a refusal's details as sent
       (error: { extra?: { details?: any } }) => error.extra?.details ?? null,
     );
+
+  it('says a receipt the owner added is typed first, to an app that knows receipts, and not one added in Documents', async () => {
+    const fields = {
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Kantoorhandel Voorbeeld' },
+      issueDate: '2026-03-26',
+      totalGross: 1210,
+      currency: 'EUR',
+    };
+    const own = await readReceipt(fields);
+    const todoQuery = { query: { administrationId: w.adminId } };
+    const rowOf = (list: { items: { dossier: { id: string; typeFirst?: boolean } | null }[] }, id: string) =>
+      list.items.find((i) => i.dossier?.id === id)?.dossier;
+    expect((await latest('finance.dossiersGet', { params: { dossierId: own } })).dossier.typeFirst).toBe(
+      true,
+    );
+    expect(rowOf(await latest('finance.todo', todoQuery), own)).toMatchObject({ typeFirst: true });
+    expect(JSON.stringify(await older('finance.dossiersGet', { params: { dossierId: own } }))).not.toMatch(
+      NEWER,
+    );
+
+    // A receipt added in Documents may be checked as it was read, as the box allows.
+    const documents = await readReceipt({ ...fields, issueDate: '2026-03-27' }, 'dossier');
+    const read = (await latest('finance.dossiersGet', { params: { dossierId: documents } })).dossier;
+    expect(read).toMatchObject({ kind: 'receipt' });
+    expect(read.typeFirst).toBeUndefined();
+  });
 
   it('decodes dossiers, drafts that wait, To do, the accountant’s list and refusals without receipts’ fields', async () => {
     const lineId = await seedBankLine(-1694, '2026-03-25');

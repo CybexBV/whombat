@@ -64,6 +64,8 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.rc.outcome.no_vat': 'There is no VAT to deduct.',
   'fin.rc.outcome.no_returns': 'This business doesn’t deduct VAT.',
   'fin.rc.outcome.abroad': 'VAT paid abroad isn’t deducted here.',
+  'fin.rc.outcome.shop_abroad':
+    'The receipt shows a shop outside the Netherlands, so its VAT isn’t deducted here. If that’s wrong, correct the shop’s VAT number or address on the receipt’s page.',
   'fin.rc.outcome.over_100':
     'Above €100 a receipt isn’t enough to deduct VAT: add the full invoice in Documents.',
   'fin.rc.outcome.no_address': 'Without the shop’s address its VAT can’t be deducted.',
@@ -113,6 +115,8 @@ export const EN_FINANCE_RECEIPTS = {
     'This file is in Finance already, as a receipt that was typed or paid. Open it there.',
   'fin.err.not_a_receipt': 'This document isn’t a receipt. Change its kind first, or book it as an invoice.',
   'fin.err.untyped_receipt': 'Type this receipt first: what it shows decides its VAT.',
+  'fin.rc.openHolder': 'Open the receipt from {shop}',
+  'fin.rc.openHolderOn': 'Open the receipt from {shop} ({date})',
   'fin.err.line_has_receipt': 'Another receipt is on this bank line already. Open that one first.',
   'fin.err.receipt_on_other_line': 'This receipt is on another bank line already. Open it from that line.',
   'fin.err.line_other_business': 'That bank line is in another business.',
@@ -120,6 +124,7 @@ export const EN_FINANCE_RECEIPTS = {
   'fin.err.no_payment': 'Whombat can’t make a booking from this line by itself.',
   'fin.err.vat_over_total': 'The VAT is more than the total allows. Check the amounts on the receipt.',
   'fin.err.food_over_total': 'The food and drink is more than the whole bill. Check the amounts on the bill.',
+  'fin.err.food_needed': 'Fill in the food and drink on the bill, or tick that there is none.',
   'fin.err.currency_needed': 'Pick the currency the receipt is printed in.',
   'fin.err.paid_by_line':
     'The bank shows a payment of this amount around that day. Pair it with that payment instead.',

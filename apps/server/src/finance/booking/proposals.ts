@@ -7,6 +7,7 @@
  * question open, gets a draft.
  */
 import type {
+  AccountRole,
   FinanceProposal,
   FinanceProposalCreateBody,
   FinanceProposalUpdateBody,
@@ -44,8 +45,9 @@ import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
 import { type ProblemAccount, proposalProblems } from '../ledger/problems';
 import { inSnapshot } from '../ledger/snapshot';
 import { financeError, publishFinanceChanged, staleError } from '../module';
-import { followingReceipts, followReceiptPayment, forgetLineOfReceipts } from '../receipts/follow';
+import { followingReceipts, followReceiptPayment, receiptDraftRejected } from '../receipts/follow';
 import { originAfterEdit } from '../receipts/fuel-terms';
+import { endLineHold, forgetLineOfReceipts } from '../receipts/holds';
 import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
 import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
@@ -365,11 +367,14 @@ export async function createProposal(
     ctx.now,
   );
   if (dossier) await setDossierStatus(tx, dossier, 'proposed', ctx.now);
-  if (line)
+  if (line) {
     await tx
       .update(financeBankLines)
       .set({ status: 'proposed', proposalId: row.id, updatedAt: ctx.now })
       .where(eq(financeBankLines.id, line.id));
+    // A booking written by hand pairs the line with something else: a receipt added to it lets it go.
+    await endLineHold(tx, ctx, line.id, ownerId, admin.id);
+  }
   await emitSaved(ctx, row);
   publishFinanceChanged(ctx, ownerId, row.adminId, [
     'proposals',
@@ -470,8 +475,17 @@ export async function updateProposal(
     },
     madeBy,
   );
-  // An own-money payment of fuel edited onto other terms is another payment: its fuel VAT step goes.
-  const origin = originAfterEdit(row.origin, row.lines, nextLines);
+  // A receipt's payment edited onto other terms is another payment: its fuel VAT step goes, and it says where the
+  // money now comes from.
+  const roles =
+    row.origin?.kind === 'item_answer'
+      ? await tx
+          .select({ code: financeAccounts.code, role: financeAccounts.role })
+          .from(financeAccounts)
+          .where(eq(financeAccounts.adminId, row.adminId))
+      : [];
+  const roleOf = new Map(roles.map((a) => [a.code, a.role as AccountRole | null]));
+  const origin = originAfterEdit(row.origin, row.lines, nextLines, (code) => roleOf.get(code) ?? null);
   const [updated] = await tx
     .update(financeProposals)
     .set({
@@ -495,14 +509,15 @@ export async function updateProposal(
   // receipt stops following it.
   const follows = row.dossierId ? await followingReceipts(tx, [row.dossierId]) : [];
   for (const dossierId of follows) await followReceiptPayment(tx, ctx, dossierId, ownerId);
-  if (updated.origin?.kind === 'pays_item' && updated.bankLineId && updated.edited)
-    await forgetLineOfReceipts(tx, ctx, updated.bankLineId);
-  publishFinanceChanged(
-    ctx,
-    ownerId,
-    row.adminId,
-    follows.length > 0 ? ['proposals', 'bank'] : ['proposals'],
-  );
+  const ended =
+    updated.origin?.kind === 'pays_item' && updated.bankLineId && updated.edited
+      ? await forgetLineOfReceipts(tx, ctx, updated.bankLineId)
+      : 0;
+  publishFinanceChanged(ctx, ownerId, row.adminId, [
+    'proposals',
+    ...(follows.length > 0 ? (['bank'] as const) : []),
+    ...(ended > 0 ? (['dossiers'] as const) : []),
+  ]);
   return updated;
 }
 
@@ -531,12 +546,19 @@ export async function rejectProposal(
     .returning();
   if (!updated) throw notFound('Proposal');
   const freed = await freeSources(tx, ctx, row, 'proposed');
-  // A receipt's draft rejected: the payment that waited for it goes too, until the receipt is drafted again. A payment
+  // A receipt's draft rejected: the payment that waited for it goes too, and the receipt lets its line go. A payment
   // rejected: the receipt stops following that line.
   const follows = row.dossierId ? await followingReceipts(tx, [row.dossierId]) : [];
-  for (const dossierId of follows) await followReceiptPayment(tx, ctx, dossierId, ownerId);
+  for (const dossierId of follows) await receiptDraftRejected(tx, ctx, dossierId, ownerId);
   if (follows.length > 0 && !freed.includes('bank')) freed.push('bank');
-  if (row.origin?.kind === 'pays_item' && row.bankLineId) await forgetLineOfReceipts(tx, ctx, row.bankLineId);
+  if (follows.length > 0 && !freed.includes('dossiers')) freed.push('dossiers');
+  if (
+    row.origin?.kind === 'pays_item' &&
+    row.bankLineId &&
+    (await forgetLineOfReceipts(tx, ctx, row.bankLineId)) > 0 &&
+    !freed.includes('dossiers')
+  )
+    freed.push('dossiers');
   await ctx.emit({
     type: 'finance.proposal_rejected',
     kind: 'System',
