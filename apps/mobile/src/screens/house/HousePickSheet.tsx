@@ -1,7 +1,8 @@
 import { type HouseForYouOptionKind, houseForYouOptions } from '@whombat/client/house';
 import { useHouseDevicesPages } from '@whombat/client/house/react';
 import { HOUSE_FOR_YOU_MAX, type HouseOverview, type HouseTileRef } from '@whombat/core';
-import { ScrollView, View } from 'react-native';
+import { useState } from 'react';
+import { ScrollView, TextInput, View } from 'react-native';
 import { useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
@@ -46,11 +47,16 @@ function HousePickSheetBody({
 }) {
   const { t } = useMobileT();
   const theme = useTheme();
-  const devices = useHouseDevicesPages(burrow, 'all');
+  const [query, setQuery] = useState('');
+  // The box pages its devices and searches them itself, so a house of hundreds can still pin any light.
+  const devices = useHouseDevicesPages(burrow, 'all', query);
+  // A house that fits on one page lists everything at once, as the reference does; a larger one gets a search.
+  const searchable = devices.hasMore || query.trim() !== '';
   const full = overview.forYou.length >= HOUSE_FOR_YOU_MAX;
-  const options = houseForYouOptions(overview, devices.devices).map((option) => ({
+  const technicalName = t('house.technical');
+  const options = houseForYouOptions(overview, devices.devices, { query, technicalName }).map((option) => ({
     ...option,
-    label: option.name ?? t('house.technicalTileTitle'),
+    label: option.name ?? technicalName,
     kindLabel: [t(KIND_WORD[option.kind]), option.where].filter(Boolean).join(' · '),
   }));
 
@@ -71,9 +77,32 @@ function HousePickSheetBody({
         </Text>
       ) : null}
 
-      {options.length === 0 ? (
+      {searchable ? (
+        <TextInput
+          style={{
+            minHeight: 44,
+            paddingHorizontal: 12,
+            borderRadius: 10,
+            borderWidth: 1,
+            borderColor: theme.colors.line2,
+            backgroundColor: theme.colors.sf,
+            color: theme.colors.ink,
+            fontSize: 15,
+          }}
+          value={query}
+          onChangeText={setQuery}
+          placeholder={t('house.pick.search')}
+          placeholderTextColor={theme.colors.mut}
+          accessibilityLabel={t('house.pick.search')}
+          autoCapitalize="none"
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+        />
+      ) : null}
+
+      {options.length === 0 && !devices.isFetching ? (
         <Text size={14} color={theme.colors.mut}>
-          {t('house.pick.empty')}
+          {query.trim() ? t('house.pick.noMatch', { query: query.trim() }) : t('house.pick.empty')}
         </Text>
       ) : (
         <View>
@@ -108,6 +137,15 @@ function HousePickSheetBody({
           ))}
         </View>
       )}
+
+      {devices.hasMore ? (
+        <Button
+          label={t('house.pick.more')}
+          variant="secondary"
+          busy={devices.isFetching}
+          onPress={devices.more}
+        />
+      ) : null}
     </ScrollView>
   );
 }

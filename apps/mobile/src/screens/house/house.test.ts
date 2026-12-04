@@ -10,6 +10,7 @@ import { appScreenUrlForPath, LINKING_SCREENS } from '../../navigation/routes';
 import { TAB_SYMBOLS } from '../../navigation/systemTabs';
 import { PAGE_ROUTES, pageOfRoute } from '../../settings/pages';
 import { houseLightLine } from './lightLine';
+import { HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
 describe('Whombat House on the phone', () => {
   it('adds the House tab after Inbox for the owner once a house exists and leaves tabs untouched without one', () => {
@@ -198,6 +199,30 @@ describe('Whombat House on the phone', () => {
     const on = createFixtureServer({ ...baseOpts, house: 'seeded' });
     const onRes = await on.fetch('http://fixtures.local/api/v1/burrows/thuis/house/status');
     expect((await onRes.json()).exists).toBe(true);
+  });
+
+  it('keeps an odd last For you tile at half the row instead of stretching it across', () => {
+    // A 375pt phone less the screen's 16pt sides: two tiles and the gap fill the row exactly.
+    expect(houseTileWidth(343)).toBe(166);
+    expect(2 * (houseTileWidth(343) as number) + HOUSE_TILE_GAP).toBeLessThanOrEqual(343);
+    expect(houseTileWidth(0)).toBe('48%');
+    const src = readFileSync(new URL('./HouseScreen.tsx', import.meta.url), 'utf8');
+    expect(src).not.toMatch(/flexGrow: 1/);
+    expect(src.match(/width: tileWidth/g)?.length).toBe(5);
+  });
+
+  it('draws doors, pinned devices and the Technical row from the shared House helpers', () => {
+    const src = readFileSync(new URL('./HouseScreen.tsx', import.meta.url), 'utf8');
+    // Door buttons stay, switched off, while the source is down, and a second tap can't send twice.
+    expect(src.match(/houseDoorButtons\(/g)?.length).toBe(2);
+    expect(src).toContain('taps.runOnce(`door:');
+    expect(src).not.toMatch(/canAct && !(tile|door)\.stale/);
+    // A pinned device is drawn as what it is, not as a light.
+    expect(src).toContain('deviceIconComponent(tile.capabilityKind)');
+    expect(src).not.toContain('Lightbulb');
+    // The Technical row's line comes from the house's own devices, and its names are never cut.
+    expect(src).toContain('houseTechnicalLineParts(');
+    expect(src).not.toMatch(/numberOfLines=\{2\}>\s*\{techNames\}/);
   });
 
   it('uses only @whombat/tokens theme colors (zero hex literals) across mobile House screens', () => {

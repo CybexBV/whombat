@@ -1,19 +1,21 @@
 import { useIsFocused } from '@react-navigation/native';
 import {
+  formatHouseDeviceTileStatus,
   formatHouseDoorAction,
   formatHouseDoorConfirm,
   formatHouseDoorState,
   formatHouseError,
   formatHouseName,
-  formatHousePower,
   formatHouseRoomLine,
   formatHouseSourceNotAnswering,
-  formatHouseStatus,
   formatHouseSummaryParts,
   formatHouseTechnicalNames,
+  formatHouseTechnicalTileLines,
   formatHouseTemp,
-  formatHouseTime,
+  houseDeviceTileLit,
+  houseDoorButtons,
   houseRefusal,
+  houseTechnicalLineParts,
   houseTileRefKey,
   houseTileRefOf,
 } from '@whombat/client/house';
@@ -21,6 +23,7 @@ import {
   useHouseDoor,
   useHouseForYouSet,
   useHouseOverview,
+  useHouseTapState,
   useHouseWatchReporter,
 } from '@whombat/client/house/react';
 import { useBootstrap, useSubscription } from '@whombat/client/react';
@@ -41,18 +44,19 @@ import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { Screen } from '../../ui/headers';
-import { Flame, Lightbulb, Plus, Settings, X } from '../../ui/icons';
+import { Flame, Plus, Settings, X } from '../../ui/icons';
 import { Button, ErrorState } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
 import { Sheet } from '../../ui/sheet';
 import { Touchable } from '../../ui/Touchable';
 import { TabTop } from '../../ui/topRow';
 import { hitSlopFor } from '../../ui/touchTarget';
-import { doorIconComponent, HouseSectionLabel, roomIconComponent } from './HouseIcons';
+import { deviceIconComponent, doorIconComponent, HouseSectionLabel, roomIconComponent } from './HouseIcons';
 import { HousePickSheet } from './HousePickSheet';
 import { HouseRoomSheet } from './HouseRoomSheet';
 import { HouseSettingsSheet } from './HouseSettingsSheet';
 import { HouseTechnicalSheet } from './HouseTechnicalSheet';
+import { HOUSE_TILE_GAP, houseTileWidth } from './tileLayout';
 
 type OpenSheet =
   | { kind: 'room'; roomId: string; groupName?: string }
@@ -66,28 +70,6 @@ interface DoorConfirmState {
   capabilityId: string;
   name: string;
   command: HouseDoorActionKind;
-}
-
-function formatTechnicalTileSub(
-  tile: Extract<HouseTile, { kind: 'technical' }>,
-  locale: string,
-  haDown: boolean,
-): string {
-  const parts: string[] = [];
-  for (const s of tile.statuses ?? []) {
-    const label = formatHouseName(s.name, s.nameKey, s.nameNumber, null, locale);
-    const val =
-      s.status.kind === 'power'
-        ? formatHousePower(s.status.powerW, { kwOnly: true })
-        : formatHouseStatus(s.status, locale);
-    parts.push(`${label} ${val}`);
-  }
-  if (!haDown && tile.gridPowerW != null) {
-    parts.push(
-      `${formatHouseName('Grid', 'grid', null, null, locale)} ${formatHousePower(tile.gridPowerW, { kwOnly: true })}`,
-    );
-  }
-  return parts.join(' · ');
 }
 
 function RemoveTileButton({ label, onPress }: { label: string; onPress: () => void }) {
@@ -144,6 +126,9 @@ export function HouseScreen() {
   const reporter = useHouseWatchReporter();
   const doorMutation = useHouseDoor(slug);
   const forYouSet = useHouseForYouSet(slug);
+  const taps = useHouseTapState();
+  const [tileRowWidth, setTileRowWidth] = useState(0);
+  const tileWidth = houseTileWidth(tileRowWidth);
 
   const [editing, setEditing] = useState(false);
   const [sheet, setSheet] = useState<OpenSheet>(null);
@@ -215,29 +200,34 @@ export function HouseScreen() {
   const summaryParts = formatHouseSummaryParts(overview.summary, { compact: true, locale });
 
   const sendDoorCommand = async (target: DoorConfirmState) => {
-    try {
-      const res = await doorMutation.mutateAsync({
-        deviceId: target.deviceId,
-        capabilityId: target.capabilityId,
-        action: { kind: 'door', command: target.command },
-      });
-      if (res.outcome === 'done') {
-        const key =
-          target.command === 'open'
-            ? 'house.toast.opened'
-            : target.command === 'close'
-              ? 'house.toast.closed'
-              : target.command === 'lock'
-                ? 'house.toast.locked'
-                : 'house.toast.unlocked';
-        toast(t(key, { name: target.name }));
-      } else {
-        toast(formatHouseError(res.errorCode, locale));
+    // Once per door until the box answers: a quick second tap never sends the command twice.
+    const res = await taps.runOnce(`door:${target.capabilityId}`, target.command, async () => {
+      try {
+        return await doorMutation.mutateAsync({
+          deviceId: target.deviceId,
+          capabilityId: target.capabilityId,
+          action: { kind: 'door', command: target.command },
+        });
+      } catch (err) {
+        const ref = houseRefusal(err);
+        toast(formatHouseError(ref?.code, locale, { reason: ref?.reason }));
+        throw err;
       }
-    } catch (err) {
-      const ref = houseRefusal(err);
-      toast(formatHouseError(ref?.code, locale, { reason: ref?.reason }));
+    });
+    if (!res) return;
+    if (res.outcome !== 'done') {
+      toast(formatHouseError(res.errorCode, locale));
+      return;
     }
+    const key =
+      target.command === 'open'
+        ? 'house.toast.opened'
+        : target.command === 'close'
+          ? 'house.toast.closed'
+          : target.command === 'lock'
+            ? 'house.toast.locked'
+            : 'house.toast.unlocked';
+    toast(t(key, { name: target.name }));
   };
 
   const onDoorPress = (
@@ -273,10 +263,8 @@ export function HouseScreen() {
   const techNames = formatHouseTechnicalNames(
     (overview.technical ?? []).map((d) => formatHouseName(d.name, d.nameKey, d.nameNumber, null, locale)),
   );
-  const techSub =
-    haDown && downSource
-      ? t('house.technicalDownLine', { when: formatHouseTime(downSource.since, { locale }) })
-      : t('house.technicalNormal');
+  const techParts = houseTechnicalLineParts(overview.technical ?? [], overview.sourcesNotAnswering, locale);
+  const techLine = techParts.join(' · ');
 
   const confirmCopy = confirmDoor
     ? formatHouseDoorConfirm(confirmDoor.name, confirmDoor.command, locale)
@@ -377,7 +365,10 @@ export function HouseScreen() {
               {t('house.forYouEmpty')}
             </Text>
           ) : (
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+            <View
+              style={{ flexDirection: 'row', flexWrap: 'wrap', gap: HOUSE_TILE_GAP }}
+              onLayout={(e) => setTileRowWidth(e.nativeEvent.layout.width)}
+            >
               {overview.forYou.map((tile) => {
                 const key = houseTileRefKey(houseTileRefOf(tile));
                 if (tile.kind === 'room') {
@@ -449,8 +440,7 @@ export function HouseScreen() {
                     <View
                       key={key}
                       style={{
-                        width: '48%',
-                        flexGrow: 1,
+                        width: tileWidth,
                         borderRadius: 16,
                         borderWidth: 1,
                         borderColor: lit ? 'transparent' : theme.colors.line,
@@ -484,8 +474,10 @@ export function HouseScreen() {
                 }
 
                 if (tile.kind === 'technical') {
-                  const sub = formatTechnicalTileSub(tile, locale, haDown);
-                  const techTitle = t('house.technicalTileTitle');
+                  const lines = formatHouseTechnicalTileLines(tile, locale, { gridAnswering: !haDown });
+                  const sub = lines.join(', ');
+                  // Named for all it holds (heating, solar, the battery…), as the section and the sheet are.
+                  const techTitle = t('house.technical');
                   const inner = (
                     <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
                       <View
@@ -528,17 +520,20 @@ export function HouseScreen() {
                           />
                         ) : null}
                       </View>
-                      <Text size={13} lh={1.35} color={theme.colors.mut} numberOfLines={2}>
-                        {sub}
-                      </Text>
+                      <View>
+                        {lines.map((line) => (
+                          <Text key={line} size={13} lh={1.35} color={theme.colors.mut} numberOfLines={1}>
+                            {line}
+                          </Text>
+                        ))}
+                      </View>
                     </View>
                   );
                   return (
                     <View
                       key={key}
                       style={{
-                        width: '48%',
-                        flexGrow: 1,
+                        width: tileWidth,
                         borderRadius: 16,
                         borderWidth: 1,
                         borderColor: theme.colors.line,
@@ -579,13 +574,14 @@ export function HouseScreen() {
                     locale,
                   );
                   const openWarn = tile.open === true || tile.locked === false;
-                  const primaryAction = tile.actions[0] ?? null;
+                  const buttons = houseDoorButtons(tile);
+                  const primaryAction = buttons.actions[0] ?? null;
+                  const doorKey = `door:${tile.capabilityId}`;
                   return (
                     <View
                       key={key}
                       style={{
-                        width: '48%',
-                        flexGrow: 1,
+                        width: tileWidth,
                         minHeight: 112,
                         borderRadius: 16,
                         borderWidth: 1,
@@ -652,10 +648,12 @@ export function HouseScreen() {
                         >
                           {statusLabel}
                         </Text>
-                        {!editing && primaryAction && tile.canAct && !tile.stale ? (
+                        {!editing && primaryAction ? (
                           <Button
                             label={formatHouseDoorAction(primaryAction.kind, locale)}
                             variant="secondary"
+                            disabled={buttons.disabled || taps.busy(doorKey)}
+                            busy={taps.entries[doorKey]?.pending === true}
                             onPress={() =>
                               onDoorPress(
                                 tile.deviceId,
@@ -676,8 +674,9 @@ export function HouseScreen() {
 
                 // Device tile
                 const name = formatHouseName(tile.name, tile.nameKey, tile.nameNumber, null, locale);
-                const lit = tile.on === true;
-                const statusWord = tile.status ? formatHouseStatus(tile.status, locale) : '';
+                const lit = houseDeviceTileLit(tile);
+                const statusWord = formatHouseDeviceTileStatus(tile, locale);
+                const DeviceIcon = deviceIconComponent(tile.capabilityKind);
                 const inner = (
                   <View style={{ flex: 1, justifyContent: 'space-between', gap: 8 }}>
                     <View
@@ -707,7 +706,7 @@ export function HouseScreen() {
                             justifyContent: 'center',
                           }}
                         >
-                          <Lightbulb
+                          <DeviceIcon
                             size={17}
                             color={lit ? theme.house.litDotInk : theme.colors.ink2}
                             strokeWidth={1.8}
@@ -733,8 +732,7 @@ export function HouseScreen() {
                   <View
                     key={key}
                     style={{
-                      width: '48%',
-                      flexGrow: 1,
+                      width: tileWidth,
                       borderRadius: 16,
                       borderWidth: 1,
                       borderColor: lit ? 'transparent' : theme.colors.line,
@@ -777,8 +775,7 @@ export function HouseScreen() {
                   accessibilityRole="button"
                   accessibilityLabel={t('house.forYouAdd')}
                   style={{
-                    width: '48%',
-                    flexGrow: 1,
+                    width: tileWidth,
                     minHeight: 112,
                     borderRadius: 16,
                     borderWidth: 1,
@@ -900,6 +897,8 @@ export function HouseScreen() {
                 const DoorIcon = doorIconComponent(door.doorKind, door.open);
                 const statusLabel = formatHouseDoorState(door, locale);
                 const openWarn = door.open === true || door.locked === false;
+                const buttons = houseDoorButtons(door);
+                const doorKey = `door:${door.capabilityId}`;
                 return (
                   <View
                     key={`${door.deviceId}:${door.capabilityId}`}
@@ -936,13 +935,15 @@ export function HouseScreen() {
                         {statusLabel}
                       </Text>
                     </View>
-                    {door.canAct && !door.stale && door.actions.length > 0 ? (
+                    {buttons.actions.length > 0 ? (
                       <View style={{ flexDirection: 'row', gap: 6 }}>
-                        {door.actions.map((action) => (
+                        {buttons.actions.map((action) => (
                           <Button
                             key={action.kind}
                             label={formatHouseDoorAction(action.kind, locale)}
                             variant="secondary"
+                            disabled={buttons.disabled || taps.busy(doorKey)}
+                            busy={taps.entries[doorKey]?.pending === true}
                             onPress={() =>
                               onDoorPress(
                                 door.deviceId,
@@ -995,11 +996,11 @@ export function HouseScreen() {
                 <Flame size={18} color={theme.colors.ink2} strokeWidth={1.8} />
               </View>
               <View style={{ flex: 1, minWidth: 0 }}>
-                <Text size={15} weight={600} numberOfLines={2}>
+                <Text size={15} weight={600}>
                   {techNames}
                 </Text>
                 <Text size={13} color={theme.colors.mut}>
-                  {techSub}
+                  {techLine}
                 </Text>
               </View>
               <Button
@@ -1028,6 +1029,7 @@ export function HouseScreen() {
         burrow={slug}
         visible={sheet?.kind === 'tech'}
         devices={overview.technical ?? []}
+        line={techParts[0] ?? ''}
         assistantName={assistantName}
         agent={agent}
         onClose={() => setSheet(null)}
