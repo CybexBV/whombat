@@ -5,8 +5,9 @@
  * switches it off and back on, with its record; a device moved off Home Assistant and back keeps it working and keeps
  * the owner's own edit; a move prepared after it was turned on still lets the owner switch Home Assistant's original
  * off; deleting one that is on tells the move; its source can't go while it still uses that source's devices; a
- * whole integration's move is no longer held back; and one that needs a device Whombat can't change, or a box whose
- * house automations can't run yet, isn't turned on.
+ * whole integration's move is no longer held back; one using trigger ids, months, a light's white level and a live
+ * reading keeps them and runs with them; and one that needs a device Whombat can't change, or a box whose house
+ * automations can't run yet, isn't turned on.
  *
  * Needs Postgres: the brought-over records (`house_ha_automation_imports`), the automations, house automation, helper
  * and sequence tables they become, the move tables, and the commit pipeline that writes them together. Home
@@ -48,6 +49,7 @@ import {
   houseSequences,
   houseSources,
   houses,
+  messages,
 } from '../db/schema/index';
 import { loadPrincipalRow } from '../read/principals';
 import { IDS, useAutomationWorld } from '../test/automations';
@@ -591,6 +593,172 @@ describe('a brought-over automation turned on', () => {
     // The helper and script were adopted: nothing brought over still needs Home Assistant.
     const { broughtOverStillDependingOn } = await import('./ha-automations-adopt');
     expect(await broughtOverStillDependingOn(db() as never, [haSourceId])).toBeNull();
+  });
+});
+
+describe('a brought-over automation using trigger ids, months, a light’s white level and a reading', () => {
+  const COVE_ENTITY = 'light.hall_cove';
+  const THERMO_ENTITY = 'sensor.hall_temperature';
+  const THERMO_REG = 'reg-hall-temperature';
+  const coveId = newId('houseDevice');
+  const coveCapId = newId('houseCapability');
+  const thermoId = newId('houseDevice');
+  const thermoCapId = newId('houseCapability');
+  const inSeason = newId('automation');
+  const outOfSeason = newId('automation');
+  // The world's clock stands in September.
+  const timeZone = 'Europe/Amsterdam';
+  const opened = () => ({ ...doorTrigger(), id: 'opened' });
+  const closed = () => ({ kind: 'state', deviceId: doorId, capabilityId: doorCapId, to: 'off', id: 'closed' });
+  const said = async (words: string) =>
+    (await db().select().from(messages).where(eq(messages.burrowId, w.burrowId))).filter((m) =>
+      m.text.includes(words),
+    );
+
+  beforeAll(async () => {
+    const at = { createdAt: w.now(), updatedAt: w.now() };
+    await db()
+      .insert(houseDevices)
+      .values([
+        {
+          id: coveId,
+          houseId,
+          sourceId: haSourceId,
+          engine: 'homeassistant',
+          placement: 'room',
+          roomId,
+          name: 'Hall cove',
+          deviceClass: 'everyday',
+          externalId: 'ha-device-hall-cove',
+          deviceExternalId: 'ha-device-hall-cove',
+          ...at,
+        },
+        {
+          id: thermoId,
+          houseId,
+          sourceId: haSourceId,
+          engine: 'homeassistant',
+          placement: 'room',
+          roomId,
+          name: 'Hall thermometer',
+          deviceClass: 'everyday',
+          externalId: 'ha-device-hall-thermometer',
+          deviceExternalId: 'ha-device-hall-thermometer',
+          ...at,
+        },
+      ]);
+    await db()
+      .insert(houseCapabilities)
+      .values([
+        {
+          id: coveCapId,
+          houseId,
+          deviceId: coveId,
+          sourceId: haSourceId,
+          kind: 'light',
+          name: 'Hall cove',
+          externalId: 'reg-hall-cove',
+          deviceExternalId: 'ha-device-hall-cove',
+          entityId: COVE_ENTITY,
+          meta: meta({ haDomain: 'light', supportsBrightness: true, supportsColor: true, supportsWhite: true }),
+          position: 0,
+          ...at,
+        },
+        {
+          id: thermoCapId,
+          houseId,
+          deviceId: thermoId,
+          sourceId: haSourceId,
+          kind: 'sensor',
+          name: 'Hall temperature',
+          externalId: THERMO_REG,
+          deviceExternalId: 'ha-device-hall-thermometer',
+          entityId: THERMO_ENTITY,
+          readOnly: true,
+          meta: meta({ haDomain: 'sensor', deviceClass: 'temperature', unit: '°C' }),
+          position: 0,
+          ...at,
+        },
+      ]);
+    const program = (months: number[], message: string) =>
+      HouseAutomationProgram.parse({
+        revision: 1,
+        triggers: [opened(), closed()],
+        conditions: [
+          { kind: 'trigger', ids: ['opened'] },
+          { kind: 'time', months, timeZone },
+        ],
+        steps: [
+          {
+            kind: 'capability',
+            deviceId: coveId,
+            capabilityId: coveCapId,
+            command: { kind: 'turn_on', rgb: [255, 80, 0], white: 180 },
+          },
+          {
+            kind: 'notify',
+            message: `${message} [Hall temperature] °C`,
+            parts: [
+              { kind: 'text', text: `${message} ` },
+              { kind: 'reading', deviceId: thermoId, capabilityId: thermoCapId, label: 'Hall temperature', round: 1 },
+              { kind: 'text', text: ' °C' },
+            ],
+          },
+        ],
+      });
+    await broughtOver({
+      id: inSeason,
+      itemKind: 'automation',
+      name: 'Warm cove in September',
+      program: program([9], 'Hall reads'),
+    });
+    await broughtOver({
+      id: outOfSeason,
+      itemKind: 'automation',
+      name: 'Cove outside September',
+      program: program([1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12], 'Out of season, hall reads'),
+    });
+  });
+
+  it('keeps them when turned on, and the box’s engine runs it with the white level and the live reading', async () => {
+    await turn(inSeason, true);
+    await turn(outOfSeason, true);
+    const house = (await automationDefinition(inSeason)).house;
+    expect(house?.triggers.map((t) => t.id)).toEqual(['opened', 'closed']);
+    expect(house?.conditions).toEqual([
+      { kind: 'trigger', ids: ['opened'] },
+      { kind: 'time', months: [9], timeZone },
+    ]);
+    expect(house?.steps[0]).toMatchObject({ command: { white: 180 } });
+    expect(house?.steps[1]).toMatchObject({ parts: [{}, { deviceId: thermoId, round: 1 }, {}] });
+    const [own] = await db().select().from(houseAutomations).where(eq(houseAutomations.automationId, inSeason));
+    expect(own).toMatchObject({ owner: 'server' });
+
+    // The thermometer reports first, so the reading is there when the door opens.
+    bridge.states.set(THERMO_REG, {
+      available: true,
+      stale: false,
+      lastChanged: w.now().toISOString(),
+      temperature: 21.46,
+    });
+    hooks?.onStateChanged(haSourceId);
+    await svc.idle();
+    bridge.acts = [];
+    await doorOpens();
+
+    // Only the opening runs it (closing has another id), only in September, with the white level as it was.
+    await vi.waitFor(async () => expect(await said('Hall reads 21.5 °C')).toHaveLength(1));
+    expect(bridge.acts.filter((a) => a.entityId === COVE_ENTITY).map((a) => a.action)).toEqual([
+      { kind: 'turn_on', rgb: [255, 80, 0], white: 180 },
+    ]);
+    expect(await said('Out of season')).toEqual([]);
+  });
+
+  afterAll(async () => {
+    for (const id of [inSeason, outOfSeason]) {
+      await turn(id, false);
+      await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: id });
+    }
   });
 });
 
