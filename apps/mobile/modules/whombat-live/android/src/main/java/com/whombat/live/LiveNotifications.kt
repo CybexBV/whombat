@@ -35,6 +35,8 @@ object LiveNotifications {
   private const val GENERIC_TAG = "whombat.push:"
   const val CHANNEL_NEEDS_YOU = "whombat.needs-you"
   const val CHANNEL_UPDATES = "whombat.updates"
+  /** A fired house alarm, a fire or a leak: its own channel, so it can sound louder than the rest and be kept on. */
+  const val CHANNEL_ALARM = "whombat.alarm"
 
   private const val LIVE_ID = 1
   private const val INBOX_ID = 2
@@ -74,6 +76,11 @@ object LiveNotifications {
         },
         NotificationChannel(CHANNEL_UPDATES, words.getString(R.string.whombat_channel_updates), NotificationManager.IMPORTANCE_DEFAULT)
           .apply { description = words.getString(R.string.whombat_channel_updates_description) },
+        NotificationChannel(CHANNEL_ALARM, words.getString(R.string.whombat_channel_alarm), NotificationManager.IMPORTANCE_HIGH).apply {
+          description = words.getString(R.string.whombat_channel_alarm_description)
+          lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+          enableVibration(true)
+        },
       ),
     )
   }
@@ -186,6 +193,7 @@ object LiveNotifications {
     path: String,
     burrow: String,
     notificationId: String?,
+    urgent: Boolean = false,
   ) {
     if (!canPost(context)) return
     ensureChannels(context)
@@ -198,14 +206,15 @@ object LiveNotifications {
       .build()
       .toString()
     val needsYou = kind == "needs_you"
-    val notification = NotificationCompat.Builder(context, if (needsYou) CHANNEL_NEEDS_YOU else CHANNEL_UPDATES)
+    val look = Look.of(needsYou, urgent)
+    val notification = NotificationCompat.Builder(context, look.channel)
       .setSmallIcon(R.drawable.whombat_live_small)
-      .setColor(LiveColors.forTone(context, if (needsYou) "warn" else "neutral"))
+      .setColor(LiveColors.forTone(context, look.tone))
       .setContentTitle(title)
       .setContentText(body)
       .setStyle(NotificationCompat.BigTextStyle().bigText(body))
-      .setCategory(if (needsYou) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE)
-      .setPriority(if (needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT)
+      .setCategory(look.category)
+      .setPriority(look.priority)
       .setAutoCancel(true)
       .setContentIntent(openIntent(context, open))
       .addExtras(
@@ -265,10 +274,11 @@ object LiveNotifications {
     val title = push.title ?: defaultTitle
     val text = push.body ?: generic
     val needsYou = kind == "approval" || kind == "security"
-    val channel = if (needsYou) CHANNEL_NEEDS_YOU else CHANNEL_UPDATES
-    val color = LiveColors.forTone(context, if (needsYou) "warn" else "neutral")
-    val category = if (needsYou) NotificationCompat.CATEGORY_REMINDER else NotificationCompat.CATEGORY_MESSAGE
-    val priority = if (needsYou) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+    val look = Look.of(needsYou, push.urgent)
+    val channel = look.channel
+    val color = LiveColors.forTone(context, look.tone)
+    val category = look.category
+    val priority = look.priority
     val lockScreen = NotificationCompat.Builder(context, channel)
       .setSmallIcon(R.drawable.whombat_live_small)
       .setColor(color)
@@ -421,5 +431,35 @@ object LiveNotifications {
       intent,
       PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+  }
+}
+
+/**
+ * How a notification shows: an urgent one (a fired house alarm) goes on the alarm channel as an alarm, which Do Not
+ * Disturb lets through while it lets alarms through; what needs the person goes on Needs you; the rest on updates.
+ */
+internal data class Look(val channel: String, val tone: String, val category: String, val priority: Int) {
+  companion object {
+    fun of(needsYou: Boolean, urgent: Boolean): Look =
+      when {
+        urgent -> Look(
+          LiveNotifications.CHANNEL_ALARM,
+          "bad",
+          NotificationCompat.CATEGORY_ALARM,
+          NotificationCompat.PRIORITY_MAX,
+        )
+        needsYou -> Look(
+          LiveNotifications.CHANNEL_NEEDS_YOU,
+          "warn",
+          NotificationCompat.CATEGORY_REMINDER,
+          NotificationCompat.PRIORITY_HIGH,
+        )
+        else -> Look(
+          LiveNotifications.CHANNEL_UPDATES,
+          "neutral",
+          NotificationCompat.CATEGORY_MESSAGE,
+          NotificationCompat.PRIORITY_DEFAULT,
+        )
+      }
   }
 }

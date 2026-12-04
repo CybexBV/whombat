@@ -170,6 +170,9 @@ module.exports = {
     // The hosted UI's links open the app as Android's App Links do, and its passkeys work here (AP-6320, AP-6321); the
     // UI's /.well-known/apple-app-site-association says which paths and grants the passkeys.
     associatedDomains: APPLE_DOMAINS,
+    // A fired house alarm arrives as a time-sensitive notification: it breaks through a Focus and stays on the Lock
+    // Screen. Xcode's automatic signing turns the capability on for the app ID, as it did for associated domains.
+    entitlements: { 'com.apple.developer.usernotifications.time-sensitive': true },
     infoPlist: {
       NSAppTransportSecurity: { NSAllowsArbitraryLoads: allowCleartext, NSAllowsLocalNetworking: true },
       ...permissions,
