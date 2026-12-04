@@ -40,8 +40,9 @@ import {
 } from '../../db/schema/index';
 import { publishHomeChanged } from '../../home/notify';
 import { notFound } from '../../lib/errors';
-import { applyChunk } from '../imports/apply';
+import { applyChunk, restageOpeningDates } from '../imports/apply';
 import { dependsChanged } from '../imports/depends';
+import { switchOpeningItemDates } from '../imports/opening-dates';
 import { otherOpeningImports } from '../imports/posted';
 import { scheduleImport } from '../imports/runner';
 import type { ImportRow } from '../imports/views';
@@ -410,7 +411,10 @@ export const financeImportChunk = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.adminId, ['imports', ...done.areas]);
-    if (done.areas.includes('bank')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    // An opening chunk that posted can add or settle an overdue invoice, the last one included, also when its range
+    // holds no open item any more; its due dates are read once the import finishes.
+    if (done.areas.includes('bank') || (input.work.type === 'opening' && done.entryIds.length > 0))
+      publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return { import: updated ?? row, skipped: false };
   },
 });
@@ -445,6 +449,8 @@ export const financeFinishImport = financeCommand({
         ? await otherOpeningImports(tx, row.adminId, admin.startDate, row.id)
         : [];
     const summary = { ...counts, entryIds, corrects: corrects.slice(0, 50) };
+    // A finished opening holding open items is the opening in force: its own due dates are read from this commit on.
+    const dates = isOpening(row) ? await switchOpeningItemDates(tx, row.adminId, row.id) : null;
     const [done] = await tx
       .update(financeImports)
       .set({
@@ -456,6 +462,7 @@ export const financeFinishImport = financeCommand({
       })
       .where(eq(financeImports.id, row.id))
       .returning();
+    if (dates && counts.openItems > 0) await dates.apply();
     await ctx.emit({
       type: 'finance.import_finished',
       kind: 'System',
@@ -470,7 +477,9 @@ export const financeFinishImport = financeCommand({
         ...(corrects.length > 0 ? { corrects } : {}),
       },
     });
-    publishFinanceChanged(ctx, ownerId, row.adminId, ['imports']);
+    // A finished opening import may be the opening in force now: its receivables' due dates are the ones read.
+    publishFinanceChanged(ctx, ownerId, row.adminId, isOpening(row) ? ['imports', 'reports'] : ['imports']);
+    if (isOpening(row)) publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return done ?? row;
   },
 });
@@ -507,10 +516,32 @@ export const financeFailImport = financeCommand({
   },
 });
 
+/**
+ * Stages the due dates of an opening range an import wrote already, as a runner goes on with it: a release that kept
+ * no dates may have written it, and the import's dates are read only as a whole set. Skipped once the import ended or
+ * for a range it hasn't written.
+ */
+export const financeStageOpeningDates = financeCommand({
+  name: 'finance_stage_opening_dates',
+  schema: z.object({ importId: FinanceImportId, chunk: z.number().int().min(0), work: ChunkWork }),
+  async apply(tx, ctx, input) {
+    const row = await lockImport(tx, ctx.burrow.id, input.importId);
+    if (
+      row.status !== 'running' ||
+      input.work.type !== 'opening' ||
+      input.chunk >= importNext(row.progress.next).chunk
+    )
+      return { skipped: true };
+    await restageOpeningDates(tx, ctx, row, input.work);
+    return { skipped: false };
+  },
+});
+
 export const FINANCE_IMPORTS_COMMANDS: CommandDef[] = [
   financeStoreImportPreview,
   financeRunImport,
   financeImportChunk,
+  financeStageOpeningDates,
   financeFinishImport,
   financeFailImport,
 ] as CommandDef[];

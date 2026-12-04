@@ -25,7 +25,7 @@ import { parseUbl, UblError } from '../formats/ubl';
 import { type RoutingAdministration, routingAdministrations } from '../routing/facts';
 
 /** Which reader made a dossier's fields, kept on the dossier so a later, better reader knows what to read again. */
-export const EXTRACTORS = { ubl: 'ubl-1', pdf: 'pdf-text-3', none: 'none-1' } as const;
+export const EXTRACTORS = { ubl: 'ubl-1', pdf: 'pdf-text-4', none: 'none-1' } as const;
 
 /** The most text kept of one PDF, all pages together. */
 export const PDF_TEXT_MAX_CHARS = 400_000;
@@ -50,12 +50,16 @@ export interface ReadDeps {
   known?: readonly KnownBusiness[];
 }
 
-/** The owner's businesses as the PDF reader knows them: VAT ids (the VAT tax number too), KvK numbers and names. */
+/**
+ * The owner's businesses as the PDF reader knows them: VAT ids (the VAT tax number too), KvK numbers, names and
+ * addresses.
+ */
 export function knownBusinesses(admins: readonly RoutingAdministration[]): KnownBusiness[] {
   return admins.map((a) => ({
     vatIds: [a.vatId, a.vatTaxNumber].filter((v): v is string => !!v),
     registrationIds: a.registrationId ? [a.registrationId] : [],
     names: [a.legalName, ...a.formerNames.map((f) => f.name), ...a.tradeNames],
+    addresses: a.addresses,
   }));
 }
 

@@ -21,7 +21,7 @@ import {
   summarizeUpdate,
   type UpdateFacts,
 } from '@whombat/control-contracts/local';
-import { newId } from '@whombat/core';
+import { houseRoomHref, newId } from '@whombat/core';
 import {
   adminSessionOp,
   assistantAccessFor,
@@ -29,6 +29,7 @@ import {
   CHANNEL_ACCESS_MINOR,
   createOperationAllowlist,
   EPHEMERAL_MAX_PER_MINUTE,
+  isRoomScreenOp,
   MEMBERS_MINOR,
   memberSessionOp,
   type OperationAllowlist,
@@ -50,6 +51,13 @@ import type { ScreenSessions } from '../desk/screen-sessions';
 import type { DeskService } from '../desk/service';
 import { financeAnswerFor } from '../finance/inbox';
 import { hostAnswerFor, needsHostMonitoring } from '../hosts/older-apps';
+import {
+  protocolKnowsHouse,
+  protocolKnowsHouseMembers,
+  protocolKnowsHousePresenceAlerts,
+} from '../house/access';
+import { HOUSE_ROOM_SCREEN_SESSION_HANDLERS } from '../house/room-screens';
+import { HOUSE_SESSION_HANDLERS } from '../house/watch';
 import { errorForLog, sqlState } from '../lib/db-errors';
 import { ApiError, UnknownOutcomeError, unauthorized, validationError } from '../lib/errors';
 import { MEMBERS_SESSION_HANDLERS } from '../members/ops';
@@ -121,7 +129,14 @@ import {
 } from './receipts';
 import { REMOTE_HELP_SESSION_HANDLERS, type RemoteHelpService } from './remote-help';
 import { SessionOpError } from './session-error';
-import { assistantPrincipal, isMemberSession, isScreenSession, type SessionPrincipal } from './trust';
+import {
+  assistantPrincipal,
+  isDeskScreenSession,
+  isMemberSession,
+  isRoomScreenSession,
+  isScreenSession,
+  type SessionPrincipal,
+} from './trust';
 import type { TrustService } from './trust-service';
 import { UPDATE_ASK_SESSION_HANDLERS } from './update-ask';
 import { UPDATE_CHECK_SESSION_HANDLERS } from './update-check';
@@ -214,6 +229,8 @@ const adminSession = (p: SessionPrincipal): boolean =>
 const sessionOf = (p: SessionPrincipal) => ({
   enrolled: p.endpoint !== null || p.assistant !== undefined,
   screen: isScreenSession(p),
+  roomScreen: isRoomScreenSession(p),
+  deskScreen: isDeskScreenSession(p),
   member: isMemberSession(p),
   admin: adminSession(p),
 });
@@ -301,8 +318,27 @@ export const SESSION_HANDLERS: Readonly<Record<string, SessionHandler>> = {
   'push.resolve': async (c, i) => {
     if (!c.principal.account) throw new ApiError('unauthorized', 'Enroll this device first.');
     const target = await resolvePushRef(c.services, c.principal.account.id, i.ref);
-    // A member's tap opens only something in a channel.
-    return isMemberSession(c.principal) ? memberPushTarget(c.services, c.principal.member, target) : target;
+    const checked = isMemberSession(c.principal)
+      ? await memberPushTarget(c.services, c.principal.member, target)
+      : target;
+    if (checked.link.type === 'house') {
+      // A member's app opens House only from the minor that brought House to members.
+      if (isMemberSession(c.principal) && !protocolKnowsHouseMembers(c.principal.protocolMinor)) {
+        throw new ApiError('not_found', 'Nothing to open for this notification.');
+      }
+      if (!protocolKnowsHousePresenceAlerts(c.principal.protocolMinor)) {
+        return {
+          burrow: checked.burrow,
+          link: {
+            type: 'external' as const,
+            url: protocolKnowsHouse(c.principal.protocolMinor)
+              ? houseRoomHref(checked.link.roomId)
+              : '/inbox',
+          },
+        };
+      }
+    }
+    return checked;
   },
   // Whombat has no licence any more; older apps still ask, so these ops stay in the protocol and answer “none”.
   'licence.status': async () => ({ licence: null }),
@@ -362,7 +398,7 @@ export const SESSION_EXPORT_OPS: ReadonlySet<string> = new Set(['desk.voiceSampl
  * Session-native reads that stay a `request`, and come through an export stream too when the answer outgrows a session
  * message (`too_large`, `use_export_stream`): a screen's pictures (desk-display.md DK-142).
  */
-export const SESSION_EXPORT_READS: ReadonlySet<string> = new Set(['screen.image']);
+export const SESSION_EXPORT_READS: ReadonlySet<string> = new Set(['screen.image', 'screen.house.image']);
 
 /** Begins whose nonce lives on the connection (PK-06; remote-help-server.md RH-S04): no receipt, never resent. */
 const SESSION_BEGIN_OPS: ReadonlySet<string> = new Set([
@@ -398,6 +434,9 @@ const SCREEN_EPHEMERAL: ReadonlySet<string> = new Set(['screen.unlock', 'screen.
 /** What a device has on screen (`viewing.set`): memory of this connection only, so no receipt; the ephemeral budget. */
 const VIEWING_EPHEMERAL: ReadonlySet<string> = new Set(['viewing.set']);
 
+/** Which room a device currently watches (`house.watch`): connection memory only, no receipt; the ephemeral budget. */
+const HOUSE_EPHEMERAL: ReadonlySet<string> = new Set(['house.watch']);
+
 /**
  * A screen's reads per key and minute: its page asks for its state every 3 to 10 seconds (sooner after a touch) and
  * loads its pictures, well within these; a page asking far more costs a refusal, not a resolve and a write each time.
@@ -405,16 +444,30 @@ const VIEWING_EPHEMERAL: ReadonlySet<string> = new Set(['viewing.set']);
 export const SCREEN_READS_PER_MINUTE: Readonly<Record<string, number>> = {
   'screen.state': 60,
   'screen.image': 300,
+  'screen.house.state': 60,
+  'screen.house.image': 300,
 };
 
 /**
- * The channel a session's principal may use: a screen's endpoint only `screen`, everyone else anything but it. The
- * allowlist decides first (`resolve`); every op runs past this again, so a way in that skipped `resolve` still can't
- * cross it.
+ * The channel a session's principal may use: a room screen only `screen.house.*`, a desk screen only desk
+ * `screen` ops, and everyone else anything outside the `screen` channel.
  */
 function checkChannel(spec: OperationSpec, principal: SessionPrincipal): void {
-  if (isScreenSession(principal) !== (spec.channel === 'screen'))
+  if (isRoomScreenSession(principal)) {
+    if (spec.channel !== 'screen' || !isRoomScreenOp(spec.op))
+      throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
+    return;
+  }
+  if (isDeskScreenSession(principal)) {
+    if (spec.channel !== 'screen' || isRoomScreenOp(spec.op))
+      throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
+    return;
+  }
+  if (isScreenSession(principal)) {
+    // A `display` endpoint without a desk-screen or room-screen binding fails closed on every op.
     throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
+  }
+  if (spec.channel === 'screen') throw new SessionOpError('unknown_op', `No operation ${spec.op}.`);
   // A member's session: only the member ops, and only from an app that knows members.
   if (isMemberSession(principal)) {
     if (!(adminSession(principal) ? adminSessionOp(spec.op) : memberSessionOp(spec.op)))
@@ -442,6 +495,7 @@ export async function runApiHandler(
   account: RequestAuth['account'],
   input: { params: unknown; query?: unknown; body?: unknown },
   protocolMinor?: number,
+  opts?: { roomScreen?: boolean },
 ): Promise<{ body: unknown; raw: Raw | null }> {
   const ep = def.endpoint;
   if (ep.auth === 'runner') throw new Error(`${ep.id} requires the runner's HTTP listener`);
@@ -462,6 +516,7 @@ export async function runApiHandler(
     access,
     services,
     protocolMinor,
+    ...(opts?.roomScreen ? { roomScreen: true } : {}),
   });
   if (result instanceof Raw) return { body: result.body, raw: result };
   if (services.config.NODE_ENV !== 'production') {
@@ -804,7 +859,12 @@ export class SessionDispatcher {
         return errorOf('unavailable', 'The appliance is getting ready for an update. Try again in a moment.');
       return this.run(spec, principal, request.input, control.session);
     }
-    if (SESSION_BEGIN_OPS.has(spec.op) || SCREEN_EPHEMERAL.has(spec.op) || VIEWING_EPHEMERAL.has(spec.op)) {
+    if (
+      SESSION_BEGIN_OPS.has(spec.op) ||
+      SCREEN_EPHEMERAL.has(spec.op) ||
+      VIEWING_EPHEMERAL.has(spec.op) ||
+      HOUSE_EPHEMERAL.has(spec.op)
+    ) {
       // Ephemeral (its nonce lives on this connection, PK-06, RH-S04; a screen's lock): no receipt, the ephemeral
       // budget.
       if (!this.ephemeralLimiter.take(principal.peerId))
@@ -867,6 +927,7 @@ export class SessionDispatcher {
           active: true,
           accepted: false,
           op: spec.op,
+          requestId: request.id,
           beforeCommit: async (tx: Tx) => {
             // Past an external effect the commit records it, whatever happened to the request (CS-01).
             stopIfCancelled();
@@ -1018,7 +1079,8 @@ export class SessionDispatcher {
     session: SessionScope | null = null,
   ): Promise<unknown> {
     checkChannel(spec, principal);
-    if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
+    if (isMemberSession(principal))
+      await guardMemberOp(this.services, principal.member, spec, input, principal.protocolMinor);
     // A screen's reads, as a request or an export stream alike.
     if (this.screenLimiters.get(spec.op)?.take(principal.peerId) === false)
       throw new SessionOpError('rate_limited', 'Too many requests. Wait a minute.');
@@ -1045,7 +1107,9 @@ export class SessionDispatcher {
       (BOX_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (PERSONAL_PASSKEY_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
       (MEMBERS_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
-      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op];
+      (VIEWING_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      (HOUSE_SESSION_HANDLERS as Readonly<Record<string, SessionHandler>>)[spec.op] ??
+      HOUSE_ROOM_SCREEN_SESSION_HANDLERS[spec.op];
     if (!handler) throw new ApiError('not_implemented', `${spec.op} isn’t available on this appliance yet.`);
     // A page the box serves can't run a passkey ceremony (direct-connection.md DC-11): say so rather than fail later.
     // A community box's passkeys work only on its Tailscale page while that has HTTPS (HE-S230).
@@ -1088,7 +1152,8 @@ export class SessionDispatcher {
     input: { params: unknown; query?: unknown; body?: unknown },
   ): Promise<{ body: unknown; raw: Raw | null }> {
     checkChannel(spec, principal);
-    if (isMemberSession(principal)) await guardMemberOp(this.services, principal.member, spec, input);
+    if (isMemberSession(principal))
+      await guardMemberOp(this.services, principal.member, spec, input, principal.protocolMinor);
     const ep = spec.endpoint;
     const def = ep ? this.routes.get(ep.id) : undefined;
     if (!ep || !def)
@@ -1099,7 +1164,9 @@ export class SessionDispatcher {
       (ep.id === 'things.cancelWatch' && !readsThingAutomations(minor))
     )
       throw new SessionOpError('unavailable', 'Update the Whombat app, then try again.');
-    const out = await runApiHandler(this.services, def, spec.op, principal.account, input, minor);
+    const out = await runApiHandler(this.services, def, spec.op, principal.account, input, minor, {
+      roomScreen: isScreenSession(principal),
+    });
     if (out.raw) return out;
     const hostAnswer = hostAnswerFor(ep.id, out.body, minor);
     const financeAnswer = await financeAnswerFor(this.services, ep.id, hostAnswer, minor);

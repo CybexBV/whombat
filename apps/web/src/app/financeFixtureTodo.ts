@@ -7,8 +7,10 @@
 import type {
   FinanceBankLine,
   FinanceBusinessFigures,
+  FinanceDeadlineReminder,
   FinanceDossier,
   FinanceDossierSummary,
+  FinanceOverdueInvoice,
   FinanceTodoCounts,
   FinanceTodoItem,
   FinanceTodoStrip,
@@ -16,16 +18,21 @@ import type {
   TodoGroup,
 } from '@whombat/core';
 import {
+  deadlineTodoKey,
   fiscalYearOf,
   fiscalYearRange,
   isNoVatReturns,
+  isOverdueSalesInvoice,
+  overdueInvoiceTodoKey,
   placeTodo,
   profitAndLoss,
+  standardVatDueDate,
   stripRolesFor,
-  vatDueDate,
   vatPeriodOf,
+  vatReturnAppliesForPeriod,
 } from '@whombat/core/finance';
 import { fixtureCanAnswer } from './financeFixtureAnswers';
+import type { FixtureDeadlinesStore } from './financeFixtureDeadlines';
 import {
   comparisonRows,
   openQuestions,
@@ -34,6 +41,7 @@ import {
   trialBalance,
   type World,
 } from './financeFixtureWorld';
+import { fixtureYearEndTodo } from './financeFixtureYearEnd';
 
 function item(group: TodoGroup, key: string, fields: Partial<FinanceTodoItem>): FinanceTodoItem {
   return {
@@ -99,7 +107,11 @@ export function fixtureCanPaysItem(world: World, l: FinanceBankLine): boolean {
  * Everything that waits, one item per subject, in To do's order: the box's own placing (core's `placeTodo`) over the
  * fixture world, with each item's objects filled in as the box fills them.
  */
-export function todoItems(world: World): FinanceTodoItem[] {
+export function todoItems(
+  world: World,
+  today = new Date().toISOString().slice(0, 10),
+  deadlines?: FixtureDeadlinesStore,
+): FinanceTodoItem[] {
   const questions = openQuestions(world);
   const differences = world.admins.flatMap((a) =>
     comparisonRows(world, a.id).flatMap((row) =>
@@ -108,7 +120,7 @@ export function todoItems(world: World): FinanceTodoItem[] {
             {
               id: row.differenceId,
               administrationId: a.id,
-              period: vatPeriodOf(new Date().toISOString().slice(0, 10), 'quarter'),
+              period: vatPeriodOf(today, 'quarter'),
               scope: row.scope,
               key: row.key,
               ours: row.ours ?? 0,
@@ -127,6 +139,42 @@ export function todoItems(world: World): FinanceTodoItem[] {
       return d ? [[l.id, d.id] as const] : [];
     }),
   );
+  const overdueByKey = new Map<string, FinanceOverdueInvoice>();
+  const overdueInputs: Array<{
+    administrationId: string;
+    itemRef: string;
+    dossierId: string | null;
+    dueDate: string;
+  }> = [];
+  const deadlineByKey = new Map<string, FinanceDeadlineReminder>();
+  const deadlineInputs: Array<{
+    administrationId: string;
+    kind: FinanceDeadlineReminder['kind'];
+    period: string;
+    dueDate: string;
+  }> = [];
+  if (deadlines) {
+    for (const a of world.admins) {
+      for (const inv of deadlines.overdueSalesFor(a.id, today)) {
+        overdueByKey.set(overdueInvoiceTodoKey(a.id, inv.itemRef, inv.dossierId), inv);
+        overdueInputs.push({
+          administrationId: a.id,
+          itemRef: inv.itemRef,
+          dossierId: inv.dossierId,
+          dueDate: inv.dueDate,
+        });
+      }
+      for (const rem of deadlines.remindersFor(a.id, today)) {
+        deadlineByKey.set(deadlineTodoKey(a.id, rem.kind, rem.period), rem);
+        deadlineInputs.push({
+          administrationId: a.id,
+          kind: rem.kind,
+          period: rem.period,
+          dueDate: rem.dueDate,
+        });
+      }
+    }
+  }
   const placed = placeTodo({
     questions,
     dossiers: world.dossiers.map((d) => ({
@@ -142,6 +190,8 @@ export function todoItems(world: World): FinanceTodoItem[] {
     drafts: world.proposals,
     bankLines: world.lines,
     differences,
+    overdueInvoices: overdueInputs,
+    deadlines: deadlineInputs,
     relatedDossierOf,
   });
   return placed.items.map((place) => {
@@ -206,17 +256,24 @@ export function todoItems(world: World): FinanceTodoItem[] {
         : paidBy
           ? { dossier: null, bankLine: paidBy }
           : null,
+      ...(place.kind === 'overdue_invoice' ? { overdueInvoice: overdueByKey.get(place.key) ?? null } : {}),
+      ...(place.kind === 'deadline' ? { deadline: deadlineByKey.get(place.key) ?? null } : {}),
     });
   });
 }
 
 /** To do's answer for a query: one business or staging, one group, a page after the cursor (`p<n>`). */
-export function todoAnswer(world: World, query: URLSearchParams) {
+export function todoAnswer(
+  world: World,
+  query: URLSearchParams,
+  today: string,
+  deadlines?: FixtureDeadlinesStore,
+) {
   const only = query.get('administrationId');
   const staging = query.get('staging') === 'true' || query.get('staging') === '1';
   const group = query.get('group');
   const onlyFilter = query.get('only');
-  const scoped = todoItems(world).filter(
+  const scoped = todoItems(world, today, deadlines).filter(
     (i) => (!only || i.administrationId === only) && (!staging || i.administrationId === null),
   );
   const counts: FinanceTodoCounts = {
@@ -234,7 +291,10 @@ export function todoAnswer(world: World, query: URLSearchParams) {
   const rows = scoped.filter(
     (i) =>
       (!group || i.group === group) &&
-      (!onlyFilter || (onlyFilter === 'bank' && i.bankLine !== null && i.question === null)),
+      (!onlyFilter ||
+        (onlyFilter === 'bank' && i.bankLine !== null && i.question === null) ||
+        (onlyFilter === 'overdue' && i.kind === 'overdue_invoice') ||
+        (onlyFilter === 'deadlines' && i.kind === 'deadline')),
   );
   const limit = Number(query.get('limit') ?? 50);
   const start = Number(query.get('cursor')?.replace('p', '') ?? 0);
@@ -279,6 +339,7 @@ export function todoAnswer(world: World, query: URLSearchParams) {
     nextCursor: start + limit < rows.length ? `p${start + limit}` : null,
     counts,
     strips,
+    yearEnd: fixtureYearEndTodo(world, only, staging, today),
   };
 }
 
@@ -290,7 +351,12 @@ export function businessFigures(
   world: World,
   adminId: string,
   today: string,
-  answers: { vat5g: number; toReview: number; items: readonly OpenItem[] },
+  answers: {
+    vat5g: number;
+    toReview: number;
+    items: readonly OpenItem[];
+    deadlines?: FixtureDeadlinesStore;
+  },
 ): FinanceBusinessFigures | null {
   const a = world.admins.find((x) => x.id === adminId);
   if (!a) return null;
@@ -306,6 +372,16 @@ export function businessFigures(
   const from = year.from < a.startDate ? a.startDate : year.from;
   const result = profitAndLoss(trialBalance(world, a.id, from, today)).result;
   const period = vatPeriodOf(today, a.vatPeriod);
+  const resolved = answers.deadlines?.resolvedFor(a.id, today) ?? null;
+  const resolvedVat = resolved?.deadlines.find((d) => d.kind === 'vat' && d.period === period);
+  // As the box: today's period's resolved row (notice date, else standard date), none when it has no return.
+  const vatDue = resolved
+    ? (resolvedVat?.dueDate ?? undefined)
+    : vatReturnAppliesForPeriod(a, period)
+      ? (standardVatDueDate(a, period) ?? undefined)
+      : undefined;
+  const overdueSalesCount = answers.items.filter((i) => isOverdueSalesInvoice(i, today)).length;
+  const nextDeadline = answers.deadlines?.nextDeadlineFor(a.id, today) ?? null;
   const side = (s: OpenItem['side']) => {
     const items = answers.items.filter((i) => i.side === s);
     return {
@@ -344,11 +420,13 @@ export function businessFigures(
         ? {
             period,
             amount: answers.vat5g,
-            ...(a.vatFiling === 'unity' ? {} : { due: vatDueDate(period) }),
+            ...(vatDue ? { due: vatDue } : {}),
             toReview: answers.toReview,
           }
         : null,
     receivable: side('receivable'),
     payable: side('payable'),
+    overdueSalesCount,
+    nextDeadline,
   };
 }

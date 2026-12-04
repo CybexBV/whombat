@@ -9,9 +9,13 @@ import type { AccountRole, DossierKind, OpenItem, VatCode } from '@whombat/core'
 import {
   type BookingAccount,
   type BookingCounterparty,
+  convertMinor,
+  currencyExponent,
   invoiceNumberOfRef,
   isDossierItemRef,
+  isFxRate,
   itemRefFor,
+  MoneyRangeError,
   normalizeIban,
   normalizeInvoiceNumber,
   type OpenItemFacts,
@@ -40,6 +44,7 @@ import {
   financeDossiers,
   financeEntries,
   financeLines,
+  financeOpeningItemDates,
   financePeriods,
   financePostings,
   financeProposals,
@@ -47,6 +52,8 @@ import {
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
 import { dossiersUsingDossierKey, type LiveTwinInput } from '../documents/twins';
+import { invoiceHeldRate } from '../fx/held';
+import { openingDatesInForce } from '../imports/opening-dates';
 import { inSnapshot } from '../ledger/snapshot';
 import { exactCents } from '../reports/balances';
 import type { AccountRow, AdministrationRow } from '../views';
@@ -136,7 +143,7 @@ export interface OpenItemRow extends OpenItemFacts {
    */
   original: number;
   dossierId: string | null;
-  /** The invoice's due date, from its dossier's fields. */
+  /** The invoice's due date, from its dossier's fields or an opening import's receivable date. */
   dueDate: string | null;
   /** The kind of the document the item came from (`receipt`, `purchase_invoice`, …), when there is one. */
   documentKind: DossierKind | null;
@@ -225,16 +232,18 @@ async function readOpenItems(
   );
   const openingDir = sql`((${financeAccounts.role} = 'receivables' and ${financeLines.debit} > 0) or (${financeAccounts.role} = 'payables' and ${financeLines.credit} > 0))`;
   // Order: a document's line in the side's opening direction (an invoice beats an earlier credit note or payment),
-  // else another document's line (a standalone credit note), else the earliest line in the opening direction, else
-  // the earliest line.
+  // else an opening balance's line in that direction (an imported invoice: a later partial credit note on it never
+  // takes its place), else another document's line (a standalone credit note), else the earliest line in the opening
+  // direction, else the earliest line.
   const priority = sql<number>`case
     when ${financeProposals.dossierId} is not null and ${openingDir} then 1
-    when ${financeProposals.dossierId} is not null then 2
-    when ${openingDir} then 3
-    else 4
+    when ${financeEntries.kind} = 'opening' and ${openingDir} then 2
+    when ${financeProposals.dossierId} is not null then 3
+    when ${openingDir} then 4
+    else 5
   end`;
-  // The open items, and below their counterparties, go as one array each rather than a parameter per item: a busy year
-  // has more open items than one query can carry as parameters.
+  // The open items, and below their counterparties and opening due dates, go as one array each rather than a parameter
+  // per item: a busy year has more open items than one query can carry as parameters.
   const refs = [...new Set(sums.map((s) => s.itemRef))];
   const itemFilter = and(
     inArray(financeLines.adminId, [...adminIds]),
@@ -244,7 +253,7 @@ async function readOpenItems(
     activeEntry,
   );
   const partyIds = [...new Set(sums.flatMap((s) => (s.counterpartyId ? [s.counterpartyId] : [])))];
-  const [firsts, docCounts, parties, books] = await Promise.all([
+  const [firsts, docCounts, parties, books, openingDates] = await Promise.all([
     db
       .selectDistinctOn([financeLines.adminId, financeLines.itemRef, financeAccounts.role], {
         adminId: financeLines.adminId,
@@ -302,11 +311,28 @@ async function readOpenItems(
       .select({ id: financeAdministrations.id, currency: financeAdministrations.baseCurrency })
       .from(financeAdministrations)
       .where(inArray(financeAdministrations.id, [...new Set(sums.map((s) => s.adminId))])),
+    roles.includes('receivables')
+      ? db
+          .select({
+            adminId: financeOpeningItemDates.adminId,
+            itemRef: financeOpeningItemDates.itemRef,
+            dueDate: financeOpeningItemDates.dueDate,
+          })
+          .from(financeOpeningItemDates)
+          .where(
+            and(
+              inArray(financeOpeningItemDates.adminId, [...adminIds]),
+              sql`${financeOpeningItemDates.itemRef} = any(${sql.param(refs)}::text[])`,
+              openingDatesInForce(),
+            ),
+          )
+      : [],
   ]);
   const first = new Map(firsts.map((f) => [`${f.adminId} ${f.itemRef} ${f.role}`, f]));
   const docCount = new Map(docCounts.map((c) => [`${c.adminId} ${c.itemRef} ${c.role}`, c.count]));
   const party = new Map(parties.map((p) => [p.id, p]));
   const currencyOf = new Map(books.map((b) => [b.id, b.currency]));
+  const openingDueOf = new Map(openingDates.map((d) => [`${d.adminId} ${d.itemRef}`, d.dueDate]));
 
   return sums
     .map((s): OpenItemRow => {
@@ -330,8 +356,13 @@ async function readOpenItems(
         endToEndId: null,
         entryDate: f?.entryDate ?? s.firstDate,
         dossierId: f?.dossierId ?? null,
-        // The fields were checked against the contract when stored; a value that isn't a day is no date.
-        dueDate: f?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(f.dueDate) ? f.dueDate : null,
+        // The fields were checked against the contract when stored; fall back to an opening import's receivable due date.
+        dueDate:
+          f?.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(f.dueDate)
+            ? f.dueDate
+            : side === 'receivable'
+              ? (openingDueOf.get(`${s.adminId} ${s.itemRef}`) ?? null)
+              : null,
         documentKind: (f?.documentKind as DossierKind | null) ?? null,
         documentDate: f?.documentDate && /^\d{4}-\d{2}-\d{2}$/.test(f.documentDate) ? f.documentDate : null,
         documentCount: docCount.get(key) ?? 0,
@@ -503,18 +534,23 @@ export type CreditLinkMisfit =
   | 'other_currency'
   | 'no_item'
   | 'not_open'
-  | 'ambiguous';
+  | 'ambiguous'
+  /** Only a draft's check says this: a draft following its invoice's rate, which the invoice no longer holds. */
+  | 'other_rate'
+  /** Only a draft's check says this: a draft that takes nothing off its invoice's item, or adds to it. */
+  | 'no_reduction';
 
 /**
  * Where a credit note's open-item line books. `none`: it has no link (and its credited number doesn't fit two live
  * documents), so the number it names decides, as for any credit note. `item`: the item of the document it is linked
  * to; the owner's link wins over the number the credit note names. `ask`: the link can't settle that item safely (or
  * the credited number fits two or more live documents), so the owner decides before any draft and nothing posts against
- * the number instead.
+ * the number instead. A credit note in another currency than its books' linked to a document not booked yet `waits`:
+ * it takes the rate that document is booked at, so it books only after it.
  */
 export type CreditItem =
   | { link: 'none' }
-  | { link: 'item'; itemRef: string }
+  | { link: 'item'; itemRef: string; waits?: true }
   | { link: 'ask'; why: CreditLinkMisfit };
 
 type DossierFacts = typeof financeDossiers.$inferSelect;
@@ -760,8 +796,11 @@ export async function creditedInvoiceCandidates(
  * fits two or more live documents (e.g. an accepted cross-kind pair). When linked, the link fits when it points to a
  * live document of the credit note's credited kinds in its business, from the same supplier (or customer), in the same
  * currency, with an item: the one its active booking opened, or while it isn't booked, the one `dossierItemRef` will
- * open. A booked document must still have at least the credit note open (in the books' currency; in another currency,
- * anything open), unless the owner said to book it anyway.
+ * open. A booked document must still have at least the credit note open, in the books' currency, unless the owner said
+ * to book it anyway. A credit note in another currency counts in euros: as its draft takes them off the item
+ * (`heldCredit`, at approval and in the draft's live check), else at the rate the owner gives for it (`atRate`, when
+ * planning and drafting at that rate), else at the rate its invoice holds (`invoiceHeldRate`), the rate it is drafted
+ * at. A credit that would pass the euros still open asks, as one in euros does.
  */
 export async function creditItem(
   db: Reader,
@@ -769,6 +808,7 @@ export async function creditItem(
     DossierFacts,
     'id' | 'burrowId' | 'kind' | 'adminId' | 'counterpartyId' | 'fields' | 'relatedDossierId'
   >,
+  options: { heldCredit?: number; atRate?: string } = {},
 ): Promise<CreditItem> {
   const kinds = creditedKindsOf(note.kind);
   if (!kinds) return { link: 'none' };
@@ -817,11 +857,16 @@ export async function creditItem(
   if (!itemRef.startsWith(`${note.counterpartyId}:`)) return ask('other_party');
   if (booked) {
     const open = await openOnItem(db, note.adminId, itemRef, role);
-    const credit = currency === base ? (note.fields.totalGross ?? note.fields.amountDue) : null;
+    const gross = note.fields.totalGross ?? note.fields.amountDue;
+    const credit =
+      currency === base
+        ? gross
+        : (options.heldCredit ??
+          (await creditInBooks(db, invoice, gross, { currency, base }, options.atRate)));
     const short = open <= 0 || (credit !== null && credit > open);
     if (short && !(await bookedAnyway(db, note.id, note.relatedDossierId))) return ask('not_open');
   }
-  return { link: 'item', itemRef };
+  return { link: 'item', itemRef, ...(!booked && currency !== base ? { waits: true as const } : {}) };
 }
 
 /**
@@ -862,6 +907,31 @@ async function bookedItem(
       ),
     );
   return refs.length === 1 ? (refs[0]?.itemRef ?? null) : null;
+}
+
+/**
+ * A credit note's amount in the books' currency at `atRate` when given, else at the rate its invoice holds; null while
+ * that holds none, or the amount can't be held.
+ */
+async function creditInBooks(
+  db: Reader,
+  invoice: Parameters<typeof invoiceHeldRate>[1],
+  gross: number | null,
+  currencies: { currency: string; base: string },
+  atRate?: string,
+): Promise<number | null> {
+  if (gross === null) return null;
+  const rate = atRate ?? (await invoiceHeldRate(db, invoice, currencies.base))?.rate;
+  if (!rate || !isFxRate(rate)) return null;
+  try {
+    return convertMinor(gross, rate, {
+      from: currencyExponent(currencies.currency),
+      to: currencyExponent(currencies.base),
+    });
+  } catch (err) {
+    if (err instanceof MoneyRangeError) return null;
+    throw err;
+  }
 }
 
 /** What is open on one item of an administration, in its own direction (as `openItems` works it out). */

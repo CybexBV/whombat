@@ -169,6 +169,12 @@ const WHOMBAT_VERBS: Record<string, readonly [string, string]> = {
   what_changed: ['Looking at what changed', 'Looked at what changed'],
   quiet_until: ['Keeping it quiet', 'Kept it quiet'],
   service_test: ['Testing whether it works', 'Tested whether it works'],
+  house_overview: ['Looking at the house', 'Looked at the house'],
+  house_room: ['Looking at a room', 'Looked at a room'],
+  house_device: ['Looking at a house device', 'Looked at a house device'],
+  house_act: ['Controlling the house', 'Controlled the house'],
+  house_scene_run: ['Running a scene', 'Ran a scene'],
+  house_door: ['Operating a door', 'Operated a door'],
 };
 
 /**
@@ -185,6 +191,9 @@ export const ROUTINE_WHOMBAT_TOOLS: ReadonlySet<string> = new Set([
   'plan_read',
   'read_attachment',
   'list_files',
+  'house_overview',
+  'house_room',
+  'house_device',
   // What the agent finished, for the desk's Done today (done-today.md DN-01): bookkeeping, like the others.
   'report_done',
   // What the assistant found out about a look (look-research.md LR-05): bookkeeping too.

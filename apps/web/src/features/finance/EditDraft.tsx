@@ -72,9 +72,9 @@ export function EditDraft({
   const [bad, setBad] = useState(false);
   // A line under reverse charge takes its VAT rows along with its amount and its account.
   const setAmount = (key: number, amount: Partial<Pick<DraftRow, 'debit' | 'credit'>>) =>
-    setRows((rs) => rowsWithAmount(rs, key, amount, accounts, locale, exponent));
+    setRows((rs) => rowsWithAmount(rs, key, amount, accounts, locale, exponent, currency ?? null));
   const setAccount = (key: number, account: string) =>
-    setRows((rs) => rowsWithAccount(rs, key, account, accounts, locale, exponent));
+    setRows((rs) => rowsWithAccount(rs, key, account, accounts, locale, exponent, currency ?? null));
   const isInvoiceDraft = proposal.kind === 'purchase' || proposal.kind === 'sales';
   // The bank's own line counts and goes back as it came, even if it was typed in before the bank accounts were known.
   const kept = rows.map((r) => (r.key === fixedKey && r.line ? savedRow(r, locale, exponent) : r));
@@ -227,6 +227,7 @@ export function EditDraft({
                               accounts,
                               locale,
                               exponent,
+                              currency ?? null,
                             ),
                           )
                         }

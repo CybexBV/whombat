@@ -558,8 +558,64 @@
     {
       "idx": 79,
       "version": "7",
-      "when": 1796334548778,
-      "tag": "0084_finance_difference_explained_figures",
+      "when": 1796320089433,
+      "tag": "0079_finance_address_match",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1796324393609,
+      "tag": "0080_house",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1796324394609,
+      "tag": "0081_finance_year_end",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "7",
+      "when": 1796324395609,
+      "tag": "0082_finance_ecb_rates",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "7",
+      "when": 1796331611451,
+      "tag": "0083_house_inventory",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "7",
+      "when": 1796335000000,
+      "tag": "0084_house_scenes",
+      "breakpoints": true
+    },
+    {
+      "idx": 85,
+      "version": "7",
+      "when": 1796340000000,
+      "tag": "0085_house_presence_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "7",
+      "when": 1796345000000,
+      "tag": "0086_house_room_screens",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796346000000,
+      "tag": "0087_finance_deadlines",
       "breakpoints": true
     }
   ]

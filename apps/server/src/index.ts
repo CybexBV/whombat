@@ -20,6 +20,7 @@ import { closeHermesHome } from './hermes-home/service';
 import { homeJobsFor } from './home/jobs';
 import { findMyBackgroundFor } from './hosts/findmy-background';
 import { startHosts } from './hosts/index';
+import { startHouseService } from './house/index';
 import { emailDigestFor } from './mail/digest';
 import { type ManagedBoot, startManaged } from './managed/boot';
 import { withStandIns } from './managed/dev-standins';
@@ -196,6 +197,8 @@ if (!readOnly) {
   // Home Assistant entities and Protect sightings that live automations listen to, signed so they start
   // (docs/decisions/direct-automations.md): only what an automation names is followed.
   smartHomeTriggersFor(services).start();
+  // Whombat House: recovers open actions, attaches live smart-home bridges, and prunes old action records.
+  startHouseService(services);
   // Freshdesk and Freshservice connections that live automations listen to, read about once a minute for new tickets and
   // customers' answers (docs/decisions/freshworks.md).
   helpdeskTriggersFor(services).start();

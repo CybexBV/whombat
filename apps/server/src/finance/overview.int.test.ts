@@ -258,6 +258,18 @@ describe('the overview', () => {
       },
       receivable: { amount: 24_200, invoices: 1, counterparties: 1 },
       payable: { amount: 12_100, invoices: 1, counterparties: 1 },
+      overdueSalesCount: 0,
+      nextDeadline: {
+        kind: 'vat',
+        period: '2027-Q2',
+        dueDate: '2027-07-31',
+        dateSource: 'standard',
+        filer: 'accountant',
+        weekend: true,
+        payByDate: '2027-07-30',
+        overdue: false,
+        daysUntil: 77,
+      },
     });
     // No statement yet: the books' balance; books from this year only: no last year to compare with.
     expect(tr).toMatchObject({

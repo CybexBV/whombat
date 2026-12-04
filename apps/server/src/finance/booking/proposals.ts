@@ -37,6 +37,7 @@ import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
 import { dayIn } from '../dates';
 import { planDossier } from '../documents/plan';
 import { syncQuestions } from '../documents/questions';
+import { redraftLinkedCredits } from '../fx/credit-redraft';
 import { bankLedgerAccountIds, checkedRole } from '../ledger/bank-accounts';
 import { dossierInvoiceLines, type InvoiceLines } from '../ledger/invoice-lines';
 import { type LinkedDraft, lineLinkMisfit } from '../ledger/links';
@@ -46,6 +47,8 @@ import { financeError, publishFinanceChanged, staleError } from '../module';
 import { type ProposalRow, readsFinanceGuards, toFinanceProposal } from '../views';
 import { setDossierStatus } from './dossiers';
 import { dropNonItemRefs, nextDraftAuthorship, storeDraftProposal } from './drafts';
+import { keptFxDate, keptFxFrom, linesAtOwnersRate } from './fx-change';
+import { FX_CHANGE_WORDS } from './fx-refusal';
 import {
   evaluateDraftLook,
   type LookSnapshot,
@@ -372,7 +375,7 @@ export async function createProposal(
     ...(dossier ? (['dossiers'] as const) : []),
     ...(line ? (['bank'] as const) : []),
   ]);
-  if (line) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (line || lines.some((l) => l.itemRef !== null)) publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return row;
 }
 
@@ -429,8 +432,12 @@ export async function updateProposal(
   await checkVersion(tx, row, input.expectedVersion);
   if (row.status !== 'draft') throw conflict('Only a draft can be changed.');
   await checkCounterparty(tx, ctx.burrow.id, input.counterpartyId);
-  const lines =
-    input.lines === undefined
+  if (input.fxRate !== undefined && input.lines !== undefined) throw badRequest(FX_CHANGE_WORDS.notBoth);
+  const atRate =
+    input.fxRate !== undefined ? await linesAtOwnersRate(tx, ctx.burrow.id, row, input.fxRate) : null;
+  const lines = atRate
+    ? atRate.lines
+    : input.lines === undefined
       ? undefined
       : await dropNonItemRefs(
           tx,
@@ -473,7 +480,13 @@ export async function updateProposal(
       ...(input.description !== undefined ? { description: input.description } : {}),
       ...(input.counterpartyId !== undefined ? { counterpartyId: input.counterpartyId } : {}),
       ...(input.invoiceNumber !== undefined ? { invoiceNumber: input.invoiceNumber } : {}),
-      ...(lines !== undefined ? { lines } : {}),
+      ...(lines !== undefined
+        ? {
+            lines,
+            fxDate: atRate ? atRate.fxDate : keptFxDate(row, lines),
+            fxFrom: atRate ? atRate.fxFrom : keptFxFrom(row, lines),
+          }
+        : {}),
       madeBy,
       edited: authorship.edited,
       linesBy: authorship.linesBy,
@@ -485,6 +498,11 @@ export async function updateProposal(
   if (!updated) throw notFound('Proposal');
   await emitSaved(ctx, updated);
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
+  // An invoice's draft whose lines changed may hold another rate: credit notes Whombat drafted at its old one follow.
+  if (lines !== undefined) await redraftLinkedCredits(tx, ctx, row.dossierId, ownerId);
+  if (row.lines.some((l) => l.itemRef !== null) || updated.lines.some((l) => l.itemRef !== null)) {
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  }
   return updated;
 }
 
@@ -521,7 +539,8 @@ export async function rejectProposal(
     payload: { administrationId: row.adminId, proposalId: row.id, version: updated.version },
   });
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', ...freed]);
-  if (freed.includes('questions') || freed.includes('bank')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (freed.includes('questions') || freed.includes('bank') || row.lines.some((l) => l.itemRef !== null))
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return updated;
 }
 

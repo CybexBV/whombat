@@ -16,6 +16,7 @@ import { payrollChanges } from './apply';
 import { chartOf } from './chart';
 import { uploadProblems } from './document';
 import { balanceLines, itemFigures, itemLines, sortedBalances } from './opening';
+import { openingDatesRevision } from './opening-dates';
 import { payrollProposal } from './payroll';
 import { changedRunProblem, runProblem, shownRuns } from './payroll-said';
 import { openingRevision, postedBalances, postedItems } from './posted';
@@ -139,7 +140,11 @@ async function previewOpening(
   if (!('file' in read)) return { preview: previewOf({ problems: read.problems }), depends: {} };
   const { file, date, chart, toAdd } = read;
   // Read before what was posted: an opening that comes in between makes the import stale, never silently other.
-  const opening = { date, revision: await openingRevision(db, admin.id, date, importId) };
+  const opening = {
+    date,
+    revision: await openingRevision(db, admin.id, date, importId),
+    dates: await openingDatesRevision(db, admin.id, importId),
+  };
   const problems: ImportProblem[] = [...read.problems];
   let lines = 0;
   let balanceKeys = 0;

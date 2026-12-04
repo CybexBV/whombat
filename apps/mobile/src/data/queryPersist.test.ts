@@ -54,6 +54,13 @@ describe('the last-seen burrow (AP-717)', () => {
     expect(JSON.stringify(snap)).not.toContain('Stripe');
   });
 
+  it('keeps house.status so the House tab does not jump on cold start', () => {
+    const qc = new QueryClient();
+    qc.setQueryData(key('house.status'), { exists: true });
+    const snap = snapshotQueries(qc, 'acc', 1000);
+    expect(snap?.state.queries.map((q) => q.queryKey[1])).toEqual(['house.status']);
+  });
+
   it('keeps a conversation’s newest page, without messages still on their way', () => {
     const snap = snapshotQueries(seeded(), 'acc', 1000);
     const list = snap?.state.queries.find((q) => q.queryKey[1] === 'messages.list');

@@ -33,6 +33,8 @@ export function originLabel(
       return liveT('place.automations.label');
     case 'finance':
       return liveT('fin.place');
+    case 'house':
+      return liveT('house.place');
     case 'vault':
       return liveT('place.vault.label');
     case 'files':

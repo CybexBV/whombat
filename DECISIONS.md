@@ -151,9 +151,16 @@ decision gets a row in the section it belongs to.
 | HOU-01…HOU-03, HOU-34…HOU-38 | Whombat replaces Home Assistant: integrations are rebuilt in TypeScript and shipped in the release; Home Assistant is only a bridge while a house moves. (`house.md`) |
 | HOU-04…HOU-09, HOU-47, HOU-57 | House is a place once the owner sets up a house: rooms in the owner's groups, each person's own For you row, and one way to each thing. (`house.md`) |
 | HOU-10…HOU-18, HOU-45, HOU-46 | The owner sets members' house permissions; a tap is that person acting, committed before it is sent; Dusty follows each member's access as elsewhere. (`house.md`) |
-| HOU-19…HOU-27, HOU-54 | The server's database owns the household and each engine its devices' state; live House frames are short-lived and projected per viewer. (`house.md`) |
+| HOU-19…HOU-27, HOU-54, HOU-58…HOU-72 | The server's database owns the household and each engine its devices' state; live House frames are short-lived, sequenced, version-merged, structured, and projected per viewer. (`house.md`) |
 | HOU-28…HOU-33, HOU-48, HOU-49, HOU-55 | The house service is its own program on the box, run only when a house has native devices, with its own store, user and network rules. (`house.md`) |
 | HOU-39…HOU-44, HOU-50…HOU-53, HOU-56 | House automations run where their devices are and never open a door; alerts start calm; devices leave Home Assistant one by one after an inventory. (`house.md`) |
+| HOU-73…HOU-87 | The owner's House screens on web and phone follow the reference, set up from one preview read, and appear once a house exists; members wait for screens of their own. (`house.md`) |
+| HOU-480…HOU-499 | Cloud makers' sign-ins: the public client first, then control's sealed broker on Link boxes, then the person's own app; control never holds device data or commands. (`house-broker.md`) |
+| HOU-100…HOU-109 | Members reach only the House parts the owner granted them, from session minor 46; House settings and members' permissions travel in backup files. (`house-members.md`) |
+| HOU-120…HOU-130 | The owner's Home Assistant inventory: one stored read per source, a sealed admin token kept a day at most, and every part moved, decided or blocking. (`house-inventory.md`) |
+| HOU-300…HOU-309 | Whombat scenes and each room's All off run action by action within the person's House permissions; Dusty's house tools act card-free only in the person's own turn. (`house-scenes.md`) |
+| HOU-320…HOU-330 | Presence is Home or Away decided on the phone, never coordinates; alerts start on only for safety, cold watches and lost sources; stills follow camera access. (`house-presence-alerts.md`) |
+| HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer and see one room's lights, blinds and safe scenes; Home Assistant desk widgets read House. (`house-room-screens.md`) |
 
 ## Conversations and behaviour
 

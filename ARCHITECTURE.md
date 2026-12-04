@@ -53,6 +53,7 @@ agent-net is the proxy for the agent's commands. More: [Processes, layout and da
 | Connections: the catalog, signing in, setting up from the chat, found on the network, accounts, websites; the Vault | [connections.md](docs/architecture/connections.md) |
 | Servers through the hosts service, care plans, app updates, quiet hours for changes | [servers.md](docs/architecture/servers.md) |
 | Finance, the owner's books: the switch and owner only, settings, the archive of originals, the journal and its guards | [finance.md](docs/architecture/finance.md) |
+| Whombat House: the house model, shared Home Assistant bridge and Victron engine, commit-then-act, live frames | [house.md](docs/architecture/house.md) |
 | What Whombat watches, keeping quiet, causes, looks, looks ahead, incidents, does it really work, what changed | [watching.md](docs/architecture/watching.md) |
 | Plans, Chat, search, canvas, files, voice typing, notifications, Home and the Inbox, weather and news, Feedback, shared links, reports to the team | [server-features.md](docs/architecture/server-features.md) |
 | The web app, the phone app, the shared client, languages | [apps.md](docs/architecture/apps.md) |

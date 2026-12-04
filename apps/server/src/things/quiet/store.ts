@@ -23,7 +23,7 @@ import {
   watchOns,
 } from '../../db/schema/index';
 import { dbWrite } from '../../db/writes';
-import type { ApplyLine, ApplyResult, StateRow } from './apply';
+import type { StateRow } from './apply';
 
 /** One thing's quiet rows, offs, and the checks that start off someone turned on. */
 export interface ThingQuiet {
@@ -295,7 +295,12 @@ export async function writePass(
   tx: Tx,
   owner: string,
   thingId: string,
-  result: Pick<ApplyResult<ApplyLine, NoticeQuietRow>, 'lift' | 'cleared' | 'states' | 'gone'>,
+  result: {
+    lift: readonly { checkId: string; subject: string }[];
+    cleared: readonly { checkId: string; subject: string; clearPasses: number }[];
+    states: readonly StateRow[];
+    gone: readonly { checkId: string; subject: string }[];
+  },
 ): Promise<void> {
   for (const r of result.lift) await tx.delete(noticeQuiets).where(rowKey(owner, thingId, r));
   for (const r of result.cleared)
@@ -337,13 +342,15 @@ export async function pruneGoneThings(db: Database): Promise<void> {
   const gone = (table: string, owned = true) => {
     const mine = owned ? 'o.burrow_id = t.owner_id' : 'true';
     return sql.raw(`delete from ${table} t
-      where (t.thing_id like 'connection:%' or t.thing_id like 'device:%')
+      where ((t.thing_id like 'connection:%' or t.thing_id like 'device:%')
         and not exists (select 1 from catalog_connections c where c.id = split_part(t.thing_id, ':', 2))
         and not exists (select 1 from connections c where c.id = split_part(t.thing_id, ':', 2))
         and not (t.thing_id = '${GITHUB_THING_ID}'
           and exists (select 1 from github_connections o where ${mine}))
         and not (t.thing_id = '${FEEDBACK_THING_ID}'
-          and exists (select 1 from feedback_integrations o where ${mine}))`);
+          and exists (select 1 from feedback_integrations o where ${mine})))
+      or (t.thing_id like 'house:%'
+        and not exists (select 1 from houses h where h.id = split_part(t.thing_id, ':', 2)))`);
   };
   // A sweep on the pool, outside the commit pipeline: it waits at the write barrier like every other write.
   await dbWrite(db, async (w) => {

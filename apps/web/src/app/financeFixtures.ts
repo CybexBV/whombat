@@ -12,6 +12,8 @@ import type {
   FinanceArchiveFolder,
   FinanceBankAccount,
   FinanceBankPayItemBody,
+  FinanceDeadlineFilerSetBody,
+  FinanceDeadlineSetBody,
   FinanceDocument,
   FinanceDossier,
   FinanceImport,
@@ -32,6 +34,7 @@ import {
   periodRange,
   profitAndLoss,
   searchedAmount,
+  templateForForm,
   VAT_NL_RUBRIC_COVERAGE,
   vatPeriodOf,
 } from '@whombat/core/finance';
@@ -39,9 +42,12 @@ import { burrow } from '@whombat/fixtures';
 import {
   fixtureAccountantReport,
   fixtureApplyBankAnswer,
+  fixtureApplyChartTemplate,
   fixtureBankAnswers,
   fixtureCanAnswer,
 } from './financeFixtureAnswers';
+import { createFixtureDeadlines, fixtureOpenItems } from './financeFixtureDeadlines';
+import { fixtureAtRate, fixtureEcbRate } from './financeFixtureFx';
 import { fixtureMailTrial } from './financeFixtureMailTrial';
 import { businessFigures, fixtureCanPaysItem, todoAnswer } from './financeFixtureTodo';
 import {
@@ -51,7 +57,6 @@ import {
   addProposal,
   archiveListOf,
   archiveTreeOf,
-  CHART,
   comparisonRows,
   dayOf,
   type FinanceFixtureKind,
@@ -69,6 +74,7 @@ import {
   TRADE,
   trialBalance,
 } from './financeFixtureWorld';
+import { fixtureYearEnd } from './financeFixtureYearEnd';
 
 export type { FinanceFixtureKind };
 
@@ -119,6 +125,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
   const kind = financeFixtureKind(options.kind);
   const startedAt = options.now ?? Date.now();
   const world = seedWorld(startedAt, kind);
+  const deadlines = createFixtureDeadlines(world, startedAt);
   const today = () => new Date().toISOString().slice(0, 10);
 
   async function body<T>(req: Request): Promise<T> {
@@ -213,34 +220,22 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         return json({ address });
       }
       case f.administrationsCreate.id: {
-        const { chart, ...input } = await body<FinanceAdministration & { chart: string }>(req);
+        const { chart, ...input } = await body<FinanceAdministration & { chart?: string }>(req);
         if (world.admins.some((a) => a.name === input.name)) return refuse(409, 'conflict', 'name_taken');
         const id = `fad_fxnew${world.next++}`;
         const at = new Date().toISOString();
+        const resolvedChart = chart === 'empty' ? null : templateForForm(input.formKind ?? null);
         const a: FinanceAdministration = {
           ...input,
           id,
           version: 1,
           ledgerOfRecord: { kind: 'whombat' },
-          chartTemplate: chart === 'empty' ? null : chart,
+          chartTemplate: resolvedChart,
           createdAt: at,
           updatedAt: at,
         };
         world.admins.push(a);
-        if (chart !== 'empty')
-          for (const [i, [code, name, type, role, vat]] of CHART.entries())
-            world.accounts.push({
-              id: `fac_fx${id.slice(6)}${i}`,
-              administrationId: id,
-              code,
-              name,
-              type,
-              rgsCode: null,
-              defaultVatCode: vat ?? null,
-              role: role ?? null,
-              activeFrom: null,
-              activeUntil: null,
-            });
+        if (resolvedChart) fixtureApplyChartTemplate(world, a, resolvedChart);
         return json({ administration: a }, 201);
       }
       case f.administrationsUpdate.id: {
@@ -273,11 +268,18 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
         if (!a) return notFound();
         const b = await body<{
           expectedVersion: number;
+          template?: string;
           accounts?: Omit<FinanceAccount, 'id' | 'administrationId'>[];
         }>(req);
         if (b.expectedVersion !== a.version) return stale(a);
         // The answer names the accounts added or changed, as the box's does: never the whole chart.
-        const changed: FinanceAccount[] = [];
+        const resolvedTemplate = b.template ? templateForForm(a.formKind ?? null) : null;
+        const changed: FinanceAccount[] = resolvedTemplate
+          ? fixtureApplyChartTemplate(world, a, resolvedTemplate)
+          : [];
+        if (resolvedTemplate && changed.length > 0 && !a.chartTemplate) {
+          a.chartTemplate = resolvedTemplate;
+        }
         for (const input of b.accounts ?? []) {
           const kept = world.accounts.find((x) => x.administrationId === a.id && x.code === input.code);
           if (kept) changed.push(Object.assign(kept, input));
@@ -466,7 +468,12 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       case f.dossiersGet.id: {
         const d = dossierOf(params.dossierId);
-        return d ? json({ dossier: d, payment: paymentOf(d) }) : notFound();
+        if (!d) return notFound();
+        return json({
+          dossier: d,
+          payment: paymentOf(d),
+          ecbRate: fixtureEcbRate(d, adminOf(d.administrationId ?? undefined)),
+        });
       }
       case f.dossiersUpdateFields.id: {
         const d = dossierOf(params.dossierId);
@@ -558,7 +565,7 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       }
       // To do and the overview's figures, from the stand-in in financeFixtureTodo.ts.
       case f.todo.id:
-        return json(todoAnswer(world, query));
+        return json(todoAnswer(world, query, today(), deadlines));
       case f.overview.id: {
         const only = q('administrationId');
         const day = today();
@@ -579,10 +586,33 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
               vat5g,
               toReview: a.id === TRADE ? 0 : vat.toReview.length,
               items: open.items,
+              deadlines,
             }),
           );
         }
         return json({ businesses });
+      }
+      case f.deadlinesList.id:
+        return json(deadlines.list(today(), q('administrationId'), q('period')));
+      case f.deadlinesSet.id: {
+        const b = await body<FinanceDeadlineSetBody>(req);
+        const res = deadlines.set(params.administrationId as string, b, today());
+        if (!res.ok) {
+          return res.status === 404
+            ? notFound()
+            : refuse(
+                400,
+                'bad_request',
+                res.reason ?? 'invalid',
+                res.reason ? { reason: res.reason } : undefined,
+              );
+        }
+        return json(res.data);
+      }
+      case f.deadlineFilerSet.id: {
+        const b = await body<FinanceDeadlineFilerSetBody>(req);
+        const res = deadlines.setFiler(params.administrationId as string, b, today());
+        return res ? json(res) : notFound();
       }
       case f.proposalsList.id: {
         const only = q('administrationId');
@@ -619,10 +649,20 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.proposalsUpdate.id: {
         const p = proposalOf(params.proposalId);
         if (!p) return notFound();
-        const { expectedVersion, ...changes } = await body<
-          Partial<FinanceProposal> & { expectedVersion: number }
+        const { expectedVersion, fxRate, ...changes } = await body<
+          Partial<FinanceProposal> & { expectedVersion: number; fxRate?: string }
         >(req);
         if (expectedVersion !== p.version) return stale(p);
+        if (fxRate !== undefined) {
+          // As the box does: every amount in the invoice's currency converted again, the ECB's rate keeping its day.
+          const d = dossierOf(p.dossierId ?? undefined);
+          const at = d
+            ? fixtureAtRate(p, fxRate, fixtureEcbRate(d, adminOf(d.administrationId ?? undefined)))
+            : null;
+          if (!at || 'refused' in at)
+            return refuse(400, 'bad_request', 'fx_rate', at ? { reason: at.refused } : {});
+          Object.assign(changes, at, { madeBy: 'person', edited: true });
+        } else if (changes.lines && !changes.lines.some((l) => l.fxSource === 'ecb')) changes.fxDate = null;
         Object.assign(p, changes, { version: p.version + 1, updatedAt: new Date().toISOString() });
         p.problems = problemsOf(p.lines);
         return json({ proposal: p });
@@ -1235,68 +1275,8 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
           );
         return json({ account, opening, rows, nextCursor: null });
       }
-      case f.reportsOpenItems.id: {
-        const admin = q('administrationId');
-        const last = addMonths(monthOf(today()), -1);
-        const item = (
-          side: OpenItem['side'],
-          name: string,
-          no: string,
-          date: string,
-          original: number,
-          open: number,
-        ): OpenItem => ({
-          itemRef: `${name}:${no}`,
-          side,
-          counterpartyId: null,
-          counterpartyName: name,
-          invoiceNumber: no,
-          entryDate: date,
-          original,
-          open,
-          dossierId: null,
-          dueDate: addDays(date, 30),
-        });
-        const items =
-          admin === HOLD
-            ? [
-                item(
-                  'receivable',
-                  'Example Customer B.V.',
-                  `VH-${last.slice(0, 4)}-021`,
-                  dayOf(last, 12),
-                  181500,
-                  181500,
-                ),
-                item(
-                  'payable',
-                  'Acme Supplies B.V.',
-                  `${last.slice(0, 4)}-0412`,
-                  dayOf(last, 9),
-                  139150,
-                  139150,
-                ),
-                item('payable', 'Voorbeeld Energie B.V.', '88123', dayOf(last, 3), 24810, 24810),
-                item(
-                  'payable',
-                  'Voorbeeld Telecom B.V.',
-                  '7781-03',
-                  dayOf(addMonths(last, -1), 6),
-                  5445,
-                  5445,
-                ),
-                item(
-                  'payable',
-                  'Example Print B.V.',
-                  `${last.slice(0, 4)}-22`,
-                  dayOf(addMonths(last, -1), 2),
-                  36300,
-                  26300,
-                ),
-              ]
-            : [];
-        return json({ items, nextCursor: null });
-      }
+      case f.reportsOpenItems.id:
+        return json({ items: fixtureOpenItems(q('administrationId'), today()), nextCursor: null });
       case f.reportsVat.id: {
         const period = q('period') as string;
         const range = periodRange(period);
@@ -1460,7 +1440,10 @@ export function createFinanceFixtures(options: { kind?: FinanceFixtureKind; now?
       case f.mailSourcesTrialStop.id:
         return json({ ok: true });
       default:
-        return refuse(501, 'not_implemented', 'not_built');
+        return (
+          (await fixtureYearEnd(world, ep.id, query, req, today())) ??
+          refuse(501, 'not_implemented', 'not_built')
+        );
     }
   }
 

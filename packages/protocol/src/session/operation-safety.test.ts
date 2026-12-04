@@ -220,4 +220,8 @@ describe('operation safety (CT-194)', () => {
     );
     expect(API_OPERATIONS.get('tracker.update')?.endpoint?.method).toBe('POST');
   });
+
+  it('classifies house.preview as a safe READ operation', () => {
+    expect(OPERATION_SAFETY['house.preview']).toEqual({ destructive: false, retry: 'safe' });
+  });
 });

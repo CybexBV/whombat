@@ -41,6 +41,13 @@ export interface DisplayEndpoint {
   platform: EndpointPlatform;
 }
 
+export interface DisplayAddedScreen {
+  id: string;
+  name: string;
+  kind?: 'desk' | 'room';
+  roomId?: string;
+}
+
 export interface DisplayRequest {
   readonly requestId: string;
   readonly peerId: string;
@@ -49,9 +56,11 @@ export interface DisplayRequest {
   readonly code: string;
   readonly expiresAt: number;
   readonly pool: DisplayPool;
+  /** Session protocol minor negotiated by the waiting device when it asked for letters. */
+  readonly protocolMinor: number;
   /** `adding`: someone typed its letters and the commit is running; `gone`: it can't be added any more. */
   state: 'waiting' | 'adding' | 'added' | 'gone';
-  screen?: { id: string; name: string };
+  screen?: DisplayAddedScreen;
 }
 
 export type DisplayTake = { ok: true; request: DisplayRequest } | { ok: false; reason: 'wrong' | 'expired' };
@@ -102,6 +111,7 @@ export class DisplayRequests {
     endpoint: DisplayEndpoint,
     now: number,
     pool: DisplayPool = 'relay',
+    protocolMinor = 0,
   ): { ok: true; request: DisplayRequest } | { ok: false; reason: DisplayRefusal } {
     this.#sweep(now);
     const recent = (this.#perKey.get(identity.peerId) ?? []).filter((at) => at > now - HOUR_MS);
@@ -129,6 +139,7 @@ export class DisplayRequests {
       code,
       expiresAt: now + DISPLAY_CODE_TTL_MS,
       pool,
+      protocolMinor,
       state: 'waiting',
     };
     this.#byId.set(request.requestId, request);
@@ -142,7 +153,7 @@ export class DisplayRequests {
     peerId: string,
     requestId: string,
     now: number,
-  ): { state: 'waiting' | 'added' | 'expired'; screen?: { id: string; name: string } } | null {
+  ): { state: 'waiting' | 'added' | 'expired'; screen?: DisplayAddedScreen } | null {
     this.#sweep(now);
     const r = this.#byId.get(requestId);
     if (!r || r.peerId !== peerId) return null;
@@ -165,7 +176,7 @@ export class DisplayRequests {
   }
 
   /** The device is a screen now: its letters are used up, its status says so. */
-  added(r: DisplayRequest, screen: { id: string; name: string }): void {
+  added(r: DisplayRequest, screen: DisplayAddedScreen): void {
     r.state = 'added';
     r.screen = screen;
     if (this.#byCode.get(r.code) === r) this.#byCode.delete(r.code);

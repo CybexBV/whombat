@@ -35,11 +35,12 @@ import { financeAccounts, financeEntries, financeLines } from '../../db/schema/i
 import { badRequest, notFound } from '../../lib/errors';
 import { openItems } from '../booking/facts';
 import { financeError } from '../module';
-import type { AdministrationRow } from '../views';
+import { type AdministrationRow, readsFinanceYearEnd } from '../views';
 import { accountantReport } from './accountant';
 import { generalLedger, inSnapshot, type LedgerPage, trialBalance } from './balances';
 import { compareFigures, comparisonView, storedDifferences } from './comparison';
 import { vatReturnWhole } from './vat';
+import { yearEndCsvRows } from './year-end';
 
 export type FinanceCsvReport =
   | 'profit_loss'
@@ -254,7 +255,12 @@ export function formatComparisonCsv(view: FinanceComparison, exp: number): strin
   ]);
 }
 
-export function formatAccountantCsv(rep: FinanceAccountantReport, exp: number): string {
+export function formatAccountantCsv(
+  rep: FinanceAccountantReport,
+  exp: number,
+  /** Rows that follow the report's own: the year-end checklists, for an app that shows them. */
+  yearEnd: readonly Cell[][] = [],
+): string {
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
   const header: Cell[] = [
     'section',
@@ -315,7 +321,12 @@ export function formatAccountantCsv(rep: FinanceAccountantReport, exp: number): 
       'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
     ]);
   }
-  return toCsv([header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))]);
+  return toCsv([
+    header,
+    ...noteRows,
+    ...rep.items.map((item) => accountantItemCsvRow(item, money)),
+    ...yearEnd,
+  ]);
 }
 
 /** How a file is read: the lines of a ledger page, and the most lines a journal or ledger file holds. */
@@ -375,8 +386,10 @@ export async function financeCsv(
   query: CsvQuery,
   today: string,
   limits: CsvLimits = LIMITS,
+  /** The asking app's session minor: an app from before a part of the file (the year-end checklist) gets it without. */
+  protocolMinor?: number,
 ): Promise<{ csv: string; fileName: string }> {
-  return inSnapshot(db, (tx) => csvOf(tx, administration, query, today, limits));
+  return inSnapshot(db, (tx) => csvOf(tx, administration, query, today, limits, protocolMinor));
 }
 
 /** Every line of one account's ledger in the span, page after page, or refused past `maxRows`. */
@@ -422,6 +435,7 @@ async function csvOf(
   query: CsvQuery,
   today: string,
   limits: CsvLimits,
+  protocolMinor: number | undefined,
 ): Promise<{ csv: string; fileName: string }> {
   const exp = currencyExponent(administration.baseCurrency);
   const money = (n: number | null) => (n === null ? null : minorToDecimal(n, exp));
@@ -556,8 +570,13 @@ async function csvOf(
         range.to,
         today,
       );
+      // The year-end checklists the report shows follow the list, for an app that shows them: an older one's screen
+      // has no checklist, so neither has its file.
+      const yearEnd = readsFinanceYearEnd(protocolMinor)
+        ? await yearEndCsvRows(db, administration, range.from, range.to, today, money)
+        : [];
       return {
-        csv: formatAccountantCsv(rep, exp),
+        csv: formatAccountantCsv(rep, exp, yearEnd),
         fileName: `finance-for-your-accountant-${range.from}_${range.to}.csv`,
       };
     }

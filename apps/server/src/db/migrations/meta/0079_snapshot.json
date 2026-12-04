@@ -1,5 +1,5 @@
 {
-  "id": "93e7a2f8-76cb-4b15-a452-db143a624b71",
+  "id": "67590f13-4a26-4a06-803c-fdfa3560d69a",
   "prevId": "6a8f87cd-da5d-40c2-8054-81f1c5169520",
   "version": "7",
   "dialect": "postgresql",
@@ -13902,6 +13902,13 @@
           "notNull": true,
           "default": "'[]'::jsonb"
         },
+        "match_by_address": {
+          "name": "match_by_address",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "former_names": {
           "name": "former_names",
           "type": "jsonb",
@@ -14881,18 +14888,6 @@
         "explanation": {
           "name": "explanation",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "explained_ours": {
-          "name": "explained_ours",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "explained_theirs": {
-          "name": "explained_theirs",
-          "type": "bigint",
           "primaryKey": false,
           "notNull": false
         },

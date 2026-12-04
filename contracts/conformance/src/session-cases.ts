@@ -185,6 +185,8 @@ export const SECRET_OPS = [
   'finance.bankAct',
   'finance.bankPayItem',
   'finance.bankAnswer',
+  'finance.deadlineFilerSet',
+  'finance.deadlinesSet',
   'finance.differencesExplain',
   'finance.documentsUpload',
   'finance.dossiersAct',
@@ -207,6 +209,7 @@ export const SECRET_OPS = [
   'finance.proposalsUpdate',
   'finance.referenceSetVat',
   'finance.setEnabled',
+  'finance.yearEndSave',
   'guides.act',
   // The person's mail server's password (1.1, CT-1308).
   'host.mail.set',
@@ -218,6 +221,10 @@ export const SECRET_OPS = [
   // A Mac's password for its screen, on its way to the Mac (Whombat macos-servers.md).
   'hosts.screen',
   'hosts.startInstall',
+  // House: a Home Assistant admin token, a person's Home/Away report, and a room screen's one-time code.
+  'house.inventory.token',
+  'house.presence.set',
+  'house.roomScreens.add',
   'members.invite',
   'recovery.kit.register',
   'recovery.kit.rotate',

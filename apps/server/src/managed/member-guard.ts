@@ -10,16 +10,25 @@
  * Anything that isn't a channel's answers “not found”, as for an id that doesn't exist: a member can't probe for the
  * owner's rooms.
  */
+import { HouseTileRef, type HouseViewer } from '@whombat/core';
 import {
   ADMIN_SESSION_OPS,
   type AdminSessionOp,
   type MemberSessionOp,
   memberSessionOp,
 } from '@whombat/protocol/session';
-import { eq } from 'drizzle-orm';
+import { and, eq, or } from 'drizzle-orm';
 import { seesChannel } from '../channels/access';
-import { attachments, conversations, messages } from '../db/schema/index';
+import { attachments, burrows, conversations, houseRooms, houses, messages } from '../db/schema/index';
+import { memberMayOpenHouseAlert } from '../house/alerts';
+import {
+  assertTilesVisibleToViewer,
+  houseViewerFor,
+  loadDeviceVisibility,
+  protocolKnowsHouseMembers,
+} from '../house/index';
 import { ApiError, notFound } from '../lib/errors';
+import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import type { MemberSession } from './trust';
 
@@ -35,6 +44,7 @@ class Guard {
   constructor(
     readonly services: Services,
     readonly member: MemberSession,
+    readonly protocolMinor?: number,
   ) {}
 
   /** The conversation, when it is a channel of the member's Whombat they see; else “not found”. */
@@ -111,6 +121,71 @@ class Guard {
       await this.channel(row.conversationId);
     } catch {
       throw notFound('Upload');
+    }
+  }
+
+  /** Confirms the `:burrow` parameter names this member's own Whombat (by id or slug); else “not found”. */
+  async houseBurrow(burrowParam: unknown): Promise<string> {
+    const raw = str(burrowParam);
+    if (!raw) throw notFound('House');
+    if (raw === this.member.burrowId) return this.member.burrowId;
+    const [row] = await this.services.db
+      .select({ id: burrows.id })
+      .from(burrows)
+      .where(and(eq(burrows.id, this.member.burrowId), or(eq(burrows.id, raw), eq(burrows.slug, raw))));
+    if (!row) throw notFound('House');
+    return row.id;
+  }
+
+  /**
+   * Resolves the member's House viewer when their app knows House for members and the owner granted them `see`;
+   * anything else answers plain “not found”.
+   */
+  async house(burrowParam?: unknown): Promise<{ houseId: string; viewer: HouseViewer }> {
+    const burrowId = burrowParam !== undefined ? await this.houseBurrow(burrowParam) : this.member.burrowId;
+    if (!protocolKnowsHouseMembers(this.protocolMinor)) throw notFound('House');
+    const principal = await loadPrincipalRow(this.services.db, this.member.principalId);
+    if (!principal || principal.burrowId !== burrowId) throw notFound('House');
+    const viewer = await houseViewerFor(
+      this.services.db,
+      { burrow: { id: burrowId }, principal },
+      this.protocolMinor,
+    );
+    if (!viewer) throw notFound('House');
+    const [house] = await this.services.db
+      .select({ id: houses.id })
+      .from(houses)
+      .where(eq(houses.burrowId, burrowId));
+    if (!house) throw notFound('House');
+    return { houseId: house.id, viewer };
+  }
+
+  /** Confirms a room id belongs to `houseId`; else “not found”. */
+  async houseRoom(houseId: string, roomId: unknown): Promise<string> {
+    const id = str(roomId);
+    if (!id) throw notFound('Room');
+    const [room] = await this.services.db
+      .select({ id: houseRooms.id })
+      .from(houseRooms)
+      .where(and(eq(houseRooms.id, id), eq(houseRooms.houseId, houseId)));
+    if (!room) throw notFound('Room');
+    return room.id;
+  }
+
+  /** Confirms a device (and optional capability) is visible to this member; else “not found”. */
+  async houseDevice(
+    houseId: string,
+    viewer: HouseViewer,
+    deviceId: unknown,
+    capabilityId?: unknown,
+  ): Promise<void> {
+    const id = str(deviceId);
+    if (!id) throw notFound('Device');
+    const loaded = await loadDeviceVisibility(this.services.db, houseId, id, viewer);
+    if (!loaded?.visible) throw notFound('Device');
+    if (capabilityId !== undefined) {
+      const capId = str(capabilityId);
+      if (!capId || !loaded.visibleCapIds.has(capId)) throw notFound('Device');
     }
   }
 }
@@ -215,6 +290,56 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   'personalPasskey.link': ownAccount,
   'passkeys.list': ownAccount,
   'passkey.remove': ownAccount,
+  // Whombat House: the member's own Whombat only, projected by their permissions; anything hidden answers “not found”.
+  'house.status': async (g, i) => {
+    await g.houseBurrow(params(i).burrow);
+  },
+  'house.overview': async (g, i) => {
+    await g.house(params(i).burrow);
+  },
+  'house.room': async (g, i) => {
+    const { houseId } = await g.house(params(i).burrow);
+    await g.houseRoom(houseId, params(i).roomId);
+  },
+  'house.device': async (g, i) => {
+    const { houseId, viewer } = await g.house(params(i).burrow);
+    await g.houseDevice(houseId, viewer, params(i).deviceId);
+  },
+  'house.watch': async (g, i) => {
+    const roomId = fields(i).roomId;
+    if (roomId === null || roomId === undefined) return;
+    const { houseId } = await g.house();
+    await g.houseRoom(houseId, roomId);
+  },
+  'house.act': async (g, i) => {
+    const { houseId, viewer } = await g.house(params(i).burrow);
+    const b = body(i);
+    await g.houseDevice(houseId, viewer, b.deviceId, b.capabilityId);
+  },
+  'house.door': async (g, i) => {
+    const { houseId, viewer } = await g.house(params(i).burrow);
+    const b = body(i);
+    await g.houseDevice(houseId, viewer, b.deviceId, b.capabilityId);
+  },
+  'house.forYou.set': async (g, i) => {
+    const { houseId, viewer } = await g.house(params(i).burrow);
+    const parsed = HouseTileRef.array().safeParse(body(i).tiles);
+    if (!parsed.success) throw notFound('House');
+    await assertTilesVisibleToViewer(g.services.db, houseId, viewer, parsed.data);
+  },
+  // Presence reads and writes only the member's own Home/Away (the command takes no one else's); People shows only
+  // what their permissions allow.
+  'house.presence': async (g, i) => {
+    await g.house(params(i).burrow);
+  },
+  'house.presence.set': async (g, i) => {
+    await g.house(params(i).burrow);
+  },
+  // A still needs a camera the member may see: the handler checks the `cameras` permission and the camera's device
+  // the same way a room projects it, and answers “not found” for anything hidden.
+  'house.image': async (g, i) => {
+    await g.house(params(i).burrow);
+  },
 };
 
 /**
@@ -244,6 +369,7 @@ export async function guardMemberOp(
   member: MemberSession,
   spec: { op: string; channel: string },
   input: unknown,
+  protocolMinor?: number,
 ): Promise<void> {
   const rule = memberSessionOp(spec.op)
     ? MEMBER_GUARD_RULES[spec.op as MemberSessionOp]
@@ -251,24 +377,25 @@ export async function guardMemberOp(
       ? ADMIN_GUARD_RULES[spec.op as AdminSessionOp]
       : undefined;
   if (!rule) throw new ApiError('not_found', `No operation ${spec.op}.`);
-  await rule(new Guard(services, member), fields(input) as Input);
+  await rule(new Guard(services, member, protocolMinor), fields(input) as Input);
 }
 
 /**
- * Where a member's notification tap opens, when it is about a channel: a message in one, or the channel itself.
- * Anything else answers the same “not found” as a ref that doesn't exist.
+ * Where a member's notification tap opens: a message in a channel they see, the channel itself,
+ * or a House alert when they hold `see` and `alerts`. Anything else answers the same “not found”
+ * as a ref that doesn't exist.
  */
-export async function memberPushTarget<T extends { link: { type: string; messageId?: string; id?: string } }>(
-  services: Services,
-  member: MemberSession,
-  target: T,
-): Promise<T> {
+export async function memberPushTarget<
+  T extends { link: { type: string; messageId?: string; id?: string; roomId?: string } },
+>(services: Services, member: MemberSession, target: T): Promise<T> {
   const g = new Guard(services, member);
   const nothing = () => new ApiError('not_found', 'Nothing to open for this notification.');
   try {
     if (target.link.type === 'message') await g.message(target.link.messageId);
     else if (target.link.type === 'chat') await g.channel(target.link.id);
-    else throw nothing();
+    else if (target.link.type === 'house') {
+      if (!(await memberMayOpenHouseAlert(services, member, target.link.roomId))) throw nothing();
+    } else throw nothing();
   } catch {
     throw nothing();
   }

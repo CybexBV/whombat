@@ -14,6 +14,7 @@ import { parseTopic, type RealtimeEvent } from '@whombat/core';
 import { eq } from 'drizzle-orm';
 import { memberSeesChannel } from '../channels/access';
 import { canvases, conversations, runs } from '../db/schema/index';
+import { houseViewerFor } from '../house/access';
 import { isMemberRow } from '../members/session';
 import { inBurrow } from '../read/conversations';
 import { personalizeMessage } from '../read/messages';
@@ -35,11 +36,20 @@ export async function authorizeTopic(
   services: Services,
   conn: { principal: PrincipalRow; burrowId: string },
   topic: string,
+  protocolMinor?: number,
 ): Promise<Authz> {
   const parsed = parseTopic(topic);
   if (!parsed) return { ok: false, reason: 'bad_topic' };
   const db = services.db;
   const who = conn.principal;
+  // House topic uses the exact same viewer check (`houseViewerFor`) as House reads, catching both members and
+  // older non-member person rows that are not the burrow's owner.
+  if (parsed.kind === 'house') {
+    if (parsed.id !== conn.burrowId) return { ok: false, reason: 'other_burrow' };
+    const viewer = await houseViewerFor(db, { burrow: { id: conn.burrowId }, principal: who }, protocolMinor);
+    if (viewer) return { ok: true };
+    return { ok: false, reason: isMemberRow(who) ? 'not_found' : 'forbidden' };
+  }
   if (isMemberRow(who)) {
     if (parsed.kind === 'me') return parsed.id === who.id ? { ok: true } : { ok: false, reason: 'not_you' };
     if (parsed.kind === 'conv')
@@ -122,6 +132,8 @@ function aboutOwnAccount(event: RealtimeEvent, memberId: string): boolean {
     case 'notification.created':
       return event.item.principalId === memberId && event.item.approval === null;
     case 'notification.read':
+      return true;
+    case 'house.changed':
       return true;
     default:
       return false;

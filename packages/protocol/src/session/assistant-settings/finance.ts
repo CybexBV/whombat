@@ -66,6 +66,8 @@ export const FINANCE_SETTINGS = {
   'finance.reportsVat': NONE,
   'finance.reportsComparison': NONE,
   'finance.reportsAccountant': NONE,
+  'finance.yearEnd': NONE,
+  'finance.yearEndSave': NONE,
   'finance.differencesExplain': NONE,
   'finance.referenceSetVat': NONE,
   'finance.exportsCsv': NONE,
@@ -78,4 +80,7 @@ export const FINANCE_SETTINGS = {
   'finance.mailSourcesTrial': NONE,
   'finance.mailSourcesTrialGet': NONE,
   'finance.mailSourcesTrialStop': NONE,
+  'finance.deadlinesList': NONE,
+  'finance.deadlinesSet': NONE,
+  'finance.deadlineFilerSet': NONE,
 } as const satisfies Record<FinanceOpName, AssistantSetting>;

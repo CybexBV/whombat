@@ -29,8 +29,12 @@ import {
   CHANNEL_ACCESS_MINOR,
   DISK_USAGE_MINOR,
   EXPOSURE_MINOR,
+  FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ADDRESS_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
+  FINANCE_ECB_RATES_MINOR,
+  FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FILES_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
@@ -40,9 +44,17 @@ import {
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_TODO_MINOR,
+  FINANCE_YEAR_END_MINOR,
   FIND_MY_MINOR,
   FIND_MY_TIMELINE_MINOR,
   HELPDESK_MINOR,
+  HOUSE_INVENTORY_MINOR,
+  HOUSE_MEMBERS_MINOR,
+  HOUSE_MINOR,
+  HOUSE_PRESENCE_ALERTS_MINOR,
+  HOUSE_ROOM_SCREENS_MINOR,
+  HOUSE_SCENES_MINOR,
+  HOUSE_SETUP_PREVIEW_MINOR,
   IGNORE_QUESTION_MINOR,
   LOCALE_MINOR,
   MEMBERS_MINOR,
@@ -123,9 +135,21 @@ describe('session codec', () => {
 
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
-    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_PERIOD_PACKAGE_MINOR });
+    expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_DEADLINES_MINOR });
     expect(FINANCE_PERIOD_PACKAGE_MINOR).toBe(46);
+    expect(FINANCE_DEADLINES_MINOR).toBe(52);
+    expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);
+    expect(HOUSE_ROOM_SCREENS_MINOR).toBe(50);
+    expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(49);
+    expect(HOUSE_SCENES_MINOR).toBe(48);
+    expect(HOUSE_INVENTORY_MINOR).toBe(47);
+    expect(HOUSE_MEMBERS_MINOR).toBe(46);
+    expect(FINANCE_ECB_RATES_MINOR).toBe(45);
+    expect(FINANCE_YEAR_END_MINOR).toBe(44);
+    expect(FINANCE_EENMANSZAAK_MINOR).toBe(43);
+    expect(HOUSE_MINOR).toBe(42);
     expect(FINANCE_ANSWERS_MINOR).toBe(40);
+    expect(FINANCE_ADDRESS_MATCH_MINOR).toBe(41);
     expect(FINANCE_FORMS_MINOR).toBe(39);
     expect(FINANCE_NUMBERLESS_MINOR).toBe(38);
     expect(FINANCE_PAYS_ITEM_MINOR).toBe(37);
@@ -301,7 +325,15 @@ describe('operation allowlist', () => {
     const screenOnly = [...SESSION_OPERATIONS.values()]
       .filter((s) => s.channel === 'screen')
       .map((s) => s.op);
-    expect(screenOnly.sort()).toEqual(['screen.image', 'screen.lock', 'screen.state', 'screen.unlock']);
+    expect(screenOnly.sort()).toEqual([
+      'screen.house.act',
+      'screen.house.image',
+      'screen.house.state',
+      'screen.image',
+      'screen.lock',
+      'screen.state',
+      'screen.unlock',
+    ]);
   });
 
   it('narrows with only/exclude and refuses unknown names', () => {

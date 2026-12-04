@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { parseOpenItemsCsv } from '../formats/opening-csv';
+import { parseXaf } from '../formats/xaf';
 import {
   accountsToAdd,
   balanceLines,
@@ -10,6 +11,7 @@ import {
   itemFigures,
   itemLines,
   openingFromCsv,
+  openingFromXaf,
   type PostedItem,
   sortedBalances,
 } from './opening';
@@ -228,5 +230,60 @@ describe('open items as a difference from what is posted', () => {
     ]);
     // A credit on the receivables account the file says nothing else about stays a receivable's credit.
     expect(found.figures.map((f) => [f.accountCode, f.amount])).toEqual([['1300', -12100]]);
+  });
+
+  it('keeps due dates from CSV and XAF opening imports through itemFigures', () => {
+    const csv = openingFromCsv(
+      'Relatie;Factuurnummer;Factuurdatum;Vervaldatum;Bedrag;Soort\nExample Trading B.V.;OPEN-1;2025-12-01;2025-12-31;121,00;debiteur\n',
+      'EUR',
+    );
+    expect(csv.items?.[0]?.dueDate).toBe('2025-12-31');
+    const csvFigs = itemFigures(csv.items ?? [], { receivables: '1300', payables: '1600' }, () => 'cp_ex');
+    expect(csvFigs.figures[0]?.dueDate).toBe('2025-12-31');
+
+    const xaf = openingFromXaf(
+      parseXaf(`<?xml version="1.0" encoding="UTF-8"?>
+<auditfile xmlns="http://www.auditfiles.nl/XAF/3.2">
+  <header>
+    <fiscalYear>2026</fiscalYear>
+    <startDate>2026-01-01</startDate>
+    <endDate>2026-12-31</endDate>
+    <curCode>EUR</curCode>
+  </header>
+  <company>
+    <companyName>Example B.V.</companyName>
+    <generalLedger>
+      <ledgerAccount><accID>1300</accID><accDesc>Debiteuren</accDesc><accTp>B</accTp></ledgerAccount>
+      <ledgerAccount><accID>0500</accID><accDesc>Eigen vermogen</accDesc><accTp>B</accTp></ledgerAccount>
+    </generalLedger>
+    <customersSuppliers>
+      <customerSupplier><custSupID>C1</custSupID><custSupName>Example Trading B.V.</custSupName><custSupTp>C</custSupTp></customerSupplier>
+    </customersSuppliers>
+    <openingBalance>
+      <opBalDate>2026-01-01</opBalDate>
+      <obLine><nr>1</nr><accID>1300</accID><amnt>121.00</amnt><amntTp>D</amntTp></obLine>
+      <obLine><nr>2</nr><accID>0500</accID><amnt>121.00</amnt><amntTp>C</amntTp></obLine>
+      <obSubledgers>
+        <obSubledger>
+          <sbLine>
+            <nr>1</nr>
+            <obLineNr>1</obLineNr>
+            <custSupID>C1</custSupID>
+            <invRef>XAF-OPEN-1</invRef>
+            <invDt>2025-12-01</invDt>
+            <invDueDt>2025-12-20</invDueDt>
+            <invPurSalTp>S</invPurSalTp>
+            <amnt>121.00</amnt>
+            <amntTp>D</amntTp>
+          </sbLine>
+        </obSubledger>
+      </obSubledgers>
+    </openingBalance>
+  </company>
+</auditfile>`),
+    );
+    expect(xaf.items?.[0]?.dueDate).toBe('2025-12-20');
+    const xafFigs = itemFigures(xaf.items ?? [], { receivables: '1300', payables: '1600' }, () => 'cp_ex');
+    expect(xafFigs.figures[0]?.dueDate).toBe('2025-12-20');
   });
 });
