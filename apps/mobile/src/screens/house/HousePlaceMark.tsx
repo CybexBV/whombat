@@ -56,7 +56,7 @@ export function HouseMarkButtons({
   busy,
   onMark,
 }: {
-  /** The class the owner set, or null while nobody marked it. */
+  /** The class it works as now (everyday until the owner chooses otherwise), or null when unknown. */
   current: HouseDeviceClass | null;
   busy: boolean;
   onMark: (deviceClass: HouseDeviceClass) => void;

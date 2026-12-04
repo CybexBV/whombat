@@ -44,13 +44,18 @@ describe('createHouseFixtureWorld', () => {
     expect(heatPump.allReadings.length).toBeGreaterThan(2);
 
     const settings = api.house.settings.response.parse((await call(world, '/house/settings')).body);
-    expect(settings.counts).toEqual({ toPlace: 3, toMark: 2, gone: 1, total: 412, doors: 4, technical: 5 });
+    expect(settings.counts).toEqual({ toPlace: 3, toMark: 0, gone: 1, total: 412, doors: 4, technical: 5 });
     expect(settings.peopleMapping).toHaveLength(4);
 
     const toMark = api.house.devices.response.parse(
       (await call(world, '/house/devices?filter=to_mark')).body,
     );
-    expect(toMark.devices).toHaveLength(2);
+    // The switches, buttons and covers to fine-tune: unmarked ones are everyday, and nothing waits.
+    expect(toMark.devices.filter((d) => d.name === 'Pomp vijver' || d.name === 'Kerstverlichting')).toEqual([
+      expect.objectContaining({ deviceClass: 'everyday', needsClass: false }),
+      expect.objectContaining({ deviceClass: 'everyday', needsClass: false }),
+    ]);
+    expect(toMark.devices.every((d) => !d.needsClass && !d.gone)).toBe(true);
     const doors = api.house.devices.response.parse((await call(world, '/house/devices?filter=doors')).body);
     expect(doors.devices.map((d) => [d.name, d.doorChoice])).toEqual([
       ['Poort', true],
@@ -122,7 +127,7 @@ describe('createHouseFixtureWorld', () => {
     const preview = api.house.preview.response.parse((await call(world, '/house/preview')).body);
     expect(preview.sources).toHaveLength(3);
     expect(preview.rooms).toHaveLength(18);
-    expect(preview.needsWord).toHaveLength(4);
+    expect(preview.needsWord).toEqual([]);
 
     const setup = api.house.setup.response.parse(
       (

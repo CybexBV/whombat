@@ -375,7 +375,7 @@ export function HouseSettingsSheet({
       case 'toPlace':
         return t('house.settings.place');
       case 'toMark':
-        return t('house.settings.mark');
+        return t('house.settings.whoUses');
       case 'gone':
         return t('house.settings.remove');
       case 'insideTemp':
@@ -773,16 +773,11 @@ export function HouseSettingsSheet({
                     action={t('house.settings.place')}
                     onPress={() => setSub('toPlace')}
                   />
+                  {/* Every switch, button and cover starts everyday; this only opens them to fine-tune, so no count. */}
                   <SettingsActionRow
-                    title={
-                      settings.counts.toMark === 0
-                        ? t('house.settings.toMarkNone')
-                        : settings.counts.toMark === 1
-                          ? t('house.settings.toMarkOne')
-                          : t('house.settings.toMark', { count: settings.counts.toMark })
-                    }
-                    sub={t('house.settings.toMarkSub')}
-                    action={t('house.settings.mark')}
+                    title={t('house.settings.whoUses')}
+                    sub={t('house.settings.whoUsesSub')}
+                    action={t('house.forYouChange')}
                     onPress={() => setSub('toMark')}
                   />
                   <SettingsActionRow
