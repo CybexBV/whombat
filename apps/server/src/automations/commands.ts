@@ -75,15 +75,17 @@ import { outsidersTurn } from '../runtime/person';
 import { trackerConnectionRow } from '../trackers/connection';
 import { driverIdOf, noDriverText, recipeWordsOf } from '../trackers/drivers';
 import { stopRunRequests } from '../trackers/features';
-import { scopeReport, type TrackerRunItem, TrackerRunItemSchema, trackerItemScope } from '../trackers/items';
+import { scopeReport, TrackerRunItemSchema } from '../trackers/items';
 import { nextContinueStepId, unlandedReason } from '../trackers/unlanded';
 import { automationAgent, publisherCheck } from './authority';
-import { GitHubItem, githubItemScope, itemRef, sampleTrigger } from './github-items';
+import { GitHubItem } from './github-items';
+import { houseChanged, houseDropped, houseProblems, refuseHouseRunNow } from './house-hooks';
 import { postRunNotice } from './notice';
 import { republishPlanCards } from './plan-cards';
 import { createAutomationPrincipal } from './principal';
 import { proposeConnectionActions } from './proposed-actions';
 import { createRun, timeLimitFrom } from './runs';
+import { sampleRun } from './sample-run';
 import {
   ACTIVE_RUN_STATUSES,
   type AutomationRunRow,
@@ -164,12 +166,7 @@ export async function referenceCheck(
   forPublish: boolean,
 ): Promise<{ problems: string[]; definition: AutomationDefinition }> {
   const problems: string[] = [...outsiderDefinitionProblems(def)];
-  if (def.house) {
-    // A house automation acts only on what its house allows automations to touch, and runs where placement puts it.
-    const { checkHouseAutomationDefinition } = await import('../house/automations-lookup');
-    const house = await checkHouseAutomationDefinition(ctx.tx, ctx.services, ctx.burrow.id, def);
-    if (!house.ok) problems.push(...house.problems);
-  }
+  problems.push(...(await houseProblems(ctx, def)));
   if (hasWebhookTrigger(def)) problems.push(NO_WEBHOOK_TRIGGER_TEXT);
   problems.push(...(await triggerConnectionProblems(ctx.tx, ctx.burrow.id, def)));
   problems.push(...(await roomProblems(ctx.tx, ctx.burrow.id, def)));
@@ -211,9 +208,6 @@ export async function referenceCheck(
   );
   return { problems: [...problems, ...direct.problems], definition: direct.definition };
 }
-
-/** House automations' side of publishing, switching and deleting (loaded when used: house imports automations). */
-const houseCommands = () => import('../house/automations-commands');
 
 export function requirePerson(ctx: ApplyContext): void {
   if (ctx.actor.kind !== 'person') throw forbidden('Only you can do this.');
@@ -580,11 +574,7 @@ export async function publishVersion(
     })
     .where(eq(automations.id, row.id));
   await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
-  if (def.house)
-    await (await houseCommands()).applyHouseAutomationChange(ctx, row.id, def, {
-      enabled: enable,
-      newVersion: true,
-    });
+  await houseChanged(ctx, row.id, def, { enabled: enable, newVersion: true });
   await ctx.emit({
     type: 'automation.published',
     kind: 'System',
@@ -974,11 +964,7 @@ export const setAutomationEnabled = defineCommand({
         })
         .where(eq(automations.id, row.id));
       await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
-      if (def.house)
-        await (await houseCommands()).applyHouseAutomationChange(ctx, row.id, def, {
-          enabled: true,
-          newVersion: true,
-        });
+      await houseChanged(ctx, row.id, def, { enabled: true, newVersion: true });
       await ctx.emit({
         type: 'automation.published',
         kind: 'System',
@@ -1014,12 +1000,7 @@ export const setAutomationEnabled = defineCommand({
       })
       .where(eq(automations.id, row.id));
     if (input.enabled) await ensureCursor(tx, ctx.burrow.id, ctx.now, row.id);
-    // A house automation the house service runs shows “Turning off…” until the house service confirmed it stopped.
-    if (def.house)
-      await (await houseCommands()).applyHouseAutomationChange(ctx, row.id, def, {
-        enabled: input.enabled,
-        newVersion: false,
-      });
+    await houseChanged(ctx, row.id, def, { enabled: input.enabled, newVersion: false });
     await ctx.emit({
       type: input.enabled ? 'automation.enabled' : 'automation.disabled',
       kind: 'System',
@@ -1147,8 +1128,7 @@ export const runAutomationNow = defineCommand({
       if (!input.test && !def.triggers.some((t) => t.kind === 'manual'))
         throw conflict('This automation starts on its own. Try it with a test run instead.');
     }
-    // A house automation runs in its engine when its trigger happens; it has no run by hand yet.
-    if (def.house) throw conflict('A house automation starts on its own when its trigger happens.');
+    refuseHouseRunNow(def);
     await ctx.services.newerAutomations.refuse(def);
     // A run acts in the rooms its definition names: each must still be the burrow's (BP-C19).
     await requireRoomsHere(ctx, def);
@@ -1182,53 +1162,6 @@ export const runAutomationNow = defineCommand({
     return { runId };
   },
 });
-
-/**
- * A test run's sample (automation-recipes.md): only for test runs of an automation that starts from GitHub, with the
- * issue or pull request the route read from the trigger's repo; the scope a real event about it would give.
- */
-function sampleRun(
-  def: AutomationDefinition,
-  input: {
-    test: boolean;
-    sample?: { number: number } | { reportId: string } | undefined;
-    sampleItem?: GitHubItem | undefined;
-    sampleReport?: TrackerRunItem | undefined;
-  },
-): { scope: JsonObject; summary: string; kind: 'github' | 'tracker' } {
-  if (!input.test) throw badRequest('Try it on an issue or pull request with a test run.');
-  if (input.sample && 'reportId' in input.sample) {
-    // A tracker report (report-trackers.md TA-19): the scope a mirrored report would give, read live by the route.
-    const report = input.sampleReport;
-    const trigger = def.triggers.find((t) => t.kind === 'tracker');
-    if (!trigger) throw badRequest('This automation doesn’t start from a tracker’s reports.');
-    if (!report || report.reportId !== input.sample.reportId || report.connectionId !== trigger.connectionId)
-      throw conflict('That report couldn’t be read from its tracker. Try again.');
-    return {
-      scope: trackerItemScope(report),
-      summary: `Tried on ${report.connection} #${report.number}`,
-      kind: 'tracker',
-    };
-  }
-  const item = input.sampleItem;
-  const repo = def.triggers.find((t) => t.kind === 'github')?.repo;
-  if (!repo) throw badRequest('This automation doesn’t start from GitHub.');
-  const number = input.sample && 'number' in input.sample ? input.sample.number : null;
-  if (!item || item.number !== number || item.repo.toLowerCase() !== repo.toLowerCase())
-    throw conflict('That issue or pull request couldn’t be read from GitHub. Try again.');
-  const trigger = sampleTrigger(def, item.item);
-  if (!trigger)
-    throw badRequest(
-      item.item === 'issue'
-        ? `#${item.number} is an issue, and this automation starts from pull requests.`
-        : `#${item.number} is a pull request, and this automation starts from issues.`,
-    );
-  return {
-    scope: githubItemScope(trigger.event, item, { checksState: trigger.checksState ?? null }),
-    summary: `Tried on ${itemRef(item)}`,
-    kind: 'github',
-  };
-}
 
 const RunRef = z.object({ number: NumberParam });
 
@@ -1376,7 +1309,7 @@ export async function removeAutomation(
     })
     .where(eq(automations.id, row.id));
   await tx.delete(grants).where(eq(grants.agentId, row.principalId));
-  await (await houseCommands()).dropHouseAutomation(ctx, row.id);
+  await houseDropped(ctx, row.id);
   await ctx.emit({
     type: 'automation.deleted',
     kind: 'System',
