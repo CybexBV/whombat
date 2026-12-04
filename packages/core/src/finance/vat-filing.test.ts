@@ -208,7 +208,9 @@ describe('the settlement', () => {
         { entryDate: '2025-03-31', lines: [...lines].reverse() },
       ),
     ).toBe(true);
-    expect(sameSettlement({ entryDate: '2025-03-31', lines }, { entryDate: '2025-04-01', lines })).toBe(false);
+    expect(sameSettlement({ entryDate: '2025-03-31', lines }, { entryDate: '2025-04-01', lines })).toBe(
+      false,
+    );
     expect(
       sameSettlement(
         { entryDate: '2025-03-31', lines },
@@ -263,13 +265,19 @@ describe('a purchase invoice that arrives after its period', () => {
 
   it('arrives on the mail’s own day, the owner’s day, or asks when only stored after its period', () => {
     const q1 = { periodEnd: '2025-03-31', ownerDay: null, mailDays: [], storedDays: [] };
-    expect(documentArrival({ ...q1, storedDays: ['2025-03-20'] })).toEqual({ kind: 'on_time', day: '2025-03-20' });
+    expect(documentArrival({ ...q1, storedDays: ['2025-03-20'] })).toEqual({
+      kind: 'on_time',
+      day: '2025-03-20',
+    });
     expect(documentArrival({ ...q1, mailDays: ['2025-04-05'], storedDays: [] })).toEqual({
       kind: 'late',
       day: '2025-04-05',
     });
     // Backfilled mail: stored in June, received on time in March.
-    expect(documentArrival({ ...q1, mailDays: ['2025-03-28'] })).toEqual({ kind: 'on_time', day: '2025-03-28' });
+    expect(documentArrival({ ...q1, mailDays: ['2025-03-28'] })).toEqual({
+      kind: 'on_time',
+      day: '2025-03-28',
+    });
     // An upload after the period asks, suggesting the day it was stored.
     expect(documentArrival({ ...q1, storedDays: ['2025-05-10'] })).toEqual({
       kind: 'ask',

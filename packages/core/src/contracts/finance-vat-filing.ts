@@ -73,7 +73,7 @@ export const financeVatFilingEndpoints = {
   dossierArrival: endpoint({
     id: 'finance.dossierArrival',
     method: 'GET',
-    path: `${P}/dossiers/arrival`,
+    path: `${P}/dossier-arrival`,
     summary:
       'The day a purchase document reached the business, which decides the VAT return it goes in; asks when only the day it was stored is known.',
     params: B,
@@ -83,7 +83,7 @@ export const financeVatFilingEndpoints = {
   dossierArrivalSet: endpoint({
     id: 'finance.dossierArrivalSet',
     method: 'POST',
-    path: `${P}/dossiers/arrival`,
+    path: `${P}/dossier-arrival`,
     summary: 'Say on which day a purchase document arrived; a document waiting on it is drafted.',
     params: B,
     body: FinanceDossierArrivalSetBody,

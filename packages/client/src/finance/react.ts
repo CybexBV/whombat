@@ -147,6 +147,8 @@ export const useFinanceAccountantReport = read(f.reportsAccountant);
 export const useFinanceVatFiling = read(f.vatFiling);
 /** The provisional assessments *Keep aside for tax* counts (minor 49). */
 export const useFinanceTaxAssessments = read(f.taxAssessments);
+/** The day a purchase document arrived, which decides its VAT return, and the day it is booked on (minor 49). */
+export const useFinanceDossierArrival = read(f.dossierArrival);
 
 /** A Finance list shown a page at a time with Show more (`useFinancePages`). */
 export interface FinancePages<T> {

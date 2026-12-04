@@ -310,8 +310,14 @@ export function vatSettlementPlan(input: VatSettlementInput): VatSettlementPlan 
 
 /** Whether two settlements book the same lines on the same day (in any order). */
 export function sameSettlement(
-  a: { entryDate: FinanceDate; lines: readonly Pick<VatSettlementLine, 'accountCode' | 'debit' | 'credit'>[] },
-  b: { entryDate: FinanceDate; lines: readonly Pick<VatSettlementLine, 'accountCode' | 'debit' | 'credit'>[] },
+  a: {
+    entryDate: FinanceDate;
+    lines: readonly Pick<VatSettlementLine, 'accountCode' | 'debit' | 'credit'>[];
+  },
+  b: {
+    entryDate: FinanceDate;
+    lines: readonly Pick<VatSettlementLine, 'accountCode' | 'debit' | 'credit'>[];
+  },
 ): boolean {
   if (a.entryDate !== b.entryDate || a.lines.length !== b.lines.length) return false;
   const key = (l: Pick<VatSettlementLine, 'accountCode' | 'debit' | 'credit'>) =>

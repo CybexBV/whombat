@@ -2,8 +2,8 @@
  * Contracts for Finance's period package for the accountant (`finance.exportsPackage`, from
  * `FINANCE_PERIOD_PACKAGE_MINOR`): a streamed ZIP archive per quarter or fiscal year containing the CSV reports,
  * originals by folder (a photo's copy without its metadata while the archive's original stays as it is), evidence
- * links, "For your accountant", differences and explanations, and `manifest.json` with room for future VAT-filing
- * records. Kept in its own file so `finance.ts` stays under the file-size cap.
+ * links, "For your accountant", differences and explanations, the VAT returns marked filed in its dates, and
+ * `manifest.json`. Kept in its own file so `finance.ts` stays under the file-size cap.
  */
 import { z } from 'zod';
 import {
@@ -39,8 +39,8 @@ export const FinancePackageQuery = z.object({
 export type FinancePackageQuery = z.infer<typeof FinancePackageQuery>;
 
 /**
- * Top-level sections inside a period package. `vat_filing` is reserved for future VAT filing/settlement
- * records so later releases can add files without changing the manifest shape.
+ * Top-level sections inside a period package. `vat_filing` holds the VAT returns marked filed in the package's dates:
+ * each one's figures as filed, its settlement and payment (from `FINANCE_VAT_FILED_MINOR`).
  */
 export const FinancePackageSectionId = z.enum(['reports', 'accountant', 'originals', 'vat_filing']);
 export type FinancePackageSectionId = z.infer<typeof FinancePackageSectionId>;
@@ -175,7 +175,7 @@ export const FinancePackageOmission = z.object({
 });
 export type FinancePackageOmission = z.infer<typeof FinancePackageOmission>;
 
-/** Per-section summary in `manifest.json`, leaving room for later sections such as `vat_filing`. */
+/** Per-section summary in `manifest.json`, with the section's note when it holds nothing. */
 export const FinancePackageSectionSummary = z.object({
   included: z.boolean(),
   fileCount: z.number().int().min(0),
