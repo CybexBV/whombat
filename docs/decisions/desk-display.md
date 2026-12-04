@@ -1045,3 +1045,8 @@ to see when the usage resets.” DK-211 and DK-214 say it as it is now.
   page. The screen keeps its page while it is drawn anew (a card, a server's screen, *Welcome back*, a state without its
   grid for a moment), on the box and on a monitor. *Why:* John, 2026-12-04: “when I select a screen it automatically
   reverts back to the first screen, even though I have ‘Pages turn’ on ‘when touched’”.
+- **DK-216 The house on a screen.** A widget may name the house (`house:home`): House's own *Home now*, *Favourites*,
+  *Rooms* and *Cameras* (`house-wall-screens.md` HOU-800). An app below `HOUSE_WALL_SCREENS_MINOR` can't read the ref,
+  so its layouts, *Add a widget* and grids come without them, and they are put back where they were when it saves, as
+  for the weather and the news (DK-161, DK-188). *Why:* a phone that updates a day later shouldn't lose Settings →
+  Screens or the house widgets on them.

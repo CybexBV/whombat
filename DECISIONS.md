@@ -137,6 +137,7 @@ decision gets a row in the section it belongs to.
 | DK-180…DK-189 | Pages can show at set times, the assistant can make a page, and the doorbell takes over a screen. (`desk-display.md`) |
 | DK-210…DK-214 | Every widget's bar is the server card's blocks, and limits are rows of blocks. (`desk-display.md`) |
 | DK-215 | A screen that turns when touched stays on the chosen page until someone turns it. (`desk-display.md`) |
+| DK-216 | A widget may name the house (`house:home`); an app that can't read that ref doesn't see such widgets and keeps them when it saves. (`desk-display.md`) |
 | SWP-01…SWP-33 | A Software page shows models with their subscriptions' week left as one bar, tokens as dashes travelling into the work, one council, builds and machines. (`software-page.md`) |
 | DT-01…DT-42 | Voice typing on the box: a mic in every composer, speech models downloaded after install. (`dictation.md`) |
 | DN-01…DN-04 | Done today is what the assistant finished, in its own words (`report_done`). (`done-today.md`) |
@@ -175,7 +176,18 @@ decision gets a row in the section it belongs to.
 | HOU-280…HOU-289 | DoorBird uses the local LAN-2-LAN API with one shared callback listener and stays hands-off while Home Assistant still uses the station. (`house-doorbird.md`) |
 | HOU-300…HOU-309 | Whombat scenes and each room's All off run action by action within the person's House permissions; Dusty's house tools act card-free only in the person's own turn. (`house-scenes.md`) |
 | HOU-320…HOU-330 | Presence is Home or Away decided on the phone, never coordinates; alerts start on only for safety, cold watches and lost sources; stills follow camera access. (`house-presence-alerts.md`) |
-| HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer and see one room's lights, blinds and safe scenes; Home Assistant desk widgets read House. (`house-room-screens.md`) |
+| HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer, see one room's lights, blinds and safe scenes and what the owner picks; HA desk widgets read House. (`house-room-screens.md`) |
+| HOU-790 | What the owner puts on a room screen (doors, whole-house scenes, one calendar) is stored with the screen and goes with it. (`house-wall-screens.md`) |
+| HOU-791 | A room screen may get a door, gate or lock a member with door rights could see, never an alarm; a code lock only shows its state. (`house-wall-screens.md`) |
+| HOU-792 | A room screen works its picked doors without a PIN through the door path's own checks and receipt; open and unlock ask on screen first. (`house-wall-screens.md`) |
+| HOU-793 | Removing a door pick or the screen ends that door on the screen at once, also for a tap already on its way. (`house-wall-screens.md`) |
+| HOU-794 | A room screen runs a picked whole-house scene of lights and everyday blinds; a scene with a door stays refused. (`house-wall-screens.md`) |
+| HOU-795 | A room screen shows one picked calendar of the owner's, today and tomorrow, time and title only, and can read nothing else of theirs. (`house-wall-screens.md`) |
+| HOU-796 | A room screen's camera still comes from any engine through House's stills, its ref bound to that camera. (`house-wall-screens.md`) |
+| HOU-797 | A room screen's picked doors stay live through its own live frames. (`house-wall-screens.md`) |
+| HOU-798 | Room screens follow the device's light or dark setting; desk screens stay dark. (`house-wall-screens.md`) |
+| HOU-799 | The picks are set on a screen's change page on web and phone; an older app doesn't show them and keeps them when it saves. (`house-wall-screens.md`) |
+| HOU-800 | House has its own read-only desk widgets (Home now, Favourites, Rooms, Cameras) from every engine with the person's House rights. (`house-wall-screens.md`) |
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
 | HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |
 | HOU-690…HOU-699, HOU-710…HOU-713 | KNX entities move one by one, paired by Home Assistant's unique id; what doesn't pair stays named in Home Assistant, a half-paired device whole. (`house-moving.md`) |
