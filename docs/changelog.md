@@ -5,6 +5,8 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- The Software page shows Gemini's tokens too, and draws each model's tokens as flowing ribbons into the threads and
+  the council using them right now, Gemini helpers included; quiet work gets no line.
 - Finance asks which business an invoice is for when it names one of your businesses but carries another's VAT
   number, instead of guessing.
 - The Software page draws no stream to a coding thread or council seat while no tokens go to it.
