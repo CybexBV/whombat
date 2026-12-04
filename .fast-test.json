@@ -100,7 +100,7 @@
       "about": "Web test helper changed: every @whombat/web test on the build server, without triggering a full run across server, mobile and appliance.",
       "when": ["apps/web/src/test/**"],
       "unless": ["**/*.test.ts", "**/*.test.tsx", "**/*.md"],
-      "run": "pnpm --filter @whombat/web test",
+      "run": "FAST_TEST_VITEST_CACHE=${FAST_TEST_CACHE_DIR:+$FAST_TEST_CACHE_DIR/vitest-web} pnpm --filter @whombat/web test",
       "retry": false
     },
     {
@@ -124,7 +124,7 @@
       "unless": ["**/*.test.ts", "**/*.int.test.ts", "**/*.md"],
       "timeout": 20,
       "where": "beast",
-      "run": "pnpm --filter @whombat/server test && pnpm --filter @whombat/cli --filter @whombat/package --parallel test && scripts/ci/fast-test-postgres.sh pnpm test:server",
+      "run": "FAST_TEST_VITEST_CACHE=${FAST_TEST_CACHE_DIR:+$FAST_TEST_CACHE_DIR/vitest-server} sh -c 'pnpm --filter @whombat/server test && pnpm --filter @whombat/cli --filter @whombat/package --parallel test' && scripts/ci/fast-test-postgres.sh pnpm test:server",
       "retry": false
     },
     {
