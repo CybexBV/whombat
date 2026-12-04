@@ -45,6 +45,7 @@ import {
 } from '../../db/schema/index';
 import { isEnglish, type ServerMessageKey, tServer } from '../../i18n/catalog';
 import { ApiError, badRequest, conflict, notFound } from '../../lib/errors';
+import { linkBehindMonth } from '../bank-link/close';
 import {
   LEFT_BEHIND_BALANCE_ROLES,
   leftBehindAccountBalances,
@@ -52,6 +53,7 @@ import {
 } from '../booking/answers';
 import { proposalView } from '../booking/proposals';
 import { normalizeIban } from '../counterparties';
+import { monthRange } from '../dates';
 import { toFinanceDossierSummary } from '../documents/views';
 import { checkDraftFits, checkVatHold } from '../ledger/approve';
 import { inSnapshot } from '../ledger/snapshot';
@@ -1182,13 +1184,24 @@ export const askCloseMonth: FinanceAsk<{ administrationId: string; period: strin
   const t = wordsFor(ask);
   const admin = await requireBusiness(ask.db, ask.burrowId, input.administrationId);
   const vars = { month: input.period, business: admin.name };
+  // The bank link may still bring lines into the month: the card says so, and the owner's yes to it is their
+  // confirmation. The day is in its facts, so a yes after the link moved on is asked again.
+  const through = await linkBehindMonth(ask.db, ask.burrowId, admin.id, monthRange(input.period).endsOn);
+  const link =
+    through === undefined
+      ? []
+      : [
+          through === null
+            ? t('finance.card.close.linkNotYet', vars)
+            : t('finance.card.close.linkBehind', { ...vars, day: through }),
+        ];
   return settingsCard(ask, t, {
     act: 'close_month',
     business: admin.name,
     title: t('finance.card.close.title', vars),
     question: 'finance.card.close.question',
-    whatHappens: [t('finance.card.close.after', vars)],
-    facts: { administrationId: admin.id, ...vars },
+    whatHappens: [t('finance.card.close.after', vars), ...link],
+    facts: { administrationId: admin.id, ...vars, ...(through === undefined ? {} : { linkBehind: through }) },
   });
 };
 

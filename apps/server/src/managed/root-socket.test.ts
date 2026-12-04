@@ -1,6 +1,7 @@
 /**
  * The runtime's root socket over a real unix socket: only its own user and root may open it, and it answers JSON for
- * the paths it has and nothing else. What its finance paths do is in `finance/mail/trial.int.test.ts`.
+ * the paths it has and nothing else. What its finance paths do is in `finance/mail/trial.int.test.ts` and
+ * `finance/bank-link.int.test.ts`.
  */
 import { mkdtempSync, rmSync, statSync } from 'node:fs';
 import { request } from 'node:http';
@@ -58,6 +59,10 @@ describe('the root socket', () => {
     expect(await ask(path, 'GET', '/finance/mail-trials')).toEqual({ status: 200, body: { trials: [] } });
     expect((await ask(path, 'GET', '/finance/mail-trials/fmt_nobody')).status).toBe(404);
     expect((await ask(path, 'POST', '/finance/mail-trials', '{"like":"fmt_nobody"}')).status).toBe(404);
+    expect((await ask(path, 'POST', '/finance/bank-links')).status).toBe(405);
+    expect((await ask(path, 'PUT', '/finance/bank-links/pilot')).status).toBe(405);
+    expect((await ask(path, 'POST', '/finance/bank-links/pilot', '{"on":"yes"}')).status).toBe(400);
+    expect((await ask(path, 'GET', '/finance/bank-links/other')).status).toBe(404);
     expect((await ask(path, 'POST', '/finance/mail-trials', '{not json')).status).toBe(400);
     expect((await ask(path, 'POST', '/finance/mail-trials', '{"connectionId":1}')).status).toBe(400);
     expect((await ask(path, 'DELETE', '/finance/mail-trials')).status).toBe(405);

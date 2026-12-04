@@ -99,6 +99,7 @@ export * from './feedback.js';
 export * from './files.js';
 export * from './finance.js';
 export * from './finance-answers.js';
+export * from './finance-bank-link.js';
 export * from './finance-deadlines.js';
 export * from './finance-errors.js';
 export * from './finance-fx.js';

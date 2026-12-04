@@ -172,6 +172,8 @@ export const ID_PREFIXES = {
   financeDifference: 'fdf',
   financePayrollRun: 'fpr',
   financeMailSource: 'fml',
+  /** The owner's own read-only link to their bank through Ponto (Whombat finance.md, stage 1b). */
+  financeBankLink: 'fbl',
   /** A test run of a mailbox for Finance, kept in memory a while. */
   financeMailTrial: 'fmt',
   /** A document upload in flight, reserved before its bytes come over the session. */

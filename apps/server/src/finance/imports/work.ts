@@ -71,6 +71,8 @@ export const StatementHead = z.object({
   /** The statement's own start and end times (ISO instants), when its file gives them. */
   fromAt: z.string().datetime().nullable().optional(),
   toAt: z.string().datetime().nullable().optional(),
+  /** Whether the end time was written without a zone (`CamtStatement.toLocal`); absent when not known. */
+  toLocal: z.boolean().nullable().optional(),
   openingBalance: MinorAmount,
   closingBalance: MinorAmount,
   /** The statement's own lines in the file, counted and added up (whatever an earlier statement brought already). */
@@ -119,6 +121,9 @@ export const BankLineIn = z.object({
   repeat: z.boolean().optional(),
   /** How many payments the statement entry holds (>1 for a known batch); absent or null otherwise. */
   transactionCount: z.number().int().min(2).nullable().optional(),
+  /** A line the bank link read: the provider's id for it and the bank's reference as the provider gives it. */
+  providerTxId: z.string().min(1).max(80).nullable().optional(),
+  providerRef: z.string().max(80).nullable().optional(),
 });
 
 export const PayrollRunIn = z.object({
@@ -138,6 +143,14 @@ export const PayrollRunIn = z.object({
     )
     .max(2000),
 });
+
+/** A chunk of bank statements and their lines (a statement file's, or the bank link's days). */
+export const BankChunkWork = z.object({
+  type: z.literal('bank'),
+  statements: z.array(StatementHead).max(BANK_CHUNK_STATEMENTS),
+  lines: z.array(BankLineIn).max(BANK_CHUNK_LINES),
+});
+export type BankChunkWork = z.infer<typeof BankChunkWork>;
 
 export const ChunkWork = z.discriminatedUnion('type', [
   /** Accounts of the file's chart the administration lacks. */
@@ -196,11 +209,7 @@ export const ChunkWork = z.discriminatedUnion('type', [
       .max(100),
   }),
   /** Bank statements and their lines. */
-  z.object({
-    type: z.literal('bank'),
-    statements: z.array(StatementHead).max(BANK_CHUNK_STATEMENTS),
-    lines: z.array(BankLineIn).max(BANK_CHUNK_LINES),
-  }),
+  BankChunkWork,
   /** Payroll runs, each stored once with one draft proposal. */
   z.object({ type: z.literal('payroll'), runs: z.array(PayrollRunIn).max(200) }),
 ]);
