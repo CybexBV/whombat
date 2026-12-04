@@ -12,6 +12,7 @@
  * Tests reach a fake model on 127.0.0.1 only through `useLocalModelNetForTests` (refused outside `NODE_ENV=test`): a
  * resolver and a dial map, so the fake stands behind a home-network address the real checks accept.
  */
+import { createHash } from 'node:crypto';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { checkLocalModel, LOCAL_MODEL_CHECK_MS } from '@whombat/agent-runtime';
 import {
@@ -22,6 +23,7 @@ import {
   localModelReach,
   ModelId,
   PROVIDER_MODELS_MAX,
+  type ParsedVaultUrl,
   parseVaultUrl,
 } from '@whombat/core';
 import { OutboundError, type OutboundPolicy, outboundErrorOf, outboundRequest } from '../lib/outbound';
@@ -344,30 +346,52 @@ export async function localModelRoute(
   if (!stored) return null;
   const parsed = parseVaultUrl(stored.baseUrl);
   if (!parsed.ok) return null;
-  const { scheme, host, hostKind, port, basePath } = parsed.url;
+  const { scheme, host, hostKind } = parsed.url;
   const addresses = await addressesOf(services, host, hostKind);
   const reach = addresses ? localModelReach(scheme, addresses) : null;
   if (!addresses || !reach) return null;
-  let shown = host;
-  try {
-    shown = new URL(stored.baseUrl).host.slice(0, 200) || host;
-  } catch {}
+  const place = modelPlace(parsed.url);
   return {
     kind: reach === 'private' ? 'local' : 'internet',
-    host: shown,
+    host: place.shown,
     label: stored.label?.trim() || stored.model.trim() || null,
     // The place, not its name: the model picked there or the label it has never change where a document goes.
-    id: `${scheme}://${hostKind === 'ipv6' ? `[${host}]` : host}:${port}${basePath}`.slice(0, 400),
+    id: routeId(place.canonical),
     addresses: [...new Set(addresses)].slice(0, 16),
   };
+}
+
+/**
+ * A model's place from its parsed base URL: `shown` is the address as people read it, scheme and path included
+ * (`https://models.example.com/v1`), `canonical` the scheme, address, port and path in full.
+ */
+export function modelPlace(url: ParsedVaultUrl): { shown: string; canonical: string } {
+  const host = url.hostKind === 'ipv6' ? `[${url.host}]` : url.host;
+  return {
+    shown: `${url.origin}${url.basePath}`,
+    canonical: `${url.scheme}://${host}:${url.port}${url.basePath}`,
+  };
+}
+
+/** How long a route's identity is kept as written (`FinanceAiModelWhere.id`'s bound). */
+const ROUTE_ID_MAX = 400;
+
+/**
+ * A route's identity: as written when it is short, else its start and a digest of all of it, so two addresses that
+ * differ anywhere, also far down a long path, are never the same place.
+ */
+export function routeId(text: string): string {
+  if (text.length <= ROUTE_ID_MAX) return text;
+  return `${text.slice(0, 300)}…sha256:${createHash('sha256').update(text, 'utf8').digest('hex')}`;
 }
 
 /** Where the model on the network is (`localModelRoute`): its kind, the words shown, its identity and its addresses. */
 export interface LocalModelRoute {
   kind: 'local' | 'internet';
+  /** The address as people read it, scheme and path included. */
   host: string;
   label: string | null;
-  /** The scheme, address, port and path. */
+  /** The scheme, address, port and path (`routeId`). */
   id: string;
   /** What its host resolved to when it was classified: a Finance read connects to these only. */
   addresses: string[];

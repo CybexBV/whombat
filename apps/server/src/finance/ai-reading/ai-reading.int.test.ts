@@ -537,7 +537,7 @@ afterAll(() => {
 const LOCAL_ROUTE = {
   kind: 'local',
   label: 'Studio Ollama',
-  host: '10.100.0.12:11434',
+  host: 'http://10.100.0.12:11434/v1',
   id: 'http://10.100.0.12:11434/v1',
 };
 
@@ -576,7 +576,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
     // Switching on with a place the owner wasn't shown (stale, or none) is refused with where it goes now.
     for (const where of [
       undefined,
-      { ...LOCAL_ROUTE, host: '10.100.0.99:11434', id: 'http://10.100.0.99:11434/v1' },
+      { ...LOCAL_ROUTE, host: 'http://10.100.0.99:11434/v1', id: 'http://10.100.0.99:11434/v1' },
     ]) {
       const stale = await call('POST', `/administrations/${adminAId}/ai-reading`, {
         expectedVersion: 1,
@@ -1346,7 +1346,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       expect(models.find((m) => m.provider === 'local')?.where).toEqual({
         kind: 'internet',
         label: 'Studio Ollama',
-        host: 'models.example.com',
+        host: 'https://models.example.com/v1',
         id: 'https://models.example.com:443/v1',
       });
 
@@ -1379,7 +1379,7 @@ describe('Finance AI reading (item 19, opt-in per business)', () => {
       expect(picked.aiReading?.where).toEqual({
         kind: 'internet',
         label: 'Studio Ollama',
-        host: 'models.example.com',
+        host: 'https://models.example.com/v1',
         id: 'https://models.example.com:443/v1',
       });
       const retry = await call('POST', `/dossiers/${dossier.id}/ai-read`, {

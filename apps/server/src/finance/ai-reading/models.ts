@@ -11,12 +11,11 @@ import {
   type FinanceAiModelWhere,
   type LocalModelView,
   parseVaultUrl,
-  vaultEntryAddress,
 } from '@whombat/core';
 import { burrowLocalModel, providerModels } from '../../chats/thread-runtime';
 import type { Db } from '../../db/client';
 import { gatewayName, switchedGateway } from '../../gateway/store';
-import { type LocalModelRoute, localModelRoute } from '../../local-model/check';
+import { type LocalModelRoute, localModelRoute, modelPlace, routeId } from '../../local-model/check';
 import { agentRuntimeOf, loadAgentRow, type PrincipalRow } from '../../read/principals';
 import { providerReadiness } from '../../runtime/readiness';
 import type { Services } from '../../services';
@@ -48,7 +47,7 @@ export async function currentAiRoute(
     : null;
 }
 
-/** A model on the network as a read's route: shown by its address, known by its scheme, address, port and path. */
+/** A model on the network as a read's route: shown and known by its scheme, address, port and path. */
 export function localWhere(route: LocalModelRoute): FinanceAiModelWhere {
   return { kind: route.kind, label: route.label, host: route.host, id: route.id };
 }
@@ -66,14 +65,14 @@ export function gatewayWhere(
   const vendor = vendorOf(provider);
   const parsed = parseVaultUrl(gateway.baseUrl);
   const place = parsed.ok
-    ? `${parsed.url.scheme}://${parsed.url.hostKind === 'ipv6' ? `[${parsed.url.host}]` : parsed.url.host}:${parsed.url.port}${parsed.url.basePath}`
-    : gateway.baseUrl.trim();
+    ? modelPlace(parsed.url)
+    : { shown: gateway.baseUrl.trim(), canonical: gateway.baseUrl.trim() };
   return {
     kind: 'gateway',
     label: gateway.name ?? 'AI gateway',
     host: vendor,
-    address: vaultEntryAddress(gateway.baseUrl).slice(0, 200),
-    id: `gateway:${gateway.connectionId}:${vendor}:${place}`.slice(0, 400),
+    address: place.shown,
+    id: routeId(`gateway:${gateway.connectionId}:${vendor}:${place.canonical}`),
   };
 }
 

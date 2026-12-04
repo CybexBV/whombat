@@ -33,14 +33,18 @@ export const FinanceAiModelWhere = z.object({
   kind: z.enum(['local', 'internet', 'cloud', 'gateway']),
   /** Vendor, gateway or local model label (`Anthropic`, `OpenAI`, local label, gateway name): words only. */
   label: Text(160).nullable(),
-  /** The address's host for `local` and `internet` (`10.100.0.5:11434`), the vendor for `gateway`. */
-  host: Text(200).nullable(),
-  /** The AI gateway's address as people read it (`gateway.example.com`), for `gateway`. */
-  address: Text(200).nullable().optional(),
+  /**
+   * The address for `local` and `internet` as people read it, scheme and path included (`http://10.100.0.5:11434/v1`),
+   * as long as a model's address may be; the vendor for `gateway`.
+   */
+  host: Text(2000).nullable(),
+  /** The AI gateway's address as people read it, scheme and path included (`https://gateway.example.com/v1`). */
+  address: Text(2000).nullable().optional(),
   /**
    * What the place is, whatever it is called: the scheme, address, port and path of a model on the network
    * (`https://10.100.0.5:11434/v1`), the AI gateway's connection, its address and the vendor behind it, or the vendor. Renaming a
-   * model or a connection, or picking another default model at the same address, leaves it as it is.
+   * model or a connection, or picking another default model at the same address, leaves it as it is. An address too
+   * long to keep whole is known by its start and a digest of all of it.
    */
   id: Text(400).optional(),
 });

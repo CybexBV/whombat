@@ -3,7 +3,7 @@
  * picking another default model at the same address, keeps the owner's consent; another address or connection doesn't,
  * also when the AI gateway's connection itself is edited to another address.
  */
-import { sameAiRoute } from '@whombat/core';
+import { FinanceAiModelWhere, sameAiRoute } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { localModelRoute } from '../../local-model/check';
 import type { Services } from '../../services';
@@ -50,7 +50,7 @@ describe('a Finance read’s route', () => {
       baseUrl,
     });
     const agreed = gatewayWhere('claude', at('con_gateway_1', 'Gateway'));
-    expect(agreed).toMatchObject({ kind: 'gateway', address: 'office.example.com' });
+    expect(agreed).toMatchObject({ kind: 'gateway', address: 'https://office.example.com/v1' });
     expect(sameAiRoute(agreed, gatewayWhere('claude', at('con_gateway_1', 'Renamed gateway')))).toBe(true);
     expect(
       sameAiRoute(
@@ -72,5 +72,35 @@ describe('a Finance read’s route', () => {
         sameAiRoute(agreed, gatewayWhere('claude', at('con_gateway_1', 'Gateway', baseUrl))),
         baseUrl,
       ).toBe(false);
+  });
+
+  it('is another place when only the path differs, also far down a long path, and shows the path it covers', async () => {
+    const long = `/${'tenants/'.repeat(60)}`;
+    const a = `https://office.example.com${long}alpha`;
+    const b = `https://office.example.com${long}bravo`;
+    expect(a.length).toBeGreaterThan(450);
+    const gatewayA = gatewayWhere('claude', { connectionId: 'con_gateway_1', name: 'Gateway', baseUrl: a });
+    const gatewayB = gatewayWhere('claude', { connectionId: 'con_gateway_1', name: 'Gateway', baseUrl: b });
+    expect(sameAiRoute(gatewayA, gatewayB)).toBe(false);
+    expect(gatewayA.address).toBe(a);
+    expect(FinanceAiModelWhere.safeParse(gatewayA).success).toBe(true);
+    expect(
+      sameAiRoute(
+        gatewayA,
+        gatewayWhere('claude', { connectionId: 'con_gateway_1', name: 'New name', baseUrl: a }),
+      ),
+    ).toBe(true);
+
+    const localA = await local({ baseUrl: `http://10.100.0.5:11434${long}alpha`, model: 'llama-a' });
+    const localB = await local({ baseUrl: `http://10.100.0.5:11434${long}bravo`, model: 'llama-a' });
+    expect(sameAiRoute(localA, localB)).toBe(false);
+    expect(localA.host).toBe(`http://10.100.0.5:11434${long}alpha`);
+    expect(FinanceAiModelWhere.safeParse(localA).success).toBe(true);
+    expect(
+      sameAiRoute(localA, await local({ baseUrl: `http://10.100.0.5:11434${long}alpha/`, model: 'llama-b' })),
+    ).toBe(true);
+    expect((await local({ baseUrl: 'http://10.100.0.5:11434/v1', model: 'llama-a' })).host).toBe(
+      'http://10.100.0.5:11434/v1',
+    );
   });
 });

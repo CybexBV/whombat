@@ -1,18 +1,26 @@
 /**
  * A Finance AI read through the AI gateway (docs/decisions/finance.md): the place the owner agrees to is the gateway's
- * connection and its address, so an edit of the same connection's address stops the read and asks again, while a
- * rename keeps the consent; the relay forwards a read's requests only through the connection and address agreed to,
- * also when the change came after the document's files were fetched; and a read whose turn the gateway can't take ends
- * at once, saying the model isn't ready.
+ * connection and its whole address, so an edit of the same connection's address (its path too, however long) stops the
+ * read and asks again, while a rename keeps the consent; the relay forwards a read's requests only through the
+ * connection and address agreed to, also when the change came after the document's files were fetched; and a read
+ * whose turn the gateway can't take ends at once, saying the model isn't ready.
  * Needs Postgres: the connection, the business's setting, the read and its turn all go through the commit pipeline.
  */
 import { writeFile } from 'node:fs/promises';
-import { api, buildPath, type FinanceAdministration, type FinanceDossier } from '@whombat/core';
+import {
+  api,
+  buildPath,
+  type FinanceAdministration,
+  type FinanceAiModelWhere,
+  type FinanceDossier,
+  sameAiRoute,
+} from '@whombat/core';
 import { and, desc, eq, ne } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { issueDispatchToken } from '../../auth/agent-tokens';
 import {
   burrows,
+  catalogConnections,
   dispatches,
   financeAiReads,
   financeDossierDocuments,
@@ -292,7 +300,7 @@ describe('a Finance read through the AI gateway', () => {
       kind: 'gateway',
       label: 'Office gateway',
       host: 'Anthropic',
-      address: `${HOST}:${fusebox.port}`,
+      address: `http://${HOST}:${fusebox.port}`,
     });
 
     const dossier = await uploadReceipt('gamma-lunch.jpg', uniqueJpeg('gamma-lunch'));
@@ -334,8 +342,46 @@ describe('a Finance read through the AI gateway', () => {
       status: 'failed',
       problem: 'route_changed',
     });
-    expect(await claudeWhere()).toMatchObject({ kind: 'gateway', address: `${OTHER_HOST}:${fusebox.port}` });
+    expect(await claudeWhere()).toMatchObject({
+      kind: 'gateway',
+      address: `http://${OTHER_HOST}:${fusebox.port}`,
+    });
     expect((await agreeToClaude()).aiReading?.where).toEqual(await claudeWhere());
+  });
+
+  it('is another place when only the gateway’s path changes, also past its first 400 characters', async () => {
+    const long = `/${'tenants/'.repeat(60)}`;
+    const at = (tenant: string) => `http://${HOST}:${fusebox.port}${long}${tenant}`;
+    expect(at('alpha').length).toBeGreaterThan(450);
+    // Set straight on the connection: the fake gateway answers only at its root, so saving it would fail its check.
+    const moveTo = (baseUrl: string) =>
+      db().update(catalogConnections).set({ baseUrl }).where(eq(catalogConnections.id, connectionId));
+    try {
+      await moveTo(at('alpha'));
+      const agreed = must((await agreeToClaude()).aiReading?.where, 'where');
+      // Settings names the whole address the owner agrees to, its path included.
+      expect(agreed).toMatchObject({ kind: 'gateway', address: at('alpha') });
+
+      const dossier = await uploadReceipt('gamma-parking.jpg', uniqueJpeg('gamma-parking'));
+      const { dispatch } = await readOf(dossier.id);
+      const claimed = await claimOnly(dispatch.id);
+      expect(claimed?.dispatch.id).toBe(dispatch.id);
+      const att = must(claimed?.attachments[0]?.id, 'attachment');
+      expect(await financeReadAttachment(t.services, dispatch, att)).not.toBeNull();
+
+      const before = fusebox.requests.length;
+      await moveTo(at('bravo'));
+      expect(await relayed(dispatch.id)).toBe(403);
+      expect(fusebox.requests).toHaveLength(before);
+      expect(await financeReadAttachment(t.services, dispatch, att)).toBeNull();
+      // Settings shows the new address, which isn't the one agreed to: it asks again.
+      const now = await claudeWhere();
+      expect(now).toMatchObject({ kind: 'gateway', address: at('bravo') });
+      expect(sameAiRoute(agreed, now as FinanceAiModelWhere)).toBe(false);
+    } finally {
+      await moveTo(url);
+      await agreeToClaude();
+    }
   });
 
   it('ends a read at once when the gateway can’t take its turn, saying the model isn’t ready', async () => {
