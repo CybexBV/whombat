@@ -75,6 +75,7 @@ describe('VAT return filed: contracts', () => {
       from: '2027-01-01',
       to: '2027-03-31',
       unavailable: null,
+      periods: ['2027-Q1', '2026-Q4'],
       blocks: [
         {
           kind: 'statements',
