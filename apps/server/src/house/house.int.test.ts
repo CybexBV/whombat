@@ -1602,6 +1602,35 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
     });
     expect(toMark.devices.some((d) => d.id === coffeeDeviceId)).toBe(true);
 
+    // Doors and gates, and Technical, as House settings lists them: what shows there, and what could.
+    const list = async (filter: string) =>
+      (
+        await okResult<HouseDevicesPageResponse>(owner, 'house.devices', {
+          params: B,
+          query: { filter, limit: 100 },
+        })
+      ).devices;
+    expect(settings.counts.doors).toBeGreaterThan(0);
+    expect(settings.counts.technical).toBeGreaterThan(0);
+    const doors = await list('doors');
+    expect(doors.find((d) => d.id === lockDeviceId)).toMatchObject({ door: true, doorChoice: false });
+    expect(doors.some((d) => d.id === coffeeDeviceId)).toBe(false);
+    expect((await list('door_choices')).find((d) => d.id === coffeeDeviceId)?.doorChoice).toBe(true);
+    await okResult(owner, 'house.devices.set', {
+      params: B,
+      body: { deviceId: coffeeDeviceId, deviceClass: 'door' },
+    });
+    expect((await list('doors')).some((d) => d.id === coffeeDeviceId)).toBe(true);
+    expect((await list('door_choices')).some((d) => d.id === coffeeDeviceId)).toBe(false);
+    const technical = await list('technical');
+    expect(technical.length).toBe(settings.counts.technical);
+    expect(technical.every((d) => d.placement === 'technical')).toBe(true);
+    const techOverview = await okResult<HouseOverview>(owner, 'house.overview', { params: B });
+    expect((techOverview.technical ?? []).map((d) => d.deviceId)).toEqual(technical.map((d) => d.id));
+    const techChoices = await list('technical_choices');
+    expect(techChoices.some((d) => d.id === lightDeviceId)).toBe(true);
+    expect(techChoices.some((d) => d.placement === 'technical')).toBe(false);
+
     const updatedDev = await okResult<{ device: { id: string; deviceClass: string }; removed: boolean }>(
       owner,
       'house.devices.set',

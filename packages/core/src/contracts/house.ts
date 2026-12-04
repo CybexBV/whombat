@@ -274,6 +274,12 @@ export const HouseSettingsCounts = z.object({
   toMark: Count,
   gone: Count,
   total: Count,
+  /**
+   * Devices that show under Doors and gates, and devices in Technical. A box that sends them also answers the
+   * `doors`, `door_choices`, `technical` and `technical_choices` device lists; the apps offer those settings only then.
+   */
+  doors: Count.optional(),
+  technical: Count.optional(),
 });
 export type HouseSettingsCounts = z.infer<typeof HouseSettingsCounts>;
 
@@ -335,7 +341,21 @@ export const HouseSettingsResponse = z.object({
 });
 export type HouseSettingsResponse = z.infer<typeof HouseSettingsResponse>;
 
-export const HouseDevicesFilter = z.enum(['all', 'to_place', 'to_mark', 'gone']);
+/**
+ * Which devices `house.devices` lists: all of them, those to place, to mark or gone; those that show under Doors and
+ * gates (`doors`) and those the owner may mark as one (`door_choices`); those in Technical (`technical`, in the
+ * order House shows them) and those the owner may put there (`technical_choices`).
+ */
+export const HouseDevicesFilter = z.enum([
+  'all',
+  'to_place',
+  'to_mark',
+  'gone',
+  'doors',
+  'door_choices',
+  'technical',
+  'technical_choices',
+]);
 export type HouseDevicesFilter = z.infer<typeof HouseDevicesFilter>;
 
 export const HouseTemperatureCapabilityOption = z.object({
@@ -367,6 +387,13 @@ export const HouseSettingsDeviceItem = z.object({
   capabilityCount: Count,
   primaryKinds: z.array(HouseCapabilityKind).max(8),
   pairedContactId: HouseCapabilityId.nullable(),
+  /** Shows under Doors and gates: a lock, the alarm, or a switch, button or cover that works as a door. */
+  door: z.boolean().optional(),
+  /**
+   * The owner's mark decides whether it shows under Doors and gates (marked a door it does, marked everyday it
+   * doesn't). False for a lock or an alarm, which always do, and for a device with nothing that could open.
+   */
+  doorChoice: z.boolean().optional(),
   /** Temperature sensor capabilities on this device that may be marked as a freezer or fridge watch. */
   temperatureCapabilities: z.array(HouseTemperatureCapabilityOption).optional(),
 });

@@ -1895,15 +1895,16 @@ describe('classification + projection together on mixed devices (fixes 1–10, 2
     const irrRoom = overview?.groups[0]?.rooms.find((r) => r.id === 'hrm_irr');
     expect(irrRoom?.status).toEqual({ kind: 'off', since: '2026-12-03T06:35:00.000Z' });
 
-    // Technical section + tile carry structured statuses (device name + HouseStatus, no English prose).
+    // Technical section + tile carry structured statuses (device name + HouseStatus, no English prose), in the order
+    // a room lists its devices (position, then name).
     expect(overview?.technical?.map((t) => ({ name: t.name, status: t.status }))).toEqual([
-      { name: 'Heat pump', status: { kind: 'on' } },
       { name: 'Floor heating', status: { kind: 'temperature', value: 94, unit: 'F' } },
+      { name: 'Heat pump', status: { kind: 'on' } },
     ]);
     const techTile = overview?.forYou.find((t) => t.kind === 'technical');
     expect(techTile?.kind === 'technical' && techTile.statuses).toEqual([
-      { deviceId: 'hdv_hp', name: 'Heat pump', status: { kind: 'on' } },
       { deviceId: 'hdv_floor', name: 'Floor heating', status: { kind: 'temperature', value: 94, unit: 'F' } },
+      { deviceId: 'hdv_hp', name: 'Heat pump', status: { kind: 'on' } },
     ]);
 
     // Device tile for a door capability carries doorKind, doorActions, and structured status (no English text).
