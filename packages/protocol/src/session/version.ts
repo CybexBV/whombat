@@ -193,6 +193,9 @@ export const HOUSE_ALARM_MOVE_MINOR = 80;
  * €50,000 ICP goods), crossing-sale `look` reason, Overview threshold notes, and the `icp` period-package section;
  * minor 77 (`HOUSE_ENERGY_PICKS_MINOR`) adds Whombat-owned energy meter picks (`house.energy.picks`,
  * `house.energy.candidates`, `house.energy.picks.set`; owner only);
+ * minor 79 is UniFi Protect inside House (`HOUSE_PROTECT_MINOR`: live Protect state and events, `smart_detection`
+ * capability name key, and moving Home Assistant's `unifiprotect` devices onto the Protect engine with
+ * `nativeIntegration: 'unifi_protect'`);
  * minor 80 moves Home Assistant's alarm panel onto Whombat's alarm (`HOUSE_ALARM_MOVE_MINOR`: the alarm's `trial` and
  * `haPanels`, `alarmPanels` on `house.haAutomations.read`, and `house.haAutomations.alarmPanel`).
  */
@@ -522,6 +525,14 @@ export const FINANCE_VAT_FILED_MINOR = 72;
  * optional fields are left out and `kor_threshold_crossed` downgrades cleanly.
  */
 export const FINANCE_ICP_MINOR = 73;
+
+/**
+ * Session protocol minor (major 5) for UniFi Protect inside House: live Protect state and event capabilities
+ * (including `smart_detection` `nameKey`) and moving Home Assistant's `unifiprotect` devices onto the server's
+ * Protect engine (`nativeIntegration: 'unifi_protect'`). Older sessions below this minor omit Protect move offers,
+ * matches, and records, and strip `smart_detection` `nameKey`.
+ */
+export const HOUSE_PROTECT_MINOR = 79;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

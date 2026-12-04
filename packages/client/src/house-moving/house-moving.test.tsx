@@ -410,16 +410,27 @@ describe('what a Home Assistant source can move', () => {
         sharing: 'takeover',
         scope: 'integration',
       }),
+      match({
+        deviceId: 'hdv_p',
+        deviceName: 'Front Doorbell',
+        nativeSourceId: 'hsr_protect',
+        nativeIntegration: 'unifi_protect',
+        sharing: 'shared',
+        scope: 'device',
+      }),
       match({ deviceId: 'hdv_e', status: 'ambiguous', nativeSourceId: null, nativeIntegration: null }),
       match({ deviceId: 'hdv_f', status: 'unmatched', nativeSourceId: null, nativeIntegration: null }),
     ]);
-    expect(view.groups.map((g) => [g.integration, g.scope, g.devices.map((d) => d.deviceName)])).toEqual([
-      ['hue', 'device', ['Bank', 'Eettafel']],
-      ['zwave', 'integration', ['Klep tuin']],
+    expect(
+      view.groups.map((g) => [g.integration, g.name, g.scope, g.devices.map((d) => d.deviceName)]),
+    ).toEqual([
+      ['hue', 'Philips Hue', 'device', ['Bank', 'Eettafel']],
+      ['unifi_protect', 'UniFi Protect', 'device', ['Front Doorbell']],
+      ['zwave', 'Z-Wave', 'integration', ['Klep tuin']],
     ]);
     expect(view.ambiguous.map((m) => m.deviceId)).toEqual(['hdv_e']);
     expect(view.unmatchedCount).toBe(1);
-    expect(view.movableCount).toBe(3);
+    expect(view.movableCount).toBe(4);
   });
 
   it('asks the owner for the next step of a move and for Home Assistant’s automations to go off', () => {

@@ -30,7 +30,7 @@ import {
   useHouseNativeInstanceRemove,
   useHouseNativeInstances,
 } from '@whombat/client/house-native/react';
-import type { HouseIntegrationId, HouseSettingsResponse } from '@whombat/core';
+import type { HouseIntegrationId, HouseMoveIntegrationId, HouseSettingsResponse } from '@whombat/core';
 import type { HouseNativeDeviceRemoveOutcome } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { type ReactNode, useState } from 'react';
@@ -51,7 +51,7 @@ export function Row({
   end,
   first = false,
 }: {
-  mark?: HouseIntegrationId;
+  mark?: HouseMoveIntegrationId;
   /** A connection's maker, when the row isn't one of the house's own integrations. */
   brand?: BrandMarkName | null;
   title: string;

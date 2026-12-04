@@ -3,7 +3,7 @@
  * of the same name, so a test reads what a screen draws (its words, labels and buttons) without a phone. Only what the
  * rendered screens use is here; a screen that needs more fails loudly at import, and the missing piece goes here.
  */
-import { createElement, forwardRef, type ReactNode } from 'react';
+import { createContext, createElement, forwardRef, type ReactNode } from 'react';
 
 type Props = Record<string, unknown> & { children?: ReactNode };
 
@@ -18,7 +18,7 @@ function host(name: string) {
 export const View = host('View');
 export const Text = host('Text');
 export const Image = host('Image');
-export const ScrollView = host('ScrollView');
+export const ScrollView = Object.assign(host('ScrollView'), { Context: createContext<unknown>(null) });
 export const TextInput = host('TextInput');
 export const Switch = host('Switch');
 export const ActivityIndicator = host('ActivityIndicator');

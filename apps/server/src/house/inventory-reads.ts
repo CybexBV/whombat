@@ -531,7 +531,7 @@ export async function readHouseInventory(
     protocolKnowsHouseMoving(protocolMinor) &&
     (page.section === 'devices' || page.section === 'integrations')
   ) {
-    const offers = await computeMoveOffersForHouse(services, houseId);
+    const offers = await computeMoveOffersForHouse(services, houseId, protocolMinor);
     const attachOffer = (d: {
       moved: boolean;
       whombatDeviceId: string | null;

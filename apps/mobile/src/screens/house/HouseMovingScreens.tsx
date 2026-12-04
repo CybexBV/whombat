@@ -47,8 +47,8 @@ import {
 import { integrationName } from '@whombat/client/house-native';
 import type {
   HouseHaAutomationHandoff,
-  HouseIntegrationId,
   HouseMoveEntities,
+  HouseMoveIntegrationId,
   HouseSourceSummary,
 } from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
@@ -76,7 +76,7 @@ export function MovingHead({
   title,
   sub,
 }: {
-  integration: HouseIntegrationId | 'homeassistant';
+  integration: HouseMoveIntegrationId | 'homeassistant';
   title: string;
   sub?: string | null;
 }) {
@@ -497,7 +497,7 @@ export function HouseMoveFromHaSection({
 }: {
   burrow: string;
   nativeSourceId: string;
-  integration: HouseIntegrationId;
+  integration: HouseMoveIntegrationId;
   onPreview: (query: HouseMovePreviewQuery) => void;
   onOpenMove: (moveId: string) => void;
 }) {

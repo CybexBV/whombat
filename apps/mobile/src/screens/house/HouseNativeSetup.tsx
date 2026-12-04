@@ -31,7 +31,13 @@ import {
   useHouseNativeAddToHouse,
   useHouseNativeSetup,
 } from '@whombat/client/house-native/react';
-import type { HouseIntegrationId, HouseSetupAnswer, HouseSetupStep, HouseSetupWords } from '@whombat/core';
+import type {
+  HouseIntegrationId,
+  HouseMoveIntegrationId,
+  HouseSetupAnswer,
+  HouseSetupStep,
+  HouseSetupWords,
+} from '@whombat/core';
 import { interpolate } from '@whombat/core/i18n';
 import * as DocumentPicker from 'expo-document-picker';
 import { type Context, useEffect, useMemo, useRef, useState } from 'react';
@@ -55,7 +61,7 @@ export interface PickedSetupFile {
   size: number;
 }
 
-export function IntegrationMarkTile({ id }: { id: HouseIntegrationId }) {
+export function IntegrationMarkTile({ id }: { id: HouseMoveIntegrationId }) {
   return <MarkTile mark={integrationMark(id)} />;
 }
 

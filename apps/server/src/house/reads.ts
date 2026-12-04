@@ -69,6 +69,7 @@ import {
   protocolKnowsHousePreview,
   protocolKnowsHouseScenesFor,
   requireHouseOwner,
+  snapshotForProtocol,
 } from './access';
 import { computeMoveOffersForHouse } from './moving';
 import { houseServiceFor } from './service';
@@ -125,8 +126,9 @@ export async function readHouseOverview(
   const viewer = await houseViewerFor(services.db, access, protocolMinor, opts);
   if (!viewer) throw notFound('House');
 
-  const snapshot = await loadHouseSnapshot(services, access.burrow.id);
-  if (!snapshot) throw notFound('House');
+  const rawSnapshot = await loadHouseSnapshot(services, access.burrow.id);
+  if (!rawSnapshot) throw notFound('House');
+  const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
   const [forYouRow] = await services.db
     .select({ tiles: houseForYou.tiles })
@@ -200,10 +202,11 @@ export async function readHouseRoom(
     });
   }
 
-  const snapshot = await loadHouseSnapshot(services, access.burrow.id, {
+  const rawSnapshot = await loadHouseSnapshot(services, access.burrow.id, {
     resolveCausesForRoomId: roomId,
   });
-  if (!snapshot) throw notFound('Room');
+  if (!rawSnapshot) throw notFound('Room');
+  const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
   const detail = projectRoom(snapshot, roomId, viewer, {
     cursor: page.cursor,
@@ -241,8 +244,9 @@ export async function readHouseScenes(
     });
   }
 
-  const snapshot = await loadHouseSnapshot(services, access.burrow.id);
-  if (!snapshot) throw notFound('House');
+  const rawSnapshot = await loadHouseSnapshot(services, access.burrow.id);
+  if (!rawSnapshot) throw notFound('House');
+  const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
   const page = projectScenes(snapshot, viewer, {
     roomId: query.roomId,
@@ -284,8 +288,9 @@ export async function readHouseDevice(
     });
   }
 
-  const snapshot = await loadHouseSnapshot(services, access.burrow.id);
-  if (!snapshot) throw notFound('Device');
+  const rawSnapshot = await loadHouseSnapshot(services, access.burrow.id);
+  if (!rawSnapshot) throw notFound('Device');
+  const snapshot = snapshotForProtocol(rawSnapshot, protocolMinor);
 
   const detail = projectDeviceDetail(snapshot, deviceId, viewer, {
     offset,
@@ -298,7 +303,7 @@ export async function readHouseDevice(
     shown = rest;
   }
   if (viewer.role === 'owner' && protocolKnowsHouseMoving(protocolMinor)) {
-    const offers = await computeMoveOffersForHouse(services, snapshot.houseId);
+    const offers = await computeMoveOffersForHouse(services, snapshot.houseId, protocolMinor);
     const moveOffer = offers.byDeviceId.get(deviceId) ?? null;
     if (moveOffer) return { ...shown, moveOffer };
   }

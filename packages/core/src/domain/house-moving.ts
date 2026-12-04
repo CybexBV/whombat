@@ -18,7 +18,7 @@ import { AutomationId } from './automation-common.js';
 import { Count, Timestamp } from './common.js';
 import { HouseCapabilityKind, HouseDeviceMoveOffer } from './house.js';
 import { HouseInventoryRelatedRef } from './house-inventory.js';
-import { HouseIntegrationId, HouseIntegrationSharing } from './house-native.js';
+import { HouseIntegrationSharing, HouseMoveIntegrationId } from './house-native.js';
 
 export { HouseDeviceMoveOffer };
 
@@ -150,7 +150,7 @@ export const HouseMoveDevicePlan = z.object({
   haExternalId: z.string().min(1).max(256),
   haEntityIds: z.array(z.string().min(1).max(256)),
   nativeSourceId: HouseSourceId,
-  nativeIntegration: HouseIntegrationId,
+  nativeIntegration: HouseMoveIntegrationId,
   nativeDeviceKey: z.string().min(1).max(200),
   nativeDeviceName: z.string().min(1).max(120),
   proofs: z.array(HouseMoveMatchProof),
@@ -254,7 +254,7 @@ export const HouseMovePreview = z.object({
   scope: HouseMoveScope,
   haSourceId: HouseSourceId,
   nativeSourceId: HouseSourceId,
-  nativeIntegration: HouseIntegrationId,
+  nativeIntegration: HouseMoveIntegrationId,
   sharing: HouseIntegrationSharing,
   moveBack: HouseMoveBackRule,
   canProceed: z.boolean(),
@@ -317,7 +317,7 @@ export const HouseMoveRecord = z.object({
   state: HouseMoveState,
   haSourceId: HouseSourceId,
   nativeSourceId: HouseSourceId,
-  nativeIntegration: HouseIntegrationId,
+  nativeIntegration: HouseMoveIntegrationId,
   sharing: HouseIntegrationSharing,
   deviceIds: z.array(HouseDeviceId),
   devices: z.array(HouseMoveDevicePlan),
@@ -343,7 +343,7 @@ export const HouseMoveMatchItem = z.object({
   haDeviceId: z.string().max(256).nullable(),
   haIntegrationDomain: z.string().max(120).nullable(),
   nativeSourceId: HouseSourceId.nullable(),
-  nativeIntegration: HouseIntegrationId.nullable(),
+  nativeIntegration: HouseMoveIntegrationId.nullable(),
   sharing: HouseIntegrationSharing.nullable(),
   scope: HouseMoveScope.nullable(),
   status: z.enum(['matched', 'ambiguous', 'unmatched']),

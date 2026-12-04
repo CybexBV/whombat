@@ -12,6 +12,7 @@ import {
   HOUSE_SETUP_INLINE_FILE_MAX_BYTES,
   type HouseEngineKind,
   type HouseIntegrationId,
+  type HouseMoveIntegrationId,
   type HouseNativeFound,
   type HouseNativeInstanceSummary,
   type HouseNativeIntegrationSummary,
@@ -77,11 +78,13 @@ export const HOUSE_INTEGRATION_META: Readonly<Record<HouseIntegrationId, HouseIn
   zwave: { id: 'zwave', name: 'Z-Wave', mark: 'zwave', single: true, removeAsksDevice: true },
 };
 
-export function integrationName(id: HouseIntegrationId): string {
+export function integrationName(id: HouseMoveIntegrationId): string {
+  if (id === 'unifi_protect') return 'UniFi Protect';
   return HOUSE_INTEGRATION_META[id].name;
 }
 
-export function integrationMark(id: HouseIntegrationId): BrandMarkName {
+export function integrationMark(id: HouseMoveIntegrationId): BrandMarkName {
+  if (id === 'unifi_protect') return 'unifi_protect';
   return HOUSE_INTEGRATION_META[id].mark;
 }
 

@@ -92,6 +92,7 @@ import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
 import { imageRef, pictureFor, readImageRef } from '../things/images';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
+import { snapshotForProtocol } from './access';
 import { houseSettleAction } from './commands-actions';
 import { houseServiceFor } from './service';
 import { loadHouseSnapshot } from './snapshot';
@@ -1370,8 +1371,9 @@ async function roomScreenState(
 
   // Room screens are always showing: they never consult `desk_screens.locked_view` or PIN lock state,
   // and they never resolve "Why it's on" causes.
-  const snapshot = await loadHouseSnapshot(c.services, row.burrowId);
-  if (!snapshot) throw notFound('House');
+  const rawSnapshot = await loadHouseSnapshot(c.services, row.burrowId);
+  if (!rawSnapshot) throw notFound('House');
+  const snapshot = snapshotForProtocol(rawSnapshot, c.principal.protocolMinor);
 
   const { camera, cameraSourceId } = await buildCameraForState(c.services, snapshot, row.cameraDeviceId, now);
   return projectRoomScreenState(snapshot, {

@@ -83,6 +83,7 @@ import {
   nextOwnership,
   serverRuns,
 } from './automations-state';
+import type { HouseEngineEvent } from './engine';
 import { houseHaAutomationRuntimeAvailable, setHouseHaAutomationRuntime } from './ha-automations-hook';
 import { registerHouseAutomationsReady } from './move-gates';
 import type { HouseServiceAutomationPush } from './native-engine';
@@ -193,6 +194,7 @@ export class HouseAutomationsService {
       onConnected: () => this.#background('sync the house service', () => this.syncHouseService()),
       onPush: (push) => this.#background('house service push', () => this.handlePush(push)),
       onStateChanged: (sourceId) => this.#stateChanged(sourceId),
+      onEvent: (sourceId, event) => this.#engineEvent(sourceId, event),
       onAlarmChanged: (burrowId, change) => this.#alarmChanged(burrowId, change),
     });
     // Brought-over Home Assistant automations run here once turned on: turning one on adopts it into the Automations
@@ -885,7 +887,8 @@ export class HouseAutomationsService {
         e.seen.set(key, json);
         const prev = before ? (JSON.parse(before) as HouseCapabilityState) : null;
         const pressed = reading.state.lastPressedAt;
-        if (pressed && pressed !== prev?.lastPressedAt) {
+        // Protect delivers explicit events (rings as `'press'` and smart detections by kind) via `#engineEvent`.
+        if (cap.info.engine !== 'protect' && pressed && pressed !== prev?.lastPressedAt) {
           e.engine.onEvent({
             deviceId: cap.info.deviceId,
             capabilityId: cap.info.capabilityId,
@@ -899,6 +902,24 @@ export class HouseAutomationsService {
           capabilityId: cap.info.capabilityId,
           state: reading.state,
           contextId: reading.contextId,
+        });
+      }
+    }
+  }
+
+  /** A discrete capability event from an engine (e.g. Protect doorbell ring or smart detection). */
+  #engineEvent(sourceId: string, event: HouseEngineEvent): void {
+    for (const e of this.#engines.values()) {
+      if (!e.started) continue;
+      for (const cap of e.catalog.capabilities.values()) {
+        if (cap.sourceId !== sourceId || cap.ownAlarm) continue;
+        if (cap.externalId !== event.externalId) continue;
+        e.engine.onEvent({
+          deviceId: cap.info.deviceId,
+          capabilityId: cap.info.capabilityId,
+          eventKind: event.eventKind,
+          at: event.at,
+          ...(event.contextId !== undefined ? { contextId: event.contextId } : {}),
         });
       }
     }
