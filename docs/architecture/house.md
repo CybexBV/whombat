@@ -56,7 +56,8 @@ state and people's coordinates never enter Postgres.
   `HOUSE_MOVING_MINOR`; Apple Home from 58, `HOUSE_APPLE_HOME_MINOR`; history and energy from 59,
   `HOUSE_HISTORY_MINOR`; house automations from 60, `HOUSE_AUTOMATIONS_MINOR`; members listing and running scenes
   from 63, `HOUSE_MEMBER_SCENES_MINOR`; automations that can disarm from 64, `HOUSE_ALARM_AUTOMATIONS_MINOR`; light white
-  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`):
+  levels, trigger ids, months, readings in alerts and media sources from 69, `HOUSE_AUTOMATIONS_EXTENDED_MINOR`; UniFi
+  Protect moves and `smart_detection` from 79, `HOUSE_PROTECT_MINOR`):
   `packages/core/src/contracts/house.ts` (`api.house`:
   `house.status`, `house.overview`, `house.room` with cursor/limit paging and room scenes on minor 48+, `house.device`
   with cursor/limit paging, `house.act`, `house.door`, `house.scenes`, `house.scene.set`, `house.scene.remove`,
@@ -122,10 +123,15 @@ state and people's coordinates never enter Postgres.
   - `native-engine.ts`, `native-token.ts`, `native-setup.ts`, `native-marker.ts`: native House engine (`engine: 'native'`)
     talking to `@whombat/house` over `WHOMBAT_HOUSE_SOCKET`, sealed hello-token management (`appliance_state.house_service_token_enc`),
     native setup session coordination and `house-setup-file` chunked uploads, and manager marker updates (`POST /v1/house/native`).
-  - `protect-engine.ts`: read-only UniFi Protect engine wrapping the Protect integration for cameras (with still
-    snapshots via `/v1/cameras/<id>/snapshot?highQuality=false`) and door/temperature/humidity/light/battery sensors
-    (reporting `lastChanged: null` from polls and skipping `mountType === 'leak'` sensors until Protect's leak flag is
-    read).
+  - `protect-engine.ts`: read-only UniFi Protect engine wrapping the server's Protect integration (`protectSnapshot`,
+    `protectFreshSnapshot`, and live WebSocket stream hooks `onProtectStreamEvent` / `onProtectStreamConnected` from
+    `things/kinds/home/protect-events.ts`) for cameras (still snapshots via `/v1/cameras/<id>/snapshot?highQuality=false`,
+    `:motion`, doorbell `:ring`, and `:detection` with `nameKey: 'smart_detection'`), sensors (contact, `mountType === 'leak'`
+    and external leak probes reading `leakDetected` / `leakDetectedAt` never `opened`, `:motion`, low battery, and
+    enabled-only temperature/humidity/illuminance), and read-only floodlights (`:motion`). It reports live state changes
+    via `notifyEngineStateChanged` and event-id-deduped rings/smart detections via `notifyEngineEvent` (keeping newer
+    live overlays over stale polls and reconciling fresh on WebSocket reconnect), so House live views, automations, the
+    alarm, Apple Home, and history see changes right away and after reconnects.
   - `presence.ts`: per-person opt-in Home/Away reporting (`house.presence`, `house.presence.set` in `SECRET_API_OPS`
     with `retry: 'never'` and a strict schema rejecting coordinates, deleting the row when a person without `see`
     turns sharing off or keeping a cleared `sharing: false` row for people with `see`, recording only sharing on/off
@@ -1018,19 +1024,23 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
 
 ## Moving a device off Home Assistant
 
-`apps/server/src/house/moving.ts` (reads and the steps' server side), `commands-moving.ts` (the commits),
+`apps/server/src/house/moving.ts` (reads and the steps' server side), `move-targets.ts` (target source device loading
+for native integrations and UniFi Protect), `commands-moving.ts` (the commits),
 `move-plan.ts` (what the preview and the switch share) and `house-triggers.ts`; decisions in
-`docs/decisions/house-moving.md`.
+`docs/decisions/house-moving.md` and `docs/decisions/house-protect.md`.
 
 - **Matching and preview**: `house.move.matches` pairs Home Assistant devices with devices a running native integration
-  reports, by registry identifiers, connections and serial number only (`ha_identifiers`, `ha_connections` and
-  `ha_serial_number` on `house_devices`, kept by the Home Assistant sync). `house.move.preview` gives the plan for one
+  or UniFi Protect source reports, by registry identifiers, connections and serial number only (`ha_identifiers`,
+  `ha_connections` and `ha_serial_number` on `house_devices`, kept by the Home Assistant sync; Home Assistant
+  `unifiprotect` devices match UniFi Protect devices on MAC, 24-hex Protect device id, or `<nvrId>_<deviceId>` and move
+  device by device as `unifi_protect`, gated at `HOUSE_PROTECT_MINOR`). `house.move.preview` gives the plan for one
   device (`scope: 'device'`) or a whole take-over integration (`scope: 'integration'`, blocked while a device of that
   integration in Home Assistant has no match; KNX moves entity by entity, below), and the blocks that stop it. Capabilities pair in
   `matchDeviceCapabilities`: readings by kind, class and unit; controls of one kind only when one fits on each side or
-  on proof, Home Assistant's unique id (`haUniqueId` in the capability meta, never sent to the apps) against the
-  `haUniqueIds` or `channel` the native integration gives; several controls of a kind left without proof block the
-  move, a reading left over doesn't. The switch drops what has no native partner, except that leftover controls and
+  on proof (and read-only event buttons never pair with writable buttons), Home Assistant's unique id (`haUniqueId` in
+  the capability meta, never sent to the apps) against the `haUniqueIds` or `channel` the native integration gives;
+  several controls of a kind left without proof block the move, a reading left over doesn't; moved Protect capabilities
+  keep exact `protect:<type>:<id>[:<suffix>]` external ids. The switch drops what has no native partner, except that leftover controls and
   used readings block a move (`leftoverBlocks`): a door, lock, gate, alarm or climate control
   (`move_unmatched_control`, named), and any part a For you door tile (`unmatched_capability_in_use`) or a Whombat
   automation (`unmatched_entity`) uses. What depends on the device: Home Assistant automations, scripts, scenes, groups and

@@ -200,6 +200,15 @@ decision gets a row in the section it belongs to.
 | HOU-740 | A house plan's card never offers Try, as its automation page doesn't; the card reads its automation to know. (`house-automations.md`) |
 | HOU-741…HOU-746 | House checks read in words on all three pages: open `and`s, “none of these”, the alarm's modes, the trigger's own words, readings by name. (`house-ha-automations.md`) |
 | HOU-747 | A KNX take-over with parts that stay says Home Assistant keeps running KNX for them. (`house-moving.md`) |
+| HOU-840 | Protect state changes reach House live from the WebSocket stream and polls, feeding automations, the alarm, Apple Home, and history. (`house-protect.md`) |
+| HOU-841 | Protect rings and smart detections fire once per event id; newer live overlays beat stale polls, and synthetic press triggers are skipped. (`house-protect.md`) |
+| HOU-842 | Protect reconnects fetch a fresh snapshot bypassing the 30-second cache to diff missed sensor changes and doorbell rings. (`house-protect.md`) |
+| HOU-843 | Protect cameras expose motion, doorbell ring, and smart detection capabilities firing press and detection events into House automations. (`house-protect.md`) |
+| HOU-844 | Protect leak sensors map to moisture readings using only the leak flag, never opened, and disabled sensor stats are omitted. (`house-protect.md`) |
+| HOU-845 | Protect stays read-only with read-only floodlights and calm watch defaults, reusing existing leak and source-down checks. (`house-protect.md`) |
+| HOU-846 | Home Assistant unifiprotect devices move device by device onto the Protect engine, keeping Whombat ids, rooms, pins, and history import. (`house-protect.md`) |
+| HOU-847 | Protect moves match only by MAC, Protect id, or NVR-prefixed id, keep exact Protect capability ids, and never pair read-only event buttons with writable buttons. (`house-protect.md`) |
+| HOU-848 | Protect moves and smart_detection labels are gated at session minor 79 (HOUSE_PROTECT_MINOR) so older apps stay valid. (`house-protect.md`) |
 
 ## Conversations and behaviour
 
