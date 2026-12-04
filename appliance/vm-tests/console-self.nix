@@ -6,7 +6,7 @@
 #     with OCR (no recovery key screen, CG-31), and `whombat-console --once --json` says what the API says; the API
 #     only reads; a restarted server restarts the kiosk with its new token; a keyboard and a mouse plugged in later work
 #     in the running kiosk (whombat-kiosk-udev passes their udev events into its namespace: no restart, the page reads
-#     a PIN typed on that keyboard); three kiosk crashes in a row give tty1 to the text console
+#     a PIN typed on that keyboard); four kiosk crashes in a row give tty1 to the text console
 #   - an unprovisioned appliance with whombat.provisioning.selfRegister provisions itself at boot with its own identity
 #     (Whombat LNK-01: control hears of a box only when its owner turns Whombat Link on, so the fake control records
 #     nothing): model self-installed, claim.json without a card secret, no cards and no disk recovery key (PI-19,
@@ -308,7 +308,7 @@ in
           machine.wait_until_succeeds("pgrep -u whombat-kiosk -f 'chromium.*--app=http://127.0.0.1:8411/'")
           machine.wait_for_text("Starting Whombat", timeout=180)
           machine.screenshot("gui-first")
-          # A VM's display (bochs) is no real graphics chip: cage with pixman, Chromium without the GPU (NX-161).
+          # A VM's display (bochs) is no graphics chip: cage with pixman, Chromium without the GPU (NX-531).
           cage = sh(machine, "pgrep -u whombat-kiosk -x .cage-wrapped")
           env = machine.succeed(f"tr '\\0' '\\n' < /proc/{cage}/environ")
           assert "WLR_RENDERER=pixman" in env and "WHOMBAT_KIOSK_RENDER=software" in env, env
@@ -328,6 +328,7 @@ in
           print(f"kiosk restarts since boot: {sh(machine, 'systemctl show -P NRestarts whombat-kiosk')}")
           machine.succeed("pgrep -u whombat-kiosk -f 'chromium.*--disable-gpu --force-prefers-reduced-motion'")
           machine.fail("journalctl -t whombat-kiosk --no-pager | grep -q 'drawing with the graphics chip'")
+          machine.succeed("journalctl -t whombat-kiosk --no-pager | grep -q \"drawing in software (the display's driver is bochs\"")
           # cage turns its display through wlr-output-management, as `transform` does for a portrait panel (NX-164); a
           # landscape display is left as it is.
           wl = sh(machine, "cd /run/whombat-kiosk && ls -1 wayland-* | grep -v '\\.lock$' | head -1")
@@ -504,6 +505,9 @@ in
           machine.wait_for_text("Claim this Whombat", timeout=60)
           machine.wait_for_text("KXQM", timeout=30)
           st = agree()
+          # The claim page's QR code comes with the letters (rows of # and .).
+          qr = st["claim"].pop("qr", None)
+          assert isinstance(qr, list) and qr and all(set(r) <= {"#", "."} for r in qr), st
           assert st["claim"] == {"state": "claimable", "code": "KXQM", "claimUrl": "dev.whombat.com/claim", "appUrl": "dev.whombat.com"}, st
           machine.screenshot("gui-claimable")
           kiosk_cpu("claim")
@@ -770,16 +774,37 @@ in
           assert sh(machine, "pgrep -u whombat-kiosk -x .cage-wrapped") == cage
           machine.succeed("systemctl stop desk-fake-keys && rm -f /run/whombat/console/desk.sock")
 
-      with subtest("three kiosk crashes in a row: the text console takes tty1 (CG-05)"):
+      with subtest("a start on the graphics chip: a requested stop is no failure, a crash is (NX-531)"):
+          # As if this start drew with a chip still being tried: a restart from outside forgets the try, a crash makes
+          # the chip's verdict "failed" (ExecStop= sees MAINPID only for a requested stop; ExecStopPost= decides).
+          def on_chip():
+              inv = sh(machine, "systemctl show -P InvocationID whombat-kiosk")
+              machine.succeed(f"echo 'k1 {inv}' > /var/lib/whombat-kiosk/current && echo 'trying 1' > /var/lib/whombat-kiosk/gpu-k1")
+              machine.succeed("chown whombat-kiosk: /var/lib/whombat-kiosk/current /var/lib/whombat-kiosk/gpu-k1")
+          machine.wait_until_succeeds("pgrep -u whombat-kiosk -f 'type=renderer'", timeout=90)
+          on_chip()
+          machine.succeed("systemctl reset-failed whombat-kiosk.service && systemctl restart whombat-kiosk.service")
+          machine.succeed("test ! -e /var/lib/whombat-kiosk/gpu-k1")
+          machine.wait_until_succeeds("pgrep -u whombat-kiosk -f 'type=renderer'", timeout=90)
+          on_chip()
+          machine.succeed("pkill -SEGV -u whombat-kiosk -f 'chromium.*--app='")
+          machine.wait_until_succeeds("grep -q '^failed ' /var/lib/whombat-kiosk/gpu-k1", timeout=30)
+          # ExecStopPost= decided it (not the next start finding the leftover).
+          print(machine.execute("journalctl --no-pager | grep 'graphics chip' | tail -n 5")[1])
+          machine.wait_until_succeeds("journalctl --no-pager | grep -q 'whombat-kiosk: the kiosk stopped on the graphics chip'", timeout=30)
+          machine.succeed("rm /var/lib/whombat-kiosk/gpu-k1")
+
+      with subtest("four kiosk crashes in a row: the text console takes tty1 (CG-05)"):
           machine.fail("systemctl is-active whombat-console.service")
           # From a restart from outside, as the server's ExecStartPost= does it (its start count reset): nothing above
           # restarts the kiosk any more (the late keyboard did, NX-400), and NX-87's plain restart still counts.
           machine.succeed("systemctl reset-failed whombat-kiosk.service && systemctl restart whombat-kiosk.service")
-          for i in range(3):
+          # Four with the graphics chip's drivers: one more start, for the start that failed on the chip (NX-531).
+          for i in range(4):
               machine.wait_until_succeeds("pgrep -u whombat-kiosk -f 'type=renderer'", timeout=90)
               machine.succeed("pkill -SEGV -u whombat-kiosk -f 'chromium.*--app='")
               time.sleep(5)
-              if i < 2:
+              if i < 3:
                   machine.fail("systemctl is-active whombat-console.service")
           machine.wait_until_succeeds("systemctl is-active whombat-console.service", timeout=60)
           assert sh(machine, "systemctl show -P Result whombat-kiosk") == "start-limit-hit"

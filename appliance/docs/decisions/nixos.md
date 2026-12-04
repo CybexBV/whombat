@@ -3443,7 +3443,7 @@ what the runtime gives it (CG-08 moves as little as possible).
 
 ## NX-161 The kiosk draws with the graphics chip on real hardware (2026-10-20; DK-11; amends NX-82, NX-92)
 
-*Off in the image since NX-169: the option and its path stay, as described here.*
+*Superseded by NX-531: the drivers, the choice and the fallback are NX-531's.*
 
 - `whombat.kiosk.gpu` (default off, NX-169; the installer: off). The launcher looks at the DRM cards' drivers: one of
   `amdgpu`, `i915`, `xe`, `nouveau`, `radeon` (and `/run/opengl-driver/lib/dri` present) is a real graphics chip, and the
@@ -3586,6 +3586,8 @@ asus-wmi threshold, whether its firmware keeps it across reboots).
   under 1 MB. With the GPU path off (NX-169) see there.
 
 ## NX-169 The graphics chip stays off for now (2026-10-20; the desk display's lead; amends NX-161)
+
+*Superseded by NX-531.*
 
 `whombat.kiosk.gpu` defaults to false and the appliance doesn't set it: no `hardware.graphics`, so no mesa drivers and
 no LLVM in the closure, and the kiosk always draws as before (pixman, `--disable-gpu`, `--force-prefers-reduced-motion`,
@@ -6826,3 +6828,71 @@ to and keeps mail automations off (AR-73) until it restarts. Once the update hel
 (`seed-factory`), provisioning restarts the server if it runs (`systemctl --no-block try-restart whombat-server.service`;
 one that doesn't run starts with the units after it), and the start step writes the release's own id. Only the server
 reads the id, so only it restarts.
+
+## NX-531 The screen draws with the graphics chip where one works, on any make (2026-12-04; John: “support GPUs broadly”; replaces NX-169, NX-161's drivers and choice; council: Sol, Opus, Neon)
+
+The kiosk (cage and Chromium) draws with the box's graphics chip wherever one works, and in software everywhere else.
+`whombat.kiosk.gpu` is on in the appliance on x86-64 (`console.nix`); the installer and aarch64 stay in software,
+without drivers.
+
+- **The drivers** (`nix/packages/graphics`, `pkgs.whombat-graphics`): one mesa 26.1 build without LLVM, as
+  `hardware.graphics.package`, for the screen and for speech (NX-472's own Vulkan build is gone). OpenGL through EGL
+  and GBM on Wayland only: radeonsi (AMD GCN and newer, ACO), r600 (older AMD), iris (Intel Broadwell and newer), crocus
+  (Intel Gen 4 to Haswell), virgl (a VM's virtio-gpu with 3D from its host), zink (OpenGL over Vulkan); Vulkan: RADV,
+  ANV and NVK. mesa's shader tools for Intel and NVK come from nixpkgs' `mesa.cross_tools` at build time
+  (`mesa-clc=system`); `disallowedRequisites` keeps LLVM and nixpkgs' mesa out. 103 MB (107 MB with its own
+  libraries), against 44 MB for the voice service's drivers before and 843 MB for nixpkgs' mesa with LLVM; the
+  appliance's system closure grew by 61 MB (6,984,753,360 to 7,046,219,896 bytes, +0.9 %).
+- **Why not Vulkan alone** (NX-169's follow-up): wlroots 0.20 gets the screen's buffers from GBM for its Vulkan renderer
+  too, GBM's backend is mesa's OpenGL driver, and Chromium 153 on Wayland has no Vulkan output. So the screen needs
+  the OpenGL drivers; they cost no LLVM once llvmpipe is left out.
+- **Left out on purpose:** llvmpipe, softpipe and lavapipe (a machine without a usable chip draws in pixman and
+  Chromium's software compositing instead), nouveau's own OpenGL driver and svga (Chromium's GPU blocklist refuses
+  nouveau, VMware and VirtualBox), Intel's HasVK, video decoding, OpenCL, X11. NVIDIA's own driver isn't in the image
+  (unfree, a kernel module of its own); a card on nouveau draws through zink on NVK (Turing and newer), older ones in
+  software.
+- **The choice, at every start** (`whombat-kiosk-render choose`, as the kiosk's user, before cage): the card with the
+  connected displays (none connected: the boot display; displays on two cards: software, else one card's would stay
+  dark) must be on amdgpu, radeon, i915, xe, nouveau or virtio_gpu and have a render node the kiosk opens; the drivers
+  must be in `/run/opengl-driver`; and `whombat-gpu-probe` (ours: GBM, EGL and GLES2 on that render node, a triangle
+  drawn with a small shader and a pixel read back, so the driver's shader compiler runs too; 12 s, then killed) must
+  draw with a driver that isn't a software renderer (llvmpipe and the like, virgl on a host without a chip) nor
+  nouveau's, and on NVIDIA only NVK on Turing or newer (`TU`, `GA`, `AD`, `GB`: older cards run NVK without their
+  clocks, slower than software; zink is pinned to NVK's manifest, so an NVIDIA display never draws through another
+  chip's Vulkan). The launcher gives the whole choice 40 s; past that, or when another choice holds its lock for 10 s,
+  it draws in software.
+  Everything else (bochs, qxl, vmwgfx, hyperv_drm, vboxvideo, a BMC's ast, the firmware's framebuffers) draws in
+  software without trying. The journal says which and why (“drawing with the graphics chip (…)” or “drawing in
+  software (…)”).
+- **On the chip:** cage with `WLR_RENDERER=gles2` and `WLR_DRM_DEVICES` on that card (wlroots' own choice would try
+  Vulkan next and never pixman; a hybrid laptop's second chip stays untouched), Chromium with `--use-gl=angle
+  --use-angle=gl --render-node-override=<node>` (its usual Linux path, pinned), no forced reduced motion, Chromium's
+  own GPU blocklist and crash fallback as they are, Mesa's shader cache on the kiosk's tmpfs (64 MB at most). The
+  policy `HardwareAccelerationModeEnabled` is on wherever `gpu` is; software adds `--disable-software-rasterizer` to
+  `--disable-gpu`, so Chromium doesn't fall back to SwiftShader.
+- **The fallback:** what happened is kept in `/var/lib/whombat-kiosk` (StateDirectory), written and synced before the
+  probe opens the chip: per chip, driver build and kernel a verdict (“trying” until the screen ran a minute in that
+  start of the unit, then “ok”; “failed”), and `current`, the start on the chip under way (its INVOCATION_ID, marked
+  once it ran its minute; a timer left from an earlier start counts for nothing). The chip becomes “failed” when a start
+  ends before its minute without being asked to (cage or Chromium failed or ended by themselves, the probe failed, or
+  the launcher gave up on a choice after 40 s), or when the next start finds an unmarked `current` from another start
+  (it froze the box and was switched off, even on a chip that was “ok”). Once “ok”, a start that ends by itself or a
+  marked `current` found at the next start (the box froze later) is one failure, and the second a day or less after
+  another makes it “failed”. “Failed” draws in software until the chip, the driver build or the kernel changes.
+  ExecStop= first tells a requested stop from one by itself (systemd sets MAINPID only for the first; before Chromium is
+  killed, after which cage may end on its own) and writes its start's INVOCATION_ID, so a stop never counts for another
+  start; ExecStopPost= decides, for its own start only; a lock (not held while the probe runs or udev is awaited) keeps
+  them in turn, a choice whose start was stopped meanwhile changes nothing, and one whose probe answer can't have the
+  lock leaves no trace.
+  In software, cage and Chromium see no drivers (`GBM_BACKENDS_PATH` and the EGL vendor folder empty), as on a box
+  without them: Chromium's browser process opens render nodes through GBM even with `--disable-gpu`.
+  With the chip `StartLimitBurst` is 4: the start that failed on the chip doesn't shorten the software starts before
+  the text console takes tty1 (CG-05).
+- **By hand:** `whombat.kiosk.render=software` or `=gpu` on the kernel's command line, or that word in
+  `/var/lib/whombat-kiosk/render` (support), overrides the choice; `gpu` ignores an earlier failure but not the probe.
+- **Not covered:** a screen that freezes while everything keeps running (a GPU reset cage doesn't handle) isn't
+  noticed; the override is the way out. Chromium's GPU process falling back by itself keeps the motion on in software.
+- **Checks:** `checks.graphics-load` opens every driver library and manifest (nothing missing, no unresolved
+  symbol) and starts the probe; `checks.kiosk-render` runs the choice against made-up machines (Home's AMD, Intel, a hybrid laptop,
+  NVIDIA, VMs with and without a host chip, a server's BMC, the overrides, every verdict); `checks.console` the wiring;
+  `console-self` that a VM's bochs draws in software and that a requested restart forgets a try while a crash fails it.

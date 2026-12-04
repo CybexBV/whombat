@@ -140,7 +140,9 @@
           # Speech for the desk display (NX-175…NX-184): the service, its two programs and its two models.
           inherit (go) whombat-voice;
           voice-whisper = voiceEngines.whisper;
-          voice-vulkan = voiceEngines.vulkan;
+          # The graphics drivers for the screen and for speech, without LLVM (NX-531).
+          whombat-graphics = final.callPackage ./nix/packages/graphics { };
+          whombat-gpu-probe = final.callPackage ./nix/packages/graphics/gpu-probe.nix { };
           voice-kokoro = voiceEngines.kokoro;
           voice-models-manifest = voiceModels.manifest;
           voice-test-whisper = voiceModels.testWhisper;
@@ -560,7 +562,8 @@
             whombat-console-ui
             whombat-voice
             voice-whisper
-            voice-vulkan
+            whombat-graphics
+            whombat-gpu-probe
             voice-kokoro
             voice-models-manifest
             voice-kokoro-model
@@ -751,6 +754,12 @@
           # Stay unlocked while you're here (NX-280…NX-289): presence-watch and the whole service on pictures in the build
           # sandbox (its Go tests run in its build), and its unit, socket and account as the appliance has them.
           presence-detect = pkgs.callPackage ./nix/checks/presence.nix { };
+          # Drawing with the graphics chip or in software (NX-531): whombat-kiosk-render against made-up machines.
+          # The graphics drivers and the probe load (NX-531).
+          graphics-load = pkgs.callPackage ./nix/checks/graphics-load.nix { };
+          kiosk-render = pkgs.callPackage ./nix/checks/kiosk-render.nix {
+            inherit (self.nixosConfigurations.appliance-x86_64.config.whombat.kiosk) renderTool;
+          };
           presence-config =
             let
               c = self.nixosConfigurations.appliance-x86_64.config;
@@ -1164,12 +1173,6 @@
             let
               c = self.nixosConfigurations.appliance-x86_64.config;
               ipolicy = builtins.fromJSON ic.environment.etc."chromium/policies/managed/whombat-kiosk.json".text;
-              # The GPU path (NX-161), off in the image (NX-169): evaluated and its launcher built here, never shipped.
-              gc =
-                (self.nixosConfigurations.appliance-x86_64.extendModules {
-                  modules = [ { whombat.kiosk.gpu = true; } ];
-                }).config;
-              gpolicy = builtins.fromJSON gc.environment.etc."chromium/policies/managed/whombat-kiosk.json".text;
               login = c.services.logind.settings.Login;
               noGui =
                 (self.nixosConfigurations.appliance-x86_64.extendModules {
@@ -1257,24 +1260,31 @@
               && !(lib.any (lib.hasPrefix "WHOMBAT_BOOT_ID=") noGui.systemd.services.whombat-server.serviceConfig.Environment)
               && !(lib.any (lib.hasPrefix "WHOMBAT_BOOT_ID=") c.systemd.services.whombat-runner.serviceConfig.Environment);
             # The kiosk on a desk (NX-162…NX-164): the microphone and autoplay for the page's origin only, sound cards set
-            # up, the desk loop; none of it on the installer. Software rendering only (NX-169): no GPU drivers, no GPU in
-            # Chromium; with `gpu` (not in the image) the drivers and Chromium's GPU where the launcher finds a real chip.
+            # up, the desk loop; none of it on the installer. The graphics chip where one works (NX-531): the drivers
+            # without LLVM, the chooser before cage and around each stop, one more start before the text console; the
+            # installer always in software, without drivers.
             assert
-              !c.whombat.kiosk.gpu
+              c.whombat.kiosk.gpu
               && c.whombat.kiosk.desk
-              && !c.hardware.graphics.enable
+              && c.hardware.graphics.enable
+              && c.hardware.graphics.package == pkgs.whombat-graphics
+              && c.whombat.voice.vulkan.package == pkgs.whombat-graphics
+              && k.serviceConfig.StateDirectory == "whombat-kiosk"
+              && lib.hasInfix "whombat-kiosk-render stopped" k.serviceConfig.ExecStopPost
+              # First, before Chromium is killed (cage may end then, and MAINPID with it).
+              && lib.hasInfix "whombat-kiosk-render stopping" (builtins.head k.serviceConfig.ExecStop)
+              && k.unitConfig.StartLimitBurst == 4
               && c.whombat.kiosk.transform == "auto"
-              && policy.HardwareAccelerationModeEnabled == false
-              && gc.whombat.kiosk.gpu
-              && gc.hardware.graphics.enable
-              && gpolicy.HardwareAccelerationModeEnabled
-              && gc.system.build.toplevel.drvPath != ""
+              && policy.HardwareAccelerationModeEnabled
               && policy.AudioCaptureAllowed == false
               && policy.AudioCaptureAllowedUrls == [ "http://127.0.0.1:8411" ]
               && policy.AutoplayAllowlist == [ "http://127.0.0.1:8411" ]
               && policy.VideoCaptureAllowed == false
               && lib.hasInfix "alsactl -g init" c.services.udev.extraRules
               && !ic.whombat.kiosk.gpu
+              && !ic.hardware.graphics.enable
+              && ik.unitConfig.StartLimitBurst == 3
+              && !(ik.serviceConfig ? ExecStopPost)
               && !ic.whombat.kiosk.desk
               && ipolicy.HardwareAccelerationModeEnabled == false
               && !(ipolicy ? AudioCaptureAllowedUrls)
@@ -1407,9 +1417,9 @@
               && !(ic.systemd.services ? whombat-kiosk-display)
               # The protections stay: the no-display exit, NX-87's stop, the start limit.
               && k.serviceConfig.RestartPreventExitStatus == 3
-              && lib.hasInfix "whombat-kiosk-stop" k.serviceConfig.ExecStop
+              && lib.any (lib.hasInfix "whombat-kiosk-stop") k.serviceConfig.ExecStop
               && k.serviceConfig.TimeoutStopSec == 5
-              && k.unitConfig.StartLimitBurst == 3;
+              && k.unitConfig.StartLimitBurst == 4;
             assert
               sc.User == "whombat-console"
               && sc.TTYPath == "/dev/tty1"
@@ -1495,27 +1505,26 @@
               # Every output into the page's fragment beside the token, the installer's too.
               grep -qF 'url="$url&o=$o"' "$sleeping"
               grep -qF 'url="$url&o=$o"' ${ic.whombat.kiosk.browser}
-              grep -q -- '--disable-gpu --force-prefers-reduced-motion' "$sleeping"
+              grep -q -- '--disable-gpu --force-prefers-reduced-motion --disable-software-rasterizer' "$sleeping"
+              grep -q -- "--use-angle=gl' --render-node-override=\"\$WHOMBAT_KIOSK_RENDER_NODE\"" "$sleeping"
               if grep -q 'swayidle\|busctl\|desk' ${ic.whombat.kiosk.browser}; then echo "the installer's kiosk sleeps or dims"; exit 1; fi
               grep -q -- '--disable-gpu --force-prefers-reduced-motion' ${ic.whombat.kiosk.browser}
               grep -q -- '--autoplay-policy=no-user-gesture-required' "$sleeping"
               if grep -q -- '--autoplay-policy' ${ic.whombat.kiosk.browser}; then echo "the installer plays sound by itself"; exit 1; fi
-              # The launcher: in the image always pixman and Chromium's software flags (NX-169); with `gpu` the graphics
-              # chip only with a real GPU driver and the drivers in place, pixman otherwise (NX-161).
+              # The launcher: the chooser decides (NX-531); on the chip GLES2 on the probed card, else pixman. The
+              # installer always pixman, without the chooser.
               launcher=${c.whombat.kiosk.launcher}/bin/whombat-kiosk
+              grep -q 'choice=$(timeout -k 5 40 whombat-kiosk-render choose)' "$launcher"
+              grep -q 'export WLR_RENDERER=gles2 WLR_DRM_DEVICES="/dev/dri/$card" WHOMBAT_KIOSK_RENDER_NODE="/dev/dri/$node"' "$launcher"
               grep -q 'export WLR_RENDERER=pixman' "$launcher"
+              grep -q 'export WLR_RENDERER=pixman' ${ic.whombat.kiosk.launcher}/bin/whombat-kiosk
               grep -q 'export PULSE_SERVER=unix:/run/pulse/native' "$launcher"
               # No input device yet is no failure, there and on the installer: later ones reach cage (NX-405).
               grep -qx ' *export WLR_LIBINPUT_NO_DEVICES=1' "$launcher"
               grep -qx ' *export WLR_LIBINPUT_NO_DEVICES=1' ${ic.whombat.kiosk.launcher}/bin/whombat-kiosk
               if grep -q PULSE_SERVER ${ic.whombat.kiosk.launcher}/bin/whombat-kiosk; then echo "the installer's kiosk has a sound server"; exit 1; fi
-              if grep -q 'render=gpu' "$launcher"; then echo "the appliance's kiosk draws with the GPU"; exit 1; fi
-              if grep -q 'render=gpu' ${ic.whombat.kiosk.launcher}/bin/whombat-kiosk; then echo "the installer draws with the GPU"; exit 1; fi
-              glauncher=${gc.whombat.kiosk.launcher}/bin/whombat-kiosk
-              grep -q 'amdgpu | i915 | xe | nouveau | radeon) render=gpu' "$glauncher"
-              grep -q '/run/opengl-driver/lib/dri' "$glauncher"
-              grep -q 'export WLR_RENDERER=pixman' "$glauncher"
-              ${pkgs.bash}/bin/bash -n "$glauncher"
+              if grep -q 'whombat-kiosk-render choose\|export WLR_RENDERER=gles2' ${ic.whombat.kiosk.launcher}/bin/whombat-kiosk; then echo "the installer draws with the GPU"; exit 1; fi
+              ${pkgs.bash}/bin/bash -n "$launcher"
               # Without a desk socket the Console API's desk is null (NX-160).
               $bin --once --json --file ok.json | ${pkgs.jq}/bin/jq -e 'has("desk") and .desk == null'
               $bin --once --json --file ok.json --desk-socket /nonexistent/desk.sock --desk-peer-uid 0 | ${pkgs.jq}/bin/jq -e '.desk == null' 
