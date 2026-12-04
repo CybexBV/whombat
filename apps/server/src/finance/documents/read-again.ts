@@ -2,8 +2,9 @@
  * Invoices read again when the PDF reader improves (docs/architecture/finance.md). A dossier made from one PDF by an
  * older reader (`extractorVersion`), that nobody touched yet, is read again from its archived file in the hourly round,
  * a batch at a time, and saved by one short command signed by Finance's own signer: its fields, its kind, its
- * supplier or customer and its business, as if it came in now. That includes one waiting as a possible copy and one
- * booking drafted by its own rules: when it reads otherwise now, that draft goes and booking drafts it again. One a
+ * supplier or customer and its business, as if it came in now. That includes one waiting as a possible copy (Finance's
+ * own copy is planned again, also when it reads the same) and one booking drafted by its own rules: when it reads
+ * otherwise now, that draft goes and booking drafts it again. One a
  * person, the assistant or AI reading filled in, placed, set aside, called private or answered a question about stays
  * as it is; so does one with a draft a person made, approved or rejected, one that is booked, and one with a UBL copy,
  * whose fields don't come from the PDF's text.
@@ -32,7 +33,7 @@ import { ExtractionInput, invoiceFacts, withoutNul } from './intake';
 import { creditedInvoice, linkWaitingCreditNotes } from './plan';
 import { EXTRACTORS, knownBusinesses, type ReadDeps, readFinanceDocument } from './read';
 import { sameRouting, sourcesToday } from './route-again';
-import { saveDossier } from './save';
+import { planCopyAgain, saveDossier } from './save';
 import type { DossierRow } from './views';
 
 /** How many dossiers one round reads again, oldest first. */
@@ -111,6 +112,8 @@ export const financeReadAgain = financeCommand({
         .update(financeDossiers)
         .set({ extractorVersion: input.extractor })
         .where(eq(financeDossiers.id, row.id));
+      // A copy that reads the same may still point to an invoice that changed: Finance's own is planned again.
+      await planCopyAgain(tx, ctx, { ...row, extractorVersion: input.extractor }, ownerId);
       return { outcome: 'same' as const, moved: false };
     };
     // What can't be read now keeps what an earlier reader found.
