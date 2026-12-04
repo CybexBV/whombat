@@ -31,13 +31,13 @@
 import type { EventFrame, Realtime, RealtimeStatus, ResyncSignal } from '@whombat/client';
 import { createHouseFixtureWorld, type HouseFixtureKind } from '@whombat/client/house/fixtures';
 import {
-  createHouseNativeFixtureWorld,
-  type HouseNativeFixtureKind,
-} from '@whombat/client/house-native/fixtures';
-import {
   createHouseMovingFixtureWorld,
   type HouseMovingFixtureKind,
 } from '@whombat/client/house-moving/fixtures';
+import {
+  createHouseNativeFixtureWorld,
+  type HouseNativeFixtureKind,
+} from '@whombat/client/house-native/fixtures';
 import { createFakeProtected, type ProtectedFakeKind } from '@whombat/client/protected/fake';
 import { createSkillLibraryWorld } from '@whombat/client/skill-library/fixtures';
 import { createWorkFixtures } from '@whombat/client/work-fixtures';

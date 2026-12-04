@@ -9,15 +9,15 @@ import {
   type HouseFixtureKind,
 } from '@whombat/client/house/fixtures';
 import {
-  createHouseNativeFixtureWorld,
-  HOUSE_NATIVE_FIXTURE_KEY,
-  type HouseNativeFixtureKind,
-} from '@whombat/client/house-native/fixtures';
-import {
   createHouseMovingFixtureWorld,
   HOUSE_MOVING_FIXTURE_KEY,
   type HouseMovingFixtureKind,
 } from '@whombat/client/house-moving/fixtures';
+import {
+  createHouseNativeFixtureWorld,
+  HOUSE_NATIVE_FIXTURE_KEY,
+  type HouseNativeFixtureKind,
+} from '@whombat/client/house-native/fixtures';
 
 export {
   HOUSE_FIXTURE_KEY,
