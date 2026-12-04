@@ -20,7 +20,7 @@ import {
 import type { HouseWatchReporter } from '@whombat/client/session';
 import type { Principal, ProjectedHouseCapability, ProjectedHouseDevice } from '@whombat/core';
 import { Fragment, useEffect, useState } from 'react';
-import { Switch, View } from 'react-native';
+import { Platform, Switch, View } from 'react-native';
 import { PrincipalAvatar, WhombatAvatar } from '../../avatars/Avatars';
 import { useI18n, useMobileT } from '../../i18n';
 import { Text } from '../../theme/Text';
@@ -28,6 +28,7 @@ import { useTheme } from '../../theme/theme';
 import { ChevronLeft, Minus, Plus } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
+import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel, roomIconComponent } from './HouseIcons';
 import { houseLightLine } from './lightLine';
@@ -316,17 +317,22 @@ export function HouseRoomSheet({
                           </Text>
                         </View>
                         {!stale && cap.canAct && cap.available && !cap.state.stale ? (
-                          <Switch
-                            style={{ minHeight: 44 }}
-                            value={isOn}
-                            disabled={Boolean(tap?.pending)}
-                            accessibilityLabel={name}
-                            onValueChange={(next) =>
-                              void runAction(cap.id, device, cap, next, {
-                                kind: next ? 'turn_on' : 'turn_off',
-                              })
-                            }
-                          />
+                          <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                            <Switch
+                              value={isOn}
+                              disabled={Boolean(tap?.pending)}
+                              accessibilityLabel={name}
+                              onValueChange={(next) =>
+                                void runAction(cap.id, device, cap, next, {
+                                  kind: next ? 'turn_on' : 'turn_off',
+                                })
+                              }
+                              accessibilityRole="switch"
+                              {...switchColors(theme, isOn)}
+                              // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                              style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                            />
+                          </View>
                         ) : null}
                       </View>
                     );
@@ -656,17 +662,22 @@ export function HouseRoomSheet({
                               onPress={() => void runAction(cap.id, device, cap, true, { kind: 'press' })}
                             />
                           ) : (
-                            <Switch
-                              style={{ minHeight: 44 }}
-                              value={isOn}
-                              disabled={Boolean(tap?.pending)}
-                              accessibilityLabel={name}
-                              onValueChange={(next) =>
-                                void runAction(cap.id, device, cap, next, {
-                                  kind: next ? 'turn_on' : 'turn_off',
-                                })
-                              }
-                            />
+                            <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                              <Switch
+                                value={isOn}
+                                disabled={Boolean(tap?.pending)}
+                                accessibilityLabel={name}
+                                onValueChange={(next) =>
+                                  void runAction(cap.id, device, cap, next, {
+                                    kind: next ? 'turn_on' : 'turn_off',
+                                  })
+                                }
+                                accessibilityRole="switch"
+                                {...switchColors(theme, isOn)}
+                                // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                                style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                              />
+                            </View>
                           )
                         ) : null}
                       </View>

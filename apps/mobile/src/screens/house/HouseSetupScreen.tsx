@@ -9,7 +9,7 @@ import { useHousePreview, useHouseSetup } from '@whombat/client/house/react';
 import { useHomeOverview, useSessionProtocol } from '@whombat/client/react';
 import type { HouseDeviceClass } from '@whombat/core';
 import { useMemo, useState } from 'react';
-import { ScrollView, Switch, View } from 'react-native';
+import { Platform, ScrollView, Switch, View } from 'react-native';
 import { useBurrowBase } from '../../data/BurrowProvider';
 import { showToast } from '../../data/toast';
 import { useI18n, useMobileT } from '../../i18n';
@@ -19,6 +19,7 @@ import { useTheme } from '../../theme/theme';
 import { BackBar, Screen } from '../../ui/headers';
 import { Button } from '../../ui/primitives';
 import { useBottomRoom } from '../../ui/screenBottom';
+import { switchColors } from '../../ui/switchColors';
 import { HouseSectionLabel } from './HouseIcons';
 
 export function HouseSetupScreen() {
@@ -247,12 +248,17 @@ export function HouseSetupScreen() {
                         </Text>
                       ) : null}
                     </View>
-                    <Switch
-                      style={{ minHeight: 44 }}
-                      value={checked}
-                      accessibilityLabel={src.name}
-                      onValueChange={() => toggleSource(src.connectionId)}
-                    />
+                    <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                      <Switch
+                        value={checked}
+                        accessibilityLabel={src.name}
+                        onValueChange={() => toggleSource(src.connectionId)}
+                        accessibilityRole="switch"
+                        {...switchColors(theme, checked)}
+                        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                      />
+                    </View>
                   </View>
                 );
               })}

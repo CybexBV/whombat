@@ -20,7 +20,7 @@ import { useBootstrap } from '@whombat/client/react';
 import type { HouseDeviceClass, HouseTempUnit } from '@whombat/core';
 import type { HouseDevicesFilter, HouseSettingsResponse } from '@whombat/core/contracts';
 import { useCallback, useEffect, useState } from 'react';
-import { Switch, TextInput, View } from 'react-native';
+import { Platform, Switch, TextInput, View } from 'react-native';
 import { useI18n, useMobileT } from '../../i18n';
 import { useAppNavigation } from '../../navigation/hooks';
 import { Text } from '../../theme/Text';
@@ -28,6 +28,7 @@ import { useTheme } from '../../theme/theme';
 import { ChevronLeft } from '../../ui/icons';
 import { Button } from '../../ui/primitives';
 import { Sheet, SheetScrollView } from '../../ui/sheet';
+import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { HouseSectionLabel } from './HouseIcons';
 import { HouseNativeAddSource, HouseNativeInstancePage } from './HouseNativeScreens';
@@ -1056,12 +1057,17 @@ function MobileInsideTempEditor({
                   {opt.name}
                 </Text>
               </View>
-              <Switch
-                style={{ minHeight: 44 }}
-                value={checked}
-                accessibilityLabel={opt.roomName ?? opt.name}
-                onValueChange={() => toggle(opt.capabilityId)}
-              />
+              <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                <Switch
+                  value={checked}
+                  accessibilityLabel={opt.roomName ?? opt.name}
+                  onValueChange={() => toggle(opt.capabilityId)}
+                  accessibilityRole="switch"
+                  {...switchColors(theme, checked)}
+                  // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                  style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                />
+              </View>
             </View>
           );
         })}

@@ -34,7 +34,7 @@ import type { HouseIntegrationId, HouseSetupAnswer, HouseSetupStep, HouseSetupWo
 import { interpolate } from '@whombat/core/i18n';
 import * as DocumentPicker from 'expo-document-picker';
 import { type Context, useEffect, useMemo, useRef, useState } from 'react';
-import { Clipboard, FlatList, ScrollView, Switch, TextInput, View } from 'react-native';
+import { Clipboard, FlatList, Platform, ScrollView, Switch, TextInput, View } from 'react-native';
 import { useI18n } from '../../i18n';
 import { expoFileApi } from '../../managed/expoFiles';
 import { fileChunkSource } from '../../managed/files';
@@ -42,6 +42,7 @@ import { Text } from '../../theme/Text';
 import { useTheme } from '../../theme/theme';
 import { BrandMark } from '../../ui/BrandMark';
 import { Button } from '../../ui/primitives';
+import { switchColors } from '../../ui/switchColors';
 import { Touchable } from '../../ui/Touchable';
 import { type PickedFileKeeper, pickedFileKeeper } from './pickedFile';
 
@@ -421,13 +422,18 @@ export function HouseSetupStepCard(props: HouseSetupStepCardProps) {
                         </Text>
                       ) : null}
                     </View>
-                    <Switch
-                      style={{ minHeight: 44 }}
-                      value={value === true}
-                      disabled={Boolean(busy)}
-                      accessibilityLabel={label}
-                      onValueChange={(on) => set(on)}
-                    />
+                    <View style={{ minHeight: 44, justifyContent: 'center' }}>
+                      <Switch
+                        value={value === true}
+                        disabled={Boolean(busy)}
+                        accessibilityLabel={label}
+                        onValueChange={(on) => set(on)}
+                        accessibilityRole="switch"
+                        {...switchColors(theme, value === true)}
+                        // iOS draws its switch at the top of a taller frame: the 44dp box around it centres it there.
+                        style={Platform.OS === 'android' ? { minHeight: 44 } : undefined}
+                      />
+                    </View>
                   </View>
                 ) : (
                   <>
