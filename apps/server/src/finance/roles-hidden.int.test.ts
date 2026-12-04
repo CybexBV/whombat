@@ -12,7 +12,12 @@
  */
 import { randomBytes } from 'node:crypto';
 import { AccountRole, api, MCP_TOOLS, newId } from '@whombat/core';
-import { FINANCE_ANSWERS_MINOR, FINANCE_FORMS_MINOR, FINANCE_MINOR } from '@whombat/protocol/session';
+import {
+  FINANCE_ANSWERS_MINOR,
+  FINANCE_FORMS_MINOR,
+  FINANCE_ICP_MINOR,
+  FINANCE_MINOR,
+} from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { AgentAuth } from '../auth/agent-tokens';
@@ -41,6 +46,7 @@ import { runApiHandler } from '../managed/dispatcher';
 import { callTool } from '../mcp/server';
 import { ROUTES } from '../routes/index';
 import { IDS, TEST_BURROW_ID } from '../seed/test-world';
+import { salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor } from '../test/tokens';
 import { financeCreateAdministration, financeSetEnabled } from './commands/settings';
@@ -50,6 +56,7 @@ const PRE_B_MINOR = FINANCE_FORMS_MINOR - 1;
 
 const t = useTestServer({ seed: true });
 const db = () => t.services.db;
+const { postSale } = salesKit(t, () => randomBytes(8).toString('hex'));
 const BURROW = 'burrow-hq';
 let ownerAccount: typeof authAccounts.$inferSelect;
 
@@ -505,6 +512,65 @@ describe('inventory: every route and assistant read carrying AccountRole masks h
           FINANCE_FORMS_MINOR,
         );
         expect(b.administration.skippedRoles).toEqual(['vat_settlement']);
+      },
+      'finance.korEnd': async () => {
+        // Two businesses on KOR whose second sale takes 2026 turnover past €20,000: one ended by an app before
+        // release B, one by today's app.
+        const korBusiness = async (name: string) => {
+          const res = await t.commit(IDS.mara, financeCreateAdministration, {
+            name,
+            legalName: `${name} Voorbeeld`,
+            legalForm: 'Eenmanszaak',
+            formKind: 'eenmanszaak',
+            country: 'NL',
+            registrationId: null,
+            vatId: null,
+            vatTaxNumber: null,
+            tradeNames: [],
+            addresses: [{ street: 'Voorbeeldstraat 1', postcode: '1234 AB', city: 'Utrecht', country: 'NL' }],
+            formerNames: [],
+            baseCurrency: 'EUR',
+            fiscalYearStartMonth: 1,
+            startDate: '2025-01-01',
+            vatPeriod: 'quarter',
+            vatFiling: 'kor',
+            vatSchemes: [{ startsOn: '2025-01-01', endsOn: null, scheme: 'kor' }],
+            officialFiler: 'accountant',
+            officialFilerNote: null,
+            chart: 'nl_small_business',
+          });
+          if (res.status !== 'ok') throw new Error(`korBusiness failed: ${res.status}`);
+          const id = res.result.id;
+          await postSale(id, '2026-02-01', untaxedSale(1_990_000));
+          await postSale(id, '2026-03-02', taxedSale(20_000));
+          return id;
+        };
+        const endKor = async (id: string, minor: number) =>
+          apiCall(
+            'finance.korEnd',
+            {
+              params: { administrationId: id },
+              body: { expectedVersion: await versionOf(id), crossingDay: '2026-03-02' },
+            },
+            minor,
+          );
+
+        const preB = await endKor(await korBusiness('InvKorEndPreB'), PRE_B_MINOR);
+        expect(preB.administration.skippedRoles).toBeUndefined();
+
+        const currentId = await korBusiness('InvKorEnd');
+        const current = await endKor(currentId, FINANCE_ICP_MINOR);
+        const read = await apiCall(
+          'finance.administrationsGet',
+          { params: { administrationId: currentId } },
+          FINANCE_ICP_MINOR,
+        );
+        expect(current.administration.skippedRoles).toEqual(read.administration.skippedRoles);
+        expect(current.administration.vatSchemes.at(-1)).toEqual({
+          startsOn: '2026-03-02',
+          endsOn: null,
+          scheme: 'standard',
+        });
       },
       'finance.bankAnswers': async () => {
         // Seed a bank account + line on `adminId` and remove `vat_settlement` role so VAT's `missingRole` is checked.
