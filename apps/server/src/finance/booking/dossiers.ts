@@ -23,6 +23,7 @@ import {
   convertMinor,
   currencyExponent,
   type FxChoice,
+  hasUnconfirmedAiFields,
   isFxRate,
   MoneyRangeError,
   vatSchemeOn,
@@ -119,6 +120,8 @@ export async function dossierDraft(
   fx: (FxChoice & { date?: string | null }) | null = null,
 ): Promise<DossierDraft> {
   if (!dossier.adminId) return { ok: false, missing: ['kind'] };
+  // Never draft from a dossier that still has unconfirmed AI-read fields.
+  if (hasUnconfirmedAiFields(dossier)) return { ok: false, missing: ['amounts'] };
   const chart = await bookingChart(tx, burrowId, dossier.adminId);
   const books = chart.administration.baseCurrency;
   const currency = dossier.fields.currency ?? books;

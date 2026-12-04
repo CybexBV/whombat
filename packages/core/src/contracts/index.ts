@@ -98,6 +98,7 @@ export * from './errors.js';
 export * from './feedback.js';
 export * from './files.js';
 export * from './finance.js';
+export * from './finance-ai-reading.js';
 export * from './finance-answers.js';
 export * from './finance-bank-link.js';
 export * from './finance-deadlines.js';

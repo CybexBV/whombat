@@ -118,6 +118,19 @@ export function schemaVersion(folder: string = MIGRATIONS_FOLDER): string | null
 }
 
 /**
+ * The tag of this build's migration whose name ends in `_<name>` (`finance_ai_reading`), or null: what a release gate
+ * compares a recorded schema with, found by name so a renumbered migration keeps its gate.
+ */
+export function migrationTag(name: string, folder: string = MIGRATIONS_FOLDER): string | null {
+  try {
+    const journal = JSON.parse(readFileSync(join(folder, 'meta', '_journal.json'), 'utf8')) as Journal;
+    return journal.entries.find((e) => e.tag.endsWith(`_${name}`))?.tag ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * This build's schema as the compatibility model sees it: its migrations with their declared class and
  * floors, what it needs of an older schema and the PostgreSQL majors it supports. Throws
  * `CompatManifestError` when `compat.json` is missing or breaks the rules of MD-03.

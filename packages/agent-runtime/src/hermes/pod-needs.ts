@@ -6,7 +6,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { commandInstall, resolveCommand } from '../access/managed/sandbox';
 import type { PodNeeds, TurnInput } from '../contract';
-import { isOutsideTurn } from '../outside';
+import { runsApart } from '../outside';
 import { providerExecutable } from '../providers/drift';
 import {
   HERMES_PRIVATE_DIRS,
@@ -33,7 +33,7 @@ export async function personPodNeeds(
   options: PersonPodNeedsOptions,
   input: Pick<TurnInput, 'context' | 'credential'>,
 ): Promise<PodNeeds | null> {
-  if (isOutsideTurn(input.context)) return null;
+  if (runsApart(input.context)) return null;
   const profile = hermesPersonProfile(options.root);
   await prepareHermesProfile(options.root, profile);
   const { env } = options;

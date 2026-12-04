@@ -34,7 +34,9 @@ import {
   financeProposals,
 } from '../../db/schema/index';
 import { notFound } from '../../lib/errors';
+import { dossierNeedsAutoAiRead, stopAiReads } from '../ai-reading/consent';
 import { dayIn } from '../dates';
+import { emitFinanceHook } from '../hooks';
 import { financeCommand } from '../module';
 import { isReceiptUpload, receiptUploadDossier } from '../receipts/intake';
 import { kindAndRouting, routingAdministrations } from '../routing/facts';
@@ -47,8 +49,12 @@ import type { DossierRow } from './views';
 type Role = 'original' | 'ubl' | 'pdf';
 type SourceRow = { source: string; sourceRef: JsonObject };
 
+/** The mark of an upload the owner dropped before saving it (`ai-reading/early.ts`): never read into a dossier. */
+export const DROPPED_UPLOAD = 'dropped';
+
 /** Whether a document that came this way is meant for a dossier: mail, or an upload not meant for an import. */
 export function meantForDossier(source: { source: string; sourceRef: JsonObject }): boolean {
+  if (source.sourceRef[DROPPED_UPLOAD] === true) return false;
   if (source.source === 'mail') return true;
   return source.source === 'upload' && source.sourceRef.purpose !== 'import';
 }
@@ -129,6 +135,8 @@ export const financeStoreExtraction = financeCommand({
         create: true,
       });
       await attach(tx, ctx, saved.row.id, document.id, role);
+      if (dossierNeedsAutoAiRead(saved.row))
+        emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
       return { dossierId: saved.row.id, joined: false, skipped: false };
     }
 
@@ -160,6 +168,8 @@ export const financeStoreExtraction = financeCommand({
       });
       const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
       await attach(tx, ctx, saved.row.id, document.id, role);
+      if (dossierNeedsAutoAiRead(saved.row))
+        emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
       return { dossierId: saved.row.id, joined: false, skipped: false };
     }
 
@@ -193,6 +203,9 @@ export const financeStoreExtraction = financeCommand({
         const takesOver = !setByPerson && (role === 'ubl' || partner.problem !== null);
         if (takesOver) {
           const chosen = partner.routing?.rule === 'person' || partner.routing?.rule === 'assistant';
+          // What AI read of the scan gives way too: a read going on stops, and its suggestions and notices go.
+          if (partner.aiRead?.status === 'reading')
+            await stopAiReads(tx, ctx, { dossierId: partner.id }, 'stopped', { dossiers: false });
           next = {
             ...next,
             kind,
@@ -202,6 +215,7 @@ export const financeStoreExtraction = financeCommand({
             invoiceNumberNorm,
             extractorVersion: input.extractor,
             problem: null,
+            aiRead: null,
             ...(chosen ? {} : { adminId, routing }),
           };
         }
@@ -237,6 +251,8 @@ export const financeStoreExtraction = financeCommand({
     const saved = await saveDossier(tx, ctx, next, { ownerId, plan, settled, create: true });
     await attach(tx, ctx, saved.row.id, document.id, role);
     await linkWaitingCreditNotes(tx, ctx, saved.row);
+    if (dossierNeedsAutoAiRead(saved.row))
+      emitFinanceHook(ctx, 'dossierNeedsAiRead', { burrowId: ctx.burrow.id, dossierId: saved.row.id });
     return { dossierId: saved.row.id, joined: false, skipped: false };
   },
 });

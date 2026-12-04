@@ -11,14 +11,8 @@
  * and between-turn background compression after `answered`.
  */
 import { createHash } from 'node:crypto';
-import { dirname, join, resolve, sep } from 'node:path';
-import {
-  type AgentEffort,
-  type DiggerRoute,
-  type DiggerTurnEvent,
-  type DiggerTurnStart,
-  HERMES_HOME_PROFILES,
-} from '@whombat/core';
+import { dirname, join, resolve } from 'node:path';
+import type { AgentEffort, DiggerRoute, DiggerTurnEvent, DiggerTurnStart } from '@whombat/core';
 import { buildSteerUserMessage, buildTurnUserMessage, capabilitiesForRoute } from './attachments/index.js';
 import type { BrowserDriver, BrowserTurnAccess, HostResolver } from './browser/index.js';
 import { ClaudeModelTransport, ClaudeSparePool, isClaudeSpareEnabled } from './claude/index.js';
@@ -51,6 +45,7 @@ import {
 } from './model/types.js';
 import {
   createTurnStores,
+  isOutsideProfilePath,
   OutsiderProfileError,
   type ResolvedTurnProfile,
   resolveTurnProfile,
@@ -298,8 +293,6 @@ function toWireEvent(event: LoopTurnEvent, booksInView: boolean): DiggerTurnEven
   }
   return event;
 }
-
-const OUTSIDE_PROFILE_SUFFIX = `${sep}profiles${sep}${HERMES_HOME_PROFILES.outside}`;
 
 function forbiddenPathsForRoute(route: DiggerRoute): string[] {
   switch (route.kind) {
@@ -575,9 +568,7 @@ export class DiggerTurnRunner implements TurnRunner {
 
     // 0. Resolve per-turn profile and enforce outsider isolation (fail closed if an outsider turn targets the owner).
     const defaultProfileAbs = resolve(this.#profileDir);
-    const ownerProfileDir = defaultProfileAbs.endsWith(OUTSIDE_PROFILE_SUFFIX)
-      ? undefined
-      : defaultProfileAbs;
+    const ownerProfileDir = isOutsideProfilePath(defaultProfileAbs) ? undefined : defaultProfileAbs;
     const baseTurnEnv: NodeJS.ProcessEnv = {
       ...this.#baseEnv,
       ...(start.env ?? {}),

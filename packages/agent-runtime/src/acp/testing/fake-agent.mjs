@@ -23,8 +23,16 @@
 // refuse-model (`session/set_model` refused) · silence-refused (the reply is only `NO_REPLY`, then the gateway's notice
 // that replaces it on a person's turn, under the same message id).
 import { spawn } from 'node:child_process';
-import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  appendFileSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { join, relative } from 'node:path';
 import { createInterface } from 'node:readline';
 import { fileURLToPath } from 'node:url';
 
@@ -38,7 +46,41 @@ const logFile = process.env.FAKE_ACP_LOG;
 const log = (entry) => {
   if (logFile) appendFileSync(logFile, `${JSON.stringify(entry)}\n`);
 };
-log({ kind: 'start', cwd: process.cwd(), argv: process.argv.slice(2), env: { ...process.env } });
+/** What a profile folder holds as the engine starts: each file's path and (for a small one) its text. */
+const listing = (root) => {
+  const out = {};
+  const walk = (dir, depth) => {
+    if (depth > 4) return;
+    let names = [];
+    try {
+      names = readdirSync(dir);
+    } catch {
+      return;
+    }
+    for (const name of names) {
+      const path = join(dir, name);
+      let st;
+      try {
+        st = statSync(path);
+      } catch {
+        continue;
+      }
+      if (st.isDirectory()) walk(path, depth + 1);
+      else
+        out[relative(root, path)] = st.size <= 64 * 1024 ? readFileSync(path, 'utf8') : `(${st.size} bytes)`;
+    }
+  };
+  if (root) walk(root, 0);
+  return out;
+};
+log({
+  kind: 'start',
+  cwd: process.cwd(),
+  argv: process.argv.slice(2),
+  env: { ...process.env },
+  home: listing(process.env.HERMES_HOME),
+  workdir: listing(process.cwd()),
+});
 
 const send = (frame) => process.stdout.write(`${JSON.stringify({ jsonrpc: '2.0', ...frame })}\n`);
 const update = (sessionId, u) => send({ method: 'session/update', params: { sessionId, update: u } });

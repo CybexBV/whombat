@@ -53,6 +53,7 @@ import { assessorBrowser } from '../feedback/browser';
 import { type FeedbackDispatchParts, feedbackDispatchParts, feedbackHandoffPart } from '../feedback/dispatch';
 import { outsidersFileIds } from '../files/access';
 import { dispatchAttachments, dispatchFiles } from '../files/dispatch';
+import { financeReadBinding, financeReadContextOf } from '../finance/ai-reading/turn';
 import { pastSessionsOf } from '../finance/module';
 import { ghContextFor } from '../github/agent-gh-context';
 import { undoRequestOf } from '../home/reports';
@@ -231,6 +232,88 @@ export async function buildDispatchContext(
   for (const r of keyRows(grants)) keys[r.tier].push({ id: r.keyId, label: r.label });
 
   if (!conversation) throw new Error(`Dispatch ${row.id}: unknown conversation`);
+  // A quiet Finance document read sees ONLY that single document — never other books, conversations, notes, memory,
+  // Vault, connections, browser, workspace, or other people.
+  if (row.trigger === 'finance_read') {
+    const turnRuntime = turnRuntimeOf(agent.runtime, row.runtime);
+    // The route this turn really takes, worked out once (the address resolved once, the gateway the claim chose): the
+    // owner's consent is checked against it, and the runner connects to the addresses checked here.
+    const binding = await financeReadBinding(services, {
+      provider: turnRuntime.provider,
+      model: turnRuntime.model,
+      localModel: burrowRow.localModel,
+      localKey: () => localModelKeyOf(services.custody, burrowRow),
+      gateway: route.gateway ?? null,
+      fellBack: !!route.gatewayFallback,
+    });
+    const [readParts, token] = await Promise.all([
+      financeReadContextOf(services, db, row, binding),
+      issueDispatchToken(services, row.id),
+    ]);
+    const localModel = binding.localModel;
+    const agentLite: PrincipalLite = {
+      id: agentRow.id,
+      kind: 'agent',
+      name: agentRow.name,
+      handle: agentRow.handle,
+      title: agentRow.title ?? null,
+    };
+    const context: DispatchContextType = {
+      dispatch: toDispatch({ ...row, providerSessionId: null }),
+      burrow: { id: burrowRow.id, slug: burrowRow.slug, name: burrowRow.name, timeZone: burrowRow.timeZone },
+      agent: {
+        id: agent.id,
+        name: agent.name,
+        face: agent.face,
+        handle: agent.handle,
+        runtime: turnRuntime,
+        keys: { can: [], ask: [], cannot: [] },
+      },
+      conversation: {
+        id: conversation.id,
+        kind: conversation.kind,
+        title: '',
+        topic: '',
+        link: { type: 'chat', id: conversation.id },
+      },
+      trigger: null,
+      window: [],
+      thread: null,
+      principals: [agentLite],
+      run: null,
+      planStep: null,
+      search: null,
+      workspace: null,
+      facts: [],
+      outside: false,
+      onBehalfOf: null,
+      attachments: readParts.attachments,
+      files: null,
+      session: null,
+      pastSessions: false,
+      memoryWrites: false,
+      financeTurn: true,
+      notes: null,
+      vault: null,
+      commands: null,
+      gh: null,
+      gateway: route.gateway ?? null,
+      ...(route.gatewayFallback ? { gatewayFallback: route.gatewayFallback } : {}),
+      ...(row.engine === 'digger'
+        ? { diggerStage: route.diggerStage ?? (diggerAllTurnsOn(burrowRow) ? 'parity' : 'pilot') }
+        : {}),
+      localModel,
+      webSearch: null,
+      browser: null,
+      logins: [],
+      financeRead: readParts.financeRead,
+      schedule: null,
+      agentToken: { token: token.token, expiresAt: iso(token.expiresAt) },
+      mcpPath: MCP_PATH,
+      now: iso(now),
+    };
+    return services.config.NODE_ENV === 'production' ? context : DispatchContext.parse(context);
+  }
   const localOrigins = new Map(
     localOriginRows.flatMap((r) => (r.originPath ? [[r.fullName, r.originPath] as const] : [])),
   );

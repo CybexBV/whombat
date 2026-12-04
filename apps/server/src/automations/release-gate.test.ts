@@ -13,6 +13,7 @@ import {
   FINANCE_ROLES_SCHEMA,
   FIND_MY_AUTOMATIONS_LATER,
   FIND_MY_SCHEMA,
+  financeAiReadingSchema,
   HELPDESK_AUTOMATIONS_LATER,
   HELPDESK_SCHEMA,
   HOUSE_AUTOMATIONS_LATER,
@@ -29,6 +30,7 @@ import {
   schemaKnowsCareSteps,
   schemaKnowsChannelAccess,
   schemaKnowsDirect,
+  schemaKnowsFinanceAiReading,
   schemaKnowsFinanceCostCheck,
   schemaKnowsFinanceReceipts,
   schemaKnowsFinanceRoles,
@@ -497,8 +499,41 @@ describe('Finance’s release-B account roles', () => {
       FINANCE_ROLES_SCHEMA,
       FINANCE_RECEIPTS_SCHEMA,
       FINANCE_COST_CHECK_SCHEMA,
+      financeAiReadingSchema(),
     ])
-      expect(tags.has(schema), schema).toBe(true);
+      expect(tags.has(schema ?? ''), String(schema)).toBe(true);
+  });
+});
+
+describe('Finance’s AI reading', () => {
+  const production = { NODE_ENV: 'production' as const, WHOMBAT_RELEASE_ID: NEXT };
+  const update = facts({
+    current: NEXT,
+    lastUpdate: { release: NEXT, from: ME, at: '2026-12-04T06:00:00Z' },
+  });
+  const gate = (schema: string | null) => {
+    const g = new NewerAutomationsGate(production, releases([ME]).lookup, async () => schema);
+    g.follow(() => update);
+    return g;
+  };
+
+  it('starts a read only once the release a box would go back to knows such reads', async () => {
+    // Found by name among this build's migrations, so a renumbered migration keeps its gate.
+    const first = financeAiReadingSchema();
+    expect(first).toMatch(/^\d{4}_finance_ai_reading$/);
+    const known = first as string;
+    const before = `${String(Number(known.slice(0, 4)) - 1).padStart(4, '0')}_earlier`;
+    const later = `${String(Number(known.slice(0, 4)) + 1).padStart(4, '0')}_later`;
+    expect(schemaKnowsFinanceAiReading(before)).toBe(false);
+    expect(schemaKnowsFinanceAiReading(null)).toBe(false);
+    expect(schemaKnowsFinanceAiReading(known)).toBe(true);
+    expect(schemaKnowsFinanceAiReading(later)).toBe(true);
+    expect(await gate(before).financeAiReadingReady()).toBe(false);
+    expect(await gate(null).financeAiReadingReady()).toBe(false);
+    expect(await gate(known).financeAiReadingReady()).toBe(true);
+    expect(
+      await new NewerAutomationsGate({ NODE_ENV: 'test' }, releases([]).lookup).financeAiReadingReady(),
+    ).toBe(true);
   });
 });
 

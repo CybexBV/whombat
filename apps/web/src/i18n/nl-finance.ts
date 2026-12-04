@@ -1,6 +1,7 @@
 /** Whombat Finance's Dutch words on the web (`en-finance.ts`), spread into `nl.ts`. */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE } from './en-finance';
+import { NL_FINANCE_AI_READING } from './nl-finance-ai-reading';
 import { NL_FINANCE_ANSWERS } from './nl-finance-answers';
 import { NL_FINANCE_DEADLINES } from './nl-finance-deadlines';
 import { NL_FINANCE_LINK } from './nl-finance-link';
@@ -1313,4 +1314,5 @@ export const NL_FINANCE = {
   ...NL_FINANCE_VAT_SCHEME,
   ...NL_FINANCE_LINK,
   ...NL_FINANCE_PAIRS,
+  ...NL_FINANCE_AI_READING,
 } as const satisfies Record<keyof typeof EN_FINANCE, MessageEntry>;

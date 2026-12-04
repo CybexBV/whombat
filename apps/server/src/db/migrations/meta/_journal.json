@@ -701,6 +701,13 @@
       "when": 1796367719782,
       "tag": "0099_finance_purchase_pairs",
       "breakpoints": true
+    },
+    {
+      "idx": 100,
+      "version": "7",
+      "when": 1796369449810,
+      "tag": "0100_finance_ai_reading",
+      "breakpoints": true
     }
   ]
 }

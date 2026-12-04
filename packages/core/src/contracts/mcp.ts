@@ -31,6 +31,7 @@ import { CareStepId } from '../domain/care-plan.js';
 import { DiffStat, FileChange, JsonObject } from '../domain/common.js';
 import { ConnectorProvider, type ConnectorService } from '../domain/connectors.js';
 import { ConversationKind } from '../domain/conversation.js';
+import { FinanceDocumentReportInput } from '../domain/finance-ai-reading.js';
 import { FindMyPersonId } from '../domain/hosts-findmy.js';
 import { HouseCapabilityKind, HouseDeviceClass, HouseEngineKind } from '../domain/house.js';
 import {
@@ -1023,6 +1024,17 @@ export const MCP_TOOLS = {
       'Only when Whombat asks you to tell the person about an update their Whombat installed, once, at the end: the note, one to three short plain sentences in their language. Whombat puts it in their Inbox.',
     input: UpdateNoteInput,
     output: commitOutcome({ kept: z.boolean() }),
+    requiredKey: null,
+    readOnly: false,
+    personal: true,
+  }),
+  finance_document_report: tool({
+    name: 'finance_document_report',
+    title: 'Report fields read from one Finance document',
+    description:
+      'Only in a quiet Finance document reading turn, once, at the end: report the fields you read from the single attached receipt photo or PDF. Every amount is an integer in minor units (cents for EUR), dates are YYYY-MM-DD, and every field is marked as read by AI until the owner confirms it.',
+    input: FinanceDocumentReportInput,
+    output: commitOutcome({ stored: z.boolean() }),
     requiredKey: null,
     readOnly: false,
     personal: true,

@@ -17,6 +17,7 @@
  * listeners and rounds, for tests.
  */
 import type { Services } from '../services';
+import { listenForAiReadDossiers, tidyFinanceAiReads } from './ai-reading/watch';
 import { onFinanceDocumentStored } from './archive';
 import { closeOwnAccountQuestions } from './bank/own-accounts';
 import { financeBankLinkReaderFor } from './bank-link/reader';
@@ -67,11 +68,13 @@ export function startFinance(services: Services, deps: ReadDeps = {}): () => voi
     services.housekeeping.add('finance exchange rates', FINANCE_ROUND_MS, () => refreshAllFxRates(services), {
       first: 'tick',
     }),
+    services.housekeeping.add('finance ai reading tidy', 60_000, () => tidyFinanceAiReads(services)),
     listenForReadyDossiers(),
     listenForBankLines(),
     listenForRatesWanted(),
     financeBankLinkReaderFor(services).start(),
     listenForBookedItems(),
+    listenForAiReadDossiers(),
   ];
   void draftStrandedDossiers(services)
     .then((n) => n && services.log.info({ dossiers: n }, 'finance drafts ready dossiers a restart left'))

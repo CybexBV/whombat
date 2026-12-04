@@ -7,7 +7,14 @@ import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { type EgressService, joinPolicies, startEgress } from './egress';
+import {
+  checkDestination,
+  type EgressService,
+  endpointAllowance,
+  joinPolicies,
+  startEgress,
+  withAllowance,
+} from './egress';
 
 const resolve = async (name: string) => {
   const table: Record<string, string> = { 'a.test': '93.184.215.14', 'b.test': '93.184.215.15' };
@@ -71,5 +78,26 @@ describe('egress policy changes', () => {
     expect(joinPolicies([{ allow: ['a.test'] }, { allow: ['b.test'], ports: [8443] }]).ports).toEqual([
       443, 80, 8443,
     ]);
+  });
+
+  it('holds a pinned name to the addresses it was checked at, whatever it resolves to later', async () => {
+    // Checked at a private address on the person's network; by connect time the name points at a public one.
+    const checked = async () => [{ address: '10.100.0.5', family: 4 }];
+    const later = async () => [{ address: '93.184.215.14', family: 4 }];
+    const allowance = await endpointAllowance('http://models.example.com:11434/v1', checked, { pin: true });
+    expect(allowance?.pins).toEqual([{ host: 'models.example.com', addresses: ['10.100.0.5'] }]);
+    const policy = withAllowance({ allow: [] }, allowance);
+    expect(await checkDestination('models.example.com', 11434, policy, later)).toEqual({
+      ok: true,
+      address: '10.100.0.5',
+      family: 4,
+    });
+    // Without the pin the same name follows its new address (and isn't let through on the model's port there).
+    const unpinned = withAllowance(
+      { allow: [] },
+      await endpointAllowance('http://models.example.com:11434/v1', checked),
+    );
+    expect((await checkDestination('models.example.com', 11434, unpinned, later)).ok).toBe(false);
+    expect(joinPolicies([policy, { allow: ['a.test'] }]).pins).toEqual(allowance?.pins);
   });
 });

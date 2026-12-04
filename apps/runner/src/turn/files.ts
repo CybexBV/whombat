@@ -4,10 +4,17 @@
  * them (attachments.ts).
  */
 
-import { type AgentProvider, FILES_IN_HOME, filesTurnLines, planTurnFiles } from '@whombat/agent-runtime';
+import {
+  type AgentProvider,
+  FILES_IN_HOME,
+  filesTurnLines,
+  financeReadTextLines,
+  planTurnFiles,
+} from '@whombat/agent-runtime';
 import { prepareTurnFiles } from '../attachments';
 import { commandsContextOf } from '../commands/api';
 import { prepareConversationFiles } from '../files';
+import { TurnRefusal } from '../workspace';
 import { filesCacheOf } from './deps';
 import type { BuiltTurn } from './input';
 import type { TurnScope } from './scope';
@@ -52,17 +59,28 @@ export async function placeFiles(
   if (lines.length) built.input.prompt += `\n${lines.join('\n')}`;
 
   // The dispatch's attachments, as this provider can take them (attachments.ts); a person's turn finds one that is in
-  // the conversation's Files at ~/files (FS-10).
+  // the conversation's Files at ~/files (FS-10). A Finance document read gets only what fetches its one document into
+  // the turn's own folder, removed when the turn ends: never the shared cache, which would keep a copy after the turn.
+  // A file it is refused (the owner's consent ended meanwhile) stops it: it never reads the document in part.
+  const reading = ctx.dispatch.trigger === 'finance_read';
   resources.turnFiles = await prepareTurnFiles(
     ctx,
-    { ...deps, filesCache: filesCacheOf(deps) },
+    reading
+      ? { api: deps.api, workspacesRoot: deps.workspacesRoot, log: deps.log, finance: true }
+      : { ...deps, filesCache: filesCacheOf(deps) },
     plan.provider.capabilities(),
     stop.signal,
     new Map([...(conversationFiles?.paths ?? [])].map(([id, rel]) => [id, `${FILES_IN_HOME}/${rel}`])),
-  );
+  ).catch((err) => {
+    if (reading && !stop.signal.aborted)
+      throw new TurnRefusal('The document can’t be read any more.', 'finance_document_refused');
+    throw err;
+  });
   plan.step('files');
   const { turnFiles } = resources;
   if (turnFiles?.attachments.length) built.input.attachments = turnFiles.attachments;
+  for (const text of turnFiles?.texts ?? [])
+    built.input.prompt += `\n${financeReadTextLines(text).join('\n')}`;
   if (turnFiles?.section) built.input.prompt += `\n${turnFiles.section}`;
   return filesWhere;
 }

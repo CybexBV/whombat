@@ -22,7 +22,7 @@ import {
 } from '../../db/schema/index';
 import { toFinanceDocument } from '../archive';
 import { untypedReceiptUpload } from '../receipts/untyped';
-import { readsFinanceReceipts } from '../views';
+import { readsFinanceAiReading, readsFinanceReceipts } from '../views';
 
 export type DossierRow = typeof financeDossiers.$inferSelect;
 export type QuestionRow = typeof financeQuestions.$inferSelect;
@@ -97,6 +97,7 @@ export async function toFinanceDossier(db: Reader, row: DossierRow): Promise<Fin
     problem: row.problem ?? null,
     ...(isSetAside(row) ? { setAside: true, ...(row.privateAt ? { private: true } : {}) } : {}),
     ...(row.receipt ? { receipt: row.receipt } : {}),
+    ...(row.aiRead ? { aiRead: row.aiRead } : {}),
     ...(typeFirst ? { typeFirst: true } : {}),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
@@ -149,15 +150,39 @@ export function isSetAside(row: Pick<DossierRow, 'status' | 'setAsideAt'>): bool
 }
 
 /**
- * A dossier as a caller's session minor reads it: a typed receipt's facts and whether it is typed first are left out
- * below the receipts minor.
+ * A dossier as a caller's session minor reads it:
+ * - below `FINANCE_RECEIPTS_MINOR`, `receipt` and `typeFirst` are omitted;
+ * - below `FINANCE_AI_READING_MINOR`, `aiRead` and a typed receipt's `aiPrefilled` are omitted and `'ai'` evidence maps
+ *   to `'assistant'`.
  */
 export function dossierForMinor(dossier: FinanceDossier, protocolMinor: number | undefined): FinanceDossier {
-  if (
-    (dossier.receipt === undefined && dossier.typeFirst === undefined) ||
-    readsFinanceReceipts(protocolMinor)
-  )
-    return dossier;
-  const { receipt: _, typeFirst: __, ...rest } = dossier;
-  return rest;
+  const keepsReceipts = readsFinanceReceipts(protocolMinor);
+  const keepsAi = readsFinanceAiReading(protocolMinor);
+  if (keepsReceipts && keepsAi) return dossier;
+  let next: FinanceDossier = dossier;
+  if (!keepsReceipts && (next.receipt !== undefined || next.typeFirst !== undefined)) {
+    const { receipt: _, typeFirst: __, ...rest } = next;
+    next = rest;
+  }
+  if (!keepsAi) {
+    const { aiRead: _, ...withoutRead } = next;
+    let rest: FinanceDossier = withoutRead;
+    if (rest.receipt && rest.receipt.aiPrefilled !== undefined) {
+      const { aiPrefilled: __, ...receipt } = rest.receipt;
+      rest = { ...rest, receipt };
+    }
+    const hasAi = Object.values(rest.evidence).some((e) => e.source === 'ai');
+    next = hasAi
+      ? {
+          ...rest,
+          evidence: Object.fromEntries(
+            Object.entries(rest.evidence).map(([k, v]) => [
+              k,
+              v.source === 'ai' ? { ...v, source: 'assistant' as const } : v,
+            ]),
+          ),
+        }
+      : rest;
+  }
+  return next;
 }

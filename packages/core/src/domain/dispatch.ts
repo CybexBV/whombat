@@ -96,15 +96,26 @@ export const DispatchTrigger = z.enum([
    * `update_note`, its only tool. Server and runner only: clients see it as `notify` (`summaryTrigger`).
    */
   'update_note',
+  /**
+   * Finance AI reading (Whombat finance.md): when opted in for a business, Whombat reads a receipt photo or unreadable
+   * PDF in a quiet turn with `DispatchContext.financeRead` and `finance_document_report` as its only tool. It sees
+   * only that document, never other books, and writes nothing in a chat. Server and runner only: clients see it as
+   * `notify` (`summaryTrigger`).
+   */
+  'finance_read',
 ]);
 export type DispatchTrigger = z.infer<typeof DispatchTrigger>;
 
 /**
- * Whombat's quiet turns: a Looks ahead check and an update note. Nobody waits for them and nothing shows them at work;
- * they never take in a person's message nor join another turn, resume no session, get no failure card or Try again,
- * and use only their own tools.
+ * Whombat's quiet turns: a Looks ahead check, an update note, and a Finance document reading pass. Nobody waits for
+ * them and nothing shows them at work; they never take in a person's message nor join another turn, resume no session,
+ * get no failure card or Try again, and use only their own tools.
  */
-export const QUIET_TRIGGERS = ['ahead', 'update_note'] as const satisfies readonly DispatchTrigger[];
+export const QUIET_TRIGGERS = [
+  'ahead',
+  'update_note',
+  'finance_read',
+] as const satisfies readonly DispatchTrigger[];
 
 /** Whether a turn is one of Whombat's quiet ones (`QUIET_TRIGGERS`). */
 export function quietTurn(trigger: DispatchTrigger): boolean {
@@ -125,6 +136,7 @@ export const SummaryTrigger = DispatchTrigger.exclude([
   'delegation',
   'ahead',
   'update_note',
+  'finance_read',
 ]);
 export type SummaryTrigger = z.infer<typeof SummaryTrigger>;
 
@@ -142,7 +154,8 @@ export function summaryTrigger(trigger: DispatchTrigger): SummaryTrigger {
     trigger === 'council' ||
     trigger === 'delegation' ||
     trigger === 'ahead' ||
-    trigger === 'update_note'
+    trigger === 'update_note' ||
+    trigger === 'finance_read'
   )
     return 'notify';
   return trigger;

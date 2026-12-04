@@ -16,6 +16,7 @@ import {
   type ConnectorService,
   DELEGATE_TOOL_NAMES,
   FEEDBACK_ONLY_TOOL_NAMES,
+  FINANCE_READ_TOOL_NAMES,
   FINANCE_TOOL_NAMES,
   HOUSE_ALARM_TOOL_NAMES,
   HOUSE_TOOL_NAMES,
@@ -378,6 +379,11 @@ export interface TurnShape {
    */
   updateNote?: boolean;
   /**
+   * Quiet Finance document reading (trigger `finance_read`): served `finance_document_report` alone, which no other
+   * turn is. Absent: no.
+   */
+  financeRead?: boolean;
+  /**
    * Asked by a member who may only ask (`dispatches.capped`, docs/decisions/members-channels.md): served only
    * `CAPPED_TOOLS`, so anything new stays out of such a turn until it is reviewed and added there. Absent: no.
    */
@@ -542,6 +548,9 @@ export function toolFitsTurn(name: McpToolName, turn: TurnShape): boolean {
   // An update note only writes its note.
   if (turn.updateNote) return (UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name);
   if ((UPDATE_NOTE_TOOL_NAMES as readonly string[]).includes(name)) return false;
+  // Quiet Finance document reading only reports fields from the single attached document.
+  if (turn.financeRead) return (FINANCE_READ_TOOL_NAMES as readonly string[]).includes(name);
+  if ((FINANCE_READ_TOOL_NAMES as readonly string[]).includes(name)) return false;
   // A triage pass reads nothing but what Whombat gave it: it only picks.
   if (turn.ahead)
     return turn.aheadTriage ? name === 'ahead_triage' : AHEAD_TOOLS.includes(name) && name !== 'ahead_triage';
@@ -815,8 +824,8 @@ function listedOwnTool(name: McpToolName, sel: ServedSelection): boolean {
  * none (`visibleConnections`, outsiders-turns.md OT-11).
  */
 function trailingTools(sel: ServedSelection): McpToolName[] {
-  // A Looks ahead check has neither (looks-ahead.md, `AHEAD_TOOLS`), nor has an update note.
-  if (sel.turn.ahead || sel.turn.updateNote) return [];
+  // A Looks ahead check, update note, or Finance document reading pass has neither browser nor connection tools.
+  if (sel.turn.ahead || sel.turn.updateNote || sel.turn.financeRead) return [];
   const tools = [
     ...(sel.browser === 'none' || sel.turn.outside === true ? [] : BROWSER_TOOLS),
     ...(sel.connections ? CONNECTION_TOOL_NAMES : []),

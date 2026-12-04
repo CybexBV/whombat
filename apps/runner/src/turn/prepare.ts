@@ -6,6 +6,7 @@
  */
 
 import { existsSync, realpathSync } from 'node:fs';
+import { isIP } from 'node:net';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -16,7 +17,7 @@ import {
   type TurnInput,
 } from '@whombat/agent-runtime';
 import type { TurnCredential } from '@whombat/agent-runtime/providers';
-import type { GatewayDispatchContext } from '@whombat/core';
+import { type FinanceReadEndpoint, type GatewayDispatchContext, localModelReach } from '@whombat/core';
 import { ActivityRecorder } from '../activity';
 import type { TurnKeys } from '../commands/api';
 import { isAssessment } from '../feedback';
@@ -205,7 +206,9 @@ async function localModelEndpoint(
       'I can’t reply yet: the custom AI model isn’t set up. Set it up in Settings → AI, then ask me again.',
       'local_model_missing',
     );
-  const allowance = await endpointAllowance(local.baseUrl);
+  const allowance = ctx.financeRead
+    ? await financeReadEndpoint(ctx.financeRead.endpoint, local.baseUrl)
+    : await endpointAllowance(local.baseUrl);
   if (!allowance) {
     deps.log('warn', `${ctx.agent.name} · the custom AI model can’t be reached at ${local.baseUrl}`, {
       dispatchId: id,
@@ -217,6 +220,29 @@ async function localModelEndpoint(
   }
   input.modelEndpoint = allowance.url;
   return allowance;
+}
+
+/**
+ * A Finance read connects only to the addresses the box checked when the owner's consent was weighed (its `endpoint`):
+ * the name is held to them, never looked up again here, and an address of the other kind (an internet address for a
+ * model on the network, or the reverse) refuses the read. Null — the read doesn't start — without them.
+ */
+export async function financeReadEndpoint(
+  endpoint: FinanceReadEndpoint | undefined,
+  baseUrl: string,
+): Promise<EgressAllowance | null> {
+  if (!endpoint) return null;
+  let scheme: 'http' | 'https';
+  try {
+    scheme = new URL(baseUrl).protocol === 'https:' ? 'https' : 'http';
+  } catch {
+    return null;
+  }
+  const reach = localModelReach(scheme, endpoint.addresses);
+  if (reach !== (endpoint.kind === 'local' ? 'private' : 'public')) return null;
+  const bound = async () =>
+    endpoint.addresses.map((address) => ({ address, family: isIP(address) === 6 ? 6 : 4 }));
+  return endpointAllowance(baseUrl, bound, { pin: true });
 }
 
 /**
@@ -265,7 +291,13 @@ async function vaultMcpServers(
 /** Two egress allowances as one (either may be null). */
 function joinAllowances(a: EgressAllowance | null, b: EgressAllowance | null): EgressAllowance | null {
   if (!a || !b) return a ?? b;
-  return { allow: [...a.allow, ...b.allow], grants: [...a.grants, ...b.grants], url: a.url };
+  const pins = [...(a.pins ?? []), ...(b.pins ?? [])];
+  return {
+    allow: [...a.allow, ...b.allow],
+    grants: [...a.grants, ...b.grants],
+    url: a.url,
+    ...(pins.length ? { pins } : {}),
+  };
 }
 
 /**

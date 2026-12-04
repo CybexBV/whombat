@@ -2,7 +2,12 @@ import { existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { controlSocketOf } from '@whombat/agent-net';
-import { clearLentLogin, hermesBin, resolveDiggerPodConfig } from '@whombat/agent-runtime';
+import {
+  clearLentLogin,
+  emptyFinanceProfile,
+  hermesBin,
+  resolveDiggerPodConfig,
+} from '@whombat/agent-runtime';
 import { privateDir, runnerTmpRoot, sdNotifier } from '@whombat/agent-runtime/host';
 import { checkProviderDrift, clientCommandSync } from '@whombat/agent-runtime/providers';
 import { createRunnerApi } from './api';
@@ -55,6 +60,8 @@ let podManager: PodManager | null = null;
 const hermesRootDir = hermesRootOf();
 // A ChatGPT token the last runner lent to an outsiders' turn it didn't finish goes (one-person.md OP-S89).
 await clearLentLogin(hermesRootDir).catch(() => {});
+// What a Finance document read the last runner didn't finish left in its profile goes too (finance.md, AI reading).
+await emptyFinanceProfile(hermesRootDir).catch(() => {});
 // Provider sign-ins run here, as this runner's user (managed-providers.md PV-12).
 const signIns = new SignInWorker({
   serverUrl: config.WHOMBAT_SERVER_URL,

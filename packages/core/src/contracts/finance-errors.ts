@@ -63,5 +63,14 @@ export const FINANCE_ERROR_CODES = [
   // A draft held by the double check on costs (`details.reason`: the `same_purchase` reason): the owner says whether
   // its payment and the document are the same purchase first (from FINANCE_REMATCH_MINOR).
   'same_purchase',
+  // AI reading switched on for a place the model no longer goes to (`details.where`: where it goes now); show it and
+  // ask again (from FINANCE_AI_READING_MINOR).
+  'ai_route_changed',
+  // AI reading can't start yet: the box reads documents with AI once it has taken the next update (from
+  // FINANCE_AI_READING_MINOR).
+  'ai_not_yet',
+  // A yes from somewhere that doesn't show what AI read (To do): the owner checks it on the document's page first
+  // (from FINANCE_AI_READING_MINOR).
+  'ai_unconfirmed',
 ] as const;
 export type FinanceErrorCode = (typeof FINANCE_ERROR_CODES)[number];

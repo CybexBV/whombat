@@ -23,6 +23,7 @@ import {
   receiptVatFiling,
   receiptVatGroups,
   shopAbroadByEvidence,
+  withoutAiSuggestions,
 } from '@whombat/core/finance';
 import { and, asc, eq } from 'drizzle-orm';
 import type { ApplyContext } from '../../commit/types';
@@ -208,6 +209,8 @@ export const financeReceiptType = financeCommand({
       routing: placedByOwner(adminId),
       problem: null,
       receipt,
+      // What AI suggested is settled: the owner typed the receipt with it in view.
+      aiRead: row.aiRead ? withoutAiSuggestions(row.aiRead) : null,
       version: create ? 1 : row.version + 1,
     };
     const saved = await saveDossier(tx, ctx, next, {

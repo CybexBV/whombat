@@ -10,6 +10,7 @@
 import {
   type AgentEngine,
   type ChatRuntime,
+  type DispatchTrigger,
   type GatewayDispatchContext,
   type GatewayProvider,
   type GatewayRefusalCode,
@@ -76,7 +77,7 @@ export async function ownSignIns(services: Services): Promise<Partial<Record<Gat
 export async function gatewayRoute(
   services: Services,
   db: Db,
-  dispatch: { burrowId: string; agentId: string; runtime?: ChatRuntime | null },
+  dispatch: { burrowId: string; agentId: string; runtime?: ChatRuntime | null; trigger?: DispatchTrigger },
   claimable: readonly string[],
 ): Promise<GatewayRoute> {
   const agent = await loadPrincipalRow(db, dispatch.agentId);
@@ -97,7 +98,9 @@ export async function gatewayRoute(
   const name = connection ? gatewayName(connection) : GONE_NAME;
   if (refusal || !connection || !isGatewayCatalogId(connection.catalogId)) {
     const code = refusal?.code ?? 'gateway.missing';
-    if (fallsBack(code)) {
+    // A Finance document read goes only where the owner agreed for that business: through the gateway, never to the
+    // vendor directly on the person's own sign-in instead.
+    if (fallsBack(code) && dispatch.trigger !== 'finance_read') {
       const own = fallbackProvider({
         provider: switched.provider,
         signIns: await ownSignIns(services),

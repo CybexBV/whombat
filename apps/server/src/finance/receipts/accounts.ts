@@ -17,11 +17,16 @@ import type { Tx } from '../../db/client';
 import { financeAccounts, financeBankAccounts, financeLines } from '../../db/schema/index';
 import { uniqueOpenRoleAccount } from '../booking/answers';
 import type { BookingChart } from '../booking/facts';
-import { closedMonthLine, mayAssignInClosedMonth, recordChartChange } from '../commands/settings';
 import { financeError, publishFinanceChanged } from '../module';
 import { receiptRefusal } from './refusals';
 
 type ChartAccount = BookingChart['accounts'][number];
+
+/**
+ * The chart's own commands, loaded when a receipt first needs them: they reach the assistant's cards, which reach
+ * booking and these receipts again, so a load at start could leave a card undefined for whichever came first.
+ */
+const chartCommands = () => import('../commands/settings');
 
 /** An account a receipt may book its cost on: open on `day`, an expense, without a role. */
 function fitsCost(a: ChartAccount, day: string): boolean {
@@ -93,6 +98,7 @@ async function chartChanged(
   changed: Record<string, { from: JsonValue; to: JsonValue }>,
   counts: { added: number; changed: number },
 ): Promise<void> {
+  const { recordChartChange } = await chartCommands();
   const updated = await recordChartChange(tx, ctx, adminId, changed);
   await ctx.emit({
     type: 'finance.account_saved',
@@ -193,6 +199,7 @@ async function kasFree(tx: Tx, adminId: string, kas: ChartAccount): Promise<bool
     )
     .limit(1);
   if (vat) return false;
+  const { closedMonthLine, mayAssignInClosedMonth } = await chartCommands();
   if (mayAssignInClosedMonth({ before: kas, type: kas.type, role: 'cash' })) return true;
   return (await closedMonthLine(tx, adminId, [accountId])) === null;
 }

@@ -273,7 +273,7 @@ export function groupQuestions(
 
 /* A dossier ------------------------------------------------------------------------------------------------------- */
 
-export type SourceMark = 'ubl' | 'pdf' | 'you' | 'assistant' | 'import';
+export type SourceMark = 'ubl' | 'pdf' | 'you' | 'assistant' | 'import' | 'ai';
 
 export function sourceMark(evidence: FieldEvidence | undefined): SourceMark | null {
   if (!evidence) return null;
@@ -288,6 +288,8 @@ export function sourceMark(evidence: FieldEvidence | undefined): SourceMark | nu
       return 'assistant';
     case 'import':
       return 'import';
+    case 'ai':
+      return 'ai';
   }
 }
 
@@ -304,12 +306,15 @@ export interface FieldRow {
     | 'fin.f.due'
     | 'fin.f.what'
     | 'fin.f.net'
+    | 'fin.f.netRate'
     | 'fin.f.vatRate'
     | 'fin.f.vat'
+    | 'fin.f.vatTotal'
     | 'fin.f.total'
     | 'fin.f.iban'
-    | 'fin.f.reference';
-  /** The rate, for `fin.f.vatRate`. */
+    | 'fin.f.reference'
+    | 'fin.f.currency';
+  /** The rate, for `fin.f.vatRate` and `fin.f.netRate`. */
   rate?: string;
   value:
     | { kind: 'text' | 'mono'; text: string }
@@ -319,7 +324,10 @@ export interface FieldRow {
   evidence: FieldEvidence | null;
 }
 
-/** A dossier's fields that have a value, in the order an invoice is read, each with where it came from. */
+/**
+ * A dossier's fields that have a value, in the order an invoice is read, each with where it came from. What AI read
+ * is shown whole, as Confirm fields takes it: its VAT total, and each VAT row's amount without VAT with its rate.
+ */
 export function fieldRows(d: Pick<FinanceDossier, 'fields' | 'evidence'>): FieldRow[] {
   const f = d.fields;
   const rows: FieldRow[] = [];
@@ -348,13 +356,18 @@ export function fieldRows(d: Pick<FinanceDossier, 'fields' | 'evidence'>): Field
   add('dueDate', 'fin.f.due', f.dueDate ? { kind: 'date', date: f.dueDate } : null);
   add('lines.0.description', 'fin.f.what', text(f.lines[0]?.description ?? null));
   add('totalNet', 'fin.f.net', cents(f.totalNet));
+  const byAi = (path: string) => d.evidence[path]?.source === 'ai';
   f.vat.forEach((v, i) => {
+    if (v.rate && byAi(`vat.${i}.base`)) add(`vat.${i}.base`, 'fin.f.netRate', cents(v.base), v.rate);
     if (v.rate) add(`vat.${i}.vat`, 'fin.f.vatRate', cents(v.vat), v.rate);
     else add(`vat.${i}.vat`, 'fin.f.vat', cents(v.vat));
   });
+  if (byAi('totalVat')) add('totalVat', f.vat.length > 0 ? 'fin.f.vatTotal' : 'fin.f.vat', cents(f.totalVat));
   add('totalGross', 'fin.f.total', cents(f.totalGross));
   add('supplier.iban', 'fin.f.iban', text(f.supplier.iban, true));
   add('paymentReference', 'fin.f.reference', text(f.paymentReference, true));
+  // The amounts show their currency; one AI read gets a row of its own, so it is seen and confirmed like the rest.
+  if (d.evidence.currency?.source === 'ai') add('currency', 'fin.f.currency', text(f.currency, true));
   return rows;
 }
 

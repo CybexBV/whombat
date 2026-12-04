@@ -182,6 +182,8 @@ export const ID_PREFIXES = {
   financeAdminChange: 'fch',
   /** A filing or accountant-handover deadline entry for an administration and period. */
   financeDeadline: 'fdl',
+  /** One quiet AI reading pass over a Finance document. */
+  financeAiRead: 'fai',
   // Whombat House: household, sources, rooms, groups, devices, capabilities, scenes, actions, user mappings, room screens.
   house: 'hse',
   houseSource: 'hsr',

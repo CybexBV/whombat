@@ -2,29 +2,31 @@
  * Finance's rows as the apps see them (`@whombat/core` `domain/finance.ts`): one converter per object, and loaders
  * for the objects that are built from several tables (an entry with its lines). Reads only.
  */
-import type {
-  AccountRole,
-  DraftLookReason,
-  DraftLookReasonCode,
-  DraftOrigin,
-  DraftReadyNote,
-  FinanceAccount,
-  FinanceAdministration,
-  FinanceBankAccount,
-  FinanceEntry,
-  FinanceLine,
-  FinancePeriod,
-  FinanceProposal,
-  FormKind,
-  ProposalItemInfo,
-  ProposalProblem,
-  RoutingRule,
-  VatFiling,
-  VatSchemePeriod,
+import {
+  type AccountRole,
+  DEFAULT_FINANCE_AI_READING,
+  type DraftLookReason,
+  type DraftLookReasonCode,
+  type DraftOrigin,
+  type DraftReadyNote,
+  type FinanceAccount,
+  type FinanceAdministration,
+  type FinanceBankAccount,
+  type FinanceEntry,
+  type FinanceLine,
+  type FinancePeriod,
+  type FinanceProposal,
+  type FormKind,
+  type ProposalItemInfo,
+  type ProposalProblem,
+  type RoutingRule,
+  type VatFiling,
+  type VatSchemePeriod,
 } from '@whombat/core';
 import { isCostAnswer, vatFilingFromSchemes } from '@whombat/core/finance';
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
+  FINANCE_AI_READING_MINOR,
   FINANCE_ANSWERS_MINOR,
   FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
@@ -118,6 +120,10 @@ export const readsFinanceRematch = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads and sends the cost answers *Receipt lost* and *No receipt for this kind*. */
 export const readsFinanceCostAnswers = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_COST_ANSWERS_MINOR;
+
+/** Whether a session at `minor` reads opt-in per-business AI reading fields and `'ai'` field evidence. */
+export const readsFinanceAiReading = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_AI_READING_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',
@@ -298,6 +304,9 @@ export function toFinanceAdministration(
     ...(readsAddressMatch(protocolMinor) ? { matchByAddress: row.matchByAddress ?? false } : {}),
     ...(readsFinanceVatScheme(protocolMinor) && vatSchemes !== undefined
       ? { vatSchemes: [...vatSchemes] }
+      : {}),
+    ...(readsFinanceAiReading(protocolMinor)
+      ? { aiReading: row.aiReading ?? DEFAULT_FINANCE_AI_READING }
       : {}),
     version: row.version,
     createdAt: row.createdAt.toISOString(),

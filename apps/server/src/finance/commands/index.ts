@@ -5,6 +5,7 @@
  * registered with the pipeline in `commands/index.ts`.
  */
 import type { CommandDef } from '../../commit/types';
+import { FINANCE_AI_READING_COMMANDS } from '../ai-reading/commands';
 import { FINANCE_BANK_LINK_COMMANDS } from '../bank-link/commands';
 import { financePairPayments, financePurchasePair } from '../booking/pairs-command';
 import { financeRematchItems } from '../booking/rematch';
@@ -40,4 +41,5 @@ export const FINANCE_COMMANDS: CommandDef[] = [
   financePurchasePair,
   financePairPayments,
   ...FINANCE_BANK_LINK_COMMANDS,
+  ...FINANCE_AI_READING_COMMANDS,
 ] as CommandDef[];

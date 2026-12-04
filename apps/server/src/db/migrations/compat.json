@@ -609,6 +609,12 @@
       "readers": "0000_baseline",
       "writers": "0000_baseline",
       "note": "Whombat Finance (docs/decisions/finance.md): a new table finance_purchase_pairs, the owner's answers to the double check on costs (a payment booked as a cost and a purchase document with the same party and amount) with a key of the facts each answer was given on, serving as the release gate's marker in runtime_releases for the cost answers. The release before it never reads or writes this table. Floors stay at the baseline: a rollback stays read-write."
+    },
+    "0100_finance_ai_reading": {
+      "class": "expand",
+      "readers": "0000_baseline",
+      "writers": "0000_baseline",
+      "note": "Whombat Finance (docs/decisions/finance.md): nullable finance_administrations.ai_reading (jsonb, per-business opt-in model), nullable finance_dossiers.ai_read (jsonb, quiet AI reading state and unconfirmed receipt suggestions), and a new table finance_ai_reads (quiet reading turns per dossier). The release before it never reads or writes them: its inserts leave both columns null and it never touches the table. Floors stay at the baseline: a rollback stays read-write."
     }
   }
 }

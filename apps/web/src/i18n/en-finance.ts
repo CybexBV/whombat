@@ -3,6 +3,7 @@
  * `en.ts`. The screens say “business”, the word an owner uses; code and contracts keep “administration”. The mock's
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
+import { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_LINK } from './en-finance-link';
@@ -1284,4 +1285,5 @@ export const EN_FINANCE = {
   ...EN_FINANCE_VAT_SCHEME,
   ...EN_FINANCE_LINK,
   ...EN_FINANCE_PAIRS,
+  ...EN_FINANCE_AI_READING,
 } as const;

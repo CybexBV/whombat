@@ -99,6 +99,8 @@ const TRIGGER_WORDS: Record<DispatchTrigger, string> = {
   ahead: 'looking ahead at something on your calendar',
   // An update note (update-notes.md).
   update_note: 'writing a note about an update',
+  // Quiet Finance document reading (finance.md).
+  finance_read: 'reading a Finance document',
 };
 
 const PROVIDER_NAMES: Record<string, string> = {
