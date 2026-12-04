@@ -30,8 +30,14 @@ export const APPLE_HOME_MAX_BRIDGED = 149;
 /** Most device ids one pick list holds; the bridge itself shows at most `APPLE_HOME_MAX_BRIDGED`. */
 export const APPLE_HOME_MAX_PICKS = 400;
 
-/** How long a write from Apple Home may wait before it is too late to send to the device. */
-export const APPLE_HOME_WRITE_TTL_MS = 10_000;
+/**
+ * How long a write from Apple Home may wait before it is too late to send to the device. The Home app gives up on a
+ * write after 9 s (`OPERATION_TIMED_OUT`), so a write must never reach a device after the person was told it failed.
+ */
+export const APPLE_HOME_WRITE_TTL_MS = 8_000;
+
+/** How long the bridge waits for the server's answer to a write: past the deadline, before the Home app's 9 s. */
+export const APPLE_HOME_ANSWER_TIMEOUT_MS = 8_500;
 
 /**
  * What Apple Home may do with a picked door, lock, gate, garage door or the alarm:

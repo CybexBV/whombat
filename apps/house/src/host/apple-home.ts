@@ -5,6 +5,7 @@
 // action path and answers. A failure to start is a status the owner sees, retried by itself, never a crash.
 import { randomBytes } from 'node:crypto';
 import {
+  APPLE_HOME_ANSWER_TIMEOUT_MS,
   APPLE_HOME_WRITE_TTL_MS,
   EMPTY_APPLE_HOME_PICKS,
   type HouseActionCommand,
@@ -156,7 +157,7 @@ export class AppleHomeHost {
     this.#retryFirstMs = options.retryTiming?.firstMs ?? RETRY_FIRST_MS;
     this.#retryMaxMs = options.retryTiming?.maxMs ?? RETRY_MAX_MS;
     this.#writeTtlMs = options.writeTtlMs ?? APPLE_HOME_WRITE_TTL_MS;
-    this.#answerTimeoutMs = options.answerTimeoutMs ?? this.#writeTtlMs + 2_000;
+    this.#answerTimeoutMs = options.answerTimeoutMs ?? APPLE_HOME_ANSWER_TIMEOUT_MS;
     this.#serverGoneGraceMs = options.serverGoneGraceMs ?? SERVER_GONE_GRACE_MS;
     this.#paused = Boolean(options.initialPaused);
   }
@@ -185,10 +186,7 @@ export class AppleHomeHost {
     if (params.snapshot) this.#house = params.snapshot;
 
     if (houseChanged) {
-      await this.#serial(async () => {
-        await this.#dropBridge();
-        if (this.#enabled && params.houseId) this.#bindHouse(params.houseId);
-      });
+      await this.#serial(() => this.#dropBridge());
     } else if (this.#bridge) {
       this.#safely('update exposure', (bridge) => bridge.updateExposure(params.picks));
       if (params.snapshot)
@@ -274,8 +272,10 @@ export class AppleHomeHost {
         }
         return;
       }
-      // Off: forget everything the bridge kept without loading it; the next start makes a new identity.
+      // Off: forget everything the bridge kept without loading it; the next start makes a new identity. The store
+      // stays the house's, so a later start for another house still knows to wipe it first.
       for (const key of this.#opts.storage.keys()) this.#opts.storage.delete(key);
+      if (this.#houseId) this.#opts.storage.set(HOUSE_KEY, this.#houseId);
     });
     return this.status(true);
   }
@@ -397,11 +397,9 @@ export class AppleHomeHost {
    */
   #bindHouse(houseId: string): void {
     const storage = this.#opts.storage;
-    const previous = storage.get(HOUSE_KEY);
-    if (previous === houseId) return;
-    if (previous !== null) {
-      for (const key of storage.keys()) storage.delete(key);
-    }
+    if (storage.get(HOUSE_KEY) === houseId) return;
+    // Keys kept for another house, or kept without one, are never this house's: its Apple devices start unpaired.
+    for (const key of storage.keys()) storage.delete(key);
     storage.set(HOUSE_KEY, houseId);
   }
 
@@ -559,6 +557,7 @@ export class AppleHomeHost {
         this.#module = await (this.#opts.load ?? (() => import('../homekit/index.js')))();
       }
       if (!this.#bridge || this.#port !== port) {
+        if (this.#houseId) this.#bindHouse(this.#houseId);
         this.#bridge = this.#module.createHomeKitBridge({
           initialHouse: this.#house,
           act: (deviceId, capabilityId, command) => this.#write(deviceId, capabilityId, command),

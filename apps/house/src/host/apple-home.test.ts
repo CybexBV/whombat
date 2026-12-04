@@ -225,7 +225,7 @@ describe('Apple Home host', () => {
 
   it('sends each write from Apple Home to the server and answers Apple Home with its outcome', async () => {
     const now = Date.parse('2026-12-01T09:00:00.000Z');
-    const { host, bridges, pushes } = makeHost({ now: () => now, writeTtlMs: 10_000 });
+    const { host, bridges, pushes } = makeHost({ now: () => now });
     host.setServerConnected(true);
     await host.configure({ enabled: true, houseId: 'hse_1', picks: PICKS, snapshot: house() });
 
@@ -236,7 +236,8 @@ describe('Apple Home host', () => {
       deviceId: 'hdv_switch',
       capabilityId: 'hcp_switch',
       action: { kind: 'turn_on' },
-      notAfter: '2026-12-01T09:00:10.000Z',
+      // Too late to send well before the Home app itself gives up on the write (9 s).
+      notAfter: '2026-12-01T09:00:08.000Z',
     });
     if (act?.event !== 'homekit_act') throw new Error('no write');
     expect(host.answer({ requestId: act.requestId, outcome: 'done', errorCode: null, detail: null })).toEqual(
@@ -301,6 +302,21 @@ describe('Apple Home host', () => {
 
     host.setServerConnected(true);
     await expect(switchOn(bridges[0])).rejects.toBe(homekit.HAP_STATUS.OPERATION_TIMED_OUT);
+  });
+
+  it('answers an unanswered write before the Home app gives up on it', async () => {
+    const { host, bridges } = makeHost({ answerTimeoutMs: undefined });
+    host.setServerConnected(true);
+    await host.configure({ enabled: true, houseId: 'hse_1', picks: PICKS, snapshot: house() });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    cleanups.push(() => {
+      vi.useRealTimers();
+    });
+    const write = switchOn(bridges[0]);
+    const settled = vi.fn();
+    write?.catch(settled);
+    await vi.advanceTimersByTimeAsync(8_999);
+    expect(settled).toHaveBeenCalledWith(homekit.HAP_STATUS.OPERATION_TIMED_OUT);
   });
 
   it('shows the devices as not responding once the server has been gone a while', async () => {
@@ -384,7 +400,8 @@ describe('Apple Home host', () => {
     expect(storage.keys().length).toBeGreaterThan(0);
     const offReset = await host.reset();
     expect(offReset.pairing).toBeNull();
-    expect(storage.keys()).toEqual([]);
+    // Only which house the store belongs to is left.
+    expect(storage.keys()).toEqual(['whombat.houseId']);
   });
 
   it('keeps pairings for the same house and starts a new bridge for another house', async () => {
@@ -404,6 +421,26 @@ describe('Apple Home host', () => {
     const other = await host.configure({ enabled: true, houseId: 'hse_2', picks: PICKS, snapshot: house() });
     expect(other).toMatchObject({ state: 'running', paired: false, controllers: [] });
     expect(host.status(true).pairing?.setupUri).not.toBe(first);
+  });
+
+  it('keeps the bridge tied to its house after a reset while it was off', async () => {
+    const { host, bridges, transports } = makeHost();
+    await host.configure({ enabled: true, houseId: 'hse_1', picks: PICKS, snapshot: house() });
+    await host.configure({ enabled: false, houseId: 'hse_1', picks: PICKS, snapshot: null });
+    await host.reset();
+
+    // A new identity for the same house, paired again…
+    await host.configure({ enabled: true, houseId: 'hse_1', picks: PICKS, snapshot: house() });
+    const hap = bridges.at(-1)?.hapBridge();
+    if (!hap) throw new Error('no bridge');
+    transports.at(-1)?.simulatePair(hap, 'controller-b', randomBytes(32));
+    const paired = host.status(true).pairing?.setupUri;
+
+    // …never reaches another house.
+    await host.configure({ enabled: false, houseId: null, picks: PICKS, snapshot: null });
+    const other = await host.configure({ enabled: true, houseId: 'hse_2', picks: PICKS, snapshot: house() });
+    expect(other).toMatchObject({ paired: false, controllers: [] });
+    expect(host.status(true).pairing?.setupUri).not.toBe(paired);
   });
 });
 
