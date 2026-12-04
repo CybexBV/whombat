@@ -1051,6 +1051,7 @@ export function HouseScreen() {
         agent={agent}
         meName={bootstrap?.me.name}
         reporter={reporter}
+        member={isMember}
         onClose={() => setSheet(null)}
         onToast={toast}
       />
@@ -1063,6 +1064,7 @@ export function HouseScreen() {
         line={techParts[0] ?? ''}
         assistantName={assistantName}
         agent={agent}
+        member={isMember}
         onClose={() => setSheet(null)}
       />
 

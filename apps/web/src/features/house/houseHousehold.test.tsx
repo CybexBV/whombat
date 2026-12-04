@@ -170,6 +170,15 @@ describe('House for the household on the web', () => {
     // Anna may use doors but not Technical: Doors and gates shows, Technical doesn't.
     expect(screen.getByRole('heading', { name: 'Doors and gates' })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: 'Technical' })).toBeNull();
+    // Her row is what the owner picked for her, with no Technical tile.
+    const forYou = screen.getByRole('region', { name: 'For you' });
+    expect(within(forYou).getAllByRole('button', { name: /^(Kantoor Anna|Keuken|Irrigatie)$/ })).toHaveLength(
+      3,
+    );
+    expect(within(forYou).getByText('Poort')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Technical' })).toBeNull();
+    // Asking the assistant about the house is the owner's.
+    expect(screen.queryByText(/about the house/)).toBeNull();
     expect(screen.getByText('18 rooms')).toBeTruthy();
     const nav = screen.getByRole('navigation', { name: 'Whombat' });
     expect(within(nav).getByRole('link', { name: 'House' })).toBeTruthy();

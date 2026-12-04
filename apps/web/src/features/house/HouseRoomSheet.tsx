@@ -37,6 +37,8 @@ export interface HouseRoomSheetProps {
   agent?: Principal | undefined;
   meName?: string | null;
   reporter: HouseWatchReporter | null;
+  /** A member's sheet: no “ask the assistant” note, which is the owner's (members reach the assistant in channels). */
+  member?: boolean;
   onClose: () => void;
   onToast: (message: string) => void;
 }
@@ -145,6 +147,7 @@ export function HouseRoomSheet({
   agent,
   meName,
   reporter,
+  member = false,
   onClose,
   onToast,
 }: HouseRoomSheetProps) {
@@ -609,7 +612,7 @@ export function HouseRoomSheet({
                 <p className={styles.hint}>{t('house.room.empty')}</p>
               ) : null}
 
-              {room && !stale ? (
+              {room && !stale && !member ? (
                 <AppLink href="/chat" className={styles.asknote}>
                   {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
                   <span>{t('house.room.askNote', { name: assistantName, room: room.name })}</span>

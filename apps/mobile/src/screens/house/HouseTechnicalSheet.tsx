@@ -21,6 +21,8 @@ export interface HouseTechnicalSheetProps {
   line: string;
   assistantName: string;
   agent?: Principal | undefined;
+  /** A member's sheet: no “ask the assistant” note, which is the owner's. */
+  member?: boolean;
   onClose: () => void;
 }
 
@@ -32,6 +34,7 @@ export function HouseTechnicalSheet({
   line,
   assistantName,
   agent,
+  member = false,
   onClose,
 }: HouseTechnicalSheetProps) {
   const { rawLocale } = useI18n();
@@ -99,24 +102,26 @@ export function HouseTechnicalSheet({
             })}
           </View>
 
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: 10,
-              paddingHorizontal: 14,
-              paddingVertical: 12,
-              borderRadius: 12,
-              backgroundColor: theme.colors.sf,
-              borderWidth: 1,
-              borderColor: theme.colors.line,
-            }}
-          >
-            {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
-            <Text size={13.5} color={theme.colors.mut} style={{ flex: 1 }}>
-              {t('house.tech.askNote', { assistant: assistantName })}
-            </Text>
-          </View>
+          {member ? null : (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 10,
+                paddingHorizontal: 14,
+                paddingVertical: 12,
+                borderRadius: 12,
+                backgroundColor: theme.colors.sf,
+                borderWidth: 1,
+                borderColor: theme.colors.line,
+              }}
+            >
+              {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
+              <Text size={13.5} color={theme.colors.mut} style={{ flex: 1 }}>
+                {t('house.tech.askNote', { assistant: assistantName })}
+              </Text>
+            </View>
+          )}
         </ScrollView>
       )}
     </Sheet>

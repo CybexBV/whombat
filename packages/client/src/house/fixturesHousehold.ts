@@ -356,7 +356,8 @@ export function createHouseHouseholdFixtureWorld(
   const members = seedMembers();
   // The member who looks in the member's world: Anna.
   const me = members[0] as HouseMemberPermissionRow;
-  let memberRowSet = false;
+  // Her row's first write: every read of the overview waits for it, so two reads at once both see her row.
+  let memberRow: Promise<unknown> | null = null;
   const integrations = seedIntegrations();
   const items = seedItems();
   const decisions = new Map<string, { decision: HouseInventoryDecision; note: string | null }>([
@@ -789,17 +790,15 @@ export function createHouseHouseholdFixtureWorld(
       return json(status.exists ? { ...status, role: 'member', permissions: me.permissions } : status);
     }
     if (method === 'GET' && matchPath(api.house.overview.path, path)) {
-      if (!memberRowSet) {
-        memberRowSet = true;
-        // Her row starts with what Sam picked for her: the base world keeps one For you, hers here.
-        await base(
-          new Request(new URL(api.house['forYou.set'].path.replace(':burrow', 'x'), url).toString(), {
-            method: 'PUT',
-            headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ tiles: me.defaultForYou }),
-          }),
-        );
-      }
+      // Her row starts with what Sam picked for her: the base world keeps one For you, hers here.
+      memberRow ??= base(
+        new Request(new URL(api.house['forYou.set'].path.replace(':burrow', 'x'), url).toString(), {
+          method: 'PUT',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ tiles: me.defaultForYou }),
+        }),
+      );
+      await memberRow;
       const res = await base(req);
       if (!res?.ok) return res;
       const overview = (await res.json()) as Record<string, unknown>;

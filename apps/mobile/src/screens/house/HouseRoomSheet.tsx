@@ -156,6 +156,8 @@ export interface HouseRoomSheetProps {
   agent?: Principal | undefined;
   meName?: string | undefined;
   reporter: HouseWatchReporter | null;
+  /** A member's sheet: no “ask the assistant” note, which is the owner's. */
+  member?: boolean;
   onClose: () => void;
   onToast: (message: string) => void;
 }
@@ -168,6 +170,7 @@ export function HouseRoomSheet({
   agent,
   meName,
   reporter,
+  member = false,
   onClose,
   onToast,
 }: HouseRoomSheetProps) {
@@ -747,7 +750,7 @@ export function HouseRoomSheet({
               />
             ) : null}
 
-            {room && !stale ? (
+            {room && !stale && !member ? (
               <View
                 style={{
                   flexDirection: 'row',

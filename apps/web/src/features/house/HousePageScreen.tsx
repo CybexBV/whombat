@@ -278,10 +278,13 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           ) : null}
         </div>
         <div className={styles.hacts}>
-          <AppLink href={isMember ? '/channels' : '/chat'} className={styles.ask}>
-            {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
-            <span>{t('house.askField', { name: assistantName })}</span>
-          </AppLink>
+          {/* Asking the assistant about the house is the owner's, as the reference shows it. */}
+          {isMember ? null : (
+            <AppLink href="/chat" className={styles.ask}>
+              {agent ? <PrincipalAvatar principal={agent} size={26} /> : <WhombatAvatar size={26} />}
+              <span>{t('house.askField', { name: assistantName })}</span>
+            </AppLink>
+          )}
           {isMember ? null : (
             <button
               type="button"
@@ -731,6 +734,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           agent={agent}
           meName={bootstrap?.me.name}
           reporter={reporter}
+          member={isMember}
           onClose={() => setSheet(null)}
           onToast={showToast}
         />
@@ -744,6 +748,7 @@ export function HousePageScreen({ burrow, initialRoom, initialSheet }: HousePage
           line={techParts[0] ?? ''}
           assistantName={assistantName}
           agent={agent}
+          member={isMember}
           onClose={() => setSheet(null)}
         />
       ) : null}
