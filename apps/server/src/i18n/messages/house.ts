@@ -38,10 +38,7 @@ export const HOUSE = splitPairs({
     '{sensor} detected a water leak at {time}.',
     '{sensor} heeft een waterlek gedetecteerd om {time}.',
   ],
-  'house.alarm.fired.trial': [
-    'Trial run, no sirens: {text}',
-    'Proefperiode, geen sirenes: {text}',
-  ],
+  'house.alarm.fired.trial': ['Trial run, no sirens: {text}', 'Proefperiode, geen sirenes: {text}'],
   'house.alarm.still': ['See {camera} now.', 'Bekijk {camera} nu.'],
   'house.appleHome.tooMany': [
     'Apple Home can show at most {max} devices from Whombat. You picked {count}.',

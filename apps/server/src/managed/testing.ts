@@ -523,7 +523,12 @@ export class FakeManager implements ManagerPort {
     if (this.before051 && ('preview' in request || 'clear' in request))
       throw new ManagerCallError('/v1/runtime/push', 400, 'bad_request', 'unrecognized key(s) in object');
     if (this.beforeUrgent && 'urgent' in request)
-      throw new ManagerCallError('/v1/runtime/push', 502, 'control_refused', 'control: 400 validation_failed');
+      throw new ManagerCallError(
+        '/v1/runtime/push',
+        502,
+        'control_refused',
+        'control: 400 validation_failed',
+      );
     this.pushes.push(request);
     return { accepted: request.handles.length, invalidHandles: [], rateLimited: false };
   }
