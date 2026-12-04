@@ -22,11 +22,14 @@ import {
   type HouseUnmatchedHaCapability,
   type HouseUnmatchedNativeCapability,
   integrationMoveScope,
+  isNativePart,
   mapHaDomainToNative,
   matchHaEntitiesByUniqueId,
   nativeDeviceRoles,
 } from '@whombat/core';
-import type { houseCapabilities, houseDevices, houseSources } from '../db/schema/index';
+import { and, eq, isNotNull, isNull } from 'drizzle-orm';
+import type { Db } from '../db/client';
+import { type houseCapabilities, houseDevices, type houseSources } from '../db/schema/index';
 import { guardedControl } from './move-plan';
 
 type DeviceRow = typeof houseDevices.$inferSelect;
@@ -328,4 +331,58 @@ function entityCounts(input: EntityPreviewInput, mine: ReadonlySet<string>): Hou
       .slice(0, 2000)
       .map((s) => ({ ...s, name: s.name.slice(0, 120) })),
   };
+}
+
+/** The native devices an earlier move already took over, each by the moved House device that holds its key. */
+export interface MovedNativeHolders {
+  byKey: Map<string, { id: string; name: string }>;
+  /** Every moved row and part on the source: nothing a later move does may touch them or their capabilities. */
+  ids: string[];
+}
+
+/**
+ * The rows earlier moves left on a native source (a moved device, or a part of one): a second move onto the same native
+ * device would absorb the first one's row and delete its capabilities, so it waits (`device_already_moved`).
+ */
+export async function movedNativeHolders(db: Db, nativeSourceId: string): Promise<MovedNativeHolders> {
+  const rows = await db
+    .select({
+      id: houseDevices.id,
+      name: houseDevices.name,
+      externalId: houseDevices.externalId,
+      deviceExternalId: houseDevices.deviceExternalId,
+    })
+    .from(houseDevices)
+    .where(
+      and(
+        eq(houseDevices.sourceId, nativeSourceId),
+        isNotNull(houseDevices.originHaSourceId),
+        isNull(houseDevices.goneAt),
+      ),
+    );
+  const byKey = new Map<string, { id: string; name: string }>();
+  // The device under the native key names it, before any of its parts.
+  for (const r of [...rows].sort((a, b) => Number(isNativePart(a)) - Number(isNativePart(b)))) {
+    const key = isNativePart(r) ? r.deviceExternalId : r.externalId;
+    if (key && !byKey.has(key)) byKey.set(key, { id: r.id, name: r.name });
+  }
+  return { byKey, ids: rows.map((r) => r.id) };
+}
+
+/** A block for each moved device whose native device a planned device would move onto, once each. */
+export function movedNativeBlocks(
+  plans: readonly Pick<HouseMoveDevicePlan, 'nativeDeviceKey'>[],
+  holders: MovedNativeHolders,
+): HouseMoveBlock[] {
+  const named = new Map<string, HouseMoveBlock>();
+  for (const p of plans) {
+    const holder = holders.byKey.get(p.nativeDeviceKey);
+    if (holder && !named.has(holder.id))
+      named.set(holder.id, {
+        code: 'device_already_moved',
+        deviceId: holder.id,
+        deviceName: holder.name.slice(0, 120),
+      });
+  }
+  return [...named.values()];
 }

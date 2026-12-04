@@ -141,6 +141,8 @@ async function entity(key: string, kind: HouseCapabilityKind, uniqueId: string, 
   return deviceId;
 }
 
+const codeOf = (err: unknown) => (err as { extra?: { details?: { code?: string } } }).extra?.details?.code;
+
 async function ownerAccess() {
   const [burrow] = await db().select().from(burrows).where(eq(burrows.id, w.burrowId));
   const principal = await loadPrincipalRow(db(), IDS.mara);
@@ -467,6 +469,55 @@ describe('taking KNX over entity by entity', () => {
     );
     const [row] = await db().select().from(houseMoves).where(eq(houseMoves.id, moveId));
     expect(row?.deviceIds.sort()).toEqual([ids.hall, ids.climate, ids.humidity].sort());
+  });
+
+  it('never lets a second take-over touch what the first one moved', async () => {
+    // Home Assistant has an entity for the thermostat's third part now, which the first move gave the thermostat.
+    const windowId = await entity('window', 'binary', '3/1/5', 'Example window');
+    const withWindow = NATIVE.map((d) =>
+      d.key !== THERMOSTAT
+        ? d
+        : {
+            ...d,
+            capabilities: d.capabilities.map((c) =>
+              c.key === 'binary:3/1/5' ? { ...c, haUniqueIds: ['3/1/5'] } : c,
+            ),
+          },
+    );
+    const before = await everything();
+    const cached = vi
+      .spyOn(houseServiceFor(w.services).native, 'getCachedDevices')
+      .mockReturnValue(withWindow);
+    const p = await readHouseMovePreview(w.services, await ownerAccess(), {
+      scope: 'integration',
+      haSourceId,
+      nativeSourceId: knxSourceId,
+    }).finally(() => cached.mockRestore());
+    // The thermostat goes through Whombat already: the window's partner is part of it.
+    expect(p.blocks).toContainEqual({
+      code: 'device_already_moved',
+      deviceId: ids.climate,
+      deviceName: 'Example thermostat',
+    });
+    expect(p.canProceed).toBe(false);
+
+    // A plan made anyway is refused at the switch, and nothing of the first move changes.
+    const { move } = await w.ok(IDS.mara, houseMovePrepare, {
+      scope: 'integration',
+      haSourceId,
+      nativeSourceId: knxSourceId,
+      nativeIntegration: 'knx',
+      sharing: 'takeover',
+      devices: p.devices.filter((d) => d.deviceId === windowId),
+      dependants: p.dependants,
+    });
+    const now = withWindow.map((d) => ({ key: d.key, name: d.name, capabilities: d.capabilities }));
+    await expect(w.ok(IDS.mara, houseMoveSwitch, { moveId: move.id, nativeDevices: now })).rejects.toSatisfy(
+      (err) => codeOf(err) === 'device_already_moved',
+    );
+    expect(await everything()).toEqual(before);
+    await w.ok(IDS.mara, houseMoveRollback, { moveId: move.id });
+    await db().delete(houseDevices).where(eq(houseDevices.id, windowId));
   });
 });
 

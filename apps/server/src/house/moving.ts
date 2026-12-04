@@ -73,6 +73,8 @@ import {
   entityIntegrations,
   entityPreview,
   matchEntitiesForHouse,
+  movedNativeBlocks,
+  movedNativeHolders,
 } from './move-entities';
 import { houseMoveGatesFor } from './move-gates';
 import { importMovedDevicesHistory } from './move-history';
@@ -989,6 +991,7 @@ export async function readHouseMovePreview(
     haIntegrationByDeviceId: ctx.haIntegrationByDeviceId,
   });
   if (byEntity) blocks.push(...byEntity.blocks);
+  blocks.push(...movedNativeBlocks(devicePlans, await movedNativeHolders(services.db, nativeSource.id)));
 
   const { dependants, blocks: depBlocks } = await collectDependantsForMove(services, {
     burrowId: access.burrow.id,

@@ -53,6 +53,7 @@ import { loadPrincipalRow } from '../read/principals';
 import { requireHouseOwner } from './access';
 import { houseAutomationsAfterCommit } from './automations-notify';
 import { runningReplacementOf } from './ha-automations-follow';
+import { movedNativeBlocks, movedNativeHolders } from './move-entities';
 import {
   droppedCapabilitiesOf,
   leftoverBlocks,
@@ -604,6 +605,15 @@ export const houseMoveSwitch = defineCommand({
       }
     }
 
+    // A native device an earlier move took over stays that move's: absorbing its row would undo it.
+    const holders = await movedNativeHolders(tx, move.nativeSourceId);
+    const [held] = movedNativeBlocks(move.plan, holders);
+    if (held)
+      throw moveError('conflict', 'device_already_moved', 'An earlier move took this device over already.', {
+        deviceId: held.deviceId,
+        deviceName: held.deviceName,
+      });
+
     // Rows the native integration already made for the moving devices are absorbed by the switch: an automation made
     // on one would point at nothing afterwards, so it stops the move like one that can't be rewritten.
     const nativeCopyIds = new Set(
@@ -724,7 +734,11 @@ export const houseMoveSwitch = defineCommand({
         .select()
         .from(houseDevices)
         .where(
-          and(eq(houseDevices.sourceId, move.nativeSourceId), eq(houseDevices.externalId, role.externalId)),
+          and(
+            eq(houseDevices.sourceId, move.nativeSourceId),
+            eq(houseDevices.externalId, role.externalId),
+            isNull(houseDevices.originHaSourceId),
+          ),
         );
       for (const dup of dups) {
         if (dup.id === dev.id) continue;
@@ -765,7 +779,7 @@ export const houseMoveSwitch = defineCommand({
         });
         await tx.delete(houseDevices).where(eq(houseDevices.id, dup.id));
       }
-      // Stray native rows for these capabilities go; what a device of this move already took over stays.
+      // Stray native rows for these capabilities go; what a device of this or an earlier move took over stays.
       const nativeCapIds = native.capabilities.map((c) => encodeNativeCapabilityId(native.key, c.key));
       if (nativeCapIds.length)
         await tx
@@ -774,7 +788,7 @@ export const houseMoveSwitch = defineCommand({
             and(
               eq(houseCapabilities.sourceId, move.nativeSourceId),
               inArray(houseCapabilities.externalId, nativeCapIds),
-              notInArray(houseCapabilities.deviceId, move.deviceIds),
+              notInArray(houseCapabilities.deviceId, [...move.deviceIds, ...holders.ids]),
             ),
           );
 
