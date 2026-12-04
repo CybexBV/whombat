@@ -145,15 +145,8 @@ export async function approveAndPost(
   if (row.status !== 'draft') throw conflict('Only a draft can be approved.');
   await checkDraftFits(tx, row, admin.baseCurrency, true);
   // What the draft's VAT holds it on refuses every approval, not only *Book all*'s (which reads it with the rest of live
-  // `look` below): an older app hears of a draft that no longer fits, as making it again settles both holds.
-  const hold = input.bookAll ? null : await vatHoldForApproval(tx, row);
-  if (hold) {
-    if (!readsFinanceVatScheme(input.protocolMinor)) throw financeError('draft_outdated', OUTDATED);
-    throw financeError('needs_look', 'This draft needs a look before booking.', {
-      reason: hold as unknown as JsonObject,
-      reasons: [hold] as unknown as JsonValue,
-    });
-  }
+  // `look` below).
+  if (!input.bookAll) await checkVatHold(tx, row, input.protocolMinor);
   if (input.bookAll) {
     // Hard draft problems refuse before live `look` reasons, so a draft that wouldn't post stops *Book all*.
     const facts = await problemFacts(
@@ -252,6 +245,20 @@ const OUTDATED =
 const ITEM_NOT_IN_BOOKS = 'Its invoice isn’t in the books yet: book it first, and this payment waits for it.';
 
 type Reader = Db | Tx;
+
+/**
+ * Refuses a draft its VAT holds (`vatHoldForApproval`): `needs_look` with the hold from minor 43, and `draft_outdated`
+ * for an older app, as making the draft again settles both holds. The assistant's post card asks it first.
+ */
+export async function checkVatHold(db: Reader, row: ProposalRow, protocolMinor?: number): Promise<void> {
+  const hold = await vatHoldForApproval(db, row);
+  if (!hold) return;
+  if (!readsFinanceVatScheme(protocolMinor)) throw financeError('draft_outdated', OUTDATED);
+  throw financeError('needs_look', 'This draft needs a look before booking.', {
+    reason: hold as unknown as JsonObject,
+    reasons: [hold] as unknown as JsonValue,
+  });
+}
 
 /**
  * Whether a draft still fits what it books: its dossier, its bank line, what is open of the items it pays, and where

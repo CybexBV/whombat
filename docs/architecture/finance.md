@@ -702,7 +702,8 @@ The ledger of record sits behind `ledger/port.ts`, which has two operations: `po
    *Book all* skips as it skips `needs_look`. Explicit approval without `bookAll` skips this check, all but what the
    draft's VAT holds it on (`vatHoldForApproval` in `vat-schemes.ts`, the same check live `look` makes:
    `vat_gross_in_returns` and `vat_credit_note_booking`), which it reads under the same lock and refuses with
-   `needs_look` (`details.reason`, `details.reasons`) from minor 43, or with `draft_outdated` below it.
+   `needs_look` (`details.reason`, `details.reasons`) from minor 43, or with `draft_outdated` below it
+   (`checkVatHold`); the assistant's post card asks it first and offers no card for such a draft.
 5. It freezes the proposal in `approved_snapshot`, with approver and time, and posts it with the approval's key.
 6. It marks the proposal posted with its entry and emits `finance.proposal_posted` (with `bookAllPressId` when
    `bookAll` was sent, ids only).

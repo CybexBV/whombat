@@ -52,7 +52,7 @@ import {
 import { proposalView } from '../booking/proposals';
 import { normalizeIban } from '../counterparties';
 import { toFinanceDossierSummary } from '../documents/views';
-import { checkDraftFits } from '../ledger/approve';
+import { checkDraftFits, checkVatHold } from '../ledger/approve';
 import { inSnapshot } from '../ledger/snapshot';
 import type { FinanceAsk, FinanceAskContext, FinanceCard } from '../module';
 import { financeError, staleError } from '../module';
@@ -356,8 +356,10 @@ export const askPost: FinanceAsk<{ proposalId: string; expectedVersion: number }
         problems: view.problems,
       });
     const currency = admin?.currency ?? 'EUR';
-    // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first.
+    // Nor one that no longer fits its invoice, its bank line or what is open: the assistant drafts it again first. Nor
+    // one its VAT holds.
     await checkDraftFits(snap, row, currency);
+    await checkVatHold(snap, row);
     const business = admin?.name ?? null;
     const lookReasons = view.lookReasons ?? [];
     const lookLines = lookReasons.flatMap((r) => lookCardLine(r, t));

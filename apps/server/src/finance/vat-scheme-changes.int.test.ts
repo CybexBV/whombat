@@ -852,6 +852,13 @@ describe('what a scheme change leaves behind', () => {
     expect((await lookOf(adminId, held.id, FINANCE_VAT_SCHEME_MINOR - 1)).map((r) => r.code)).toEqual([
       'draft_outdated',
     ]);
+    // Nor does the assistant get a card to post it.
+    const asked = await callTool(t.services, await kit.ownerTurn(), 'finance_post', {
+      proposalId: held.id,
+      expectedVersion: held.version,
+    });
+    expect(asked.isError).toBe(true);
+    expect(JSON.stringify(asked.structuredContent)).toContain('vat_gross_in_returns');
 
     expect((await editDescription(held, 'Drukwerk juli')).status).toBe('ok');
     const renamed = await pendingDraftOf(dossier);
