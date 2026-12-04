@@ -196,7 +196,7 @@ describe('Finance AI reading settings', () => {
       enabled: true,
       provider: 'codex',
       model: 'gpt-5.4',
-      where: { kind: 'gateway', address: 'gateway.example.com' },
+      where: { kind: 'gateway', address: 'https://gateway.example.com/v1' },
     });
     await waitFor(() => expect(holdRow.querySelector(`[data-ai-reading-pending="${HOLD}"]`)).toBeNull());
     expect(holdSelect.value).toBe('codex:gpt-5.4');

@@ -20,6 +20,8 @@
 
 .where {
   color: var(--ink2);
+  /* The address consent covers is shown whole, path included: a long one wraps. */
+  overflow-wrap: anywhere;
 }
 
 .warn {

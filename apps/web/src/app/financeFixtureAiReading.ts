@@ -31,7 +31,7 @@ export const FIXTURE_AI_MODELS: readonly FinanceAiModelChoice[] = [
     where: {
       kind: 'local',
       label: 'Studio Ollama',
-      host: '10.100.0.12:11434',
+      host: 'http://10.100.0.12:11434/v1',
       id: 'http://10.100.0.12:11434/v1',
     },
   },
@@ -55,7 +55,7 @@ export const FIXTURE_AI_MODELS: readonly FinanceAiModelChoice[] = [
       kind: 'gateway',
       label: 'Cloudflare AI Gateway',
       host: 'OpenAI',
-      address: 'gateway.example.com',
+      address: 'https://gateway.example.com/v1',
       id: 'gateway:con_fxgateway:OpenAI:https://gateway.example.com:443/v1',
     },
   },
