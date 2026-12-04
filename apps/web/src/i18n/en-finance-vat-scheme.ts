@@ -38,6 +38,8 @@ export const EN_FINANCE_VAT_SCHEME = {
     'The invoice this credit note credits was booked with split VAT: book this credit note’s VAT the same way.',
   'fin.look.vat_credit_note_booking.booked_without_vat':
     'The invoice this credit note credits was booked without input VAT: book this credit note without input VAT too.',
+  'fin.look.vat_credit_note_booking.vat_due':
+    'This credit note’s reverse-charge VAT doesn’t match how the invoice it credits was booked: book it the same way.',
   'fin.look.vat_credit_note_scheme.booked_with_vat':
     'The invoice this credit note credits was booked with split VAT: check the VAT on this credit note before booking.',
   'fin.look.vat_credit_note_scheme.unknown_invoice':

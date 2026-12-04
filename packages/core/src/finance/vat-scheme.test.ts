@@ -825,6 +825,11 @@ describe('round-2 fixes: what a draft books and when', () => {
     expect(misfit('standard', noInput, 0)).toBe('booked_with_vat');
     expect(misfit('standard', split)).toBeNull();
     expect(misfit('reverse_charge_no_input', noInput, 0)).toBeNull();
+    // Reverse-charge VAT due follows the invoice both ways.
+    expect(misfit('no_vat', noInput, 0)).toBe('vat_due');
+    expect(misfit('gross', noInput, 0)).toBe('vat_due');
+    expect(misfit('reverse_charge_no_input', gross)).toBe('vat_due');
+    expect(misfit('reverse_charge_no_input', split)).toBe('booked_without_vat');
     expect(misfit('unknown', split)).toBeNull();
     expect(misfit(null, gross)).toBeNull();
   });

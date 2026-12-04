@@ -647,11 +647,25 @@ export function evaluateVatSchemeLook(
       lines: draft.lines,
       accountOf,
     });
+    // A credit note follows how the invoice it credits is booked now, its input VAT and its VAT due, whoever drafted or
+    // edited it, on any day.
+    const misfit =
+      dossierKind === 'purchase_credit_note'
+        ? creditNoteBookingMisfit({
+            creditedBooking,
+            documentVat: dossier?.documentVat ?? 0,
+            lines: draft.lines,
+            accountOf,
+          })
+        : null;
     if (schemeOnDay === null) {
       // VAT put in the cost waits for the confirmation as much as VAT split off does.
       if (draftTouchesVatReturn(draft.lines, accountOf) || gross) {
         notes.push({ code: 'vat_unconfirmed' });
       }
+    } else if (isNoVatScheme(schemeOnDay) && misfit && creditedBooking !== 'standard') {
+      // Crediting an invoice booked with VAT on such a day keeps its own reason below.
+      notes.push({ code: 'vat_credit_note_booking', why: misfit });
     } else if (isNoVatScheme(schemeOnDay)) {
       const period = vatSchemePeriodOn(schemes, draft.entryDate);
       const out = classifyNoReturnsVatDraft({
@@ -667,16 +681,6 @@ export function evaluateVatSchemeLook(
       notes.push(...out.lookReasons);
       readyNotes.push(...out.readyNotes);
     } else {
-      // A credit note follows how the invoice it credits is booked now, whoever drafted or edited it.
-      const misfit =
-        dossierKind === 'purchase_credit_note'
-          ? creditNoteBookingMisfit({
-              creditedBooking,
-              documentVat: dossier?.documentVat ?? 0,
-              lines: draft.lines,
-              accountOf,
-            })
-          : null;
       const followsInvoice =
         dossierKind === 'purchase_credit_note' && creditedBooking !== null && creditedBooking !== 'unknown';
       if (misfit) {

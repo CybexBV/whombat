@@ -705,6 +705,106 @@ describe('what a scheme change leaves behind', () => {
     );
   });
 
+  it('holds a credit note whose reverse-charge VAT due differs from its invoice’s, on either kind of day', async () => {
+    const adminId = await korBusiness('CreditVatDue', {
+      vatFiling: 'returns',
+      vatSchemes: [
+        { startsOn: '2026-01-01', endsOn: '2026-06-30', scheme: 'kor' },
+        { startsOn: '2026-07-01', endsOn: null, scheme: 'standard' },
+      ],
+    });
+    const supplier = await seedParty(adminId, 'Example Cloud GmbH', {
+      accountCode: '4100',
+      country: 'DE',
+      vatId: 'DE123456789',
+      vatCode: 'eu_services',
+    });
+    const document = (
+      over: Partial<Parameters<typeof seedDossier>[0]> & { issueDate: string; invoiceNumber: string },
+    ) =>
+      seedDossier({
+        adminId,
+        counterpartyId: supplier,
+        supplierName: 'Example Cloud GmbH',
+        supplierVatId: 'DE123456789',
+        net: 5_000,
+        vat: 0,
+        vatRate: '21',
+        vatCode: 'eu_services',
+        ...over,
+      });
+    const creditOn = (issueDate: string, invoiceNumber: string) =>
+      document({
+        kind: 'purchase_credit_note',
+        issueDate,
+        invoiceNumber,
+        creditedInvoiceNumber: 'cd-1',
+        relatedDossierId: invoice,
+      });
+    const due = (lines: readonly ProposalLine[]) => lines.some((l) => l.accountCode === '1530');
+    const vatDue = { code: 'vat_credit_note_booking', why: 'vat_due' };
+
+    // A KOR day's service from abroad: €21 VAT due, no input VAT.
+    const invoice = await document({ issueDate: '2026-05-01', invoiceNumber: 'cd-1', net: 10_000 });
+    const invoiceDraft = await draftForDossier(invoice);
+    expect(due(invoiceDraft.lines)).toBe(true);
+    const posted = await apiCall('finance.proposalsApprove', {
+      params: { proposalId: invoiceDraft.id },
+      body: { expectedVersion: invoiceDraft.version, idempotencyKey: key() },
+    });
+
+    // Its credit notes take the VAT due back, on a KOR day and on a standard day; the owner gives two of them new words
+    // and puts the third's VAT in the cost.
+    const korCredit = await creditOn('2026-06-10', 'cd-1-c');
+    const standardCredit = await creditOn('2026-07-15', 'cd-1-d');
+    const grossCredit = await creditOn('2026-07-16', 'cd-1-e');
+    for (const credit of [korCredit, standardCredit]) {
+      const draft = await draftForDossier(credit);
+      expect(due(draft.lines)).toBe(true);
+      expect((await editDescription(draft, 'Teruggave dienst')).status).toBe('ok');
+    }
+    const grossDraft = await draftForDossier(grossCredit);
+    const cost = grossDraft.lines.find((l) => l.accountCode === '4100' && l.vatCode === 'eu_services');
+    const payable = grossDraft.lines.find((l) => l.accountCode === '1600');
+    if (!cost || !payable) throw new Error('unexpected credit note draft');
+    const owned = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: grossDraft.id,
+      expectedVersion: grossDraft.version,
+      lines: [{ ...cost, vatCode: 'none', vatRate: null, vatBase: null }, payable],
+    });
+    expect(owned.status).toBe('ok');
+    const gross = await pendingDraftOf(grossCredit);
+    if (!gross) throw new Error('credit note draft gone');
+    expect(await lookOf(adminId, gross.id)).toContainEqual(vatDue);
+    expect(await bookAllRefusal(gross)).toMatchObject({
+      code: 'needs_look',
+      reasons: expect.arrayContaining([vatDue]),
+    });
+
+    // Reverse charge didn't apply after all: the invoice is booked again without VAT.
+    const entry = posted.entry as {
+      id: string;
+      lines: { id: string; accountCode: string; vatCode: string }[];
+    };
+    const base = entry.lines.find((l) => l.accountCode === '4100' && l.vatCode === 'eu_services');
+    if (!base) throw new Error('no cost line');
+    await apiCall('finance.entriesSetVat', {
+      params: { entryId: entry.id },
+      body: { lineId: base.id, vatCode: 'none', idempotencyKey: key() },
+    });
+    for (const credit of [korCredit, standardCredit]) {
+      const kept = await pendingDraftOf(credit);
+      if (!kept) throw new Error('credit note draft gone');
+      expect(due(kept.lines)).toBe(true);
+      expect(await lookOf(adminId, kept.id)).toContainEqual(vatDue);
+      expect(await bookAllRefusal(kept)).toMatchObject({
+        code: 'needs_look',
+        reasons: expect.arrayContaining([vatDue]),
+      });
+    }
+    expect(await lookOf(adminId, gross.id)).not.toContainEqual(vatDue);
+  });
+
   it('holds a full-amount draft of a purchase that shows VAT once the VAT answer is cleared', async () => {
     const adminId = await korBusiness('ClearedGross');
     const supplier = await party(adminId, 'Voorbeeld Bureau B.V.');

@@ -236,6 +236,10 @@ export const FINANCE = splitPairs({
     'This credit note credits an invoice that was booked with VAT: check how its VAT should be booked.',
     'Deze creditnota hoort bij een factuur die met btw is geboekt: check hoe de btw geboekt moet worden.',
   ],
+  'finance.card.look.vat_credit_note_vat_due': [
+    'This credit note’s reverse-charge VAT doesn’t match how the invoice it credits was booked: book it the same way.',
+    'De verlegde btw op deze creditnota past niet bij hoe de factuur is geboekt: boek hem op dezelfde manier.',
+  ],
   'finance.card.look.vat_credit_note_booked_without_vat': [
     'This credit note takes VAT back for an invoice that was booked without input VAT: book it without input VAT too.',
     'Deze creditnota haalt btw terug bij een factuur die zonder voorbelasting is geboekt: boek hem ook zonder voorbelasting.',

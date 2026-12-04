@@ -330,7 +330,9 @@ function lookCardLine(reason: DraftLookReason, t: Words): string[] {
         t(
           reason.why === 'booked_with_vat'
             ? 'finance.card.look.vat_credit_note_booked_with_vat'
-            : 'finance.card.look.vat_credit_note_booked_without_vat',
+            : reason.why === 'vat_due'
+              ? 'finance.card.look.vat_credit_note_vat_due'
+              : 'finance.card.look.vat_credit_note_booked_without_vat',
         ),
       ];
     default:

@@ -670,8 +670,10 @@ export function isGrossDraftOfTaxedPurchase<
  * How a purchase credit note's VAT differs from how the invoice it credits is booked now, whatever the day's scheme:
  * `booked_without_vat` when the invoice deducted no input VAT (booked gross, without VAT, or under reverse charge
  * without input VAT) but the credit note takes input VAT back; `booked_with_vat` when the invoice deducted input VAT
- * but the credit note puts the VAT its document shows in the cost, or books reverse charge without input VAT. Null when
- * the two agree, or when the invoice isn't known (`unknown`).
+ * but the credit note puts the VAT its document shows in the cost, or books reverse charge without input VAT; `vat_due`
+ * when the invoice deducted none and the credit note reduces reverse-charge VAT due the invoice never booked, or leaves
+ * out the VAT due the invoice did book. Null when the two agree, when a line's VAT still waits for the owner, or when the
+ * invoice isn't known (`unknown`).
  */
 export function creditNoteBookingMisfit<
   Line extends { vatCode: VatCode | null; debit: number; credit: number },
@@ -680,7 +682,7 @@ export function creditNoteBookingMisfit<
   documentVat: number;
   lines: readonly Line[];
   accountOf: (line: Line) => VatAccountFacts | null | undefined;
-}): 'booked_with_vat' | 'booked_without_vat' | null {
+}): 'booked_with_vat' | 'booked_without_vat' | 'vat_due' | null {
   const { creditedBooking, documentVat, lines, accountOf } = input;
   if (!creditedBooking || creditedBooking === 'unknown') return null;
   let takesInputVat = false;
@@ -695,7 +697,14 @@ export function creditNoteBookingMisfit<
     )
       reverseChargeDue = true;
   }
-  if (creditedBooking !== 'standard') return takesInputVat ? 'booked_without_vat' : null;
+  if (creditedBooking !== 'standard') {
+    if (takesInputVat) return 'booked_without_vat';
+    // VAT due follows the invoice too: an invoice under reverse charge booked it, one gross or without VAT didn't. A
+    // line still on review is the owner's to decide first.
+    if (lines.some((l) => l.vatCode === 'review')) return null;
+    const invoiceDue = creditedBooking === 'reverse_charge_no_input';
+    return invoiceDue !== reverseChargeDue ? 'vat_due' : null;
+  }
   if (takesInputVat) return null;
   const gross = isGrossDraftOfTaxedPurchase({
     dossierKind: 'purchase_invoice',

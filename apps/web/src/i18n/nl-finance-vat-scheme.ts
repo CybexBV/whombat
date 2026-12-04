@@ -43,6 +43,8 @@ export const NL_FINANCE_VAT_SCHEME = {
     'De factuur waarop deze creditnota hoort is met uitgesplitste btw geboekt: boek de btw van deze creditnota op dezelfde manier.',
   'fin.look.vat_credit_note_booking.booked_without_vat':
     'De factuur waarop deze creditnota hoort is zonder voorbelasting geboekt: boek ook deze creditnota zonder voorbelasting.',
+  'fin.look.vat_credit_note_booking.vat_due':
+    'De verlegde btw op deze creditnota past niet bij hoe de factuur is geboekt: boek hem op dezelfde manier.',
   'fin.look.vat_credit_note_scheme.booked_with_vat':
     'De factuur waarop deze creditnota hoort is met uitgesplitste btw geboekt: controleer de btw op deze creditnota vóór het boeken.',
   'fin.look.vat_credit_note_scheme.unknown_invoice':

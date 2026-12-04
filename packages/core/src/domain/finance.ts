@@ -808,7 +808,7 @@ export const DraftLookReason = z.discriminatedUnion('code', [
   // FINANCE_VAT_SCHEME_MINOR).
   z.object({
     code: z.literal('vat_credit_note_booking'),
-    why: z.enum(['booked_with_vat', 'booked_without_vat']),
+    why: z.enum(['booked_with_vat', 'booked_without_vat', 'vat_due']),
   }),
 ]);
 export type DraftLookReason = z.infer<typeof DraftLookReason>;
