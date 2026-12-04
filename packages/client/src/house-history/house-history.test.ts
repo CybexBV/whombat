@@ -13,9 +13,12 @@ import { ApiError } from '../http/errors';
 import {
   buildEnergyChartModel,
   formatHistoryValue,
+  houseDeviceFromHomeAssistant,
   houseHistoryAvailable,
   houseHistoryImportStatus,
+  houseHistoryImportsSummary,
   houseHistoryRefusal,
+  houseReadingHasHistory,
   niceHistoryAxis,
   readWholeHistoryRange,
   shiftEnergyDate,
@@ -281,5 +284,63 @@ describe('house history helpers', () => {
     expect(formatHistoryValue(1234.5, 'kWh', 'nl-NL')).toBe('1.235 kWh');
     expect(formatHistoryValue(48, '%', 'en-GB')).toBe('48%');
     expect(formatHistoryValue(null, 'W', 'en-GB')).toBe('—');
+  });
+});
+
+describe('which readings have a history page', () => {
+  const cap = (kind: string, meta: Record<string, unknown>, state: Record<string, unknown>) =>
+    ({
+      id: 'hcp_example',
+      kind,
+      name: 'Example',
+      available: true,
+      readOnly: true,
+      canAct: false,
+      meta: { deviceClass: null, unit: null, min: null, max: null, step: null, ...meta },
+      state: { available: true, stale: false, lastChanged: null, ...state },
+    }) as unknown as Parameters<typeof houseReadingHasHistory>[0];
+
+  it('takes a number with a unit, a thermostat and a power reading', () => {
+    expect(houseReadingHasHistory(cap('sensor', { unit: '°C' }, { value: 21.4 }))).toBe(true);
+    expect(houseReadingHasHistory(cap('sensor', { unit: 'kWh' }, { value: 1204 }))).toBe(true);
+    expect(houseReadingHasHistory(cap('climate', {}, { temperature: 20.6 }))).toBe(true);
+    expect(houseReadingHasHistory(cap('energy', { deviceClass: 'power' }, { powerW: 7400 }))).toBe(true);
+  });
+
+  it('leaves out words, numbers without a unit and controls', () => {
+    expect(houseReadingHasHistory(cap('sensor', {}, { value: 'Heating' }))).toBe(false);
+    expect(houseReadingHasHistory(cap('sensor', {}, { value: 4.3 }))).toBe(false);
+    expect(houseReadingHasHistory(cap('light', { unit: '%' }, { value: 40 }))).toBe(false);
+  });
+
+  it('offers the import only for a device bridged from Home Assistant', () => {
+    expect(houseDeviceFromHomeAssistant([cap('sensor', { haDomain: 'sensor' }, { value: 1 })])).toBe(true);
+    expect(houseDeviceFromHomeAssistant([cap('sensor', {}, { value: 1 })])).toBe(false);
+  });
+});
+
+describe('a source’s imports in one line', () => {
+  it('says how far a running import is, else the newest refusal, else all hours brought over', () => {
+    const done = job({
+      state: 'done',
+      importedHours: 8760,
+      sensorCount: 2,
+      sensorsDone: 2,
+      completedAt: '2026-12-01T10:00:00.000Z',
+    });
+    const running = job({ id: 'hhi_example2', state: 'running', sensorCount: 6, sensorsDone: 2 });
+    expect(houseHistoryImportsSummary([running, done], 'hsr_example')).toEqual({
+      kind: 'running',
+      sensorsDone: 2,
+      sensorCount: 6,
+    });
+    expect(houseHistoryImportsSummary([done, done], 'hsr_example')).toMatchObject({
+      kind: 'done',
+      importedHours: 17520,
+    });
+    expect(
+      houseHistoryImportsSummary([job({ state: 'failed', errorCode: 'access_denied' }), done], 'hsr_example'),
+    ).toEqual({ kind: 'failed', reason: 'access_denied' });
+    expect(houseHistoryImportsSummary([done], 'hsr_other')).toBeNull();
   });
 });

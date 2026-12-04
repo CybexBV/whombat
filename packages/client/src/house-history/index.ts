@@ -7,6 +7,7 @@
  */
 import type { QueryClient } from '@tanstack/query-core';
 import {
+  classifyCapabilityStatKind,
   HOUSE_ERROR_CODES,
   type HouseCapabilityHistoryResponse,
   type HouseEnergyPeriod,
@@ -15,6 +16,7 @@ import {
   type HouseHistoryImportError,
   type HouseHistoryImportJobView,
   type HouseHistoryRange,
+  type ProjectedHouseCapability,
 } from '@whombat/core';
 import { HOUSE_HISTORY_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
 import { ApiError } from '../http/errors';
@@ -37,6 +39,34 @@ export const HOUSE_ENERGY_PERIOD_OPTIONS: readonly HouseEnergyPeriod[] = [
 /** Whether House history and energy ops are supported on this box's session protocol. */
 export function houseHistoryAvailable(protocol: ProtocolVersion | null | undefined): boolean {
   return protocolAtLeast(protocol, HOUSE_HISTORY_MINOR);
+}
+
+/**
+ * Whether a reading can have a history page: a number with a unit House keeps history for (a temperature, power,
+ * energy, humidity…), as the box decides. The box may still have nothing recorded for it; the card says so then.
+ */
+export function houseReadingHasHistory(cap: ProjectedHouseCapability): boolean {
+  const st = cap.state;
+  const numeric =
+    typeof st.value === 'number' || typeof st.temperature === 'number' || typeof st.powerW === 'number';
+  if (!numeric) return false;
+  const unit = cap.meta.unit ?? st.unit ?? (typeof st.powerW === 'number' ? 'W' : null);
+  return (
+    classifyCapabilityStatKind({
+      kind: cap.kind,
+      meta: {
+        deviceClass: cap.meta.deviceClass ?? null,
+        unit,
+        nameKey: cap.nameKey ?? null,
+        stateClass: null,
+      },
+    }) !== null
+  );
+}
+
+/** Whether the owner may bring a device's history over from Home Assistant: one of its readings comes from there. */
+export function houseDeviceFromHomeAssistant(caps: readonly ProjectedHouseCapability[]): boolean {
+  return caps.some((c) => Boolean(c.meta.haDomain));
 }
 
 /** Extracts the declared `HouseErrorCode` from an `ApiError` thrown by a House history/energy op, or null. */
@@ -82,6 +112,43 @@ export function houseHistoryImportStatus(
     return { kind: 'failed', reason: 'nothing_to_import' };
   }
   return { kind: 'done', importedHours: job.importedHours };
+}
+
+/** What a Home Assistant source's imports add up to, for its row under Sources in House settings. */
+export type HouseHistoryImportsSummary =
+  | { kind: 'running'; sensorsDone: number; sensorCount: number }
+  | { kind: 'done'; importedHours: number; at: string | null }
+  | { kind: 'failed'; reason: HouseHistoryImportStopReason | null };
+
+/**
+ * A source's imports in one line: the one still running (how far), else the newest's refusal when it stopped, else
+ * every hour brought over and when the newest finished. Null when the source has none.
+ */
+export function houseHistoryImportsSummary(
+  jobs: readonly HouseHistoryImportJobView[],
+  sourceId: string,
+): HouseHistoryImportsSummary | null {
+  const own = jobs.filter((j) => j.sourceId === sourceId);
+  const running = own.find((j) => j.state === 'pending' || j.state === 'running');
+  if (running) {
+    const sensorsDone = own
+      .filter((j) => j.state === 'pending' || j.state === 'running')
+      .reduce((a, j) => a + j.sensorsDone, 0);
+    const sensorCount = own
+      .filter((j) => j.state === 'pending' || j.state === 'running')
+      .reduce((a, j) => a + j.sensorCount, 0);
+    return { kind: 'running', sensorsDone, sensorCount };
+  }
+  const newest = own[0];
+  if (!newest) return null;
+  const status = houseHistoryImportStatus(newest);
+  if (status.kind === 'failed') return status;
+  const done = own.filter((j) => j.state === 'done');
+  return {
+    kind: 'done',
+    importedHours: done.reduce((a, j) => a + j.importedHours, 0),
+    at: newest.completedAt ?? newest.updatedAt,
+  };
 }
 
 /** Invalidates cached House capability history, energy, and HA statistics import queries. */

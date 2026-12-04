@@ -49,6 +49,7 @@
     "./house/fixtures": "./src/house/fixtures.ts",
     "./house-history": "./src/house-history/index.ts",
     "./house-history/react": "./src/house-history/react.ts",
+    "./house-history/fake": "./src/house-history/fake.ts",
     "./house-inventory": "./src/house-inventory/index.ts",
     "./house-inventory/react": "./src/house-inventory/react.ts",
     "./house-native": "./src/houseNative/index.ts",

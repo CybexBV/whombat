@@ -36,6 +36,7 @@ import type {
 } from '@whombat/core';
 import { houseTechnicalGroupName } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
+import { createHouseHistoryFake, type HistoryFakeReading } from '../house-history/fake';
 import { createHouseRoomScreensFake } from '../house-room-screens/fake';
 
 export type HouseFixtureKind = 'off' | 'seeded' | 'down' | 'setup';
@@ -44,6 +45,11 @@ export const HOUSE_FIXTURE_KEY = 'whombat:fixture-house';
 
 export interface HouseFixtureOptions {
   kind?: HouseFixtureKind | undefined;
+  /**
+   * Made-up history and energy (`house.history`, `house.energy` and the Home Assistant import): off unless asked for,
+   * so the reference comparisons keep a box that has recorded nothing yet.
+   */
+  history?: boolean | undefined;
 }
 
 /** Builds an ISO string that formats to `hh:mm` in the current local time zone. */
@@ -1255,7 +1261,16 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
         available: !stale,
         readOnly: true,
         canAct: false,
-        meta: { deviceClass: r.deviceClass, unit: r.unit, min: null, max: null, step: null, matter: true },
+        meta: {
+          deviceClass: r.deviceClass,
+          unit: r.unit,
+          min: null,
+          max: null,
+          step: null,
+          matter: true,
+          // Bridged from Home Assistant, as the box marks every capability it maps from there.
+          ...(td.engine === 'homeassistant' ? { haDomain: 'sensor' } : {}),
+        },
         state: { available: !stale, stale, lastChanged: null, value: r.value, unit: r.unit },
       }));
       // The owner's settings come after the readings, as the box puts what isn't on the card under More detail.
@@ -1557,6 +1572,88 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
     };
   };
 
+  // History and energy, when asked for: the readings of the house as they are now, drawn back in time.
+  const readingOf = (
+    deviceId: string,
+    cap: ProjectedHouseCapability,
+    fromHa: boolean,
+  ): HistoryFakeReading => {
+    const st = cap.state;
+    const value =
+      typeof st.value === 'number'
+        ? st.value
+        : typeof st.temperature === 'number'
+          ? st.temperature
+          : typeof st.powerW === 'number'
+            ? st.powerW / 1000
+            : null;
+    return {
+      deviceId,
+      capabilityId: cap.id,
+      name: cap.name,
+      kind: cap.kind,
+      unit:
+        typeof st.powerW === 'number' && typeof st.value !== 'number'
+          ? 'kW'
+          : (cap.meta.unit ?? st.unit ?? null),
+      deviceClass: cap.meta.deviceClass ?? null,
+      value,
+      fromHomeAssistant: fromHa,
+    };
+  };
+  const readingsOfDevice = (deviceId: string): HistoryFakeReading[] => {
+    const detail = buildDeviceDetail(deviceId);
+    if (!detail) return [];
+    const td = technical.find((x) => x.deviceId === deviceId);
+    const fromHa = td ? td.engine === 'homeassistant' : true;
+    return detail.allReadings.map((cap) => readingOf(deviceId, cap, fromHa));
+  };
+  const allDeviceIds = () => [
+    ...technical.map((td) => td.deviceId),
+    ...rooms.flatMap((r) => buildRoomDetail(r.id)?.devices.map((d) => d.id) ?? []),
+  ];
+  const history = options.history
+    ? createHouseHistoryFake({
+        houseId: HOUSE_ID,
+        sourceId: HA_SOURCE_ID,
+        reading: (capabilityId) => {
+          for (const deviceId of allDeviceIds()) {
+            const found = readingsOfDevice(deviceId).find((r) => r.capabilityId === capabilityId);
+            if (found) return found;
+          }
+          return null;
+        },
+        readingsOf: readingsOfDevice,
+        energyDevices: [
+          {
+            deviceId: 'hdv_tech_heatpump',
+            capabilityId: 'hcp_hp_power',
+            name: 'Warmtepomp',
+            roomId: null,
+            roomName: null,
+            kwhPerDay: 6.8,
+          },
+          {
+            deviceId: 'hdv_hrm_laadpaal_extra_hcp_laadpaal_power',
+            capabilityId: 'hcp_laadpaal_power',
+            name: 'Laadpaal',
+            roomId: 'hrm_laadpaal',
+            roomName: 'Laadpaal',
+            kwhPerDay: 4.1,
+          },
+          {
+            deviceId: 'hdv_tech_vent',
+            capabilityId: 'hcp_vent_flow',
+            name: 'Ventilatie',
+            roomId: null,
+            roomName: null,
+            kwhPerDay: 0.9,
+          },
+        ],
+      })
+    : null;
+  history?.seedImport('hdv_tech_heatpump', 6, 2);
+
   async function handle(req: Request): Promise<Response | null> {
     const url = new URL(req.url);
     const path = url.pathname.replace(/^\/api\/v1/, '');
@@ -1569,6 +1666,11 @@ export function createHouseFixtureWorld(options: HouseFixtureOptions = {}) {
         return {};
       }
     };
+
+    if (history && exists) {
+      const answer = await history.handle(method, path, url, readBody);
+      if (answer) return answer;
+    }
 
     if (method === 'GET' && matchPath(api.house.status.path, path)) {
       const res: HouseStatusResponse = exists

@@ -173,6 +173,8 @@ export const HOUSE_WORDS = treeCatalogs(
       not_sharing: 'Turn on sharing where you are first.',
       invalid_timestamp: 'Your phone’s clock looks wrong. Check its time and try again.',
       not_temperature_sensor: 'That isn’t a temperature sensor. Pick another one.',
+      invalid_range: 'That stretch of time doesn’t work. Pick another one.',
+      no_matching_sensors: 'Home Assistant has no history for this device.',
       release_gate_closed: 'This Whombat can’t do that yet. It comes with a later update.',
       house_service_unavailable: 'Whombat’s house service isn’t running right now. Try again in a moment.',
       house_service_starting: 'Whombat is getting ready for this. Try again in a moment.',
@@ -596,6 +598,8 @@ export const HOUSE_WORDS = treeCatalogs(
       invalid_timestamp:
         'De klok van je telefoon lijkt niet te kloppen. Controleer de tijd en probeer het opnieuw.',
       not_temperature_sensor: 'Dat is geen temperatuursensor. Kies een andere.',
+      invalid_range: 'Die periode kan niet. Kies een andere.',
+      no_matching_sensors: 'Home Assistant heeft geen geschiedenis van dit apparaat.',
       release_gate_closed: 'Deze Whombat kan dat nog niet. Het komt met een latere update.',
       house_service_unavailable: 'De huisdienst van Whombat draait nu niet. Probeer het zo nog eens.',
       house_service_starting: 'Whombat maakt zich hiervoor klaar. Probeer het zo nog eens.',
