@@ -57,6 +57,214 @@ export const KEPT_TYPES = new Set([
   'smartAudioDetect',
 ]);
 
+/** Event types forwarded live to House (superset of `KEPT_TYPES`; plain motion/sensor events are not persisted to `connection_events`). */
+const LIVE_HOUSE_EVENT_TYPES = new Set([
+  ...KEPT_TYPES,
+  'motion',
+  'sensorOpened',
+  'sensorClosed',
+  'sensorMotion',
+  'sensorWaterLeak',
+  'sensorLeak',
+  'sensorBatteryLow',
+  'lightMotion',
+]);
+
+/** A live Protect WebSocket message relevant to Whombat House: either an event or a device update. */
+export type ProtectStreamEvent =
+  | {
+      kind: 'event';
+      action: 'add' | 'update';
+      eventId: string;
+      eventType: string;
+      deviceId: string;
+      at: Date | null;
+      end: Date | null;
+      detected: string[];
+    }
+  | {
+      kind: 'device';
+      action: 'add' | 'update';
+      modelKey: 'camera' | 'sensor' | 'light';
+      deviceId: string;
+      state?: string;
+      opened?: boolean | null;
+      openStatusChangedAt?: Date | null;
+      leakDetected?: boolean | null;
+      leakDetectedAt?: Date | null;
+      motionDetected?: boolean | null;
+      motionDetectedAt?: Date | null;
+      lastMotionAt?: Date | null;
+      lastRingAt?: Date | null;
+      lowBattery?: boolean;
+      lightOn?: boolean;
+    };
+
+/** Parses a Protect event-stream message for live House consumers, or null if unrelated/unreadable. */
+export function parseProtectStreamEvent(message: unknown): ProtectStreamEvent | null {
+  const m = rec(message);
+  if (m.type !== 'add' && m.type !== 'update') return null;
+  const action = m.type;
+  const item = rec(m.item);
+  const modelKey = str(item.modelKey);
+
+  if (modelKey === 'camera' || modelKey === 'sensor' || modelKey === 'light') {
+    const deviceId = str(item.id)?.slice(0, 200);
+    if (!deviceId) return null;
+    const state = str(item.state) ?? undefined;
+    if (modelKey === 'camera') {
+      const motionDetected = typeof item.isMotionDetected === 'boolean' ? item.isMotionDetected : undefined;
+      const lastMotionAt = item.lastMotion !== undefined ? dateOf(item.lastMotion) : undefined;
+      const lastRingAt = item.lastRing !== undefined ? dateOf(item.lastRing) : undefined;
+      return {
+        kind: 'device',
+        action,
+        modelKey,
+        deviceId,
+        ...(state !== undefined ? { state } : {}),
+        ...(motionDetected !== undefined ? { motionDetected } : {}),
+        ...(lastMotionAt !== undefined ? { lastMotionAt } : {}),
+        ...(lastRingAt !== undefined ? { lastRingAt } : {}),
+      };
+    }
+    if (modelKey === 'sensor') {
+      const opened = typeof item.isOpened === 'boolean' ? item.isOpened : undefined;
+      const openStatusChangedAt =
+        item.openStatusChangedAt !== undefined ? dateOf(item.openStatusChangedAt) : undefined;
+      const leakDetectedAt = item.leakDetectedAt !== undefined ? dateOf(item.leakDetectedAt) : undefined;
+      const explicitLeak =
+        typeof item.isLeakDetected === 'boolean'
+          ? item.isLeakDetected
+          : typeof item.leakDetected === 'boolean'
+            ? item.leakDetected
+            : item.leakDetectedAt !== undefined
+              ? leakDetectedAt !== null
+              : undefined;
+      const motionDetected = typeof item.isMotionDetected === 'boolean' ? item.isMotionDetected : undefined;
+      const motionDetectedAt =
+        item.motionDetectedAt !== undefined ? dateOf(item.motionDetectedAt) : undefined;
+      const bat = item.batteryStatus !== undefined ? rec(item.batteryStatus) : null;
+      const lowBattery = bat && typeof bat.isLow === 'boolean' ? bat.isLow : undefined;
+      return {
+        kind: 'device',
+        action,
+        modelKey,
+        deviceId,
+        ...(state !== undefined ? { state } : {}),
+        ...(opened !== undefined ? { opened } : {}),
+        ...(openStatusChangedAt !== undefined ? { openStatusChangedAt } : {}),
+        ...(explicitLeak !== undefined ? { leakDetected: explicitLeak } : {}),
+        ...(leakDetectedAt !== undefined ? { leakDetectedAt } : {}),
+        ...(motionDetected !== undefined ? { motionDetected } : {}),
+        ...(motionDetectedAt !== undefined ? { motionDetectedAt } : {}),
+        ...(lowBattery !== undefined ? { lowBattery } : {}),
+      };
+    }
+    const lightOn = typeof item.isLightOn === 'boolean' ? item.isLightOn : undefined;
+    const motionDetected =
+      typeof item.isPirMotionDetected === 'boolean' ? item.isPirMotionDetected : undefined;
+    const lastMotionAt = item.lastMotion !== undefined ? dateOf(item.lastMotion) : undefined;
+    return {
+      kind: 'device',
+      action,
+      modelKey,
+      deviceId,
+      ...(state !== undefined ? { state } : {}),
+      ...(lightOn !== undefined ? { lightOn } : {}),
+      ...(motionDetected !== undefined ? { motionDetected } : {}),
+      ...(lastMotionAt !== undefined ? { lastMotionAt } : {}),
+    };
+  }
+
+  if (modelKey !== null && modelKey !== 'event') return null;
+  const eventType = str(item.type);
+  const eventId = str(item.id)?.slice(0, 200);
+  const deviceId = str(item.device)?.slice(0, 200);
+  if (!eventType || !LIVE_HOUSE_EVENT_TYPES.has(eventType) || !eventId || !deviceId) return null;
+  return {
+    kind: 'event',
+    action,
+    eventId,
+    eventType,
+    deviceId,
+    at: dateOf(item.start),
+    end: dateOf(item.end),
+    detected: list(item.smartDetectTypes)
+      .filter((t): t is string => typeof t === 'string')
+      .slice(0, 8)
+      .map((t) => t.slice(0, 40)),
+  };
+}
+
+type ProtectStreamEventListener = (connectionId: string, event: ProtectStreamEvent) => void;
+type ProtectStreamConnectedListener = (connectionId: string, info: { reconnect: boolean }) => void;
+
+const streamEventListeners = new WeakMap<Services, Set<ProtectStreamEventListener>>();
+const streamConnectedListeners = new WeakMap<Services, Set<ProtectStreamConnectedListener>>();
+
+/** Subscribes to live Protect stream events for `services` (returns unsubscribe). */
+export function onProtectStreamEvent(services: Services, listener: ProtectStreamEventListener): () => void {
+  let set = streamEventListeners.get(services);
+  if (!set) {
+    set = new Set();
+    streamEventListeners.set(services, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+  };
+}
+
+/** Delivers one parsed Protect stream event to all live listeners on `services`. */
+export function emitProtectStreamEvent(
+  services: Services,
+  connectionId: string,
+  event: ProtectStreamEvent,
+): void {
+  const set = streamEventListeners.get(services);
+  if (!set) return;
+  for (const listener of [...set]) {
+    try {
+      listener(connectionId, event);
+    } catch {
+      // One listener failing must not stop others or break event persistence.
+    }
+  }
+}
+
+/** Subscribes to Protect WebSocket connect/reconnect notifications for `services` (returns unsubscribe). */
+export function onProtectStreamConnected(
+  services: Services,
+  listener: ProtectStreamConnectedListener,
+): () => void {
+  let set = streamConnectedListeners.get(services);
+  if (!set) {
+    set = new Set();
+    streamConnectedListeners.set(services, set);
+  }
+  set.add(listener);
+  return () => {
+    set?.delete(listener);
+  };
+}
+
+/** Announces that a Protect connection's event WebSocket opened (initial or reconnect). */
+export function emitProtectStreamConnected(
+  services: Services,
+  connectionId: string,
+  info: { reconnect: boolean },
+): void {
+  const set = streamConnectedListeners.get(services);
+  if (!set) return;
+  for (const listener of [...set]) {
+    try {
+      listener(connectionId, info);
+    } catch {
+      // One listener failing must not stop others.
+    }
+  }
+}
+
 /** One detection as Protect sent it. */
 export interface Detection {
   eventId: string;
@@ -261,6 +469,7 @@ class Follower {
   #stopPings: (() => void) | null = null;
   #backoff: number | null = null;
   #openedAt = 0;
+  #connectedCount = 0;
   #closed = false;
   #names = new Map<string, string>();
   #namesAt = 0;
@@ -326,9 +535,12 @@ class Follower {
       this.#ws = ws;
       ws.on('open', () => {
         this.#openedAt = Date.now();
+        const reconnect = this.#connectedCount > 0;
+        this.#connectedCount += 1;
         this.state = { connected: true, failingSince: null };
         this.#stopPings?.();
         this.#stopPings = keepAlive(ws);
+        emitProtectStreamConnected(this.services, this.row.id, { reconnect });
       });
       ws.on('message', (data) => void this.#message(String(data)));
       ws.on('unexpected-response', () => ws.terminate());
@@ -346,8 +558,11 @@ class Follower {
     } catch {
       return;
     }
+    if (this.#closed || this.services.maintenance.paused) return;
+    const liveEvent = parseProtectStreamEvent(parsed);
+    if (liveEvent) emitProtectStreamEvent(this.services, this.row.id, liveEvent);
     const d = detectionOf(parsed);
-    if (!d || this.#closed || this.services.maintenance.paused) return;
+    if (!d) return;
     // A ring is a moment too: the screens hear it before it is kept.
     const ring = ringOf(parsed, this.services.clock());
     if (ring)

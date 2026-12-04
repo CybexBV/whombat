@@ -66,11 +66,19 @@ export interface ProtectCamera {
   name: string;
   /** `CONNECTED`, `CONNECTING`, `DISCONNECTED`. */
   state: string;
-  /** A doorbell, by its model (“UVC G4 Doorbell Pro”). */
+  /** A doorbell, by its model (“UVC G4 Doorbell Pro”) or feature flags. */
   doorbell?: boolean;
+  /** Hardware MAC address, when Protect reports one. */
+  mac?: string | null;
+  /** Enabled video/audio smart detection types; absent when Protect did not send feature flags. */
+  smartDetectTypes?: string[];
+  /** Live motion state from `/v1/cameras`, when Protect reports it. */
+  motionDetected?: boolean | null;
+  lastMotionAt?: Date | null;
+  lastRingAt?: Date | null;
 }
 
-/** A door, window or motion sensor (UP Sense). */
+/** A door, window, leak or motion sensor (UP Sense). */
 export interface ProtectSensor {
   id: string;
   name: string;
@@ -80,6 +88,19 @@ export interface ProtectSensor {
   /** Whether its door or window is open; null when it doesn't say. */
   opened: boolean | null;
   lowBattery: boolean;
+  /** Hardware MAC address, when Protect reports one. */
+  mac?: string | null;
+  openStatusChangedAt?: Date | null;
+  /** Whether a water leak is currently detected (read from leak flag / `leakDetectedAt`, never `isOpened`). */
+  leakDetected?: boolean | null;
+  leakDetectedAt?: Date | null;
+  motionDetected?: boolean | null;
+  motionDetectedAt?: Date | null;
+  batteryPct?: number | null;
+  /** Optional enabled environmental readings (omitted when disabled in Protect). */
+  temperatureC?: number | null;
+  humidityPct?: number | null;
+  illuminanceLux?: number | null;
 }
 
 /** A floodlight. */
@@ -88,11 +109,17 @@ export interface ProtectLight {
   name: string;
   state: string;
   on: boolean;
+  /** Hardware MAC address, when Protect reports one. */
+  mac?: string | null;
+  motionDetected?: boolean | null;
+  lastMotionAt?: Date | null;
 }
 
 export interface ProtectSnapshot {
   readAt: Date;
   version: string | null;
+  /** The console's Protect NVR id, when Protect reports it. */
+  nvrId?: string | null;
   /** The console's name (“UNVR Pro”). */
   nvrName?: string | null;
   /** Null when Protect couldn't say (an older Protect, a key without them). */
@@ -108,6 +135,18 @@ export interface ProtectSnapshot {
 }
 
 /* Reading ------------------------------------------------------------------------------------------------------------ */
+
+function finiteNum(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function sensorStatIfEnabled(
+  settings: Record<string, unknown>,
+  stat: Record<string, unknown>,
+): number | null {
+  if (settings.isEnabled !== true) return null;
+  return finiteNum(stat.value);
+}
 
 export function parseProtect(
   parts: {
@@ -127,12 +166,34 @@ export function parseProtect(
     version: str(rec(parts.info).applicationVersion),
     cameras: list(parts.cameras)
       .map(rec)
-      .map((c) => ({
-        id: str(c.id) ?? '',
-        name: str(c.name) ?? 'Camera',
-        state: str(c.state) ?? 'DISCONNECTED',
-        ...(/doorbell/i.test(str(c.type) ?? '') ? { doorbell: true } : {}),
-      }))
+      .map((c) => {
+        const hasFeatureFlags =
+          c.featureFlags !== undefined && c.featureFlags !== null && typeof c.featureFlags === 'object';
+        const ff = rec(c.featureFlags);
+        const smartDetectTypes = hasFeatureFlags
+          ? [
+              ...list(ff.smartDetectTypes).filter((t): t is string => typeof t === 'string'),
+              ...list(ff.smartDetectAudioTypes).filter((t): t is string => typeof t === 'string'),
+            ]
+          : undefined;
+        const isDoorbell =
+          /doorbell/i.test(str(c.type) ?? '') || ff.isDoorbell === true || ff.hasChime === true;
+        const mac = str(c.mac);
+        const motionDetected = typeof c.isMotionDetected === 'boolean' ? c.isMotionDetected : null;
+        const lastMotionAt = dateOf(c.lastMotion);
+        const lastRingAt = dateOf(c.lastRing);
+        return {
+          id: str(c.id) ?? '',
+          name: str(c.name) ?? 'Camera',
+          state: str(c.state) ?? 'DISCONNECTED',
+          ...(isDoorbell ? { doorbell: true } : {}),
+          ...(mac ? { mac } : {}),
+          ...(smartDetectTypes !== undefined ? { smartDetectTypes } : {}),
+          ...(motionDetected !== null ? { motionDetected } : {}),
+          ...(lastMotionAt ? { lastMotionAt } : {}),
+          ...(lastRingAt ? { lastRingAt } : {}),
+        };
+      })
       .filter((c) => c.id),
     arm:
       mode && str(mode.status)
@@ -143,32 +204,79 @@ export function parseProtect(
           }
         : null,
     profiles: parts.profiles === null ? null : list(parts.profiles).length,
+    ...(nvr && str(nvr.id) ? { nvrId: str(nvr.id) } : {}),
     nvrName: nvr ? (str(nvr.name) ?? null) : null,
     sensors:
       parts.sensors == null || !Array.isArray(parts.sensors)
         ? null
         : list(parts.sensors)
             .map(rec)
-            .map((x) => ({
-              id: str(x.id) ?? '',
-              name: str(x.name) ?? 'Sensor',
-              state: str(x.state) ?? 'DISCONNECTED',
-              mountType: str(x.mountType),
-              opened: typeof x.isOpened === 'boolean' ? x.isOpened : null,
-              lowBattery: rec(x.batteryStatus).isLow === true,
-            }))
+            .map((x) => {
+              const mac = str(x.mac);
+              const openStatusChangedAt = dateOf(x.openStatusChangedAt);
+              const leakDetectedAt = dateOf(x.leakDetectedAt);
+              const explicitLeak =
+                typeof x.isLeakDetected === 'boolean'
+                  ? x.isLeakDetected
+                  : typeof x.leakDetected === 'boolean'
+                    ? x.leakDetected
+                    : null;
+              const leakSettings = rec(x.leakSettings);
+              const hasLeakSupport =
+                str(x.mountType)?.toLowerCase() === 'leak' ||
+                explicitLeak !== null ||
+                leakDetectedAt !== null ||
+                leakSettings.isInternalEnabled === true ||
+                leakSettings.isExternalEnabled === true;
+              const leakDetected =
+                explicitLeak !== null ? explicitLeak : hasLeakSupport ? leakDetectedAt !== null : null;
+              const motionDetected = typeof x.isMotionDetected === 'boolean' ? x.isMotionDetected : null;
+              const motionDetectedAt = dateOf(x.motionDetectedAt);
+              const batteryPct = finiteNum(rec(x.batteryStatus).percentage);
+              const stats = rec(x.stats);
+              const temperatureC = sensorStatIfEnabled(rec(x.temperatureSettings), rec(stats.temperature));
+              const humidityPct = sensorStatIfEnabled(rec(x.humiditySettings), rec(stats.humidity));
+              const illuminanceLux = sensorStatIfEnabled(rec(x.lightSettings), rec(stats.light));
+              return {
+                id: str(x.id) ?? '',
+                name: str(x.name) ?? 'Sensor',
+                state: str(x.state) ?? 'DISCONNECTED',
+                mountType: str(x.mountType),
+                opened: typeof x.isOpened === 'boolean' ? x.isOpened : null,
+                lowBattery: rec(x.batteryStatus).isLow === true,
+                ...(mac ? { mac } : {}),
+                ...(openStatusChangedAt ? { openStatusChangedAt } : {}),
+                ...(leakDetected !== null ? { leakDetected } : {}),
+                ...(leakDetectedAt ? { leakDetectedAt } : {}),
+                ...(motionDetected !== null ? { motionDetected } : {}),
+                ...(motionDetectedAt ? { motionDetectedAt } : {}),
+                ...(batteryPct !== null ? { batteryPct } : {}),
+                ...(temperatureC !== null ? { temperatureC } : {}),
+                ...(humidityPct !== null ? { humidityPct } : {}),
+                ...(illuminanceLux !== null ? { illuminanceLux } : {}),
+              };
+            })
             .filter((x) => x.id),
     lights:
       parts.lights == null || !Array.isArray(parts.lights)
         ? null
         : list(parts.lights)
             .map(rec)
-            .map((x) => ({
-              id: str(x.id) ?? '',
-              name: str(x.name) ?? 'Light',
-              state: str(x.state) ?? 'DISCONNECTED',
-              on: x.isLightOn === true,
-            }))
+            .map((x) => {
+              const mac = str(x.mac);
+              const motionDetected =
+                typeof x.isPirMotionDetected === 'boolean' ? x.isPirMotionDetected : null;
+              const lastMotionAt = dateOf(x.lastMotion);
+              return {
+                id: str(x.id) ?? '',
+                name: str(x.name) ?? 'Light',
+                state: str(x.state) ?? 'DISCONNECTED',
+                on: x.isLightOn === true,
+                ...(mac ? { mac } : {}),
+                ...(motionDetected !== null ? { motionDetected } : {}),
+                ...(lastMotionAt ? { lastMotionAt } : {}),
+              };
+            })
             .filter((x) => x.id),
     ...(parts.nvr === null ? { nvrUnread: true } : {}),
   };
@@ -212,6 +320,10 @@ export const protectLatest = (services: Services, row: CatalogConnectionRow, now
 
 export const protectSnapshot = (services: Services, row: CatalogConnectionRow, now = services.clock()) =>
   cachedRead(services, `protect:${row.id}`, row, loadProtect(services, row, now));
+
+/** Reads a fresh Protect snapshot bypassing the 30-second Things read cache (used on reconnect, discover, and moves). */
+export const protectFreshSnapshot = (services: Services, row: CatalogConnectionRow, now = services.clock()) =>
+  loadProtect(services, row, now)();
 
 /**
  * When Whombat first saw each camera offline (Protect's API doesn't say since when): per connection and camera, kept

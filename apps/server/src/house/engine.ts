@@ -140,6 +140,14 @@ export interface LiveCapabilityReading {
   contextId: string | null;
 }
 
+/** Discrete event emitted by an engine (e.g. a Protect doorbell ring or smart detection). */
+export interface HouseEngineEvent {
+  externalId: string;
+  eventKind: string;
+  at: number;
+  contextId?: string | null;
+}
+
 export interface EngineCameraStill {
   bytes: Buffer | Uint8Array;
   contentType?: string | null;
