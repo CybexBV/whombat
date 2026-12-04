@@ -574,6 +574,7 @@ export function HouseSettingsSheet({
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm)}
+                      aria-label={t('house.settings.addSource')}
                       onClick={() => setSub('addSource')}
                     >
                       {t('house.settings.add')}
@@ -819,6 +820,7 @@ export function HouseSettingsSheet({
                     <button
                       type="button"
                       className={cx(styles.btn, styles.btnSm, styles.btnDanger)}
+                      aria-label={t('house.settings.removeHouse')}
                       onClick={() => {
                         setRemoveTyped('');
                         setConfirmRemove(true);

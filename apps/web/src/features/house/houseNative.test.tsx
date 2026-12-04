@@ -296,7 +296,7 @@ describe('the house’s own integrations in House settings', () => {
   it('adds a source: found first, then everything by name with its maker’s mark, then a setup to the end', async () => {
     const user = userEvent.setup();
     const sheet = await openSettings(user);
-    await user.click(within(sheet).getByRole('button', { name: 'Add' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Add a source' }));
     await within(sheet).findByText('Philips Hue · 192.0.2.21');
     const headings = within(sheet)
       .getAllByRole('heading', { level: 3 })
@@ -329,7 +329,7 @@ describe('the house’s own integrations in House settings', () => {
   it('stops a setup when the person goes back', async () => {
     const user = userEvent.setup();
     const sheet = await openSettings(user);
-    await user.click(within(sheet).getByRole('button', { name: 'Add' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Add a source' }));
     await within(sheet).findByText('Everything Whombat can set up');
     await user.click(
       within(rowOf(within(sheet).getByText('DoorBird'))).getByRole('button', { name: 'Set up' }),

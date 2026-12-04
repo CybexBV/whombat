@@ -714,6 +714,7 @@ export function HouseSettingsSheet({
                     title={t('house.settings.addSource')}
                     sub={t('house.settings.addSourceLine')}
                     action={t('house.settings.add')}
+                    actionLabel={t('house.settings.addSource')}
                     first={settings.sources.length === 0}
                     onPress={() => setSub('addSource')}
                   />
@@ -737,6 +738,7 @@ export function HouseSettingsSheet({
                     })}
                     sub={t('house.settings.roomsSub')}
                     action={t('house.settings.change')}
+                    actionLabel={`${t('house.settings.change')}: ${t('house.settings.roomsAndDevices')}`}
                     first
                     onPress={() => setSub('rooms')}
                   />
@@ -869,6 +871,7 @@ export function HouseSettingsSheet({
                     title={t('house.settings.removeHouse')}
                     sub={t('house.settings.removeHouseSub')}
                     action={t('house.settings.remove')}
+                    actionLabel={t('house.settings.removeHouse')}
                     first
                     onPress={() => {
                       setRemoveTyped('');
