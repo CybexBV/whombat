@@ -138,7 +138,7 @@ export interface KnxUiEntityMatchInfo {
   addresses: string[];
   /** True when this UI climate entity drives its thermostat through a setpoint shift address. */
   usesSetpointShift: boolean;
-  setpointShiftStep?: number;
+  temperatureStep?: number;
   setpointShiftMin?: number;
   setpointShiftMax?: number;
 }
@@ -227,7 +227,7 @@ export function knxUiEntityToMatchInfo(config: HouseHaKnxUiEntityConfig): KnxUiE
     uniqueIds,
     addresses,
     usesSetpointShift,
-    ...(config.setpointShiftStep != null ? { setpointShiftStep: config.setpointShiftStep } : {}),
+    ...(config.temperatureStep != null ? { temperatureStep: config.temperatureStep } : {}),
     ...(config.setpointShiftMin != null ? { setpointShiftMin: config.setpointShiftMin } : {}),
     ...(config.setpointShiftMax != null ? { setpointShiftMax: config.setpointShiftMax } : {}),
   };

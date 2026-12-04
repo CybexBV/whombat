@@ -1670,7 +1670,34 @@ describe('Modbus TCP live instance (S-series word order, pacing, timeout toleran
       buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, Uint8Array.from([0x44, 0x9c, 0x20, 0x00])),
       '192.0.2.20',
     );
-    // Unsolicited 0x6A from gateway -> external_controller status on instance.
+    // Before any unsolicited alert, a foreign 0x6C whose read-back still shows the old value returns not_confirmed.
+    const foreignAct = inst.act(
+      actionRequest({
+        deviceKey: baseConfig.deviceKey,
+        capabilityKey: 'reg:47011',
+        kind: 'button',
+        action: { kind: 'set_value', value: 2 },
+      }),
+    );
+    await flushMicrotasks();
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '192.0.2.20',
+    );
+    await flushMicrotasks();
+    // Read-back returns old value 0 instead of 2 -> not_confirmed.
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0xa3, 0xb7, 0x00, 0x00, 0x00, 0x00]),
+      ),
+      '192.0.2.20',
+    );
+    expect(await foreignAct).toEqual({ outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null });
+
+    // Advance past write cooldown, then unsolicited 0x6A from gateway -> external_controller status on instance.
+    ctx.advance(2_000);
     listenSock.emit(
       buildIncomingNibeGwFrame(
         NIBE_MODBUS40_ADDR,

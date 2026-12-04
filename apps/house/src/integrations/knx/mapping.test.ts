@@ -988,4 +988,117 @@ describe('KNX grouping, DPT mapping, state updates, and action planning', () => 
     expect(bedroomClimate?.addresses.setpointStatusGa?.ga).toBe('4/4/2');
     expect(bedroomClimate?.addresses.setpointShiftGa?.ga).toBe('4/4/3');
   });
+
+  it('requires shift naming for DPT 9.002 and bare 6 so an unnamed 9.002 difference stays a sensor beside an absolute climate', () => {
+    const project: EtsProject = {
+      format: 'knxproj',
+      name: 'Delta check',
+      functions: [
+        {
+          id: 'F-living',
+          name: 'Living thermostat',
+          type: 'FT-7',
+          roomName: 'Living room',
+          groupAddresses: [
+            { address: '4/5/1', role: null },
+            { address: '4/5/2', role: null },
+            { address: '4/5/3', role: null },
+            { address: '4/5/4', role: null },
+          ],
+        },
+        {
+          id: 'F-bath',
+          name: 'Bath thermostat',
+          type: 'FT-7',
+          roomName: 'Bathroom',
+          groupAddresses: [
+            { address: '4/6/1', role: null },
+            { address: '4/6/2', role: null },
+            { address: '4/6/3', role: null },
+          ],
+        },
+      ],
+      groupAddresses: [
+        {
+          id: 'g1',
+          address: '4/5/1',
+          name: 'Living temperature',
+          dpt: '9.001',
+          groupPath: ['Living'],
+          description: null,
+        },
+        {
+          id: 'g2',
+          address: '4/5/2',
+          name: 'Living setpoint',
+          dpt: '9.001',
+          groupPath: ['Living'],
+          description: null,
+        },
+        {
+          id: 'g3',
+          address: '4/5/3',
+          name: 'Living difference',
+          dpt: '9.002',
+          groupPath: ['Living'],
+          description: null,
+        },
+        {
+          id: 'g4',
+          address: '4/5/4',
+          name: 'Living step count',
+          dpt: 'DPT-6',
+          groupPath: ['Living'],
+          description: null,
+        },
+        {
+          id: 'g5',
+          address: '4/6/1',
+          name: 'Bath temperature',
+          dpt: '9.001',
+          groupPath: ['Bath'],
+          description: null,
+        },
+        {
+          id: 'g6',
+          address: '4/6/2',
+          name: 'Bath setpoint',
+          dpt: '9.001',
+          groupPath: ['Bath'],
+          description: null,
+        },
+        {
+          id: 'g7',
+          address: '4/6/3',
+          name: 'Bath steps',
+          dpt: '6.010',
+          groupPath: ['Bath'],
+          description: null,
+        },
+      ],
+    };
+
+    const devices = groupEtsProject(project);
+    const living = devices.find((d) => d.key === 'fn:F-living');
+    expect(living).toBeDefined();
+    const climate = living?.capabilities.find((c) => c.kind === 'climate');
+    expect(climate?.addresses.temperatureGa?.ga).toBe('4/5/1');
+    expect(climate?.addresses.setpointGa?.ga).toBe('4/5/2');
+    expect(climate?.addresses.setpointShiftGa).toBeUndefined();
+
+    const deltaSensor = living?.capabilities.find(
+      (c) => c.kind === 'sensor' && c.addresses.valueGa?.ga === '4/5/3',
+    );
+    expect(deltaSensor?.addresses.valueGa).toEqual({ ga: '4/5/3', dpt: '9.002' });
+
+    const bare6Sensor = living?.capabilities.find(
+      (c) => c.kind === 'sensor' && c.addresses.valueGa?.ga === '4/5/4',
+    );
+    expect(bare6Sensor?.addresses.valueGa).toEqual({ ga: '4/5/4', dpt: '6' });
+
+    // DPT 6.010 still attaches in setpoint context even without a shift word in its name.
+    const bath = devices.find((d) => d.key === 'fn:F-bath');
+    const bathClimate = bath?.capabilities.find((c) => c.kind === 'climate');
+    expect(bathClimate?.addresses.setpointShiftGa).toEqual({ ga: '4/6/3', dpt: '6.010' });
+  });
 });

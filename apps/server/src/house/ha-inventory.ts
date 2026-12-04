@@ -236,7 +236,6 @@ export function normalizeHaKnxUiEntityConfig(raw: unknown): HouseHaKnxUiEntityCo
   let sceneNumber: number | undefined;
   let buttonPayload: string | undefined;
   let temperatureStep: number | undefined;
-  let setpointShiftStep: number | undefined;
   let setpointShiftMin: number | undefined;
   let setpointShiftMax: number | undefined;
   let minTemp: number | undefined;
@@ -255,8 +254,6 @@ export function normalizeHaKnxUiEntityConfig(raw: unknown): HouseHaKnxUiEntityCo
         buttonPayload = normalizeButtonPayload(v);
       } else if (k === 'temperature_step' && typeof v === 'number' && Number.isFinite(v) && v > 0) {
         temperatureStep = v;
-      } else if (k === 'setpoint_shift_step' && typeof v === 'number' && Number.isFinite(v) && v > 0) {
-        setpointShiftStep = v;
       } else if (k === 'setpoint_shift_min' && typeof v === 'number' && Number.isFinite(v)) {
         setpointShiftMin = v;
       } else if (k === 'setpoint_shift_max' && typeof v === 'number' && Number.isFinite(v)) {
@@ -280,7 +277,6 @@ export function normalizeHaKnxUiEntityConfig(raw: unknown): HouseHaKnxUiEntityCo
     ...(sceneNumber !== undefined ? { sceneNumber } : {}),
     ...(buttonPayload !== undefined ? { buttonPayload } : {}),
     ...(temperatureStep !== undefined ? { temperatureStep } : {}),
-    ...(setpointShiftStep !== undefined ? { setpointShiftStep } : {}),
     ...(setpointShiftMin !== undefined ? { setpointShiftMin } : {}),
     ...(setpointShiftMax !== undefined ? { setpointShiftMax } : {}),
     ...(minTemp !== undefined ? { minTemp } : {}),

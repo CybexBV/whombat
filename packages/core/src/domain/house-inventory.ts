@@ -273,7 +273,6 @@ export const HouseHaKnxUiEntityConfig = z.object({
   sceneNumber: z.number().int().min(1).max(64).nullable().optional(),
   buttonPayload: z.string().min(1).max(40).nullable().optional(),
   temperatureStep: z.number().positive().max(5).nullable().optional(),
-  setpointShiftStep: z.number().positive().max(5).nullable().optional(),
   setpointShiftMin: z.number().min(-30).max(0).nullable().optional(),
   setpointShiftMax: z.number().min(0).max(30).nullable().optional(),
   minTemp: z.number().min(-20).max(60).nullable().optional(),

@@ -434,10 +434,25 @@ describe('NibeGwClient security, cooldown and socket binding', () => {
       buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
       '10.100.0.20',
     );
+    await flush();
+    // While the relay is on, 0x6C is never forwarded to HA; Whombat verifies by reading register 47011 back first!
+    const expectedReadBack = encodeNibeGwReadRequest(47011);
+    expect(listenSock.sent.slice(sentCountBeforeAck)).toEqual([
+      { data: expectedReadBack, port: 9999, host: '10.100.0.20' },
+    ]);
+    // Gateway answers the 0x69 read-back with the written value 2 (forwarded to HA, and confirms Whombat's write).
+    const readBackResp = buildIncomingNibeGwFrame(
+      NIBE_MODBUS40_ADDR,
+      NIBE_CMD_READ_RESP,
+      Uint8Array.from([0xa3, 0xb7, 0x02, 0x00, 0x00, 0x00]),
+    );
+    listenSock.emit(readBackResp, '10.100.0.20');
     expect(await writeP).toEqual({ accepted: true, code: 1 });
     await flush();
-    // 0x6C was never forwarded to HA; instead the queued HA read was released to the gateway!
+    // After confirmation, the queued HA read is released to the gateway!
     expect(listenSock.sent.slice(sentCountBeforeAck)).toEqual([
+      { data: expectedReadBack, port: 9999, host: '10.100.0.20' },
+      { data: readBackResp, port: 9999, host: '10.100.0.50' },
       { data: haQueuedRead, port: 9999, host: '10.100.0.20' },
     ]);
     // Answer the queued read so the queue drains.
@@ -643,6 +658,145 @@ describe('NibeGwClient security, cooldown and socket binding', () => {
       '10.100.0.20',
     );
     await expect(writeP2).rejects.toMatchObject({ reason: 'unconfirmed' });
+
+    await client.close();
+  });
+
+  it('accepts late 0x6A replies to timed-out reads (own or relayed HA) quietly without flagging another controller', async () => {
+    const ctx = fakeContext();
+    const listenSock = makeFakeUdpSocket();
+    const writeSock = makeFakeUdpSocket();
+    const reasons: string[] = [];
+    let sIdx = 0;
+    const client = await NibeGwClient.open({
+      host: '10.100.0.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      relay: { targetHost: '10.100.0.50', targetPort: 9999, readOnly: true },
+      relayReadTimeoutMs: 500,
+      ctx,
+      socketFactory: () => (sIdx++ === 0 ? listenSock.socket : writeSock.socket),
+      onExternalController: (r) => reasons.push(r),
+    });
+
+    const flush = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    };
+
+    // 1. Whombat's own read times out; late 0x6A arrives -> status stays active and next write still confirms.
+    const timedOutRead = client.readRegister(40004, 500);
+    await flush();
+    ctx.advance(500);
+    await expect(timedOutRead).rejects.toMatchObject({ reason: 'timeout' });
+
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0x44, 0x9c, 0x78, 0x00, 0x00, 0x00]),
+      ),
+      '10.100.0.20',
+    );
+    expect(reasons).toEqual([]);
+    expect(client.relayStatus).toEqual({ state: 'active' });
+
+    // 2. Relayed HA read times out; late 0x6A arrives -> forwarded to HA and NOT flagged as external_controller.
+    listenSock.emit(encodeNibeGwReadRequest(40008), '10.100.0.50');
+    await flush();
+    ctx.advance(500);
+    await flush();
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0x48, 0x9c, 0x54, 0x01, 0x00, 0x00]),
+      ),
+      '10.100.0.20',
+    );
+    expect(reasons).toEqual([]);
+    expect(client.relayStatus).toEqual({ state: 'active' });
+
+    // 3. Next write confirms normally via 0x6C + matching 0x69/0x6A read-back.
+    const writeP = client.writeRegister(47011, 2, 's8', 1_000);
+    await flush();
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '10.100.0.20',
+    );
+    await flush();
+    expect(listenSock.sent.at(-1)).toEqual({
+      data: encodeNibeGwReadRequest(47011),
+      port: 9999,
+      host: '10.100.0.20',
+    });
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0xa3, 0xb7, 0x02, 0x00, 0x00, 0x00]),
+      ),
+      '10.100.0.20',
+    );
+    expect(await writeP).toEqual({ accepted: true, code: 1 });
+    expect(client.relayStatus).toEqual({ state: 'active' });
+
+    // 4. A second unrequested 0x6A for 40004 (already consumed) DOES flag external_controller.
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0x44, 0x9c, 0x78, 0x00, 0x00, 0x00]),
+      ),
+      '10.100.0.20',
+    );
+    expect(reasons).toEqual(['unsolicited_read_reply']);
+    expect(client.relayStatus).toEqual({ state: 'external_controller' });
+
+    await client.close();
+  });
+
+  it('requires 0x69/0x6A read-back to match written value while relay is on, rejecting foreign 0x6C with unconfirmed', async () => {
+    const ctx = fakeContext();
+    const listenSock = makeFakeUdpSocket();
+    const writeSock = makeFakeUdpSocket();
+    let sIdx = 0;
+    const client = await NibeGwClient.open({
+      host: '10.100.0.20',
+      listenPort: 9999,
+      readPort: 9999,
+      writePort: 10000,
+      relay: { targetHost: '10.100.0.50', targetPort: 9999, readOnly: true },
+      ctx,
+      socketFactory: () => (sIdx++ === 0 ? listenSock.socket : writeSock.socket),
+    });
+
+    const flush = async () => {
+      for (let i = 0; i < 6; i++) await Promise.resolve();
+    };
+
+    // Whombat writes 2 to register 47011, a foreign 0x6C 0x01 arrives first, and read-back shows old value 0 -> unconfirmed.
+    const writeP = client.writeRegister(47011, 2, 's8', 1_000);
+    await flush();
+    listenSock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_WRITE_RESP, Uint8Array.from([0x01])),
+      '10.100.0.20',
+    );
+    await flush();
+    expect(listenSock.sent.at(-1)).toEqual({
+      data: encodeNibeGwReadRequest(47011),
+      port: 9999,
+      host: '10.100.0.20',
+    });
+    listenSock.emit(
+      buildIncomingNibeGwFrame(
+        NIBE_MODBUS40_ADDR,
+        NIBE_CMD_READ_RESP,
+        Uint8Array.from([0xa3, 0xb7, 0x00, 0x00, 0x00, 0x00]),
+      ),
+      '10.100.0.20',
+    );
+    await expect(writeP).rejects.toMatchObject({ reason: 'unconfirmed' });
 
     await client.close();
   });
