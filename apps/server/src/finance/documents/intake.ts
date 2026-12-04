@@ -60,7 +60,7 @@ export function meantForDossier(source: { source: string; sourceRef: JsonObject 
 }
 
 /** Postgres keeps no NUL character in text or JSON: a file's stray ones go. */
-function withoutNul<T>(value: T): T {
+export function withoutNul<T>(value: T): T {
   return JSON.parse(JSON.stringify(value).replace(/\\u0000/g, '')) as T;
 }
 

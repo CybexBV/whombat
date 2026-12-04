@@ -52,7 +52,7 @@ function waits(row: DossierRow): boolean {
  * Where a dossier's documents came from, with each mail source's businesses as its mail folder has them today: the
  * owner who adds a business to a folder means its waiting mail too. A folder Finance no longer reads keeps its list.
  */
-async function sourcesToday(db: Reader, dossierId: string) {
+export async function sourcesToday(db: Reader, dossierId: string) {
   const rows = (
     await db
       .select({ source: financeDocumentSources.source, sourceRef: financeDocumentSources.sourceRef })
@@ -95,7 +95,8 @@ const said = (r: FinanceRouting | null) =>
   r
     ? JSON.stringify([r.decision, r.rule, r.reason, r.candidates, r.evidence.map((e) => [e.field, e.value])])
     : null;
-const same = (a: FinanceRouting | null, b: FinanceRouting | null) => said(a) === said(b);
+export const sameRouting = (a: FinanceRouting | null, b: FinanceRouting | null) => said(a) === said(b);
+const same = sameRouting;
 
 export const financeRouteAgain = financeCommand({
   name: 'finance_route_again',

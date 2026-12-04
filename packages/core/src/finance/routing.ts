@@ -13,8 +13,8 @@
  * - an address of an administration that lets its address decide (`matchByAddress`), unique, when no name on the
  *   document points to another administration: the owner chose that invoices sent there are its own.
  * - the full legal name with its legal form (`Voorbeeld B.V.`, never `Voorbeeld C.V.` or a bare `Voorbeeld`), or a
- *   former name the administration still had then, unique, wherever the invoice was sent, unless its address is
- *   another administration's: suppliers often send a business's invoices to its owner's home.
+ *   former name the administration still had then, unique, wherever the invoice was sent: suppliers often send a
+ *   business's invoices to its owner's home, or to another of the owner's businesses in the same building.
  * Weak, so the owner is asked: a trade name, a former name past its end date, a name without its legal form and
  * without an address, an address without a name.
  *
@@ -176,13 +176,13 @@ export function routeDossier(input: RoutingInput): FinanceRouting {
       noteName(a);
       return assigned('buyer_address', a, evidence);
     }
-    // The full name with its legal form, sent elsewhere (the owner's home): unless the address is another business's.
+    // The full name with its legal form, sent elsewhere: the owner's home, or a sister business's unit in the same
+    // building. The name is whom the invoice is to; the address only where the supplier sent it.
     const form = legalFormOf(block.name);
     const byName = form
       ? admins.filter((a) => isFullName(nameOf(a)) && formOfName(name, a, date) === form)
       : [];
-    const addressed = admins.filter((a) => addressMatches(block.address, a.addresses));
-    if (byName.length === 1 && addressed.every((a) => a === byName[0])) {
+    if (byName.length === 1) {
       const a = byName[0] as RoutingAdministration;
       noteName(a);
       return assigned('buyer_legal_name', a, evidence);
