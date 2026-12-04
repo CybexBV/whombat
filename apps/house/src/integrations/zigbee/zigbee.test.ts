@@ -162,11 +162,17 @@ interface FakeStickNetwork {
 }
 
 /**
- * Starts a loopback TCP server speaking TI Z-Stack ZNP: `SYS:ping` and `SYS:osalNvRead`, with the NIB laid out by
- * herdsman's own NIB struct (or raw bytes, for a layout herdsman doesn't know). `silentNv` answers ping only.
+ * Starts a loopback TCP server speaking TI Z-Stack ZNP: `SYS:ping`, `SYS:osalNvLength` (0 for a missing item) and
+ * `SYS:osalNvReadExt` in chunks, with the NIB laid out by herdsman's own NIB struct (or raw bytes, for a layout herdsman
+ * doesn't know). `silentNv` answers ping only; `failNvReads` knows the items' lengths but fails reading them.
  */
 async function startFakeZnpServer(
-  opts: { hasConfigured?: boolean; nib?: FakeStickNetwork | Buffer; silentNv?: boolean } = {},
+  opts: {
+    hasConfigured?: boolean;
+    nib?: FakeStickNetwork | Buffer;
+    silentNv?: boolean;
+    failNvReads?: boolean;
+  } = {},
 ): Promise<{ port: number; received: Buffer[] }> {
   const received: Buffer[] = [];
   let nibBytes: Buffer | null = null;
@@ -178,6 +184,12 @@ async function startFakeZnpServer(
     built.extendedPANID = Buffer.from(opts.nib.extendedPanId, 'hex');
     nibBytes = built.serialize('aligned');
   }
+  const nvItem = (nvId: number): Buffer | null => {
+    if (nvId === ZNP_NV_HAS_CONFIGURED_ZSTACK3 && opts.hasConfigured)
+      return Buffer.from([ZNP_HAS_CONFIGURED_VALUE]);
+    if (nvId === ZNP_NV_NIB && nibBytes) return nibBytes;
+    return null;
+  };
   const server = createServer((socket) => {
     let rx: Buffer = Buffer.alloc(0);
     socket.on('data', (chunk) => {
@@ -191,21 +203,25 @@ async function startFakeZnpServer(
         if (frame.commandId === 0x01) {
           // Recorded ZNP SYS:ping SRSP: capabilities 0x0019 (SYS | ZDO | AF | UTIL)
           socket.write(encodeZnpFrame(0x03, 0x01, 0x01, Buffer.from([0x19, 0x00])));
-        } else if (frame.commandId === 0x08 && frame.data.length >= 3 && !opts.silentNv) {
-          // SYS:osalNvRead SRSP: status, length, value
-          const nvId = frame.data.readUInt16LE(0);
-          let value: Buffer | null = null;
-          if (nvId === ZNP_NV_HAS_CONFIGURED_ZSTACK3 && opts.hasConfigured) {
-            value = Buffer.from([ZNP_HAS_CONFIGURED_VALUE]);
-          } else if (nvId === ZNP_NV_NIB && nibBytes) {
-            value = nibBytes;
-          }
+        } else if (frame.commandId === 0x13 && frame.data.length >= 2 && !opts.silentNv) {
+          // SYS:osalNvLength SRSP: the item's length, 0 when it doesn't exist
+          const item = nvItem(frame.data.readUInt16LE(0));
+          const length = Buffer.alloc(2);
+          length.writeUInt16LE(item?.length ?? 0, 0);
+          socket.write(encodeZnpFrame(0x03, 0x01, 0x13, length));
+        } else if (frame.commandId === 0x1c && frame.data.length >= 4 && !opts.silentNv) {
+          // SYS:osalNvReadExt SRSP: status, length, up to 64 bytes from the offset
+          const item = nvItem(frame.data.readUInt16LE(0));
+          const offset = frame.data.readUInt16LE(2);
+          const chunk = item?.subarray(offset, offset + 64);
           socket.write(
             encodeZnpFrame(
               0x03,
               0x01,
-              0x08,
-              value ? Buffer.concat([Buffer.from([0x00, value.length]), value]) : Buffer.from([0x0a, 0x00]), // NV item not initialised
+              0x1c,
+              chunk && chunk.length > 0 && !opts.failNvReads
+                ? Buffer.concat([Buffer.from([0x00, chunk.length]), chunk])
+                : Buffer.from([0x0a, 0x00]), // NV_OPER_FAILED
             ),
           );
         }
@@ -1560,6 +1576,14 @@ describe('zigbee strict TCP probes (Z-Stack, Ember, deCONZ) and serialBridge loo
       detectedAdapter: 'zstack',
       existingNetwork: 'unknown',
     });
+    // Items that exist but can't be read are a failed read, not an empty stick (herdsman goes by the length).
+    const failingReads = await startFakeZnpServer({
+      nib: { panId: 0x1a62, extendedPanId: 'dddddddddddddd01' },
+      failNvReads: true,
+    });
+    expect(
+      await probeZigbeeTcp('127.0.0.1', failingReads.port, { adapter: 'zstack', timeoutMs: 1500 }),
+    ).toEqual({ reachable: true, detectedAdapter: 'zstack', existingNetwork: 'unknown' });
     const oddNib = await startFakeZnpServer({ nib: Buffer.from([0x12, 0x34, 0x19, 0x01]) });
     expect(await probeZigbeeTcp('127.0.0.1', oddNib.port, { adapter: 'zstack', timeoutMs: 1500 })).toEqual({
       reachable: true,

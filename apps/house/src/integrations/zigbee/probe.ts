@@ -21,7 +21,8 @@ const ZNP_TYPE_SREQ = 0x01;
 const ZNP_TYPE_SRSP = 0x03;
 const ZNP_SUBSYS_SYS = 0x01;
 const ZNP_CMD_SYS_PING = 0x01;
-const ZNP_CMD_SYS_OSAL_NV_READ = 0x08;
+const ZNP_CMD_SYS_OSAL_NV_LENGTH = 0x13;
+const ZNP_CMD_SYS_OSAL_NV_READ_EXT = 0x1c;
 
 export const ZNP_NV_NIB = 0x0021;
 export const ZNP_NV_HAS_CONFIGURED_ZSTACK3 = 0x0060;
@@ -62,12 +63,19 @@ export function encodeZnpFrame(
 /** Pre-encoded ZNP `SYS:ping` SREQ frame (`FE 00 21 01 20`). */
 export const ZNP_SYS_PING_FRAME = encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_PING);
 
-/** Encodes a ZNP `SYS:osalNvRead` SREQ frame for a 16-bit NV item ID and 8-bit offset. */
-export function encodeZnpOsalNvRead(nvId: number, offset = 0): Buffer {
-  const data = Buffer.alloc(3);
+/** Encodes a ZNP `SYS:osalNvLength` SREQ frame: the stick answers the item's length, 0 when it doesn't exist. */
+export function encodeZnpOsalNvLength(nvId: number): Buffer {
+  const data = Buffer.alloc(2);
   data.writeUInt16LE(nvId & 0xffff, 0);
-  data.writeUInt8(offset & 0xff, 2);
-  return encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_OSAL_NV_READ, data);
+  return encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_OSAL_NV_LENGTH, data);
+}
+
+/** Encodes a ZNP `SYS:osalNvReadExt` SREQ frame for a 16-bit NV item ID and 16-bit offset (herdsman's read). */
+export function encodeZnpOsalNvReadExt(nvId: number, offset = 0): Buffer {
+  const data = Buffer.alloc(4);
+  data.writeUInt16LE(nvId & 0xffff, 0);
+  data.writeUInt16LE(offset & 0xffff, 2);
+  return encodeZnpFrame(ZNP_TYPE_SREQ, ZNP_SUBSYS_SYS, ZNP_CMD_SYS_OSAL_NV_READ_EXT, data);
 }
 
 /** Parses the first complete valid ZNP UNPI frame from a buffer, returning null if incomplete or invalid. */
@@ -605,22 +613,35 @@ async function probeZStackSession(session: ProbeSession, timeoutMs: number): Pro
 
   // 2. Read the NV items herdsman decides by (`hasConfigured`, the NIB), without writing anything.
   const nvTimeout = Math.min(600, timeoutMs);
-  const readNvItem = async (nvId: number): Promise<Buffer | null> => {
-    session.write(encodeZnpOsalNvRead(nvId, 0));
-    const rsp = await waitForZnpFrame(
+  const sysReply = (commandId: number) =>
+    waitForZnpFrame(
       session,
       rxState,
-      (f) =>
-        f.type === ZNP_TYPE_SRSP &&
-        f.subsystem === ZNP_SUBSYS_SYS &&
-        f.commandId === ZNP_CMD_SYS_OSAL_NV_READ,
+      (f) => f.type === ZNP_TYPE_SRSP && f.subsystem === ZNP_SUBSYS_SYS && f.commandId === commandId,
       nvTimeout,
     );
-    const status = rsp.data[0] ?? 1;
-    const len = rsp.data[1] ?? 0;
-    // A non-zero status is the stick saying the item doesn't exist: an answer, not a failed read.
-    if (status !== 0 || len === 0 || rsp.data.length < 2 + len) return null;
-    return rsp.data.subarray(2, 2 + len);
+  // As herdsman's `readItem`: the item's length says whether it exists (0: missing); once it exists, a read that
+  // fails is a failed read (whether the stick holds a network is then unknown), never "nothing stored".
+  const readNvItem = async (nvId: number): Promise<Buffer | null> => {
+    session.write(encodeZnpOsalNvLength(nvId));
+    const lengthReply = await sysReply(ZNP_CMD_SYS_OSAL_NV_LENGTH);
+    if (lengthReply.data.length < 2) throw new Error('Unreadable NV length reply.');
+    const length = lengthReply.data.readUInt16LE(0);
+    if (length === 0) return null;
+    const chunks: Buffer[] = [];
+    let offset = 0;
+    while (offset < length) {
+      session.write(encodeZnpOsalNvReadExt(nvId, offset));
+      const rsp = await sysReply(ZNP_CMD_SYS_OSAL_NV_READ_EXT);
+      const status = rsp.data[0] ?? 1;
+      const len = rsp.data[1] ?? 0;
+      if (status !== 0 || len === 0 || rsp.data.length < 2 + len) {
+        throw new Error(`NV item 0x${nvId.toString(16)} could not be read.`);
+      }
+      chunks.push(rsp.data.subarray(2, 2 + len));
+      offset += len;
+    }
+    return Buffer.concat(chunks).subarray(0, length);
   };
 
   try {
