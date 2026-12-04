@@ -86,7 +86,8 @@ the web app.
   CSV and XAF opening receivable imports, kept per import and item) and the nullable
   `finance_imports.opening_dates_revision`, expand-only at baseline floors.
   `0097_finance_vat_filings` adds `finance_vat_filings` (a return marked filed, one live row per business and period)
-  and `finance_tax_assessments` (the provisional assessments *Keep aside for tax* counts), `finance_vat_settled_periods`
+  (with the earlier returns' corrections it took in, `included_corrections`) and `finance_tax_assessments` (the
+  provisional assessments *Keep aside for tax* counts), `finance_vat_settled_periods`
   (the period a settlement by hand was counted for), a nullable `finance_dossiers.arrived_on` (the day the owner says a
   purchase document arrived) and a nullable `finance_proposals.rule_day` (the day the rule gave a draft), expand-only at
   baseline floors.
@@ -1679,12 +1680,15 @@ today comes from its clock in the burrow's time zone.
   open date, or `null`);
 - from minor 62, what to keep aside for tax (`setAside`, `vat-filing/set-aside.ts`, `vat-filing/keep-aside.ts`), each
   part on its own and never netted against another: each return marked filed by its 5g as filed less what was paid on
-  it, with corrections booked after its cut-off as a part of their own; each period not filed yet by its own VAT on
-  the VAT accounts plus what the settlements standing today moved for it (the days a return marked filed holds go to
-  that return first, whatever the cadence now; a settlement and its reversal stay with the period it settled; one dated
-  after today doesn't count yet; under the cash scheme without the unpaid share of a sales invoice's VAT, a credit
-  note's VAT taken off once); the balance from before the books with its settlements; and payments the *VAT* answer
-  tagged with a period, for that period, or for its correction when the reference named an additional assessment. What `vat_settlement` holds beyond those pays what is owed, or takes off what is due back.
+  it, with corrections booked after its cut-off as a part of their own (leaving out a purchase that arrived the next
+  fiscal year and its reversal, `laterYearEntries`, and less what a later return took in, `included_corrections`);
+  each period not filed yet by its own VAT on the VAT accounts plus what the settlements standing today moved for it
+  (the days a return marked filed holds go to that return first, whatever the cadence now; a settlement and its
+  reversal stay with the period it settled; one dated after today doesn't count yet; under the cash scheme a sales
+  invoice's VAT and its credit notes' count in the period of each payment by the share it paid, and nowhere while
+  unpaid, `cashSalesVat`); the balance from before the books with its settlements; and payments the *VAT* answer
+  tagged with a period, for that period; one whose reference named an additional assessment pays what a filed return
+  still lacks first and then its correction, and for a period not filed (or before the books) its own VAT. What `vat_settlement` holds beyond those pays what is owed, or takes off what is due back.
   A part that is VAT to get back is named as `vatRefund` and never taken off. Books not in euros or in a fiscal unity
   have no VAT part, and when the VAT can't be read (past what Whombat counts to the cent) it is left out while the
   assessments still show. Then each provisional assessment the owner entered, less what was paid on it: a BV enters
@@ -1940,8 +1944,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   read it), on or after the books'
   first day, in books kept in euros, under the standard scheme on every day of the period (a switch to or from KOR
   inside it leaves it out) and outside a fiscal unity, sharing no day with a return marked filed for another period,
-  nor with one marked not filed after all whose settlement still stands (`settled_undone`, its posted draft or a
-  settlement by hand counted for it: reverse that settlement first). Under the cash scheme (`vatCashScheme`) there is none: a return made on payments can't be settled from
+  nor with a settlement standing in the books for another period (`settled_undone`, `facts.ts`'s `settledPeriods`:
+  the posted draft of a return marked not filed after all, or a settlement by hand stored with its period, filed or
+  not: reverse that settlement first). Under the cash scheme (`vatCashScheme`) there is none: a return made on payments can't be settled from
   these books, and the accountant does it. A return already marked filed stays in view, with its payment and *Not
   filed after all*, whatever changed since, its scheme included; the view's `periods` (`vatPeriodsBack`) offer every
   period marked filed and every period the cadence of its days gives, which Reports' picker shows.
@@ -1970,7 +1975,9 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   settlement by hand (an entry that touches no bank account and isn't an imported opening, with a `none` line on a VAT
   account) weighed once, in journal order, against the books as they stood when it was booked (entries numbered
   before it, and for a period marked filed no further than its cut-off), the period it counts for then stored with it
-  (`finance_vat_settled_periods`), so a later correction, a change of cadence or *Not filed after all* never moves it. Dated up to the due date of the period
+  (`finance_vat_settled_periods`), or at the latest when a return is marked filed or not filed after all or the cadence
+  changes (`storeSettledPeriods`, under the write lock, before the change), so a later correction, a change of cadence
+  or *Not filed after all* never moves it. Dated up to the due date of the period
   before its own, it counts for that period when it takes exactly what that period still had unsettled off each VAT
   account it touches; else for the balance from before the books (`BEFORE_BOOKS`) when it takes exactly what is left
   of that; else for the period it is dated in. A reversed one counts for no period. Filing again, or a nil return
@@ -1986,16 +1993,19 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   what goes on suspense. It keeps the filing in `finance_vat_filings` (the rubrics and computed 5g frozen, the boxes
   filled in by hand, the journal's last entry number as its cut-off) and drafts the settlement as a `memorial` made by
   rule, for the owner to approve. Approving it checks again, under the write lock, that it still books what the return
-  needs (each planned part on its account and amount, rounding and the difference on suspense included, no other
-  lines, and every line coded `none`) on a day it may be booked on: an edit that keeps that,
+  needs (the planned lines themselves, each account with its debit and credit in any order, rounding and the
+  difference on suspense included, no other line, and every line coded `none`) on a day it may be booked on, the day
+  checked on its own, and that no settlement counted for another period covers its days (`vat_settled_elsewhere`,
+  for which no new draft is made either): an edit that keeps that,
   such as another open day, is approved; one that breaks it is refused as `not_ready` with the rule it breaks
   (`vat_settlement_codes`, `_amounts`, `_day`), which the web names. After an entry is posted, reversed or corrected, or a month closed or opened
   (`refresh.ts`), a waiting draft is drafted again or withdrawn, and a return whose settlement by hand was reversed
   gets a draft again. *Not filed after all* (`finance.vatFilingUndo`) asks first, then withdraws the filing and
   supersedes its settlement while that is a draft; a posted one stays, and filing again reads it.
 - Paid and settled follow the journal in force: what posted *VAT* answers for the period moved on `vat_settlement`,
-  less what was reversed, is what was paid (a payment whose reference named an additional assessment pays the
-  correction instead: the answer keeps only `vatFor` on its origin, never the reference) (`open`, `part`, `paid` within €1, `nothing` to pay, or `unknown` without
+  less what was reversed, is what was paid (a payment whose reference named an additional assessment pays what the
+  return still lacks first and only the rest its correction, `assessmentPaysReturn`: the answer keeps only `vatFor`
+  on its origin, never the reference) (`open`, `part`, `paid` within €1, `nothing` to pay, or `unknown` without
   a 5g as filed). A filed return is `settled` when the books need no settlement for its frozen figures (a later
   correction doesn't unsettle it, a reversed settlement does) and it is paid; a reversed settlement shows as
   `reversed`, not rejected. A VAT answer for a filed period is matched to the 5g as filed. The answer's periods
@@ -2008,13 +2018,16 @@ pages, read on the day core's `VAT_FILING_FACTS_READ_ON` names.
   filed ones and cleared when they match again; a VAT code corrected on a posted line is read once, after its reversal
   and its copy; a purchase that arrived in a later fiscal year, booked after filing, is left out
   (`documents.ts`'s `laterYearEntries`); without one no deadline is shown. A correction that adds VAT is paid
-  once the additional assessment comes.
+  once the additional assessment comes. *Filed* with a 5g takes in the earlier returns' corrections up to €1,000 that
+  no other filing took in yet, in cents (`included_corrections`), so *Keep aside* counts them once.
 - Late purchases (`arrival.ts`, `late.ts`, core's `documentArrival`): a purchase invoice or credit note that arrived
   after its invoice-date period ended is booked on the day it arrived, whether or not that period is marked filed (the
   first open month's first day when that month is closed), so its input VAT goes in the return of the period it
   arrived in; one that arrived in a later fiscal year keeps its invoice date, so its cost stays in its year, and is
   listed for the accountant (`nextYear` on the late list: the accountant places its VAT). A late one is drafted by the
-  VAT scheme of the day it books on (`buildDossierDraft`): arriving under KOR or an exemption, its VAT is a cost. The day it arrived is the owner's (`finance.dossierArrivalSet`, `arrived_on`), else the
+  VAT scheme of the day it books on (`buildDossierDraft`): arriving under KOR or an exemption, its VAT is a cost; a
+  change of scheme drafts an untouched one again when its invoice date or its booking day moved between a standard
+  and a KOR or exempt day (`redraftForSchemeChange`). The day it arrived is the owner's (`finance.dossierArrivalSet`, `arrived_on`), else the
   mailbox's own date for a mail, else the day Whombat stored it; an upload or photo stored only after its period asks
   the owner (`finance.dossierArrival`'s `ask`, the stored day filled in) and is drafted on the day the rule gives for
   that day (`bookingDayOf`'s `draftDay`). That draft waits (`arrivalWait`): from minor 62 To do holds it in `look`
