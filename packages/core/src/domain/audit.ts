@@ -312,6 +312,8 @@ export const EVENT_TYPES = {
   'finance.drafts_made': 'System',
   // How an open receipt or invoice was paid, when the bank showed no payment: the answer and ids only.
   'finance.item_answered': 'System',
+  // The owner's answer to the double check on costs (*Different purchase*, *Same purchase*): the answer and ids only.
+  'finance.purchase_pair': 'System',
   'finance.bank_line_changed': 'System',
   // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
   'finance.year_end_saved': 'System',

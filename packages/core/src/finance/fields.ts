@@ -28,6 +28,21 @@ export function normalizeInvoiceNumber(value: string | null | undefined): string
   return key || null;
 }
 
+/**
+ * The characters of an NFKD form whose upper case is a Latin letter only by Unicode's rules, not by ASCII's: `ß` is
+ * `SS` and the dotless `ı` is `I` to `normalizeInvoiceNumber`. A database that upper-cases only ASCII letters must
+ * replace these first to read a reference as the matcher does (a unit test checks every code point).
+ */
+export const UNICODE_ONLY_UPPER_CASE: readonly (readonly [from: string, to: string])[] = [
+  ['ß', 'SS'],
+  ['ı', 'I'],
+];
+
+/** What a document comes to, as its booking reads it: the total with VAT, else the amount due. Null when neither. */
+export function documentGross(fields: Pick<InvoiceFields, 'totalGross' | 'amountDue'>): number | null {
+  return fields.totalGross ?? fields.amountDue ?? null;
+}
+
 /** A VAT id without spaces, dots and dashes, upper case (`nl 0000.99.998.b.57` → `NL000099998B57`). */
 export function normalizeVatId(value: string | null | undefined): string | null {
   if (!value) return null;

@@ -919,12 +919,12 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
     ]);
     expect(detailOld.program).toBeNull();
 
-    // Minor 67 and outside-session get the full detail untouched.
+    // Minor 69 and outside-session get the full detail untouched.
     expect(downgradeHaProposalDetailForMinor(detail, HOUSE_AUTOMATIONS_EXTENDED_MINOR)).toEqual(detail);
     expect(downgradeHaProposalDetailForMinor(detail, undefined)).toEqual(detail);
   });
 
-  it('refuses older apps below minor 67 from overwriting a scene that holds a white level', () => {
+  it('refuses older apps below minor 69 from overwriting a scene that holds a white level', () => {
     const withWhite = [
       {
         deviceId: 'hdv_strip',
@@ -951,7 +951,7 @@ describe('extended house automations, for an app below HOUSE_AUTOMATIONS_EXTENDE
       extra: { details: { code: 'update_app' } },
     });
 
-    // Older apps may still edit scenes without a white level, and minor 67 / outside-session may edit any scene.
+    // Older apps may still edit scenes without a white level, and minor 69 / outside-session may edit any scene.
     expect(() => assertSceneEditableByMinor(withoutWhite, olderHouseApp)).not.toThrow();
     expect(() => assertSceneEditableByMinor(withWhite, HOUSE_AUTOMATIONS_EXTENDED_MINOR)).not.toThrow();
     expect(() => assertSceneEditableByMinor(withWhite, undefined)).not.toThrow();

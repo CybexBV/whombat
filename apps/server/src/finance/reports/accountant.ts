@@ -27,7 +27,9 @@ import type {
 import {
   documentFitsBankLine,
   extractTaxPaymentReference,
+  isCostAnswer,
   maskPaymentReference,
+  purchasePairOf,
   rangeIncludesKor,
 } from '@whombat/core/finance';
 import { and, asc, eq, gte, inArray, isNull, lte, sql } from 'drizzle-orm';
@@ -51,16 +53,18 @@ import {
   resolvePayrollLiabilityAccount,
 } from '../booking/answers-payroll';
 import { openItems } from '../booking/facts';
+import { type IbanHolders, ibanHoldersOf, pairDocumentOf, pairLineFacts } from '../booking/pairs';
 import { isSuspenseUnclearedAsOf, loadSuspenseClearing } from '../booking/suspense-clearing';
 import { inSnapshot } from '../ledger/snapshot';
 import { loadAdminVatSchemes } from '../vat-schemes';
-import { type AdministrationRow, readsFinanceReceipts } from '../views';
+import { type AdministrationRow, readsFinanceReceipts, readsFinanceRematch } from '../views';
 import {
   checkAccountantBalances,
   checkAccountantDocsAnomaliesAndGaps,
   checkAccountantTransitAndIgnored,
   monthEndsInSpan,
 } from './accountant-checks';
+import { purchasePairItems } from './accountant-pairs';
 import { receiptCheckItems } from './accountant-receipts';
 import { exactCents } from './balances';
 
@@ -72,6 +76,8 @@ const DOC_FIT_ELIGIBLE_ANSWERS: ReadonlySet<DraftAnswer> = new Set([
   'money_to_you',
   'money_from_you',
   'current_account',
+  'receipt_lost',
+  'no_receipt_kind',
 ]);
 
 /** Builds the "For your accountant" report for `admin` over `[from, to]` in one repeatable-read snapshot. */
@@ -121,16 +127,25 @@ async function readAccountantReport(
     activeUntil: a.activeUntil,
   }));
 
-  const [suspense, bankLineItems, balanceItems, transitItems, docAnomalyGapItems, receiptItems, vatSchemes] =
-    await Promise.all([
-      loadSuspenseClearing(db, admin.id),
-      classifyBankLineEntries(db, admin, chart, from, to),
-      checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
-      checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
-      checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
-      readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
-      loadAdminVatSchemes(db, admin),
-    ]);
+  const [
+    suspense,
+    bankLineItems,
+    balanceItems,
+    transitItems,
+    docAnomalyGapItems,
+    receiptItems,
+    pairItems,
+    vatSchemes,
+  ] = await Promise.all([
+    loadSuspenseClearing(db, admin.id),
+    classifyBankLineEntries(db, admin, chart, from, to, protocolMinor),
+    checkAccountantBalances(db, admin, chart, from, to, protocolMinor),
+    checkAccountantTransitAndIgnored(db, burrowId, admin, chart, from, to, today),
+    checkAccountantDocsAnomaliesAndGaps(db, admin, from, to, today),
+    readsFinanceReceipts(protocolMinor) ? receiptCheckItems(db, admin.id, from, to) : [],
+    readsFinanceRematch(protocolMinor) ? purchasePairItems(db, admin.id, from, to) : [],
+    loadAdminVatSchemes(db, admin),
+  ]);
 
   const items: AccountantReportItem[] = [];
 
@@ -210,7 +225,14 @@ async function readAccountantReport(
     (e) => e.clearedOn !== null && e.entryDate >= from && e.entryDate <= to,
   );
 
-  items.push(...bankLineItems, ...balanceItems, ...transitItems, ...docAnomalyGapItems, ...receiptItems);
+  items.push(
+    ...bankLineItems,
+    ...balanceItems,
+    ...transitItems,
+    ...docAnomalyGapItems,
+    ...receiptItems,
+    ...pairItems,
+  );
 
   return {
     administrationId: admin.id,
@@ -238,8 +260,10 @@ async function readAccountantReport(
  * - Uses `origin` ONLY when posted from an unedited version-1 answer or own transfer;
  * - Otherwise classifies by counter-account role (`vat_settlement`, `vpb_payable`, `current_account`,
  *   `private_withdrawals`, `private_deposits`, and payroll liability accounts via `payrollAccount`);
- * - Also checks posted answers (`for_accountant`, `decide_later`, `money_to_you`, `money_from_you`, `current_account`)
- *   and posted `bank_fee` entries whose bank line now fits a live booked document with enough open balance.
+ * - Also checks posted answers (`for_accountant`, `decide_later`, `money_to_you`, `money_from_you`, `current_account`,
+ *   and the cost answers `receipt_lost` and `no_receipt_kind`) and posted `bank_fee` entries whose bank line now fits
+ *   a live booked document with enough open balance. A document the double check on costs pairs with a cost answer by
+ *   its party is the check's, never listed here; below the check's minor a cost answer's name is left out.
  */
 async function classifyBankLineEntries(
   db: Reader,
@@ -247,6 +271,7 @@ async function classifyBankLineEntries(
   chart: readonly PayrollChartAccount[],
   from: FinanceDate,
   to: FinanceDate,
+  protocolMinor?: number,
 ): Promise<AccountantReportItem[]> {
   // Every active (non-reversed, non-reversal, non-opening) entry in `[from, to]` linked to a bank line, kept in SQL: a
   // busy year has more of them than one query can carry as parameters.
@@ -321,12 +346,15 @@ async function classifyBankLineEntries(
       : await db
           .select({
             id: financeDossiers.id,
+            burrowId: financeDossiers.burrowId,
             adminId: financeDossiers.adminId,
             kind: financeDossiers.kind,
             status: financeDossiers.status,
+            version: financeDossiers.version,
             setAsideAt: financeDossiers.setAsideAt,
             fields: financeDossiers.fields,
             createdAt: financeDossiers.createdAt,
+            counterpartyId: financeDossiers.counterpartyId,
             cpName: financeCounterparties.name,
             cpIbans: financeCounterparties.ibans,
           })
@@ -354,6 +382,8 @@ async function classifyBankLineEntries(
   }
 
   const items: AccountantReportItem[] = [];
+  // Who else is known to hold a cost answer's IBAN, read once when the first one is checked (as the double check reads it).
+  let holders: IbanHolders | undefined;
 
   for (const [entryId, entryRows] of byEntry) {
     const first = entryRows[0];
@@ -475,6 +505,11 @@ async function classifyBankLineEntries(
         case 'decide_later':
           checkDocFitAnswer = origin.answer;
           // Open suspense itself is already listed by `suspense_open` above.
+          break;
+        case 'receipt_lost':
+        case 'no_receipt_kind':
+          // Listed as `cost_answer` with the double check's items; here only a document booked after it is looked for.
+          checkDocFitAnswer = origin.answer;
           break;
         case 'own_transfer':
           // Handled by `transit_unpaired` when unpaired >5d.
@@ -600,6 +635,18 @@ async function classifyBankLineEntries(
         description: bankRow.blDescription ?? '',
         endToEndId: bankRow.blEndToEndId,
       };
+      const costAnswer = isCostAnswer(checkDocFitAnswer);
+      if (costAnswer && !holders) {
+        holders = await ibanHoldersOf(
+          db,
+          rows.flatMap((r) => {
+            const o = r.proposalOrigin as DraftOrigin | null;
+            return r.blId !== null && o?.kind === 'answer' && isCostAnswer(o.answer)
+              ? [{ burrowId: admin.burrowId, counterpartyIban: r.blCounterpartyIban }]
+              : [];
+          }),
+        );
+      }
       for (const d of bookedOpenDossiers) {
         const oi = openByDossier.get(d.id);
         if (!oi) continue;
@@ -607,6 +654,12 @@ async function classifyBankLineEntries(
         const settles = oi.side === 'receivable' ? lineInput.amount : -lineInput.amount;
         if (settles === 0 || Math.sign(settles) !== Math.sign(oi.open)) continue;
         if (Math.abs(oi.open) < Math.abs(gross)) continue;
+        // A document of the cost's party with its amount in the check's window is the double check's: held, answered,
+        // or on `possibly_same_purchase`.
+        if (costAnswer) {
+          const doc = pairDocumentOf(d);
+          if (doc && purchasePairOf(pairLineFacts(lineInput, holders), doc.facts) === 'party') continue;
+        }
         const fits = documentFitsBankLine(
           lineInput,
           {
@@ -648,7 +701,8 @@ async function classifyBankLineEntries(
             amount: lineInput.amount,
             counterpartyName: bankRow.blCounterpartyName,
             description: first.entryDescription,
-            answer: checkDocFitAnswer,
+            // An app below the double check's minor doesn't know the cost answers' names.
+            answer: costAnswer && !readsFinanceRematch(protocolMinor) ? null : checkDocFitAnswer,
             isBankFee: checkDocFitBankFee,
             dossierId: d.id,
             invoiceNumber: d.fields.invoiceNumber ?? oi.invoiceNumber ?? null,

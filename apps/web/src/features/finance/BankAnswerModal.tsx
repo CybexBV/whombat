@@ -1,7 +1,8 @@
 /**
  * Quick answer modal for a bank line (`finance.bankAnswers` + `finance.bankAnswer`, release C1):
  * shows the server-ordered quick answers, payment reference (when present), period/year/payroll pickers,
- * balance preview + statutory confirmation for the BV's current account, and missing/skipped role hints.
+ * balance preview + statutory confirmation for the BV's current account, the cost answers' account (`CostAnswerPick`)
+ * and missing/skipped role hints.
  */
 import { financeRefusal } from '@whombat/client/finance';
 import { useFinanceBankAnswers, useFinanceChange } from '@whombat/client/finance/react';
@@ -19,11 +20,12 @@ import { FINANCE_EENMANSZAAK_MINOR, protocolAtLeast } from '@whombat/protocol/se
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import css from './BankAnswerModal.module.css';
+import { CostAnswerPick } from './CostAnswerPick';
 import type { FinanceFormat } from './format';
-import { lookReasonText, readyNoteText } from './lookWords';
+import { lookReasonText, lookWordFormat, readyNoteText } from './lookWords';
 import { FinanceModal, fin, Notice, PlainSelect, Refusal } from './parts';
 
-type ExpandableAnswer = 'vat' | 'vpb' | 'payroll' | 'current_account';
+type ExpandableAnswer = 'vat' | 'vpb' | 'payroll' | 'current_account' | 'receipt_lost' | 'no_receipt_kind';
 
 export function BankAnswerModal({
   burrow,
@@ -38,7 +40,7 @@ export function BankAnswerModal({
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
-  const wordFmt = { money: fmt.money, period: fmt.period };
+  const wordFmt = lookWordFormat(fmt);
   const eenmanszaakOn = protocolAtLeast(useSessionProtocol(), FINANCE_EENMANSZAAK_MINOR);
   const read = useFinanceBankAnswers({ params: { burrow, bankLineId: bankLine.id } });
   const answer = useFinanceChange(burrow, api.finance.bankAnswer);
@@ -71,7 +73,9 @@ export function BankAnswerModal({
     );
   };
 
-  const missingRoleHint = (choice: Exclude<BankAnswerChoice, { answer: 'payroll' }>): string | null => {
+  const missingRoleHint = (
+    choice: Exclude<BankAnswerChoice, { answer: 'payroll' | 'receipt_lost' | 'no_receipt_kind' }>,
+  ): string | null => {
     if (choice.available || !choice.missingRole) return null;
     const role = tr(`fin.acc.role.${choice.missingRole}`);
     return tr(choice.skippedRole ? 'fin.ans.skippedRole' : 'fin.ans.missingRole', { role });
@@ -137,6 +141,21 @@ export function BankAnswerModal({
             <span className={roleHint ? css.warn : css.sub}>{hint}</span>
           </button>
         </div>
+      );
+    }
+
+    if (choice.answer === 'receipt_lost' || choice.answer === 'no_receipt_kind') {
+      const costAnswer = choice.answer;
+      return (
+        <CostAnswerPick
+          key={costAnswer}
+          choice={choice}
+          expanded={isExpanded}
+          pending={answer.isPending}
+          fmt={fmt}
+          onToggle={() => setSelected(isExpanded ? null : costAnswer)}
+          onSubmit={(accountCode) => submit({ answer: costAnswer, accountCode, expectedDraft })}
+        />
       );
     }
 
