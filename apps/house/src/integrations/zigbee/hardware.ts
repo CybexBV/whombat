@@ -321,12 +321,17 @@ export function mdnsFoundKey(service: MdnsService): string {
 }
 
 /** Picks an IPv4 address from mDNS addresses when available, falling back to first address or hostname. */
-function preferredMdnsHost(service: MdnsService): string | null {
+export function preferredMdnsHost(service: MdnsService): string | null {
   const ipv4 = service.addresses.find((a) => /^\d{1,3}(\.\d{1,3}){3}$/.test(a));
   if (ipv4) return ipv4;
   if (service.addresses[0]) return service.addresses[0];
   const host = service.host.replace(/\.$/, '').trim();
   return host || null;
+}
+
+/** An mDNS host name as compared and stored: lower case, without the trailing dot. */
+export function normalizeMdnsHostname(host: string): string {
+  return host.trim().replace(/\.$/, '').toLowerCase();
 }
 
 /** Encodes detected adapter hint in `HouseNativeFound.model` cleanly while staying human-readable. */

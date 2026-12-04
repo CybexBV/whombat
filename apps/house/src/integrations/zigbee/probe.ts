@@ -686,6 +686,25 @@ export function parseZStackNib(raw: Buffer): ZigbeeStickNetwork | 'blank' | 'unr
   return { panId: parsed.nwkPanId, extendedPanId };
 }
 
+/**
+ * Whether the stick holds the network Whombat knows, decided the way herdsman decides to start a stick as it is rather
+ * than form over it: the same PAN ID and extended PAN ID (both in Whombat's big-endian order); Z-Stack's start also
+ * takes the extended PAN ID reversed, which older herdsman releases wrote.
+ */
+export function compareStickNetwork(
+  check: Pick<ZigbeeProbeResult, 'existingNetwork' | 'network'>,
+  network: { panId: number; extendedPanId: string },
+  adapter?: ZigbeeAdapterKind,
+): 'empty' | 'same' | 'other' | 'unknown' {
+  if (check.existingNetwork === 'none') return 'empty';
+  if (check.existingNetwork !== 'present' || !check.network) return 'unknown';
+  const held = check.network.extendedPanId.toLowerCase();
+  const known = network.extendedPanId.toLowerCase();
+  const reversed = Buffer.from(known, 'hex').reverse().toString('hex');
+  const sameId = held === known || (adapter === 'zstack' && held === reversed);
+  return sameId && check.network.panId === network.panId ? 'same' : 'other';
+}
+
 function isBlankId(hex: string): boolean {
   return /^(?:0+|f+)$/i.test(hex);
 }

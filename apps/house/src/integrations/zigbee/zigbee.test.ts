@@ -61,6 +61,7 @@ import { redactZigbeeLogMessage, startZigbeeInstance, wrapDoorDevice } from './i
 import {
   ASH_RST_FRAME,
   ashDataControl,
+  compareStickNetwork,
   DECONZ_PARAM_APS_USE_EXTENDED_PANID,
   DECONZ_PARAM_NWK_EXTENDED_PANID,
   DECONZ_PARAM_NWK_PANID,
@@ -99,6 +100,7 @@ import {
   type ZigbeeDeviceLike,
   type ZigbeeEndpointLike,
   type ZigbeeMessageEvent,
+  type ZigbeeProbeResult,
   zigbeeConfigSchema,
 } from './types.js';
 
@@ -424,6 +426,9 @@ function makeTestContext(
   };
   return ctx;
 }
+
+/** A network coordinator that holds no network yet: the instance's check before each start lets it start. */
+const blankStick = async (): Promise<ZigbeeProbeResult> => ({ reachable: true, existingNetwork: 'none' });
 
 /** Sample Open Coordinator Backup v1 (`zigpy/open-coordinator-backup`) exported by Zigbee2MQTT / open backup tools. */
 const SAMPLE_OPEN_COORDINATOR_BACKUP = {
@@ -1446,6 +1451,7 @@ describe('zigbee backup parsing, adapter preparation, and real herdsman database
       const dataDir = makeTempDir();
       let options: ZigbeeControllerOptions | undefined;
       const instance = await startZigbeeInstance(makeTestContext({ dataDir }), config, recordEvents(), {
+        probeTcp: blankStick,
         createController: (opts) => {
           options = opts;
           return new FakeController(opts, [
@@ -1907,6 +1913,8 @@ describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusa
       { probeTcp: probeSaying({ existingNetwork: 'none' }) },
     );
     expect(newOnEmpty.kind).toBe('done');
+    // Only a stick the person agreed to erase may be formed over, and only at the first start.
+    if (newOnEmpty.kind === 'done') expect(newOnEmpty.config.replaceStickNetwork).toBeUndefined();
     const newOnUnknown = await continueZigbeeSetup(
       ctx,
       await toModeStep(),
@@ -1921,6 +1929,7 @@ describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusa
       values: { action: 'erase_and_start_new' },
     });
     expect(erased.kind).toBe('done');
+    if (erased.kind === 'done') expect(erased.config.replaceStickNetwork).toBe(true);
 
     // Move onto an empty stick, or onto the stick that already holds this network: no question.
     for (const stick of [
@@ -1931,8 +1940,10 @@ describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusa
         probeTcp: probeSaying(stick),
       });
       expect(moved.kind).toBe('done');
-      if (moved.kind === 'done')
+      if (moved.kind === 'done') {
         expect(moved.config.coordinatorBackup?.extended_pan_id).toBe('aabbccddeeff0011');
+        expect(moved.config.replaceStickNetwork).toBeUndefined();
+      }
     }
 
     // Move onto a stick holding another network, or one that couldn't be read: ask, and stop leaves it alone.
@@ -1966,6 +1977,7 @@ describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusa
         values: { action: 'replace_with_backup' },
       });
       expect(replaced.kind).toBe('done');
+      if (replaced.kind === 'done') expect(replaced.config.replaceStickNetwork).toBe(true);
     }
 
     // With a Zigbee2MQTT database the question comes before it, and the stick is checked once.
@@ -2102,6 +2114,7 @@ describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusa
       network: generateNewNetworkConfig(),
     };
     const instance = await startZigbeeInstance(ctx, config, recordEvents(), {
+      probeTcp: blankStick,
       createController: (options) => new FakeController(options, [coord]),
       findDefinition: async () => undefined,
     });
@@ -2114,6 +2127,7 @@ describe('zigbee setup flows, port allowlist, Z2M database.db upload, and refusa
       }
       await expect(
         startZigbeeInstance(ctx, config, recordEvents(), {
+          probeTcp: blankStick,
           createController: (options) => new FakeController(options, [coord]),
           findDefinition: async () => undefined,
         }),
@@ -2176,6 +2190,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       network: generateNewNetworkConfig(),
     };
     const instance = await startZigbeeInstance(ctx, config, recordEvents(), {
+      probeTcp: blankStick,
       createController: (options) => new FakeController(options, [coord, lockDev, garageDev]),
       findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
     });
@@ -2257,6 +2272,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       },
       recordEvents(),
       {
+        probeTcp: blankStick,
         createController: (options) => {
           ctrl = new FakeController(options, [coord, lockDev]);
           return ctrl;
@@ -2526,6 +2542,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       },
       recordEvents(),
       {
+        probeTcp: blankStick,
         createController: (options) => {
           const unguarded = new FakeController(options, [coord, lockDev]);
           unguarded.adapter = undefined;
@@ -2576,6 +2593,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       network: generateNewNetworkConfig(),
     };
     const instance = await startZigbeeInstance(ctx, config, rec, {
+      probeTcp: blankStick,
       createController: (options) => {
         ctrl = new FakeController(options, [coord, plug, sleepy]);
         return ctrl;
@@ -2676,6 +2694,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       },
       recordEvents(),
       {
+        probeTcp: blankStick,
         createController: (options) => {
           ctrl = new FakeController(options, [coord, movedSleeper]);
           return ctrl;
@@ -2810,6 +2829,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
     };
 
     const instance = await startZigbeeInstance(ctx, config, recordEvents(), {
+      probeTcp: blankStick,
       createController: (options) => {
         ctrl = new FakeController(options, [coord, movedRouter, movedSleeper, alreadyKnownEmberRouter]);
         return ctrl;
@@ -2925,6 +2945,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
     const rec = recordEvents();
 
     const instance = await startZigbeeInstance(ctx, config, rec, {
+      probeTcp: blankStick,
       createController: (options) => {
         ctrl = new FakeController(options, [coordDev, lightDev, blindDev, trvDev, sleepySensor]);
         return ctrl;
@@ -3100,6 +3121,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
     const events = { ...recordEvents(), config: (next: unknown) => configs.push(next) };
     const controllers: FakeController[] = [];
     const deps = {
+      probeTcp: blankStick,
       createController: (options: ZigbeeControllerOptions) => {
         const ctrl = new FakeController(options, [
           new Device({ ieeeAddr: '0x00124b00aabbccdd', type: 'Coordinator', networkAddress: 0 }),
@@ -3210,6 +3232,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       },
       abortRec,
       {
+        probeTcp: blankStick,
         createController: (options) => {
           abortCtrl = new FakeController(options, [
             new Device({ ieeeAddr: '0x00124b0099887744', type: 'Coordinator', networkAddress: 0 }),
@@ -3243,6 +3266,7 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
       },
       rec,
       {
+        probeTcp: blankStick,
         createController: (options) => {
           attempt += 1;
           const ctrl = new FakeController(options, [coord]);
@@ -3283,5 +3307,175 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
     } finally {
       await instance.stop();
     }
+  });
+
+  it('never forms over another network at a network coordinator’s address, follows it by its mDNS name, and replaces a stick’s network only at the first start the person agreed to', async () => {
+    const settle = async () => {
+      for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r));
+    };
+    const network = generateNewNetworkConfig();
+    const ours = { panId: network.panId, extendedPanId: network.extendedPanId };
+    const other = { panId: network.panId === 0x1a62 ? 0x1a63 : 0x1a62, extendedPanId: 'dddddddddddddd01' };
+    // Z-Stack's start also takes the extended PAN ID reversed (older herdsman wrote it so); the others don't.
+    const reversed = {
+      ...ours,
+      extendedPanId: Buffer.from(ours.extendedPanId, 'hex').reverse().toString('hex'),
+    };
+    expect(compareStickNetwork({ existingNetwork: 'present', network: reversed }, ours, 'zstack')).toBe(
+      'same',
+    );
+    expect(compareStickNetwork({ existingNetwork: 'present', network: reversed }, ours, 'ember')).toBe(
+      'other',
+    );
+    expect(compareStickNetwork({ existingNetwork: 'present' }, ours, 'zstack')).toBe('unknown');
+    let stick: Pick<ZigbeeProbeResult, 'existingNetwork' | 'network'> = {
+      existingNetwork: 'present',
+      network: other,
+    };
+    const probed: string[] = [];
+    const controllers: FakeController[] = [];
+    const deps = {
+      probeTcp: async (host: string, port: number): Promise<ZigbeeProbeResult> => {
+        probed.push(`${host}:${port}`);
+        return { reachable: true, ...stick };
+      },
+      createController: (options: ZigbeeControllerOptions) => {
+        const ctrl = new FakeController(options, [
+          new Device({ ieeeAddr: '0x00124b0099887766', type: 'Coordinator', networkAddress: 0 }),
+        ]);
+        controllers.push(ctrl);
+        return ctrl;
+      },
+      findDefinition: async () => undefined,
+    };
+    const watch = () => {
+      const healths: [boolean, string | undefined][] = [];
+      const configs: ZigbeeConfig[] = [];
+      const events = {
+        ...recordEvents(),
+        health: (answering: boolean, reason?: string) => {
+          healths.push([answering, reason]);
+        },
+        config: (next: unknown) => {
+          configs.push(zigbeeConfigSchema.parse(next));
+        },
+      };
+      return { healths, configs, events };
+    };
+    const atAddress: ZigbeeConfig = {
+      adapter: 'zstack',
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+      network,
+    };
+
+    // 1. Another network at the stored address: the instance runs, says it isn't answering, and herdsman never opens.
+    const ctx = makeTestContext();
+    const first = watch();
+    const instance = await startZigbeeInstance(ctx, atAddress, first.events, deps);
+    try {
+      expect(controllers).toHaveLength(0);
+      expect(first.healths).toEqual([[false, 'unreachable']]);
+      expect(probed).toEqual(['192.0.2.40:6638']);
+      // A stick that can't say which network it holds isn't started either.
+      stick = { existingNetwork: 'unknown' };
+      ctx.advance(2000);
+      await settle();
+      expect(probed).toHaveLength(2);
+      expect(controllers).toHaveLength(0);
+      // Once the network's own stick answers there again, it starts.
+      stick = { existingNetwork: 'present', network: ours };
+      ctx.advance(4000);
+      await settle();
+      expect(controllers).toHaveLength(1);
+      expect(first.healths).toEqual([
+        [false, 'unreachable'],
+        [true, undefined],
+      ]);
+      // After a drop, another network at the address keeps it down.
+      stick = { existingNetwork: 'present', network: other };
+      must(controllers[0], 'controller').emit('adapterDisconnected');
+      ctx.advance(2000);
+      await settle();
+      expect(controllers).toHaveLength(1);
+      expect(first.healths.at(-1)).toEqual([false, 'unreachable']);
+    } finally {
+      await instance.stop();
+    }
+
+    // 2. The person agreed in setup to replace the stick's network: the first start forms over it, once.
+    controllers.length = 0;
+    const consented = watch();
+    const replaceCtx = makeTestContext();
+    const replacing = await startZigbeeInstance(
+      replaceCtx,
+      { ...atAddress, replaceStickNetwork: true },
+      consented.events,
+      deps,
+    );
+    try {
+      expect(controllers).toHaveLength(1);
+      expect(consented.configs).toHaveLength(1);
+      expect(consented.configs[0]?.replaceStickNetwork).toBeUndefined();
+      must(controllers[0], 'controller').emit('adapterDisconnected');
+      replaceCtx.advance(2000);
+      await settle();
+      expect(controllers).toHaveLength(1);
+      expect(consented.healths.at(-1)).toEqual([false, 'unreachable']);
+    } finally {
+      await replacing.stop();
+    }
+
+    // 3. Set up from mDNS: the coordinator is found again by its key, then by its host name, and its new address is
+    // the one checked, connected to and stored.
+    controllers.length = 0;
+    probed.length = 0;
+    stick = { existingNetwork: 'present', network: ours };
+    const announced = (host: string, address: string, txt: Record<string, string>) => ({
+      network: {
+        mdns: { '_slzb-06._tcp': [{ name: 'SLZB-06 Hall', host, addresses: [address], port: 6638, txt }] },
+      },
+    });
+    const viaMdns: ZigbeeConfig = {
+      ...atAddress,
+      transport: { kind: 'tcp', host: '192.0.2.40', port: 6638, mdnsKey: 'net:aa:bb:cc:00:11:22' },
+    };
+    const moved = watch();
+    const movedAddress = await startZigbeeInstance(
+      makeTestContext(announced('slzb-06-hall.local.', '192.0.2.57', { mac: 'aa:bb:cc:00:11:22' })),
+      viaMdns,
+      moved.events,
+      deps,
+    );
+    await movedAddress.stop();
+    expect(probed).toEqual(['192.0.2.57:6638']);
+    expect(controllers[0]?.options.transport.path).toBe('tcp://192.0.2.57:6638');
+    const stored = must(moved.configs.at(-1), 'stored config').transport;
+    if (stored.kind !== 'tcp') throw new Error('expected a network coordinator');
+    expect(stored).toMatchObject({
+      host: '192.0.2.57',
+      mdnsHost: 'slzb-06-hall.local',
+      mdnsService: '_slzb-06._tcp',
+    });
+
+    const renamed = watch();
+    const byName = await startZigbeeInstance(
+      makeTestContext(announced('SLZB-06-Hall.local', '192.0.2.58', {})),
+      { ...viaMdns, transport: stored },
+      renamed.events,
+      deps,
+    );
+    await byName.stop();
+    expect(probed.at(-1)).toBe('192.0.2.58:6638');
+    expect(renamed.configs.at(-1)?.transport).toMatchObject({ host: '192.0.2.58' });
+
+    // Nothing answers mDNS: the stored address is used.
+    const silent = await startZigbeeInstance(
+      makeTestContext(),
+      { ...viaMdns, transport: { ...stored, host: '192.0.2.58' } },
+      watch().events,
+      deps,
+    );
+    await silent.stop();
+    expect(probed.at(-1)).toBe('192.0.2.58:6638');
   });
 });

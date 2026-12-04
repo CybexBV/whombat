@@ -98,6 +98,9 @@ export const zigbeeTransportSchema = z.discriminatedUnion('kind', [
     host: z.string().min(1).max(255),
     port: z.number().int().min(1).max(65535),
     mdnsKey: z.string().min(1).max(200).optional(),
+    /** The coordinator's mDNS host name and service type, learned when it answered mDNS; its address follows them. */
+    mdnsHost: z.string().min(1).max(255).optional(),
+    mdnsService: z.string().min(1).max(100).optional(),
   }),
 ]);
 export type ZigbeeTransportConfig = z.infer<typeof zigbeeTransportSchema>;
@@ -120,6 +123,11 @@ export const zigbeeConfigSchema = z.object({
   coordinatorBackup: openCoordinatorBackupSchema.optional(),
   /** Optional Zigbee2MQTT `database.db` JSONL imported alongside a backup so device interviews carry over immediately. */
   importedDatabase: z.string().max(ZIGBEE_DATABASE_MAX_BYTES).optional(),
+  /**
+   * Set by setup when the person agreed to replace the network the stick holds: the first start may form over it.
+   * Dropped once that start succeeded; from then on a stick holding another network is never started.
+   */
+  replaceStickNetwork: z.literal(true).optional(),
   /** Known coordinator IEEE address (`0x...`), populated from backup or first start. */
   coordinatorIeee: z
     .string()
