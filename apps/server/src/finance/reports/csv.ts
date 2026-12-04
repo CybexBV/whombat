@@ -481,7 +481,13 @@ async function csvOf(
           'KOR ends when this year’s turnover, as the tax office counts it, passes €20,000. Whombat doesn’t count that yet: keep an eye on it and tell your accountant.',
         ]);
       }
-      rows = [header, ...noteRows, ...rep.items.map((item) => accountantItemCsvRow(item, money))];
+      rows = [
+        header,
+        ...noteRows,
+        ...rep.items.flatMap((item) =>
+          item.kind === 'cost_answer' ? costAnswerCsvRows(item, money) : [accountantItemCsvRow(item, money)],
+        ),
+      ];
       name = `for-your-accountant-${range.from}_${range.to}`;
       break;
     }
@@ -489,8 +495,33 @@ async function csvOf(
   return { csv: toCsv(rows), fileName: `finance-${name}.csv` };
 }
 
+/** A cost without a receipt: a row for each line of its posting but the bank's. */
+function costAnswerCsvRows(
+  item: Extract<AccountantReportItem, { kind: 'cost_answer' }>,
+  money: (n: number | null) => string | null,
+): Cell[][] {
+  const words = `${
+    item.answer === 'receipt_lost'
+      ? 'Booked as a cost: the receipt is lost.'
+      : 'Booked as a cost: this kind of payment comes without a receipt.'
+  }${item.edited ? ' Changed by hand.' : ''}`;
+  return item.lines.map((line) => [
+    item.answer === 'receipt_lost' ? 'cost without receipt (lost)' : 'cost without receipt (none given)',
+    item.entryDate,
+    item.entryNumber,
+    `${line.accountCode} ${line.accountName}`,
+    null,
+    money(line.debit),
+    money(line.credit),
+    null,
+    null,
+    item.counterpartyName ?? item.description,
+    words,
+  ]);
+}
+
 function accountantItemCsvRow(
-  item: AccountantReportItem,
+  item: Exclude<AccountantReportItem, { kind: 'cost_answer' }>,
   money: (n: number | null) => string | null,
 ): Cell[] {
   switch (item.kind) {
@@ -787,24 +818,6 @@ function accountantItemCsvRow(
           : item.partiesDiffer
             ? 'A cost with exactly the amount of a document of another supplier.'
             : 'Only the amount is the same as a document’s: check whether it is one purchase.',
-      ];
-    case 'cost_answer':
-      return [
-        item.answer === 'receipt_lost' ? 'cost without receipt (lost)' : 'cost without receipt (none given)',
-        item.entryDate,
-        item.entryNumber,
-        `${item.accountCode} ${item.accountName}`,
-        null,
-        money(item.debit),
-        money(item.credit),
-        null,
-        null,
-        item.counterpartyName ?? item.description,
-        `${
-          item.answer === 'receipt_lost'
-            ? 'Booked as a cost: the receipt is lost.'
-            : 'Booked as a cost: this kind of payment comes without a receipt.'
-        }${item.edited ? ' Changed by hand.' : ''}`,
       ];
   }
 }

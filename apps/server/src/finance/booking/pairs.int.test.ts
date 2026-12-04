@@ -42,6 +42,7 @@ import {
   financeCounterparties,
   financeDocuments,
   financeDossiers,
+  financeLines,
   financeProposals,
   principals,
 } from '../../db/schema/index';
@@ -55,6 +56,7 @@ import {
   financeCreateProposal,
   financeRejectProposal,
   financeReverseEntry,
+  financeSetEntryVat,
   financeUpdateProposal,
 } from '../commands/booking';
 import { normalizeCounterpartyName } from '../counterparties';
@@ -78,6 +80,7 @@ let expenseCode = '';
 let otherExpenseCode = '';
 let payablesCode = '';
 let suspenseCode = '';
+let loanCode = '';
 let seq = 0;
 const names = new Map<string, string>();
 
@@ -501,7 +504,9 @@ beforeAll(async () => {
   const otherExpense = accounts.find((a) => a.type === 'expense' && !a.role && a.code !== expense?.code);
   const payables = accounts.find((a) => a.role === 'payables');
   const suspense = accounts.find((a) => a.role === 'suspense');
-  if (!expense || !otherExpense || !payables || !suspense) throw new Error('chart incomplete');
+  const loan = accounts.find((a) => a.type === 'liability' && !a.role);
+  if (!expense || !otherExpense || !payables || !suspense || !loan) throw new Error('chart incomplete');
+  loanCode = loan.code;
   expenseCode = expense.code;
   otherExpenseCode = otherExpense.code;
   payablesCode = payables.code;
@@ -1628,10 +1633,12 @@ describe('the double check and re-matching, kept to the facts', () => {
 
     const items = await purchasePairItems(db(), adminId, '2026-08-20', '2026-08-20');
     const costs = items.flatMap((i) => (i.kind === 'cost_answer' ? [i] : []));
-    expect(costs.map((c) => [c.entryId === null, c.debit, c.edited])).toEqual([
-      [false, 7455, false],
-      [false, 7466, true],
-      [false, 7477, true],
+    expect(
+      costs.map((c) => [c.entryId === null, c.lines.map((l) => [l.accountCode, l.debit]), c.edited]),
+    ).toEqual([
+      [false, [[expenseCode, 7455]], false],
+      [false, [[otherExpenseCode, 7466]], true],
+      [false, [[expenseCode, 7477]], true],
     ]);
   });
 
@@ -1918,5 +1925,103 @@ describe('the double check and re-matching, kept to their own facts', () => {
     expect(row.proposalId).not.toBe(later?.id);
     expect(await view(row.proposalId as string)).toMatchObject({ origin: { kind: 'pays_item' } });
     expect((await view(later?.id as string)).status).toBe('superseded');
+  });
+
+  it('lists every cost answer whole: split across costs, partly a loan, or with its VAT corrected after posting', async () => {
+    const pays = (amount: number) =>
+      bankLine({
+        amount: -amount,
+        bookingDate: '2026-11-20',
+        counterpartyName: 'Parking Example',
+        counterpartyIban: null,
+      });
+    const save = async (draft: { id: string; version: number }, lines: ProposalLine[]) => {
+      const out = await t.commit(IDS.mara, financeUpdateProposal, {
+        proposalId: draft.id,
+        expectedVersion: draft.version,
+        lines,
+      });
+      if (out.status !== 'ok') throw new Error(`save failed: ${JSON.stringify(out)}`);
+      expect((await approve(out.result)).status).toBe('ok');
+    };
+    // €100 split before posting into a €60 fee and €40 of loan principal: no cost shape, still a cost answer.
+    const loanLine = await pays(10000);
+    await save(await costAnswerDraft(loanLine, 10000, '2026-11-20'), [
+      pLine('1100', 0, 10000, { bankLineId: loanLine, vatCode: 'none' }),
+      pLine(expenseCode, 6000, 0, { bankLineId: loanLine, vatCode: 'none' }),
+      pLine(loanCode, 4000, 0, { bankLineId: loanLine }),
+    ]);
+    // Split across two costs.
+    const splitLine = await pays(7699);
+    await save(await costAnswerDraft(splitLine, 7699, '2026-11-20'), [
+      pLine('1100', 0, 7699, { bankLineId: splitLine, vatCode: 'none' }),
+      pLine(expenseCode, 5000, 0, { bankLineId: splitLine, vatCode: 'none' }),
+      pLine(otherExpenseCode, 2699, 0, { bankLineId: splitLine, vatCode: 'none' }),
+    ]);
+    // Posted as Finance drafted it, then its VAT corrected; and one changed before posting, then corrected too.
+    const corrected: string[] = [];
+    for (const [amount, edit] of [
+      [7711, false],
+      [7722, true],
+    ] as const) {
+      const line = await pays(amount);
+      const draft = await costAnswerDraft(line, amount, '2026-11-20');
+      if (edit) {
+        const worded = await t.commit(IDS.mara, financeUpdateProposal, {
+          proposalId: draft.id,
+          expectedVersion: draft.version,
+          description: 'Parking garage',
+        });
+        if (worded.status !== 'ok') throw new Error('save failed');
+        expect((await approve(worded.result)).status).toBe('ok');
+      } else expect((await approve(draft)).status).toBe('ok');
+      const [posted] = await db().select().from(financeProposals).where(eq(financeProposals.id, draft.id));
+      const [costLine] = await db()
+        .select()
+        .from(financeLines)
+        .where(eq(financeLines.entryId, posted?.entryId as string))
+        .then((rows) => rows.filter((r) => r.debit === amount));
+      const fixed = await t.commit(IDS.mara, financeSetEntryVat, {
+        entryId: posted?.entryId as string,
+        lineId: costLine?.id as string,
+        vatCode: 'nl_exempt',
+        idempotencyKey: key(),
+        reason: 'Test',
+      });
+      expect(fixed.status, JSON.stringify(fixed)).toBe('ok');
+      if (fixed.status === 'ok') corrected.push(fixed.result.correctionId);
+    }
+
+    const costs = (await purchasePairItems(db(), adminId, '2026-11-20', '2026-11-20')).flatMap((i) =>
+      i.kind === 'cost_answer' ? [i] : [],
+    );
+    const byLine = (line: string) => costs.find((c) => c.bankLineId === line);
+    expect(byLine(loanLine)).toMatchObject({
+      edited: true,
+      lines: [
+        { accountCode: expenseCode, debit: 6000 },
+        { accountCode: loanCode, debit: 4000 },
+      ],
+    });
+    expect(byLine(splitLine)).toMatchObject({
+      edited: true,
+      lines: [
+        { accountCode: expenseCode, debit: 5000 },
+        { accountCode: otherExpenseCode, debit: 2699 },
+      ],
+    });
+    // The corrected copies keep their answer and count as changed; the reversed originals are gone.
+    expect(costs.filter((c) => corrected.includes(c.entryId)).map((c) => [c.answer, c.edited])).toEqual([
+      ['receipt_lost', true],
+      ['receipt_lost', true],
+    ]);
+    expect(costs).toHaveLength(4);
+    // Its CSV has a row for each of those lines.
+    const csv = await call(
+      'GET',
+      `/exports/csv?administrationId=${adminId}&report=accountant&from=2026-11-20&to=2026-11-20`,
+    );
+    expect(csv.statusCode, csv.body).toBe(200);
+    expect(csv.body.split('\n').filter((row) => row.includes('cost without receipt'))).toHaveLength(6);
   });
 });

@@ -7,8 +7,10 @@
  *   while a draft waits);
  * - a posted cost booking and a booked document with only the amount in common (`partyMatch` false, a note that never
  *   held anything; `partiesDiffer` when their parties are known to differ, rather than unknown);
- * - each payment booked as a cost without a receipt and posted (`cost_answer`), `edited` when it was posted from a
- *   later version or changed by hand, as `accountant.ts` reads unedited.
+ * - each payment booked as a cost without a receipt and posted (`cost_answer`), found by its origin whatever the owner
+ *   made of it (a split across costs, part of it on a loan), with every line of its posting but the bank's; `edited`
+ *   when it was posted from a later version, changed by hand or corrected after posting, as `accountant.ts` reads
+ *   unedited.
  *
  * A cost booking is any posting or draft that carries its bank line and books it on costs, whatever its kind. A booking
  * that carries the document itself is that document's booking, never a pair with it, and a booked document whose
@@ -114,6 +116,11 @@ export async function purchasePairItems(
   ]);
   if (posted.length === 0 && pending.length === 0) return [];
   const charts = await loadPairCharts(db, [adminId]);
+  // Costs without a receipt, by their origin: whatever the owner split them into, apart from the pairs' cost shape.
+  const answers = posted.flatMap((r) => {
+    const origin = r.origin as DraftOrigin | null;
+    return origin?.kind === 'answer' && isCostAnswer(origin.answer) ? [{ ...r, answer: origin.answer }] : [];
+  });
   const costs = [
     ...posted.map((r) => ({ ...r, isPosted: true as const })),
     ...pending.map((r) => ({
@@ -126,10 +133,12 @@ export async function purchasePairItems(
       postingVersion: null,
     })),
   ].filter((r) => costShapeOf(r, r.line, charts));
-  if (costs.length === 0) return [];
+  if (costs.length === 0 && answers.length === 0) return [];
 
   const [found, names, holders] = await Promise.all([
-    pairDocumentsByAmount(db, [adminId], [...new Set(costs.map((c) => c.line.amount))]),
+    costs.length > 0
+      ? pairDocumentsByAmount(db, [adminId], [...new Set(costs.map((c) => c.line.amount))])
+      : [],
     db
       .select({ code: financeAccounts.code, name: financeAccounts.name })
       .from(financeAccounts)
@@ -169,7 +178,6 @@ export async function purchasePairItems(
     costs.map((c) => c.line.id),
   );
   const nameOf = new Map(names.map((n) => [n.code, n.name]));
-  const bankCodes = charts.bankLedgerCodes.get(adminId) ?? new Set<string>();
 
   const items: AccountantReportItem[] = [];
   for (const c of costs) {
@@ -204,30 +212,35 @@ export async function purchasePairItems(
         documentDate: doc.facts.date,
       });
     }
-    if (!c.isPosted) continue;
-    const origin = c.origin as DraftOrigin | null;
-    if (origin?.kind !== 'answer' || !isCostAnswer(origin.answer)) continue;
-    // A cost without a receipt stays listed when the owner changed it (VAT added, another account), marked as changed:
-    // unedited as the rest of the report reads it is posted at its first version and never edited.
+  }
+  for (const c of answers) {
+    // The whole posting but the payment's own bank line: every cost, and whatever else the owner split it into.
+    const bankCode = charts.bankCodeOf.get(c.line.bankAccountId);
+    const lines = c.lines.flatMap((l) =>
+      l.accountCode === bankCode
+        ? []
+        : [
+            {
+              accountCode: l.accountCode,
+              accountName: (nameOf.get(l.accountCode) ?? l.accountCode).slice(0, 200),
+              debit: l.debit,
+              credit: l.credit,
+            },
+          ],
+    );
+    if (lines.length === 0) continue;
+    // Listed also when the owner changed it (VAT added, another account, a split), marked as changed: unedited as the
+    // rest of the report reads it is posted at its first version and never edited.
     const unedited = c.postingVersion === 1 && !c.edited;
-    const chart = charts.accounts.get(adminId);
-    const costLine = c.lines.find((l) => {
-      const account = chart?.get(l.accountCode);
-      return !bankCodes.has(l.accountCode) && (account?.type === 'expense' || account?.type === 'asset');
-    });
-    if (!costLine) continue;
     items.push({
       kind: 'cost_answer',
-      answer: origin.answer,
+      answer: c.answer,
       edited: !unedited,
       entryId: c.entryId,
       entryNumber: c.entryNumber,
       entryDate: c.entryDate,
       bankLineId: c.line.id,
-      accountCode: costLine.accountCode,
-      accountName: (nameOf.get(costLine.accountCode) ?? costLine.accountCode).slice(0, 200),
-      debit: costLine.debit,
-      credit: costLine.credit,
+      lines: lines.slice(0, 500),
       counterpartyName: c.line.counterpartyName?.slice(0, 200) ?? null,
       description: (c.line.description || '').slice(0, 200),
     });
