@@ -697,20 +697,28 @@ Decisions are in [house-alarm.md](../decisions/house-alarm.md).
 - **Trial run**: `trial` in the settings (`HOUSE_ALARM_MOVE_MINOR`, 80) keeps the alarm arming, watching, firing and
   alerting but sounds no siren: the machine skips `onSoundSirens`, switching the trial on while it sounds quiets the
   sirens, and the alarm's capability carries `alarmTrial`, so `deriveAlarmStatus` never counts it as firing and
-  automations' siren steps stay refused. Its alerts start with “Trial run, no sirens”. Apps before minor 80 get the
+  automations' siren steps stay refused. The alarm runtime's own engine gets `alarmTrial` too and sets the alarm's
+  status as not firing while the trial lasts, so a siren whose deadline is still being saved when the trial starts
+  stops before it is switched on. A run started by an alarm on trial may never sound a siren (`firedBySoundingAlarm`),
+  and while the trial lasts the Home Assistant panels it stands in for carry `alarmTrial` as well
+  (`automations-lookup.ts`), so the old alarm's firing doesn't sound sirens through Whombat either. Its alerts start
+  with “Trial run, no sirens”. Apps before minor 80 get the
   settings without `trial` and `haPanels` (`alarmConfigForApp`), and a save without them keeps the stored ones.
 - **Urgent pushes**: a breakthrough alert is an urgent push. On a managed box `ControlPush` (`managed/push.ts`) sends
-  `urgent: true` in the `PushRequest` (never on a clear); the manager checks it and forwards it to control's
-  `push.send`, which sends it time-sensitive to APNs and with `urgent` to FCM. When an older manager or control refuses
-  the field, the runtime sends the same push again without it. The phone app shows it on Android's Alarm channel
+  `urgent: true` in the `PushRequest` (only ever `true`, never on a clear); the manager checks it and forwards it to
+  control's `push.send`, which sends it time-sensitive to APNs and with `urgent` to FCM. When an older manager or
+  control can't read the request (the manager's 400, or control's 400 passed on as `control_refused`), the runtime
+  sends the same push again without it; a refusal for anything else (Link ended or off) isn't sent again. The phone app shows it on Android's Alarm channel
   (`whombat.alarm`, category alarm) and, on iPhone, as time-sensitive (the app's entitlement).
 - **Standing in for Home Assistant's panel** (`ha-alarm-panels.ts`): the owner says on the brought-over list that a
   Home Assistant alarm panel (Alarmo, `manual`, any panel's integration) is Whombat's alarm
   (`house.haAutomations.alarmPanel`, owner only, minor 80). The panels are `haPanels` in the alarm's settings, which only
   that op changes. While the alarm is on, `loadHaTranslationContext` puts Whombat's alarm in place of each such panel,
-  under its entity id and Home Assistant device, so brought-over triggers, conditions and steps reach Whombat's alarm;
-  the op translates the source's items not running yet again and moves running automations and scripts that use the
-  panel onto Whombat's alarm (a new version of each automation without an open draft).
+  under its entity id and Home Assistant device (the translator's device index takes one house device on several Home
+  Assistant devices), so brought-over triggers, conditions and steps reach Whombat's alarm; the op translates the
+  source's items not running yet again and moves running automations and scripts that use the panel onto Whombat's
+  alarm (a new version of each automation without an open draft). An item that can't come over any more once
+  translated again loses its old program, sequence or scene, and turning it on is refused (`not_movable`).
 
 ## Backup files
 
