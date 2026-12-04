@@ -4,14 +4,17 @@
  * phone's too (`@whombat/client` automationView). Automations are made and changed by talking to the agent, so nothing
  * here edits a definition.
  */
+import type { AutomationListRow } from '@whombat/client';
 import {
   type AgentScheduleView,
+  type Automation,
   type AutomationRunStatus,
   type AutomationStepState,
   daysAgo,
   formatClock,
   formatDate,
   formatShortWeekday,
+  houseAutomationWhere,
   scheduleActions,
 } from '@whombat/core';
 import type { DotTone } from '../../components/StatusDot';
@@ -75,6 +78,23 @@ export function nextRunWords(nextRunAt: string, now: Date, timeZone: string): st
     });
   }
   return t('automations.nextRun', { when: formatDate(nextRunAt, timeZone, { now }, currentLocale()) });
+}
+
+/**
+ * The list's rows with where each house automation runs (core `houseAutomationWhere`): its place and what is under way,
+ * shown after On or Off; nothing for one that is off or a draft, nor for any other automation.
+ */
+export function houseRows<R extends AutomationListRow>(
+  rows: readonly R[],
+  automations: readonly Automation[],
+  locale: string | undefined,
+  agent: string,
+): (R & { house?: readonly string[] })[] {
+  const byId = new Map(automations.map((a) => [a.id, a]));
+  return rows.map((row) => {
+    const house = byId.get(row.id)?.house;
+    return house ? { ...row, house: houseAutomationWhere(house, locale, agent).row } : row;
+  });
 }
 
 /* The overview (docs/app/decisions/automation-chat.md) --------------------------------------------------------------- */

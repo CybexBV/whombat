@@ -32,6 +32,7 @@ import { DiffStat, FileChange, JsonObject } from '../domain/common.js';
 import { ConnectorProvider, type ConnectorService } from '../domain/connectors.js';
 import { ConversationKind } from '../domain/conversation.js';
 import { FindMyPersonId } from '../domain/hosts-findmy.js';
+import { HouseCapabilityKind, HouseDeviceClass, HouseEngineKind } from '../domain/house.js';
 import {
   LOOK_FIX_LABEL_MAX,
   LOOK_FIX_STEP_MAX,
@@ -59,11 +60,21 @@ import { RunStatus } from '../domain/run.js';
 import { AnswerAction, SearchFilter, SearchResult } from '../domain/search.js';
 import { UpdateNoteInput } from '../domain/update-note.js';
 import {
+  HouseAutomationSpot,
+  HouseHelperDefinition,
+  HouseHelperState,
+  HousePresenceState,
+  HouseSequenceDefinition,
+} from '../house/automations/model.js';
+import {
   AnswerId,
   AttachmentId,
   AutomationPlanId,
   ConnectionId,
   ConversationId,
+  HouseCapabilityId,
+  HouseDeviceId,
+  HouseSceneId,
   MessageId,
   PlanId,
   PrincipalId,
@@ -255,6 +266,44 @@ export const AgentHelpdeskConnection = z.object({
   working: z.boolean(),
 });
 export type AgentHelpdeskConnection = z.infer<typeof AgentHelpdeskConnection>;
+
+/** Compact Whombat House context handed to Dusty by `automation_read` when authoring house automations. */
+export const AgentHouseContext = z.object({
+  devices: z
+    .array(
+      z.object({
+        deviceId: HouseDeviceId,
+        name: z.string(),
+        roomName: z.string().nullable(),
+        engine: HouseEngineKind,
+        deviceClass: HouseDeviceClass,
+        capabilities: z.array(
+          z.object({
+            capabilityId: HouseCapabilityId,
+            name: z.string(),
+            kind: HouseCapabilityKind,
+            readOnly: z.boolean(),
+          }),
+        ),
+      }),
+    )
+    .max(300),
+  helpers: z
+    .array(
+      z.object({
+        definition: HouseHelperDefinition,
+        state: HouseHelperState,
+      }),
+    )
+    .max(100),
+  sequences: z.array(HouseSequenceDefinition).max(100),
+  scenes: z.array(z.object({ id: HouseSceneId, name: z.string() })).max(100),
+  spot: HouseAutomationSpot.nullable(),
+  people: z
+    .array(z.object({ principalId: PrincipalId, name: z.string(), state: HousePresenceState }))
+    .max(50),
+});
+export type AgentHouseContext = z.infer<typeof AgentHouseContext>;
 
 /**
  * A server whose UPS Whombat sees, with the ready-made automation that shuts the servers down safely when the power
@@ -828,6 +877,7 @@ export const MCP_TOOLS = {
       helpdeskConnections: z.array(AgentHelpdeskConnection).max(50).optional(),
       upsServers: z.array(AgentUpsServer).max(20).optional(),
       channels: z.array(AgentChannel).max(200).optional(),
+      house: AgentHouseContext.optional(),
       guide: z.string().optional(),
     }),
     requiredKey: null,

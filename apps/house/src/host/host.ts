@@ -6,6 +6,7 @@ import {
   type HouseActionCommand,
   type HouseCapabilityKind,
   type HouseCapabilityState,
+  type HouseEngineTimers,
   type HouseIntegrationId,
   type HouseNativeFound,
   HouseServiceActResult,
@@ -22,6 +23,7 @@ import {
   type HouseSetupTurn,
   type HouseSourceDownReason,
 } from '@whombat/core';
+import { HouseServiceAutomations } from '../automations/runner.js';
 import type {
   AnyIntegration,
   InstanceEvents,
@@ -142,6 +144,8 @@ export interface HouseHostOptions {
   /** Injectable serial device/bridge hooks for tests. */
   serial?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
   appleHome?: AppleHomeTestOptions;
+  /** Injectable timers for the native automation engine (tests). */
+  automationTimers?: HouseEngineTimers;
 }
 
 interface InstanceRuntime {
@@ -193,6 +197,7 @@ export class HouseHost {
   readonly #serialOptions?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
   readonly #mdns = new MdnsResponder();
   readonly #ssdp: SsdpSearcher;
+  readonly #automations: HouseServiceAutomations;
 
   #localAddress: string | null;
   #paused: boolean;
@@ -277,6 +282,29 @@ export class HouseHost {
     for (const stored of this.store.listInstances()) {
       this.#hydrateRuntime(stored);
     }
+
+    this.#automations = new HouseServiceAutomations({
+      store: this.store,
+      act: (params) => this.act(params),
+      getNativeState: (instanceId, deviceKey, capabilityKey) => {
+        const rt = this.#runtimes.get(instanceId);
+        if (!rt) return null;
+        return (
+          rt.instance?.stateOf(deviceKey, capabilityKey) ??
+          rt.states.get(deviceKey)?.get(capabilityKey) ??
+          null
+        );
+      },
+      emitPush: (push) => this.#emitPush(push),
+      now: this.#now,
+      ...(options.automationTimers ? { timers: options.automationTimers } : {}),
+      log: this.#log,
+    });
+  }
+
+  /** The house automations this service runs; the socket answers their requests directly. */
+  get automations(): HouseServiceAutomations {
+    return this.#automations;
   }
 
   get paused(): boolean {
@@ -436,6 +464,7 @@ export class HouseHost {
     }
     const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
     await Promise.allSettled(enabled.map((rt) => this.#startRuntime(rt)));
+    await this.#automations.start();
   }
 
   /**
@@ -452,11 +481,13 @@ export class HouseHost {
     if (paused && !prev) {
       this.#log.info('house service paused');
       this.#setups.endAll();
+      await this.#automations.stop();
       await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, true)));
     } else if (!paused && prev && this.#started) {
       this.#log.info('house service resumed');
       const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
       await Promise.allSettled(enabled.map((rt) => this.#startRuntime(rt)));
+      await this.#automations.start();
     }
     return this.#paused;
   }
@@ -592,6 +623,7 @@ export class HouseHost {
       event: guard('event', (deviceKey, capabilityKey, ev) => {
         if (typeof deviceKey !== 'string' || typeof capabilityKey !== 'string') return;
         if (typeof ev?.kind !== 'string' || !Number.isFinite(ev.at)) return;
+        this.#automations.onNativeDeviceEvent(rt.stored.id, deviceKey, capabilityKey, ev.kind, ev.at);
         this.#emitPush({
           kind: 'push',
           event: 'event',
@@ -750,6 +782,7 @@ export class HouseHost {
     }
     capMap.set(capabilityKey, stamped);
     this.store.saveCapabilityState(rt.stored.id, deviceKey, capabilityKey, stamped);
+    this.#automations.onNativeStateChanged(rt.stored.id, deviceKey, capabilityKey, stamped);
     this.#emitPush({
       kind: 'push',
       event: 'state_changed',
@@ -1304,6 +1337,7 @@ export class HouseHost {
     if (this.#closed) return;
     this.#closed = true;
     this.#ready = false;
+    await this.#automations.stop();
     this.#setups.endAll();
     this.#mdns.close();
     this.#ssdp.close();

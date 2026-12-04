@@ -8,6 +8,7 @@
  * change them.
  */
 import { z } from 'zod';
+import { HouseAutomationProgram } from '../house/automations/model.js';
 import { coreWords, tCore } from '../i18n/catalog.js';
 import {
   ApprovalId,
@@ -22,7 +23,7 @@ import {
 } from '../ids.js';
 import { MergeMethod } from './approval.js';
 import { AutomationId, AutomationRunId, AutomationStepId, DstPolicy, StepBase } from './automation-common.js';
-import { HouseStep, HouseTrigger } from './automation-house.js';
+import { AutomationHouseState, HouseStep, HouseTrigger } from './automation-house.js';
 import { HelpdeskTrigger, HomeStateTrigger, ProtectTrigger } from './automation-triggers.js';
 import { JsonObject, Timestamp } from './common.js';
 import { FIND_MY_PLACE_MAX, FindMyPersonId } from './hosts-findmy.js';
@@ -1087,8 +1088,8 @@ export const AutomationDefinition = z
     version: z.literal(AUTOMATION_DEFINITION_VERSION),
     /** The room runs post in when their trigger has none (schedules, webhooks, GitHub, manual runs). */
     conversationId: ConversationId,
-    triggers: z.array(AutomationTrigger).min(1).max(AUTOMATION_MAX_TRIGGERS),
-    steps: z.array(AutomationStep).min(1).max(AUTOMATION_MAX_STEPS),
+    triggers: z.array(AutomationTrigger).max(AUTOMATION_MAX_TRIGGERS),
+    steps: z.array(AutomationStep).max(AUTOMATION_MAX_STEPS),
     limits: AutomationLimits.default({
       runTimeoutMinutes: 7 * 24 * 60,
       maxConcurrentRuns: 1,
@@ -1105,6 +1106,11 @@ export const AutomationDefinition = z
      * strict schema must still accept them. Every run tells as it posts.
      */
     tell: z.enum(['brief', 'each_run']).optional(),
+    /**
+     * House automation program when this automation acts on Whombat House. The list row owns `id`, `name`,
+     * `enabled`, and the outer version; `house.revision` rises on edits, toggles, and moves.
+     */
+    house: HouseAutomationProgram.optional(),
   })
   .strict();
 export type AutomationDefinition = z.infer<typeof AutomationDefinition>;
@@ -1202,6 +1208,7 @@ export const AutomationSource = z.enum([
   'mail',
   'findmy',
   'thing',
+  'house',
   'schedule',
   'message',
   'reaction',
@@ -1338,6 +1345,8 @@ export const Automation = z.object({
   waitingPlanId: AutomationPlanId.nullable().default(null),
   /** The thread of its latest plan, where “Talk about it” goes (3.9). Null when it has no plan. */
   talk: AutomationTalk.nullable().default(null),
+  /** House automation ownership and transition state (absent for non-house automations and older apps). */
+  house: AutomationHouseState.optional(),
 });
 export type Automation = z.infer<typeof Automation>;
 
@@ -1516,6 +1525,7 @@ export const STEP_KIND_LABELS: Record<AutomationStepKind, string> = stepKindLabe
 
 /** What a step kind is called; a kind this version doesn't know (an older version's) is “An earlier step”. */
 export function stepKindLabel(kind: string, locale?: string | null): string {
+  if (kind === 'house') return tCore(locale, 'plan.stepKind.house');
   const labels: Record<string, string> = stepKindLabels(locale);
   return Object.hasOwn(labels, kind) ? (labels[kind] as string) : tCore(locale, 'stepKind.earlier');
 }

@@ -225,6 +225,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       helper_action_mismatch: 'It uses a helper the wrong way.',
       helper_out_of_range: 'It sets a helper outside its limits.',
       foreign_step_unsupported: 'One of its steps can’t run here.',
+      foreign_house_action_refused: 'One of its steps tries to work a device the wrong way.',
     },
     summary: {
       when: 'When',
@@ -582,6 +583,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       helper_action_mismatch: 'Het gebruikt een helper op de verkeerde manier.',
       helper_out_of_range: 'Het zet een helper buiten de grenzen.',
       foreign_step_unsupported: 'Een van de stappen kan hier niet.',
+      foreign_house_action_refused:
+        'Een van de stappen probeert een apparaat op de verkeerde manier te bedienen.',
     },
     summary: {
       when: 'Wanneer',

@@ -1,11 +1,13 @@
 /**
- * The house trigger and step: what an older automation's Home Assistant trigger and action become when their device
- * moves into Whombat House (docs/decisions/house-moving.md). Kept apart so the house model's schemas stay out of the
- * big automation file.
+ * The house parts of an automation: the house trigger and step an older automation gets when its device moves into
+ * Whombat House (docs/decisions/house-moving.md), and where a house automation runs and how far a turn-off or move has
+ * come, as the Automations screens show it. Kept apart so the house model's schemas stay out of the big automation
+ * file.
  */
 import { z } from 'zod';
 import { HouseCapabilityAction, HouseStateTrigger } from '../house/automations/model.js';
 import { StepBase } from './automation-common.js';
+import { Timestamp } from './common.js';
 
 /**
  * A device in Whombat House changes state: what an older `home_state` trigger becomes when its device moves off Home
@@ -37,3 +39,38 @@ export const HouseStep = z
   })
   .strict();
 export type HouseStep = z.infer<typeof HouseStep>;
+
+/** Where a house automation executes: inside the native house service or in the Whombat server. */
+export const HouseAutomationRunnerKind = z.enum(['house', 'server']);
+export type HouseAutomationRunnerKind = z.infer<typeof HouseAutomationRunnerKind>;
+
+/** Live placement and transition state of a house automation shown on the Automations list and detail screen. */
+export const HouseAutomationRuntimeState = z.enum([
+  'running_in_house',
+  'running_in_server',
+  'turning_off',
+  'moving_to_house',
+  'moving_to_server',
+  'off',
+  'draft',
+]);
+export type HouseAutomationRuntimeState = z.infer<typeof HouseAutomationRuntimeState>;
+
+/** Runtime ownership and sync metadata attached to house automations in `Automation`. */
+export const AutomationHouseState = z.object({
+  /** Which engine currently owns execution of this automation, or null when off or still a draft. */
+  owner: HouseAutomationRunnerKind.nullable(),
+  /** Which engine placement chooses for this automation once any move finishes. */
+  targetRunner: HouseAutomationRunnerKind,
+  /** Placement reason codes explaining why `targetRunner` was chosen. */
+  placementReasons: z.array(z.string().min(1).max(64)).max(16).default([]),
+  /** Current runtime state shown to the owner (`running_in_house`, `turning_off`, `moving_to_house`, …). */
+  state: HouseAutomationRuntimeState,
+  /** Current program revision (`HouseAutomationProgram.revision`). */
+  revision: z.number().int().min(1),
+  /** Last revision confirmed by the house service, or null when never synced there. */
+  houseAckRevision: z.number().int().min(0).nullable().default(null),
+  /** Timestamp when a pending turn-off or move began (null when settled). */
+  pendingSince: Timestamp.nullable().default(null),
+});
+export type AutomationHouseState = z.infer<typeof AutomationHouseState>;

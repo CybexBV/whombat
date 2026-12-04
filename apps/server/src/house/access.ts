@@ -17,6 +17,7 @@ import {
 import {
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
+  HOUSE_AUTOMATIONS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
@@ -154,6 +155,11 @@ export async function houseHistoryViewerFor(
 ): Promise<HouseViewer | null> {
   if (!protocolKnowsHouseHistory(protocolMinor)) return null;
   return houseViewerFor(db, access);
+}
+
+/** True when the asking app knows house automations (`HOUSE_AUTOMATIONS_MINOR`). */
+export function protocolKnowsHouseAutomations(protocolMinor?: number): boolean {
+  return protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_MINOR;
 }
 
 /** Verifies the caller is the box owner (never a member, admin, older non-member row, or system signer). */

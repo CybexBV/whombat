@@ -71,6 +71,8 @@ export interface HouseForeignStepRequest {
 
 export interface HouseForeignStepResult {
   outcome: HouseActionOutcome;
+  /** The server refused the step when it was about to run it (it reaches for a house device, or isn't allowed). */
+  refusalCode?: HouseAllowlistRefusalCode;
 }
 
 export interface HouseAutomationNotice {
@@ -105,7 +107,9 @@ export type HouseDeadlineClearReason =
   | 'failed_start'
   | 'replaced'
   /** The device left the house (its source was removed): nothing can switch it any more. */
-  | 'removed';
+  | 'removed'
+  /** The other engine, which set it, cleared it. */
+  | 'cleared_elsewhere';
 
 export interface HouseAutomationPendingAction {
   runId: string;

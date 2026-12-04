@@ -38,6 +38,8 @@ export const DIRECT_AUTOMATIONS_LATER =
   'Automations that act by themselves or start on Home Assistant or UniFi Protect come with the next update.';
 /** The same about one that starts on a new ticket or a customer's answer in Freshdesk or Freshservice. */
 export const HELPDESK_AUTOMATIONS_LATER = 'Help desk automations come with the next update.';
+/** The same about one that acts on Whombat House. */
+export const HOUSE_AUTOMATIONS_LATER = 'House automations come with the next update.';
 
 /**
  * The first schema of a release that runs findmy automations (`runtime_releases.schema`): a release the box would go
@@ -103,6 +105,12 @@ export const HOUSE_SERVICE_SCHEMA = '0086_house_service';
  */
 export const HOUSE_MOVING_SCHEMA = '0089_house_moving';
 
+/**
+ * The first schema of a release that runs house automations (`AutomationDefinition.house`): earlier releases
+ * cannot read their definitions or coordinate house-service ownership.
+ */
+export const HOUSE_AUTOMATIONS_SCHEMA = '0092_house_automations';
+
 type Json = unknown;
 
 const kindOf = (value: Json): unknown =>
@@ -149,6 +157,13 @@ export function usesHouse(definition: Json): boolean {
   );
 }
 
+/** A definition (or a saved draft, valid or not) that carries a house automation program. */
+export function carriesHouseProgram(definition: Json): boolean {
+  return Boolean(
+    definition && typeof definition === 'object' && (definition as { house?: unknown }).house != null,
+  );
+}
+
 /** Whether a definition (or a saved draft, valid or not) has anything the release before these automations lacks. */
 export function newerDefinition(definition: Json): boolean {
   if (!definition || typeof definition !== 'object') return false;
@@ -157,6 +172,7 @@ export function newerDefinition(definition: Json): boolean {
     startedByFindMy(definition) ||
     startedByThing(definition) ||
     startedByHelpdesk(definition) ||
+    carriesHouseProgram(definition) ||
     hasDirectParts(definition) ||
     listOf(definition, 'steps').some(
       (s) =>
@@ -177,6 +193,7 @@ export function newerRun(run: { trigger: { kind: string }; definition: Json }): 
     run.trigger.kind === 'findmy' ||
     run.trigger.kind === 'thing' ||
     run.trigger.kind === 'helpdesk' ||
+    run.trigger.kind === 'house' ||
     startedByHomeKind(run.trigger.kind) ||
     newerDefinition(run.definition)
   );
@@ -184,6 +201,7 @@ export function newerRun(run: { trigger: { kind: string }; definition: Json }): 
 
 /** The line said instead of making, turning on or running such an automation. */
 export function laterWords(definition: Json): string {
+  if (carriesHouseProgram(definition)) return HOUSE_AUTOMATIONS_LATER;
   if (startedByMail(definition)) return MAIL_AUTOMATIONS_LATER;
   if (startedByFindMy(definition)) return FIND_MY_AUTOMATIONS_LATER;
   if (startedByHelpdesk(definition)) return HELPDESK_AUTOMATIONS_LATER;
@@ -294,6 +312,10 @@ export const schemaKnowsHouseService = (schema: string | null): boolean =>
 export const schemaKnowsHouseMoving = (schema: string | null): boolean =>
   schema !== null && schema >= HOUSE_MOVING_SCHEMA;
 
+/** Whether a recorded schema is `HOUSE_AUTOMATIONS_SCHEMA` or later. */
+export const schemaKnowsHouseAutomations = (schema: string | null): boolean =>
+  schema !== null && schema >= HOUSE_AUTOMATIONS_SCHEMA;
+
 /**
  * Whether this box may make, turn on and run automations the release before them can't run. Off in production until
  * the managed runtime follows the manager's update facts (`follow`) and they name a release that knows them.
@@ -322,6 +344,9 @@ export class NewerAutomationsGate {
   readonly #knowsHouseService = new Set<string>();
   /** Releases found there with a schema that runs automations on a device in House. */
   readonly #knowsHouseMoving = new Set<string>();
+
+  /** Releases found there with a schema that runs house automations. */
+  readonly #knowsHouseAutomations = new Set<string>();
 
   constructor(
     private readonly config: Pick<Config, 'NODE_ENV' | 'WHOMBAT_RELEASE_ID'>,
@@ -433,6 +458,11 @@ export class NewerAutomationsGate {
     return this.#schemaReady(schemaKnowsHouseMoving, this.#knowsHouseMoving);
   }
 
+  /** Whether house automations may be created, turned on, and run. */
+  async houseAutomationsReady(): Promise<boolean> {
+    return this.#schemaReady(schemaKnowsHouseAutomations, this.#knowsHouseAutomations);
+  }
+
   async #schemaReady(knows: (schema: string | null) => boolean, found: Set<string>): Promise<boolean> {
     if (this.config.NODE_ENV !== 'production') return true;
     const target = rollbackTarget(this.#facts?.() ?? null, this.config.WHOMBAT_RELEASE_ID?.trim() || null);
@@ -452,7 +482,8 @@ export class NewerAutomationsGate {
       (startedByThing(definition) && !(await this.thingsReady())) ||
       (hasDirectParts(definition) && !(await this.directReady())) ||
       (startedByHelpdesk(definition) && !(await this.helpdeskReady())) ||
-      (usesHouse(definition) && !(await this.houseMovingReady()))
+      (usesHouse(definition) && !(await this.houseMovingReady())) ||
+      (carriesHouseProgram(definition) && !(await this.houseAutomationsReady()))
     );
   }
 
@@ -469,7 +500,13 @@ export class NewerAutomationsGate {
       !(await this.helpdeskReady())
     )
       return true;
-    if ((run.trigger.kind === 'house' || usesHouse(run.definition)) && !(await this.houseMovingReady()))
+    const houseRun = run.trigger.kind === 'house';
+    if ((houseRun || usesHouse(run.definition)) && !(await this.houseMovingReady())) return true;
+    // A house automation's run: its definition carries the program, or the run names none of a moved device's parts.
+    if (
+      (carriesHouseProgram(run.definition) || (houseRun && !usesHouse(run.definition))) &&
+      !(await this.houseAutomationsReady())
+    )
       return true;
     return (
       (startedByHomeKind(run.trigger.kind) || hasDirectParts(run.definition)) && !(await this.directReady())

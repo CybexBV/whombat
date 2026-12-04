@@ -8,6 +8,7 @@ export * from './approval.js';
 export * from './audit.js';
 export * from './automation.js';
 export * from './automation-common.js';
+export * from './automation-house.js';
 export * from './automation-plan.js';
 export * from './backup-look.js';
 export * from './backup-places.js';

@@ -23,6 +23,7 @@ import {
 import {
   HOUSE_ALARM_MINOR,
   HOUSE_APPLE_HOME_MINOR,
+  HOUSE_AUTOMATIONS_MINOR,
   HOUSE_HA_AUTOMATIONS_MINOR,
   HOUSE_HISTORY_MINOR,
   HOUSE_INVENTORY_MINOR,
@@ -145,6 +146,15 @@ const HOUSE_APPLE_HOME_API_OPS = [
 const HOUSE_HISTORY_MEMBER_OPS = ['house.history', 'house.energy'] as const;
 const HOUSE_HISTORY_OWNER_OPS = ['house.history.import', 'house.history.imports'] as const;
 
+const HOUSE_AUTOMATION_API_OPS = [
+  'house.automations.helpers',
+  'house.automations.helperSet',
+  'house.automations.sequences',
+  'house.automations.sequenceSet',
+  'house.automations.presenceSet',
+  'house.automations.watch',
+  'house.automations.setWatch',
+] as const;
 describe('Whombat House protocol surface (minors 42 to 48, alarm 52)', () => {
   it('registers all House API ops and the ephemeral house.watch session op', () => {
     expect(HOUSE_MINOR).toBe(42);
@@ -228,6 +238,7 @@ describe('Whombat House protocol surface (minors 42 to 48, alarm 52)', () => {
       ...HOUSE_HA_AUTOMATIONS_API_OPS,
       ...HOUSE_MOVING_API_OPS,
       ...HOUSE_APPLE_HOME_API_OPS,
+      ...HOUSE_AUTOMATION_API_OPS,
       'house.watch',
     ]) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
@@ -540,5 +551,28 @@ describe('Whombat House room screens protocol surface (minor 49)', () => {
     expect(OPERATION_SAFETY['house.energy']).toEqual({ destructive: false, retry: 'safe' });
     expect(OPERATION_SAFETY['house.history.import']).toEqual({ destructive: false, retry: 'receipt' });
     expect(OPERATION_SAFETY['house.history.imports']).toEqual({ destructive: false, retry: 'safe' });
+  });
+
+  it('registers house automation supporting ops (HOUSE_AUTOMATIONS_MINOR) as owner-only with receipt/read safety', () => {
+    expect(HOUSE_AUTOMATIONS_MINOR).toBe(57);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_AUTOMATIONS_MINOR);
+
+    for (const op of HOUSE_AUTOMATION_API_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+    }
+
+    expect(OPERATION_SAFETY['house.automations.helpers']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.automations.sequences']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.automations.watch']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.automations.helperSet']).toEqual({ destructive: false, retry: 'receipt' });
+    expect(OPERATION_SAFETY['house.automations.sequenceSet']).toEqual({
+      destructive: false,
+      retry: 'receipt',
+    });
+    expect(OPERATION_SAFETY['house.automations.presenceSet']).toEqual({
+      destructive: false,
+      retry: 'receipt',
+    });
+    expect(OPERATION_SAFETY['house.automations.setWatch']).toEqual({ destructive: false, retry: 'receipt' });
   });
 });

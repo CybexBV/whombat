@@ -165,6 +165,7 @@ export function automationSourceLabels(locale?: string | null): Record<Automatio
     mail: s.mail,
     findmy: s.findmy,
     thing: s.thing,
+    house: s.house,
     schedule: s.schedule,
     message: s.message,
     reaction: s.reaction,
@@ -651,8 +652,10 @@ export function automationPage(
   const sections = d ? planSections(d, a.grants, options.names) : [];
   const lines = (id: string) => sections.find((s) => s.id === id)?.lines ?? [];
   const startsByHand = a.status === 'published' && !!a.definition?.triggers.some((t) => t.kind === 'manual');
-  // Try it runs what waits for a yes, else the live version.
+  // Try it runs what waits for a yes, else the live version. A house automation has no run by hand or test run: it
+  // would switch real devices.
   const tried = a.draft ?? a.definition;
+  const house = !!(a.definition?.house ?? a.draft?.house);
   return {
     id: a.id,
     name: a.name,
@@ -660,21 +663,23 @@ export function automationPage(
     description: a.description.trim() || null,
     state: automationState(a, options.now, options.timeZone, locale),
     switch: a.currentVersion === null ? null : { on: a.status === 'published' },
-    run: startsByHand
-      ? {
-          kind: 'run',
-          label: AUTOMATION_ACTION_TEXT.run,
-          hint: AUTOMATION_ACTION_TEXT.runHint(a.name),
-          tryIt: 'now',
-        }
-      : tried
+    run: house
+      ? null
+      : startsByHand
         ? {
-            kind: 'try',
-            label: AUTOMATION_ACTION_TEXT.try,
-            hint: AUTOMATION_ACTION_TEXT.tryHint(a.name),
-            tryIt: planTryIt(tried),
+            kind: 'run',
+            label: AUTOMATION_ACTION_TEXT.run,
+            hint: AUTOMATION_ACTION_TEXT.runHint(a.name),
+            tryIt: 'now',
           }
-        : null,
+        : tried
+          ? {
+              kind: 'try',
+              label: AUTOMATION_ACTION_TEXT.try,
+              hint: AUTOMATION_ACTION_TEXT.tryHint(a.name),
+              tryIt: planTryIt(tried),
+            }
+          : null,
     talkHint: a.talk ? AUTOMATION_ACTION_TEXT.talkHint(a.name) : AUTOMATION_ACTION_TEXT.talkNewHint(a.name),
     flow: d ? automationFlow(d, a.grants, options.names) : null,
     summary: a.summary || a.triggerSummary || automationPageText(locale).unknownWhen,

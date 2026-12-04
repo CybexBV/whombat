@@ -118,8 +118,11 @@ export class HouseSocketServer {
     const cleanup = () => {
       if (!this.#peers.delete(peer)) return;
       this.#updatePresence();
+      if (!peer.authenticated) return;
       // The server went (stopped, restarted): the setups it began have nobody to finish them, close their windows.
-      if (peer.authenticated) this.#host.endSetupsOf(peer.key);
+      this.#host.endSetupsOf(peer.key);
+      // With no server left, the automations run on their own until one says hello again.
+      if (!this.#serverConnected()) this.#host.automations.onServerDisconnected();
     };
     socket.on('close', cleanup);
     socket.on('error', cleanup);
@@ -277,11 +280,15 @@ export class HouseSocketServer {
    * The server's quarantine state decides whether a restored box may control devices. The flag changes before the
    * answer goes out; stopping or starting instances happens after it, never holding up the hello.
    */
-  #hello(params: { quarantined: boolean; localAddress?: string | null }, version: number): unknown {
+  #hello(
+    params: { quarantined: boolean; localAddress?: string | null; syncAutomations?: boolean },
+    version: number,
+  ): unknown {
     this.#inBackground('quarantine', this.#host.setPaused(params.quarantined));
     if (params.localAddress !== undefined) {
       this.#inBackground('network', this.#host.setLocalAddress(params.localAddress));
     }
+    this.#host.automations.onServerHello(Boolean(params.syncAutomations));
     return {
       v: version,
       ready: this.#host.ready,
@@ -329,8 +336,23 @@ export class HouseSocketServer {
         return this.#host.disableInstance(req.params.instanceId);
       case 'devices':
         return this.#host.devices(req.params.instanceId);
-      case 'act':
-        return this.#host.act(req.params);
+      case 'act': {
+        const res = await this.#host.act(req.params);
+        // A valve or siren the server's engine turned on: its switch-off time is kept here too. The device did what
+        // the answer says even when keeping the time fails: the server keeps its own, and the engine here keeps it
+        // in memory.
+        if (req.params.deadline && res.outcome !== 'failed') {
+          try {
+            await this.#host.automations.adoptDeadline(req.params.deadline, res.outcome === 'done');
+          } catch (err) {
+            this.#log?.error('house service could not keep a switch-off time', {
+              deadlineId: req.params.deadline.id,
+              error: err instanceof Error ? err.message : String(err),
+            });
+          }
+        }
+        return res;
+      }
       case 'still':
         return this.#host.still(req.params);
       case 'export':
@@ -353,16 +375,42 @@ export class HouseSocketServer {
         return this.#host.appleHome.reset();
       case 'homekit.answer':
         return this.#host.appleHome.answer(req.params);
+      case 'automations.sync':
+        return this.#host.automations.sync(req.params);
+      case 'automations.upsert':
+        return this.#host.automations.upsert(req.params);
+      case 'automations.remove':
+        return this.#host.automations.remove(req.params);
+      case 'automations.presence':
+        return this.#host.automations.updatePresence(req.params);
+      case 'automations.spot':
+        return this.#host.automations.updateSpot(req.params);
+      case 'automations.helper':
+        return this.#host.automations.applyRemoteHelper(req.params);
+      case 'automations.runNow':
+        return this.#host.automations.runNow(req.params);
+      case 'automations.ackRuns':
+        return this.#host.automations.ackRuns(req.params);
+      case 'automations.ackNotices':
+        return this.#host.automations.ackNotices(req.params);
+      case 'automations.dropDeadline':
+        return this.#host.automations.dropDeadline(req.params);
+      case 'automations.ackDeadlines':
+        return this.#host.automations.ackDeadlines(req.params);
     }
+  }
+
+  /** Whether a server that said hello is still connected. */
+  #serverConnected(): boolean {
+    for (const peer of this.#peers) {
+      if (peer.authenticated && !peer.socket.destroyed) return true;
+    }
+    return false;
   }
 
   /** The Apple Home bridge answers writes only while the server is there to run them. */
   #updatePresence(): void {
-    let connected = false;
-    for (const peer of this.#peers) {
-      if (peer.authenticated && !peer.socket.destroyed) connected = true;
-    }
-    this.#host.appleHome.setServerConnected(connected);
+    this.#host.appleHome.setServerConnected(this.#serverConnected());
   }
 
   #sendOk(peer: PeerState, id: string, result: unknown): void {

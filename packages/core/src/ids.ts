@@ -193,6 +193,9 @@ export const ID_PREFIXES = {
   houseAlertEvent: 'hal',
   houseRoomScreen: 'hrs',
   houseHistoryImport: 'hhi',
+  houseHelper: 'hhp',
+  houseSequence: 'hsq',
+  houseDeadline: 'hdl',
 } as const;
 
 export type IdKind = keyof typeof ID_PREFIXES;

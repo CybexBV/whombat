@@ -49,7 +49,7 @@ import {
   onHouseDeviceMoved,
 } from './history-import';
 import { houseHistoryRecorderFor } from './history-recorder';
-import { NativeHouseEngine } from './native-engine';
+import { type HouseServiceAutomationPush, NativeHouseEngine } from './native-engine';
 import { ProtectHouseEngine, type ProtectReader, type ProtectStillFetcher } from './protect-engine';
 import { clearHouseStillCache } from './stills';
 import { VictronHouseEngine, type VictronReader } from './victron-engine';
@@ -124,6 +124,13 @@ export function onHouseMemberReset(services: Services, listener: MemberResetList
   };
 }
 
+/** What the house automations listen to: the house service connected, what it says about them, a source's states. */
+export interface HouseAutomationHooks {
+  onConnected(): void;
+  onPush(push: HouseServiceAutomationPush): void;
+  onStateChanged(sourceId: string): void;
+}
+
 export class HouseService {
   /** Fresh id per server start so clients clear their live version store across clock-behind restarts. */
   readonly serverStartId: string = `srv_${randomBytes(6).toString('base64url')}`;
@@ -185,6 +192,7 @@ export class HouseService {
   readonly #stateListeners = new Set<(burrowId: string) => void>();
   #stopConnLifecycle: (() => void) | null = null;
   #stopAlertResolver: (() => void) | null = null;
+  #automations: HouseAutomationHooks | null = null;
   #closed = false;
 
   constructor(
@@ -263,6 +271,9 @@ export class HouseService {
       onHealthChanged: (sourceId) => {
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
+      syncAutomations: () => this.#automations !== null,
+      onConnected: () => this.#automations?.onConnected(),
+      onAutomationPush: (push) => this.#automations?.onPush(push),
     });
     this.alarm = new HouseAlarmManager(services, {
       engineFor: (kind) => this.engineFor(kind),
@@ -304,6 +315,11 @@ export class HouseService {
     this.#cancelSyncRetry = hooks.cancelSyncRetry ?? null;
     this.#saveExclusions = hooks.saveExclusions ?? null;
     this.#snapshotLoader = hooks.loadSnapshot;
+  }
+
+  /** House automations listen here: the house service connected, what it says about them, a source's states. */
+  bindAutomations(hooks: HouseAutomationHooks | null): void {
+    this.#automations = hooks;
   }
 
   #triggerSync(sourceId: string): void {
@@ -1405,6 +1421,7 @@ export class HouseService {
   /** `changedKeys`: the entities (Home Assistant) or native capabilities that changed, when the engine knows them. */
   async #onSourceStateChanged(sourceId: string, changedKeys?: readonly string[]): Promise<void> {
     if (this.#closed) return;
+    this.#automations?.onStateChanged(sourceId);
     this.appleHome.sourceChanged(sourceId, changedKeys);
     let burrowId = this.#sourceBurrows.get(sourceId);
     if (!burrowId) {

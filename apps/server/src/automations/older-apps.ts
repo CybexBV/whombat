@@ -13,13 +13,14 @@ import {
   AUTOMATIONS_WITHOUT_AI_MINOR,
   FIND_MY_MINOR,
   HELPDESK_MINOR,
+  HOUSE_AUTOMATIONS_MINOR,
   HOUSE_MOVING_MINOR,
   T3_REVIEW_MORE_ROUNDS_MINOR,
   T3_REVIEW_ROUNDS_MINOR,
   THING_AUTOMATIONS_MINOR,
 } from '@whombat/protocol/session';
 import { ApiError } from '../lib/errors';
-import { newerDefinition, startedByFindMy } from './release-gate';
+import { carriesHouseProgram, newerDefinition, startedByFindMy } from './release-gate';
 
 /** The protocol minor that reads automations started by mail and their `connection_actions` steps. */
 export const MAIL_AUTOMATIONS_MINOR = 3;
@@ -65,9 +66,13 @@ export const HELPDESK_AUTOMATIONS_MINOR = HELPDESK_MINOR;
 export const readsHelpdeskAutomations = (minor: number | undefined) =>
   minor === undefined || minor >= HELPDESK_AUTOMATIONS_MINOR;
 
-/** Whether a session at `minor` reads automations with `house` triggers or steps; outside a session, it does. */
-export const readsHouseAutomations = (minor: number | undefined) =>
+/** Whether a session at `minor` reads automations with a moved device's `house` triggers or steps; outside a session, it does. */
+export const readsHouseParts = (minor: number | undefined) =>
   minor === undefined || minor >= HOUSE_MOVING_MINOR;
+
+/** Whether a session at `minor` reads house automations (a house program); outside a session, it does. */
+export const readsHouseAutomations = (minor: number | undefined) =>
+  minor === undefined || minor >= HOUSE_AUTOMATIONS_MINOR;
 
 /** Whether a definition (or draft) has a help desk trigger. */
 function hasHelpdeskTrigger(definition: unknown): boolean {
@@ -85,7 +90,8 @@ function unreadableRounds(definition: unknown, minor: number | undefined): boole
 
 /** Whether an app at `minor` can't read this definition (or draft). */
 function unreadable(definition: unknown, minor: number | undefined): boolean {
-  if (!readsHouseAutomations(minor) && hasHouseAutomationParts(definition)) return true;
+  if (!readsHouseAutomations(minor) && carriesHouseProgram(definition)) return true;
+  if (!readsHouseParts(minor) && hasHouseAutomationParts(definition)) return true;
   if (!readsHelpdeskAutomations(minor) && hasHelpdeskTrigger(definition)) return true;
   if (unreadableRounds(definition, minor)) return true;
   if (!readsDirectAutomations(minor) && hasDirectParts(definition)) return true;
@@ -101,12 +107,22 @@ function unreadable(definition: unknown, minor: number | undefined): boolean {
 /** An automation as an app at `minor` reads it. */
 export function automationFor(automation: Automation, minor: number | undefined): Automation {
   if (readsHouseAutomations(minor)) return automation;
-  if (readsHelpdeskAutomations(minor))
+  // Older apps below `HOUSE_AUTOMATIONS_MINOR` do not know `Automation.house`, `definition.house`, or `glance.source = 'house'`.
+  const { house: _house, ...withoutHouse } = automation;
+  automation = withoutHouse;
+  if (automation.glance?.source === 'house') {
+    automation = {
+      ...automation,
+      glance: { ...automation.glance, source: readsThingAutomations(minor) ? 'thing' : 'message' },
+    };
+  }
+  if (readsHelpdeskAutomations(minor)) {
     return {
       ...automation,
       ...(unreadable(automation.definition, minor) ? { definition: null } : {}),
       ...(unreadable(automation.draft, minor) ? { draft: null } : {}),
     };
+  }
   // Its glance's source is a tracker's, which every app reads: only the definition is new to it.
   if (readsDirectAutomations(minor))
     return {
@@ -140,8 +156,15 @@ export function automationFor(automation: Automation, minor: number | undefined)
 
 /** A run as an app at `minor` reads it. */
 export function runFor(run: AutomationRun, minor: number | undefined): AutomationRun {
-  if (readsHouseAutomations(minor)) return run;
-  if (run.trigger.kind === 'house') run = { ...run, trigger: { ...run.trigger, kind: 'message_posted' } };
+  // From `HOUSE_MOVING_MINOR` an app knows `house` triggers and steps, which a house program's runs use too.
+  if (readsHouseParts(minor)) return run;
+  if (run.trigger.kind === 'house') {
+    run = {
+      ...run,
+      trigger: { ...run.trigger, kind: 'message_posted' },
+      steps: run.steps.map((s) => (s.kind === 'house' ? { ...s, kind: 'unknown' } : s)),
+    };
+  }
   if (readsHelpdeskAutomations(minor)) return run;
   // Started by a help desk: an older app reads the trigger as a message (its summary still names the ticket).
   if (run.trigger.kind === 'helpdesk') run = { ...run, trigger: { ...run.trigger, kind: 'message_posted' } };

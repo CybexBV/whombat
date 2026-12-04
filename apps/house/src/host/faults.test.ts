@@ -156,7 +156,10 @@ describe('an integration that misbehaves', () => {
     expect(host.status().instances.find((i) => i.id === 'hin_shelly')?.answering).toBe(true);
     expect(logged.filter((l) => l.msg.includes('restarting its instance'))).toHaveLength(2);
     // Only the failing instance was reported down.
-    const downs = pushes.filter((p) => p.event === 'health_changed' && !p.answering);
+    const downs = pushes.filter(
+      (p): p is Extract<typeof p, { event: 'health_changed' }> =>
+        p.event === 'health_changed' && !p.answering,
+    );
     expect(downs.length).toBeGreaterThan(0);
     expect(downs.every((p) => p.event === 'health_changed' && p.instanceId === 'hin_hue')).toBe(true);
   });

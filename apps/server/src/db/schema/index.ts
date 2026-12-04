@@ -42,6 +42,7 @@ export * from './helpdesk';
 export * from './hermes';
 export * from './home';
 export * from './house';
+export * from './house-automations';
 export * from './house-ha-automations';
 export * from './house-history';
 export * from './incidents';

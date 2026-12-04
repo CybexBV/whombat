@@ -313,6 +313,17 @@ export const EVENT_TYPES = {
   'finance.bank_line_changed': 'System',
   // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
   'finance.year_end_saved': 'System',
+  // House automations: where one runs and each finished run (a refused action is Blocked), a valve or siren left on,
+  // the owner's helpers, sequences and watch switches. Payloads carry ids, codes and revisions only.
+  'house.automation.moved': 'System',
+  'house.automation.ran': 'System',
+  'house.automation.refused': 'Blocked',
+  'house.automation.deadline_failed': 'Blocked',
+  'house.automation.watch_on': 'System',
+  'house.automation.watch_off': 'System',
+  'house.helper.saved': 'System',
+  'house.helper.removed': 'System',
+  'house.sequence.saved': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

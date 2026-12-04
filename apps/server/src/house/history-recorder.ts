@@ -325,7 +325,10 @@ export class HouseHistoryRecorder {
   /** The newest stored state and running sum of each counter, so the first reading after a restart has a baseline. */
   async #hydrateTotalBaselines(capabilityIds: readonly string[]): Promise<void> {
     for (const chunk of chunkArray(capabilityIds, UPSERT_CHUNK_SIZE)) {
-      const rows = await this.services.db.execute<CounterBaselineRow>(counterBaselinesStatement(chunk));
+      // Wrapped in a select of its own so the statement shows it only reads (`db/writes-outside.test.ts`).
+      const rows = await this.services.db.execute<CounterBaselineRow>(
+        sql`select * from (${counterBaselinesStatement(chunk)}) as baselines`,
+      );
       for (const row of rows) {
         const baseline = newestCounterBaseline(row);
         if (baseline) this.#acc.hydrateTotal(row.capability_id, baseline.state, baseline.sum);

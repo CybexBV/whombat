@@ -11,12 +11,16 @@
  * from its ops.
  */
 import { api, projectSceneById } from '@whombat/core';
+import { asc, eq } from 'drizzle-orm';
+import { houseHelpers, houseSequences } from '../db/schema/index';
+import { burrowLocale } from '../i18n/locale';
 import { notFound } from '../lib/errors';
 import { ok, type RouteDef, route } from '../routes/define';
 import {
   houseViewerFor,
   protocolKnowsHouse,
   protocolKnowsHouseAlarm,
+  protocolKnowsHouseAutomations,
   protocolKnowsHouseFor,
   protocolKnowsHouseMembers,
   protocolKnowsHouseNative,
@@ -33,6 +37,13 @@ import {
   setHouseAppleHome,
   unpairHouseAppleHome,
 } from './apple-home';
+import {
+  houseAutomationHelperSet,
+  houseAutomationPresenceSet,
+  houseAutomationSequenceSet,
+  houseAutomationSetWatch,
+} from './automations-commands';
+import { readHouseAutomationWatchChecks } from './automations-watch';
 import {
   discoverConnectionsForHouse,
   discoverNativeInstancesForHouse,
@@ -439,6 +450,79 @@ export const houseRoutes: RouteDef[] = [
 
   route(api.house['native.instanceRemove'], async ({ services, access, body, protocolMinor }) => {
     return removeHouseNativeInstance(services, access, body.instanceId, protocolMinor);
+  }),
+
+  route(api.house['automations.helpers'], async ({ services, access, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    const rows = await services.db
+      .select({ definition: houseHelpers.definition, state: houseHelpers.state })
+      .from(houseHelpers)
+      .where(eq(houseHelpers.burrowId, access.burrow.id))
+      .orderBy(asc(houseHelpers.id));
+    return { helpers: rows };
+  }),
+
+  route(api.house['automations.helperSet'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseAutomationHelperSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['automations.sequences'], async ({ services, access, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    const rows = await services.db
+      .select({ definition: houseSequences.definition })
+      .from(houseSequences)
+      .where(eq(houseSequences.burrowId, access.burrow.id))
+      .orderBy(asc(houseSequences.id));
+    return { sequences: rows.map((r) => r.definition) };
+  }),
+
+  route(api.house['automations.sequenceSet'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseAutomationSequenceSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['automations.presenceSet'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseAutomationPresenceSet, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
+  }),
+
+  route(api.house['automations.watch'], async ({ services, access, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    const locale = await burrowLocale(services, access.burrow.id);
+    return { checks: await readHouseAutomationWatchChecks(services.db, access.burrow.id, locale) };
+  }),
+
+  route(api.house['automations.setWatch'], async ({ services, access, body, protocolMinor }) => {
+    if (!protocolKnowsHouseAutomations(protocolMinor)) throw notFound('House');
+    await requireHouseOwner(services.db, access);
+    return ok(
+      await services.pipeline.commit(houseAutomationSetWatch, body, {
+        burrowId: access.burrow.id,
+        actorId: access.principal.id,
+      }),
+    );
   }),
 
   route(api.house['native.deviceRemove'], async ({ services, access, body, protocolMinor }) => {

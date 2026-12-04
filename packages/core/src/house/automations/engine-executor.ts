@@ -311,6 +311,17 @@ export async function executeAutomationStep(
         stepKind: step.stepKind,
         payload: step.payload,
       });
+      if (res.refusalCode) {
+        deps.emitEvent({
+          kind: 'step_refused',
+          runId: run.runId,
+          automationId: run.automationId,
+          stepIndex,
+          code: res.refusalCode,
+          at: deps.clock.now(),
+        });
+        return step.onError !== 'stop';
+      }
       outcome = res.outcome;
     } catch {
       outcome = 'failed';
@@ -416,7 +427,7 @@ async function executeAllowedCapability(
     });
   } catch (err) {
     if (createdDeadline) {
-      await deps.deadlines.clearById(createdDeadline.id, 'failed_start').catch(() => undefined);
+      await deps.deadlines.abandonStart(createdDeadline).catch(() => undefined);
     }
     throw err;
   }
@@ -425,14 +436,14 @@ async function executeAllowedCapability(
   // with zero awaits in between (guards against alarm disarm or edit races during writes).
   if (run.cancelled || deps.checkRunRevisionFresh(run) !== 'ok') {
     await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'stale'));
-    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
+    if (createdDeadline) await deps.deadlines.abandonStart(createdDeadline);
     return { outcome: 'failed', aborted: true };
   }
 
   const freshCap = deps.capabilities.get(k);
   if (!freshCap?.available) {
     await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed'));
-    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
+    if (createdDeadline) await deps.deadlines.abandonStart(createdDeadline);
     return { outcome: 'failed', unavailable: true };
   }
 
@@ -455,7 +466,7 @@ async function executeAllowedCapability(
       at: deps.clock.now(),
     });
     await safeHostCall(() => deps.host.onPendingActionSettled?.(run.runId, input.stepIndex, 'failed'));
-    if (createdDeadline) await deps.deadlines.clearById(createdDeadline.id, 'failed_start');
+    if (createdDeadline) await deps.deadlines.abandonStart(createdDeadline);
     return { outcome: 'failed', refused: true };
   }
 

@@ -9,6 +9,7 @@ import { catalogConnections, houseActions, houseSources, houses } from '../db/sc
 import type { Services } from '../services';
 import { syncHouseAlertsPass } from './alerts';
 import { registerHouseAppleHomeHaReader } from './apple-home';
+import { houseAutomationsFor } from './automations-service';
 import {
   housePruneActions,
   houseRecoverActions,
@@ -25,6 +26,7 @@ import {
 import { houseTriggersFor } from './house-triggers';
 import { pruneExpiredInventoryTokens, readHaAppleHomeBridges } from './inventory-reads';
 import { followHaAutomationReplacements } from './moving';
+import './automations-watch';
 import { syncHouseNativeMarker } from './native-marker';
 import { sweepExpiredHouseSetups, sweepHouseSetupUploads } from './native-setup';
 import { checkHousePresenceTransitions } from './presence';
@@ -357,6 +359,8 @@ export function startHouseService(services: Services): void {
   const startedAt = services.clock();
   bindHouseService(services);
   const svc = houseServiceFor(services);
+  // House automations listen before the house service connects: its first `hello` asks to be brought in step.
+  houseAutomationsFor(services).start();
   svc.native.start();
   // Devices moved off Home Assistant that live automations listen to, signed so they start (house-moving.md).
   houseTriggersFor(services).start();
@@ -488,6 +492,7 @@ export function closeHouseService(services: Services): void {
   houseTriggersFor(services).close();
   closeHistoryImportWorkers(services);
   void houseHistoryRecorderFor(services).close();
+  houseAutomationsFor(services).close();
   houseServiceFor(services).close();
 }
 
@@ -498,6 +503,11 @@ export * from './alarm-reads';
 export * from './alarm-runtime';
 export * from './alarm-tools';
 export * from './alerts';
+export * from './automations-commands';
+export * from './automations-lookup';
+export * from './automations-service';
+export * from './automations-state';
+export * from './automations-watch';
 export * from './commands';
 export * from './commands-inventory';
 export * from './commands-moving';

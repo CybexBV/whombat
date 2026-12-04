@@ -71,6 +71,7 @@ export const HOUSE_ALLOWLIST_REFUSAL_CODES = [
   'helper_action_mismatch',
   'helper_out_of_range',
   'foreign_step_unsupported',
+  'foreign_house_action_refused',
 ] as const;
 export type HouseAllowlistRefusalCode = (typeof HOUSE_ALLOWLIST_REFUSAL_CODES)[number];
 

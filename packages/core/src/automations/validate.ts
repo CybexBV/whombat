@@ -19,6 +19,7 @@ import { ExprError, parseExpr, referencedSteps } from './expr.js';
 import { findMyWhenText } from './findmy.js';
 import { helpdeskSummary, helpdeskTriggerProblems } from './helpdesk.js';
 import { houseWhenText } from './house.js';
+import { houseProgramProblems } from './house-program.js';
 import { mailTriggerProblems, mailWhenText } from './mail.js';
 import { checkSchedule, describeSchedule, ScheduleError } from './schedule.js';
 import { templatePaths } from './template.js';
@@ -125,6 +126,17 @@ export function mailDefinitionProblems(def: AutomationDefinition): string[] {
 /** Semantic checks of a definition that already matches the schema. */
 export function definitionProblems(def: AutomationDefinition, now = Date.now()): string[] {
   const problems: string[] = [];
+  if (!def.house) {
+    if (def.triggers.length < 1) problems.push('triggers: choose at least one trigger.');
+    if (def.steps.length < 1) problems.push('steps: add at least one step.');
+  } else {
+    // One place for what it starts on and does: a house automation's triggers and steps live in its program, so
+    // where it runs is decided by the program alone (server-only parts are foreign steps there).
+    if (def.triggers.length > 0)
+      problems.push('triggers: a house automation keeps its triggers in house.triggers.');
+    if (def.steps.length > 0) problems.push('steps: a house automation keeps its steps in house.steps.');
+    problems.push(...houseProgramProblems(def.house));
+  }
   const ids = new Map<string, number>();
   def.steps.forEach((s, i) => {
     if (ids.has(s.id)) problems.push(`steps[${i}]: the id “${s.id}” is used twice.`);

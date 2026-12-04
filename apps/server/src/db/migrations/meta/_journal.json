@@ -645,6 +645,13 @@
       "when": 1796352500000,
       "tag": "0091_house_history",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796353000000,
+      "tag": "0092_house_automations",
+      "breakpoints": true
     }
   ]
 }

@@ -157,9 +157,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `moveOffer` on device detail and inventory, and `kind: 'house'` automation triggers and steps; owner only); minor 55
  * is Whombat House's Apple Home bridge (`house.appleHome*` ops; owner only); minor 56 is House history, energy figures,
  * and importing Home Assistant's long-term hourly statistics (`house.history`, `house.energy`, `house.history.import`,
- * `house.history.imports`).
+ * `house.history.imports`); minor 57 wires house automations into Whombat's one Automations list
+ * (`AutomationDefinition.house`, `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for
+ * helpers, sequences, presence and house automation watch checks; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 56 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 57 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -360,6 +362,13 @@ export const HOUSE_APPLE_HOME_MINOR = 55;
  * minor get `not_found` from those ops.
  */
 export const HOUSE_HISTORY_MINOR = 56;
+
+/**
+ * Session protocol minor (major 5) with wired house automations (`AutomationDefinition.house`,
+ * `Automation.house`, `house` source/trigger/step kinds, and `house.automations.*` ops for helpers, sequences,
+ * presence and house automation watch checks). Older apps below this minor do not receive house definitions.
+ */
+export const HOUSE_AUTOMATIONS_MINOR = 57;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what

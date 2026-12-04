@@ -1092,6 +1092,15 @@ const TABLE = {
   'house.move.confirm': DESTRUCTIVE_NEVER,
   'house.move.rollback': DESTRUCTIVE_NEVER,
 
+  // Whombat House automations supporting ops (session minor `HOUSE_AUTOMATIONS_MINOR`): reads are safe; helper, sequence,
+  // presence and watch updates commit cleanly through receipts.
+  'house.automations.helpers': READ,
+  'house.automations.helperSet': RECEIPT,
+  'house.automations.sequences': READ,
+  'house.automations.sequenceSet': RECEIPT,
+  'house.automations.presenceSet': RECEIPT,
+  'house.automations.watch': READ,
+  'house.automations.setWatch': RECEIPT,
   // Removing one native device may unpair it from its hub or controller: destructive, never resent.
   'house.native.deviceRemove': DESTRUCTIVE_NEVER,
 

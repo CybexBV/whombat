@@ -45,6 +45,11 @@ interface TrackedDeadline {
 
 export class DeadlineController {
   private readonly deadlines = new Map<string, TrackedDeadline>();
+  /**
+   * A turn-on in flight, by the deadline it set: the switch-off time of the device already running, kept until the
+   * new turn-on went through and put back when it didn't, so a running valve or siren is never left without one.
+   */
+  private readonly replaces = new Map<HouseDeadlineId, TrackedDeadline>();
   private readonly retryAt = new Map<string, number>();
   private readonly enforcing = new Set<string>();
 
@@ -62,15 +67,25 @@ export class DeadlineController {
       status: 'turned_off' | 'retry_scheduled';
     }>
   > {
-    const overdue: HouseAutomationDeadline[] = [];
+    // A stop during a turn-on leaves two for one device: the later one is kept, the other goes.
+    const kept = new Map<string, HouseAutomationDeadline>();
+    const dropped: HouseAutomationDeadline[] = [];
     for (const dl of persisted) {
-      this.deadlines.set(capKey(dl.deviceId, dl.capabilityId), {
-        deadline: dl,
-        starting: false,
-        confirmedAt: dl.startedAt,
-      });
+      const k = capKey(dl.deviceId, dl.capabilityId);
+      const other = kept.get(k);
+      if (other && other.deadlineAt >= dl.deadlineAt) {
+        dropped.push(dl);
+        continue;
+      }
+      if (other) dropped.push(other);
+      kept.set(k, dl);
+    }
+    const overdue: HouseAutomationDeadline[] = [];
+    for (const [k, dl] of kept) {
+      this.deadlines.set(k, { deadline: dl, starting: false, confirmedAt: dl.startedAt });
       if (dl.deadlineAt <= now) overdue.push(dl);
     }
+    for (const dl of dropped) await safeHostCall(() => this.deps.host.onDeadlineCleared?.(dl.id, 'replaced'));
     const results: Array<{
       deadlineId: HouseDeadlineId;
       deviceId: string;
@@ -90,8 +105,8 @@ export class DeadlineController {
   }
 
   /**
-   * Registers a crash-surviving deadline before sending a watering or siren `turn_on`.
-   * Persists the new deadline BEFORE clearing any replaced one so a crash never leaves a gap.
+   * Registers a crash-surviving deadline before sending a watering or siren `turn_on`. Persists the new deadline first;
+   * the one it replaces goes only once the turn-on went through (`reconcileStart`), and comes back when it didn't.
    */
   async registerBeforeTurnOn(input: {
     kind: 'watering' | 'siren';
@@ -137,12 +152,45 @@ export class DeadlineController {
     const replaced = this.deadlines.get(k);
     this.deadlines.set(k, { deadline: created, starting: true, confirmedAt: null });
     this.retryAt.delete(k);
-
-    if (replaced && replaced.deadline.id !== created.id) {
-      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(replaced.deadline.id, 'replaced'));
-    }
+    if (replaced && replaced.deadline.id !== created.id) this.replaces.set(created.id, replaced);
     this.deps.rescheduleWakeup();
     return created;
+  }
+
+  /**
+   * A turn-on that didn't go through (failed, refused, cut short, the device gone for a moment): its deadline goes and
+   * the device keeps the switch-off time it had.
+   */
+  async abandonStart(created: HouseAutomationDeadline): Promise<void> {
+    const k = capKey(created.deviceId, created.capabilityId);
+    const before = this.replaces.get(created.id);
+    this.replaces.delete(created.id);
+    if (this.deadlines.get(k)?.deadline.id === created.id) {
+      if (before) this.deadlines.set(k, before);
+      else this.deadlines.delete(k);
+      this.retryAt.delete(k);
+    } else {
+      // A newer turn-on in flight replaced this one: it replaces what this one replaced.
+      for (const [id, tracked] of this.replaces)
+        if (tracked.deadline.id === created.id) {
+          if (before) this.replaces.set(id, before);
+          else this.replaces.delete(id);
+        }
+    }
+    await safeHostCall(() => this.deps.host.onDeadlineCleared?.(created.id, 'failed_start'));
+    this.deps.rescheduleWakeup();
+  }
+
+  /** A deadline went (its turn-on went through, or the device is off): the ones it replaced go too. */
+  private async dropReplaced(id: HouseDeadlineId): Promise<void> {
+    let old = this.replaces.get(id);
+    this.replaces.delete(id);
+    while (old) {
+      const gone = old.deadline.id;
+      old = this.replaces.get(gone);
+      this.replaces.delete(gone);
+      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(gone, 'replaced'));
+    }
   }
 
   /**
@@ -155,16 +203,23 @@ export class DeadlineController {
     outcome: HouseAutomationExecuteResult['outcome'],
     deviceEnforced: boolean,
   ): Promise<void> {
+    if (outcome === 'failed') return this.abandonStart(created);
     const k = capKey(created.deviceId, created.capabilityId);
     const entry = this.deadlines.get(k);
-    if (entry?.deadline.id !== created.id) return;
+    if (entry?.deadline.id !== created.id) {
+      // Replaced by a newer turn-on still in flight: that one decides; this one only notes how its start went.
+      const superseded = [...this.replaces.values()].find((t) => t.deadline.id === created.id);
+      if (superseded) {
+        superseded.starting = false;
+        if (outcome === 'done') superseded.confirmedAt = this.deps.clock.now();
+      }
+      return;
+    }
 
     entry.starting = false;
-    if (outcome === 'failed') {
-      this.deadlines.delete(k);
-      this.retryAt.delete(k);
-      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(created.id, 'failed_start'));
-    } else if (outcome === 'done' && deviceEnforced) {
+    // It went through (or may have): the switch-off time it replaced is no longer needed.
+    await this.dropReplaced(created.id);
+    if (outcome === 'done' && deviceEnforced) {
       this.deadlines.delete(k);
       this.retryAt.delete(k);
       await safeHostCall(() => this.deps.host.onDeadlineCleared?.(created.id, 'device_enforced'));
@@ -172,6 +227,34 @@ export class DeadlineController {
       entry.confirmedAt = this.deps.clock.now();
     }
     // `not_confirmed`: leave confirmedAt = null and keep the deadline armed until enforced.
+  }
+
+  /**
+   * Takes over a deadline the other engine set when it turned the device on through this one, so the device still goes
+   * off on time while that engine is away. Kept like this engine's own: saved first, then enforced at its time. One
+   * that can't be saved is still kept and enforced while this engine runs; the error is the caller's to log.
+   */
+  async adopt(dl: HouseAutomationDeadline, confirmed: boolean): Promise<void> {
+    const k = capKey(dl.deviceId, dl.capabilityId);
+    const replaced = this.deadlines.get(k);
+    let notSaved: unknown = null;
+    try {
+      await this.deps.host.onDeadlineSet?.(dl);
+    } catch (err) {
+      notSaved = err;
+    }
+    this.deadlines.set(k, {
+      deadline: dl,
+      starting: false,
+      confirmedAt: confirmed ? this.deps.clock.now() : null,
+    });
+    this.retryAt.delete(k);
+    if (replaced && replaced.deadline.id !== dl.id) {
+      await this.dropReplaced(replaced.deadline.id);
+      await safeHostCall(() => this.deps.host.onDeadlineCleared?.(replaced.deadline.id, 'replaced'));
+    }
+    this.deps.rescheduleWakeup();
+    if (notSaved) throw notSaved;
   }
 
   /** Marks an unconfirmed deadline as confirmed running if the device subsequently reports `on: true`. */
@@ -199,6 +282,7 @@ export class DeadlineController {
     }
     this.deadlines.delete(k);
     this.retryAt.delete(k);
+    await this.dropReplaced(entry.deadline.id);
     await safeHostCall(() => this.deps.host.onDeadlineCleared?.(entry.deadline.id, 'turned_off'));
   }
 
@@ -213,6 +297,7 @@ export class DeadlineController {
     if (!entry) return;
     this.deadlines.delete(k);
     this.retryAt.delete(k);
+    await this.dropReplaced(entry.deadline.id);
     await safeHostCall(() => this.deps.host.onDeadlineCleared?.(entry.deadline.id, reason));
   }
 
@@ -222,6 +307,7 @@ export class DeadlineController {
       if (entry.deadline.id !== deadlineId) continue;
       this.deadlines.delete(k);
       this.retryAt.delete(k);
+      await this.dropReplaced(deadlineId);
       await safeHostCall(() => this.deps.host.onDeadlineCleared?.(deadlineId, reason));
       return;
     }
@@ -379,6 +465,7 @@ export class DeadlineController {
         if (this.deadlines.get(k)?.deadline.id === dl.id) {
           this.deadlines.delete(k);
           this.retryAt.delete(k);
+          await this.dropReplaced(dl.id);
           await safeHostCall(() => this.deps.host.onDeadlineCleared?.(dl.id, reason));
         }
         return true;

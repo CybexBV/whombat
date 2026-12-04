@@ -5,3 +5,6 @@
 - House no longer takes a camera’s settings, or a switch named for an alarm, for a door control.
 - More Home Assistant automations can move to House: Telegram messages, the sun above or below the horizon, arming
   the alarm for the night, and lights in several rooms when one has none.
+- Dusty can make automations for your house’s devices, like the hall light at sunset. One that uses only the house’s
+  own devices runs in the house itself and keeps working while Whombat restarts; the Automations list shows where each
+  one runs.
