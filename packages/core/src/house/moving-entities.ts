@@ -162,13 +162,33 @@ export function matchHaEntitiesByUniqueId(
   const claims: Claim[] = [];
   const unclear: EntityUnclear[] = [];
   const stayingByDevice = new Map<HouseDeviceId, EntityStaying[]>();
-  const unclearOf = (dev: EntityMatchHaDevice, cap: HaCapabilityMatchInput): EntityUnclear => ({
+  const unclearStaying = new Map<HouseDeviceId, EntityStaying[]>();
+  const stayingOf = (
+    dev: EntityMatchHaDevice,
+    cap: HaCapabilityMatchInput,
+    reason: HouseMoveStayingReason,
+  ): EntityStaying => ({
     deviceId: dev.deviceId,
-    deviceName: dev.deviceName,
     capabilityId: cap.id,
-    capabilityName: cap.name,
+    name: cap.name,
     entityId: cap.entityId,
+    kind: cap.kind,
+    reason,
   });
+  // Named twice: as what stops the move, and as what stays, so the preview's counts add up.
+  const unclearOf = (dev: EntityMatchHaDevice, cap: HaCapabilityMatchInput): EntityUnclear => {
+    unclearStaying.set(dev.deviceId, [
+      ...(unclearStaying.get(dev.deviceId) ?? []),
+      stayingOf(dev, cap, 'unclear'),
+    ]);
+    return {
+      deviceId: dev.deviceId,
+      deviceName: dev.deviceName,
+      capabilityId: cap.id,
+      capabilityName: cap.name,
+      entityId: cap.entityId,
+    };
+  };
 
   for (const dev of haDevices) {
     for (const cap of dev.capabilities) {
@@ -185,14 +205,14 @@ export function matchHaEntitiesByUniqueId(
         continue;
       }
       const list = stayingByDevice.get(dev.deviceId) ?? [];
-      list.push({
-        deviceId: dev.deviceId,
-        capabilityId: cap.id,
-        name: cap.name,
-        entityId: cap.entityId,
-        kind: cap.kind,
-        reason: stayingReason(dev, cap, hits.length > 0, heldTokens, nativeDevices[0]?.nativeIntegration),
-      });
+      const reason = stayingReason(
+        dev,
+        cap,
+        hits.length > 0,
+        heldTokens,
+        nativeDevices[0]?.nativeIntegration,
+      );
+      list.push(stayingOf(dev, cap, reason));
       stayingByDevice.set(dev.deviceId, list);
     }
   }
@@ -227,15 +247,18 @@ export function matchHaEntitiesByUniqueId(
         proofs: [],
         candidateKeys: [],
       });
-      staying.push(...(stayingByDevice.get(dev.deviceId) ?? []));
+      staying.push(...(stayingByDevice.get(dev.deviceId) ?? []), ...(unclearStaying.get(dev.deviceId) ?? []));
       continue;
     }
     const candidateKeys = [...natives.values()].map((n) => n.deviceKey).sort();
     const [native] = natives.values();
     // Half a Home Assistant device on Whombat and half on Home Assistant would split one thing the person knows as
     // one: it stays whole, and every entity of it is named.
-    const unpaired = stayingByDevice.get(dev.deviceId) ?? [];
-    if (natives.size === 1 && (unpaired.length > 0 || unclear.some((u) => u.deviceId === dev.deviceId))) {
+    const unpaired = [
+      ...(stayingByDevice.get(dev.deviceId) ?? []),
+      ...(unclearStaying.get(dev.deviceId) ?? []),
+    ];
+    if (natives.size === 1 && unpaired.length > 0) {
       devices.push({
         deviceId: dev.deviceId,
         status: 'unmatched',
@@ -244,22 +267,12 @@ export function matchHaEntitiesByUniqueId(
         proofs: [],
         candidateKeys,
       });
-      staying.push(
-        ...unpaired,
-        ...mine.map(
-          (c): EntityStaying => ({
-            deviceId: dev.deviceId,
-            capabilityId: c.cap.id,
-            name: c.cap.name,
-            entityId: c.cap.entityId,
-            kind: c.cap.kind,
-            reason: 'with_its_device',
-          }),
-        ),
-      );
+      staying.push(...unpaired, ...mine.map((c) => stayingOf(dev, c.cap, 'with_its_device')));
       continue;
     }
     if (natives.size > 1 || !native) {
+      // It can't follow one native device: all of it stays, the paired entities as unclear as the device.
+      staying.push(...unpaired, ...mine.map((c) => stayingOf(dev, c.cap, 'unclear')));
       devices.push({
         deviceId: dev.deviceId,
         status: 'ambiguous',

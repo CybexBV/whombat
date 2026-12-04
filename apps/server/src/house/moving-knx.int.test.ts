@@ -726,6 +726,11 @@ describe('what stops a KNX take-over', () => {
       );
       const unclear = p.blocks.filter((b) => b.code === 'ambiguous_capability_match').map((b) => b.deviceId);
       expect(unclear.sort()).toEqual([ids.door_a, ids.door_b].sort());
+      // Even on a preview that can't go ahead, every entity moves or is named as staying.
+      expect(p.entities?.total).toBe((p.entities?.moving ?? 0) + (p.entities?.staying.length ?? 0));
+      expect(p.blocks.filter((b) => b.deviceId === ids.door_a).map((b) => b.code)).toEqual([
+        'ambiguous_capability_match',
+      ]);
       expect(p.canProceed).toBe(false);
     } finally {
       cached.mockRestore();

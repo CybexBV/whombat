@@ -215,7 +215,11 @@ describe('matchHaEntitiesByUniqueId', () => {
     );
     expect(result.devices.map((d) => d.status)).toEqual(['unmatched', 'unmatched']);
     expect(result.unclear.map((u) => u.deviceId).sort()).toEqual(['hdv_door_a', 'hdv_door_b']);
-    expect(result.staying).toEqual([]);
+    // Both are named as staying too, so the counts add up.
+    expect(result.staying.map((st) => [st.deviceId, st.reason]).sort()).toEqual([
+      ['hdv_door_a', 'unclear'],
+      ['hdv_door_b', 'unclear'],
+    ]);
   });
 
   it('refuses a Home Assistant device whose entities pair with several native devices', () => {
@@ -227,8 +231,15 @@ describe('matchHaEntitiesByUniqueId', () => {
         ...entity('door', 'switch', '6/0/1').capabilities,
       ],
     };
-    const [result] = matchHaEntitiesByUniqueId([grouped], [hallLight, frontDoor]).devices;
-    expect(result).toMatchObject({ status: 'ambiguous', candidateKeys: ['ga:1/2/3', 'ga:6/0/1'] });
+    const matched = matchHaEntitiesByUniqueId([grouped], [hallLight, frontDoor]);
+    expect(matched.devices[0]).toMatchObject({
+      status: 'ambiguous',
+      candidateKeys: ['ga:1/2/3', 'ga:6/0/1'],
+    });
+    expect(matched.staying.map((st) => [st.capabilityId, st.reason])).toEqual([
+      ['hcp_hall', 'unclear'],
+      ['hcp_door', 'unclear'],
+    ]);
   });
 });
 

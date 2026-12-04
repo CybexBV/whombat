@@ -214,7 +214,8 @@ export type HouseMoveBackRule = z.infer<typeof HouseMoveBackRule>;
  * in Home Assistant's settings, its group address isn't in the project Whombat has, Whombat reads that address as
  * something else, Home Assistant's own readings about its connection, it pairs but its Home Assistant device has
  * other entities that stay (the device stays whole), or a thermostat sets its temperature through a setpoint shift,
- * which Whombat doesn't do yet, or through other addresses than Whombat's.
+ * which Whombat doesn't do yet, or through other addresses than Whombat's; or it can't be told which native part
+ * or device it is (`unclear`, which also stops the move).
  */
 export const HOUSE_MOVE_STAYING_REASONS = [
   'made_in_ha_ui',
@@ -225,6 +226,7 @@ export const HOUSE_MOVE_STAYING_REASONS = [
   'with_its_device',
   'setpoint_shift',
   'setpoint_differs',
+  'unclear',
 ] as const;
 export const HouseMoveStayingReason = z.enum(HOUSE_MOVE_STAYING_REASONS);
 export type HouseMoveStayingReason = z.infer<typeof HouseMoveStayingReason>;

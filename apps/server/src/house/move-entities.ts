@@ -302,6 +302,8 @@ function entityBlocks(input: EntityPreviewInput, mine: ReadonlySet<string>): Hou
     });
   }
   for (const s of input.matches.staying) {
+    // An unclear one stops the move above already.
+    if (s.reason === 'unclear') continue;
     const dev = devices.get(s.deviceId);
     const cap = input.capabilities.get(s.deviceId)?.find((c) => c.id === s.capabilityId);
     if (!dev || !cap || !mine.has(s.deviceId)) continue;

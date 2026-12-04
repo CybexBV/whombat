@@ -311,6 +311,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         setpoint_shift: 'Sets its temperature with a setpoint shift, which Whombat can’t do yet.',
         setpoint_differs:
           'Home Assistant reads or sets its temperature on other addresses than Whombat does.',
+        unclear: 'Whombat can’t tell which part in the project file it is.',
       },
     },
   },
@@ -628,6 +629,7 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
           'Hoort bij een apparaat waarvan andere onderdelen blijven, dus het hele apparaat blijft.',
         setpoint_shift: 'Zet de temperatuur met een setpointverschuiving, en dat kan Whombat nog niet.',
         setpoint_differs: 'Home Assistant leest of zet de temperatuur op andere adressen dan Whombat.',
+        unclear: 'Whombat kan niet zien welk onderdeel uit het projectbestand het is.',
       },
     },
   },

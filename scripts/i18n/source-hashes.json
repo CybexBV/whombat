@@ -6901,6 +6901,7 @@
   "client:houseMoving.entities.why.read_differently": "ed37d1f14e114bd1",
   "client:houseMoving.entities.why.setpoint_differs": "be65126f07da4622",
   "client:houseMoving.entities.why.setpoint_shift": "9b761b44febd7ea8",
+  "client:houseMoving.entities.why.unclear": "98d0facf6611e7df",
   "client:houseMoving.entities.why.with_its_device": "1386e98c0fc72289",
   "client:houseMoving.errors.ambiguous_capability_match": "6eb220c352515df0",
   "client:houseMoving.errors.ambiguous_device_match": "8d801b37cf15dc9b",
