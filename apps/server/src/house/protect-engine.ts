@@ -26,7 +26,11 @@ import {
   protectFreshSnapshot,
   protectSnapshot,
 } from '../things/kinds/home/protect';
-import type { ProtectStreamEvent } from '../things/kinds/home/protect-events';
+import {
+  onProtectStreamConnected,
+  onProtectStreamEvent,
+  type ProtectStreamEvent,
+} from '../things/kinds/home/protect-events';
 import type {
   DiscoveredCapability,
   DiscoveredDevice,
@@ -633,6 +637,9 @@ export class ProtectHouseEngine implements HouseEngine {
   readonly #sources = new Map<string, ProtectSourceState>();
   readonly #customReader: ProtectReader | null;
   readonly #callbacks: ProtectEngineCallbacks;
+  #stopEvents: (() => void) | null = null;
+  #stopConnected: (() => void) | null = null;
+  #closed = false;
 
   constructor(
     private readonly services: Services,
@@ -642,6 +649,19 @@ export class ProtectHouseEngine implements HouseEngine {
   ) {
     this.#customReader = reader ?? null;
     this.#callbacks = callbacks;
+    this.#stopEvents = onProtectStreamEvent(services, (connectionId, event) => {
+      if (this.#closed) return;
+      this.handleStreamEvent(connectionId, event);
+    });
+    this.#stopConnected = onProtectStreamConnected(services, (connectionId) => {
+      if (this.#closed) return;
+      void this.handleStreamConnected(connectionId).catch((err) => {
+        this.services.log.warn(
+          { connectionId, err: err instanceof Error ? err.message : String(err) },
+          'house protect reconnect refresh failed',
+        );
+      });
+    });
   }
 
   #ensureSource(sourceId: string, connectionId: string, name: string): ProtectSourceState {
@@ -1365,6 +1385,11 @@ export class ProtectHouseEngine implements HouseEngine {
   }
 
   close(): void {
+    this.#closed = true;
+    this.#stopEvents?.();
+    this.#stopEvents = null;
+    this.#stopConnected?.();
+    this.#stopConnected = null;
     this.#sources.clear();
   }
 }

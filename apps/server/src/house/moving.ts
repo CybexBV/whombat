@@ -47,14 +47,13 @@ import {
   houseMoves,
   houseRooms,
   houseSources,
-  houses,
+  type houses,
   screens,
 } from '../db/schema/index';
 import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
 import { protocolKnowsHouseMoving, protocolKnowsHouseProtect, requireHouseOwner } from './access';
-import { houseInventoryPruneTokens } from './commands-inventory';
 import {
   ACTIVE_MOVE_STATES,
   formatHouseMoveRecord,
@@ -87,7 +86,7 @@ export {
 } from './move-gates';
 
 import { type SwitchOffHaInHaOutcome, switchOffHaAutomationInHa } from './ha-automations-reader';
-import { openInventoryAdminToken, readHaRelatedMany, relatedItemKey, relatedItemOf } from './ha-inventory';
+import { readHaRelatedMany, relatedItemKey, relatedItemOf } from './ha-inventory';
 import {
   droppedCapabilitiesOf,
   haAnsweringDeviceIdsFor,
@@ -97,126 +96,17 @@ import {
   olderAutomationPlans,
   olderAutomationRewrites,
 } from './move-plan';
+import {
+  loadHouseId,
+  loadNativeDevicesForSources,
+  moveIntegrationOfSource,
+  resolveHeldTokenForSource,
+} from './move-targets';
 import { houseServiceFor } from './service';
 
 // ---------------------------------------------------------------------------------------------------------------
-// Internal helpers: house, sources, held admin token, live native devices, strict matches
+// Internal helpers: strict matches
 // ---------------------------------------------------------------------------------------------------------------
-
-async function loadHouseId(
-  services: Services,
-  burrowId: string,
-): Promise<{
-  id: string;
-  climateLimits: (typeof houses.$inferSelect)['climateLimits'];
-  temperatureUnit: (typeof houses.$inferSelect)['temperatureUnit'];
-}> {
-  const [house] = await services.db
-    .select({
-      id: houses.id,
-      climateLimits: houses.climateLimits,
-      temperatureUnit: houses.temperatureUnit,
-    })
-    .from(houses)
-    .where(eq(houses.burrowId, burrowId));
-  if (!house) throw notFound('House');
-  return house;
-}
-
-async function resolveHeldTokenForSource(
-  services: Services,
-  burrowId: string,
-  houseId: string,
-  haSourceId: string,
-): Promise<{ active: boolean; token: string | null }> {
-  const [invRow] = await services.db
-    .select()
-    .from(houseInventories)
-    .where(and(eq(houseInventories.houseId, houseId), eq(houseInventories.sourceId, haSourceId)));
-  if (!invRow?.adminTokenEnc) return { active: false, token: null };
-  const now = services.clock();
-  if (!invRow.adminTokenExpiresAt || invRow.adminTokenExpiresAt.getTime() <= now.getTime()) {
-    if (services.schemaAccess !== 'read-only') {
-      const actorId = await smartHomePrincipal.ensure(services, burrowId);
-      await services.pipeline
-        .commit(
-          houseInventoryPruneTokens,
-          { before: now.toISOString(), sourceId: haSourceId },
-          { burrowId, actorId },
-        )
-        .catch(() => undefined);
-    }
-    return { active: false, token: null };
-  }
-  const unsealed = openInventoryAdminToken(services.custody, houseId, haSourceId, invRow.adminTokenEnc);
-  return unsealed ? { active: true, token: unsealed } : { active: false, token: null };
-}
-
-function moveIntegrationOfSource(
-  src: Pick<typeof houseSources.$inferSelect, 'engine' | 'nativeIntegration' | 'connectionId'>,
-): HouseMoveIntegrationId | null {
-  if (src.engine === 'native') return src.nativeIntegration ?? null;
-  if (src.engine === 'protect' && src.connectionId) return 'unifi_protect';
-  return null;
-}
-
-async function loadNativeDevicesForSources(
-  services: Services,
-  nativeSources: readonly (typeof houseSources.$inferSelect)[],
-  refreshLive: boolean,
-): Promise<Map<string, HouseServiceNativeDevice[]>> {
-  const svc = houseServiceFor(services);
-  const bySource = new Map<string, HouseServiceNativeDevice[]>();
-
-  for (const src of nativeSources) {
-    if (src.engine === 'protect') {
-      if (!src.connectionId) {
-        bySource.set(src.id, []);
-        continue;
-      }
-      if (refreshLive) {
-        const fresh = await svc.protect.fetchMoveDevices(src.id, src.connectionId);
-        if (fresh) {
-          bySource.set(src.id, fresh);
-          continue;
-        }
-      }
-      const cached = svc.protect.getCachedMoveDevices(src.id);
-      if (cached.length > 0) {
-        bySource.set(src.id, cached);
-        continue;
-      }
-      const fresh = await svc.protect.fetchMoveDevices(src.id, src.connectionId);
-      bySource.set(src.id, fresh ?? []);
-      continue;
-    }
-    if (!src.nativeInstanceId) {
-      bySource.set(src.id, []);
-      continue;
-    }
-    if (refreshLive && svc.native.connected) {
-      const fresh = await svc.native.fetchInstanceDevices(src.nativeInstanceId);
-      if (fresh) {
-        bySource.set(src.id, fresh.devices);
-        continue;
-      }
-    }
-    const cached = svc.native.getCachedDevices(src.nativeInstanceId);
-    if (cached.length > 0) {
-      bySource.set(src.id, cached);
-      continue;
-    }
-    if (svc.native.connected) {
-      const fresh = await svc.native.fetchInstanceDevices(src.nativeInstanceId);
-      if (fresh) {
-        bySource.set(src.id, fresh.devices);
-        continue;
-      }
-    }
-    bySource.set(src.id, []);
-  }
-  return bySource;
-}
 
 interface HouseMatchContext {
   matches: HouseMoveMatchItem[];

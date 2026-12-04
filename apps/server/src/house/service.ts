@@ -35,9 +35,8 @@ import {
   houses,
 } from '../db/schema/index';
 import type { Services } from '../services';
-import { onProtectStreamConnected, onProtectStreamEvent } from '../things/kinds/home/protect-events';
 import { protocolKnowsHousePresenceAlerts, snapshotForProtocol } from './access';
-import { type HouseAlarmChange, HouseAlarmManager } from './alarm-runtime';
+import { HouseAlarmManager } from './alarm-runtime';
 import { registerHouseAlertPushResolver } from './alerts';
 import { AppleHomeFeeder } from './apple-home-feeder';
 import { haSubscriptionsForSource, loadHouseSubscriptionContext } from './base-capabilities';
@@ -52,10 +51,28 @@ import {
   onHouseDeviceMoved,
 } from './history-import';
 import { houseHistoryRecorderFor } from './history-recorder';
-import { type HouseServiceAutomationPush, NativeHouseEngine } from './native-engine';
+import { NativeHouseEngine } from './native-engine';
 import { ProtectHouseEngine, type ProtectReader, type ProtectStillFetcher } from './protect-engine';
+import {
+  emitHouseMemberReset,
+  type HouseAutomationHooks,
+  type HouseLiveFrameTarget,
+  type HouseMemberResetEvent,
+  onHouseMemberReset,
+  type PreparedLiveFrame,
+  type SnapshotLoader,
+} from './service-types';
 import { clearHouseStillCache } from './stills';
 import { VictronHouseEngine, type VictronReader } from './victron-engine';
+
+export {
+  type HouseAutomationHooks,
+  type HouseLiveFrameTarget,
+  type HouseMemberResetEvent,
+  onHouseMemberReset,
+  type PreparedLiveFrame,
+  type SnapshotLoader,
+};
 
 /** Minimum interval between live `house.update` frames per burrow / session (~1 frame/sec). */
 export const HOUSE_FRAME_THROTTLE_MS = 1_000;
@@ -78,63 +95,6 @@ interface SubFrameState {
   peopleHash: string | null;
   alertsHash: string | null;
   sourcesHash: string | null;
-}
-
-export type HouseLiveFrameTarget =
-  | string
-  | { sessionKey?: string; subKey: string; protocolMinor?: number; roomScreen?: boolean };
-
-export interface PreparedLiveFrame {
-  event: RealtimeEventOf<'house.update'>;
-  /** Advances session sequence, throttle timestamp, and diff baselines once the frame is accepted for send. */
-  commit: () => void;
-}
-
-export type SnapshotLoader = (
-  services: Services,
-  burrowId: string,
-  options?: {
-    resolveCausesForRoomId?: string | null;
-    resolveCausesForRoomIds?: readonly string[];
-    deviceIds?: readonly string[];
-  },
-) => Promise<HouseSnapshot | null>;
-
-export interface HouseMemberResetEvent {
-  burrowId: string;
-  principalId: string;
-  houseId: string;
-  revision: number;
-  serverStartId: string;
-  hasSee: boolean;
-  at: string;
-}
-
-type MemberResetListener = (event: HouseMemberResetEvent) => void;
-
-const memberResetListeners = new WeakMap<Services, Set<MemberResetListener>>();
-
-/** Subscribes to per-member House permission reset notifications for `services` (survives service swaps in tests). */
-export function onHouseMemberReset(services: Services, listener: MemberResetListener): () => void {
-  let set = memberResetListeners.get(services);
-  if (!set) {
-    set = new Set();
-    memberResetListeners.set(services, set);
-  }
-  set.add(listener);
-  return () => {
-    set?.delete(listener);
-  };
-}
-
-/** What the house automations listen to: the house service connected, what it says about them, a source's states and events. */
-export interface HouseAutomationHooks {
-  onConnected(): void;
-  onPush(push: HouseServiceAutomationPush): void;
-  onStateChanged(sourceId: string): void;
-  onEvent?(sourceId: string, event: HouseEngineEvent): void;
-  /** Whombat's own alarm changed state: the state it changed to, and the automation that changed it, if one did. */
-  onAlarmChanged?(burrowId: string, change: HouseAlarmChange): void;
 }
 
 export class HouseService {
@@ -198,8 +158,6 @@ export class HouseService {
   readonly #stateListeners = new Set<(burrowId: string) => void>();
   #stopConnLifecycle: (() => void) | null = null;
   #stopAlertResolver: (() => void) | null = null;
-  #stopProtectEvents: (() => void) | null = null;
-  #stopProtectConnected: (() => void) | null = null;
   #automations: HouseAutomationHooks | null = null;
   #closed = false;
 
@@ -301,19 +259,6 @@ export class HouseService {
       onHealthChanged: (sourceId) => {
         void this.#onSourceStateChanged(sourceId).catch(() => undefined);
       },
-    });
-    this.#stopProtectEvents = onProtectStreamEvent(services, (connectionId, event) => {
-      if (this.#closed) return;
-      this.protect.handleStreamEvent(connectionId, event);
-    });
-    this.#stopProtectConnected = onProtectStreamConnected(services, (connectionId) => {
-      if (this.#closed) return;
-      void this.protect.handleStreamConnected(connectionId).catch((err) => {
-        this.services.log.warn(
-          { connectionId, err: err instanceof Error ? err.message : String(err) },
-          'house protect reconnect refresh failed',
-        );
-      });
     });
     this.#stopAlertResolver = registerHouseAlertPushResolver(services);
     this.appleHome = new AppleHomeFeeder(services, this.native, {
@@ -691,16 +636,11 @@ export class HouseService {
   }): void {
     if (this.#closed) return;
     this.nextLiveVersion(input.burrowId);
-    const listeners = memberResetListeners.get(this.services);
-    if (!listeners || listeners.size === 0) return;
-    const event: HouseMemberResetEvent = {
+    emitHouseMemberReset(this.services, {
       ...input,
       serverStartId: this.serverStartId,
       at: this.services.clock().toISOString(),
-    };
-    for (const fn of [...listeners]) {
-      fn(event);
-    }
+    });
   }
 
   /** Clears all per-subscription sequence, throttle, timer, and diff state when a subscription closes or drops `house:`. */
@@ -1488,10 +1428,6 @@ export class HouseService {
     this.#stopConnLifecycle = null;
     this.#stopAlertResolver?.();
     this.#stopAlertResolver = null;
-    this.#stopProtectEvents?.();
-    this.#stopProtectEvents = null;
-    this.#stopProtectConnected?.();
-    this.#stopProtectConnected = null;
     for (const st of this.#emitState.values()) {
       if (st.timer) clearTimeout(st.timer);
     }
