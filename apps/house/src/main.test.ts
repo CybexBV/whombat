@@ -147,9 +147,10 @@ describe('bundled dist/main.js process', () => {
       ok: true,
       result: { ready: true, paused: false, storeVersion: 2, storeFloor: 1 },
     });
-    expect(await ask('export', {})).toMatchObject({ ok: true, result: { path: backupDir } });
-    expect(existsSync(join(backupDir, 'house.db'))).toBe(true);
-    expect(existsSync(join(backupDir, 'house.key'))).toBe(true);
+    const exported = (await ask('export', {})) as { ok: boolean; result: { path: string; dir: string } };
+    expect(exported).toMatchObject({ ok: true, result: { path: backupDir } });
+    expect(existsSync(join(backupDir, exported.result.dir, 'house.db'))).toBe(true);
+    expect(existsSync(join(backupDir, exported.result.dir, 'house.key'))).toBe(true);
     conn.end();
 
     // SIGTERM triggers STOPPING=1 and clean exit 0.

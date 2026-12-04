@@ -98,4 +98,29 @@ describe('createHouseFetch', () => {
     ).rejects.toThrow();
     expect(Date.now() - started).toBeLessThan(1500);
   });
+
+  it('ends a request without a timeout (a long poll) once the instance stops', async () => {
+    let reached!: () => void;
+    const requestArrived = new Promise<void>((resolve) => {
+      reached = resolve;
+    });
+    const srv = await startLocalHttpServer(() => {
+      // A long poll the device never answers.
+      reached();
+    });
+    const controller = new AbortController();
+    const houseFetch = createHouseFetch(controller.signal, { stopGraceMs: 30 });
+
+    const poll = houseFetch(`${srv.url}/events`, { timeoutMs: 0 });
+    const outcome = poll.then(
+      () => 'answered',
+      () => 'ended',
+    );
+    await requestArrived;
+    controller.abort();
+    expect(await outcome).toBe('ended');
+
+    // A long poll asked for after the stop gets the short stop-time limit instead of none.
+    await expect(houseFetch(`${srv.url}/events`, { timeoutMs: 0 })).rejects.toThrow();
+  });
 });

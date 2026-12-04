@@ -36,7 +36,11 @@ export interface NetworkNeeds {
   homePorts: number[];
   /** Cloud host names it reaches on 443 (milestone 8 only; empty for local integrations). */
   cloudHosts?: string[];
-  /** How many ports of the house service's fixed listener block it needs (a callback server, an event push). */
+  /**
+   * How many ports of the house service's fixed listener block it needs (a callback server, an event push). They are
+   * the integration's own, kept for good: its setups and every instance get the same ones, so an integration with
+   * several instances shares them through one listener of its own that tells instances apart by path.
+   */
   listenerPorts?: number;
   /** True when it uses a serial device plugged into the box (a Zigbee or Z-Wave USB stick). */
   serial?: boolean;
@@ -93,7 +97,10 @@ export interface IntegrationContext {
   readonly dataDir?: string;
   /** Optional per-instance persistent key-value store provided by the host. */
   store?: InstanceStore;
-  /** Fixed listener ports assigned to this instance from `WHOMBAT_HOUSE_LISTEN_PORTS`, stable across restarts. */
+  /**
+   * The integration's listener ports from `WHOMBAT_HOUSE_LISTEN_PORTS` (`network.listenerPorts` of them), the same for
+   * its setups and every instance, across restarts and updates.
+   */
   listenerPorts?: readonly number[];
   /** The box's own address on the home network, for callback URLs; updated when the network moves. */
   localAddress?: string | null;
@@ -156,11 +163,16 @@ export interface InstanceEvents {
   devices(devices: NativeDevice[]): void;
   /** One capability's state changed. `lastChanged` is the device's own time when it says, else the host's. */
   state(deviceKey: string, capabilityKey: string, state: HouseCapabilityState): void;
-  /** The hub or device answers again, or stopped answering (`auth_revoked` means its saved pairing/key was refused). */
+  /** The hub or device answers again, or stopped answering; `auth_revoked` when it refused the saved key or pairing. */
   health(answering: boolean, reason?: 'unreachable' | 'auth_revoked'): void;
   /** A button or event was pressed (a Hue dimmer, a DoorBird ring): the trigger for house automations later. */
   event?(deviceKey: string, capabilityKey: string, event: { kind: string; at: number }): void;
-  /** The instance's config changed on its own (a hub got a new address over DHCP) so the host can store it. */
+  /**
+   * The instance's whole config changed (a new address, a new peer, a new counter). Latest wins and is never dropped:
+   * the host may coalesce a burst but always stores the last one before the instance starts again. The host validates
+   * it with `configSchema`, keeps the instance's identity and re-seals it. Send one update per lasting change, not one
+   * per key a library writes.
+   */
   config?(config: unknown): void;
 }
 
@@ -170,6 +182,13 @@ export interface NativeActionRequest {
   kind: HouseCapabilityKind;
   /** Already checked and resolved by the server (permissions, climate limits, rounding to the device's step). */
   action: HouseActionCommand;
+  /**
+   * Milliseconds since the epoch: the action may start only before it (10 s after the person asked for a door, 20 s
+   * for anything else). `signal` aborts then. Send a command at most once and never after the signal: the person has
+   * been told "not confirmed" by then.
+   */
+  notAfter: number;
+  signal: AbortSignal;
 }
 
 export interface NativeActionResult {
@@ -178,6 +197,19 @@ export interface NativeActionResult {
   /** The device's own refusal text, shown under More detail. */
   detail: string | null;
 }
+
+/** An instance setup's answer. `done.config` is the instance's whole new config, stored by the host before it answers
+ * "done" (null when unchanged); it names the device it added in `title`. */
+export type InstanceSetupResult =
+  | { kind: 'step'; step: HouseSetupStep; state: unknown }
+  | {
+      kind: 'error';
+      errorCode: HouseSetupErrorCode;
+      detail: string | null;
+      step: HouseSetupStep | null;
+      state: unknown;
+    }
+  | { kind: 'done'; config: unknown | null; title: string };
 
 export interface IntegrationInstance {
   /** The devices as last read; the host asks again after `events.devices`. */
@@ -190,11 +222,24 @@ export interface IntegrationInstance {
     deviceKey: string,
     capabilityKey: string,
   ): Promise<{ contentType: string; bytes: Uint8Array } | null>;
-  /** For a `single` integration: a setup that adds to the running instance (same turns as the definition's). */
-  beginSetup?(from: { found: HouseNativeFound | null; host: string | null }): Promise<SetupResult<unknown>>;
-  continueSetup?(state: unknown, answer: HouseSetupAnswer): Promise<SetupResult<unknown>>;
-  /** Removes one device from the instance (unpairs it where the protocol can). */
-  removeDevice?(deviceKey: string): Promise<void>;
+  /**
+   * For a `single` integration: adds a device to the running instance (a pairing window, an inclusion). The same turns
+   * as the definition's setup. `signal` aborts when the person cancels or leaves: close any window you opened.
+   */
+  beginSetup?(
+    from: { found: HouseNativeFound | null; host: string | null },
+    signal: AbortSignal,
+  ): Promise<InstanceSetupResult>;
+  continueSetup?(state: unknown, answer: HouseSetupAnswer, signal: AbortSignal): Promise<InstanceSetupResult>;
+  /**
+   * Removes one device within `signal` (the host aborts after 30 s). `unpaired`: the device let go of Whombat.
+   * `forgotten`: removed here only, the device may still list Whombat (the person is told to reset it). `refused`: this
+   * key can't be removed on its own (a light behind a bridge: remove the bridge).
+   */
+  removeDevice?(
+    deviceKey: string,
+    signal: AbortSignal,
+  ): Promise<{ outcome: 'unpaired' | 'forgotten' } | { outcome: 'refused'; detail: string | null }>;
   /** Close sockets, stop timers. The host also aborts the context's signal. */
   stop(): Promise<void>;
 }
@@ -217,7 +262,7 @@ export interface IntegrationDefinition<Config> {
   configVersion: number;
   sharing: HouseIntegrationSharing;
   network: NetworkNeeds;
-  /** At most one instance per box; once it runs, later setups go to the running instance. */
+  /** At most one instance per box; once it runs, later setups go to the running instance's `beginSetup`. */
   single?: boolean;
   /** The instance's config as stored (sealed as a whole, since keys and passwords live in it). */
   configSchema: z.ZodType<Config>;
@@ -236,7 +281,10 @@ export interface IntegrationDefinition<Config> {
     answer: HouseSetupAnswer,
   ): Promise<SetupResult<Config>>;
   start(ctx: IntegrationContext, config: Config, events: InstanceEvents): Promise<IntegrationInstance>;
-  /** Called once when an instance is removed, before its config is forgotten (`stop()` stays the restart path). */
+  /**
+   * Runs after the instance's `stop()` when the person removes the integration: unpair what can be unpaired, in
+   * parallel, within `ctx.signal` (the host aborts after 30 s). Never keep a socket or port after the signal.
+   */
   remove?(ctx: IntegrationContext, config: Config): Promise<void>;
   /** Every catalog key its setup steps use (`hue.press_link`…), so the apps' catalogs can be checked against it. */
   textKeys: readonly string[];

@@ -42,6 +42,7 @@ import {
   continueHouseNativeSetup,
   readHouseNativeFound,
   readHouseNativeInstances,
+  removeHouseNativeDevice,
   removeHouseNativeInstance,
   requireHouseServiceReleaseGate,
 } from './native-setup';
@@ -231,6 +232,8 @@ export const houseRoutes: RouteDef[] = [
     };
   }),
 
+  // "Remove" here hides a device from the house and never unpairs it (older apps send it); unpairing a native
+  // device is `house.native.deviceRemove`.
   route(api.house['devices.set'], async ({ services, access, body, protocolMinor }) => {
     if (!protocolKnowsHouse(protocolMinor)) throw notFound('House');
     await requireHouseOwner(services.db, access);
@@ -257,8 +260,8 @@ export const houseRoutes: RouteDef[] = [
     return readHouseNativeFound(services, access, query.integration, protocolMinor);
   }),
 
-  route(api.house['native.setupBegin'], async ({ services, access, body, protocolMinor }) => {
-    return beginHouseNativeSetup(services, access, body, protocolMinor);
+  route(api.house['native.setupBegin'], async ({ services, access, body, protocolMinor, sessionKey }) => {
+    return beginHouseNativeSetup(services, access, body, protocolMinor, sessionKey);
   }),
 
   route(api.house['native.setupContinue'], async ({ services, access, body, protocolMinor }) => {
@@ -348,5 +351,9 @@ export const houseRoutes: RouteDef[] = [
         actorId: access.principal.id,
       }),
     );
+  }),
+
+  route(api.house['native.deviceRemove'], async ({ services, access, body, protocolMinor }) => {
+    return removeHouseNativeDevice(services, access, body.deviceId, protocolMinor);
   }),
 ];

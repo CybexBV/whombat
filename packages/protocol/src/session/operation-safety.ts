@@ -1053,6 +1053,8 @@ const TABLE = {
   'house.automations.presenceSet': RECEIPT,
   'house.automations.watch': READ,
   'house.automations.setWatch': RECEIPT,
+  // Removing one native device may unpair it from its hub or controller: destructive, never resent.
+  'house.native.deviceRemove': DESTRUCTIVE_NEVER,
 } satisfies Record<OperationName, OperationSafety>;
 
 /** `TABLE`, frozen (0.29.1, CT-195). `satisfies` keeps typecheck failing on a missing or an extra op. */

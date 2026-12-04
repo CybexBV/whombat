@@ -11,11 +11,18 @@
  * - Resolves climate targets against device/house limits and source units before forwarding `act`.
  * - Coordinates `export` at the server database checkpoint moment (`AdminSocket` `POST /drain`).
  */
+import { createReadStream } from 'node:fs';
 import { createConnection, type Socket } from 'node:net';
 import {
   decodeNativeCapabilityId,
   encodeNativeCapabilityId,
+  HOUSE_SERVER_REMOVE_WAIT_MS,
+  HOUSE_SERVER_SETUP_BEGIN_WAIT_MS,
+  HOUSE_SERVICE_ACT_GRACE_MS,
+  HOUSE_SERVICE_ACT_MS,
   HOUSE_SERVICE_AUTH_MAX_LINE_BYTES,
+  HOUSE_SERVICE_DOOR_ACT_MS,
+  HOUSE_SERVICE_FILE_CHUNK_BYTES,
   HOUSE_SERVICE_PROTOCOL_VERSION,
   HOUSE_SERVICE_RESULT_SCHEMAS,
   type HouseActionCommand,
@@ -57,6 +64,10 @@ const DEFAULT_RPC_TIMEOUT_MS = 15_000;
 const CONNECT_WAIT_MS = 3_000;
 const CHECKPOINT_EXPORT_TIMEOUT_MS = 15_000;
 const MAX_CHECKPOINT_TRACKED = 32;
+/** How long a first Add a source waits for the house service to start once its marker is written. */
+const DEFAULT_START_WAIT_MS = 20_000;
+/** How often `awaitConnected` tries the socket again while the house service starts. */
+const START_RETRY_MS = 250;
 
 export class HouseServiceRpcError extends Error {
   constructor(
@@ -72,6 +83,8 @@ export interface NativeEngineOptions {
   socketPath?: string | null;
   reconnectFirstMs?: number;
   reconnectMaxMs?: number;
+  /** How long a first Add a source waits for the house service to start once its marker is written (20 s). */
+  startWaitMs?: number;
   onStateChanged?: (sourceId: string) => void;
   onRegistryChanged?: (sourceId: string) => void;
   onHealthChanged?: (sourceId: string) => void;
@@ -94,6 +107,11 @@ interface PendingRpc {
   resolve: (value: unknown) => void;
   reject: (err: Error) => void;
   timer: NodeJS.Timeout;
+  /**
+   * The request's line was handed to the socket: when the connection drops before the answer, the house service may
+   * have acted on it (a door may have opened), so the caller hears `connection_lost`, never "not answering".
+   */
+  sent: boolean;
 }
 
 interface AttachedSource {
@@ -196,6 +214,8 @@ export class NativeHouseEngine implements HouseEngine {
   readonly #socketPathOverride: string | null | undefined;
   readonly #reconnectFirstMs: number;
   readonly #reconnectMaxMs: number;
+  /** How long a first Add a source waits for the house service to start. */
+  readonly startWaitMs: number;
   readonly #onStateChanged?: (sourceId: string) => void;
   readonly #onRegistryChanged?: (sourceId: string) => void;
   readonly #onHealthChanged?: (sourceId: string) => void;
@@ -215,9 +235,13 @@ export class NativeHouseEngine implements HouseEngine {
   readonly #instanceHealth = new Map<string, InstanceHealthCache>();
 
   #socket: Socket | null = null;
-  #buffer = '';
+  /** The pieces of a line not ended yet, and their size in bytes. */
+  #lineParts: string[] = [];
+  #lineBytes = 0;
   #authenticated = false;
   #paused = false;
+  /** When the house service paused (after a restore, during a quarantine): one moment, not "now" on every read. */
+  #pausedSince: Date | null = null;
   #localAddress: string | null | undefined = undefined;
   #sentLocalAddress: string | null | undefined = undefined;
   #started = false;
@@ -242,6 +266,7 @@ export class NativeHouseEngine implements HouseEngine {
     this.#socketPathOverride = options.socketPath;
     this.#reconnectFirstMs = options.reconnectFirstMs ?? DEFAULT_RECONNECT_FIRST_MS;
     this.#reconnectMaxMs = options.reconnectMaxMs ?? DEFAULT_RECONNECT_MAX_MS;
+    this.startWaitMs = options.startWaitMs ?? DEFAULT_START_WAIT_MS;
     this.#reconnectBackoffMs = this.#reconnectFirstMs;
     this.#onStateChanged = options.onStateChanged;
     this.#onRegistryChanged = options.onRegistryChanged;
@@ -277,6 +302,31 @@ export class NativeHouseEngine implements HouseEngine {
 
   get paused(): boolean {
     return this.#paused;
+  }
+
+  #setPaused(paused: boolean): void {
+    if (paused && !this.#paused) this.#pausedSince = this.services.clock();
+    if (!paused) this.#pausedSince = null;
+    this.#paused = paused;
+  }
+
+  /**
+   * Waits up to `timeoutMs` for the house service to answer, trying again while it starts (the manager has just written
+   * its marker). True once connected.
+   */
+  async awaitConnected(timeoutMs: number): Promise<boolean> {
+    if (this.connected) return true;
+    if (!this.isConfigured || this.#closed) return false;
+    const deadline = Date.now() + timeoutMs;
+    this.#reconnectBackoffMs = this.#reconnectFirstMs;
+    while (!this.#closed) {
+      const left = deadline - Date.now();
+      if (left <= 0) return this.connected;
+      if (await this.#ensureConnected(Math.min(left, CONNECT_WAIT_MS))) return true;
+      const pause = Math.min(START_RETRY_MS, deadline - Date.now());
+      if (pause > 0) await new Promise((resolve) => setTimeout(resolve, pause).unref?.());
+    }
+    return false;
   }
 
   /** Updates the box's home-network address and notifies `@whombat/house` when it changes. */
@@ -390,7 +440,7 @@ export class NativeHouseEngine implements HouseEngine {
         connectionId: null,
         name: meta.name,
         answering: false,
-        downSince: this.#socketDownSince ?? this.services.clock(),
+        downSince: this.#pausedSince ?? this.services.clock(),
       };
     }
     const inst = this.#instanceHealth.get(meta.instanceId);
@@ -458,6 +508,9 @@ export class NativeHouseEngine implements HouseEngine {
       actionToSend = { kind: 'set_temperature', temperature: resolved.temperature };
     }
 
+    // The house service starts the action only before `notAfter`; the server waits a little past it for the answer,
+    // so a late answer is never a door opening after the person was told "not confirmed".
+    const notAfter = Date.now() + (req.doorKind ? HOUSE_SERVICE_DOOR_ACT_MS : HOUSE_SERVICE_ACT_MS);
     try {
       const res = await this.request(
         'act',
@@ -467,8 +520,9 @@ export class NativeHouseEngine implements HouseEngine {
           capabilityKey: decoded.capabilityKey,
           kind: req.capabilityKind,
           action: actionToSend,
+          notAfter,
         },
-        20_000,
+        Math.max(1, notAfter - Date.now()) + HOUSE_SERVICE_ACT_GRACE_MS,
       );
       return {
         outcome: res.outcome,
@@ -485,7 +539,8 @@ export class NativeHouseEngine implements HouseEngine {
         ) {
           return { outcome: 'failed', haContextId: null, errorCode: 'not_answering', detail: err.message };
         }
-        if (err.code === 'timeout') {
+        // Sent and then cut off, or no answer in time: it may have happened.
+        if (err.code === 'timeout' || err.code === 'connection_lost') {
           return { outcome: 'not_confirmed', haContextId: null, errorCode: 'not_confirmed', detail: null };
         }
         if (err.code === 'not_found' || err.code === 'instance_not_found') {
@@ -534,12 +589,50 @@ export class NativeHouseEngine implements HouseEngine {
         found: params.found ?? null,
         host: params.host ?? null,
       },
-      20_000,
+      HOUSE_SERVER_SETUP_BEGIN_WAIT_MS,
     );
   }
 
-  setupContinue(setupId: string, answer: HouseSetupAnswer): Promise<HouseServiceResultMap['setup.continue']> {
-    return this.request('setup.continue', { setupId, answer }, 60_000);
+  /** `waitMs`: how long the house service may take for this turn (the step's own seconds when it waits on a person). */
+  setupContinue(
+    setupId: string,
+    answer: HouseSetupAnswer,
+    waitMs: number,
+  ): Promise<HouseServiceResultMap['setup.continue']> {
+    return this.request('setup.continue', { setupId, answer }, waitMs);
+  }
+
+  /**
+   * Sends a setup file to the house service in pieces read from `path` (never the whole file in memory or on one line),
+   * then says it is whole; the house service answers the next setup turn.
+   */
+  async setupFile(
+    setupId: string,
+    file: { path: string; size: number; name: string; sha256: string },
+    waitMs: number,
+  ): Promise<HouseServiceResultMap['setup.fileDone']> {
+    let offset = 0;
+    const stream = createReadStream(file.path, { highWaterMark: HOUSE_SERVICE_FILE_CHUNK_BYTES });
+    try {
+      for await (const chunk of stream) {
+        const piece = chunk as Buffer;
+        const res = await this.request(
+          'setup.file',
+          { setupId, size: file.size, offset, bytesBase64: piece.toString('base64') },
+          DEFAULT_RPC_TIMEOUT_MS,
+        );
+        offset += piece.length;
+        if (res.received !== offset) {
+          throw new HouseServiceRpcError('bad_request', 'The house service lost part of the setup file.');
+        }
+      }
+    } finally {
+      stream.destroy();
+    }
+    if (offset !== file.size) {
+      throw new HouseServiceRpcError('bad_request', 'The setup file changed while it was sent.');
+    }
+    return this.request('setup.fileDone', { setupId, name: file.name, sha256: file.sha256 }, waitMs);
   }
 
   setupCancel(setupId: string): Promise<HouseServiceResultMap['setup.cancel']> {
@@ -547,7 +640,7 @@ export class NativeHouseEngine implements HouseEngine {
   }
 
   async removeInstance(instanceId: string): Promise<HouseServiceResultMap['instance.remove']> {
-    const res = await this.request('instance.remove', { instanceId }, 20_000);
+    const res = await this.request('instance.remove', { instanceId }, HOUSE_SERVER_REMOVE_WAIT_MS);
     this.#devices.delete(instanceId);
     this.#states.delete(instanceId);
     this.#instanceHealth.delete(instanceId);
@@ -556,19 +649,21 @@ export class NativeHouseEngine implements HouseEngine {
 
   /** Asks `@whombat/house` to remove (and unpair where supported) one device from an instance. */
   async removeDevice(instanceId: string, deviceKey: string): Promise<HouseServiceResultMap['device.remove']> {
-    const res = await this.request('device.remove', { instanceId, deviceKey }, 20_000);
-    const cached = this.#devices.get(instanceId);
-    if (cached) {
-      this.#devices.set(
-        instanceId,
-        cached.filter((d) => d.key !== deviceKey),
-      );
-    }
-    const states = this.#states.get(instanceId);
-    if (states) {
-      const prefix = `${encodeURIComponent(deviceKey)}/`;
-      for (const key of [...states.keys()]) {
-        if (key.startsWith(prefix)) states.delete(key);
+    const res = await this.request('device.remove', { instanceId, deviceKey }, HOUSE_SERVER_REMOVE_WAIT_MS);
+    if (res.removed) {
+      const cached = this.#devices.get(instanceId);
+      if (cached) {
+        this.#devices.set(
+          instanceId,
+          cached.filter((d) => d.key !== deviceKey),
+        );
+      }
+      const states = this.#states.get(instanceId);
+      if (states) {
+        const prefix = `${encodeURIComponent(deviceKey)}/`;
+        for (const key of [...states.keys()]) {
+          if (key.startsWith(prefix)) states.delete(key);
+        }
       }
     }
     return res;
@@ -639,7 +734,7 @@ export class NativeHouseEngine implements HouseEngine {
 
   async #sendQuarantine(paused: boolean): Promise<void> {
     const res = await this.request('quarantine', { paused }, DEFAULT_RPC_TIMEOUT_MS);
-    this.#paused = res.paused;
+    this.#setPaused(res.paused);
     if (!paused) {
       void this.#hydrateOnSocket().catch(() => undefined);
     }
@@ -699,7 +794,9 @@ export class NativeHouseEngine implements HouseEngine {
         reject(new HouseServiceRpcError('timeout', `House service ${method} timed out.`));
       }, timeoutMs);
       timer.unref?.();
-      this.#pending.set(id, { resolve, reject, timer });
+      const pending: PendingRpc = { resolve, reject, timer, sent: false };
+      this.#pending.set(id, pending);
+      pending.sent = true;
       socket.write(line, 'utf8', (err) => {
         if (!err) return;
         const p = this.#pending.get(id);
@@ -781,7 +878,8 @@ export class NativeHouseEngine implements HouseEngine {
     }
 
     this.#socket = socket;
-    this.#buffer = '';
+    this.#lineParts = [];
+    this.#lineBytes = 0;
     this.#authenticated = false;
 
     socket.on('data', (chunk: string) => {
@@ -815,7 +913,7 @@ export class NativeHouseEngine implements HouseEngine {
       }
 
       this.#authenticated = true;
-      this.#paused = hello.paused;
+      this.#setPaused(hello.paused);
       const wasDown = this.#socketDownSince !== null;
       const firstConnect = !this.#hadAuthenticatedOnce;
       this.#hadAuthenticatedOnce = true;
@@ -859,7 +957,7 @@ export class NativeHouseEngine implements HouseEngine {
       this.#sendRawRequest('status', {}, DEFAULT_RPC_TIMEOUT_MS),
       this.#sendRawRequest('devices', {}, DEFAULT_RPC_TIMEOUT_MS),
     ]);
-    this.#paused = st.paused;
+    this.#setPaused(st.paused);
     this.#instanceHealth.clear();
     for (const inst of st.instances) {
       const answering = inst.enabled && inst.answering && !st.paused;
@@ -901,19 +999,31 @@ export class NativeHouseEngine implements HouseEngine {
   }
 
   #onSocketData(chunk: string): void {
-    this.#buffer += chunk;
-    if (Buffer.byteLength(this.#buffer, 'utf8') > HOUSE_SERVICE_AUTH_MAX_LINE_BYTES) {
-      this.services.log.warn({}, 'house service sent an oversized line; reconnecting');
-      this.#socket?.destroy();
-      return;
-    }
+    // Only the new piece is searched for line ends, and an unfinished line is joined once when it ends: a big answer
+    // arriving in many pieces costs its own length, not its length squared.
+    let start = 0;
     while (true) {
-      const nl = this.#buffer.indexOf('\n');
+      const nl = chunk.indexOf('\n', start);
       if (nl === -1) break;
-      const line = this.#buffer.slice(0, nl).trim();
-      this.#buffer = this.#buffer.slice(nl + 1);
-      if (!line) continue;
-      this.#handleLine(line);
+      const piece = chunk.slice(start, nl);
+      const line = this.#lineParts.length > 0 ? this.#lineParts.join('') + piece : piece;
+      this.#lineParts = [];
+      this.#lineBytes = 0;
+      start = nl + 1;
+      const trimmed = line.trim();
+      if (trimmed) this.#handleLine(trimmed);
+      if (this.#socket === null) return;
+    }
+    if (start < chunk.length) {
+      const rest = start === 0 ? chunk : chunk.slice(start);
+      this.#lineParts.push(rest);
+      this.#lineBytes += Buffer.byteLength(rest, 'utf8');
+      if (this.#lineBytes > HOUSE_SERVICE_AUTH_MAX_LINE_BYTES) {
+        this.services.log.warn({}, 'house service sent an oversized line; reconnecting');
+        this.#lineParts = [];
+        this.#lineBytes = 0;
+        this.#socket?.destroy();
+      }
     }
   }
 
@@ -1014,12 +1124,20 @@ export class NativeHouseEngine implements HouseEngine {
   #handleSocketClosed(): void {
     this.#socket = null;
     this.#authenticated = false;
-    this.#buffer = '';
+    this.#lineParts = [];
+    this.#lineBytes = 0;
 
     for (const [id, p] of this.#pending) {
       this.#pending.delete(id);
       clearTimeout(p.timer);
-      p.reject(new HouseServiceRpcError('house_service_unavailable', 'The house service connection closed.'));
+      p.reject(
+        p.sent
+          ? new HouseServiceRpcError(
+              'connection_lost',
+              'The house service connection closed after the request.',
+            )
+          : new HouseServiceRpcError('house_service_unavailable', 'The house service connection closed.'),
+      );
     }
 
     if (!this.#closed) {
@@ -1069,7 +1187,11 @@ export class NativeHouseEngine implements HouseEngine {
     for (const [id, p] of this.#pending) {
       this.#pending.delete(id);
       clearTimeout(p.timer);
-      p.reject(new HouseServiceRpcError('house_service_unavailable', 'The house service client closed.'));
+      p.reject(
+        p.sent
+          ? new HouseServiceRpcError('connection_lost', 'The house service client closed after the request.')
+          : new HouseServiceRpcError('house_service_unavailable', 'The house service client closed.'),
+      );
     }
     if (this.#socket) {
       this.#socket.destroy();

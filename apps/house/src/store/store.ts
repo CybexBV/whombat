@@ -5,10 +5,12 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import {
   chmodSync,
   closeSync,
+  existsSync,
   constants as fsConstants,
   fsyncSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readFileSync,
   renameSync,
   rmSync,
@@ -57,6 +59,11 @@ export interface HouseStoreOptions {
   sealingKey: Buffer;
   now?: () => number;
   migrations?: readonly StoreMigration[];
+  /**
+   * Called once an export's folder is whole on disk and before `manifest.json` names it: lets a test stand in for a
+   * power cut at the one moment the backup must still see the previous export.
+   */
+  onExportFolderWritten?: (exportDir: string) => void;
 }
 
 const META_SERVICE_TOKEN_HASH = 'service_token_hash';
@@ -134,6 +141,7 @@ export class HouseStore {
   readonly #db: DatabaseSync;
   readonly #sealingKey: Buffer;
   readonly #now: () => number;
+  readonly #onExportFolderWritten: ((exportDir: string) => void) | undefined;
   #closed = false;
 
   constructor(options: HouseStoreOptions) {
@@ -142,12 +150,13 @@ export class HouseStore {
     this.dbPath = join(options.stateDir, 'house.db');
     this.#sealingKey = Buffer.from(options.sealingKey);
     this.#now = options.now ?? (() => Date.now());
+    this.#onExportFolderWritten = options.onExportFolderWritten;
 
     this.#db = new DatabaseSync(this.dbPath);
     try {
       this.#db.exec(`
         PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = FULL;
+        PRAGMA synchronous = NORMAL;
         PRAGMA foreign_keys = ON;
         PRAGMA busy_timeout = 5000;
       `);
@@ -158,6 +167,20 @@ export class HouseStore {
     } catch (err) {
       this.#db.close();
       throw err;
+    }
+  }
+
+  /**
+   * Config, keys, the service token, ports and the pause flag are written with `synchronous = FULL`: on disk before
+   * the call returns. Everything else is the cache of devices and readings, written with NORMAL, which in WAL mode
+   * skips an fsync per reading and can lose only the last readings on a power cut (the hubs send them again).
+   */
+  #durably<T>(write: () => T): T {
+    this.#db.exec('PRAGMA synchronous = FULL');
+    try {
+      return write();
+    } finally {
+      this.#db.exec('PRAGMA synchronous = NORMAL');
     }
   }
 
@@ -202,23 +225,25 @@ export class HouseStore {
       if (code <= 0x20 || code === 0x7f) return { ok: false, bound: false };
     }
     const candidate = sha256Hex(token);
-    this.#db.exec('BEGIN IMMEDIATE');
-    try {
-      const existing = this.getServiceTokenHash();
-      if (!existing) {
-        this.#setMeta(META_SERVICE_TOKEN_HASH, candidate);
+    return this.#durably(() => {
+      this.#db.exec('BEGIN IMMEDIATE');
+      try {
+        const existing = this.getServiceTokenHash();
+        if (!existing) {
+          this.#setMeta(META_SERVICE_TOKEN_HASH, candidate);
+          this.#db.exec('COMMIT');
+          return { ok: true, bound: true };
+        }
         this.#db.exec('COMMIT');
-        return { ok: true, bound: true };
+        const a = Buffer.from(candidate, 'hex');
+        const b = Buffer.from(existing, 'hex');
+        const ok = a.length === b.length && timingSafeEqual(a, b);
+        return { ok, bound: false };
+      } catch (err) {
+        this.#db.exec('ROLLBACK');
+        throw err;
       }
-      this.#db.exec('COMMIT');
-      const a = Buffer.from(candidate, 'hex');
-      const b = Buffer.from(existing, 'hex');
-      const ok = a.length === b.length && timingSafeEqual(a, b);
-      return { ok, bound: false };
-    } catch (err) {
-      this.#db.exec('ROLLBACK');
-      throw err;
-    }
+    });
   }
 
   /** True while paused after a restore or during box quarantine (nothing may be controlled). */
@@ -228,8 +253,10 @@ export class HouseStore {
   }
 
   setPaused(paused: boolean, reason: 'restore' | 'quarantine' = 'quarantine'): void {
-    if (paused) this.#setMeta(META_PAUSED, reason);
-    else this.#deleteMeta(META_PAUSED);
+    this.#durably(() => {
+      if (paused) this.#setMeta(META_PAUSED, reason);
+      else this.#deleteMeta(META_PAUSED);
+    });
   }
 
   // -------------------------------------------------------------------------------------------------------------
@@ -309,22 +336,24 @@ export class HouseStore {
     const now = this.#now();
     const enabled = input.enabled ?? true;
     const sealed = sealJson(this.#sealingKey, instanceAad(input.id, input.integration), input.config);
-    this.#db
-      .prepare(
-        `INSERT INTO instances (id, integration, config_version, sealed_config, title, unique_key, enabled, created_at, updated_at)
+    this.#durably(() =>
+      this.#db
+        .prepare(
+          `INSERT INTO instances (id, integration, config_version, sealed_config, title, unique_key, enabled, created_at, updated_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-      )
-      .run(
-        input.id,
-        input.integration,
-        input.configVersion,
-        sealed,
-        input.title,
-        input.uniqueKey,
-        enabled ? 1 : 0,
-        now,
-        now,
-      );
+        )
+        .run(
+          input.id,
+          input.integration,
+          input.configVersion,
+          sealed,
+          input.title,
+          input.uniqueKey,
+          enabled ? 1 : 0,
+          now,
+          now,
+        ),
+    );
     return {
       id: input.id,
       integration: input.integration,
@@ -367,6 +396,10 @@ export class HouseStore {
   }
 
   updateInstanceConfig(id: string, configVersion: number, config: unknown): boolean {
+    return this.#durably(() => this.#updateInstanceConfig(id, configVersion, config));
+  }
+
+  #updateInstanceConfig(id: string, configVersion: number, config: unknown): boolean {
     this.#db.exec('BEGIN IMMEDIATE');
     try {
       const existing = this.getInstance(id);
@@ -387,15 +420,17 @@ export class HouseStore {
   }
 
   setInstanceEnabled(id: string, enabled: boolean): StoredInstance | null {
-    const res = this.#db
-      .prepare('UPDATE instances SET enabled = ?, updated_at = ? WHERE id = ?')
-      .run(enabled ? 1 : 0, this.#now(), id);
+    const res = this.#durably(() =>
+      this.#db
+        .prepare('UPDATE instances SET enabled = ?, updated_at = ? WHERE id = ?')
+        .run(enabled ? 1 : 0, this.#now(), id),
+    );
     if (Number(res.changes) === 0) return null;
     return this.getInstance(id);
   }
 
   removeInstance(id: string): boolean {
-    const res = this.#db.prepare('DELETE FROM instances WHERE id = ?').run(id);
+    const res = this.#durably(() => this.#db.prepare('DELETE FROM instances WHERE id = ?').run(id));
     this.removeInstanceDataDir(id);
     return Number(res.changes) > 0;
   }
@@ -431,82 +466,83 @@ export class HouseStore {
   }
 
   // -------------------------------------------------------------------------------------------------------------
-  // Stable per-instance listener ports from `WHOMBAT_HOUSE_LISTEN_PORTS`
+  // Stable per-integration listener ports from `WHOMBAT_HOUSE_LISTEN_PORTS` (never reused by another integration)
   // -------------------------------------------------------------------------------------------------------------
 
-  getInstancePorts(instanceId: string): number[] {
+  getIntegrationPorts(integration: HouseIntegrationId): number[] {
     const rows = this.#db
-      .prepare('SELECT port FROM instance_ports WHERE instance_id = ? ORDER BY idx ASC')
-      .all(instanceId) as { port: number }[];
+      .prepare('SELECT port FROM integration_ports WHERE integration = ? ORDER BY idx ASC')
+      .all(integration) as { port: number }[];
     return rows.map((r) => r.port);
   }
 
   /**
-   * Ensures `instanceId` owns exactly `count` distinct ports inside `range`, keeping any already-stored
-   * in-range ports in order so assignments stay stable across restarts.
+   * Ensures `integration` owns at least `count` distinct ports persisted permanently in SQLite so setup and
+   * every instance of that integration always receive the exact same ports across restarts and updates.
+   * Rows are never deleted, so a port once assigned to an integration is never reused by another integration.
    */
-  ensureInstancePorts(
-    instanceId: string,
+  ensureIntegrationPorts(
+    integration: HouseIntegrationId,
+    count: number,
+    range: { first: number; last: number } | null,
+  ): number[] {
+    return this.#durably(() => this.#ensureIntegrationPorts(integration, count, range));
+  }
+
+  #ensureIntegrationPorts(
+    integration: HouseIntegrationId,
     count: number,
     range: { first: number; last: number } | null,
   ): number[] {
     const wanted = Math.max(0, Math.floor(count));
     this.#db.exec('BEGIN IMMEDIATE');
     try {
-      if (wanted === 0 || !range) {
-        if (wanted === 0) {
-          this.#db.prepare('DELETE FROM instance_ports WHERE instance_id = ?').run(instanceId);
-        }
+      if (wanted === 0) {
         this.#db.exec('COMMIT');
         return [];
       }
 
       const existing = this.#db
-        .prepare('SELECT idx, port FROM instance_ports WHERE instance_id = ? ORDER BY idx ASC')
-        .all(instanceId) as { idx: number; port: number }[];
+        .prepare('SELECT idx, port FROM integration_ports WHERE integration = ? ORDER BY idx ASC')
+        .all(integration) as { idx: number; port: number }[];
 
-      const validExisting = existing
-        .filter((r) => r.port >= range.first && r.port <= range.last)
-        .slice(0, wanted)
-        .map((r) => r.port);
-
-      if (validExisting.length === wanted && existing.length === wanted) {
+      if (existing.length >= wanted) {
         this.#db.exec('COMMIT');
-        return validExisting;
+        return existing.slice(0, wanted).map((r) => r.port);
       }
 
-      // Rewrite this instance's port rows while preserving already-valid ports in order.
-      this.#db.prepare('DELETE FROM instance_ports WHERE instance_id = ?').run(instanceId);
+      if (!range) {
+        this.#db.exec('COMMIT');
+        return existing.map((r) => r.port);
+      }
 
-      const usedRows = this.#db.prepare('SELECT port FROM instance_ports').all() as { port: number }[];
+      const usedRows = this.#db.prepare('SELECT port FROM integration_ports').all() as { port: number }[];
       const used = new Set<number>(usedRows.map((r) => r.port));
-      const assigned: number[] = [];
-      for (const p of validExisting) {
-        if (!used.has(p)) {
-          used.add(p);
-          assigned.push(p);
-        }
-      }
+      const added: number[] = [];
 
-      for (let port = range.first; port <= range.last && assigned.length < wanted; port += 1) {
+      for (let port = range.first; port <= range.last && existing.length + added.length < wanted; port += 1) {
         if (used.has(port)) continue;
         used.add(port);
-        assigned.push(port);
+        added.push(port);
       }
 
-      if (assigned.length < wanted) {
+      if (existing.length + added.length < wanted) {
         throw new Error(
-          `Not enough free listener ports in ${range.first}-${range.last} (needed ${wanted}, got ${assigned.length}).`,
+          `Not enough free listener ports in ${range.first}-${range.last} (needed ${wanted}, got ${existing.length + added.length}).`,
         );
       }
 
-      const insert = this.#db.prepare('INSERT INTO instance_ports (instance_id, idx, port) VALUES (?, ?, ?)');
-      for (let idx = 0; idx < assigned.length; idx += 1) {
-        insert.run(instanceId, idx, assigned[idx] as number);
+      const insert = this.#db.prepare(
+        'INSERT INTO integration_ports (integration, idx, port) VALUES (?, ?, ?)',
+      );
+      let nextIdx = existing.length > 0 ? (existing[existing.length - 1] as { idx: number }).idx + 1 : 0;
+      for (const port of added) {
+        insert.run(integration, nextIdx, port);
+        nextIdx += 1;
       }
 
       this.#db.exec('COMMIT');
-      return assigned;
+      return [...existing.map((r) => r.port), ...added];
     } catch (err) {
       this.#db.exec('ROLLBACK');
       throw err;
@@ -536,19 +572,23 @@ export class HouseStore {
       set: async (key: string, value: string): Promise<void> => {
         if (this.#closed) return;
         const sealed = sealJson(this.#sealingKey, instanceKvAad(instanceId, key), value);
-        this.#db
-          .prepare(
-            `INSERT INTO instance_kv (instance_id, key, sealed_value, updated_at)
+        this.#durably(() =>
+          this.#db
+            .prepare(
+              `INSERT INTO instance_kv (instance_id, key, sealed_value, updated_at)
              VALUES (?, ?, ?, ?)
              ON CONFLICT(instance_id, key) DO UPDATE SET
                sealed_value = excluded.sealed_value,
                updated_at = excluded.updated_at`,
-          )
-          .run(instanceId, key, sealed, this.#now());
+            )
+            .run(instanceId, key, sealed, this.#now()),
+        );
       },
       delete: async (key: string): Promise<void> => {
         if (this.#closed) return;
-        this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ? AND key = ?').run(instanceId, key);
+        this.#durably(() =>
+          this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ? AND key = ?').run(instanceId, key),
+        );
       },
       list: async (prefix?: string): Promise<string[]> => {
         if (this.#closed) return [];
@@ -565,13 +605,15 @@ export class HouseStore {
       },
       clear: async (prefix?: string): Promise<void> => {
         if (this.#closed) return;
-        if (prefix) {
-          this.#db
-            .prepare('DELETE FROM instance_kv WHERE instance_id = ? AND substr(key, 1, length(?)) = ?')
-            .run(instanceId, prefix, prefix);
-        } else {
-          this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ?').run(instanceId);
-        }
+        this.#durably(() => {
+          if (prefix) {
+            this.#db
+              .prepare('DELETE FROM instance_kv WHERE instance_id = ? AND substr(key, 1, length(?)) = ?')
+              .run(instanceId, prefix, prefix);
+          } else {
+            this.#db.prepare('DELETE FROM instance_kv WHERE instance_id = ?').run(instanceId);
+          }
+        });
       },
     };
   }
@@ -1185,34 +1227,37 @@ export class HouseStore {
   // -------------------------------------------------------------------------------------------------------------
 
   /**
-   * Writes a consistent SQLite snapshot (`VACUUM INTO`), the sealing key, optional `data.tar` (POSIX tar of
-   * `data/` when any live instance has files), and `manifest.json` (`whombat.house-backup/1`) atomically into
-   * `backupDir`: every file is staged in a temporary folder, fsynced, then renamed into `backupDir` with
-   * `manifest.json` last. The exported DB copy is marked `paused = 'restore'` while the live store stays
-   * untouched.
+   * Writes a consistent SQLite snapshot (`VACUUM INTO`), the sealing key, and optional `data.tar` (POSIX tar
+   * of `data/` when any live instance has files) into a new 16-hex subfolder `<exportId>/` under `backupDir`,
+   * fsyncs the files and `<exportId>/`, then swaps `manifest.json` (`whombat.house-backup/1`, naming `dir`)
+   * in atomically and only afterwards deletes older folders. Any snapshot taken mid-export sees a manifest
+   * pointing to a complete folder. The exported DB copy is marked `paused = 'restore'` while the live store
+   * stays untouched.
    */
   exportBackup(backupDir: string, checkpointId: string | null = null): HouseServiceExportResult {
-    mkdirSync(backupDir, { recursive: true, mode: 0o750 });
-    const suffix = randomBytes(6).toString('hex');
-    const tmpDir = join(backupDir, `.export.tmp-${suffix}`);
-    mkdirSync(tmpDir, { recursive: true, mode: 0o700 });
+    mkdirSync(backupDir, { recursive: true, mode: 0o700 });
+    let exportId = randomBytes(8).toString('hex');
+    while (existsSync(join(backupDir, exportId))) {
+      exportId = randomBytes(8).toString('hex');
+    }
+    const exportDir = join(backupDir, exportId);
+    mkdirSync(exportDir, { recursive: true, mode: 0o700 });
+    chmodSync(exportDir, 0o700);
 
-    const tmpDb = join(tmpDir, 'house.db');
-    const tmpKey = join(tmpDir, 'house.key');
-    const tmpData = join(tmpDir, 'data.tar');
-    const tmpManifest = join(tmpDir, 'manifest.json');
-    const finalDb = join(backupDir, 'house.db');
-    const finalKey = join(backupDir, 'house.key');
-    const finalData = join(backupDir, 'data.tar');
+    const exportDb = join(exportDir, 'house.db');
+    const exportKey = join(exportDir, 'house.key');
+    const exportData = join(exportDir, 'data.tar');
+    const tmpManifest = join(backupDir, `.manifest.json.tmp-${randomBytes(6).toString('hex')}`);
     const finalManifest = join(backupDir, 'manifest.json');
     const writtenAt = new Date(this.#now()).toISOString();
     const normalizedCheckpointId = checkpointId?.trim() || null;
 
+    let swapped = false;
     try {
-      this.#db.exec(`VACUUM INTO '${escapeSqlString(tmpDb)}'`);
+      this.#db.exec(`VACUUM INTO '${escapeSqlString(exportDb)}'`);
 
       // Mark only the exported copy paused for restore and switch it to single-file rollback journal mode.
-      const copy = new DatabaseSync(tmpDb);
+      const copy = new DatabaseSync(exportDb);
       try {
         copy.exec('PRAGMA journal_mode = DELETE;');
         copy
@@ -1228,25 +1273,30 @@ export class HouseStore {
       } finally {
         copy.close();
       }
-      // Clean up any transient journal file next to tmpDb.
-      rmSync(`${tmpDb}-wal`, { force: true });
-      rmSync(`${tmpDb}-shm`, { force: true });
-      rmSync(`${tmpDb}-journal`, { force: true });
+      // Clean up any transient journal file next to exportDb.
+      rmSync(`${exportDb}-wal`, { force: true });
+      rmSync(`${exportDb}-shm`, { force: true });
+      rmSync(`${exportDb}-journal`, { force: true });
 
-      chmodSync(tmpDb, 0o640);
-      fsyncFile(tmpDb);
-      const dbSha256 = sha256Hex(readFileSync(tmpDb));
+      chmodSync(exportDb, 0o600);
+      fsyncFile(exportDb);
+      const dbSha256 = sha256Hex(readFileSync(exportDb));
 
-      writeFileFsync(tmpKey, this.#sealingKey, 0o640);
+      writeFileFsync(exportKey, this.#sealingKey, 0o600);
       const keySha256 = sha256Hex(this.#sealingKey);
 
-      // Archive `<stateDir>/data/<instanceId>/...` into `data.tar` only when any live instance has files.
+      // Archive `<stateDir>/data/<instanceId>/...` into `<exportId>/data.tar` only when any live instance has files.
       const liveIds = this.listInstances().map((inst) => inst.id);
-      const tarResult = writeInstanceDataTar(tmpData, this.instanceDataRoot(), liveIds, 0o640);
+      const tarResult = writeInstanceDataTar(exportData, this.instanceDataRoot(), liveIds, 0o600);
       const dataSha256 = tarResult ? tarResult.sha256 : null;
+
+      // Flush the new export folder whole before swapping manifest.json in.
+      fsyncDir(exportDir);
+      this.#onExportFolderWritten?.(exportDir);
 
       const manifest: Record<string, unknown> = {
         format: 'whombat.house-backup/1',
+        dir: exportId,
         storeVersion: this.storeVersion,
         dbSha256,
         keySha256,
@@ -1254,25 +1304,21 @@ export class HouseStore {
         writtenAt,
         checkpointId: normalizedCheckpointId,
       };
-      writeFileFsync(tmpManifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o640);
-      fsyncDir(tmpDir);
-
-      // Rename data files into place first, then `manifest.json` LAST so a visible manifest always names
-      // already-whole, fsynced files.
-      renameSync(tmpDb, finalDb);
-      renameSync(tmpKey, finalKey);
-      if (dataSha256) {
-        renameSync(tmpData, finalData);
-      }
+      writeFileFsync(tmpManifest, `${JSON.stringify(manifest, null, 2)}\n`, 0o600);
       renameSync(tmpManifest, finalManifest);
-      if (!dataSha256) {
-        rmSync(finalData, { force: true });
+      fsyncDir(backupDir);
+      swapped = true;
+
+      // Delete older export folders and any leftovers only after manifest.json names the new folder on disk.
+      for (const entry of readdirSync(backupDir)) {
+        if (entry === 'manifest.json' || entry === exportId) continue;
+        rmSync(join(backupDir, entry), { recursive: true, force: true });
       }
-      rmSync(tmpDir, { recursive: true, force: true });
       fsyncDir(backupDir);
 
       return {
         path: backupDir,
+        dir: exportId,
         storeVersion: this.storeVersion,
         storeFloor: this.storeFloor,
         writtenAt,
@@ -1283,7 +1329,10 @@ export class HouseStore {
         ...(dataSha256 ? { dataSha256 } : {}),
       };
     } catch (err) {
-      rmSync(tmpDir, { recursive: true, force: true });
+      if (!swapped) {
+        rmSync(exportDir, { recursive: true, force: true });
+        rmSync(tmpManifest, { force: true });
+      }
       throw err;
     }
   }

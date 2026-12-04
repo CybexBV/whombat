@@ -2,6 +2,8 @@
 // `HouseStore` (SQLite persistence across restarts) and `HouseHost` (native device states, events,
 // actions, and socket sync with the Whombat server).
 import {
+  HOUSE_SERVICE_ACT_MS,
+  HOUSE_SERVICE_DOOR_ACT_MS,
   type HouseActionCommand,
   type HouseActionOutcome,
   type HouseAutomationActionContext,
@@ -66,6 +68,7 @@ export interface HouseServiceAutomationsOptions {
     capabilityKey: string;
     kind: HouseCapabilityKind;
     action: HouseActionCommand;
+    notAfter: number;
   }) => Promise<HouseServiceActResult>;
   getNativeState: (
     instanceId: string,
@@ -745,12 +748,17 @@ export class HouseServiceAutomations {
       req.command.kind === 'set_temperature' && req.context.resolvedTemperature != null
         ? { kind: 'set_temperature', temperature: req.context.resolvedTemperature }
         : req.command;
+    // The same deadline the server gives an action: a door only shortly after the rule decided it, anything else a
+    // little later. An action that can't start by then doesn't start at all.
+    const notAfter =
+      this.#now() + (mapping.info.meta.doorKind ? HOUSE_SERVICE_DOOR_ACT_MS : HOUSE_SERVICE_ACT_MS);
     const res = await this.#act({
       instanceId: mapping.instanceId,
       deviceKey: mapping.deviceKey,
       capabilityKey: mapping.capabilityKey,
       kind: mapping.info.kind,
       action: command,
+      notAfter,
     });
     const outcome: HouseActionOutcome = res.outcome;
     return {

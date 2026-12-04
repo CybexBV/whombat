@@ -465,10 +465,12 @@ describe('HouseServiceAutomations', () => {
     const report = await runner2.start();
     expect(report?.enforcedDeadlines).toHaveLength(2);
     // Earliest deadline (siren at +30s) is switched off first, followed by valve (+60s).
-    expect(actions).toEqual([
+    expect(actions.slice(0, 2)).toEqual([
       { deviceKey: 'siren-1', kind: 'turn_off' },
       { deviceKey: 'valve-1', kind: 'turn_off' },
     ]);
+    // The engine tries a siren that wouldn't switch off again; nothing else is sent.
+    expect(actions.every((a) => a.kind === 'turn_off')).toBe(true);
     // Valve deadline is cleared from SQLite, siren deadline stays persisted for retry!
     expect(store2.listDeadlines().map((d) => d.id)).toEqual(['hdl_siren_1']);
 

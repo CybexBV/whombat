@@ -110,6 +110,13 @@ export const HouseSetupStep = z.discriminatedUnion('kind', [
       )
       .max(2000),
   }),
+  /** Ask the owner to confirm repairing an already-set-up instance with the newly entered settings. */
+  z.object({
+    kind: z.literal('confirm'),
+    stepKey: HouseTextKey,
+    title: z.string().min(1).max(120),
+    instanceId: z.string().min(1).max(64),
+  }),
 ]);
 export type HouseSetupStep = z.infer<typeof HouseSetupStep>;
 
@@ -124,6 +131,7 @@ export const HouseSetupAnswer = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('file'), name: z.string().min(1).max(255), contentBase64: z.string() }),
   z.object({ kind: z.literal('pairing_open') }),
   z.object({ kind: z.literal('choose'), keys: z.array(z.string().min(1).max(200)).max(2000) }),
+  z.object({ kind: z.literal('confirm'), confirmed: z.boolean() }),
 ]);
 export type HouseSetupAnswer = z.infer<typeof HouseSetupAnswer>;
 
@@ -161,3 +169,7 @@ export const HouseSetupTurn = z.discriminatedUnion('kind', [
   }),
 ]);
 export type HouseSetupTurn = z.infer<typeof HouseSetupTurn>;
+
+/** Outcome of removing one device from a native integration (`unpaired`, `forgotten`, or `refused`). */
+export const HouseDeviceRemoveOutcome = z.enum(['unpaired', 'forgotten', 'refused']);
+export type HouseDeviceRemoveOutcome = z.infer<typeof HouseDeviceRemoveOutcome>;

@@ -34,4 +34,5 @@ export const HOUSE_SETTINGS = {
   'house.automations.presenceSet': NONE,
   'house.automations.watch': NONE,
   'house.automations.setWatch': NONE,
+  'house.native.deviceRemove': NONE,
 } as const satisfies Record<HouseApiOpName | 'house.watch', AssistantSetting>;
