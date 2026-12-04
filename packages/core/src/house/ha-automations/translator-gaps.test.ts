@@ -441,9 +441,13 @@ describe('HA automation translator gaps F1–F7', () => {
     }).auto;
     expect(okNotify.status).toBe('can_move_with_changes');
     expect(okNotify.changes.map((c) => c.code)).toContain('notify_routed_to_house_alerts');
+    // The preview names each reading in plain words, never in template brackets.
+    const preview = okNotify.program?.steps[0]?.kind === 'notify' ? okNotify.program.steps[0].message : '';
+    expect(preview).toContain('Example shed temperature');
+    expect(preview).toContain('Example thermostat');
+    expect(preview).not.toMatch(/[[\]]/);
     expect(okNotify.program?.steps[0]).toMatchObject({
       kind: 'notify',
-      message: 'Shed is [Example shed temperature] °C (target [Example thermostat] °C)',
       parts: [
         { kind: 'text', text: 'Shed is ' },
         { kind: 'reading', deviceId: 'hdv_shed', capabilityId: 'hcp_shed_temp', round: 1 },
@@ -528,6 +532,37 @@ describe('HA automation translator gaps F1–F7', () => {
       actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_tree' } }],
     }).auto;
     expect(notOvernight.summary.conditions).toEqual([{ kind: 'logic', operator: 'not', count: 1 }]);
+  });
+
+  it('summarizes “and”, “none of these” and an overnight window as the checks they are', () => {
+    const lamp = (entity: string) => ({ condition: 'state', entity_id: entity, state: 'on' });
+    const auto = translateOne({
+      triggers: [{ trigger: 'sun', event: 'sunset' }],
+      conditions: [
+        {
+          condition: 'and',
+          conditions: [lamp('light.example_hall'), { condition: 'time', after: '17:00:00' }],
+        },
+        { condition: 'not', conditions: [lamp('light.example_hall'), lamp('light.example_tree')] },
+        { condition: 'time', after: '22:00:00', before: '06:00:00' },
+        { condition: 'or', conditions: [lamp('light.example_hall'), lamp('light.example_tree')] },
+      ],
+      actions: [{ action: 'light.turn_on', target: { entity_id: 'light.example_tree' } }],
+    }).auto;
+    expect(auto.status).toBe('can_move');
+    const checks = auto.summary.conditions;
+    // “And” opens into its checks; “none of these” into each check turned round, which every app reads right.
+    expect(checks.slice(0, 4)).toEqual([
+      { kind: 'state', targetName: 'Example hall (Hall)', values: ['on'] },
+      { kind: 'time', after: '17:00' },
+      { kind: 'state', targetName: 'Example hall (Hall)', values: ['on'], negated: true },
+      { kind: 'state', targetName: 'Example tree (Hall)', values: ['on'], negated: true },
+    ]);
+    // An overnight window reads as one “between”, not as one of two checks.
+    expect(checks[4]).toEqual({ kind: 'time', after: '22:00', before: '06:00' });
+    // “Or” can only say how many checks it has: the summary carries no children for it.
+    expect(checks[5]).toEqual({ kind: 'logic', operator: 'any', count: 2 });
+    expect(checks).toHaveLength(6);
   });
 
   it('F7: maps motion_blinds.set_absolute_position and media_player volume/playback/mute controls', () => {
