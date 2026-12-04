@@ -113,22 +113,62 @@ export async function readScreenCalendar(
   } catch {
     return unavailable;
   }
-  const nowMs = now.getTime();
-  const endMs = (e: CalendarEvent) =>
-    isAllDayTime(e.end) ? Date.parse(`${e.end}T00:00:00Z`) : Date.parse(e.end);
   return {
     name: pick.name,
-    events: events
-      .filter((e) => !e.cancelled && (e.allDay || endMs(e) > nowMs))
-      .slice(0, 50)
-      .sort((a, b) => a.start.localeCompare(b.start))
-      .slice(0, HOUSE_ROOM_SCREEN_EVENTS_MAX)
-      .map((e) => ({
-        start: e.start,
-        end: e.end,
-        allDay: e.allDay,
-        title: e.summary.replace(/\s+/g, ' ').trim().slice(0, 200),
-      })),
+    events: screenCalendarEvents(events, now, timeZone).map((e) => ({
+      start: e.start,
+      end: e.end,
+      allDay: e.allDay,
+      title: e.summary.replace(/\s+/g, ' ').trim().slice(0, 200),
+    })),
     problem: null,
   };
+}
+
+/** The day in the zone (“2026-10-28”). */
+function dayIn(at: Date, timeZone: string): string {
+  try {
+    return new Intl.DateTimeFormat('en-CA', { timeZone }).format(at);
+  } catch {
+    return at.toISOString().slice(0, 10);
+  }
+}
+
+/**
+ * The events a room screen shows of what the calendar answered: those still to come or under way today and tomorrow in
+ * the house's time zone, in the order they happen, at most `HOUSE_ROOM_SCREEN_EVENTS_MAX`. An all-day event counts
+ * from its day's start, and one that ended yesterday is gone (a provider answers it for a window that starts today).
+ */
+export function screenCalendarEvents(
+  events: readonly CalendarEvent[],
+  now: Date,
+  timeZone: string,
+): CalendarEvent[] {
+  const today = dayIn(now, timeZone);
+  const todayStart = startOfLocalDay(now, timeZone).getTime();
+  const tomorrowStart = tomorrowAt(now, timeZone, 0, 0);
+  const tomorrow = dayIn(tomorrowStart, timeZone);
+  // The start of the day after tomorrow: tomorrow's midday, then the next midnight.
+  const windowEnd = tomorrowAt(tomorrowAt(now, timeZone, 12, 0), timeZone, 0, 0).getTime();
+  const kept: { e: CalendarEvent; at: number }[] = [];
+  for (const e of events) {
+    if (e.cancelled) continue;
+    if (e.allDay || isAllDayTime(e.start)) {
+      const start = e.start.slice(0, 10);
+      const end = e.end.slice(0, 10);
+      // An all-day event's end is the day after its last.
+      if (!(start <= tomorrow && (end > today || end === start))) continue;
+      const at = start === tomorrow ? tomorrowStart.getTime() : start === today ? todayStart : todayStart - 1;
+      kept.push({ e, at });
+      continue;
+    }
+    const start = Date.parse(e.start);
+    const end = Date.parse(e.end);
+    if (!Number.isFinite(start) || !Number.isFinite(end)) continue;
+    if (end > now.getTime() && start < windowEnd) kept.push({ e, at: start });
+  }
+  return kept
+    .sort((a, b) => a.at - b.at || Number(!a.e.allDay) - Number(!b.e.allDay))
+    .slice(0, HOUSE_ROOM_SCREEN_EVENTS_MAX)
+    .map((k) => k.e);
 }
