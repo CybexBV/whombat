@@ -1,16 +1,18 @@
-// Makes a late door command impossible. Herdsman sends one request per device at a time (its adapter queue for
-// Z-Stack and Ember, keyed by network address; deCONZ's driver sends its APS queue in order), and below that Z-Stack
-// and Ember write every frame under one stick-wide lock (`znp.queue`, `ezsp.queue`) that a request waiting for its
-// reply holds for seconds. So a door command can wait behind a long interview, a retried request or another device's
-// request. Whombat stops waiting after 10 seconds and answers; from that moment the command must never go out. Each
-// door command carries a gate through its async calls, checked where it waits and where the frame is written: open,
-// the frame goes and the gate notes it was sent; closed, the frame is dropped unsent. This relies on herdsman's
-// internals, which is why apps/house/package.json pins zigbee-herdsman exactly.
+// Makes a late command impossible. Herdsman sends one request per device at a time (its adapter queue for Z-Stack
+// and Ember, keyed by network address; deCONZ's driver sends its APS queue in order), and below that Z-Stack and Ember
+// write every frame under one stick-wide lock (`znp.queue`, `ezsp.queue`) that a request waiting for its reply holds
+// for seconds. So a command can wait behind a long interview, a retried request or another device's request. Whombat
+// stops waiting at the action's deadline (and a door command after 10 seconds) and answers; from that moment the
+// command must never go out. Each action carries a gate through its async calls, checked where it waits and where the
+// frame is written: open, the frame goes and the gate notes it was sent; closed, the frame is dropped unsent. This
+// relies on herdsman's internals, which is why apps/house/package.json pins zigbee-herdsman exactly.
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { apsQueue as herdsmanDeconzApsQueue } from 'zigbee-herdsman/dist/adapter/deconz/driver/driver.js';
-import type { ZigbeeAdapterKind } from './types.js';
+import { type ActionDeadline, msLeft, notSent } from '../deadline.js';
+import type { IntegrationContext, NativeActionResult } from '../integration.js';
+import { ZIGBEE_DOOR_COMMAND_TIMEOUT_MS, type ZigbeeAdapterKind } from './types.js';
 
-/** One door command's permission to send: `open` until its deadline, `sent` once a frame of it went to the stick. */
+/** One action's permission to send: `open` until its deadline, `sent` once a frame of it went to the stick. */
 export interface DoorSendGate {
   open: boolean;
   sent: boolean;
@@ -150,4 +152,64 @@ export function installDoorSendGuard(controller: unknown, adapter: ZigbeeAdapter
   guardSendQueue(queue as SendQueueLike);
   guardStickLock(stickLock as StickLockLike);
   return true;
+}
+
+const DOOR_TIMED_OUT: NativeActionResult = {
+  outcome: 'not_confirmed',
+  errorCode: 'not_confirmed',
+  detail: 'Door command timed out after 10 seconds and was not queued.',
+};
+const DOOR_BUSY: NativeActionResult = {
+  outcome: 'failed',
+  errorCode: 'busy',
+  detail: 'The Zigbee stick or the device stayed busy for 10 seconds; the door command was not sent.',
+};
+const NOT_CONFIRMED: NativeActionResult = {
+  outcome: 'not_confirmed',
+  errorCode: 'not_confirmed',
+  detail: null,
+};
+
+/**
+ * Runs an action's sends (`run`, given its gate to run them under) until the action's deadline or signal, and a door
+ * command also until its own 10 s: then the gate closes, so a frame still waiting in herdsman's queues is dropped
+ * unsent, and the answer says whether a frame of it had gone out. A door command's gate also closes once the run ends;
+ * another command's stays open then, since a converter may still send a follow-up (a read) it doesn't wait for.
+ */
+export function runWithinDeadline(
+  ctx: Pick<IntegrationContext, 'now' | 'setTimeout'>,
+  req: ActionDeadline,
+  door: boolean,
+  run: (gate: DoorSendGate) => Promise<NativeActionResult>,
+): Promise<NativeActionResult> {
+  const left = msLeft(req, ctx.now());
+  if (left <= 0) return Promise.resolve(notSent());
+  const ownLimitFirst = door && ZIGBEE_DOOR_COMMAND_TIMEOUT_MS < left;
+  const gate: DoorSendGate = { open: true, sent: false };
+  return new Promise<NativeActionResult>((resolve, reject) => {
+    let settled = false;
+    const finish = (closeGate: boolean, settle: () => void) => {
+      if (settled) return;
+      settled = true;
+      timer.cancel();
+      req.signal.removeEventListener('abort', onAbort);
+      if (closeGate) gate.open = false;
+      settle();
+    };
+    const stop = (byOwnLimit: boolean) =>
+      finish(true, () => {
+        if (byOwnLimit) resolve(gate.sent ? DOOR_TIMED_OUT : DOOR_BUSY);
+        else resolve(gate.sent ? NOT_CONFIRMED : notSent());
+      });
+    const onAbort = () => stop(false);
+    const timer = ctx.setTimeout(
+      () => stop(ownLimitFirst),
+      ownLimitFirst ? ZIGBEE_DOOR_COMMAND_TIMEOUT_MS : left,
+    );
+    req.signal.addEventListener('abort', onAbort, { once: true });
+    run(gate).then(
+      (res) => finish(door, () => resolve(res)),
+      (err) => finish(door, () => reject(err)),
+    );
+  });
 }

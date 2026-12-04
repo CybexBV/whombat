@@ -3609,3 +3609,141 @@ describe('zigbee running instance: pairing, removeDevice, door safety, moved int
     expect(probed.at(-1)).toBe('192.0.2.58:6638');
   });
 });
+
+describe('zigbee action deadlines', () => {
+  const start = async (devices: Device[]) => {
+    const ctx = makeTestContext({ dataDir: makeTempDir() });
+    const defs = makeDefinitions();
+    const coord = new Device({ ieeeAddr: '0x00124b0011223344', type: 'Coordinator', networkAddress: 0 });
+    let ctrl: FakeController | undefined;
+    const instance = await startZigbeeInstance(
+      ctx,
+      {
+        adapter: 'zstack',
+        transport: { kind: 'tcp', host: '192.0.2.40', port: 6638 },
+        network: generateNewNetworkConfig(),
+      },
+      recordEvents(),
+      {
+        probeTcp: blankStick,
+        createController: (options) => {
+          ctrl = new FakeController(options, [coord, ...devices]);
+          return ctrl;
+        },
+        findDefinition: async (dev) => (dev.modelID ? defs.get(dev.modelID) : undefined),
+      },
+    );
+    const queue = must(must(ctrl, 'controller').adapter, 'adapter').queue;
+    // A stand-in for herdsman's own request to the device that holds its turn in the adapter queue.
+    const hold = (dev: Device) => {
+      let release: () => void = () => {};
+      const held = queue.execute(
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+          }),
+        dev.networkAddress,
+      );
+      return async () => {
+        release();
+        await held;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      };
+    };
+    return { ctx, instance, hold };
+  };
+  const settle = () => new Promise<void>((resolve) => setImmediate(resolve));
+  const notReached = { outcome: 'failed', errorCode: 'not_reached', detail: null };
+
+  it('drops a door command whose deadline passed, or that was given up, while it waited in the queue', async () => {
+    const lockDev = new Device({
+      ieeeAddr: '0x00158d0001000002',
+      type: 'Router',
+      networkAddress: 0x1002,
+      modelID: 'EX-LOCK',
+    });
+    const lockEp = must(lockDev.endpoints[0], 'lock ep');
+    const { ctx, instance, hold } = await start([lockDev]);
+    const unlock = (extra: { notAfter?: number; signal?: AbortSignal }) =>
+      instance.act(
+        actionRequest({
+          deviceKey: lockDev.ieeeAddr,
+          capabilityKey: 'lock_state',
+          kind: 'lock',
+          action: { kind: 'door', command: 'unlock' },
+          ...extra,
+        }),
+      );
+
+    try {
+      // The deadline comes before the door's own 10 s.
+      const releaseFirst = hold(lockDev);
+      const late = unlock({ notAfter: ctx.now() + 3_000 });
+      await settle();
+      ctx.advance(3_000);
+      await releaseFirst();
+      expect(await late).toEqual(notReached);
+      expect(lockEp.commands).toHaveLength(0);
+
+      const releaseSecond = hold(lockDev);
+      const given = new AbortController();
+      const aborted = unlock({ signal: given.signal });
+      await settle();
+      given.abort();
+      await releaseSecond();
+      expect(await aborted).toEqual(notReached);
+      expect(lockEp.commands).toHaveLength(0);
+
+      expect(await unlock({})).toMatchObject({ outcome: 'done' });
+      expect(lockEp.commands).toHaveLength(1);
+    } finally {
+      await instance.stop();
+    }
+  });
+
+  it('drops a light command that waited past its deadline, and never leaves one for a sleeping device', async () => {
+    const lightDev = new Device({
+      ieeeAddr: '0x00158d0001000001',
+      type: 'Router',
+      networkAddress: 0x1001,
+      modelID: 'EX-LIGHT',
+    });
+    const sleepyLight = new Device({
+      ieeeAddr: '0x00158d0001000003',
+      type: 'EndDevice',
+      networkAddress: 0x1003,
+      modelID: 'EX-LIGHT',
+      pendingRequestTimeout: 60_000,
+    });
+    const lightEp = must(lightDev.endpoints[0], 'light ep');
+    const sleepyEp = must(sleepyLight.endpoints[0], 'sleepy ep');
+    const { ctx, instance, hold } = await start([lightDev, sleepyLight]);
+    const turnOn = (dev: Device, notAfter?: number) =>
+      instance.act(
+        actionRequest({
+          deviceKey: dev.ieeeAddr,
+          capabilityKey: 'state',
+          kind: 'light',
+          action: { kind: 'turn_on' },
+          ...(notAfter !== undefined ? { notAfter } : {}),
+        }),
+      );
+
+    try {
+      const release = hold(lightDev);
+      const late = turnOn(lightDev, ctx.now() + 2_000);
+      await settle();
+      ctx.advance(2_000);
+      await release();
+      expect(await late).toEqual(notReached);
+      expect(lightEp.commands).toHaveLength(0);
+
+      sleepyEp.nextError = new Error('Timeout after 10000ms (MAC_NO_ACK)');
+      expect((await turnOn(sleepyLight)).outcome).toBe('not_confirmed');
+      expect(sleepyEp.commands[0]?.options).toMatchObject({ sendPolicy: 'immediate' });
+      expect(sleepyEp.queuedRequests).toHaveLength(0);
+    } finally {
+      await instance.stop();
+    }
+  });
+});
