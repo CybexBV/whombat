@@ -3,7 +3,8 @@
  * everything that waits for the owner in one list, one row per subject, in three sections by the effort it asks.
  * Ready to book (checked and balanced: Book, or Book all), Your choice (one button in the row answers it) and Needs a
  * look (Open). Each section comes a page at a time from the box (`finance.todo` with its group) with Show more, and
- * hides when empty. An Inbox item's reason in the address shows only that reason's questions. After an answer the row
+ * hides when empty. A bank link that needs the owner comes first, in a section of its own. An Inbox item's reason in
+ * the address shows only that reason's questions. After an answer the row
  * leaves as the list is read again; a refusal says why in the row.
  */
 import { useQueryClient } from '@tanstack/react-query';
@@ -33,12 +34,15 @@ import {
 } from '@whombat/protocol/session';
 import { type ReactNode, useState } from 'react';
 import { cx } from '../../components/cx';
+import { useToast } from '../../components/Toast';
+import { useWebI18n } from '../../i18n/provider';
 import { BankAnswerModal } from './BankAnswerModal';
+import { BankLinkTodo, useBankLinkOn } from './BankLink';
 import { BusinessStrip } from './BusinessStrip';
 import { runBookAll } from './bookAll';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { lookReasonText, parseDraftLookReason } from './lookWords';
+import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { PaysItemModal } from './PaysItemModal';
 import { DossierLink, EmptyCard, fin, Notice, TabLink, useRefusalWords } from './parts';
 import { ReceiptModal } from './ReceiptModal';
@@ -50,7 +54,14 @@ import {
   type ReceiptBankLine,
 } from './receiptModel';
 import { type FinanceSearch, STAGING } from './search';
-import { type TodoAction, type TodoContext, type TodoRow, type TodoTarget, todoRow } from './todoModel';
+import {
+  purchasePairBody,
+  type TodoAction,
+  type TodoContext,
+  type TodoRow,
+  type TodoTarget,
+  todoRow,
+} from './todoModel';
 import { YearEndTodo } from './YearEndTodo';
 
 const f = api.finance;
@@ -137,6 +148,15 @@ export function TodoTab({
         [])
       : [];
   const stripAdminIds = new Set(strips.map((st) => st.administrationId));
+  // A bank link that needs the owner, on a box that has the link; a question's own filter leaves it out.
+  const linkOn = useBankLinkOn();
+  const bankLinks =
+    linkOn && !search.reason
+      ? (sections.ready.pages[0]?.bankLinks ??
+        sections.choice.pages[0]?.bankLinks ??
+        sections.look.pages[0]?.bankLinks ??
+        [])
+      : [];
   const totalVatHeld = strips.reduce((n, st) => n + st.vatHeldCount, 0);
   // An Inbox item's group or subset filter: the box filters them (an older one gives everything, so
   // the rows are filtered here too).
@@ -154,7 +174,11 @@ export function TodoTab({
         <EmptyCard title={t('fin.loadFailed')} />
       </div>
     );
-  const empty = loaded && yearEnd.length === 0 && GROUPS.every(({ group }) => items(group).length === 0);
+  const empty =
+    loaded &&
+    yearEnd.length === 0 &&
+    bankLinks.length === 0 &&
+    GROUPS.every(({ group }) => items(group).length === 0);
   // Payments that wait only for a receipt's draft to be booked: Book all books each right after it.
   const followers = bookAllFollowers([...items('ready'), ...items('look')]);
 
@@ -233,6 +257,7 @@ export function TodoTab({
           {stopped}
         </p>
       ) : null}
+      <BankLinkTodo burrow={burrow} links={bankLinks} fmt={fmt} />
       {empty ? (
         <EmptyCard title={t('fin.ov.nothing')} />
       ) : (
@@ -510,10 +535,7 @@ function BookAll({
           if (refusal?.code !== 'needs_look') return null;
           const parsed = parseDraftLookReason(refusal.reason);
           return parsed
-            ? lookReasonText(parsed, (key, values) => t(key as never, values), {
-                money: fmt.money,
-                period: fmt.period,
-              })
+            ? lookReasonText(parsed, (key, values) => t(key as never, values), lookWordFormat(fmt))
             : t('fin.err.needs_look');
         },
         // A draft an earlier booking of this run made again (a credit note following its invoice) is skipped too.
@@ -595,6 +617,8 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
   const { client } = useWhombat();
   const qc = useQueryClient();
   const approve = useApproveProposal(burrow);
+  const toast = useToast();
+  const { t } = useWebI18n();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const ok = <T,>(result: { status: string; data?: T }): T => {
@@ -680,6 +704,16 @@ function useTodoAnswer(burrow: string, guardsOn: boolean) {
           }),
         );
         return;
+      case 'purchase_pair': {
+        const out = ok(
+          await client.request(f.purchasePair, { params: { burrow }, body: purchasePairBody(a) }),
+        );
+        // Same purchase found nothing open on the document for this payment: it waits for the owner in To do. With the
+        // document not booked yet, its payment is drafted once it is.
+        if (out.paymentWaits) toast.show(t('fin.pair.waits'));
+        else if (out.paymentWhenBooked) toast.show(t('fin.pair.whenBooked'));
+        return;
+      }
       case 'pays_item':
       case 'add_receipt':
       case 'type_receipt':
@@ -753,6 +787,8 @@ function TodoRowView({
           );
         }
         return t(a.answer === 'for_accountant' ? 'fin.ans.for_accountant' : 'fin.ans.decide_later');
+      case 'purchase_pair':
+        return t(a.answer === 'same' ? 'fin.pair.same' : 'fin.pair.different');
       case 'book':
         return t('fin.todo.book');
       case 'reject':

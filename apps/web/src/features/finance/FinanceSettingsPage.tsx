@@ -1,10 +1,11 @@
 /**
  * Settings → Finance (Whombat finance.md; docs/design-handoff/finance, “Settings → Finance”): the owner's switch, a
- * note when the box's disk isn't encrypted, then the businesses, their accounts, bank accounts, the mailboxes Finance
- * reads and the months. A business's own form opens here too (`?tab=finance&admin=<id|new>`), so the page is one place.
+ * note when the box's disk isn't encrypted, then the businesses, their accounts, bank accounts, the bank link, the
+ * mailboxes Finance reads and the months. A business's own form opens here too (`?tab=finance&admin=<id|new>`), so the page is one place.
  * Only the owner sees it; the settings list shows it only to them.
  */
 import { Link, useSearch } from '@tanstack/react-router';
+import { financeRefusal } from '@whombat/client/finance';
 import {
   useFinanceAdministrations,
   useFinanceBankAccounts,
@@ -31,6 +32,7 @@ import { Icon } from '../../components/Icon';
 import { Toggle } from '../../components/Toggle';
 import { useNow } from '../messaging/useRoom';
 import { AiReadingSection } from './AiReadingSection';
+import { BankLinkSettings } from './BankLink';
 import { BusinessForm } from './BusinessForm';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
 import { lastClosed, nextToClose } from './model';
@@ -102,6 +104,7 @@ function FinanceSettings({ burrow }: { burrow: string }) {
             <>
               <Accounts burrow={burrow} admins={list} fmt={fmt} />
               <BankAccounts burrow={burrow} admins={list} fmt={fmt} />
+              <BankLinkSettings burrow={burrow} fmt={fmt} />
               <Mailboxes burrow={burrow} admins={list} fmt={fmt} />
               {aiReadingOn ? <AiReadingSection burrow={burrow} admins={list} fmt={fmt} /> : null}
               <Months burrow={burrow} admins={list} fmt={fmt} />
@@ -479,8 +482,19 @@ function BusinessMonths({
   const shown = all.filter((p) => p.startsOn <= day);
   const closed = closedThrough ?? (closedThrough === null ? null : lastClosed(all)?.period);
   const next = nextToClose(all, day);
-  const closeMonth = (p: FinancePeriod) =>
-    close.mutate({ params: { administrationId: admin.id, period: p.period } });
+  // The month last asked to close: a bank link that hasn't brought in its last days asks before it closes.
+  const [closing, setClosing] = useState<string | null>(null);
+  const closeMonth = (p: FinancePeriod, evenIfLinkBehind = false) => {
+    setClosing(p.period);
+    close.mutate({
+      params: { administrationId: admin.id, period: p.period },
+      ...(evenIfLinkBehind ? { body: { evenIfLinkBehind: true } } : {}),
+    });
+  };
+  const linkBehind =
+    closing !== null && financeRefusal(close.error)?.code === 'bank_link_behind_month'
+      ? all.find((p) => p.period === closing)
+      : undefined;
   return (
     <>
       <div className={cx(fin.ch, fin.chWrap, !first && fin.chLine)}>
@@ -547,7 +561,24 @@ function BusinessMonths({
             </button>
           </div>
         ))}
-      {close.error ? (
+      {linkBehind ? (
+        <div className={fin.pad} data-close-link-behind={linkBehind.period}>
+          <Notice warn>{t('fin.set.closeLinkBehind', { month: fmt.month(linkBehind.period) })}</Notice>
+          <div className={fin.modalActions}>
+            <button type="button" className={cx(fin.btn, fin.small)} onClick={() => close.reset()}>
+              {t('fin.set.closeLinkWait')}
+            </button>
+            <button
+              type="button"
+              className={cx(fin.btn, fin.small, fin.primary)}
+              disabled={close.isPending}
+              onClick={() => closeMonth(linkBehind, true)}
+            >
+              {t('fin.set.closeLinkAnyway')}
+            </button>
+          </div>
+        </div>
+      ) : close.error ? (
         <div className={fin.pad}>
           <Refusal error={close.error} />
         </div>

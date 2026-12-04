@@ -18,7 +18,7 @@ import narrow from './FinanceNarrow.module.css';
 import place from './FinancePlace.module.css';
 import trail from './FinanceTrail.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
-import { lookReasonText, parseDraftLookReason } from './lookWords';
+import { lookReasonText, lookWordFormat, parseDraftLookReason } from './lookWords';
 import { type ChipTone, refusalKey, type SourceMark } from './model';
 import type { FinanceSearch } from './search';
 
@@ -152,11 +152,14 @@ export function BusinessSelect({
 
 /** A plain choice dressed as the picker (a month, a period, an account). */
 export function PlainSelect({
+  id,
   label,
   value,
   onChange,
   options,
 }: {
+  /** For a `<label htmlFor>` beside it. */
+  id?: string;
   label: string;
   value: string;
   onChange: (next: string) => void;
@@ -164,7 +167,7 @@ export function PlainSelect({
 }) {
   return (
     <span className={styles.selectWrap}>
-      <select aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
+      <select id={id} aria-label={label} value={value} onChange={(e) => onChange(e.target.value)}>
         {options.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -278,12 +281,14 @@ export function ChartCut({ chart }: { chart: FinanceChart | undefined }) {
 
 /** The words for why a change was refused, each Finance code its own. */
 export function useRefusalWords() {
-  const { t } = useWebI18n();
+  const fmt = useFinanceFormat();
+  const { t } = fmt;
   return (error: unknown) => {
     const refusal = financeRefusal(error);
-    if (refusal?.code === 'needs_look') {
+    if (refusal?.code === 'needs_look' || refusal?.code === 'same_purchase') {
       const parsed = parseDraftLookReason(refusal.reason);
-      if (parsed) return lookReasonText(parsed, (key, values) => t(key as never, values));
+      if (parsed)
+        return lookReasonText(parsed, (key, values) => t(key as never, values), lookWordFormat(fmt));
     }
     return t(refusalKey(refusal));
   };

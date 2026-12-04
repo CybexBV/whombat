@@ -1,0 +1,6 @@
+{
+  "access_token": "sandbox-access-token-not-a-secret",
+  "expires_in": 1799,
+  "scope": "ai",
+  "token_type": "bearer"
+}

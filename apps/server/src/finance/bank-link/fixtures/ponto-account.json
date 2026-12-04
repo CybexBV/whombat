@@ -1,0 +1,60 @@
+{
+  "data": {
+    "type": "account",
+    "relationships": {
+      "financialInstitution": {
+        "links": {
+          "related": "https://api.myponto.com/financial-institutions/2d5a3b1c-6f0e-4b8a-9c3d-0f1e2a3b4c5d"
+        },
+        "data": { "type": "financialInstitution", "id": "2d5a3b1c-6f0e-4b8a-9c3d-0f1e2a3b4c5d" }
+      },
+      "transactions": {
+        "meta": { "type": "transaction" },
+        "links": {
+          "related": "https://api.myponto.com/accounts/7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b/transactions"
+        }
+      }
+    },
+    "meta": {
+      "synchronizedAt": "2026-11-30T07:31:12.512Z",
+      "latestSynchronization": {
+        "type": "synchronization",
+        "id": "5c6d7e8f-9a0b-4c1d-8e2f-3a4b5c6d7e8f",
+        "attributes": {
+          "updatedAt": "2026-11-30T07:31:12.512Z",
+          "subtype": "accountDetails",
+          "status": "success",
+          "resourceType": "account",
+          "resourceId": "7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b",
+          "errors": [],
+          "customerIpAddress": "203.0.113.10",
+          "createdAt": "2026-11-30T07:31:10.004Z"
+        }
+      },
+      "availability": "available"
+    },
+    "links": { "self": "https://api.myponto.com/accounts/7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b" },
+    "id": "7f3e1c2a-8b4d-4e6f-9a0b-1c2d3e4f5a6b",
+    "attributes": {
+      "subtype": "checking",
+      "reference": "NL04VOOR0123456789",
+      "referenceType": "IBAN",
+      "product": "Zakelijke rekening",
+      "internalReference": "a1b2c3d4",
+      "holderName": "Voorbeeld B.V.",
+      "description": "Zakelijke rekening",
+      "deprecated": false,
+      "currentBalanceVariationObservedAt": "2026-11-30T07:31:12.512Z",
+      "currentBalanceReferenceDate": "2026-11-30T07:31:12.512Z",
+      "currentBalanceChangedAt": "2026-11-29T19:30:41.120Z",
+      "currentBalance": 1234.5,
+      "currency": "EUR",
+      "availableBalanceVariationObservedAt": "2026-11-30T07:31:12.512Z",
+      "availableBalanceReferenceDate": "2026-11-30T07:31:12.512Z",
+      "availableBalanceChangedAt": "2026-11-29T19:30:41.120Z",
+      "availableBalance": 1234.5,
+      "authorizedAt": "2026-06-10T09:12:00.000Z",
+      "authorizationExpirationExpectedAt": "2026-12-07T09:12:00.000Z"
+    }
+  }
+}

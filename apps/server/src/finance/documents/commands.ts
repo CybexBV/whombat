@@ -390,7 +390,7 @@ export const financeUpdateDossierFields = financeCommand({
 });
 
 /** Signs that a dossier's administration changed (ids and the rule only). */
-async function routed(ctx: ApplyContext, row: DossierRow): Promise<void> {
+export async function routed(ctx: ApplyContext, row: DossierRow): Promise<void> {
   await ctx.emit({
     type: 'finance.dossier_routed',
     kind: 'System',

@@ -28,6 +28,21 @@ export function normalizeInvoiceNumber(value: string | null | undefined): string
   return key || null;
 }
 
+/**
+ * The characters of an NFKD form whose upper case is a Latin letter only by Unicode's rules, not by ASCII's: `ß` is
+ * `SS` and the dotless `ı` is `I` to `normalizeInvoiceNumber`. A database that upper-cases only ASCII letters must
+ * replace these first to read a reference as the matcher does (a unit test checks every code point).
+ */
+export const UNICODE_ONLY_UPPER_CASE: readonly (readonly [from: string, to: string])[] = [
+  ['ß', 'SS'],
+  ['ı', 'I'],
+];
+
+/** What a document comes to, as its booking reads it: the total with VAT, else the amount due. Null when neither. */
+export function documentGross(fields: Pick<InvoiceFields, 'totalGross' | 'amountDue'>): number | null {
+  return fields.totalGross ?? fields.amountDue ?? null;
+}
+
 /** A VAT id without spaces, dots and dashes, upper case (`nl 0000.99.998.b.57` → `NL000099998B57`). */
 export function normalizeVatId(value: string | null | undefined): string | null {
   if (!value) return null;
@@ -211,6 +226,27 @@ export function normalizeName(value: string | null | undefined): string | null {
   while (joined.length > 1 && LEGAL_FORMS.has(joined[0] as string)) joined.shift();
   const name = joined.join(' ');
   return name || null;
+}
+
+/**
+ * The legal form a name carries at its ends, as compared (`Voorbeeld Holding B.V.` → `bv`, `Stichting Voorbeeld` →
+ * `stichting`), or null when it carries none: what tells `Voorbeeld B.V.` from `Voorbeeld C.V.`, which `normalizeName`
+ * makes one.
+ */
+export function legalFormOf(value: string | null | undefined): string | null {
+  const words = nameWords(value);
+  const form: string[] = [];
+  while (words.length > 1 && LEGAL_FORMS.has(words[words.length - 1] as string))
+    form.unshift(words.pop() as string);
+  while (words.length > 1 && LEGAL_FORMS.has(words[0] as string)) form.unshift(words.shift() as string);
+  return form.length > 0 ? form.join(' ') : null;
+}
+
+/** A legal form written on its own (`B.V.`, `N. V.`), as `legalFormOf` gives it (`bv`); null when empty. */
+export function legalFormKey(form: string | null | undefined): string | null {
+  if (!form?.trim()) return null;
+  // Read as the end of a name, so `B. V.` joins up as it would there; a form Finance doesn't know stays as written.
+  return legalFormOf(`naam ${form}`) ?? (nameWords(form).join(' ') || null);
 }
 
 /**

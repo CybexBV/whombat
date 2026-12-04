@@ -9,8 +9,10 @@ import type {
   FinanceBankLine,
   FinanceDossierSummary,
   FinanceProposal,
+  FinancePurchasePairBody,
   FinanceTodoItem,
   PeriodKey,
+  SamePurchaseReason,
 } from '@whombat/core';
 import { extractTaxPaymentReference, suspenseAnswerFor } from '@whombat/core/finance';
 import { deadlinePeriodLabel } from './format';
@@ -60,6 +62,12 @@ export type TodoAction =
       answer: 'for_accountant' | 'decide_later';
       expectedDraft: { id: string; version: number } | null;
       businessName?: string;
+    }
+  | {
+      kind: 'purchase_pair';
+      answer: 'different' | 'same';
+      administrationId: string;
+      reason: SamePurchaseReason;
     }
   | { kind: 'book'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
   | { kind: 'reject'; proposal: Pick<FinanceProposal, 'id' | 'version'> }
@@ -188,6 +196,33 @@ function amountOf(item: FinanceTodoItem): TodoRow['amount'] {
   if (item.bankLine) return { cents: item.bankLine.amount, currency: item.bankLine.currency };
   if (item.proposal) return { cents: item.proposal.lines.reduce((n, l) => n + l.debit, 0), currency: null };
   return null;
+}
+
+/** The double check on costs' two answers for a draft it holds: *Same purchase* only where it can undo the cost. */
+function purchasePairActions(
+  reasons: readonly NonNullable<FinanceProposal['lookReasons']>[number][],
+  administrationId: string,
+): TodoAction[] {
+  const reason = reasons.find((r): r is SamePurchaseReason => r.code === 'same_purchase');
+  if (!reason) return [];
+  return [
+    { kind: 'purchase_pair', answer: 'different', administrationId, reason },
+    ...(reason.canSame
+      ? [{ kind: 'purchase_pair' as const, answer: 'same' as const, administrationId, reason }]
+      : []),
+  ];
+}
+
+/** What *Different purchase* and *Same purchase* send (`finance.purchasePair`), echoing the versions the row showed. */
+export function purchasePairBody(a: Extract<TodoAction, { kind: 'purchase_pair' }>): FinancePurchasePairBody {
+  return {
+    administrationId: a.administrationId,
+    dossierId: a.reason.dossierId,
+    dossierVersion: a.reason.dossierVersion,
+    bankLineId: a.reason.bankLineId,
+    cost: { proposalId: a.reason.costProposalId, version: a.reason.costVersion },
+    answer: a.answer,
+  };
 }
 
 /** A row of To do for one item. */
@@ -372,10 +407,14 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
       const problem = p.problems[0];
       if (problem) {
         const overpay = reasons.some((r) => r.code === 'overpayment_suspense');
+        // The double check's hold waits for its answer whatever else the draft lacks: say it and offer its buttons.
+        const pair = reasons.find((r) => r.code === 'same_purchase');
         const text = overpay
           ? reasons.map((r) => lookReasonText(r, t, wordFmt)).join(' · ')
           : t('fin.todo.cantBook', { problem: t(`fin.problem.${problem}`) });
-        return row([text, ...readyNotes].filter(Boolean).join(' · '), [
+        const pairLine = pair && !overpay ? lookReasonText(pair, t, wordFmt) : null;
+        return row([text, pairLine, ...readyNotes].filter(Boolean).join(' · '), [
+          ...purchasePairActions(reasons, p.administrationId),
           ...paysActions,
           ...fallbackActions(),
           ...openAction,
@@ -398,6 +437,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
         // A non-refusal note keeps Book usable; an unedited fallback bank line can also take Quick answer / Own transfer.
         const canBook = p.refuses !== true && item.checksOk !== false;
         const actions: TodoAction[] = [
+          ...purchasePairActions(reasons, p.administrationId),
           ...paysActions,
           ...(canBook ? [{ kind: 'book' as const, proposal: { id: p.id, version: p.version } }] : []),
           ...fallbackActions(),

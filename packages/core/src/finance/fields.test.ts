@@ -7,6 +7,8 @@ import {
   hasLegalForm,
   isValidIban,
   isVatIdFormat,
+  legalFormKey,
+  legalFormOf,
   legalNamesIn,
   mod97,
   normalizeIban,
@@ -16,6 +18,7 @@ import {
   normalizeRegistrationId,
   normalizeVatId,
   shortNameOf,
+  UNICODE_ONLY_UPPER_CASE,
 } from './fields.js';
 
 describe('normalizers', () => {
@@ -25,6 +28,23 @@ describe('normalizers', () => {
     expect(normalizeInvoiceNumber('001')).toBe('001');
     expect(normalizeInvoiceNumber(' - ')).toBeNull();
     expect(normalizeInvoiceNumber(null)).toBeNull();
+  });
+
+  it('names every character whose upper case is a Latin letter only by Unicode’s rules', () => {
+    // A database's ASCII upper case, after it replaced the listed characters, keeps what `normalizeInvoiceNumber` does.
+    const ascii = (text: string) => {
+      let out = text.normalize('NFKD');
+      for (const [from, to] of UNICODE_ONLY_UPPER_CASE) out = out.split(from).join(to);
+      return out.replace(/[a-z]/g, (c) => c.toUpperCase()).replace(/[^A-Z0-9]/g, '');
+    };
+    const differ: string[] = [];
+    for (let cp = 0x80; cp <= 0x10ffff; cp += 1) {
+      if (cp >= 0xd800 && cp <= 0xdfff) continue;
+      const c = String.fromCodePoint(cp);
+      if (ascii(c) !== (normalizeInvoiceNumber(c) ?? '')) differ.push(c);
+    }
+    expect(differ).toEqual([]);
+    expect(normalizeInvoiceNumber('Straße-2026-0028')).toBe(normalizeInvoiceNumber('STRASSE-2026-0028'));
   });
 
   it('makes VAT ids comparable and checks their shape', () => {
@@ -80,6 +100,17 @@ describe('normalizers', () => {
     expect(hasLegalForm('Jan Voorbeeld')).toBe(false);
     expect(hasLegalForm('B.V.')).toBe(false);
     expect(hasLegalForm(null)).toBe(false);
+  });
+
+  it('reads the legal form a name carries, to tell B.V. from C.V.', () => {
+    expect(legalFormOf('Voorbeeld Holding B.V.')).toBe('bv');
+    expect(legalFormOf('VOORBEELD HOLDING BV')).toBe(legalFormKey('B. V.'));
+    expect(legalFormOf('Voorbeeld C.V.')).toBe('cv');
+    expect(legalFormOf('Stichting Voorbeeld')).toBe('stichting');
+    expect(legalFormOf('Voorbeeld Holding')).toBeNull();
+    expect(legalFormOf('B.V.')).toBeNull();
+    expect(legalFormKey('B.V.')).toBe('bv');
+    expect(legalFormKey(null)).toBeNull();
   });
 
   it('finds the company names inside a line, each up to its legal form', () => {

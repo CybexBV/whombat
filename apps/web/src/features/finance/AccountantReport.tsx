@@ -52,6 +52,10 @@ export function AccountantReport({
     amount: { cents: number; currency: string } | null;
     dossierId?: string | null;
     bankTab?: boolean;
+    /** A pair the double check holds in To do until the owner answers. */
+    held?: boolean;
+    /** A cost without a receipt the owner changed by hand before it was posted. */
+    edited?: boolean;
   } => {
     switch (item.kind) {
       case 'suspense_open':
@@ -297,6 +301,61 @@ export function AccountantReport({
           amount: { cents: item.total, currency },
           dossierId: item.dossierId,
         };
+      case 'possibly_same_purchase':
+        return {
+          key: `pair:${item.bankLineId}:${item.dossierId}`,
+          date: item.entryDate,
+          what: t(
+            item.partyMatch ? 'fin.acct.kind.possibly_same_purchase' : 'fin.acct.kind.same_amount_purchase',
+          ),
+          detail: [
+            item.lineCounterpartyName,
+            // The document's party only when the payment names someone else (or no one).
+            item.counterpartyName?.trim().toLowerCase() === item.lineCounterpartyName?.trim().toLowerCase()
+              ? null
+              : item.counterpartyName,
+            item.invoiceNumber,
+            item.documentDate ? fmt.dayShort(item.documentDate) : null,
+            item.entryNumber !== null
+              ? t('fin.acct.note.entry', { entry: item.entryNumber })
+              : t('fin.acct.note.costDraft'),
+            item.documentBooked ? null : t('fin.acct.note.documentDraft'),
+            // Amount only: "probably two purchases" only when the payment is known to have gone to someone else.
+            item.partyMatch
+              ? null
+              : t(item.partiesDiffer ? 'fin.acct.note.otherParty' : 'fin.acct.note.sameAmount'),
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          ...(item.partyMatch
+            ? { warn: t(item.held ? 'fin.acct.note.pairHeld' : 'fin.acct.note.samePurchase') }
+            : {}),
+          held: item.held,
+          amount: { cents: item.amount, currency },
+          dossierId: item.dossierId,
+        };
+      case 'cost_answer':
+        return {
+          key: `cost:${item.entryId}`,
+          date: item.entryDate,
+          what: t(`fin.acct.kind.cost_answer.${item.answer}`),
+          detail: [
+            item.counterpartyName ?? item.description,
+            // Every line of the posting but the bank's, each with its amount when there are more.
+            ...item.lines.map((l) => {
+              const account = t('fin.acct.note.account', { code: l.accountCode, name: l.accountName });
+              return item.lines.length > 1
+                ? `${account} ${fmt.money(l.debit - l.credit, currency)}`
+                : account;
+            }),
+            t('fin.acct.note.entry', { entry: item.entryNumber }),
+            item.edited ? t('fin.acct.note.changedByHand') : null,
+          ]
+            .filter(Boolean)
+            .join(' · '),
+          edited: item.edited,
+          amount: { cents: item.lines.reduce((sum, l) => sum + l.debit - l.credit, 0), currency },
+        };
       case 'foreign_new_line':
         return {
           key: `fx:${item.bankLineId}`,
@@ -350,7 +409,12 @@ export function AccountantReport({
                 {report.items.map((item) => {
                   const row = describe(item);
                   return (
-                    <tr key={row.key} data-acct-kind={item.kind}>
+                    <tr
+                      key={row.key}
+                      data-acct-kind={item.kind}
+                      {...(row.held ? { 'data-acct-held': '' } : {})}
+                      {...(row.edited ? { 'data-acct-edited': '' } : {})}
+                    >
                       <td className={fin.date}>{fmt.dayShort(row.date)}</td>
                       <td>
                         <span className={css.acctKind}>{row.what}</span>

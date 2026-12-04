@@ -26,6 +26,7 @@ import {
   type FinanceAdministration,
   type FinanceBankAccount,
   type FinanceBankLine,
+  type FinanceBankLink,
   type FinanceBankStatement,
   type FinanceDossierSummary,
   type FinanceProposal,
@@ -47,9 +48,16 @@ import type { z } from 'zod';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { BankAnswerModal } from './BankAnswerModal';
+import { BankLinkLine, useBankLinks } from './BankLink';
 import { EditDraft } from './EditDraft';
 import { type FinanceFormat, ibanGroups, useFinanceFormat } from './format';
-import { bankLineNoteText, draftOriginSubtitle, lookReasonText, readyNoteText } from './lookWords';
+import {
+  bankLineNoteText,
+  draftOriginSubtitle,
+  lookReasonText,
+  lookWordFormat,
+  readyNoteText,
+} from './lookWords';
 import { fxRateOf } from './model';
 import { PaysItemModal } from './PaysItemModal';
 import { draftTitle, titleWords } from './pageModel';
@@ -72,6 +80,7 @@ export function BankTab({
   const admin = search.admin && search.admin !== STAGING ? search.admin : undefined;
   const scope = admin ? { administrationId: admin } : {};
   const accounts = useFinanceBankAccounts({ params: { burrow }, query: scope });
+  const bankLinks = useBankLinks(burrow);
   // Each account's latest statement, as the box chooses it among all of them.
   const statements = useFinanceStatements({
     params: { burrow },
@@ -137,6 +146,7 @@ export function BankTab({
               business={adminName(a.administrationId)}
               last={last}
               waiting={waiting.find((w) => w.bankAccountId === a.id)?.count ?? 0}
+              links={bankLinks.data?.links}
               fmt={fmt}
             />
           );
@@ -262,12 +272,15 @@ function AccountCard({
   business,
   last,
   waiting,
+  links,
   fmt,
 }: {
   account: FinanceBankAccount;
   business: string;
   last: FinanceBankStatement | null;
   waiting: number;
+  /** The bank links, to say whether this account comes in by itself and is behind. */
+  links: readonly FinanceBankLink[] | undefined;
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
@@ -332,6 +345,7 @@ function AccountCard({
         ) : (
           <div className={fin.label}>{t('fin.bank.noStatement')}</div>
         )}
+        <BankLinkLine links={links} bankAccountId={account.id} fmt={fmt} />
         <div className={fin.acctTop}>
           <TabLink
             tab="import"
@@ -384,7 +398,7 @@ function BankRow({
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
-  const wordFmt = { money: fmt.money, period: fmt.period };
+  const wordFmt = lookWordFormat(fmt);
   const act = useFinanceChange(burrow, api.finance.bankAct);
   const bankAnswer = useFinanceChange(burrow, api.finance.bankAnswer);
   const approve = useApproveProposal(burrow);

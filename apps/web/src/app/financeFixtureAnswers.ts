@@ -22,6 +22,7 @@ import {
   applyVatSchemeChange,
   type ChartTemplateId,
   chartTemplate,
+  costAnswerAccounts,
   currentAccountLimitForYear,
   currentAccountLimitTriggerCents,
   defaultPayrollPeriod,
@@ -101,7 +102,12 @@ export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBan
         hasPayroll: l.amount < 0,
         vat5gMatched: false,
         payrollRoomMatched: false,
+        costAnswers: true,
       });
+  const costAccounts = costAnswerAccounts(
+    world.accounts.filter((a) => a.administrationId === admin.id),
+    l.bookingDate,
+  );
 
   const choices: BankAnswerChoice[] = ordered.flatMap((ans): BankAnswerChoice[] => {
     switch (ans) {
@@ -245,6 +251,20 @@ export function fixtureBankAnswers(world: World, bankLineId: string): FinanceBan
           },
         ];
       }
+      case 'receipt_lost':
+      case 'no_receipt_kind': {
+        // The fixtures' lean: office costs for what has no usual account.
+        const usual = costAccounts.find((a) => a.code === '4200') ?? null;
+        return [
+          {
+            answer: ans,
+            available: costAccounts.length > 0,
+            accountCode: usual?.code ?? null,
+            accountName: usual?.name ?? null,
+            accounts: costAccounts.map((a) => ({ code: a.code, name: a.name })),
+          },
+        ];
+      }
       default:
         return [];
     }
@@ -347,6 +367,11 @@ export function fixtureApplyBankAnswer(
     case 'for_accountant':
     case 'decide_later':
       counterCode = findRoleAccount(world, l.administrationId, 'suspense')?.code ?? '1990';
+      origin = { kind: 'answer', answer: b.answer };
+      break;
+    case 'receipt_lost':
+    case 'no_receipt_kind':
+      counterCode = b.accountCode ?? '4200';
       origin = { kind: 'answer', answer: b.answer };
       break;
   }

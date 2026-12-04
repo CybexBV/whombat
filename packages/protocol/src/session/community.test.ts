@@ -53,6 +53,8 @@ import {
   FINANCE_ADDRESS_MINOR,
   FINANCE_AI_READING_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_BANK_LINK_MINOR,
+  FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
@@ -61,10 +63,12 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_MAIL_TRIAL_MINOR,
   FINANCE_MINOR,
+  FINANCE_NAME_MATCH_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_PERIOD_PACKAGE_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_REMATCH_MINOR,
   FINANCE_TODO_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
@@ -131,7 +135,11 @@ describe('the edition (CT-1300, CT-1301)', () => {
 
   it('counts the additions in the session minor: 1 is the local claim’s proof round, 2 the hello’s claim link, 3 mail automations, 4 Find My, 5 its timeline, 6 own names, 7 account pages, 8 the 1Password sync', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: FINANCE_AI_READING_MINOR });
-    expect(FINANCE_AI_READING_MINOR).toBe(65);
+    expect(FINANCE_AI_READING_MINOR).toBe(69);
+    expect(FINANCE_COST_ANSWERS_MINOR).toBe(68);
+    expect(FINANCE_REMATCH_MINOR).toBe(67);
+    expect(FINANCE_NAME_MATCH_MINOR).toBe(66);
+    expect(FINANCE_BANK_LINK_MINOR).toBe(65);
     expect(HOUSE_ALARM_AUTOMATIONS_MINOR).toBe(64);
     expect(HOUSE_MEMBER_SCENES_MINOR).toBe(63);
     expect(FINANCE_RECEIPTS_MINOR).toBe(62);

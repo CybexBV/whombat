@@ -998,7 +998,9 @@ const TABLE = {
   'finance.receiptType': NEVER,
   // *Not a receipt* reverses the receipt's entry (session minor 62).
   'finance.itemAnswer': DESTRUCTIVE_NEVER,
-  // Opt-in per-business AI reading for receipt photos and unreadable PDFs (session minor 65).
+  // *Same purchase* reverses a posted cost booking (session minor 67).
+  'finance.purchasePair': DESTRUCTIVE_NEVER,
+  // Opt-in per-business AI reading for receipt photos and unreadable PDFs (session minor 69).
   'finance.aiReadingModels': READ,
   'finance.aiReadingSet': NEVER,
   'finance.dossiersReadWithAi': NEVER,
@@ -1032,6 +1034,12 @@ const TABLE = {
   'finance.deadlinesList': READ,
   'finance.deadlinesSet': NEVER,
   'finance.deadlineFilerSet': NEVER,
+  // The bank link (session minor 65): reading the provider again changes nothing it holds.
+  'finance.bankLinks': READ,
+  'finance.bankLinkSave': NEVER,
+  'finance.bankLinkRead': NEVER,
+  'finance.bankLinkRemove': DESTRUCTIVE_NEVER,
+  'finance.bankLinkAccountRemove': DESTRUCTIVE_NEVER,
 
   // Whombat House (session minor 42; scenes in minor 48): reads are safe; everyday actions, scene edits and scene runs
   // commit first under receipts; removing a scene is destructive; doors and removing the house are never resent

@@ -6,7 +6,9 @@
 import { EN_FINANCE_AI_READING } from './en-finance-ai-reading';
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
 import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
+import { EN_FINANCE_LINK } from './en-finance-link';
 import { EN_FINANCE_PACKAGE } from './en-finance-package';
+import { EN_FINANCE_PAIRS } from './en-finance-pairs';
 import { EN_FINANCE_RECEIPTS } from './en-finance-receipts';
 import { EN_FINANCE_VAT_SCHEME } from './en-finance-vat-scheme';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
@@ -256,6 +258,7 @@ export const EN_FINANCE = {
   'fin.dos.why.seller_registration_id': 'Why: the KVK number it’s from, {value}, is {business}’s.',
   'fin.dos.why.seller_legal_name_and_address': 'Why: the name and address it’s from are {business}’s.',
   'fin.dos.why.buyer_address': 'Why: it’s sent to {business}’s address.',
+  'fin.dos.why.buyer_legal_name': 'Why: it’s billed to {business}’s full legal name.',
   'fin.dos.why.mail_source': 'Why: it came in through a mailbox that reads only for {business}.',
   'fin.dos.why.person': 'Why: you chose {business}.',
   'fin.dos.why.assistant': 'Why: {assistant} chose {business}.',
@@ -1280,5 +1283,7 @@ export const EN_FINANCE = {
   ...EN_FINANCE_YEAR_END,
   ...EN_FINANCE_RECEIPTS,
   ...EN_FINANCE_VAT_SCHEME,
+  ...EN_FINANCE_LINK,
+  ...EN_FINANCE_PAIRS,
   ...EN_FINANCE_AI_READING,
 } as const;

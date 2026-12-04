@@ -16,6 +16,8 @@
  *                                               everything Finance reads from it and what it would do with it;
  *                                               `?bytes=1` adds the file itself
  *   GET  /finance/businesses                    the businesses: names, addresses, whether an address alone decides
+ *   POST /finance/businesses                    add one as the owner would in the business form (its facts as the
+ *                                               app sends them), saved through the commit pipeline as the owner
  *   POST /finance/businesses/<id>               change those as the owner would in the business form:
  *                                               `{matchByAddress?, addresses?}`, saved through the commit pipeline as
  *                                               the owner, so it shows in the business's history
@@ -27,6 +29,15 @@
  *                                               owner; the intake starts reading it right away
  *   GET  /finance/receipt-typing                receipts typed per business and month, and the seconds it took
  *                                               (counts only)
+ *   GET  /finance/bank-links                    the bank link: each link's state, its accounts' status, settled day,
+ *                                               consent and why it last waited (`wait`: reason, minutes apart for
+ *                                               `cutoff`, when), what its last read stored (counts), and per month the link's
+ *                                               lines, booked, and paid before their invoice was booked; never an
+ *                                               amount, a name, an IBAN or a credential; and whether the box is in
+ *                                               its pilot; `?burrowId=` when the box has several
+ *   GET  /finance/bank-links/pilot              whether the box is in the bank link's pilot: `{on}`; `?burrowId=`
+ *   POST /finance/bank-links/pilot              `{on: true|false}`: put the box in the bank link's pilot (Settings
+ *                                               then offers a new link) or take it out, as the owner; `?burrowId=`
  *
  * Each request is logged by what it asked, never by what it answered.
  */
@@ -34,6 +45,7 @@ import { chmodSync, existsSync, unlinkSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import {
   FINANCE_MAIL_TRIAL_FOLDERS_MAX,
+  FinanceAdministrationCreateBody,
   FinanceMailSourceUpsertBody,
   FinanceMailTrialBody,
   PostalAddress,
@@ -42,8 +54,9 @@ import { and, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
 import { financeAdministrations, financeMailSources } from '../db/schema/index';
 import { thePerson } from '../domain/the-person';
+import { bankLinkRootAnswer } from '../finance/bank-link/pilot';
 import { financeMailSourceUpsert } from '../finance/commands/mail';
-import { financeUpdateAdministration } from '../finance/commands/settings';
+import { financeCreateAdministration, financeUpdateAdministration } from '../finance/commands/settings';
 import { saveMailSource } from '../finance/mail/save-source';
 import { listMailSources } from '../finance/mail/sources';
 import { financeMailTrialsFor } from '../finance/mail/trial';
@@ -138,6 +151,16 @@ export async function rootAnswer(
       ? ok({ typing: await receiptTyping(services.db) })
       : problem(405, 'method_not_allowed', 'GET.');
   const trials = financeMailTrialsFor(services);
+  if (parts[0] === 'finance' && parts[1] === 'bank-links') {
+    const named = searchParams.get('burrowId');
+    return bankLinkRootAnswer(
+      services,
+      method,
+      parts.slice(2),
+      async () => named ?? financeBurrow(services),
+      body,
+    );
+  }
   if (parts[0] !== 'finance' || parts[1] !== 'mail-trials') return problem(404, 'not_found', 'No such path.');
   const [, , id, what, n, ...extra] = parts;
   if (extra.length > 0) return problem(404, 'not_found', 'No such path.');
@@ -217,10 +240,11 @@ async function businessAnswer(
     matchByAddress: r.matchByAddress,
     version: r.version,
   });
+  if (!id && method === 'POST') return addBusiness(services, burrowId, body, shown);
   if (!id)
     return method === 'GET'
       ? ok({ businesses: rows.map(shown) })
-      : problem(405, 'method_not_allowed', 'GET.');
+      : problem(405, 'method_not_allowed', 'GET or POST.');
   const row = rows.find((r) => r.id === id);
   if (!row) return problem(404, 'not_found', 'There is no such business.');
   if (method === 'GET') return ok(shown(row));
@@ -241,6 +265,27 @@ async function businessAnswer(
     'root socket: changed how invoices find a business',
   );
   return ok(shown(res.result.administration));
+}
+
+/** Adds a business as the owner, from the facts the business form sends. */
+async function addBusiness<R>(
+  services: Services,
+  burrowId: string,
+  body: unknown,
+  shown: (row: typeof financeAdministrations.$inferSelect) => R,
+): Promise<Answer> {
+  const parsed = FinanceAdministrationCreateBody.safeParse(body);
+  if (!parsed.success)
+    return problem(400, 'bad_request', parsed.error.issues[0]?.message ?? 'That isn’t a business.');
+  const owner = await thePerson(services.db, burrowId);
+  if (!owner) return problem(404, 'not_found', 'This burrow has no owner.');
+  const res = await services.pipeline.commit(financeCreateAdministration, parsed.data, {
+    burrowId,
+    actorId: owner.id,
+  });
+  if (res.status !== 'ok') return problem(409, res.status, 'The business wasn’t added.');
+  services.log.info({ administrationId: res.result.id }, 'root socket: added a business as the owner');
+  return ok(shown(res.result));
 }
 
 /** The mail sources' paths (see the header). */

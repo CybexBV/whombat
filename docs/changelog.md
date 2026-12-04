@@ -5,6 +5,16 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- Finance drafts a payment that names its invoice as soon as you book that invoice, and asks before a payment is booked
+  as a cost when a receipt or invoice of the same shop has exactly its amount.
+- Book a payment as a cost when you lost the receipt or never get one (like a parking meter), on the account you pick.
+- Finance puts an invoice in the right business when it names that business's full legal name, also when it was sent
+  to your home address.
+- Invoices that waited for you to choose a business move in by themselves once you add that business, or change its
+  details or which businesses a mail folder reads for.
+- On Whombats in the bank link pilot, Finance can bring your bank lines in by itself: link your bank through Ponto in
+  Settings → Finance, and each day's lines arrive a few days later, checked against your bank's balance. Whombat can
+  only read them, never pay.
 - In House settings, Move to Whombat shows which devices Whombat can run itself instead of through Home Assistant,
   what changes before you start, and lets you switch, check that everything answers, say it works, or move it back.
 - In House settings, Home Assistant automations shows which can come over, which come over with changes and which

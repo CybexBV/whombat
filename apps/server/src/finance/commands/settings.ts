@@ -71,6 +71,7 @@ import { redraftForSchemeChange } from '../booking/vat-redraft';
 import { redraftForVatSchemesOnce } from '../booking/vat-update-redraft';
 import { normalizeIban } from '../counterparties';
 import { dayIn } from '../dates';
+import { routeWaitingAgainAfter } from '../documents/route-again';
 import { resumeImportsWhenOn } from '../imports/runner';
 import {
   financeCommand,
@@ -480,11 +481,26 @@ export const financeCreateAdministration = financeCommand({
       where: null,
       payload: { administrationId: row.id, version: row.version, created: true, accounts: accounts.length },
     });
+    // Invoices waiting for a business may be this one's.
+    routeWaitingAgainAfter(ctx);
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations', 'accounts']);
     publishHomeChanged(ctx, [ownerId], ['needsYou']);
     return row;
   },
 });
+
+/** What routing reads of a business: a change to one routes the invoices that wait for a business again. */
+const ROUTING_FIELDS: ReadonlySet<string> = new Set([
+  'legalName',
+  'legalForm',
+  'formerNames',
+  'tradeNames',
+  'vatId',
+  'vatTaxNumber',
+  'registrationId',
+  'addresses',
+  'matchByAddress',
+]);
 
 export const financeUpdateAdministration = financeCommand({
   name: 'finance_update_administration',
@@ -663,6 +679,7 @@ export const financeUpdateAdministration = financeCommand({
       },
     });
     publishFinanceChanged(ctx, ownerId, row.id, ['administrations']);
+    if (Object.keys(changed).some((f) => ROUTING_FIELDS.has(f))) routeWaitingAgainAfter(ctx);
     if (
       changed.startDate ||
       changed.vatFiling ||

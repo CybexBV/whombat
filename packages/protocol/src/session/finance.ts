@@ -38,6 +38,7 @@ export const FINANCE_CHANGE_OPS = [
   'finance.receiptType',
   'finance.itemAnswer',
   'finance.yearEndSave',
+  'finance.purchasePair',
   'finance.importsPreview',
   'finance.importsRun',
   'finance.differencesExplain',
@@ -49,6 +50,10 @@ export const FINANCE_CHANGE_OPS = [
   'finance.mailSourcesTrialStop',
   'finance.deadlinesSet',
   'finance.deadlineFilerSet',
+  'finance.bankLinkSave',
+  'finance.bankLinkRead',
+  'finance.bankLinkRemove',
+  'finance.bankLinkAccountRemove',
   'finance.aiReadingSet',
   'finance.dossiersReadWithAi',
   'finance.receiptDropEarly',
@@ -94,6 +99,7 @@ export const FINANCE_EXPORT_READ_OPS = [
   'finance.mailSourcesFolders',
   'finance.mailSourcesTrialGet',
   'finance.deadlinesList',
+  'finance.bankLinks',
 ] as const satisfies readonly FinanceOpName[];
 
 /** Whether an op is one of Finance's. */

@@ -23,19 +23,22 @@ import {
   type VatFiling,
   type VatSchemePeriod,
 } from '@whombat/core';
-import { vatFilingFromSchemes } from '@whombat/core/finance';
+import { isCostAnswer, vatFilingFromSchemes } from '@whombat/core/finance';
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_AI_READING_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_COST_ANSWERS_MINOR,
   FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
   FINANCE_GUARDS_MINOR,
+  FINANCE_NAME_MATCH_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
+  FINANCE_REMATCH_MINOR,
   FINANCE_VAT_SCHEME_MINOR,
   FINANCE_YEAR_END_MINOR,
 } from '@whombat/protocol/session';
@@ -70,16 +73,23 @@ export const readsFinanceAnswers = (minor: number | undefined): boolean =>
 export const readsFinanceEenmanszaak = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_EENMANSZAAK_MINOR;
 
-/** Whether a session at `minor` reads a business's `matchByAddress` and the routing rule `buyer_address`. */
+/** Whether a session at `minor` reads a business's `matchByAddress`. */
 export const readsAddressMatch = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ADDRESS_MATCH_MINOR;
+
+/** The routing rules added after Finance's first minor, each with the minor apps know it from. */
+const RULE_SINCE: Partial<Record<RoutingRule, number>> = {
+  buyer_address: FINANCE_ADDRESS_MATCH_MINOR,
+  buyer_legal_name: FINANCE_NAME_MATCH_MINOR,
+};
 
 /** A routing as a session at `minor` reads it: a rule it doesn't know is sent as none (the decision stays). */
 export function routingFor<R extends { rule: RoutingRule | null } | null>(
   routing: R,
   minor: number | undefined,
 ): R {
-  if (!routing || readsAddressMatch(minor) || routing.rule !== 'buyer_address') return routing;
+  const since = routing?.rule ? RULE_SINCE[routing.rule] : undefined;
+  if (!routing || minor === undefined || since === undefined || minor >= since) return routing;
   return { ...routing, rule: null };
 }
 
@@ -102,6 +112,14 @@ export const readsFinanceReceipts = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads dated VAT schemes, Overview scheme notes and minor-61 VAT look/ready notes. */
 export const readsFinanceVatScheme = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_VAT_SCHEME_MINOR;
+
+/** Whether a session at `minor` reads the double check on costs and the cost answers' names (releases A2 and C2). */
+export const readsFinanceRematch = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_REMATCH_MINOR;
+
+/** Whether a session at `minor` reads and sends the cost answers *Receipt lost* and *No receipt for this kind*. */
+export const readsFinanceCostAnswers = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_COST_ANSWERS_MINOR;
 
 /** Whether a session at `minor` reads opt-in per-business AI reading fields and `'ai'` field evidence. */
 export const readsFinanceAiReading = (minor: number | undefined): boolean =>
@@ -164,6 +182,7 @@ export function filterLookReasonsForMinor(
   const knowsEcb = readsEcbRates(protocolMinor);
   const knowsVatScheme = readsFinanceVatScheme(protocolMinor);
   const knowsReceipts = readsFinanceReceipts(protocolMinor);
+  const knowsPairs = readsFinanceRematch(protocolMinor);
   if (
     knowsPaysItem &&
     knowsNumberless &&
@@ -171,7 +190,8 @@ export function filterLookReasonsForMinor(
     knowsAnswers &&
     knowsEcb &&
     knowsVatScheme &&
-    knowsReceipts
+    knowsReceipts &&
+    knowsPairs
   )
     return [...reasons];
   const out: DraftLookReason[] = [];
@@ -195,6 +215,7 @@ export function filterLookReasonsForMinor(
     if (!knowsForms && (RELEASE_B_LOOK_REASONS.has(r.code) || VAT_SCHEME_LOOK_REASONS.has(r.code))) continue;
     if (!knowsAnswers && RELEASE_C1_LOOK_REASONS.has(r.code)) continue;
     if (!knowsEcb && r.code === 'invoice_not_booked') continue;
+    if (!knowsPairs && r.code === 'same_purchase') continue;
     if (!knowsVatScheme && VAT_SCHEME_LOOK_REASONS.has(r.code)) {
       if (!hasVatNoReturns && 'vatScheme' in r) {
         out.push({ code: 'vat_no_returns', vatFiling: r.vatScheme });
@@ -214,9 +235,15 @@ export function filterLookReasonsForMinor(
   return out;
 }
 
-/** A draft's origin as a caller's session minor reads it: an own-money answer is unknown below receipts. */
+/**
+ * A draft's origin as a caller's session minor reads it: an own-money answer is unknown below receipts, a cost answer
+ * (*Receipt lost*, *No receipt for this kind*) below the double check on costs.
+ */
 export function originForMinor(origin: DraftOrigin | null, protocolMinor?: number): DraftOrigin | null {
-  return origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor) ? null : origin;
+  if (origin?.kind === 'item_answer' && !readsFinanceReceipts(protocolMinor)) return null;
+  if (origin?.kind === 'answer' && isCostAnswer(origin.answer) && !readsFinanceRematch(protocolMinor))
+    return null;
+  return origin;
 }
 
 /** Filters `DraftReadyNote` items down to what a caller's session minor knows. */
