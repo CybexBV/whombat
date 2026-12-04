@@ -477,8 +477,84 @@ describe('the threads at work and the council', () => {
 });
 
 describe('a T3 Code council', () => {
-  it('needs reviewers that name their round', () => {
+  const child = (title: string, provider: string, model: string, at: number, status = 'running') => ({
+    threadId: `t-${title}-${at}`,
+    title,
+    provider,
+    model,
+    status,
+    items: 3,
+    createdAt: new Date(NOW.getTime() + at * 1000).toISOString(),
+    updatedAt: NOW.toISOString(),
+  });
+  const words = (_p: string | null, m: string | null) =>
+    ({ 'gpt-6.2-sol': 'GPT-6.2 Sol', 'claude-opus-5-5': 'Opus 5.5', 'gemini-4-neon': 'Gemini 4 Neon' })[
+      m ?? ''
+    ] ?? null;
+
+  it('needs reviewers', () => {
     expect(t3Council({ title: 'Lead' }, [], () => null)).toBeNull();
+    expect(
+      t3Council({ title: 'Lead' }, [child('Review the diff', 'claudeAgent', 'claude-opus-5-5', 1)], words),
+    ).toBeNull();
+  });
+
+  it('sits the latest round Whombat’s brief names', () => {
+    const c = t3Council(
+      { title: 'Lead' },
+      [
+        child('Council · Opus 5.5 · look 1', 'claudeAgent', 'claude-opus-5-5', 1, 'completed'),
+        child('Council · Opus 5.5 · look 2', 'claudeAgent', 'claude-opus-5-5', 9),
+        child('Council · GPT 6.2 Sol · look 2', 'codex', 'gpt-6.2-sol', 10),
+      ],
+      words,
+    );
+    expect(c?.round).toBe(2);
+    expect(c?.seats.map((s) => [s.who, s.pose])).toEqual([
+      ['openai', 'thinking'],
+      ['claude', 'thinking'],
+    ]);
+  });
+
+  it('sits reviewers a lead titled itself, with no round to name', () => {
+    const c = t3Council(
+      { title: 'Invoice processing' },
+      [
+        child('Council Sol: invoice processing review', 'codex', 'gpt-6.2-sol', 1),
+        child('Council Opus: invoice processing review', 'claudeAgent', 'claude-opus-5-5', 2),
+        child('Council Neon: invoice processing review', 'antigravity', 'gemini-4-neon', 3),
+      ],
+      words,
+    );
+    expect(c?.round).toBeUndefined();
+    expect(c?.seats.map((s) => [s.name, s.who, s.elder])).toEqual([
+      ['Neon', 'gemini', 'weaver'],
+      ['Sol', 'openai', 'scholar'],
+      ['Opus', 'claude', 'tinker'],
+    ]);
+  });
+
+  it('takes the newest reviewer of each model, or the highest round a loose title names', () => {
+    const fresh = t3Council(
+      { title: 'Lead' },
+      [
+        child('Council Sol: first look', 'codex', 'gpt-6.2-sol', 1, 'completed'),
+        child('Council Sol: second look', 'codex', 'gpt-6.2-sol', 5),
+      ],
+      words,
+    );
+    expect(fresh?.seats.map((s) => s.pose)).toEqual(['thinking']);
+    const r4 = t3Council(
+      { title: 'Lead' },
+      [
+        child('Council r3 · VAT · Opus', 'claudeAgent', 'claude-opus-5-5', 1, 'completed'),
+        child('Council r4 · VAT · Opus', 'claudeAgent', 'claude-opus-5-5', 5),
+        child('Council r4 · VAT · Sol', 'codex', 'gpt-6.2-sol', 6),
+      ],
+      words,
+    );
+    expect(r4?.round).toBe(4);
+    expect(r4?.seats).toHaveLength(2);
   });
 });
 

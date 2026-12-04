@@ -9,7 +9,7 @@
  * - **The coding threads at work** from T3 Code, with their helpers, whether they wait for the person and since when.
  *   T3 Code doesn't say how many tokens a thread uses, so the page splits a maker's output over its threads.
  * - **One council**: Whombat's own council at work, else a T3 Code thread whose helpers are a council's reviewers
- *   (titled by their seat and round). The same lead thread is one council, whichever started it.
+ *   (titled by their seat and round, or only “council” when the lead worded them itself). The same lead thread is one council, whichever started it.
  * - **The builds** from a build feed (`DeskBuildFeed`) an API connection the widget names (`opts.builds`) answers.
  * - **The machines** the software is made on, from the servers Whombat watches (`software-machines.ts`).
  * - **The newest thing that happened**, from what changed since the page's last read (`software-news.ts`).
@@ -856,21 +856,16 @@ function t3CouncilSat(
   reviewers: readonly ListedChild[],
   model: (program: string | null, model: string | null) => string | null,
 ): { council: DeskFlowCouncil; seatThreads: (string | null)[] } | null {
-  const placed = reviewers.flatMap((r) => {
-    const round = roundOfTitle(r.title);
-    return round ? [{ r, round }] : [];
-  });
-  if (!placed.length) return null;
-  const last = placed.reduce((a, b) => (b.round.round >= a.round.round ? b : a)).round;
-  const seats = placed
-    .filter((p) => p.round.round === last.round && p.round.stage === last.stage)
+  const sat = latestSeats(reviewers);
+  if (!sat) return null;
+  const seats = sat.seats
     .slice(0, 4)
-    .map(({ r, round }): { seat: DeskFlowSeat; thread: string } => {
+    .map(({ r, label }): { seat: DeskFlowSeat; thread: string } => {
       const who = whoOf(r.model, r.provider);
       const words = model(r.provider, r.model) ?? MAKER_NAMES[who as DeskFlowMakerId] ?? '—';
       return {
         seat: {
-          name: (round.label ?? seatName(words)).slice(0, 24),
+          name: (label ?? seatName(words)).slice(0, 24),
           model: words,
           who,
           elder: ELDER_BY_MAKER[who],
@@ -887,9 +882,53 @@ function t3CouncilSat(
     })
     .sort((a, b) => laneOrder(a.seat.who) - laneOrder(b.seat.who));
   return {
-    council: { topic: lead.title.slice(0, 120) || '—', round: last.round, seats: seats.map((x) => x.seat) },
+    council: {
+      topic: lead.title.slice(0, 120) || '—',
+      ...(sat.round ? { round: sat.round } : {}),
+      seats: seats.map((x) => x.seat),
+    },
     seatThreads: seats.map((x) => x.thread),
   };
+}
+
+/** A round in a title the lead worded itself: “Council r4 · …”, “Round 2 · …”. */
+const LOOSE_ROUND = /\b(?:r|round|ronde)\s*#?\s*(\d{1,2})\b/i;
+
+/**
+ * The seats of a council's latest round. Reviewers titled the way Whombat's brief asks (“Council · Opus · look 2”) sit
+ * by that round. A lead that worded its tasks itself (“Council Sol: invoice review”, as T3 Code's own council skill
+ * does) still leads a council: its reviewers whose title says “council” sit, those of the highest round a title names,
+ * else the newest reviewer of each model, and the round is left out where no title names one.
+ */
+export function latestSeats(
+  reviewers: readonly ListedChild[],
+): { round: number | null; seats: { r: ListedChild; label: string | null }[] } | null {
+  const placed = reviewers.flatMap((r) => {
+    const round = roundOfTitle(r.title);
+    return round ? [{ r, round }] : [];
+  });
+  if (placed.length) {
+    const last = placed.reduce((a, b) => (b.round.round >= a.round.round ? b : a)).round;
+    return {
+      round: last.round,
+      seats: placed
+        .filter((p) => p.round.round === last.round && p.round.stage === last.stage)
+        .map(({ r, round }) => ({ r, label: round.label })),
+    };
+  }
+  const named = reviewers.filter((r) => /council/i.test(r.title));
+  if (!named.length) return null;
+  const rounds = named.map((r) => {
+    const n = Number(LOOSE_ROUND.exec(r.title)?.[1] ?? 0);
+    return n >= 1 && n <= 10 ? n : 0;
+  });
+  const top = Math.max(...rounds);
+  if (top > 0)
+    return { round: top, seats: named.filter((_, i) => rounds[i] === top).map((r) => ({ r, label: null })) };
+  // Reviewers come oldest first: the newest of each model is its seat now.
+  const newest = new Map<string, ListedChild>();
+  for (const r of named) newest.set(`${r.provider ?? ''}/${r.model ?? ''}`, r);
+  return { round: null, seats: [...newest.values()].map((r) => ({ r, label: null })) };
 }
 
 /** Seats sit in the order of their makers' lanes (Gemini, ChatGPT, Claude from the left), so no line crosses another. */

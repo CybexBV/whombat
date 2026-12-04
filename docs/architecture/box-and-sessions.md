@@ -285,7 +285,7 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
   ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
   minute late), counted per minute in the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or
-  a T3 lead thread whose helpers name their round); and a build feed (`DeskBuildFeed`) read through an API connection
+  a T3 lead thread whose helpers name their round, or say “council”); and a build feed (`DeskBuildFeed`) read through an API connection
   the widget names. Each maker's subscriptions' week is added up into what is left of them all (`week`, 300 % for three
   untouched): Claude's and ChatGPT's from the gateway poller's accounts, Gemini's from the Antigravity accounts in
   Fusebox's list (read once a minute). The runtime shares each maker's coding tokens equally among the work that moved in the last minute
