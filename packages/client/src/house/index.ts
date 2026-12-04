@@ -14,6 +14,7 @@ import {
 import { ApiError } from '../http/errors';
 
 export * from './alarm';
+export * from './appleHome';
 export * from './format';
 export * from './members';
 export * from './page';

@@ -28,6 +28,7 @@ import type {
   HouseTileRef,
 } from '@whombat/core';
 import { api, matchPath } from '@whombat/core/contracts';
+import { createHouseAppleHomeFixtureWorld } from './fixturesAppleHome';
 
 const HOUSE_ID = 'hse_fixture_thuis';
 const HA_SOURCE_ID = 'hsr_ha_thuis';
@@ -345,9 +346,12 @@ export interface HouseHouseholdFixtureOptions {
 /** Wraps `base` (the House fixture world) with the household's members and the Home Assistant inventory. */
 export function createHouseHouseholdFixtureWorld(
   options: HouseHouseholdFixtureOptions = {},
-  base: (req: Request) => Promise<Response | null> = async () => null,
+  inner: (req: Request) => Promise<Response | null> = async () => null,
 ) {
   const on = (options.kind ?? 'seeded') === 'seeded';
+  // Sam's Apple Home bridge sits under the household (`fixturesAppleHome.ts`).
+  const appleHome = createHouseAppleHomeFixtureWorld({ viewer: options.viewer }, inner);
+  const base = on ? (req: Request) => appleHome.handle(req) : inner;
   const asMember = options.viewer === 'member';
   const members = seedMembers();
   // The member who looks in the member's world: Anna.
