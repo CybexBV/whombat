@@ -56,6 +56,18 @@ import { houseAlarmPersistDeadlines, houseAlarmPersistState } from './alarm-comm
 import { type HouseAlarmStillFollowUp, sendAlarmFiredNotifications } from './alarm-notify';
 import type { HouseEngine } from './engine';
 
+/**
+ * The alarm's status as its sirens go by. A trial run fires and tells but never sounds, so it never counts as firing
+ * here: a siren already on its way when the owner starts one stops before it is switched on.
+ */
+function sirenStatusOf(runtime: HouseAlarmRuntimeState, trial: boolean | undefined, now: number) {
+  const status = alarmStatusOf(runtime.state);
+  if (trial) return { ...status, firing: false };
+  if (runtime.state !== 'triggered') return status;
+  const started = Date.parse(runtime.trigger?.triggeredAt ?? runtime.stateChangedAt);
+  return { ...status, firingStartedAt: Number.isFinite(started) ? started : now };
+}
+
 export type HouseAlarmSirenExecutor = (req: {
   burrowId: string;
   deviceId: string;
@@ -335,9 +347,14 @@ export class HouseAlarmManager {
     }
     existing.sensorsByKey = sensorsByKey;
     existing.sirensByKey = sirensByKey;
+    const trialBefore = existing.machine.getConfig().trial ?? false;
     existing.engine.syncCapabilities(engineCapEntries);
     existing.machine.syncSensors(sensorEntries);
     existing.machine.updateConfig(row.config);
+    if ((row.config.trial ?? false) !== trialBefore) {
+      const now = this.services.clock().getTime();
+      existing.engine.setAlarmStatus(sirenStatusOf(existing.machine.getState(), row.config.trial, now));
+    }
     // A siren whose source was removed can't be reached any more: its deadline would retry forever.
     const gone = existing.engine.snapshotDeadlines().filter((d) => !capabilityIds.has(d.capabilityId));
     if (gone.length > 0) await existing.engine.forgetSirenDeadlines(gone);
@@ -667,10 +684,7 @@ export class HouseAlarmManager {
         : null;
 
     automationEngine.syncCapabilities(engineCapEntries);
-    automationEngine.setAlarmStatus({
-      ...alarmStatusOf(persistedRuntime.state),
-      ...(persistedFiringStartedAt !== null ? { firingStartedAt: persistedFiringStartedAt } : {}),
-    });
+    automationEngine.setAlarmStatus(sirenStatusOf(persistedRuntime, row.config.trial, clock.now()));
 
     const machine = new HouseAlarmMachine({
       houseId: row.houseId,
@@ -681,10 +695,10 @@ export class HouseAlarmManager {
         onStateChanged: async (transition: HouseAlarmTransition) => {
           // Keep BOTH host alarm status and live alarm capability state synchronized synchronously
           // before any siren action or async DB commit runs.
-          automationEngine.setAlarmStatus({
-            ...alarmStatusOf(transition.to),
-            ...(transition.to === 'triggered' ? { firingStartedAt: transition.at } : {}),
-          });
+          const status = sirenStatusOf(transition.state, machine.getConfig().trial, transition.at);
+          automationEngine.setAlarmStatus(
+            status.firing ? { ...status, firingStartedAt: transition.at } : status,
+          );
           // A fire or leak while the alarm already sounds is a firing of its own: the sirens get their time again.
           if (transition.from === 'triggered' && transition.reason === 'safety_triggered') {
             automationEngine.restartAlarmFiring(transition.at);
@@ -1037,6 +1051,7 @@ export class HouseAlarmManager {
           needsCode: false,
           supportsArmNight: true,
           isWhombatAlarm: true,
+          ...(alarmRow.config.trial ? { alarmTrial: true } : {}),
         },
       },
       state: alarmState,

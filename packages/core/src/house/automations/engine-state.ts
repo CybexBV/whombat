@@ -182,6 +182,25 @@ export function firstMissedTimeTrigger(
 }
 
 /**
+ * Whether one of these alarm triggers fired on an alarm that sounds its sirens: one now `triggered` and not on trial.
+ * An alarm on trial runs beside the old one and only tells, so a run it starts may never sound a siren, also when
+ * another alarm fires at the same moment.
+ */
+export function firedBySoundingAlarm(
+  program: { readonly triggers: readonly HouseAutomationTrigger[] },
+  capabilities: ReadonlyMap<string, HouseAutomationCapabilityInfo>,
+  capabilityStates: ReadonlyMap<string, HouseCapabilityState>,
+): boolean {
+  return program.triggers.some((trigger) => {
+    if (trigger.kind !== 'state') return false;
+    const k = capKey(trigger.deviceId, trigger.capabilityId);
+    const info = capabilities.get(k);
+    if (info?.kind !== 'alarm' || info.meta.alarmTrial) return false;
+    return capabilityStates.get(k)?.alarmState?.toLowerCase() === 'triggered';
+  });
+}
+
+/**
  * Derives whether the house alarm mode is armed and firing.
  * When both an explicit host alarm status AND at least one live alarm capability exist,
  * both must agree that the alarm is armed and firing.

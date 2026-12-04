@@ -14,6 +14,7 @@ import {
   type HouseActionResult,
   type HouseAlarmConfig,
   type HouseAlarmFiredAlert,
+  HouseAlarmMachine,
   type HouseAlarmSettingsResponse,
   HouseAutomationEngine,
   type HouseCameraImage,
@@ -1257,6 +1258,53 @@ describe('Whombat House alarm mode: review fixes (Postgres integration)', () => 
       ...c,
       sirens: [{ deviceId: sirenDevId, capabilityId: sirenCapId, durationSeconds: 300 }],
     }));
+  });
+
+  it('keeps a siren on its way off when the owner starts a trial run while its deadline is being saved', async () => {
+    const svc = houseServiceFor(m.t.services);
+    const pipeline = m.t.services.pipeline;
+    const commit = pipeline.commit.bind(pipeline);
+    // The trial's settings reach the running alarm while the siren's deadline is still being written.
+    let trialReached!: () => void;
+    const reached = new Promise<void>((r) => {
+      trialReached = r;
+    });
+    const updateConfig = HouseAlarmMachine.prototype.updateConfig;
+    const configSpy = vi.spyOn(HouseAlarmMachine.prototype, 'updateConfig').mockImplementation(function (
+      this: HouseAlarmMachine,
+      next: HouseAlarmConfig,
+    ) {
+      updateConfig.call(this, next);
+      if (next.trial) trialReached();
+    });
+    let saving: Promise<void> | undefined;
+    const spy = vi.spyOn(pipeline, 'commit').mockImplementation((async (
+      ...args: Parameters<typeof commit>
+    ) => {
+      if (commandName(args[0]) === 'house.alarm.persist_deadlines' && !saving) {
+        saving = saveConfig((c) => ({ ...c, trial: true }));
+        await reached;
+      }
+      return commit(...args);
+    }) as typeof pipeline.commit);
+    sirenCalls.length = 0;
+    try {
+      await svc.alarm.pushSensorState(TEST_BURROW_ID, smokeDevId, smokeCapId, reading(true));
+      await svc.alarm.flushBurrow(TEST_BURROW_ID);
+      await saving;
+    } finally {
+      spy.mockRestore();
+      configSpy.mockRestore();
+    }
+
+    expect(saving).toBeDefined();
+    expect((await alarmRow()).config.trial).toBe(true);
+    expect(svc.alarm.runtimeStateFor(TEST_BURROW_ID)?.state).toBe('triggered');
+    expect(sirenCalls.filter((c) => c.command === 'turn_on')).toEqual([]);
+    expect((await alarmRow()).sirenDeadlines).toEqual([]);
+
+    await backToDisarmed();
+    await saveConfig((c) => ({ ...c, trial: false }));
   });
 
   it('judges readings at startup against the sensors stored as active', async () => {

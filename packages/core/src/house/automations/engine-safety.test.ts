@@ -375,6 +375,121 @@ describe('house automation engine: siren safety limits', () => {
     );
   });
 
+  it('sounds no siren for an alarm on trial, also when the old alarm beside it fires at the same moment', async () => {
+    // Whombat's alarm on trial, and Home Assistant's panel it stands in for, on trial with it (as the house marks it).
+    const whombat = cap({
+      ...ALARM,
+      deviceId: 'hdv_w',
+      capabilityId: 'hcp_w',
+      meta: meta({ doorKind: 'alarm', isWhombatAlarm: true, alarmTrial: true }),
+    });
+    const sirenOn = {
+      kind: 'capability' as const,
+      deviceId: 'hdv_s',
+      capabilityId: 'hcp_s',
+      command: { kind: 'turn_on' as const },
+    };
+    const firedOn = (deviceId: string, capabilityId: string) =>
+      ({ kind: 'state', deviceId, capabilityId, to: 'triggered' }) as const;
+    const automationsFor = () => [
+      makeEntry('aut_on_whombat', { triggers: [firedOn('hdv_w', 'hcp_w')], steps: [sirenOn] }),
+      makeEntry('aut_on_panel', { triggers: [firedOn('hdv_a', 'hcp_a')], steps: [sirenOn] }),
+      makeEntry('aut_on_either', {
+        triggers: [firedOn('hdv_w', 'hcp_w'), firedOn('hdv_a', 'hcp_a')],
+        steps: [sirenOn],
+      }),
+    ];
+    const fireBoth = async (h: ReturnType<typeof createHarness>) => {
+      await h.engine.start();
+      h.engine.onStateChange({
+        deviceId: 'hdv_a',
+        capabilityId: 'hcp_a',
+        state: stateOf({ alarmState: 'triggered' }),
+      });
+      h.engine.onStateChange({
+        deviceId: 'hdv_w',
+        capabilityId: 'hcp_w',
+        state: stateOf({ alarmState: 'triggered' }),
+      });
+      await h.engine.flush();
+    };
+
+    const mapped = createHarness('2026-06-21T10:00:00Z');
+    mapped.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: false }) },
+      { info: whombat, state: stateOf({ alarmState: 'armed_away' }) },
+      {
+        info: { ...ALARM, engine: 'homeassistant', meta: meta({ doorKind: 'alarm', alarmTrial: true }) },
+        state: stateOf({ alarmState: 'armed_away' }),
+      },
+    ]);
+    mapped.engine.syncAutomations(automationsFor());
+    await fireBoth(mapped);
+    expect(mapped.calls.filter((c) => c.command.kind === 'turn_on')).toEqual([]);
+    const refusedMapped = mapped.events.flatMap((e) => (e.kind === 'step_refused' ? [e.automationId] : []));
+    expect(new Set(refusedMapped)).toEqual(new Set(['aut_on_whombat', 'aut_on_panel', 'aut_on_either']));
+
+    // A panel Whombat's alarm doesn't stand in for is an alarm of its own: its firing still sounds, the trial's never.
+    const own = createHarness('2026-06-21T10:00:00Z');
+    own.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: false }) },
+      { info: whombat, state: stateOf({ alarmState: 'armed_away' }) },
+      { info: { ...ALARM, engine: 'homeassistant' }, state: stateOf({ alarmState: 'armed_away' }) },
+    ]);
+    own.engine.syncAutomations(automationsFor());
+    await fireBoth(own);
+    const started = own.events.flatMap((e) => (e.kind === 'run_started' ? [e.automationId] : []));
+    expect(started).toEqual(expect.arrayContaining(['aut_on_whombat', 'aut_on_panel', 'aut_on_either']));
+    const refused = own.events.flatMap((e) => (e.kind === 'step_refused' ? [e.automationId] : []));
+    expect(refused).toContain('aut_on_whombat');
+    expect(refused).not.toContain('aut_on_panel');
+    expect(own.calls.some((c) => c.command.kind === 'turn_on')).toBe(true);
+  });
+
+  it('goes quiet when the alarm is switched to a trial while a siren’s deadline is being saved', async () => {
+    let release!: () => void;
+    let entered!: () => void;
+    const writing = new Promise<void>((r) => {
+      entered = r;
+    });
+    const h = createHarness('2026-06-21T10:00:00Z', {
+      onDeadlineSetHook: () =>
+        new Promise<void>((r) => {
+          release = r;
+          entered();
+        }),
+    });
+    const whombat = (trial: boolean) =>
+      cap({
+        ...ALARM,
+        meta: meta({ doorKind: 'alarm', isWhombatAlarm: true, ...(trial ? { alarmTrial: true } : {}) }),
+      });
+    h.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: false }) },
+      { info: whombat(false), state: stateOf({ alarmState: 'triggered' }) },
+    ]);
+    h.engine.setAlarmStatus({ armed: true, firing: true, firingStartedAt: h.clock.now() });
+    await h.engine.start();
+
+    const sounding = h.engine.soundAlarmSiren({
+      deviceId: 'hdv_s',
+      capabilityId: 'hcp_s',
+      durationSeconds: 300,
+    });
+    await writing;
+    // The owner starts a trial run: the alarm's settings reach the engine while the deadline is still being written.
+    h.engine.syncCapabilities([
+      { info: SIREN, state: stateOf({ on: false }) },
+      { info: whombat(true), state: stateOf({ alarmState: 'triggered' }) },
+    ]);
+    release();
+
+    expect(await sounding).toBe('failed');
+    await h.engine.flush();
+    expect(h.calls.some((c) => c.command.kind === 'turn_on')).toBe(false);
+    expect(h.engine.snapshotDeadlines()).toHaveLength(0);
+  });
+
   it('switches off sirens at start when alarm disarmed or stopped firing during downtime (with or without deadline)', async () => {
     const t0 = Date.parse('2026-06-21T10:00:00Z');
     const savedDl: HouseAutomationDeadline = {
