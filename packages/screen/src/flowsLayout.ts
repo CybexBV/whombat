@@ -1,6 +1,7 @@
 /**
- * Where everything sits on the Software page's stage (FlowsView.tsx), and the sums behind it: the ribbons' paths,
- * widths and pulses, where each maker's tokens flow, the council's seats, and how the lanes share their room.
+ * Where everything sits on the Software page's stage (FlowsView.tsx), and the sums behind it: the pure left-to-right
+ * token flow paths, intensities and phases, where each maker's tokens flow, the council's seats, and how the middle
+ * column adapts seamlessly from 0 to 6 active coding threads alongside Whombat and the Council Chamber.
  */
 
 import type {
@@ -15,8 +16,11 @@ import type {
   DeskFlowWho,
 } from './types';
 
-/** The stage the page is laid out in, in its own pixels; the widget scales it to fit. */
-export const FLOWS_STAGE = { width: 1400, height: 820 } as const;
+/**
+ * The stage the page is laid out in, in logical pixels: an exact 1:1 match to the box's 1280 × 800 8 × 5 screen
+ * under its 56 px top bar and 20 px margins, scaled smoothly to any other widget box.
+ */
+export const FLOWS_STAGE = { width: 1240, height: 724 } as const;
 
 /* Where everything sits on the stage ------------------------------------------------------------------------------ */
 
@@ -39,111 +43,195 @@ export const MAKER_COLOUR: Record<DeskFlowMakerId, string> = {
   gemini: 'var(--maker-gemini)',
 };
 
+/** Breathing room on every edge so glowing borders and shadows are never clipped at the widget boundary. */
 export const LEFT = 4;
 export const RIGHT = FLOWS_STAGE.width - 4;
-/** The sentence at the top, over a line. */
-export const NOW_H = 34;
-export const LABEL_Y = 48;
+export const STAGE_W = RIGHT - LEFT;
 
-/** The lanes: a maker's card, then its threads. */
-export const LANES_Y = 70;
-export const LANES_H = 432;
-export const LANE_GAP = 8;
-export const MAKER_W = 196;
-/** The threads start a little away from the makers' cards, so the ribbons between them curve gently. */
-export const CODE_X = 300;
-export const CODE_W = 680;
-export const ROW_H = 42;
-export const ROW_GAP = 4;
-export const SINK_H = 24;
-export const PAD_T = 4;
-export const PAD_B = 5;
-/** A maker's card at its usual least; at its tightest it keeps its name, models, tokens and week, without its hour. */
-export const MAKER_MIN = 104;
+/** Top live pulse strip: live beacon, summary sentence, total tok/s pill and newest event. */
+export const NOW_Y = 2;
+export const NOW_H = 42;
 
-export const SHIP_X = 1004;
+/** Main upper stage: AI Models | Flow River | T3 Code + Whombat + Council | Testing & Building. */
+export const LABEL_Y = 52;
+export const UPPER_Y = 76;
+export const UPPER_H = 458;
+
+export const MAKER_W = 224;
+export const MAKER_GAP = 10;
+export const MAKER_H = Math.floor((UPPER_H - MAKER_GAP * (MAKERS.length - 1)) / MAKERS.length);
+
+export const RIVER_W = 104;
+export const CODE_X = LEFT + MAKER_W + RIVER_W;
+export const CODE_W = 516;
+
+export const SHIP_GAP = 14;
+export const SHIP_X = CODE_X + CODE_W + SHIP_GAP;
 export const SHIP_W = RIGHT - SHIP_X;
 
-/** The council and the machines, side by side under it all. */
-export const BAND_LABEL_Y = 518;
-export const BAND_Y = 540;
-/** The cards end a little above the stage's edge, as they keep from its sides, so no edge of theirs is ever cut. */
+/** Full-width bottom band: wide side-by-side server cards (The Dragon & The Beast). */
+export const BAND_Y = 546;
 export const BAND_H = FLOWS_STAGE.height - 4 - BAND_Y;
-export const CARD_W = 452;
-export const MACHINE_X = [474, 944] as const;
-export const COUNCIL_HEAD = 64;
-export const ROOM = {
-  x: LEFT + 12,
-  y: BAND_Y + COUNCIL_HEAD,
-  w: CARD_W - 24,
-  h: BAND_H - COUNCIL_HEAD - 10,
-} as const;
-export const ROOM_SIDE = 12;
-export const SEAT_GAP = 8;
-export const ELDER = 112;
+export const MACHINE_GAP = 14;
+export const MACHINE_W = Math.floor((STAGE_W - MACHINE_GAP) / 2);
 
-/* The ribbons: each maker's tokens to the work that uses them --------------------------------------------------- */
+/* Flow river geometry --------------------------------------------------------------------------------------------- */
 
-/** Where the ribbons leave the makers' cards and where they reach the threads. */
+/** Where streams leave the makers' right edge and arrive at the middle column's left edge. */
 export const X0 = LEFT + MAKER_W;
 export const XT = CODE_X;
-/**
- * A maker's ribbon to the council runs down the gap between the cards in its own channel and, from just above the
- * lanes' end (`SWEEP_Y`), sweeps on one curve to above its elder and into the card.
- */
-export const channelX = (who: DeskFlowMakerId) => X0 + 18 + 16 * MAKERS.indexOf(who);
-export const SWEEP_Y = LANES_Y + LANES_H - 12;
-/** A cubic's control points at this share of a quarter turn's radius draw it as a circle's quarter. */
-const QUARTER = 0.5523;
-/** Ribbons side by side where they leave a card or reach one, this far apart. */
-export const STACK_GAP = 1.5;
-/** How long an ended ribbon takes to fade before it goes. */
-export const LEAVE_MS = 900;
+/** Horizontal separation between stacked ports leaving a maker card or arriving at a target card. */
+export const PORT_STEP = 9;
+/** Duration of one dash cycle in static/reduced-motion CSS mode. */
+export const DASH_SECONDS = 1.8;
 
-/** A ribbon's width from its tokens a second: 1.5 px for a trickle, wider with the log of it, at most 5 px. */
-export function ribbonWidth(rate: number | undefined): number {
-  if (rate === undefined) return 1.5;
-  return Math.round(Math.min(5, 1.5 + 1.2 * Math.log10(1 + Math.max(0, rate))) * 2) / 2;
+export const r1 = (n: number) => Math.round(n * 10) / 10;
+
+/** A maker card's top and center Y in stage pixels. */
+export function makerY(index: number): { y: number; h: number; cy: number } {
+  const y = UPPER_Y + index * (MAKER_H + MAKER_GAP);
+  return { y, h: MAKER_H, cy: y + MAKER_H / 2 };
 }
 
 /**
- * The dash that travels a ribbon: 12 of its length in 100, then a gap long enough that one dash leaves the card it
- * reaches as the next leaves its maker's, all the way in `DASH_SECONDS` whatever the ribbon's length (the CSS
- * animation's own time). Ribbons start their dashes at different moments (`phase`), so they don't move as one.
+ * Exact vertical positions in the middle column (T3 Code threads, dedicated Whombat card, Council Chamber, and optional
+ * calm Done Today panel), adapting row heights cleanly from 0 up to 6 active threads so every active thread fits
+ * alongside Whombat and the Council Chamber within `UPPER_H` (458 px).
  */
-export const DASH_SECONDS = 1.8;
+export interface MiddleLayout {
+  threads: { id: string; y: number; h: number }[];
+  note?: { y: number; h: number } | undefined;
+  whombat: { y: number; h: number };
+  council: { y: number; h: number };
+  done?: { y: number; h: number } | undefined;
+  compact: boolean;
+}
 
-/** A share of a turn that looks random but is the same for a ribbon on every read, from its key. */
+export function middleLayout(threads: readonly DeskFlowThread[], showDonePanel: boolean): MiddleLayout {
+  const shown = threads.slice(0, 6);
+  const n = shown.length;
+
+  if (n === 0) {
+    const whombatH = 52;
+    const councilH = 150;
+    const gap = 7;
+    if (showDonePanel) {
+      const noteH = 74;
+      const note = { y: UPPER_Y, h: noteH };
+      const whombat = { y: note.y + note.h + gap, h: whombatH };
+      const council = { y: whombat.y + whombat.h + gap, h: councilH };
+      const doneY = council.y + council.h + gap;
+      return {
+        threads: [],
+        note,
+        whombat,
+        council,
+        done: { y: doneY, h: UPPER_Y + UPPER_H - doneY },
+        compact: false,
+      };
+    }
+    const noteH = UPPER_H - whombatH - councilH - gap * 2;
+    const note = { y: UPPER_Y, h: noteH };
+    const whombat = { y: note.y + note.h + gap, h: whombatH };
+    const council = { y: whombat.y + whombat.h + gap, h: councilH };
+    return { threads: [], note, whombat, council, compact: false };
+  }
+
+  let rowH = 56;
+  let rowGap = 6;
+  let blockGap = 7;
+  let whombatH = 52;
+  let councilH = 150;
+  let compact = false;
+
+  if (n === 5) {
+    rowH = 48;
+    rowGap = 5;
+    blockGap = 6;
+    whombatH = 46;
+    councilH = 140;
+    compact = true;
+  } else if (n >= 6) {
+    rowH = 42;
+    rowGap = 4;
+    blockGap = 6;
+    whombatH = 42;
+    councilH = 132;
+    compact = true;
+  }
+
+  const placed: { id: string; y: number; h: number }[] = [];
+  let y = UPPER_Y;
+  for (let i = 0; i < n; i++) {
+    const t = shown[i];
+    if (!t) continue;
+    placed.push({ id: t.id, y, h: rowH });
+    y += rowH + (i < n - 1 ? rowGap : 0);
+  }
+  const whombat = { y: y + blockGap, h: whombatH };
+  const council = { y: whombat.y + whombat.h + blockGap, h: councilH };
+  const usedBottom = council.y + council.h;
+  const spare = UPPER_Y + UPPER_H - usedBottom - blockGap;
+  const done = showDonePanel && spare >= 96 ? { y: usedBottom + blockGap, h: spare } : undefined;
+
+  return { threads: placed, whombat, council, done, compact };
+}
+
+/** A deterministic phase in [0, 1) for a stream key so streams never pulse in lockstep. */
 export function dashPhase(key: string): number {
   let h = 2166136261;
   for (let i = 0; i < key.length; i++) h = Math.imul(h ^ key.charCodeAt(i), 16777619);
   return ((h >>> 0) % 1000) / 1000;
 }
 
-export const r1 = (n: number) => Math.round(n * 10) / 10;
+/** A stream's stroke width from its tokens a second: 1.5 px for a trickle, up to 5 px for heavy streams. */
+export function ribbonWidth(rate: number | undefined): number {
+  if (rate === undefined) return 1.5;
+  return Math.round(Math.min(5, 1.5 + 1.2 * Math.log10(1 + Math.max(0, rate))) * 2) / 2;
+}
 
-/** A smooth ribbon from one card's edge to another's: a cubic bezier that leaves level and arrives level. */
+/** Normalized stream intensity in [0.15, 1] scaled logarithmically by tokens/s. */
+export function streamIntensity(rate: number | undefined): number {
+  if (rate === undefined) return 0.35;
+  return Math.min(1, Math.max(0.15, Math.log10(1 + Math.max(0, rate)) / 2.9));
+}
+
+export interface Point {
+  x: number;
+  y: number;
+}
+
+/** A pure left-to-right cubic Bézier curve leaving the maker card level and arriving at the target card level. */
+export function cubicPoints(x0: number, y0: number, x1: number, y1: number): [Point, Point, Point, Point] {
+  const dx = (x1 - x0) * 0.54;
+  return [
+    { x: r1(x0), y: r1(y0) },
+    { x: r1(x0 + dx), y: r1(y0) },
+    { x: r1(x1 - dx), y: r1(y1) },
+    { x: r1(x1), y: r1(y1) },
+  ];
+}
+
+/** SVG path string for a pure left-to-right cubic Bézier stream. */
 export function ribbonPath(x0: number, y0: number, x1: number, y1: number): string {
-  const c = r1((x1 - x0) * 0.55);
-  return `M ${x0} ${r1(y0)} C ${r1(x0 + c)} ${r1(y0)} ${r1(x1 - c)} ${r1(y1)} ${x1} ${r1(y1)}`;
+  const [p0, p1, p2, p3] = cubicPoints(x0, y0, x1, y1);
+  return `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y} ${p2.x} ${p2.y} ${p3.x} ${p3.y}`;
 }
 
-/**
- * A ribbon to the council, as Bézier curves: level out of its maker's card, a quarter turn down into its channel, down
- * the channel past the lanes, then one smooth S down to above its elder, arriving straight down into the council's
- * card. The same parts whatever the distances, so a ribbon that moves eases from one place to the next.
- */
-export function councilPath(x0: number, y0: number, channel: number, x1: number, y1: number): string {
-  const r = channel - x0;
-  const top = Math.max(y0 + r, SWEEP_Y);
-  const k = (y1 - top) * 0.6;
-  return (
-    `M ${x0} ${r1(y0)} C ${r1(x0 + QUARTER * r)} ${r1(y0)} ${channel} ${r1(y0 + r - QUARTER * r)} ${channel} ${r1(y0 + r)} ` +
-    `L ${channel} ${r1(top)} C ${channel} ${r1(top + k)} ${r1(x1)} ${r1(y1 - k)} ${r1(x1)} ${y1}`
-  );
+/** Evaluates a cubic Bézier curve at parameter t in [0, 1]. */
+export function evalCubic(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
+  const mt = 1 - t;
+  const mt2 = mt * mt;
+  const t2 = t * t;
+  return {
+    x: mt2 * mt * p0.x + 3 * mt2 * t * p1.x + 3 * mt * t2 * p2.x + t2 * t * p3.x,
+    y: mt2 * mt * p0.y + 3 * mt2 * t * p1.y + 3 * mt * t2 * p2.y + t2 * t * p3.y,
+  };
 }
 
-/** The seats in the order of their makers' lanes (Claude, ChatGPT, Gemini, then the others), as the council sits. */
+/* Council seats & makers' weekly capacity ------------------------------------------------------------------------- */
+
+/** The seats in the order of their makers' lanes (Claude, ChatGPT, Gemini, then others), as the council sits. */
 export function seatOrder(seats: readonly DeskFlowSeat[]): DeskFlowSeat[] {
   const rank = (who: DeskFlowWho) => (who === 'other' ? 3 : MAKERS.indexOf(who));
   return seats
@@ -152,15 +240,22 @@ export function seatOrder(seats: readonly DeskFlowSeat[]): DeskFlowSeat[] {
     .map((x) => x.seat);
 }
 
-/** How big an elder is drawn with `n` seats in the room: its column, at most the painting's size. */
-export function elderSize(n: number): number {
-  return Math.floor(Math.min(ELDER, (ROOM.w - 2 * ROOM_SIDE - (n - 1) * SEAT_GAP) / n));
-}
+/** The elder a maker's seat has on the council card: ChatGPT the scholar, Claude the tinker, Gemini the weaver. */
+export const ELDER_OF: Record<DeskFlowMakerId, DeskFlowElder> = {
+  openai: 'scholar',
+  claude: 'tinker',
+  gemini: 'weaver',
+};
 
-/** The middle of seat `i` of `n` on the stage. */
-export function seatX(i: number, n: number): number {
-  const col = (ROOM.w - 2 * ROOM_SIDE - (n - 1) * SEAT_GAP) / n;
-  return ROOM.x + ROOM_SIDE + i * (col + SEAT_GAP) + col / 2;
+/** A seat as the page draws it: a council's, or one of the bench dozing while no council sits. */
+export type BenchSeat = Omit<DeskFlowSeat, 'pose'> & { pose: DeskElderPose };
+
+/** No council at work: the makers' elders stay on the bench, resting, each under its maker's name. */
+export function restingBench(makers: readonly DeskFlowMaker[]): BenchSeat[] {
+  return MAKERS.map((who) => {
+    const name = makers.find((x) => x.id === who)?.name ?? MAKER_NAME[who];
+    return { name, model: name, who, elder: ELDER_OF[who], pose: 'resting' };
+  });
 }
 
 /** The share of a maker's output that goes to the coding agents: all of it where Fusebox doesn't say. */
@@ -186,6 +281,8 @@ export function weekOf(m: DeskFlowMaker | undefined): DeskFlowWeek | undefined {
   return { left, of, ...(left === 0 ? { tone: 'bad' } : left <= of * 20 ? { tone: 'warn' } : {}) };
 }
 
+/* Where the tokens flow ------------------------------------------------------------------------------------------- */
+
 /** Where a flow goes: a thread's card (`row:` and its id), the council's card, or one of the two sinks. */
 export type FlowTo = `row:${string}` | 'council' | 'whombat' | 'elsewhere';
 
@@ -199,7 +296,7 @@ export interface Flow {
 /**
  * Where the makers' tokens flow now: the runtime says it (`inflow` on the threads and the council, and `sinks`). An
  * older runtime doesn't: each maker's coding tokens are shared over its threads at work and its thinking seats, and the
- * rest of its outlets go to *Whombat* and *Elsewhere*, as it drew them. Nothing flows where a maker sends no tokens.
+ * rest of its outlets go to *Whombat* and *Elsewhere*. Nothing flows where a maker sends no tokens.
  */
 export function flowsOf(v: DeskFlowsView, seats: readonly { who: DeskFlowWho; pose: string }[]): Flow[] {
   const makers = new Map(v.makers.map((m) => [m.id, m]));
@@ -222,7 +319,6 @@ export function flowsOf(v: DeskFlowsView, seats: readonly { who: DeskFlowWho; po
     for (const i of v.sinks.elsewhere) add(i.from, 'elsewhere', i.rate);
     return [...out.values()];
   }
-  // A stream claims tokens flow there: none while a maker's coding tokens round to none; without Fusebox, a calm one.
   const flowing = (who: DeskFlowMakerId) => {
     const code = codeRate(makers.get(who));
     return code === undefined || code >= 0.5;
@@ -252,37 +348,47 @@ export function flowsOf(v: DeskFlowsView, seats: readonly { who: DeskFlowWho; po
   return [...out.values()];
 }
 
-/** Where a ribbon arrives: a card's left edge at `y`, or the top of the council's card at `x`; `at` names the card. */
-export type Inlet = { at: string; side: 'left' | 'top'; x: number; y: number };
+/** A target inlet along the left edge of the middle column. */
+export interface StreamInlet {
+  /** Stable target key: `row:<id>`, `whombat`, or `council`. */
+  at: string;
+  /** Target category for interactive spotlighting. */
+  kind: 'thread' | 'whombat' | 'council';
+  /** Target center Y in stage pixels. */
+  y: number;
+}
 
-/**
- * A ribbon as drawn: its maker, its path, its width (its tokens: how much room it takes beside the others where they
- * leave a card and where they join one), and where in its turn its travelling dash starts.
- */
-export interface Ribbon {
+/** One pure left-to-right token flow stream connecting a maker card to a target card. */
+export interface FlowStream {
   key: string;
   who: DeskFlowMakerId;
   at: string;
-  d: string;
+  kind: 'thread' | 'whombat' | 'council';
+  rate: number | undefined;
+  intensity: number;
   width: number;
   phase: number;
+  p0: Point;
+  p1: Point;
+  p2: Point;
+  p3: Point;
+  d: string;
 }
 
 /**
- * The flows as ribbons. A maker's ribbons leave its card side by side, in the order of where they go (the council's
- * last, as it turns down first), and reach a card side by side in the order they come from, so they join smoothly and
- * cross least. `from` says where a maker's card is; `inlet` where a flow's card is reached. A flow to a card the page
- * doesn't draw has no ribbon; flows to the same card from one maker are one ribbon.
+ * Turns active flows into neatly stacked, pure left-to-right cubic Bézier streams across the central flow river.
+ * Departing ports on each maker card are sorted top-to-bottom by destination Y; arriving ports on each target card are
+ * sorted top-to-bottom by origin Y so crossings are minimized.
  */
-export function ribbonsOf(
+export function streamsOf(
   flows: readonly Flow[],
-  from: (who: DeskFlowMakerId) => number | undefined,
-  inlet: (flow: Flow) => Inlet | undefined,
-): Ribbon[] {
-  const merged = new Map<string, { who: DeskFlowMakerId; end: Inlet; rate: number | undefined }>();
+  fromY: (who: DeskFlowMakerId) => number | undefined,
+  inlet: (flow: Flow) => StreamInlet | undefined,
+): FlowStream[] {
+  const merged = new Map<string, { who: DeskFlowMakerId; end: StreamInlet; rate: number | undefined }>();
   for (const flow of flows) {
     const end = inlet(flow);
-    if (!end || from(flow.who) === undefined) continue;
+    if (!end || fromY(flow.who) === undefined) continue;
     const key = `${flow.who}|${end.at}`;
     const was = merged.get(key);
     merged.set(key, {
@@ -296,179 +402,67 @@ export function ribbonsOf(
             : (was.rate ?? flow.rate),
     });
   }
-  const placed = [...merged.entries()].map(([key, m]) => ({
+  const items = [...merged.entries()].map(([key, m]) => ({
     key,
     who: m.who,
     end: m.end,
-    y0: from(m.who) ?? 0,
-    width: ribbonWidth(m.rate),
-    s: 0,
-    e: 0,
+    rate: m.rate,
+    y0: fromY(m.who) ?? 0,
+    sy: 0,
+    ey: 0,
   }));
-  type P = (typeof placed)[number];
-  // Leaving: down the card in the order of where they go, the council's last.
-  const leaveRank = (p: P) => (p.end.side === 'top' ? 10_000 + p.end.x : p.end.y);
-  // Arriving: across or down the card in the order they come from.
-  const arriveRank = (p: P) => (p.end.side === 'top' ? channelX(p.who) : p.y0);
-  const stack = (key: (p: P) => string, rank: (p: P) => number, centre: (p: P) => number, set: 's' | 'e') => {
-    const groups = new Map<string, P[]>();
-    for (const p of [...placed].sort((a, b) => rank(a) - rank(b) || a.key.localeCompare(b.key)))
-      groups.set(key(p), [...(groups.get(key(p)) ?? []), p]);
+
+  type Item = (typeof items)[number];
+  const stack = (
+    groupBy: (item: Item) => string,
+    sortBy: (item: Item) => number,
+    center: (item: Item) => number,
+    step: (group: Item[]) => number,
+    set: 'sy' | 'ey',
+  ) => {
+    const groups = new Map<string, Item[]>();
+    for (const item of [...items].sort((a, b) => sortBy(a) - sortBy(b) || a.key.localeCompare(b.key)))
+      groups.set(groupBy(item), [...(groups.get(groupBy(item)) ?? []), item]);
     for (const group of groups.values()) {
-      const total = group.reduce((sum, p) => sum + p.width, 0) + STACK_GAP * (group.length - 1);
-      let at = centre(group[0] as P) - total / 2;
-      for (const p of group) {
-        p[set] = at + p.width / 2;
-        at += p.width + STACK_GAP;
-      }
+      const gap = step(group);
+      const mid = center(group[0] as Item);
+      group.forEach((item, idx) => {
+        item[set] = mid + (idx - (group.length - 1) / 2) * gap;
+      });
     }
   };
+
   stack(
-    (p) => p.who,
-    leaveRank,
-    (p) => p.y0,
-    's',
+    (item) => item.who,
+    (item) => item.end.y,
+    (item) => item.y0,
+    () => PORT_STEP,
+    'sy',
   );
   stack(
-    (p) => p.end.at,
-    arriveRank,
-    (p) => (p.end.side === 'top' ? p.end.x : p.end.y),
-    'e',
+    (item) => item.end.at,
+    (item) => item.y0,
+    (item) => item.end.y,
+    (group) => (group[0]?.end.kind === 'council' ? 18 : 10),
+    'ey',
   );
-  return placed.map((p) => {
-    const d =
-      p.end.side === 'top'
-        ? councilPath(X0, p.s, channelX(p.who), p.e, p.end.y)
-        : ribbonPath(X0, p.s, p.end.x, p.e);
+
+  return items.map((item) => {
+    const [p0, p1, p2, p3] = cubicPoints(X0, item.sy, XT, item.ey);
     return {
-      key: p.key,
-      who: p.who,
-      at: p.end.at,
-      d,
-      width: p.width,
-      phase: dashPhase(p.key),
+      key: item.key,
+      who: item.who,
+      at: item.end.at,
+      kind: item.end.kind,
+      rate: item.rate,
+      intensity: streamIntensity(item.rate),
+      width: ribbonWidth(item.rate),
+      phase: dashPhase(item.key),
+      p0,
+      p1,
+      p2,
+      p3,
+      d: `M ${p0.x} ${p0.y} C ${p1.x} ${p1.y} ${p2.x} ${p2.y} ${p3.x} ${p3.y}`,
     };
-  });
-}
-
-/** The elder a maker's seat has on the council card: ChatGPT the scholar, Claude the tinker, Gemini the weaver. */
-export const ELDER_OF: Record<DeskFlowMakerId, DeskFlowElder> = {
-  openai: 'scholar',
-  claude: 'tinker',
-  gemini: 'weaver',
-};
-
-/** A seat as the page draws it: a council's, or one of the bench dozing while no council sits. */
-export type BenchSeat = Omit<DeskFlowSeat, 'pose'> & { pose: DeskElderPose };
-
-/** No council at work: the makers' elders stay on the bench, resting, each under its maker's name. */
-export function restingBench(makers: readonly DeskFlowMaker[]): BenchSeat[] {
-  return MAKERS.map((who) => {
-    const name = makers.find((x) => x.id === who)?.name ?? MAKER_NAME[who];
-    return { name, model: name, who, elder: ELDER_OF[who], pose: 'resting' };
-  });
-}
-
-/* The lanes ------------------------------------------------------------------------------------------------------ */
-
-/** A lane as laid out: whose it is, the threads it shows, whether it has the sinks' chip, where it sits. */
-export interface Lane {
-  who: DeskFlowWho;
-  threads: DeskFlowThread[];
-  /** Its threads at work that don't fit. */
-  hidden: number;
-  sinks: boolean;
-  y: number;
-  h: number;
-}
-
-/** The fixed parts of a maker's card, top to bottom; what is left is its last hour's. */
-export const CARD_PAD_T = 8;
-export const CARD_PAD_B = 7;
-export const CARD_HEAD = 18 + 15 + 3 + 28;
-export const WEEK_H = 14;
-export const AXIS_H = 13;
-export const SPARK_GAP = 6;
-/** A maker's card at its tightest: everything but its hour, and with `weeks` its week too. */
-export function tightCard(weeks: boolean): number {
-  return CARD_PAD_T + CARD_HEAD + (weeks ? WEEK_H + 4 : 0) + CARD_PAD_B + 2;
-}
-/** Other models' card: their name and models only. */
-export const OTHERS_CARD = CARD_PAD_T + 18 + 15 + CARD_PAD_B + 2;
-
-/** The room a lane's threads and chip take. */
-export function laneContent(rows: number, sinks: boolean): number {
-  if (rows === 0 && !sinks) return 0;
-  return (
-    PAD_T +
-    rows * ROW_H +
-    Math.max(0, rows - 1) * ROW_GAP +
-    (sinks ? (rows ? ROW_GAP : 0) + SINK_H : 0) +
-    PAD_B
-  );
-}
-
-/**
- * The lanes: one per maker the view has (Claude, ChatGPT, Gemini) or that has a thread at work, and one for other
- * models' threads. Each as tall as its threads need, at least a maker's card; when they don't all fit, the cards of the
- * lanes with little in them get tighter first, then the fullest lane shows a thread fewer, and so on. What room is left
- * goes to every lane alike.
- */
-export function lanesOf(
-  v: Pick<DeskFlowsView, 'makers' | 'threads'>,
-  sinkOf: (who: DeskFlowWho) => boolean,
-  height = LANES_H,
-): Lane[] {
-  const whos: DeskFlowWho[] = [
-    ...MAKERS.filter((who) => v.makers.some((m) => m.id === who) || v.threads.some((t) => t.who === who)),
-    ...(v.threads.some((t) => t.who === 'other') ? (['other'] as const) : []),
-  ];
-  if (whos.length === 0) return [];
-  const all = whos.map((who) => v.threads.filter((t) => t.who === who));
-  const rows = all.map((t) => t.length);
-  const sinks = whos.map((who) => sinkOf(who));
-  const weeks = whos.map((who) => weekOf(v.makers.find((m) => m.id === who)) !== undefined);
-  // How small each card may get: first without its hour, then without its week; other models' is small anyway.
-  const steps = [
-    whos.map((who, i) => (who === 'other' ? OTHERS_CARD : tightCard(weeks[i] ?? false))),
-    whos.map((who) => (who === 'other' ? OTHERS_CARD : tightCard(false))),
-  ];
-  const room = height - LANE_GAP * (whos.length - 1);
-  const heights = (): number[] | undefined => {
-    const content = rows.map((n, i) => laneContent(n, sinks[i] ?? false));
-    const h = content.map((c, i) => Math.max(whos[i] === 'other' ? OTHERS_CARD : MAKER_MIN, c));
-    let over = h.reduce((a, b) => a + b, 0) - room;
-    for (const least of steps)
-      for (const i of h.map((_, i) => i).sort((a, b) => (content[a] ?? 0) - (content[b] ?? 0))) {
-        if (over <= 0) break;
-        const cut = Math.min(over, (h[i] ?? 0) - Math.max(least[i] ?? MAKER_MIN, content[i] ?? 0));
-        if (cut > 0) {
-          h[i] = (h[i] ?? 0) - cut;
-          over -= cut;
-        }
-      }
-    if (over > 0) return undefined;
-    const each = Math.floor(-over / h.length);
-    return h.map((x) => x + each);
-  };
-  let h = heights();
-  while (!h) {
-    const most = rows.indexOf(Math.max(...rows));
-    if ((rows[most] ?? 0) === 0) break;
-    rows[most] = (rows[most] ?? 0) - 1;
-    h = heights();
-  }
-  let y = LANES_Y;
-  return whos.map((who, i) => {
-    const lane: Lane = {
-      who,
-      threads: (all[i] ?? []).slice(0, rows[i]),
-      hidden: (all[i] ?? []).length - (rows[i] ?? 0),
-      sinks: sinks[i] ?? false,
-      y,
-      h: h?.[i] ?? steps[1]?.[i] ?? MAKER_MIN,
-    };
-    y += lane.h + LANE_GAP;
-    return lane;
   });
 }

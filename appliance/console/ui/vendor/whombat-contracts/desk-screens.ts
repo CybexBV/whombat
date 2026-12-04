@@ -626,11 +626,12 @@ export const DeskFlowSeat = z.object({
 });
 export type DeskFlowSeat = z.infer<typeof DeskFlowSeat>;
 
-/** The council at work, one for Whombat's and T3 Code's: what it is about, its round and its seats. */
+/** The council at work, one for Whombat's and T3 Code's: what it is about, its round, when it started and its seats. */
 export const DeskFlowCouncil = z.object({
   topic: line(120),
   round: z.number().int().min(1).max(99).optional(),
   rounds: z.number().int().min(1).max(99).optional(),
+  since: Timestamp.optional(),
   seats: z.array(DeskFlowSeat).min(1).max(4),
   /** The tokens of its seats' makers flowing into it now, while those seats work. */
   inflow: Inflows.optional(),
@@ -639,7 +640,8 @@ export type DeskFlowCouncil = z.infer<typeof DeskFlowCouncil>;
 
 /**
  * A build step: who or what does it (`label`: “The Dragon”, “Buildbot”, a release's id), on what (`what`: a branch), how
- * it is, what it does now (`step`), how far it is, and since when (at work) or when it ended (done).
+ * it is, what it does now (`step`), how far it is, estimated seconds left (`etaS`) and since when (at work) or when it
+ * ended (done).
  */
 export const DeskFlowJob = z.object({
   label: line(40),
@@ -647,6 +649,7 @@ export const DeskFlowJob = z.object({
   state: DeskFlowState,
   step: line(120).optional(),
   progress: Pct.optional(),
+  etaS: z.number().int().min(0).max(86_400).optional(),
   at: Timestamp.optional(),
 });
 export type DeskFlowJob = z.infer<typeof DeskFlowJob>;
@@ -699,6 +702,21 @@ export type DeskBuildFeed = z.infer<typeof DeskBuildFeed>;
 export const DeskFlowSinks = z.object({ whombat: Inflows, elsewhere: Inflows });
 export type DeskFlowSinks = z.infer<typeof DeskFlowSinks>;
 
+/** What Whombat's own assistant is doing right now; `what` is absent on a locked screen. */
+export const DeskFlowWhombat = z.object({
+  what: line(120).optional(),
+  active: z.boolean(),
+});
+export type DeskFlowWhombat = z.infer<typeof DeskFlowWhombat>;
+
+/** A coding thread finished today, shown in the calm state; absent on a locked screen. */
+export const DeskFlowDone = z.object({
+  title: line(120),
+  who: DeskFlowWho,
+  at: Timestamp.optional(),
+});
+export type DeskFlowDone = z.infer<typeof DeskFlowDone>;
+
 /** What the Software page can't read now because nothing is connected for it. */
 export const DESK_FLOW_SOURCES = ['models', 'code', 'builds'] as const;
 
@@ -721,14 +739,16 @@ export const DeskFlowMachineWork = z.object({
   platform: z.enum(['android', 'ios']).optional(),
   n: Count.optional(),
   helpers: Count.optional(),
+  etaS: z.number().int().min(0).max(86_400).optional(),
 });
 export type DeskFlowMachineWork = z.infer<typeof DeskFlowMachineWork>;
 
 /**
  * A machine the software is made on, from the servers Whombat watches: its name and system's mark, how it is (as a
  * server card), its processor (`model`, `threads`) and how busy it is now (`cpu`, `memory` in %, `memoryUsedGb` of
- * `memoryGb`), its hottest sensor (`tempC`, `hot` at or over its limit), how long it's been up, its processor and memory
- * over the last hour (oldest first), and what of the page is at work on it now (`work`, at most three).
+ * `memoryGb`, `diskPct` storage in use), its hottest sensor (`tempC`, `hot` at or over its limit), how long it's been
+ * up, its processor and memory over the last hour (oldest first), and what of the page is at work on it now (`work`, at
+ * most three).
  */
 export const DeskFlowMachine = z.object({
   id: line(64),
@@ -741,6 +761,7 @@ export const DeskFlowMachine = z.object({
   memory: Pct.optional(),
   memoryUsedGb: z.number().min(0).max(1_000_000).optional(),
   memoryGb: z.number().min(0).max(1_000_000).optional(),
+  diskPct: Pct.optional(),
   tempC: z.number().min(-100).max(400).optional(),
   hot: z.boolean().optional(),
   upS: z.number().int().min(0).optional(),
@@ -947,9 +968,11 @@ export const DeskWidgetView = z.discriminatedUnion('kind', [
     threads: z.array(DeskFlowThread).max(DESK_FLOW_THREADS_MAX),
     more: Count.optional(),
     done: Count.optional(),
+    doneList: z.array(DeskFlowDone).max(4).optional(),
     council: DeskFlowCouncil.optional(),
     ship: DeskFlowShip.optional(),
     sinks: DeskFlowSinks.optional(),
+    whombat: DeskFlowWhombat.optional(),
     machines: z.array(DeskFlowMachine).max(DESK_FLOW_MACHINES_MAX).optional(),
     machinesState: z.enum(['none', 'down']).optional(),
     news: DeskFlowNews.optional(),

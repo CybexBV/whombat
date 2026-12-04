@@ -1,62 +1,55 @@
 /**
- * The Software page's machines (FlowsView.tsx): a card per machine the software is made on, its processor and
- * memory now and over the last hour, and what of the page runs there.
+ * The Software page's full-width bottom server band (FlowsView.tsx): up to two wide side-by-side server cards
+ * (The Dragon & The Beast) with real OS marks, CPU model, thermal pill, disk usage, uptime, glowing radial CPU/Memory
+ * arc gauges, a wide 1-hour live dual-trace oscilloscope, and a clean 3-column active workloads strip across the foot.
  */
 
+import { ScopeCanvas } from './FlowsCanvas';
 import { Note } from './FlowsParts';
 import f from './flows.module.css';
-import { BAND_H, BAND_LABEL_Y, BAND_Y, CARD_W, MACHINE_X, RIGHT, r1 } from './flowsLayout';
-import { branch, type FlowWords, type Words } from './flowsText';
+import { BAND_H, BAND_Y, LEFT, r1, STAGE_W } from './flowsLayout';
+import { branch, etaText, type FlowWords, type Words } from './flowsText';
 import fm from './machines.module.css';
-import { cx, Mark } from './parts';
+import { cx, keyed, Mark } from './parts';
 import type { DeskFlowMachine, DeskFlowMachineWork, DeskFlowsView } from './types';
 import { fillWords, screenNumberText } from './words';
-
-/* The machines --------------------------------------------------------------------------------------------------- */
 
 export function Machines({
   v,
   words,
-  now,
+  tickS,
+  still,
   locale,
 }: {
   v: DeskFlowsView;
   words: Words;
-  now: number;
+  tickS: number;
+  still: boolean;
   locale: string | undefined;
 }) {
   const fw = words.flows;
-  const machines = (v.machines ?? []).slice(0, MACHINE_X.length);
-  const busiest = machines
-    .filter((m) => m.state !== 'off' && m.cpu !== undefined)
-    .reduce<DeskFlowMachine | undefined>((a, m) => (!a || (m.cpu ?? 0) > (a.cpu ?? 0) ? m : a), undefined);
-  const stale = v.machinesState === 'down' && machines.length > 0;
+  const machines = (v.machines ?? []).slice(0, 2);
+
+  if (machines.length === 0) {
+    return (
+      <Note
+        text={v.machinesState === 'down' ? fw.machines.down : fw.machines.none}
+        down={v.machinesState === 'down'}
+        style={{ left: LEFT, top: BAND_Y, width: STAGE_W, height: BAND_H }}
+      />
+    );
+  }
+
   return (
-    <>
-      <div className={f.label} style={{ left: MACHINE_X[0], top: BAND_LABEL_Y }}>
-        {fw.machines.label}
-        <em className={cx(stale && f.downText)}>
-          {stale
-            ? fw.machines.down
-            : busiest && machines.length > 1
-              ? fillWords(fw.machines.busiest, {
-                  name: busiest.name,
-                  pct: screenNumberText(Math.round(busiest.cpu ?? 0), locale),
-                })
-              : ''}
-        </em>
-      </div>
-      {machines.length === 0 && (
-        <Note
-          text={v.machinesState === 'down' ? fw.machines.down : fw.machines.none}
-          down={v.machinesState === 'down'}
-          style={{ left: MACHINE_X[0], top: BAND_Y, width: RIGHT - MACHINE_X[0], height: BAND_H }}
-        />
-      )}
-      {machines.map((m, i) => (
-        <MachineCard key={m.id} m={m} left={MACHINE_X[i] ?? 0} words={words} now={now} locale={locale} />
+    <div
+      className={fm.band}
+      data-single={machines.length === 1 || undefined}
+      style={{ left: LEFT, top: BAND_Y, width: STAGE_W, height: BAND_H }}
+    >
+      {machines.map((m) => (
+        <MachineCard key={m.id} m={m} words={words} tickS={tickS} still={still} locale={locale} />
       ))}
-    </>
+    </div>
   );
 }
 
@@ -94,15 +87,15 @@ const SERVER = (
 
 export function MachineCard({
   m,
-  left,
   words,
-  now: _now,
+  tickS,
+  still,
   locale,
 }: {
   m: DeskFlowMachine;
-  left: number;
   words: Words;
-  now: number;
+  tickS: number;
+  still: boolean;
   locale: string | undefined;
 }) {
   const fw = words.flows;
@@ -116,36 +109,42 @@ export function MachineCard({
       : m.memoryGb !== undefined
         ? `${gb(m.memoryGb, locale)} GB`
         : undefined;
+  const tempTone = m.hot ? 'hot' : m.tempC !== undefined && m.tempC >= 75 ? 'warm' : 'ok';
+
   return (
     <div
       className={cx(f.card, fm.machine)}
-      style={{ left, top: BAND_Y, width: CARD_W, height: BAND_H }}
       data-machine={m.id}
       data-state={m.state}
       data-busy={(!off && (m.cpu ?? 0) >= 60) || undefined}
+      data-hot={(!off && m.hot) || undefined}
     >
-      <div className={fm.machineHead}>
-        <span className={fm.machineMark}>
-          {m.mark ? <Mark mark={m.mark} name={m.name} size={20} /> : SERVER}
-        </span>
-        <b>{m.name}</b>
-        {m.model && <span className={fm.machineModel}>{m.model}</span>}
-        <span className={fm.machineRight}>
+      <div className={fm.head}>
+        <span className={fm.mark}>{m.mark ? <Mark mark={m.mark} name={m.name} size={18} /> : SERVER}</span>
+        <b className={fm.name}>{m.name}</b>
+        {m.model && <span className={fm.model}>{m.model}</span>}
+        <span className={fm.right}>
           {off ? (
             <span>{w.off}</span>
           ) : (
             <>
               {m.tempC !== undefined && (
-                <span
-                  className={cx(m.hot && f.warnText)}
-                >{`${screenNumberText(Math.round(m.tempC), locale)} °C`}</span>
+                <span className={fm.temp} data-temp={tempTone}>
+                  {`${screenNumberText(Math.round(m.tempC), locale)}\u00a0°C`}
+                </span>
               )}
-              {up && <span>{up}</span>}
+              {m.diskPct !== undefined && (
+                <span className={fm.spec}>
+                  {fillWords(fw.diskPct, { pct: screenNumberText(Math.round(m.diskPct), locale) })}
+                </span>
+              )}
+              {up && <span className={fm.spec}>{up}</span>}
             </>
           )}
         </span>
       </div>
-      <div className={fm.machineMid}>
+
+      <div className={fm.telemetry}>
         <Gauge
           kind="cpu"
           pct={off ? undefined : m.cpu}
@@ -154,24 +153,40 @@ export function MachineCard({
           locale={locale}
         />
         <Gauge kind="memory" pct={off ? undefined : m.memory} name={w.memory} sub={memSub} locale={locale} />
-        <HourChart cpu={off ? [] : (m.cpuLine ?? [])} memory={off ? [] : (m.memoryLine ?? [])} words={fw} />
+        <div className={fm.scopeWrap} role="img" aria-label={w.chart}>
+          <div className={fm.scopeBox}>
+            <ScopeCanvas
+              cpu={off ? [] : (m.cpuLine ?? [])}
+              memory={off ? [] : (m.memoryLine ?? [])}
+              still={still}
+              className={fm.scopeCanvas}
+            />
+          </div>
+          <div className={fm.scopeAxis}>
+            <span>{w.hourAgo}</span>
+            <span className={fm.scopeKey}>
+              <i data-key="cpu">{w.cpu}</i>
+              <i data-key="memory">{w.memory}</i>
+            </span>
+            <span>{fw.now}</span>
+          </div>
+        </div>
       </div>
-      <div className={fm.workLabel}>{w.atWork}</div>
-      <div className={fm.work}>
+
+      <section className={fm.workStrip} aria-label={w.atWork} data-empty={work.length === 0 || undefined}>
         {work.length === 0 ? (
           <span className={fm.workNone}>{w.nothing}</span>
         ) : (
-          work.map((x, i) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: two runs may be alike
-            <WorkRow key={i} x={x} words={words} />
+          keyed(work, (x) => `${x.kind}:${x.label ?? ''}:${x.what ?? ''}`).map(([key, x]) => (
+            <WorkChip key={key} x={x} words={words} tickS={tickS} />
           ))
         )}
-      </div>
+      </section>
     </div>
   );
 }
 
-export function WorkRow({ x, words }: { x: DeskFlowMachineWork; words: Words }) {
+export function WorkChip({ x, words, tickS }: { x: DeskFlowMachineWork; words: Words; tickS: number }) {
   const fw = words.flows;
   const name =
     x.kind === 'app'
@@ -186,18 +201,25 @@ export function WorkRow({ x, words }: { x: DeskFlowMachineWork; words: Words }) 
           x.helpers ? fillWords(fw.helpers, { n: x.helpers }) : undefined,
         ]
       : [x.what ? branch(x.what) : undefined, x.step];
+  const eta =
+    x.state === 'running' && x.etaS !== undefined
+      ? etaText(Math.max(5, x.etaS - tickS), fw)
+      : x.state !== 'running'
+        ? fw.job[x.state]
+        : undefined;
+
   return (
-    <div className={fm.workRow} data-state={x.state} data-kind={x.kind}>
-      <i />
+    <div className={fm.workChip} data-state={x.state} data-kind={x.kind}>
+      <i className={fm.workDot} />
       <b>{x.label ?? name}</b>
-      <span>{detail.filter(Boolean).join(' · ')}</span>
-      <em>{x.state === 'running' ? '' : fw.job[x.state]}</em>
+      <span className={fm.workDetail}>{detail.filter(Boolean).join(' · ')}</span>
+      {eta && <em>{eta}</em>}
     </div>
   );
 }
 
 /** Three quarters of a ring, filled as far as the share; the number in the middle. */
-const RING_R = 34;
+const RING_R = 30;
 const RING = 2 * Math.PI * RING_R;
 const ARC = RING * 0.75;
 
@@ -220,21 +242,21 @@ export function Gauge({
       className={fm.gauge}
       data-gauge={kind}
       role="img"
-      aria-label={pct === undefined ? name : `${name} ${Math.round(p)} %`}
+      aria-label={pct === undefined ? name : `${name} ${Math.round(p)}\u00a0%`}
     >
-      <svg viewBox="0 0 84 84" aria-hidden="true">
+      <svg viewBox="0 0 74 74" aria-hidden="true">
         <circle
           className={fm.ringTrack}
-          cx="42"
-          cy="42"
+          cx="37"
+          cy="37"
           r={RING_R}
           strokeDasharray={`${r1(ARC)} ${r1(RING)}`}
         />
         {pct !== undefined && (
           <circle
             className={fm.ringValue}
-            cx="42"
-            cy="42"
+            cx="37"
+            cy="37"
             r={RING_R}
             style={{ strokeDasharray: `${r1((ARC * p) / 100)} ${r1(RING)}` }}
           />
@@ -248,50 +270,6 @@ export function Gauge({
         <span>{name}</span>
       </span>
       {sub && <span className={fm.gaugeSub}>{sub}</span>}
-    </div>
-  );
-}
-
-/** The last hour of a machine: its processor as a soft area under a line, its memory as a dashed line. */
-export function HourChart({
-  cpu,
-  memory,
-  words,
-}: {
-  cpu: readonly number[];
-  memory: readonly number[];
-  words: FlowWords;
-}) {
-  const W = 200;
-  const H = 76;
-  const path = (values: readonly number[]) =>
-    values.length > 1
-      ? `M ${values
-          .map(
-            (v, i) =>
-              `${r1((i * W) / (values.length - 1))} ${r1(H - (Math.max(0, Math.min(100, v)) / 100) * (H - 2))}`,
-          )
-          .join(' L ')}`
-      : undefined;
-  const c = path(cpu);
-  const m = path(memory);
-  if (!c && !m) return <div className={fm.hour} />;
-  return (
-    <div className={fm.hour} role="img" aria-label={words.machine.chart}>
-      <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" aria-hidden="true">
-        <path d={`M 0 ${H / 2} H ${W}`} className={fm.hourGrid} />
-        {c && <path d={`${c} L ${W} ${H} L 0 ${H} Z`} className={fm.cpuArea} />}
-        {c && <path d={c} className={fm.cpuLine} />}
-        {m && <path d={m} className={fm.memLine} />}
-      </svg>
-      <div className={fm.hourAxis}>
-        <span>{words.machine.hourAgo}</span>
-        <span className={fm.hourKey}>
-          <i data-key="cpu">{words.machine.cpu}</i>
-          <i data-key="memory">{words.machine.memory}</i>
-        </span>
-        <span>{words.now}</span>
-      </div>
     </div>
   );
 }

@@ -12,6 +12,7 @@ import type {
   DeskAttention,
   DeskAttentionItem,
   DeskFlowCouncil,
+  DeskFlowDone,
   DeskFlowInflow,
   DeskFlowJob,
   DeskFlowMachine,
@@ -22,6 +23,7 @@ import type {
   DeskFlowShip,
   DeskFlowThread,
   DeskFlowWeek,
+  DeskFlowWhombat,
   DeskGrid,
   DeskImage,
   DeskLayout,
@@ -473,6 +475,7 @@ function parseFlowCouncil(v: unknown): DeskFlowCouncil | undefined {
     topic,
     round: int(v.round, 1, 99),
     rounds: int(v.rounds, 1, 99),
+    since: time(v.since),
     seats,
     inflow: parseInflow(v.inflow),
   });
@@ -489,6 +492,7 @@ function parseFlowJob(v: unknown): DeskFlowJob | null {
     state,
     step: text(v.step, 120),
     progress: pct(v.progress),
+    etaS: int(v.etaS, 0, 86_400),
     at: time(v.at),
   });
 }
@@ -538,6 +542,7 @@ function parseMachineWork(v: unknown): DeskFlowMachineWork | null {
     platform: oneOf(v.platform, PLATFORMS),
     n: count(v.n),
     helpers: count(v.helpers),
+    etaS: int(v.etaS, 0, 86_400),
   });
 }
 
@@ -573,6 +578,7 @@ function parseFlowMachine(v: unknown): DeskFlowMachine | null {
     memory: pct(v.memory),
     memoryUsedGb: gigabytes(v.memoryUsedGb),
     memoryGb: gigabytes(v.memoryGb),
+    diskPct: pct(v.diskPct),
     tempC: tempC !== undefined && tempC >= -100 && tempC <= 400 ? tempC : undefined,
     hot: typeof v.hot === 'boolean' ? v.hot : undefined,
     upS: int(v.upS, 0, Number.MAX_SAFE_INTEGER),
@@ -580,6 +586,21 @@ function parseFlowMachine(v: unknown): DeskFlowMachine | null {
     memoryLine: hour(v.memoryLine),
     work: Array.isArray(v.work) ? some(v.work, 3, parseMachineWork) : undefined,
   });
+}
+
+/** What Whombat's own assistant is doing right now; active is required, what is optional. */
+function parseFlowWhombat(v: unknown): DeskFlowWhombat | undefined {
+  if (!isObj(v) || typeof v.active !== 'boolean') return undefined;
+  return defined({ active: v.active, what: text(v.what, 120) });
+}
+
+/** A coding thread finished today, shown in the calm state. */
+function parseFlowDone(v: unknown): DeskFlowDone | null {
+  if (!isObj(v)) return null;
+  const title = text(v.title, 120);
+  const who = oneOf(v.who, FLOW_WHO);
+  if (!title || !who) return null;
+  return defined({ title, who, at: time(v.at) });
 }
 
 /** The newest thing that happened on the page: a kind the screen has words for and when, or none. */
@@ -809,9 +830,11 @@ export function parseView(v: unknown): DeskWidgetView | null {
         threads: once(some(v.threads, DESK_FLOW_THREADS_MAX, parseFlowThread), (t) => t.id),
         more: count(v.more),
         done: count(v.done),
+        doneList: Array.isArray(v.doneList) ? some(v.doneList, 4, parseFlowDone) : undefined,
         council: parseFlowCouncil(v.council),
         ship: parseFlowShip(v.ship),
         sinks: parseSinks(v.sinks),
+        whombat: parseFlowWhombat(v.whombat),
         machines: Array.isArray(v.machines)
           ? once(some(v.machines, DESK_FLOW_MACHINES_MAX, parseFlowMachine), (m) => m.id)
           : undefined,

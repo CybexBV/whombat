@@ -1,246 +1,414 @@
 /*
- * The Software page's builds (FlowsShip.tsx), in the stage's pixels: one card with a track, each step a stop on it.
+ * The Software page's Testing & Building column (FlowsShip.tsx): active pipeline cards with machine tags, luminous
+ * GPU-shimmering progress bars and ETAs, twin Beta/Production release tiles and twin phone app cards.
  */
 
-/* The builds: a track, each step a stop on it ---------------------------------------------------------------------- */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
 
-.ship {
+.pipe {
   display: flex;
   flex-direction: column;
   justify-content: space-between;
-  padding: 8px 14px 8px 40px;
+  gap: 4px;
+  padding: 9px 12px 8px;
+  overflow: hidden;
 }
 
-.rail {
-  position: absolute;
-  top: 28px;
-  bottom: 28px;
-  left: 21px;
-  width: 2px;
-  border-radius: 1px;
+.pipeTests {
+  height: 110px;
+}
+
+.pipeLand {
+  height: 88px;
+}
+
+.pipeCand {
+  height: 100px;
+}
+
+.pipe[data-state="live"] {
+  border-color: color-mix(in srgb, var(--ok) 38%, var(--line));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--ok) 10%, var(--sf)) 0%, var(--sf) 58%);
+}
+
+.pipe[data-state="bad"] {
+  border-color: color-mix(in srgb, var(--bad) 58%, var(--line));
+  background: linear-gradient(135deg, color-mix(in srgb, var(--bad) 15%, var(--sf)) 0%, var(--sf) 62%);
+  box-shadow: 0 0 22px -10px color-mix(in srgb, var(--bad) 65%, transparent);
+}
+
+.pipe[data-state="wait"] {
+  border-color: color-mix(in srgb, var(--warn) 40%, var(--line));
+}
+
+.pipe[data-state="idle"] {
+  opacity: 0.62;
+}
+
+.pipeHead {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  height: 18px;
+  min-width: 0;
+}
+
+.dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
   background: var(--line2);
 }
 
-.station {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  min-height: 52px;
-  transition: opacity 0.5s ease;
-}
-
-.station::before {
-  position: absolute;
-  top: 50%;
-  left: -24px;
-  width: 10px;
-  height: 10px;
-  margin-top: -5px;
-  border: 2px solid var(--line2);
-  border-radius: 50%;
-  background: var(--sf);
-  content: "";
-}
-
-.station[data-state="live"]::before {
-  border-color: var(--ok);
+.pipe[data-state="live"] .dot {
   background: var(--ok);
-  animation: blink 1.2s steps(2, jump-none) infinite alternate;
+  box-shadow: 0 0 8px var(--ok);
+  animation: pipe-pulse 1.6s ease-in-out infinite;
 }
 
-.station[data-state="done"]::before {
-  border-color: var(--ok);
+.pipe[data-state="done"] .dot {
+  background: var(--ok);
 }
 
-.station[data-state="wait"]::before {
-  border-color: var(--warn);
-}
-
-.station[data-state="bad"]::before {
-  border-color: var(--bad);
+.pipe[data-state="bad"] .dot {
   background: var(--bad);
+  box-shadow: 0 0 9px var(--bad);
 }
 
-.station[data-state="idle"] {
-  opacity: 0.55;
+.pipe[data-state="wait"] .dot {
+  background: var(--warn);
 }
 
-.stationHead {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 20px;
+@keyframes pipe-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.42;
+    transform: scale(0.84);
+  }
 }
 
-.stationHead b {
-  font-size: 14.5px;
-  font-weight: 600;
-  white-space: nowrap;
+.pipeName {
+  flex: none;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 650;
 }
 
-.where {
-  display: inline-flex;
-  align-items: center;
-  height: 17px;
-  max-width: 120px;
+.machineTag {
+  flex: none;
+  max-width: 112px;
   overflow: hidden;
-  padding: 0 6px;
-  border: 1px solid var(--line2);
-  border-radius: 6px;
-  color: var(--mut);
-  font: 400 10.5px / 15px var(--font-mono);
-  white-space: nowrap;
+  padding: 1px 6px;
+  border: 1px solid color-mix(in srgb, var(--chart1) 30%, var(--line));
+  border-radius: var(--radius-tag);
+  background: color-mix(in srgb, var(--chart1) 14%, transparent);
+  color: var(--ink2);
+  font: 500 10px var(--font-mono);
   text-overflow: ellipsis;
-}
-
-.stationRight {
-  margin-left: auto;
-  color: var(--mut);
-  font: 400 11px var(--font-mono);
   white-space: nowrap;
 }
 
-.stationLine {
+.eta {
+  margin-left: auto;
+  color: var(--ok-text);
+  font: 500 11px var(--font-mono);
+  white-space: nowrap;
+}
+
+.pipe[data-state="bad"] .eta {
+  color: var(--bad);
+}
+
+.pipe[data-state="wait"] .eta {
+  color: var(--warn-text);
+}
+
+.pipe[data-state="idle"] .eta,
+.pipe[data-state="done"] .eta {
+  color: var(--mut);
+}
+
+.pipeLine {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   min-width: 0;
-  height: 17px;
-  margin-top: 2px;
   color: var(--ink2);
   font: 400 11.5px var(--font-mono);
   white-space: nowrap;
 }
 
-.what {
-  flex: 0 1 auto;
+.pipeMain {
+  flex: 1;
   min-width: 0;
-  max-width: 190px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.sub {
-  flex: 0 1 auto;
-  min-width: 0;
-  overflow: hidden;
+.pipePct {
+  flex: none;
   color: var(--mut);
-  text-overflow: ellipsis;
 }
 
-.chips {
-  display: flex;
-  flex: 0 1 auto;
-  gap: 5px;
-  min-width: 0;
-  margin-left: auto;
-}
-
-.chips span {
-  min-width: 0;
-  max-width: 140px;
+.track {
+  position: relative;
+  flex: none;
+  height: 5px;
   overflow: hidden;
-  padding: 0 6px;
-  border: 1px solid var(--line2);
-  border-radius: 6px;
-  color: var(--mut);
-  font-size: 10.5px;
-  line-height: 15px;
-  text-overflow: ellipsis;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--ink) 9%, transparent);
 }
 
-.bar,
-.barSpace {
-  height: 3px;
-  margin-top: 5px;
-}
-
-.bar {
-  overflow: hidden;
-  border-radius: 2px;
-  background: var(--line2);
-}
-
-.bar i {
+.fill {
+  position: relative;
   display: block;
   height: 100%;
-  border-radius: 2px;
-  background: var(--ok);
-  transition: width 1s ease;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(90deg, color-mix(in srgb, var(--ok) 72%, var(--sf)), var(--ok));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--ok) 58%, transparent);
+  transition: width 0.7s ease;
 }
 
-/* Running with no measure of how far: a short stretch of the bar, still. */
-.bar[data-unknown] i {
-  width: 18%;
-  opacity: 0.6;
+.track[data-state="live"] .fill::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    color-mix(in srgb, var(--on-solid) 48%, transparent) 50%,
+    transparent 100%
+  );
+  transform: translateX(-100%);
+  animation: bar-shimmer 2.1s ease-in-out infinite;
 }
 
-.bar[data-state="failed"] i {
-  background: var(--bad);
+.track[data-unknown] .fill {
+  width: 36%;
+  animation: bar-indeterminate 1.8s ease-in-out infinite;
 }
 
-.bar[data-state="waiting"] i,
-.bar[data-state="queued"] i {
-  background: var(--warn);
+.track[data-state="done"] .fill {
+  box-shadow: none;
+  opacity: 0.78;
 }
 
-.apps {
-  display: grid;
-  flex: 1;
-  grid-template-columns: 1fr 1fr;
-  gap: 14px;
-  min-width: 0;
+.track[data-state="bad"] .fill {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--bad) 75%, var(--sf)), var(--bad));
+  box-shadow: 0 0 10px color-mix(in srgb, var(--bad) 55%, transparent);
 }
 
-.station[data-station="apps"] .stationLine {
-  height: auto;
+.track[data-state="idle"] .fill {
+  background: var(--line2);
+  box-shadow: none;
 }
 
-.app {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.app[data-state="idle"] {
-  opacity: 0.6;
-}
-
-.appTop {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--ink2);
-}
-
-.appTop em {
-  margin-left: auto;
-  color: var(--mut);
-  font-style: normal;
-}
-
-.app .bar,
-.app .barSpace {
-  margin-top: 4px;
-}
-
-.appWhat {
-  margin-top: 3px;
-  overflow: hidden;
-  color: var(--mut);
-  font-size: 10.5px;
-  text-overflow: ellipsis;
-}
-
-/* Reduced motion (the box's kiosk asks for it: it draws in software): in steps. */
-@media (prefers-reduced-motion: reduce) {
-  .bar i {
-    transition-timing-function: steps(10, end);
+@keyframes bar-shimmer {
+  0% {
+    transform: translateX(-120%);
+  }
+  100% {
+    transform: translateX(220%);
   }
 }
 
-/* Settings' previews stand still. */
-[data-still] .station::before {
+@keyframes bar-indeterminate {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(300%);
+  }
+}
+
+.pipeSecondary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--mut);
+  font: 400 10.5px var(--font-mono);
+  white-space: nowrap;
+}
+
+.secTag {
+  flex: none;
+  color: var(--ink2);
+  font-weight: 500;
+}
+
+.secMain {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.secRight {
+  flex: none;
+  color: var(--ink2);
+}
+
+/* Twin Beta/Production & Android/iPhone rows */
+.twinRow {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.chanTile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 58px;
+  min-width: 0;
+  padding: 8px 9px;
+  overflow: hidden;
+}
+
+.chanHead {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  color: var(--mut);
+  font: 500 9px var(--font-mono);
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.chanHead i {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+
+.chanHead i.ring {
+  border: 1.5px solid var(--ok);
+  background: transparent;
+}
+
+.chanTile[data-state="idle"] .chanHead i {
+  background: var(--line2);
+  border-color: var(--line2);
+}
+
+.chanTime {
+  margin-left: auto;
+  overflow: hidden;
+  font-size: 8.8px;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  text-overflow: ellipsis;
+  text-transform: none;
+}
+
+.chanVer {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chanVer b {
+  display: block;
+  overflow: hidden;
+  color: var(--ink);
+  font: 600 13px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.appTile {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 70px;
+  min-width: 0;
+  padding: 9px 11px 8px;
+  overflow: hidden;
+}
+
+.appTile[data-state="live"] {
+  border-color: color-mix(in srgb, var(--ok) 36%, var(--line));
+}
+
+.appTile[data-state="idle"] {
+  opacity: 0.62;
+}
+
+.appHead {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--ink);
+  font: 500 12px var(--font-mono);
+  white-space: nowrap;
+}
+
+.appVer {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.appEta {
+  flex: none;
+  color: var(--ok-text);
+  font-size: 10.5px;
+  font-style: normal;
+}
+
+.appTile[data-state="done"] .appEta,
+.appTile[data-state="idle"] .appEta {
+  color: var(--mut);
+}
+
+.appTile[data-state="bad"] .appEta {
+  color: var(--bad);
+}
+
+.appSub {
+  overflow: hidden;
+  color: var(--mut);
+  font: 400 10px var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Reduced motion & editor preview */
+:global([data-flows][data-still]) .dot,
+:global([data-flows][data-still]) .fill,
+:global([data-flows][data-still]) .fill::after {
   animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dot,
+  .fill,
+  .fill::after {
+    animation: none;
+  }
+  .track[data-state="live"] .fill::after {
+    display: none;
+  }
+  .pipe[data-state="live"] .dot,
+  .pipe[data-state="bad"] .dot,
+  .pipe[data-state="bad"],
+  .fill {
+    box-shadow: none;
+  }
 }
