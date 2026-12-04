@@ -2322,11 +2322,12 @@ describe('lock actions inside Home Assistant scenes', () => {
     ]);
     expect(goodnight?.changes.map((c) => c.code)).toContain('scene_locks_to_steps');
 
-    // Calling automation runs the Whombat scene AND locks the front door as its own step.
+    // Calling automation runs the Whombat scene (with onError: 'continue' so a failing light never blocks locking)
+    // AND locks the front door as its own step.
     const bedtime = bundle.automationByEntityId.get('automation.bedtime');
     expect(bedtime?.status).toBe('can_move_with_changes');
     expect(bedtime?.program?.steps).toEqual([
-      { kind: 'scene', sceneId: goodnight?.scene?.id, onError: 'stop', skipUnavailable: true },
+      { kind: 'scene', sceneId: goodnight?.scene?.id, onError: 'continue', skipUnavailable: true },
       {
         kind: 'capability',
         deviceId: 'hdv_front_door',
@@ -2492,5 +2493,114 @@ describe('re-importing after a device moved off Home Assistant', () => {
     expect(bundle.automationByEntityId.get('automation.ambiguous_relay')?.reasons[0]?.code).toBe(
       'unmapped_entity',
     );
+  });
+
+  it('never maps a plug child-lock or second HA relay onto a single native switch', () => {
+    // 1. Smart plug where power switch has its own originHaEntityId and child lock was dropped on native:
+    //    `switch.fridge_plug` maps to power; `switch.fridge_plug_child_lock` MUST stay unmapped (never turn off the fridge).
+    const fridgePower = {
+      ...cap('fridge_plug', 'switch.fridge_plug', {
+        kind: 'switch',
+        engine: 'native',
+        deviceName: 'Fridge plug',
+      }),
+      entityId: null,
+      originHaEntityId: 'switch.fridge_plug',
+    };
+    // 2. Smart plug with two HA switch ids (`switch.washer_plug`, `switch.washer_plug_child_lock`) and one
+    //    unowned native switch: two unmapped old switch ids for one switch control -> refuses to guess either.
+    const washerPower = {
+      ...cap('washer_plug', 'switch.washer_plug', {
+        kind: 'switch',
+        engine: 'native',
+        deviceName: 'Washer plug',
+      }),
+      entityId: null,
+    };
+    // 3. Two-relay device in HA (`switch.two_relay_1`, `switch.two_relay_2`) with only one relay on native
+    //    (no per-capability originHaEntityId): refuses to guess which relay survived.
+    const survivingRelay = {
+      ...cap('two_relay', 'switch.two_relay_1', {
+        kind: 'switch',
+        engine: 'native',
+        deviceName: 'Hall two-relay',
+      }),
+      entityId: null,
+    };
+
+    const plugCtx = ctx({
+      capabilities: [
+        fridgePower,
+        washerPower,
+        survivingRelay,
+        cap('hall_motion', 'binary_sensor.hall_motion', {
+          kind: 'binary',
+          readOnly: true,
+          actedWith: 'none',
+          meta: { deviceClass: 'motion', unit: null, min: null, max: null, step: null },
+        }),
+      ],
+      devices: [
+        {
+          deviceId: 'hdv_fridge_plug',
+          roomId: 'hrm_kitchen',
+          deviceExternalId: 'native-fridge-plug',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_fridge_plug',
+          originHaEntityIds: ['switch.fridge_plug', 'switch.fridge_plug_child_lock'],
+        },
+        {
+          deviceId: 'hdv_washer_plug',
+          roomId: 'hrm_kitchen',
+          deviceExternalId: 'native-washer-plug',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_washer_plug',
+          originHaEntityIds: ['switch.washer_plug', 'switch.washer_plug_child_lock'],
+        },
+        {
+          deviceId: 'hdv_two_relay',
+          roomId: 'hrm_hall',
+          deviceExternalId: 'native-two-relay',
+          entityId: null,
+          originHaDeviceId: 'ha_dev_two_relay',
+          originHaEntityIds: ['switch.two_relay_1', 'switch.two_relay_2'],
+        },
+      ],
+    });
+
+    const snap = snapshot([
+      automation('fridge_power_off', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_off', target: { entity_id: 'switch.fridge_plug' } },
+      }),
+      automation('fridge_child_lock_off', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_off', target: { entity_id: 'switch.fridge_plug_child_lock' } },
+      }),
+      automation('washer_unowned_plug', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_off', target: { entity_id: 'switch.washer_plug' } },
+      }),
+      automation('two_relay_one_native', {
+        trigger: MOTION_TRIGGER,
+        action: { action: 'switch.turn_off', target: { entity_id: 'switch.two_relay_2' } },
+      }),
+    ]);
+
+    const bundle = translateHaMigrationSnapshot(snap, plugCtx);
+    expect(bundle.automationByEntityId.get('automation.fridge_power_off')?.status).toBe('can_move');
+    expect(bundle.automationByEntityId.get('automation.fridge_power_off')?.program?.steps).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_fridge_plug', capabilityId: 'hcp_fridge_plug' }),
+    ]);
+
+    for (const eid of [
+      'automation.fridge_child_lock_off',
+      'automation.washer_unowned_plug',
+      'automation.two_relay_one_native',
+    ]) {
+      const tr = bundle.automationByEntityId.get(eid);
+      expect(tr?.status, eid).toBe('stays_in_ha');
+      expect(tr?.reasons[0]?.code, eid).toBe('unmapped_entity');
+    }
   });
 });

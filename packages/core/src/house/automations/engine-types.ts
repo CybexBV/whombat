@@ -136,6 +136,13 @@ export type HouseRunStopReason =
   /** A `while` or `until` loop ran its most rounds without its check letting it go. */
   | 'repeat_limit_reached';
 
+export interface HouseAutomationRunStepTarget {
+  deviceId: string;
+  capabilityId: string;
+  commandKind?: string;
+  brightness?: number;
+}
+
 export type HouseAutomationRunEvent =
   | {
       kind: 'run_started';
@@ -186,6 +193,14 @@ export type HouseAutomationRunEvent =
       outcome: HouseActionOutcome;
       /** Why a capability step didn't work, as the device (or Whombat's own alarm) said. */
       errorCode?: HouseActionErrorCode | null;
+      /** Device and control a capability step acted on. */
+      deviceId?: string;
+      capabilityId?: string;
+      commandKind?: string;
+      brightness?: number;
+      /** Scene a scene step ran, and the device controls it actually executed. */
+      sceneId?: string;
+      targets?: HouseAutomationRunStepTarget[];
       at: number;
     }
   | {

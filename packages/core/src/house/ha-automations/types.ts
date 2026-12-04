@@ -270,7 +270,7 @@ export function buildHouseHaLookupIndex(ctx: HouseHaTranslationContext): HouseHa
     }
   };
 
-  const capsByDeviceId = new Map<string, HouseAutomationCapabilityInfo[]>();
+  const capsByDeviceId = new Map<string, HouseHaCapabilityInfo[]>();
 
   for (const cap of ctx.capabilities) {
     byKey.set(capabilityLookupKey(cap.deviceId, cap.capabilityId), cap);
@@ -302,20 +302,36 @@ export function buildHouseHaLookupIndex(ctx: HouseHaTranslationContext): HouseHa
   }
 
   // Fallback for device-level `originHaEntityIds` when a moved capability did not record its own `originHaEntityId`:
-  // match only when the device has a single capability of that entity's domain (never guess on multi-relay devices).
+  // skip controls that already own an HA entity id, and map only when the device has both exactly one not-yet-mapped
+  // old HA entity id of that kind AND exactly one unowned control of that kind (so a child-lock or second relay
+  // entity never maps onto a plug's power switch or the surviving relay).
   for (const devMeta of deviceMetaById.values()) {
     const origins = devMeta.originHaEntityIds;
     if (!origins?.length) continue;
     const devCaps = capsByDeviceId.get(devMeta.deviceId) ?? [];
-    if (devCaps.length === 0) continue;
+    const unownedCaps = devCaps.filter((c) => !c.originHaEntityId?.trim() && !c.entityId?.trim());
+    if (unownedCaps.length === 0) continue;
+
+    const unmappedOrigins: string[] = [];
+    const seenOrigins = new Set<string>();
     for (const rawEid of origins) {
       const lower = rawEid.trim().toLowerCase();
-      if (!lower) continue;
+      if (!lower || seenOrigins.has(lower)) continue;
+      seenOrigins.add(lower);
       const existing = byEntityId.get(lower);
       if (existing && existing.engine !== 'homeassistant') continue;
-      const matches = devCaps.filter((c) => entityIdMatchesCapabilityKind(lower, c.kind));
-      if (matches.length === 1 && matches[0]) {
-        putEntity(lower, matches[0]);
+      unmappedOrigins.push(lower);
+    }
+
+    for (const lower of unmappedOrigins) {
+      const matchingCaps = unownedCaps.filter((c) => entityIdMatchesCapabilityKind(lower, c.kind));
+      if (matchingCaps.length !== 1 || !matchingCaps[0]) continue;
+      const candidate = matchingCaps[0];
+      const matchingOrigins = unmappedOrigins.filter((eid) =>
+        entityIdMatchesCapabilityKind(eid, candidate.kind),
+      );
+      if (matchingOrigins.length === 1) {
+        putEntity(lower, candidate);
       }
     }
   }

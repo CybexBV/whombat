@@ -13,7 +13,7 @@ const start = (runId: string, at = 1_000) =>
   }) as const;
 
 describe('house run records', () => {
-  it('records a run from start to finish with its steps', () => {
+  it('records a run from start to finish with its steps and target info', () => {
     const r = new HouseRunRecorder();
     expect(r.apply(start('run_1'))?.finished).toBe(false);
     r.apply({
@@ -23,7 +23,22 @@ describe('house run records', () => {
       stepIndex: 0,
       actionKind: 'capability',
       outcome: 'done',
+      deviceId: 'hdv_hall',
+      capabilityId: 'hcp_hall',
+      commandKind: 'set_brightness',
+      brightness: 60,
       at: 1_100,
+    });
+    r.apply({
+      kind: 'step_executed',
+      runId: 'run_1',
+      automationId: 'aut_garden',
+      stepIndex: 1,
+      actionKind: 'scene',
+      outcome: 'done',
+      sceneId: 'hsc_evening',
+      targets: [{ deviceId: 'hdv_kitchen', capabilityId: 'hcp_kitchen', commandKind: 'turn_on' }],
+      at: 1_150,
     });
     expect(r.running('aut_garden')).toHaveLength(1);
     const done = r.apply({
@@ -35,7 +50,23 @@ describe('house run records', () => {
     });
     expect(done?.finished).toBe(true);
     expect(done?.record).toMatchObject({ status: 'succeeded', revision: 3, finishedAt: 1_200 });
-    expect(done?.record.steps).toEqual([expect.objectContaining({ stepIndex: 0, outcome: 'succeeded' })]);
+    expect(done?.record.steps).toEqual([
+      expect.objectContaining({
+        stepIndex: 0,
+        outcome: 'succeeded',
+        deviceId: 'hdv_hall',
+        capabilityId: 'hcp_hall',
+        commandKind: 'set_brightness',
+        brightness: 60,
+      }),
+      expect.objectContaining({
+        stepIndex: 1,
+        actionKind: 'scene',
+        outcome: 'succeeded',
+        sceneId: 'hsc_evening',
+        targets: [{ deviceId: 'hdv_kitchen', capabilityId: 'hcp_kitchen', commandKind: 'turn_on' }],
+      }),
+    ]);
     expect(r.running()).toHaveLength(0);
   });
 

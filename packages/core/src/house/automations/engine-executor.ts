@@ -28,6 +28,7 @@ import type {
   HouseAutomationHost,
   HouseAutomationNotice,
   HouseAutomationRunEvent,
+  HouseAutomationRunStepTarget,
   HouseEngineClock,
   HouseRunStopReason,
 } from './engine-types.js';
@@ -195,6 +196,12 @@ export async function executeAutomationStep(
       stepIndex,
       actionKind: 'capability',
       outcome: res.outcome,
+      deviceId: step.deviceId,
+      capabilityId: step.capabilityId,
+      commandKind: step.command.kind,
+      ...(step.command.kind === 'set_brightness' && typeof step.command.brightness === 'number'
+        ? { brightness: step.command.brightness }
+        : {}),
       ...(res.outcome !== 'done' && res.errorCode ? { errorCode: res.errorCode } : {}),
       at: deps.clock.now(),
     });
@@ -232,6 +239,7 @@ export async function executeAutomationStep(
       return step.onError !== 'stop';
     }
     let allOk = true;
+    const executedTargets: HouseAutomationRunStepTarget[] = [];
     for (const target of scene.actions) {
       if (run.cancelled || deps.checkRunRevisionFresh(run) !== 'ok') return true;
       const targetCheck = checkCapabilityActionAllowed(
@@ -264,9 +272,22 @@ export async function executeAutomationStep(
       });
       if (res.aborted) return true;
       if (res.unavailable && step.skipUnavailable) continue;
+      if (!res.refused && (res.outcome === 'done' || res.outcome === 'not_confirmed')) {
+        executedTargets.push({
+          deviceId: target.deviceId,
+          capabilityId: target.capabilityId,
+          commandKind: target.command.kind,
+          ...(target.command.kind === 'set_brightness' && typeof target.command.brightness === 'number'
+            ? { brightness: target.command.brightness }
+            : {}),
+        });
+      }
       if (res.refused || res.outcome !== 'done') {
         allOk = false;
-        if (step.onError === 'stop') return false;
+        if (step.onError === 'stop') {
+          if (res.refused) return false;
+          break;
+        }
       }
     }
     deps.emitEvent({
@@ -276,6 +297,8 @@ export async function executeAutomationStep(
       stepIndex,
       actionKind: 'scene',
       outcome: allOk ? 'done' : 'failed',
+      sceneId: step.sceneId,
+      targets: executedTargets,
       at: deps.clock.now(),
     });
     return allOk || step.onError !== 'stop';

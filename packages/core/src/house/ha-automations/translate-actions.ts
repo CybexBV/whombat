@@ -1037,11 +1037,20 @@ export function translateServiceAction(
             from: String(data.transition),
           });
         }
-        out.push({ kind: 'scene', sceneId: tr.scene.id, onError: 'stop', skipUnavailable: true });
+        // When lock steps were split out of this scene, keep going if a light fails or the scene is gone so
+        // the door still locks (matching Home Assistant's per-entity scene execution).
+        out.push({
+          kind: 'scene',
+          sceneId: tr.scene.id,
+          onError: lockSteps.length > 0 ? 'continue' : 'stop',
+          skipUnavailable: true,
+        });
       }
       if (lockSteps.length > 0) {
         const lockNames: string[] = [];
-        for (const lockStep of lockSteps) {
+        for (let i = 0; i < lockSteps.length; i++) {
+          const lockStep = lockSteps[i];
+          if (!lockStep) continue;
           const cap = c.index.allowlistLookup.getCapability(lockStep.deviceId, lockStep.capabilityId);
           if (cap?.deviceName && !lockNames.includes(cap.deviceName)) lockNames.push(cap.deviceName);
           out.push({
@@ -1049,7 +1058,7 @@ export function translateServiceAction(
             deviceId: lockStep.deviceId,
             capabilityId: lockStep.capabilityId,
             command: lockStep.command,
-            onError: 'stop',
+            onError: i < lockSteps.length - 1 ? 'continue' : 'stop',
             skipUnavailable: true,
           });
         }

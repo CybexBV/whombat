@@ -533,6 +533,14 @@ export const HouseServiceHelperEntry = z.object({
 });
 export type HouseServiceHelperEntry = z.infer<typeof HouseServiceHelperEntry>;
 
+export const HouseServiceAutomationRunStepTarget = z.object({
+  deviceId: z.string().min(1).max(120),
+  capabilityId: z.string().min(1).max(120),
+  commandKind: z.string().min(1).max(40).optional(),
+  brightness: z.number().min(0).max(100).optional(),
+});
+export type HouseServiceAutomationRunStepTarget = z.infer<typeof HouseServiceAutomationRunStepTarget>;
+
 export const HouseServiceAutomationRunStepRecord = z.object({
   stepIndex: z.number().int().nonnegative(),
   actionKind: z.string().min(1).max(40),
@@ -540,6 +548,14 @@ export const HouseServiceAutomationRunStepRecord = z.object({
   refusalCode: z.string().max(64).nullable().optional(),
   /** Why a step that was sent didn't work, as the device (or Whombat's own alarm) said. */
   errorCode: z.string().max(64).nullable().optional(),
+  /** Device and control a capability step acted on. */
+  deviceId: z.string().min(1).max(120).optional(),
+  capabilityId: z.string().min(1).max(120).optional(),
+  commandKind: z.string().min(1).max(40).optional(),
+  brightness: z.number().min(0).max(100).optional(),
+  /** Scene a scene step ran, and the device controls it actually executed. */
+  sceneId: z.string().min(1).max(120).optional(),
+  targets: z.array(HouseServiceAutomationRunStepTarget).max(200).optional(),
   at: z.number().int().nonnegative(),
 });
 export type HouseServiceAutomationRunStepRecord = z.infer<typeof HouseServiceAutomationRunStepRecord>;
