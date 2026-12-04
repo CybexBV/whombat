@@ -61,10 +61,13 @@ def inputs(root: Path, name: str, entry: dict) -> tuple[list[str], dict[str, str
     """The files and the other inputs an entry's hash depends on."""
     nixpkgs = nixpkgs_rev(root)
     if name in ('runtimePnpm', 'housePnpm'):
-        # What decides the store's contents: the lockfile, the workspace file, the root manifest and the patches.
-        # Not each package's own package.json: its version changes with every app and contracts release, and a
-        # dependency can't change there without the lockfile (`pnpm install --frozen-lockfile` refuses it).
-        files = tracked(root, 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/**')
+        # What decides the store's contents: the lockfile, the workspace file, the root manifest, the patches and the
+        # stand-ins pnpm-workspace.yaml's overrides name. Not each package's own package.json: its version changes with
+        # every app and contracts release, and a dependency can't change there without the lockfile
+        # (`pnpm install --frozen-lockfile` refuses it).
+        files = tracked(
+            root, 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'patches/**', 'apps/house/stubs/**'
+        )
         return files, {
             'nixpkgs': nixpkgs,
             'fetcherVersion': str(entry['fetcherVersion']),

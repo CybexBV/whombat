@@ -77,6 +77,9 @@ let
     ]
   );
   patchFiles = filesBelow "patches";
+  # The stand-ins pnpm-workspace.yaml's overrides put in place of some packages (`file:apps/house/stubs/…`): pnpm reads
+  # them while it fetches the store, so the store's source holds them and its digest counts them.
+  stubFiles = filesBelow "apps/house/stubs";
   rootTsconfigs = builtins.filter (n: builtins.match "tsconfig.*\\.json" n != null) (
     lib.attrNames (builtins.readDir root)
   );
@@ -113,20 +116,23 @@ in
 rec {
   inherit root workspaceFiles patchFiles;
 
-  # What a pnpm dependency store is fetched from: the workspace as pnpm reads it and the patches, and nothing else.
+  # What a pnpm dependency store is fetched from: the workspace as pnpm reads it, the patches and the overrides'
+  # stand-ins, and nothing else.
   pnpm = copy {
     name = "whombat-pnpm-src";
-    files = workspaceFiles ++ patchFiles;
+    files = workspaceFiles ++ patchFiles ++ stubFiles;
   };
   # What decides the store's contents, for the digest of its fixed hash: the lockfile, the workspace file, the root
-  # manifest and the patches. Not each package's own package.json: its version changes with every app and contracts
-  # release, and a dependency can't change there without the lockfile (`--frozen-lockfile` refuses it).
+  # manifest, the patches and the overrides' stand-ins. Not each package's own package.json: its version changes with
+  # every app and contracts release, and a dependency can't change there without the lockfile (`--frozen-lockfile`
+  # refuses it).
   pnpmFiles = [
     "package.json"
     "pnpm-lock.yaml"
     "pnpm-workspace.yaml"
   ]
-  ++ patchFiles;
+  ++ patchFiles
+  ++ stubFiles;
 
   # The runtime bundle (`pnpm bundle:runtime`): the server, the runner, the commands' network daemon, the CLI, every
   # package, the bundler and its artifact scan, the patches, the licence, the notices and the changelog.

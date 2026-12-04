@@ -29,6 +29,7 @@ class FixedHashes(unittest.TestCase):
             'apps/server/deep/package.json': '{"name":"not a workspace package"}',
             'packages/core/package.json': '{"name":"core"}',
             'patches/a@1.patch': 'diff\n',
+            'apps/house/stubs/stand-in/index.cjs': 'module.exports = {};\n',
             'docs/readme.md': 'words\n',
             'appliance/console/ui/package.json': '{"name":"console"}',
             'appliance/console/ui/pnpm-lock.yaml': 'lockfileVersion: 9\n',
@@ -95,6 +96,7 @@ class FixedHashes(unittest.TestCase):
         cases = {
             'pnpm-workspace.yaml': ['runtimePnpm', 'housePnpm'],
             'patches/a@1.patch': ['runtimePnpm', 'housePnpm'],
+            'apps/house/stubs/stand-in/index.cjs': ['runtimePnpm', 'housePnpm'],
             'appliance/console/ui/pnpm-lock.yaml': ['consolePnpm'],
             'appliance/go.sum': ['applianceGo'],
             'hosts/go.mod': ['hostsGo'],
