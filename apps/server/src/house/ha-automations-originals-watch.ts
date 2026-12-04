@@ -133,10 +133,12 @@ export class HaOriginalsWatch {
         burrowId: houseSources.burrowId,
         engine: houseSources.engine,
         connectionId: houseSources.connectionId,
+        pausedAt: houseSources.pausedAt,
       })
       .from(houseSources)
       .where(eq(houseSources.id, sourceId));
-    if (src?.engine !== 'homeassistant') return;
+    // Paused in House since the burst came in: Home Assistant isn't read or asked anything.
+    if (src?.engine !== 'homeassistant' || src.pausedAt) return;
     // What each one is now: the last of the burst.
     const last = new Map<string, HaOriginalSeen>();
     for (const one of seen) last.set(one.entityId.toLowerCase(), one);

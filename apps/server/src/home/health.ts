@@ -47,9 +47,11 @@ import { type CatalogConnectionRow, ConnectionAuthError } from '../connections/t
 import { sweepUptimeChecks, uptimeHttpError, uptimePoint } from '../connections/uptime';
 import { burrows, catalogConnections, type StoredProtection, thingCauses } from '../db/schema/index';
 import { exposureSeen } from '../exposure/lines';
+import { haConnectionPaused } from '../house/ha-paused';
 import { burrowLocale } from '../i18n/locale';
 import { sideBySide } from '../lib/side-by-side';
 import type { Services } from '../services';
+import { HA_PAUSED_LINE } from '../things/kinds/home/ha-paused';
 import { kindFor } from '../things/kinds/index';
 import { uptimeSeen } from '../things/kinds/infra/uptime';
 import type { KindSeen } from '../things/kinds/registry';
@@ -295,6 +297,10 @@ export async function checkConnectionHealth(
   const entry = catalogEntry(row.catalogId);
   if (!entry || entry.transport === 'builtin' || !watched(entry)) return null;
   const previous = row.glance as ConnectionGlance | null;
+  // Paused in House: Home Assistant isn't asked anything. Its glance says so, never offline and never ok, and Watch
+  // reads nothing from it, so no alert opens until it is resumed.
+  if (row.catalogId === 'homeassistant' && (await haConnectionPaused(services.db, row.id)))
+    return pausedGlance(services, row, previous, now, pass);
   const thing = thingId('connection', row.id);
   const burrowId = row.burrowId;
   const kept = pass
@@ -551,6 +557,37 @@ export async function checkConnectionHealth(
     await trackConnection(services, row, tracked, glance.machine?.serverId ?? null, now).catch((err) =>
       services.log.warn({ err: String(err) }, 'connection health: keeping what changed failed'),
     );
+  return glance;
+}
+
+/** Writes the glance of a Home Assistant paused in House: what it showed stays, the line says paused. */
+async function pausedGlance(
+  services: Services,
+  row: CatalogConnectionRow,
+  previous: ConnectionGlance | null,
+  now: Date,
+  pass: HealthPass | null,
+): Promise<ConnectionGlance> {
+  const glance: ConnectionGlance = {
+    status: 'unknown',
+    line: HA_PAUSED_LINE,
+    facts: previous?.facts ?? [],
+    ...(previous?.hostname ? { hostname: previous.hostname } : {}),
+    ...(previous?.machine ? { machine: previous.machine } : {}),
+  };
+  const changed = shownText(previous) !== shownText(glance);
+  const audience = changed && pass ? await pass.audience(row.burrowId) : null;
+  await services.pipeline.transact(row.burrowId, async (session) => {
+    await session.tx
+      .update(catalogConnections)
+      .set({ glance, glanceAt: now, checkedAt: now })
+      .where(eq(catalogConnections.id, row.id));
+    if (changed)
+      publishHomeChanged(session, audience ?? (await homeAudience(session, row.burrowId)), [
+        'things',
+        'watch',
+      ]);
+  });
   return glance;
 }
 

@@ -1,6 +1,7 @@
 /**
- * House's own words (English and Dutch, plain and short): the alarm's alert sentences for pushes and Inbox, and what the
- * owner reads when Apple Home refuses their picks (`house/apple-home.ts`).
+ * House's own words (English and Dutch, plain and short): the alarm's alert sentences for pushes and Inbox, what the
+ * owner reads when Apple Home refuses their picks (`house/apple-home.ts`), and why nothing reaches a Home Assistant
+ * paused in House (`house/ha-paused.ts`).
  */
 import { splitPairs } from './pairs';
 
@@ -36,6 +37,10 @@ export const HOUSE = splitPairs({
   'house.alarm.fired.waterLeak.noRoom': [
     '{sensor} detected a water leak at {time}.',
     '{sensor} heeft een waterlek gedetecteerd om {time}.',
+  ],
+  'house.ha.paused': [
+    'Home Assistant is paused in House. Resume it there to use it again.',
+    'Home Assistant is gepauzeerd in Huis. Hervat het daar om het weer te gebruiken.',
   ],
   'house.appleHome.tooMany': [
     'Apple Home can show at most {max} devices from Whombat. You picked {count}.',

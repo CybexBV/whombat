@@ -9,7 +9,7 @@
  * Connections are inserted directly (the connect side's store is another stream); stubs stand behind home-network
  * addresses through the Vault's test seam.
  */
-import type { DispatchContext } from '@whombat/core';
+import { type DispatchContext, newId } from '@whombat/core';
 import { turnPrompt } from '@whombat/runner';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
@@ -23,6 +23,8 @@ import {
   connectionTools,
   dispatches,
   events,
+  houseSources,
+  houses,
   messages,
   notifications,
   vaultNetworks,
@@ -809,6 +811,68 @@ describe('calls and their tiers (CX-20, CX-21, CX-23, CX-31)', () => {
     expect(blocked.body.status).toBe('blocked');
     expect(blocked.body.eventId).toEqual(expect.any(String));
     await setConnectionKeys(t.services, IDS.dusty, { read: 'can', write: 'ask' });
+    await dusty.mcp.close();
+  });
+});
+
+describe('a Home Assistant paused in House', () => {
+  /** Pauses the Home Assistant connection in House (a house of its own, made for this); returns how to resume. */
+  async function pauseInHouse(connectionId: string): Promise<() => Promise<void>> {
+    const now = t.services.clock();
+    const houseId = newId('house');
+    await t.services.db
+      .insert(houses)
+      .values({ id: houseId, burrowId: t.burrowId, name: 'Home', createdAt: now, updatedAt: now });
+    await t.services.db.insert(houseSources).values({
+      id: newId('houseSource'),
+      houseId,
+      burrowId: t.burrowId,
+      engine: 'homeassistant',
+      connectionId,
+      name: 'Home Assistant',
+      enabled: false,
+      pausedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    return async () => {
+      await t.services.db.delete(houses).where(eq(houses.id, houseId));
+    };
+  }
+
+  it('refuses Dusty’s reads and writes with the reason, and Home Assistant hears nothing', async () => {
+    const resume = await pauseInHouse(ha);
+    const toolCalls = () => home.seen.filter((s) => s.body.includes('"tools/call"')).length;
+    const before = toolCalls();
+    const dusty = await turn(IDS.dusty, IDS.billing);
+    try {
+      const read = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'GetLiveContext',
+        arguments: {},
+      });
+      expect(read.body.status).not.toBe('ok');
+      expect(JSON.stringify(read.body)).toContain('paused in House');
+      // A write asks nobody: no card for a call that would reach nothing.
+      const write = await call(dusty.mcp, 'connection_call', {
+        connection: 'homeassistant',
+        tool: 'HassTurnOn',
+        arguments: { name: 'porch-lamp' },
+      });
+      expect(write.body.status).not.toBe('pending_approval');
+      expect(JSON.stringify(write.body)).toContain('paused in House');
+      expect(toolCalls()).toBe(before);
+    } finally {
+      await resume();
+    }
+    // Resumed, the read reaches Home Assistant again.
+    const again = await call(dusty.mcp, 'connection_call', {
+      connection: 'homeassistant',
+      tool: 'GetLiveContext',
+      arguments: {},
+    });
+    expect(again.body).toMatchObject({ status: 'ok' });
+    expect(toolCalls()).toBe(before + 1);
     await dusty.mcp.close();
   });
 });

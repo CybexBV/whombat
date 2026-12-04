@@ -51,6 +51,7 @@ import {
   houseMoves,
   houseSources,
 } from '../db/schema/index';
+import { burrowLocale } from '../i18n/locale';
 import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
@@ -72,6 +73,7 @@ import {
   type SwitchOffHaInHaOutcome,
   switchOffHaAutomationInHa,
 } from './ha-automations-reader';
+import { haPausedError } from './ha-paused';
 import {
   assertHaSourceNotPaused,
   loadActiveConnection,
@@ -591,6 +593,11 @@ async function movesHoldingHaAutomation(services: Services, houseId: string, haE
     .orderBy(houseMoves.createdAt);
 }
 
+/** Refuses asking a Home Assistant paused in House, with the plain reason in the owner's language. */
+async function refuseHaPaused(services: Services, burrowId: string): Promise<never> {
+  throw haPausedError(await burrowLocale(services, burrowId));
+}
+
 /**
  * Asks Home Assistant to switch one original off (one `automation.turn_off`, never resent): the call behind “Switch off
  * in Home Assistant”, which Whombat also makes itself when Home Assistant turns an original back on while Whombat's
@@ -603,9 +610,10 @@ export async function switchOffOriginalInHa(
   row: { sourceId: string; haEntityId: string },
 ): Promise<SwitchOffHaInHaOutcome> {
   const [source] = await services.db
-    .select({ connectionId: houseSources.connectionId })
+    .select({ connectionId: houseSources.connectionId, pausedAt: houseSources.pausedAt })
     .from(houseSources)
     .where(and(eq(houseSources.id, row.sourceId), eq(houseSources.houseId, houseId)));
+  if (source?.pausedAt) await refuseHaPaused(services, burrowId);
   const conn = await connectionRow(services, source?.connectionId ?? null);
   if (conn?.catalogId !== 'homeassistant' || conn.status !== 'active') return 'ha_unreachable';
   const tok = await heldToken(services, burrowId, houseId, row.sourceId);
@@ -702,6 +710,11 @@ export async function switchOffHouseHaAutomationInHa(
       bothOn: done.record.bothOn,
       nothingRunsIt: done.nothingRunsIt,
     };
+  }
+
+  // Paused in House: Home Assistant isn't asked (the owner can still say they did it there themselves, above).
+  if (haSources.some((src) => src.id === row.sourceId && src.pausedAt !== null)) {
+    await refuseHaPaused(services, access.burrow.id);
   }
 
   // Asked again just before Home Assistant is: the Whombat one may have been turned off while this was getting ready.

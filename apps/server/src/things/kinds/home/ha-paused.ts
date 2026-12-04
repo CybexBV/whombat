@@ -3,21 +3,22 @@
  * Assistant anything. The page says “Paused” in plain words, every button is refused with the reason, and nothing
  * falls back to calling Home Assistant directly.
  */
-import { haConnectionPaused } from '../../../house/ha-paused';
-import { conflict } from '../../../lib/errors';
+import { haConnectionPaused, haPausedError } from '../../../house/ha-paused';
+import { burrowLocale } from '../../../i18n/locale';
 import type { KindAction, KindModule, KindSeen } from '../registry';
 import type { KindView } from '../types';
 
 export const HA_PAUSED_BADGE = 'Paused';
+/** The glance line and fact (English, said in the reader's language on the way out). */
+export const HA_PAUSED_LINE = 'Paused in House';
 export const HA_PAUSED_VERDICT = 'Paused in House. Whombat doesn’t use Home Assistant until you resume it.';
-const PAUSED_REFUSAL = 'Home Assistant is paused in House. Resume it there to use it again.';
 
 function pausedView(): KindView {
   return {
     notices: [],
     panels: [],
     tabs: [],
-    facts: [[{ text: 'Paused in House' }]],
+    facts: [[{ text: HA_PAUSED_LINE }]],
     status: { status: 'unknown', badge: HA_PAUSED_BADGE },
     actions: [],
     readAt: null,
@@ -27,7 +28,7 @@ function pausedView(): KindView {
 }
 
 function pausedSeen(): KindSeen {
-  return { glance: { status: 'unknown', line: 'Paused in House', facts: [] }, points: {}, notices: [] };
+  return { glance: { status: 'unknown', line: HA_PAUSED_LINE, facts: [] }, points: {}, notices: [] };
 }
 
 /** The kind as it is, except while its connection is paused in House. */
@@ -35,7 +36,8 @@ export function pausedInHouseAware(kind: KindModule): KindModule {
   const guard =
     (action: KindAction): KindAction =>
     async (ctx, input) => {
-      if (await haConnectionPaused(ctx.services.db, ctx.row.id)) throw conflict(PAUSED_REFUSAL);
+      if (await haConnectionPaused(ctx.services.db, ctx.row.id))
+        throw haPausedError(await burrowLocale(ctx.services, ctx.row.burrowId));
       return action(ctx, input);
     };
   const { prefetch, seen } = kind;

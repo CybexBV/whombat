@@ -28,6 +28,8 @@ import {
   automationWaits,
   catalogConnections,
   connectionTools,
+  houseSources,
+  houses,
   incidents,
   quietWindows,
   vaultNetworks,
@@ -695,6 +697,54 @@ describe('a run_action step', () => {
     const again = await runNow(id);
     expect(step(again, 'off').output).toMatchObject({ ran: false, noop: true });
     expect(home.calls).toHaveLength(calls);
+  });
+
+  it('reaches nothing while Home Assistant is paused in House, and says why', async () => {
+    const now = w.now();
+    const houseId = newId('house');
+    await w.services.db
+      .insert(houses)
+      .values({ id: houseId, burrowId: w.burrowId, name: 'Home', createdAt: now, updatedAt: now });
+    await w.services.db.insert(houseSources).values({
+      id: newId('houseSource'),
+      houseId,
+      burrowId: w.burrowId,
+      engine: 'homeassistant',
+      connectionId: haId,
+      name: 'Home Assistant',
+      enabled: false,
+      pausedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    try {
+      home.states.set('light.porch', 'on');
+      const reads = home.reads.get('light.porch') ?? 0;
+      const calls = home.calls.length;
+      const id = await w.publish(
+        definition([
+          {
+            id: 'off',
+            kind: 'run_action' as const,
+            thing: `connection:${haId}`,
+            thingName: 'Home Assistant',
+            target: 'light.porch',
+            targetName: 'Porch light',
+            action: 'turn_off' as const,
+            otherwise: 'skip' as const,
+          },
+          tell('{{steps.off.text}}'),
+        ]),
+      );
+      const off = step(await runNow(id), 'off');
+      expect(off.state).toBe('skipped');
+      expect(off.output).toMatchObject({ ran: false });
+      expect(String((off.output as Json).text)).toContain('paused in House');
+      expect(home.calls).toHaveLength(calls);
+      expect(home.reads.get('light.porch') ?? 0).toBe(reads);
+    } finally {
+      await w.services.db.delete(houses).where(eq(houses.id, houseId));
+    }
   });
 });
 
