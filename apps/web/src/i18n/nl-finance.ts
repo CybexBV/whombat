@@ -112,7 +112,7 @@ export const NL_FINANCE = {
   'fin.err.vat_settlement_codes':
     'Elke regel van een btw-verrekening blijft op “Geen btw”, zodat geen aangifte hem nog eens telt. Zet dat terug, of wijs de verrekening af.',
   'fin.err.vat_settlement_amounts':
-    'Een btw-verrekening boekt op de btw-rekeningen en de rekening voor de btw-verrekening wat de ingediende aangifte nodig heeft. Zet die bedragen terug, of wijs de verrekening af.',
+    'Een btw-verrekening boekt elk deel op zijn eigen rekening zoals de ingediende aangifte het nodig heeft: de btw-rekeningen, de rekening voor de btw-verrekening, de afronding en een eventueel verschil, en verder niets. Zet die terug, of wijs de verrekening af.',
   'fin.err.vat_settlement_day':
     'Een btw-verrekening staat in zijn btw-periode of erna, in een maand die nog open is. Kies een andere dag.',
   'fin.err.not_ready':

@@ -202,6 +202,30 @@ describe('an edited settlement draft', () => {
       entryDate: '2025-04-15',
     });
   });
+  it('is refused when an edit moves the difference to another account, through update and approve', async () => {
+    // Filed at €220 against €210 in the books: €10 on suspense, which the edit moves to an expense account.
+    const { admin } = await covered('Moved Difference BV');
+    await sale(admin, '2025-02-01', 21_000);
+    const v = await view(admin, '2025-Q1');
+    const filed = await file(admin, '2025-Q1', 22_000, v.figuresKey);
+    if (filed.status !== 'ok') throw new Error(JSON.stringify(filed));
+    const draftId = filed.result.settlementProposalId as string;
+    const draft = await proposal(draftId);
+    const parts = (await view(admin, '2025-Q1')).filing.settlement.lines;
+    const differenceCode = parts.find((l: { part: string }) => l.part === 'difference')?.accountCode;
+    const suspense = draft.lines.find((l) => l.accountCode === differenceCode);
+    expect(suspense).toMatchObject({ debit: 1_000 });
+    const updated = await t.commit(IDS.mara, financeUpdateProposal, {
+      proposalId: draftId,
+      expectedVersion: draft.version,
+      lines: draft.lines.map((l) => (l === suspense ? { ...l, accountCode: '4200' } : l)),
+    });
+    expect(updated.status).toBe('ok');
+    await expect(approve(draftId)).rejects.toMatchObject({
+      extra: { details: expect.objectContaining({ code: 'not_ready', reason: 'vat_settlement_amounts' }) },
+    });
+    expect(await balance(admin, '1500')).toBe(-21_000);
+  });
 });
 
 describe('a correction’s day', () => {

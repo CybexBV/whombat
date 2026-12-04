@@ -114,7 +114,7 @@ export const EN_FINANCE = {
   'fin.err.vat_settlement_codes':
     'Every line of a VAT settlement stays on “No VAT”, so no VAT return counts it again. Put that back, or reject the settlement.',
   'fin.err.vat_settlement_amounts':
-    'A VAT settlement moves the VAT accounts and the VAT settlement account by what the filed return needs. Put those amounts back, or reject the settlement.',
+    'A VAT settlement books each part on its own account by what the filed return needs: the VAT accounts, the VAT settlement account, the rounding and any difference, and nothing else. Put those back, or reject the settlement.',
   'fin.err.vat_settlement_day':
     'A VAT settlement is dated in its VAT period or after it, in a month that is still open. Pick another day.',
   'fin.err.not_ready':

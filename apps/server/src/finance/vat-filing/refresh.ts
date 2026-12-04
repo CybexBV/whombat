@@ -26,14 +26,7 @@ import { dayIn } from '../dates';
 import { financeError, publishFinanceChanged } from '../module';
 import { vatReturnWhole } from '../reports/vat';
 import type { ProposalRow } from '../views';
-import {
-  closedMonths,
-  type FilingAccount,
-  type FilingRow,
-  filingChart,
-  liveFilings,
-  VAT_ACCOUNT_ROLES,
-} from './facts';
+import { closedMonths, type FilingRow, filingChart, liveFilings } from './facts';
 import { vatCadence } from './movement';
 import { filedSettlementPlan } from './plan';
 
@@ -176,8 +169,7 @@ export async function afterVatBooksChanged(
       const draft = filing.settlementProposalId ? proposals.get(filing.settlementProposalId) : undefined;
       if (
         draft &&
-        settlementDraftProblem(draft, plan, { chart, settlementDay, period: filing.periodKey, closed }) ===
-          null
+        settlementDraftProblem(draft, plan, { settlementDay, period: filing.periodKey, closed }) === null
       )
         continue;
       if (!draft && plan.kind === 'nothing') continue;
@@ -208,39 +200,29 @@ export type SettlementDraftProblem = 'outdated' | 'codes' | 'amounts' | 'day';
 /**
  * Whether a settlement draft still settles what its filed return needs (`plan`, on `settlementDay`). One Whombat drafted
  * and nobody changed must be exactly the plan. One the owner (or the assistant) edited keeps to the settlement's own
- * rules: every line coded `none`, so no return counts it again; on the VAT accounts and on `vat_settlement`, per account,
- * the plan's amounts; dated in the period or after it, in an open month. Its rounding and difference lines are theirs
- * (the difference moved to the account the accountant named, say).
+ * rules: every line coded `none`, so no return counts it again; each part the plan books (the VAT accounts,
+ * `vat_settlement`, the rounding and the difference) on its own account at its amount, and no other line; dated in the
+ * period or after it, in an open month. A new day or new words are theirs.
  */
 export function settlementDraftProblem(
   draft: { entryDate: string; lines: readonly ProposalLine[]; edited: boolean },
   plan: VatSettlementPlan,
-  ctx: {
-    chart: readonly FilingAccount[];
-    settlementDay: string;
-    period: string;
-    closed: ReadonlySet<string>;
-  },
+  ctx: { settlementDay: string; period: string; closed: ReadonlySet<string> },
 ): SettlementDraftProblem | null {
   if (plan.kind !== 'lines') return 'outdated';
   if (!draft.edited)
     return sameSettlement(draft, { entryDate: ctx.settlementDay, lines: plan.lines }) ? null : 'outdated';
   if (draft.lines.some((l) => l.vatCode !== 'none')) return 'codes';
-  const kept = new Set(
-    ctx.chart
-      .filter((a) => a.role === 'vat_settlement' || (a.role !== null && VAT_ACCOUNT_ROLES.has(a.role)))
-      .map((a) => a.code),
-  );
+  const planned = new Set(plan.lines.map((l) => l.accountCode));
+  if (draft.lines.some((l) => !planned.has(l.accountCode))) return 'amounts';
   const net = (lines: readonly { accountCode: string; debit: number; credit: number }[]) => {
     const out = new Map<string, number>();
-    for (const l of lines)
-      if (kept.has(l.accountCode)) out.set(l.accountCode, (out.get(l.accountCode) ?? 0) + l.debit - l.credit);
+    for (const l of lines) out.set(l.accountCode, (out.get(l.accountCode) ?? 0) + l.debit - l.credit);
     return out;
   };
   const want = net(plan.lines);
   const got = net(draft.lines);
-  for (const code of new Set([...want.keys(), ...got.keys()]))
-    if ((want.get(code) ?? 0) !== (got.get(code) ?? 0)) return 'amounts';
+  for (const code of planned) if ((want.get(code) ?? 0) !== (got.get(code) ?? 0)) return 'amounts';
   if (draft.entryDate < periodRange(ctx.period).from || ctx.closed.has(monthOf(draft.entryDate)))
     return 'day';
   return null;
@@ -251,7 +233,7 @@ const BROKEN: Record<Exclude<SettlementDraftProblem, 'outdated'>, string> = {
   codes:
     'Every line of a VAT settlement stays on “No VAT”, so no VAT return counts it again. Put that back, or reject the settlement.',
   amounts:
-    'A VAT settlement moves the VAT accounts and the VAT settlement account by what the filed return needs. Put those amounts back, or reject the settlement.',
+    'A VAT settlement books each part on its own account by what the filed return needs: the VAT accounts, the VAT settlement account, the rounding and any difference, and nothing else. Put those back, or reject the settlement.',
   day: 'A VAT settlement is dated in its VAT period or after it, in a month that is still open. Pick another day.',
 };
 
@@ -292,12 +274,7 @@ export async function checkVatSettlementFits(
     throw financeError('not_ready', 'The settlement needs an account for this role first.', {
       role: plan.role,
     });
-  const problem = settlementDraftProblem(row, plan, {
-    chart,
-    settlementDay,
-    period: filing.periodKey,
-    closed,
-  });
+  const problem = settlementDraftProblem(row, plan, { settlementDay, period: filing.periodKey, closed });
   if (problem === null) return;
   if (problem === 'outdated')
     throw financeError(
