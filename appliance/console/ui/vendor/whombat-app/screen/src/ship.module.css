@@ -1,0 +1,246 @@
+/*
+ * The Software page's builds (FlowsShip.tsx), in the stage's pixels: one card with a track, each step a stop on it.
+ */
+
+/* The builds: a track, each step a stop on it ---------------------------------------------------------------------- */
+
+.ship {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 8px 14px 8px 40px;
+}
+
+.rail {
+  position: absolute;
+  top: 28px;
+  bottom: 28px;
+  left: 21px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--line2);
+}
+
+.station {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 52px;
+  transition: opacity 0.5s ease;
+}
+
+.station::before {
+  position: absolute;
+  top: 50%;
+  left: -24px;
+  width: 10px;
+  height: 10px;
+  margin-top: -5px;
+  border: 2px solid var(--line2);
+  border-radius: 50%;
+  background: var(--sf);
+  content: "";
+}
+
+.station[data-state="live"]::before {
+  border-color: var(--ok);
+  background: var(--ok);
+  animation: blink 1.2s steps(2, jump-none) infinite alternate;
+}
+
+.station[data-state="done"]::before {
+  border-color: var(--ok);
+}
+
+.station[data-state="wait"]::before {
+  border-color: var(--warn);
+}
+
+.station[data-state="bad"]::before {
+  border-color: var(--bad);
+  background: var(--bad);
+}
+
+.station[data-state="idle"] {
+  opacity: 0.55;
+}
+
+.stationHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 20px;
+}
+
+.stationHead b {
+  font-size: 14.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.where {
+  display: inline-flex;
+  align-items: center;
+  height: 17px;
+  max-width: 120px;
+  overflow: hidden;
+  padding: 0 6px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  color: var(--mut);
+  font: 400 10.5px / 15px var(--font-mono);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.stationRight {
+  margin-left: auto;
+  color: var(--mut);
+  font: 400 11px var(--font-mono);
+  white-space: nowrap;
+}
+
+.stationLine {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 17px;
+  margin-top: 2px;
+  color: var(--ink2);
+  font: 400 11.5px var(--font-mono);
+  white-space: nowrap;
+}
+
+.what {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 190px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sub {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--mut);
+  text-overflow: ellipsis;
+}
+
+.chips {
+  display: flex;
+  flex: 0 1 auto;
+  gap: 5px;
+  min-width: 0;
+  margin-left: auto;
+}
+
+.chips span {
+  min-width: 0;
+  max-width: 140px;
+  overflow: hidden;
+  padding: 0 6px;
+  border: 1px solid var(--line2);
+  border-radius: 6px;
+  color: var(--mut);
+  font-size: 10.5px;
+  line-height: 15px;
+  text-overflow: ellipsis;
+}
+
+.bar,
+.barSpace {
+  height: 3px;
+  margin-top: 5px;
+}
+
+.bar {
+  overflow: hidden;
+  border-radius: 2px;
+  background: var(--line2);
+}
+
+.bar i {
+  display: block;
+  height: 100%;
+  border-radius: 2px;
+  background: var(--ok);
+  transition: width 1s ease;
+}
+
+/* Running with no measure of how far: a short stretch of the bar, still. */
+.bar[data-unknown] i {
+  width: 18%;
+  opacity: 0.6;
+}
+
+.bar[data-state="failed"] i {
+  background: var(--bad);
+}
+
+.bar[data-state="waiting"] i,
+.bar[data-state="queued"] i {
+  background: var(--warn);
+}
+
+.apps {
+  display: grid;
+  flex: 1;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  min-width: 0;
+}
+
+.station[data-station="apps"] .stationLine {
+  height: auto;
+}
+
+.app {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.app[data-state="idle"] {
+  opacity: 0.6;
+}
+
+.appTop {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--ink2);
+}
+
+.appTop em {
+  margin-left: auto;
+  color: var(--mut);
+  font-style: normal;
+}
+
+.app .bar,
+.app .barSpace {
+  margin-top: 4px;
+}
+
+.appWhat {
+  margin-top: 3px;
+  overflow: hidden;
+  color: var(--mut);
+  font-size: 10.5px;
+  text-overflow: ellipsis;
+}
+
+/* Reduced motion (the box's kiosk asks for it: it draws in software): in steps. */
+@media (prefers-reduced-motion: reduce) {
+  .bar i {
+    transition-timing-function: steps(10, end);
+  }
+}
+
+/* Settings' previews stand still. */
+[data-still] .station::before {
+  animation: none;
+}

@@ -288,8 +288,13 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   a T3 lead thread whose helpers name their round); and a build feed (`DeskBuildFeed`) read through an API connection
   the widget names. The runtime shares each maker's coding tokens equally among the work that moved in the last minute
   (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
-  and Elsewhere (`inflow` per card, `sinks`). The screen (`@whombat/screen` `FlowsView`) draws each running flow as a
-  ribbon from the maker's card to the card it feeds, as wide as its tokens, with pulses moved by CSS alone.
+  and Elsewhere (`inflow` per card, `sinks`). It also picks up to two machines from the servers the hosts hub watches
+  (the widget's choice, else those the build feed's jobs name and the one T3 Code runs on; `software-machines.ts`)
+  with their processor and memory now and over the hour, and compares each read with the one before for the newest
+  event (`software-news.ts`). The screen (`@whombat/screen` `FlowsView`, with `FlowsCouncil`, `FlowsShip` and
+  `FlowsMachines`) draws a lane per maker with its threads, the builds on one track, the council card and the machines
+  under the lanes, and each running flow as a ribbon from the maker's card to the card it feeds, as wide as its tokens,
+  with pulses moved by CSS alone.
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
 checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.

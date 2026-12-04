@@ -1,4 +1,4 @@
-import { DeskWidgetView, type GatewayAccountUsage } from '@whombat/core';
+import { type DeskFlowMachine, DeskWidgetView, type GatewayAccountUsage } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import { ReadProblem } from '../../things/kinds/read';
 import {
@@ -20,6 +20,7 @@ import {
   modelsOf,
   modelWords,
   movesOf,
+  newsFacts,
   noCollected,
   outletOf,
   refreshCollected,
@@ -724,5 +725,129 @@ describe('where the tokens go now', () => {
     // room screens, not the quiet thread or the one held by its land.
     expect(parsed.makers.find((m) => m.id === 'gemini')?.busy).toBe(2);
     expect(parsed.makers.find((m) => m.id === 'claude')?.busy).toBe(2);
+  });
+});
+
+describe('the machines and the newest thing that happened', () => {
+  const read = code([
+    { threadId: 'lead', title: 'How to build the dev flows screen', status: 'running', createdAt: at(900) },
+    { threadId: 'b', title: 'House wave 6: room screens', status: 'running' },
+    { threadId: 'c', title: 'Watch-only accounts', status: 'starting' },
+    { threadId: 'done', title: 'Finished', status: 'completed' },
+    {
+      threadId: 'h1',
+      title: 'Helper',
+      status: 'running',
+      parentThreadId: 'b',
+      relationshipToParent: 'subagent',
+    },
+    reviewer('r1', 'Sol', 'gpt-6.2-sol', 'codex', 'completed'),
+    reviewer('r2', 'Opus', 'claude-opus-5-5', 'claudeAgent', 'running'),
+  ]);
+  const machine = (id: string, name: string): DeskFlowMachine => ({
+    id,
+    name,
+    mark: 'debian',
+    state: 'ok',
+    model: 'AMD Ryzen 9 7950X 16-Core Processor',
+    threads: 32,
+    cpu: 42,
+    memory: 52,
+    memoryUsedGb: 66.9,
+    memoryGb: 125.6,
+    tempC: 72,
+    hot: false,
+    upS: 259_242,
+    cpuLine: [20, 30, 42],
+    memoryLine: [50, 51, 52],
+  });
+  const parts = (over: Partial<SoftwareParts> = {}): SoftwareParts => ({
+    title: 'Software',
+    models: null,
+    modelsMissing: true,
+    modelsDown: false,
+    code: read,
+    codeMissing: false,
+    codeDown: false,
+    whombatCouncil: null,
+    ship: {
+      tests: [
+        { label: 'The Dragon', what: 't3/house-wave-6', state: 'running', step: 'web tests' },
+        { label: 'The Beast', what: 't3/finance', state: 'queued' },
+      ],
+      land: { queue: [] },
+      ci: [],
+      release: {},
+      apps: [],
+    },
+    buildsMissing: false,
+    buildsDown: false,
+    machines: {
+      machines: [
+        { machine: machine('the-dragon', 'The Dragon'), t3: true },
+        { machine: machine('the-beast', 'thebeast'), t3: false },
+      ],
+    },
+    news: { kind: 'passed', at: at(30), what: 't3/house-wave-6', where: 'The Dragon' },
+    now: NOW,
+    timeZone: 'UTC',
+    locale: 'en',
+    ...over,
+  });
+  const flows = (p: SoftwareParts) => {
+    const view = DeskWidgetView.parse(softwareView('w_soft', p).view);
+    if (view.kind !== 'flows') throw new Error('not flows');
+    return view;
+  };
+
+  it('puts what is at work on each machine on its card, T3 Code’s threads on the machine it runs on', () => {
+    const view = flows(parts());
+    expect(view.machines?.map((m) => m.id)).toEqual(['the-dragon', 'the-beast']);
+    expect(view.machines?.[0]).toMatchObject({ cpu: 42, memoryUsedGb: 66.9, cpuLine: [20, 30, 42] });
+    // Three threads at work, with the helper and the reviewer still thinking.
+    expect(view.machines?.[0]?.work).toEqual([
+      { kind: 'code', state: 'running', n: 3, helpers: 2 },
+      { kind: 'tests', what: 't3/house-wave-6', step: 'web tests', state: 'running' },
+    ]);
+    expect(view.machines?.[1]?.work).toEqual([{ kind: 'tests', what: 't3/finance', state: 'queued' }]);
+    expect(view.news).toMatchObject({ kind: 'passed', where: 'The Dragon' });
+    expect(view.machinesState).toBeUndefined();
+  });
+
+  it('says why there are no machines', () => {
+    const view = flows(parts({ machines: { machines: [], state: 'down' }, news: null }));
+    expect(view.machines).toBeUndefined();
+    expect(view.machinesState).toBe('down');
+    expect(view.news).toBeUndefined();
+  });
+
+  it('keeps the machines’ figures on a locked screen, without what runs on them or what the news is about', () => {
+    const locked = lockedFlows(flows(parts()), 'Unlock to see it');
+    expect(locked.machines?.[0]).toMatchObject({
+      name: 'The Dragon',
+      cpu: 42,
+      cpuLine: [20, 30, 42],
+      tempC: 72,
+    });
+    expect(locked.machines?.[0]?.work).toEqual([
+      { kind: 'code', state: 'running', n: 3, helpers: 2 },
+      { kind: 'tests', state: 'running' },
+    ]);
+    expect(locked.news).toEqual({ kind: 'passed', at: at(30), where: 'The Dragon' });
+    expect(DeskWidgetView.safeParse(locked).success).toBe(true);
+  });
+
+  it('reads what news is made of from the threads, the council and the builds', () => {
+    const f = newsFacts(parts());
+    expect([...(f.threads?.keys() ?? [])]).toEqual(['lead', 'b', 'c']);
+    expect(f.threads?.get('b')).toEqual({ title: 'House wave 6: room screens', waiting: false });
+    expect([...f.listed]).toEqual(['lead', 'b', 'c', 'done']);
+    expect([...f.completed]).toEqual(['done']);
+    expect(f.council).toEqual({ topic: 'How to build the dev flows screen', round: 2 });
+    expect(f.ship?.tests).toHaveLength(2);
+    // T3 Code didn't answer: nothing says whether its threads and council are still there.
+    const down = newsFacts(parts({ code: null, codeDown: true }));
+    expect(down.threads).toBeNull();
+    expect(down.council).toBeUndefined();
   });
 });

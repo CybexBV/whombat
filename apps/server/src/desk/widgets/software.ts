@@ -11,6 +11,8 @@
  * - **One council**: Whombat's own council at work, else a T3 Code thread whose helpers are a council's reviewers
  *   (titled by their seat and round). The same lead thread is one council, whichever started it.
  * - **The builds** from a build feed (`DeskBuildFeed`) an API connection the widget names (`opts.builds`) answers.
+ * - **The machines** the software is made on, from the servers Whombat watches (`software-machines.ts`).
+ * - **The newest thing that happened**, from what changed since the page's last read (`software-news.ts`).
  *
  * Each source fails on its own: the page names what isn't connected (`missing`) and what didn't answer (`down`).
  */
@@ -21,8 +23,10 @@ import {
   DeskBuildFeed,
   type DeskFlowCouncil,
   type DeskFlowInflow,
+  type DeskFlowMachine,
   type DeskFlowMaker,
   type DeskFlowMakerId,
+  type DeskFlowNews,
   type DeskFlowOutlet,
   type DeskFlowSeat,
   type DeskFlowShip,
@@ -52,6 +56,16 @@ import {
 } from '../../things/kinds/business/t3code';
 import { cachedRead, getJson, ReadProblem, withDeadline } from '../../things/kinds/read';
 import { list, rec, str } from '../../things/words';
+import { deskFleet } from '../glance';
+import {
+  fleetOnce,
+  hostOf,
+  hostsMachineReads,
+  type MachinesRead,
+  machineWork,
+  readMachines,
+} from './software-machines';
+import { type NewsFacts, type NewsThread, noteNews } from './software-news';
 import type { Resolved, WidgetCtx } from './types';
 
 /** Read again this often: the page moves with the work. */
@@ -735,6 +749,12 @@ async function readCode(services: Services, row: CatalogConnectionRow, now: Date
 const atWork = (status: string) => (AT_WORK as readonly string[]).includes(status);
 const startingStates = new Set(['preparing', 'queued', 'starting']);
 
+/** Whether a thread waits for the person: it asks something, or a permission or an answer is pending. */
+function waitsForPerson(code: CodeRead, t: Listed): boolean {
+  const a = code.snapshot?.activity?.get(t.id);
+  return !!a && (a.asks || a.approval !== null || a.pending > 0);
+}
+
 /** A model's words from T3 Code's own list of its programs' models, else from its id. */
 function modelOf(code: CodeRead, program: string | null, model: string | null): string | null {
   const label = code.snapshot?.programs
@@ -900,10 +920,18 @@ export interface SoftwareParts {
   ship: DeskFlowShip | null;
   buildsMissing: boolean;
   buildsDown: boolean;
+  /** The machines the software is made on, or why there are none. */
+  machines?: MachinesRead | undefined;
+  /** The newest thing that happened, within the hour. */
+  news?: DeskFlowNews | null | undefined;
   now: Date;
   timeZone: string;
   locale?: string | null | undefined;
 }
+
+/** A Software page's own key: its viewer and its build feed, as the screens read it once for all its widgets. */
+export const softwarePageKey = (ctx: Pick<WidgetCtx, 'viewer'>, opts: Readonly<Record<string, string>>) =>
+  `${ctx.viewer.burrowId}\n${ctx.viewer.principal.id}\n${opts.builds ?? ''}\n${opts.machines ?? ''}`;
 
 /** Reads every source of the page at once; each that fails says so and the rest still show. */
 export async function readSoftware(
@@ -922,15 +950,31 @@ export async function readSoftware(
       (value) => ({ value, down: false }),
       () => ({ value: null, down: true }),
     );
-  const [models, code, council, ship] = await Promise.all([
+  const burrowId = ctx.viewer.burrowId;
+  const [models, code, council, ship, fleet] = await Promise.all([
     fusebox ? settle(readModels(services, fusebox, ctx.now)) : null,
     t3 ? settle(readCode(services, t3, ctx.now)) : null,
-    readWhombatCouncil(services, ctx.viewer.burrowId).catch(() => null),
+    readWhombatCouncil(services, burrowId).catch(() => null),
     builds ? settle(readBuilds(services, builds)) : null,
+    settle(fleetOnce(burrowId, ctx.now.getTime(), () => deskFleet(services, burrowId, SOURCE_DEADLINE_MS))),
   ]);
   const kept = builds ? SHIPS.get(builds.id) : undefined;
   const shipNow = ship?.value ?? (kept && ctx.now.getTime() - kept.at <= SHIP_KEEP_MS ? kept.ship : null);
-  return {
+  const key = softwarePageKey(ctx, opts);
+  // After the builds, which name the machines they run on.
+  const machines = await readMachines(
+    {
+      key,
+      fleet: fleet.value,
+      fleetDown: fleet.down,
+      chosen: opts.machines,
+      ship: shipNow,
+      t3Host: t3 ? hostOf(t3.baseUrl) : null,
+      now: ctx.now,
+    },
+    hostsMachineReads(services),
+  ).catch((): MachinesRead => ({ machines: [], state: 'down' }));
+  const parts: SoftwareParts = {
     title: deskScreenWords(ctx.locale).own.software.name,
     models: models?.value ?? null,
     modelsMissing: !fusebox,
@@ -942,10 +986,50 @@ export async function readSoftware(
     ship: shipNow,
     buildsMissing: !builds,
     buildsDown: !!ship?.down,
+    machines,
     now: ctx.now,
     timeZone: ctx.timeZone,
     locale: ctx.locale,
   };
+  return { ...parts, news: noteNews(key, newsFacts(parts), ctx.now) };
+}
+
+/** What a read found that the page's news is made of: the threads, the council, the builds. */
+export function newsFacts(p: SoftwareParts): NewsFacts {
+  const code = p.code;
+  const threads = new Map<string, NewsThread>();
+  for (const t of code?.threads ?? [])
+    if (!t.parent && atWork(t.status) && code)
+      threads.set(t.id, { title: t.title, waiting: waitsForPerson(code, t) });
+  const top = code?.threads.filter((t) => !t.parent) ?? [];
+  // Without T3 Code's answer nothing says whether its council still sits.
+  const council = code
+    ? codeParts(code, p.whombatCouncil, p.locale).council
+    : p.codeDown
+      ? undefined
+      : (p.whombatCouncil?.council ?? null);
+  return {
+    threads: code ? threads : null,
+    listed: new Set(top.map((t) => t.id)),
+    completed: new Set(top.filter((t) => t.status === 'completed').map((t) => t.id)),
+    done: code?.snapshot ? finishedToday(code.snapshot, p.now, p.timeZone).done.length : null,
+    council: council
+      ? {
+          topic: council.topic,
+          ...(council.round ? { round: council.round } : {}),
+          ...(council.rounds ? { rounds: council.rounds } : {}),
+        }
+      : council,
+    ship: p.ship,
+  };
+}
+
+/** How many top-level threads are at work on T3 Code, and their helpers at work; null without T3 Code's answer. */
+function codeAtWork(code: CodeRead | null): { n: number; helpers: number } | null {
+  if (!code) return null;
+  const top = new Set(code.threads.filter((t) => !t.parent && atWork(t.status)).map((t) => t.id));
+  const helpers = code.threads.filter((t) => t.parent && top.has(t.parent) && atWork(t.status)).length;
+  return { n: top.size, helpers };
 }
 
 /** The threads at work as rows, the council, and how many more are at work and finished today. */
@@ -992,10 +1076,7 @@ export function codeParts(
     seatThreads = whombat.seatThreads ?? [];
   }
   const activity = code.snapshot?.activity;
-  const waits = (t: Listed) => {
-    const a = activity?.get(t.id);
-    return !!a && (a.asks || a.approval !== null || a.pending > 0);
-  };
+  const waits = (t: Listed) => waitsForPerson(code, t);
   // Those waiting for the person always show; then the ones that moved last; drawn in the order they started, so a
   // row keeps its place while it works.
   const chosen = [...top]
@@ -1217,6 +1298,12 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
     ...(p.codeDown ? (['code'] as const) : []),
     ...(p.buildsDown ? (['builds'] as const) : []),
   ];
+  // Each machine with what of the page is at work on it: T3 Code's threads on the machine T3 Code runs on.
+  const coding = codeAtWork(p.code);
+  const machines = (p.machines?.machines ?? []).map(({ machine, t3 }): DeskFlowMachine => {
+    const work = machineWork(machine, p.ship, t3 ? coding : null);
+    return work.length ? { ...machine, work } : machine;
+  });
   const view: DeskWidgetView = {
     kind: 'flows',
     id,
@@ -1229,6 +1316,8 @@ export function softwareView(id: string, p: SoftwareParts): Resolved {
     ...(council ? { council } : {}),
     ...(p.ship ? { ship: p.ship } : {}),
     sinks: flow.sinks,
+    ...(machines.length ? { machines } : p.machines?.state ? { machinesState: p.machines.state } : {}),
+    ...(p.news ? { news: p.news } : {}),
     ...(missing.length ? { missing } : {}),
     ...(down.length ? { down } : {}),
   };
@@ -1268,5 +1357,14 @@ export function lockedFlows(
           },
         }
       : {}),
+    // The machines keep their names and figures; what runs on them, and what the news is about, don't show.
+    ...(v.machines
+      ? {
+          machines: v.machines.map((m) =>
+            m.work ? { ...m, work: m.work.map(({ what: _w, step: _s, ...w }) => w) } : m,
+          ),
+        }
+      : {}),
+    ...(v.news ? { news: job(v.news) } : {}),
   };
 }
