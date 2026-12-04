@@ -283,7 +283,6 @@ describe('To do', () => {
     const offer = {
       counterpartyId: 'fcp_fxprint',
       name: 'Example Print B.V.',
-      side: 'bought',
       answer: { to: 'business', administrationId: HOLD },
       dossierIds: Array.from({ length: 6 }, (_, i) => `fds_fxsame${i}`),
       waiting: 6,

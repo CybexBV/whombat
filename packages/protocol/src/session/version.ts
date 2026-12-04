@@ -516,9 +516,10 @@ export const FINANCE_ICP_MINOR = 73;
 
 /**
  * Session protocol minor (major 5) for the same answer for a supplier's other invoices: after the owner's answer to
- * “Which business?” a dossier's answer carries the box's offer for the other invoices from that supplier that still
- * wait for it (`sameSupplier`: supplier, side, answer, the invoices counted), and `finance.dossiersSameSupplier`, sent
- * that offer back, answers those alike. Below it the field is left out and the web offers nothing.
+ * “Which business?” for something bought, a dossier's answer carries the box's offer for the other invoices from that
+ * supplier that still wait for it (`sameSupplier`: supplier, answer, the invoices counted), and
+ * `finance.dossiersSameSupplier`, sent that offer back, answers those alike. Below it the field is left out and the web
+ * offers nothing.
  */
 export const FINANCE_SAME_SUPPLIER_MINOR = 74;
 
