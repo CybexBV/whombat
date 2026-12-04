@@ -62,6 +62,7 @@ import { loadOwnTransferSnapshot, type OwnTransferSnapshot } from './bank/own-tr
 import { type BankLineRow, toFinanceBankLine } from './bank/views';
 import { bankLinkNeeds, readsBankLink } from './bank-link/views';
 import { computeBankAnswerFlags } from './booking/answers-read';
+import { readyDossierNoDraftReasons } from './booking/dossiers';
 import { dayBlockedReason, openItems, postingBounds } from './booking/facts';
 import { evaluateDraftLook, loadLookSnapshot } from './booking/look';
 import { computeCanPaysItem } from './booking/pays-item';
@@ -83,6 +84,7 @@ import {
   readsFinanceDeadlines,
   readsFinanceForms,
   readsFinanceGuards,
+  readsFinanceNoDraftReason,
   readsFinancePaysItem,
   readsFinanceReceipts,
   readsFinanceVatFiled,
@@ -852,45 +854,55 @@ async function fill(
 
   const paysItem = readsFinancePaysItem(protocolMinor);
   const answersOn = readsFinanceAnswers(protocolMinor);
-  const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows] = await Promise.all([
-    dossierSummaries(db, burrowId, [...dossierIds], { receipts: readsFinanceReceipts(protocolMinor) }),
-    guards && pageLineRows.length > 0
-      ? computeBankLineNotes(db, burrowId, pageLineRows, {
-          ownAccounts: ctx.ownAccounts,
-          ownTransfers: ctx.ownTransfers,
-          boundsByAdmin: ctx.boundsByAdmin,
-          openItems: ctx.allOpenItems,
-          openItemAdminIds: new Set(ctx.allAdminIds),
-          ...(ctx.lookSnap
-            ? { reservations: ctx.lookSnap.reservations, reservationAdminIds: new Set(ctx.draftAdminIds) }
-            : {}),
-        })
-      : new Map(),
-    paysItem && pageLineRows.length > 0
-      ? computeCanPaysItem(db, burrowId, pageLineRows, {
-          ownAccounts: ctx.ownAccounts,
-          boundsByAdmin: ctx.boundsByAdmin,
-        })
-      : null,
-    answersOn && pageLineRows.length > 0
-      ? computeBankAnswerFlags(db, burrowId, pageLineRows, {
-          ownAccounts: ctx.ownAccounts,
-          boundsByAdmin: ctx.boundsByAdmin,
-        })
-      : null,
-    guards && pageDraftAdminIds.size > 0
-      ? db
-          .select({
-            adminId: financeAccounts.adminId,
-            code: financeAccounts.code,
-            name: financeAccounts.name,
-            type: financeAccounts.type,
-            role: financeAccounts.role,
+  const noDraftReasonOn = readsFinanceNoDraftReason(protocolMinor);
+  const readyDossierIds = noDraftReasonOn
+    ? places.flatMap((place) =>
+        place.kind === 'dossier' && place.dossierId && dossierOf.get(place.dossierId)?.status === 'ready'
+          ? [place.dossierId]
+          : [],
+      )
+    : [];
+  const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows, noDraftByDossier] =
+    await Promise.all([
+      dossierSummaries(db, burrowId, [...dossierIds], { receipts: readsFinanceReceipts(protocolMinor) }),
+      guards && pageLineRows.length > 0
+        ? computeBankLineNotes(db, burrowId, pageLineRows, {
+            ownAccounts: ctx.ownAccounts,
+            ownTransfers: ctx.ownTransfers,
+            boundsByAdmin: ctx.boundsByAdmin,
+            openItems: ctx.allOpenItems,
+            openItemAdminIds: new Set(ctx.allAdminIds),
+            ...(ctx.lookSnap
+              ? { reservations: ctx.lookSnap.reservations, reservationAdminIds: new Set(ctx.draftAdminIds) }
+              : {}),
           })
-          .from(financeAccounts)
-          .where(inArray(financeAccounts.adminId, [...pageDraftAdminIds]))
-      : [],
-  ]);
+        : new Map(),
+      paysItem && pageLineRows.length > 0
+        ? computeCanPaysItem(db, burrowId, pageLineRows, {
+            ownAccounts: ctx.ownAccounts,
+            boundsByAdmin: ctx.boundsByAdmin,
+          })
+        : null,
+      answersOn && pageLineRows.length > 0
+        ? computeBankAnswerFlags(db, burrowId, pageLineRows, {
+            ownAccounts: ctx.ownAccounts,
+            boundsByAdmin: ctx.boundsByAdmin,
+          })
+        : null,
+      guards && pageDraftAdminIds.size > 0
+        ? db
+            .select({
+              adminId: financeAccounts.adminId,
+              code: financeAccounts.code,
+              name: financeAccounts.name,
+              type: financeAccounts.type,
+              role: financeAccounts.role,
+            })
+            .from(financeAccounts)
+            .where(inArray(financeAccounts.adminId, [...pageDraftAdminIds]))
+        : [],
+      readyDossierIds.length > 0 ? readyDossierNoDraftReasons(db, burrowId, readyDossierIds) : new Map(),
+    ]);
 
   const accountsByAdmin = new Map<string, Map<string, AccountSummary>>();
   for (const a of accountRows) {
@@ -968,6 +980,9 @@ async function fill(
         : {}),
       ...(place.group === 'ready' && proposal && after.has(proposal.id)
         ? { bookAfter: after.get(proposal.id) }
+        : {}),
+      ...(place.kind === 'dossier' && place.dossierId && noDraftByDossier.has(place.dossierId)
+        ? { noDraftReason: noDraftByDossier.get(place.dossierId) }
         : {}),
     };
   });

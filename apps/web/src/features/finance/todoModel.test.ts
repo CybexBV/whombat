@@ -580,6 +580,83 @@ describe('a To do row', () => {
       search: { admin: 'fad_hold', report: 'compare', period: '2027-Q1' },
     });
   });
+
+  it('shows the real reason and settling action for a ready dossier without a draft, and keeps today’s line for an older box', () => {
+    const readyDossier = (noDraftReason?: FinanceTodoItem['noDraftReason']) =>
+      todoRow(
+        item({
+          group: 'look',
+          kind: 'dossier',
+          administrationId: 'fad_hold',
+          checksOk: true,
+          dossier: { ...dossier, id: 'fds_ready_1', status: 'ready', openQuestions: 0 },
+          ...(noDraftReason ? { noDraftReason } : {}),
+        }),
+        ctx,
+      );
+
+    // Older box (no `noDraftReason` sent): falls back to today's line.
+    const older = readyDossier();
+    expect(older.line).toBe('fin.todo.checkFails');
+    expect(older.actions.map((a) => a.kind)).toEqual(['open']);
+
+    // Waiting for ECB exchange rate.
+    const ecb = readyDossier({ code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', wantsEcb: true });
+    expect(ecb.line).toContain('fin.todo.noDraft.fxEcb');
+    expect(ecb.line).toContain('USD');
+    expect(ecb.line).toContain('EUR');
+    expect(ecb.actions.map((a) => a.kind)).toEqual(['open']);
+
+    // Needs manual exchange rate.
+    const manualFx = readyDossier({ code: 'fx_rate', currency: 'ARS', baseCurrency: 'EUR' });
+    expect(manualFx.line).toContain('fin.todo.noDraft.fxRate');
+    expect(manualFx.line).toContain('ARS');
+    expect(manualFx.actions.map((a) => a.kind)).toEqual(['open']);
+
+    // Automatic rate too small / too large.
+    expect(
+      readyDossier({ code: 'fx_rate', currency: 'KRW', baseCurrency: 'EUR', rateProblem: 'too_small' }).line,
+    ).toBe('fin.todo.noDraft.fxTooSmall');
+    expect(
+      readyDossier({ code: 'fx_rate', currency: 'USD', baseCurrency: 'EUR', rateProblem: 'too_large' }).line,
+    ).toBe('fin.todo.noDraft.fxTooLarge');
+
+    // Missing account role offers Settings link beside Open.
+    const missingRole = readyDossier({ code: 'missing_role', role: 'payables' });
+    expect(missingRole.line).toContain('fin.todo.noDraft.missingRole');
+    expect(missingRole.line).toContain('fin.acc.role.payables');
+    expect(missingRole.actions).toEqual([
+      { kind: 'settings', administrationId: 'fad_hold' },
+      { kind: 'open', target: { dossierId: 'fds_ready_1' } },
+    ]);
+
+    // Rejected draft, reversed booking, and waiting draft offer Propose a booking beside Open.
+    for (const [code, key] of [
+      ['rejected', 'fin.todo.noDraft.rejected'],
+      ['reversed', 'fin.todo.noDraft.reversed'],
+      ['drafting', 'fin.todo.noDraft.drafting'],
+    ] as const) {
+      const r = readyDossier({ code });
+      expect(r.line).toBe(key);
+      expect(r.actions).toEqual([
+        { kind: 'propose_dossier', dossierId: 'fds_ready_1' },
+        { kind: 'open', target: { dossierId: 'fds_ready_1' } },
+      ]);
+    }
+
+    // Other ready-without-draft reasons open the document page.
+    for (const [code, key] of [
+      ['credit_link', 'fin.todo.noDraft.creditLink'],
+      ['kind', 'fin.todo.noDraft.kind'],
+      ['amounts', 'fin.todo.noDraft.amounts'],
+      ['issue_date', 'fin.todo.noDraft.issueDate'],
+      ['ai_unconfirmed', 'fin.todo.noDraft.aiUnconfirmed'],
+    ] as const) {
+      const r = readyDossier({ code });
+      expect(r.line).toBe(key);
+      expect(r.actions.map((a) => a.kind)).toEqual(['open']);
+    }
+  });
 });
 
 describe('the header’s picker', () => {

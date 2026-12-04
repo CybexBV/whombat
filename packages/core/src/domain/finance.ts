@@ -22,6 +22,7 @@ import {
   OverviewThresholdNote,
   RevenueKind,
 } from './finance-icp-kor.js';
+import { FinanceNoDraftReason } from './finance-no-draft.js';
 import { SamePurchaseReason } from './finance-pairs.js';
 import { FinanceItemAsk, FinanceReceiptFacts } from './finance-receipt-types.js';
 import { FinanceSetAside } from './finance-set-aside.js';
@@ -67,6 +68,7 @@ export * from './finance-comparison.js';
 export * from './finance-icp-kor.js';
 export * from './finance-imports.js';
 export * from './finance-limits.js';
+export * from './finance-no-draft.js';
 export * from './finance-pairs.js';
 export * from './finance-receipt-types.js';
 export * from './finance-set-aside.js';
@@ -1344,6 +1346,8 @@ export const FinanceTodoItem = z.object({
     .optional(),
   /** `arrival`: the draft waits for the day its document arrived, asked on its page (from FINANCE_VAT_FILED_MINOR). */
   waitsOn: z.enum(['arrival']).optional(),
+  /** Why a `ready` dossier in To do has no draft booking yet (from FINANCE_NO_DRAFT_REASON_MINOR). */
+  noDraftReason: FinanceNoDraftReason.optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 

@@ -37,6 +37,7 @@ import {
   FINANCE_GUARDS_MINOR,
   FINANCE_ICP_MINOR,
   FINANCE_NAME_MATCH_MINOR,
+  FINANCE_NO_DRAFT_REASON_MINOR,
   FINANCE_NUMBERLESS_MINOR,
   FINANCE_PAYS_ITEM_MINOR,
   FINANCE_RECEIPTS_MINOR,
@@ -133,6 +134,9 @@ export const readsFinanceVatFiled = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads ICP listing, EU-KOR / distance-sales settings, Overview threshold notes and `kor_threshold_crossed`. */
 export const readsFinanceIcp = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ICP_MINOR;
+/** Whether a session at `minor` reads To do's `noDraftReason` on a `ready` dossier without a draft. */
+export const readsFinanceNoDraftReason = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_NO_DRAFT_REASON_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

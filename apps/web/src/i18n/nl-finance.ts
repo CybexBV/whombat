@@ -1090,6 +1090,25 @@ export const NL_FINANCE = {
   'fin.todo.paymentWaits': 'de betaling van {day} wacht hierop',
   'fin.todo.cantBook': 'Kan nog niet worden geboekt: {problem}',
   'fin.todo.checkFails': 'Een controle klopt niet. Open het om te zien welke.',
+  'fin.todo.noDraft.fxEcb':
+    'Wacht op de wisselkoers van {currency} naar {base}, of open het om er een in te vullen.',
+  'fin.todo.noDraft.fxRate':
+    'Heeft een wisselkoers van {currency} naar {base} nodig. Open het om er een in te vullen.',
+  'fin.todo.noDraft.fxTooSmall':
+    'Te klein om te boeken tegen de wisselkoers. Open het om een koers in te vullen.',
+  'fin.todo.noDraft.fxTooLarge':
+    'Te groot om te boeken tegen de wisselkoers. Open het om een koers in te vullen.',
+  'fin.todo.noDraft.missingRole': 'Er is nog geen rekening voor “{role}” ingesteld voor dit bedrijf.',
+  'fin.todo.noDraft.goSettings': 'Instellen bij Instellingen',
+  'fin.todo.noDraft.rejected': 'Je hebt het vorige concept afgewezen.',
+  'fin.todo.noDraft.reversed': 'De boeking is teruggedraaid.',
+  'fin.todo.noDraft.creditLink':
+    'De koppeling van deze creditnota klopt niet meer. Open het om de factuur te kiezen.',
+  'fin.todo.noDraft.kind': 'Whombat weet nog niet wat voor document dit is. Open het om te kiezen.',
+  'fin.todo.noDraft.amounts': 'De bedragen kunnen zo niet worden geboekt. Open het om ze na te kijken.',
+  'fin.todo.noDraft.issueDate': 'Factuurdatum ontbreekt. Open het om die in te vullen.',
+  'fin.todo.noDraft.aiUnconfirmed': 'Controleer en bevestig wat AI heeft gelezen voordat je boekt.',
+  'fin.todo.noDraft.drafting': 'Wacht op het boekingsconcept.',
   'fin.todo.arrival': 'Zeg wanneer hij binnenkwam: de btw hoort in de aangifte van die dag.',
   'fin.todo.unread': 'Whombat kon het niet lezen. Open het om het in te vullen.',
   'fin.todo.differs': '{period} wijkt af van die van je accountant',
