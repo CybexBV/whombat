@@ -10,7 +10,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
 import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
 import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
-import { invalidateFinance } from '@whombat/client/query';
+import { invalidateFinance, queryKeys } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
 import type {
   FinanceAdministration,
@@ -381,6 +381,7 @@ function BookAll({
 }) {
   const { t } = fmt;
   const approve = useApproveProposal(burrow);
+  const qc = useQueryClient();
   const words = useRefusalWords();
   const [busy, setBusy] = useState(false);
   const setStopped = onStopped;
@@ -403,6 +404,7 @@ function BookAll({
             ? lookReasonText(parsed, (key, values) => t(key as never, values), {
                 money: fmt.money,
                 period: fmt.period,
+                day: fmt.dayShort,
               })
             : t('fin.err.needs_look');
           onSkip(row.key, reason);
@@ -412,6 +414,8 @@ function BookAll({
         break;
       }
     }
+    // The box leaves the home page's counts alone during Book all: they are read again once, now it is done.
+    if (k > 0) void qc.invalidateQueries({ queryKey: queryKeys.scope('home.overview', { burrow }) });
     setBusy(false);
   };
   return (

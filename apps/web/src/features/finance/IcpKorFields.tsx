@@ -1,6 +1,8 @@
 /**
- * ICP listing cadence, yearly ICP permit, EU-KOR participation & countries, and EU distance-sales opt-in fields for
- * Settings → Finance → one business (`BusinessForm.tsx`, gated on `FINANCE_ICP_MINOR`).
+ * Settings → Finance → one business (`BusinessForm.tsx`, from `FINANCE_ICP_MINOR`): how often the Opgaaf ICP is filed,
+ * the yearly permit and its date, EU-KOR and its countries, and whether the business charges the customer's country's
+ * VAT on goods sent to private customers in the EU, apart from whether it chose that below €10,000. Each change counts
+ * from the day the form names.
  */
 import type { FinanceDate, VatPeriod } from '@whombat/core';
 import { EU_COUNTRIES } from '@whombat/core/finance';
@@ -16,6 +18,7 @@ export interface IcpKorFieldValues {
   icpYearlyPermitDue?: FinanceDate | null;
   euKor?: boolean;
   euKorCountries?: string[];
+  distanceSalesForeignVat?: boolean;
   distanceSalesOptedForeign?: boolean;
 }
 
@@ -32,6 +35,8 @@ export function IcpKorFields({
   const permit = values.icpYearlyPermit === true;
   const euKor = values.euKor === true;
   const countries = values.euKorCountries ?? [];
+  // A business that chose the customer's country's VAT charges it.
+  const foreignVat = values.distanceSalesForeignVat === true || values.distanceSalesOptedForeign === true;
 
   const toggleCountry = (code: string) => {
     const next = countries.includes(code) ? countries.filter((c) => c !== code) : [...countries, code].sort();
@@ -138,14 +143,36 @@ export function IcpKorFields({
         <label className={fin.checkLine}>
           <input
             type="checkbox"
-            checked={values.distanceSalesOptedForeign === true}
-            data-distance-sales-opted=""
-            onChange={(e) => onChange({ distanceSalesOptedForeign: e.target.checked })}
+            checked={foreignVat}
+            data-distance-sales-foreign=""
+            onChange={(e) =>
+              // No longer charging it ends the choice too.
+              onChange(
+                e.target.checked
+                  ? { distanceSalesForeignVat: true }
+                  : { distanceSalesForeignVat: false, distanceSalesOptedForeign: false },
+              )
+            }
           />
-          <span>{t('fin.biz.distanceSalesOptedForeign')}</span>
+          <span>{t('fin.biz.distanceSalesForeignVat')}</span>
         </label>
-        <div className={fin.hint}>{t('fin.biz.distanceSalesOptedForeignHint')}</div>
+        <div className={fin.hint}>{t('fin.biz.distanceSalesForeignVatHint')}</div>
       </div>
+
+      {foreignVat ? (
+        <div className={cx(fin.fld, fin.full)}>
+          <label className={fin.checkLine}>
+            <input
+              type="checkbox"
+              checked={values.distanceSalesOptedForeign === true}
+              data-distance-sales-opted=""
+              onChange={(e) => onChange({ distanceSalesOptedForeign: e.target.checked })}
+            />
+            <span>{t('fin.biz.distanceSalesOptedForeign')}</span>
+          </label>
+          <div className={fin.hint}>{t('fin.biz.distanceSalesOptedForeignHint')}</div>
+        </div>
+      ) : null}
     </>
   );
 }

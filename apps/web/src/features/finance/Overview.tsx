@@ -21,6 +21,7 @@ import {
   isNoVatScheme,
   periodRange,
   rangeIncludesKor,
+  vatPeriodOf,
   vatSchemeOn,
   vatSchemeRefDay,
 } from '@whombat/core/finance';
@@ -337,6 +338,7 @@ function FiguresCard({
               <ThresholdNoteLine
                 key={`${note.kind}-${note.year ?? note.quarter ?? ''}`}
                 adminId={summary.id}
+                vatPeriod={figures.vat?.period ?? vatPeriodOf(today(), 'quarter')}
                 currency={figures.currency}
                 note={note}
                 fmt={fmt}
@@ -545,11 +547,14 @@ function ComingIn({
 
 function ThresholdNoteLine({
   adminId,
+  vatPeriod,
   currency,
   note,
   fmt,
 }: {
   adminId: string;
+  /** Today's VAT period: the limits are read for the year it is in. */
+  vatPeriod: string;
   currency: string;
   note: OverviewThresholdNote;
   fmt: FinanceFormat;
@@ -557,15 +562,18 @@ function ThresholdNoteLine({
   const { t } = fmt;
   const amount = fmt.money(note.amount, currency);
   const limit = fmt.money(note.limit, currency);
+  const quarter = note.exceededQuarter ?? note.quarter;
   const text =
     note.kind === 'kor' && note.previousYearExceeded && note.amount <= note.limit
       ? t('fin.ov.thr.kor.prevExceeded', { limit, year: note.year ?? '' })
-      : t(`fin.ov.thr.${note.kind}.${note.status}` as never, {
-          amount,
-          limit,
-          year: note.year ?? '',
-          quarter: note.quarter ?? '',
-        });
+      : note.kind === 'icp_goods' && note.exceededQuarter
+        ? t('fin.ov.thr.icp_goods.earlier', { limit, quarter: fmt.period(note.exceededQuarter) })
+        : t(`fin.ov.thr.${note.kind}.${note.status}` as never, {
+            amount,
+            limit,
+            year: note.year ?? '',
+            quarter: quarter ? fmt.period(quarter) : '',
+          });
   const toIcp = note.kind === 'icp_goods';
   return (
     <p
@@ -581,7 +589,8 @@ function ThresholdNoteLine({
           search={{
             admin: adminId,
             report: toIcp ? 'icp' : 'vat',
-            ...(note.quarter ? { period: note.quarter } : {}),
+            // Today's period: the ICP quarter the note is about, else the VAT period that holds today.
+            period: toIcp && note.quarter ? note.quarter : vatPeriod,
           }}
           className={fin.linkish}
         >

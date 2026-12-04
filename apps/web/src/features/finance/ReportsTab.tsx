@@ -131,11 +131,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   // Every period since the books' first day, so an older quarter or year opens from the picker too.
   const periods = periodsSince(admin.vatPeriod, day, admin.startDate);
   const icpCadence = admin.icpPeriod ?? 'quarter';
+  // The Opgaaf ICP opens on the last period of its own cadence that is over; quarters and months stay choosable.
+  const icpOwn = periodsSince(icpCadence, day, admin.startDate);
   const icpPeriods =
     report === 'icp'
       ? [
           ...new Set([
-            ...periodsSince(icpCadence, day, admin.startDate),
+            ...icpOwn,
             ...periodsSince('quarter', day, admin.startDate),
             ...periodsSince('month', day, admin.startDate),
           ]),
@@ -148,12 +150,13 @@ export function ReportsTab({ burrow, admins, admin: chosen, search, onSearch }: 
   // Without a choice: profit and loss over this fiscal year, as the overview's result; the others the last VAT period
   // that is over, as the accountant last filed it.
   const activePeriods = report === 'icp' ? icpPeriods : periods;
+  const lastOver = report === 'icp' ? icpOwn : periods;
   const period =
     search.period && report !== 'open'
       ? search.period
       : report === 'profit_loss'
         ? year
-        : (activePeriods[1] ?? activePeriods[0] ?? year);
+        : (lastOver[1] ?? lastOver[0] ?? year);
   const range = byDays ? trialRange(period, admin.fiscalYearStartMonth, day) : periodRange(period);
   // The balances' and profit and loss's picker says the days it covers; the others name the VAT period.
   const periodLabel = (p: string) => {

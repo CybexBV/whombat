@@ -375,7 +375,7 @@ function BankRow({
 }) {
   const { t } = fmt;
   const tr = (key: string, values?: Record<string, string | number>) => t(key as never, values);
-  const wordFmt = { money: fmt.money, period: fmt.period };
+  const wordFmt = { money: fmt.money, period: fmt.period, day: fmt.dayShort };
   const act = useFinanceChange(burrow, api.finance.bankAct);
   const bankAnswer = useFinanceChange(burrow, api.finance.bankAnswer);
   const approve = useApproveProposal(burrow);

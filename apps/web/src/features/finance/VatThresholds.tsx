@@ -1,20 +1,19 @@
 /**
- * VAT turnover thresholds panel shown under Reports → VAT return (`finance.reportsThresholds`, item 16 part 2):
- * - National KOR (€20,000 this year and last, excluded categories, crossing sale, and owner-confirmed End KOR action)
- * - EU-wide KOR (€100,000 across the EU + quarterly Opgaaf kwartaalomzet table & CSV export)
- * - EU distance sales & digital services (€10,000 combined to non-VAT-filing EU customers)
+ * The VAT limits panel under Reports → VAT return (`finance.reportsThresholds`):
+ * - KOR (€20,000 this year and last, counted as the tax office counts turnover, the bookings to check, the sale that
+ *   passes it and End KOR from that sale)
+ * - EU-KOR (€100,000 in the EU, and the quarterly turnover report of the quarter picked here, with its CSV)
+ * - goods sent to private customers in other EU countries (€10,000), and sales abroad without a VAT id to check
  */
-import { useFinanceChange, useFinanceCsv, useFinanceThresholdsReport } from '@whombat/client/finance/react';
-import type { FinanceAdministration, QuarterKey } from '@whombat/core';
-import { api } from '@whombat/core/contracts';
-import { quarterOfPeriod, shiftFinanceDay } from '@whombat/core/finance';
+import { useFinanceCsv, useFinanceThresholdsReport } from '@whombat/client/finance/react';
+import type { FinanceAdministration, QuarterKey, ThresholdBookings } from '@whombat/core';
+import { monthOf, quarterOfPeriod } from '@whombat/core/finance';
 import { useState } from 'react';
 import { cx } from '../../components/cx';
 import { saveBlob } from '../../lib/saveBlob';
+import { EndKorDialog, type KorEnded } from './EndKor';
 import type { FinanceFormat } from './format';
-import { Dot, FinanceModal, fin, Refusal, today } from './parts';
-
-const f = api.finance;
+import { Dot, fin, TabLink, today } from './parts';
 
 export function VatThresholds({
   burrow,
@@ -28,16 +27,18 @@ export function VatThresholds({
   fmt: FinanceFormat;
 }) {
   const { t } = fmt;
+  const day = today();
   const year = Number(period.slice(0, 4));
-  const quarter: QuarterKey = quarterOfPeriod(period);
+  // The EU-KOR report has a quarter of its own, picked here; it starts at the VAT period's quarter.
+  const [picked, setPicked] = useState<QuarterKey | null>(null);
+  const quarter: QuarterKey = picked?.startsWith(`${year}-`) ? picked : quarterOfPeriod(period);
   const query = useFinanceThresholdsReport({
     params: { burrow },
     query: { administrationId: admin.id, year, quarter },
   });
-  const update = useFinanceChange(burrow, f.administrationsUpdate);
   const csv = useFinanceCsv(burrow);
   const [confirmEndDay, setConfirmEndDay] = useState<string | null>(null);
-  const [endedNotice, setEndedNotice] = useState<{ dayBefore: string; date: string } | null>(null);
+  const [ended, setEnded] = useState<KorEnded | null>(null);
   const [csvFailed, setCsvFailed] = useState(false);
 
   const report = query.data;
@@ -46,15 +47,16 @@ export function VatThresholds({
   const { kor, euKor, distanceSales } = report;
   const cur = admin.baseCurrency;
   const prevYear = report.year - 1;
-  const day = today();
+  const quarterReport = euKor.quarterReport;
+  // Quarters of this year up to today's, from the day EU-KOR applies.
+  const quarters = (['Q1', 'Q2', 'Q3', 'Q4'] as const)
+    .map((q) => `${report.year}-${q}` as QuarterKey)
+    .filter((q) => q <= quarterOfPeriod(monthOf(day)) || q === quarter)
+    .filter((q) => !euKor.startsOn || q >= quarterOfPeriod(monthOf(euKor.startsOn)) || q === quarter);
 
   const excludedParts: string[] = [];
-  if (kor.exemptExcluded !== 0)
-    excludedParts.push(t('fin.thr.kor.exExempt', { amount: fmt.money(kor.exemptExcluded, cur) }));
-  if (kor.foreignEuExcluded !== 0)
-    excludedParts.push(t('fin.thr.kor.exForeignEu', { amount: fmt.money(kor.foreignEuExcluded, cur) }));
-  if (kor.outsideEuExcluded !== 0)
-    excludedParts.push(t('fin.thr.kor.exOutsideEu', { amount: fmt.money(kor.outsideEuExcluded, cur) }));
+  if (kor.abroadExcluded !== 0)
+    excludedParts.push(t('fin.thr.kor.exAbroad', { amount: fmt.money(kor.abroadExcluded, cur) }));
   if (kor.noneOnStandardExcluded !== 0) {
     excludedParts.push(
       t('fin.thr.kor.exNoneStandard', { amount: fmt.money(kor.noneOnStandardExcluded, cur) }),
@@ -64,44 +66,20 @@ export function VatThresholds({
   const exportEuKorCsv = async () => {
     setCsvFailed(false);
     try {
-      const text = await csv({
-        administrationId: admin.id,
-        report: 'eu_kor',
-        period: euKor.quarterReport.quarter,
-      });
+      const text = await csv({ administrationId: admin.id, report: 'eu_kor', period: quarterReport.quarter });
       saveBlob(
         new Blob([text], { type: 'text/csv;charset=utf-8' }),
-        `${admin.name}-eu-kor-${euKor.quarterReport.quarter}.csv`,
+        `${admin.name}-eu-kor-${quarterReport.quarter}.csv`,
       );
     } catch {
       setCsvFailed(true);
     }
   };
 
-  const confirmEndKor = () => {
-    if (!confirmEndDay) return;
-    const effectiveFrom = confirmEndDay;
-    const dayBefore = shiftFinanceDay(effectiveFrom, -1);
-    update.mutate(
-      {
-        params: { administrationId: admin.id },
-        body: {
-          expectedVersion: admin.version,
-          changes: { vatFiling: 'returns' },
-          effectiveFrom,
-        },
-      },
-      {
-        onSuccess: () => {
-          setConfirmEndDay(null);
-          setEndedNotice({ dayBefore, date: effectiveFrom });
-        },
-      },
-    );
-  };
-
   const crossing = kor.crossingSale;
   const canEndKorNow = kor.korActiveOnCrossing && crossing !== null && crossing.entryDate <= day;
+  const counted = (key: string, b: ThresholdBookings) =>
+    fmt.tp(key as never, b.count, { amount: fmt.money(b.amount, cur) });
 
   return (
     <section className={fin.card} data-vat-thresholds={report.year}>
@@ -112,7 +90,7 @@ export function VatThresholds({
         </div>
       </div>
 
-      {/* National KOR (€20,000) */}
+      {/* KOR (€20,000) */}
       <div className={fin.row} data-threshold-kor={kor.status}>
         <div className={fin.tx}>
           <div className={fin.stateLine}>
@@ -128,11 +106,27 @@ export function VatThresholds({
                 }`
               : t('fin.thr.kor.prevNone', { year: prevYear })}
           </small>
+          {kor.exemptCounted.count > 0 ? (
+            <>
+              <small data-kor-exempt-counted={kor.exemptCounted.count}>
+                {counted('fin.thr.kor.exemptCounted', kor.exemptCounted)}
+              </small>
+              <BookingLinks admin={admin} bookings={kor.exemptCounted} fmt={fmt} />
+            </>
+          ) : null}
           {excludedParts.length > 0 ? (
             <small>{t('fin.thr.kor.excluded', { items: excludedParts.join(', ') })}</small>
           ) : null}
-          {kor.toReviewCount > 0 ? (
-            <small className={fin.warnText}>{fmt.tp('fin.thr.kor.toReview', kor.toReviewCount)}</small>
+          {kor.needsVat.count > 0 ? (
+            <>
+              <small className={fin.warnText} data-kor-needs-vat={kor.needsVat.count}>
+                {counted('fin.thr.kor.needsVat', kor.needsVat)}
+              </small>
+              <BookingLinks admin={admin} bookings={kor.needsVat} fmt={fmt} />
+            </>
+          ) : null}
+          {kor.toReview.count > 0 ? (
+            <small className={fin.warnText}>{fmt.tp('fin.thr.kor.toReview', kor.toReview.count)}</small>
           ) : null}
           {crossing ? (
             <small className={fin.warnText} data-kor-crossing={crossing.entryNumber}>
@@ -148,15 +142,16 @@ export function VatThresholds({
           {kor.korActiveOnCrossing && crossing && crossing.entryDate > day ? (
             <small>{t('fin.thr.kor.endFuture', { date: fmt.day(crossing.entryDate) })}</small>
           ) : null}
-          {endedNotice ? (
+          {ended ? (
             <small className={fin.okText} data-kor-ended="">
-              {t('fin.thr.kor.endDone', {
-                dayBefore: fmt.day(endedNotice.dayBefore),
-                date: fmt.day(endedNotice.date),
-              })}
+              {t('fin.thr.kor.endDone', { dayBefore: fmt.day(ended.dayBefore), date: fmt.day(ended.date) })}
+              {ended.redrafted > 0 ? ` ${fmt.tp('fin.thr.kor.endRedrafted', ended.redrafted)}` : ''}
+            </small>
+          ) : kor.korEndedOn && !kor.korActiveToday ? (
+            <small data-kor-ended-on={kor.korEndedOn}>
+              {t('fin.thr.kor.ended', { date: fmt.day(kor.korEndedOn) })}
             </small>
           ) : null}
-          <Refusal error={update.error} />
         </div>
         <div className={fin.fg}>
           <b className={kor.status === 'ok' ? fin.okText : fin.warnText}>
@@ -181,7 +176,7 @@ export function VatThresholds({
         </div>
       </div>
 
-      {/* EU-wide KOR (€100,000 + quarterly Opgaaf kwartaalomzet) */}
+      {/* EU-KOR (€100,000) and the quarterly turnover report */}
       <div className={fin.row} data-threshold-eu-kor={euKor.enabled ? euKor.status : 'off'}>
         <div className={fin.tx}>
           <div className={fin.stateLine}>
@@ -199,21 +194,29 @@ export function VatThresholds({
                   ? ` · ${t('fin.thr.kor.prevYear', { year: prevYear })}: ${fmt.money(euKor.previousYear, cur)}`
                   : ''}
               </small>
+              {euKor.startsOn ? (
+                <small>{t('fin.thr.euKor.startsOn', { date: fmt.day(euKor.startsOn) })}</small>
+              ) : null}
               {euKor.thisYearExceeded || euKor.previousYearExceeded ? (
                 <small className={fin.warnText}>{t('fin.thr.euKor.exceeded')}</small>
               ) : null}
-              <small>
-                {t('fin.thr.euKor.quarterTitle', {
-                  quarter: fmt.period(euKor.quarterReport.quarter),
-                  due: fmt.day(euKor.quarterReport.due),
-                })}{' '}
-                — {t('fin.thr.euKor.quarterNote')}
-              </small>
-              {euKor.quarterReport.unknownCountryLines > 0 ? (
+              {quarterReport.required ? (
+                <small>
+                  {t('fin.thr.euKor.quarterTitle', {
+                    quarter: fmt.period(quarterReport.quarter),
+                    due: fmt.day(quarterReport.due),
+                  })}
+                  . {t('fin.thr.euKor.quarterNote')}
+                </small>
+              ) : (
+                <small data-eu-kor-not-required="">
+                  {t('fin.thr.euKor.notRequired', { quarter: fmt.period(quarterReport.quarter) })}
+                </small>
+              )}
+              {quarterReport.unknownCountryLines > 0 ? (
                 <small className={fin.warnText}>
-                  {t('fin.thr.euKor.unknown', {
-                    count: euKor.quarterReport.unknownCountryLines,
-                    amount: fmt.money(euKor.quarterReport.unknownCountryAmount, cur),
+                  {fmt.tp('fin.thr.euKor.unknown', quarterReport.unknownCountryLines, {
+                    amount: fmt.money(quarterReport.unknownCountryAmount, cur),
                   })}
                 </small>
               ) : null}
@@ -223,20 +226,35 @@ export function VatThresholds({
         </div>
         {euKor.enabled ? (
           <div className={fin.fg}>
-            <button
-              type="button"
-              className={cx(fin.btn, fin.small)}
-              data-eu-kor-csv=""
-              onClick={() => void exportEuKorCsv()}
+            <select
+              className={cx(fin.inp, fin.small)}
+              aria-label={t('fin.thr.euKor.quarter')}
+              data-eu-kor-quarter=""
+              value={quarter}
+              onChange={(e) => setPicked(e.target.value as QuarterKey)}
             >
-              {t('fin.thr.euKor.exportCsv')}
-            </button>
+              {quarters.map((q) => (
+                <option key={q} value={q}>
+                  {fmt.period(q)}
+                </option>
+              ))}
+            </select>
+            {quarterReport.required ? (
+              <button
+                type="button"
+                className={cx(fin.btn, fin.small)}
+                data-eu-kor-csv=""
+                onClick={() => void exportEuKorCsv()}
+              >
+                {t('fin.thr.euKor.exportCsv')}
+              </button>
+            ) : null}
           </div>
         ) : null}
       </div>
 
-      {euKor.enabled ? (
-        <div className={fin.tableWrap} data-eu-kor-quarter-table={euKor.quarterReport.quarter}>
+      {euKor.enabled && quarterReport.required ? (
+        <div className={fin.tableWrap} data-eu-kor-quarter-table={quarterReport.quarter}>
           <table className={fin.tbl}>
             <thead>
               <tr>
@@ -248,11 +266,11 @@ export function VatThresholds({
               </tr>
             </thead>
             <tbody>
-              {euKor.quarterReport.rows.map((r) => (
+              {quarterReport.rows.map((r) => (
                 <tr key={r.country} data-eu-kor-country={r.country}>
                   <td className={cx(fin.code, fin.codeInk)}>{r.country}</td>
                   <td>{t(r.inEuKor ? 'fin.thr.euKor.yes' : 'fin.thr.euKor.no')}</td>
-                  <td className={fin.num}>{r.lineCount}</td>
+                  <td className={fin.num}>{fmt.whole(r.lineCount)}</td>
                   <td className={fin.num}>{fmt.money(r.amount, cur)}</td>
                   <td className={fin.num}>{fmt.whole(r.amountWhole)}</td>
                 </tr>
@@ -262,7 +280,7 @@ export function VatThresholds({
         </div>
       ) : null}
 
-      {/* EU Distance Sales & Digital Services (€10,000) */}
+      {/* Goods sent to private customers in other EU countries (€10,000) */}
       <div className={fin.row} data-threshold-distance-sales={distanceSales.status}>
         <div className={fin.tx}>
           <div className={fin.stateLine}>
@@ -277,52 +295,71 @@ export function VatThresholds({
               : ''}
           </small>
           <small className={distanceSales.status === 'ok' ? undefined : fin.warnText}>
-            {distanceSales.optedForeign
-              ? t('fin.thr.dist.opted')
-              : distanceSales.status === 'exceeded'
-                ? t('fin.thr.dist.exceeded')
-                : distanceSales.status === 'near'
-                  ? t('fin.thr.dist.near')
-                  : distanceSales.thisYear === 0
-                    ? t('fin.thr.dist.none', { year: report.year })
-                    : t('fin.thr.dist.ok')}
+            {distanceSales.optedForeign && distanceSales.optedFrom
+              ? t('fin.thr.dist.opted', { date: fmt.day(distanceSales.optedFrom) })
+              : distanceSales.foreignVat
+                ? t('fin.thr.dist.foreignVat')
+                : distanceSales.status === 'exceeded'
+                  ? t('fin.thr.dist.exceeded')
+                  : distanceSales.status === 'near'
+                    ? t('fin.thr.dist.near')
+                    : distanceSales.thisYear === 0
+                      ? t('fin.thr.dist.none', { year: report.year })
+                      : t('fin.thr.dist.ok')}
           </small>
           {distanceSales.byCountry.length > 0 ? (
             <small>
               {distanceSales.byCountry.map((c) => `${c.country}: ${fmt.money(c.amount, cur)}`).join(' · ')}
             </small>
           ) : null}
+          {distanceSales.toCheck.count > 0 ? (
+            <>
+              <small className={fin.warnText} data-distance-to-check={distanceSales.toCheck.count}>
+                {counted('fin.thr.dist.toCheck', distanceSales.toCheck)}
+              </small>
+              <BookingLinks admin={admin} bookings={distanceSales.toCheck} fmt={fmt} />
+            </>
+          ) : null}
         </div>
       </div>
 
       {confirmEndDay ? (
-        <FinanceModal
-          title={t('fin.thr.kor.endConfirmTitle', { date: fmt.day(confirmEndDay) })}
+        <EndKorDialog
+          burrow={burrow}
+          admin={admin}
+          day={confirmEndDay}
+          fmt={fmt}
           onClose={() => setConfirmEndDay(null)}
-        >
-          <p className={fin.txt}>
-            {t('fin.thr.kor.endConfirmBody', {
-              dayBefore: fmt.day(shiftFinanceDay(confirmEndDay, -1)),
-              date: fmt.day(confirmEndDay),
-            })}
-          </p>
-          <Refusal error={update.error} />
-          <div className={fin.acts}>
-            <button
-              type="button"
-              className={cx(fin.btn, fin.primary)}
-              data-kor-end-confirm=""
-              disabled={update.isPending}
-              onClick={confirmEndKor}
-            >
-              {t('fin.thr.kor.endConfirmYes')}
-            </button>
-            <button type="button" className={fin.btn} onClick={() => setConfirmEndDay(null)}>
-              {t('fin.cancel')}
-            </button>
-          </div>
-        </FinanceModal>
+          onEnded={setEnded}
+        />
       ) : null}
     </section>
+  );
+}
+
+/** The bookings a limit asks the owner to check, each opening its month in All bookings. */
+function BookingLinks({
+  admin,
+  bookings,
+  fmt,
+}: {
+  admin: FinanceAdministration;
+  bookings: ThresholdBookings;
+  fmt: FinanceFormat;
+}) {
+  if (bookings.entries.length === 0) return null;
+  return (
+    <small className={fin.inline}>
+      {bookings.entries.map((e) => (
+        <TabLink
+          key={e.entryId}
+          tab="reports"
+          search={{ admin: admin.id, report: 'bookings', period: monthOf(e.entryDate) }}
+          className={fin.linkish}
+        >
+          #{e.entryNumber} · {fmt.dayShort(e.entryDate)} · {fmt.money(e.amount, admin.baseCurrency)}
+        </TabLink>
+      ))}
+    </small>
   );
 }

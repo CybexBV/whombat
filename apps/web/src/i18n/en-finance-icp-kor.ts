@@ -1,167 +1,244 @@
 /**
- * Finance ICP listing (item 17) and KOR / EU-KOR / EU distance-sales thresholds (item 16 part 2) copy (English source).
- * Kept in its own file so `en-finance.ts` stays well under the line cap.
+ * Words for Finance's Opgaaf ICP, the KOR and EU-KOR limits and the €10,000 for goods sent to private customers in the
+ * EU (English source). Kept in its own file so `en-finance.ts` stays well under the line cap.
  */
 export const EN_FINANCE_ICP_KOR = {
-  // Reports → ICP segment & view
-  'fin.rep.seg.icp': 'ICP listing',
+  // Reports → Opgaaf ICP
+  'fin.rep.seg.icp': 'Opgaaf ICP',
   'fin.icp.hero.goods': 'EU goods',
   'fin.icp.hero.services': 'EU services',
-  'fin.icp.hero.total': 'ICP total',
+  'fin.icp.hero.total': 'Opgaaf ICP total',
   'fin.icp.hero.due': 'File by {date}',
   'fin.icp.hero.duePermit': 'File by {date} (yearly permit)',
-  'fin.icp.hero.noFilingNeeded': 'No ICP listing needed — no EU supplies in this period.',
-  'fin.icp.hero.noRegularDue': 'No due date for this period under your current ICP cadence.',
-  'fin.icp.hero.box3bMatch': 'Matches VAT return box 3b ({amount})',
-  'fin.icp.hero.box3bDiff': 'Differs from VAT return box 3b ({box3b}) by {diff}',
-  'fin.icp.hero.box3bRounding': 'Whole-euro rounding difference with box 3b: {diff}',
-  'fin.icp.cadence.title': 'ICP filing cadence & €50,000 goods check',
-  'fin.icp.cadence.effective': 'Effective cadence: {cadence} (chosen: {chosen})',
+  'fin.icp.hero.noFilingNeeded':
+    'No supplies to other EU countries in this period, so no Opgaaf ICP is needed.',
+  'fin.icp.hero.notOneFiling': 'This period isn’t one filing: its figures go in the filings below.',
+  'fin.icp.hero.dateMissing': 'Enter the filing date on your yearly permit in Settings.',
+  'fin.icp.hero.noFiling': 'No Opgaaf ICP is filed for this period.',
+  'fin.icp.hero.box3bMatch': 'Matches box 3b of the VAT return ({amount})',
+  'fin.icp.hero.box3bDiff': 'Differs from box 3b of the VAT return ({box3b}) by {diff}',
+  'fin.icp.hero.box3bRounding': 'Rounded to whole euros it differs from box 3b by {diff}',
+  'fin.icp.box3b.corrections': 'Corrections of earlier filings: {amount}',
+  'fin.icp.box3b.unassigned': 'Supplies without a valid EU VAT id: {amount}',
+  'fin.icp.box3b.timing': 'Supplied in another period than booked: {amount}',
+  'fin.icp.cadence.title': 'When to file',
+  'fin.icp.cadence.effective': 'Filing: {cadence}. Chosen in Settings: {chosen}.',
   'fin.icp.cadence.month': 'Monthly',
   'fin.icp.cadence.quarter': 'Quarterly',
   'fin.icp.cadence.year': 'Yearly',
   'fin.icp.cadence.goodsMonthly':
-    'EU goods passed €50,000 in this quarter or one of the four previous quarters: file ICP monthly.',
+    'Goods to EU businesses passed €50,000 in this quarter or one of the four before it, so you file every month.',
   'fin.icp.cadence.quartersLeft': {
-    one: '1 more consecutive quarter at or below €50,000 before quarterly goods ICP is allowed again.',
-    other: '{n} more consecutive quarters at or below €50,000 before quarterly goods ICP is allowed again.',
+    one: 'After 1 more quarter at or below €50,000 you may file every quarter again.',
+    other: 'After {n} more quarters at or below €50,000 you may file every quarter again.',
   },
-  'fin.icp.cadence.crossingTitle': 'Crossing quarter ({quarter}) — Belastingdienst filing schedule',
+  'fin.icp.cadence.crossingTitle': 'Goods passed €50,000 in {month}',
   'fin.icp.cadence.crossingNote':
-    'EU goods crossed €50,000 in month {month} ({total}). Whombat shows the Belastingdienst filing schedule for this quarter without auto-splitting two-month filings:',
-  'fin.icp.cadence.filingMonth': 'Monthly filing ({months}) · due {due}',
-  'fin.icp.cadence.filingTwoMonths': 'Two-month filing ({months}) · due {due}',
-  'fin.icp.cadence.filingQuarter':
-    'Quarter filing ({months}) · due {due}, then monthly from the next quarter',
-  'fin.icp.cadence.yearlyPermit': 'Yearly ICP permit conditions',
-  'fin.icp.cadence.yearlyPermitOk':
-    'All book-checkable conditions are met (yearly VAT return, turnover {turnover} ≤ €200,000, EU supplies {eu} ≤ €15,000). Check no new means of transport are supplied.',
-  'fin.icp.cadence.yearlyPermitWarn':
-    'Yearly ICP requires a written Belastingdienst permit (requested before 1 May for this year), yearly VAT returns, total turnover ≤ €200,000 ({turnover}) and EU supplies ≤ €15,000 ({eu}).',
+    'Goods to EU businesses reached {total} in {quarter}. From that month you file every month.',
+  'fin.icp.filings.title': {
+    one: 'The filing for this period',
+    other: 'The {n} filings for this period',
+  },
+  'fin.icp.filings.line': '{range} · file by {due}',
+  'fin.icp.filings.lineNoDate': '{range} · enter the permit’s date in Settings',
+  'fin.icp.permit.title': 'Yearly permit',
+  'fin.icp.permit.ok':
+    'The books meet the permit’s conditions: yearly VAT returns, turnover {turnover} (at most €200,000) and EU supplies {eu} (at most €15,000). Check that you don’t supply new means of transport.',
+  'fin.icp.permit.fails':
+    'The books don’t meet the permit’s conditions: yearly VAT returns, turnover at most €200,000 (now {turnover}) and EU supplies at most €15,000 (now {eu}). File every quarter instead, and tell the tax office.',
+  'fin.icp.permit.none':
+    'Filing once a year needs a permit from the tax office. Without one you file every quarter.',
   'fin.icp.goods.title': 'Goods to EU businesses',
   'fin.icp.services.title': 'Services to EU businesses',
+  'fin.icp.corrections.title': 'Corrections of earlier filings',
+  'fin.icp.corrections.sub':
+    'Credits for supplies in an earlier filing. Report each as a correction of that filing’s period.',
   'fin.icp.col.country': 'Country',
-  'fin.icp.col.vatId': 'Customer VAT id',
+  'fin.icp.col.vatId': 'Customer’s VAT id',
   'fin.icp.col.customer': 'Customer',
+  'fin.icp.col.kind': 'Kind',
+  'fin.icp.col.corrects': 'Corrects',
   'fin.icp.col.lines': 'Lines',
   'fin.icp.col.amount': 'Amount',
   'fin.icp.col.whole': 'Whole euros',
+  'fin.icp.kind.goods': 'Goods',
+  'fin.icp.kind.services': 'Services',
   'fin.icp.noneRows': 'None in this period.',
   'fin.icp.issues.title': {
-    one: '1 EU supply needs a valid EU VAT id',
-    other: '{n} EU supplies need a valid EU VAT id',
+    one: '1 supply needs a valid EU VAT id',
+    other: '{n} supplies need a valid EU VAT id',
   },
   'fin.icp.issues.sub':
-    'These box 3b lines couldn’t be placed on the ICP listing yet. Add or check the customer’s EU VAT id.',
-  'fin.icp.issue.missing_vat_id': 'Customer VAT id missing',
-  'fin.icp.issue.invalid_eu_vat_id': 'Not a valid EU VAT id ({vatId})',
+    'These box 3b lines aren’t on the Opgaaf ICP yet. Add or check the customer’s VAT id.',
+  'fin.icp.issue.missing_vat_id': 'No VAT id for this customer',
+  'fin.icp.issue.invalid_eu_vat_id': '{vatId} isn’t a valid EU VAT id',
   'fin.icp.issue.xi_service_not_eu':
-    'Northern Ireland (XI) counts as EU for goods only, not for services ({vatId})',
+    'Northern Ireland (XI) counts as EU for goods, not for services ({vatId})',
+  'fin.icp.timing.here': {
+    one: '1 supply listed here was booked in another period',
+    other: '{n} supplies listed here were booked in another period',
+  },
+  'fin.icp.timing.elsewhere': {
+    one: '1 supply booked here goes in another period',
+    other: '{n} supplies booked here go in another period',
+  },
+  'fin.icp.timing.sub':
+    'Goods count on the invoice date (at the latest the 15th of the month after delivery), services on the day they were supplied.',
+  'fin.icp.timing.row': 'Booked {booked} · counts on {date}',
+  'fin.icp.servicesByInvoice': {
+    one: '1 service has no supply date on its invoice, so it counts on the invoice date. Check it.',
+    other:
+      '{n} services have no supply date on their invoice, so they count on the invoice date. Check them.',
+  },
   'fin.icp.portalLimit':
-    'More than 100 rows in a section: Mijn Belastingdienst Zakelijk accepts up to 100 rows per section — use the CSV export with accounting software or your tax advisor.',
-  'fin.icp.hintDates':
-    'Opgaaf ICP lists EU goods by invoice date and EU services by the date the service was supplied. Whombat counts bookings by entry date and files nothing: copy the figures or send the CSV to your accountant.',
-  'fin.icp.hintKor':
-    'This period is under KOR or wholly exempt: businesses under Dutch KOR don’t file Opgaaf ICP for domestic KOR supplies.',
+    'More than 100 rows in a section. Mijn Belastingdienst Zakelijk takes at most 100 per section: use the CSV in accounting software or send it to your accountant.',
+  'fin.icp.hintDates': 'Whombat files nothing: copy the figures or send the CSV to your accountant.',
+  'fin.icp.hintKor': 'Under KOR or a full exemption you don’t file an Opgaaf ICP for this period.',
 
-  // Reports → VAT return → KOR, EU-KOR & EU distance sales thresholds
-  'fin.thr.title': 'VAT thresholds ({year})',
-  'fin.thr.sub': 'Tracked per calendar year as the Belastingdienst counts turnover. Whombat files nothing.',
-  'fin.thr.kor.title': 'National KOR (€20,000)',
+  // Reports → VAT return → KOR, EU-KOR and goods sent to private customers in the EU
+  'fin.thr.title': 'VAT limits ({year})',
+  'fin.thr.sub': 'Counted per calendar year, as the tax office counts turnover. Whombat files nothing.',
+  'fin.thr.kor.title': 'KOR (€20,000)',
   'fin.thr.kor.thisYear': '{year} turnover',
   'fin.thr.kor.prevYear': '{year} turnover',
-  'fin.thr.kor.prevPartial': 'partial year (books started later)',
+  'fin.thr.kor.prevPartial': 'part of the year: the books started later',
   'fin.thr.kor.prevNone': 'No books in {year}',
-  'fin.thr.kor.statusOk': 'Within €20,000 limit',
-  'fin.thr.kor.statusNear': 'Nearing €20,000 limit',
-  'fin.thr.kor.statusExceeded': 'Over €20,000 limit',
-  'fin.thr.kor.excluded':
-    'Excluded from KOR count: {items}. Check real-estate, financial and insurance exempt sales (those still count) and used business assets.',
-  'fin.thr.kor.exExempt': 'exempt {amount}',
-  'fin.thr.kor.exForeignEu': 'EU services {amount}',
-  'fin.thr.kor.exOutsideEu': 'non-EU services {amount}',
-  'fin.thr.kor.exNoneStandard': 'no-VAT on standard days {amount}',
+  'fin.thr.kor.statusOk': 'Below €20,000',
+  'fin.thr.kor.statusNear': 'Close to €20,000',
+  'fin.thr.kor.statusExceeded': 'Over €20,000',
+  'fin.thr.kor.exemptCounted': {
+    one: 'Counted: 1 exempt sale ({amount}). Rent and financial services count, other exempt sales such as care or lessons don’t. Check it.',
+    other:
+      'Counted: {n} exempt sales ({amount}). Rent and financial services count, other exempt sales such as care or lessons don’t. Check them.',
+  },
+  'fin.thr.kor.excluded': 'Left out: {items}.',
+  'fin.thr.kor.exAbroad': 'sales taxed abroad {amount}',
+  'fin.thr.kor.exNoneStandard': 'sales without VAT outside KOR {amount}',
+  'fin.thr.kor.needsVat': {
+    one: '1 sale without VAT after KOR ended ({amount}). It needs VAT.',
+    other: '{n} sales without VAT after KOR ended ({amount}). They need VAT.',
+  },
   'fin.thr.kor.toReview': {
-    one: '1 revenue line still has VAT to review and isn’t counted yet.',
-    other: '{n} revenue lines still have VAT to review and aren’t counted yet.',
+    one: '1 sale still has VAT to check and isn’t counted yet.',
+    other: '{n} sales still have VAT to check and aren’t counted yet.',
   },
   'fin.thr.kor.crossing':
-    'Entry {entry} on {date} ({amount}) pushes {year} turnover over €20,000. From that sale on, this business charges VAT and files returns again.',
-  'fin.thr.kor.crossingUntaxed': 'That crossing sale isn’t taxed with VAT yet — check and correct its VAT.',
+    'Booking {entry} on {date} ({amount}) takes {year} turnover past €20,000. From that sale on you charge VAT and file returns.',
+  'fin.thr.kor.crossingUntaxed': 'That sale has no VAT yet: add it.',
+  'fin.thr.kor.ended': 'KOR no longer applies from {date}: you charge VAT and file returns.',
   'fin.thr.kor.endBtn': 'End KOR from {date}',
   'fin.thr.kor.endConfirmTitle': 'End KOR from {date}?',
   'fin.thr.kor.endConfirmBody':
-    'KOR will close on {dayBefore}, and standard VAT returns will start on {date} (the crossing sale’s day). Tell the Belastingdienst via Mijn Belastingdienst Zakelijk; re-entry isn’t allowed for the rest of this year and the next calendar year.',
-  'fin.thr.kor.endConfirmYes': 'Confirm — end KOR',
-  'fin.thr.kor.endDone': 'KOR closed on {dayBefore}; standard VAT returns start on {date}.',
-  'fin.thr.kor.endFuture':
-    'The crossing date ({date}) is after today: save the KOR end date on or after that day.',
+    'KOR ends on {dayBefore} and you charge VAT from {date}, the day of that sale. Tell the tax office in Mijn Belastingdienst Zakelijk. You can’t use KOR again for the rest of this year and next year.',
+  'fin.thr.kor.endConfirmYes': 'End KOR',
+  'fin.thr.kor.endDone': 'KOR ended on {dayBefore}. You charge VAT from {date}.',
+  'fin.thr.kor.endRedrafted': {
+    one: '1 sales draft was made again with VAT.',
+    other: '{n} sales drafts were made again with VAT.',
+  },
+  'fin.thr.kor.endFuture': 'That sale is dated after today ({date}). End KOR on or after that day.',
 
-  'fin.thr.euKor.title': 'EU-wide KOR (€100,000)',
-  'fin.thr.euKor.off':
-    'Not enabled for this business (turn on in Settings if registered for EU-KOR since 1 Jan 2025).',
+  'fin.thr.euKor.title': 'EU-KOR (€100,000)',
+  'fin.thr.euKor.off': 'Off for this business. Turn it on in Settings if you take part in EU-KOR.',
+  'fin.thr.euKor.startsOn': 'EU-KOR applies from {date}.',
   'fin.thr.euKor.exceeded':
-    'EU-wide turnover passed €100,000: EU-KOR ends from the crossing sale. Submit the EU-KOR termination form to the Belastingdienst within 15 days.',
-  'fin.thr.euKor.quarterTitle': 'Quarterly turnover report ({quarter}) · due {due}',
+    'Turnover in the EU passed €100,000: EU-KOR ends from that sale. Tell the tax office within 15 days.',
+  'fin.thr.euKor.quarter': 'Quarter',
+  'fin.thr.euKor.quarterTitle': 'Quarterly turnover report for {quarter} · file by {due}',
   'fin.thr.euKor.quarterNote':
-    'File every quarter within one month after the quarter ends — even when turnover is €0.',
-  'fin.thr.euKor.exportCsv': 'Export EU-KOR CSV',
-  'fin.thr.euKor.colCountry': 'EU country',
+    'File it every quarter within a month after it ends, also when turnover is €0.',
+  'fin.thr.euKor.notRequired': 'No quarterly report for {quarter}: EU-KOR didn’t apply then.',
+  'fin.thr.euKor.exportCsv': 'Download EU-KOR CSV',
+  'fin.thr.euKor.colCountry': 'Country',
   'fin.thr.euKor.colInScheme': 'EU-KOR',
   'fin.thr.euKor.yes': 'Yes',
   'fin.thr.euKor.no': 'No',
-  'fin.thr.euKor.unknown':
-    '{count} EU line(s) without a customer country ({amount}) — add the customer’s country.',
+  'fin.thr.euKor.unknown': {
+    one: '1 EU sale ({amount}) can’t be placed in a country. Add the customer’s country or VAT id.',
+    other: '{n} EU sales ({amount}) can’t be placed in a country. Add the customers’ country or VAT id.',
+  },
 
-  'fin.thr.dist.title': 'EU distance sales & digital services (€10,000)',
-  'fin.thr.dist.opted': 'Voluntarily opted into foreign EU VAT / OSS (binds for at least 2 years).',
+  'fin.thr.dist.title': 'Goods sent to private customers in the EU (€10,000)',
+  'fin.thr.dist.foreignVat': 'You charge the customer’s country’s VAT on these sales.',
+  'fin.thr.dist.opted':
+    'You chose to charge the customer’s country’s VAT below €10,000 from {date}. That choice lasts at least two years.',
   'fin.thr.dist.exceeded':
-    'Combined EU B2C distance sales & digital services passed €10,000: charge destination-country VAT from the crossing sale via OSS (Unieregeling), local registration (box 3c) or EU-KOR.',
-  'fin.thr.dist.near': 'Combined EU B2C distance sales & digital services are nearing €10,000.',
-  'fin.thr.dist.ok':
-    'Within the €10,000 EU B2C combined threshold (Dutch VAT applies unless opted into foreign VAT or established in another EU country).',
-  'fin.thr.dist.none': 'No EU B2C distance sales or digital services booked in {year}.',
+    'Sales to private customers in other EU countries passed €10,000. From the sale that passed it you charge the customer’s country’s VAT.',
+  'fin.thr.dist.near': 'Sales to private customers in other EU countries are close to €10,000.',
+  'fin.thr.dist.ok': 'Below €10,000: Dutch VAT applies to these sales.',
+  'fin.thr.dist.none': 'No goods sent to private customers in other EU countries in {year}.',
+  'fin.thr.dist.toCheck': {
+    one: '1 sale to a customer elsewhere in the EU without a VAT id isn’t marked as goods ({amount}). Check whether it counts.',
+    other:
+      '{n} sales to customers elsewhere in the EU without a VAT id aren’t marked as goods ({amount}). Check whether they count.',
+  },
 
-  // Overview calm threshold notes
-  'fin.ov.thr.kor.near': 'KOR turnover in {year} is {amount} of {limit} — nearing the KOR limit.',
-  'fin.ov.thr.kor.exceeded':
-    'KOR turnover in {year} reached {amount} (limit {limit}) — KOR ends from the crossing sale.',
-  'fin.ov.thr.kor.prevExceeded': 'Last year’s turnover passed {limit}: check KOR eligibility for {year}.',
-  'fin.ov.thr.eu_kor.near': 'EU-KOR turnover in {year} is {amount} of {limit} across the EU.',
+  // Overview: notes about the limits
+  'fin.ov.thr.kor.near': 'KOR turnover in {year} is {amount} of {limit}.',
+  'fin.ov.thr.kor.exceeded': 'KOR turnover in {year} passed {limit} ({amount}). KOR ends from that sale.',
+  'fin.ov.thr.kor.prevExceeded':
+    'Turnover last year passed {limit}: check whether KOR still applies in {year}.',
+  'fin.ov.thr.eu_kor.near': 'EU-KOR turnover in {year} is {amount} of {limit}.',
   'fin.ov.thr.eu_kor.exceeded':
-    'EU-KOR turnover in {year} reached {amount} (limit {limit}) — submit termination within 15 days.',
-  'fin.ov.thr.distance_sales.near': 'EU B2C distance sales in {year} are {amount} of {limit}.',
+    'EU-KOR turnover in {year} passed {limit} ({amount}). Tell the tax office within 15 days.',
+  'fin.ov.thr.distance_sales.near':
+    'Goods sent to private customers in other EU countries: {amount} of {limit} in {year}.',
   'fin.ov.thr.distance_sales.exceeded':
-    'EU B2C distance sales in {year} passed {limit} ({amount}) — foreign EU VAT / OSS applies.',
-  'fin.ov.thr.icp_goods.near': 'EU goods in {quarter} are {amount} of {limit} — nearing monthly ICP.',
-  'fin.ov.thr.icp_goods.exceeded': 'EU goods passed {limit} ({quarter}: {amount}) — file Opgaaf ICP monthly.',
+    'Goods sent to private customers in other EU countries passed {limit} in {year} ({amount}). Charge the customer’s country’s VAT.',
+  'fin.ov.thr.icp_goods.near': 'Goods to EU businesses in {quarter}: {amount} of {limit}.',
+  'fin.ov.thr.icp_goods.exceeded':
+    'Goods to EU businesses passed {limit} in {quarter} ({amount}). File the Opgaaf ICP every month.',
+  'fin.ov.thr.icp_goods.earlier':
+    'Goods to EU businesses passed {limit} in {quarter}, so you file the Opgaaf ICP every month for now.',
   'fin.ov.thr.openVat': 'Open VAT report',
-  'fin.ov.thr.openIcp': 'Open ICP listing',
+  'fin.ov.thr.openIcp': 'Open Opgaaf ICP',
 
-  // Live `look` reason for KOR crossing sale
+  // A sales draft held at the KOR limit
   'fin.look.kor_threshold_crossed.taxed':
-    'This sale pushes {year} KOR turnover past {limit} ({before} + {sale}): confirm ending KOR from {date} first, then book this taxed sale.',
+    'This sale takes {year} KOR turnover past {limit} ({before} + {sale}). End KOR from {date} first, then book it.',
   'fin.look.kor_threshold_crossed.untaxed':
-    'This sale pushes {year} KOR turnover past {limit} ({before} + {sale}): this sale itself must be taxed with VAT and KOR ends from {date}.',
+    'This sale takes {year} KOR turnover past {limit} ({before} + {sale}), so it needs VAT. Add the VAT first.',
+  'fin.look.kor_threshold_crossed.after_taxed':
+    'KOR turnover passed {limit} on {date}. End KOR from that day first, then book this sale.',
+  'fin.look.kor_threshold_crossed.after_untaxed':
+    'KOR turnover passed {limit} on {date}, so this later sale needs VAT. Add the VAT first.',
+  'fin.look.kor_threshold_crossed.later':
+    'With this sale, booking {entry} on {date} takes KOR turnover past {limit}. Check the VAT on that sale.',
+  'fin.look.kor_threshold_crossed.laterDraft':
+    'With this sale, a sale on {date} takes KOR turnover past {limit}. Check the VAT on that sale.',
+  'fin.look.kor_ended_no_vat':
+    'KOR no longer applies from {date}, so this sale needs VAT. Add the VAT first.',
 
-  // Settings → Finance → Business (ICP, EU-KOR & distance sales)
-  'fin.biz.icpKorSection': 'ICP listing, EU-KOR & EU distance sales',
-  'fin.biz.icpPeriod': 'ICP listing cadence',
+  // Refusals of End KOR
+  'fin.err.kor_end_refused': 'KOR can’t end from that day.',
+  'fin.err.kor_end_refused.not_kor': 'KOR doesn’t apply on that day, so there is nothing to end.',
+  'fin.err.kor_end_refused.later_period':
+    'A later VAT period follows that day. Change the VAT settings in Settings instead.',
+  'fin.err.kor_end_refused.crossing_changed':
+    'The sale that takes turnover past €20,000 changed. Look at it again.',
+
+  // Settings → Finance → Business (Opgaaf ICP, EU-KOR, goods sent to private customers in the EU)
+  'fin.biz.icpKorSection': 'Opgaaf ICP, EU-KOR and sales to private customers in the EU',
+  'fin.biz.icpPeriod': 'File the Opgaaf ICP',
   'fin.biz.icpPeriodDefault': 'Quarterly (default)',
   'fin.biz.icpPeriodHint':
-    'Quarterly by default, or monthly. Passing €50,000 in EU goods in a quarter requires monthly ICP.',
-  'fin.biz.icpYearlyPermit': 'Written Belastingdienst permit for yearly ICP',
+    'Every quarter, or every month. Goods to EU businesses above €50,000 in a quarter mean filing every month.',
+  'fin.biz.icpYearlyPermit': 'I have a permit to file the Opgaaf ICP once a year',
   'fin.biz.icpYearlyPermitHint':
-    'Only with a written permit (request before 1 May; yearly VAT return, turnover ≤ €200,000, EU supplies ≤ €15,000).',
-  'fin.biz.icpYearlyPermitDue': 'Due date on yearly ICP permit (optional)',
-  'fin.biz.icpYearlyPermitDueHint': 'Leave empty for the standard 31 January due date.',
-  'fin.biz.euKor': 'Participates in EU-wide KOR (EU-KOR)',
+    'From the tax office, with yearly VAT returns, turnover at most €200,000 and EU supplies at most €15,000.',
+  'fin.biz.icpYearlyPermitDue': 'Filing date on the permit',
+  'fin.biz.icpYearlyPermitDueHint': 'As it says on the permit. Whombat asks for it while it’s empty.',
+  'fin.biz.euKor': 'I take part in EU-KOR',
   'fin.biz.euKorHint':
-    'Available since 1 January 2025 up to €100,000 EU-wide turnover; requires a quarterly turnover report even at €0.',
-  'fin.biz.euKorCountries': 'EU-KOR countries (other EU states)',
+    'From 1 January 2025, up to €100,000 turnover in the EU. You report turnover every quarter, also when it is €0.',
+  'fin.biz.euKorCountries': 'EU-KOR countries',
   'fin.biz.euKorCountriesHint':
-    'Pick the other EU member states where this business applies EU-KOR (NL is covered by national KOR).',
-  'fin.biz.distanceSalesOptedForeign': 'Voluntarily charges foreign EU VAT / OSS below €10,000',
+    'The other EU countries where you use EU-KOR. The Netherlands has its own KOR.',
+  'fin.biz.distanceSalesForeignVat':
+    'I charge the customer’s country’s VAT on goods sent to private customers in the EU',
+  'fin.biz.distanceSalesForeignVatHint':
+    'Needed once these sales pass €10,000 a year. Whombat then leaves them out of the Dutch KOR count.',
+  'fin.biz.distanceSalesOptedForeign': 'I chose that below €10,000',
   'fin.biz.distanceSalesOptedForeignHint':
-    'Tick if you opted into destination-country VAT for EU consumer sales under €10,000 (binds for at least 2 years).',
+    'A choice you make with the tax office. It lasts at least two years.',
 } as const;

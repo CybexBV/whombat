@@ -1,13 +1,12 @@
 /**
- * Whombat Finance ICP listing (item 17) and KOR / EU-KOR / EU distance-sales thresholds (item 16 part 2) web tests:
- * - Reports → ICP segment gated on `FINANCE_ICP_MINOR`, displays goods/services tables, box 3b match, cadence and
- *   crossing-quarter Belastingdienst schedule (shown, not auto-split).
- * - Reports → VAT return → Thresholds panel gated on `FINANCE_ICP_MINOR`, displays national KOR (€20,000), EU-KOR
- *   (€100,000 + quarterly per-country table including €0 rows), EU distance sales (€10,000), and owner-confirmed
- *   "End KOR from {date}" modal calling `administrationsUpdate`.
- * - Overview calm threshold notes linking to Reports → VAT / ICP.
- * - Settings BusinessForm ICP/EU-KOR/distance-sales fields gated on `FINANCE_ICP_MINOR` and saving changed fields.
- * - `lookWords` rendering for `kor_threshold_crossed` (taxed & untaxed).
+ * Finance's Opgaaf ICP and VAT limits in the web app:
+ * - Reports → Opgaaf ICP from `FINANCE_ICP_MINOR`: goods and services, box 3b, the filings a period goes in, and the
+ *   default period on the business's own ICP cadence.
+ * - Reports → VAT return → the limits panel from `FINANCE_ICP_MINOR`: KOR, EU-KOR with its own quarter picker and €0
+ *   rows, goods sent to private EU customers, and End KOR through `finance.korEnd` after the owner confirms.
+ * - Overview notes opening today's period.
+ * - Settings: the ICP, EU-KOR and foreign VAT fields, with the day a change counts from.
+ * - The words of a sales draft held at the KOR limit.
  */
 import { waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -80,6 +79,37 @@ describe('Reports → Opgaaf ICP', () => {
     expect(document.querySelector('[data-icp-row="DE123456789"]')).toBeTruthy();
     expect(document.querySelector('[data-icp-row="XI987654321"]')).toBeTruthy();
     expect(document.querySelector('[data-icp-row="BE0456789012"]')).toBeTruthy();
+    // The quarter isn't one filing: January and February go in one, March in its own, each with its date.
+    const filings = [...document.querySelectorAll('[data-icp-filing]')].map((el) => [
+      el.getAttribute('data-icp-filing'),
+      el.getAttribute('data-icp-filing-due'),
+    ]);
+    expect(filings).toEqual([
+      ['two_months', '2026-03-31'],
+      ['month', '2026-04-30'],
+    ]);
+    expect(document.querySelector('[data-icp-due]')?.getAttribute('data-icp-due')).toBe('');
+  });
+
+  it('opens on the last period of the business’s own ICP cadence that is over', async () => {
+    open(`/finance/reports?admin=${TRADE}&report=icp`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/finance/administrations')) {
+          const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+          return jsonAnswer({
+            ...data,
+            administrations: data.administrations.map((a) =>
+              a.id === TRADE ? { ...a, startDate: '2026-07-15', icpPeriod: 'quarter' } : a,
+            ),
+          });
+        }
+        return res;
+      },
+    });
+    // Started this quarter: the quarter itself, not one of its months.
+    await waitFor(() =>
+      expect(document.querySelector('[data-icp-hero]')?.getAttribute('data-icp-period')).toBe('2026-Q3'),
+    );
   });
 });
 
@@ -115,6 +145,7 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
             euKor: {
               ...data.euKor,
               enabled: true,
+              quarterReport: { ...data.euKor.quarterReport, required: true },
             },
           });
         }
@@ -132,9 +163,9 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
     expect(card.querySelector('[data-eu-kor-country="DE"]')).toBeTruthy();
     expect(card.querySelector('[data-threshold-distance-sales]')).toBeTruthy();
 
-    // Pressing End KOR opens the confirmation modal without calling administrationsUpdate yet.
+    // Pressing End KOR opens the confirmation without ending anything yet.
     await user.click(card.querySelector('[data-kor-end-btn]') as HTMLElement);
-    expect(calls.filter((c) => c.method === 'PATCH' && c.path.includes('/administrations/'))).toHaveLength(0);
+    expect(calls.filter((c) => c.path.endsWith('/kor-end'))).toHaveLength(0);
 
     const confirmBtn = await waitFor(() => {
       const el = document.querySelector('[data-kor-end-confirm]') as HTMLElement | null;
@@ -143,23 +174,48 @@ describe('Reports → VAT return thresholds & owner-confirmed End KOR', () => {
     });
     await user.click(confirmBtn);
 
+    // KOR ends through its own command, from the crossing sale's day; the VAT setting isn't touched.
     await waitFor(() => {
-      const patch = calls.find((c) => c.method === 'PATCH' && c.path.endsWith(`/administrations/${TRADE}`));
-      expect(patch).toBeTruthy();
-      expect(patch?.body).toMatchObject({
-        changes: { vatFiling: 'returns' },
-        effectiveFrom: '2026-02-18',
-      });
+      const end = calls.find(
+        (c) => c.method === 'POST' && c.path.endsWith(`/administrations/${TRADE}/kor-end`),
+      );
+      expect(end?.body).toMatchObject({ crossingDay: '2026-02-18' });
     });
+    expect(
+      calls.filter((c) => c.method === 'PATCH' && c.path.endsWith(`/administrations/${TRADE}`)),
+    ).toHaveLength(0);
+  });
+
+  it('picks the EU-KOR quarter on its own and downloads that quarter’s CSV', async () => {
+    const user = userEvent.setup();
+    open(`/finance/reports?admin=${HOLD}&report=vat&period=2026-Q3`);
+    const card = await waitFor(() => {
+      const el = document.querySelector('[data-eu-kor-quarter-table]') as HTMLElement | null;
+      if (!el) throw new Error('EU-KOR table not rendered');
+      return el;
+    });
+    expect(card.getAttribute('data-eu-kor-quarter-table')).toBe('2026-Q3');
+    await user.selectOptions(document.querySelector('[data-eu-kor-quarter]') as HTMLElement, '2026-Q2');
+    await waitFor(() =>
+      expect(
+        document.querySelector('[data-eu-kor-quarter-table]')?.getAttribute('data-eu-kor-quarter-table'),
+      ).toBe('2026-Q2'),
+    );
+    // The VAT return itself stays on its own period.
+    expect(document.querySelector('[data-vat-thresholds]')?.getAttribute('data-vat-thresholds')).toBe('2026');
   });
 });
 
 describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', () => {
-  it('shows calm threshold notes on Overview linking to Reports', async () => {
+  it('shows calm threshold notes on Overview, each opening today’s period', async () => {
     open('/finance');
     await waitFor(() => expect(document.querySelector('[data-overview-thresholds]')).toBeTruthy());
-    expect(document.querySelector('[data-overview-threshold="distance_sales"]')).toBeTruthy();
-    expect(document.querySelector('[data-overview-threshold="icp_goods"]')).toBeTruthy();
+    const link = (kind: string) =>
+      document.querySelector(`[data-overview-threshold="${kind}"] a`)?.getAttribute('href') ?? '';
+    expect(link('distance_sales')).toContain('period=2026-Q3');
+    expect(link('distance_sales')).toContain('report=vat');
+    expect(link('icp_goods')).toContain('report=icp');
+    expect(link('icp_goods')).toContain('period=2026-Q3');
   });
 
   it('hides ICP/EU-KOR fields in Settings below FINANCE_ICP_MINOR and saves them at FINANCE_ICP_MINOR', async () => {
@@ -186,6 +242,7 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
               icpYearlyPermitDue: null,
               euKor: false,
               euKorCountries: [],
+              distanceSalesForeignVat: false,
               distanceSalesOptedForeign: false,
             },
           });
@@ -205,6 +262,9 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
       return el;
     });
     await user.click(within(countriesBox).getByRole('button', { name: 'DE' }));
+    // The choice below €10,000 is asked only once the business charges the customer's country's VAT.
+    expect(document.querySelector('[data-distance-sales-opted]')).toBeNull();
+    await user.click(document.querySelector('[data-distance-sales-foreign]') as HTMLElement);
     await user.click(document.querySelector('[data-distance-sales-opted]') as HTMLElement);
     await user.click(document.querySelector('button[type="submit"]') as HTMLElement);
 
@@ -218,45 +278,56 @@ describe('Overview threshold notes & Settings BusinessForm ICP/EU-KOR fields', (
           icpYearlyPermitDue: '2027-02-15',
           euKor: true,
           euKorCountries: ['DE'],
+          distanceSalesForeignVat: true,
           distanceSalesOptedForeign: true,
         },
+        // Kept with the day it counts from, so earlier periods keep the settings they had.
+        effectiveFrom: '2026-09-23',
       });
     });
   });
 });
 
-describe('lookWords for kor_threshold_crossed', () => {
-  it('renders plain English text for taxed and untaxed KOR crossing drafts', () => {
-    const t = (key: string, values?: Record<string, string | number>) => {
-      let text = String((EN_FINANCE as Record<string, unknown>)[key] ?? key);
-      for (const [k, v] of Object.entries(values ?? {})) text = text.replaceAll(`{${k}}`, String(v));
-      return text;
-    };
-    const taxed = lookReasonText(
-      {
-        code: 'kor_threshold_crossed',
-        turnoverBefore: 1_975_000,
-        saleAmount: 50_000,
-        limit: 2_000_000,
-        effectiveFrom: '2026-09-16',
-        taxed: true,
-      },
+describe('the words of a sales draft held at the KOR limit', () => {
+  const t = (key: string, values?: Record<string, string | number>) => {
+    let text = String((EN_FINANCE as Record<string, unknown>)[key] ?? key);
+    for (const [k, v] of Object.entries(values ?? {})) text = text.replaceAll(`{${k}}`, String(v));
+    return text;
+  };
+  const fmt = {
+    money: (cents: number) => `€${(cents / 100).toLocaleString('en-GB', { minimumFractionDigits: 2 })}`,
+    day: (date: string) => `day ${date}`,
+  };
+  const base = {
+    code: 'kor_threshold_crossed' as const,
+    turnoverBefore: 1_975_000,
+    saleAmount: 50_000,
+    limit: 2_000_000,
+    effectiveFrom: '2026-09-16',
+  };
+
+  it('says what to do for the crossing sale, a later sale and an earlier one, with amounts and days as the page shows them', () => {
+    const taxed = lookReasonText({ ...base, taxed: true, crossing: 'this' }, t, fmt);
+    const untaxed = lookReasonText({ ...base, taxed: false, crossing: 'this' }, t, fmt);
+    const after = lookReasonText(
+      { ...base, taxed: false, crossing: 'after', crossingEntryNumber: 7 },
       t,
+      fmt,
     );
-    const untaxed = lookReasonText(
-      {
-        code: 'kor_threshold_crossed',
-        turnoverBefore: 1_975_000,
-        saleAmount: 50_000,
-        limit: 2_000_000,
-        effectiveFrom: '2026-09-16',
-        taxed: false,
-      },
-      t,
-    );
-    expect(taxed).toContain('2026-09-16');
-    expect(taxed).toContain('€20000');
-    expect(untaxed).toContain('2026-09-16');
+    const later = lookReasonText({ ...base, taxed: true, crossing: 'later', crossingEntryNumber: 7 }, t, fmt);
+    expect(taxed).toContain('€20,000');
+    expect(taxed).toContain('day 2026-09-16');
+    expect(taxed).toContain('End KOR');
     expect(untaxed).toContain('VAT');
+    expect(untaxed).not.toContain('End KOR');
+    expect(after).toContain('day 2026-09-16');
+    expect(later).toContain('7');
+    expect(new Set([taxed, untaxed, after, later]).size).toBe(4);
+  });
+
+  it('says a sale after KOR ended needs VAT', () => {
+    const text = lookReasonText({ code: 'kor_ended_no_vat', endedOn: '2026-03-02' }, t, fmt);
+    expect(text).toContain('day 2026-03-02');
+    expect(text).toContain('VAT');
   });
 });

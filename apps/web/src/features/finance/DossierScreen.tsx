@@ -26,13 +26,14 @@ import type {
   InvoiceFields,
 } from '@whombat/core';
 import { api, FINANCE_SEARCH_MAX } from '@whombat/core/contracts';
-import { CURRENCY_EXPONENTS, currencyExponent, shiftFinanceDay } from '@whombat/core/finance';
+import { CURRENCY_EXPONENTS, currencyExponent } from '@whombat/core/finance';
 import { FINANCE_PRIVATE_MINOR, protocolAtLeast } from '@whombat/protocol/session';
 import { Building2, Check, CornerDownLeft, Ellipsis, Search } from 'lucide-react';
 import { type FormEvent, useState } from 'react';
 import { cx } from '../../components/cx';
 import { Icon } from '../../components/Icon';
 import { DossierCrumb, useEnterApproves, useOpenFromTodo, useTodoSteps } from './DossierSteps';
+import { EndKorDialog } from './EndKor';
 import pg from './FinancePages.module.css';
 import { type FinanceFormat, useFinanceFormat } from './format';
 import { lookReasonText, readyNoteText } from './lookWords';
@@ -96,16 +97,20 @@ export function DossierScreen({
   const [confirmKorEndDay, setConfirmKorEndDay] = useState<string | null>(null);
   const act = useFinanceChange(burrow, f.dossiersAct);
   const route = useFinanceChange(burrow, f.dossiersRoute);
-  const updateAdmin = useFinanceChange(burrow, f.administrationsUpdate);
   const approve = useApproveProposal(burrow);
   const privateOn = protocolAtLeast(useSessionProtocol(), FINANCE_PRIVATE_MINOR);
-  const error = act.error ?? route.error ?? approve.error ?? updateAdmin.error;
+  const error = act.error ?? route.error ?? approve.error;
   const stale = financeRefusal(error)?.code === 'stale';
 
   const checksOk = dossier ? checkLines(dossier, String).every((c) => c.ok) : false;
   const totals = proposal ? bookingTotals(proposal.lines) : null;
   const lookReasons = proposal?.status === 'draft' ? (proposal.lookReasons ?? []) : [];
-  const korCrossingReason = lookReasons.find((r) => r.code === 'kor_threshold_crossed');
+  // A taxed sale held at the KOR limit can end KOR from the crossing day here; one without VAT gets its VAT first.
+  const korCrossingReason = lookReasons.find(
+    (r): r is Extract<typeof r, { code: 'kor_threshold_crossed' }> =>
+      r.code === 'kor_threshold_crossed' && r.taxed && r.crossing !== 'later',
+  );
+  const lookFmt = { money: fmt.money, period: fmt.period, day: fmt.dayShort };
   const readyNotes = proposal?.status === 'draft' ? (proposal.readyNotes ?? []) : [];
   const canApprove =
     !!proposal &&
@@ -267,7 +272,7 @@ export function DossierScreen({
         {lookReasons.length > 0 ? (
           <Notice warn>
             <span data-look-reasons="">
-              {lookReasons.map((r) => lookReasonText(r, (k, v) => t(k as never, v))).join(' ')}
+              {lookReasons.map((r) => lookReasonText(r, (k, v) => t(k as never, v), lookFmt)).join(' ')}
               {dossier.administrationId && lookReasons.some((r) => r.code === 'vat_unconfirmed') ? (
                 <>
                   {' '}
@@ -297,44 +302,13 @@ export function DossierScreen({
           </Notice>
         ) : null}
         {confirmKorEndDay && admin ? (
-          <FinanceModal
-            title={t('fin.thr.kor.endConfirmTitle', { date: fmt.day(confirmKorEndDay) })}
+          <EndKorDialog
+            burrow={burrow}
+            admin={admin}
+            day={confirmKorEndDay}
+            fmt={fmt}
             onClose={() => setConfirmKorEndDay(null)}
-          >
-            <p className={fin.txt}>
-              {t('fin.thr.kor.endConfirmBody', {
-                dayBefore: fmt.day(shiftFinanceDay(confirmKorEndDay, -1)),
-                date: fmt.day(confirmKorEndDay),
-              })}
-            </p>
-            <Refusal error={updateAdmin.error} />
-            <div className={fin.acts}>
-              <button
-                type="button"
-                className={cx(fin.btn, fin.primary)}
-                data-dossier-end-kor-confirm=""
-                disabled={updateAdmin.isPending}
-                onClick={() =>
-                  updateAdmin.mutate(
-                    {
-                      params: { administrationId: admin.id },
-                      body: {
-                        expectedVersion: admin.version,
-                        changes: { vatFiling: 'returns' },
-                        effectiveFrom: confirmKorEndDay,
-                      },
-                    },
-                    { onSuccess: () => setConfirmKorEndDay(null) },
-                  )
-                }
-              >
-                {t('fin.thr.kor.endConfirmYes')}
-              </button>
-              <button type="button" className={fin.btn} onClick={() => setConfirmKorEndDay(null)}>
-                {t('fin.cancel')}
-              </button>
-            </div>
-          </FinanceModal>
+          />
         ) : null}
         {readyNotes.length > 0 ? (
           <Notice>

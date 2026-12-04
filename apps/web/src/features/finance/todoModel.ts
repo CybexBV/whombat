@@ -162,7 +162,7 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
   });
 
   // A draft: ready to book in one press, or held by its problems or live `look` reasons.
-  const wordFmt = { money: ctx.money, period: ctx.period };
+  const wordFmt = { money: ctx.money, period: ctx.period, day: ctx.dayShort };
   const notesOn = Boolean(ctx.paysItemOn || ctx.answersOn);
   const paymentRef = item.bankLine ? extractTaxPaymentReference(item.bankLine) : null;
   if (item.kind === 'draft' && p) {

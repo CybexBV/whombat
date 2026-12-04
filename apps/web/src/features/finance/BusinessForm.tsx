@@ -70,8 +70,23 @@ const FORM_KINDS: readonly FormKind[] = ['bv', 'eenmanszaak', 'other'];
 const VAT_FILINGS: readonly VatFiling[] = ['returns', 'mixed', 'unity', 'kor', 'exempt'];
 const VAT_PERIODS: readonly VatPeriod[] = ['month', 'quarter', 'year'];
 const FILERS: readonly OfficialFiler[] = ['accountant', 'whombat', 'other'];
-/** The settings a VAT return is built from: a change to one counts from a day. */
-const VAT_FIELDS: readonly (keyof Draft)[] = ['vatPeriod', 'vatId', 'vatTaxNumber', 'vatFiling'];
+/**
+ * The settings a VAT return, the Opgaaf ICP and the EU limits are built from: a change to one counts from a day, so an
+ * earlier period is still read with the settings it had.
+ */
+const VAT_FIELDS: readonly (keyof Draft)[] = [
+  'vatPeriod',
+  'vatId',
+  'vatTaxNumber',
+  'vatFiling',
+  'icpPeriod',
+  'icpYearlyPermit',
+  'icpYearlyPermitDue',
+  'euKor',
+  'euKorCountries',
+  'distanceSalesForeignVat',
+  'distanceSalesOptedForeign',
+];
 
 /** A new business's first draft: the books start on the first of this year. */
 export function newBusinessDraft(day: string): Draft {
@@ -335,6 +350,7 @@ function Form({
         delete payload.icpYearlyPermitDue;
         delete payload.euKor;
         delete payload.euKorCountries;
+        delete payload.distanceSalesForeignVat;
         delete payload.distanceSalesOptedForeign;
       }
       create.mutate({ body: { ...payload, chart } }, { onSuccess: back });
@@ -1080,6 +1096,7 @@ const FIELD_WORDS: Record<string, string> = {
   icpYearlyPermitDue: 'fin.biz.icpYearlyPermitDue',
   euKor: 'fin.biz.euKor',
   euKorCountries: 'fin.biz.euKorCountries',
+  distanceSalesForeignVat: 'fin.biz.distanceSalesForeignVat',
   distanceSalesOptedForeign: 'fin.biz.distanceSalesOptedForeign',
   skippedRoles: 'fin.biz.skippedRoles',
   addresses: 'fin.biz.address',

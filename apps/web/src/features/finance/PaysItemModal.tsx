@@ -173,7 +173,7 @@ export function PaysItemModal({
 
                 {item.lookReasons.map((r) => (
                   <span key={r.code} className={fin.paysWarn} data-pays-look={r.code}>
-                    {lookReasonText(r, tr)}
+                    {lookReasonText(r, tr, { money: fmt.money, period: fmt.period, day: fmt.dayShort })}
                   </span>
                 ))}
 

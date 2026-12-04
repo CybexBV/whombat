@@ -487,7 +487,15 @@ function Drafts({
               ) : null}
               {lookReasons.length ? (
                 <small className={fin.warnText} data-look-reasons="">
-                  {lookReasons.map((r) => lookReasonText(r, (k, v) => t(k as never, v))).join(' ')}
+                  {lookReasons
+                    .map((r) =>
+                      lookReasonText(r, (k, v) => t(k as never, v), {
+                        money: fmt.money,
+                        period: fmt.period,
+                        day: fmt.dayShort,
+                      }),
+                    )
+                    .join(' ')}
                 </small>
               ) : null}
             </div>

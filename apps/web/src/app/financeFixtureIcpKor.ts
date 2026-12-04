@@ -4,6 +4,7 @@
  */
 import type {
   FinanceAdministration,
+  IcpFiling,
   IcpReport,
   OverviewThresholdNote,
   QuarterKey,
@@ -12,7 +13,10 @@ import type {
 import {
   euKorQuarterDueDate,
   icpDueDate,
+  icpPermitDueFor,
+  monthsOfPeriod,
   NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS,
+  periodKind,
   periodRange,
   previousQuartersOf,
   quarterOfPeriod,
@@ -21,15 +25,43 @@ import {
 } from '@whombat/core/finance';
 import { HOLD, TRADE } from './financeFixtureWorld';
 
+const none = { count: 0, amount: 0, entries: [] };
+
+/**
+ * The trading business passes €50,000 in goods in the second month of each quarter: its first two months are one
+ * filing, the third month its own.
+ */
+function tradeFilings(period: string): { filings: IcpFiling[]; periodIsFiling: boolean } {
+  const [m1, m2, m3] = monthsOfPeriod(quarterOfPeriod(period)) as [string, string, string];
+  const both: IcpFiling = {
+    kind: 'two_months',
+    from: periodRange(m1).from,
+    to: periodRange(m2).to,
+    due: periodRange(m3).to,
+  };
+  const third: IcpFiling = { kind: 'month', ...periodRange(m3), due: icpDueDate(m3) };
+  if (period === m3) return { filings: [third], periodIsFiling: true };
+  if (period === m1 || period === m2) return { filings: [both], periodIsFiling: false };
+  return { filings: [both, third], periodIsFiling: false };
+}
+
+/** Every other business files the period it reads, by its own due date. */
+function ownFiling(admin: FinanceAdministration, period: string): IcpFiling {
+  const kind = periodKind(period) ?? 'quarter';
+  const due =
+    kind === 'year'
+      ? icpPermitDueFor(Number(period.slice(0, 4)), admin.icpYearlyPermitDue ?? null)
+      : icpDueDate(period);
+  return { kind, ...periodRange(period), due };
+}
+
 export function fixtureIcpReport(admin: FinanceAdministration, period: string): IcpReport {
   const { from, to } = periodRange(period);
   const q = quarterOfPeriod(period);
   const prev4 = previousQuartersOf(q);
   const isTrade = admin.id === TRADE;
-  const dueInfo = icpDueDate(period, {
-    yearlyPermit: admin.icpYearlyPermit ?? false,
-    yearlyPermitDue: admin.icpYearlyPermitDue ?? null,
-  });
+  const box3bExtras = { icpCorrectionsBase: 0, timingBase: 0 };
+  const listingExtras = { corrections: [], listedHere: [], listedElsewhere: [], servicesDatedByInvoice: 0 };
 
   if (isTrade) {
     return {
@@ -57,23 +89,27 @@ export function fixtureIcpReport(admin: FinanceAdministration, period: string): 
           filings: [
             {
               kind: 'two_months',
-              months: [`${q.slice(0, 4)}-01`, `${q.slice(0, 4)}-02`],
-              due: `${q.slice(0, 4)}-03-31`,
+              months: monthsOfPeriod(q).slice(0, 2),
+              due: tradeFilings(q).filings[0]?.due ?? to,
             },
-            { kind: 'month', months: [`${q.slice(0, 4)}-03`], due: `${q.slice(0, 4)}-04-30` },
+            { kind: 'month', months: monthsOfPeriod(q).slice(2), due: tradeFilings(q).filings[1]?.due ?? to },
           ],
         },
         yearlyPermit: {
           hasPermit: admin.icpYearlyPermit ?? false,
+          from: null,
           vatYearly: admin.vatPeriod === 'year',
           turnoverOk: false,
           euSuppliesOk: false,
           totalTurnover: 24_000_000,
           euSuppliesTotal: 5_450_000,
           eligible: false,
+          due: null,
+          dateMissing: false,
         },
-        due: dueInfo.due,
-        dueSource: dueInfo.dueSource,
+        ...tradeFilings(period),
+        due: tradeFilings(period).periodIsFiling ? (tradeFilings(period).filings[0]?.due ?? null) : null,
+        dueSource: tradeFilings(period).periodIsFiling ? 'standard' : null,
       },
       goods: [
         {
@@ -113,6 +149,7 @@ export function fixtureIcpReport(admin: FinanceAdministration, period: string): 
         },
       ],
       issues: [],
+      ...listingExtras,
       box3b: {
         box3bBase: 5_870_000,
         box3bWhole: 58_700,
@@ -120,6 +157,7 @@ export function fixtureIcpReport(admin: FinanceAdministration, period: string): 
         icpServicesBase: 420_000,
         icpTotalBase: 5_870_000,
         icpTotalWhole: 58_700,
+        ...box3bExtras,
         unassignedBase: 0,
         differenceCents: 0,
         roundingDifferenceWhole: 0,
@@ -151,15 +189,20 @@ export function fixtureIcpReport(admin: FinanceAdministration, period: string): 
       crossingQuarter: null,
       yearlyPermit: {
         hasPermit: admin.icpYearlyPermit ?? false,
+        from: null,
         vatYearly: admin.vatPeriod === 'year',
         turnoverOk: true,
         euSuppliesOk: true,
         totalTurnover: 8_500_000,
         euSuppliesTotal: 1_450_000,
         eligible: admin.vatPeriod === 'year',
+        due: null,
+        dateMissing: (admin.icpYearlyPermit ?? false) && !admin.icpYearlyPermitDue,
       },
-      due: dueInfo.due,
-      dueSource: dueInfo.dueSource,
+      filings: [ownFiling(admin, period)],
+      periodIsFiling: true,
+      due: ownFiling(admin, period).due,
+      dueSource: periodKind(period) === 'year' ? 'permit' : 'standard',
     },
     goods: [
       {
@@ -188,6 +231,7 @@ export function fixtureIcpReport(admin: FinanceAdministration, period: string): 
       },
     ],
     issues: [],
+    ...listingExtras,
     box3b: {
       box3bBase: 1_700_000,
       box3bWhole: 17_000,
@@ -195,6 +239,7 @@ export function fixtureIcpReport(admin: FinanceAdministration, period: string): 
       icpServicesBase: 450_000,
       icpTotalBase: 1_700_000,
       icpTotalWhole: 17_000,
+      ...box3bExtras,
       unassignedBase: 0,
       differenceCents: 0,
       roundingDifferenceWhole: 0,
@@ -230,11 +275,11 @@ export function fixtureThresholdsReport(
       thisYearExceeded: !isHold,
       previousYearExceeded: false,
       status: isHold ? 'near' : 'exceeded',
-      exemptExcluded: 0,
-      foreignEuExcluded: 450_000,
-      outsideEuExcluded: 0,
+      exemptCounted: none,
+      abroadExcluded: 450_000,
       noneOnStandardExcluded: 0,
-      toReviewCount: 0,
+      needsVat: none,
+      toReview: none,
       crossingSale: isHold
         ? null
         : {
@@ -246,11 +291,13 @@ export function fixtureThresholdsReport(
           },
       korActiveOnCrossing: !isHold && admin.vatFiling === 'kor',
       korActiveToday: admin.vatFiling === 'kor',
+      korEndedOn: null,
     },
     euKor: {
       enabled: euKorEnabled,
       countries: euKorCountries,
       effectiveSince: '2025-01-01',
+      startsOn: euKorEnabled ? '2025-01-01' : null,
       year,
       limit: 10_000_000,
       thisYear: 3_420_000,
@@ -265,6 +312,7 @@ export function fixtureThresholdsReport(
         from: qRange.from,
         to: qRange.to,
         due: euKorQuarterDueDate(quarter),
+        required: euKorEnabled,
         total: 1_120_000,
         totalWhole: 11_200,
         rows: [
@@ -277,7 +325,9 @@ export function fixtureThresholdsReport(
       },
     },
     distanceSales: {
+      foreignVat: admin.distanceSalesForeignVat ?? false,
       optedForeign: admin.distanceSalesOptedForeign ?? false,
+      optedFrom: admin.distanceSalesOptedForeign ? admin.startDate : null,
       year,
       limit: 1_000_000,
       thisYear: isHold ? 840_000 : 320_000,
@@ -293,6 +343,7 @@ export function fixtureThresholdsReport(
             { country: 'DE', amount: 500_000, lineCount: 4 },
           ]
         : [{ country: 'DE', amount: 320_000, lineCount: 2 }],
+      toCheck: none,
     },
     icpGoods: {
       limit: NL_ICP_GOODS_QUARTERLY_LIMIT_CENTS,

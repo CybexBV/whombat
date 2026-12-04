@@ -1067,6 +1067,7 @@ export type RefusalKey =
   | 'fin.err.role_not_for_form'
   | 'fin.err.other_business_account'
   | 'fin.err.missing_transit_role'
+  | `fin.err.kor_end_refused.${KorEndRefusal}`
   | 'fin.err.not_found'
   | 'fin.err.invalid'
   | 'fin.err.failed';
@@ -1081,6 +1082,10 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   missing_transit_role: 'fin.err.missing_transit_role',
 };
 
+/** Why ending KOR from the crossing sale was refused (`kor_end_refused`'s `details.reason`). */
+const KOR_END_REFUSALS = ['not_kor', 'later_period', 'crossing_changed'] as const;
+type KorEndRefusal = (typeof KOR_END_REFUSALS)[number];
+
 /** The words for a refusal: its Finance code's own, else what the HTTP answer says, else “That didn’t work”. */
 export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status' | 'reason'> | null): RefusalKey {
   if (!refusal) return 'fin.err.failed';
@@ -1088,6 +1093,12 @@ export function refusalKey(refusal: Pick<FinanceRefusal, 'code' | 'status' | 're
     return REASON_REFUSAL_KEYS[refusal.reason] as RefusalKey;
   }
   if (refusal.code === 'look_timeout') return 'fin.err.look_timeout';
+  if (
+    refusal.code === 'kor_end_refused' &&
+    (KOR_END_REFUSALS as readonly unknown[]).includes(refusal.reason)
+  ) {
+    return `fin.err.kor_end_refused.${refusal.reason as KorEndRefusal}`;
+  }
   if (refusal.code === 'proposal_problems' && refusal.reason === 'before_start')
     return 'fin.err.before_start';
   if (

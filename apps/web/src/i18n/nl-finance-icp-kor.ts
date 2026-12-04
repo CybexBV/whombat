@@ -1,6 +1,6 @@
 /**
- * Finance ICP listing (item 17) and KOR / EU-KOR / EU distance-sales thresholds (item 16 part 2) copy (Dutch, informal “je”).
- * Kept in its own file so `nl-finance.ts` stays well under the line cap.
+ * Woorden voor de Opgaaf ICP, de grenzen van de KOR en de EU-KOR en de €10.000 voor goederen naar particulieren in de
+ * EU (Nederlands, informeel “je”). In een eigen bestand zodat `nl-finance.ts` ruim onder de regelgrens blijft.
  */
 import type { MessageValue as MessageEntry } from '@whombat/core/i18n';
 import type { EN_FINANCE_ICP_KOR } from './en-finance-icp-kor';
@@ -10,164 +10,239 @@ export const NL_FINANCE_ICP_KOR = {
   'fin.rep.seg.icp': 'Opgaaf ICP',
   'fin.icp.hero.goods': 'EU-goederen',
   'fin.icp.hero.services': 'EU-diensten',
-  'fin.icp.hero.total': 'ICP-totaal',
+  'fin.icp.hero.total': 'Totaal Opgaaf ICP',
   'fin.icp.hero.due': 'Indienen uiterlijk {date}',
   'fin.icp.hero.duePermit': 'Indienen uiterlijk {date} (jaarvergunning)',
-  'fin.icp.hero.noFilingNeeded': 'Geen Opgaaf ICP nodig — geen EU-leveringen of -diensten in dit tijdvak.',
-  'fin.icp.hero.noRegularDue': 'Geen indiendatum voor dit tijdvak bij je huidige ICP-tijdvak.',
-  'fin.icp.hero.box3bMatch': 'Sluit aan op rubriek 3b van de btw-aangifte ({amount})',
+  'fin.icp.hero.noFilingNeeded':
+    'Geen leveringen naar andere EU-landen in dit tijdvak, dus geen Opgaaf ICP nodig.',
+  'fin.icp.hero.notOneFiling': 'Dit tijdvak is geen eigen opgaaf: de bedragen horen in de opgaven hieronder.',
+  'fin.icp.hero.dateMissing': 'Vul de indiendatum van je jaarvergunning in bij Instellingen.',
+  'fin.icp.hero.noFiling': 'Voor dit tijdvak doe je geen Opgaaf ICP.',
+  'fin.icp.hero.box3bMatch': 'Klopt met rubriek 3b van de btw-aangifte ({amount})',
   'fin.icp.hero.box3bDiff': 'Wijkt {diff} af van rubriek 3b van de btw-aangifte ({box3b})',
-  'fin.icp.hero.box3bRounding': 'Afrondingsverschil in hele euro’s met rubriek 3b: {diff}',
-  'fin.icp.cadence.title': 'ICP-tijdvak & €50.000-grens goederen',
-  'fin.icp.cadence.effective': 'Geldend tijdvak: {cadence} (gekozen: {chosen})',
+  'fin.icp.hero.box3bRounding': 'Afgerond op hele euro’s wijkt het {diff} af van rubriek 3b',
+  'fin.icp.box3b.corrections': 'Correcties van eerdere opgaven: {amount}',
+  'fin.icp.box3b.unassigned': 'Leveringen zonder geldig EU-btw-id: {amount}',
+  'fin.icp.box3b.timing': 'Geleverd in een ander tijdvak dan geboekt: {amount}',
+  'fin.icp.cadence.title': 'Wanneer je indient',
+  'fin.icp.cadence.effective': 'Indienen: {cadence}. Gekozen bij Instellingen: {chosen}.',
   'fin.icp.cadence.month': 'Per maand',
   'fin.icp.cadence.quarter': 'Per kwartaal',
   'fin.icp.cadence.year': 'Per jaar',
   'fin.icp.cadence.goodsMonthly':
-    'EU-goederen kwamen in dit kwartaal of een van de vier vorige kwartalen boven €50.000 uit: dien Opgaaf ICP per maand in.',
+    'Goederen naar EU-ondernemers kwamen in dit kwartaal of een van de vier ervoor boven €50.000, dus je dient elke maand in.',
   'fin.icp.cadence.quartersLeft': {
-    one: 'Nog 1 aaneengesloten kwartaal op of onder €50.000 voordat ICP per kwartaal voor goederen weer mag.',
-    other:
-      'Nog {n} aaneengesloten kwartalen op of onder €50.000 voordat ICP per kwartaal voor goederen weer mag.',
+    one: 'Na nog 1 kwartaal op of onder €50.000 mag je weer per kwartaal indienen.',
+    other: 'Na nog {n} kwartalen op of onder €50.000 mag je weer per kwartaal indienen.',
   },
-  'fin.icp.cadence.crossingTitle': 'Overschrijdingskwartaal ({quarter}) — indienschema Belastingdienst',
+  'fin.icp.cadence.crossingTitle': 'Goederen kwamen in {month} boven €50.000',
   'fin.icp.cadence.crossingNote':
-    'EU-goederen gingen in maand {month} over €50.000 heen ({total}). Whombat toont het indienschema van de Belastingdienst voor dit kwartaal zonder tweemaandsopgaven automatisch op te splitsen:',
-  'fin.icp.cadence.filingMonth': 'Maandopgaaf ({months}) · uiterlijk {due}',
-  'fin.icp.cadence.filingTwoMonths': 'Tweemaandsopgaaf ({months}) · uiterlijk {due}',
-  'fin.icp.cadence.filingQuarter':
-    'Kwartaalopgaaf ({months}) · uiterlijk {due}, daarna per maand vanaf het volgende kwartaal',
-  'fin.icp.cadence.yearlyPermit': 'Voorwaarden vergunning jaaropgaaf ICP',
-  'fin.icp.cadence.yearlyPermitOk':
-    'Aan alle controleerbare voorwaarden is voldaan (jaaraangifte btw, omzet {turnover} ≤ €200.000, EU-leveringen {eu} ≤ €15.000). Controleer dat je geen nieuwe vervoermiddelen levert.',
-  'fin.icp.cadence.yearlyPermitWarn':
-    'Voor een jaaropgaaf ICP is een schriftelijke vergunning van de Belastingdienst nodig (vóór 1 mei aanvragen voor dit jaar), jaaraangifte btw, totale omzet ≤ €200.000 ({turnover}) en EU-prestaties ≤ €15.000 ({eu}).',
+    'Goederen naar EU-ondernemers kwamen in {quarter} op {total}. Vanaf die maand dien je elke maand in.',
+  'fin.icp.filings.title': {
+    one: 'De opgaaf voor dit tijdvak',
+    other: 'De {n} opgaven voor dit tijdvak',
+  },
+  'fin.icp.filings.line': '{range} · uiterlijk {due}',
+  'fin.icp.filings.lineNoDate': '{range} · vul de datum van de vergunning in bij Instellingen',
+  'fin.icp.permit.title': 'Jaarvergunning',
+  'fin.icp.permit.ok':
+    'De boeken voldoen aan de voorwaarden van de vergunning: btw-aangifte per jaar, omzet {turnover} (hoogstens €200.000) en EU-leveringen {eu} (hoogstens €15.000). Kijk na dat je geen nieuwe vervoermiddelen levert.',
+  'fin.icp.permit.fails':
+    'De boeken voldoen niet aan de voorwaarden van de vergunning: btw-aangifte per jaar, omzet hoogstens €200.000 (nu {turnover}) en EU-leveringen hoogstens €15.000 (nu {eu}). Dien elk kwartaal in en meld het aan de Belastingdienst.',
+  'fin.icp.permit.none':
+    'Eens per jaar indienen kan alleen met een vergunning van de Belastingdienst. Zonder vergunning dien je elk kwartaal in.',
   'fin.icp.goods.title': 'Goederen naar EU-ondernemers',
   'fin.icp.services.title': 'Diensten naar EU-ondernemers',
+  'fin.icp.corrections.title': 'Correcties van eerdere opgaven',
+  'fin.icp.corrections.sub':
+    'Creditnota’s voor leveringen uit een eerdere opgaaf. Geef ze op als correctie van het tijdvak van die opgaaf.',
   'fin.icp.col.country': 'Land',
   'fin.icp.col.vatId': 'Btw-id klant',
   'fin.icp.col.customer': 'Klant',
+  'fin.icp.col.kind': 'Soort',
+  'fin.icp.col.corrects': 'Corrigeert',
   'fin.icp.col.lines': 'Regels',
   'fin.icp.col.amount': 'Bedrag',
   'fin.icp.col.whole': 'Hele euro’s',
+  'fin.icp.kind.goods': 'Goederen',
+  'fin.icp.kind.services': 'Diensten',
   'fin.icp.noneRows': 'Geen in dit tijdvak.',
   'fin.icp.issues.title': {
-    one: '1 EU-prestatie mist een geldig EU-btw-id',
-    other: '{n} EU-prestaties missen een geldig EU-btw-id',
+    one: '1 levering heeft een geldig EU-btw-id nodig',
+    other: '{n} leveringen hebben een geldig EU-btw-id nodig',
   },
   'fin.icp.issues.sub':
-    'Deze regels uit rubriek 3b konden nog niet op de Opgaaf ICP worden gezet. Vul het EU-btw-id van de klant aan of controleer het.',
-  'fin.icp.issue.missing_vat_id': 'Btw-id van de klant ontbreekt',
-  'fin.icp.issue.invalid_eu_vat_id': 'Geen geldig EU-btw-id ({vatId})',
+    'Deze regels uit rubriek 3b staan nog niet op de Opgaaf ICP. Vul het btw-id van de klant aan of kijk het na.',
+  'fin.icp.issue.missing_vat_id': 'Geen btw-id voor deze klant',
+  'fin.icp.issue.invalid_eu_vat_id': '{vatId} is geen geldig EU-btw-id',
   'fin.icp.issue.xi_service_not_eu':
-    'Noord-Ierland (XI) telt alleen als EU voor goederen, niet voor diensten ({vatId})',
+    'Noord-Ierland (XI) telt als EU voor goederen, niet voor diensten ({vatId})',
+  'fin.icp.timing.here': {
+    one: '1 levering hier is in een ander tijdvak geboekt',
+    other: '{n} leveringen hier zijn in een ander tijdvak geboekt',
+  },
+  'fin.icp.timing.elsewhere': {
+    one: '1 levering die hier is geboekt, hoort in een ander tijdvak',
+    other: '{n} leveringen die hier zijn geboekt, horen in een ander tijdvak',
+  },
+  'fin.icp.timing.sub':
+    'Goederen tellen op de factuurdatum (uiterlijk de 15e van de maand na de levering), diensten op de dag waarop je ze leverde.',
+  'fin.icp.timing.row': 'Geboekt {booked} · telt op {date}',
+  'fin.icp.servicesByInvoice': {
+    one: '1 dienst heeft geen leverdatum op de factuur, dus hij telt op de factuurdatum. Kijk hem na.',
+    other: '{n} diensten hebben geen leverdatum op de factuur, dus ze tellen op de factuurdatum. Kijk ze na.',
+  },
   'fin.icp.portalLimit':
-    'Meer dan 100 regels in een onderdeel: Mijn Belastingdienst Zakelijk accepteert maximaal 100 regels per onderdeel — gebruik de CSV-export met boekhoudsoftware of je adviseur.',
-  'fin.icp.hintDates':
-    'Opgaaf ICP rekent EU-goederen op factuurdatum en EU-diensten op de datum waarop de dienst is geleverd. Whombat telt boekingen op boekingsdatum en dient niets in: neem de bedragen over of stuur de CSV naar je accountant.',
-  'fin.icp.hintKor':
-    'Dit tijdvak valt onder de KOR of is volledig vrijgesteld: onder de Nederlandse KOR doe je geen Opgaaf ICP voor KOR-leveringen.',
+    'Meer dan 100 regels in een onderdeel. Mijn Belastingdienst Zakelijk neemt er hoogstens 100 per onderdeel: gebruik de CSV in boekhoudsoftware of stuur hem naar je accountant.',
+  'fin.icp.hintDates': 'Whombat dient niets in: neem de bedragen over of stuur de CSV naar je accountant.',
+  'fin.icp.hintKor': 'Onder de KOR of een volledige vrijstelling doe je voor dit tijdvak geen Opgaaf ICP.',
 
-  // Rapporten → Btw-aangifte → KOR, EU-KOR & EU-afstandsverkopen
-  'fin.thr.title': 'Btw-omzetgrenzen ({year})',
-  'fin.thr.sub': 'Bijgehouden per kalenderjaar zoals de Belastingdienst omzet telt. Whombat dient niets in.',
-  'fin.thr.kor.title': 'Nederlandse KOR (€20.000)',
+  // Rapporten → Btw-aangifte → KOR, EU-KOR en goederen naar particulieren in de EU
+  'fin.thr.title': 'Btw-grenzen ({year})',
+  'fin.thr.sub': 'Geteld per kalenderjaar, zoals de Belastingdienst omzet telt. Whombat dient niets in.',
+  'fin.thr.kor.title': 'KOR (€20.000)',
   'fin.thr.kor.thisYear': 'Omzet {year}',
   'fin.thr.kor.prevYear': 'Omzet {year}',
-  'fin.thr.kor.prevPartial': 'deels jaar (boeken begonnen later)',
+  'fin.thr.kor.prevPartial': 'deel van het jaar: de boeken begonnen later',
   'fin.thr.kor.prevNone': 'Geen boeken in {year}',
-  'fin.thr.kor.statusOk': 'Binnen grens van €20.000',
-  'fin.thr.kor.statusNear': 'Bijna op €20.000',
+  'fin.thr.kor.statusOk': 'Onder €20.000',
+  'fin.thr.kor.statusNear': 'Bijna €20.000',
   'fin.thr.kor.statusExceeded': 'Boven €20.000',
-  'fin.thr.kor.excluded':
-    'Niet meegeteld voor de KOR: {items}. Controleer vrijgestelde onroerende zaken, financiële diensten en verzekeringen (die tellen wel mee) en gebruikte bedrijfsmiddelen.',
-  'fin.thr.kor.exExempt': 'vrijgesteld {amount}',
-  'fin.thr.kor.exForeignEu': 'EU-diensten {amount}',
-  'fin.thr.kor.exOutsideEu': 'diensten buiten EU {amount}',
-  'fin.thr.kor.exNoneStandard': 'geen btw op normale dagen {amount}',
+  'fin.thr.kor.exemptCounted': {
+    one: 'Meegeteld: 1 vrijgestelde verkoop ({amount}). Huur en financiële diensten tellen mee, andere vrijgestelde verkopen zoals zorg of lessen niet. Kijk hem na.',
+    other:
+      'Meegeteld: {n} vrijgestelde verkopen ({amount}). Huur en financiële diensten tellen mee, andere vrijgestelde verkopen zoals zorg of lessen niet. Kijk ze na.',
+  },
+  'fin.thr.kor.excluded': 'Niet meegeteld: {items}.',
+  'fin.thr.kor.exAbroad': 'verkopen belast in het buitenland {amount}',
+  'fin.thr.kor.exNoneStandard': 'verkopen zonder btw buiten de KOR {amount}',
+  'fin.thr.kor.needsVat': {
+    one: '1 verkoop zonder btw nadat de KOR stopte ({amount}). Daar hoort btw op.',
+    other: '{n} verkopen zonder btw nadat de KOR stopte ({amount}). Daar hoort btw op.',
+  },
   'fin.thr.kor.toReview': {
-    one: '1 omzetregel heeft nog btw om te controleren en telt nog niet mee.',
-    other: '{n} omzetregels hebben nog btw om te controleren en tellen nog niet mee.',
+    one: 'Bij 1 verkoop moet je de btw nog nakijken. Die telt nog niet mee.',
+    other: 'Bij {n} verkopen moet je de btw nog nakijken. Die tellen nog niet mee.',
   },
   'fin.thr.kor.crossing':
-    'Boeking {entry} op {date} ({amount}) brengt de omzet van {year} boven €20.000. Vanaf die verkoop bereken je weer btw en doe je weer aangifte.',
-  'fin.thr.kor.crossingUntaxed':
-    'Op die overschrijdende verkoop staat nog geen btw — controleer en pas de btw aan.',
-  'fin.thr.kor.endBtn': 'KOR beëindigen vanaf {date}',
-  'fin.thr.kor.endConfirmTitle': 'KOR beëindigen vanaf {date}?',
+    'Met boeking {entry} op {date} ({amount}) komt de omzet van {year} boven €20.000. Vanaf die verkoop reken je btw en doe je aangifte.',
+  'fin.thr.kor.crossingUntaxed': 'Op die verkoop staat nog geen btw: zet hem erop.',
+  'fin.thr.kor.ended': 'Vanaf {date} geldt de KOR niet meer: je rekent btw en doet aangifte.',
+  'fin.thr.kor.endBtn': 'KOR stoppen vanaf {date}',
+  'fin.thr.kor.endConfirmTitle': 'KOR stoppen vanaf {date}?',
   'fin.thr.kor.endConfirmBody':
-    'De KOR sluit op {dayBefore}, en normale btw-aangifte begint op {date} (de dag van de overschrijdende verkoop). Meld je af via Mijn Belastingdienst Zakelijk; opnieuw aanmelden kan de rest van dit jaar en het volgende kalenderjaar niet.',
-  'fin.thr.kor.endConfirmYes': 'Bevestigen — KOR beëindigen',
-  'fin.thr.kor.endDone': 'KOR gesloten op {dayBefore}; normale btw-aangifte begint op {date}.',
-  'fin.thr.kor.endFuture':
-    'De datum van overschrijding ({date}) ligt na vandaag: sla het einde van de KOR op op of na die dag.',
+    'De KOR stopt op {dayBefore} en je rekent btw vanaf {date}, de dag van die verkoop. Meld het aan de Belastingdienst in Mijn Belastingdienst Zakelijk. De rest van dit jaar en volgend jaar kun je de KOR niet meer gebruiken.',
+  'fin.thr.kor.endConfirmYes': 'KOR stoppen',
+  'fin.thr.kor.endDone': 'De KOR stopte op {dayBefore}. Je rekent btw vanaf {date}.',
+  'fin.thr.kor.endRedrafted': {
+    one: '1 verkoopconcept is opnieuw gemaakt met btw.',
+    other: '{n} verkoopconcepten zijn opnieuw gemaakt met btw.',
+  },
+  'fin.thr.kor.endFuture': 'Die verkoop is na vandaag gedateerd ({date}). Stop de KOR op of na die dag.',
 
   'fin.thr.euKor.title': 'EU-KOR (€100.000)',
   'fin.thr.euKor.off':
-    'Niet ingeschakeld voor dit bedrijf (zet aan bij Instellingen als je sinds 1 jan 2025 meedoet aan de EU-KOR).',
+    'Staat uit voor dit bedrijf. Zet hem aan bij Instellingen als je meedoet aan de EU-KOR.',
+  'fin.thr.euKor.startsOn': 'De EU-KOR geldt vanaf {date}.',
   'fin.thr.euKor.exceeded':
-    'De EU-brede omzet kwam boven €100.000: de EU-KOR eindigt vanaf de overschrijdende verkoop. Dien binnen 15 dagen het beëindigingsformulier EU-KOR in bij de Belastingdienst.',
-  'fin.thr.euKor.quarterTitle': 'Opgaaf kwartaalomzet ({quarter}) · uiterlijk {due}',
-  'fin.thr.euKor.quarterNote': 'Dien elk kwartaal binnen een maand na afloop in — ook als de omzet €0 is.',
-  'fin.thr.euKor.exportCsv': 'EU-KOR CSV exporteren',
-  'fin.thr.euKor.colCountry': 'EU-land',
+    'De omzet in de EU kwam boven €100.000: de EU-KOR stopt vanaf die verkoop. Meld het binnen 15 dagen aan de Belastingdienst.',
+  'fin.thr.euKor.quarter': 'Kwartaal',
+  'fin.thr.euKor.quarterTitle': 'Opgaaf kwartaalomzet voor {quarter} · uiterlijk {due}',
+  'fin.thr.euKor.quarterNote': 'Dien hem elk kwartaal in binnen een maand na afloop, ook als de omzet €0 is.',
+  'fin.thr.euKor.notRequired': 'Geen opgaaf kwartaalomzet voor {quarter}: de EU-KOR gold toen niet.',
+  'fin.thr.euKor.exportCsv': 'EU-KOR-CSV downloaden',
+  'fin.thr.euKor.colCountry': 'Land',
   'fin.thr.euKor.colInScheme': 'EU-KOR',
   'fin.thr.euKor.yes': 'Ja',
   'fin.thr.euKor.no': 'Nee',
-  'fin.thr.euKor.unknown':
-    '{count} EU-regel(s) zonder land van de klant ({amount}) — vul het land van de klant aan.',
+  'fin.thr.euKor.unknown': {
+    one: '1 EU-verkoop ({amount}) hoort nog bij geen land. Vul het land of het btw-id van de klant aan.',
+    other:
+      '{n} EU-verkopen ({amount}) horen nog bij geen land. Vul het land of het btw-id van de klanten aan.',
+  },
 
-  'fin.thr.dist.title': 'EU-afstandsverkopen & digitale diensten (€10.000)',
-  'fin.thr.dist.opted': 'Vrijwillig gekozen voor buitenlandse EU-btw / OSS (geldt minimaal 2 jaar).',
+  'fin.thr.dist.title': 'Goederen naar particulieren in de EU (€10.000)',
+  'fin.thr.dist.foreignVat': 'Je rekent de btw van het land van de klant op deze verkopen.',
+  'fin.thr.dist.opted':
+    'Je koos ervoor om onder €10.000 de btw van het land van de klant te rekenen, vanaf {date}. Die keuze geldt minstens twee jaar.',
   'fin.thr.dist.exceeded':
-    'EU-afstandsverkopen en digitale diensten aan particulieren gingen boven €10.000: bereken vanaf de overschrijdende verkoop btw van het bestemmingsland via OSS (Unieregeling), lokale registratie (rubriek 3c) of EU-KOR.',
-  'fin.thr.dist.near': 'EU-afstandsverkopen en digitale diensten aan particulieren naderen €10.000.',
-  'fin.thr.dist.ok':
-    'Binnen de EU-grens van €10.000 voor particulieren (Nederlandse btw geldt, tenzij je vrijwillig koos voor buitenlandse btw of een vaste inrichting in een ander EU-land hebt).',
-  'fin.thr.dist.none': 'Geen EU-afstandsverkopen of digitale diensten aan particulieren geboekt in {year}.',
+    'Verkopen aan particulieren in andere EU-landen kwamen boven €10.000. Vanaf de verkoop waarmee dat gebeurde reken je de btw van het land van de klant.',
+  'fin.thr.dist.near': 'Verkopen aan particulieren in andere EU-landen zijn bijna €10.000.',
+  'fin.thr.dist.ok': 'Onder €10.000: op deze verkopen geldt Nederlandse btw.',
+  'fin.thr.dist.none': 'Geen goederen naar particulieren in andere EU-landen in {year}.',
+  'fin.thr.dist.toCheck': {
+    one: '1 verkoop aan een klant elders in de EU zonder btw-id staat niet als goederen geboekt ({amount}). Kijk na of hij meetelt.',
+    other:
+      '{n} verkopen aan klanten elders in de EU zonder btw-id staan niet als goederen geboekt ({amount}). Kijk na of ze meetellen.',
+  },
 
-  // Overzicht rustige drempelnotities
-  'fin.ov.thr.kor.near': 'KOR-omzet in {year} is {amount} van {limit} — bijna op de KOR-grens.',
+  // Overzicht: notities over de grenzen
+  'fin.ov.thr.kor.near': 'Je omzet voor de KOR in {year} is {amount} van {limit}.',
   'fin.ov.thr.kor.exceeded':
-    'KOR-omzet in {year} bereikte {amount} (grens {limit}) — KOR eindigt vanaf de overschrijdende verkoop.',
+    'Je omzet voor de KOR in {year} kwam boven {limit} ({amount}). De KOR stopt vanaf die verkoop.',
   'fin.ov.thr.kor.prevExceeded':
-    'De omzet van vorig jaar ging over {limit}: controleer of de KOR in {year} geldt.',
-  'fin.ov.thr.eu_kor.near': 'EU-KOR-omzet in {year} is {amount} van {limit} in de hele EU.',
+    'Je omzet kwam vorig jaar boven {limit}: kijk na of de KOR in {year} nog geldt.',
+  'fin.ov.thr.eu_kor.near': 'Je omzet voor de EU-KOR in {year} is {amount} van {limit}.',
   'fin.ov.thr.eu_kor.exceeded':
-    'EU-KOR-omzet in {year} bereikte {amount} (grens {limit}) — dien beëindiging binnen 15 dagen in.',
-  'fin.ov.thr.distance_sales.near': 'EU-afstandsverkopen in {year} zijn {amount} van {limit}.',
+    'Je omzet voor de EU-KOR in {year} kwam boven {limit} ({amount}). Meld het binnen 15 dagen aan de Belastingdienst.',
+  'fin.ov.thr.distance_sales.near':
+    'Goederen naar particulieren in andere EU-landen: {amount} van {limit} in {year}.',
   'fin.ov.thr.distance_sales.exceeded':
-    'EU-afstandsverkopen in {year} gingen boven {limit} ({amount}) — buitenlandse EU-btw / OSS geldt.',
-  'fin.ov.thr.icp_goods.near': 'EU-goederen in {quarter} zijn {amount} van {limit} — bijna maandelijks ICP.',
+    'Goederen naar particulieren in andere EU-landen kwamen in {year} boven {limit} ({amount}). Reken de btw van het land van de klant.',
+  'fin.ov.thr.icp_goods.near': 'Goederen naar EU-ondernemers in {quarter}: {amount} van {limit}.',
   'fin.ov.thr.icp_goods.exceeded':
-    'EU-goederen gingen boven {limit} ({quarter}: {amount}) — dien Opgaaf ICP per maand in.',
+    'Goederen naar EU-ondernemers kwamen in {quarter} boven {limit} ({amount}). Dien de Opgaaf ICP elke maand in.',
+  'fin.ov.thr.icp_goods.earlier':
+    'Goederen naar EU-ondernemers kwamen in {quarter} boven {limit}, dus je dient de Opgaaf ICP voorlopig elke maand in.',
   'fin.ov.thr.openVat': 'Btw-rapport openen',
   'fin.ov.thr.openIcp': 'Opgaaf ICP openen',
 
-  // Live `look`-reden voor KOR-overschrijding
+  // Een verkoopconcept dat bij de KOR-grens wacht
   'fin.look.kor_threshold_crossed.taxed':
-    'Deze verkoop brengt de KOR-omzet van {year} boven {limit} ({before} + {sale}): bevestig eerst het einde van de KOR vanaf {date} en boek deze belaste verkoop daarna.',
+    'Met deze verkoop komt je omzet voor de KOR in {year} boven {limit} ({before} + {sale}). Stop eerst de KOR vanaf {date} en boek hem daarna.',
   'fin.look.kor_threshold_crossed.untaxed':
-    'Deze verkoop brengt de KOR-omzet van {year} boven {limit} ({before} + {sale}): deze verkoop zelf moet met btw worden belast en de KOR eindigt vanaf {date}.',
+    'Met deze verkoop komt je omzet voor de KOR in {year} boven {limit} ({before} + {sale}), dus er hoort btw op. Zet eerst de btw erop.',
+  'fin.look.kor_threshold_crossed.after_taxed':
+    'Je omzet voor de KOR kwam op {date} boven {limit}. Stop eerst de KOR vanaf die dag en boek deze verkoop daarna.',
+  'fin.look.kor_threshold_crossed.after_untaxed':
+    'Je omzet voor de KOR kwam op {date} boven {limit}, dus op deze latere verkoop hoort btw. Zet eerst de btw erop.',
+  'fin.look.kor_threshold_crossed.later':
+    'Met deze verkoop komt je omzet voor de KOR met boeking {entry} op {date} boven {limit}. Kijk de btw op die verkoop na.',
+  'fin.look.kor_threshold_crossed.laterDraft':
+    'Met deze verkoop komt je omzet voor de KOR met een verkoop op {date} boven {limit}. Kijk de btw op die verkoop na.',
+  'fin.look.kor_ended_no_vat':
+    'Vanaf {date} geldt de KOR niet meer, dus op deze verkoop hoort btw. Zet eerst de btw erop.',
 
-  // Instellingen → Financiën → Bedrijf (ICP, EU-KOR & afstandsverkopen)
-  'fin.biz.icpKorSection': 'Opgaaf ICP, EU-KOR & EU-afstandsverkopen',
-  'fin.biz.icpPeriod': 'Tijdvak Opgaaf ICP',
+  // Weigeringen bij KOR stoppen
+  'fin.err.kor_end_refused': 'De KOR kan niet vanaf die dag stoppen.',
+  'fin.err.kor_end_refused.not_kor': 'Op die dag geldt de KOR niet, dus er valt niets te stoppen.',
+  'fin.err.kor_end_refused.later_period':
+    'Na die dag volgt nog een btw-periode. Pas de btw-instellingen aan bij Instellingen.',
+  'fin.err.kor_end_refused.crossing_changed':
+    'De verkoop waarmee de omzet boven €20.000 komt, is veranderd. Kijk er opnieuw naar.',
+
+  // Instellingen → Financiën → Bedrijf (Opgaaf ICP, EU-KOR, goederen naar particulieren in de EU)
+  'fin.biz.icpKorSection': 'Opgaaf ICP, EU-KOR en verkopen aan particulieren in de EU',
+  'fin.biz.icpPeriod': 'Opgaaf ICP indienen',
   'fin.biz.icpPeriodDefault': 'Per kwartaal (standaard)',
   'fin.biz.icpPeriodHint':
-    'Standaard per kwartaal, of per maand. Boven €50.000 aan EU-goederen in een kwartaal is maandelijkse Opgaaf ICP verplicht.',
-  'fin.biz.icpYearlyPermit': 'Schriftelijke vergunning Belastingdienst voor jaaropgaaf ICP',
+    'Elk kwartaal, of elke maand. Boven €50.000 aan goederen naar EU-ondernemers in een kwartaal dien je elke maand in.',
+  'fin.biz.icpYearlyPermit': 'Ik heb een vergunning om de Opgaaf ICP eens per jaar in te dienen',
   'fin.biz.icpYearlyPermitHint':
-    'Alleen met schriftelijke vergunning (vóór 1 mei aanvragen; jaaraangifte btw, omzet ≤ €200.000, EU-prestaties ≤ €15.000).',
-  'fin.biz.icpYearlyPermitDue': 'Indiendatum op jaarvergunning ICP (optioneel)',
-  'fin.biz.icpYearlyPermitDueHint': 'Laat leeg voor de standaarddatum van 31 januari.',
-  'fin.biz.euKor': 'Doet mee aan de EU-KOR',
+    'Van de Belastingdienst, met btw-aangifte per jaar, omzet hoogstens €200.000 en EU-leveringen hoogstens €15.000.',
+  'fin.biz.icpYearlyPermitDue': 'Indiendatum op de vergunning',
+  'fin.biz.icpYearlyPermitDueHint': 'Zoals op de vergunning staat. Whombat vraagt erom zolang hij leeg is.',
+  'fin.biz.euKor': 'Ik doe mee aan de EU-KOR',
   'fin.biz.euKorHint':
-    'Beschikbaar sinds 1 januari 2025 tot €100.000 EU-brede omzet; vraagt elk kwartaal een opgaaf kwartaalomzet, ook bij €0.',
-  'fin.biz.euKorCountries': 'EU-KOR-landen (andere EU-lidstaten)',
+    'Vanaf 1 januari 2025, tot €100.000 omzet in de EU. Je geeft elk kwartaal je omzet op, ook als die €0 is.',
+  'fin.biz.euKorCountries': 'EU-KOR-landen',
   'fin.biz.euKorCountriesHint':
-    'Kies de andere EU-lidstaten waar dit bedrijf de EU-KOR toepast (voor Nederland geldt de Nederlandse KOR).',
-  'fin.biz.distanceSalesOptedForeign': 'Berekent vrijwillig buitenlandse EU-btw / OSS onder €10.000',
+    'De andere EU-landen waar je de EU-KOR gebruikt. Nederland heeft een eigen KOR.',
+  'fin.biz.distanceSalesForeignVat':
+    'Ik reken de btw van het land van de klant op goederen naar particulieren in de EU',
+  'fin.biz.distanceSalesForeignVatHint':
+    'Nodig zodra deze verkopen boven €10.000 per jaar komen. Whombat telt ze dan niet mee voor de Nederlandse KOR.',
+  'fin.biz.distanceSalesOptedForeign': 'Daarvoor gekozen onder €10.000',
   'fin.biz.distanceSalesOptedForeignHint':
-    'Vink aan als je vrijwillig btw van het bestemmingsland berekent voor EU-particulieren onder €10.000 (geldt minimaal 2 jaar).',
+    'Een keuze die je bij de Belastingdienst maakt. Die geldt minstens twee jaar.',
 } as const satisfies Record<keyof typeof EN_FINANCE_ICP_KOR, MessageEntry>;
