@@ -23,6 +23,7 @@ import {
   accounts as authAccounts,
   automationRunSteps,
   automationRuns,
+  automations,
   burrows,
   events,
   houseAlarms,
@@ -451,6 +452,33 @@ describe('house automations and Whombat’s own alarm', () => {
     await setEnabled(HOUSE_ALARM_AUTOMATIONS_MINOR);
     expect((await read()).status).toBe('published');
     await w.ok(IDS.mara, setAutomationEnabled, { automationId: id, enabled: false });
+
+    // Made and switched on at once from a file, the same.
+    const file = {
+      whombat: 'automation',
+      name: 'Morning from a file',
+      definition: def({
+        revision: 1,
+        triggers: [{ kind: 'sun', event: 'sunrise' }],
+        steps: [{ kind: 'sequence', sequenceId: sequence.id }],
+      }),
+    };
+    const create = (minor: number) =>
+      asOwner('automations.create', {}, { source: { kind: 'import', file }, publish: true }, minor);
+    await expect(create(HOUSE_AUTOMATIONS_MINOR)).rejects.toMatchObject({
+      code: 'unavailable',
+      extra: { details: { code: 'update_app' } },
+    });
+    const named = () =>
+      w.services.db
+        .select()
+        .from(automations)
+        .where(and(eq(automations.burrowId, w.burrowId), eq(automations.name, file.name)));
+    expect(await named()).toHaveLength(0);
+    await create(HOUSE_ALARM_AUTOMATIONS_MINOR);
+    const [made] = await named();
+    expect(made?.status).toBe('published');
+    if (made) await w.ok(IDS.mara, setAutomationEnabled, { automationId: made.id, enabled: false });
 
     // The Home Assistant page: a brought-over automation whose brought-over script turns the alarm off.
     const at = w.now();

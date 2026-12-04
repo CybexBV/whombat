@@ -290,7 +290,10 @@ export const automationRoutes = [
   })),
 
   route(api.automations.create, async (ctx) => {
-    const { automationId } = await commitAs(ctx, createAutomation, ctx.body);
+    const { automationId } = await commitAs(ctx, createAutomation, {
+      ...ctx.body,
+      appMinor: ctx.protocolMinor,
+    });
     return detail(ctx.services, ctx.access, automationId);
   }),
 

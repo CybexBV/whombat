@@ -62,6 +62,7 @@ import {
 } from '../db/schema/index';
 import { briefAgent } from '../domain/agent-brief';
 import { postMessage } from '../domain/messages';
+import { refuseDisarmingForOlderApp } from '../house/alarm-older-apps';
 import { burrowLocale } from '../i18n/locale';
 import { badRequest, conflict, forbidden, notFound } from '../lib/errors';
 import { checkOutboundUrl } from '../lib/outbound';
@@ -604,6 +605,8 @@ export const createAutomation = defineCommand({
     source: NewAutomationSource,
     /** Publish it and switch it on at once (automation-recipes.md): people who may publish; not for `describe`. */
     publish: z.boolean().default(false),
+    /** The session minor of the app that asked, set by its route: an older app can't switch on one that disarms. */
+    appMinor: z.number().int().min(0).optional(),
   }),
   requiredKey: (input) => (input.publish ? MANAGE(input.name ?? 'a new automation', 'publish') : null),
   async apply(tx, ctx, input) {
@@ -659,6 +662,8 @@ export const createAutomation = defineCommand({
       const checked = await referenceCheck(ctx, check.definition, true);
       if (checked.problems.length) throw badRequest(checked.problems.slice(0, 3).join(' '));
       live = checked.definition;
+      // Switched on at once, as turning one on is: an app that wouldn't say it can turn an alarm off can't.
+      await refuseDisarmingForOlderApp(tx, ctx.burrow.id, live.house, input.appMinor);
     }
     const id = await insertAutomation(ctx, { name, description, draft });
     await ctx.emit({

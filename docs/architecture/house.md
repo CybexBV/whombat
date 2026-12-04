@@ -373,7 +373,7 @@ state and people's coordinates never enter Postgres.
   the automation's page on web and phone, which show Waiting for the house while the house hasn't taken the
   newest revision and offer no Try it. Its `canDisarm` says whether the automation can turn an alarm off, the
   sequences it runs included (`alarm-older-apps.ts`), and the page and plan say so from it; an app below minor 58
-  (`HOUSE_ALARM_AUTOMATIONS_MINOR`) can't turn such an automation on (`update_app`). Dusty's `automation_read` carries the house (`AgentHouseContext`) once
+  (`HOUSE_ALARM_AUTOMATIONS_MINOR`) can't turn such an automation on or make one switched on at once (`update_app`). Dusty's `automation_read` carries the house (`AgentHouseContext`) once
   `NewerAutomationsGate.houseAutomationsReady()` reads `0092_house_automations` from `runtime_releases`; apps below
   minor 57 get house automations without their program (`automations/older-apps.ts`).
 
