@@ -1384,7 +1384,21 @@ describe('the cost answers', () => {
     expect(await codes()).not.toContain('document_unbooked');
 
     // Booked, with its item open: no *Pays an invoice* for it either.
+    const ref = itemRefFor(cp, 'ASP-6215') as string;
     expect((await approve(await documentDraft(doc, cp, 'ASP-6215', 6215, '2026-09-08'))).status).toBe('ok');
+    expect(await codes()).not.toContain('same_purchase');
+    expect(await codes()).not.toContain('invoice_booked_use_pays');
+
+    // The invoice's own payment arrives and is drafted on its own line, taking all that is open: still no note.
+    const paying = await bankLine({
+      amount: -6215,
+      bookingDate: '2026-09-16',
+      counterpartyName: 'Aspen Supplies',
+      counterpartyIban: ASPEN_IBAN,
+      description: 'ASP-6215',
+    });
+    expect(await rematch([ref])).toHaveLength(1);
+    expect((await lineRow(paying)).status).toBe('proposed');
     expect(await codes()).not.toContain('same_purchase');
     expect(await codes()).not.toContain('invoice_booked_use_pays');
   });

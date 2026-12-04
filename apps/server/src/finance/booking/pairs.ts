@@ -787,7 +787,8 @@ interface PairHold {
 
 /**
  * The check's reading of some drafts: the hold of each draft that has one, and for each cost draft the documents the
- * owner said *Different purchase* for, while the facts answered stand.
+ * owner said *Different purchase* for, while the facts answered stand, also a booked one whose payment is drafted
+ * meanwhile (only live holds leave out a paid document).
  */
 interface PairReading {
   holds: Map<string, PairHold>;
@@ -875,9 +876,10 @@ async function pairHoldsOf(db: Reader, drafts: readonly PairDraft[]): Promise<Pa
   const [costs, holders, cleared] = await Promise.all([
     costBookingsOn(db, docLines, charts),
     ibanHoldersOf(db, [...costDrafts.map((c) => c.line), ...docLines]),
+    // Every document found, paid or not: *Different purchase* keeps C1's notes quiet while the payment is drafted too.
     clearedPairs(
       db,
-      [...docsForCosts.map((d) => d.id), ...ownDocs.map((d) => d.id)],
+      [...found.map((d) => d.id), ...ownDocs.map((d) => d.id)],
       [...costDrafts.map((c) => c.line.id), ...docLines.map((l) => l.id)],
     ),
   ]);
@@ -895,7 +897,7 @@ async function pairHoldsOf(db: Reader, drafts: readonly PairDraft[]): Promise<Pa
         side: 'cost',
         item: items.get(doc.id) ?? null,
       });
-    const answered = docsForCosts.filter(
+    const answered = found.filter(
       (d) => d.adminId === line.adminId && !isOwnDocument(d, cost) && isCleared(cleared, d, line.id, cost),
     );
     if (answered.length > 0) different.set(draft.id, new Set(answered.map((d) => d.id)));

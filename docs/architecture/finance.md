@@ -1178,7 +1178,8 @@ follows the chart as every answer does (`isChartBoundAnswerDraft`): look, approv
 the account is still a cost account open on its day, else it is out of date (`draft_outdated`) and a change in
 Settings puts it aside. The double check on costs holds it like any cost booking; C1's document notes leave out only
 the document the check's own hold names and those the owner answered *Different purchase* for while the facts answered
-stand (`purchasePairs` and `differentPurchases` in the look snapshot), so a document the check doesn't reach keeps its
+stand, also while another line's payment draft takes all that is open on one (`purchasePairs` and `differentPurchases`
+in the look snapshot; only live holds leave out a paid document), so a document the check doesn't reach keeps its
 note (a late payment that names its invoice). Once posted it is listed on *For your accountant* (`cost_answer`, whole,
 marked when changed), and as `answer_fits_document` when a document of its party is booked later outside the check's
 pairing (no answer name below minor 51).
@@ -2294,7 +2295,7 @@ when nobody holds its IBAN, hidden and refused through the route and the command
 refused to the tax office, an own account and another business, booked on the account picked without VAT, held by the
 double check also after *Same purchase*, C1's note kept on a payment after the check's window and given way only to the
 check's own hold (an invoice with only an amount due) and to *Different purchase* (before and after the document is
-booked), a posted answer linked to an invoice booked after it, and an account reclassified before approval);
+booked, and while its payment is drafted), a posted answer linked to an invoice booked after it, and an account reclassified before approval);
 `rematch.test.ts` and core's `pairs.test.ts` check the pure rules, a refund invoice among them, and `answers-cost.test.ts`
 a chart with more cost accounts than the picker once showed. `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
