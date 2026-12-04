@@ -4,18 +4,20 @@
  * shows it (`../shelf`); dossiers (staging included) with what the owner does with them and the payment Whombat sees for
  * one, and Finance's questions.
  */
-import { api, type FinanceRouting } from '@whombat/core';
+import { api, type FinanceDossier, type JsonValue } from '@whombat/core';
+import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
 import { asc, desc, eq } from 'drizzle-orm';
 import { financeDocumentSources, financeDossierDocuments, sessionUploads } from '../../db/schema/index';
+import { ApiError } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
 import type { RouteDef } from '../../routes/define';
 import { toFinanceDocument } from '../archive';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
-import { toFinanceDossier } from '../documents/views';
+import { dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
 import { dossierRates } from '../fx/page-rates';
-import { financeRoute } from '../module';
+import { financeRoute, staleError } from '../module';
 import { documentContent, documentOf, dossierCounts, dossierOf, listDossiers, listQuestions } from '../reads';
 import { archiveList, archiveTree } from '../shelf';
 import { readsEcbRates, routingFor } from '../views';
@@ -24,14 +26,27 @@ const F = api.finance;
 
 /** The most text one `documentsContent` answer carries; the rest is cut and the answer says so. */
 
-/** A dossier as a session at `minor` reads it: a routing rule it doesn't know is sent as none. */
-const dossierFor = <D extends { routing: FinanceRouting | null }>(
-  dossier: D,
-  minor: number | undefined,
-): D => ({
-  ...dossier,
-  routing: routingFor(dossier.routing, minor),
-});
+/**
+ * A dossier as a session at `minor` reads it: a routing rule it doesn't know is sent as none, and an app from before
+ * the supply date reads it without.
+ */
+function dossierFor(dossier: FinanceDossier, minor: number | undefined): FinanceDossier {
+  const routed = { ...dossier, routing: routingFor(dossier.routing, minor) };
+  return minor !== undefined && minor < FINANCE_ICP_MINOR ? dossierWithoutSupplyDate(routed) : routed;
+}
+
+/** A change to a dossier, answered as the app reads it; refused as stale, it carries the dossier read that way too. */
+async function dossierChange(minor: number | undefined, change: () => Promise<FinanceDossier>) {
+  try {
+    return { dossier: dossierFor(await change(), minor) };
+  } catch (err) {
+    const current =
+      err instanceof ApiError ? (err.extra.details as { current?: unknown } | undefined)?.current : null;
+    if (current && typeof current === 'object' && 'fields' in current)
+      throw staleError(dossierFor(current as FinanceDossier, minor) as unknown as JsonValue);
+    throw err;
+  }
+}
 export const DOCUMENT_TEXT_MAX_CHARS = 400_000;
 
 export const financeDocumentRoutes: RouteDef[] = [
@@ -113,26 +128,23 @@ export const financeDocumentRoutes: RouteDef[] = [
     };
   }),
 
-  financeRoute(F.dossiersUpdateFields, async (ctx) => ({
-    dossier: dossierFor(
-      await commitAs(ctx, financeUpdateDossierFields, { dossierId: ctx.params.dossierId, ...ctx.body }),
-      ctx.protocolMinor,
+  financeRoute(F.dossiersUpdateFields, (ctx) =>
+    dossierChange(ctx.protocolMinor, () =>
+      commitAs(ctx, financeUpdateDossierFields, { dossierId: ctx.params.dossierId, ...ctx.body }),
     ),
-  })),
+  ),
 
-  financeRoute(F.dossiersRoute, async (ctx) => ({
-    dossier: dossierFor(
-      await commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
-      ctx.protocolMinor,
+  financeRoute(F.dossiersRoute, (ctx) =>
+    dossierChange(ctx.protocolMinor, () =>
+      commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
     ),
-  })),
+  ),
 
-  financeRoute(F.dossiersAct, async (ctx) => ({
-    dossier: dossierFor(
-      await commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
-      ctx.protocolMinor,
+  financeRoute(F.dossiersAct, (ctx) =>
+    dossierChange(ctx.protocolMinor, () =>
+      commitAs(ctx, financeActOnDossier, { dossierId: ctx.params.dossierId, act: ctx.body }),
     ),
-  })),
+  ),
 
   financeRoute(F.questionsList, async ({ access, services, query, protocolMinor }) =>
     listQuestions(services.db, access.burrow.id, query, protocolMinor),

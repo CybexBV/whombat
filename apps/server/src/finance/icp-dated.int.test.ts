@@ -2,7 +2,7 @@
  * The Opgaaf ICP and EU-KOR over time, against real Postgres: settings changed partway through a year (EU-KOR left in
  * May, a monthly cadence from 1 March, a yearly permit dropped in April, a permit date entered in January), corrections
  * booked later (a reversal of December's goods, a credit of an earlier shipment abroad), a customer edited after
- * posting, an empty period, and an older app reading and editing a sales invoice.
+ * posting, an empty period, and an older app reading and editing a sales invoice (also when its edit is stale).
  *
  * Needs Postgres: the reports read booked entries, reversals and documents through their snapshots, the settings
  * history from `finance_admin_changes`, and the period package is streamed from them.
@@ -11,14 +11,13 @@ import { FinancePackageManifest } from '@whombat/core';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
 import { eq, sql } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { financeAdministrations, financeCounterparties, financeDossiers } from '../db/schema/index';
+import { financeAdministrations, financeCounterparties } from '../db/schema/index';
 import { TEST_BURROW_ID } from '../seed/test-world';
 import { salesKit, taxedSale, untaxedSale } from '../test/finance-sales';
 import { financeVatKit } from '../test/finance-vat';
 import { useTestServer } from '../test/harness';
 import { readZipEntries } from '../test/zip';
 import { financeArchive } from './archive';
-import { financeAnswerFor } from './inbox';
 import { financeCsv } from './reports/csv';
 import { icpPackageSection } from './reports/icp-package';
 import { streamPeriodPackage } from './reports/package';
@@ -300,7 +299,7 @@ describe('an ICP row and an empty period', () => {
 });
 
 describe('an older app and a sales invoice’s supply date', () => {
-  it('reads the invoice without it, and an edit keeps the saved date', async () => {
+  it('reads, edits and is refused a stale edit without the date or its evidence, and its edit keeps the date', async () => {
     const adminId = await business('SupplyDateOlderAppBiz');
     const dossierId = await seedDossier({
       adminId,
@@ -311,34 +310,42 @@ describe('an older app and a sales invoice’s supply date', () => {
       vat: 21_000,
       vatRate: '21',
     });
-    await db()
-      .update(financeDossiers)
-      .set({ fields: sql`${financeDossiers.fields} || '{"supplyDate":"2026-03-29"}'::jsonb` })
-      .where(eq(financeDossiers.id, dossierId));
+    type Seen = { dossier: { version: number; fields: Record<string, unknown>; evidence: object } };
+    const read = async (minor: number) =>
+      (await apiCall('finance.dossiersGet', { params: { dossierId } }, minor)) as Seen;
+    const edit = (minor: number, expectedVersion: number, fields: Record<string, unknown>) =>
+      apiCall(
+        'finance.dossiersUpdateFields',
+        { params: { dossierId }, body: { expectedVersion, fields } },
+        minor,
+      ) as Promise<Seen>;
+    // The owner sets the day on today's app: it is saved with where it came from.
+    const now = await read(FINANCE_ICP_MINOR);
+    const dated = await edit(FINANCE_ICP_MINOR, now.dossier.version, {
+      ...now.dossier.fields,
+      supplyDate: '2026-03-29',
+    });
+    expect(dated.dossier.evidence).toHaveProperty('supplyDate');
+    const without = (d: Seen['dossier']) => {
+      expect(d.fields).not.toHaveProperty('supplyDate');
+      expect(d.evidence).not.toHaveProperty('supplyDate');
+    };
 
     const older = FINANCE_ICP_MINOR - 1;
-    const read = async (minor: number) =>
-      (await financeAnswerFor(
-        t.services,
-        'finance.dossiersGet',
-        await apiCall('finance.dossiersGet', { params: { dossierId } }, minor),
-        minor,
-      )) as { dossier: { version: number; fields: Record<string, unknown>; evidence: object } };
     const seen = await read(older);
-    expect(seen.dossier.fields.supplyDate).toBeUndefined();
-    expect('supplyDate' in seen.dossier.evidence).toBe(false);
+    without(seen.dossier);
+    const edited = await edit(older, seen.dossier.version, { ...seen.dossier.fields, invoiceNumber: 'V-41' });
+    without(edited.dossier);
+    // An edit made on the version read before that one is refused with the dossier as it is, still without the date.
+    const stale = await edit(older, seen.dossier.version, {
+      ...seen.dossier.fields,
+      invoiceNumber: 'V-42',
+    }).catch((err: { extra?: { details?: { current?: Seen['dossier'] } } }) => err);
+    const current = (stale as { extra?: { details?: { current?: Seen['dossier'] } } }).extra?.details
+      ?.current;
+    expect(current?.fields).toMatchObject({ invoiceNumber: 'V-41' });
+    without(current as Seen['dossier']);
 
-    await apiCall(
-      'finance.dossiersUpdateFields',
-      {
-        params: { dossierId },
-        body: {
-          expectedVersion: seen.dossier.version,
-          fields: { ...seen.dossier.fields, invoiceNumber: 'V-41' },
-        },
-      },
-      older,
-    );
     expect((await read(FINANCE_ICP_MINOR)).dossier.fields).toMatchObject({
       invoiceNumber: 'V-41',
       supplyDate: '2026-03-29',
