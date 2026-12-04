@@ -263,10 +263,17 @@ function keysEndingOn(day: FinanceDate): string[] {
 }
 
 /**
+ * Whether an explanation was given for exactly these figures, read from the figures saved with it: Compare reopens a
+ * difference whose figures move and keeps its words, so the figures can come back to what was explained.
+ */
+const explainsFigures = (d: DifferenceRow, f: Compared): boolean =>
+  Boolean(d.explanation) && d.explainedOurs === f.ours && d.explainedTheirs === f.theirs;
+
+/**
  * The stored difference shown beside an account's balance on a closing day, whatever period Compare stored it under
- * (a business that changed how often it files, an annual filer's year beside its fourth quarter): one explained for
- * exactly these figures; else an explanation of earlier figures, this period's own first and then the latest, with the
- * figures it was given for; else this period's own open difference.
+ * (a business that changed how often it files, an annual filer's year beside its fourth quarter): one whose
+ * explanation was given for exactly these figures; else an explanation of earlier figures, this period's own first and
+ * then the latest, with the figures it was given for; else this period's own open difference.
  */
 function storedForBalance(
   candidates: readonly DifferenceRow[],
@@ -274,8 +281,9 @@ function storedForBalance(
   period: string,
 ): DifferenceRow | undefined {
   const same = candidates.filter((d) => d.key === f.key);
-  const now = same.find((d) => d.status === 'explained' && d.ours === f.ours && d.theirs === f.theirs);
-  if (now) return now;
+  const now = same.find((d) => explainsFigures(d, f));
+  // Shown as explained in both CSVs, however Compare left its status and figures.
+  if (now) return { ...now, status: 'explained', ours: f.ours, theirs: f.theirs };
   const earlier = same
     .filter((d) => d.explanation)
     .sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());

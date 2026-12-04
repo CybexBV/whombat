@@ -543,6 +543,22 @@ describe('the period package’s periods and differences', () => {
         ),
         '1300 in comparison.csv',
       ).status;
+    const accountant1300 = (adminId: string, balance: number) =>
+      m.t.services.db
+        .update(financeReferenceBalances)
+        .set({ balance })
+        .where(
+          and(
+            eq(financeReferenceBalances.adminId, adminId),
+            eq(financeReferenceBalances.periodEnd, '2027-03-31'),
+            eq(financeReferenceBalances.accountCode, '1300'),
+          ),
+        );
+    const filesMonthly = (adminId: string) =>
+      m.t.services.db
+        .update(financeAdministrations)
+        .set({ vatPeriod: 'month' })
+        .where(eq(financeAdministrations.id, adminId));
 
     // Explained on 31 March under Q1 while filing quarterly; then the business files monthly, and March owns the day.
     const vaker = await createAdmin('Vaker');
@@ -553,32 +569,51 @@ describe('the period package’s periods and differences', () => {
       ['1500', -21_000],
     ]);
     await explainBalance(vaker, '2027-Q1', 'Timing on 31 March');
-    await m.t.services.db
-      .update(financeAdministrations)
-      .set({ vatPeriod: 'month' })
-      .where(eq(financeAdministrations.id, vaker));
+    await filesMonthly(vaker);
     const monthly = readZipEntries((await downloadPackage(vaker, '2027-Q1')).bytes);
     expect(listed(monthly)).toEqual([['2027-03', 'account', '1300', 'explained', 'Timing on 31 March']]);
     expect(manifestOf(monthly).summary.openDifferences).toBe(0);
     expect(balance1300(monthly)).toBe('explained');
 
     // The accountant's balance moves: the explanation shows as an earlier one, with the figures it was given for.
-    await m.t.services.db
-      .update(financeReferenceBalances)
-      .set({ balance: 115_000 })
-      .where(
-        and(
-          eq(financeReferenceBalances.adminId, vaker),
-          eq(financeReferenceBalances.periodEnd, '2027-03-31'),
-          eq(financeReferenceBalances.accountCode, '1300'),
-        ),
-      );
+    await accountant1300(vaker, 115_000);
     const moved = differences(readZipEntries((await downloadPackage(vaker, '2027-Q1')).bytes));
     expect(moved.map((r) => [r.period, r.key, r.status, r.accountant])).toEqual([
       ['2027-03', '1300', 'open', '1150.00'],
     ]);
     expect(moved[0]?.['earlier explanation']).toBe('Timing on 31 March');
     expect(moved[0]?.['earlier accountant']).toBe('1160.00');
+
+    // Compare reopens the explained Q1 row when the accountant's balance moves to €1,150; the business then files
+    // monthly and the accountant's balance comes back to €1,160: the explanation fits its own figures again.
+    const terug = await createAdmin('Terug');
+    await post(terug, '2027-01-15', sale(100_000), 'sales', 'Q1 sale');
+    await balances(terug, '2027-03-31', [
+      ['1300', 116_000],
+      ['8000', -100_000],
+      ['1500', -21_000],
+    ]);
+    await explainBalance(terug, '2027-Q1', 'Timing on 31 March');
+    await accountant1300(terug, 115_000);
+    const refreshed = must(
+      (await compare(terug, '2027-Q1')).find((r) => r.scope === 'account' && r.key === '1300'),
+      'refreshed 1300',
+    );
+    const [reopened] = await m.t.services.db
+      .select()
+      .from(financeDifferences)
+      .where(eq(financeDifferences.id, must(refreshed.differenceId, 'refreshed id')));
+    expect([reopened?.status, reopened?.theirs, reopened?.explainedTheirs]).toEqual([
+      'open',
+      115_000,
+      116_000,
+    ]);
+    await filesMonthly(terug);
+    await accountant1300(terug, 116_000);
+    const back = readZipEntries((await downloadPackage(terug, '2027-Q1')).bytes);
+    expect(listed(back)).toEqual([['2027-03', 'account', '1300', 'explained', 'Timing on 31 March']]);
+    expect(manifestOf(back).summary.openDifferences).toBe(0);
+    expect(balance1300(back)).toBe('explained');
 
     // An annual filer explains 31 December on its year in Compare, then downloads Q4.
     const jaar = await createAdmin('JaarVier', { vatPeriod: 'year' });
