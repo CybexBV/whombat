@@ -92,6 +92,9 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       replacement_off: 'Turn the Whombat one on first, so something still runs it.',
       still_on: 'Turn it off before removing it.',
       in_use: 'Something you brought over still uses it. Remove that first.',
+      device_not_writable: 'It needs a device Whombat can’t change.',
+      uses_scene:
+        'It uses a scene from Home Assistant, and those can’t run on your Whombat yet. Keep it in Home Assistant for now.',
       stale: 'It changed since you looked. Have another look.',
       import_not_found: 'That one is gone. Have another look.',
       invalid_target: 'That can’t be done with this one.',
@@ -101,6 +104,17 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       has_house_automations: 'Remove the automations brought over from Home Assistant first.',
       owner_only: 'Only the owner of this Whombat can do this.',
       failed: 'That didn’t work. Try again.',
+    },
+    refusals: {
+      look_only:
+        '“{device}” is still in Home Assistant, which Whombat may only look at. Set Home Assistant to Manage in Settings, or move the device to Whombat first.',
+      read_only:
+        'Whombat can’t change “{device}”. Move it to Whombat first, or take that step out in Home Assistant.',
+      gone: '“{device}” isn’t in your house any more. Take that step out in Home Assistant and read it again.',
+      goneUnnamed:
+        'A device it uses isn’t in your house any more. Take that step out in Home Assistant and read it again.',
+      uses_scene:
+        'It uses the scene “{scene}”, and scenes from Home Assistant can’t run on your Whombat yet. Keep it in Home Assistant for now.',
     },
     reasons: {
       config_unreadable: 'Whombat couldn’t read how it’s set up.',
@@ -463,6 +477,9 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       replacement_off: 'Zet eerst die in Whombat aan, zodat er nog iets is dat het doet.',
       still_on: 'Zet het eerst uit en verwijder het dan.',
       in_use: 'Iets wat je hebt overgezet gebruikt het nog. Verwijder dat eerst.',
+      device_not_writable: 'Het heeft een apparaat nodig dat Whombat niet kan bedienen.',
+      uses_scene:
+        'Het gebruikt een scène uit Home Assistant, en die kunnen nog niet op je Whombat draaien. Laat het voorlopig in Home Assistant.',
       stale: 'Het is veranderd sinds je keek. Kijk nog eens.',
       import_not_found: 'Die is er niet meer. Kijk nog eens.',
       invalid_target: 'Dat kan bij deze niet.',
@@ -472,6 +489,17 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       has_house_automations: 'Verwijder eerst de automatiseringen die je uit Home Assistant hebt overgezet.',
       owner_only: 'Alleen de eigenaar van deze Whombat kan dit doen.',
       failed: 'Dat lukte niet. Probeer het opnieuw.',
+    },
+    refusals: {
+      look_only:
+        '“{device}” zit nog in Home Assistant, en daar mag Whombat alleen naar kijken. Zet Home Assistant in Instellingen op Beheren, of zet het apparaat eerst over naar Whombat.',
+      read_only:
+        'Whombat kan “{device}” niet bedienen. Zet het eerst over naar Whombat, of haal die stap weg in Home Assistant.',
+      gone: '“{device}” zit niet meer in je huis. Haal die stap weg in Home Assistant en lees het opnieuw.',
+      goneUnnamed:
+        'Een apparaat dat het gebruikt zit niet meer in je huis. Haal die stap weg in Home Assistant en lees het opnieuw.',
+      uses_scene:
+        'Het gebruikt de scène “{scene}”, en scènes uit Home Assistant kunnen nog niet op je Whombat draaien. Laat het voorlopig in Home Assistant.',
     },
     reasons: {
       config_unreadable: 'Whombat kon niet lezen hoe het is ingesteld.',

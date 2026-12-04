@@ -92,6 +92,7 @@ import {
   nextOwnership,
 } from './automations-state';
 import { setHouseAutomationWatch } from './automations-watch';
+import { followAdoptedAutomation, forgetBroughtOverItem } from './ha-automations-follow';
 
 type HouseAutomationRowValues = typeof houseAutomations.$inferSelect;
 
@@ -188,6 +189,8 @@ export async function applyHouseAutomationChange(
         .set({ ...(next ?? {}), offReason, updatedAt: ctx.now })
         .where(eq(houseAutomations.automationId, automationId));
   }
+  // One brought over from Home Assistant: its record there says the same, wherever it was switched.
+  await followAdoptedAutomation(ctx, automationId, change.enabled);
   houseAutomationsAfterCommit(ctx, automationId);
 }
 
@@ -218,6 +221,7 @@ export async function dropHouseAutomation(ctx: ApplyContext, automationId: strin
   } else {
     await ctx.tx.delete(houseAutomations).where(eq(houseAutomations.automationId, automationId));
   }
+  await forgetBroughtOverItem(ctx, automationId);
   houseAutomationsAfterCommit(ctx, automationId);
 }
 
@@ -747,6 +751,7 @@ export const houseAutomationHelperSet = defineCommand({
           where: 'House',
           payload: { helperId: input.helperId },
         });
+        await forgetBroughtOverItem(ctx, input.helperId);
         houseAutomationsAfterCommit(ctx, null);
       }
       return { helper: null, removed: gone.length > 0 };
@@ -847,7 +852,10 @@ export const houseAutomationSequenceSet = defineCommand({
         .delete(houseSequences)
         .where(and(eq(houseSequences.id, input.sequenceId), eq(houseSequences.houseId, house.id)))
         .returning({ id: houseSequences.id });
-      if (gone.length) houseAutomationsAfterCommit(ctx, null);
+      if (gone.length) {
+        await forgetBroughtOverItem(ctx, input.sequenceId);
+        houseAutomationsAfterCommit(ctx, null);
+      }
       return { sequence: null, removed: gone.length > 0 };
     }
     const catalog = await loadHouseAutomationCatalog(tx, ctx.services, ctx.burrow.id);

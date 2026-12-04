@@ -66,6 +66,7 @@ import {
   houseAutomationTurningOffNotice,
 } from './automations-commands';
 import {
+  capKey,
   type HouseAutomationCatalog,
   houseSpotOf,
   loadHouseAutomationCatalog,
@@ -80,7 +81,7 @@ import {
   nextOwnership,
   serverRuns,
 } from './automations-state';
-import { houseHaAutomationRuntimeAvailable } from './ha-automations-hook';
+import { houseHaAutomationRuntimeAvailable, setHouseHaAutomationRuntime } from './ha-automations-hook';
 import { registerHouseAutomationsReady } from './move-gates';
 import type { HouseServiceAutomationPush } from './native-engine';
 import { houseServiceFor } from './service';
@@ -146,8 +147,6 @@ const realTimers: HouseEngineTimers = {
   },
 };
 
-const capKey = (deviceId: string, capabilityId: string) => `${deviceId}\0${capabilityId}`;
-
 /**
  * What the house service's safety rules read of the house, and whether house automations may run at all (the release
  * gate), to tell when either changed since it was sent.
@@ -196,6 +195,12 @@ export class HouseAutomationsService {
       onStateChanged: (sourceId) => this.#stateChanged(sourceId),
       onAlarmChanged: (burrowId) => this.#alarmChanged(burrowId),
     });
+    // Brought-over Home Assistant automations run here once turned on: turning one on adopts it into the Automations
+    // list, so this engine runs it like any house automation. A change to one settles its burrow.
+    setHouseHaAutomationRuntime(this.services, {
+      changed: ({ burrowId }) =>
+        this.#background('settle a brought-over automation', () => this.settle(burrowId)),
+    });
     this.#background('say whether house automations run', () => this.#sayReady());
     this.#stopSweep = this.services.housekeeping.add(
       'house automations',
@@ -210,6 +215,7 @@ export class HouseAutomationsService {
     registerHouseAutomationsReady(this.services, false);
     this.#stopSweep?.();
     onHouseAutomationsChanged(this.services, null);
+    setHouseHaAutomationRuntime(this.services, null);
     houseServiceFor(this.services).bindAutomations(null);
     for (const e of this.#engines.values()) e.engine.stop();
     this.#engines.clear();

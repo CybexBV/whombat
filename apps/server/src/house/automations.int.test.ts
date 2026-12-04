@@ -332,18 +332,19 @@ describe('house automations', () => {
     expect(view.house).toMatchObject({ state: 'running_in_house', targetRunner: 'house' });
   });
 
-  it('tells a whole-integration move that automations run only once brought-over ones can run too', async () => {
+  it('tells a whole-integration move that automations run, brought-over ones too, and not without them', async () => {
+    // The service runs brought-over Home Assistant automations itself, so moves may go ahead.
     await svc.sweep();
-    expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(false);
-    setHouseHaAutomationRuntime(w.services, { changed: () => undefined });
+    expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(true);
+    setHouseHaAutomationRuntime(w.services, null);
     try {
       await svc.sweep();
-      expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(true);
+      expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(false);
     } finally {
-      setHouseHaAutomationRuntime(w.services, null);
+      setHouseHaAutomationRuntime(w.services, { changed: () => undefined });
     }
     await svc.sweep();
-    expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(false);
+    expect(houseMoveGatesFor(w.services).houseAutomationsReady).toBe(true);
   });
 
   it('sends a new version as a newer revision', async () => {

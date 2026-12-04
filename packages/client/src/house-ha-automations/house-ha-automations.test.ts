@@ -53,6 +53,23 @@ describe('house Home Assistant automations in the apps', () => {
     expect(en.refusalText(new Error('boom'))).toBe(en.errors.failed);
   });
 
+  it('names the device or scene a refusal is about', () => {
+    const refused = (details: Record<string, unknown>) =>
+      new ApiError(409, 'conflict', 'Refused', undefined, 'house.haAutomations.setEnabled', {}, details);
+    for (const locale of ['en', 'nl']) {
+      const t = houseHaAutomationsText(locale);
+      for (const why of ['look_only', 'read_only', 'gone']) {
+        const text = t.refusalText(refused({ code: 'device_not_writable', deviceName: 'Porch light', why }));
+        expect(text, `${locale} ${why}`).toContain('“Porch light”');
+      }
+      expect(t.refusalText(refused({ code: 'device_not_writable', deviceName: null, why: 'gone' }))).toBe(
+        t.refusals.goneUnnamed,
+      );
+      expect(t.refusalText(refused({ code: 'uses_scene', sceneName: 'Evening' }))).toContain('“Evening”');
+      expect(t.refusalText(refused({ code: 'uses_scene' }))).toBe(t.errors.uses_scene);
+    }
+  });
+
   it('phrases every reason, change and allowlist code in English and Dutch', () => {
     for (const locale of ['en', 'nl']) {
       const t = houseHaAutomationsText(locale);

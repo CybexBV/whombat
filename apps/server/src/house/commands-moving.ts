@@ -50,6 +50,7 @@ import {
 import { ApiError, notFound } from '../lib/errors';
 import { loadPrincipalRow } from '../read/principals';
 import { requireHouseOwner } from './access';
+import { houseAutomationsAfterCommit } from './automations-notify';
 import {
   droppedCapabilitiesOf,
   leftoverBlocks,
@@ -304,8 +305,12 @@ function capabilityRowOf(
   };
 }
 
-/** Reopens House's live view after a move changed where devices come from, and lets the trigger followers catch up. */
+/**
+ * Reopens House's live view after a move changed where devices come from, and lets the trigger followers catch up.
+ * House automations look again too, so a step on a moved device goes through the engine that runs it now.
+ */
 function afterSourceChange(ctx: ApplyContext, houseId: string, revision: number): void {
+  houseAutomationsAfterCommit(ctx, null);
   const services = ctx.services;
   const burrowId = ctx.burrow.id;
   ctx.after(async () => {

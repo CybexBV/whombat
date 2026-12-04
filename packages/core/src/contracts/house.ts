@@ -211,6 +211,8 @@ export const HOUSE_ERROR_CODES = [
   'replacement_off',
   'still_on',
   'in_use',
+  'device_not_writable',
+  'uses_scene',
 ] as const;
 export const HouseErrorCode = z.enum(HOUSE_ERROR_CODES);
 export type HouseErrorCode = z.infer<typeof HouseErrorCode>;

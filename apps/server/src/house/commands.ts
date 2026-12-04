@@ -120,6 +120,7 @@ import {
   upsertDiscoveredPeople,
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import { broughtOverStillDependingOn } from './ha-automations-adopt';
 import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { syncHouseNativeMarker } from './native-marker';
 import { housePresenceSet } from './presence';
@@ -741,19 +742,13 @@ export const houseRoomsSet = defineCommand({
         .from(houseSources)
         .where(and(eq(houseSources.houseId, house.id), inArray(houseSources.id, input.removeSourceIds)));
       if (toRemove.length > 0) {
-        // Automations brought over from Home Assistant would vanish with their source, turned-on ones too, while
-        // the originals may already be off there. The source stays until none are left.
-        const imported = await tx
-          .select({ id: houseHaAutomationImports.id })
-          .from(houseHaAutomationImports)
-          .where(
-            inArray(
-              houseHaAutomationImports.sourceId,
-              toRemove.map((s) => s.id),
-            ),
-          )
-          .limit(1);
-        if (imported.length > 0) {
+        // What was brought over from Home Assistant and never turned on would vanish with its source. Once on, the
+        // Automations list holds it and the source may go; until then the source stays.
+        const stillDepending = await broughtOverStillDependingOn(
+          tx,
+          toRemove.map((s) => s.id),
+        );
+        if (stillDepending) {
           throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
             details: { code: 'has_house_automations' },
           });
