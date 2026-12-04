@@ -33,6 +33,14 @@ export const HOUSE_WORDS = treeCatalogs(
       startedAt: 'Started {when}',
       kwhSoFar: '{kwh} kWh so far',
     },
+    technicalLine: {
+      allNormal: 'All running normally',
+      notAnswering: '{name} not answering',
+      lastHeard: '{name} last heard {when}',
+      liveFrom: '{names} live from {source}',
+      live: '{names} live',
+      and: '{a} and {b}',
+    },
     status: {
       on: 'On',
       off: 'Off',
@@ -280,6 +288,14 @@ export const HOUSE_WORDS = treeCatalogs(
       since: 'Sinds {when}',
       startedAt: 'Gestart om {when}',
       kwhSoFar: '{kwh} kWh tot nu toe',
+    },
+    technicalLine: {
+      allNormal: 'Alles draait normaal',
+      notAnswering: '{name} reageert niet',
+      lastHeard: '{name} laatst gehoord om {when}',
+      liveFrom: '{names} live via {source}',
+      live: '{names} live',
+      and: '{a} en {b}',
     },
     status: {
       on: 'Aan',

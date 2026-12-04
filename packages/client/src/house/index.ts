@@ -13,6 +13,7 @@ import {
 import { ApiError } from '../http/errors';
 
 export * from './format';
+export * from './page';
 export * from './sheet';
 
 /** House's main page address on the web. */
