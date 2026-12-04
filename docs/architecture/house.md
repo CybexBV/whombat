@@ -1065,14 +1065,14 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   `knx_es_<ULID>`, the canonical YAML-shape unique IDs derived by `knxUiEntityToMatchInfo` from `knx/get_entity_config`
   stored in `knxUiEntities` or read live over the read socket) against the native capabilities' `haUniqueIds`, whole and
   of the same kind, with `integration_uid` (`knx:<unique id>`) as the proof. Native KNX supports setpoint-shift
-  thermostats (DPT `6.010` count steps and DPT `9.002` Kelvin deltas, both requiring setpoint-shift naming or setpoint
-  context alongside a `9.001` setpoint so a standalone shift never creates a climate). The live client keeps only the
-  last target temperature and shift heard and computes `base = target − shift` only on write (never fabricating target
-  from a shift telegram when a target status address exists). KNX emits `{temp}_{state}_None_{shift}` (shift mode) and
-  `{temp}_{state}_{target}_{shift}` / `{temp}_{state}_{target}_None` IDs; `switchHouseMove` fails closed if
-  `instance.configure` fails and forwards the matched write mode (`setpoint` vs `shift`), Home Assistant's
-  `setpoint_shift_step` (never its display `temperature_step`), and `min_temp`/`max_temp` bounds onto the native KNX
-  instance. Two entities
+  thermostats (DPT `6.010` count steps in setpoint context, and DPT `9.002` Kelvin deltas or bare DPT `6` when
+  explicitly shift-named, always alongside a `9.001` setpoint so a standalone shift never creates a climate). The live
+  client keeps only the last target temperature and shift heard and computes `base = target − shift` only on write
+  (never fabricating target from a shift telegram when a target status address exists). KNX emits
+  `{temp}_{state}_None_{shift}` (shift mode) and `{temp}_{state}_{target}_{shift}` / `{temp}_{state}_{target}_None` IDs;
+  `switchHouseMove` fails closed if `instance.configure` fails and forwards the matched write mode (`setpoint` vs
+  `shift`), Home Assistant's KNX `temperature_step` / `meta.step` as the shift step in shift mode (sending no step in
+  setpoint mode), and `min_temp`/`max_temp` bounds onto the native KNX instance. Two entities
   naming one native capability, or one naming several, block (`ambiguous_capability_match`, each named); a House
   device whose entities pair with several native devices is `ambiguous`. An entity without a partner stays in Home
   Assistant, and so does every entity of a House device of which only some pair (the device stays whole; the paired
@@ -1106,8 +1106,10 @@ Home Assistant's automations, scripts, scenes and helpers become Whombat's in fo
   instruct the owner to change Home Assistant's Nibe integration gateway address to Whombat's address and leave only
   Whombat in NibeGW's allowed sources; while the relay is on, Whombat forwards valid gateway frames (except `0x6C`),
   queues Home Assistant's `0x69` reads through the same RS-485 queue, binds UDP `10000` (opened in
-  `appliance/nix/packages/house/ports.nix`) to answer Home Assistant's `0x6B` writes with `0x6C 0x00` denied, and flags
-  any unsolicited `0x6A`/`0x6C` reply as `external_controller` without letting it confirm Whombat's own pending write.
+  `appliance/nix/packages/house/ports.nix`) to answer Home Assistant's `0x6B` writes with `0x6C 0x00` denied, confirms
+  an accepted `0x6C` only after reading the register back via `0x69`/`0x6A` (returning `not_confirmed` on mismatch),
+  quietly accepts late `0x6A` replies to recently timed-out reads, and flags unsolicited `0x6A`/`0x6C` replies as
+  `external_controller` without letting them confirm Whombat's pending write.
 - **The proof fields** a native integration gives a capability (`HouseServiceNativeCapability`, read by
   `matchDeviceCapabilities`): `haUniqueIds` is the exact list of `unique_id`s Home Assistant's own integration gives
   that entity, compared whole (case aside); `channel` is compared only with the number that ends Home Assistant's

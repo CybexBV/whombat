@@ -86,10 +86,12 @@ const HVAC_CONTROL_TO_CODE: Readonly<Record<string, number>> = {
  */
 export function normalizeDpt(raw: string | null | undefined): string | null {
   if (!raw || typeof raw !== 'string') return null;
-  const parts = raw
-    .trim()
-    .split(/[\s,;]+/)
-    .filter(Boolean);
+  const trimmed = raw.trim();
+  if (/^\d{1,3}$/.test(trimmed)) {
+    const main = Number.parseInt(trimmed, 10);
+    return main >= 1 && main <= 999 ? String(main) : null;
+  }
+  const parts = trimmed.split(/[\s,;]+/).filter(Boolean);
   for (const token of parts) {
     // DPST-<main>-<sub>
     const dpst = /^DPST-(\d+)-(\d+)$/i.exec(token);

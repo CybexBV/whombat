@@ -278,8 +278,7 @@ describe('matchHaEntitiesByUniqueId', () => {
           ga_temperature_target: { state: '3/1/3' },
           ga_setpoint_shift: { write: '3/1/6', state: '3/1/7', dpt: '6.010' },
         },
-        temperatureStep: 0.5,
-        setpointShiftStep: 0.2,
+        temperatureStep: 0.2,
         setpointShiftMin: -5,
         setpointShiftMax: 5,
       },
@@ -292,7 +291,7 @@ describe('matchHaEntitiesByUniqueId', () => {
     const info = knxUiEntityToMatchInfo(knxUiConfigs['climate.example_ui_climate']);
     expect(info.uniqueIds).toEqual(['3/1/1_3/1/3_None_3/1/6']);
     expect(info.usesSetpointShift).toBe(true);
-    expect(info.setpointShiftStep).toBe(0.2);
+    expect(info.temperatureStep).toBe(0.2);
 
     const res = matchHaEntitiesByUniqueId(
       [uiLight, uiClimate, uiMissing, uiNoConfig],
@@ -355,14 +354,14 @@ describe('nativeDeviceRoles', () => {
   });
 });
 
-describe('knxClimateControlModeFromHa and shift step isolation', () => {
-  it('distinguishes _None (setpoint) from _<shift> (shift) for YAML and UI climate configs without using temperatureStep', () => {
+describe('knxClimateControlModeFromHa and UI shift step', () => {
+  it('distinguishes _None (setpoint) from _<shift> (shift) for YAML and UI climate configs and keeps temperatureStep', () => {
     expect(knxClimateControlModeFromHa('3/1/1_3/1/3_3/1/2_None')).toBe('setpoint');
     expect(knxClimateControlModeFromHa('3/1/1_3/1/3_None_3/1/6')).toBe('shift');
     expect(knxClimateControlModeFromHa('3/1/1_3/1/3_3/1/2_3/1/6')).toBe('shift');
     expect(knxClimateControlModeFromHa('knx_es_01JD3XAMPLE000000000000001')).toBeNull();
 
-    const uiDisplayStepOnly = {
+    const uiShift = {
       platform: 'climate',
       addresses: {
         ga_temperature_current: { state: '3/2/1' },
@@ -371,8 +370,8 @@ describe('knxClimateControlModeFromHa and shift step isolation', () => {
       },
       temperatureStep: 0.5,
     };
-    expect(knxClimateControlModeFromHa('knx_es_01JD3XAMPLE000000000000002', uiDisplayStepOnly)).toBe('shift');
-    expect(knxUiEntityToMatchInfo(uiDisplayStepOnly).setpointShiftStep).toBeUndefined();
+    expect(knxClimateControlModeFromHa('knx_es_01JD3XAMPLE000000000000002', uiShift)).toBe('shift');
+    expect(knxUiEntityToMatchInfo(uiShift).temperatureStep).toBe(0.5);
 
     const uiDirect = {
       platform: 'climate',

@@ -17,6 +17,9 @@ describe('KNX DPT normalization and codecs', () => {
     expect(normalizeDpt('DPST-20-102')).toBe('20.102');
     expect(normalizeDpt('DPST-232-600')).toBe('232.600');
     expect(normalizeDpt('DPT-9')).toBe('9');
+    expect(normalizeDpt('9')).toBe('9');
+    expect(dptMainType('6')).toBe(6);
+    expect(isSupportedDpt('6')).toBe(true);
     expect(normalizeDpt('9.001')).toBe('9.001');
     expect(normalizeDpt('DPT 14.056')).toBe('14.056');
     expect(normalizeDpt('DPST-1-1 DPST-1-2')).toBe('1.001');

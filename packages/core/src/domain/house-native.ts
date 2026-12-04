@@ -122,7 +122,7 @@ export const HouseKnxSetpointShiftOverride = z.object({
   capabilityKey: z.string().min(1).max(200),
   /** Which write mode Home Assistant's matched unique_id used (`_None` -> `'setpoint'`, `_<shift>` -> `'shift'`). */
   mode: z.enum(['setpoint', 'shift']).optional(),
-  /** DPT 6.010 shift step in Kelvin per count (only from HA `setpoint_shift_step`, never display `temperature_step`). */
+  /** DPT 6.010 shift step in Kelvin per count (from HA KNX `temperature_step` / `target_temp_step`). */
   step: z.number().positive().max(5).optional(),
   min: z.number().min(-30).max(0).optional(),
   max: z.number().min(0).max(30).optional(),

@@ -685,8 +685,7 @@ beforeAll(async () => {
         target_temperature: {
           ga_temperature_target: { state: '3/2/2' },
           ga_setpoint_shift: { write: '3/2/6', state: '3/2/6', dpt: '6.010' },
-          temperature_step: 0.5,
-          setpoint_shift_step: 0.2,
+          temperature_step: 0.2,
           setpoint_shift_min: -4,
           setpoint_shift_max: 4,
           min_temp: 16,
@@ -1318,7 +1317,7 @@ describe('KNX setpoint shift and UI-made KNX entities', () => {
       expect(stillPrepared.state).toBe('prepared');
 
       // When configureInstance succeeds, each climate carries its exact matched mode (_None -> setpoint vs _<shift> -> shift),
-      // HA's setpoint_shift_step (0.2, never display temperature_step 0.5), and HA's min_temp/max_temp bounds.
+      // HA's KNX temperature_step / meta.step in shift mode (no step in setpoint mode), and HA's min_temp/max_temp bounds.
       await switchHouseMove(w.services, access, prepared.id, HOUSE_HEATING_MOVES_MINOR);
       expect(configure).toHaveBeenLastCalledWith('inst-knx-1', {
         kind: 'knx_setpoint_shifts',
@@ -1340,13 +1339,20 @@ describe('KNX setpoint shift and UI-made KNX entities', () => {
           }),
         ]),
       });
-      // Living shift YAML thermostat had display meta.step: 0.5 only (no setpoint_shift_step): step must NOT be overwritten.
+      // YAML `_None_<shift>` thermostat with `meta.step: 0.5` gets step 0.5; setpoint-mode thermostat sends no step.
       const lastCall = configure.mock.calls.at(-1)?.[1];
-      const livingOv =
-        lastCall?.kind === 'knx_setpoint_shifts'
-          ? lastCall.overrides.find((o) => o.capabilityKey === 'climate:3/1/6')
-          : undefined;
-      expect(livingOv).toEqual({ capabilityKey: 'climate:3/1/6', mode: 'shift' });
+      const overrides = lastCall?.kind === 'knx_setpoint_shifts' ? lastCall.overrides : [];
+      expect(overrides.find((o) => o.capabilityKey === 'climate:3/1/6')).toEqual({
+        capabilityKey: 'climate:3/1/6',
+        mode: 'shift',
+        step: 0.5,
+      });
+      expect(overrides.find((o) => o.capabilityKey === 'climate:3/3/2')).toEqual({
+        capabilityKey: 'climate:3/3/2',
+        mode: 'setpoint',
+        minTemp: 15,
+        maxTemp: 24,
+      });
 
       // Clean up the KNX move row so later tests start fresh.
       await db().delete(houseMoves).where(eq(houseMoves.id, prepared.id));

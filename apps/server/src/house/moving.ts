@@ -747,7 +747,7 @@ export async function switchHouseMove(
   const wanted = new Set(move.plan.map((p) => p.nativeDeviceKey));
   const svc = houseServiceFor(services);
   // If a KNX move includes thermostats, carry over which HA id shape matched (`_None` -> setpoint vs `_<shift>` ->
-  // shift), HA's shift step/bounds (never display `temperature_step` / `target_temp_step`), and HA's `min_temp`/`max_temp`.
+  // shift), HA's KNX `temperature_step` / `meta.step` as the shift step in shift mode, and HA's `min_temp`/`max_temp`.
   // Fail closed: if applying these settings fails, refuse the switch so Whombat never writes with the wrong mode or step.
   if (move.nativeIntegration === 'knx' && move.state === 'prepared') {
     const [invRow, haCapRows, haSrcRow] = await Promise.all([
@@ -806,9 +806,14 @@ export async function switchHouseMove(
         const haCap = capById.get(pair.haCapabilityId);
         const uiCfg = haCap?.entityId ? uiConfigs[haCap.entityId] : undefined;
         const mode = knxClimateControlModeFromHa(haCap?.meta.haUniqueId, uiCfg);
-        // Only HA's `setpoint_shift_step` sets the shift step; never substitute display `temperature_step` / `target_temp_step`.
+        // In shift mode, HA's KNX `temperature_step` (also exposed as `target_temp_step` / `meta.step`) is the shift
+        // step (`RemoteValueSetpointShift(setpoint_shift_step=temperature_step)`). In setpoint mode, send no shift step.
+        const rawStep =
+          mode === 'shift' ? (uiCfg?.temperatureStep ?? haCap?.meta.step ?? undefined) : undefined;
         const step =
-          mode === 'shift' && uiCfg?.setpointShiftStep != null ? uiCfg.setpointShiftStep : undefined;
+          rawStep !== undefined && Number.isFinite(rawStep) && rawStep > 0 && rawStep <= 5
+            ? rawStep
+            : undefined;
         const min = mode === 'shift' && uiCfg?.setpointShiftMin != null ? uiCfg.setpointShiftMin : undefined;
         const max = mode === 'shift' && uiCfg?.setpointShiftMax != null ? uiCfg.setpointShiftMax : undefined;
         const minTemp = uiCfg?.minTemp ?? haCap?.meta.min ?? undefined;

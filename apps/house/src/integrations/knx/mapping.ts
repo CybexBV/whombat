@@ -516,8 +516,9 @@ function buildCapabilitiesForGroup(
     if (cap) caps.push(cap);
   }
 
-  // 2. Climate: DPTs decide — HVAC mode (20.102/20.105) or a 9.001 setpoint. A 6.010/9.002 shift only attaches
-  //    when named as a shift or in setpoint context alongside a 9.001 setpoint, and never builds a climate on its own.
+  // 2. Climate: DPTs decide — HVAC mode (20.102/20.105) or a 9.001 setpoint. Shift only attaches alongside a 9.001
+  //    setpoint (never building a climate on its own): DPT 6.010 is allowed in setpoint context, whereas DPT 9.002
+  //    and bare DPT 6 require explicit shift naming so an unnamed temperature-difference 9.002 stays a sensor.
   const tempMembers = members.filter((m) => !used.has(m.ga.address) && m.dpt === '9.001');
   const hvacModeMembers = members.filter(
     (m) => !used.has(m.ga.address) && (m.dpt === '20.102' || m.dpt === '20.105'),
@@ -529,9 +530,10 @@ function buildCapabilitiesForGroup(
     SETPOINT_SHIFT_WORD_RE.test(m.ga.name) ||
     m.ga.groupPath.some((seg) => SETPOINT_SHIFT_WORD_RE.test(seg)) ||
     (m.role !== null && /shift|verschieb|verschuiv/i.test(m.role));
-  const isShiftDpt = (dpt: string) => dpt === '9.002' || dpt === '6.010' || dpt === '6';
+  const isShiftCandidate = (m: GaWithRole) =>
+    m.dpt === '6.010' ? true : (m.dpt === '9.002' || m.dpt === '6') && isShiftNamed(m);
   const shiftMembers = hasSetpoint
-    ? members.filter((m) => !used.has(m.ga.address) && isShiftDpt(m.dpt) && (isShiftNamed(m) || hasSetpoint))
+    ? members.filter((m) => !used.has(m.ga.address) && isShiftCandidate(m))
     : [];
   if (hvacModeMembers.length > 0 || hasSetpoint) {
     const cap = buildClimateCapability(deviceName, tempMembers, hvacModeMembers, shiftMembers, used);

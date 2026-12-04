@@ -184,6 +184,7 @@ async function startNibeGwInstance(
     listenPort: config.listenPort,
     readPort: config.readPort,
     writePort: config.writePort,
+    readWordOrder: config.readWordOrder,
     relay: config.relay ?? null,
     ctx,
     socketFactory: deps.udpSocketFactory,
