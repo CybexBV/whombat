@@ -32,6 +32,11 @@ export const EN_FINANCE_AI_READING = {
   'fin.ai.provider.claude': 'Claude',
   'fin.ai.provider.codex': 'ChatGPT',
   'fin.ai.provider.local': 'Local network',
+  'fin.ai.provider.internet': 'Internet',
+  'fin.ai.provider.own': 'Your own model',
+  'fin.ai.pickAgree': 'Send documents to {model} from now on?',
+  'fin.ai.pickCancel': 'Keep the current one',
+  'fin.ai.notYet': 'AI reading starts after the next update.',
 
   // Dossier review screen & receipt form
   'fin.ai.reading': 'Reading this document with {model}…',

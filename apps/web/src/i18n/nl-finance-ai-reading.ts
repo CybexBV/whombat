@@ -38,6 +38,11 @@ export const NL_FINANCE_AI_READING = {
   'fin.ai.provider.claude': 'Claude',
   'fin.ai.provider.codex': 'ChatGPT',
   'fin.ai.provider.local': 'Eigen netwerk',
+  'fin.ai.provider.internet': 'Internet',
+  'fin.ai.provider.own': 'Je eigen model',
+  'fin.ai.pickAgree': 'Vanaf nu documenten naar {model} sturen?',
+  'fin.ai.pickCancel': 'Huidige houden',
+  'fin.ai.notYet': 'Lezen met AI begint na de volgende update.',
 
   // Documentpagina & bonnetjesformulier
   'fin.ai.reading': 'Dit document wordt gelezen met {model}…',

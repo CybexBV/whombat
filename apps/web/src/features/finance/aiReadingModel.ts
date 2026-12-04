@@ -89,6 +89,37 @@ export function aiRouteNeedsAgreeing(
   return !sameAiRoute(admin.aiReading.where, pick.choice.where);
 }
 
+/** A listed model as a pick (`aiModelKey`'s value); null when the key isn't one of the box's models. */
+export function pickOf(key: string, models: readonly FinanceAiModelChoice[]): AiModelPick | null {
+  const parsed = parseAiModelKey(key);
+  const listed = parsed
+    ? models.find((m) => m.provider === parsed.provider && m.model === parsed.model)
+    : undefined;
+  return listed
+    ? { provider: listed.provider, model: listed.model, label: listed.label, choice: listed, saved: false }
+    : null;
+}
+
+/**
+ * What a model's option is named by, where it runs: Claude or ChatGPT, and a model on the network by where its address
+ * is — the owner's own network only for a private address, the internet for any other, and plain "your own model" when
+ * Whombat can't reach it to tell.
+ */
+export function aiModelSourceKey(m: {
+  provider: AgentProvider;
+  where?: FinanceAiModelWhere | null;
+}):
+  | 'fin.ai.provider.claude'
+  | 'fin.ai.provider.codex'
+  | 'fin.ai.provider.local'
+  | 'fin.ai.provider.internet'
+  | 'fin.ai.provider.own' {
+  if (m.provider !== 'local') return `fin.ai.provider.${m.provider}`;
+  if (m.where?.kind === 'local') return 'fin.ai.provider.local';
+  if (m.where?.kind === 'internet') return 'fin.ai.provider.internet';
+  return 'fin.ai.provider.own';
+}
+
 export type WhereLineKey =
   | 'fin.ai.where.localHost'
   | 'fin.ai.where.local'

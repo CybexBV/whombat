@@ -3,7 +3,13 @@
  * Fixture handlers for Finance AI reading (`finance.aiReadingModels`, `finance.aiReadingSet`,
  * `finance.dossiersReadWithAi`), kept in a separate file so `financeFixtures.ts` stays under the line cap.
  */
-import type { FinanceAdministration, FinanceAiModelChoice, FinanceDossier } from '@whombat/core';
+import {
+  type FinanceAdministration,
+  type FinanceAiModelChoice,
+  type FinanceAiModelWhere,
+  type FinanceDossier,
+  sameAiRoute,
+} from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
   applyAiSuggestions,
@@ -22,7 +28,12 @@ export const FIXTURE_AI_MODELS: readonly FinanceAiModelChoice[] = [
     description: 'Local vision model on your network',
     isDefault: true,
     ready: true,
-    where: { kind: 'local', label: 'Studio Ollama', host: '10.100.0.12:11434' },
+    where: {
+      kind: 'local',
+      label: 'Studio Ollama',
+      host: '10.100.0.12:11434',
+      id: 'http://10.100.0.12:11434/v1',
+    },
   },
   {
     provider: 'claude',
@@ -31,7 +42,7 @@ export const FIXTURE_AI_MODELS: readonly FinanceAiModelChoice[] = [
     description: 'Anthropic Claude Sonnet',
     isDefault: true,
     ready: true,
-    where: { kind: 'cloud', label: 'Anthropic', host: null },
+    where: { kind: 'cloud', label: 'Anthropic', host: null, id: 'cloud:Anthropic' },
   },
   {
     provider: 'codex',
@@ -40,7 +51,12 @@ export const FIXTURE_AI_MODELS: readonly FinanceAiModelChoice[] = [
     description: 'OpenAI GPT-5.4',
     isDefault: true,
     ready: true,
-    where: { kind: 'gateway', label: 'Cloudflare AI Gateway', host: 'OpenAI' },
+    where: {
+      kind: 'gateway',
+      label: 'Cloudflare AI Gateway',
+      host: 'OpenAI',
+      id: 'gateway:con_fxgateway:OpenAI',
+    },
   },
 ];
 
@@ -71,8 +87,22 @@ export async function handleFixtureAiReading(args: {
       enabled: boolean;
       provider: FinanceAiModelChoice['provider'] | null;
       model: string | null;
+      where?: FinanceAiModelWhere | null;
     };
     if (a.version !== b.expectedVersion) return stale(a);
+    // As the box does: switching on carries the place the owner was shown, refused when the model goes elsewhere now.
+    const now = FIXTURE_AI_MODELS.find((m) => m.provider === b.provider && m.model === b.model)?.where;
+    if (b.enabled && now && !sameAiRoute(b.where, now))
+      return json(
+        {
+          error: {
+            code: 'conflict',
+            message: 'This model now sends documents somewhere else.',
+            details: { code: 'ai_route_changed', where: now },
+          },
+        },
+        409,
+      );
     // As the box does: switching on agrees to where the model runs now; off keeps the pick (or the one picked while off).
     const saved = a.aiReading;
     const pick =

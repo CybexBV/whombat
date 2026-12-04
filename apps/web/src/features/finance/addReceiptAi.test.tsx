@@ -9,6 +9,7 @@ import type { FinanceUploadOptions } from '@whombat/client/finance/react';
 import type { FinanceDossier } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { FIXTURE_AI_MODELS } from '../../app/financeFixtureAiReading';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
@@ -50,7 +51,13 @@ async function aiOn(services: AppServices) {
   for (const a of admins.data.administrations) {
     const res = await services.client.request(f.aiReadingSet, {
       params: { burrow: 'burrow-hq', administrationId: a.id },
-      body: { expectedVersion: a.version, enabled: true, provider: 'local', model: 'qwen2.5-vl-7b' },
+      body: {
+        expectedVersion: a.version,
+        enabled: true,
+        provider: 'local',
+        model: 'qwen2.5-vl-7b',
+        where: FIXTURE_AI_MODELS[0]?.where ?? null,
+      },
     });
     if (res.status !== 'ok') throw new Error('switching AI reading on failed');
   }

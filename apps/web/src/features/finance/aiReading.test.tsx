@@ -14,9 +14,11 @@ import type { FinanceDossier } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import { FINANCE_AI_READING_MINOR } from '@whombat/protocol/session';
 import { describe, expect, it, vi } from 'vitest';
+import { FIXTURE_AI_MODELS } from '../../app/financeFixtureAiReading';
 import type { AppServices } from '../../app/services';
 import { pinMockDate } from '../../test/clock';
 import { fixtureServices, renderApp } from '../../test/renderApp';
+import { aiModelSourceKey } from './aiReadingModel';
 
 const f = api.finance;
 const HOLD = 'fad_fxholding';
@@ -46,7 +48,13 @@ function withProtocolMinor(services: AppServices, minor: number): AppServices {
 async function enableAiForHolding(services: AppServices, provider = 'local', model = 'qwen2.5-vl-7b') {
   const res = await services.client.request(f.aiReadingSet, {
     params: { burrow: 'burrow-hq', administrationId: HOLD },
-    body: { expectedVersion: 1, enabled: true, provider: provider as 'local', model },
+    body: {
+      expectedVersion: 1,
+      enabled: true,
+      provider: provider as 'local',
+      model,
+      where: FIXTURE_AI_MODELS.find((m) => m.provider === provider && m.model === model)?.where ?? null,
+    },
   });
   if (res.status !== 'ok') throw new Error('enableAiForHolding failed');
   return res.data.administration;
@@ -112,6 +120,12 @@ describe('Finance AI reading settings', () => {
   it('starts off per business, shows where the picked model runs, and toggles one business independently', async () => {
     const user = userEvent.setup();
     const services = fixtureServices({ finance: 'seeded' });
+    const sets: unknown[] = [];
+    const orig = services.client.session.call.bind(services.client.session);
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      if (ep.id === f.aiReadingSet.id) sets.push((input as { body: unknown }).body);
+      return orig(ep, input, options);
+    });
     renderApp('/settings?tab=finance', services);
 
     // Wait for both administrations and models to finish loading.
@@ -147,13 +161,105 @@ describe('Finance AI reading settings', () => {
     );
     expect(within(tradeRow).getByRole('switch').getAttribute('aria-checked')).toBe('false');
 
-    // Picking the gateway model updates the where-it-runs disclosure to gateway.
+    // Picking the gateway model while on shows where it goes and saves nothing until the owner agrees.
+    sets.length = 0;
     await user.selectOptions(holdSelect, 'codex:gpt-5.4');
     await waitFor(() =>
       expect(holdRow.querySelector('[data-ai-reading-where="gateway"]')?.textContent).toContain(
         'Cloudflare AI Gateway',
       ),
     );
+    expect(sets).toEqual([]);
+    expect(holdRow.querySelector(`[data-ai-reading-pending="${HOLD}"]`)).not.toBeNull();
+
+    // Keeping the current one goes back to it, still unsaved.
+    await user.click(holdRow.querySelector(`[data-ai-reading-pick-cancel="${HOLD}"]`) as HTMLElement);
+    expect(holdSelect.value).toBe('local:qwen2.5-vl-7b');
+    expect(holdRow.querySelector('[data-ai-reading-where="local"]')).not.toBeNull();
+    expect(sets).toEqual([]);
+
+    // Picking it again and agreeing saves it with the place the owner saw.
+    await user.selectOptions(holdSelect, 'codex:gpt-5.4');
+    await user.click(holdRow.querySelector(`[data-ai-reading-agree="${HOLD}"]`) as HTMLElement);
+    await waitFor(() => expect(sets).toHaveLength(1));
+    expect(sets[0]).toMatchObject({
+      enabled: true,
+      provider: 'codex',
+      model: 'gpt-5.4',
+      where: { kind: 'gateway', id: 'gateway:con_fxgateway:OpenAI' },
+    });
+    await waitFor(() => expect(holdRow.querySelector(`[data-ai-reading-pending="${HOLD}"]`)).toBeNull());
+    expect(holdSelect.value).toBe('codex:gpt-5.4');
+  });
+
+  it('refuses a place the owner saw that is no longer where the model runs, and shows the new one', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    // The list the owner sees is from before the model on the network moved to another address.
+    const orig = services.client.session.call.bind(services.client.session);
+    let saved = false;
+    vi.spyOn(services.client.session, 'call').mockImplementation(async (ep, input, options) => {
+      // Until the owner switches on, the list is the old one.
+      if (ep.id === f.aiReadingSet.id && (input as { body: { enabled: boolean } }).body.enabled) saved = true;
+      const res = await orig(ep, input, options);
+      if (ep.id !== f.aiReadingModels.id || res.status !== 200 || saved) return res;
+      const body = res.body as { models: { provider: string; where: unknown }[] };
+      return {
+        ...res,
+        body: {
+          ...body,
+          models: body.models.map((m) =>
+            m.provider === 'local'
+              ? {
+                  ...m,
+                  where: {
+                    kind: 'local',
+                    label: 'Studio Ollama',
+                    host: '10.100.0.99:11434',
+                    id: 'http://10.100.0.99:11434/v1',
+                  },
+                }
+              : m,
+          ),
+        },
+      };
+    });
+    renderApp('/settings?tab=finance', services);
+    await waitFor(() =>
+      expect(
+        document.querySelector(`[data-ai-reading-admin="${HOLD}"] [data-ai-reading-where]`),
+      ).not.toBeNull(),
+    );
+    const holdRow = document.querySelector(`[data-ai-reading-admin="${HOLD}"]`) as HTMLElement;
+    await user.selectOptions(
+      holdRow.querySelector(`[data-ai-reading-model="${HOLD}"]`) as HTMLSelectElement,
+      'local:qwen2.5-vl-7b',
+    );
+    await waitFor(() =>
+      expect(holdRow.querySelector('[data-ai-reading-where="local"]')?.textContent).toContain('10.100.0.99'),
+    );
+    await user.click(within(holdRow).getByRole('switch'));
+
+    // Refused: still off, and the place shown is where the model runs now.
+    await waitFor(() =>
+      expect(holdRow.querySelector('[data-ai-reading-where="local"]')?.textContent).toContain('10.100.0.12'),
+    );
+    expect(within(holdRow).getByRole('switch').getAttribute('aria-checked')).toBe('false');
+    expect(holdRow.textContent).toContain('somewhere else');
+  });
+
+  it('names a model by where it runs: the own network only for a private address', () => {
+    expect(aiModelSourceKey({ provider: 'local', where: FIXTURE_AI_MODELS[0]?.where ?? null })).toBe(
+      'fin.ai.provider.local',
+    );
+    expect(
+      aiModelSourceKey({
+        provider: 'local',
+        where: { kind: 'internet', label: 'Studio Ollama', host: 'models.example.com', id: 'x' },
+      }),
+    ).toBe('fin.ai.provider.internet');
+    expect(aiModelSourceKey({ provider: 'local', where: null })).toBe('fin.ai.provider.own');
+    expect(aiModelSourceKey({ provider: 'claude', where: null })).toBe('fin.ai.provider.claude');
   });
 
   it('keeps the owner’s model: off sends it as it is, and one no longer listed shows as unavailable', async () => {
