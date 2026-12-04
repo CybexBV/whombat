@@ -7,6 +7,7 @@ import type { MessageCatalog } from '@whombat/core/i18n';
 import { EN_ACTIONS } from './en-actions';
 import { EN_FINANCE } from './en-finance';
 import { EN_HOUSE } from './en-house';
+import { EN_HOUSE_HISTORY } from './en-house-history';
 import { EN_MEMBERS } from './en-members';
 import { EN_SERVERS } from './en-servers';
 import { EN_VAULT } from './en-vault';
@@ -3153,4 +3154,5 @@ export const EN = {
   ...EN_ACTIONS,
   ...EN_FINANCE,
   ...EN_HOUSE,
+  ...EN_HOUSE_HISTORY,
 } as const satisfies MessageCatalog;

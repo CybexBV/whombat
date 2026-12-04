@@ -14,7 +14,7 @@ import {
   DOOR_COVER_CLASSES,
   EVERYDAY_COVER_CLASSES,
   isOwnerOnlyHaDomain,
-  matchesDoorWords,
+  namesADoor,
   READ_ONLY_ENGINES,
   resolveClimateTarget,
 } from '../classify.js';
@@ -23,6 +23,7 @@ import {
   type HouseAutomationCapabilityInfo,
   type HouseAutomationProgram,
   type HouseAutomationStep,
+  type HouseBlockStep,
   type HouseHelperDefinition,
   type HouseHelperId,
   type HouseHelperOperation,
@@ -32,6 +33,7 @@ import {
   type HouseSequenceId,
   MAX_EXPANDED_STEPS,
   MAX_SEQUENCE_DEPTH,
+  nestedStepLists,
   SIREN_MAX_RUN_SECONDS,
 } from './model.js';
 
@@ -71,6 +73,7 @@ export const HOUSE_ALLOWLIST_REFUSAL_CODES = [
   'helper_action_mismatch',
   'helper_out_of_range',
   'foreign_step_unsupported',
+  'foreign_house_action_refused',
 ] as const;
 export type HouseAllowlistRefusalCode = (typeof HOUSE_ALLOWLIST_REFUSAL_CODES)[number];
 
@@ -160,7 +163,10 @@ export function isDoorControlCapability(
   if (
     (cap.kind === 'switch' || cap.kind === 'cover' || cap.kind === 'button') &&
     !(cap.ownerSetClass && cap.deviceClass === 'everyday') &&
-    matchesDoorWords(cap.deviceName, cap.capabilityName, cap.roomName, cap.entityId)
+    namesADoor({
+      entityCategory: cap.meta.entityCategory,
+      names: [cap.deviceName, cap.capabilityName, cap.roomName, cap.entityId],
+    })
   ) {
     return true;
   }
@@ -260,7 +266,10 @@ export function checkCapabilityActionAllowed(
     if (command.kind === 'door' && command.command === 'disarm') {
       return { allowed: false, code: 'disarm_not_allowed' };
     }
-    if (command.kind !== 'door' || (command.command !== 'arm_home' && command.command !== 'arm_away')) {
+    if (
+      command.kind !== 'door' ||
+      (command.command !== 'arm_home' && command.command !== 'arm_away' && command.command !== 'arm_night')
+    ) {
       return { allowed: false, code: 'command_not_allowed' };
     }
     if (cap.meta.needsCode) return { allowed: false, code: 'needs_code' };
@@ -512,18 +521,48 @@ function checkSequenceMemoised(
   return ok;
 }
 
+type StepCheck =
+  | ({ allowed: true; expandedSteps: number; subDepth: number } & Extract<
+      HouseAllowlistResult,
+      { allowed: true }
+    >)
+  | Extract<HouseAllowlistResult, { allowed: false }>;
+
+/**
+ * Checks every step inside a branch or loop as if it stood at the top: a branch that could unlock is refused with
+ * the same code as an unlock step. A `count` repeat counts its steps as often as it repeats.
+ */
+function checkBlockMemoised(
+  step: HouseBlockStep,
+  ctx: HouseAllowlistCheckContext,
+  visiting: Set<HouseSequenceId>,
+  memo: Map<HouseSequenceId, SeqMemoEntry>,
+  currentDepth: number,
+): StepCheck {
+  if (currentDepth + 1 > MAX_SEQUENCE_DEPTH) return { allowed: false, code: 'sequence_depth_exceeded' };
+  let inner = 0;
+  let subDepth = 1;
+  for (const list of nestedStepLists(step)) {
+    for (const child of list.steps) {
+      const res = checkStepMemoised(child, ctx, visiting, memo, currentDepth + 1);
+      // The index a scene gives names its own action; the caller names the step this block is.
+      if (!res.allowed) return { ...res, actionIndex: undefined };
+      inner = Math.min(MAX_EXPANDED_STEPS + 1, inner + res.expandedSteps);
+      if (res.subDepth + 1 > subDepth) subDepth = res.subDepth + 1;
+    }
+  }
+  const rounds = step.kind === 'repeat' && step.count !== undefined ? step.count : 1;
+  const expandedSteps = Math.min(MAX_EXPANDED_STEPS + 1, 1 + inner * rounds);
+  return { allowed: true, expandedSteps, subDepth };
+}
+
 function checkStepMemoised(
   step: HouseAutomationStep,
   ctx: HouseAllowlistCheckContext,
   visiting: Set<HouseSequenceId>,
   memo: Map<HouseSequenceId, SeqMemoEntry>,
   currentDepth: number,
-):
-  | ({ allowed: true; expandedSteps: number; subDepth: number } & Extract<
-      HouseAllowlistResult,
-      { allowed: true }
-    >)
-  | Extract<HouseAllowlistResult, { allowed: false }> {
+): StepCheck {
   switch (step.kind) {
     case 'capability': {
       const res = checkCapabilityActionAllowed(step, ctx);
@@ -544,7 +583,13 @@ function checkStepMemoised(
     case 'wait':
     case 'notify':
     case 'foreign':
+    case 'condition':
+    case 'wait_for':
       return { allowed: true, expandedSteps: 1, subDepth: 0 };
+    case 'if':
+    case 'choose':
+    case 'repeat':
+      return checkBlockMemoised(step, ctx, visiting, memo, currentDepth);
     case 'sequence': {
       if (visiting.has(step.sequenceId)) return { allowed: false, code: 'sequence_cycle' };
       if (currentDepth + 1 > MAX_SEQUENCE_DEPTH) return { allowed: false, code: 'sequence_depth_exceeded' };
@@ -650,7 +695,12 @@ export function isHouseActionIdempotent(
     case 'turn_on':
       return capabilityKind !== 'valve' && !opts?.isSiren;
     case 'door':
-      return raw.command === 'lock' || raw.command === 'arm_home' || raw.command === 'arm_away';
+      return (
+        raw.command === 'lock' ||
+        raw.command === 'arm_home' ||
+        raw.command === 'arm_away' ||
+        raw.command === 'arm_night'
+      );
     case 'set_media':
       if (raw.command === undefined) {
         return typeof raw.volume === 'number' && Number.isFinite(raw.volume);

@@ -6,6 +6,7 @@ import {
   type HouseActionCommand,
   type HouseCapabilityKind,
   type HouseCapabilityState,
+  type HouseEngineTimers,
   type HouseIntegrationId,
   type HouseNativeFound,
   HouseServiceActResult,
@@ -22,6 +23,7 @@ import {
   type HouseSetupTurn,
   type HouseSourceDownReason,
 } from '@whombat/core';
+import { HouseServiceAutomations } from '../automations/runner.js';
 import type {
   AnyIntegration,
   InstanceEvents,
@@ -37,6 +39,7 @@ import {
 } from '../net/serial.js';
 import { HOUSE_SSDP_LOCAL_PORT, SsdpSearcher } from '../net/ssdp.js';
 import type { HouseStore, StoredInstance } from '../store/store.js';
+import { type AppleHomeHost, type AppleHomeTestOptions, appleHomeHostIn } from './apple-home.js';
 import {
   type BuildContextOptions,
   buildIntegrationContext,
@@ -70,6 +73,8 @@ function rejectWhenAborted(signal: AbortSignal): { promise: Promise<never>; disp
   const promise = new Promise<never>((_, reject) => {
     fail = () => reject(new DeadlinePassedError('the instance stopped'));
   });
+  // Nobody may be waiting on it (an action that never reached its integration): its rejection is no fault then.
+  promise.catch(() => undefined);
   if (signal.aborted) fail();
   else signal.addEventListener('abort', fail, { once: true });
   return { promise, dispose: () => signal.removeEventListener('abort', fail) };
@@ -96,6 +101,8 @@ const NOT_CONFIRMED: HouseServiceActResult = {
   errorCode: 'not_confirmed',
   detail: null,
 };
+/** The answer for an action that never reached the integration, so nothing was sent. */
+const NOT_REACHED: HouseServiceActResult = { outcome: 'failed', errorCode: 'not_reached', detail: null };
 
 /**
  * Integrations whose controller binds a single box-wide fixed port (Matter binds UDP 5541) and therefore allow at
@@ -136,6 +143,9 @@ export interface HouseHostOptions {
   stillTimeoutMs?: number;
   /** Injectable serial device/bridge hooks for tests. */
   serial?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
+  appleHome?: AppleHomeTestOptions;
+  /** Injectable timers for the native automation engine (tests). */
+  automationTimers?: HouseEngineTimers;
 }
 
 interface InstanceRuntime {
@@ -163,6 +173,8 @@ export type PushListener = (push: HousePushPayload) => void;
 
 export class HouseHost {
   readonly store: HouseStore;
+  /** Whombat's Apple Home bridge, started only once the owner turned it on. */
+  readonly appleHome: AppleHomeHost;
   readonly #integrations = new Map<HouseIntegrationId, AnyIntegration>();
   readonly #runtimes = new Map<string, InstanceRuntime>();
   readonly #setups: HouseSetups;
@@ -185,6 +197,7 @@ export class HouseHost {
   readonly #serialOptions?: { list?: ListSerialDevicesOptions; bridge?: SerialBridgeHooks };
   readonly #mdns = new MdnsResponder();
   readonly #ssdp: SsdpSearcher;
+  readonly #automations: HouseServiceAutomations;
 
   #localAddress: string | null;
   #paused: boolean;
@@ -256,10 +269,42 @@ export class HouseHost {
       },
     );
 
+    this.appleHome = appleHomeHostIn(this.store, this.#listenPorts, {
+      ...options.appleHome,
+      homeAddress: () => this.#localAddress,
+      emit: (push) => this.#emitPush(push),
+      log: this.#log,
+      now: this.#now,
+      initialPaused: this.#paused,
+    });
+
     // Hydrate every persisted instance's cached devices and last-heard states before hubs answer.
     for (const stored of this.store.listInstances()) {
       this.#hydrateRuntime(stored);
     }
+
+    this.#automations = new HouseServiceAutomations({
+      store: this.store,
+      act: (params) => this.act(params),
+      getNativeState: (instanceId, deviceKey, capabilityKey) => {
+        const rt = this.#runtimes.get(instanceId);
+        if (!rt) return null;
+        return (
+          rt.instance?.stateOf(deviceKey, capabilityKey) ??
+          rt.states.get(deviceKey)?.get(capabilityKey) ??
+          null
+        );
+      },
+      emitPush: (push) => this.#emitPush(push),
+      now: this.#now,
+      ...(options.automationTimers ? { timers: options.automationTimers } : {}),
+      log: this.#log,
+    });
+  }
+
+  /** The house automations this service runs; the socket answers their requests directly. */
+  get automations(): HouseServiceAutomations {
+    return this.#automations;
   }
 
   get paused(): boolean {
@@ -293,6 +338,7 @@ export class HouseHost {
     this.#mdns.refreshInterfaces();
     this.#ssdp.refreshInterfaces();
     this.#log.info('house local address updated', { localAddress: next });
+    await this.appleHome.setHomeAddress();
     if (this.#started && !this.#paused && !this.#closed) {
       const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
       await Promise.allSettled(enabled.map((rt) => this.#restart(rt)));
@@ -418,6 +464,7 @@ export class HouseHost {
     }
     const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
     await Promise.allSettled(enabled.map((rt) => this.#startRuntime(rt)));
+    await this.#automations.start();
   }
 
   /**
@@ -429,15 +476,18 @@ export class HouseHost {
     const prev = this.#paused;
     this.#paused = paused;
     this.store.setPaused(paused, 'quarantine');
+    await this.appleHome.setPaused(paused);
 
     if (paused && !prev) {
       this.#log.info('house service paused');
       this.#setups.endAll();
+      await this.#automations.stop();
       await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, true)));
     } else if (!paused && prev && this.#started) {
       this.#log.info('house service resumed');
       const enabled = [...this.#runtimes.values()].filter((rt) => rt.stored.enabled);
       await Promise.allSettled(enabled.map((rt) => this.#startRuntime(rt)));
+      await this.#automations.start();
     }
     return this.#paused;
   }
@@ -573,6 +623,7 @@ export class HouseHost {
       event: guard('event', (deviceKey, capabilityKey, ev) => {
         if (typeof deviceKey !== 'string' || typeof capabilityKey !== 'string') return;
         if (typeof ev?.kind !== 'string' || !Number.isFinite(ev.at)) return;
+        this.#automations.onNativeDeviceEvent(rt.stored.id, deviceKey, capabilityKey, ev.kind, ev.at);
         this.#emitPush({
           kind: 'push',
           event: 'event',
@@ -731,6 +782,7 @@ export class HouseHost {
     }
     capMap.set(capabilityKey, stamped);
     this.store.saveCapabilityState(rt.stored.id, deviceKey, capabilityKey, stamped);
+    this.#automations.onNativeStateChanged(rt.stored.id, deviceKey, capabilityKey, stamped);
     this.#emitPush({
       kind: 'push',
       event: 'state_changed',
@@ -874,6 +926,8 @@ export class HouseHost {
       sharing: def.sharing,
       textKeys: [...def.textKeys],
       canDiscover: typeof def.discover === 'function',
+      // The apps offer "Add a device" on a single integration's page instead of a second setup.
+      single: this.#isSingleIntegration(def),
     }));
   }
 
@@ -1154,15 +1208,23 @@ export class HouseHost {
     const notAfter = Math.min(params.notAfter, now + HOUSE_SERVICE_ACT_MS);
     const leftMs = notAfter - now;
     if (leftMs <= 0) {
-      return { outcome: 'failed', errorCode: 'not_reached', detail: null };
+      return NOT_REACHED;
     }
     // The instance stopping (a pause, a restart, a removal) ends the action too: it can't be confirmed any more.
     const stopped = rt.controller?.signal ?? null;
+    if (stopped?.aborted) {
+      return NOT_REACHED;
+    }
     const stoppedWait = stopped ? rejectWhenAborted(stopped) : null;
     try {
       const res = await runWithAbortDeadline(
         (deadline) => {
           const signal = stopped ? AbortSignal.any([deadline, stopped]) : deadline;
+          // Checked again where the integration is called, a turn later: an action whose deadline passed or whose
+          // instance stopped by then never reaches it, so nothing can be sent.
+          if (signal.aborted || this.#now() >= notAfter) {
+            return Promise.resolve(NOT_REACHED);
+          }
           const work = instance.act({
             deviceKey: params.deviceKey,
             capabilityKey: params.capabilityKey,
@@ -1275,9 +1337,11 @@ export class HouseHost {
     if (this.#closed) return;
     this.#closed = true;
     this.#ready = false;
+    await this.#automations.stop();
     this.#setups.endAll();
     this.#mdns.close();
     this.#ssdp.close();
+    await this.appleHome.close();
     await Promise.allSettled([...this.#runtimes.values()].map((rt) => this.#stopRuntime(rt, false)));
     this.#pushListeners.clear();
   }

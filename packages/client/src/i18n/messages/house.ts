@@ -267,7 +267,7 @@ export const HOUSE_WORDS = treeCatalogs(
       button: 'Button',
       relay: 'Relay',
       light: 'Light',
-      cover: 'Cover',
+      cover: 'Blind or shutter',
       smoke: 'Smoke',
       water_leak: 'Water leak',
       contact: 'Contact',
@@ -275,7 +275,7 @@ export const HOUSE_WORDS = treeCatalogs(
       device_temperature: 'Device temperature',
       external_power: 'External power',
       energy: 'Energy',
-      outlet: 'Outlet',
+      outlet: 'Plug',
       gas: 'Gas',
       water: 'Water',
       flow: 'Flow',
@@ -291,7 +291,7 @@ export const HOUSE_WORDS = treeCatalogs(
       led_brightness: 'Status light brightness',
       identify: 'Identify',
       battery_mode: 'Battery mode',
-      co2: 'CO2',
+      co2: 'CO₂',
       pressure: 'Pressure',
       occupancy: 'Occupancy',
       blind: 'Blind',
@@ -330,222 +330,22 @@ export const HOUSE_WORDS = treeCatalogs(
       ozone: 'Ozone',
       formaldehyde: 'Formaldehyde',
       radon: 'Radon',
-      heat: 'Heat',
-      cold: 'Freeze',
-      tamper: 'Tamper',
-      vibration: 'Vibration',
-      safety: 'Safety',
-      problem: 'Problem',
-      low_battery: 'Low battery',
       siren: 'Siren',
       presence: 'Presence',
+      vibration: 'Vibration',
       voc: 'VOC',
       noise: 'Noise',
       soil_moisture: 'Soil moisture',
+      tamper: 'Tamper',
       battery_low: 'Low battery',
       window_open: 'Window open',
+      safety: 'Safety',
       link_quality: 'Link quality',
       pairing_open: 'Pairing open',
-    },
-    /** A native integration's setup words, by the key its setup step names (`HouseTextKey`). */
-    setupText: {
-      'hue.enter_host': 'Enter your Hue Bridge address',
-      'hue.host': 'Bridge address',
-      'hue.host_hint':
-        'Its IP address on your home network, such as 192.0.2.10. Round first-generation bridges are not supported.',
-      'hue.press_link': 'Press the round link button on your Hue Bridge, then continue.',
-      'hue.update_bridge': 'Update your Hue Bridge software in the Philips Hue app, then try again.',
-      'shelly.connect': 'Connect a Shelly device',
-      'shelly.host': 'Address',
-      'shelly.host_hint': 'IP address or local hostname on your home network, such as 192.0.2.20',
-      'shelly.auth': 'Enter this Shelly’s password',
-      'shelly.username': 'Username',
-      'shelly.password': 'Password',
-      'shelly.password_hint': 'The local password you set in the Shelly app or web page',
-      'shelly.outbound_ws_takeover':
-        'Another system (shown below) currently receives this sensor’s reports. Moving it to Whombat takes those reports away from that system. Choose it below to move it.',
-      'shelly.outbound_ws_wake':
-        'This sensor went back to sleep before Whombat could update it. Press its button to wake it up, then choose it below to try again.',
-      'homewizard.enter_host': 'Enter the address of your HomeWizard device on your home network.',
-      'homewizard.enable_local_api':
-        'Turn on “Local API” for this device in the HomeWizard Energy app (Settings → Meters), then try again.',
-      'homewizard.host_label': 'Device address',
-      'homewizard.host_hint': 'An IP address such as 192.0.2.10 or a local name.',
-      'homewizard.press_button':
-        'Press the button on your HomeWizard device once, then continue within 30 seconds.',
-      'homewizard.press_button_kwh':
-        'Hold the Wi-Fi button on your HomeWizard kWh Meter for 1 to 3 seconds, then continue within 30 seconds.',
-      'esphome.connect': 'Connect an ESPHome device',
-      'esphome.connect.host': 'Address',
-      'esphome.connect.host_hint': 'IP address or local hostname (for example 192.0.2.50 or hallway.local)',
-      'esphome.connect.encryption_key': 'Encryption key',
-      'esphome.connect.encryption_key_hint':
-        'Leave empty if this device has no encryption key or to check automatically',
-      'esphome.encryption_key': 'Enter the device’s encryption key',
-      'esphome.encryption_key.key': 'Encryption key',
-      'esphome.encryption_key.key_hint':
-        'The 32-byte base64 key from the device’s api: encryption: key: setting',
-      'esphome.needs_own_key':
-        'This device has no key of its own yet. Give it one in ESPHome or Home Assistant, then enter it here.',
-      'esphome.password': 'Enter the device’s API password',
-      'esphome.password.password': 'API password',
-      'esphome.password.password_hint': 'Used only by older ESPHome firmware with api: password:',
-      'knx.interface': 'Connect to your KNX/IP interface',
-      'knx.interface.host': 'Interface address',
-      'knx.interface.host_hint': 'IP address on your home network. Leave empty for multicast routing.',
-      'knx.interface.mode': 'Connection type',
-      'knx.interface.mode.tunnel_udp': 'Tunnelling (UDP)',
-      'knx.interface.mode.tunnel_tcp': 'Tunnelling (TCP)',
-      'knx.interface.mode.routing': 'Multicast routing',
-      'knx.interface.client_address': 'Whombat bus address',
-      'knx.interface.client_address_hint':
-        'Only for multicast routing. Pick an unused KNX address (for example 15.15.250), not the router’s own.',
-      'knx.import_file': 'Import your ETS group addresses (XML or CSV) or an unencrypted .knxproj file',
-      'knx.choose_devices': 'Choose the KNX devices to add to your house',
-      'knx.protected_project_hint':
-        'This .knxproj file is password-protected. Export your group addresses as XML or CSV from ETS instead, then upload that file here.',
-      'knx.import_file_invalid_hint':
-        'Whombat couldn’t read any supported KNX group addresses from this file. Check that it’s an ETS group address export (XML or CSV) or an unencrypted .knxproj file.',
-      'knx.secure_only_hint':
-        'This interface requires KNX IP Secure, which Whombat doesn’t support yet. Enable plain tunnelling or routing on the interface, or use another interface.',
-      'knx.no_tunnel_slots_hint':
-        'All tunnel connections on this KNX/IP interface are in use. Free a slot on another device or switch to multicast routing if your router supports it.',
-      'knx.unsupported_port_hint':
-        'Whombat only connects on standard KNX port 3671 and multicast address 224.0.23.12.',
-      'knx.invalid_client_address_hint':
-        'Enter a valid KNX address like 15.15.250 that is different from your router’s own address.',
-      'knx.choose_at_least_one_hint': 'Choose at least one KNX device to continue.',
-      'nibe.connection': 'Connect your Nibe heat pump',
-      'nibe.connection.transport': 'Connection type',
-      'nibe.connection.transport_hint':
-        'Choose NibeGW for F-series pumps (UDP 9999/10000) or Modbus TCP for S-series pumps and SMO S40 (port 502).',
-      'nibe.connection.transport.nibegw': 'NibeGW (F-series over UDP)',
-      'nibe.connection.transport.modbus_tcp': 'Modbus TCP (S-series / SMO S40)',
-      'nibe.connection.host': 'Address',
-      'nibe.connection.host_hint': 'Local IP address or hostname of the heat pump or NibeGW gateway.',
-      'nibe.connection.name': 'Name (optional)',
-      'nibe.connection.unit_id': 'Modbus unit ID (optional)',
-      'nibe.connection.unit_id_hint': 'Only for Modbus TCP: defaults to 1.',
-      'nibe.point_gateway':
-        'Point your NibeGW gateway at this Whombat box and allow reads from it, then continue',
-      'nibe.point_gateway_unanswered':
-        'Whombat heard frames from NibeGW, but read requests were not answered. Set Whombat’s address as both the gateway’s UDP target and an allowed source (udp.source in ESPHome NibeGW), then try again.',
-      'nibe.point_gateway.box_address': 'Whombat’s address',
-      'nibe.point_gateway.box_address_hint':
-        'Set this IP address as both the UDP target and an allowed source (udp.source in ESPHome NibeGW) on your gateway.',
-      'nibe.point_gateway.listen_port': 'UDP target port',
-      'nibe.point_gateway.listen_port_hint':
-        'Set target port 9999, read port 9999 and write port 10000 in NibeGW.',
-      'nibe.register_export':
-        'Import your heat pump’s register export (from Nibe ModbusManager for F-series or menu 7.5.9 on an S-series pump).',
-      'nibe.choose_registers': 'Choose which readings and owner settings to bring in.',
-      'sonos.connect': 'Connect to Sonos',
-      'sonos.field.host': 'Speaker address',
-      'sonos.field.host_hint':
-        'Enter the local IP address of any Sonos speaker in your home. Whombat will find the rest of the household.',
-      'sonos.confirm_speakers': 'Confirm your Sonos speakers',
-      'motionblinds.enter_key': 'Enter your Motion Blinds key',
-      'motionblinds.connect': 'Connect a Motion Blinds bridge',
-      'motionblinds.field.host': 'Bridge address',
-      'motionblinds.field.host_hint':
-        'The bridge’s IP address on your home network, such as 192.0.2.50. Give the bridge a fixed address (a DHCP reservation in your router) so it stays connected.',
-      'motionblinds.field.key': '16-character key',
-      'motionblinds.field.key_hint':
-        'Open the Motion app, go to Settings → About, and tap the About screen 5 times. Include the dashes.',
-      'motionblinds.field.key_hint_discovered':
-        'Open the Motion app, go to Settings → About, and tap the About screen 5 times. Include the dashes. Give the bridge a fixed address (a DHCP reservation in your router) so it stays connected.',
-      'doorbird.credentials':
-        'Connect your DoorBird door station. Create a dedicated user in the DoorBird app with API-Operator, Watch always, Motion, and the door relays it should open.',
-      'doorbird.host': 'Address',
-      'doorbird.host_hint': 'Local HTTP IP address or hostname of the DoorBird station.',
-      'doorbird.username': 'DoorBird user',
-      'doorbird.username_hint': 'The user name from the DoorBird app (for example abcdef0001).',
-      'doorbird.password': 'Password',
-      'doorbird.password_hint': 'The password for that DoorBird user.',
-      'matter.pairing_code': 'Enter the pairing code',
-      'matter.pairing_code.label': 'Pairing code',
-      'matter.pairing_code.hint':
-        'Share the device from Apple Home or Google Home, or open its pairing window on your Wi-Fi network, then enter the 11-digit code or MT: QR code.',
-      'zwave.step.connect': 'Connect your Z-Wave stick',
-      'zwave.step.mode': 'Set up Z-Wave',
-      'zwave.step.keys': 'Enter your existing Z-Wave keys',
-      'zwave.field.target': 'Z-Wave stick address',
-      'zwave.field.target_hint': 'Enter host:port for a network Z-Wave bridge, for example 192.0.2.50:3333.',
-      'zwave.field.mode': 'How do you want to set this stick up?',
-      'zwave.field.mode.migrate_ha': 'Move from Home Assistant without pairing devices again',
-      'zwave.field.mode.new_network': 'Start a new Z-Wave network',
-      'zwave.field.s0_legacy_key': 'S0 Legacy Key',
-      'zwave.field.s2_unauthenticated_key': 'S2 Unauthenticated Key',
-      'zwave.field.s2_authenticated_key': 'S2 Authenticated Key',
-      'zwave.field.s2_access_control_key': 'S2 Access Control Key',
-      'zwave.field.lr_s2_authenticated_key': 'S2 Authenticated Long Range Key',
-      'zwave.field.lr_s2_access_control_key': 'S2 Access Control Long Range Key',
-      'zwave.field.key_hint':
-        '32 hex characters from your Home Assistant Z-Wave JS or Z-Wave JS UI settings.',
-      'zwave.step.device_action': 'Add or remove a Z-Wave device',
-      'zwave.field.device_action': 'What do you want to do?',
-      'zwave.field.device_action.include': 'Add a Z-Wave device',
-      'zwave.field.device_action.exclude': 'Remove a Z-Wave device',
-      'zwave.step.include_window': 'Put your Z-Wave device into pairing mode',
-      'zwave.step.exclude_window': 'Put the Z-Wave device into removal mode',
-      'zwave.step.s2_classes':
-        'Choose S2 security classes. If you choose none, the device joins without security.',
-      'zwave.step.s2_pin': 'Enter the 5-digit PIN from the device',
-      'zwave.step.joined_without_security':
-        'The device joined without security. Remove it, then add it again.',
-      'zwave.step.device_reset': 'The device was reset and can be added now.',
-      'zwave.step.confirm_new_network':
-        'This stick already has devices. With new keys they stay in the list, but the secure ones, such as locks, stop answering. Move the network instead?',
-      'zwave.field.confirm_new_network': 'What do you want to do?',
-      'zwave.field.confirm_new_network.move': 'Move the network from Home Assistant',
-      'zwave.field.confirm_new_network.new_network': 'Start a new network anyway',
-      'zigbee.coordinator_address': 'Connect your Zigbee coordinator',
-      'zigbee.coordinator_address.host': 'Address',
-      'zigbee.coordinator_address.host_hint':
-        'IP address or hostname of your network Zigbee coordinator (for example 192.0.2.40).',
-      'zigbee.coordinator_address.port': 'Port',
-      'zigbee.coordinator_address.port_hint':
-        'TCP port of the coordinator’s serial bridge (6638, 20108, or 8888).',
-      'zigbee.choose_adapter': 'Which chip does your Zigbee coordinator use?',
-      'zigbee.choose_adapter.adapter': 'Coordinator chip',
-      'zigbee.choose_adapter.adapter.ember':
-        'Silicon Labs EmberZNet (ZBDongle-E, SkyConnect, Connect ZBT-1/ZBT-2, SLZB-06M)',
-      'zigbee.choose_adapter.adapter.zstack':
-        'Texas Instruments Z-Stack (ZBDongle-P, SLZB-06/P7/P10, TubesZB, ZigStar)',
-      'zigbee.choose_adapter.adapter.deconz': 'dresden elektronik deCONZ (ConBee II / III)',
-      'zigbee.choose_setup_mode': 'Move an existing Zigbee network or start a new one?',
-      'zigbee.choose_setup_mode.mode': 'Setup mode',
-      'zigbee.choose_setup_mode.mode.backup':
-        'Move an existing network (Home Assistant ZHA or Zigbee2MQTT back-up)',
-      'zigbee.choose_setup_mode.mode.new': 'Start a new Zigbee network',
-      'zigbee.choose_setup_mode.include_database': 'Also import Zigbee2MQTT database.db',
-      'zigbee.choose_setup_mode.include_database_hint':
-        'Turn this on when moving from Zigbee2MQTT so sleeping sensors work right away without waiting to wake up.',
-      'zigbee.confirm_erase_network': 'This stick already holds a Zigbee network',
-      'zigbee.confirm_erase_network.action': 'What would you like to do?',
-      'zigbee.confirm_erase_network.action_hint':
-        'Starting a new network will erase the network on this stick and unpair its devices.',
-      'zigbee.confirm_erase_network.action.move_existing':
-        'Move the existing network instead (import back-up)',
-      'zigbee.confirm_erase_network.action.erase_and_start_new':
-        'Erase the network on this stick and start a new one',
-      'zigbee.confirm_erase_unchecked': 'Whombat couldn’t check whether this stick holds a Zigbee network',
-      'zigbee.confirm_replace_network':
-        'This stick holds a different Zigbee network than your back-up, or Whombat couldn’t check it',
-      'zigbee.confirm_replace_network.action': 'What would you like to do?',
-      'zigbee.confirm_replace_network.action_hint':
-        'Restoring your back-up erases the network on this stick and unpairs its devices.',
-      'zigbee.confirm_replace_network.action.replace_with_backup':
-        'Erase the network on this stick and restore my back-up',
-      'zigbee.confirm_replace_network.action.stop': 'Stop and leave the stick as it is',
-      'zigbee.backup_file':
-        'First stop Home Assistant ZHA or Zigbee2MQTT so it releases the stick, then upload your coordinator back-up JSON.',
-      'zigbee.database_file':
-        'Upload your Zigbee2MQTT database.db file so Whombat knows your paired devices right away.',
-      'zigbee.pairing_window':
-        'Put your Zigbee device in pairing mode while Whombat listens for up to 3 minutes.',
-      'zigbee.update_firmware':
-        'This stick’s firmware is too old for Whombat. Update it to EmberZNet 7.4 or newer, then try again.',
+      heat: 'Heat',
+      cold: 'Freeze',
+      problem: 'Problem',
+      low_battery: 'Low battery',
     },
     /** Why a native integration's setup stopped, where the integration words it itself. */
     setupError: {
@@ -810,11 +610,11 @@ export const HOUSE_WORDS = treeCatalogs(
       count: 'Aantal',
       total: 'Totaal',
       motion: 'Beweging',
-      illuminance: 'Lichtniveau',
+      illuminance: 'Lichtsterkte',
       button: 'Knop',
       relay: 'Relais',
       light: 'Lamp',
-      cover: 'Rolluik of poort',
+      cover: 'Rolluik of zonwering',
       smoke: 'Rook',
       water_leak: 'Waterlek',
       contact: 'Contact',
@@ -822,7 +622,7 @@ export const HOUSE_WORDS = treeCatalogs(
       device_temperature: 'Apparaattemperatuur',
       external_power: 'Externe voeding',
       energy: 'Energie',
-      outlet: 'Stopcontact',
+      outlet: 'Stekker',
       gas: 'Gas',
       water: 'Water',
       flow: 'Doorstroming',
@@ -838,8 +638,8 @@ export const HOUSE_WORDS = treeCatalogs(
       led_brightness: 'Helderheid statuslampje',
       identify: 'Identificeren',
       battery_mode: 'Batterijmodus',
-      co2: 'CO2',
-      pressure: 'Luchtdruk',
+      co2: 'CO₂',
+      pressure: 'Druk',
       occupancy: 'Aanwezigheid',
       blind: 'Jaloezie',
       shade: 'Rolgordijn',
@@ -869,233 +669,30 @@ export const HOUSE_WORDS = treeCatalogs(
       valve: 'Klep',
       water_valve: 'Waterklep',
       air_quality: 'Luchtkwaliteit',
-      pm25: 'PM2.5',
-      pm10: 'PM10',
-      pm1: 'PM1',
+      pm25: 'Fijnstof (PM2,5)',
+      pm10: 'Fijnstof (PM10)',
+      pm1: 'Fijnstof (PM1)',
       tvoc: 'VOS',
       no2: 'Stikstofdioxide',
       ozone: 'Ozon',
       formaldehyde: 'Formaldehyde',
       radon: 'Radon',
-      heat: 'Hitte',
-      cold: 'Vorst',
-      tamper: 'Sabotage',
-      vibration: 'Trilling',
-      safety: 'Veiligheid',
-      problem: 'Probleem',
-      low_battery: 'Batterij bijna leeg',
       siren: 'Sirene',
       presence: 'Aanwezigheid',
+      vibration: 'Trilling',
       voc: 'VOS',
       noise: 'Geluid',
       soil_moisture: 'Bodemvochtigheid',
+      tamper: 'Sabotage',
       battery_low: 'Batterij bijna leeg',
       window_open: 'Raam open',
+      safety: 'Veiligheid',
       link_quality: 'Signaalsterkte',
       pairing_open: 'Koppelen open',
-    },
-    /** A native integration's setup words, by the key its setup step names (`HouseTextKey`). */
-    setupText: {
-      'hue.enter_host': 'Vul het adres van je Hue Bridge in',
-      'hue.host': 'Adres van de bridge',
-      'hue.host_hint':
-        'Het IP-adres in je thuisnetwerk, bijvoorbeeld 192.0.2.10. Ronde bridges van de eerste generatie worden niet ondersteund.',
-      'hue.press_link': 'Druk op de ronde knop bovenop je Hue Bridge en ga verder.',
-      'hue.update_bridge':
-        'Werk de software van je Hue Bridge bij in de Philips Hue-app en probeer het opnieuw.',
-      'shelly.connect': 'Koppel een Shelly-apparaat',
-      'shelly.host': 'Adres',
-      'shelly.host_hint': 'IP-adres of lokale naam op je thuisnetwerk, zoals 192.0.2.20',
-      'shelly.auth': 'Vul het wachtwoord van deze Shelly in',
-      'shelly.username': 'Gebruikersnaam',
-      'shelly.password': 'Wachtwoord',
-      'shelly.password_hint': 'Het lokale wachtwoord dat je in de Shelly-app of webpagina hebt ingesteld',
-      'shelly.outbound_ws_takeover':
-        'Een ander systeem (hieronder getoond) ontvangt nu de meldingen van deze sensor. Als je hem naar Whombat verplaatst, krijgt dat systeem ze niet meer. Kies hem hieronder om hem te verplaatsen.',
-      'shelly.outbound_ws_wake':
-        'Deze sensor ging weer slapen voordat Whombat hem kon bijwerken. Druk op de knop om hem wakker te maken en kies hem hieronder opnieuw.',
-      'homewizard.enter_host': 'Vul het adres van je HomeWizard-apparaat in je thuisnetwerk in.',
-      'homewizard.enable_local_api':
-        'Zet “Lokale API” voor dit apparaat aan in de HomeWizard Energy-app (Instellingen → Meters) en probeer het opnieuw.',
-      'homewizard.host_label': 'Adres van het apparaat',
-      'homewizard.host_hint': 'Een IP-adres zoals 192.0.2.10 of een lokale naam.',
-      'homewizard.press_button':
-        'Druk eenmaal op de knop van je HomeWizard-apparaat en ga binnen 30 seconden verder.',
-      'homewizard.press_button_kwh':
-        'Houd de Wi-Fi-knop op je HomeWizard kWh-meter 1 tot 3 seconden ingedrukt en ga binnen 30 seconden verder.',
-      'esphome.connect': 'Verbind een ESPHome-apparaat',
-      'esphome.connect.host': 'Adres',
-      'esphome.connect.host_hint': 'IP-adres of lokale hostnaam (bijvoorbeeld 192.0.2.50 of hal.local)',
-      'esphome.connect.encryption_key': 'Versleutelingssleutel',
-      'esphome.connect.encryption_key_hint':
-        'Laat leeg als dit apparaat geen sleutel heeft of om dit automatisch te controleren',
-      'esphome.encryption_key': 'Vul de versleutelingssleutel van het apparaat in',
-      'esphome.encryption_key.key': 'Versleutelingssleutel',
-      'esphome.encryption_key.key_hint':
-        'De base64-sleutel van 32 bytes uit de instelling api: encryption: key: van het apparaat',
-      'esphome.needs_own_key':
-        'Dit apparaat heeft nog geen eigen sleutel. Geef het er een in ESPHome of Home Assistant en vul die daarna hier in.',
-      'esphome.password': 'Vul het API-wachtwoord van het apparaat in',
-      'esphome.password.password': 'API-wachtwoord',
-      'esphome.password.password_hint': 'Alleen voor oudere ESPHome-firmware met api: password:',
-      'knx.interface': 'Verbind met je KNX/IP-interface',
-      'knx.interface.host': 'Adres van de interface',
-      'knx.interface.host_hint': 'IP-adres op je thuisnetwerk. Laat leeg voor multicast routing.',
-      'knx.interface.mode': 'Type verbinding',
-      'knx.interface.mode.tunnel_udp': 'Tunnelling (UDP)',
-      'knx.interface.mode.tunnel_tcp': 'Tunnelling (TCP)',
-      'knx.interface.mode.routing': 'Multicast routing',
-      'knx.interface.client_address': 'Busadres van Whombat',
-      'knx.interface.client_address_hint':
-        'Alleen voor multicast routing. Kies een vrij KNX-adres (bijvoorbeeld 15.15.250), niet dat van de router zelf.',
-      'knx.import_file': 'Importeer je ETS-groepsadressen (XML of CSV) of een onversleuteld .knxproj-bestand',
-      'knx.choose_devices': 'Kies welke KNX-apparaten je aan je huis wilt toevoegen',
-      'knx.protected_project_hint':
-        'Dit .knxproj-bestand is beveiligd met een wachtwoord. Exporteer je groepsadressen in ETS als XML of CSV en upload dat bestand hier.',
-      'knx.import_file_invalid_hint':
-        'Whombat kon geen ondersteunde KNX-groepsadressen uit dit bestand lezen. Controleer of het een ETS-groepsadressexport (XML of CSV) of een onversleuteld .knxproj-bestand is.',
-      'knx.secure_only_hint':
-        'Deze interface vereist KNX IP Secure en dat ondersteunt Whombat nog niet. Zet gewone tunnelling of routing aan op de interface, of gebruik een andere interface.',
-      'knx.no_tunnel_slots_hint':
-        'Alle tunnelverbindingen op deze KNX/IP-interface zijn bezet. Maak een plek vrij op een ander apparaat of kies multicast routing als je router dat ondersteunt.',
-      'knx.unsupported_port_hint':
-        'Whombat verbindt alleen via standaard KNX-poort 3671 en multicast-adres 224.0.23.12.',
-      'knx.invalid_client_address_hint':
-        'Vul een geldig KNX-adres in zoals 15.15.250, anders dan het eigen adres van je router.',
-      'knx.choose_at_least_one_hint': 'Kies minstens één KNX-apparaat om door te gaan.',
-      'nibe.connection': 'Verbind je Nibe-warmtepomp',
-      'nibe.connection.transport': 'Type verbinding',
-      'nibe.connection.transport_hint':
-        'Kies NibeGW voor F-serie warmtepompen (UDP 9999/10000) of Modbus TCP voor S-serie en SMO S40 (poort 502).',
-      'nibe.connection.transport.nibegw': 'NibeGW (F-serie via UDP)',
-      'nibe.connection.transport.modbus_tcp': 'Modbus TCP (S-serie / SMO S40)',
-      'nibe.connection.host': 'Adres',
-      'nibe.connection.host_hint': 'Lokaal IP-adres of hostnaam van de warmtepomp of NibeGW-gateway.',
-      'nibe.connection.name': 'Naam (optioneel)',
-      'nibe.connection.unit_id': 'Modbus unit-ID (optioneel)',
-      'nibe.connection.unit_id_hint': 'Alleen voor Modbus TCP: standaard 1.',
-      'nibe.point_gateway':
-        'Richt je NibeGW-gateway op deze Whombat, sta leesverzoeken ervan toe en ga verder',
-      'nibe.point_gateway_unanswered':
-        'Whombat ontving berichten van NibeGW, maar leesverzoeken kregen geen antwoord. Stel het adres van Whombat in als zowel het UDP-doel als een toegestane bron (udp.source in ESPHome NibeGW) en probeer opnieuw.',
-      'nibe.point_gateway.box_address': 'Adres van Whombat',
-      'nibe.point_gateway.box_address_hint':
-        'Stel dit IP-adres in als zowel het UDP-doel als een toegestane bron (udp.source in ESPHome NibeGW) op je gateway.',
-      'nibe.point_gateway.listen_port': 'UDP-doelpoort',
-      'nibe.point_gateway.listen_port_hint':
-        'Stel doelpoort 9999, leespoort 9999 en schrijfpoort 10000 in op NibeGW.',
-      'nibe.register_export':
-        'Importeer het registerbestand van je warmtepomp (uit Nibe ModbusManager voor F-serie of menu 7.5.9 op een S-serie pomp).',
-      'nibe.choose_registers': 'Kies welke metingen en instellingen je wilt toevoegen.',
-      'sonos.connect': 'Verbind met Sonos',
-      'sonos.field.host': 'Adres van een speaker',
-      'sonos.field.host_hint':
-        'Vul het lokale IP-adres in van een Sonos-speaker in huis. Whombat vindt de rest vanzelf.',
-      'sonos.confirm_speakers': 'Bevestig je Sonos-speakers',
-      'motionblinds.enter_key': 'Vul je Motion Blinds-sleutel in',
-      'motionblinds.connect': 'Koppel een Motion Blinds-bridge',
-      'motionblinds.field.host': 'Adres van de bridge',
-      'motionblinds.field.host_hint':
-        'Het IP-adres van de bridge op je thuisnetwerk, zoals 192.0.2.50. Geef de bridge een vast adres (een DHCP-reservering in je router) zodat hij verbonden blijft.',
-      'motionblinds.field.key': 'Sleutel van 16 tekens',
-      'motionblinds.field.key_hint':
-        'Open de Motion-app, ga naar Instellingen → Over en tik 5 keer op het Over-scherm. Neem de streepjes mee.',
-      'motionblinds.field.key_hint_discovered':
-        'Open de Motion-app, ga naar Instellingen → Over en tik 5 keer op het Over-scherm. Neem de streepjes mee. Geef de bridge een vast adres (een DHCP-reservering in je router) zodat hij verbonden blijft.',
-      'doorbird.credentials':
-        'Koppel je DoorBird-deurstation. Maak in de DoorBird-app een eigen gebruiker aan met API-Operator, Altijd kijken, Beweging en de deurrelais die geopend mogen worden.',
-      'doorbird.host': 'Adres',
-      'doorbird.host_hint': 'Lokaal HTTP IP-adres of hostnaam van het DoorBird-station.',
-      'doorbird.username': 'DoorBird-gebruiker',
-      'doorbird.username_hint': 'De gebruikersnaam uit de DoorBird-app (bijvoorbeeld abcdef0001).',
-      'doorbird.password': 'Wachtwoord',
-      'doorbird.password_hint': 'Het wachtwoord van die DoorBird-gebruiker.',
-      'matter.pairing_code': 'Voer de koppelcode in',
-      'matter.pairing_code.label': 'Koppelcode',
-      'matter.pairing_code.hint':
-        'Deel het apparaat vanuit Apple Woning of Google Home, of open het koppelvenster op je wifi-netwerk, en vul de 11-cijferige code of MT:-QR-code in.',
-      'zwave.step.connect': 'Verbind je Z-Wave-stick',
-      'zwave.step.mode': 'Z-Wave instellen',
-      'zwave.step.keys': 'Vul je bestaande Z-Wave-sleutels in',
-      'zwave.field.target': 'Adres van de Z-Wave-stick',
-      'zwave.field.target_hint':
-        'Vul host:poort in voor een Z-Wave-netwerkbridge, bijvoorbeeld 192.0.2.50:3333.',
-      'zwave.field.mode': 'Hoe wil je deze stick instellen?',
-      'zwave.field.mode.migrate_ha': 'Overstappen van Home Assistant zonder apparaten opnieuw te koppelen',
-      'zwave.field.mode.new_network': 'Een nieuw Z-Wave-netwerk starten',
-      'zwave.field.s0_legacy_key': 'S0 Legacy-sleutel',
-      'zwave.field.s2_unauthenticated_key': 'S2 Unauthenticated-sleutel',
-      'zwave.field.s2_authenticated_key': 'S2 Authenticated-sleutel',
-      'zwave.field.s2_access_control_key': 'S2 Access Control-sleutel',
-      'zwave.field.lr_s2_authenticated_key': 'S2 Authenticated Long Range-sleutel',
-      'zwave.field.lr_s2_access_control_key': 'S2 Access Control Long Range-sleutel',
-      'zwave.field.key_hint':
-        '32 hex-tekens uit je Z-Wave JS- of Z-Wave JS UI-instellingen in Home Assistant.',
-      'zwave.step.device_action': 'Een Z-Wave-apparaat toevoegen of verwijderen',
-      'zwave.field.device_action': 'Wat wil je doen?',
-      'zwave.field.device_action.include': 'Een Z-Wave-apparaat toevoegen',
-      'zwave.field.device_action.exclude': 'Een Z-Wave-apparaat verwijderen',
-      'zwave.step.include_window': 'Zet je Z-Wave-apparaat in koppelstand',
-      'zwave.step.exclude_window': 'Zet het Z-Wave-apparaat in verwijderstand',
-      'zwave.step.s2_classes':
-        'Kies de S2-beveiligingsklassen. Kies je er geen, dan wordt het apparaat zonder beveiliging gekoppeld.',
-      'zwave.step.s2_pin': 'Vul de 5-cijferige pincode van het apparaat in',
-      'zwave.step.joined_without_security':
-        'Het apparaat is zonder beveiliging gekoppeld. Verwijder het en voeg het daarna opnieuw toe.',
-      'zwave.step.device_reset': 'Het apparaat is gereset. Je kunt het nu toevoegen.',
-      'zwave.step.confirm_new_network':
-        'Op deze stick staan al apparaten. Met nieuwe sleutels blijven ze in de lijst staan, maar de beveiligde, zoals sloten, reageren niet meer. Wil je het netwerk liever overzetten?',
-      'zwave.field.confirm_new_network': 'Wat wil je doen?',
-      'zwave.field.confirm_new_network.move': 'Het netwerk overzetten van Home Assistant',
-      'zwave.field.confirm_new_network.new_network': 'Toch een nieuw netwerk starten',
-      'zigbee.coordinator_address': 'Verbind je Zigbee-coördinator',
-      'zigbee.coordinator_address.host': 'Adres',
-      'zigbee.coordinator_address.host_hint':
-        'IP-adres of hostnaam van je Zigbee-netwerkcoördinator (bijvoorbeeld 192.0.2.40).',
-      'zigbee.coordinator_address.port': 'Poort',
-      'zigbee.coordinator_address.port_hint':
-        'TCP-poort van de seriële brug van je coördinator (6638, 20108 of 8888).',
-      'zigbee.choose_adapter': 'Welke chip gebruikt je Zigbee-coördinator?',
-      'zigbee.choose_adapter.adapter': 'Coördinatorchip',
-      'zigbee.choose_adapter.adapter.ember':
-        'Silicon Labs EmberZNet (ZBDongle-E, SkyConnect, Connect ZBT-1/ZBT-2, SLZB-06M)',
-      'zigbee.choose_adapter.adapter.zstack':
-        'Texas Instruments Z-Stack (ZBDongle-P, SLZB-06/P7/P10, TubesZB, ZigStar)',
-      'zigbee.choose_adapter.adapter.deconz': 'dresden elektronik deCONZ (ConBee II / III)',
-      'zigbee.choose_setup_mode': 'Een bestaand Zigbee-netwerk overzetten of nieuw beginnen?',
-      'zigbee.choose_setup_mode.mode': 'Instelwijze',
-      'zigbee.choose_setup_mode.mode.backup':
-        'Bestaand netwerk overzetten (back-up uit Home Assistant ZHA of Zigbee2MQTT)',
-      'zigbee.choose_setup_mode.mode.new': 'Nieuw Zigbee-netwerk starten',
-      'zigbee.choose_setup_mode.include_database': 'Ook Zigbee2MQTT database.db importeren',
-      'zigbee.choose_setup_mode.include_database_hint':
-        'Zet dit aan als je overstapt van Zigbee2MQTT, zodat slaapsensoren meteen werken zonder te wachten tot ze wakker worden.',
-      'zigbee.confirm_erase_network': 'Op deze stick staat al een Zigbee-netwerk',
-      'zigbee.confirm_erase_network.action': 'Wat wil je doen?',
-      'zigbee.confirm_erase_network.action_hint':
-        'Een nieuw netwerk starten wist het netwerk op deze stick en ontkoppelt de apparaten.',
-      'zigbee.confirm_erase_network.action.move_existing':
-        'In plaats daarvan het bestaande netwerk overzetten (back-up importeren)',
-      'zigbee.confirm_erase_network.action.erase_and_start_new':
-        'Het netwerk op deze stick wissen en een nieuw netwerk starten',
-      'zigbee.confirm_erase_unchecked':
-        'Whombat kon niet nagaan of er al een Zigbee-netwerk op deze stick staat',
-      'zigbee.confirm_replace_network':
-        'Op deze stick staat een ander Zigbee-netwerk dan in je back-up, of Whombat kon het niet nagaan',
-      'zigbee.confirm_replace_network.action': 'Wat wil je doen?',
-      'zigbee.confirm_replace_network.action_hint':
-        'Je back-up terugzetten wist het netwerk op deze stick en ontkoppelt de apparaten.',
-      'zigbee.confirm_replace_network.action.replace_with_backup':
-        'Het netwerk op deze stick wissen en mijn back-up terugzetten',
-      'zigbee.confirm_replace_network.action.stop': 'Stoppen en de stick laten zoals hij is',
-      'zigbee.backup_file':
-        'Stop eerst Home Assistant ZHA of Zigbee2MQTT zodat de stick vrijkomt, en upload daarna je coördinator-back-up (JSON).',
-      'zigbee.database_file':
-        'Upload je Zigbee2MQTT database.db-bestand zodat Whombat je gekoppelde apparaten meteen kent.',
-      'zigbee.pairing_window':
-        'Zet je Zigbee-apparaat in koppelstand terwijl Whombat maximaal 3 minuten luistert.',
-      'zigbee.update_firmware':
-        'De firmware van deze stick is te oud voor Whombat. Werk hem bij naar EmberZNet 7.4 of nieuwer en probeer het daarna opnieuw.',
+      heat: 'Hitte',
+      cold: 'Vorst',
+      problem: 'Probleem',
+      low_battery: 'Batterij bijna leeg',
     },
     /** Why a native integration's setup stopped, where the integration words it itself. */
     setupError: {

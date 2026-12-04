@@ -43,6 +43,7 @@ import {
   deviceSkills,
   houseCapabilities,
   houseDevices,
+  houseHaAutomationImports,
   houseInventories,
   houseInventoryDecisions,
   houseSources,
@@ -51,7 +52,7 @@ import {
 import { ApiError, notFound } from '../lib/errors';
 import { ok } from '../routes/define';
 import type { Services } from '../services';
-import { protocolKnowsHouseInventory, requireHouseOwner } from './access';
+import { protocolKnowsHouseInventory, protocolKnowsHouseMoving, requireHouseOwner } from './access';
 import {
   houseInventoryDecide,
   houseInventoryPruneTokens,
@@ -66,6 +67,7 @@ import {
   sealInventoryAdminToken,
   verifyHaAdminToken,
 } from './ha-inventory';
+import { computeMoveOffersForHouse } from './moving';
 
 const MAX_RELATED_PER_KIND = 100;
 
@@ -96,7 +98,10 @@ interface HouseWithHaSources {
   haSources: (typeof houseSources.$inferSelect)[];
 }
 
-async function loadHouseAndHaSources(services: Services, burrowId: string): Promise<HouseWithHaSources> {
+export async function loadHouseAndHaSources(
+  services: Services,
+  burrowId: string,
+): Promise<HouseWithHaSources> {
   const [house] = await services.db
     .select({ id: houses.id })
     .from(houses)
@@ -109,7 +114,7 @@ async function loadHouseAndHaSources(services: Services, burrowId: string): Prom
   return { houseId: house.id, haSources };
 }
 
-function pickHaSource(
+export function pickHaSource(
   haSources: readonly (typeof houseSources.$inferSelect)[],
   requestedSourceId?: string,
 ): typeof houseSources.$inferSelect {
@@ -127,7 +132,7 @@ function pickHaSource(
   return first;
 }
 
-async function loadActiveConnection(
+export async function loadActiveConnection(
   services: Services,
   connectionId: string | null,
 ): Promise<typeof catalogConnections.$inferSelect> {
@@ -152,7 +157,7 @@ async function loadActiveConnection(
  * Checks whether `invRow`'s held admin token is active; if it has expired (`<= now`), drops it
  * through the commit pipeline immediately and returns `{ active: false, token: null, expiresAt: null }`.
  */
-async function resolveHeldAdminToken(
+export async function resolveHeldAdminToken(
   services: Services,
   burrowId: string,
   invRow: typeof houseInventories.$inferSelect | undefined,
@@ -201,13 +206,15 @@ async function loadMovedContext(
     if (sk.host) deviceDescriptionNames.push(sk.host);
   }
 
-  const [devRows, capRows] = await Promise.all([
+  const [devRows, capRows, importRows] = await Promise.all([
     services.db
       .select({
         id: houseDevices.id,
         engine: houseDevices.engine,
         deviceExternalId: houseDevices.deviceExternalId,
         entityId: houseDevices.entityId,
+        originHaDeviceId: houseDevices.originHaDeviceId,
+        originHaEntityIds: houseDevices.originHaEntityIds,
       })
       .from(houseDevices)
       .where(and(eq(houseDevices.houseId, houseId), isNull(houseDevices.goneAt))),
@@ -215,9 +222,20 @@ async function loadMovedContext(
       .select({
         deviceId: houseCapabilities.deviceId,
         entityId: houseCapabilities.entityId,
+        originHaEntityId: houseCapabilities.originHaEntityId,
       })
       .from(houseCapabilities)
       .where(eq(houseCapabilities.houseId, houseId)),
+    services.db
+      .select({
+        itemKind: houseHaAutomationImports.itemKind,
+        haEntityId: houseHaAutomationImports.haEntityId,
+        enabled: houseHaAutomationImports.enabled,
+        haEnabledLastSeen: houseHaAutomationImports.haEnabledLastSeen,
+        haSwitchedOffAt: houseHaAutomationImports.haSwitchedOffAt,
+      })
+      .from(houseHaAutomationImports)
+      .where(eq(houseHaAutomationImports.houseId, houseId)),
   ]);
 
   const engineByDeviceId = new Map<string, string>();
@@ -229,29 +247,53 @@ async function loadMovedContext(
   for (const d of devRows) {
     engineByDeviceId.set(d.id, d.engine);
     const nonHa = d.engine !== 'homeassistant';
-    if (d.deviceExternalId) {
-      if (nonHa || !whombatDeviceByHaDeviceId.has(d.deviceExternalId)) {
-        whombatDeviceByHaDeviceId.set(d.deviceExternalId, d.id);
+    for (const haDevId of [d.deviceExternalId, d.originHaDeviceId]) {
+      if (!haDevId) continue;
+      if (nonHa || !whombatDeviceByHaDeviceId.has(haDevId)) {
+        whombatDeviceByHaDeviceId.set(haDevId, d.id);
       }
-      if (nonHa) movedHaDeviceIds.add(d.deviceExternalId);
+      if (nonHa) movedHaDeviceIds.add(haDevId);
     }
-    if (d.entityId) {
-      if (nonHa || !whombatDeviceByEntityId.has(d.entityId)) {
-        whombatDeviceByEntityId.set(d.entityId, d.id);
+    const devEntityIds = [...(d.entityId ? [d.entityId] : []), ...(d.originHaEntityIds ?? [])];
+    for (const eid of devEntityIds) {
+      if (!eid) continue;
+      if (nonHa || !whombatDeviceByEntityId.has(eid)) {
+        whombatDeviceByEntityId.set(eid, d.id);
       }
-      if (nonHa) movedEntityIds.add(d.entityId);
+      if (nonHa) movedEntityIds.add(eid);
     }
   }
   for (const c of capRows) {
-    if (!c.entityId) continue;
     const eng = engineByDeviceId.get(c.deviceId);
     if (!eng) continue;
     const nonHa = eng !== 'homeassistant';
-    if (nonHa || !whombatDeviceByEntityId.has(c.entityId)) {
-      whombatDeviceByEntityId.set(c.entityId, c.deviceId);
+    for (const eid of [c.entityId, c.originHaEntityId]) {
+      if (!eid) continue;
+      if (nonHa || !whombatDeviceByEntityId.has(eid)) {
+        whombatDeviceByEntityId.set(eid, c.deviceId);
+      }
+      if (nonHa) {
+        movedEntityIds.add(eid);
+      }
     }
-    if (nonHa) {
-      movedEntityIds.add(c.entityId);
+  }
+
+  const movedAutomationEntityIds = new Set<string>();
+  const movedScriptEntityIds = new Set<string>();
+  const movedSceneEntityIds = new Set<string>();
+  const movedHelperEntityIds = new Set<string>();
+
+  for (const imp of importRows) {
+    const eid = imp.haEntityId.toLowerCase();
+    if (imp.itemKind === 'automation') {
+      const haOff = !imp.haEnabledLastSeen || imp.haSwitchedOffAt !== null;
+      if (imp.enabled && haOff) movedAutomationEntityIds.add(eid);
+    } else if (imp.itemKind === 'script') {
+      movedScriptEntityIds.add(eid);
+    } else if (imp.itemKind === 'scene') {
+      movedSceneEntityIds.add(eid);
+    } else if (imp.itemKind === 'helper') {
+      movedHelperEntityIds.add(eid);
     }
   }
 
@@ -261,6 +303,10 @@ async function loadMovedContext(
       movedEntityIds,
       whombatDeviceByHaDeviceId,
       whombatDeviceByEntityId,
+      movedAutomationEntityIds,
+      movedScriptEntityIds,
+      movedSceneEntityIds,
+      movedHelperEntityIds,
     },
     deviceDescriptionNames,
   };
@@ -480,6 +526,33 @@ export async function readHouseInventory(
     limit: query.limit,
     envelopeBytes,
   });
+
+  if (
+    protocolKnowsHouseMoving(protocolMinor) &&
+    (page.section === 'devices' || page.section === 'integrations')
+  ) {
+    const offers = await computeMoveOffersForHouse(services, houseId);
+    const attachOffer = (d: {
+      moved: boolean;
+      whombatDeviceId: string | null;
+      haDeviceId: string | null;
+      moveOffer?: import('@whombat/core').HouseDeviceMoveOffer | null;
+    }) => {
+      if (d.moved) return;
+      const offer =
+        (d.whombatDeviceId ? offers.byDeviceId.get(d.whombatDeviceId) : undefined) ??
+        (d.haDeviceId ? offers.byHaDeviceId.get(d.haDeviceId) : undefined) ??
+        null;
+      if (offer) d.moveOffer = offer;
+    };
+    if (page.section === 'devices') {
+      for (const d of page.devices) attachOffer(d);
+    } else if (page.section === 'integrations') {
+      for (const integ of page.integrations) {
+        for (const d of integ.devices) attachOffer(d);
+      }
+    }
+  }
 
   return {
     houseId,
@@ -856,4 +929,78 @@ export async function pruneExpiredInventoryTokens(
     if (res.status === 'ok') total += res.result.cleared;
   }
   return total;
+}
+
+/** At most this many of Home Assistant's HomeKit Bridges are offered as a start for Whombat's Apple Home. */
+const APPLE_HOME_HA_BRIDGES_MAX = 20;
+
+/**
+ * Home Assistant's own HomeKit Bridges for a burrow, from the stored inventory reads, each with the entity ids it shows
+ * in Apple Home: the entities the read named and the house's own capabilities of that source, matched against the
+ * bridge's filter (or its sample when the filter couldn't be read). Null when no inventory read is stored.
+ */
+export async function readHaAppleHomeBridges(
+  services: Services,
+  burrowId: string,
+): Promise<{ id: string; name: string; entityIds: string[] }[] | null> {
+  const [house] = await services.db
+    .select({ id: houses.id })
+    .from(houses)
+    .where(eq(houses.burrowId, burrowId));
+  if (!house) return null;
+  const rows = await services.db
+    .select({ sourceId: houseInventories.sourceId, snapshot: houseInventories.snapshot })
+    .from(houseInventories)
+    .innerJoin(houseSources, eq(houseSources.id, houseInventories.sourceId))
+    .where(
+      and(
+        eq(houseInventories.houseId, house.id),
+        eq(houseSources.engine, 'homeassistant'),
+        eq(houseSources.enabled, true),
+        isNotNull(houseInventories.snapshot),
+      ),
+    );
+  const read = rows.filter(
+    (r): r is { sourceId: string; snapshot: HouseInventoryStoredSnapshot } => !!r.snapshot,
+  );
+  if (read.length === 0) return null;
+
+  const capRows = await services.db
+    .select({ sourceId: houseDevices.sourceId, entityId: houseCapabilities.entityId })
+    .from(houseCapabilities)
+    .innerJoin(houseDevices, eq(houseDevices.id, houseCapabilities.deviceId))
+    .where(
+      and(
+        eq(houseCapabilities.houseId, house.id),
+        inArray(
+          houseDevices.sourceId,
+          read.map((r) => r.sourceId),
+        ),
+        isNotNull(houseCapabilities.entityId),
+      ),
+    );
+
+  const out: { id: string; name: string; entityIds: string[] }[] = [];
+  for (const { sourceId, snapshot } of read) {
+    const known = new Set<string>(Object.keys(snapshot.entityNames));
+    for (const bridge of snapshot.appleHomeBridges) for (const eid of bridge.sampleEntities) known.add(eid);
+    for (const c of capRows) if (c.sourceId === sourceId && c.entityId) known.add(c.entityId);
+
+    const byBridge = new Map<string, { id: string; name: string; entityIds: string[] }>();
+    for (const eid of known) {
+      for (const ref of appleHomeBridgesForEntities(snapshot, [eid])) {
+        let entry = byBridge.get(ref.id);
+        if (!entry) {
+          entry = { id: ref.id, name: ref.name, entityIds: [] };
+          byBridge.set(ref.id, entry);
+        }
+        entry.entityIds.push(eid);
+      }
+    }
+    for (const entry of byBridge.values()) {
+      if (out.length >= APPLE_HOME_HA_BRIDGES_MAX) break;
+      out.push(entry);
+    }
+  }
+  return out;
 }

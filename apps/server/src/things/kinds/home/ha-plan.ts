@@ -15,7 +15,7 @@ import {
   type HouseClimateLimits,
   type HouseDoorKind,
   type HouseTempUnit,
-  matchesDoorWords,
+  namesADoor,
   resolveClimateTarget,
 } from '@whombat/core';
 import { ConnectionChangedError, keepTarget } from '../../../connections/call-target';
@@ -258,8 +258,16 @@ export interface PlanHouseCallInput {
   isOwner?: boolean;
   /** Unit of `action.temperature` when different from `temperatureUnit` (defaults to `temperatureUnit`). */
   targetTemperatureUnit?: HouseTempUnit;
+  /** Home Assistant's entity category: a setting (`config`, `diagnostic`) is never a door control. */
+  entityCategory?: string | null;
   /** Source temperature unit (`C` or `F`) used by the entity and for thermostat defaults when HA omits them. */
   temperatureUnit?: HouseTempUnit;
+}
+
+/** A brightness as Home Assistant's whole percent; anything above zero stays at least 1 %, because 0 is off. */
+function wholePercent(brightness: number): number {
+  const clamped = Math.min(100, Math.max(0, brightness));
+  return clamped > 0 ? Math.max(1, Math.round(clamped)) : 0;
 }
 
 /**
@@ -356,6 +364,7 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       const alarmMap: Record<string, { service: string; bit: number; doing: string; done: string }> = {
         arm_home: { service: 'alarm_arm_home', bit: 1, doing: 'Arming', done: 'Armed home' },
         arm_away: { service: 'alarm_arm_away', bit: 2, doing: 'Arming', done: 'Armed away' },
+        arm_night: { service: 'alarm_arm_night', bit: 4, doing: 'Arming', done: 'Armed night' },
         disarm: { service: 'alarm_disarm', bit: 0, doing: 'Disarming', done: 'Disarmed' },
       };
       const spec = alarmMap[action.command];
@@ -382,7 +391,8 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
     domain === 'lock' ||
     domain === 'alarm_control_panel' ||
     (domain === 'cover' && DOOR_COVER_CLASSES.has(entityDeviceClass)) ||
-    (DOOR_WORD_GUARD_DOMAINS.has(domain) && matchesDoorWords(entityId, name, str(attrs.friendly_name)))
+    (DOOR_WORD_GUARD_DOMAINS.has(domain) &&
+      namesADoor({ entityCategory: input.entityCategory, names: [entityId, name, str(attrs.friendly_name)] }))
   ) {
     throw houseBadRequest('not_allowed', 'Door, lock and gate controls must use house.door.');
   }
@@ -429,12 +439,17 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
       };
     }
     case 'turn_on': {
-      if (!SWITCH_DOMAINS.has(domain) && domain !== 'media_player' && domain !== 'valve') {
+      if (
+        !SWITCH_DOMAINS.has(domain) &&
+        domain !== 'media_player' &&
+        domain !== 'valve' &&
+        domain !== 'siren'
+      ) {
         throw houseBadRequest('unsupported', `${name} can’t be turned on.`);
       }
       const extra: Record<string, unknown> = {};
       if (domain === 'light') {
-        if (action.brightness !== undefined) extra.brightness_pct = Math.round(action.brightness);
+        if (action.brightness !== undefined) extra.brightness_pct = wholePercent(action.brightness);
         if (action.colorTempK !== undefined) extra.color_temp_kelvin = Math.round(action.colorTempK);
         if (action.rgb !== undefined) extra.rgb_color = action.rgb;
       }
@@ -444,11 +459,16 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         data: { ...baseData, ...extra },
         message: `Turned on ${name}.`,
         title: `Turned on ${name}`,
-        everyday: domain !== 'valve',
+        everyday: domain !== 'valve' && domain !== 'siren',
       };
     }
     case 'turn_off': {
-      if (!SWITCH_DOMAINS.has(domain) && domain !== 'media_player' && domain !== 'valve') {
+      if (
+        !SWITCH_DOMAINS.has(domain) &&
+        domain !== 'media_player' &&
+        domain !== 'valve' &&
+        domain !== 'siren'
+      ) {
         throw houseBadRequest('unsupported', `${name} can’t be turned off.`);
       }
       return {
@@ -457,12 +477,12 @@ export function planHouseHaCall(input: PlanHouseCallInput): HaServiceCall {
         data: baseData,
         message: `Turned off ${name}.`,
         title: `Turned off ${name}`,
-        everyday: domain !== 'valve',
+        everyday: domain !== 'valve' && domain !== 'siren',
       };
     }
     case 'set_brightness': {
       if (domain !== 'light') throw houseBadRequest('unsupported', `${name} has no brightness control.`);
-      const pct = Math.round(Math.min(100, Math.max(0, action.brightness)));
+      const pct = wholePercent(action.brightness);
       return {
         domain: 'light',
         service: pct === 0 ? 'turn_off' : 'turn_on',

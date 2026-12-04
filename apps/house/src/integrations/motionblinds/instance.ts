@@ -2,7 +2,9 @@
 // through multicast Report packets (238.0.0.18:32101) from the configured gateway only, confirms state with a
 // ReadDevice after each command while preserving `opening`/`closing` until a Report or travel timeout, forwards
 // port-32101 acks to the client, enforces per-rail Stop priority, tracks health, and reconnects with backoff.
+
 import type { HouseCapabilityState } from '@whombat/core';
+import { msLeft, notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -522,13 +524,15 @@ export async function startMotionBlindsInstance(
     token: string,
     data: Parameters<MotionBlindsClient['writeDevice']>[3],
     priority: RequestPriority,
-    queueDeadlineMs?: number,
+    queueDeadlineMs: number,
+    signal: AbortSignal,
   ) => {
     const accessToken = computeAccessToken(token, config.key);
     return client.writeDevice(blind.rawMac, blind.deviceType, accessToken, data, {
       attempts: 1,
       priority,
-      ...(queueDeadlineMs !== undefined ? { queueDeadlineMs } : {}),
+      queueDeadlineMs,
+      signal,
     });
   };
 
@@ -677,11 +681,19 @@ export async function startMotionBlindsInstance(
     if (doorDeadlineAt !== null && ctx.now() >= doorDeadlineAt) {
       return { outcome: 'failed', errorCode: 'not_answering', detail: null };
     }
+    // Fetching the gateway's token may have taken a while: nothing goes once the action's deadline passed.
+    if (tooLate(req, ctx.now())) return notSent();
 
     const usedToken = currentToken;
-    const queueDeadlineMs = doorDeadlineAt !== null ? Math.max(0, doorDeadlineAt - ctx.now()) : undefined;
+    // A command waits its turn in the gateway's queue only until the action's deadline (a door move until the
+    // earlier of that and its own ~5 s), and leaves it unsent when the action's signal fires.
+    const queueDeadlineMs = () =>
+      Math.min(
+        msLeft(req, ctx.now()),
+        doorDeadlineAt !== null ? Math.max(0, doorDeadlineAt - ctx.now()) : Number.POSITIVE_INFINITY,
+      );
     try {
-      let ack = await sendActionOnce(blind, usedToken, plan.data, priority, queueDeadlineMs);
+      let ack = await sendActionOnce(blind, usedToken, plan.data, priority, queueDeadlineMs(), req.signal);
       lastHeardAt = ctx.now();
       setHealth(true);
 
@@ -724,8 +736,10 @@ export async function startMotionBlindsInstance(
           };
         }
 
-        // Gateway rotated its token after a restart and refused the first packet before moving the blind: retry once.
-        ack = await sendActionOnce(blind, freshToken, plan.data, priority);
+        // Gateway rotated its token after a restart and refused the first packet before moving the blind: retry once,
+        // never after the action's deadline.
+        if (tooLate(req, ctx.now())) return notSent();
+        ack = await sendActionOnce(blind, freshToken, plan.data, priority, queueDeadlineMs(), req.signal);
         lastHeardAt = ctx.now();
         if (ack.token && Buffer.byteLength(ack.token, 'utf8') === 16) {
           currentToken = ack.token;
@@ -754,6 +768,8 @@ export async function startMotionBlindsInstance(
         return { outcome: 'failed', errorCode: 'failed', detail: null };
       }
       if (err instanceof MotionQueueExpiredError) {
+        // Dropped unsent from the queue: at the action's deadline, or at a door move's own one.
+        if (tooLate(req, ctx.now())) return notSent();
         return { outcome: 'failed', errorCode: 'not_answering', detail: null };
       }
       if (err instanceof MotionTimeoutError) {

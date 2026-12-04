@@ -485,6 +485,17 @@ async function startFakeHaServer() {
         case 'ping':
           ws.send(JSON.stringify({ id, type: 'pong' }));
           return;
+        default:
+          // Home Assistant answers a command it doesn't know (here: its energy setup) rather than staying silent.
+          ws.send(
+            JSON.stringify({
+              id,
+              type: 'result',
+              success: false,
+              error: { code: 'unknown_command', message: 'Unknown command.' },
+            }),
+          );
+          return;
       }
     });
   });

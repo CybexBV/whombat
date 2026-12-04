@@ -20,6 +20,9 @@ export const useAutomationSamples = queryHook(api.automations.samples);
 /** The tracker report a run started from, read live (0.69, `tracker.item`; AP-1024). */
 export const useTrackerItem = queryHook(api.tracker.item);
 
+/** What Whombat watches for all house automations (`house.automations.watch`); refused to anyone but the owner. */
+export const useHouseAutomationsWatch = queryHook(api.house['automations.watch']);
+
 /** A room an automation answers in: Chat, or the Feedback room. */
 export interface AutomationRoom {
   id: string;

@@ -38,6 +38,7 @@ export type HouseDoorActionKind =
   | 'stop'
   | 'arm_home'
   | 'arm_away'
+  | 'arm_night'
   | 'disarm';
 export type HouseCoverState = 'open' | 'opening' | 'closed' | 'closing' | 'stopped' | 'unknown';
 export type HouseLockState = 'locked' | 'unlocked' | 'locking' | 'unlocking' | 'jammed' | 'unknown';
@@ -274,6 +275,8 @@ export interface HouseCapabilityMeta {
   supportsStop?: boolean | undefined;
   hvacModes?: string[] | undefined;
   needsCode?: boolean | undefined;
+  supportsArmNight?: boolean | undefined;
+  isWhombatAlarm?: boolean | undefined;
   doorKind?: HouseDoorKind | null | undefined;
   pairedContactId?: string | null | undefined;
   haDomain?: string | null | undefined;

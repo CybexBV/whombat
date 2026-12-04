@@ -43,8 +43,14 @@ export const HOUSE_READS = [
   'house.scenes',
   'house.settings',
   'house.devices',
+  'house.alarm.get',
   'house.inventory.read',
+  'house.haAutomations.read',
+  'house.haAutomations.detail',
   'house.presence',
+  'house.history',
+  'house.energy',
+  'house.history.imports',
 ] as const;
 
 const MAX_BUFFERED_ROOMS = 8;

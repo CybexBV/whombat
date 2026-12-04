@@ -805,7 +805,7 @@ export const DraftLookReason = z.discriminatedUnion('code', [
   }),
   // From the ECB rates minor: a credit note in another currency waits until its invoice (`dossierId`) is booked.
   z.object({ code: z.literal('invoice_not_booked'), dossierId: FinanceDossierId }),
-  // Dated VAT scheme live `look` reasons (from FINANCE_VAT_SCHEME_MINOR; mapped to `vat_no_returns` on minors 39–54).
+  // Dated VAT scheme live `look` reasons (from FINANCE_VAT_SCHEME_MINOR; mapped to `vat_no_returns` on minors 39–60).
   z.object({
     code: z.literal('vat_sale_in_no_returns'),
     vatScheme: z.enum(['kor', 'exempt']),

@@ -1240,8 +1240,8 @@ describe('Finance eenmanszaak (minor 40 → 43) tolerant decoding', () => {
   });
 });
 
-// Minor 54's schemas (before Finance dated VAT schemes added `vatSchemes`, `VatReport.vatScheme`,
-// `Overview.vat.scheme`, and minor-55 `DraftLookReason` / `DraftReadyNote` variants).
+// Minor 60's schemas (before Finance dated VAT schemes added `vatSchemes`, `VatReport.vatScheme`,
+// `Overview.vat.scheme`, and minor-61 `DraftLookReason` / `DraftReadyNote` variants).
 const FinanceAdministration53 = FinanceAdministration.omit({ vatSchemes: true });
 const FinanceAdministrationAnswer53 = z.object({ administration: FinanceAdministration53 });
 const FinanceBusinessFigures53 = FinanceBusinessFigures.extend({
@@ -1277,8 +1277,8 @@ const FinanceProposal53 = FinanceProposal.omit({ creditedBooking: true }).extend
   readyNotes: z.array(z.object({ code: z.literal('incoming_not_counted_vat') })).optional(),
 });
 
-describe('Finance dated VAT scheme (minor 54 → 55) tolerant decoding', () => {
-  it('decodes minor-55 administration, overview, VAT report and proposals through minor-54 schemas', () => {
+describe('Finance dated VAT scheme (minor 60 → 61) tolerant decoding', () => {
+  it('decodes minor-61 administration, overview, VAT report and proposals through minor-60 schemas', () => {
     const admin54 = {
       id: ADMIN_ID,
       name: 'Atelier',

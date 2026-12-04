@@ -357,7 +357,7 @@ export function resolveVatSchemesOnCreate(input: {
   return { periods: [], vatFiling: null };
 }
 
-/** Whether a saving app reads VAT filing but can't ask when a scheme starts (minors 39–54). */
+/** Whether a saving app reads VAT filing but can't ask when a scheme starts (minors 39–60). */
 const cannotAskSchemeStart = (minor: number | undefined): boolean =>
   minor !== undefined && minor >= FINANCE_FORMS_MINOR && minor < FINANCE_VAT_SCHEME_MINOR;
 

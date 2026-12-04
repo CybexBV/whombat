@@ -1,6 +1,8 @@
 // Shelly Gen1 HTTP client, action execution, polling, CoIoT push integration, mDNS MAC rediscovery,
 // and sleepy-device lifecycle.
+
 import type { HouseActionErrorCode, HouseCapabilityKind, HouseCapabilityState } from '@whombat/core';
+import { actionSignal, notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   IntegrationContext,
@@ -514,11 +516,12 @@ export async function startGen1Instance(
         return { outcome: 'failed', errorCode: built.errorCode, detail: null };
       }
 
+      if (tooLate(req, ctx.now())) return notSent();
       try {
         const res = await ctx.fetch(built.url, {
           method: 'GET',
           headers,
-          signal: ctx.signal,
+          signal: actionSignal(req, ctx.signal),
           timeoutMs: HTTP_TIMEOUT_MS,
         });
         if (res.status === 401 || res.status === 403) {

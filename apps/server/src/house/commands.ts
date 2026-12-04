@@ -49,6 +49,7 @@ import {
   houseDevices,
   houseForYou,
   houseGroups,
+  houseHaAutomationImports,
   housePeopleMap,
   housePermissions,
   houseRoomScreens,
@@ -69,6 +70,12 @@ import { ApiError, notFound } from '../lib/errors';
 import { announceRevocation, type Revocation, revokeEndpointIn } from '../managed/trust';
 import { loadPrincipalRow } from '../read/principals';
 import type { Services } from '../services';
+import {
+  HOUSE_ALARM_COMMANDS,
+  houseAlarmPersistDeadlines,
+  houseAlarmPersistState,
+  houseAlarmSet,
+} from './alarm-commands';
 import { houseSyncAlerts } from './alerts';
 import {
   HOUSE_ACTION_COMMANDS,
@@ -87,6 +94,7 @@ import {
   houseAssistantDoor,
   houseAssistantSceneRun,
 } from './commands-assistant';
+import { HOUSE_HA_AUTOMATION_COMMANDS } from './commands-ha-automations';
 import {
   HOUSE_INVENTORY_COMMANDS,
   houseInventoryDecide,
@@ -94,6 +102,7 @@ import {
   houseInventorySaveSnapshot,
   houseInventorySetToken,
 } from './commands-inventory';
+import { HOUSE_MOVING_COMMANDS, moveHoldOnRemoval, moveHoldOnSources } from './commands-moving';
 import {
   HOUSE_SCENE_COMMANDS,
   houseSceneRemove,
@@ -111,6 +120,7 @@ import {
   upsertDiscoveredPeople,
 } from './commands-sync';
 import type { DiscoveredGroup, DiscoveredRoom, EngineDiscovery } from './engine';
+import { HOUSE_TRIGGER_COMMANDS } from './house-triggers';
 import { syncHouseNativeMarker } from './native-marker';
 import { housePresenceSet } from './presence';
 import { buildSettingsDeviceItem, engineForCatalogId } from './reads';
@@ -120,8 +130,12 @@ import { assertOwnerDefaultTilesExist, assertTilesVisibleToViewer } from './visi
 
 export {
   HOUSE_ACTION_RETENTION_MS,
+  HOUSE_ALARM_COMMANDS,
   HOUSE_INVENTORY_COMMANDS,
   houseAct,
+  houseAlarmPersistDeadlines,
+  houseAlarmPersistState,
+  houseAlarmSet,
   houseAssistantAct,
   houseAssistantDoor,
   houseAssistantSceneRun,
@@ -326,6 +340,7 @@ export const houseSetup = defineCommand({
         enabled: true,
         temperatureUnit: src.discovery.temperatureUnit,
         weatherEntityId: src.discovery.weatherEntityId ?? null,
+        energyPrefs: src.discovery.energyPrefs ?? null,
         discoveredAreas: [],
         createdAt: ctx.now,
         updatedAt: ctx.now,
@@ -364,6 +379,43 @@ export const houseSetup = defineCommand({
   },
 });
 
+/**
+ * Switches off once each siren on the sources about to go (`sourceIds` null: the whole house) when one may be
+ * sounding, and records every attempt with the removal; the removal goes on whatever the outcome.
+ */
+async function silenceSirensBeforeRemoval(
+  ctx: ApplyContext,
+  houseId: string,
+  sourceIds: readonly string[] | null,
+): Promise<void> {
+  const attempts = await houseServiceFor(ctx.services).alarm.silenceSirensBeforeRemoval(
+    ctx.burrow.id,
+    sourceIds,
+  );
+  if (attempts.length === 0) return;
+  const allOff = attempts.every((a) => a.outcome === 'done');
+  const removing = sourceIds === null ? 'the house' : 'their source';
+  await ctx.emit({
+    type: 'house.alarm_sirens_silenced',
+    kind: 'System',
+    text: allOff
+      ? `Switched the sirens off before removing ${removing}`
+      : `Couldn’t switch every siren off before removing ${removing}`,
+    where: 'House',
+    payload: {
+      houseId,
+      removed: sourceIds === null ? 'house' : 'sources',
+      sirens: attempts.map((a) => ({
+        deviceId: a.deviceId,
+        capabilityId: a.capabilityId,
+        name: a.name,
+        outcome: a.outcome,
+        errorCode: a.errorCode,
+      })),
+    },
+  });
+}
+
 /** Removes the house (confirmed by its name; refused while native devices exist). */
 export const houseRemove = defineCommand({
   name: 'house.remove',
@@ -389,6 +441,19 @@ export const houseRemove = defineCommand({
     if (nativeDevs.length > 0) {
       throw new ApiError('conflict', 'Remove native house devices before removing House.', {
         details: { code: 'has_native_devices' },
+      });
+    }
+
+    // Brought-over Home Assistant automations would vanish with the house, and their Home Assistant originals may
+    // already be off: the owner removes them (or turns Home Assistant's back on) first.
+    const imported = await tx
+      .select({ id: houseHaAutomationImports.id })
+      .from(houseHaAutomationImports)
+      .where(eq(houseHaAutomationImports.houseId, house.id))
+      .limit(1);
+    if (imported.length > 0) {
+      throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
+        details: { code: 'has_house_automations' },
       });
     }
 
@@ -438,6 +503,9 @@ export const houseRemove = defineCommand({
       }
     }
 
+    // Nothing would be left to switch a sounding siren off once the house is gone.
+    await silenceSirensBeforeRemoval(ctx, house.id, null);
+
     await tx.delete(houses).where(eq(houses.id, house.id));
     const watchThingId = houseThingId(house.id);
     await Promise.all([
@@ -476,6 +544,7 @@ export const houseRemove = defineCommand({
     ctx.after(async () => {
       for (const rev of revocations) announceRevocation(services, rev);
       const svc = houseServiceFor(services);
+      svc.alarm.stopBurrow(burrowId);
       for (const s of sources) {
         if (s.engine === 'homeassistant') svc.ha.detachSource(s.id);
         else if (s.engine === 'victron') svc.victron.detachSource(s.id);
@@ -492,6 +561,8 @@ export const houseRemove = defineCommand({
         });
       }
       svc.emitReset(burrowId, nextRev, removedHouseId);
+      // A removed house leaves Apple Home before the house service may stop.
+      await svc.appleHome.resync();
       await syncHouseNativeMarker(services);
     });
 
@@ -523,6 +594,11 @@ export const houseRoomsSet = defineCommand({
       throw new ApiError('conflict', 'The rooms changed meanwhile. Reload and try again.', {
         details: { code: 'stale', revision: house.revision },
       });
+    }
+
+    // A siren on a source being removed would be out of reach afterwards: switch it off first.
+    if (input.removeSourceIds && input.removeSourceIds.length > 0) {
+      await silenceSirensBeforeRemoval(ctx, house.id, input.removeSourceIds);
     }
 
     const nextRevision = house.revision + 1;
@@ -664,6 +740,25 @@ export const houseRoomsSet = defineCommand({
         .select()
         .from(houseSources)
         .where(and(eq(houseSources.houseId, house.id), inArray(houseSources.id, input.removeSourceIds)));
+      if (toRemove.length > 0) {
+        // Automations brought over from Home Assistant would vanish with their source, turned-on ones too, while
+        // the originals may already be off there. The source stays until none are left.
+        const imported = await tx
+          .select({ id: houseHaAutomationImports.id })
+          .from(houseHaAutomationImports)
+          .where(
+            inArray(
+              houseHaAutomationImports.sourceId,
+              toRemove.map((s) => s.id),
+            ),
+          )
+          .limit(1);
+        if (imported.length > 0) {
+          throw new ApiError('conflict', 'Remove the automations brought over from Home Assistant first.', {
+            details: { code: 'has_house_automations' },
+          });
+        }
+      }
       for (const s of toRemove) detachedSources.push({ id: s.id, engine: s.engine });
       if (toRemove.length > 0) {
         await tx.delete(houseSources).where(
@@ -717,6 +812,7 @@ export const houseRoomsSet = defineCommand({
           enabled: true,
           temperatureUnit: src.discovery.temperatureUnit,
           weatherEntityId: src.discovery.weatherEntityId ?? null,
+          energyPrefs: src.discovery.energyPrefs ?? null,
           discoveredAreas,
           createdAt: ctx.now,
           updatedAt: ctx.now,
@@ -806,12 +902,14 @@ export const houseDevicesSet = defineCommand({
     const nextRevision = house.revision + 1;
 
     if (input.remove) {
+      const hold = await moveHoldOnRemoval(tx, house.id, dev);
       const roomName = dev.roomId
         ? ((
             await tx.select({ name: houseRooms.name }).from(houseRooms).where(eq(houseRooms.id, dev.roomId))
           )[0]?.name ?? null)
         : null;
       const snapshotItem = buildSettingsDeviceItem(dev, caps, roomName, src?.readOnly ?? false);
+      await hold.dropHidden(tx);
       await tx.delete(houseDevices).where(eq(houseDevices.id, dev.id));
       await tx
         .update(houses)
@@ -1210,6 +1308,12 @@ export const houseDetachNativeSource = defineCommand({
       .from(houseSources)
       .where(and(eq(houseSources.houseId, house.id), eq(houseSources.nativeInstanceId, input.instanceId)));
     if (matching.length === 0) return { detached: false };
+    const hold = await moveHoldOnSources(
+      tx,
+      house.id,
+      matching.map((m) => m.id),
+    );
+    await hold.dropHidden(tx);
 
     const nextRevision = house.revision + 1;
     await tx.delete(houseSources).where(
@@ -1344,7 +1448,11 @@ export const HOUSE_COMMANDS = [
   houseSetExcludedEntities,
   houseDetachNativeSource,
   ...HOUSE_ACTION_COMMANDS,
+  ...HOUSE_ALARM_COMMANDS,
   ...HOUSE_INVENTORY_COMMANDS,
+  ...HOUSE_HA_AUTOMATION_COMMANDS,
+  ...HOUSE_MOVING_COMMANDS,
+  ...HOUSE_TRIGGER_COMMANDS,
   ...HOUSE_SCENE_COMMANDS,
   ...HOUSE_ASSISTANT_COMMANDS,
   ...HOUSE_ROOM_SCREEN_COMMANDS,

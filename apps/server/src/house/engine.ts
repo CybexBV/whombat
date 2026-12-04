@@ -12,7 +12,9 @@ import type {
   HouseClimateLimits,
   HouseDoorKind,
   HouseEngineKind,
+  HouseHaEnergyPrefs,
   HouseNameKey,
+  HouseServiceDeadline,
   HouseSourceDownReason,
   HouseSummaryLine,
   HouseTempUnit,
@@ -59,6 +61,10 @@ export interface DiscoveredDevice {
   externalAreaId: string | null;
   /** Default placement hint when newly discovered (Victron defaults to `technical`; HA uses area or `unplaced`). */
   defaultPlacement: 'room' | 'technical' | 'unplaced';
+  /** Home Assistant device registry identifiers/connections/serial captured for strict move matching. */
+  haIdentifiers?: [string, string][];
+  haConnections?: [string, string][];
+  haSerialNumber?: string | null;
   capabilities: DiscoveredCapability[];
 }
 
@@ -78,6 +84,8 @@ export interface EngineDiscovery {
   temperatureUnit: HouseTempUnit;
   /** Primary Home Assistant `weather.*` entity id when present, persisted across restarts. */
   weatherEntityId?: string | null;
+  /** Home Assistant's own energy setup: null when it has none, absent when it wasn't read this time. */
+  energyPrefs?: HouseHaEnergyPrefs | null;
 }
 
 export interface EngineHealth {
@@ -111,6 +119,11 @@ export interface EngineActionRequest {
   houseTempUnit?: HouseTempUnit;
   /** Source native temperature unit (converted to before sending `set_temperature` when it differs). */
   sourceTempUnit?: HouseTempUnit;
+  /**
+   * A house automation turning a valve or siren on: when it should go off. The house service keeps it with the action
+   * (other engines ignore it), so the device still goes off while the server is down.
+   */
+  deadline?: HouseServiceDeadline;
 }
 
 export interface EngineActionResult {

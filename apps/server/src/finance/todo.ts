@@ -435,7 +435,7 @@ async function buildTodoStrips(
     return a ? [a.id] : [];
   });
 
-  // A first KOR or exempt answer asks from which day it counts only once a purchase is booked (minor 55).
+  // A first KOR or exempt answer asks from which day it counts only once a purchase is booked (minor 61).
   const asksSchemeStart = readsFinanceVatScheme(protocolMinor);
   const [vatLineAccounts, balance0700Rows, purchasePosted] = await Promise.all([
     neededAssetIds.length === 0

@@ -23,6 +23,7 @@ import {
   type HouseLockState,
   type HouseNameKey,
   type HouseRgb,
+  haBrightnessPct,
   inferDeviceClass,
   isReadingThatMatters,
   parseTempUnit,
@@ -58,6 +59,9 @@ export interface RawHaDevice {
   name_by_user?: unknown;
   area_id?: unknown;
   disabled_by?: unknown;
+  identifiers?: unknown;
+  connections?: unknown;
+  serial_number?: unknown;
 }
 
 /** Short entity entry returned by Home Assistant's `config/entity_registry/list` (no device_class, capabilities, or unit). */
@@ -162,6 +166,24 @@ const ENERGY_CLASSES = new Set(['power', 'energy', 'apparent_power', 'reactive_p
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v.trim() : null);
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 
+function extractHaPairs(raw: unknown, maxItems = 32, maxA = 120, maxB = 200): [string, string][] {
+  if (!Array.isArray(raw)) return [];
+  const out: [string, string][] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!Array.isArray(item) || item.length < 2) continue;
+    const a = str(item[0])?.slice(0, maxA);
+    const b = str(item[1])?.slice(0, maxB);
+    if (!a || !b) continue;
+    const k = `${a}\u0000${b}`;
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push([a, b]);
+    if (out.length >= maxItems) break;
+  }
+  return out;
+}
+
 export function haDomainOf(entityId: string): string {
   const dot = entityId.indexOf('.');
   return dot > 0 ? entityId.slice(0, dot).toLowerCase() : '';
@@ -233,7 +255,7 @@ function buildCapabilityMeta(input: {
 }): HouseCapabilityMeta {
   const a = input.state?.a ?? {};
   const caps = input.capabilities ?? {};
-  const dc = input.deviceClass ?? str(a.device_class);
+  const dc = input.deviceClass ?? str(a.device_class) ?? (input.domain === 'siren' ? 'siren' : null);
   const unit = input.unit ?? str(a.unit_of_measurement);
   const features = num(a.supported_features) ?? 0;
   const rawColorModes = Array.isArray(a.supported_color_modes)
@@ -257,7 +279,18 @@ function buildCapabilityMeta(input: {
       disabledBy: input.disabledBy,
       deviceClass: dc,
     }),
+    ...(input.entityCategory ? { entityCategory: input.entityCategory.slice(0, 32) } : {}),
   };
+
+  // What Home Assistant keeps statistics for, and what it marks as a diagnostic or a setting: House keeps the history
+  // of the first and never of the second.
+  if (input.kind === 'sensor' || input.kind === 'energy') {
+    const stateClass = str(a.state_class) ?? str(caps.state_class);
+    if (stateClass === 'measurement' || stateClass === 'total' || stateClass === 'total_increasing') {
+      meta.stateClass = stateClass;
+    }
+  }
+  if (input.entityCategory === 'diagnostic' || input.entityCategory === 'config') meta.diagnostic = true;
 
   if (input.kind === 'light') {
     const supportsBrightness =
@@ -298,6 +331,9 @@ function buildCapabilityMeta(input: {
 
   if (input.kind === 'lock' || input.kind === 'alarm') {
     meta.needsCode = Boolean(str(a.code_format));
+  }
+  if (input.kind === 'alarm' && features & 4) {
+    meta.supportsArmNight = true;
   }
 
   if (input.domain === 'select' || input.domain === 'input_select') {
@@ -377,7 +413,15 @@ export function mapHaRegistries(input: {
   // Devices map.
   const deviceById = new Map<
     string,
-    { id: string; name: string; areaId: string | null; disabled: boolean }
+    {
+      id: string;
+      name: string;
+      areaId: string | null;
+      disabled: boolean;
+      identifiers: [string, string][];
+      connections: [string, string][];
+      serialNumber: string | null;
+    }
   >();
   for (const raw of input.devices) {
     const id = str(raw.id);
@@ -388,6 +432,9 @@ export function mapHaRegistries(input: {
       name: name.slice(0, 120),
       areaId: str(raw.area_id),
       disabled: raw.disabled_by !== null && raw.disabled_by !== undefined,
+      identifiers: extractHaPairs(raw.identifiers, 32, 120, 200),
+      connections: extractHaPairs(raw.connections, 32, 80, 200),
+      serialNumber: str(raw.serial_number)?.slice(0, 160) ?? null,
     });
   }
 
@@ -408,6 +455,9 @@ export function mapHaRegistries(input: {
     ambiguous: boolean;
     name: string;
     externalAreaId: string | null;
+    haIdentifiers: [string, string][];
+    haConnections: [string, string][];
+    haSerialNumber: string | null;
     capabilities: DiscoveredCapability[];
   }
   const buckets = new Map<string, Bucket>();
@@ -466,6 +516,8 @@ export function mapHaRegistries(input: {
       capabilities: extCaps,
       state: liveState,
     });
+    const uniqueId = str(raw.unique_id);
+    if (uniqueId) meta.haUniqueId = uniqueId.slice(0, 255);
 
     const isReading = kind === 'sensor' || kind === 'binary' || kind === 'energy' || kind === 'camera';
 
@@ -501,6 +553,9 @@ export function mapHaRegistries(input: {
         ambiguous: duplicate,
         name: bucketName,
         externalAreaId: effectiveAreaId,
+        haIdentifiers: parentDev?.identifiers ?? [],
+        haConnections: parentDev?.connections ?? [],
+        haSerialNumber: parentDev?.serialNumber ?? null,
         capabilities: [],
       };
       buckets.set(bucketKey, bucket);
@@ -554,6 +609,9 @@ export function mapHaRegistries(input: {
       ambiguous: false,
       name: capName,
       externalAreaId: null,
+      haIdentifiers: [],
+      haConnections: [],
+      haSerialNumber: null,
       capabilities: [
         {
           externalId: entityId,
@@ -601,6 +659,9 @@ export function mapHaRegistries(input: {
       name: b.name,
       externalAreaId: b.externalAreaId,
       defaultPlacement: b.externalAreaId && areaNames.has(b.externalAreaId) ? 'room' : 'unplaced',
+      ...(b.haIdentifiers.length > 0 ? { haIdentifiers: b.haIdentifiers } : {}),
+      ...(b.haConnections.length > 0 ? { haConnections: b.haConnections } : {}),
+      ...(b.haSerialNumber ? { haSerialNumber: b.haSerialNumber } : {}),
       capabilities: b.capabilities,
     });
   }
@@ -638,6 +699,7 @@ export function initialClassForDevice(
       roomName,
       readOnly: cap.readOnly,
       needsCode: cap.meta.needsCode,
+      entityCategory: cap.meta.entityCategory,
     }),
   );
   return inferDeviceClass(classes);
@@ -684,7 +746,7 @@ export function haStateToCapabilityState(
   if (kind === 'light') {
     state.on = s === 'on';
     const br = num(a.brightness);
-    if (br !== null) state.brightness = Math.round((br / 255) * 100);
+    if (br !== null) state.brightness = haBrightnessPct(br);
     const k =
       num(a.color_temp_kelvin) ??
       (num(a.color_temp) ? Math.round(1_000_000 / (num(a.color_temp) as number)) : null);
@@ -818,6 +880,10 @@ export interface ExistingDeviceRow {
   unregistered: boolean;
   missingSince: Date | null;
   goneAt: Date | null;
+  /** Home Assistant's registry identifiers, connections and serial number, kept for matching a device when it moves. */
+  haIdentifiers?: [string, string][];
+  haConnections?: [string, string][];
+  haSerialNumber?: string | null;
 }
 
 export interface ExistingCapabilityRef {

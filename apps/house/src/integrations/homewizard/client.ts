@@ -224,6 +224,7 @@ async function v1Request(
   path: string,
   body?: Record<string, unknown>,
   timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+  signal?: AbortSignal,
 ): Promise<string> {
   const url = v1Url(host, port, path);
   let res: Response;
@@ -232,7 +233,7 @@ async function v1Request(
       method,
       headers: body !== undefined ? { 'Content-Type': 'application/json' } : undefined,
       body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: ctx.signal,
+      signal: signal ? AbortSignal.any([ctx.signal, signal]) : ctx.signal,
       timeoutMs,
     });
   } catch (err) {
@@ -299,8 +300,9 @@ export async function v1SetState(
   host: string,
   port: number,
   patch: { power_on?: boolean; switch_lock?: boolean; brightness?: number },
+  signal?: AbortSignal,
 ): Promise<HomeWizardV1State> {
-  const body = await v1Request(ctx, host, port, 'PUT', '/api/v1/state', patch);
+  const body = await v1Request(ctx, host, port, 'PUT', '/api/v1/state', patch, undefined, signal);
   return parseWithSchema(HomeWizardV1StateSchema, body, 'v1 PUT /api/v1/state');
 }
 
@@ -308,8 +310,9 @@ export async function v1Identify(
   ctx: IntegrationContext,
   host: string,
   port = DEFAULT_V1_PORT,
+  signal?: AbortSignal,
 ): Promise<void> {
-  await v1Request(ctx, host, port, 'PUT', '/api/v1/identify');
+  await v1Request(ctx, host, port, 'PUT', '/api/v1/identify', undefined, undefined, signal);
 }
 
 export interface V2ClientTarget {
@@ -333,6 +336,7 @@ async function v2Request(
     body?: Record<string, unknown>;
     timeoutMs?: number;
     caCertPem?: string;
+    signal?: AbortSignal;
   },
 ): Promise<{ status: number; body: string; peerCertId: string | null }> {
   const headers: Record<string, string> = {
@@ -351,6 +355,7 @@ async function v2Request(
     expectedCertId: opts.certId,
     timeoutMs: opts.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
     caCertPem: opts.caCertPem,
+    ...(opts.signal ? { signal: opts.signal } : {}),
   });
 
   if (res.status < 200 || res.status >= 300) {
@@ -474,12 +479,14 @@ export async function v2SetSystem(
     status_led_brightness_pct?: number;
     cloud_enabled?: boolean;
   },
+  signal?: AbortSignal,
 ): Promise<HomeWizardV2System> {
   const res = await v2Request(ctx, transport, {
     ...target,
     method: 'PUT',
     path: '/api/system',
     body: patch,
+    signal,
   });
   return parseWithSchema(HomeWizardV2SystemSchema, res.body, 'v2 PUT /api/system');
 }
@@ -488,11 +495,13 @@ export async function v2Identify(
   ctx: IntegrationContext,
   transport: HomeWizardTransport,
   target: V2ClientTarget,
+  signal?: AbortSignal,
 ): Promise<void> {
   await v2Request(ctx, transport, {
     ...target,
     method: 'PUT',
     path: '/api/system/identify',
+    signal,
   });
 }
 
@@ -514,12 +523,14 @@ export async function v2SetBatteries(
   transport: HomeWizardTransport,
   target: V2ClientTarget,
   patch: { mode?: string; permissions?: string[]; charge_to_full?: boolean },
+  signal?: AbortSignal,
 ): Promise<HomeWizardV2Batteries> {
   const res = await v2Request(ctx, transport, {
     ...target,
     method: 'PUT',
     path: '/api/batteries',
     body: patch,
+    signal,
   });
   return parseWithSchema(HomeWizardV2BatteriesSchema, res.body, 'v2 PUT /api/batteries');
 }

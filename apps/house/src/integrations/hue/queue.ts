@@ -5,6 +5,9 @@
 //   keeps headroom for the event stream and health probes.
 // - Explicit bridge overload replies (HTTP 429 / 503) back off and retry a few times; network errors after
 //   dispatch never retry so unconfirmed writes are not sent twice.
+// - A command for an action leaves the queue unsent once the action's deadline passes or its signal fires, and is never
+//   retried past that deadline.
+import { type ActionDeadline, ActionTooLateError, tooLate } from '../deadline.js';
 import type { IntegrationContext } from '../integration.js';
 import type { HueHttpResponse } from './transport.js';
 
@@ -32,6 +35,9 @@ interface QueuedTask {
   run: () => Promise<HueHttpResponse>;
   resolve: (res: HueHttpResponse) => void;
   reject: (err: unknown) => void;
+  deadline: ActionDeadline | null;
+  /** Takes the task's listener off its action's signal. */
+  release: () => void;
 }
 
 interface LaneState {
@@ -93,16 +99,53 @@ export class HueCommandQueue {
     };
   }
 
-  enqueue(lane: HueCommandLane, run: () => Promise<HueHttpResponse>): Promise<HueHttpResponse> {
+  /**
+   * Queues a command. With `deadline`, it is sent only before the action's `notAfter` and while its signal is quiet:
+   * otherwise it leaves the queue unsent and rejects with `ActionTooLateError`.
+   */
+  enqueue(
+    lane: HueCommandLane,
+    run: () => Promise<HueHttpResponse>,
+    deadline: ActionDeadline | null = null,
+  ): Promise<HueHttpResponse> {
     if (this.#closed || this.#ctx.signal.aborted) {
       return Promise.reject(new HueQueueError('closed', 'Hue command queue is closed.'));
+    }
+    if (deadline && tooLate(deadline, this.#ctx.now())) {
+      return Promise.reject(new ActionTooLateError());
     }
     const state = this.#lanes[lane];
     if (state.queue.length >= this.#maxQueuedPerLane) {
       return Promise.reject(new HueQueueError('queue_full', 'Hue bridge command queue is full.'));
     }
     return new Promise<HueHttpResponse>((resolve, reject) => {
-      state.queue.push({ lane, run, resolve, reject });
+      const task: QueuedTask = {
+        lane,
+        run,
+        resolve: (res) => {
+          task.release();
+          resolve(res);
+        },
+        reject: (err) => {
+          task.release();
+          reject(err);
+        },
+        deadline,
+        release: () => {},
+      };
+      if (deadline) {
+        // Given up while it waits: it leaves the queue at once, unsent.
+        const onAbort = () => {
+          const at = state.queue.indexOf(task);
+          if (at >= 0) {
+            state.queue.splice(at, 1);
+            task.reject(new ActionTooLateError());
+          }
+        };
+        deadline.signal.addEventListener('abort', onAbort, { once: true });
+        task.release = () => deadline.signal.removeEventListener('abort', onAbort);
+      }
+      state.queue.push(task);
       this.#pump(lane);
     });
   }
@@ -144,6 +187,12 @@ export class HueCommandQueue {
 
     const task = state.queue.shift();
     if (!task) return;
+    if (task.deadline && tooLate(task.deadline, now)) {
+      // Its action's deadline passed while it waited: never sent, and the next one may go in its place.
+      task.reject(new ActionTooLateError());
+      this.#pump(lane);
+      return;
+    }
 
     state.lastDispatchedAt = now;
     this.#inFlight += 1;
@@ -172,9 +221,22 @@ export class HueCommandQueue {
           attempt += 1;
           const retryAfter = parseRetryAfterMs(res.headers);
           const delayMs = retryAfter ?? this.#retryBaseMs * 2 ** (attempt - 1);
-          const continued = await this.#sleep(delayMs);
+          // The bridge turned it away; a retry past the action's deadline would come too late, so its answer stands.
+          if (task.deadline && tooLate(task.deadline, this.#ctx.now() + delayMs)) {
+            task.resolve(res);
+            return;
+          }
+          const continued = await this.#sleep(delayMs, task.deadline?.signal ?? null);
           if (!continued) {
+            if (task.deadline && !this.#closed && !this.#ctx.signal.aborted) {
+              task.resolve(res);
+              return;
+            }
             task.reject(new HueQueueError('closed', 'Hue command queue is closed.'));
+            return;
+          }
+          if (task.deadline && tooLate(task.deadline, this.#ctx.now())) {
+            task.resolve(res);
             return;
           }
           continue;
@@ -190,9 +252,10 @@ export class HueCommandQueue {
     }
   }
 
-  #sleep(ms: number): Promise<boolean> {
+  /** Waits `ms`; false when the queue closed or `actionSignal` fired first. */
+  #sleep(ms: number, actionSignal: AbortSignal | null): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
-      if (this.#closed || this.#ctx.signal.aborted) {
+      if (this.#closed || this.#ctx.signal.aborted || actionSignal?.aborted) {
         resolve(false);
         return;
       }
@@ -203,12 +266,14 @@ export class HueCommandQueue {
         timer.cancel();
         this.#retryCancels.delete(onCancel);
         this.#ctx.signal.removeEventListener('abort', onCancel);
+        actionSignal?.removeEventListener('abort', onCancel);
         resolve(ok);
       };
       const onCancel = () => done(false);
       const timer = this.#ctx.setTimeout(() => done(!this.#closed), ms);
       this.#retryCancels.add(onCancel);
       this.#ctx.signal.addEventListener('abort', onCancel, { once: true });
+      actionSignal?.addEventListener('abort', onCancel, { once: true });
     });
   }
 }

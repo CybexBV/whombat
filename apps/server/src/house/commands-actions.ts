@@ -9,6 +9,7 @@
  * - `house.prune_actions`: drops action records and resolved alert episodes older than 30 days.
  */
 import {
+  appleHomeActionAllowed,
   classifyCapability,
   doorActionsForCapability,
   effectiveClimateLimits,
@@ -18,6 +19,8 @@ import {
   type HouseActionOutcome,
   HouseActionOutcome as HouseActionOutcomeSchema,
   type HouseActionResult,
+  type HouseAlarmActorRef,
+  type HouseAlarmCommand,
   HouseCapabilityId,
   type HouseClimateLimits,
   HouseDeviceId,
@@ -35,6 +38,7 @@ import {
 import { and, eq, inArray, isNotNull, lt } from 'drizzle-orm';
 import { z } from 'zod';
 import { smartHomePrincipal } from '../automations/home-triggers';
+import { isAutomationPrincipal } from '../automations/principal';
 import { currentCommandScope, externalEffect } from '../commit/scope';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import { callTarget } from '../connections/call-target';
@@ -42,6 +46,7 @@ import type { Db, Tx } from '../db/client';
 import {
   catalogConnections,
   houseActions,
+  houseAlarms,
   houseAlertEvents,
   houseCapabilities,
   houseDevices,
@@ -51,9 +56,10 @@ import {
 } from '../db/schema/index';
 import { ownerOnlyError } from '../domain/people-on-whombat';
 import { ApiError, notFound } from '../lib/errors';
-import { loadPrincipalRow } from '../read/principals';
+import { loadPrincipalRow, shortName } from '../read/principals';
 import { assertHaWritable, houseActionErrorCodeOf, planHouseHaCall } from '../things/kinds/home/ha-plan';
 import { houseViewerForPrincipal } from './access';
+import { appleHomeAccessFor } from './apple-home-principal';
 import { houseServiceFor } from './service';
 import { evaluateDeviceVisibility } from './visibility';
 
@@ -96,6 +102,104 @@ export async function viewerForActor(
   return houseViewerForPrincipal(db, burrowId, actorId);
 }
 
+const ALARM_COMMANDS: ReadonlySet<string> = new Set(['arm_home', 'arm_away', 'arm_night', 'disarm']);
+
+function alarmActionAuditTitle(alarmName: string, command: HouseAlarmCommand): string {
+  switch (command) {
+    case 'arm_home':
+      return `Armed home ${alarmName}`;
+    case 'arm_away':
+      return `Armed away ${alarmName}`;
+    case 'arm_night':
+      return `Armed night ${alarmName}`;
+    case 'disarm':
+      return `Disarmed ${alarmName}`;
+  }
+}
+
+async function resolveAlarmActorAndCheck(
+  db: Db | Tx,
+  params: {
+    burrowId: string;
+    actorId: string;
+    onBehalfOf?: { principalId?: string; askedById?: string } | null;
+    op: 'house.act' | 'house.door';
+    action: HouseActionCommand;
+    alarm: typeof houseAlarms.$inferSelect;
+  },
+): Promise<{ command: HouseAlarmCommand; alarmActor: HouseAlarmActorRef }> {
+  if (params.op !== 'house.door' || params.action.kind !== 'door') {
+    throw taggedError('bad_request', 'not_allowed', 'Alarm controls must use house.door.');
+  }
+  if (!ALARM_COMMANDS.has(params.action.command)) {
+    throw taggedError(
+      'bad_request',
+      'unsupported',
+      `${params.alarm.config.name} does not support that command.`,
+    );
+  }
+  const command = params.action.command as HouseAlarmCommand;
+  if (!params.alarm.config.enabled) {
+    throw taggedError('conflict', 'unavailable', `${params.alarm.config.name} is currently disabled.`);
+  }
+
+  const actorRow = await loadPrincipalRow(db, params.actorId);
+  if (actorRow?.burrowId !== params.burrowId) throw ownerOnlyError('House is for household members only.');
+
+  // An automation running on the server (its own signer, or the house's smart home signer) may arm, the safe
+  // direction, and may never disarm.
+  if (actorRow.kind === 'system' && (isAutomationPrincipal(actorRow) || smartHomePrincipal.is(actorRow))) {
+    if (command === 'disarm') {
+      throw taggedError('forbidden', 'not_allowed', 'Only a person in the app can disarm the alarm.');
+    }
+    return {
+      command,
+      alarmActor: { kind: 'automation', principalId: null, name: actorRow.name },
+    };
+  }
+
+  if (actorRow.kind === 'agent') {
+    // Dusty may arm when the asking person has `doors`, and may NEVER disarm.
+    if (command === 'disarm') {
+      throw taggedError('forbidden', 'not_allowed', 'Only a person in the app can disarm the alarm.');
+    }
+    const askerId = params.onBehalfOf?.askedById ?? params.onBehalfOf?.principalId ?? null;
+    if (!askerId) {
+      throw taggedError('forbidden', 'not_allowed', 'Only a person with Doors permission can arm the alarm.');
+    }
+    const askerViewer = await viewerForActor(db, params.burrowId, askerId);
+    if (!askerViewer || (askerViewer.role !== 'owner' && !askerViewer.permissions.doors)) {
+      throw taggedError('forbidden', 'not_allowed', 'You are not allowed to arm the alarm.');
+    }
+    const askerRow = await loadPrincipalRow(db, askerId);
+    return {
+      command,
+      alarmActor: {
+        kind: 'dusty',
+        principalId: askerId,
+        name: askerRow ? shortName(askerRow) : null,
+      },
+    };
+  }
+
+  if (actorRow.kind !== 'person' || actorRow.system !== null) {
+    throw taggedError('forbidden', 'not_allowed', 'You are not allowed to operate the alarm.');
+  }
+  const viewer = await viewerForActor(db, params.burrowId, params.actorId);
+  if (!viewer || (viewer.role !== 'owner' && !viewer.permissions.doors)) {
+    throw taggedError('forbidden', 'not_allowed', 'You are not allowed to operate the alarm.');
+  }
+
+  return {
+    command,
+    alarmActor: {
+      kind: 'person',
+      principalId: actorRow.id,
+      name: shortName(actorRow),
+    },
+  };
+}
+
 /**
  * Loads fresh DB rows and validates viewer visibility & permission, device/capability availability,
  * classification, op separation (`house.act` vs `house.door`), climate limits (unit-safe), and door action
@@ -118,7 +222,10 @@ export async function validateHouseActionTarget(
   },
 ) {
   const phase = params.phase ?? 'commit';
-  const viewer = params.viewer ?? (await viewerForActor(db, params.burrowId, params.actorId));
+  let viewer = params.viewer ?? (await viewerForActor(db, params.burrowId, params.actorId));
+  // Apple Home's signer acts only on the devices the owner showed there, and only while Apple Home is on.
+  const appleHome = viewer ? null : await appleHomeAccessFor(db, params.burrowId, params.actorId);
+  viewer ??= appleHome?.viewer ?? null;
   if (!viewer) {
     if (phase === 'continuation') {
       throw taggedError('forbidden', 'not_allowed', 'You are no longer allowed to run that control.');
@@ -168,6 +275,8 @@ export async function validateHouseActionTarget(
       roomName,
       readOnly: c.readOnly || (src?.readOnly ?? false),
       needsCode: c.meta.needsCode,
+      needsClass: c.meta.needsClass,
+      entityCategory: c.meta.entityCategory,
     }),
   }));
   const targetEntry = classifiedCaps.find((entry) => entry.cap.id === cap.id);
@@ -207,6 +316,19 @@ export async function validateHouseActionTarget(
   }
   if (params.op === 'house.door' && classification.doorKind === null) {
     throw taggedError('bad_request', 'not_allowed', 'This control is not a door, lock or gate.');
+  }
+  // The picks as they are now, not as they were when Apple Home asked: a door made read-only meanwhile stays shut.
+  if (
+    appleHome &&
+    !appleHomeActionAllowed(
+      appleHome.settings.picks,
+      dev.id,
+      classification.doorKind,
+      params.action,
+      cap.meta.needsCode === true,
+    )
+  ) {
+    throw taggedError('forbidden', 'not_allowed', 'Apple Home may not do that.');
   }
 
   const capabilityUnit = parseTempUnit(cap.meta.unit) ?? src.temperatureUnit;
@@ -331,8 +453,152 @@ async function prepareAndRunHouseAction(
     capabilityId: string;
     action: HouseActionCommand;
     expectedCallTarget?: string | null;
+    notAfter?: string;
   },
 ): Promise<HouseActionResult> {
+  // A write with a deadline (Apple Home's) that comes too late is never sent: a door must not move long after a tap.
+  const notAfter = input.notAfter ? Date.parse(input.notAfter) : null;
+  if (notAfter !== null && ctx.now.getTime() > notAfter) {
+    throw taggedError('conflict', 'not_reached', 'That came too late to send.');
+  }
+
+  // Check whether this target is Whombat's built-in house alarm mode before querying external devices.
+  const [alarmRow] = await tx
+    .select()
+    .from(houseAlarms)
+    .where(
+      and(
+        eq(houseAlarms.burrowId, ctx.burrow.id),
+        eq(houseAlarms.deviceId, input.deviceId),
+        eq(houseAlarms.capabilityId, input.capabilityId),
+      ),
+    );
+  if (alarmRow) {
+    const { command } = await resolveAlarmActorAndCheck(tx, {
+      burrowId: ctx.burrow.id,
+      actorId: ctx.actor.id,
+      onBehalfOf: ctx.onBehalfOf,
+      op,
+      action: input.action,
+      alarm: alarmRow,
+    });
+    const svc = houseServiceFor(ctx.services);
+    const liveState = svc.alarm.runtimeStateFor(ctx.burrow.id)?.state ?? alarmRow.state;
+    if (command !== 'disarm' && (liveState === 'pending' || liveState === 'triggered')) {
+      throw taggedError('conflict', 'not_allowed', 'Disarm the alarm before changing its mode.');
+    }
+
+    const scope = currentCommandScope();
+    const requestId = scope?.requestId ?? null;
+    const actionId = newId('houseAction');
+    const doorAuditTitle = alarmActionAuditTitle(alarmRow.config.name, command);
+
+    await tx.insert(houseActions).values({
+      id: actionId,
+      houseId: alarmRow.houseId,
+      burrowId: ctx.burrow.id,
+      requestId,
+      op: 'house.door',
+      actorId: ctx.actor.id,
+      deviceId: alarmRow.deviceId,
+      capabilityId: alarmRow.capabilityId,
+      action: input.action,
+      sourceId: alarmRow.sourceId,
+      callTarget: null,
+      state: 'pending',
+      haContextId: null,
+      errorCode: null,
+      errorDetail: null,
+      createdAt: ctx.now,
+      settledAt: null,
+    });
+
+    scope?.deferResult?.();
+    const result: HouseActionResult = {
+      actionId,
+      outcome: 'not_confirmed',
+      errorCode: null,
+      detail: null,
+    };
+
+    const services = ctx.services;
+    const burrowId = ctx.burrow.id;
+    const actorId = ctx.actor.id;
+    const onBehalfOf = ctx.onBehalfOf;
+    const actionPayload = input.action;
+
+    ctx.complete(async () => {
+      let outcome: HouseActionOutcome = 'not_confirmed';
+      let errorCode: HouseActionErrorCode | null = null;
+      try {
+        const [freshAlarm] = await services.db
+          .select()
+          .from(houseAlarms)
+          .where(
+            and(
+              eq(houseAlarms.burrowId, burrowId),
+              eq(houseAlarms.deviceId, input.deviceId),
+              eq(houseAlarms.capabilityId, input.capabilityId),
+            ),
+          );
+        if (!freshAlarm) {
+          outcome = 'failed';
+          errorCode = 'no_entity';
+        } else {
+          const rechecked = await resolveAlarmActorAndCheck(services.db, {
+            burrowId,
+            actorId,
+            onBehalfOf,
+            op: 'house.door',
+            action: actionPayload,
+            alarm: freshAlarm,
+          });
+          const runtimeSvc = houseServiceFor(services);
+          const applied = await runtimeSvc.alarm.applyDoorCommand(
+            burrowId,
+            rechecked.command,
+            rechecked.alarmActor,
+          );
+          outcome = applied.outcome;
+          errorCode = applied.errorCode;
+          if (applied.bypassedSensors.length > 0) {
+            result.bypassedSensors = applied.bypassedSensors;
+          }
+        }
+      } catch (err) {
+        outcome = 'failed';
+        errorCode = houseActionErrorCodeOf(err);
+      }
+
+      result.outcome = outcome;
+      result.errorCode = errorCode;
+
+      try {
+        const settled = await services.pipeline.commit(
+          houseSettleAction,
+          {
+            actionId,
+            outcome,
+            haContextId: null,
+            errorCode,
+            detail: null,
+            auditText: doorAuditTitle,
+          },
+          { burrowId, actorId, onBehalfOf },
+        );
+        return settled.status === 'ok' ? settled.eventIds : [];
+      } catch (err) {
+        services.log.warn(
+          { actionId, err: err instanceof Error ? err.message : String(err) },
+          'house alarm action settle failed',
+        );
+        return [];
+      }
+    });
+
+    return result;
+  }
+
   const checked = await validateHouseActionTarget(tx, {
     burrowId: ctx.burrow.id,
     actorId: ctx.actor.id,
@@ -379,6 +645,7 @@ async function prepareAndRunHouseAction(
           ? (input.action.unit ?? house.temperatureUnit)
           : house.temperatureUnit,
       temperatureUnit: capabilityUnit,
+      entityCategory: cap.meta.entityCategory,
     });
     doorAuditTitle = preview.title;
   }
@@ -449,6 +716,9 @@ async function prepareAndRunHouseAction(
       if (rechecked.src.id !== sourceId || rechecked.src.engine !== engineKind) {
         outcome = 'failed';
         errorCode = 'source_changed';
+      } else if (notAfter !== null && services.clock().getTime() > notAfter) {
+        outcome = 'failed';
+        errorCode = 'not_reached';
       } else {
         const runtimeSvc = houseServiceFor(services);
         const freshHealth = runtimeSvc.sourceHealthFor(rechecked.src.id, rechecked.src.engine);
@@ -528,6 +798,8 @@ export const houseAct = defineCommand({
     capabilityId: HouseCapabilityId,
     action: HouseEverydayAction,
     expectedCallTarget: z.string().min(1).max(200).nullable().optional(),
+    /** Past this moment the action is not sent (writes from Apple Home carry one). */
+    notAfter: Timestamp.optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.act', input);
@@ -541,6 +813,8 @@ export const houseDoor = defineCommand({
     capabilityId: HouseCapabilityId,
     action: HouseDoorCommand,
     expectedCallTarget: z.string().min(1).max(200).nullable().optional(),
+    /** Past this moment the action is not sent (writes from Apple Home carry one). */
+    notAfter: Timestamp.optional(),
   }),
   async apply(tx, ctx, input): Promise<HouseActionResult> {
     return prepareAndRunHouseAction(tx, ctx, 'house.door', input);

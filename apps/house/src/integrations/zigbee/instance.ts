@@ -17,6 +17,7 @@ import {
   setLogger as setConvertersLogger,
   type Definition as ZhcDefinition,
 } from 'zigbee-herdsman-converters';
+import { notSent, tooLate } from '../deadline.js';
 import type {
   InstanceEvents,
   InstanceSetupResult,
@@ -33,7 +34,12 @@ import {
   normalizeIeeeAddr,
   seedHerdsmanDatabase,
 } from './backup.js';
-import { type DoorSendGate, installDoorSendGuard, runUnderDoorGate } from './door-send-guard.js';
+import {
+  installDoorSendGuard,
+  runUnderDoorGate,
+  runWithinDeadline,
+  zigbeeSendRule,
+} from './door-send-guard.js';
 import {
   buildCapabilityState,
   buildCoordinatorDevice,
@@ -161,16 +167,18 @@ function wireLibraryLoggers(ctx: IntegrationContext, networkKeyHex: string): voi
 }
 
 /**
- * Wraps a Zigbee endpoint for door, lock, garage, or gate commands so every `command`, `write`, `read`,
- * and `commandResponse` enforces `sendPolicy: 'immediate'`, `disableRecovery: true`, and `timeout <= timeoutMs`.
- * Preserves the target's `constructor.name` so `zigbee-herdsman-converters`'s `isEndpoint()` check succeeds.
+ * Wraps a Zigbee endpoint for an action so every `command`, `write`, `read` and `commandResponse` enforces
+ * `sendPolicy: 'immediate'`; for door, lock, garage or gate commands (`timeoutMs` set) also `disableRecovery: true` and
+ * `timeout <= timeoutMs`. Preserves the target's `constructor.name` so `zigbee-herdsman-converters`'s `isEndpoint()`
+ * check succeeds.
  */
 export function wrapDoorEndpoint<T extends ZigbeeEndpointLike>(
   endpoint: T,
-  timeoutMs = ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
+  timeoutMs: number | null = ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
 ): T {
   const withDoorOptions = (rawOpts: unknown): Record<string, unknown> => {
     const base = rawOpts && typeof rawOpts === 'object' ? (rawOpts as Record<string, unknown>) : {};
+    if (timeoutMs === null) return { ...base, sendPolicy: 'immediate' };
     const existingTimeout =
       typeof base.timeout === 'number' && Number.isFinite(base.timeout) && base.timeout > 0
         ? base.timeout
@@ -188,7 +196,8 @@ export function wrapDoorEndpoint<T extends ZigbeeEndpointLike>(
       // Getters run on the real endpoint: herdsman's classes keep their data in `#private` fields, which throw
       // when a getter runs with the proxy as `this`.
       const value = Reflect.get(target, prop, target);
-      if (typeof value !== 'function') return value;
+      // The converters tell an endpoint by `constructor.name`, which a bound copy would turn into "bound Endpoint".
+      if (typeof value !== 'function' || prop === 'constructor') return value;
       if (prop === 'command' || prop === 'commandResponse') {
         return function (this: unknown, ...args: unknown[]) {
           const nextArgs = [...args];
@@ -208,10 +217,10 @@ export function wrapDoorEndpoint<T extends ZigbeeEndpointLike>(
   });
 }
 
-/** Wraps a `ZigbeeDeviceLike` so `getEndpoint()` and `endpoints` yield door-wrapped endpoints for door commands. */
+/** Wraps a `ZigbeeDeviceLike` so `getEndpoint()` and `endpoints` yield wrapped endpoints (see `wrapDoorEndpoint`). */
 export function wrapDoorDevice<T extends ZigbeeDeviceLike>(
   device: T,
-  timeoutMs = ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
+  timeoutMs: number | null = ZIGBEE_DOOR_COMMAND_TIMEOUT_MS,
 ): T {
   return new Proxy(device, {
     get(target, prop) {
@@ -227,7 +236,7 @@ export function wrapDoorDevice<T extends ZigbeeDeviceLike>(
           return ep ? wrapDoorEndpoint(ep, timeoutMs) : undefined;
         };
       }
-      if (typeof value === 'function') {
+      if (typeof value === 'function' && prop !== 'constructor') {
         return (value as (...a: unknown[]) => unknown).bind(target);
       }
       return value;
@@ -1334,12 +1343,14 @@ export async function startZigbeeInstance(
       };
     }
 
-    const targetEndpoint = plan.isDoorCommand
-      ? wrapDoorEndpoint(rawEndpoint, ZIGBEE_DOOR_COMMAND_TIMEOUT_MS)
-      : rawEndpoint;
-    const targetDevice = plan.isDoorCommand
-      ? wrapDoorDevice(entry.zhDevice, ZIGBEE_DOOR_COMMAND_TIMEOUT_MS)
-      : entry.zhDevice;
+    // A door, lock, gate, valve, siren or alarm command goes out now or not at all: herdsman would otherwise keep it for
+    // a sleeping device and send it when the device wakes, long after the person was answered. Everyday commands keep
+    // herdsman's own way.
+    const rule = zigbeeSendRule(binding, plan.isDoorCommand, entry.zhDevice);
+    const doorTimeoutMs = rule === 'door' ? ZIGBEE_DOOR_COMMAND_TIMEOUT_MS : null;
+    const immediate = rule === 'door' || rule === 'strict';
+    const targetEndpoint = immediate ? wrapDoorEndpoint(rawEndpoint, doorTimeoutMs) : rawEndpoint;
+    const targetDevice = immediate ? wrapDoorDevice(entry.zhDevice, doorTimeoutMs) : entry.zhDevice;
 
     const keys = Object.keys(plan.message);
     const invokedConverters = new Set<unknown>();
@@ -1409,42 +1420,15 @@ export async function startZigbeeInstance(
       return { outcome: 'done', errorCode: null, detail: null };
     };
 
+    if (tooLate(req, ctx.now())) return notSent();
     try {
-      if (!plan.isDoorCommand) {
-        return await trackTraffic(deviceKey, runConverters());
-      }
-      // Door commands (locks, garage doors, gates) enforce a strict 10 s deadline and never queue or retry. At the
-      // deadline the gate closes: a frame still waiting in herdsman's queue is dropped there, never sent late.
-      const gate: DoorSendGate = { open: true, sent: false };
-      let cancelDeadline: (() => void) | undefined;
-      try {
-        return await Promise.race([
-          trackTraffic(deviceKey, runUnderDoorGate(gate, runConverters)),
-          new Promise<NativeActionResult>((resolve) => {
-            const timer = ctx.setTimeout(() => {
-              gate.open = false;
-              resolve(
-                gate.sent
-                  ? {
-                      outcome: 'not_confirmed',
-                      errorCode: 'not_confirmed',
-                      detail: 'Door command timed out after 10 seconds and was not queued.',
-                    }
-                  : {
-                      outcome: 'failed',
-                      errorCode: 'busy',
-                      detail:
-                        'The Zigbee stick or the device stayed busy for 10 seconds; the door command was not sent.',
-                    },
-              );
-            }, ZIGBEE_DOOR_COMMAND_TIMEOUT_MS);
-            cancelDeadline = () => timer.cancel();
-          }),
-        ]);
-      } finally {
-        cancelDeadline?.();
-        gate.open = false;
-      }
+      // Without the guard nothing can stop a queued frame: only the check above applies (door commands are off then).
+      if (!doorSendsGuarded) return await trackTraffic(deviceKey, runConverters());
+      // At the action's deadline (a door command's 10 s at most) the gate closes: a frame still waiting in herdsman's
+      // queue is dropped there, never sent late.
+      return await runWithinDeadline(ctx, req, rule, (gate) =>
+        trackTraffic(deviceKey, gate ? runUnderDoorGate(gate, runConverters) : runConverters()),
+      );
     } catch (err) {
       return classifyActionError(err);
     }

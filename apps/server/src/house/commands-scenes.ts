@@ -280,6 +280,7 @@ export const houseSceneSet = defineCommand({
         roomName,
         readOnly: cap.readOnly || src.readOnly,
         needsCode: cap.meta.needsCode,
+        entityCategory: cap.meta.entityCategory,
       });
 
       const capForScene = {
@@ -608,6 +609,7 @@ async function planSceneRunForViewer(
           roomName,
           readOnly: cap.readOnly || src.readOnly,
           needsCode: cap.meta.needsCode,
+          entityCategory: cap.meta.entityCategory,
         });
         const capCheck = {
           kind: cap.kind,
@@ -740,6 +742,7 @@ async function planSceneRunForViewer(
       roomName,
       readOnly: safeCap.readOnly || safeSrc.readOnly,
       needsCode: safeCap.meta.needsCode,
+      entityCategory: safeCap.meta.entityCategory,
     });
 
     const capabilityUnit = parseTempUnit(safeCap.meta.unit) ?? safeSrc.temperatureUnit;

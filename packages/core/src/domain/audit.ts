@@ -225,6 +225,16 @@ export const EVENT_TYPES = {
   // text, they show in no feed. Automations start on them (direct-automations.md).
   'home.state_changed': 'System',
   'protect.detected': 'System',
+  // A capability of a device in House a live automation names changed state (`HouseStateChanged`), signed by the smart
+  // home signer; no text. Automations moved off Home Assistant start on it (house-moving.md).
+  'house.state_changed': 'System',
+  // A device's move off Home Assistant, step by step (`{houseId, moveId, deviceIds, …}`: ids and codes only).
+  'house.move.prepared': 'System',
+  'house.move.switched': 'System',
+  'house.move.checked': 'System',
+  'house.move.confirmed': 'System',
+  'house.move.rolled_back': 'System',
+  'house.move.ha_automation_turned_off': 'System',
   // A new ticket or a customer's answer in a Freshdesk or Freshservice connection a live automation listens to
   // (`{rowId, connectionId, ticketId}`), signed by the help desk signer: no text (the customer's words stay in their own
   // row until a run reads them), they show in no feed. Automations start on them (freshworks.md).
@@ -303,6 +313,17 @@ export const EVENT_TYPES = {
   'finance.bank_line_changed': 'System',
   // The owner saved a year-end checklist: the business, the fiscal year, how many answered and whether it was handed over.
   'finance.year_end_saved': 'System',
+  // House automations: where one runs and each finished run (a refused action is Blocked), a valve or siren left on,
+  // the owner's helpers, sequences and watch switches. Payloads carry ids, codes and revisions only.
+  'house.automation.moved': 'System',
+  'house.automation.ran': 'System',
+  'house.automation.refused': 'Blocked',
+  'house.automation.deadline_failed': 'Blocked',
+  'house.automation.watch_on': 'System',
+  'house.automation.watch_off': 'System',
+  'house.helper.saved': 'System',
+  'house.helper.removed': 'System',
+  'house.sequence.saved': 'System',
 } as const satisfies Record<string, AuditKind>;
 export type KnownEventType = keyof typeof EVENT_TYPES;
 

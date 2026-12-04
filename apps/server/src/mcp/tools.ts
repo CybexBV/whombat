@@ -66,6 +66,7 @@ import { startGuide } from '../guides/commands';
 import { doneInputFor, reportDoneCommand } from '../home/done';
 import { reportChange } from '../home/reports';
 import { pinWidget } from '../home/widgets';
+import { HOUSE_ALARM_TOOL_HANDLERS } from '../house/alarm-tools';
 import { HOUSE_TOOL_HANDLERS } from '../house/tools';
 import { thingWatchTool, watchHistoryTool, watchStatusTool } from '../incidents/agent';
 import { ApiError, badRequest, conflict, forbidden, notFound } from '../lib/errors';
@@ -788,6 +789,7 @@ export const TOOL_HANDLERS: { [N in McpToolName]: Handler<N> } = {
   ...SETTINGS_TOOL_HANDLERS,
   // Whombat Finance (docs/architecture/finance.md “Assistant”): the owner's own turns while Finance is on.
   ...FINANCE_TOOL_HANDLERS,
+  ...HOUSE_ALARM_TOOL_HANDLERS,
   // Whombat House: reads and controls projected for whoever asked.
   ...HOUSE_TOOL_HANDLERS,
   tailnet_devices: (ctx, input) => tailnetDevicesTool(ctx, input),

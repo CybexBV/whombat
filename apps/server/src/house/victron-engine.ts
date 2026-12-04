@@ -347,6 +347,7 @@ export class VictronHouseEngine implements HouseEngine {
   constructor(
     private readonly services: Services,
     private readonly reader: VictronReader = loadVictron,
+    private readonly onStateChanged?: (sourceId: string) => void,
   ) {}
 
   async #readFresh(
@@ -391,6 +392,7 @@ export class VictronHouseEngine implements HouseEngine {
       st.lastRead = read;
       st.answering = true;
       st.downSince = null;
+      this.onStateChanged?.(sourceId);
     } catch {
       st.answering = false;
       st.downSince ??= now;

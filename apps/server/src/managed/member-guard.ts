@@ -21,6 +21,7 @@ import { and, eq, or } from 'drizzle-orm';
 import { seesChannel } from '../channels/access';
 import { attachments, burrows, conversations, houseRooms, houses, messages } from '../db/schema/index';
 import { memberMayOpenHouseAlert } from '../house/alerts';
+import { canMemberSeeHouseCapability, canMemberSeeHouseHistory } from '../house/history-reads';
 import {
   assertTilesVisibleToViewer,
   houseViewerFor,
@@ -339,6 +340,19 @@ export const MEMBER_GUARD_RULES: Readonly<Record<MemberSessionOp, Rule>> = {
   // the same way a room projects it, and answers “not found” for anything hidden.
   'house.image': async (g, i) => {
     await g.house(params(i).burrow);
+  },
+  // House history and energy reads (session minor 59): require House `see` permission, and `house.history`
+  // further verifies the member may see the named capability (answering `not_found` otherwise).
+  'house.history': async (g, i) => {
+    const capId = str(params(i).capabilityId);
+    if (!capId || !(await canMemberSeeHouseCapability(g.services, g.member, capId))) {
+      throw notFound('Capability');
+    }
+  },
+  'house.energy': async (g) => {
+    if (!(await canMemberSeeHouseHistory(g.services, g.member))) {
+      throw notFound('House');
+    }
   },
 };
 
