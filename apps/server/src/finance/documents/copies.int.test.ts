@@ -1476,6 +1476,31 @@ describe('a guess whose invoice’s kind changes', () => {
   });
 });
 
+describe('a copy that came asking between two businesses', () => {
+  it('waits for the owner once reopened, not in the business it followed its invoice into', async () => {
+    const { invoice, receipt } = await pair('<m-3201@example.com>', 'BOTH-3201');
+    // Its own fields asked between the two businesses when it came (an older release placed it with its invoice).
+    await t.services.db
+      .update(financeDossiers)
+      .set({
+        kind: 'receipt',
+        routing: {
+          decision: 'ask',
+          rule: null,
+          evidence: [],
+          candidates: [holding, shop],
+          reason: 'conflict',
+        },
+      })
+      .where(eq(financeDossiers.id, receipt));
+    const reopened = await act(receipt, { action: 'reopen' });
+    expect(reopened.statusCode, reopened.body).toBe(200);
+    expect(await row(receipt)).toMatchObject({ duplicateOf: null, adminId: null });
+    expect(await openQuestions(receipt)).toContain('choose_administration');
+    expect(await row(invoice)).toMatchObject({ adminId: holding, duplicateOf: null });
+  });
+});
+
 describe('the documents stay', () => {
   it('keeps every copy’s file with its dossier', async () => {
     const links = await t.services.db.select().from(financeDossierDocuments);

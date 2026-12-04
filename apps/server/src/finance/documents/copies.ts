@@ -480,16 +480,36 @@ export function mayTakeBusiness(routing: FinanceRouting | null, adminId: string)
 export const chosenBusiness = (routing: FinanceRouting | null): boolean =>
   routing?.rule === 'person' || routing?.rule === 'assistant';
 
+/** What `ownBusiness` reads of a dossier. */
+type OwnRouting = Pick<DossierRow, 'adminId' | 'routing' | 'kind' | 'evidence'>;
+
+/**
+ * Whether the assistant set what routing reads of a dossier: its own side (the buyer on a purchase), its kind or its
+ * day. Its fields pointing away from the business it was in keep it there while the owner is asked (`conflict`).
+ */
+function assistantRouted(row: Pick<DossierRow, 'kind' | 'evidence'>): boolean {
+  const side = ourParty(row.kind as DossierKind);
+  return Object.entries(row.evidence).some(
+    ([path, e]) =>
+      e.source === 'assistant' &&
+      ((side !== null && path.startsWith(`${side}.`)) || path === 'documentType' || path === 'issueDate'),
+  );
+}
+
 /**
  * The business a dossier's own routing gives it: the one it names (or a person or the assistant chose), the one it is
- * in while it asks between that one and others, else none (it waits for the owner). A copy that followed its original
- * elsewhere goes back there once it is an invoice of its own.
+ * in while it asks between that one and others because the assistant's fields pointed elsewhere, else none (it waits
+ * for the owner). One that came asking between businesses has none of its own, wherever it followed another. A copy
+ * that followed its original elsewhere goes back there once it is an invoice of its own.
  */
-export function ownBusiness(row: Pick<DossierRow, 'adminId' | 'routing'>): string | null {
+export function ownBusiness(row: OwnRouting): string | null {
   const routing = row.routing;
   if (!routing) return row.adminId;
   if (routing.decision === 'assigned') return routedAdministration(routing) ?? row.adminId;
-  return routing.reason === 'conflict' && row.adminId !== null && routing.candidates.includes(row.adminId)
+  return routing.reason === 'conflict' &&
+    row.adminId !== null &&
+    routing.candidates.includes(row.adminId) &&
+    assistantRouted(row)
     ? row.adminId
     : null;
 }
@@ -498,7 +518,7 @@ export function ownBusiness(row: Pick<DossierRow, 'adminId' | 'routing'>): strin
  * Whether something of a copy's own decided its business, so it doesn't follow its original to `to`: a person's or the
  * assistant's choice, or its own evidence, which doesn't allow `to` (or, for `to` none, names a business itself).
  */
-export function decidedOwnBusiness(row: Pick<DossierRow, 'adminId' | 'routing'>, to: string | null): boolean {
+export function decidedOwnBusiness(row: OwnRouting, to: string | null): boolean {
   if (chosenBusiness(row.routing)) return true;
   return to === null ? ownBusiness(row) !== null : !mayTakeBusiness(row.routing, to);
 }

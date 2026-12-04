@@ -18,6 +18,7 @@ import {
   mailKey,
   mayTakeBusiness,
   oneNumberPair,
+  ownBusiness,
   RECEIPT_DAYS,
   readsAsPaymentReceipt,
   sameMailCopy,
@@ -234,6 +235,38 @@ describe('Not a duplicate', () => {
         { ...row, invoiceNumberNorm: null, status: 'ready' },
       ),
     ).toBe(false);
+  });
+});
+
+describe('a dossier’s own business', () => {
+  const conflict: FinanceRouting = {
+    decision: 'ask',
+    rule: null,
+    evidence: [],
+    candidates: ['fad_a', 'fad_b'],
+    reason: 'conflict',
+  };
+  const said = (path: string, source: 'assistant' | 'pdf_text') => ({
+    [path]: { source, documentId: null, page: null, path: null, text: null },
+  });
+  const row = (evidence: Record<string, never> | ReturnType<typeof said> = {}) => ({
+    adminId: 'fad_a',
+    routing: conflict,
+    kind: 'purchase_invoice',
+    evidence,
+  });
+
+  it('is none for one that came asking between businesses, wherever it followed another', () => {
+    expect(ownBusiness(row())).toBeNull();
+    expect(ownBusiness(row(said('buyer.vatId', 'pdf_text')))).toBeNull();
+    // The assistant's fields on the other side say nothing about which of the owner's businesses it is for.
+    expect(ownBusiness(row(said('supplier.vatId', 'assistant')))).toBeNull();
+  });
+
+  it('is the one it is in when the assistant’s fields pointed it elsewhere', () => {
+    expect(ownBusiness(row(said('buyer.vatId', 'assistant')))).toBe('fad_a');
+    expect(ownBusiness(row(said('issueDate', 'assistant')))).toBe('fad_a');
+    expect(ownBusiness({ ...row(said('buyer.name', 'assistant')), adminId: 'fad_c' })).toBeNull();
   });
 });
 
