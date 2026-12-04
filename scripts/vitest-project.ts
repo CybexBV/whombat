@@ -107,6 +107,11 @@ export function withModuleCache<T extends { plugins?: unknown[]; test?: object }
   const retry = UNDER_FAST_TEST ? { retry: 1 } : {};
   const plugins = [...(config.plugins ?? []), retriedTests];
   if (!LOCAL_RUN && !KEPT_CACHE) return { ...config, plugins, test: { ...config.test, ...retry } };
+  // Give parallel Vitest suites in one build container separate cache dirs so a cache-key reset never races on rmdir.
+  const projectName = (config.test as { name?: unknown } | undefined)?.name;
+  const cacheSubdir = projectName === '@whombat/server:int' ? 'vitest-int' : 'vitest';
+  const fsModuleCachePath =
+    process.env.FAST_TEST_VITEST_CACHE || (KEPT_CACHE ? join(KEPT_CACHE, cacheSubdir) : undefined);
   return {
     ...config,
     plugins: [...plugins, moduleCacheKey],
@@ -114,7 +119,7 @@ export function withModuleCache<T extends { plugins?: unknown[]; test?: object }
       ...config.test,
       ...retry,
       fsModuleCache: true,
-      ...(KEPT_CACHE ? { fsModuleCachePath: join(KEPT_CACHE, 'vitest') } : {}),
+      ...(fsModuleCachePath ? { fsModuleCachePath } : {}),
     },
   };
 }
