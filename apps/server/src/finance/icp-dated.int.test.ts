@@ -1,9 +1,10 @@
 /**
  * The Opgaaf ICP and EU-KOR over time, against real Postgres: settings changed partway through a year (EU-KOR left in
- * May, a monthly cadence from 1 March, a yearly permit dropped in April, a permit date entered in January), corrections
- * booked later (a reversal of December's goods, a credit of an earlier shipment abroad, a credit that brings the year
- * under €10,000 after a sale passed it), a customer edited after posting, an empty period, and an older app reading and
- * editing a sales invoice (also when its edit is stale).
+ * May, a monthly cadence from 1 March, a yearly permit dropped in April or ended the next year, a permit date entered in
+ * January or cleared, a December service invoiced in January), corrections booked later (a reversal of December's
+ * goods, a credit of an earlier shipment abroad, a credit that brings the year under €10,000 after a sale passed it), a
+ * customer edited after posting, an empty period, and an older app reading and editing a sales invoice (also when its
+ * edit is stale).
  *
  * Needs Postgres: the reports read booked entries, reversals and documents through their snapshots, the settings
  * history from `finance_admin_changes`, and the period package is streamed from them.
@@ -58,6 +59,9 @@ const change = async (adminId: string, changes: Record<string, unknown>, effecti
 
 const icpOf = (adminId: string, period: string) =>
   apiCall('finance.reportsIcp', { query: { administrationId: adminId, period } });
+
+const icpCsvOf = async (adminId: string, period: string) =>
+  (await financeCsv(db(), await adminRowOf(adminId), { report: 'icp', period }, '2026-08-01')).csv;
 
 const thresholdsOf = (adminId: string, quarter: string) =>
   apiCall('finance.reportsThresholds', { query: { administrationId: adminId, quarter } });
@@ -360,6 +364,30 @@ describe('the ICP cadence', () => {
     const { cadence } = await icpOf(adminId, '2025');
     expect(cadence.due).toBeNull();
     expect(cadence.yearlyPermit.dateMissing).toBe(true);
+    expect(await icpCsvOf(adminId, '2025')).not.toContain('2026-03-15');
+  });
+
+  it('keeps the date of the year the permit covered when the owner ends the permit', async () => {
+    // Unticking the permit in Settings clears its date in the same change; a request that only ends the permit has the
+    // server clear it.
+    const endings = [
+      { icpYearlyPermit: false, icpPeriod: 'quarter', icpYearlyPermitDue: null },
+      { icpYearlyPermit: false, icpPeriod: 'quarter' },
+    ];
+    for (const [i, ending] of endings.entries()) {
+      const adminId = await business(`IcpPermitEndedBiz_${i}`, {
+        vatPeriod: 'year',
+        icpPeriod: 'year',
+        icpYearlyPermit: true,
+        icpYearlyPermitDue: '2026-03-15',
+      });
+      const party = await seedParty(adminId, 'Beispiel GmbH', { vatId: 'DE123456789', country: 'DE' });
+      await postSale(adminId, '2025-06-10', goods(100_000, party), party);
+      await change(adminId, ending, '2026-01-01');
+      const { cadence } = await icpOf(adminId, '2025');
+      expect(cadence, `ending ${i}`).toMatchObject({ due: '2026-03-15', dueSource: 'permit' });
+      expect(await icpCsvOf(adminId, '2025'), `ending ${i}`).toContain('2026-03-15');
+    }
   });
 });
 

@@ -82,24 +82,27 @@ function daysToRead(
   return [...days].sort();
 }
 
-/** Every value a dated field has had, in the order they were set, ending with today's. */
-function valuesOf<T>(changes: readonly AdminSettingChange[], field: string, current: T): T[] {
-  const own = changes.filter((c) => field in c.changed).sort((a, b) => a.version - b.version);
-  const out: T[] = [];
-  if (own[0]) out.push(own[0].changed[field]?.from as T);
-  for (const c of own) out.push(c.changed[field]?.to as T);
-  out.push(current);
-  return out;
-}
-
-/** The dates a field held, in order, without a date cleared right after it was entered (a mistake taken back). */
-function datesKept(values: readonly unknown[]): FinanceDate[] {
+/**
+ * The filing dates entered from the yearly permit, in the order they were set, without a date cleared while the permit
+ * stayed on (a mistake taken back). Ending the permit clears its date too, but the years it covered keep theirs.
+ */
+function permitDuesKept(changes: readonly AdminSettingChange[], current: FinanceDate | null): FinanceDate[] {
+  const own = changes.filter((c) => 'icpYearlyPermitDue' in c.changed).sort((a, b) => a.version - b.version);
+  const steps: { value: unknown; endsPermit: boolean }[] = [];
+  if (own[0]) steps.push({ value: own[0].changed.icpYearlyPermitDue?.from, endsPermit: false });
+  for (const c of own) {
+    steps.push({
+      value: c.changed.icpYearlyPermitDue?.to,
+      endsPermit: c.changed.icpYearlyPermit?.to === false,
+    });
+  }
+  steps.push({ value: current, endsPermit: false });
   const out: FinanceDate[] = [];
   let previous: FinanceDate | null = null;
-  for (const v of values) {
-    const day = typeof v === 'string' ? (v as FinanceDate) : null;
+  for (const { value, endsPermit } of steps) {
+    const day = typeof value === 'string' ? (value as FinanceDate) : null;
     if (day !== null && day !== previous) out.push(day);
-    const cleared = day === null && previous !== null ? out.lastIndexOf(previous) : -1;
+    const cleared = day === null && previous !== null && !endsPermit ? out.lastIndexOf(previous) : -1;
     if (cleared >= 0) out.splice(cleared, 1);
     previous = day;
   }
@@ -124,7 +127,7 @@ export function icpSettingsFor(
     Boolean(settingOn(changes, 'icpYearlyPermit', day, admin.icpYearlyPermit ?? false));
   const chosenOn = (day: FinanceDate) =>
     settingOn<VatPeriod | null>(changes, 'icpPeriod', day, (admin.icpPeriod as VatPeriod | null) ?? null);
-  const duesEntered = datesKept(valuesOf(changes, 'icpYearlyPermitDue', admin.icpYearlyPermitDue ?? null));
+  const duesEntered = permitDuesKept(changes, admin.icpYearlyPermitDue ?? null);
   const settingsFor = (quarter: QuarterKey): IcpQuarterSettings => {
     const day = periodRange(quarter).from;
     const yearlyPermit = permitOn(day);
