@@ -1,10 +1,10 @@
 /**
- * Tolerant decoding across session minor 68 → 69 (`FINANCE_ICP_MINOR`):
- * verifies that minor-69 responses for `FinanceAdministration` (with `distanceSalesForeignVat`), `FinanceAccount`
+ * Tolerant decoding across session minor 70 → 71 (`FINANCE_ICP_MINOR`):
+ * verifies that minor-71 responses for `FinanceAdministration` (with `distanceSalesForeignVat`), `FinanceAccount`
  * (with `revenueKind`), `FinanceOverview` (with `thresholds`), `FinanceProposal` (with `kor_threshold_crossed` and
  * `kor_ended_no_vat`), a sales invoice's fields (with `supplyDate`), `IcpReport`, `VatThresholdsReport`, and
- * `FinancePackageManifest` (with `icp` section and `icp`/`eu_kor` file sources) parse with minor-69 schemas and decode
- * cleanly through minor-68 schemas without breaking older apps.
+ * `FinancePackageManifest` (with `icp` section and `icp`/`eu_kor` file sources) parse with minor-71 schemas and decode
+ * cleanly through minor-70 schemas without breaking older apps.
  */
 import {
   api,
@@ -29,7 +29,7 @@ const ADMIN_ID = newId('financeAdministration');
 const PROP_ID = newId('financeProposal');
 const ENTRY_ID = newId('financeEntry');
 
-// Minor-68 schemas (before `FINANCE_ICP_MINOR`).
+// Minor-70 schemas (before `FINANCE_ICP_MINOR`).
 const FinanceAdministration49 = FinanceAdministration.omit({
   icpPeriod: true,
   icpYearlyPermit: true,
@@ -55,8 +55,8 @@ const FinanceProposal49 = FinanceProposal.extend({
   lookReasons: z.array(DraftLookReason49).optional(),
 });
 
-describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 68 → 69) tolerant decoding', () => {
-  it('decodes minor-69 administration, overview thresholds, and kor_threshold_crossed proposal through minor-68 schemas', () => {
+describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 70 → 71) tolerant decoding', () => {
+  it('decodes minor-71 administration, overview thresholds, and kor_threshold_crossed proposal through minor-70 schemas', () => {
     const admin50 = {
       id: ADMIN_ID,
       name: 'Studio',
@@ -252,7 +252,7 @@ describe('Finance ICP & KOR/EU-KOR/distance-sales (minor 68 → 69) tolerant dec
     if (decFields.ok) expect(decFields.data).not.toHaveProperty('supplyDate');
   });
 
-  it('validates minor-69 ICP report, VAT thresholds report, and period package manifest with icp section', () => {
+  it('validates minor-71 ICP report, VAT thresholds report, and period package manifest with icp section', () => {
     const icp = {
       administrationId: ADMIN_ID,
       period: '2026-Q1',
