@@ -425,8 +425,12 @@ in
       };
       serviceConfig = {
         Type = "notify";
-        # The program says READY=1 through a child (systemd-notify): Node has no datagram Unix sockets of its own.
+        # The program says READY=1, and WATCHDOG=1 while it is well, through a child (systemd-notify): Node has no
+        # datagram Unix sockets of its own.
         NotifyAccess = "all";
+        # It pings at half of this, from its event loop: an integration stuck in an endless loop stops the pings, and
+        # the unit is restarted. Long enough for its checkpoint export, which blocks the loop for a moment.
+        WatchdogSec = "90s";
         ExecStartPre = applyRestore;
         ExecStart = program;
         User = "whombat-house";

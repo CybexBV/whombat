@@ -67,6 +67,8 @@ assert
   sc.ExecStart == program
   && sc.Type == "notify"
   && sc.NotifyAccess == "all"
+  && sc.WatchdogSec == "90s"
+  && sc.Restart == "always"
   && sc.User == "whombat-house"
   && lib.hasInfix "whombat-house-apply-restore" (toString sc.ExecStartPre);
 assert lib.isDerivation dev.whombat.runtime.package.passthru.house;
