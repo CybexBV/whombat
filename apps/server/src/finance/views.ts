@@ -23,6 +23,7 @@ import type {
 import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FORMS_MINOR,
@@ -82,6 +83,10 @@ export const readsFinanceYearEnd = (minor: number | undefined): boolean =>
 /** Whether a session at `minor` reads the ECB rates: a draft's `fxDate`, its `ecb_rate` note, a dossier's `ecbRate`. */
 export const readsEcbRates = (minor: number | undefined): boolean =>
   minor === undefined || minor >= FINANCE_ECB_RATES_MINOR;
+
+/** Whether a session at `minor` reads Finance overdue sales invoices and tax/KVK/handover deadlines. */
+export const readsFinanceDeadlines = (minor: number | undefined): boolean =>
+  minor === undefined || minor >= FINANCE_DEADLINES_MINOR;
 
 const RELEASE_B_LOOK_REASONS: ReadonlySet<DraftLookReasonCode> = new Set([
   'vat_unconfirmed',

@@ -4,6 +4,7 @@
  * copy is in docs/design-handoff/finance/NOTES.md.
  */
 import { EN_FINANCE_ANSWERS } from './en-finance-answers';
+import { EN_FINANCE_DEADLINES } from './en-finance-deadlines';
 import { EN_FINANCE_YEAR_END } from './en-finance-year-end';
 
 export const EN_FINANCE = {
@@ -1270,5 +1271,6 @@ export const EN_FINANCE = {
   'fin.lineNote.missing_transit_role.skipped':
     'You skipped “Transfers between own accounts”: set it in Settings → Finance → Accounts to book own transfers.',
   ...EN_FINANCE_ANSWERS,
+  ...EN_FINANCE_DEADLINES,
   ...EN_FINANCE_YEAR_END,
 } as const;

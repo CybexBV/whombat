@@ -375,7 +375,7 @@ export async function createProposal(
     ...(dossier ? (['dossiers'] as const) : []),
     ...(line ? (['bank'] as const) : []),
   ]);
-  if (line) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (line || lines.some((l) => l.itemRef !== null)) publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return row;
 }
 
@@ -500,6 +500,9 @@ export async function updateProposal(
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals']);
   // An invoice's draft whose lines changed may hold another rate: credit notes Whombat drafted at its old one follow.
   if (lines !== undefined) await redraftLinkedCredits(tx, ctx, row.dossierId, ownerId);
+  if (row.lines.some((l) => l.itemRef !== null) || updated.lines.some((l) => l.itemRef !== null)) {
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  }
   return updated;
 }
 
@@ -536,7 +539,8 @@ export async function rejectProposal(
     payload: { administrationId: row.adminId, proposalId: row.id, version: updated.version },
   });
   publishFinanceChanged(ctx, ownerId, row.adminId, ['proposals', ...freed]);
-  if (freed.includes('questions') || freed.includes('bank')) publishHomeChanged(ctx, [ownerId], ['needsYou']);
+  if (freed.includes('questions') || freed.includes('bank') || row.lines.some((l) => l.itemRef !== null))
+    publishHomeChanged(ctx, [ownerId], ['needsYou']);
   return updated;
 }
 

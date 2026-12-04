@@ -185,6 +185,8 @@ export const SECRET_OPS = [
   'finance.bankAct',
   'finance.bankPayItem',
   'finance.bankAnswer',
+  'finance.deadlineFilerSet',
+  'finance.deadlinesSet',
   'finance.differencesExplain',
   'finance.documentsUpload',
   'finance.dossiersAct',

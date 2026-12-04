@@ -28,6 +28,7 @@ import { financeError } from '../module';
 import type { AdministrationRow } from '../views';
 import { chartOf } from './chart';
 import { balanceLines, itemLines } from './opening';
+import { stageOpeningItemDates } from './opening-dates';
 import { payrollProposal, payrollRunHash } from './payroll';
 import { changedRunProblem, saidRuns } from './payroll-said';
 import { postedBalances, postedItems } from './posted';
@@ -183,6 +184,8 @@ async function postOpening(
   if (work.items) {
     const posted = await postedItems(tx, c.admin.id, work.date, work.items);
     lines.push(...itemLines(work.items.figures, posted, c.imp.documentId));
+    // Kept under this import until it finishes: the dates read stay the finished opening's meanwhile.
+    await stageOpeningItemDates(tx, ctx, c.admin.id, c.imp.id, chart.receivables?.code ?? null, work, posted);
   }
   const openItems = work.items?.figures.length ?? 0;
   if (lines.length === 0) {
@@ -225,6 +228,22 @@ async function postOpening(
     entryIds: [posted.entryId],
     areas: ['entries', 'proposals', 'reports'],
   };
+}
+
+/**
+ * Stages an opening range's due dates again, as its chunk did (`stageOpeningItemDates`), for a runner going on with an
+ * import whose earlier ranges a release that kept no dates may have written.
+ */
+export async function restageOpeningDates(
+  tx: Tx,
+  ctx: ApplyContext,
+  imp: ImportRow,
+  work: Extract<ChunkWork, { type: 'opening' }>,
+): Promise<void> {
+  if (!work.items) return;
+  const chart = await chartOf(tx, imp.adminId);
+  const posted = await postedItems(tx, imp.adminId, work.date, work.items);
+  await stageOpeningItemDates(tx, ctx, imp.adminId, imp.id, chart.receivables?.code ?? null, work, posted);
 }
 
 /**

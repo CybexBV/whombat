@@ -158,7 +158,7 @@ state and people's coordinates never enter Postgres.
   (`RoomScreenController` plus `sessionOps` wrappers for `house.roomScreens.*` and `screen.house.*`).
 - Database tables: `apps/server/src/db/schema/house.ts`, created by expand-only migrations `0080_house`,
   `0083_house_inventory`, `0084_house_scenes`, `0085_house_presence_alerts`, `0086_house_room_screens` and
-  `0087_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
+  `0088_house_service` (`appliance_state.house_service_token_enc`, `house_sources.native_instance_id` and
   `house_sources.native_integration`): `houses`
   (including `spot`), `house_sources` (including `excluded_entities` with timestamps), `house_groups`, `house_rooms`,
   `house_devices` (including `name_number`), `house_capabilities` (including `phase` and `cold_watch`), `house_scenes`,
@@ -215,7 +215,7 @@ state and people's coordinates never enter Postgres.
   `quarantine`, `network`, plus the four push events). Line limits are 16 KiB before authentication and 16 MiB after;
   setup files cross in 1 MiB pieces. Every `act` carries `notAfter` (the box's clock + 10 s for a door, + 20 s
   otherwise): the house service starts it only before then and otherwise answers `not_reached`.
-- **Server native engine and setup ops (session minor `52`, owner only)**:
+- **Server native engine and setup ops (session minor `53`, owner only)**:
   - `NativeHouseEngine` (`apps/server/src/house/native-engine.ts`) implements `HouseEngine` over `WHOMBAT_HOUSE_SOCKET`
     using the sealed token in `appliance_state.house_service_token_enc` (or `WHOMBAT_HOUSE_TOKEN_FILE`), reconnects
     with exponential backoff, reports a socket outage once across its native sources in `sourcesNotAnswering` with a
@@ -251,7 +251,7 @@ state and people's coordinates never enter Postgres.
     `house_service_starting`); every start and sync turns it on while any house has a native source and never off; it
     goes off only when an instance removal leaves the house service with no instance, no setup open and no house with a
     native source.
-  - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0087_house_service` from `runtime_releases` and
+  - **Release gate**: `NewerAutomationsGate.houseServiceReady()` reads `0088_house_service` from `runtime_releases` and
     refuses `house.native.setupBegin`, `house.native.setupContinue`, `house-setup-file` uploads, and native source
     attachment with `release_gate_closed` while the rollback target predates it.
   - **Checkpoints and restore quarantine**: `AdminSocket` `POST /drain` (`reason: 'backup'` or full update drain) triggers

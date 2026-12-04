@@ -23,7 +23,6 @@ import type {
   ProposalLine,
   QuestionReason,
   VatCode,
-  VatFiling,
   VatPeriod,
   VatRubric,
   VatRubricRow,
@@ -41,17 +40,14 @@ import {
   currencyExponent,
   decimalToMinor,
   fiscalYearOf,
-  hidesVatDueDate,
   isReverseCharge,
   minorToDecimal,
   parseAmount,
   parseDecimalText,
-  periodKind,
   periodRange,
   proposalLine,
   type ReverseChargeMissing,
   reverseChargePair,
-  vatDueDate,
   vatPeriodOf,
   withReverseChargeVat,
 } from '@whombat/core/finance';
@@ -201,6 +197,26 @@ export function periodsSince(kind: VatPeriod, day: string, since: string): strin
     at = addDays(from, -1);
   }
   return out;
+}
+
+/**
+ * The VAT report's periods, newest first: the business's periods begun by `day`, as the box lists them by the cadence
+ * in force for each (`reportPeriods`), so an annual return from before a switch to quarters is there and a business on
+ * KOR still opens its later periods; without them (an older box, or none begun yet), the periods of today's cadence.
+ */
+export function vatReportPeriods(
+  datedPeriods: readonly string[] | undefined,
+  kind: VatPeriod,
+  day: string,
+  since: string,
+): string[] {
+  const begun = (datedPeriods ?? []).filter((p) => periodRange(p).from <= day);
+  return begun.length > 0 ? begun : periodsSince(kind, day, since);
+}
+
+/** The period a report opens on without a choice (newest first): the last one that is over, else the newest. */
+export function lastFinishedPeriod(periods: readonly string[], day: string): string | undefined {
+  return periods.find((p) => periodRange(p).to < day) ?? periods[0];
 }
 
 /** The fiscal years to choose from, newest first: the one `day` is in back to the one the first day is in. */
@@ -1027,16 +1043,6 @@ export function comparisonSources(
   return found.length > 0 ? found : null;
 }
 
-/**
- * The last day a return for this period is due, by core's rule (the end of the month after a month or a quarter,
- * 31 March after a year), or null when the period isn't a return period of the cadence the business files now or when
- * the business files in a fiscal unity, is on KOR or is wholly exempt.
- */
-export function vatDueOf(period: string, cadence: VatPeriod, vatFiling?: VatFiling | null): string | null {
-  if (hidesVatDueDate(vatFiling)) return null;
-  return periodKind(period) === cadence ? vatDueDate(period) : null;
-}
-
 /* Months ---------------------------------------------------------------------------------------------------------- */
 
 /** The month to close next: the first one not closed whose last day is past. */
@@ -1067,6 +1073,8 @@ export type RefusalKey =
   | 'fin.err.own_account_line'
   | 'fin.err.own_account_line_answer'
   | 'fin.err.missing_transit_role'
+  | 'fin.err.vat_period_mismatch'
+  | 'fin.err.obligation_not_applicable'
   | 'fin.err.invoice_not_booked'
   | 'fin.err.not_found'
   | 'fin.err.invalid'
@@ -1082,6 +1090,8 @@ const REASON_REFUSAL_KEYS: Readonly<Record<string, RefusalKey>> = {
   other_business_account: 'fin.err.other_business_account',
   own_account_line: 'fin.err.own_account_line',
   missing_transit_role: 'fin.err.missing_transit_role',
+  vat_period_mismatch: 'fin.err.vat_period_mismatch',
+  obligation_not_applicable: 'fin.err.obligation_not_applicable',
   // A credit note in another currency waits until its invoice is booked.
   invoice_not_booked: 'fin.err.invoice_not_booked',
   // Why a rate the owner gave was refused.

@@ -95,7 +95,7 @@ export const FINANCE_ROLES_SCHEMA = '0075_finance_roles_marker';
  * The first schema of a release carrying the native house service: native setup and attaching native sources wait
  * until the release a box would go back to recorded this migration or a later one in `runtime_releases`.
  */
-export const HOUSE_SERVICE_SCHEMA = '0087_house_service';
+export const HOUSE_SERVICE_SCHEMA = '0088_house_service';
 
 type Json = unknown;
 

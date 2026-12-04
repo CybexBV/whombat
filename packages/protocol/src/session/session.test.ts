@@ -32,6 +32,7 @@ import {
   FINANCE_ADDRESS_MATCH_MINOR,
   FINANCE_ADDRESS_MINOR,
   FINANCE_ANSWERS_MINOR,
+  FINANCE_DEADLINES_MINOR,
   FINANCE_ECB_RATES_MINOR,
   FINANCE_EENMANSZAAK_MINOR,
   FINANCE_FILES_MINOR,
@@ -135,7 +136,8 @@ describe('session codec', () => {
 describe('version negotiation', () => {
   it('speaks one major: the box’s, at the lower minor, or nothing (CT-1260, CT-1432, CT-1540, report trackers)', () => {
     expect(SESSION_PROTOCOL).toEqual({ major: 5, minor: HOUSE_NATIVE_MINOR });
-    expect(HOUSE_NATIVE_MINOR).toBe(52);
+    expect(HOUSE_NATIVE_MINOR).toBe(53);
+    expect(FINANCE_DEADLINES_MINOR).toBe(52);
     expect(HOUSE_SETUP_PREVIEW_MINOR).toBe(51);
     expect(HOUSE_ROOM_SCREENS_MINOR).toBe(50);
     expect(HOUSE_PRESENCE_ALERTS_MINOR).toBe(49);

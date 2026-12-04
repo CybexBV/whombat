@@ -10,6 +10,11 @@
 
 import { z } from 'zod';
 import {
+  FinanceDeadlineReminder,
+  FinanceDeadlineSummary,
+  FinanceOverdueInvoice,
+} from './finance-deadlines.js';
+import {
   CountryCode,
   CurrencyCode,
   FinanceAccountId,
@@ -1291,16 +1296,24 @@ export const TodoGroup = z.enum(['ready', 'choice', 'look']);
 export type TodoGroup = z.infer<typeof TodoGroup>;
 
 /** What a To do item is about. One item per subject: a question about a dossier hides the dossier's own item. */
-export const TodoKind = z.enum(['question', 'dossier', 'bank_line', 'draft', 'difference']);
+export const TodoKind = z.enum([
+  'question',
+  'dossier',
+  'bank_line',
+  'draft',
+  'difference',
+  'overdue_invoice',
+  'deadline',
+]);
 export type TodoKind = z.infer<typeof TodoKind>;
 
 export const FinanceTodoItem = z.object({
-  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`). */
+  /** Stable per subject (`q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `o:<overdue>`, `l:<deadline>`). */
   key: Text(80),
   group: TodoGroup,
   kind: TodoKind,
   administrationId: FinanceAdministrationId.nullable(),
-  /** The day it is about (the invoice's, the bank line's, the draft's), for its order and its row. */
+  /** The day it is about (the invoice's, the bank line's, the draft's, the due date), for its order and its row. */
   date: FinanceDate.nullable(),
   question: FinanceQuestion.nullable(),
   dossier: FinanceDossierSummary.nullable(),
@@ -1323,6 +1336,10 @@ export const FinanceTodoItem = z.object({
     .nullable(),
   /** The draft's main account (code and name), so To do names it without loading charts (from the Finance guards minor). */
   draftAccount: z.object({ code: AccountCode, name: Name }).nullable().optional(),
+  /** Unpaid sales invoice past its term (omitted below FINANCE_DEADLINES_MINOR). */
+  overdueInvoice: FinanceOverdueInvoice.nullable().optional(),
+  /** Upcoming or overdue tax, KVK or handover deadline (omitted below FINANCE_DEADLINES_MINOR). */
+  deadline: FinanceDeadlineReminder.nullable().optional(),
 });
 export type FinanceTodoItem = z.infer<typeof FinanceTodoItem>;
 
@@ -1425,6 +1442,10 @@ export const FinanceBusinessFigures = z.object({
   receivable: FinanceOwed,
   /** The business owes (payables) today. */
   payable: FinanceOwed,
+  /** Count of unpaid sales invoices past their due date today (omitted below FINANCE_DEADLINES_MINOR). */
+  overdueSalesCount: z.number().int().min(0).optional(),
+  /** Next upcoming or overdue tax, KVK or handover date (omitted below FINANCE_DEADLINES_MINOR). */
+  nextDeadline: FinanceDeadlineSummary.nullable().optional(),
 });
 export type FinanceBusinessFigures = z.infer<typeof FinanceBusinessFigures>;
 

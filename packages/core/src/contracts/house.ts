@@ -620,7 +620,7 @@ export const HousePresenceSetResponse = z.object({
 export type HousePresenceSetResponse = z.infer<typeof HousePresenceSetResponse>;
 
 // ---------------------------------------------------------------------------------------------------------------
-// Native integrations (house service, session minor 52)
+// Native integrations (house service, session minor 53)
 // ---------------------------------------------------------------------------------------------------------------
 
 export const HouseNativeIntegrationSummary = z.object({

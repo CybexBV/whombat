@@ -1,12 +1,12 @@
 /**
  * Postgres integration tests for Whombat House's native house service engine (milestone 4 part 1).
  *
- * Needs Postgres: exercises migration `0087_house_service` (`appliance_state.house_service_token_enc`
+ * Needs Postgres: exercises migration `0088_house_service` (`appliance_state.house_service_token_enc`
  * and `house_sources.native_instance_id` / `native_integration`), the commit pipeline for joining and
  * removing native sources (`house.rooms.set`, `house.detach_native_source`), sealed service token
  * storage, `house-setup-file` chunked session uploads (`session_uploads`), `house_actions` commit-then-act
  * with climate target resolution, live `house.update` frames, `AdminSocket` checkpoint drain export,
- * restore quarantine release, the `0087_house_service` release gate, and manager marker synchronization.
+ * restore quarantine release, the `0088_house_service` release gate, and manager marker synchronization.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';

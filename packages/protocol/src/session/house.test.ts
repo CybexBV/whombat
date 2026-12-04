@@ -350,7 +350,7 @@ describe('Whombat House room screens protocol surface (minor 50)', () => {
   });
 
   it('registers native House setup ops (HOUSE_NATIVE_MINOR), safety rules, secret flag, and upload target', () => {
-    expect(HOUSE_NATIVE_MINOR).toBe(52);
+    expect(HOUSE_NATIVE_MINOR).toBe(53);
     expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_NATIVE_MINOR);
 
     for (const op of HOUSE_NATIVE_API_OPS) {

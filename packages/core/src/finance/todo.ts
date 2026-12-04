@@ -23,6 +23,7 @@ import type {
   TodoKind,
 } from '../domain/finance.js';
 import { type BankLineFacts, type OpenItemFacts, scoreBankMatch } from './booking.js';
+import { deadlineTodoKey, overdueInvoiceTodoKey } from './deadlines.js';
 import { normalizeIban } from './fields.js';
 import { periodRange } from './periods.js';
 
@@ -87,12 +88,32 @@ export interface TodoDifferenceFacts {
   status?: string | undefined;
 }
 
+/** An unpaid sales invoice past its term (item 11), placed in `look`. */
+export interface TodoOverdueInvoiceFacts {
+  administrationId: string;
+  itemRef: string;
+  dossierId: string | null;
+  dueDate: string;
+}
+
+/** An active tax, KVK or handover deadline reminder (item 13), placed in `look`. */
+export interface TodoDeadlineFacts {
+  administrationId: string;
+  kind: 'vat' | 'handover' | 'ib' | 'vpb' | 'kvk';
+  period: PeriodKey;
+  dueDate: string;
+}
+
 export interface TodoFacts {
   questions: readonly TodoQuestionFacts[];
   dossiers: readonly TodoDossierFacts[];
   drafts: readonly TodoDraftFacts[];
   bankLines: readonly TodoBankLineFacts[];
   differences: readonly TodoDifferenceFacts[];
+  /** Unpaid sales invoices past their payment term (omitted below FINANCE_DEADLINES_MINOR). */
+  overdueInvoices?: readonly TodoOverdueInvoiceFacts[] | undefined;
+  /** Active tax, KVK and handover deadline reminders (omitted below FINANCE_DEADLINES_MINOR). */
+  deadlines?: readonly TodoDeadlineFacts[] | undefined;
   /**
    * For a bank line `new` without a draft: the invoice that waits for it (`relatedInvoice`), by the line's id. Such a
    * line needs that invoice opened first, so it needs a look rather than a choice.
@@ -107,7 +128,7 @@ export interface TodoFacts {
 
 /** Where one item goes and what it is about, by id; the server fills in the objects. */
 export interface TodoPlace {
-  /** `q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`. */
+  /** `q:<question>`, `d:<dossier>`, `b:<bank line>`, `p:<proposal>`, `f:<difference>`, `o:<overdue>`, `l:<deadline>`. */
   key: string;
   group: TodoGroup;
   kind: TodoKind;
@@ -268,6 +289,28 @@ export function placeTodo(facts: TodoFacts): { items: TodoPlace[]; reading: numb
       administrationId: f.administrationId,
       date: periodRange(f.period).to,
       differenceId: f.id,
+    });
+  }
+
+  for (const inv of facts.overdueInvoices ?? []) {
+    items.push({
+      ...none,
+      key: overdueInvoiceTodoKey(inv.administrationId, inv.itemRef, inv.dossierId),
+      group: 'look',
+      kind: 'overdue_invoice',
+      administrationId: inv.administrationId,
+      date: inv.dueDate,
+    });
+  }
+
+  for (const dl of facts.deadlines ?? []) {
+    items.push({
+      ...none,
+      key: deadlineTodoKey(dl.administrationId, dl.kind, dl.period),
+      group: 'look',
+      kind: 'deadline',
+      administrationId: dl.administrationId,
+      date: dl.dueDate,
     });
   }
 
