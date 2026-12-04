@@ -690,19 +690,25 @@ made refuses the change with `has_draft` until they reject it. *Not an invoice* 
 
 **The same answer for the supplier's other invoices** (`documents/same-supplier.ts`). When the owner's
 `dossiersRoute`, or `dossiersAct` with `private`, answers a dossier whose `choose_administration` question was open,
-the answer carries `sameSupplier` from session minor 74 (`FINANCE_SAME_SUPPLIER_MINOR`): the supplier (its
-counterparty and name) and how many of its other invoices on the same side (bought or sold) still wait for that
-question as nobody answered it: in no business with routing asking, not set aside, private, a duplicate or booked, no
-`choose_administration` answered before (an invoice brought back after *Private* is the owner's own choice) and no
-field the assistant set. With none waiting, after any other change, on a read and for an older app there is no
-`sameSupplier`. The owner's yes is `dossiersSameSupplier` with the same answer (`{ to: 'business', administrationId }`
-or `{ to: 'private' }`): one `finance_same_supplier` command, the owner's only, picks them under the box's write lock,
-oldest first and at most 200 (`FINANCE_SAME_SUPPLIER_MAX`), and runs `finance_route_dossier`, or
-`finance_act_on_dossier`'s `private`, on each at its version. Each gets exactly what its own answer gives: routing rule
-`person`, its questions answered, the supplier marked private, ready and drafted by booking once it has everything.
-One placed, set aside or booked since the offer is no longer among them and stays as it is. The answer says how many it
-did and how many still wait past the bound (`{ done, left }`), for another yes. Nothing is remembered as a rule, and the
-assistant answers one invoice at a time on its card.
+the answer carries `sameSupplier` from session minor 74 (`FINANCE_SAME_SUPPLIER_MINOR`): the offer, made by the box. It
+names the supplier (its counterparty and name), the side (bought or sold), the answer given (`{ to: 'business',
+administrationId }` or `{ to: 'private' }`), the other invoices it counted, oldest first and at most 200
+(`FINANCE_SAME_SUPPLIER_MAX`), and how many wait in all. Counted are the supplier's invoices on that side that still
+wait for that question as nobody answered it: in no business with routing asking, not set aside, private, a duplicate
+or booked, no `choose_administration` answered before (an invoice brought back after *Private* is the owner's own
+choice), no field the assistant set, and nothing on them pointing elsewhere: for a business, routing names no business
+(`candidates` empty) or names that one among others; for *Private*, routing names none at all (`no_evidence` or
+`not_ours`, as for a private supplier's next invoices). With none waiting, after any other change, on a read and for an
+older app there is no `sameSupplier`. The owner's yes is `dossiersSameSupplier` with the offer as shown (supplier,
+side, answer, the listed ids): one `finance_same_supplier` command, the owner's only. Under the box's write lock it
+first checks that the answered dossier still has that supplier, side and answer, and refuses otherwise (`not_ready`,
+reason `same_supplier_changed`) without changing anything; then it runs `finance_route_dossier`, or
+`finance_act_on_dossier`'s `private`, on each listed one that still waits, oldest first, at its version. Each gets
+exactly what its own answer gives: routing rule `person`, its questions answered, the supplier marked private, ready
+and drafted by booking once it has everything. One placed, set aside or booked since the offer stays as it is, and one
+the offer didn't list (it arrived since) is not touched. The answer says how many it did and how many still wait
+(`{ done, left, next }`), with `next` the box's new offer for those, for another yes. Nothing is remembered as a rule,
+and the assistant answers one invoice at a time on its card.
 
 `dossiersList` lists dossiers newest first, staging included (`staging=true`). It takes *To do* (`todo`: not booked,
 not “not an invoice”, not a duplicate) and what the owner typed (`q`: the name the list shows, the invoice number, or
@@ -3293,8 +3299,9 @@ same search and `/finance/journal?…` is Reports' All bookings (`report=booking
   `?admin=<id|staging>&reason=…` or `?admin=<id>&only=bank|overdue|deadlines`: only matching rows show, with *Show everything*.
   From minor 74, when a business or *Private* in a “Which business?” row comes back with `sameSupplier`, the row's place
   asks “Do the same for the other 11 invoices from {supplier}?” with *Yes, all 11* and *No* (`SameSupplierOffer.tsx`,
-  the count the box's): *Yes* sends `finance.dossiersSameSupplier` once and says how many it did, or asks again for what
-  is left past the bound; *No* only closes it. A newer answer in another row replaces it.
+  the count the box's): *Yes* sends the box's offer back once to `finance.dossiersSameSupplier` and says how many it
+  did, or asks again with the box's `next` offer for what still waits; a refusal (the invoice changed since) shows in its
+  place; *No* only closes it. A newer answer in another row replaces it.
   From minor 44, without such a filter, a *Year end* section (`YearEndTodo.tsx`) lists To do's `yearEnd` rows: the
   year, the business and how many questions are answered, with *Open* leading to Reports → For your accountant for that
   fiscal year.
