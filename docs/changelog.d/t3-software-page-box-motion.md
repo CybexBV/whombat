@@ -1,0 +1,1 @@
+- On your Whombat’s own screen the Software page’s token ribbons move too.

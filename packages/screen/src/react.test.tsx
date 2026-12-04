@@ -552,6 +552,14 @@ describe('the Software page', () => {
     expect(html.match(/stroke-dasharray="15 85"/g)).toHaveLength(9);
   });
 
+  it('steps each ribbon’s pulses about 20 times a second where the screen asks for reduced motion', () => {
+    const html = page(FIXTURE_FLOWS_VIEW);
+    const pulses = [...html.matchAll(/--dur:([0-9.]+)s;--steps:([0-9]+)/g)];
+    expect(pulses).toHaveLength(9);
+    for (const [, seconds, steps] of pulses)
+      expect(Number(steps)).toBe(Math.max(2, Math.round(Number(seconds) * 20)));
+  });
+
   it('gives work that doesn’t move no ribbon, and draws none at all when nothing flows', () => {
     const quiet = page(FIXTURE_FLOWS_VIEW_QUIET);
     expect(ribbons(quiet, 'claude')).toHaveLength(4);
