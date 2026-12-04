@@ -147,7 +147,11 @@ class DrivenTimers implements HouseEngineTimers {
   setTimeout(fn: () => void, ms: number) {
     const t = { at: w.now().getTime() + ms, fn, live: true };
     this.#due.push(t);
-    return { cancel: () => void (t.live = false) };
+    return {
+      cancel: () => {
+        t.live = false;
+      },
+    };
   }
   /** Runs every timer due by now. */
   fire(): void {
