@@ -1196,6 +1196,7 @@
 
 /* Room screens' page in House settings: the six letters, and a field's own note or problem under it. */
 .lettersInput {
+  display: block;
   width: 168px;
   font-family: var(--font-mono);
   letter-spacing: 0.18em;
