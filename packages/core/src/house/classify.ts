@@ -22,6 +22,45 @@ import type {
 
 const DOOR_WORD_RE = new RegExp(HA_SENSITIVE_WORDS, 'i');
 
+/**
+ * Compound-aware multilingual door, gate, lock, and barrier matcher layered on top of `HA_SENSITIVE_WORDS`:
+ * - English: door(s)/gate(s) compounds (`Frontdoor`, `Drivewaygate`, `Dooropener`, `Doorlock`, `Doorstrike`,
+ *   `Doorrelease`, `Gateopener`), `barrier`, excluding `doorbell`, `outdoor`, `indoor`, `irrigate`, `gateway`.
+ * - German: standalone `Tor` and `-tor` compounds unless preceded by `a/i/o/u/k/c` (keeps `Motor`, `Rotor`, `Aktor`,
+ *   `Faktor`, `Detector`, `Ventilator`, `Radiator`, `Monitor` out, and requires ≥2 leading letters so `Store`/`Stores` stay out),
+ *   with `Tor`/`Tür` endings (`steuerung`, `kontakt`, `status`, `position`, `öffner`, `antrieb`, `schloss`, `verriegelung`, …);
+ *   `Tür`/`Tuer` (not `Türkis`, `natürlich`, `Türme`, `Ouvertüre`, `Statuer`); `Pforte`, `Schranke` (not `Schrank`), `Schloss`, `Verriegelung`.
+ * - Dutch: `-hek` (`Tuinhek`, `Toegangshek`, `Oprithek`, never `-thek`/`Bibliotheek`/`Apotheke`), `poort`, `deur`, `slagboom`.
+ * - French: `porte`, `portail`, `portillon`, `serrure`, `verrou`, `barrière`.
+ */
+const TOR_TUR_ENDINGS =
+  '(?:e|es|en|s|öffner|oeffner|antrieb(?:e|s)?|steuerung|kontakt|status|position|schloss|schloß|verriegelung|riegel|sensor|melder|summer|magnet|alarm)';
+
+const COMPOUND_DOOR_WORD_RE = new RegExp(
+  [
+    // English door/gate compounds, one-word opener/lock/strike/release forms, and barrier.
+    '(?<![\\p{L}])(?:front|back|side|main|entry|entrance|patio|garden|garage|cellar|basement|hall|yard|screen|storm|sliding|trap|roller)?doors?(?:opener|lock|strike|release)?(?![\\p{L}])',
+    '(?<![\\p{L}])(?:driveway|garden|front|back|side|main|entry|entrance|yard|farm|garage|estate|courtyard|sliding|swing|pedestrian|wicket)?gates?(?:opener|lock|strike|release)?(?![\\p{L}])',
+    '(?<![\\p{L}])barri(?:er|[èe]re)s?(?![\\p{L}])',
+    // German -tor gates (≥2 leading letters so Store/Stores don't match, never preceded by a/i/o/u/k/c),
+    // plus standalone Tor and Tor/Tür compounds.
+    `[\\p{L}]{2,}(?<![aioukc])tor${TOR_TUR_ENDINGS}?(?![\\p{L}])`,
+    `(?<![\\p{L}])tor(?:auf|zu|${TOR_TUR_ENDINGS.slice(3)}?(?![\\p{L}])`,
+    `(?:(?<!ouver)tür|(?<!sta)tuer)${TOR_TUR_ENDINGS}?(?![\\p{L}])`,
+    // German Pforte, Schranke (not Schrank), Schloss, Verriegelung.
+    'pforte(?:n|öffner|oeffner|kontakt)?(?![\\p{L}])',
+    'schranke(?:n(?:anlage|antrieb|steuerung)?)?(?![\\p{L}])',
+    'schlo(?:ss|ß)(?:antrieb|kontakt|steuerung)?(?![\\p{L}])',
+    '(?:ver|ent)riegel(?:ung|n)?(?![\\p{L}])',
+    // Dutch -hek (excluding -thek such as Bibliothek/Apotheke/Mediathek) and slagboom.
+    '(?:(?<!t)hek|(?:inrit|oprit)hek)(?:ken|je|jes|opener|motor|slot|werk)?(?![\\p{L}])',
+    'slagb(?:oom|omen)(?![\\p{L}])',
+    // French porte, portail, portillon, serrure, verrou.
+    '(?<![\\p{L}])(?:portes?|portails?|portillons?|serrures?|(?:d[ée])?verrou(?:s|ill\\p{L}*)?)(?![\\p{L}])',
+  ].join('|'),
+  'iu',
+);
+
 export const DOOR_COVER_CLASSES: ReadonlySet<string> = new Set(['door', 'gate', 'garage']);
 
 export const EVERYDAY_COVER_CLASSES: ReadonlySet<string> = new Set([
@@ -33,7 +72,13 @@ export const EVERYDAY_COVER_CLASSES: ReadonlySet<string> = new Set([
   'window',
 ]);
 
-export const DOOR_CONTACT_CLASSES: ReadonlySet<string> = new Set(['door', 'garage_door', 'lock']);
+export const DOOR_CONTACT_CLASSES: ReadonlySet<string> = new Set([
+  'door',
+  'garage_door',
+  'garage',
+  'gate',
+  'lock',
+]);
 
 export const READ_ONLY_ENGINES: ReadonlySet<HouseEngineKind> = new Set(['victron', 'protect', 'device']);
 
@@ -135,8 +180,10 @@ export const MATTER_BINARY_CLASSES: ReadonlySet<string> = new Set([
 
 /** True when any of the given strings (name, entity id, room name) matches a door/lock/gate/alarm word. */
 export function matchesDoorWords(...values: readonly (string | null | undefined)[]): boolean {
-  for (const v of values) {
-    if (v && DOOR_WORD_RE.test(v)) return true;
+  for (const raw of values) {
+    if (!raw) continue;
+    const v = raw.normalize('NFC');
+    if (DOOR_WORD_RE.test(v) || COMPOUND_DOOR_WORD_RE.test(v)) return true;
   }
   return false;
 }
@@ -157,10 +204,14 @@ export interface ClassifyCapabilityInput {
   ownerSetClass: boolean;
   /** Entity device_class from Home Assistant or native driver (e.g. `outlet`, `blind`, `garage`, `door`). */
   entityDeviceClass?: string | null;
+  /** Source-declared door kind (e.g. `lock`, `cover`, `pulse`, `alarm` on a native capability). */
+  doorKind?: HouseDoorKind | null;
   /** Original Home Assistant domain when bridged (e.g. `switch`, `siren`, `number`, `script`). */
   haDomain?: string | null;
   name?: string | null;
   entityId?: string | null;
+  /** Device name when the capability has no entity id (native integrations), counted in door-word checks. */
+  deviceName?: string | null;
   roomName?: string | null;
   readOnly?: boolean;
   needsCode?: boolean;
@@ -220,11 +271,11 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
   const baseReadOnly = Boolean(input.readOnly) || engineReadOnly || isReading;
   const ownerDomain = isOwnerOnlyHaDomain(haDomain);
 
-  // Door contacts check the room name for door words just like switches, buttons and covers.
+  // Door contacts check the device and room names for door words just like switches, buttons and covers.
   const isDoorContact =
     input.kind === 'binary' &&
     (Boolean(dc && DOOR_CONTACT_CLASSES.has(dc)) ||
-      (dc === 'opening' && matchesDoorWords(input.name, input.entityId, input.roomName)));
+      (dc === 'opening' && matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName)));
 
   // Step 1: Intrinsic capability classification (before explicit owner device class and placement).
   let seen: SeenGates = { seenWith: 'see', alsoSeenWith: [] };
@@ -262,13 +313,26 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     seen = { seenWith: 'see', alsoSeenWith: [] };
     actedWith = 'none';
     effectiveReadOnly = true;
+  } else if (input.kind === 'button' && input.readOnly && !haDomain) {
+    // Native physical button inputs are readings; doorbells and door-word matches still require `doors`.
+    const doorish =
+      dc === 'doorbell' || matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName);
+    seen = { seenWith: doorish ? 'doors' : 'see', alsoSeenWith: [] };
+    actedWith = 'none';
+    effectiveReadOnly = true;
   } else if (input.kind === 'switch' || input.kind === 'button' || input.kind === 'cover') {
-    const doorByClass = input.kind === 'cover' && Boolean(dc && DOOR_COVER_CLASSES.has(dc));
-    const doorByWords = matchesDoorWords(input.name, input.entityId, input.roomName);
-    if (doorByClass || doorByWords) {
+    const explicitDoorKind = input.doorKind ?? null;
+    const doorByClass = Boolean(dc && DOOR_COVER_CLASSES.has(dc));
+    const doorByWords = matchesDoorWords(input.name, input.entityId, input.deviceName, input.roomName);
+    if (explicitDoorKind !== null || doorByClass || doorByWords) {
+      const resolvedDoorKind = explicitDoorKind ?? (input.kind === 'cover' ? 'cover' : 'pulse');
+      const cantAct =
+        baseReadOnly ||
+        ((resolvedDoorKind === 'lock' || resolvedDoorKind === 'alarm') && Boolean(input.needsCode));
       seen = { seenWith: 'doors', alsoSeenWith: [] };
-      actedWith = baseReadOnly ? 'none' : 'doors';
-      doorKind = input.kind === 'cover' ? 'cover' : 'pulse';
+      actedWith = cantAct ? 'none' : 'doors';
+      doorKind = resolvedDoorKind;
+      effectiveReadOnly = cantAct;
     } else if (isEverydayByDefault(input.kind, dc)) {
       seen = { seenWith: 'see', alsoSeenWith: [] };
       actedWith = baseReadOnly ? 'none' : 'use';
@@ -289,7 +353,8 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
 
   // Step 2: Explicit owner device class applies across every capability on the device (readings included).
   if (input.ownerSetClass) {
-    const classifiable = !ownerDomain && isClassifiableKind(input.kind);
+    const nativeReadOnlyButton = input.kind === 'button' && Boolean(input.readOnly) && !haDomain;
+    const classifiable = !ownerDomain && !nativeReadOnlyButton && isClassifiableKind(input.kind);
     if (input.deviceClass === 'owner') {
       seen = { seenWith: 'owner', alsoSeenWith: [] };
       actedWith = actedWith === 'none' ? 'none' : 'owner';
@@ -298,15 +363,20 @@ export function classifyCapability(input: ClassifyCapabilityInput): CapabilityCl
     } else if (input.deviceClass === 'door') {
       seen = tightenSeen(seen, 'doors');
       if (classifiable) {
-        doorKind = input.kind === 'cover' ? 'cover' : 'pulse';
+        const resolvedDoorKind = input.doorKind ?? (input.kind === 'cover' ? 'cover' : 'pulse');
+        const cantAct =
+          baseReadOnly ||
+          ((resolvedDoorKind === 'lock' || resolvedDoorKind === 'alarm') && Boolean(input.needsCode));
+        doorKind = resolvedDoorKind;
         seen = { seenWith: 'doors', alsoSeenWith: [] };
-        actedWith = baseReadOnly ? 'none' : 'doors';
+        actedWith = cantAct ? 'none' : 'doors';
+        effectiveReadOnly = cantAct;
       } else if (actedWith === 'use') {
         actedWith = 'doors';
       }
       needsClass = false;
     } else if (input.deviceClass === 'everyday') {
-      if (classifiable) {
+      if (classifiable || nativeReadOnlyButton) {
         seen = { seenWith: 'see', alsoSeenWith: [] };
         actedWith = baseReadOnly ? 'none' : 'use';
         doorKind = null;

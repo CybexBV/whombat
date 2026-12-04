@@ -29,6 +29,7 @@ import { TAILSCALE_OFF, type TailscaleStatus } from '@whombat/protocol/session';
 import { generateIdentity, serializeIdentity } from '@whombat/secure-channel';
 import type { Config } from '../config';
 import { FakeTeam, FakeTeamRefusal } from './fake-team';
+import { MANAGER_HOUSE_NATIVE_PATH } from './manager-client';
 
 /** Where development keeps the box's content key. */
 export function devIdentityFile(home: string): string {
@@ -47,6 +48,8 @@ export async function ensureDevIdentity(home: string): Promise<string> {
 
 export interface StandInManager {
   path: string;
+  /** File standing in for `/var/lib/whombat/house-native` next to the stand-in socket. */
+  readonly houseNativeMarkerPath: string;
   /** Paths asked, in order (tests). */
   readonly asked: string[];
   close(): Promise<void>;
@@ -204,6 +207,7 @@ export function standInAnswer(
   body: Record<string, unknown> = {},
   tailscale: StandInTailscale = new StandInTailscale(),
   team: FakeTeam = new FakeTeam({ replyAfterMs: STAND_IN_TEAM_REPLY_MS }),
+  houseNativeMarkerPath?: string,
 ): Answer {
   const state = (status: TailscaleStatus): Answer => ({
     status: 200,
@@ -259,6 +263,20 @@ export function standInAnswer(
     case MANAGER_PATHS.teamReportsReply:
     case MANAGER_PATHS.teamReportsAct:
       return teamAnswer(team, path, body);
+    case MANAGER_HOUSE_NATIVE_PATH: {
+      if (typeof body.enabled !== 'boolean') {
+        return refused(400, 'bad_request', 'enabled must be a boolean.');
+      }
+      if (houseNativeMarkerPath) {
+        if (body.enabled) {
+          mkdirSync(dirname(houseNativeMarkerPath), { recursive: true, mode: 0o700 });
+          writeFileSync(houseNativeMarkerPath, '1\n', { mode: 0o600 });
+        } else {
+          rmSync(houseNativeMarkerPath, { force: true });
+        }
+      }
+      return ok;
+    }
     default:
       return refused(404, 'not_found', 'Not on this development box.');
   }
@@ -269,6 +287,7 @@ export async function startStandInManager(path: string): Promise<StandInManager>
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
   rmSync(path, { force: true });
   const asked: string[] = [];
+  const houseNativeMarkerPath = join(dirname(path), 'house-native');
   const tailscale = new StandInTailscale();
   const team = new FakeTeam({ replyAfterMs: STAND_IN_TEAM_REPLY_MS });
   const server = createServer((req: IncomingMessage, res: ServerResponse) => {
@@ -286,7 +305,7 @@ export async function startStandInManager(path: string): Promise<StandInManager>
       } catch {
         input = {};
       }
-      const answer = standInAnswer(route, input, tailscale, team);
+      const answer = standInAnswer(route, input, tailscale, team, houseNativeMarkerPath);
       const body = JSON.stringify(answer.body);
       res.writeHead(answer.status, {
         'content-type': 'application/json',
@@ -302,6 +321,7 @@ export async function startStandInManager(path: string): Promise<StandInManager>
   chmodSync(path, 0o600);
   return {
     path,
+    houseNativeMarkerPath,
     asked,
     close: () =>
       new Promise<void>((resolve) => {

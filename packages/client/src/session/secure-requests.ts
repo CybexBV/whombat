@@ -9,6 +9,7 @@ import {
   SESSION_EXCLUDED_API_OPS,
   SESSION_OPERATIONS,
 } from '@whombat/protocol/session';
+import { createHouseSetupWaits } from './house-setup-wait';
 import { newRequestId } from './ids';
 import { apiOpName } from './op-names';
 import { readExportFile } from './resources';
@@ -106,6 +107,7 @@ export function createRequests(core: RequestsCore) {
     connectNow,
     openResource,
   } = core;
+  const houseSetupWaits = createHouseSetupWaits();
 
   /**
    * Why a request ends without an answer (the session closed, the caller aborted, the appliance cancelled it), as the
@@ -207,7 +209,7 @@ export function createRequests(core: RequestsCore) {
         if (changed) p.options.onProgress?.(m.state);
         // Nothing has changed for too long: an orphaned receipt (a runtime before 0.29.1 answers `accepted` for ever)
         // or stuck work. Stop asking; a person checks again (AP-578).
-        if (now() - p.progressAt >= acceptedWaitMs) {
+        if (now() - p.progressAt >= (p.options.acceptedWaitMs ?? acceptedWaitMs)) {
           finish(p, () => p.reject(unknownOutcome(p)));
           return;
         }
@@ -335,7 +337,8 @@ export function createRequests(core: RequestsCore) {
       tooLarge.add(tooLargeKey);
       return readTooLarge(op, wire, callOptions);
     }
-    const res = await start(op, wire, ep.method, callOptions);
+    const res = await start(op, wire, ep.method, houseSetupWaits.optionsFor(op, wire, callOptions));
+    houseSetupWaits.remember(op, res);
     const code = (res.body as { error?: { code?: string } } | undefined)?.error?.code;
     if (tooLargeKey !== null && res.status === 413 && code === 'use_export_stream') {
       tooLarge.add(tooLargeKey);

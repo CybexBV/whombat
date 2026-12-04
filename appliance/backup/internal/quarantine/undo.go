@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/CybexBV/whombat/appliance/backup/internal/house"
 	"github.com/CybexBV/whombat/appliance/backup/internal/state"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/coverage"
 	"github.com/CybexBV/whombat/appliance/backup/pkg/pgtool"
@@ -15,9 +16,10 @@ import (
 
 // Undo puts the box back as it was before a restore that didn't finish, from the restore's journal: whatever the
 // restore put in the sources is removed (it is all in the backup), what prepare set aside moves back, the database set
-// aside is renamed back, the servers' staged backup goes, and the marker is archived as failed. The moves are the
-// same as prepare's (moveInto): on the box every source is a btrfs subvolume of its own, where a plain rename from the
-// set-aside folder fails (EXDEV). It can be run again after it stopped part-way: nothing is emptied twice.
+// aside is renamed back, the servers' and the house's staged backups go, and the marker is archived as failed. The
+// moves are the same as prepare's (moveInto): on the box every source is a btrfs subvolume of its own, where a plain
+// rename from the set-aside folder fails (EXDEV). It can be run again after it stopped part-way: nothing is emptied
+// twice.
 func Undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal) error {
 	release, err := lockRestore(c)
 	if err != nil {
@@ -33,6 +35,7 @@ func Undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 }
 
 func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal) error {
+	j.reload()
 	var errs []error
 	sources := filesSources(c.Layout())
 	if j.Prepared && !j.Emptied {
@@ -76,6 +79,9 @@ func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 			_ = os.Remove(hostsStaged)
 		}
 	}
+	if err := undoHouse(c, j); err != nil {
+		errs = append(errs, fmt.Errorf("put %s back: %w", c.Layout().HouseData(), err))
+	}
 	if admin != nil && j.AsideDB != "" {
 		if exists, err := admin.Exists(ctx, j.AsideDB); err != nil {
 			errs = append(errs, err)
@@ -103,6 +109,47 @@ func undo(ctx context.Context, c *state.Config, admin *pgtool.Admin, j *Journal)
 	}
 	dropBound(c, j.Stamp)
 	return os.RemoveAll(j.dir)
+}
+
+// undoHouse removes what the restore staged for the house (only once what an earlier restore staged is set aside:
+// until then the staged files are that one's) and puts back what it set aside, their key coming back with the
+// secrets. What it set aside comes back only once the journal no longer calls the staged files this restore's, so a
+// later undo never takes an earlier restore's for them. Half-staged files a power cut left are never anyone's.
+func undoHouse(c *state.Config, j *Journal) error {
+	l := c.Layout()
+	ents, err := os.ReadDir(l.HouseData())
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, e := range ents {
+		if house.IsLeftover(e.Name()) {
+			if err := houseRemove(filepath.Join(l.HouseData(), e.Name())); err != nil {
+				return err
+			}
+		}
+	}
+	if j.HouseStaging {
+		for _, n := range houseStaged {
+			if err := houseRemove(filepath.Join(l.HouseData(), n)); err != nil {
+				return err
+			}
+		}
+		if err := syncHouse(c, j); err != nil {
+			return err
+		}
+		j.HouseStaging = false
+		if err := j.houseSave(); err != nil {
+			j.HouseStaging = true
+			return err
+		}
+	}
+	if j.HouseAside == "" {
+		return nil
+	}
+	if err := putHouseBack(j.HouseAside, l.HouseData()); err != nil {
+		return err
+	}
+	return syncHouse(c, j)
 }
 
 // settleCollisions handles an entry that is both set aside and in its source, which only a move a power cut stopped
@@ -143,11 +190,17 @@ func keepQuarantined(c *state.Config, err error) error {
 	return err
 }
 
-// Cleanup removes what a finished restore set aside: the folder and the set-aside database.
+// Cleanup removes what a finished restore set aside: the folder, the house's set aside in its directory, and the
+// set-aside database.
 func Cleanup(ctx context.Context, admin *pgtool.Admin, j *Journal) error {
 	if admin != nil && j.AsideDB != "" {
 		if err := admin.DropDB(ctx, j.AsideDB); err != nil {
 			return fmt.Errorf("drop %s: %w", j.AsideDB, err)
+		}
+	}
+	if j.HouseAside != "" {
+		if err := os.RemoveAll(j.HouseAside); err != nil {
+			return err
 		}
 	}
 	return os.RemoveAll(j.dir)

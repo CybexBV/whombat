@@ -10,7 +10,7 @@ import {
   ROOM_SCREEN_OPS,
   ScreenHouseActInput,
 } from './house.js';
-import { Welcome } from './messages.js';
+import { UploadTarget, Welcome } from './messages.js';
 import { OPERATION_SAFETY, resendAfterNotFound } from './operation-safety.js';
 import {
   API_OPERATIONS,
@@ -24,6 +24,7 @@ import {
   HOUSE_INVENTORY_MINOR,
   HOUSE_MEMBERS_MINOR,
   HOUSE_MINOR,
+  HOUSE_NATIVE_MINOR,
   HOUSE_PRESENCE_ALERTS_MINOR,
   HOUSE_ROOM_SCREENS_MINOR,
   HOUSE_SCENES_MINOR,
@@ -89,6 +90,16 @@ const HOUSE_INVENTORY_API_OPS = [
   'house.inventory.token',
   'house.inventory.decide',
   'house.inventory.related',
+] as const;
+
+const HOUSE_NATIVE_API_OPS = [
+  'house.native.found',
+  'house.native.setupBegin',
+  'house.native.setupContinue',
+  'house.native.setupCancel',
+  'house.native.instances',
+  'house.native.instanceRemove',
+  'house.native.deviceRemove',
 ] as const;
 
 describe('Whombat House protocol surface (minors 42 to 49)', () => {
@@ -163,7 +174,7 @@ describe('Whombat House protocol surface (minors 42 to 49)', () => {
 
   it('excludes all House ops from assistant settings tools and allows only member House ops for members', () => {
     const allowlist = createOperationAllowlist();
-    for (const op of [...HOUSE_API_OPS, ...HOUSE_INVENTORY_API_OPS, 'house.watch']) {
+    for (const op of [...HOUSE_API_OPS, ...HOUSE_INVENTORY_API_OPS, ...HOUSE_NATIVE_API_OPS, 'house.watch']) {
       expect(assistantSetting(op), op).toEqual({ access: 'none' });
       // Owner enrolled sessions resolve every House op.
       expect(allowlist.resolve(op, { enrolled: true, member: false }).ok, op).toBe(true);
@@ -336,5 +347,42 @@ describe('Whombat House room screens protocol surface (minor 50)', () => {
     expect(resendAfterNotFound('house.roomScreens.add')).toBe(false);
     expect(resendAfterNotFound('house.roomScreens.remove')).toBe(false);
     expect(resendAfterNotFound('screen.house.act')).toBe(true);
+  });
+
+  it('registers native House setup ops (HOUSE_NATIVE_MINOR), safety rules, secret flag, and upload target', () => {
+    expect(HOUSE_NATIVE_MINOR).toBe(53);
+    expect(SESSION_PROTOCOL.minor).toBeGreaterThanOrEqual(HOUSE_NATIVE_MINOR);
+
+    for (const op of HOUSE_NATIVE_API_OPS) {
+      expect(API_OPERATIONS.has(op), op).toBe(true);
+    }
+
+    expect(OPERATION_SAFETY['house.native.found']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.native.instances']).toEqual({ destructive: false, retry: 'safe' });
+    expect(OPERATION_SAFETY['house.native.setupBegin']).toEqual({ destructive: false, retry: 'never' });
+    expect(OPERATION_SAFETY['house.native.setupContinue']).toEqual({ destructive: false, retry: 'never' });
+    expect(OPERATION_SAFETY['house.native.setupCancel']).toEqual({ destructive: false, retry: 'never' });
+    expect(OPERATION_SAFETY['house.native.instanceRemove']).toEqual({ destructive: true, retry: 'never' });
+    expect(resendAfterNotFound('house.native.instanceRemove')).toBe(false);
+    expect(OPERATION_SAFETY['house.native.deviceRemove']).toEqual({ destructive: true, retry: 'never' });
+    expect(resendAfterNotFound('house.native.deviceRemove')).toBe(false);
+    expect(API_OPERATIONS.get('house.native.setupContinue')?.secret).toBe(true);
+
+    expect(
+      UploadTarget.parse({
+        type: 'house-setup-file',
+        burrow: 'burrow-hq',
+        setupId: 'set_abc123',
+        name: 'home.knxproj',
+      }),
+    ).toMatchObject({ type: 'house-setup-file', setupId: 'set_abc123', name: 'home.knxproj' });
+    expect(
+      UploadTarget.safeParse({
+        type: 'house-setup-file',
+        burrow: 'burrow-hq',
+        setupId: '../evil',
+        name: 'home.knxproj',
+      }).success,
+    ).toBe(false);
   });
 });

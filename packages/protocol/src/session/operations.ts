@@ -528,6 +528,8 @@ export const SECRET_API_OPS: readonly string[] = [
   'house.inventory.token',
   // Whombat House presence: Home/Away reports stay out of command receipts so no movement history accumulates.
   'house.presence.set',
+  // Whombat House native setup (docs/decisions/house-service.md): answers may carry passwords, API keys, or PINs.
+  'house.native.setupContinue',
 ];
 
 /**

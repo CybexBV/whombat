@@ -34,6 +34,8 @@ export interface SessionHandlerContext<E extends AnyEndpoint> {
   protocolMinor?: number | undefined;
   /** True when the session belongs to an enrolled room/desk screen (screens never receive House People). */
   roomScreen?: boolean | undefined;
+  /** The asking session's own key, for what ends with the session (a setup left open); undefined outside a session. */
+  sessionKey?: string | undefined;
 }
 
 export interface RunnerHandlerContext<E extends AnyEndpoint> extends SessionHandlerContext<E> {

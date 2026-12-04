@@ -159,6 +159,11 @@ export interface CallOptions {
   /** Progress of a durable command (accepted → executing). */
   onProgress?: (state: 'accepted' | 'executing') => void;
   /**
+   * How long to wait for a command the box took (`accepted`, `executing`) while nothing changes, instead of the
+   * session's own wait: a native House setup turn waits on the person for its step's time.
+   */
+  acceptedWaitMs?: number;
+  /**
    * Keeps this call on the connection its tie names: see `ConnectionTie`. The secure transport only; another one sends
    * the call as it would any.
    */
@@ -331,6 +336,17 @@ export type UploadTarget =
       type: 'finance-document';
       burrow: string;
       uploadId: string;
+    }
+  | {
+      /**
+       * A setup file for a native House integration (e.g. KNX `.knxproj` up to 64 MiB; session minor `HOUSE_NATIVE_MINOR`),
+       * reserved by `house.native.setupBegin`'s `setupId`. Resumable, optional whole-file sha256; `stream_done.output`
+       * carries `{ turn: HouseSetupTurn, sha256 }`.
+       */
+      type: 'house-setup-file';
+      burrow: string;
+      setupId: string;
+      name: string;
     };
 
 export interface UploadProgress {

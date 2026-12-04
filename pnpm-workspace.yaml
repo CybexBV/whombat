@@ -5,6 +5,8 @@ packages:
   - contracts/conformance
   - scripts/package
 allowBuilds:
+  # zwave-js depends on serialport, but the house service only opens tcp:// loopback bridges (never native serial).
+  '@serialport/bindings-cpp': false
   esbuild: true
   # The sign-in console's PTY (SUB-20): node-pty builds its native addon from source (node-gyp).
   node-pty: true
@@ -22,6 +24,13 @@ overrides:
   # never installed, so no native source reaches the lockfile, the release bundle or the Nix build.
   'cpu-features': '-'
   nan: '-'
+  # zigbee-herdsman pulls in zigbee-on-host (GPL-3.0-or-later) for the unused zoh adapter and one Green Power CCM*
+  # cipher helper. Replace it with our small MIT stub on Node's built-in crypto so no GPL-3.0 code enters the tree.
+  'zigbee-on-host': 'file:apps/house/stubs/zigbee-on-host'
+  # zigbee-herdsman imports @serialport/bindings-cpp at start, which loads a prebuilt native addon. Whombat opens sticks
+  # only through the house service's serial bridge (tcp:// on loopback), so our small MIT stand-in replaces it and no
+  # native serial code is installed or loaded.
+  '@serialport/bindings-cpp': 'file:apps/house/stubs/serialport-bindings-cpp'
 patchedDependencies:
   # postgres.js 3.4.9 (the latest release) crashes the process when the server ends a session that a
   # transaction or a reserve() is using (pg_terminate_backend, a restart or failover, a network reset,

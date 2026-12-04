@@ -153,9 +153,11 @@ export type ProtocolVersion = z.infer<typeof ProtocolVersion>;
  * `house.setup`, and Beaufort wind force (`windBft`) on outside weather; minor 52 is overdue sales invoices and tax, KVK and
  * accountant-handover dates (`finance.deadlinesList`, `finance.deadlinesSet`, `finance.deadlineFilerSet`, To do
  * `overdue_invoice` and `deadline` items, `only=overdue|deadlines`, and Overview's `nextDeadline` and
- * `overdueSalesCount`).
+ * `overdueSalesCount`);
+ * minor 53 is Whombat House's native house service setup (`house.native.*` ops and the `house-setup-file` upload
+ * target for large setup file imports; owner only).
  */
-export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 52 };
+export const SESSION_PROTOCOL: ProtocolVersion = { major: 5, minor: 53 };
 
 /**
  * Session protocol minor (major 5) whose box takes `messages.ignore`: the apps show “Ignore” after an agent's question's
@@ -331,6 +333,14 @@ export const HOUSE_SETUP_PREVIEW_MINOR = 51;
  * and Inbox rewrites those reminders to Reports → Open invoices or Finance Overview.
  */
 export const FINANCE_DEADLINES_MINOR = 52;
+
+/**
+ * Session protocol minor (major 5) with Whombat House's native integration setup
+ * (`house.native.found`, `house.native.setupBegin`, `house.native.setupContinue`, `house.native.setupCancel`,
+ * `house.native.instances`, `house.native.instanceRemove`, `house.native.deviceRemove`, and the `house-setup-file`
+ * upload target).
+ */
+export const HOUSE_NATIVE_MINOR = 53;
 
 /**
  * Pushes for what the person isn't looking at (Whombat notifications.md): an app tells a box at this minor or later what
