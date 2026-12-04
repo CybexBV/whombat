@@ -16,6 +16,7 @@ import { FINANCE_DOSSIER_COMMANDS } from '../documents/commands';
 import { financeStoreExtraction } from '../documents/intake';
 import { financeReadAgain } from '../documents/read-again';
 import { financeRouteAgain } from '../documents/route-again';
+import { financeSameSupplier } from '../documents/same-supplier';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 
 export type FinanceUploadRow = typeof financeUploads.$inferSelect;
@@ -129,4 +130,5 @@ export const FINANCE_DOCUMENT_COMMANDS = [
   financeRouteAgain,
   financeReadAgain,
   ...FINANCE_DOSSIER_COMMANDS,
+  financeSameSupplier,
 ];

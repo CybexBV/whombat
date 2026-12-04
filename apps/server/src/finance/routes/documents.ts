@@ -4,17 +4,23 @@
  * shows it (`../shelf`); dossiers (staging included) with what the owner does with them and the payment Whombat sees for
  * one, and Finance's questions.
  */
-import { api, type FinanceDossier, type JsonValue } from '@whombat/core';
+import { type AnyEndpoint, api, type FinanceDossier, type JsonValue } from '@whombat/core';
 import { FINANCE_ICP_MINOR } from '@whombat/protocol/session';
 import { asc, desc, eq } from 'drizzle-orm';
 import { financeDocumentSources, financeDossierDocuments, sessionUploads } from '../../db/schema/index';
 import { ApiError } from '../../lib/errors';
 import { commitAs } from '../../routes/burrows';
-import type { RouteDef } from '../../routes/define';
+import type { HandlerContext, RouteDef } from '../../routes/define';
 import { toFinanceDocument } from '../archive';
 import { dossierPayment } from '../booking/payment';
 import { financeReserveUpload } from '../commands/documents';
 import { financeActOnDossier, financeRouteDossier, financeUpdateDossierFields } from '../documents/commands';
+import {
+  financeSameSupplier,
+  readsSameSupplier,
+  sameSupplierOffer,
+  waitsForBusiness,
+} from '../documents/same-supplier';
 import { dossierForMinor, dossierWithoutSupplyDate, toFinanceDossier } from '../documents/views';
 import { dossierRates } from '../fx/page-rates';
 import { financeRoute, staleError } from '../module';
@@ -46,6 +52,26 @@ async function dossierChange(minor: number | undefined, change: () => Promise<Fi
       throw staleError(dossierFor(current as FinanceDossier, minor) as unknown as JsonValue);
     throw err;
   }
+}
+
+/**
+ * The owner's answer to “Which business?” for one invoice (a business, or private): when it was that question, the
+ * answer also says how many other invoices from the supplier still wait for it, so the app can offer the same for them.
+ */
+async function answerForBusiness(
+  {
+    services,
+    access,
+    protocolMinor,
+  }: Pick<HandlerContext<AnyEndpoint>, 'services' | 'access' | 'protocolMinor'>,
+  dossierId: string,
+  change: () => Promise<FinanceDossier>,
+) {
+  const asked =
+    readsSameSupplier(protocolMinor) && (await waitsForBusiness(services.db, access.burrow.id, dossierId));
+  const answer = await dossierChange(protocolMinor, change);
+  const sameSupplier = asked ? await sameSupplierOffer(services.db, access.burrow.id, dossierId) : null;
+  return sameSupplier ? { ...answer, sameSupplier } : answer;
 }
 export const DOCUMENT_TEXT_MAX_CHARS = 400_000;
 
@@ -135,19 +161,26 @@ export const financeDocumentRoutes: RouteDef[] = [
   ),
 
   financeRoute(F.dossiersRoute, (ctx) =>
-    dossierChange(ctx.protocolMinor, () =>
+    answerForBusiness(ctx, ctx.params.dossierId, () =>
       commitAs(ctx, financeRouteDossier, { dossierId: ctx.params.dossierId, ...ctx.body }),
     ),
   ),
 
-  financeRoute(F.dossiersAct, (ctx) =>
-    dossierChange(ctx.protocolMinor, () =>
+  financeRoute(F.dossiersAct, (ctx) => {
+    const change = () =>
       commitAs(ctx, financeActOnDossier, {
         dossierId: ctx.params.dossierId,
         act: ctx.body,
         seesAi: readsFinanceAiReading(ctx.protocolMinor),
-      }),
-    ),
+      });
+    // Private is an answer to “Which business?” too: for none of them.
+    return ctx.body.action === 'private'
+      ? answerForBusiness(ctx, ctx.params.dossierId, change)
+      : dossierChange(ctx.protocolMinor, change);
+  }),
+
+  financeRoute(F.dossiersSameSupplier, (ctx) =>
+    commitAs(ctx, financeSameSupplier, { dossierId: ctx.params.dossierId, answer: ctx.body.answer }),
   ),
 
   financeRoute(F.questionsList, async ({ access, services, query, protocolMinor }) =>

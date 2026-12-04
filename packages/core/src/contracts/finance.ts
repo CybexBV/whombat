@@ -91,6 +91,7 @@ import { financePackageEndpoints } from './finance-package.js';
 import { financePairEndpoints } from './finance-pairs.js';
 import { financePaysItemEndpoints } from './finance-pays-item.js';
 import { financeReceiptEndpoints } from './finance-receipts.js';
+import { FinanceSameSupplier, financeSameSupplierEndpoints } from './finance-same-supplier.js';
 import { financeTodoEndpoints } from './finance-todo.js';
 import { FinanceDocumentUploadAnswer, FinanceDocumentUploadBody } from './finance-uploads.js';
 import { financeVatFilingEndpoints } from './finance-vat-filing.js';
@@ -498,6 +499,12 @@ export const FinanceDossierAnswer = z.object({
    * owner gives one; `ecbRate` and `invoiceRate` are then null (ECB minor).
    */
   rateRefused: z.enum(['fx_too_small', 'fx_too_large']).nullable().optional(),
+  /**
+   * After the owner's answer to “Which business?” (a business, or private): the other invoices from the same supplier
+   * that still wait for it, for *Do the same?* (`finance.dossiersSameSupplier`). Absent when none wait, on other
+   * changes and reads, and below `FINANCE_SAME_SUPPLIER_MINOR`.
+   */
+  sameSupplier: FinanceSameSupplier.optional(),
 });
 export type FinanceDossierAnswer = z.infer<typeof FinanceDossierAnswer>;
 
@@ -1435,6 +1442,8 @@ export const financeEndpoints = {
   ...financeBankLinkEndpoints,
   // Reading receipt photos and unreadable PDFs with AI, opt-in per business (session minor 71).
   ...financeAiReadingEndpoints,
+  // The same answer for a supplier's other invoices that wait for “Which business?” (session minor 74).
+  ...financeSameSupplierEndpoints,
 } as const;
 
 /** Every Finance op name, for the tables that list them. */
