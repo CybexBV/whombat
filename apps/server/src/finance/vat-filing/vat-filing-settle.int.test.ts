@@ -303,6 +303,8 @@ describe('the accountant’s suspense list', () => {
   it('drops a reversed settlement’s difference', async () => {
     const { admin, entryId } = await settledWithDifference('Reversed Difference BV');
     await kit.reverse(entryId, '2025-12-21');
+    // The panel says it was reversed, not that the owner rejected it.
+    expect((await view(admin, '2025-Q1')).filing.settlement.state).toBe('reversed');
     const kinds = (await accountantItems(admin, '2025-01-01', '2025-12-31')).map(
       (i: { kind: string }) => i.kind,
     );
