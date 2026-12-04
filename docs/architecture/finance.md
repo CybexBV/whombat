@@ -1172,9 +1172,14 @@ own account or another business on the box, right before *For my accountant* / *
 check's migration). Each lists the cost accounts open on the line's day (an expense account without a role or with
 `bank_costs`; never a balance account) and starts at the account the line's party usually books on (the one
 counterparty holding its IBAN, else, when nobody holds it or the line has none, the one with its name). The draft is
-bank ↔ that account with VAT `none` (no receipt, no VAT to deduct), `origin` carrying the answer; the double check on
-costs holds it like any cost booking, C1's document notes leave out the document the check holds it against and keep
-any other (a late payment that names its invoice), and once posted unedited it is listed on *For your accountant*.
+bank ↔ that account with VAT `none` (no receipt, no VAT to deduct), `origin` carrying the answer. While unedited it
+follows the chart as every answer does (`isChartBoundAnswerDraft`): look, approval and a chart or form change check that
+the account is still a cost account open on its day, else it is out of date (`draft_outdated`) and a change in
+Settings puts it aside. The double check on costs holds it like any cost booking; C1's document notes leave out only
+the document the check's own hold names (`purchasePairs` in the look snapshot), so a document the check doesn't reach
+keeps its note (a late payment that names its invoice). Once posted unedited it is listed on *For your accountant*
+(`cost_answer`), and as `answer_fits_document` when a document of its party is booked later outside the check's
+pairing (no answer name below minor 51).
 Own-transfer lines are detected in `bank/own-transfers.ts` and flagged in `bank/notes.ts` (`own_account_transfer`,
 `transfer_already_booked`, `other_business_account`, `missing_transit_role`, gated on minor 39). **Already booked
 through its other leg** works both ways: a line (or pending `transit` draft) whose bank account already carries a
@@ -2237,7 +2242,9 @@ accountant's held, amount-only and cost-answer rows) and the cost
 answers (offered from their minor and on money out only, cost accounts only, the party's usual account by name when
 nobody holds its IBAN, hidden and refused through the route and the command while the release gate is closed, refused
 to the tax office, an own account and another business, booked on the account picked without VAT, held by the double
-check also after *Same purchase*, and C1's note kept on a payment after the check's window); `rematch.test.ts` and core's `pairs.test.ts` check the pure rules, a refund invoice among them.
+check also after *Same purchase*, C1's note kept on a payment after the check's window and given way only to the
+check's own hold (an invoice with only an amount due), a posted answer linked to an invoice booked after it, and an
+account reclassified before approval); `rematch.test.ts` and core's `pairs.test.ts` check the pure rules, a refund invoice among them.
 `reports/reports.int.test.ts` posts a made-up quarter and checks its VAT return
 against figures worked out by hand, the balances and ledger, the comparison's differences, the accountant's return,
 the CSV files, and the refusals for books kept in another currency.
