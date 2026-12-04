@@ -1990,6 +1990,107 @@ describe('Matter runtime: event hygiene, DoorLock Unbolting & 10 s abort deadlin
     await instance.stop();
   });
 
+  it('keeps door and other commands to the action’s deadline and signal', async () => {
+    const node: MatterNodeSnapshot = {
+      nodeId: '2',
+      connected: true,
+      endpoints: [
+        makeRootEndpoint({ nodeLabel: 'Control Suite' }),
+        {
+          number: 1,
+          deviceTypes: [0x000a],
+          clusters: {
+            doorLock: {
+              id: 'doorLock',
+              features: {},
+              attributes: { lockState: 1, requirePinForRemoteOperation: false },
+            },
+          },
+        },
+        {
+          number: 4,
+          deviceTypes: [0x002b],
+          clusters: {
+            fanControl: { id: 'fanControl', features: {}, attributes: { fanMode: 1, percentSetting: 30 } },
+          },
+        },
+      ],
+    };
+    const harness = createFakeBackend([node]);
+    const ctx = fakeContext();
+    const instance = await createMatterIntegration(harness.backend).start(
+      ctx,
+      makeSampleConfig(),
+      recordEvents(),
+    );
+    const unlock = (extra: { notAfter?: number; signal?: AbortSignal } = {}) =>
+      instance.act(
+        actionRequest({
+          deviceKey: 'node:2',
+          capabilityKey: 'ep1:lock',
+          kind: 'lock',
+          action: { kind: 'door', command: 'unlock' },
+          ...extra,
+        }),
+      );
+    const notReached = { outcome: 'failed', errorCode: 'not_reached', detail: null };
+
+    // Too late, or given up, before the command: nothing goes to the lock.
+    expect(await unlock({ notAfter: ctx.now() })).toEqual(notReached);
+    const gaveUp = new AbortController();
+    gaveUp.abort();
+    expect(await unlock({ signal: gaveUp.signal })).toEqual(notReached);
+    expect(harness.executedOps).toHaveLength(0);
+
+    let captured: AbortSignal | undefined;
+    harness.setExecuteBehavior(async (_nodeId, _op, options) => {
+      captured = options?.signal;
+      return new Promise<void>(() => {
+        // Never resolves: a session that is still being set up.
+      });
+    });
+
+    // The door's own 10 s limit ends at the action's deadline when that comes first.
+    const short = unlock({ notAfter: ctx.now() + 3_000 });
+    ctx.advance(2_999);
+    expect(captured?.aborted).toBe(false);
+    ctx.advance(1);
+    expect(captured?.aborted).toBe(true);
+    expect(await short).toMatchObject({ outcome: 'not_confirmed' });
+
+    // Given up while the command waits for its session: the wait is abandoned at once.
+    const giveUp = new AbortController();
+    const waiting = unlock({ signal: giveUp.signal });
+    await Promise.resolve();
+    giveUp.abort();
+    expect(captured?.aborted).toBe(true);
+    expect(await waiting).toMatchObject({ outcome: 'not_confirmed' });
+
+    // Other commands carry the action's signal too, and aren't sent once it's too late.
+    harness.executedOps.length = 0;
+    harness.setExecuteBehavior(async () => {});
+    const live = new AbortController();
+    const fan = (extra: { notAfter?: number; signal?: AbortSignal }) =>
+      instance.act(
+        actionRequest({
+          deviceKey: 'node:2',
+          capabilityKey: 'ep4:fan',
+          kind: 'fan',
+          action: { kind: 'set_value', value: 80 },
+          ...extra,
+        }),
+      );
+    expect(await fan({ notAfter: ctx.now() - 1 })).toEqual(notReached);
+    expect(harness.executedOps).toHaveLength(0);
+    expect(await fan({ signal: live.signal })).toMatchObject({ outcome: 'done' });
+    const sentSignal = harness.executedOps[0]?.options?.signal;
+    expect(sentSignal?.aborted).toBe(false);
+    live.abort();
+    expect(sentSignal?.aborted).toBe(true);
+
+    await instance.stop();
+  });
+
   it('enforces DoorLock Unbolting safety and a hard 10 s abort deadline on door commands (never sent late)', async () => {
     const node: MatterNodeSnapshot = {
       nodeId: '2',

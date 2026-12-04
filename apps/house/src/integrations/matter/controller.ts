@@ -871,6 +871,28 @@ export function createMatterJsBackend(options: MatterJsBackendOptions = {}): Mat
             return;
           }
 
+          // Any other command with a signal takes the same route without its limits: it may wait for a session,
+          // but it is abandoned unsent if the signal fires first.
+          if (options?.signal && operation.kind === 'command') {
+            const supported = ep.behaviors.supported as Record<string, { cluster?: ClusterType.Concrete }>;
+            const cluster = supported[operation.cluster]?.cluster;
+            if (cluster) {
+              const invoke = Invoke({
+                commands: [
+                  Invoke.ConcreteCommandRequest({
+                    endpoint: ep,
+                    cluster,
+                    command: operation.command,
+                    fields: operation.args,
+                  }),
+                ],
+              });
+              invoke.abort = options.signal;
+              await InvokeResult.responseOfSingleCommand(peer.interaction.invoke(invoke));
+              return;
+            }
+          }
+
           if (operation.kind === 'write') {
             await ep.setStateOf(operation.cluster, operation.values as Record<string, never>);
             return;

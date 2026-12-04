@@ -4,6 +4,7 @@ import './bootstrap.js';
 import { randomBytes } from 'node:crypto';
 import { AbortedError, TimeoutError } from '@matter/main';
 import type { HouseCapabilityState, HouseNativeFound, HouseSetupAnswer, HouseSetupStep } from '@whombat/core';
+import { actionSignal, msLeft, notSent, tooLate } from '../deadline.js';
 import {
   type AnyIntegration,
   defineIntegration,
@@ -1107,17 +1108,30 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             return { outcome: 'failed', errorCode: plan.errorCode, detail: plan.detail ?? null };
           }
 
+          // Each operation goes only before the action's deadline; once one went, a later one that can't is "not
+          // confirmed": part of the action may have happened.
+          let sentAny = false;
+          const late = (): NativeActionResult =>
+            sentAny ? { outcome: 'not_confirmed', errorCode: 'not_confirmed', detail: null } : notSent();
+
           if (plan.isDoor) {
-            // Door commands run under a hard ~10 s abort deadline, at most once, on an existing session
-            // only — past the deadline we abort immediately and answer `not_confirmed`.
+            // Door commands run under a hard abort deadline (~10 s, or the action's own when sooner), at most once,
+            // on an existing session only — past the deadline we abort immediately and answer `not_confirmed`.
             const doorAbort = new AbortController();
             const onStop = () => doorAbort.abort(new AbortedError('Controller stopped.'));
+            const onGivenUp = () => doorAbort.abort(new AbortedError('The action was given up.'));
             ctx.signal.addEventListener('abort', onStop, { once: true });
-            const deadline = ctx.setTimeout(() => {
-              doorAbort.abort(new TimeoutError('Door command deadline exceeded.'));
-            }, DOOR_ACTION_DEADLINE_MS);
+            req.signal.addEventListener('abort', onGivenUp, { once: true });
+            const deadline = ctx.setTimeout(
+              () => {
+                doorAbort.abort(new TimeoutError('Door command deadline exceeded.'));
+              },
+              Math.min(DOOR_ACTION_DEADLINE_MS, msLeft(req, ctx.now())),
+            );
             try {
               for (const op of plan.operations) {
+                if (doorAbort.signal.aborted || tooLate(req, ctx.now())) return late();
+                sentAny = true;
                 await racePromiseWithAbort(
                   session.execute(nodeId, op, { isDoor: true, signal: doorAbort.signal }),
                   doorAbort.signal,
@@ -1134,13 +1148,18 @@ export function createMatterIntegration(backend: MatterControllerBackend): AnyIn
             } finally {
               deadline.cancel();
               ctx.signal.removeEventListener('abort', onStop);
+              req.signal.removeEventListener('abort', onGivenUp);
             }
           }
 
-          // Never resend commands automatically.
+          // Never resend commands automatically. The action's signal goes with each command, so one still waiting
+          // for its session is abandoned unsent when the house service gives up on the action.
+          const signal = actionSignal(req, ctx.signal);
           try {
             for (const op of plan.operations) {
-              await session.execute(nodeId, op);
+              if (tooLate(req, ctx.now())) return late();
+              sentAny = true;
+              await session.execute(nodeId, op, { signal });
             }
             return { outcome: 'done', errorCode: null, detail: null };
           } catch (err) {
