@@ -25,6 +25,7 @@ import { AppLink } from '../files/AppLink';
 import styles from './House.module.css';
 import { BackGlyph, CloseGlyph } from './HouseIcons';
 import { HouseNativeAddSource, HouseNativeInstancePage, type NativeEscape } from './HouseNativeScreens';
+import { HouseRoomScreenPage, HouseRoomScreensSection, type RoomScreenPage } from './HouseRoomScreens';
 import { HouseSetupFlow } from './HouseSetupSteps';
 import { useDialogFocus } from './useDialogFocus';
 
@@ -37,7 +38,8 @@ type SettingsSubView =
   | 'gone'
   | 'insideTemp'
   | 'limits'
-  | 'people';
+  | 'people'
+  | 'roomScreen';
 
 /** A page of the house's own integrations, on top of the sub-view it was opened from. */
 type NativeView = { kind: 'setup'; begin: BeginHouseSetup } | { kind: 'instance'; instanceId: string };
@@ -60,6 +62,7 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
   const { data: bootstrap } = useBootstrap({ params: { burrow } });
 
   const [sub, setSub] = useState<SettingsSubView>('main');
+  const [roomScreenPage, setRoomScreenPage] = useState<RoomScreenPage>({ kind: 'add' });
   const [native, setNative] = useState<readonly NativeView[]>([]);
   const nativeTop = native[native.length - 1] ?? null;
   const pushNative = (view: NativeView) => setNative((stack) => [...stack, view]);
@@ -486,6 +489,16 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                 </div>
               </div>
 
+              <HouseRoomScreensSection
+                burrow={burrow}
+                locale={locale}
+                onOpen={(page) => {
+                  setErrorMsg(null);
+                  setRoomScreenPage(page);
+                  setSub('roomScreen');
+                }}
+              />
+
               <h3>{t('house.settings.thisHouse')}</h3>
               <div className={styles.ctl}>
                 <div className={styles.ctlTx}>
@@ -586,6 +599,15 @@ export function HouseSettingsSheet({ burrow, onClose, onRemoved, onToast }: Hous
                   handleSaveError(err);
                 }
               }}
+            />
+          ) : sub === 'roomScreen' ? (
+            <HouseRoomScreenPage
+              burrow={burrow}
+              locale={locale}
+              page={roomScreenPage}
+              rooms={settings.rooms}
+              onDone={() => setSub('main')}
+              onToast={onToast}
             />
           ) : (
             <PeopleMappingSubView

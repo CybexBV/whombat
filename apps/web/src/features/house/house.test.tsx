@@ -349,6 +349,47 @@ describe('Whombat House on the web', () => {
     expect(within(tech).queryByRole('textbox', { name: 'New value for Hot water target' })).toBeNull();
   });
 
+  it('lists, adds, changes and removes room screens in House settings', async () => {
+    const user = userEvent.setup();
+    renderApp('/house', fixtureServices({ house: 'seeded' }));
+    await screen.findByRole('heading', { name: 'House', level: 1 });
+    await user.click(screen.getByRole('button', { name: 'House settings' }));
+    const sheet = await screen.findByRole('dialog', { name: 'House settings' });
+
+    // The reference's Keuken row: what it shows, and Change.
+    await within(sheet).findByText('Room screens');
+    expect(within(sheet).getByText('Lights, blinds, scenes and the driveway still')).toBeTruthy();
+
+    // Wrong letters are said under the letters; the right ones add the screen.
+    await user.click(within(sheet).getByRole('button', { name: 'Add a room screen' }));
+    const letters = within(sheet).getByRole('textbox', { name: 'The six letters' });
+    await user.type(letters, 'wrngxx');
+    await user.type(within(sheet).getByRole('textbox', { name: 'Name' }), 'Hall tablet');
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Room' }), 'Buiten');
+    await user.click(within(sheet).getByRole('button', { name: 'Add screen' }));
+    expect((await within(sheet).findByRole('alert')).textContent).toMatch(/letters/);
+    await user.clear(letters);
+    await user.type(letters, 'ab-cd-ef');
+    expect((letters as HTMLInputElement).value).toBe('ABCDEF');
+    await user.click(within(sheet).getByRole('button', { name: 'Add screen' }));
+    expect(await screen.findByText('Hall tablet is added.')).toBeTruthy();
+    expect(await within(sheet).findByText('Hall tablet')).toBeTruthy();
+    expect(within(sheet).getByText('Buiten · Lights, blinds and scenes')).toBeTruthy();
+
+    // Change: another room, then remove it after a question.
+    await user.click(within(sheet).getByRole('button', { name: 'Change Hall tablet' }));
+    await user.selectOptions(within(sheet).getByRole('combobox', { name: 'Room' }), 'Keuken');
+    await user.click(within(sheet).getByRole('button', { name: 'Save' }));
+    expect(await within(sheet).findByText('Keuken · Lights, blinds and scenes')).toBeTruthy();
+    await user.click(within(sheet).getByRole('button', { name: 'Change Hall tablet' }));
+    await user.click(within(sheet).getByRole('button', { name: 'Remove' }));
+    const ask = await screen.findByRole('alertdialog', { name: 'Remove Hall tablet?' });
+    await user.click(within(ask).getByRole('button', { name: 'Remove' }));
+    expect(await screen.findByText('Hall tablet is removed.')).toBeTruthy();
+    await waitFor(() => expect(within(sheet).queryByText('Hall tablet')).toBeNull());
+    expect(within(sheet).getByText('Keuken')).toBeTruthy();
+  });
+
   it('draws a pinned blind and thermostat as what they are, and sends a blind’s Close once', async () => {
     const user = userEvent.setup();
     let release!: () => void;

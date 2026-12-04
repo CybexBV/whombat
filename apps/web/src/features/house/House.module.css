@@ -1193,3 +1193,22 @@
 .nativeHealth[data-health="auth_revoked"]::before {
   background: var(--bad);
 }
+
+/* Room screens' page in House settings: the six letters, and a field's own note or problem under it. */
+.lettersInput {
+  width: 168px;
+  font-family: var(--font-mono);
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.fieldLabel small {
+  display: block;
+  margin-top: 4px;
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.fieldLabel small.fieldProblem {
+  color: var(--bad);
+}
