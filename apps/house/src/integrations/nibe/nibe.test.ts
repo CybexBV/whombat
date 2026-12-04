@@ -1150,6 +1150,44 @@ describe('NibeGW live instance (push, active poll, word order, keepalive, owner 
     await instance.stop();
   });
 
+  it('sends no write once its action’s deadline passed while it waited for its turn or a cooldown', async () => {
+    const { ctx, udp, config, instance } = await startFSeries();
+    const sock = udp.latest();
+    if (!sock) throw new Error('expected udp socket');
+    sock.emit(
+      buildIncomingNibeGwFrame(NIBE_MODBUS40_ADDR, NIBE_CMD_DATA, Uint8Array.from([0x44, 0x9c, 0x20, 0x00])),
+    );
+    const write = (value: number, extra: { notAfter?: number; signal?: AbortSignal } = {}) =>
+      instance.act(
+        actionRequest({
+          deviceKey: config.deviceKey,
+          capabilityKey: 'reg:47011',
+          kind: 'button',
+          action: { kind: 'set_value', value },
+          ...extra,
+        }),
+      );
+    const writes = () => sock.sent.filter((p) => p.port === 10000).length;
+    const notReached = { outcome: 'failed', errorCode: 'not_reached', detail: null };
+
+    // The first write is never answered; the second waits behind it past its own deadline.
+    const first = write(1);
+    const queued = write(2, { notAfter: ctx.now() + 1_000 });
+    await flushMicrotasks();
+    expect(writes()).toBe(1);
+    ctx.advance(2_000);
+    expect(await first).toMatchObject({ outcome: 'not_confirmed' });
+    expect(await queued).toEqual(notReached);
+    // A cooldown follows the unanswered write; one that would end after the deadline means no write at all.
+    expect(await write(3, { notAfter: ctx.now() + 500 })).toEqual(notReached);
+    const gaveUp = new AbortController();
+    gaveUp.abort();
+    expect(await write(4, { signal: gaveUp.signal })).toEqual(notReached);
+    expect(writes()).toBe(1);
+
+    await instance.stop();
+  });
+
   it('marks stale when NibeGW goes silent, recovers when frames return, and closes cleanly on abort', async () => {
     const { ctx, udp, events, config, instance } = await startFSeries();
     const sock = udp.latest();
@@ -1467,6 +1505,35 @@ describe('Modbus TCP live instance (S-series word order, pacing, timeout toleran
 
     await instance.stop();
     expect(modbus.state.sockets.every((s) => s.destroyed)).toBe(true);
+  });
+
+  it('sends no Modbus write once its action’s deadline passed while it waited for the connection', async () => {
+    const { ctx, modbus, config, instance } = await startSSeries();
+    await flushMicrotasks();
+    modbus.state.pauseNextConnect = true;
+    modbus.state.sockets.at(-1)?.closeFromPeer();
+    ctx.advance(250);
+    await flushMicrotasks();
+    expect(modbus.state.pendingConnect).not.toBeNull();
+
+    const writesBefore = modbus.state.writeLog.length;
+    const late = instance.act(
+      actionRequest({
+        deviceKey: config.deviceKey,
+        capabilityKey: 'reg:holding:30',
+        kind: 'button',
+        action: { kind: 'set_value', value: 2 },
+        notAfter: ctx.now() + 1_000,
+      }),
+    );
+    await flushMicrotasks();
+    ctx.advance(1_000);
+    modbus.state.pendingConnect?.resolve();
+    expect(await late).toEqual({ outcome: 'failed', errorCode: 'not_reached', detail: null });
+    await flushMicrotasks();
+    expect(modbus.state.writeLog).toHaveLength(writesBefore);
+
+    await instance.stop();
   });
 
   it('shares one in-flight Modbus TCP connect between act() and the poll loop and classifies S-series settings owner-only', async () => {
