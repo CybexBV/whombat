@@ -30,6 +30,7 @@ import {
   type CopyReason,
   copyOutcome,
   copyState,
+  followGuess,
   followOriginal,
   type Placement,
   placementOf,
@@ -195,8 +196,8 @@ export async function linkWaitingCreditNotes(
 /**
  * What a change does with a dossier that is `duplicate`: `keep` it so (Finance's own copy is planned again when Finance
  * settles copies), `confirmed` (the person said so: no question), or `recheck` (the person corrected its fields: a copy
- * that asks is planned from today's facts, so a corrected number makes it live; the person's own copy stays one, and a
- * copy Finance settled follows its original).
+ * that asks is planned from today's facts once it no longer says what its original says, so a corrected number makes it
+ * live; the person's own copy stays one, and a copy Finance settled follows its original).
  */
 export type DuplicateRule = 'keep' | 'confirmed' | 'recheck';
 
@@ -267,11 +268,13 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
   });
   const current = next.status as DossierStatus;
   if (current === 'booked' || current === 'not_invoice') return plan(current);
-  if (next.problem) return plan(next.problem === 'no_text' ? 'needs_review' : 'error', ['unreadable']);
+  // Finance makes it a copy: a copy waits for nothing, whatever its own document's problem, and its invoice is written
+  // live beside it only once it is one.
   if (options.copyOf)
     return plan('duplicate', [], options.copyOf.of, options.copyOf.because, {
       place: options.copyOf.place ?? null,
     });
+  if (next.problem) return plan(next.problem === 'no_text' ? 'needs_review' : 'error', ['unreadable']);
 
   const open = await openQuestionsOf(tx, next.id);
   if (current === 'duplicate' && next.duplicateOf) {
@@ -284,19 +287,16 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
       const state = await copyState(tx, next.id);
       // A copy the person called one stays theirs, also when they edit its fields.
       if (state.person) return plan('duplicate', [], next.duplicateOf);
-      // One Finance settled follows its original, and never goes live by itself.
-      if (state.settled) {
-        const follows = await followOriginal(tx, next, state.settled.because, asking, options.documentIds);
-        if (follows.kind === 'copy')
-          return plan(
-            'duplicate',
-            follows.because ? [] : ['possible_duplicate'],
-            follows.of,
-            follows.because,
-            { place: follows.place },
-          );
-      }
-      // Finance's open guess is planned below from what twins say now.
+      // One Finance settled follows its original and never goes live by itself; its open guess follows it too, while
+      // the two still say the same.
+      const follows = state.settled
+        ? await followOriginal(tx, next, state.settled, asking, options.documentIds)
+        : await followGuess(tx, next);
+      if (follows.kind === 'copy')
+        return plan('duplicate', follows.because ? [] : ['possible_duplicate'], follows.of, follows.because, {
+          place: follows.place,
+        });
+      // No longer a copy of it: planned below from what twins say now.
     }
   }
   const copy = await copyOutcome(tx, next, {
@@ -305,8 +305,8 @@ export async function planDossier(tx: Reader, next: DossierRow, options: PlanOpt
   });
   if (copy.kind === 'copy')
     return plan('duplicate', copy.because ? [] : ['possible_duplicate'], copy.of.id, copy.because, {
-      // A copy Finance settled is in its original's business; one that lifts its waiting invoice stays to hand it on.
-      place: copy.because && !copy.lifts ? placementOf(next, copy.of) : null,
+      // A copy is in its original's business; one that lifts its waiting invoice stays to hand it on.
+      place: copy.lifts ? null : placementOf(next, copy.of),
       lifts: copy.lifts ? copy.of : null,
     });
   const displaces = copy.kind === 'displaces' ? copy.receipt : null;

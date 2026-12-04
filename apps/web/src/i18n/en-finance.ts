@@ -1061,6 +1061,7 @@ export const EN_FINANCE = {
   'fin.todo.chooseMenu': 'Choose…',
   'fin.todo.private': 'Private',
   'fin.todo.dupLine': 'Same supplier, number and amount as one from {day}. A copy?',
+  'fin.todo.dupLineMaybe': 'Might be a copy of one from {day}. Is it?',
   'fin.todo.dupLineNoNumber': 'Same supplier, amount and date as one from {day}. A copy?',
   'fin.todo.dupLineNumber': 'Same supplier and number as one from {day}. A copy?',
   'fin.todo.dupLineOtherAmount':

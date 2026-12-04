@@ -1079,6 +1079,7 @@ export const NL_FINANCE = {
   'fin.todo.chooseMenu': 'Kiezen…',
   'fin.todo.private': 'Privé',
   'fin.todo.dupLine': 'Zelfde leverancier, nummer en bedrag als die van {day}. Een kopie?',
+  'fin.todo.dupLineMaybe': 'Misschien een kopie van die van {day}. Klopt dat?',
   'fin.todo.dupLineNoNumber': 'Zelfde leverancier, bedrag en datum als die van {day}. Een kopie?',
   'fin.todo.dupLineNumber': 'Zelfde leverancier en nummer als die van {day}. Een kopie?',
   'fin.todo.dupLineOtherAmount':
