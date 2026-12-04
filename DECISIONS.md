@@ -174,6 +174,7 @@ decision gets a row in the section it belongs to.
 | HOU-340…HOU-351 | Room screens enroll as displays with their own revocable signer and see one room's lights, blinds and safe scenes; Home Assistant desk widgets read House. (`house-room-screens.md`) |
 | HOU-360…HOU-399 | House automations share one model and engine in core: a safety allowlist, placement where their devices are, and deadlines that survive a restart. (`house-automations.md`) |
 | HOU-400…HOU-419 | A device moves off Home Assistant in owner-confirmed steps that keep its Whombat id, match only on proof, rewrite automations and can be undone until confirmed. (`house-moving.md`) |
+| HOU-690…HOU-697 | KNX entities move one by one, paired by Home Assistant's unique id; one without a partner stays named in Home Assistant, unless it is a door or climate control. (`house-moving.md`) |
 | HOU-420…HOU-439 | The Apple Home bridge shows nothing until picked, keeps doors read-only unless the owner allows one device, and acts as its own principal. (`house-homekit-bridge.md`) |
 | HOU-440…HOU-459 | Whombat's own alarm is a pure state machine in core, one per house: people with doors arm and disarm, automations and Dusty only arm, sirens stop at a deadline. (`house-alarm.md`) |
 | HOU-460…HOU-479 | The owner sets up the house's own integrations in House settings on web and phone, with words kept once in the client and no session minor of their own. (`house-setup-screens.md`) |
