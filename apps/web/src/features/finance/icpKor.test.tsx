@@ -113,6 +113,44 @@ describe('Reports → Opgaaf ICP', () => {
     );
   });
 
+  it('opens on the newest filing that is over once €50,000 made a quarterly filer file per month', async () => {
+    open(`/finance/reports?admin=${TRADE}&report=icp`, {
+      answer: async (call, res) => {
+        if (call.method === 'GET' && call.path.endsWith('/finance/administrations')) {
+          const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
+          return jsonAnswer({
+            ...data,
+            administrations: data.administrations.map((a) =>
+              a.id === TRADE ? { ...a, startDate: '2025-01-01', icpPeriod: 'quarter' } : a,
+            ),
+          });
+        }
+        if (call.method === 'GET' && call.path.endsWith('/reports/icp')) {
+          const data = (await res.clone().json()) as { period: string; cadence: object };
+          // The quarter after one that passed €50,000 is filed per month; Settings still says quarterly.
+          if (data.period !== '2026-Q3') return res;
+          return jsonAnswer({
+            ...data,
+            cadence: {
+              ...data.cadence,
+              periodIsFiling: false,
+              filings: [
+                { kind: 'month', from: '2026-07-01', to: '2026-07-31', due: '2026-08-31' },
+                { kind: 'month', from: '2026-08-01', to: '2026-08-31', due: '2026-09-30' },
+                { kind: 'month', from: '2026-09-01', to: '2026-09-30', due: '2026-10-31' },
+              ],
+            },
+          });
+        }
+        return res;
+      },
+    });
+    // Today is 23 September: August is the newest filing that is over.
+    await waitFor(() =>
+      expect(document.querySelector('[data-icp-hero]')?.getAttribute('data-icp-period')).toBe('2026-08'),
+    );
+  });
+
   it('gives an empty period no date to file by', async () => {
     open(`/finance/reports?admin=${TRADE}&report=icp&period=2026-Q1`, {
       answer: async (call, res) => {

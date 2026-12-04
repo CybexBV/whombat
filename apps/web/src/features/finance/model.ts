@@ -46,6 +46,7 @@ import {
   parseDecimalText,
   periodRange,
   proposalLine,
+  quarterOfDay,
   type ReverseChargeMissing,
   reverseChargeRelatedLines,
   vatPeriodOf,
@@ -217,6 +218,22 @@ export function vatReportPeriods(
 /** The period a report opens on without a choice (newest first): the last one that is over, else the newest. */
 export function lastFinishedPeriod(periods: readonly string[], day: string): string | undefined {
   return periods.find((p) => periodRange(p).to < day) ?? periods[0];
+}
+
+/**
+ * The period of the newest ICP filing over by `day` since the books' first day (two months filed together open their
+ * quarter), or null when none of `filings` is.
+ */
+export function latestFinishedFiling(
+  filings: readonly { kind: string; from: string; to: string }[],
+  day: string,
+  since: string,
+): string | null {
+  const over = filings.filter((f) => f.to < day && f.to >= since).sort((a, b) => b.to.localeCompare(a.to))[0];
+  if (!over) return null;
+  if (over.kind === 'month') return over.from.slice(0, 7);
+  if (over.kind === 'year') return over.from.slice(0, 4);
+  return quarterOfDay(over.from);
 }
 
 /** The fiscal years to choose from, newest first: the one `day` is in back to the one the first day is in. */
