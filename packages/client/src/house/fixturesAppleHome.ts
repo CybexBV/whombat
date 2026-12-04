@@ -20,6 +20,7 @@ import {
 } from '@whombat/core/contracts';
 
 const HOUSE_ID = 'hse_fixture_thuis';
+const QUERY_TRUE = new Set(['true', '1']);
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
@@ -70,6 +71,15 @@ const CANDIDATES: readonly Candidate[] = [
     roomId: null,
     engine: 'homeassistant',
     everyday: false,
+    door: { kind: 'cover', commands: ['open', 'close', 'stop'] },
+  },
+  // A carport door with its own light: everyday and a door, each picked by itself.
+  {
+    id: 'hdv_door_carport',
+    name: 'Carport',
+    roomId: null,
+    engine: 'homeassistant',
+    everyday: true,
     door: { kind: 'cover', commands: ['open', 'close', 'stop'] },
   },
   // A pulse gate and a lock with a code only ever show in Apple Home.
@@ -163,7 +173,8 @@ export function createHouseAppleHomeFixtureWorld(
         available: true,
         enabled,
         picks,
-        bridge: bridge(true),
+        // The setup code only when asked for, as from the box.
+        bridge: bridge(QUERY_TRUE.has(url.searchParams.get('code') ?? '')),
         maxBridged: APPLE_HOME_MAX_BRIDGED,
       };
       return json(res);

@@ -8,13 +8,18 @@ import { mockedServices, renderApp } from '../../test/renderApp';
 /** Sam's fixture house with Apple Home on, recording every Apple Home call it answers. */
 function recordingFetch() {
   const fixture = createWebFixtureFetch({ house: 'seeded' });
-  const calls: { method: string; path: string; body: unknown }[] = [];
+  const calls: { method: string; path: string; search: string; body: unknown }[] = [];
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const url = new URL(String(input instanceof Request ? input.url : input), 'http://whombat.test');
     const req = new Request(url, init);
     if (url.pathname.includes('/apple-home')) {
       const text = req.method === 'GET' ? '' : await req.clone().text();
-      calls.push({ method: req.method, path: url.pathname, body: text ? JSON.parse(text) : null });
+      calls.push({
+        method: req.method,
+        path: url.pathname,
+        search: url.search,
+        body: text ? JSON.parse(text) : null,
+      });
     }
     return fixture(req, init);
   };
@@ -36,14 +41,18 @@ describe('Apple Home in House settings on the web', () => {
 
   it('shows the bridge’s status and the setup code only when asked', async () => {
     const user = userEvent.setup();
-    const { fetch } = recordingFetch();
+    const { fetch, calls } = recordingFetch();
     renderApp('/house', mockedServices(fetch));
     const sheet = await openAppleHome(user);
 
     expect(within(sheet).getByText('6 devices in Apple Home · Paired with 1 Apple device')).toBeTruthy();
     expect(within(sheet).queryByText('284-17-593')).toBeNull();
+    // The page's own read never asks the box for the code; Show code does.
+    const codeReads = () => calls.filter((c) => c.method === 'GET' && /code=(true|1)/.test(c.search));
+    expect(codeReads()).toHaveLength(0);
     await user.click(within(sheet).getByRole('button', { name: 'Show code' }));
     expect(await within(sheet).findByText('284-17-593')).toBeTruthy();
+    expect(codeReads()).toHaveLength(1);
     expect(within(sheet).getByRole('img', { name: 'Setup code for Apple Home' })).toBeTruthy();
     await user.click(within(sheet).getByRole('button', { name: 'Hide' }));
     expect(within(sheet).queryByText('284-17-593')).toBeNull();
@@ -77,6 +86,26 @@ describe('Apple Home in House settings on the web', () => {
     expect(sent.picks.doors.exposedDeviceIds).toContain('hdv_door_garagedeur');
     expect(sent.picks.doors.devicePolicies).toEqual({ hdv_door_garagedeur: 'allow_act' });
     expect(await screen.findByText(/Saved\. Apple Home shows it/)).toBeTruthy();
+  });
+
+  it('words each of two switches when a device is both everyday and a door', async () => {
+    const user = userEvent.setup();
+    const { fetch } = recordingFetch();
+    renderApp('/house', mockedServices(fetch));
+    const sheet = await openAppleHome(user);
+
+    const everyday = await within(sheet).findByRole('switch', { name: 'Show Carport' });
+    const door = within(sheet).getByRole('switch', { name: 'Show Carport as a door' });
+    const row = everyday.parentElement as HTMLElement;
+    expect(door.parentElement).toBe(row);
+    expect(within(row).getByText('Show')).toBeTruthy();
+    expect(within(row).getByText('Show the door')).toBeTruthy();
+    // A device with one switch needs no word beside it.
+    const lamp = within(sheet).getByRole('switch', { name: 'Show Leeslamp' }).parentElement as HTMLElement;
+    expect(within(lamp).queryByText('Show')).toBeNull();
+    await user.click(door);
+    expect(door.getAttribute('aria-checked')).toBe('true');
+    expect(everyday.getAttribute('aria-checked')).toBe('false');
   });
 
   it('starts with what Home Assistant showed without saving it', async () => {

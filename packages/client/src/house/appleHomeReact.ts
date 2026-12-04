@@ -27,6 +27,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CommitResult } from '../http/types';
 import { endpointKey, queryKeys } from '../query/keys';
 import { useWhombat } from '../react/context';
+import { appleHomePollMs } from './appleHome';
 
 const h = api.house;
 
@@ -42,12 +43,20 @@ export function invalidateHouseAppleHome(qc: QueryClient): void {
   }
 }
 
-/** The page without the setup code: whether it is on, the picks, the bridge's status and the 149 limit. */
-export function useHouseAppleHome(burrow: string | null | undefined, options?: { enabled?: boolean }) {
+/**
+ * The page without the setup code: whether it is on, the picks, the bridge's status and the 149 limit. `poll` reads
+ * the status again while the page is open (soon while the bridge starts or failed, now and then while it runs); the
+ * settings row doesn't poll.
+ */
+export function useHouseAppleHome(
+  burrow: string | null | undefined,
+  options?: { enabled?: boolean; poll?: boolean },
+) {
   const { client } = useWhombat();
   return useQuery<HouseAppleHomeResponse>({
     queryKey: endpointKey(h.appleHome, { params: { burrow: burrow ?? '' } }),
     enabled: Boolean(burrow) && (options?.enabled ?? true),
+    refetchInterval: options?.poll ? (query) => appleHomePollMs(query.state.data) : false,
     retry: false,
     staleTime: 0,
     gcTime: 0,
@@ -78,7 +87,9 @@ export function useHouseAppleHomeCode(burrow: string) {
     setPending(true);
     setError(null);
     try {
-      const data = okOrThrow(await client.request(h.appleHome, { params: { burrow } }));
+      const data = okOrThrow(
+        await client.request(h.appleHome, { params: { burrow }, query: { code: true } }),
+      );
       if (live.current) setPairing(data.bridge.pairing);
     } catch (err) {
       if (live.current) setError(err);

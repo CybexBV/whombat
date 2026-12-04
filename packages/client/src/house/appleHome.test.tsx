@@ -2,17 +2,25 @@
 /** House settings → Apple Home in the client: the picks as a draft, the 149 limit, the words, and the code never kept. */
 import { QueryClient } from '@tanstack/react-query';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { EMPTY_APPLE_HOME_PICKS, type HouseAppleHomePicks } from '@whombat/core';
+import {
+  EMPTY_APPLE_HOME_PICKS,
+  type HouseAppleHomeBridgeStatus,
+  type HouseAppleHomePicks,
+} from '@whombat/core';
 import { HOUSE_APPLE_HOME_MINOR, SESSION_PROTOCOL } from '@whombat/protocol/session';
 import type { ReactNode } from 'react';
 import { describe, expect, it } from 'vitest';
 import { WhombatClientProvider } from '../react/context';
 import { fakeClient } from '../test/session';
 import {
+  APPLE_HOME_POLL_RUNNING_MS,
+  APPLE_HOME_POLL_SOON_MS,
   appleHomeDoorAllowed,
   appleHomeDoorCanAct,
+  appleHomeFromHaIds,
   appleHomeOverLimit,
   appleHomePickCount,
+  appleHomePollMs,
   appleHomeWithFromHa,
   formatAppleHomeError,
   formatAppleHomeRow,
@@ -69,6 +77,29 @@ describe('Apple Home picks', () => {
     expect(sameAppleHomePicks(next, picks)).toBe(false);
   });
 
+  it('counts a device Home Assistant showed as everyday and as a door once', () => {
+    expect(
+      appleHomeFromHaIds({ exposedDeviceIds: ['hdv_a', 'hdv_gate'], doorDeviceIds: ['hdv_gate'] }),
+    ).toEqual(['hdv_a', 'hdv_gate']);
+  });
+
+  it('reads the status again soon while the bridge starts or failed, now and then while it runs, never while off', () => {
+    const page = (enabled: boolean, state: HouseAppleHomeBridgeStatus['state']) => ({
+      available: true,
+      enabled,
+      bridge: { state } as HouseAppleHomeBridgeStatus,
+    });
+    expect(appleHomePollMs(page(true, 'starting'))).toBe(APPLE_HOME_POLL_SOON_MS);
+    expect(appleHomePollMs(page(true, 'waiting'))).toBe(APPLE_HOME_POLL_SOON_MS);
+    expect(appleHomePollMs(page(true, 'failed'))).toBe(APPLE_HOME_POLL_SOON_MS);
+    expect(appleHomePollMs(page(true, 'off'))).toBe(APPLE_HOME_POLL_SOON_MS);
+    expect(appleHomePollMs(page(true, 'running'))).toBe(APPLE_HOME_POLL_RUNNING_MS);
+    expect(APPLE_HOME_POLL_SOON_MS).toBeLessThanOrEqual(3000);
+    expect(appleHomePollMs(page(false, 'off'))).toBe(false);
+    expect(appleHomePollMs({ ...page(true, 'running'), available: false })).toBe(false);
+    expect(appleHomePollMs(undefined)).toBe(false);
+  });
+
   it('words the row, the status and its own refusals', () => {
     const picks = { ...EMPTY_APPLE_HOME_PICKS, exposedDeviceIds: ['hdv_a', 'hdv_b'] };
     expect(formatAppleHomeRow(true, picks)).toBe('On · 2 devices');
@@ -84,6 +115,9 @@ describe('Apple Home picks', () => {
     const failed = { ...running, state: 'failed', problem: 'no_home_network' } as const;
     expect(formatAppleHomeStatus(failed).title).toBe('Not running');
     expect(formatAppleHomeStatus(failed).line).toMatch(/home network/);
+    const paused = { ...running, state: 'paused' } as const;
+    expect(formatAppleHomeStatus(paused).line).toMatch(/backup/);
+    expect(formatAppleHomeStatus(paused, 'nl').line).toMatch(/back-up/);
     expect(formatAppleHomeError('too_many_devices')).toContain('149');
     expect(formatAppleHomeError('already_exists', 'nl')).toContain('ander huis');
     expect(formatAppleHomeError('not_found')).toBeNull();

@@ -8,6 +8,7 @@ import {
   APPLE_HOME_FILTERS,
   appleHomeDoorAllowed,
   appleHomeDoorCanAct,
+  appleHomeFromHaIds,
   appleHomeOverLimit,
   appleHomePickCount,
   appleHomeWithFromHa,
@@ -98,7 +99,7 @@ export function HouseAppleHomePage({
   const { t } = useMobileT();
   const theme = useTheme();
   const w = houseAppleHomeWords(locale);
-  const pageQuery = useHouseAppleHome(burrow);
+  const pageQuery = useHouseAppleHome(burrow, { poll: true });
   const page = pageQuery.data;
   const set = useHouseAppleHomeSet(burrow);
   const code = useHouseAppleHomeCode(burrow);
@@ -147,11 +148,10 @@ export function HouseAppleHomePage({
   const status = formatAppleHomeStatus(page.bridge, locale);
   const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name ?? null;
   const edit = (next: (p: HouseAppleHomePicks) => HouseAppleHomePicks) => setDraft(next(picks));
-  const fromHaNew = fromHa?.available
-    ? [...fromHa.exposedDeviceIds, ...fromHa.doorDeviceIds].filter(
-        (id) => !picks.exposedDeviceIds.includes(id) && !picks.doors.exposedDeviceIds.includes(id),
-      ).length
-    : 0;
+  const fromHaIds = fromHa?.available ? appleHomeFromHaIds(fromHa) : [];
+  const fromHaNew = fromHaIds.filter(
+    (id) => !picks.exposedDeviceIds.includes(id) && !picks.doors.exposedDeviceIds.includes(id),
+  ).length;
 
   const turn = async (enabled: boolean) => {
     setError(null);
@@ -231,7 +231,7 @@ export function HouseAppleHomePage({
         {fromHa?.available && fromHaNew > 0 ? (
           <HouseRow
             title={w.fromHa.title}
-            sub={`${w.fromHa.line(fromHa.exposedDeviceIds.length + fromHa.doorDeviceIds.length)}${
+            sub={`${w.fromHa.line(fromHaIds.length)}${
               fromHa.skippedCount > 0 ? ` ${w.fromHa.skipped(fromHa.skippedCount)}` : ''
             }`}
             first
@@ -289,6 +289,8 @@ export function HouseAppleHomePage({
             const everyday = picks.exposedDeviceIds.includes(d.id);
             const door = picks.doors.exposedDeviceIds.includes(d.id);
             const allowed = appleHomeDoorAllowed(picks, d.id);
+            // A device that is both everyday and a door has two switches, each with its own word beside it.
+            const both = d.everyday && d.door !== null;
             const line = [roomName(d.roomId), formatAppleHomeDeviceKind(d, locale)]
               .filter(Boolean)
               .join(' · ');
@@ -299,6 +301,7 @@ export function HouseAppleHomePage({
                   sub={door && !appleHomeDoorCanAct(d) ? `${line} · ${w.doors.onlyShown}` : line}
                   first={idx === 0}
                 >
+                  {d.everyday && both ? <SwitchWord>{w.picks.everyday}</SwitchWord> : null}
                   {d.everyday ? (
                     <Switch
                       style={{ minHeight: 44 }}
@@ -307,6 +310,7 @@ export function HouseAppleHomePage({
                       onValueChange={(on) => edit((p) => setAppleHomeEveryday(p, d.id, on))}
                     />
                   ) : null}
+                  {d.door && both ? <SwitchWord>{w.picks.door}</SwitchWord> : null}
                   {d.door ? (
                     <Switch
                       style={{ minHeight: 44 }}
@@ -375,7 +379,8 @@ export function HouseAppleHomePage({
             onDone={(pairing) => {
               setAsking(false);
               code.set(pairing);
-              onToast(w.reset.done);
+              // While Apple Home is off there is no code yet: it shows once Apple Home is on.
+              onToast(page.enabled ? w.reset.done : w.reset.doneOff);
             }}
             onRefused={(err) => {
               setAsking(false);
@@ -450,5 +455,15 @@ function ResetBox({
       <Button label={w.confirm} busy={reset.isPending} disabled={lost} onPress={() => void confirm()} />
       <Button label={w.cancel} variant="secondary" disabled={reset.isPending} onPress={onClose} />
     </View>
+  );
+}
+
+/** The word beside one of two switches on one row; the switch itself carries the full label for screen readers. */
+function SwitchWord({ children }: { children: string }) {
+  const theme = useTheme();
+  return (
+    <Text size={12.5} color={theme.colors.mut} accessible={false} importantForAccessibility="no">
+      {children}
+    </Text>
   );
 }

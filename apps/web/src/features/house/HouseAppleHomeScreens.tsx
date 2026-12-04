@@ -7,6 +7,7 @@ import {
   APPLE_HOME_FILTERS,
   appleHomeDoorAllowed,
   appleHomeDoorCanAct,
+  appleHomeFromHaIds,
   appleHomeOverLimit,
   appleHomePickCount,
   appleHomeWithFromHa,
@@ -34,7 +35,7 @@ import {
 import type { HouseAppleHomePairing, HouseAppleHomePicks } from '@whombat/core';
 import type { HouseAppleHomeDevicesFilter } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
-import { type MutableRefObject, useEffect, useRef, useState } from 'react';
+import { Fragment, type MutableRefObject, useEffect, useRef, useState } from 'react';
 import { cx } from '../../components/cx';
 import { QrCode } from '../../components/QrCode';
 import { useWebI18n } from '../../i18n/provider';
@@ -91,7 +92,7 @@ export function HouseAppleHomeSubView({
 }) {
   const { t, tag: locale } = useWebI18n();
   const w = houseAppleHomeWords(locale);
-  const pageQuery = useHouseAppleHome(burrow);
+  const pageQuery = useHouseAppleHome(burrow, { poll: true });
   const page = pageQuery.data;
   const set = useHouseAppleHomeSet(burrow);
   const code = useHouseAppleHomeCode(burrow);
@@ -133,11 +134,10 @@ export function HouseAppleHomeSubView({
   const status = formatAppleHomeStatus(page.bridge, locale);
   const roomName = (id: string | null) => rooms.find((r) => r.id === id)?.name ?? null;
   const edit = (next: (p: HouseAppleHomePicks) => HouseAppleHomePicks) => setDraft(next(picks));
-  const fromHaNew = fromHa?.available
-    ? [...fromHa.exposedDeviceIds, ...fromHa.doorDeviceIds].filter(
-        (id) => !picks.exposedDeviceIds.includes(id) && !picks.doors.exposedDeviceIds.includes(id),
-      ).length
-    : 0;
+  const fromHaIds = fromHa?.available ? appleHomeFromHaIds(fromHa) : [];
+  const fromHaNew = fromHaIds.filter(
+    (id) => !picks.exposedDeviceIds.includes(id) && !picks.doors.exposedDeviceIds.includes(id),
+  ).length;
 
   const turn = async (enabled: boolean) => {
     setError(null);
@@ -239,7 +239,7 @@ export function HouseAppleHomeSubView({
           <div className={styles.ctlTx}>
             <b>{w.fromHa.title}</b>
             <small>
-              {w.fromHa.line(fromHa.exposedDeviceIds.length + fromHa.doorDeviceIds.length)}
+              {w.fromHa.line(fromHaIds.length)}
               {fromHa.skippedCount > 0 ? ` ${w.fromHa.skipped(fromHa.skippedCount)}` : ''}
             </small>
           </div>
@@ -288,8 +288,10 @@ export function HouseAppleHomeSubView({
         const everyday = picks.exposedDeviceIds.includes(d.id);
         const door = picks.doors.exposedDeviceIds.includes(d.id);
         const allowed = appleHomeDoorAllowed(picks, d.id);
+        // A device that is both everyday and a door has two switches, each with its own word beside it.
+        const both = d.everyday && d.door !== null;
         return (
-          <div key={d.id}>
+          <Fragment key={d.id}>
             <div className={styles.ctl}>
               <div className={styles.ctlTx}>
                 <b>{d.name}</b>
@@ -299,6 +301,11 @@ export function HouseAppleHomeSubView({
                 </small>
               </div>
               <div className={styles.ctlEnd}>
+                {d.everyday && both ? (
+                  <small className={styles.swLabel} aria-hidden="true">
+                    {w.picks.everyday}
+                  </small>
+                ) : null}
                 {d.everyday ? (
                   <button
                     type="button"
@@ -308,6 +315,11 @@ export function HouseAppleHomeSubView({
                     className={styles.sw}
                     onClick={() => edit((p) => setAppleHomeEveryday(p, d.id, !everyday))}
                   />
+                ) : null}
+                {d.door && both ? (
+                  <small className={styles.swLabel} aria-hidden="true">
+                    {w.picks.door}
+                  </small>
                 ) : null}
                 {d.door ? (
                   <button
@@ -339,7 +351,7 @@ export function HouseAppleHomeSubView({
                 </div>
               </div>
             ) : null}
-          </div>
+          </Fragment>
         );
       })}
       {devices.hasMore ? (
@@ -406,7 +418,8 @@ export function HouseAppleHomeSubView({
           onDone={(pairing) => {
             setAsking(false);
             code.set(pairing);
-            onToast(w.reset.done);
+            // While Apple Home is off there is no code yet: it shows once Apple Home is on.
+            onToast(page.enabled ? w.reset.done : w.reset.doneOff);
           }}
           onRefused={(err) => {
             setAsking(false);

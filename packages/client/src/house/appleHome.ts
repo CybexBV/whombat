@@ -16,6 +16,7 @@ import type {
   HouseAppleHomeDeviceItem,
   HouseAppleHomeDevicesFilter,
   HouseAppleHomeFromHaResponse,
+  HouseAppleHomeResponse,
 } from '@whombat/core/contracts';
 import { interpolate } from '@whombat/core/i18n';
 import { HOUSE_APPLE_HOME_MINOR, type ProtocolVersion, protocolAtLeast } from '@whombat/protocol/session';
@@ -113,6 +114,13 @@ export function appleHomeDoorCanAct(device: Pick<HouseAppleHomeDeviceItem, 'door
   return Boolean(device.door && device.door.kind !== 'contact' && device.door.commands.length > 0);
 }
 
+/** The devices Home Assistant's own bridge showed, each once (one device can be both everyday and a door). */
+export function appleHomeFromHaIds(
+  fromHa: Pick<HouseAppleHomeFromHaResponse, 'exposedDeviceIds' | 'doorDeviceIds'>,
+): string[] {
+  return [...new Set([...fromHa.exposedDeviceIds, ...fromHa.doorDeviceIds])];
+}
+
 /** Adds what Home Assistant's own bridge showed to the picks; nothing is saved until the owner saves. */
 export function appleHomeWithFromHa(
   picks: HouseAppleHomePicks,
@@ -142,6 +150,24 @@ export function sameAppleHomePicks(a: HouseAppleHomePicks, b: HouseAppleHomePick
   return key(a) === key(b);
 }
 
+/** How often the open Apple Home page reads the bridge again while it starts, or after it failed. */
+export const APPLE_HOME_POLL_SOON_MS = 2_500;
+/** How often the open Apple Home page reads a running (or paused) bridge again. */
+export const APPLE_HOME_POLL_RUNNING_MS = 30_000;
+
+/**
+ * How long the open Apple Home page waits before it reads the bridge's status again, or false while it is off. No
+ * event carries the status, so the page asks: soon while it starts or tries again, now and then while it runs.
+ */
+export function appleHomePollMs(
+  page: Pick<HouseAppleHomeResponse, 'available' | 'enabled' | 'bridge'> | undefined,
+): number | false {
+  if (!page?.available || !page.enabled) return false;
+  return page.bridge.state === 'running' || page.bridge.state === 'paused'
+    ? APPLE_HOME_POLL_RUNNING_MS
+    : APPLE_HOME_POLL_SOON_MS;
+}
+
 /** House settings' Apple Home row: off, or on with how many devices it shows. */
 export function formatAppleHomeRow(
   enabled: boolean,
@@ -162,6 +188,7 @@ export function formatAppleHomeStatus(
   const w = houseAppleHomeWords(locale);
   const title = w.state[bridge.state];
   if (bridge.problem) return { title, line: w.problem[bridge.problem] };
+  if (bridge.state === 'paused') return { title, line: w.pausedLine };
   if (bridge.state !== 'running') return { title, line: '' };
   const paired = bridge.paired ? w.paired(Math.max(1, bridge.controllers.length)) : w.notPaired;
   return { title, line: `${w.shown(bridge.bridgedCount)} · ${paired}` };
