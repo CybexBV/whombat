@@ -1169,7 +1169,7 @@ describe('UniFi Protect device and capability matching', () => {
         name: 'Front door',
         kind: 'camera',
         readOnly: true,
-        meta: {},
+        meta: { deviceClass: null, unit: null },
       },
       {
         id: 'hcp_ha_motion',
@@ -1178,7 +1178,7 @@ describe('UniFi Protect device and capability matching', () => {
         name: 'Motion',
         kind: 'binary',
         readOnly: true,
-        meta: { deviceClass: 'motion' },
+        meta: { deviceClass: 'motion', unit: null },
       },
       {
         id: 'hcp_ha_chime',
@@ -1187,7 +1187,7 @@ describe('UniFi Protect device and capability matching', () => {
         name: 'Chime',
         kind: 'button',
         readOnly: false,
-        meta: {},
+        meta: { deviceClass: null, unit: null },
       },
       {
         id: 'hcp_ha_reboot',
@@ -1196,7 +1196,7 @@ describe('UniFi Protect device and capability matching', () => {
         name: 'Reboot',
         kind: 'button',
         readOnly: false,
-        meta: { deviceClass: 'restart' },
+        meta: { deviceClass: 'restart', unit: null },
       },
     ];
     const protectCaps: NativeCapabilityMatchInput[] = [
@@ -1206,7 +1206,7 @@ describe('UniFi Protect device and capability matching', () => {
         name: 'Front door',
         kind: 'camera',
         readOnly: true,
-        meta: {},
+        meta: { deviceClass: null, unit: null },
       },
       {
         key: 'protect:camera:cam_1:motion',
@@ -1214,7 +1214,7 @@ describe('UniFi Protect device and capability matching', () => {
         name: 'Motion',
         kind: 'binary',
         readOnly: true,
-        meta: { deviceClass: 'motion' },
+        meta: { deviceClass: 'motion', unit: null },
       },
       {
         key: 'protect:camera:cam_1:ring',
@@ -1222,7 +1222,7 @@ describe('UniFi Protect device and capability matching', () => {
         name: 'Doorbell',
         kind: 'button',
         readOnly: true,
-        meta: { deviceClass: 'doorbell' },
+        meta: { deviceClass: 'doorbell', unit: null },
       },
       {
         key: 'protect:camera:cam_1:detection',
@@ -1230,7 +1230,7 @@ describe('UniFi Protect device and capability matching', () => {
         name: 'Smart detection',
         kind: 'button',
         readOnly: true,
-        meta: { deviceClass: 'detection' },
+        meta: { deviceClass: 'detection', unit: null },
       },
     ];
 
