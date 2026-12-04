@@ -748,7 +748,7 @@ async function fill(
   const paysItem = readsFinancePaysItem(protocolMinor);
   const answersOn = readsFinanceAnswers(protocolMinor);
   const [summariesList, notesByLine, canPaysByLine, answerFlagsByLine, accountRows] = await Promise.all([
-    dossierSummaries(db, burrowId, [...dossierIds]),
+    dossierSummaries(db, burrowId, [...dossierIds], { receipts: readsFinanceReceipts(protocolMinor) }),
     guards && pageLineRows.length > 0
       ? computeBankLineNotes(db, burrowId, pageLineRows, {
           ownAccounts: ctx.ownAccounts,

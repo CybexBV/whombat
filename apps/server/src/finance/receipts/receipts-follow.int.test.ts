@@ -79,8 +79,14 @@ async function dossier(id: string) {
 const settles = (p: { lines: { itemRef: string | null; debit: number; credit: number }[] }) =>
   p.lines.filter((l) => l.itemRef !== null).reduce((sum, l) => sum + l.debit - l.credit, 0);
 
-/** A receipt the owner added, read by Finance with these fields (as intake stores what reading found). */
-async function readReceipt(fields: Partial<ReturnType<typeof emptyInvoiceFields>>) {
+/**
+ * A receipt the owner added (`purpose` `receipt`; `dossier` for one added in Documents), read by Finance with these
+ * fields (as intake stores what reading found).
+ */
+async function readReceipt(
+  fields: Partial<ReturnType<typeof emptyInvoiceFields>>,
+  purpose: 'receipt' | 'dossier' = 'receipt',
+) {
   const documentId = await photoDocument();
   await db()
     .insert(financeDocumentSources)
@@ -88,7 +94,7 @@ async function readReceipt(fields: Partial<ReturnType<typeof emptyInvoiceFields>
       burrowId: TEST_BURROW_ID,
       documentId,
       source: 'upload',
-      sourceRef: { purpose: 'receipt', administrationId: w.adminId },
+      sourceRef: { purpose, administrationId: w.adminId },
       seenAt: new Date(),
     });
   const base = emptyInvoiceFields();
@@ -708,7 +714,7 @@ describe('an app before minor 45', () => {
   const OLD = FINANCE_RECEIPTS_MINOR - 1;
   const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
   /** Receipts' own words: none may reach an app that can't decode them. */
-  const NEWER = /"receipt":|"waitsFor"|"item_answer"|"receipt_check"|"bookAfter"|"itemAsk"|"paidBy"/;
+  const NEWER = /"receipt":|"waitsFor"|"item_answer"|"receipt_check"|"bookAfter"|"itemAsk"|"paidBy"|"typeFirst"/;
   /** A draft's origin as the minor before receipts knows it: every kind but an own-money or cash answer. */
   const OLD_ORIGIN = DraftOrigin.nullable().refine((o) => o?.kind !== 'item_answer', 'item_answer');
   const OLD_PROPOSAL = z.object({ origin: OLD_ORIGIN });
@@ -777,6 +783,28 @@ describe('an app before minor 45', () => {
       // biome-ignore lint/suspicious/noExplicitAny: a refusal's details as sent
       (error: { extra?: { details?: any } }) => error.extra?.details ?? null,
     );
+
+  it('says a receipt the owner added is typed first, to an app that knows receipts, and not one added in Documents', async () => {
+    const fields = {
+      supplier: { ...emptyInvoiceFields().supplier, name: 'Kantoorhandel Voorbeeld' },
+      issueDate: '2026-03-26',
+      totalGross: 1210,
+      currency: 'EUR',
+    };
+    const own = await readReceipt(fields);
+    const todoQuery = { query: { administrationId: w.adminId } };
+    const rowOf = (list: { items: { dossier: { id: string; typeFirst?: boolean } | null }[] }, id: string) =>
+      list.items.find((i) => i.dossier?.id === id)?.dossier;
+    expect((await latest('finance.dossiersGet', { params: { dossierId: own } })).dossier.typeFirst).toBe(true);
+    expect(rowOf(await latest('finance.todo', todoQuery), own)).toMatchObject({ typeFirst: true });
+    expect(JSON.stringify(await older('finance.dossiersGet', { params: { dossierId: own } }))).not.toMatch(NEWER);
+
+    // A receipt added in Documents may be checked as it was read, as the box allows.
+    const documents = await readReceipt({ ...fields, issueDate: '2026-03-27' }, 'dossier');
+    const read = (await latest('finance.dossiersGet', { params: { dossierId: documents } })).dossier;
+    expect(read).toMatchObject({ kind: 'receipt' });
+    expect(read.typeFirst).toBeUndefined();
+  });
 
   it('decodes dossiers, drafts that wait, To do, the accountant’s list and refusals without receipts’ fields', async () => {
     const lineId = await seedBankLine(-1694, '2026-03-25');

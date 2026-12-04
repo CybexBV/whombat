@@ -484,6 +484,8 @@ export const FinanceDossier = z.object({
   problem: DossierProblem.nullable().optional(),
   /** A receipt the owner typed: what they typed, its VAT decision and checks (from FINANCE_RECEIPTS_MINOR). */
   receipt: FinanceReceiptFacts.optional(),
+  /** See `FinanceDossierSummary.typeFirst`. */
+  typeFirst: z.boolean().optional(),
   createdAt: z.string(),
   updatedAt: z.string(),
 });
@@ -515,6 +517,11 @@ export const FinanceDossierSummary = z.object({
   private: z.boolean().optional(),
   sender: Text(320).nullable().optional(),
   fileName: Text(255).nullable().optional(),
+  /**
+   * A receipt the owner added that nobody typed yet: its fields are checked by typing it (*Type receipt*), and the box
+   * refuses *The fields are right* for it (from FINANCE_RECEIPTS_MINOR; absent otherwise).
+   */
+  typeFirst: z.boolean().optional(),
   createdAt: z.string(),
 });
 export type FinanceDossierSummary = z.infer<typeof FinanceDossierSummary>;

@@ -249,6 +249,17 @@ describe('a To do row', () => {
     expect(memorial.line).not.toContain('fin.todo.madeBy');
   });
 
+  it('offers *Looks right* on a receipt to check unless the box wants it typed first', () => {
+    const on = { ...ctx, receiptsOn: true };
+    const receipt = { ...dossier, kind: 'receipt' as const, invoiceNumber: null, openQuestions: 0 };
+    const kinds = (d: typeof receipt & { typeFirst?: boolean }) =>
+      todoRow(item({ group: 'choice', kind: 'dossier', dossier: d }), on).actions.map((a) => a.kind);
+    // The owner's own upload nobody typed: only typing checks it.
+    expect(kinds({ ...receipt, typeFirst: true })).toEqual(['type_receipt', 'open']);
+    // One that came by mail: either.
+    expect(kinds(receipt)).toEqual(['type_receipt', 'ready', 'open']);
+  });
+
   it('shows live look reasons on look drafts, keeping Book usable only for non-refusal notes', () => {
     const base = {
       id: 'fpp_2',

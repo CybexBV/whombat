@@ -442,10 +442,10 @@ export function todoRow(item: FinanceTodoItem, ctx: TodoContext): TodoRow {
     return row(line, openAction);
   }
   if (item.kind === 'dossier' && item.dossier) {
-    // A receipt's fields are checked by typing it (*Type receipt*): its VAT follows what the owner typed.
+    // A receipt the owner added is checked by typing it (*Type receipt*): the box refuses *Looks right* for it.
     if (item.group === 'choice')
       return row(t('fin.todo.fieldsLine'), [
-        ...(typeReceipt.length ? [] : [{ kind: 'ready' as const, dossierId: item.dossier.id }]),
+        ...(item.dossier.typeFirst ? [] : [{ kind: 'ready' as const, dossierId: item.dossier.id }]),
         ...openAction,
       ]);
     return row(item.dossier.status === 'error' ? t('fin.todo.unread') : t('fin.todo.checkFails'), openAction);
