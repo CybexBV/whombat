@@ -17,6 +17,7 @@ import {
   approvals,
   financeBankLines,
   financeBankLinks,
+  financeBankStatements,
   financeCounterparties,
   financePeriods,
   financeProposals,
@@ -28,12 +29,13 @@ import type { Services } from '../services';
 import { AS_OWNER, bankLinkWorld, camt, entry, line } from '../test/bank-link';
 import { useTestServer } from '../test/harness';
 import { agentTokenFor, sessionFor } from '../test/tokens';
-import { financeBankLinkSave } from './bank-link/commands';
+import { financeBankLinkSave, financeBankLinkStore } from './bank-link/commands';
 import { sealCredentials } from './bank-link/provider';
 import { financeBankLinkReaderFor } from './bank-link/reader';
 import { financeApproveProposal, financeCreateProposal } from './commands/booking';
 import { financeImportChunk, financeRunImport } from './commands/imports';
 import { normalizeCounterpartyName } from './counterparties';
+import { financeSigner } from './principal';
 import { runImport } from './imports/runner';
 import { createWaitingReminderRefresher, financeAnswerFor } from './inbox';
 
@@ -584,6 +586,76 @@ describe('the bank link for the owner', () => {
     expect(stored).toMatchObject({ lines: 1 });
     expect(await w.linkLines(s.bankAccountId)).toEqual(['tx-p']);
     expect(await w.statementsOf(s.bankAccountId)).toHaveLength(1);
+  });
+
+  it('stores no link day after a file under the lock when its first day may repeat the file’s last', async () => {
+    // The reader weighs this before the balance; the store weighs it again under the lock, whatever the reader did.
+    const s = await w.setup('Store first day');
+    const [file] = await t.services.db
+      .select({ id: financeBankStatements.id })
+      .from(financeBankStatements)
+      .where(eq(financeBankStatements.bankAccountId, s.bankAccountId));
+    const [link] = await t.services.db
+      .select({ updatedAt: financeBankLinks.updatedAt })
+      .from(financeBankLinks)
+      .where(eq(financeBankLinks.id, s.linkId));
+    if (!file || !link) throw new Error('setup');
+    // The file's last day holds a €100 credit; the link's first day one of €100 without the bank's reference.
+    const res = await t.services.pipeline.commit(
+      financeBankLinkStore,
+      {
+        linkId: s.linkId,
+        basedOn: link.updatedAt.toISOString(),
+        providerAccountId: s.account.id,
+        administrationId: s.adminId,
+        bankAccountId: s.bankAccountId,
+        document: {
+          staged: { token: '00000000-0000-4000-8000-000000000000', size: 1, sha256: '0'.repeat(64) },
+          mediaType: 'application/json',
+          name: 'ponto.json',
+        },
+        work: {
+          type: 'bank',
+          statements: [
+            {
+              first: true,
+              ref: 'ponto:2026-11-21',
+              iban: s.iban,
+              currency: 'EUR',
+              fromDate: '2026-11-21',
+              toDate: '2026-11-21',
+              openingBalance: 100_000,
+              closingBalance: 110_000,
+              linesInFile: 1,
+              linesTotal: 10_000,
+              fingerprint: 'a'.repeat(64),
+            },
+          ],
+          lines: [
+            {
+              statement: 0,
+              bookingDate: '2026-11-21',
+              valueDate: '2026-11-21',
+              amount: 10_000,
+              currency: 'EUR',
+              counterpartyName: null,
+              counterpartyIban: null,
+              description: 'Betaling',
+              endToEndId: null,
+              bankRef: null,
+              lineHash: 'b'.repeat(64),
+              occurrence: 0,
+              providerTxId: 'tx-twice',
+            },
+          ],
+        },
+        after: { kind: 'statement', toDate: '2026-11-20', closing: 100_000, statementId: file.id },
+        through: '2026-11-25',
+      },
+      { burrowId: TEST_BURROW_ID, actorId: await financeSigner(t.services, TEST_BURROW_ID) },
+    );
+    expect(res.status === 'ok' && res.result).toMatchObject({ status: 'overlap' });
+    expect(await w.linkLines(s.bankAccountId)).toEqual([]);
   });
 
   it('keeps the link’s first day where it started when an older month is imported after it', async () => {
