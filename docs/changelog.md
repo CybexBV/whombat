@@ -5,6 +5,12 @@ them once they have been tried on Beta.
 
 ## 4 December 2026
 
+- The Software page on your Whombat’s screen has a new layout: live streams run from each AI model straight into your
+  coding threads, Whombat and the council, with time left on running builds and wider server graphs along the bottom.
+- Restarting Whombat no longer makes its screen stop using the graphics chip.
+- When Whombat's graphics chip hangs or Chromium stops using it, the screen restarts by itself and, if it happens again, draws without the chip.
+- Whombat's own screen draws with your computer's graphics chip, from AMD, Intel or NVIDIA, so it moves smoothly and
+  uses less power; where the chip doesn't work, it draws without it as before.
 - The Software page shows a council started in T3 Code even when its reviewers aren't named by round.
 - On the Software page, each AI model's subscriptions show as one bar of what is left this week, added up: three
   untouched subscriptions read 300 %. Gemini's Antigravity accounts show there too.

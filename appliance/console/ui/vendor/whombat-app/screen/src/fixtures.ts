@@ -1426,6 +1426,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
     topic: 'How to build the dev flows screen',
     round: 2,
     rounds: 4,
+    since: ago(3 * 60 + 20),
     // In the council's own order; the page seats them by their makers' lanes.
     seats: [
       { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'thinking' },
@@ -1441,6 +1442,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
     whombat: [{ from: 'claude', rate: 126 }],
     elsewhere: [{ from: 'claude', rate: 28 }],
   },
+  whombat: { active: true, what: 'Sorting receipts from mail' },
   ship: {
     tests: [
       { label: 'thetitan', what: 't3/house-wave-6', state: 'running', progress: 66, at: ago(30) },
@@ -1509,6 +1511,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       memory: 37,
       memoryUsedGb: 68.4,
       memoryGb: 186.4,
+      diskPct: 42,
       tempC: 53,
       upS: 19 * 86_400 + 4 * 3600,
       cpuLine: fixtureSeries(5, 60, 4, 60, 18).map((v) => Math.round(v)),
@@ -1529,6 +1532,7 @@ export const FIXTURE_FLOWS_VIEW: DeskFlowsView = {
       memory: 32,
       memoryUsedGb: 82,
       memoryGb: 256,
+      diskPct: 58,
       tempC: 61,
       upS: 41 * 86_400 + 7 * 3600,
       cpuLine: fixtureSeries(13, 60, 10, 80, 30).map((v) => Math.round(v)),
@@ -1569,6 +1573,8 @@ export const FIXTURE_FLOWS_VIEW_LOCKED: DeskFlowsView = {
   locked: true,
   threads: FIXTURE_FLOWS_VIEW.threads.map(({ project: _p, step: _s, ...t }) => ({ ...t, title: HIDDEN })),
   council: FIXTURE_FLOWS_VIEW.council && { ...FIXTURE_FLOWS_VIEW.council, topic: HIDDEN },
+  whombat: { active: true },
+  doneList: undefined,
   news: { kind: 'passed', at: ago(50), where: 'thetitan' },
   machines: FIXTURE_FLOWS_VIEW.machines?.map((m) => ({
     ...m,
@@ -1763,6 +1769,12 @@ export const FIXTURE_FLOWS_VIEW_STILL: DeskFlowsView = {
   ...FIXTURE_FLOWS_VIEW_WHOMBAT,
   makers: FIXTURE_FLOWS_VIEW_WHOMBAT.makers.map(({ to: _to, ...m }) => ({ ...m, rate: 0, busy: 0 })),
   sinks: { whombat: [], elsewhere: [] },
+  whombat: undefined,
+  doneList: [
+    { title: 'Hosts guide in plain English', who: 'claude', at: ago(6 * 60) },
+    { title: 'Notes app: sync queue retry', who: 'openai', at: ago(28 * 60) },
+    { title: 'Software page GPU canvas', who: 'gemini', at: ago(52 * 60) },
+  ],
 };
 
 /** Nothing connected yet: no gateway for the makers, no T3 Code, no build feed. */

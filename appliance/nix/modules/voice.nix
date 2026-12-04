@@ -73,9 +73,9 @@ in
     };
     vulkan.package = mkOption {
       type = types.package;
-      default = pkgs.voice-vulkan;
-      defaultText = lib.literalExpression "pkgs.voice-vulkan";
-      description = "mesa's Vulkan drivers for AMD and Intel, without LLVM (nix/packages/voice-engines/vulkan.nix, NX-472).";
+      default = pkgs.whombat-graphics;
+      defaultText = lib.literalExpression "pkgs.whombat-graphics";
+      description = "The box's graphics drivers, without LLVM; speech uses their Vulkan drivers for AMD and Intel (nix/packages/graphics, NX-472, NX-531).";
     };
     gpu = mkOption {
       type = types.bool;

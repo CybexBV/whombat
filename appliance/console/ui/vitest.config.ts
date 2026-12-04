@@ -1,7 +1,10 @@
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
 
 const vendor = (p: string) => fileURLToPath(new URL(`./vendor/whombat-app/${p}`, import.meta.url));
+const localRun = process.env.CI !== 'true';
+const keptCache = process.env.FAST_TEST_CACHE_DIR;
 
 export default defineConfig({
   resolve: {
@@ -22,5 +25,11 @@ export default defineConfig({
   test: {
     include: ['src/**/*.test.{ts,tsx}'],
     environment: 'node',
+    ...(localRun || keptCache
+      ? {
+          fsModuleCache: true,
+          ...(keptCache ? { fsModuleCachePath: join(keptCache, 'console-ui-vitest') } : {}),
+        }
+      : {}),
   },
 });

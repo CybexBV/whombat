@@ -633,10 +633,16 @@ describe('the screen of widgets as the page reads it', () => {
       ],
       more: 3,
       done: -1,
+      doneList: [
+        { title: 'Fix inverter cache', who: 'claude', at: '2026-10-27T12:10:00Z' },
+        { title: 'No maker', who: 'mistral' },
+      ],
+      whombat: { active: true, what: 'Sorting receipts from mail' },
       council: {
         topic: 'How to build the page',
         round: 2,
         rounds: 4,
+        since: '2026-10-27T12:57:00Z',
         seats: [
           { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'answered' },
           { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees', score: 11 },
@@ -647,7 +653,7 @@ describe('the screen of widgets as the page reads it', () => {
       sinks: { whombat: [{ from: 'claude', rate: 126 }], elsewhere: 'everywhere' },
       ship: {
         tests: [
-          { label: 'thetitan', what: 't3/house', state: 'running', progress: 66 },
+          { label: 'thetitan', what: 't3/house', state: 'running', progress: 66, etaS: 15 },
           { label: 'the-falcon', state: 'exploded' },
         ],
         land: { queue: ['t3/notes', 42] },
@@ -678,13 +684,14 @@ describe('the screen of widgets as the page reads it', () => {
           memory: 140,
           memoryUsedGb: 68.4,
           memoryGb: 186.4,
+          diskPct: 42,
           tempC: 53,
           hot: 'no',
           upS: 3600,
           cpuLine: [10, 'busy', 20, 101],
           memoryLine: [30],
           work: [
-            { kind: 'code', state: 'running', n: 8, helpers: 11 },
+            { kind: 'code', state: 'running', n: 8, helpers: 11, etaS: 90 },
             { kind: 'deploy', state: 'running' },
           ],
         },
@@ -727,10 +734,13 @@ describe('the screen of widgets as the page reads it', () => {
         { id: 'th_local', title: 'A local model', who: 'other', state: 'starting' },
       ],
       more: 3,
+      doneList: [{ title: 'Fix inverter cache', who: 'claude', at: '2026-10-27T12:10:00Z' }],
+      whombat: { active: true, what: 'Sorting receipts from mail' },
       council: {
         topic: 'How to build the page',
         round: 2,
         rounds: 4,
+        since: '2026-10-27T12:57:00Z',
         seats: [
           { name: 'Opus', model: 'Claude Opus 5.5', who: 'claude', elder: 'tinker', pose: 'answered' },
           { name: 'Sol', model: 'GPT-6.2 Sol', who: 'openai', elder: 'scholar', pose: 'agrees' },
@@ -738,7 +748,7 @@ describe('the screen of widgets as the page reads it', () => {
       },
       sinks: { whombat: [{ from: 'claude', rate: 126 }], elsewhere: [] },
       ship: {
-        tests: [{ label: 'thetitan', what: 't3/house', state: 'running', progress: 66 }],
+        tests: [{ label: 'thetitan', what: 't3/house', state: 'running', progress: 66, etaS: 15 }],
         land: { queue: ['t3/notes'] },
         ci: [],
         release: { beta: { version: '0.366.0', at: '2026-10-27T12:58:00Z' } },
@@ -761,11 +771,12 @@ describe('the screen of widgets as the page reads it', () => {
           cpu: 24,
           memoryUsedGb: 68.4,
           memoryGb: 186.4,
+          diskPct: 42,
           tempC: 53,
           upS: 3600,
           cpuLine: [10, 20],
           memoryLine: [30],
-          work: [{ kind: 'code', state: 'running', n: 8, helpers: 11 }],
+          work: [{ kind: 'code', state: 'running', n: 8, helpers: 11, etaS: 90 }],
         },
       ],
       news: { kind: 'passed', at: '2026-10-27T12:59:00Z', what: 't3/house', where: 'thetitan' },

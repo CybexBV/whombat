@@ -1,4 +1,4 @@
-# The graphical kiosk on tty1 (CG-01, CG-03, CG-04; NX-78, NX-82): cage (wlroots, pixman software renderer) runs
+# The graphical kiosk on tty1 (CG-01, CG-03, CG-04; NX-78, NX-82): cage (wlroots) runs
 # Chromium in kiosk mode as the user whombat-kiosk and shows one local page, the web app a local server serves
 # (whombat-console --serve on the appliance, whombat-installer-ui on the installer ISO). Used by the appliance
 # (console.nix) and the installer ISO (installer-base.nix), which set the server, its port and its token directory.
@@ -14,13 +14,14 @@
 #   udevd's messages stay in the host's namespace, so whombat-kiosk-udev passes the input devices' into the server's:
 #   a keyboard or mouse plugged in later (a Bluetooth one at every connection) works without a restart (NX-400).
 # - Chromium: enterprise policies allow only the server's origin and turn off everything a kiosk doesn't need; the page
-#   as an app window with a fresh profile on tmpfs (RuntimeDirectory) at every start (not incognito, CG-28), reduced
-#   motion, no GPU (software compositing).
+#   as an app window with a fresh profile on tmpfs (RuntimeDirectory) at every start (not incognito, CG-28).
+# - Drawing: in software (pixman, Chromium without the GPU, reduced motion), or with `gpu` on the graphics chip where one
+#   works (NX-531): whombat-kiosk-render chooses at each start, and a start that fails on the chip makes the next ones
+#   draw in software.
 # - Fallback (CG-05): no DRM device within `drmWaitSec`, or three failures in a row, and the unit fails for good;
 #   `fallbackUnit` (the text console) takes tty1 through OnFailure=. Restarts from outside (the server's new token, a
 #   display plugged in) reset the count.
-# - The desk display (Whombat DK-08, DK-09, DK-11; NX-161…NX-164, NX-169): `gpu` (off by default, NX-169) draws with the
-#   graphics chip where a real one is bound (VMs keep software rendering); `desk` lets the page use the microphone and play
+# - The desk display (Whombat DK-08, DK-09, DK-11; NX-161…NX-164): `desk` lets the page use the microphone and play
 #   sound, and the loop follows the desk's state (a paired screen never sleeps in the day; quiet hours dim the
 #   backlight or turn it off); `transform` turns a portrait panel to landscape.
 # - Sound with `desk` (HD-04, NX-255): the sound server (sound.nix, system-wide PipeWire); Chromium plays and records
@@ -76,7 +77,7 @@ let
     SafeBrowsingProtectionLevel = 0;
     ComponentUpdatesEnabled = false;
     BackgroundModeEnabled = false;
-    # Off unless `gpu`; with it, `--disable-gpu` still keeps a VM's kiosk in software (NX-161).
+    # Off unless `gpu`; with it, `--disable-gpu` still keeps a kiosk in software where the chip isn't used (NX-531).
     HardwareAccelerationModeEnabled = cfg.gpu;
     # The microphone only for the page's own origin, and only with `desk` (below): never a prompt (NX-163).
     AudioCaptureAllowed = false;
@@ -139,17 +140,33 @@ let
   # screen (WebAudio too, beside the policy's AutoplayAllowlist); the kiosk shows its one origin only.
   ++ lib.optional cfg.desk "--autoplay-policy=no-user-gesture-required";
 
-  # Without a real graphics chip (VMs, a firmware framebuffer, the installer: NX-161). The avatars' idle motion costs a
-  # whole core with software rendering (NX-82, measured in a VM: ~97 % of one core on the claim screen); under reduced
-  # motion they stand still, as on the claimed screen (~4 %). The launcher says which (WHOMBAT_KIOSK_RENDER).
+  # Without a usable graphics chip (VMs, a firmware framebuffer, the installer, a chip that failed: NX-531). The
+  # avatars' idle motion costs a whole core with software rendering (NX-82, measured in a VM: ~97 % of one core on the
+  # claim screen); under reduced motion they stand still, as on the claimed screen (~4 %). The launcher says which
+  # (WHOMBAT_KIOSK_RENDER).
+  # Not SwiftShader either (the policy allows the GPU wherever `gpu` is on): Chromium's own compositing in software.
+  # An empty render node: its browser process doesn't open each chip to look for one (a chip that hung stays shut).
   softwareFlags = [
     "--disable-gpu"
     "--force-prefers-reduced-motion"
+    "--disable-software-rasterizer"
+    "--render-node-override="
   ];
-  # The loops' Chromium command (bash): software flags unless the launcher found a real graphics chip.
+  # On the chip (NX-531): Chromium's usual Linux path pinned (ANGLE on the driver's OpenGL through EGL and GBM; the
+  # probe tried the same driver through OpenGL ES), on the render node of the card that drives the display. Should its
+  # GPU process give up on the chip, it composites in software rather than in SwiftShader, and the watcher (gpuWatch)
+  # sees it and restarts the kiosk in software, with reduced motion.
+  gpuFlags = [
+    "--use-gl=angle"
+    "--use-angle=gl"
+    "--disable-software-rasterizer"
+  ];
+  # The loops' Chromium command (bash): software flags unless the launcher chose the graphics chip.
   chromiumCommand = ''
-    sw=()
-    [ "''${WHOMBAT_KIOSK_RENDER:-software}" = gpu ] || sw=(${lib.escapeShellArgs softwareFlags})
+    sw=(${lib.escapeShellArgs softwareFlags})
+    if [ "''${WHOMBAT_KIOSK_RENDER:-software}" = gpu ]; then
+      sw=(${lib.escapeShellArgs gpuFlags} --render-node-override="$WHOMBAT_KIOSK_RENDER_NODE")
+    fi
   '';
 
   # No pointer of its own on the box's screen (CG-410): cage puts one in the middle when it starts (on the Link code's
@@ -275,15 +292,32 @@ let
     ln -s default $out/share/icons/Adwaita
   '';
 
-  # The drivers of a real graphics chip (NX-161): with one bound, cage renders with GLES2 (or Vulkan) and Chromium
-  # with the GPU; otherwise (bochs, virtio_gpu, qxl, simpledrm, …) both draw in software as before.
-  gpuDrivers = [
-    "amdgpu"
-    "i915"
-    "xe"
-    "nouveau"
-    "radeon"
-  ];
+  # Whether the kiosk draws with the graphics chip, and what it learnt about the chip (NX-531).
+  renderTool = pkgs.writeShellApplication {
+    name = "whombat-kiosk-render";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.util-linux
+      pkgs.jq
+      pkgs.whombat-gpu-probe
+    ];
+    text = builtins.readFile ../packages/graphics/kiosk-render.sh;
+  };
+
+  # While the kiosk draws with the chip: the kernel's word that it hung, and whether Chromium still draws with it
+  # (NX-531). Root, beside the kiosk's unit.
+  gpuWatch = pkgs.writeShellApplication {
+    name = "whombat-kiosk-gpu-watch";
+    runtimeInputs = [
+      pkgs.coreutils
+      pkgs.util-linux
+      pkgs.procps
+      pkgs.gnugrep
+      config.systemd.package
+      renderTool
+    ];
+    text = builtins.readFile ../packages/graphics/kiosk-gpu-watch.sh;
+  };
 
   # A portrait panel turned to landscape (NX-164, `transform`), through cage's wlr-output-management, before Chromium
   # opens its window. `auto`: each enabled output whose current mode is taller than wide and not yet turned gets 90°.
@@ -704,12 +738,26 @@ let
     ${pkgs.procps}/bin/pkill -KILL -u whombat-kiosk -f chromium || true
   '';
 
+  # The stop's own commands as the kiosk's user, but outside its PAM session: systemd opens one for every command of a
+  # unit with PAMName= (as that user), and while the box shuts down logind refuses new sessions, so the stop's
+  # commands would never run. They run with `+` (no PAM, no sandbox) and drop to the kiosk's user here. A shutdown also
+  # ends the kiosk's session (and cage with it) before ExecStop= sees a main process: whether the whole box is stopping
+  # is asked here, as root (systemd's own socket; D-Bus may be gone by then).
+  asKiosk = pkgs.writeShellScript "whombat-kiosk-as-kiosk" ''
+    if [ "$(${config.systemd.package}/bin/systemctl is-system-running 2>/dev/null || true)" = stopping ]; then
+      export WHOMBAT_RENDER_SYSTEM_STOPPING=1
+    fi
+    exec ${pkgs.util-linux}/bin/setpriv --reuid=whombat-kiosk --regid=whombat-kiosk --clear-groups --inh-caps=-all \
+      --bounding-set=-all "$@"
+  '';
+
   launcher = pkgs.writeShellApplication {
     name = "whombat-kiosk";
     runtimeInputs = [
       pkgs.coreutils
       cfg.cagePackage
-    ];
+    ]
+    ++ lib.optional cfg.gpu renderTool;
     text = ''
       # 1. A display (CG-05): a DRM device of a real driver, or after drmWaitSec the firmware's framebuffer (simpledrm)
       #    if that is all there is. None at all: exit 3 (no restart; OnFailure= starts the text console).
@@ -748,17 +796,34 @@ let
       #    tty2) would give up after 10 s waiting for its session and count as a failure (NX-88).
       until [ "$(${vtActive})" = tty1 ]; do sleep 1; done
 
-      # 4. Software or the graphics chip (NX-161): a real GPU driver bound to a display's card, and the drivers there.
+      # 4. Software or the graphics chip (NX-531): whombat-kiosk-render picks the chip only when it drives the
+      #    connected display, the drivers are there and a probe draws with it, and not after it failed before.
       render=software
       ${lib.optionalString cfg.gpu ''
-        for c in /sys/class/drm/card[0-9]*; do
-          case "''${c##*/}" in *-*) continue ;; esac
-          drv=$(readlink -f "$c/device/driver" 2>/dev/null || true)
-          case "''${drv##*/}" in ${lib.concatStringsSep " | " gpuDrivers}) render=gpu gpu=''${drv##*/} ;; esac
-        done
-        if [ "$render" = gpu ] && [ ! -e /run/opengl-driver/lib/dri ]; then render=software; fi
+        # Bounded: a probe stuck in the driver must not keep tty1 black (the text console only comes once this fails).
+        # A stop meanwhile ends the choice and its probe too (timeout passes the signal on to its process group); the
+        # launcher then ends by the signal, as a stop expects.
+        timeout -k 5 40 whombat-kiosk-render choose >"$RUNTIME_DIRECTORY/choice" &
+        chooser=$!
+        trap 'kill -TERM "$chooser" 2>/dev/null || true; wait "$chooser" || true; trap - TERM; kill -TERM $$' TERM INT HUP
+        if wait "$chooser"; then
+          choice=$(head -c 4096 "$RUNTIME_DIRECTORY/choice")
+        else
+          whombat-kiosk-render abandon || true
+          choice="software (the choice failed or took too long)"
+        fi
+        trap - TERM INT HUP
+        read -r render card node drv key renderer <<<"$choice"
         if [ "$render" = gpu ]; then
-          echo "whombat-kiosk: drawing with the graphics chip ($gpu)" >&2
+          echo "whombat-kiosk: drawing with the graphics chip ($drv on $card: $renderer)" >&2
+          # For the watcher: the chip's device as the kernel's messages name it, and this start.
+          device=$(readlink -f "/sys/class/drm/$card/device")
+          printf 'gpu %s %s %s %s\n' "''${device##*/}" "$key" "''${INVOCATION_ID:-none}" "$drv" >"$RUNTIME_DIRECTORY/render.new"
+          mv "$RUNTIME_DIRECTORY/render.new" "$RUNTIME_DIRECTORY/render"
+        else
+          render=software
+          echo "whombat-kiosk: drawing in software ''${choice#software }" >&2
+          echo software >"$RUNTIME_DIRECTORY/render"
         fi
       ''}
 
@@ -777,7 +842,23 @@ let
         # namespace and on the read-only /run.
         export PULSE_SERVER=${config.whombat.sound.pulseServer}
       ''}
-      # wlroots picks GLES2 (or Vulkan) by itself on a real chip; in software it is pixman.
+      ${lib.optionalString cfg.gpu ''
+        if [ "$render" = gpu ]; then
+          # GLES2 on the one card the probe drew with (wlroots' own choice would try Vulkan next and never pixman),
+          # and Chromium on its render node. The chip's shader cache on the tmpfs, bounded.
+          export WLR_RENDERER=gles2 WLR_DRM_DEVICES="/dev/dri/$card" WHOMBAT_KIOSK_RENDER_NODE="/dev/dri/$node"
+          export MESA_SHADER_CACHE_DIR="$RUNTIME_DIRECTORY/mesa-cache" MESA_SHADER_CACHE_MAX_SIZE=64M
+          # NVIDIA: OpenGL through zink on NVK only, as the probe drew (nouveau's own OpenGL driver isn't there).
+          if [ "$drv" = nouveau ]; then
+            export MESA_LOADER_DRIVER_OVERRIDE=zink VK_DRIVER_FILES=/run/opengl-driver/share/vulkan/icd.d/nouveau_icd.x86_64.json
+          fi
+          # Whether it stays on the chip is the watcher's (gpuWatch): a minute of Chromium drawing with it.
+        else
+          # In software as on a box without drivers: neither cage nor Chromium's browser process (which opens render
+          # nodes through GBM even with --disable-gpu) touches a chip that may have hung.
+          export GBM_BACKENDS_PATH=${pkgs.emptyDirectory} __EGL_VENDOR_LIBRARY_DIRS=${pkgs.emptyDirectory}
+        fi
+      ''}
       [ "$render" = gpu ] || export WLR_RENDERER=pixman
       profile="$RUNTIME_DIRECTORY/chromium"
       url="${cfg.url}#t=$token"
@@ -868,10 +949,11 @@ in
       type = types.bool;
       default = false;
       description = ''
-        Draw with the graphics chip where a real one drives the display (${lib.concatStringsSep ", " gpuDrivers}): the
-        drivers (hardware.graphics, mesa: about 840 MB of closure), cage's GLES2 renderer, Chromium with the GPU and
-        without forced reduced motion (NX-161). VMs and firmware framebuffers keep software rendering even then. false
-        (the default, NX-169): always software, no GPU drivers in the closure.
+        Draw with the graphics chip where one that works drives the display (NX-531): the drivers (hardware.graphics
+        with whombat-graphics, mesa without LLVM), cage's GLES2 renderer and Chromium on the chip, without forced
+        reduced motion. Each start chooses (whombat-kiosk-render): a chip that fails, or a machine without one (most
+        VMs, firmware framebuffers), draws in software. x86-64 only: the drivers are built for it. false: always
+        software, no graphics drivers.
       '';
     };
     desk = mkOption {
@@ -939,6 +1021,20 @@ in
       readOnly = true;
       internal = true;
     };
+    renderTool = mkOption {
+      type = types.package;
+      default = renderTool;
+      readOnly = true;
+      internal = true;
+      description = "whombat-kiosk-render (checks.kiosk-render runs it against made-up machines).";
+    };
+    gpuWatch = mkOption {
+      type = types.package;
+      default = gpuWatch;
+      readOnly = true;
+      internal = true;
+      description = "whombat-kiosk-gpu-watch (checks.console builds it, console-self runs it).";
+    };
     browser = mkOption {
       type = types.str;
       default = "${browser}";
@@ -956,8 +1052,11 @@ in
       }
     ];
 
-    # The graphics chip's drivers (mesa: GLES2/EGL for cage, GL and Vulkan for Chromium's GPU process; NX-161).
-    hardware.graphics.enable = lib.mkIf cfg.gpu true;
+    # The graphics chip's drivers (NX-531): EGL, GBM and OpenGL ES for cage and Chromium, without LLVM.
+    hardware.graphics = lib.mkIf cfg.gpu {
+      enable = true;
+      package = pkgs.whombat-graphics;
+    };
 
     # Sound cards set up as they appear (NX-163): `alsactl init` runs the card's UCM boot sequence (alsa-ucm-conf) or
     # alsa's generic init, so the speakers and the microphone are on and at a sane level. (The rule is with the kiosk's
@@ -1145,6 +1244,50 @@ in
       };
     };
 
+    # Beside each start of the kiosk on the graphics chip (NX-531): it ends with that start (BindsTo=) and comes again
+    # with the next. Root: the kernel's log, Chromium's GPU process (not dumpable), restarting the kiosk.
+    systemd.services.whombat-kiosk-gpu-watch = lib.mkIf cfg.gpu {
+      description = "Watch the graphics chip the kiosk draws with";
+      wantedBy = [ "whombat-kiosk.service" ];
+      bindsTo = [ "whombat-kiosk.service" ];
+      after = [ "whombat-kiosk.service" ];
+      serviceConfig = {
+        ExecStart = "${gpuWatch}/bin/whombat-kiosk-gpu-watch";
+        Restart = "no";
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        # The kiosk's StateDirectory=, there once it started (Type=exec: after its directories are set up).
+        ReadWritePaths = [ "/var/lib/whombat-kiosk" ];
+        ProtectHome = true;
+        PrivateTmp = true;
+        PrivateNetwork = true;
+        ProtectKernelTunables = true;
+        ProtectKernelModules = true;
+        ProtectControlGroups = true;
+        ProtectClock = true;
+        ProtectHostname = true;
+        RestrictNamespaces = true;
+        LockPersonality = true;
+        MemoryDenyWriteExecute = true;
+        RestrictRealtime = true;
+        RestrictSUIDSGID = true;
+        # The kiosk's files (0700, its user's), Chromium's GPU process, and whombat-kiosk-render as the kiosk's user.
+        CapabilityBoundingSet = [
+          "CAP_DAC_READ_SEARCH"
+          "CAP_SYS_PTRACE"
+          "CAP_SETUID"
+          "CAP_SETGID"
+        ];
+        RestrictAddressFamilies = [ "AF_UNIX" ];
+        SystemCallArchitectures = "native";
+        PrivateDevices = true;
+        ProtectKernelLogs = true;
+        UMask = "0077";
+        LimitCORE = 0;
+        MemoryMax = "64M";
+      };
+    };
+
     systemd.services.whombat-kiosk = {
       description = "Whombat kiosk (the graphical ${
         if cfg.joinServerNetwork then "console" else "installer"
@@ -1174,12 +1317,15 @@ in
         # Three failures in a row (within five minutes: the start after the third one is the fourth, refused): the unit
         # fails for good and OnFailure= runs.
         StartLimitIntervalSec = 300;
-        StartLimitBurst = 3;
+        # With the chip: one more, for the start that fails on it before the next ones draw in software (NX-531).
+        StartLimitBurst = if cfg.gpu then 4 else 3;
         JoinsNamespaceOf = lib.mkIf cfg.joinServerNetwork cfg.serverUnit;
         ConditionPathExists = "/dev/tty1";
       };
       serviceConfig = {
         ExecStart = "${launcher}/bin/whombat-kiosk";
+        # Started once the launcher runs, its directories made: the chip's watcher comes after that (NX-531).
+        Type = "exec";
         User = "whombat-kiosk";
         Group = "whombat-kiosk";
         PAMName = "whombat-kiosk";
@@ -1200,7 +1346,16 @@ in
         # stop times out (90 s by default, tty1 dark) and the timeout fails the unit, so OnFailure= gives tty1 to the
         # text console. The kiosk keeps nothing worth a graceful exit (a fresh profile every start), so a stop kills
         # Chromium first and cage then ends at once; the short timeout is the backstop (NX-87).
-        ExecStop = "-${stopBrowser}";
+        # With the chip, first whether someone asked for this stop: once Chromium is killed cage may end on its own.
+        # Both through asKiosk, so they run while the box shuts down too.
+        ExecStop = lib.optional cfg.gpu "+-${asKiosk} ${renderTool}/bin/whombat-kiosk-render stopping" ++ [
+          "+-${asKiosk} ${stopBrowser}"
+        ];
+        # A start that failed on the graphics chip makes the next ones draw in software (NX-531).
+        ExecStopPost = lib.mkIf cfg.gpu "+-${asKiosk} ${renderTool}/bin/whombat-kiosk-render stopped";
+        # What it learnt about the chip, kept across restarts and boots.
+        StateDirectory = lib.mkIf cfg.gpu "whombat-kiosk";
+        StateDirectoryMode = lib.mkIf cfg.gpu "0700";
         TimeoutStopSec = 5;
         RuntimeDirectory = "whombat-kiosk";
         RuntimeDirectoryMode = "0700";

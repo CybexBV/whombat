@@ -49,8 +49,19 @@ postgres() {
   # The packages are kept between runs where the build server gives the repository a folder for that.
   archives=${FAST_TEST_CACHE_DIR:-/var/cache/apt}/apt-archives
   mkdir -p "$archives/partial"
+  # Fast offline path: install directly from cached .deb files without running apt-get update.
+  if [ -f "$archives/.pg17-ready" ] &&
+    DEBIAN_FRONTEND=noninteractive dpkg -i --force-confold "$archives"/*.deb >/dev/null 2>&1 &&
+    [ -x /usr/lib/postgresql/17/bin/postgres ] &&
+    [ -z "$(dpkg --audit 2>&1)" ]; then
+    return 0
+  fi
+  rm -f "$archives/.pg17-ready"
   apt-get update -qq
-  apt-get install -y -qq --no-install-recommends -o Dir::Cache::archives="$archives" postgresql-17 >/dev/null
+  DEBIAN_FRONTEND=noninteractive apt-get install -f -y -qq --no-install-recommends -o Dir::Cache::archives="$archives" postgresql-17 >/dev/null
+  if ls "$archives"/postgresql-17_*.deb >/dev/null 2>&1; then
+    : > "$archives/.pg17-ready"
+  fi
 }
 
 case ${1:-} in

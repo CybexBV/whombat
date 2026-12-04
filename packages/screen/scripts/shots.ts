@@ -79,7 +79,7 @@ const SHOTS: Record<
   'f-software-empty': { width: 1440, height: 900 },
   'f-software-full': { width: 1440, height: 900 },
   'f-software-small': { width: 1280, height: 800 },
-  'f-software-box': { width: 1280, height: 800, reduced: true },
+  'f-software-box': { width: 1280, height: 800 },
   'f-software-older': { width: 1440, height: 900 },
   'f-software-several': { width: 1440, height: 900 },
   'f-software-several-light': { width: 1440, height: 900 },

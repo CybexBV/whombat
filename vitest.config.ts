@@ -1,10 +1,13 @@
+import { join } from 'node:path';
 import { defineConfig } from 'vitest/config';
-import { LOCAL_RUN } from './scripts/vitest-project.ts';
+import { KEPT_CACHE, LOCAL_RUN } from './scripts/vitest-project.ts';
 import { LongestFirst } from './scripts/vitest-sequencer.ts';
 
 // Unit tests for every workspace package. Server integration tests (Postgres) run via `pnpm test:server`; browser
 // flows through Playwright (`pnpm e2e:managed`, `pnpm visual`).
 export default defineConfig({
+  // Persist Vitest's file duration cache (`results.json`) across build-server runs when a per-slot cache dir is given.
+  ...(KEPT_CACHE ? { cacheDir: join(KEPT_CACHE, 'vite') } : {}),
   test: {
     globalSetup: ['scripts/vitest-temp-root.ts'],
     projects: [
@@ -22,7 +25,7 @@ export default defineConfig({
       'scripts/i18n',
       'apps/web/css-modules',
     ],
-    // Locally the files that took longest last time start first; CI keeps Vitest's own order.
-    ...(LOCAL_RUN ? { sequence: { sequencer: LongestFirst } } : {}),
+    // Locally and on cached build-server runs, start the files that took longest last time first; pure CI keeps Vitest's order.
+    ...(LOCAL_RUN || KEPT_CACHE ? { sequence: { sequencer: LongestFirst } } : {}),
   },
 });

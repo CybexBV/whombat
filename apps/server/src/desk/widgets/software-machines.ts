@@ -290,6 +290,7 @@ export function machineOf(
   if (off) return out;
   const cpu = finite(row.cpuPct) ? pct(row.cpuPct) : undefined;
   const memory = finite(row.memory.usedPct) ? pct(row.memory.usedPct) : undefined;
+  const diskPct = finite(row.storage.usedPct) ? pct(row.storage.usedPct) : undefined;
   const used = row.memory.usedGb;
   const total = row.memory.totalGb;
   const temp = row.temperature?.maxC;
@@ -301,6 +302,7 @@ export function machineOf(
     ...(memory !== undefined ? { memory } : {}),
     ...(finite(used) && used >= 0 ? { memoryUsedGb: round1(used) } : {}),
     ...(finite(total) && total > 0 ? { memoryGb: round1(total) } : {}),
+    ...(diskPct !== undefined ? { diskPct } : {}),
     ...(finite(temp) && temp >= -100 && temp <= 400
       ? { tempC: Math.round(temp), hot: temp >= (row.temperature?.limitC ?? HOT_C) }
       : {}),
@@ -334,6 +336,7 @@ export function machineWork(
         ...(f.job.step ? { step: f.job.step } : {}),
         state: f.job.state,
         ...(f.platform ? { platform: f.platform } : {}),
+        ...(f.job.etaS !== undefined ? { etaS: f.job.etaS } : {}),
       };
     });
   const coding: DeskFlowMachineWork[] =
