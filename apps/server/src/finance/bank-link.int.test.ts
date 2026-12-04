@@ -246,6 +246,30 @@ describe('the bank link', () => {
       behind: 'partial',
       through: null,
     });
+
+    // A file that ends at 23:59:00 leaves the last minute out, where a €5 debit and its refund fell.
+    const m = await w.setup('Link last minute', {}, { statement: false });
+    await w.importCamt(
+      m.adminId,
+      camt(
+        m.iban,
+        'Link last minute-NOV',
+        ['2026-11-21', '2026-11-24'],
+        ['990.00', '1000.00'],
+        entry('10.00', 'CRDT', '2026-11-24', 'MIN-1', 'Avond'),
+        '23:59:00+01:00',
+      ),
+    );
+    m.ponto.book(
+      m.account.id,
+      line('tx-debit', '2026-11-24T22:59:15.000Z', '-5.00'),
+      line('tx-refund', '2026-11-24T22:59:45.000Z', '5.00'),
+    );
+    expect(await w.read(m, '2026-11-30T09:00:00.000Z')).toMatchObject({ statements: 0, lines: 0 });
+    expect(await w.accountOf(m, '2026-11-30T09:00:00.000Z')).toMatchObject({
+      status: 'behind',
+      behind: 'partial',
+    });
   });
 
   it('weighs the balance only at its own time, and never lines whose pages Ponto fetched again while read', async () => {
@@ -263,6 +287,16 @@ describe('the bank link', () => {
     s.account.balance = '1010.00';
     await w.read(s, '2026-11-30T15:00:00.000Z');
     expect(await w.accountOf(s, '2026-11-30T15:00:00.000Z')).toMatchObject({ from: '2026-11-26' });
+
+    // The other way round: the balance of 07:30 counts a €10 credit of 07:15 that the lines fetched at 07:00 lack.
+    const a = await w.setup(
+      'Link lines before balance',
+      { linesSynchronizedAt: '2026-11-30T07:00:00.000Z', balanceAt: '2026-11-30T07:30:00.000Z' },
+      { statement: false },
+    );
+    a.account.balance = '1010.00';
+    await w.read(a, '2026-11-30T09:00:00.000Z');
+    expect(await w.accountOf(a, '2026-11-30T09:00:00.000Z')).toMatchObject({ through: null, from: null });
 
     // Ponto fetches again between two pages of the lines: nothing is weighed until a read sees one fetch.
     const p = await w.setup('Link pages moved');

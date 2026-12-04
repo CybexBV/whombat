@@ -9,16 +9,17 @@
  *   proved at an earlier read (`start`), and the bank's booked balance at the last settled day's end, which is its
  *   current balance less every line booked after that day (the bank gives no daily balances).
  * - That balance has a time of its own (Ponto's reference date for it). It is weighed only against lines Ponto fetched
- *   in the same run, none of them dated after it: a balance from before a line it doesn't count yet, or lines fetched at
- *   another time, prove nothing, and the link waits (`cutoff`).
+ *   at or after that time in the same run, none of them dated after it: lines fetched before it can't hold a line the
+ *   balance counts already, and a balance from before a line doesn't count it yet. Anything else proves nothing, and the
+ *   link waits, saying why (`balance_time`, `lines_time`, `cutoff` with how far apart they are, `line_after`).
  * - Lines not booked yet: a bank's current balance counts them (`in`), leaves them out (`out`), or isn't known to do
  *   either (`unknown`, every bank until a month beside its statement files shows which). For `in` their sum is taken off
- *   the balance; for `out` the balance is weighed as it is; for `unknown` nothing is proved while the bank holds any
- *   (or they can't be read whole), so a missing line is never hidden behind a pending one, and the link waits
- *   (`pending`).
- * - A statement file that ends partway through its last day (its end time before that day's end) leaves the rest of
- *   that day to nobody: the link doesn't join after it, and the account is behind (`partial`) until a statement that
- *   runs to the end of a day is in.
+ *   the balance; for `out` the balance is weighed as it is; for `unknown` nothing is proved while the bank holds any, so
+ *   a missing line is never hidden behind a pending one (`pending`). Wherever their sum counts, they must be read whole
+ *   (`pending_unread`) and fetched with the booked lines (`pending_time`), or the link waits.
+ * - A statement file that ends partway through its last day (its end before that day's last second) leaves the rest of
+ *   that day to nobody: the link doesn't join after it, and once it would, the account is behind (`partial`) until a
+ *   statement that runs to the end of a day is in.
  * - The feed's first day after a statement file can't hold a line that may be one the file has on its last day, a day
  *   apart (`../bank/mixed-sources.ts`): weighed before the balance, so the account says its days overlap the file
  *   (`overlap`) rather than that a line is missing.
@@ -57,7 +58,7 @@ export function pendingInBalance(institution: string | null): PendingInBalance {
   return PENDING_OUT_OF_BALANCE.has(institution) ? 'out' : 'unknown';
 }
 
-/** How far apart the balance's time and the lines' fetch may be and still be one of Ponto's runs. */
+/** How long after the balance's time the lines may have been fetched and still be of the same Ponto run. */
 export const SAME_RUN_MS = 60 * 60_000;
 
 /** Where the feed opens: the last statement in the books, or the day the link started from without one. */
@@ -65,20 +66,34 @@ export interface Opening {
   kind: 'statement' | 'start';
   /** The last day it covers: the feed starts the day after. */
   toDate: FinanceDate;
-  /** When the statement ends by the bank's own time (a file's `ToDtTm`), in milliseconds; null when it gave only days. */
+  /**
+   * When the statement ends by the bank's own time (a file's `ToDtTm`), in milliseconds as the file was read (a time
+   * without a zone as if it were UTC); null when it gave only days.
+   */
   toAt?: number | null;
+  /** Whether that time was written without a zone; null when not known (a statement stored before it was kept). */
+  toLocal?: boolean | null;
   closing: number;
 }
 
+const parts = (day: FinanceDate) => day.split('-').map(Number) as [number, number, number];
+
 /**
- * Whether a statement covers its last day to the end: it gave no time (its days are whole), or its time is at or past
- * that day's last minute in Brussels. A time without a zone is read as UTC, which puts a file's `23:59:59` after it too.
+ * Whether a statement covers its last day to the end, as its file writes its end: it gave no time (its days are whole),
+ * or it ends at that day's last second (23:59:59) or later, midnight after it included. Nothing short of that: a file
+ * that ends at 23:59:00 leaves the last minute to nobody. A time written with a zone is that instant in Brussels; one
+ * without is a Brussels clock reading (kept as if UTC, so its UTC fields are what the file wrote); one of a statement
+ * stored before that was kept counts as whole only when it is whole read either way.
  */
-export function wholeLastDay(opening: Pick<Opening, 'toDate' | 'toAt'>): boolean {
+export function wholeLastDay(opening: Pick<Opening, 'toDate' | 'toAt' | 'toLocal'>): boolean {
   if (opening.toAt === null || opening.toAt === undefined) return true;
-  const [year, month, day] = addDays(opening.toDate, 1).split('-').map(Number) as [number, number, number];
-  const ends = zonedInstant({ year, month, day }, '00:00', BRUSSELS).getTime();
-  return opening.toAt >= ends - 60_000;
+  const [year, month, day] = parts(opening.toDate);
+  const [y, m, d] = parts(addDays(opening.toDate, 1));
+  const asInstant = opening.toAt >= zonedInstant({ year: y, month: m, day: d }, '00:00', BRUSSELS).getTime() - 1000;
+  const asClock = opening.toAt >= Date.UTC(year, month - 1, day, 23, 59, 59);
+  if (opening.toLocal === true) return asClock;
+  if (opening.toLocal === false) return asInstant;
+  return asInstant && asClock;
 }
 
 export interface SettleInput {
@@ -96,6 +111,8 @@ export interface SettleInput {
   balanceAt: string | null;
   /** When Ponto fetched the lines it gave (their list's own last fetch); null when it didn't say. */
   linesAt: string | null;
+  /** When Ponto fetched the lines not booked yet (their list's own last fetch); null when it didn't say. */
+  pendingAt: string | null;
   now: Date;
   opening: Opening | null;
   /** The business's first day. */
@@ -113,11 +130,25 @@ export interface SettleInput {
 export type BehindReason = 'balance' | 'unreadable' | 'partial' | 'overlap';
 
 /**
- * Why nothing can be proved yet, though nothing is wrong: the balance and the lines don't meet at one time (`cutoff`),
- * or lines not booked yet may or may not be in the balance (`pending`). A wait that goes on is a stopped feed
- * (`views.ts`).
+ * Why nothing can be proved yet, though nothing is wrong (see the header): the balance and the lines don't meet at one
+ * time (`balance_time`, `lines_time`, `cutoff`, `line_after`), or lines not booked yet may or may not be in the balance
+ * (`pending`, `pending_unread`, `pending_time`). A wait that goes on is a stopped feed (`views.ts`); support sees the
+ * last one (`report.ts`).
  */
-export type WaitReason = 'cutoff' | 'pending';
+export type WaitReason =
+  | 'balance_time'
+  | 'lines_time'
+  | 'cutoff'
+  | 'line_after'
+  | 'pending'
+  | 'pending_unread'
+  | 'pending_time';
+
+/** A wait and, for `cutoff`, how many minutes after the balance's time the lines were fetched (before it: below 0). */
+export interface Wait {
+  reason: WaitReason;
+  gapMinutes?: number;
+}
 
 export type Settled =
   /** Days to store: `statements` from `from` up to `through` (whole days), `more` when days are left for a next pass. */
@@ -140,7 +171,7 @@ export type Settled =
    */
   | { kind: 'current'; settled: FinanceDate | null }
   /** Nothing proved yet, for a reason that may pass by itself; nothing is stored and no day counts as checked. */
-  | { kind: 'wait'; wait: WaitReason; settled: FinanceDate }
+  | ({ kind: 'wait'; wait: WaitReason; settled: FinanceDate } & Pick<Wait, 'gapMinutes'>)
   | { kind: 'behind'; behind: BehindReason; settled: FinanceDate | null };
 
 const DEFAULT_LIMITS = { lines: BANK_CHUNK_LINES, statements: BANK_CHUNK_STATEMENTS };
@@ -150,9 +181,12 @@ export function settle(input: SettleInput): Settled {
   if (!input.syncedAt) return { kind: 'current', settled: null };
   const synced = Date.parse(input.syncedAt) > input.now.getTime() ? input.now : new Date(input.syncedAt);
   const settled = settledThrough(synced);
-  // Joined after a statement that stops partway through its last day, the rest of that day would belong to nobody.
-  if (opening?.kind === 'statement' && !wholeLastDay(opening))
-    return { kind: 'behind', behind: 'partial', settled };
+  const waits = ({ reason, gapMinutes }: Wait): Settled => ({
+    kind: 'wait',
+    wait: reason,
+    settled,
+    ...(gapMinutes !== undefined ? { gapMinutes } : {}),
+  });
   const currency = input.account.currency;
   const exponent = knownCurrencyExponent(currency);
   if (!currency || exponent === null) return { kind: 'behind', behind: 'unreadable', settled };
@@ -160,6 +194,9 @@ export function settle(input: SettleInput): Settled {
   // The first day whose lines the check needs: the feed's first day, or (without an opening) the day after the start.
   const needs = opening ? addDays(opening.toDate, 1) : addDays(settled, 1);
   if (opening && needs > settled) return { kind: 'current', settled };
+  // Joined after a statement that stops partway through its last day, the rest of that day would belong to nobody.
+  if (opening?.kind === 'statement' && !wholeLastDay(opening))
+    return { kind: 'behind', behind: 'partial', settled };
   // Before the business's first day there is nothing to start from yet.
   if (!opening && settled < addDays(input.startDate, -1)) return { kind: 'current', settled };
   // A line Whombat can't read on a day it needs (the feed's days, or after them for the balance) keeps it all out.
@@ -175,9 +212,10 @@ export function settle(input: SettleInput): Settled {
     : null;
   if (current === null) return { kind: 'behind', behind: 'unreadable', settled };
 
-  // The balance and the lines meet at one time: Ponto's reference for the balance, the lines fetched in that run, and
-  // no line dated after the balance (one it may not count yet).
-  if (!meetAtOneTime(input, lines)) return { kind: 'wait', wait: 'cutoff', settled };
+  // The balance and the lines meet at one time: Ponto's reference for the balance, the lines fetched at or after it in
+  // that run, and no line dated after the balance (one it may not count yet).
+  const apart = meetAtOneTime(input, lines);
+  if (apart) return waits(apart);
 
   // The bank's booked balance at that time: its current balance, less the lines not booked yet where it counts them.
   const pending = input.pending ? pendingSum(input.pending, currency) : undefined;
@@ -185,13 +223,15 @@ export function settle(input: SettleInput): Settled {
   let booked: number;
   let kind: 'booked' | 'with_pending' = 'booked';
   if (input.pendingInBalance === 'out') booked = current;
-  else if (pending === undefined) return { kind: 'wait', wait: 'pending', settled };
+  else if (pending === undefined) return waits({ reason: 'pending_unread' });
+  // Their sum weighs the balance only as they stood at its time: fetched with the booked lines, in the same fetch.
+  else if (!input.pendingAt || input.pendingAt !== input.linesAt) return waits({ reason: 'pending_time' });
   else if (input.pendingInBalance === 'in') {
     booked = current - pending;
     if (pending !== 0) kind = 'with_pending';
   } else {
     // Not known whether the balance counts them: only with none at all does it say the same either way.
-    if (pending !== 0) return { kind: 'wait', wait: 'pending', settled };
+    if (pending !== 0) return waits({ reason: 'pending' });
     booked = current;
   }
   const newer = sumOf(lines.filter((l) => l.day > settled));
@@ -233,16 +273,19 @@ export function settle(input: SettleInput): Settled {
 }
 
 /**
- * Whether the balance and the lines can be weighed against each other: the balance's own time is known, the lines were
- * fetched in the same run (within the hour of it), and no line is dated after the balance's time, so the balance holds
- * every line the list has and the list every line the balance holds.
+ * Why the balance and the lines can't be weighed against each other, or null when they can: the balance's own time and
+ * the lines' fetch are known, the lines were fetched at or after the balance's time in the same run (within the hour
+ * after it), so the list holds every line the balance counts, and no line is dated after the balance's time, so the
+ * balance counts every line the list has.
  */
-function meetAtOneTime(input: SettleInput, lines: readonly LinkLine[]): boolean {
+function meetAtOneTime(input: SettleInput, lines: readonly LinkLine[]): Wait | null {
   const at = input.balanceAt ? Date.parse(input.balanceAt) : Number.NaN;
   const fetched = input.linesAt ? Date.parse(input.linesAt) : Number.NaN;
-  if (!Number.isFinite(at) || !Number.isFinite(fetched)) return false;
-  if (Math.abs(fetched - at) > SAME_RUN_MS) return false;
-  return lines.every((l) => Date.parse(l.tx.executionDate as string) <= at);
+  if (!Number.isFinite(at)) return { reason: 'balance_time' };
+  if (!Number.isFinite(fetched)) return { reason: 'lines_time' };
+  if (fetched < at || fetched - at > SAME_RUN_MS)
+    return { reason: 'cutoff', gapMinutes: Math.round((fetched - at) / 60_000) };
+  return lines.every((l) => Date.parse(l.tx.executionDate as string) <= at) ? null : { reason: 'line_after' };
 }
 
 /** The days that fit one pass, whole; null when even the first day doesn't. */

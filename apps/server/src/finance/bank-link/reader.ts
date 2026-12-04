@@ -51,7 +51,7 @@ import { BankLinkError, type PontoPage } from './ponto';
 import type { PontoAccount, PontoSync } from './ponto-read';
 import { type BankLinkReader, openCredentials, openReader } from './provider';
 import { brusselsDay, consentAt, RETRY_AFTER_MS, readDue, readSlots } from './schedule';
-import { pendingInBalance, settle } from './settle';
+import { pendingInBalance, settle, wholeLastDay } from './settle';
 
 /** How often the reader looks whether a link is due. */
 const TICK_MS = 10 * 60_000;
@@ -479,6 +479,7 @@ export class FinanceBankLinkReader {
         syncedAt: read.fetchedAt,
         balanceAt: account.balanceAt,
         linesAt: linesSync?.synchronizedAt ?? null,
+        pendingAt: pending?.pages[0]?.page.sync.synchronizedAt ?? null,
         now: as.now,
         opening,
         startDate: bank.startDate,
@@ -498,11 +499,15 @@ export class FinanceBankLinkReader {
           },
         };
       if (result.kind === 'current') {
-        // Days the check covered are in; without a check, as far as the statement the feed opens after.
+        // Days the check covered are in; without a check, as far as the statement the feed opens after covers whole.
         const checked = opening && result.settled && addDays(opening.toDate, 1) <= result.settled;
-        return settledOr(
-          checked ? result.settled : opening?.kind === 'statement' ? opening.toDate : (reached ?? undefined),
-        );
+        const file =
+          opening?.kind === 'statement'
+            ? wholeLastDay(opening)
+              ? opening.toDate
+              : addDays(opening.toDate, -1)
+            : undefined;
+        return settledOr(checked ? result.settled : (file ?? reached ?? undefined));
       }
       if (!opening || result.from === lastFrom) return behind('overlap');
       lastFrom = result.from;

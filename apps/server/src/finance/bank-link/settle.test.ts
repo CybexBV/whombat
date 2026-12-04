@@ -37,6 +37,7 @@ const input = (over: Partial<SettleInput>): SettleInput => ({
   syncedAt: '2026-11-30T07:30:00.000Z',
   balanceAt: '2026-11-30T07:30:00.000Z',
   linesAt: '2026-11-30T07:30:00.000Z',
+  pendingAt: '2026-11-30T07:30:00.000Z',
   now: new Date('2026-11-30T09:00:00.000Z'),
   opening: { kind: 'statement', toDate: '2026-11-20', closing: 100_000 },
   startDate: '2026-01-01',
@@ -171,7 +172,7 @@ describe('settling the link’s days', () => {
           pending: null,
         }),
       ),
-    ).toMatchObject({ kind: 'wait', wait: 'pending' });
+    ).toMatchObject({ kind: 'wait', wait: 'pending_unread' });
     // One it can't read as the account's is a line Whombat can't read.
     expect(
       settle(
@@ -195,10 +196,10 @@ describe('settling the link’s days', () => {
     };
     expect(settle(input({ ...lagging, opening: null }))).toEqual({
       kind: 'wait',
-      wait: 'cutoff',
+      wait: 'line_after',
       settled: '2026-11-25',
     });
-    expect(settle(input(lagging))).toMatchObject({ kind: 'wait', wait: 'cutoff' });
+    expect(settle(input(lagging))).toMatchObject({ kind: 'wait', wait: 'line_after' });
     // Its time caught up: the line is in the balance, and the 25th's closing is proved.
     expect(settle(input({ ...lagging, opening: null, balanceAt: '2026-11-30T07:30:00.000Z' }))).toEqual({
       kind: 'start',
@@ -207,10 +208,64 @@ describe('settling the link’s days', () => {
       settled: '2026-11-25',
     });
     // A balance without a time, or lines fetched in another run, prove nothing.
-    expect(settle(input({ balanceAt: null }))).toMatchObject({ kind: 'wait', wait: 'cutoff' });
+    expect(settle(input({ balanceAt: null }))).toMatchObject({ kind: 'wait', wait: 'balance_time' });
+    expect(settle(input({ linesAt: null }))).toMatchObject({ kind: 'wait', wait: 'lines_time' });
     expect(settle(input({ linesAt: '2026-11-30T01:30:00.000Z' }))).toMatchObject({
       kind: 'wait',
       wait: 'cutoff',
+      gapMinutes: -360,
+    });
+    expect(settle(input({ linesAt: '2026-11-30T08:45:00.000Z' }))).toMatchObject({
+      kind: 'wait',
+      wait: 'cutoff',
+      gapMinutes: 75,
+    });
+  });
+
+  it('weighs no balance newer than the lines’ fetch, however close', () => {
+    // The 25th closed at €100. The lines were fetched at 07:00, a €10 credit came in at 07:15, and the balance of 07:30
+    // says €110: the list never saw the credit, so neither a start nor a statement's days are proved by it.
+    const ahead = {
+      account: { currency: 'EUR', currentBalance: '110.00' },
+      balanceAt: '2026-11-30T07:30:00.000Z',
+      linesAt: '2026-11-30T07:00:00.000Z',
+      pendingAt: '2026-11-30T07:00:00.000Z',
+    };
+    expect(settle(input({ ...ahead, opening: null }))).toEqual({
+      kind: 'wait',
+      wait: 'cutoff',
+      gapMinutes: -30,
+      settled: '2026-11-25',
+    });
+    expect(
+      settle(input({ ...ahead, opening: { kind: 'statement', toDate: '2026-11-20', closing: 10_000 } })),
+    ).toMatchObject({ kind: 'wait', wait: 'cutoff' });
+    // Fetched again after the balance's time, with the credit: the 25th's €100 is proved.
+    expect(
+      settle(
+        input({
+          ...ahead,
+          opening: null,
+          linesAt: '2026-11-30T07:31:00.000Z',
+          pendingAt: '2026-11-30T07:31:00.000Z',
+          transactions: [{ ...line('c', '2026-11-30', '10.00'), executionDate: '2026-11-30T07:15:00.000Z' }],
+        }),
+      ),
+    ).toMatchObject({ kind: 'start', day: '2026-11-25', closing: 10_000 });
+  });
+
+  it('weighs lines not booked yet only as Ponto fetched them with the booked ones', () => {
+    // A pending list from another fetch than the booked lines may miss a line the balance counted.
+    const apart = { pendingAt: '2026-11-30T06:00:00.000Z' };
+    expect(settle(input({ ...apart, opening: null }))).toMatchObject({ kind: 'wait', wait: 'pending_time' });
+    expect(settle(input({ ...apart, pendingInBalance: 'in' }))).toMatchObject({
+      kind: 'wait',
+      wait: 'pending_time',
+    });
+    expect(settle(input({ pendingAt: null }))).toMatchObject({ kind: 'wait', wait: 'pending_time' });
+    // A bank known to leave them out of its balance doesn't need them.
+    expect(settle(input({ ...apart, opening: null, pendingInBalance: 'out' }))).toMatchObject({
+      kind: 'start',
     });
   });
 
@@ -233,16 +288,31 @@ describe('settling the link’s days', () => {
         }),
       ),
     ).toEqual({ kind: 'behind', behind: 'partial', settled: '2026-11-25' });
-    // One that runs to the day's end (its 23:59:59, with or without a zone) is whole.
-    for (const end of ['2026-11-24T23:59:59.000Z', '2026-11-24T22:59:59.000Z'])
-      expect(
-        settle(
-          input({
-            ...afternoon,
-            opening: { kind: 'statement', toDate: '2026-11-24', toAt: Date.parse(end), closing: 100_000 },
-          }),
-        ),
-      ).toEqual({ kind: 'current', settled: '2026-11-25' });
+    const ending = (toAt: string, toLocal: boolean | null) =>
+      settle(
+        input({
+          ...afternoon,
+          opening: { kind: 'statement', toDate: '2026-11-24', toAt: Date.parse(toAt), toLocal, closing: 100_000 },
+        }),
+      ).kind;
+    // One that runs to the day's last second, or to midnight after it, is whole: written with a zone, as the clock in
+    // Brussels reads without one, and read either way when it isn't known which.
+    expect(ending('2026-11-24T22:59:59.000Z', false)).toBe('current');
+    expect(ending('2026-11-24T23:00:00.000Z', false)).toBe('current');
+    expect(ending('2026-11-24T23:59:59.000Z', true)).toBe('current');
+    expect(ending('2026-11-24T23:59:59.000Z', null)).toBe('current');
+    // Anything short of it isn't: 23:59:00 leaves the last minute out, and 23:30 without a zone is 23:30 in Brussels.
+    expect(ending('2026-11-24T22:59:00.000Z', false)).toBe('behind');
+    expect(ending('2026-11-24T23:30:00.000Z', true)).toBe('behind');
+    expect(ending('2026-11-24T22:59:59.000Z', null)).toBe('behind');
+    // Said only once the link would join after it: a file of yesterday's morning waits for its day to settle.
+    expect(
+      settle(
+        input({
+          opening: { kind: 'statement', toDate: '2026-11-28', toAt: Date.parse('2026-11-28T11:00:00.000Z'), closing: 100_000 },
+        }),
+      ),
+    ).toEqual({ kind: 'current', settled: '2026-11-25' });
   });
 
   it('puts a line booked late into its own day while that day is open, never into a day settled already', () => {
@@ -326,7 +396,7 @@ describe('settling the link’s days', () => {
     expect(waiting).toEqual({ kind: 'wait', wait: 'pending', settled: '2026-11-25' });
     expect(settle(input({ opening: null, pending: null }))).toEqual({
       kind: 'wait',
-      wait: 'pending',
+      wait: 'pending_unread',
       settled: '2026-11-25',
     });
     // A bank known to leave them out of its balance starts all the same.
