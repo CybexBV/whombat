@@ -1607,7 +1607,7 @@ describe('Whombat House end-to-end (step 1a, owner on Home Assistant bridge + Vi
       (
         await okResult<HouseDevicesPageResponse>(owner, 'house.devices', {
           params: B,
-          query: { filter, limit: 100 },
+          query: { filter, limit: 60 },
         })
       ).devices;
     expect(settings.counts.doors).toBeGreaterThan(0);
