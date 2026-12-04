@@ -71,6 +71,8 @@ export const MATTER_TEXT_KEYS = [
 const PAIRING_CODE_STEP: HouseSetupStep = {
   kind: 'form',
   stepKey: 'matter.pairing_code',
+  // Answering it pairs the device, which may take the whole commissioning time.
+  seconds: COMMISSION_TIMEOUT_MS / 1000,
   fields: [
     {
       key: 'code',

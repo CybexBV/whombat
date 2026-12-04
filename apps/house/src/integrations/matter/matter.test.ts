@@ -37,6 +37,7 @@ import {
   VendorId,
 } from '@matter/main/types';
 import { config as matterNodeConfig } from '@matter/nodejs/config';
+import { houseSetupTurnLimitMs } from '@whombat/core';
 import { describe, expect, it } from 'vitest';
 import type { NativeActionRequest } from '../integration.js';
 import { actionRequest, createMemoryStore, fakeContext, recordEvents } from '../testing.js';
@@ -880,6 +881,8 @@ describe('Matter discovery, single-controller setup, config coalescing, and unpa
     expect(step1.step).toEqual({
       kind: 'form',
       stepKey: 'matter.pairing_code',
+      // Pairing may take its whole 90 s, so the step says so and its turn gets that long.
+      seconds: 90,
       fields: [
         {
           key: 'code',
@@ -890,6 +893,7 @@ describe('Matter discovery, single-controller setup, config coalescing, and unpa
         },
       ],
     });
+    expect(houseSetupTurnLimitMs(step1.step)).toBeGreaterThan(90_000);
 
     const done = await integration.continueSetup(ctx, step1.state, {
       kind: 'form',

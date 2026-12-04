@@ -104,6 +104,47 @@ describe('setup turns', () => {
     expect(slowBegin.signals[0]?.aborted).toBe(true);
   });
 
+  it('gives a form turn the time its step says the answer takes', async () => {
+    const slowForm: HouseSetupStep = {
+      kind: 'form',
+      stepKey: 'knx.gateway',
+      seconds: 90,
+      fields: [{ key: 'code', kind: 'text', labelKey: 'knx.gateway.code', optional: false }],
+    };
+    const { host } = setupHost({
+      begin: async () => ({ kind: 'step', step: slowForm, state: { turn: 1 } }),
+      // The answer takes 80 s (a pairing): more than a minute, within the step's own 90 s.
+      continue: () =>
+        new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve({
+                kind: 'done',
+                config: { host: '192.0.2.50' },
+                title: 'Office KNX',
+                uniqueKey: 'knx:office',
+              }),
+            80_000,
+          ),
+        ),
+    });
+    await host.start();
+    const first = await begin(host);
+    expect(first).toMatchObject({ kind: 'step', step: { kind: 'form', seconds: 90 } });
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const turn = host.continueSetup({
+        setupId: first.setupId,
+        answer: { kind: 'form', values: { code: '1234-567-8901' } },
+      });
+      await vi.advanceTimersByTimeAsync(80_000);
+      expect(await turn).toMatchObject({ kind: 'done', title: 'Office KNX' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refuses a new setup while paused and ends the open ones when the pause starts', async () => {
     const { host, signals } = setupHost({});
     await host.start();

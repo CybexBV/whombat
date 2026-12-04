@@ -63,13 +63,16 @@ export const HOUSE_SETUP_BEGIN_MS = 30_000;
 /** How long the server waits for a setup's first turn. */
 export const HOUSE_SERVER_SETUP_BEGIN_WAIT_MS = HOUSE_SETUP_BEGIN_MS + 5_000;
 
+/** The longest wait of a setup step that a turn honours; the turn adds its margin on top. */
+const HOUSE_SETUP_STEP_MAX_WAIT_SECONDS = 270;
+
 /**
- * How long the house service gives one setup turn answering `step`: a step that waits on the person (a button to press,
- * a pairing window) gets its own `seconds` and a margin, everything else a minute.
+ * How long the house service gives one setup turn answering `step`: a step that says how long it waits (a button to
+ * press, a pairing window, a form whose answer the service needs a while for, such as a Matter pairing) gets its own
+ * `seconds`, at most 270, and a margin; everything else a minute.
  */
 export function houseSetupTurnLimitMs(step: { kind: string; seconds?: number } | null | undefined): number {
-  const waits =
-    step && (step.kind === 'press_button' || step.kind === 'pairing_window') ? (step.seconds ?? 0) : 0;
+  const waits = Math.min(HOUSE_SETUP_STEP_MAX_WAIT_SECONDS, step?.seconds ?? 0);
   return Math.max(60_000, waits * 1000 + 20_000);
 }
 
