@@ -35,9 +35,9 @@ import { financeBankLinkReaderFor } from './bank-link/reader';
 import { financeApproveProposal, financeCreateProposal } from './commands/booking';
 import { financeImportChunk, financeRunImport } from './commands/imports';
 import { normalizeCounterpartyName } from './counterparties';
-import { financeSigner } from './principal';
 import { runImport } from './imports/runner';
 import { createWaitingReminderRefresher, financeAnswerFor } from './inbox';
+import { financeSigner } from './principal';
 
 const t = useTestServer({ seed: true, app: true });
 const w = bankLinkWorld(t);
@@ -263,7 +263,8 @@ describe('the bank link for the owner', () => {
         'Closing gap-END',
         ['2026-11-26', '2026-11-30'],
         ['1000.00', '1000.00'],
-        entry('10.00', 'CRDT', '2026-11-27', 'CG-2', 'In') + entry('10.00', 'DBIT', '2026-11-28', 'CG-3', 'Out'),
+        entry('10.00', 'CRDT', '2026-11-27', 'CG-2', 'In') +
+          entry('10.00', 'DBIT', '2026-11-28', 'CG-3', 'Out'),
       ),
     );
     const closed = await close();

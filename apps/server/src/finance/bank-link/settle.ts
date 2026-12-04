@@ -89,7 +89,8 @@ export function wholeLastDay(opening: Pick<Opening, 'toDate' | 'toAt' | 'toLocal
   if (opening.toAt === null || opening.toAt === undefined) return true;
   const [year, month, day] = parts(opening.toDate);
   const [y, m, d] = parts(addDays(opening.toDate, 1));
-  const asInstant = opening.toAt >= zonedInstant({ year: y, month: m, day: d }, '00:00', BRUSSELS).getTime() - 1000;
+  const asInstant =
+    opening.toAt >= zonedInstant({ year: y, month: m, day: d }, '00:00', BRUSSELS).getTime() - 1000;
   const asClock = opening.toAt >= Date.UTC(year, month - 1, day, 23, 59, 59);
   if (opening.toLocal === true) return asClock;
   if (opening.toLocal === false) return asInstant;

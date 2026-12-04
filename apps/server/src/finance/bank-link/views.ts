@@ -175,8 +175,7 @@ function accountView(a: AccountRow, bank: Bank | undefined, now: Date): FinanceB
   const consent = consentAt(now, a.consentEndsAt, a.consentInvalid);
   // An account standing still is behind whatever the reads recorded, one waiting for its first read in the books too;
   // one behind already keeps its reason, since the earlier of the two. An ended consent speaks for itself.
-  const stall =
-    bank && a.behind !== 'consent' && consent !== 'ended' ? stalledSince(a, bank, now) : null;
+  const stall = bank && a.behind !== 'consent' && consent !== 'ended' ? stalledSince(a, bank, now) : null;
   const status = stall ? 'behind' : stored;
   const behind = stored === 'behind' ? a.behind : stall ? 'stalled' : null;
   // One the files make up for is behind for To do and the Inbox only while they stand still too, from then.
@@ -230,7 +229,9 @@ function linkView(
     nextReadAt: iso(link.nextReadAt),
     problem: link.problem,
     problemSince: iso(link.problemSince),
-    accounts: rows.map((a) => accountView(a, a.iban ? books.get(bookKey(a.iban, a.currency)) : undefined, now)),
+    accounts: rows.map((a) =>
+      accountView(a, a.iban ? books.get(bookKey(a.iban, a.currency)) : undefined, now),
+    ),
     lastStored: link.lastStored
       ? { at: link.lastStored.at, statements: link.lastStored.statements, lines: link.lastStored.lines }
       : null,

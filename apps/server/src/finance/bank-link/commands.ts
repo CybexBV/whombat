@@ -38,9 +38,9 @@ import { BankChunkWork } from '../imports/work';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import { financePrincipal } from '../principal';
 import { openingOf, sameOpening } from './opening';
-import { LINK_WAITS } from './settle';
 import { bankLinkPilot, financeBankLinkPilot } from './pilot';
 import { bankLinkAad } from './provider';
+import { LINK_WAITS } from './settle';
 
 const Sealed = z.string().min(1).max(4096);
 

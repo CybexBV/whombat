@@ -1132,9 +1132,7 @@ async function statementTarget(
     // for gets the one its file gives, the start and the end each on their own.
     const times = {
       ...(known.fromAt === null && head.fromAt ? { fromAt: atOf(head.fromAt) } : {}),
-      ...(known.toAt === null && head.toAt
-        ? { toAt: atOf(head.toAt), toAtLocal: head.toLocal ?? null }
-        : {}),
+      ...(known.toAt === null && head.toAt ? { toAt: atOf(head.toAt), toAtLocal: head.toLocal ?? null } : {}),
     };
     if (known.fingerprint === null || Object.keys(times).length > 0)
       await tx

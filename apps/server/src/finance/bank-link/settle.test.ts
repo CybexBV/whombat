@@ -292,7 +292,13 @@ describe('settling the link’s days', () => {
       settle(
         input({
           ...afternoon,
-          opening: { kind: 'statement', toDate: '2026-11-24', toAt: Date.parse(toAt), toLocal, closing: 100_000 },
+          opening: {
+            kind: 'statement',
+            toDate: '2026-11-24',
+            toAt: Date.parse(toAt),
+            toLocal,
+            closing: 100_000,
+          },
         }),
       ).kind;
     // One that runs to the day's last second, or to midnight after it, is whole: written with a zone, as the clock in
@@ -309,7 +315,12 @@ describe('settling the link’s days', () => {
     expect(
       settle(
         input({
-          opening: { kind: 'statement', toDate: '2026-11-28', toAt: Date.parse('2026-11-28T11:00:00.000Z'), closing: 100_000 },
+          opening: {
+            kind: 'statement',
+            toDate: '2026-11-28',
+            toAt: Date.parse('2026-11-28T11:00:00.000Z'),
+            closing: 100_000,
+          },
         }),
       ),
     ).toEqual({ kind: 'current', settled: '2026-11-25' });

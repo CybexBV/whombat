@@ -11,6 +11,7 @@ import { readFileSync } from 'node:fs';
 import { ImportKind } from '@whombat/core';
 import { and, eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { Pipeline } from '../commit/pipeline';
 import {
   financeBankLinkAccounts,
   financeBankLinks,
@@ -19,6 +20,7 @@ import {
   financeImports,
 } from '../db/schema/index';
 import { TEST_BURROW_ID } from '../seed/test-world';
+import type { Services } from '../services';
 import { bankLinkWorld, camt, entry, line } from '../test/bank-link';
 import { useTestServer } from '../test/harness';
 import { financeArchive } from './archive';
@@ -26,8 +28,6 @@ import { statementFingerprint } from './bank/camt';
 import { readBankLinkFile } from './bank-link/envelope';
 import { setBankLinkReach } from './bank-link/provider';
 import { FinanceBankLinkReader } from './bank-link/reader';
-import { Pipeline } from '../commit/pipeline';
-import type { Services } from '../services';
 import { bankLinkView } from './bank-link/views';
 
 const t = useTestServer({ seed: true, app: true });

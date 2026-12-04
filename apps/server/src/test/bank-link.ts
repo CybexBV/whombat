@@ -300,9 +300,8 @@ export function bankLinkWorld(t: TestServer) {
     const body = answer.body as {
       links: { id: string; accounts: { bankAccountId: string | null; wait: unknown }[] }[];
     };
-    return body.links
-      .find((l) => l.id === s.linkId)
-      ?.accounts.find((a) => a.bankAccountId === bankAccountId)?.wait;
+    return body.links.find((l) => l.id === s.linkId)?.accounts.find((a) => a.bankAccountId === bankAccountId)
+      ?.wait;
   };
 
   const inboxItem = async (adminId: string, at: string) =>
