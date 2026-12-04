@@ -89,6 +89,7 @@ import {
   resolveVatSchemesOnCreate,
   resolveVatSchemesOnUpdate,
 } from '../vat-schemes';
+import { afterVatBooksChanged } from '../vat-filing/refresh';
 import {
   type AccountRow,
   type AdministrationRow,
@@ -1408,6 +1409,8 @@ export const financeClosePeriod = financeCommand({
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['periods', 'reports']);
     publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    // A VAT settlement waiting for approval moves to the first open day after the closed month.
+    await afterVatBooksChanged(tx, ctx, ownerId, admin.id, []);
     return { month, row };
   },
 });
@@ -1464,6 +1467,7 @@ export const financeReopenPeriod = financeCommand({
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['periods', 'proposals', 'reports']);
     publishHomeChanged(ctx, [ownerId], ['needsYou']);
+    await afterVatBooksChanged(tx, ctx, ownerId, admin.id, []);
     return { month, row, proposalsToDraft: back.length };
   },
 });

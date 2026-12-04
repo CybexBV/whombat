@@ -23,7 +23,7 @@ export function vatAccountantCsvRow(item: VatItem, money: (n: number | null) => 
         null,
         money(item.balance),
         null,
-        null,
+        item.accounts.map((a) => `${a.accountCode} ${money(a.balance)}`).join(', '),
         'On the VAT accounts from before the first return filed in Whombat: settle it with the return it belongs to.',
       ];
     case 'vat_settlement_difference':
@@ -55,7 +55,7 @@ export function vatAccountantCsvRow(item: VatItem, money: (n: number | null) => 
         item.rule === 'next_return'
           ? 'Changed by €1,000 or less since it was filed: correct it in the next return.'
           : item.rule === 'suppletie'
-            ? `Changed by more than €1,000: file a correction (suppletie) by ${item.deadline ?? ''}.`
+            ? `Changed by more than €1,000: file a correction (suppletie)${item.deadline ? ` by ${item.deadline}` : ' within eight weeks of finding it'}.${item.difference > 0 ? ' Pay once the tax office sends its additional assessment.' : ''}`
             : 'More than five years ago: it can no longer be corrected.',
       ];
     case 'vat_late_document':
@@ -70,7 +70,9 @@ export function vatAccountantCsvRow(item: VatItem, money: (n: number | null) => 
         null,
         item.invoiceNumber,
         item.counterpartyName,
-        `Invoice date ${item.issueDate}, arrived ${item.arrivedOn}: decide which return its VAT belongs in.`,
+        item.asked
+          ? `Invoice date ${item.issueDate}, stored ${item.arrivedOn}: the day it arrived isn't given yet.`
+          : `Invoice date ${item.issueDate}, arrived ${item.arrivedOn}, booked ${item.entryDate ?? 'not yet'}: check which return its VAT belongs in.`,
       ];
   }
 }

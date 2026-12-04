@@ -1,40 +1,35 @@
 /**
- * The booking day of a purchase document that arrives after its VAT period was filed (docs/architecture/finance.md,
- * “VAT return: filed, settled, paid”). Input VAT counts in the return of the period the invoice is received in, never
- * before, so a purchase invoice, credit note or receipt whose invoice date falls in a period already marked *Filed*,
- * and that reached Whombat after that period ended, drafts on the day it arrived (the first open day after, when that
- * month is closed). One that arrived on time but is booked only now keeps its invoice date: it changes the filed return,
- * which shows as a correction. Both are listed for the accountant with their invoice and arrival dates.
+ * The booking day of a purchase invoice or credit note (docs/architecture/finance.md, “VAT return: filed, settled,
+ * paid”). Input VAT counts in the return of the period the invoice was received in, never before, so one that arrived
+ * after the VAT period of its invoice date ended is drafted on the day it arrived (the first open day after, when that
+ * month is closed), whether or not the earlier return is marked filed yet. When only the day Whombat stored it says when
+ * it came in, nothing is drafted until the owner gives the day on the document's page (`arrival.ts`).
  */
-
-import type { VatPeriod } from '@whombat/core';
-import { arrivedAfterItsPeriod, lateInvoiceDay, vatPeriodOf } from '@whombat/core/finance';
-import { and, eq, isNull } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
-import { financeVatFilings } from '../../db/schema/index';
-import { closedMonths, dossierArrivedOn, PURCHASE_DOSSIER_KINDS } from './facts';
+import { arrivalFacts, bookingDayOf, LATE_DOSSIER_KINDS } from './arrival';
+import { closedMonths } from './facts';
+import { vatCadence } from './movement';
 
+/** The day the draft is dated, or null while the owner is still asked which day it arrived. */
 export async function lateInvoiceEntryDate(
   tx: Tx,
   timeZone: string,
   admin: { id: string; vatPeriod: string },
-  dossier: { id: string; kind: string },
+  dossier: { id: string; kind: string; arrivedOn: string | null },
   entryDate: string,
-): Promise<string> {
-  if (!(PURCHASE_DOSSIER_KINDS as readonly string[]).includes(dossier.kind)) return entryDate;
-  const cadence = admin.vatPeriod as VatPeriod;
-  const [filed] = await tx
-    .select({ id: financeVatFilings.id })
-    .from(financeVatFilings)
-    .where(
-      and(
-        eq(financeVatFilings.adminId, admin.id),
-        eq(financeVatFilings.periodKey, vatPeriodOf(entryDate, cadence)),
-        isNull(financeVatFilings.withdrawnAt),
-      ),
-    );
-  if (!filed) return entryDate;
-  const arrivedOn = await dossierArrivedOn(tx, dossier.id, timeZone);
-  if (arrivedOn === null || !arrivedAfterItsPeriod(entryDate, arrivedOn, cadence)) return entryDate;
-  return lateInvoiceDay(arrivedOn, await closedMonths(tx, admin.id));
+): Promise<string | null> {
+  if (!LATE_DOSSIER_KINDS.includes(dossier.kind)) return entryDate;
+  const [cadenceOn, closed, facts] = await Promise.all([
+    vatCadence(tx, admin),
+    closedMonths(tx, admin.id),
+    arrivalFacts(tx, [dossier], timeZone),
+  ]);
+  const day = bookingDayOf(
+    { kind: dossier.kind, issueDate: entryDate },
+    facts.get(dossier.id),
+    cadenceOn,
+    closed,
+  );
+  if (day === null) return entryDate;
+  return day.kind === 'ask' ? null : day.day;
 }

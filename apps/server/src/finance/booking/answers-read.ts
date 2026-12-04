@@ -601,12 +601,17 @@ export async function readBankLineAnswers(
       };
     };
 
-    const fiscalYears = vpbFiscalYearChoices(refDay, admin.fiscalYearStartMonth, admin.startDate);
     const defaultFy = referenceFiscalYear(
       pick,
       fiscalYearRange(fiscalYearOf(line.bookingDate, admin.fiscalYearStartMonth), admin.fiscalYearStartMonth),
       admin.fiscalYearStartMonth,
     );
+    // The year a payment reference names is offered too (next year's provisional assessment paid in December), so the
+    // picker shows what it would submit.
+    const standardYears = vpbFiscalYearChoices(refDay, admin.fiscalYearStartMonth, admin.startDate);
+    const fiscalYears = standardYears.some((fy) => fy.from === defaultFy.from && fy.to === defaultFy.to)
+      ? standardYears
+      : [defaultFy, ...standardYears].sort((a, b) => (a.from < b.from ? 1 : a.from > b.from ? -1 : 0));
 
     const choices: BankAnswerChoice[] = [];
     for (const answer of referenceFirst(ordered, pick)) {

@@ -5,13 +5,15 @@
  * accountant places them; Whombat corrects and files nothing.
  */
 import type { AccountantReportItem, FinanceDate } from '@whombat/core';
-import { periodRange, vatPeriodOf } from '@whombat/core/finance';
+import { periodRange } from '@whombat/core/finance';
 import { eq, inArray } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import { burrows, financeEntries, financeProposals } from '../../db/schema/index';
 import { vatReturnWhole } from '../reports/vat';
 import type { AdministrationRow } from '../views';
-import { filingChart, lateDocuments, liveFilings, settlementEntries, vatOpeningBalance } from './facts';
+import { lateDocuments } from './documents';
+import { closedMonths, filingChart, liveFilings } from './facts';
+import { periodOn, periodVatMovement, vatCadence, vatOpeningBalance } from './movement';
 import { filingCorrection, settlementPart, toLateDocument } from './status';
 
 type Reader = Db | Tx;
@@ -22,8 +24,8 @@ const overlaps = (period: string, from: FinanceDate, to: FinanceDate) => {
 };
 
 /**
- * The VAT items dated in `[from, to]`, and the entries filed returns' settlements became (their suspense lines are
- * listed here as the settlement's difference, not again as an unpaired memorial).
+ * The VAT items dated in `[from, to]`. A filed return's settlement lists what it put on suspense here as its difference;
+ * it takes no part in suspense pairing (`booking/suspense-clearing.ts`).
  */
 export async function vatAccountantItems(
   db: Reader,
@@ -32,14 +34,15 @@ export async function vatAccountantItems(
   from: FinanceDate,
   to: FinanceDate,
   today: FinanceDate,
-): Promise<{ items: AccountantReportItem[]; settlementEntryIds: Set<string> }> {
+): Promise<{ items: AccountantReportItem[] }> {
   const items: AccountantReportItem[] = [];
-  if (admin.baseCurrency !== 'EUR') return { items, settlementEntryIds: new Set() };
-  const [filings, settlements, chart, zone] = await Promise.all([
+  if (admin.baseCurrency !== 'EUR') return { items };
+  const [filings, chart, zone, cadenceOn, closed] = await Promise.all([
     liveFilings(db, admin.id),
-    settlementEntries(db, admin.id),
     filingChart(db, admin.id),
     db.select({ timeZone: burrows.timeZone }).from(burrows).where(eq(burrows.id, burrowId)),
+    vatCadence(db, admin),
+    closedMonths(db, admin.id),
   ]);
   const timeZone = zone[0]?.timeZone ?? 'UTC';
   const ordered = [...filings.values()].sort((a, b) =>
@@ -51,13 +54,16 @@ export async function vatAccountantItems(
   if (first) {
     const start = periodRange(first.periodKey).from;
     if (start >= from && start <= to) {
-      const opening = await vatOpeningBalance(db, admin.id, chart, first.periodKey);
-      if (opening.balance !== 0 && opening.accountCodes.length > 0)
+      const movement = await periodVatMovement(db, admin.id, first.periodKey, chart, { cadenceOn });
+      const opening = await vatOpeningBalance(db, admin.id, chart, first.periodKey, movement);
+      // Listed whenever any VAT account holds something, each on its own: they can cancel out in the total.
+      if (opening.accounts.length > 0)
         items.push({
           kind: 'vat_opening_balance',
-          accountCodes: opening.accountCodes.slice(0, 20),
+          accountCodes: opening.accounts.map((a) => a.accountCode).slice(0, 20),
           asOf: start,
           balance: opening.balance,
+          accounts: opening.accounts.slice(0, 20),
         });
     }
   }
@@ -99,27 +105,26 @@ export async function vatAccountantItems(
     }
   }
 
-  // 3. A filed return that changed since: the correction rule, with the period or where the change was found.
-  const settlementIds = new Set(settlements.keys());
+  // 3. A filed return that changed since: the correction rule, with the period or where the change was found. Only a
+  // return a booking changed since it was filed is read again; the others keep the figures frozen with them.
   for (const filing of ordered) {
-    if (periodRange(filing.periodKey).from > to) continue;
+    if (periodRange(filing.periodKey).from > to || filing.changeFoundOn === null) continue;
     const { report } = await vatReturnWhole(db, admin, filing.periodKey);
     const live = report.rubrics.find((r) => r.rubric === '5g')?.vatWhole ?? null;
-    const correction = await filingCorrection(db, admin, filing, live, timeZone, today, settlementIds);
+    const correction = filingCorrection(filing, live, today);
     if (!correction) continue;
-    const foundIn = correction.foundOn >= from && correction.foundOn <= to;
+    const foundIn = correction.foundOn !== null && correction.foundOn >= from && correction.foundOn <= to;
     if (!foundIn && !overlaps(filing.periodKey, from, to)) continue;
     items.push({ kind: 'vat_correction', period: filing.periodKey, filedOn: filing.filedOn, ...correction });
   }
 
-  // 4. Purchase documents that arrived in `[from, to]` after their own period had ended.
-  const cadenceEnd = (issueDate: string) => periodRange(vatPeriodOf(issueDate, admin.vatPeriod)).to;
-  for (const row of await lateDocuments(db, admin.id, timeZone, cadenceEnd, { arrived: { from, to } }))
+  // 4. Purchase documents that arrived in `[from, to]` after their own period had ended, with the day they are booked on.
+  for (const row of await lateDocuments(db, admin.id, { timeZone, cadenceOn, closed }, { arrived: { from, to } }))
     items.push({
       kind: 'vat_late_document',
-      period: vatPeriodOf(row.issueDate, admin.vatPeriod),
+      period: periodOn(row.issueDate, cadenceOn),
       ...toLateDocument(row),
     });
 
-  return { items, settlementEntryIds: settlementIds };
+  return { items };
 }

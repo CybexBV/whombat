@@ -29,6 +29,7 @@ import { bankLedgerAccountIds, checkedRole } from './bank-accounts';
 import { inClosedPeriod } from './problems';
 import { linesWithVat, type VatChangeRefusal } from './set-vat';
 import { ledgerFor } from './whombat';
+import { afterVatBooksChanged } from '../vat-filing/refresh';
 
 export interface SetVatInput {
   entryId: string;
@@ -254,6 +255,7 @@ export async function setEntryVat(
           eq(financeBankLines.proposalId, original.id),
         ),
       );
+  await afterVatBooksChanged(tx, ctx, ownerId, admin.id, [entry.entryDate]);
   await ctx.emit({
     type: 'finance.proposal_posted',
     kind: 'System',

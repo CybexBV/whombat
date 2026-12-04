@@ -4,11 +4,8 @@
  */
 import type { VatFilingCorrection, VatLateDocument, VatSettlementPreviewLine } from '@whombat/core';
 import { vatCorrection } from '@whombat/core/finance';
-import type { Db, Tx } from '../../db/client';
-import type { AdministrationRow } from '../views';
-import { changedAfterCutoff, type FilingAccount, type FilingRow, VAT_ACCOUNT_ROLES } from './facts';
-
-type Reader = Db | Tx;
+import type { LateDocumentRow } from './documents';
+import { type FilingAccount, type FilingRow, VAT_ACCOUNT_ROLES } from './facts';
 
 /** What a line of a settlement is for, by its account's role. */
 export function settlementPart(
@@ -35,48 +32,32 @@ export function previewLines(
   }));
 }
 
-/** For a filed return whose 5g changed since it was filed: what the correction rule asks. */
-export async function filingCorrection(
-  db: Reader,
-  admin: AdministrationRow,
+/**
+ * For a filed return whose 5g changed since it was filed: what the correction rule asks, counted from the day the
+ * first booking that changed its figures was made (kept on the filing when it was booked; never guessed as today).
+ */
+export function filingCorrection(
   row: FilingRow,
   liveWhole: number | null,
-  timeZone: string,
   today: string,
-  settlementEntryIds: ReadonlySet<string>,
-): Promise<VatFilingCorrection | null> {
+): VatFilingCorrection | null {
   if (row.computedFiveG === null || liveWhole === null) return null;
   const live = liveWhole * 100;
   const difference = live - row.computedFiveG;
   if (difference === 0) return null;
-  const foundOn =
-    (await changedAfterCutoff(
-      db,
-      admin.id,
-      row.periodKey,
-      row.cutoffEntryNumber,
-      timeZone,
-      settlementEntryIds,
-    )) ?? today;
+  const foundOn = row.changeFoundOn ?? null;
   const rule = vatCorrection(row.periodKey, difference, foundOn, today);
   return { filedFiveG: row.computedFiveG, liveFiveG: live, difference, foundOn, ...rule };
 }
 
-export function toLateDocument(row: {
-  dossierId: string;
-  counterpartyName: string | null;
-  invoiceNumber: string | null;
-  issueDate: string;
-  arrivedOn: string;
-  status: string;
-  entryDate: string | null;
-}): VatLateDocument {
+export function toLateDocument(row: LateDocumentRow): VatLateDocument {
   return {
     dossierId: row.dossierId,
     counterpartyName: row.counterpartyName?.slice(0, 200) ?? null,
     invoiceNumber: row.invoiceNumber?.slice(0, 80) ?? null,
     issueDate: row.issueDate,
     arrivedOn: row.arrivedOn,
+    asked: row.asked,
     status: row.status as VatLateDocument['status'],
     entryDate: row.entryDate,
   };

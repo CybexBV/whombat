@@ -5,15 +5,15 @@
  */
 import { toCsv, type VatFilingCorrection, type VatFilingRecord } from '@whombat/core';
 import { minorToDecimal, periodRange } from '@whombat/core/finance';
-import { eq } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
-import { burrows } from '../../db/schema/index';
+import { tServer } from '../../i18n/catalog';
 import type { PeriodPackageSection } from '../reports/package';
 import { vatReturnWhole } from '../reports/vat';
 import { utf8Source } from '../reports/zip-stream';
-import { type FilingRow, filingChart, liveFilings, paidOnPeriod, settlementEntries } from './facts';
+import { closedMonths, type FilingRow, filingChart, liveFilings, paidOnPeriod } from './facts';
+import { vatCadence } from './movement';
 import { filingCorrection } from './status';
-import { filingRecord } from './view';
+import { filedSettlementPlan, filingRecord } from './view';
 
 interface FiledReturn {
   period: string;
@@ -34,10 +34,10 @@ async function filedReturns(
     return span.from >= from && span.to <= to;
   });
   if (filings.length === 0) return [];
-  const [chart, settlements, zone] = await Promise.all([
+  const [chart, cadenceOn, closed] = await Promise.all([
     filingChart(tx, admin.id),
-    settlementEntries(tx, admin.id),
-    tx.select({ timeZone: burrows.timeZone }).from(burrows).where(eq(burrows.id, admin.burrowId)),
+    vatCadence(tx, admin),
+    closedMonths(tx, admin.id),
   ]);
   const paid = await paidOnPeriod(
     tx,
@@ -49,29 +49,36 @@ async function filedReturns(
   for (const f of filings.sort((a, b) =>
     periodRange(a.periodKey).from < periodRange(b.periodKey).from ? -1 : 1,
   )) {
-    const { report } = await vatReturnWhole(tx, admin, f.periodKey);
-    const live = report.rubrics.find((r) => r.rubric === '5g')?.vatWhole ?? null;
+    // Only a return a booking changed since it was filed is read again; the others keep their frozen figures.
+    const live =
+      f.changeFoundOn === null
+        ? f.computedFiveG === null
+          ? null
+          : f.computedFiveG / 100
+        : ((await vatReturnWhole(tx, admin, f.periodKey)).report.rubrics.find((r) => r.rubric === '5g')
+            ?.vatWhole ?? null);
+    const { plan } = await filedSettlementPlan(tx, admin.id, f, chart, cadenceOn, closed);
     out.push({
       period: f.periodKey,
-      record: await filingRecord(tx, chart, f, paid.get(f.periodKey) ?? 0),
-      correction: await filingCorrection(
+      record: await filingRecord(
         tx,
-        admin,
+        chart,
         f,
-        live,
-        zone[0]?.timeZone ?? 'UTC',
-        today,
-        new Set(settlements.keys()),
+        paid.get(f.periodKey) ?? 0,
+        f.fiveG !== null && plan.kind === 'nothing',
       ),
+      correction: filingCorrection(f, live, today),
     });
   }
   return out;
 }
 
-export const vatFilingPackageSection: PeriodPackageSection = {
-  id: 'vat_filing',
-  note: 'No VAT return in these dates is marked filed in Whombat.',
-  readSnapshot: (tx, ctx) => filedReturns(tx, ctx.administration, ctx.from, ctx.to, ctx.today),
+/** The section, its note when no return in the dates is marked filed in the package's language. */
+export function vatFilingPackageSection(locale: string | undefined): PeriodPackageSection {
+  return {
+    id: 'vat_filing',
+    note: tServer(locale, 'finance.package.vatFilingNone'),
+    readSnapshot: (tx, ctx) => filedReturns(tx, ctx.administration, ctx.from, ctx.to, ctx.today),
   async *entries(data, ctx, record) {
     const returns = (data as FiledReturn[] | undefined) ?? [];
     if (returns.length === 0) return;
@@ -135,3 +142,4 @@ export const vatFilingPackageSection: PeriodPackageSection = {
     };
   },
 };
+}

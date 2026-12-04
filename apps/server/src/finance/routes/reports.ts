@@ -143,7 +143,7 @@ export const financeReportRoutes: RouteDef[] = [
             signal,
             locale,
             pieceBytes: STREAM_DATA_CHUNK_BYTES,
-            extraSections: [vatFilingPackageSection],
+            extraSections: [vatFilingPackageSection(locale)],
           },
         ),
       {

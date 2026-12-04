@@ -157,11 +157,10 @@ async function readAccountantReport(
     });
   }
 
-  // 2. Unpaired clearing memorials dated in `[from, to]`.
-  for (const m of suspense.unpairedMemorials) {
+  // 2. Unpaired clearing memorials dated in `[from, to]`. A filed return's settlement takes no part in pairing and
+  // lists its difference on suspense as its own item; an app from before that sees its lines here.
+  for (const m of vatFiled ? suspense.unpairedMemorials : [...suspense.unpairedMemorials, ...suspense.vatSettlementLines]) {
     if (m.entryDate < from || m.entryDate > to) continue;
-    // A filed return's settlement lists its difference on suspense as its own item.
-    if (vatFiled?.settlementEntryIds.has(m.entryId)) continue;
     items.push({
       kind: 'suspense_unpaired_memorial',
       entryId: m.entryId,

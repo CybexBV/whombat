@@ -5,353 +5,24 @@
  * accountant and the Overview read the stored filing.
  */
 import { randomBytes } from 'node:crypto';
-import { api, type DraftOrigin, newId, type ProposalLine } from '@whombat/core';
-import { addDays, betalingskenmerkCheckDigit, emptyInvoiceFields } from '@whombat/core/finance';
-import { FINANCE_VAT_FILED_MINOR } from '@whombat/protocol/session';
+import { newId } from '@whombat/core';
+import { addDays, betalingskenmerkCheckDigit } from '@whombat/core/finance';
 import { eq } from 'drizzle-orm';
 import { beforeAll, describe, expect, it } from 'vitest';
-import { z } from 'zod';
-import {
-  accounts as authAccounts,
-  financeAdministrations,
-  financeBankLines,
-  financeBankStatements,
-  financeCounterparties,
-  financeDocuments,
-  financeDossierDocuments,
-  financeDossiers,
-  financeProposals,
-  principals,
-} from '../../db/schema/index';
-import { runApiHandler } from '../../managed/dispatcher';
-import { ROUTES } from '../../routes/index';
+import { financeAdministrations, financeBankLines, financeDossiers, financeProposals } from '../../db/schema/index';
 import { IDS, TEST_BURROW_ID } from '../../seed/test-world';
-import { useTestServer } from '../../test/harness';
-import { buildDossierDraft } from '../booking/dossiers';
-import { storeDraftProposal } from '../booking/drafts';
-import { financeApproveProposal } from '../commands/booking';
-import { financeSetEnabled } from '../commands/settings';
-import { normalizeCounterpartyName } from '../counterparties';
 import { dayIn } from '../dates';
-import { approveAndPost } from '../ledger/approve';
-import { financeCommand } from '../module';
-import { financeTaxAssessmentSet, financeVatFile, financeVatFilingUndo } from './commands';
+import { draftDay, line, MINOR, postWith, vat, vatFilingKit } from '../../test/finance-vat-filing';
+import { useTestServer } from '../../test/harness';
+import { financeTaxAssessmentSet, financeVatFilingUndo } from './commands';
 import { vatFilingPackageSection } from './package';
 
 const t = useTestServer({ seed: true });
-const db = () => t.services.db;
-const BURROW = 'burrow-hq';
-const MINOR = FINANCE_VAT_FILED_MINOR;
-let ownerAccount: typeof authAccounts.$inferSelect;
-let seq = 0;
+const kit = vatFilingKit(t);
+const { db, apiCall, post, createBv, addBank, statement, purchaseDossier, view, file, refused, balance, approve } =
+  kit;
 
-type FinanceEndpointId = (typeof api.finance)[keyof typeof api.finance]['id'];
-const routeById = new Map(ROUTES.map((r) => [r.endpoint.id, r]));
-
-// biome-ignore lint/suspicious/noExplicitAny: the helper calls typed finance endpoints by id
-async function apiCall<R = any>(
-  id: FinanceEndpointId,
-  input: { params?: Record<string, string>; query?: Record<string, unknown>; body?: unknown },
-  protocolMinor = MINOR,
-): Promise<R> {
-  const def = routeById.get(id);
-  if (!def) throw new Error(`missing route ${id}`);
-  const result = await runApiHandler(
-    t.services,
-    def,
-    id,
-    ownerAccount,
-    { params: { burrow: BURROW, ...(input.params ?? {}) }, query: input.query ?? {}, body: input.body },
-    protocolMinor,
-  );
-  const ep = Object.values(api.finance).find((e) => e.id === id);
-  const checked = ep?.response.safeParse(result.body);
-  expect(checked?.success, `${id}: ${JSON.stringify(result.body)}`).toBe(true);
-  return result.body as R;
-}
-
-const vat = (code: ProposalLine['vatCode'], base: number) => ({ vatCode: code, vatBase: base });
-
-function line(
-  accountCode: string,
-  debit: number,
-  credit: number,
-  extra: Partial<ProposalLine> = {},
-): ProposalLine {
-  return {
-    accountCode,
-    debit,
-    credit,
-    description: 'Test',
-    vatCode: null,
-    vatRate: null,
-    vatBase: null,
-    sourceCurrency: null,
-    sourceAmount: null,
-    fxRate: null,
-    fxSource: null,
-    counterpartyId: null,
-    itemRef: null,
-    documentId: null,
-    bankLineId: null,
-    ...extra,
-  };
-}
-
-/** Posts an entry through Finance's own path, with an origin (a quick answer) or as an imported opening balance. */
-const postWith = financeCommand({
-  name: 'test_vat_filing_post',
-  schema: z.object({
-    adminId: z.string(),
-    entryDate: z.string(),
-    kind: z.enum(['memorial', 'opening', 'bank']),
-    lines: z.array(z.custom<ProposalLine>()),
-    origin: z.custom<DraftOrigin>().nullable(),
-    imported: z.boolean(),
-  }),
-  async apply(tx, ctx, input, finance) {
-    const draft = await storeDraftProposal(
-      tx,
-      {
-        burrowId: ctx.burrow.id,
-        adminId: input.adminId,
-        kind: input.kind,
-        entryDate: input.entryDate,
-        description: 'Test',
-        lines: input.lines,
-        madeBy: input.imported ? 'import' : 'person',
-        origin: input.origin,
-      },
-      ctx.now,
-    );
-    // Marked as the owner's own work, so approval doesn't hold it to the one-counter-line shape of an answer's draft.
-    if (input.origin)
-      await tx.update(financeProposals).set({ edited: true }).where(eq(financeProposals.id, draft.id));
-    const posted = await approveAndPost(
-      tx,
-      ctx,
-      {
-        proposalId: draft.id,
-        expectedVersion: draft.version,
-        idempotencyKey: `test-${draft.id}`,
-        importId: input.imported ? newId('financeImport') : null,
-      },
-      finance.ownerId,
-    );
-    return posted.entryId;
-  },
-});
-
-/** Builds a dossier's draft without storing it: the booking day it would get. */
-const draftDay = financeCommand({
-  name: 'test_vat_filing_draft_day',
-  schema: z.object({ dossierId: z.string() }),
-  async apply(tx, ctx, input) {
-    const [dossier] = await tx.select().from(financeDossiers).where(eq(financeDossiers.id, input.dossierId));
-    if (!dossier) throw new Error('missing dossier');
-    const built = await buildDossierDraft(tx, ctx, dossier, 'rule');
-    if (!('draft' in built)) throw new Error(`no draft: ${built.missing.join(',')}`);
-    return built.draft.entryDate;
-  },
-});
-
-async function post(
-  adminId: string,
-  entryDate: string,
-  lines: ProposalLine[],
-  origin: DraftOrigin | null = null,
-) {
-  const r = await t.commit(IDS.mara, postWith, {
-    adminId,
-    entryDate,
-    kind: 'memorial',
-    lines,
-    origin,
-    imported: false,
-  });
-  if (r.status !== 'ok') throw new Error(`post failed: ${JSON.stringify(r)}`);
-  return r.result;
-}
-
-async function createBv(name: string, over: Record<string, unknown> = {}) {
-  const created = await apiCall('finance.administrationsCreate', {
-    body: {
-      name,
-      legalName: `${name} B.V.`,
-      legalForm: 'B.V.',
-      formKind: 'bv',
-      country: 'NL',
-      registrationId: null,
-      vatId: 'NL000099998B57',
-      vatTaxNumber: null,
-      tradeNames: [],
-      addresses: [],
-      formerNames: [],
-      baseCurrency: 'EUR',
-      fiscalYearStartMonth: 1,
-      startDate: '2025-01-01',
-      vatPeriod: 'quarter',
-      vatFiling: 'returns',
-      officialFiler: 'accountant',
-      officialFilerNote: null,
-      chart: 'nl_small_business',
-      ...over,
-    },
-  });
-  return created.administration.id as string;
-}
-
-async function addBank(adminId: string, iban: string) {
-  const res = await apiCall('finance.bankAccountsUpsert', {
-    params: { administrationId: adminId },
-    body: { iban, name: 'Bank', currency: 'EUR', accountCode: '1100' },
-  });
-  return res.bankAccount.id as string;
-}
-
-async function storedDocument(receivedAt: Date) {
-  seq += 1;
-  const id = newId('financeDocument');
-  const sha = randomBytes(32).toString('hex');
-  await db()
-    .insert(financeDocuments)
-    .values({
-      id,
-      burrowId: TEST_BURROW_ID,
-      sha256: sha,
-      size: 16,
-      mediaType: 'application/pdf',
-      originalName: `vat-filing-${seq}.pdf`,
-      path: `sha256/${sha.slice(0, 2)}/${sha.slice(2, 4)}/${sha}`,
-      firstSource: 'upload',
-      receivedAt,
-      createdAt: receivedAt,
-      updatedAt: receivedAt,
-    });
-  return id;
-}
-
-async function statement(adminId: string, bankAccountId: string, fromDate: string, toDate: string) {
-  const documentId = await storedDocument(new Date());
-  const id = newId('financeStatement');
-  await db()
-    .insert(financeBankStatements)
-    .values({
-      id,
-      burrowId: TEST_BURROW_ID,
-      adminId,
-      bankAccountId,
-      documentId,
-      statementRef: `VF-${seq}`,
-      fromDate,
-      toDate,
-      openingBalance: 0,
-      closingBalance: 0,
-      currency: 'EUR',
-      createdAt: new Date(),
-    });
-  return id;
-}
-
-async function purchaseDossier(adminId: string, issueDate: string, receivedAt: Date, status = 'ready') {
-  seq += 1;
-  const cpId = newId('financeCounterparty');
-  const name = `Voorbeeld Leverancier ${seq}`;
-  await db()
-    .insert(financeCounterparties)
-    .values({
-      id: cpId,
-      burrowId: TEST_BURROW_ID,
-      name,
-      nameNorm: normalizeCounterpartyName(name),
-      ibans: [],
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-  const id = newId('financeDossier');
-  await db()
-    .insert(financeDossiers)
-    .values({
-      id,
-      burrowId: TEST_BURROW_ID,
-      adminId,
-      kind: 'purchase_invoice',
-      status,
-      counterpartyId: cpId,
-      fields: {
-        ...emptyInvoiceFields(),
-        documentType: 'invoice',
-        invoiceNumber: `VF-${seq}`,
-        issueDate,
-        currency: 'EUR',
-        totalGross: 1210,
-        totalNet: 1000,
-        totalVat: 210,
-        supplier: { ...emptyInvoiceFields().supplier, name },
-      },
-      checks: [],
-      version: 1,
-      createdAt: new Date(),
-      updatedAt: new Date(),
-    });
-  const documentId = await storedDocument(receivedAt);
-  await db()
-    .insert(financeDossierDocuments)
-    .values({ burrowId: TEST_BURROW_ID, dossierId: id, documentId, role: 'original', createdAt: new Date() });
-  return id;
-}
-
-async function view(adminId: string, period: string, minor = MINOR) {
-  return apiCall('finance.vatFiling', { query: { administrationId: adminId, period } }, minor);
-}
-
-async function file(adminId: string, period: string, fiveG: number | null, figuresKey: string) {
-  return t.commit(IDS.mara, financeVatFile, {
-    administrationId: adminId,
-    period,
-    filedOn: '2025-12-20',
-    filedBy: 'accountant',
-    fiveG,
-    manual: [],
-    figuresKey,
-  });
-}
-
-/** A refused command: the pipeline throws the error a client would get. */
-async function refused(run: Promise<unknown>, code: string) {
-  await expect(run).rejects.toMatchObject({ extra: { details: expect.objectContaining({ code }) } });
-}
-
-async function balance(adminId: string, code: string): Promise<number> {
-  const rows = await t.services.sql<{ b: string }[]>`
-    select coalesce(sum(l.debit - l.credit), 0)::text as b from finance_lines l
-    join finance_accounts a on a.id = l.account_id where a.admin_id = ${adminId} and a.code = ${code}`;
-  return Number(rows[0]?.b ?? 0);
-}
-
-async function approve(proposalId: string) {
-  const [p] = await db().select().from(financeProposals).where(eq(financeProposals.id, proposalId));
-  if (!p) throw new Error('missing proposal');
-  const r = await t.commit(IDS.mara, financeApproveProposal, {
-    proposalId,
-    expectedVersion: p.version,
-    idempotencyKey: `approve-${proposalId}`,
-  });
-  if (r.status !== 'ok') throw new Error(`approve failed: ${JSON.stringify(r)}`);
-}
-
-beforeAll(async () => {
-  const [mara] = await db()
-    .select({ accountId: principals.accountId })
-    .from(principals)
-    .where(eq(principals.id, IDS.mara));
-  const [acc] = mara?.accountId
-    ? await db().select().from(authAccounts).where(eq(authAccounts.id, mara.accountId))
-    : [];
-  if (!acc) throw new Error('missing owner account');
-  ownerAccount = acc;
-  await t.commit(IDS.mara, financeSetEnabled, { enabled: true });
-});
+beforeAll(() => kit.init());
 
 describe('a VAT return marked filed', () => {
   it('waits on statements and documents, then freezes the figures and drafts the settlement with its rounding', async () => {
@@ -441,8 +112,9 @@ describe('a VAT return marked filed', () => {
     expect(paid.filing.paid).toBe(1_800);
     expect(paid.filing.payment).toBe('paid');
 
-    // A purchase invoice of the filed quarter that arrived after it is booked on the day it arrived.
-    const late = await purchaseDossier(admin, '2025-03-20', new Date('2025-04-25T10:00:00Z'));
+    // A purchase invoice of the filed quarter that arrived by mail after it is booked on the day it arrived.
+    const mailed = new Date('2025-04-25T10:00:00Z');
+    const late = await purchaseDossier(admin, '2025-03-20', mailed, 'ready', mailed);
     const day = await t.commit(IDS.mara, draftDay, { dossierId: late });
     expect(day.status === 'ok' && day.result).toBe('2025-04-25');
     const listed = await view(admin, '2025-Q1');
@@ -548,9 +220,10 @@ describe('a VAT return marked filed', () => {
       today: '2026-01-15',
       exp: 2,
     } as const;
-    const snapshot = await vatFilingPackageSection.readSnapshot(db(), ctx);
+    const section = vatFilingPackageSection('en');
+    const snapshot = await section.readSnapshot(db(), ctx);
     const files = new Map<string, string>();
-    for await (const entry of vatFilingPackageSection.entries(
+    for await (const entry of section.entries(
       snapshot,
       ctx,
       () => {},

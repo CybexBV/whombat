@@ -544,4 +544,8 @@ export const FINANCE = splitPairs({
     'Whombat couldn’t make a clean copy of this photo; it stays in Files.',
     'Whombat kon geen schone kopie van deze foto maken; hij blijft in Bestanden.',
   ],
+  'finance.package.vatFilingNone': [
+    'No VAT return in these dates is marked filed in Whombat.',
+    'Geen btw-aangifte in deze periode staat in Whombat als ingediend.',
+  ],
 });

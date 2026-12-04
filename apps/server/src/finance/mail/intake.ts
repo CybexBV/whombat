@@ -404,10 +404,12 @@ export class FinanceMailIntake {
    * commit. A read that fails queues a retry; a message deleted meanwhile is `gone`.
    */
   private async take(run: Run, header: MailHeader, attempts: number): Promise<void> {
+    const received = Date.parse(header.date);
     const id = {
       messageId: header.id,
       rfcMessageId: normalizeRfcMessageId(header.messageId) ?? null,
       sender: mailFromAddress(header.from)?.toLowerCase().slice(0, 320) || null,
+      receivedAt: Number.isFinite(received) ? new Date(received).toISOString() : null,
     };
     const staged: Staged[] = [];
     let outcome: 'stored' | 'gone' | 'no_documents' | 'skipped';
@@ -550,7 +552,7 @@ export class FinanceMailIntake {
 
   private async record(
     run: Run,
-    id: { messageId: string; rfcMessageId: string | null; sender?: string | null },
+    id: { messageId: string; rfcMessageId: string | null; sender?: string | null; receivedAt?: string | null },
     status: 'stored' | 'retry' | 'gone' | 'no_documents' | 'skipped',
     attempts: number,
     staged: Staged[] = [],
@@ -564,6 +566,7 @@ export class FinanceMailIntake {
           messageId: id.messageId.slice(0, 400),
           rfcMessageId: id.rfcMessageId ? id.rfcMessageId.slice(0, 998) : null,
           sender: id.sender ?? null,
+          receivedAt: id.receivedAt ?? null,
           status,
           attempts,
           nextAttemptAt:

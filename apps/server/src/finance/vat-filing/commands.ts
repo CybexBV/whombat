@@ -5,30 +5,35 @@
  * a draft the owner approves like any other. Owner only.
  */
 import {
+  FinanceDossierArrivalSetBody,
   FinanceTaxAssessmentSetBody,
   FinanceVatFileBody,
   type FinanceVatFileResult,
   FinanceVatFilingUndoBody,
   newId,
-  type ProposalLine,
   type VatFilingUnavailable,
 } from '@whombat/core';
-import { periodRange, type VatSettlementLine } from '@whombat/core/finance';
-import { and, eq, inArray, isNull } from 'drizzle-orm';
+import { periodRange } from '@whombat/core/finance';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Tx } from '../../db/client';
 import {
   financeAdministrations,
+  financeDossiers,
   financeProposals,
   financeTaxAssessments,
   financeVatFilings,
 } from '../../db/schema/index';
-import { badRequest, notFound } from '../../lib/errors';
-import { storeDraftProposal } from '../booking/drafts';
+import { badRequest, conflict, notFound } from '../../lib/errors';
+import { draftFromDossier } from '../booking/dossiers';
 import { dayIn } from '../dates';
 import { financeCommand, financeError, publishFinanceChanged, staleError } from '../module';
 import { loadAdminVatSchemes } from '../vat-schemes';
 import type { AdministrationRow } from '../views';
-import { lastEntryNumber, liveFilings } from './facts';
+import { dossierArrivalOf, LATE_DOSSIER_KINDS } from './arrival';
+import { lastCoveredDay, statementGaps } from './coverage';
+import { bankStatementSpans, lastEntryNumber, liveFilings } from './facts';
+import { vatCadence } from './movement';
+import { draftVatSettlement } from './refresh';
 import { assessmentKindOf, taxAssessmentsOf } from './set-aside';
 import { filingBlocks, filingFacts, filingUnavailable, settlementPlanOf } from './view';
 
@@ -45,32 +50,12 @@ const UNAVAILABLE: Record<VatFilingUnavailable, string> = {
   cash_scheme: 'Under the cash scheme Whombat can’t settle a return from the books.',
   not_eur: 'The VAT return is in euros; these books are kept in another currency.',
   unity: 'A fiscal unity files one return for all its members.',
-  no_regular_return: 'This business files no regular VAT return for that period.',
-  not_vat_period: 'That isn’t one of this business’s VAT periods.',
+  no_regular_return: 'This business files no regular VAT return for all of that period.',
+  not_vat_period: 'That wasn’t one of this business’s VAT periods.',
   before_start: 'That period ends before the books start.',
   not_ended: 'That period hasn’t ended yet.',
+  overlaps: 'A return marked filed already holds some of these days.',
 };
-
-/** A settlement line as a draft's line: coded `none`, so no return counts it again. */
-function draftLine(line: VatSettlementLine, description: string): ProposalLine {
-  return {
-    accountCode: line.accountCode,
-    debit: line.debit,
-    credit: line.credit,
-    description,
-    vatCode: 'none',
-    vatRate: null,
-    vatBase: null,
-    sourceCurrency: null,
-    sourceAmount: null,
-    fxRate: null,
-    fxSource: null,
-    counterpartyId: null,
-    itemRef: null,
-    documentId: null,
-    bankLineId: null,
-  };
-}
 
 export const financeVatFile = financeCommand({
   name: 'finance_vat_file',
@@ -78,47 +63,49 @@ export const financeVatFile = financeCommand({
   async apply(tx, ctx, input, { ownerId }): Promise<FinanceVatFileResult> {
     const admin = await administration(tx, ctx.burrow.id, input.administrationId);
     const today = dayIn(ctx.now, ctx.burrow.timeZone);
-    const unavailable = filingUnavailable(admin, input.period, today, await loadAdminVatSchemes(tx, admin));
+    const [schemes, filings, cadenceOn] = await Promise.all([
+      loadAdminVatSchemes(tx, admin),
+      liveFilings(tx, admin.id),
+      vatCadence(tx, admin),
+    ]);
+    if (filings.has(input.period))
+      throw financeError('not_ready', 'This return is marked filed already.', { reason: 'filed' });
+    const unavailable = filingUnavailable(admin, input.period, today, schemes, cadenceOn, filings);
     if (unavailable === 'not_eur') throw financeError('vat_not_eur', UNAVAILABLE.not_eur);
     if (unavailable) throw financeError('not_ready', UNAVAILABLE[unavailable], { reason: unavailable });
-    const { to } = periodRange(input.period);
+    const { from, to } = periodRange(input.period);
     if (input.filedOn <= to || input.filedOn > today)
       throw badRequest('Pick the day it was filed: after the period ended, and not later than today.');
-    if ((await liveFilings(tx, admin.id)).has(input.period))
-      throw financeError('not_ready', 'This return is marked filed already.', { reason: 'filed' });
     // Read again inside the lock: the owner files the figures they saw, or nothing.
-    const facts = await filingFacts(tx, admin, input.period);
+    const facts = await filingFacts(tx, admin, input.period, cadenceOn);
     if (facts.figuresKey !== input.figuresKey) throw staleError({ figuresKey: facts.figuresKey });
     const plan = input.fiveG === null ? ({ kind: 'nothing' } as const) : settlementPlanOf(facts, input.fiveG);
-    const blocks = (await filingBlocks(tx, admin, input.period, facts, plan)).filter(
-      (b) => b.kind !== 'role',
-    );
+    const quiet = new Set(input.quietAccounts ?? []);
+    const blocks = (
+      await filingBlocks(tx, admin, input.period, facts, plan, ctx.burrow.timeZone, quiet)
+    ).filter((b) => b.kind !== 'role');
     if (blocks.length > 0)
       throw financeError('not_ready', 'The return isn’t complete yet.', { blocks: blocks.length });
     if (plan.kind === 'missing')
       throw financeError('not_ready', 'The settlement needs an account for this role first.', {
         role: plan.role,
       });
-    let settlementProposalId: string | null = null;
-    if (plan.kind === 'lines') {
-      const description = `VAT return · ${input.period}`;
-      const draft = await storeDraftProposal(
-        tx,
-        {
-          burrowId: ctx.burrow.id,
-          adminId: admin.id,
-          kind: 'memorial',
-          entryDate: facts.settlementDay,
-          description,
-          lines: plan.lines.map((l) => draftLine(l, description)),
-          madeBy: 'rule',
-          origin: null,
-          linesBy: 'rule',
-        },
-        ctx.now,
-      );
-      settlementProposalId = draft.id;
-    }
+    // The accounts the owner confirmed had no movement, kept with the filing as they stood.
+    const quietAccounts = (await bankStatementSpans(tx, admin.id)).flatMap((account) =>
+      quiet.has(account.id) && statementGaps(account.statements, from, to).some((g) => g.confirmable)
+        ? [
+            {
+              bankAccountId: account.id,
+              bankAccountName: account.name.slice(0, 80),
+              lastDay: lastCoveredDay(account.statements),
+            },
+          ]
+        : [],
+    );
+    const settlementProposalId =
+      plan.kind === 'lines'
+        ? (await draftVatSettlement(tx, ctx, admin.id, input.period, facts.settlementDay, plan.lines)).id
+        : null;
     const id = newId('financeVatFiling');
     await tx.insert(financeVatFilings).values({
       id,
@@ -134,6 +121,7 @@ export const financeVatFile = financeCommand({
       manual: input.manual,
       cutoffEntryNumber: await lastEntryNumber(tx, admin.id),
       settlementProposalId,
+      quietAccounts,
       createdAt: ctx.now,
       createdBy: ctx.actor.id,
     });
@@ -244,4 +232,62 @@ export const financeTaxAssessmentSet = financeCommand({
   },
 });
 
-export const FINANCE_VAT_FILING_COMMANDS = [financeVatFile, financeVatFilingUndo, financeTaxAssessmentSet];
+/**
+ * The owner says on which day a purchase document arrived (asked on its page when Whombat stored it only after its
+ * invoice's period ended). Its input VAT goes in the return of that day's period: a draft the rule made is made again
+ * on that day, and a document that waited on the answer is drafted. A booked document keeps its booking: reversing it
+ * comes first.
+ */
+export const financeDossierArrivalSet = financeCommand({
+  name: 'finance_dossier_arrival_set',
+  schema: FinanceDossierArrivalSetBody,
+  async apply(tx, ctx, input, { ownerId }) {
+    const [dossier] = await tx
+      .select()
+      .from(financeDossiers)
+      .where(and(eq(financeDossiers.id, input.dossierId), eq(financeDossiers.burrowId, ctx.burrow.id)))
+      .for('update');
+    if (!dossier) throw notFound('Document');
+    const issueDate = dossier.fields.issueDate ?? null;
+    if (!dossier.adminId || !LATE_DOSSIER_KINDS.includes(dossier.kind) || issueDate === null)
+      throw badRequest('The day it arrived decides nothing for this document.');
+    if (dossier.status === 'booked') throw conflict('This document is booked already.');
+    const today = dayIn(ctx.now, ctx.burrow.timeZone);
+    if (input.arrivedOn < issueDate || input.arrivedOn > today)
+      throw badRequest('Pick a day from its invoice date up to today.');
+    await tx
+      .update(financeDossiers)
+      .set({
+        arrivedOn: input.arrivedOn,
+        version: sql`${financeDossiers.version} + 1`,
+        updatedAt: ctx.now,
+      })
+      .where(eq(financeDossiers.id, dossier.id));
+    const updated = { ...dossier, arrivedOn: input.arrivedOn, version: dossier.version + 1 };
+    // A draft the rule made follows the new day; one the owner or the assistant made stays theirs.
+    const [live] = await tx
+      .select({ id: financeProposals.id, madeBy: financeProposals.madeBy, edited: financeProposals.edited })
+      .from(financeProposals)
+      .where(and(eq(financeProposals.dossierId, dossier.id), inArray(financeProposals.status, ['draft'])));
+    const redraft =
+      (dossier.status === 'ready' && !live) ||
+      (dossier.status === 'proposed' && live?.madeBy === 'rule' && !live.edited);
+    if (redraft) await draftFromDossier(tx, ctx, updated, 'rule');
+    await ctx.emit({
+      type: 'finance.dossier_arrival_set',
+      kind: 'System',
+      text: null,
+      where: null,
+      payload: { administrationId: dossier.adminId, dossierId: dossier.id },
+    });
+    publishFinanceChanged(ctx, ownerId, dossier.adminId, ['dossiers', 'proposals', 'reports']);
+    return dossierArrivalOf(tx, updated, ctx.burrow.timeZone);
+  },
+});
+
+export const FINANCE_VAT_FILING_COMMANDS = [
+  financeVatFile,
+  financeVatFilingUndo,
+  financeTaxAssessmentSet,
+  financeDossierArrivalSet,
+];

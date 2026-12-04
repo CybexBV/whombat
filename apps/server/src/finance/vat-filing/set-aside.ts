@@ -1,7 +1,8 @@
 /**
- * *Set aside* on the Overview (docs/architecture/finance.md, “Set aside”): the VAT the books owe the tax office today
- * and the provisional assessments the owner entered, less what was paid on them. It is money that belongs to the tax
- * office, so the Overview never shows it as money that is free to spend. Reads only.
+ * *Set aside* on the Overview (docs/architecture/finance.md, “Set aside”): the VAT owed to the tax office today, each
+ * part on its own (`keep-aside.ts`), and the provisional assessments the owner entered, less what was paid on them. It
+ * is money that belongs to the tax office, so the Overview never shows it as money that is free to spend; VAT to get
+ * back is named apart and never taken off. Reads only.
  */
 import type {
   FinanceSetAside,
@@ -9,8 +10,8 @@ import type {
   FinanceTaxAssessmentKind,
   FinanceTaxAssessments,
 } from '@whombat/core';
-import { fiscalYearOf, fiscalYearRange } from '@whombat/core/finance';
-import { and, eq, inArray, isNull, lte, sql } from 'drizzle-orm';
+import { fiscalYearOf, fiscalYearRange, MoneyRangeError } from '@whombat/core/finance';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import type { Db, Tx } from '../../db/client';
 import {
   financeEntries,
@@ -19,9 +20,10 @@ import {
   financeProposals,
   financeTaxAssessments,
 } from '../../db/schema/index';
-import { exactCents } from '../reports/balances';
+import { ApiError } from '../../lib/errors';
 import type { AdministrationRow } from '../views';
-import { filingChart, VAT_ACCOUNT_ROLES } from './facts';
+import { filingChart } from './facts';
+import { vatToKeepAside } from './keep-aside';
 
 type Reader = Db | Tx;
 
@@ -34,15 +36,21 @@ export function assessmentKindOf(
   return null;
 }
 
-/** The years offered: this one, the one before and the one after (fiscal years for corporate tax). */
+/**
+ * The years offered: this one, the one before and the one after (fiscal years for corporate tax), and every earlier or
+ * later year with a saved assessment, so one that aged out of the three can still be paid or removed. Oldest first.
+ */
 export function assessmentYears(
   admin: Pick<AdministrationRow, 'fiscalYearStartMonth'>,
   kind: FinanceTaxAssessmentKind,
   today: string,
+  saved: readonly { from: string; to: string }[] = [],
 ): { from: string; to: string }[] {
   const startMonth = kind === 'vpb' ? admin.fiscalYearStartMonth : 1;
   const year = fiscalYearOf(today, startMonth);
-  return [year - 1, year, year + 1].map((y) => fiscalYearRange(y, startMonth));
+  const years = [year - 1, year, year + 1].map((y) => fiscalYearRange(y, startMonth));
+  for (const s of saved) if (!years.some((y) => y.from === s.from)) years.push({ from: s.from, to: s.to });
+  return years.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0)).slice(-45);
 }
 
 /** Paid on corporate tax per fiscal year (`from|to`): posted *Corporate tax* answers, net on `vpb_payable`. */
@@ -107,35 +115,22 @@ export async function taxAssessmentsOf(
   return {
     administrationId: admin.id,
     kind,
-    years: kind ? assessmentYears(admin, kind, today) : [],
+    years: kind
+      ? assessmentYears(
+          admin,
+          kind,
+          today,
+          items.filter((i) => i.kind === kind),
+        )
+      : [],
     items,
   };
 }
 
-/** VAT owed today: the VAT accounts and `vat_settlement` taken together, credit positive. */
-async function vatOwedToday(db: Reader, adminId: string, today: string): Promise<number> {
-  const chart = await filingChart(db, adminId);
-  const ids = chart
-    .filter((a) => a.role !== null && (VAT_ACCOUNT_ROLES.has(a.role) || a.role === 'vat_settlement'))
-    .map((a) => a.id);
-  if (ids.length === 0) return 0;
-  const [row] = await db
-    .select({ sum: sql<string>`coalesce(sum(${financeLines.credit} - ${financeLines.debit}), 0)::text` })
-    .from(financeLines)
-    .innerJoin(financeEntries, eq(financeEntries.id, financeLines.entryId))
-    .where(
-      and(
-        eq(financeLines.adminId, adminId),
-        inArray(financeLines.accountId, ids),
-        lte(financeEntries.entryDate, today),
-      ),
-    );
-  return exactCents(row?.sum ?? '0');
-}
-
 /**
  * What to set aside for one business today, or null when there is nothing it could count: books not kept in euros,
- * a business whose VAT a fiscal unity pays and no assessment it could enter.
+ * a business whose VAT a fiscal unity pays and no assessment it could enter. When the VAT can't be read (a figure past
+ * what Whombat counts exactly), the assessments still show and the VAT is left out.
  */
 export async function setAsideOf(
   db: Reader,
@@ -145,7 +140,15 @@ export async function setAsideOf(
   const countsVat = admin.baseCurrency === 'EUR' && admin.vatFiling !== 'unity';
   const kind = assessmentKindOf(admin);
   if (!countsVat && kind === null) return null;
-  const owed = countsVat ? await vatOwedToday(db, admin.id, today) : 0;
+  let vatParts: { owed: number; refund: number } | null = null;
+  if (countsVat) {
+    try {
+      vatParts = await vatToKeepAside(db, admin, today);
+    } catch (error) {
+      const tooLarge = error instanceof ApiError && error.code === 'too_large';
+      if (!(error instanceof MoneyRangeError) && !tooLarge) throw error;
+    }
+  }
   const assessments = (await taxAssessmentsOf(db, admin, today)).items
     .map((a) => ({
       kind: a.kind,
@@ -156,11 +159,11 @@ export async function setAsideOf(
       open: Math.max(0, a.amount - a.paid),
     }))
     .filter((a) => a.open > 0);
-  const vat = countsVat ? Math.max(0, owed) : null;
+  const vat = vatParts ? vatParts.owed : null;
   return {
     amount: (vat ?? 0) + assessments.reduce((s, a) => s + a.open, 0),
     vat,
-    vatRefund: countsVat ? Math.max(0, -owed) : 0,
+    vatRefund: vatParts?.refund ?? 0,
     assessments,
   };
 }

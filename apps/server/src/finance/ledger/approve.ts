@@ -15,6 +15,7 @@ import {
   financeBankAccounts,
   financeBankLines,
   financeDossiers,
+  financeEntries,
   financeLines,
   financePostings,
   financeProposals,
@@ -30,6 +31,7 @@ import { checkDraftLookForApproval, type DraftLookResult, LookTimeoutError } fro
 import { liveTwins } from '../documents/twins';
 import { financeError, publishFinanceChanged, staleError } from '../module';
 import { exactCents } from '../reports/balances';
+import { afterVatBooksChanged, checkVatSettlementFits } from '../vat-filing/refresh';
 import { filterLookReasonsForMinor, type ProposalRow, toFinanceProposal } from '../views';
 import {
   bankDraftItemSettlements,
@@ -224,6 +226,8 @@ export async function approveAndPost(
     ...(row.dossierId ? (['dossiers'] as const) : []),
     ...(row.bankLineId ? (['bank'] as const) : []),
   ]);
+  // A filed VAT return's settlement draft follows what was booked (and a change to its figures is dated).
+  await afterVatBooksChanged(tx, ctx, ownerId, admin.id, [snapshot.entryDate]);
   return { proposal, entryId: posted.entryId, replay: false };
 }
 
@@ -279,6 +283,8 @@ export async function checkDraftFits(
     }
   }
   await checkPayrollBoundForApproval(db, row);
+  // A VAT settlement still settles what its filed return needs, on a day it may be booked on.
+  await checkVatSettlementFits(db, row);
 }
 
 /**
@@ -565,6 +571,14 @@ export async function reverseEntry(
       },
     });
     publishFinanceChanged(ctx, ownerId, admin.id, ['entries', 'reports']);
+    const [original] = await tx
+      .select({ entryDate: financeEntries.entryDate })
+      .from(financeEntries)
+      .where(eq(financeEntries.id, done.reversedEntryId));
+    await afterVatBooksChanged(tx, ctx, ownerId, admin.id, [
+      input.entryDate,
+      ...(original ? [original.entryDate] : []),
+    ]);
   }
   return { entryId: done.entryId, reversedEntryId: done.reversedEntryId, replay: done.replay };
 }
