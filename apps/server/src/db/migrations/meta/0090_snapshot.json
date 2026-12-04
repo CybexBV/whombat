@@ -14553,6 +14553,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "last_wait": {
+          "name": "last_wait",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "last_read_at": {
           "name": "last_read_at",
           "type": "timestamp with time zone",

@@ -38,6 +38,7 @@ import { BankChunkWork } from '../imports/work';
 import { financeCommand, financeError, publishFinanceChanged } from '../module';
 import { financePrincipal } from '../principal';
 import { openingOf, sameOpening } from './opening';
+import { LINK_WAITS } from './settle';
 import { bankLinkPilot, financeBankLinkPilot } from './pilot';
 import { bankLinkAad } from './provider';
 
@@ -230,6 +231,8 @@ const AccountState = z.object({
   through: Day.nullable().optional(),
   /** Where the link starts for an account without a statement: the bank's balance proved `closing` at `day`'s end. */
   start: z.object({ day: Day, closing: z.number().int() }).optional(),
+  /** Why this read waited for it, when it did: kept with the read's time for support. */
+  wait: z.object({ reason: z.enum(LINK_WAITS), gapMinutes: z.number().int().optional() }).optional(),
 });
 export type BankLinkAccountState = z.infer<typeof AccountState>;
 
@@ -352,6 +355,7 @@ export const financeBankLinkState = financeCommand({
           behindSince: a.status === 'behind' ? (was?.status === 'behind' ? was.behindSince : ctx.now) : null,
           ...(a.through !== undefined ? { through: a.through } : {}),
           ...(a.start ? { startDay: a.start.day, startClosing: a.start.closing } : {}),
+          ...(a.wait ? { lastWait: { ...a.wait, at: ctx.now.toISOString() } } : {}),
           lastReadAt: ctx.now,
           updatedAt: ctx.now,
         };

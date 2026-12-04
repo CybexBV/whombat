@@ -338,6 +338,7 @@ describe('the bank link', () => {
       if (url.includes('page%5Bafter%5D')) p.account.linesSynchronizedAt = '2026-11-30T07:45:00.000Z';
     };
     expect(await w.read(p, '2026-11-30T09:00:00.000Z')).toMatchObject({ lines: 0 });
+    expect(await w.waitOf(p)).toMatchObject({ reason: 'page_time' });
     p.ponto.onCall = null;
     expect(await w.read(p, '2026-11-30T15:00:00.000Z')).toMatchObject({ lines: 2 });
   });
@@ -351,6 +352,8 @@ describe('the bank link', () => {
     s.account.balance = '1020.00';
     expect(await w.read(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ statements: 0, lines: 0 });
     expect(await w.accountOf(s, '2026-11-30T09:00:00.000Z')).toMatchObject({ through: null });
+    // Support sees why it waits, and since when.
+    expect(await w.waitOf(s)).toEqual({ reason: 'pending', at: '2026-11-30T09:00:00.000Z' });
   });
 
   it('weighs no balance against lines Ponto fetched at another time', async () => {
@@ -363,9 +366,16 @@ describe('the bank link', () => {
       status: 'current',
       through: null,
     });
-    // One run again: the day goes in.
+    // Support sees how far apart they were: the lines six hours before the balance.
+    expect(await w.waitOf(s)).toEqual({
+      reason: 'cutoff',
+      gapMinutes: -360,
+      at: '2026-11-30T09:00:00.000Z',
+    });
+    // One run again: the day goes in, and the last wait stays for support with its time.
     s.account.linesSynchronizedAt = '2026-11-30T07:32:00.000Z';
     expect(await w.read(s, '2026-11-30T15:00:00.000Z')).toMatchObject({ statements: 1, lines: 1 });
+    expect(await w.waitOf(s)).toMatchObject({ reason: 'cutoff', at: '2026-11-30T09:00:00.000Z' });
   });
 
   it('stops at the consent’s end: no more lines asked for, nothing written, and the owner asked to renew', async () => {

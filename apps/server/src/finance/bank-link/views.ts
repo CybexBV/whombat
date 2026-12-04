@@ -211,9 +211,13 @@ function accountView(a: AccountRow, bank: Bank | undefined, now: Date): FinanceB
   };
 }
 
+/** A link's own account rows, as its view lists them (the first 50). */
+const rowsOfLink = (link: LinkRow, accounts: readonly AccountRow[]) =>
+  accounts.filter((a) => a.linkId === link.id).slice(0, 50);
+
 function linkView(
   link: LinkRow,
-  accounts: readonly AccountRow[],
+  rows: readonly AccountRow[],
   books: Map<string, Bank>,
   now: Date,
 ): FinanceBankLink {
@@ -226,10 +230,7 @@ function linkView(
     nextReadAt: iso(link.nextReadAt),
     problem: link.problem,
     problemSince: iso(link.problemSince),
-    accounts: accounts
-      .filter((a) => a.linkId === link.id)
-      .slice(0, 50)
-      .map((a) => accountView(a, a.iban ? books.get(bookKey(a.iban, a.currency)) : undefined, now)),
+    accounts: rows.map((a) => accountView(a, a.iban ? books.get(bookKey(a.iban, a.currency)) : undefined, now)),
     lastStored: link.lastStored
       ? { at: link.lastStored.at, statements: link.lastStored.statements, lines: link.lastStored.lines }
       : null,
@@ -238,8 +239,20 @@ function linkView(
 
 /** Every link of a box, oldest first. */
 export async function bankLinkViews(db: Db, burrowId: string, now: Date): Promise<FinanceBankLink[]> {
+  return (await bankLinkViewsWithRows(db, burrowId, now)).map((l) => l.view);
+}
+
+/** Every link of a box, oldest first, beside the rows its accounts were read from (in the view's order): for support. */
+export async function bankLinkViewsWithRows(
+  db: Db,
+  burrowId: string,
+  now: Date,
+): Promise<{ view: FinanceBankLink; rows: AccountRow[] }[]> {
   const { links, accounts, books } = await rowsOf(db, burrowId);
-  return links.map((l) => linkView(l, accounts, books, now));
+  return links.map((l) => {
+    const rows = rowsOfLink(l, accounts);
+    return { view: linkView(l, rows, books, now), rows };
+  });
 }
 
 /** One link, or null when the box has no such link. */
@@ -251,7 +264,7 @@ export async function bankLinkView(
 ): Promise<FinanceBankLink | null> {
   const { links, accounts, books } = await rowsOf(db, burrowId, [linkId]);
   const [link] = links;
-  return link ? linkView(link, accounts, books, now) : null;
+  return link ? linkView(link, rowsOfLink(link, accounts), books, now) : null;
 }
 
 /** A problem that may pass by itself: the provider not answering, or a read failing on an error of Whombat's own. */

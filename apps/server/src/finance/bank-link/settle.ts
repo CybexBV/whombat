@@ -150,6 +150,23 @@ export interface Wait {
   gapMinutes?: number;
 }
 
+/**
+ * Every reason a read of an account waits: settle's, and the reader's own two, Ponto fetching again between the pages
+ * of a list (`page_time`) and a statement coming in between the read and the store (`moved`).
+ */
+export const LINK_WAITS = [
+  'balance_time',
+  'lines_time',
+  'cutoff',
+  'line_after',
+  'pending',
+  'pending_unread',
+  'pending_time',
+  'page_time',
+  'moved',
+] as const satisfies readonly string[];
+export type LinkWait = (typeof LINK_WAITS)[number];
+
 export type Settled =
   /** Days to store: `statements` from `from` up to `through` (whole days), `more` when days are left for a next pass. */
   | {

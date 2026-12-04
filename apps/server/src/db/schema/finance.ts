@@ -830,6 +830,11 @@ export const financeBankLinkAccounts = pgTable(
      */
     startDay: day('start_day'),
     startClosing: amount('start_closing'),
+    /**
+     * Why a read last waited for it (nothing proved, nothing wrong: `balance_time`, `pending`, `cutoff` with how many
+     * minutes the lines' fetch was after the balance's time, …) and when; kept for support until the next wait.
+     */
+    lastWait: jsonb('last_wait').$type<{ reason: string; gapMinutes?: number; at: string }>(),
     lastReadAt: ts('last_read_at'),
     createdAt: ts('created_at').notNull(),
     updatedAt: ts('updated_at').notNull(),

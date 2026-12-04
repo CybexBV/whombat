@@ -15,8 +15,9 @@
  *   GET  /finance/mail-trials/<id>/files/<n>    the run's file n (its items count from 0) read again from the mailbox:
  *                                               everything Finance reads from it and what it would do with it;
  *                                               `?bytes=1` adds the file itself
- *   GET  /finance/bank-links                    the bank link: each link's state, its accounts' status, settled day and
- *                                               consent, what its last read stored (counts), and per month the link's
+ *   GET  /finance/bank-links                    the bank link: each link's state, its accounts' status, settled day,
+ *                                               consent and why it last waited (`wait`: reason, minutes apart for
+ *                                               `cutoff`, when), what its last read stored (counts), and per month the link's
  *                                               lines, booked, and paid before their invoice was booked; never an
  *                                               amount, a name, an IBAN or a credential; and whether the box is in
  *                                               its pilot; `?burrowId=` when the box has several

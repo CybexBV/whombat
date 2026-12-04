@@ -1,17 +1,18 @@
 /**
  * The bank link as support reads it through the runtime's root socket (`../../managed/root-socket.ts`): where each link
- * and account stands, what the last read stored, and the counts the first month of the link needs (`counts.ts`).
- * Counts, states and days only: never an amount, a name, an IBAN or a credential. Reads only.
+ * and account stands, why a read last waited for an account (its reason, how far apart the balance and the lines were,
+ * and when), what the last read stored, and the counts the first month of the link needs (`counts.ts`). Counts,
+ * states, reasons and days only: never an amount, a name, an IBAN or a credential. Reads only.
  */
 import { asc, eq } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import { financeBankLinks } from '../../db/schema/index';
 import { bankLinkMonths } from './counts';
-import { bankLinkViews } from './views';
+import { bankLinkViewsWithRows } from './views';
 
 export async function bankLinkReport(db: Db, burrowId: string, now: Date) {
   const [views, rows, months] = await Promise.all([
-    bankLinkViews(db, burrowId, now),
+    bankLinkViewsWithRows(db, burrowId, now),
     db
       .select({ id: financeBankLinks.id, lastStored: financeBankLinks.lastStored })
       .from(financeBankLinks)
@@ -21,7 +22,7 @@ export async function bankLinkReport(db: Db, burrowId: string, now: Date) {
   ]);
   const stored = new Map(rows.map((r) => [r.id, r.lastStored]));
   return {
-    links: views.map((l) => ({
+    links: views.map(({ view: l, rows: accounts }) => ({
       id: l.id,
       provider: l.provider,
       problem: l.problem,
@@ -29,7 +30,7 @@ export async function bankLinkReport(db: Db, burrowId: string, now: Date) {
       lastReadAt: l.lastReadAt,
       nextReadAt: l.nextReadAt,
       lastStored: stored.get(l.id) ?? null,
-      accounts: l.accounts.map((a) => ({
+      accounts: l.accounts.map((a, i) => ({
         inBooks: a.bankAccountId !== null,
         bankAccountId: a.bankAccountId,
         subtype: a.subtype,
@@ -39,6 +40,7 @@ export async function bankLinkReport(db: Db, burrowId: string, now: Date) {
         consent: a.consent,
         consentEndsAt: a.consentEndsAt,
         through: a.through,
+        wait: accounts[i]?.lastWait ?? null,
       })),
     })),
     months,

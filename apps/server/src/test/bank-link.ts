@@ -294,6 +294,17 @@ export function bankLinkWorld(t: TestServer) {
       )
     ).bankLinks;
 
+  /** Why a read last waited for an account, as support's report shows it. */
+  const waitOf = async (s: LinkSetup, bankAccountId = s.bankAccountId) => {
+    const answer = await rootAnswer(t.services, 'GET', `/finance/bank-links?burrowId=${TEST_BURROW_ID}`, {});
+    const body = answer.body as {
+      links: { id: string; accounts: { bankAccountId: string | null; wait: unknown }[] }[];
+    };
+    return body.links
+      .find((l) => l.id === s.linkId)
+      ?.accounts.find((a) => a.bankAccountId === bankAccountId)?.wait;
+  };
+
   const inboxItem = async (adminId: string, at: string) =>
     (
       await financeNeedsYou({
@@ -321,5 +332,6 @@ export function bankLinkWorld(t: TestServer) {
     accountOf,
     todoLinks,
     inboxItem,
+    waitOf,
   };
 }

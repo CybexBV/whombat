@@ -53,7 +53,7 @@ import { BankLinkError, type ListGuard, type PontoPage } from './ponto';
 import type { PontoAccount, PontoSync } from './ponto-read';
 import { type BankLinkReader, openCredentials, openReader } from './provider';
 import { brusselsDay, consentAt, RETRY_AFTER_MS, readDue, readSlots } from './schedule';
-import { pendingInBalance, settle, wholeLastDay } from './settle';
+import { type LinkWait, pendingInBalance, settle, wholeLastDay } from './settle';
 
 /** How often the reader looks whether a link is due. */
 const TICK_MS = 10 * 60_000;
@@ -90,6 +90,8 @@ interface AccountRead {
   consentRefused: boolean;
   /** Ponto's last successful fetch from the bank of both the account and its lines. */
   fetchedAt: string | null;
+  /** Why it waited, when it did. */
+  wait?: { reason: LinkWait; gapMinutes?: number };
 }
 
 const earlier = (a: string | null, b: string | null) => (a === null ? b : b === null || a < b ? a : b);
@@ -281,11 +283,18 @@ export class FinanceBankLinkReader {
         ? { stored: { statements: done.statements, lines: done.lines, balance } }
         : {};
     const states: BankLinkAccountState[] = [];
+    // Why accounts waited, for the log: Whombat's own ids and the reasons only.
+    const waits: { bankAccountId: string; reason: LinkWait; gapMinutes?: number }[] = [];
+    const logWaits = () => {
+      if (waits.length > 0)
+        services.log.info({ linkId: link.id, waits }, 'finance bank link: accounts wait for the bank');
+    };
     // The provider refusing or not answering anywhere in the read is the link's problem. The accounts read before it
     // keep what the read found (a consent that ended above all), the others where they stood, and what was stored
     // before it stays (and is counted).
     const failed = async (err: unknown): Promise<LinkReadResult> => {
       if (!(err instanceof BankLinkError)) throw err;
+      logWaits();
       const retry =
         err.code === 'unavailable' ? new Date(now.getTime() + RETRY_AFTER_MS).toISOString() : next;
       done.accounts = states.length;
@@ -357,6 +366,7 @@ export class FinanceBankLinkReader {
       const bank = books.find((b) => b.iban === account.iban && b.currency === account.currency);
       let outcome: Outcome = { status: 'not_in_books', behind: null };
       let fetchedAt = account.sync.synchronizedAt;
+      let wait: AccountRead['wait'];
       if (bank) {
         let read: AccountRead | 'superseded';
         try {
@@ -380,6 +390,8 @@ export class FinanceBankLinkReader {
         if (read.balance === 'with_pending') balance = 'with_pending';
         invalid ||= read.consentRefused;
         fetchedAt = read.fetchedAt;
+        wait = read.wait;
+        if (wait) waits.push({ bankAccountId: bank.id, ...wait });
       }
       states.push({
         providerAccountId: account.id,
@@ -391,8 +403,10 @@ export class FinanceBankLinkReader {
         consentInvalid: invalid,
         fetchedAt,
         ...outcome,
+        ...(wait ? { wait } : {}),
       });
     }
+    logWaits();
     done.accounts = states.length;
     const res = await services.pipeline.commit(
       financeBankLinkState,
@@ -470,7 +484,7 @@ export class FinanceBankLinkReader {
           };
     // More lines than the box reads: statement files fill its days, and it says so rather than that a line is odd.
     if (!booked.complete) return behind(booked.tooLong ? 'too_many' : 'unreadable');
-    if (moved(booked) || moved(pending)) return settledOr(undefined);
+    if (moved(booked) || moved(pending)) return { ...settledOr(undefined), wait: { reason: 'page_time' } };
     const transactions = booked.pages.flatMap((p) => p.page.transactions);
     const pendingLines =
       pending?.complete === true ? pending.pages.flatMap((p) => p.page.transactions) : null;
@@ -503,7 +517,14 @@ export class FinanceBankLinkReader {
       });
       if (result.kind === 'behind') return behind(result.behind);
       // Nothing proved yet: the days stay where they were, and a wait that goes on says so (`views.ts`).
-      if (result.kind === 'wait') return settledOr(reached ?? undefined);
+      if (result.kind === 'wait')
+        return {
+          ...settledOr(reached ?? undefined),
+          wait: {
+            reason: result.wait,
+            ...(result.gapMinutes !== undefined ? { gapMinutes: result.gapMinutes } : {}),
+          },
+        };
       if (result.kind === 'start')
         return {
           ...settledOr(null),
@@ -553,7 +574,7 @@ export class FinanceBankLinkReader {
         stopAt: consent.stopAt,
       });
       if (stored === 'superseded') return 'superseded';
-      if (stored === 'moved') return settledOr(reached);
+      if (stored === 'moved') return { ...settledOr(reached), wait: { reason: 'moved' } };
       if (stored === 'overlap') return behind('overlap');
       if (stored === 'consent') return behind('consent', reached);
       read.statements += stored.statements;

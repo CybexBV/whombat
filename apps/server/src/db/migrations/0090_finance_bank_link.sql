@@ -15,6 +15,7 @@ CREATE TABLE "finance_bank_link_accounts" (
 	"fetched_at" timestamp with time zone,
 	"start_day" date,
 	"start_closing" bigint,
+	"last_wait" jsonb,
 	"last_read_at" timestamp with time zone,
 	"created_at" timestamp with time zone NOT NULL,
 	"updated_at" timestamp with time zone NOT NULL,
