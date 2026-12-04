@@ -18,6 +18,7 @@ import type {
   HouseWatchCheckId,
 } from '../domain/house.js';
 import { type CoreMessageKey, tCore } from '../i18n/catalog.js';
+import { formatLocaleNumber } from '../i18n/format.js';
 import { convertTemp, convertTempExact, formatTempUnit, parseTempUnit } from './classify.js';
 
 export const HOUSE_THING_PREFIX = 'house:';
@@ -719,16 +720,12 @@ export interface FormattedHouseAlert {
   note: string;
 }
 
+/** One decimal at most, written as the reader's language and region write it, with the typographic minus. */
 function formatTempDisplay(value: number, unit: HouseTempUnit, locale?: string | null): string {
   const rounded = Math.round(value * 10) / 10;
-  const isDutch = typeof locale === 'string' && locale.toLowerCase().startsWith('nl');
-  const absStr = Number.isInteger(rounded)
-    ? String(Math.abs(rounded))
-    : Math.abs(rounded)
-        .toFixed(1)
-        .replace('.', isDutch ? ',' : '.');
+  const digits = formatLocaleNumber(Math.abs(rounded), locale, { maximumFractionDigits: 1, useGrouping: false });
   const sign = rounded < 0 ? '−' : '';
-  return `${sign}${absStr}${formatTempUnit(unit)}`;
+  return `${sign}${digits}${formatTempUnit(unit)}`;
 }
 
 function formatClock(iso: string | null | undefined, timeZone?: string): string | null {
