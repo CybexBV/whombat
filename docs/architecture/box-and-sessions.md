@@ -282,10 +282,14 @@ a full set with the person's own passkeys (below; never a member's). The certifi
   meeting* from today's calendar, *Unread mail* from the inbox's own unread count (`inboxUnread`), read with the screen's
   person's own token, and *Pull requests* and *Waiting for review* from the GitHub mirror's tables.
   The *Software* widget (`desk/widgets/software.ts`, [software-page.md](../decisions/software-page.md)) draws software
-  being made as live flows, one page on its own: the makers' output from Fusebox's request log, counted per minute in
-  the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or a T3 lead thread whose helpers
-  name their round); and a build feed (`DeskBuildFeed`) read through an API connection the widget names. The screen
-  (`@whombat/screen` `FlowsView`) lays the lines out per maker and moves their dashes with CSS alone.
+  being made as live flows, one page on its own: the makers' output from Fusebox's request log and from its usage
+  ledger's collected records (Antigravity, Claude Code and Codex transcripts, read a few pages at a time and said a
+  minute late), counted per minute in the runtime's memory; T3 Code's threads at work and one council (Whombat's own, or
+  a T3 lead thread whose helpers name their round); and a build feed (`DeskBuildFeed`) read through an API connection
+  the widget names. The runtime shares each maker's coding tokens equally among the work that moved in the last minute
+  (threads, their helpers into the lead's card, the council's thinking seats) and puts the rest in two sinks, Whombat
+  and Elsewhere (`inflow` per card, `sinks`). The screen (`@whombat/screen` `FlowsView`) draws each running flow as a
+  ribbon from the maker's card to the card it feeds, as wide as its tokens, with pulses moved by CSS alone.
 
 The web and phone share recovery orchestration in `packages/client/src/managed/recovery-ceremony.ts`: identity
 checks before secrets, enrollment over the pinned session, record creation, error mapping and session cleanup.
