@@ -223,7 +223,13 @@ export function RoomScreenView({
               <h2 className={r.sh} id="room-camera">
                 {words.camera}
               </h2>
-              <CameraStill controller={controller} name={model.camera.name} noStill={words.noStill} />
+              {/* Its own still per camera: a switch to another never shows the one before. */}
+              <CameraStill
+                key={model.camera.deviceId}
+                controller={controller}
+                name={model.camera.name}
+                noStill={words.noStill}
+              />
             </section>
           ) : null}
         </div>
@@ -342,7 +348,10 @@ function BlindTile({
   );
 }
 
-/** The owner's camera still, read again every minute while the screen shows. */
+/**
+ * The owner's camera still, read again every minute while the screen shows. A still that can't be read now goes away
+ * and says so, rather than leaving an old picture up as if it were current.
+ */
 function CameraStill({
   controller,
   name,
@@ -364,9 +373,14 @@ function CameraStill({
         if (image) {
           setSrc(`data:${image.type};base64,${image.data}`);
           setNone(false);
-        } else setNone(true);
+        } else {
+          setSrc(null);
+          setNone(true);
+        }
       } catch {
-        if (live) setNone(true);
+        if (!live) return;
+        setSrc(null);
+        setNone(true);
       }
     };
     void load();

@@ -1,7 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import type { RoomScreenController } from '@whombat/client/session';
+import { FIXTURE_ROOM_SCREEN_STATE } from '@whombat/screen';
+import { describe, expect, it, vi } from 'vitest';
 import { renderApp } from '../../../test/renderApp';
+import { RoomScreenView } from './RoomScreen';
 
 describe('a House room screen on a tablet', () => {
   it('shows its room’s lights, blinds, scenes and camera still, and a tap changes them', async () => {
@@ -42,5 +45,66 @@ describe('a House room screen on a tablet', () => {
     renderApp('/use-as-screen?as=noroom');
     expect(await screen.findByText(/no room yet/)).toBeTruthy();
     expect(screen.queryByRole('region', { name: 'Lights' })).toBeNull();
+  });
+});
+
+/** A room screen's controller with the fixture room, whose camera still loads as each test says. */
+function fakeRoom(loadCameraImage: RoomScreenController['loadCameraImage']) {
+  let snap: ReturnType<RoomScreenController['snapshot']> = {
+    status: 'ready',
+    state: structuredClone(FIXTURE_ROOM_SCREEN_STATE),
+    error: null,
+  };
+  const listeners = new Set<() => void>();
+  const controller = {
+    snapshot: () => snap,
+    onChange: (fn: () => void) => {
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
+    act: vi.fn(),
+    refresh: vi.fn(async () => snap.state),
+    loadCameraImage: vi.fn(loadCameraImage),
+    close: vi.fn(),
+  } as unknown as RoomScreenController;
+  return {
+    controller,
+    camera(next: { deviceId: string; name: string }) {
+      const state = snap.state;
+      if (!state?.camera) return;
+      snap = { ...snap, state: { ...state, camera: { ...state.camera, ...next } } };
+      for (const fn of listeners) fn();
+    },
+  };
+}
+
+describe('a room screen’s camera still', () => {
+  it('says there is no picture right now when the still can’t be read, instead of keeping an old one', async () => {
+    const room = fakeRoom(async () => {
+      throw new Error('refused');
+    });
+    render(<RoomScreenView controller={room.controller} onRemoved={() => {}} />);
+    expect(await screen.findByText('No picture right now')).toBeTruthy();
+    expect(screen.queryByRole('img')).toBeNull();
+  });
+
+  it('never shows the camera before after a switch to another', async () => {
+    let next!: (image: { type: 'image/png'; data: string } | null) => void;
+    let calls = 0;
+    const room = fakeRoom(() => {
+      calls += 1;
+      if (calls === 1) return Promise.resolve({ type: 'image/png', data: 'iVBORw0KGgo=' });
+      return new Promise((r) => {
+        next = r;
+      });
+    });
+    render(<RoomScreenView controller={room.controller} onRemoved={() => {}} />);
+    expect(await screen.findByRole('img', { name: 'Front door camera' })).toBeTruthy();
+    act(() => room.camera({ deviceId: 'hdv_garden_cam', name: 'Garden camera' }));
+    // The new camera's still is on its way: the old picture is gone at once.
+    await waitFor(() => expect(screen.queryByRole('img')).toBeNull());
+    expect(screen.getAllByText('Garden camera').length).toBeGreaterThan(0);
+    act(() => next({ type: 'image/png', data: 'iVBORw0KGgo=' }));
+    expect(await screen.findByRole('img', { name: 'Garden camera' })).toBeTruthy();
   });
 });
