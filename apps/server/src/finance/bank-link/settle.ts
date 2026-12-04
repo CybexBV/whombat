@@ -15,8 +15,9 @@
  * - Lines not booked yet: a bank's current balance counts them (`in`), leaves them out (`out`), or isn't known to do
  *   either (`unknown`, every bank until a month beside its statement files shows which). For `in` their sum is taken off
  *   the balance; for `out` the balance is weighed as it is; for `unknown` nothing is proved while the bank holds any, so
- *   a missing line is never hidden behind a pending one (`pending`). Wherever their sum counts, they must be read whole
- *   (`pending_unread`) and fetched with the booked lines (`pending_time`), or the link waits.
+ *   a missing line is never hidden behind a pending one (`pending`), nor behind two that cancel out. Wherever their sum
+ *   counts, they must be read whole (`pending_unread`) and fetched with the booked lines (`pending_time`), or the link
+ *   waits.
  * - A statement file that ends partway through its last day (its end before that day's last second) leaves the rest of
  *   that day to nobody: the link doesn't join after it, and once it would, the account is behind (`partial`) until a
  *   statement that runs to the end of a day is in.
@@ -248,8 +249,9 @@ export function settle(input: SettleInput): Settled {
     booked = current - pending;
     if (pending !== 0) kind = 'with_pending';
   } else {
-    // Not known whether the balance counts them: only with none at all does it say the same either way.
-    if (pending !== 0) return waits({ reason: 'pending' });
+    // Not known whether the balance counts them: only with none at all does it say the same either way. Two that
+    // cancel out aren't none: the balance may count one and not the other.
+    if (input.pending && input.pending.length > 0) return waits({ reason: 'pending' });
     booked = current;
   }
   const newer = sumOf(lines.filter((l) => l.day > settled));

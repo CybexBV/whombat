@@ -415,6 +415,10 @@ describe('settling the link’s days', () => {
       kind: 'start',
       closing: 100_000,
     });
+    // Two that cancel out aren't none: the balance may count the debit and not the credit.
+    const pair = [line('p', '2026-11-29', '-10.00'), line('q', '2026-11-29', '10.00')];
+    expect(settle(input({ opening: null, pending: pair }))).toEqual(waiting);
+    expect(settle(input({ pending: pair }))).toMatchObject({ kind: 'wait', wait: 'pending' });
   });
 
   it('starts no earlier than the day before the business’s first day', () => {
