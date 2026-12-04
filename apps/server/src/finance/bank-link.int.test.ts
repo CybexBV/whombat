@@ -21,7 +21,7 @@ import {
 } from '../db/schema/index';
 import { TEST_BURROW_ID } from '../seed/test-world';
 import type { Services } from '../services';
-import { bankLinkWorld, camt, entry, line } from '../test/bank-link';
+import { AS_OWNER, bankLinkWorld, camt, entry, line } from '../test/bank-link';
 import { useTestServer } from '../test/harness';
 import { financeArchive } from './archive';
 import { statementFingerprint } from './bank/camt';
@@ -29,6 +29,8 @@ import { readBankLinkFile } from './bank-link/envelope';
 import { setBankLinkReach } from './bank-link/provider';
 import { FinanceBankLinkReader } from './bank-link/reader';
 import { bankLinkView } from './bank-link/views';
+import { financeRunImport } from './commands/imports';
+import { runImport } from './imports/runner';
 
 const t = useTestServer({ seed: true, app: true });
 const w = bankLinkWorld(t);
@@ -36,6 +38,19 @@ const w = bankLinkWorld(t);
 beforeAll(() => w.start());
 
 const transactionCalls = (calls: readonly string[]) => calls.filter((c) => c.includes('transactions'));
+
+/** Starts a statement file's import a line at a time and stops it after its first; the rest goes in when called. */
+async function firstChunkOnly(adminId: string, bytes: Buffer): Promise<() => Promise<unknown>> {
+  const imp = await w.previewCamt(adminId, bytes);
+  expect(imp.preview.problems.filter((p) => p.blocking)).toEqual([]);
+  await t.services.pipeline.commit(
+    financeRunImport,
+    { importId: imp.id, chunkRows: 1, start: false },
+    AS_OWNER,
+  );
+  expect(await runImport(t.services, TEST_BURROW_ID, imp.id, { maxChunks: 1 })).toBe('stopped');
+  return () => runImport(t.services, TEST_BURROW_ID, imp.id);
+}
 
 describe('the bank link', () => {
   it('stores a settled day as a statement through the import path, its original kept apart', async () => {
@@ -954,17 +969,24 @@ describe('the bank link', () => {
       { behind: 'too_many' },
     ]);
     expect(await w.inboxItem(s.adminId, '2026-12-03T10:00:00.000Z')).toBeDefined();
-    // The owner imports the days since, as the row asks: To do and the Inbox clear, Settings still says why.
-    await w.importCamt(
+    // The owner imports the days since, as the row asks: To do and the Inbox clear once the whole file is in, and
+    // Settings still says why. A file whose import stopped after its first line says nothing yet.
+    const rest = await firstChunkOnly(
       s.adminId,
       camt(
         s.iban,
         'Link many files-DEC',
         ['2026-11-21', '2026-12-01'],
         ['1000.00', '1201.00'],
-        entry('201.00', 'CRDT', '2026-11-21', 'MF-1', 'Veel'),
+        entry('200.00', 'CRDT', '2026-11-21', 'MF-1', 'Veel') +
+          entry('1.00', 'CRDT', '2026-11-21', 'MF-2', 'Een'),
       ),
     );
+    expect((await w.todoLinks(s.adminId, '2026-12-03T10:00:00.000Z'))?.[0]?.behind).toMatchObject([
+      { behind: 'too_many' },
+    ]);
+    expect(await w.inboxItem(s.adminId, '2026-12-03T10:00:00.000Z')).toBeDefined();
+    expect(await rest()).toBe('done');
     expect(await w.todoLinks(s.adminId, '2026-12-03T10:00:00.000Z')).toEqual([]);
     expect(await w.inboxItem(s.adminId, '2026-12-03T10:00:00.000Z')).toBeUndefined();
     expect(await w.accountOf(s, '2026-12-03T10:00:00.000Z')).toMatchObject({ behind: 'too_many' });
@@ -976,6 +998,24 @@ describe('the bank link', () => {
     expect((await w.todoLinks(u.adminId, '2026-12-03T10:00:00.000Z'))?.[0]?.behind).toMatchObject([
       { behind: 'unreadable' },
     ]);
+    const unnamedRest = await firstChunkOnly(
+      u.adminId,
+      camt(
+        u.iban,
+        'Link unnamed files-DEC',
+        ['2026-11-21', '2026-12-01'],
+        ['1000.00', '1003.00'],
+        entry('2.00', 'CRDT', '2026-11-21', 'UF-1', 'Twee') +
+          entry('1.00', 'CRDT', '2026-11-22', 'UF-2', 'Een'),
+      ),
+    );
+    expect((await w.todoLinks(u.adminId, '2026-12-03T10:00:00.000Z'))?.[0]?.behind).toMatchObject([
+      { behind: 'unreadable' },
+    ]);
+    expect(await w.inboxItem(u.adminId, '2026-12-03T10:00:00.000Z')).toBeDefined();
+    expect(await unnamedRest()).toBe('done');
+    expect(await w.todoLinks(u.adminId, '2026-12-03T10:00:00.000Z')).toEqual([]);
+    expect(await w.inboxItem(u.adminId, '2026-12-03T10:00:00.000Z')).toBeUndefined();
   });
 
   it('watches an account the books took in after the link first read it, from when it came in', async () => {

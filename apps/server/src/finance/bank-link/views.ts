@@ -15,7 +15,7 @@ import type { FinanceBankLink, FinanceDate, FinanceTodoBankLink } from '@whombat
 import { zonedInstant } from '@whombat/core';
 import { addDays } from '@whombat/core/finance';
 import { FINANCE_BANK_LINK_MINOR } from '@whombat/protocol/session';
-import { and, asc, eq, gte, inArray, lte, max } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte } from 'drizzle-orm';
 import type { Db } from '../../db/client';
 import {
   financeAdministrations,
@@ -24,6 +24,7 @@ import {
   financeBankLinks,
   financeBankStatements,
 } from '../../db/schema/index';
+import { lastWholeDay } from './close';
 import { BRUSSELS, consentAt, PONTO_LOOKBACK_DAYS } from './schedule';
 
 /** Whether a session at `minor` shows the bank link (its To do row and Settings); outside a session, it does. */
@@ -42,6 +43,7 @@ export const STALL_MS = 2 * 86_400_000;
 type Bank = {
   id: string;
   adminId: string;
+  /** The last whole day its finished statements cover (`lastWholeDay`): a file still being imported says nothing. */
   lastEnds: string | null;
   startDate: string;
   /** When the business added it: an account the link saw before it is watched from then. */
@@ -81,7 +83,7 @@ async function rowsOf(db: Db, burrowId: string, linkIds?: readonly string[]) {
     )
     .orderBy(asc(financeBankLinkAccounts.createdAt), asc(financeBankLinkAccounts.providerAccountId));
   const ibans = [...new Set(accounts.flatMap((a) => (a.iban ? [a.iban] : [])))];
-  const bankRows =
+  const accountRows =
     ibans.length === 0
       ? []
       : await db
@@ -90,15 +92,15 @@ async function rowsOf(db: Db, burrowId: string, linkIds?: readonly string[]) {
             adminId: financeBankAccounts.adminId,
             iban: financeBankAccounts.iban,
             currency: financeBankAccounts.currency,
-            lastEnds: max(financeBankStatements.toDate),
             startDate: financeAdministrations.startDate,
             createdAt: financeBankAccounts.createdAt,
           })
           .from(financeBankAccounts)
           .innerJoin(financeAdministrations, eq(financeAdministrations.id, financeBankAccounts.adminId))
-          .leftJoin(financeBankStatements, eq(financeBankStatements.bankAccountId, financeBankAccounts.id))
-          .where(and(eq(financeBankAccounts.burrowId, burrowId), inArray(financeBankAccounts.iban, ibans)))
-          .groupBy(financeBankAccounts.id, financeAdministrations.startDate);
+          .where(and(eq(financeBankAccounts.burrowId, burrowId), inArray(financeBankAccounts.iban, ibans)));
+  const bankRows = await Promise.all(
+    accountRows.map(async (b) => ({ ...b, lastEnds: await lastWholeDay(db, b.id) })),
+  );
   // The statements that hold a day a link started from, if any: only then do the days before it come from a file.
   const starts = accounts.flatMap((a) => (a.startDay ? [a.startDay] : [])).sort();
   const spans =

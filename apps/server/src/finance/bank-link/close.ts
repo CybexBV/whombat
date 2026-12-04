@@ -107,6 +107,39 @@ async function coveredUpTo(db: Db | Tx, bankAccountId: string, from: string | nu
 }
 
 /**
+ * The last whole day a bank account's statements cover, of those whose lines are all in (`statementEnd`): a file still
+ * being imported, or one that stopped, says nothing yet. Null without one.
+ */
+export async function lastWholeDay(db: Db | Tx, bankAccountId: string): Promise<FinanceDate | null> {
+  const rows = await db
+    .select({
+      id: financeBankStatements.id,
+      documentId: financeBankStatements.documentId,
+      adminId: financeBankStatements.adminId,
+      toDate: financeBankStatements.toDate,
+      toAt: financeBankStatements.toAt,
+      toLocal: financeBankStatements.toAtLocal,
+    })
+    .from(financeBankStatements)
+    .where(eq(financeBankStatements.bankAccountId, bankAccountId))
+    .orderBy(desc(financeBankStatements.toDate))
+    .limit(50);
+  let last: FinanceDate | null = null;
+  for (const row of rows) {
+    // An older statement's last whole day is never after a day found already.
+    if (last !== null && row.toDate <= last) break;
+    if (!(await complete(db, row))) continue;
+    const day = lastWholeDayOf({
+      toDate: row.toDate as FinanceDate,
+      toAt: row.toAt?.getTime() ?? null,
+      toLocal: row.toLocal,
+    });
+    if (last === null || day > last) last = day;
+  }
+  return last;
+}
+
+/**
  * The earliest day the business's linked accounts are in up to, when one of them is before `endsOn` (null when one
  * has no day yet); undefined when none is. An account is in up to its link's last settled day or the day the link
  * started from, and on from there as far as its statements reach without a gap (see the header). Read under the write
