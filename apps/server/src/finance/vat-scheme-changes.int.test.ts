@@ -7,8 +7,8 @@
  * - the way of filing changes without touching the periods, a cleared confirmation clears them, and no scheme changes
  *   after today except a business's own first day; today's `vatFiling` follows the periods;
  * - a quarter without standard days has no regular return, one that combines returns shows the regular return's figure
- *   apart from what its KOR days owe (a reversal on its original's side) and waits for the accountant's 5g, and a
- *   fiscal unity's KOR quarter is no unity payment;
+ *   apart from what its KOR days owe and the input VAT booked on them (a reversal on its original's side), and waits
+ *   for the accountant's 5g, and a fiscal unity's KOR quarter is no unity payment;
  * - what a change leaves behind: a full-amount draft set for a KOR day is held once its day is standard (a moved date and
  *   new words don't clear it, nor does a change of other days hold the owner's own), a credit note follows how its
  *   invoice is booked now (also after *No VAT on it*, and its reverse charge beside input VAT), a cleared answer holds
@@ -450,16 +450,29 @@ describe('a quarter’s regular return', () => {
     expect(q3.vatScheme).toBe('kor');
   });
 
-  it('shows the regular return’s figure from its standard days, and its KOR days’ VAT due apart', async () => {
-    const adminId = await korBusiness('SplitQuarter', {
-      vatFiling: 'kor',
-      vatSchemes: [
-        { startsOn: '2026-01-01', endsOn: '2026-05-14', scheme: 'standard' },
-        { startsOn: '2026-05-15', endsOn: null, scheme: 'kor' },
-      ],
-    });
+  it('shows the regular return’s figure from its standard days, and its KOR days’ VAT due and deducted VAT apart', async () => {
+    const adminId = await korBusiness('SplitQuarter', { vatFiling: 'returns', vatSchemes: standardOnly });
     const post = async (draft: { id: string; version: number }) =>
       expect((await approve(draft)).status).toBe('ok');
+    // While June is a standard day, a Dutch supplier's €100 + €21 is booked with its €21 input VAT; then the KOR start
+    // is set back to 15 May.
+    const printer = await party(adminId, 'Voorbeeld Drukker B.V.');
+    const deducted = await draftForDossier(await invoiceOf(adminId, printer, 'sq-0', '2026-06-05'));
+    expect(splits(deducted.lines)).toBe(true);
+    await post(deducted);
+    await apiCall('finance.administrationsUpdate', {
+      params: { administrationId: adminId },
+      body: {
+        expectedVersion: await versionOf(adminId),
+        changes: {
+          vatFiling: 'kor',
+          vatSchemes: [
+            { startsOn: '2026-01-01', endsOn: '2026-05-14', scheme: 'standard' },
+            { startsOn: '2026-05-15', endsOn: null, scheme: 'kor' },
+          ],
+        },
+      },
+    });
     // €210 VAT on a sale in April, a standard day.
     const customer = await seedParty(adminId, 'Voorbeeld Klant B.V.', { accountCode: '8000' });
     const sale = await seedDossier({
@@ -499,8 +512,8 @@ describe('a quarter’s regular return', () => {
       query: { administrationId: adminId, period: '2026-Q2' },
     });
     expect(report.vatScheme).toBe('changed');
-    expect(report.rubrics.find((r: { rubric: string }) => r.rubric === '5g')?.vat).toBe(23_100);
-    expect(report.split).toEqual({ regular: 21_000, incidental: 2_100 });
+    expect(report.rubrics.find((r: { rubric: string }) => r.rubric === '5g')?.vat).toBe(21_000);
+    expect(report.split).toEqual({ regular: 21_000, incidental: 2_100, inputVat: 2_100 });
     const older = await apiCall(
       'finance.reportsVat',
       { query: { administrationId: adminId, period: '2026-Q2' } },
@@ -519,7 +532,7 @@ describe('a quarter’s regular return', () => {
       period: '2026-Q2',
       scheme: 'changed',
       due: '2026-07-31',
-      split: { regular: 21_000, incidental: 2_100 },
+      split: { regular: 21_000, incidental: 2_100, inputVat: 2_100 },
     });
   });
 

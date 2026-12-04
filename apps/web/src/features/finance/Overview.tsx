@@ -197,8 +197,9 @@ function FiguresCard({
   const deductsWithoutReturns = noReturns && (figures?.vat?.inputVat ?? 0) !== 0;
   const incidental = !deductsWithoutReturns && figures?.vat?.amount !== 0;
   // Where the scheme changed in the period, what is due by its day is the regular return's alone; what its KOR or exempt
-  // days owe is an incidental return's, shown apart.
+  // days owe is an incidental return's, shown apart, and input VAT booked on those days is to check as well.
   const split = figures?.vat?.split;
+  const deductsOnNoReturnsDays = deductsWithoutReturns || (split?.inputVat ?? 0) !== 0;
   const regular = split?.regular ?? figures?.vat?.amount ?? 0;
   const vatDays = figures?.vat ? periodRange(figures.vat.period) : null;
   const korInPeriod =
@@ -276,7 +277,7 @@ function FiguresCard({
                   <span className={fin.tileWarn}> · {fmt.tp('fin.fig.toDecide', figures.vat.toReview)}</span>
                 ) : null}
               </span>
-              {deductsWithoutReturns ? (
+              {deductsOnNoReturnsDays ? (
                 <span className={cx(fin.tileS, fin.tileWarn)} data-overview-vat-deducts="">
                   {t('fin.fig.vatNoReturnsDeducts')}
                 </span>

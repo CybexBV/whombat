@@ -880,7 +880,8 @@ describe('a quarter whose scheme changed', () => {
     { startsOn: '2026-01-01', endsOn: '2026-05-14', scheme: 'standard' },
     { startsOn: '2026-05-15', endsOn: null, scheme: 'kor' },
   ];
-  const split = { regular: 21_000, incidental: 2_100 };
+  // The input VAT a June purchase deducted before the KOR start was set back to 15 May.
+  const split = { regular: 21_000, incidental: 2_100, inputVat: 2_100 };
   const withAdmin = async (call: RecordedCall, res: Response) => {
     if (call.method === 'GET' && call.path.endsWith('/administrations')) {
       const data = (await res.clone().json()) as { administrations: FinanceAdministration[] };
@@ -893,7 +894,7 @@ describe('a quarter whose scheme changed', () => {
     return null;
   };
 
-  it('shows the regular return’s figure by its due day on Overview, and the KOR days’ VAT due apart', async () => {
+  it('shows the regular return’s figure by its due day on Overview, the KOR days’ VAT due apart, and their deduction', async () => {
     open('/finance', {
       answer: async (call, res) => {
         const changed = await withAdmin(call, res);
@@ -933,9 +934,10 @@ describe('a quarter whose scheme changed', () => {
     const tile = part.closest('[data-finance-tile="vat"]') as HTMLElement;
     expect(tile.textContent).toContain('€210');
     expect(tile.textContent).not.toContain('€231');
+    expect(tile.querySelector('[data-overview-vat-deducts]')).toBeTruthy();
   });
 
-  it('heads Reports → VAT with the regular return’s figure, and the KOR days’ VAT due apart', async () => {
+  it('heads Reports → VAT with the regular return’s figure, the KOR days’ VAT due apart, and their deduction', async () => {
     open(`/finance/reports?report=vat&admin=${HOLD}&period=2026-Q2`, {
       answer: async (call, res) => {
         const changed = await withAdmin(call, res);
@@ -960,6 +962,7 @@ describe('a quarter whose scheme changed', () => {
     expect(hero.getAttribute('data-vat-hero')).toBe('210');
     expect(hero.querySelector('[data-vat-due]')).toBeTruthy();
     expect(hero.querySelector('[data-vat-incidental]')?.textContent).toContain('€21');
+    expect(document.querySelector('[data-vat-deducts-without-returns]')).toBeTruthy();
   });
 });
 

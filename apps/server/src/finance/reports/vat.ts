@@ -322,12 +322,16 @@ async function readVatReport(
     };
     const vatIn = (part: VatReturnItem<string>[], rubric: string) =>
       exactReturn(() => vatReturn(part)).rubrics.find((r) => r.rubric === rubric)?.vat ?? 0;
+    const noReturns = items.filter(noReturnsDay);
+    // Input VAT booked on those days (before their dates were set back, say) is no deduction: the owner checks it.
+    const inputVat = vatIn(noReturns, '5b');
     split = {
       regular: vatIn(
         items.filter((i) => !noReturnsDay(i)),
         '5g',
       ),
-      incidental: vatIn(items.filter(noReturnsDay), '5a'),
+      incidental: vatIn(noReturns, '5a'),
+      ...(inputVat !== 0 ? { inputVat } : {}),
     };
   }
   return {

@@ -93,9 +93,11 @@ export function VatReturn({
     ? periodScheme === 'kor' ||
       rangeIncludesKor(admin.vatSchemes, report.from, report.to, admin.vatFiling, admin.startDate)
     : admin.vatFiling === 'kor';
-  // Input VAT deducted in a period without returns is no incidental return: bookings to check with the accountant.
+  // Input VAT deducted in a period without returns, or on the KOR or exempt days of one whose scheme changed, is no
+  // incidental return: bookings to check with the accountant.
   const deductsWithoutReturns =
-    vatSchemeAware && noReturnsPeriod && (report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0;
+    (vatSchemeAware && noReturnsPeriod && (report.rubrics.find((r) => r.rubric === '5b')?.vat ?? 0) !== 0) ||
+    (report.split?.inputVat ?? 0) !== 0;
   // Read from the period key by core's rule, so a yearly return is due 31 March; none for a period that isn't one of
   // the business's own return periods, that lies wholly before the books, or when the period is under KOR/exempt or
   // the business files in a fiscal unity.

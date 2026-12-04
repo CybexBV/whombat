@@ -1158,6 +1158,18 @@ describe('Finance dated VAT scheme (minor 42 → 43) tolerant decoding', () => {
     const decVat = decodeTolerant(VatReport42, vat43);
     expect(decVat.ok).toBe(true);
     if (decVat.ok) expect(decVat.skipped).toEqual([]);
+    // A quarter whose scheme changed, with the input VAT booked on its KOR days.
+    const changed43 = {
+      ...vat43,
+      period: '2026-Q2',
+      from: '2026-04-01',
+      to: '2026-06-30',
+      vatScheme: 'changed' as const,
+      split: { regular: 21_000, incidental: 2_100, inputVat: 2_100 },
+    };
+    expect(F.reportsVat.response.safeParse(changed43).success).toBe(true);
+    const decChanged = decodeTolerant(VatReport42, changed43);
+    expect(decChanged.ok && decChanged.skipped).toEqual([]);
 
     const proposal43 = {
       ...proposal36,
