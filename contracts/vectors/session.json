@@ -63,6 +63,7 @@
     "finance.proposalsUpdate",
     "finance.referenceSetVat",
     "finance.setEnabled",
+    "finance.yearEndSave",
     "guides.act",
     "host.mail.set",
     "host.mail.test",

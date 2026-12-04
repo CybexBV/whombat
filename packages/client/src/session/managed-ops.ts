@@ -1271,7 +1271,7 @@ export const sessionOps = {
   houseWatch: (s: ApplianceSession, input: z.input<typeof HouseWatchInput>, o?: CallOptions) =>
     run(s, 'house.watch', HouseWatchInput.parse(input), HouseWatchOutput, o),
   /*
-   * House room screens (minor 48): owner management (`house.roomScreens.*`) and room-screen runtime
+   * House room screens (minor 49): owner management (`house.roomScreens.*`) and room-screen runtime
    * (`screen.house.*`, strictly isolated on room-screen sessions).
    */
   /** List enrolled room screens, whether another can be added, and available camera options (owner only). */

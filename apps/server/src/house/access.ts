@@ -1,10 +1,10 @@
 /**
  * Access and protocol checks for Whombat House.
  *
- * Owners see House from `HOUSE_MINOR` (42); members see House from `HOUSE_MEMBERS_MINOR` (44) when the
+ * Owners see House from `HOUSE_MINOR` (42); members see House from `HOUSE_MEMBERS_MINOR` (45) when the
  * owner granted them `see` in `house_permissions`. Management ops stay strictly owner-only (never admins). Apps below
- * `HOUSE_SCENES_MINOR` (46) receive no Whombat scenes, and apps below `HOUSE_PRESENCE_ALERTS_MINOR` (47) omit presence,
- * alerts, and camera stills; apps below `HOUSE_SETUP_PREVIEW_MINOR` (49) get no setup preview or Beaufort wind.
+ * `HOUSE_SCENES_MINOR` (47) receive no Whombat scenes, and apps below `HOUSE_PRESENCE_ALERTS_MINOR` (48) omit presence,
+ * alerts, and camera stills; apps below `HOUSE_SETUP_PREVIEW_MINOR` (50) get no setup preview or Beaufort wind.
  * `houseViewerForPrincipal` resolves the same viewer outside a session, so Dusty's house tools and committed taps
  * follow each person's exact House permissions.
  */
@@ -61,7 +61,7 @@ export function protocolKnowsHouseFor(
     : protocolKnowsHouse(protocolMinor);
 }
 
-/** True when the asking app knows the House inventory (minor 45, owner only). */
+/** True when the asking app knows the House inventory (minor 46, owner only). */
 export function protocolKnowsHouseInventory(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_INVENTORY_MINOR;
 }
@@ -71,7 +71,7 @@ export function protocolKnowsHouseScenes(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_SCENES_MINOR;
 }
 
-/** True when the asking app knows House presence, alerts and camera stills (minor 47). */
+/** True when the asking app knows House presence, alerts and camera stills (minor 48). */
 export function protocolKnowsHousePresenceAlerts(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_PRESENCE_ALERTS_MINOR;
 }
@@ -102,7 +102,7 @@ export async function memberHousePermissions(
   return normalizeHousePermissions(row.permissions);
 }
 
-/** True when the asking app knows House setup preview and Beaufort wind fields (minor 49). */
+/** True when the asking app knows House setup preview and Beaufort wind fields (minor 50). */
 export function protocolKnowsHousePreview(protocolMinor?: number): boolean {
   return protocolMinor === undefined || protocolMinor >= HOUSE_SETUP_PREVIEW_MINOR;
 }

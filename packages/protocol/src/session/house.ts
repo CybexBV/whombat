@@ -3,9 +3,9 @@
  * - `house.watch` (minor 42): tells the box which room this session currently has open (or null when none), so live
  *   `house` topic frames include that room's devices and the bridge subscribes only to watched rooms. Held in memory
  *   for this session only; cleared on disconnect.
- * - `house.roomScreens.*` (minor 48): owner-only management of House room screens (list, enroll from 6-letter code,
+ * - `house.roomScreens.*` (minor 49): owner-only management of House room screens (list, enroll from 6-letter code,
  *   rename / move room / pick optional camera, remove with immediate revocation).
- * - `screen.house.*` (minor 48): room-screen-only operations (`screen.house.state`, `screen.house.act`,
+ * - `screen.house.*` (minor 49): room-screen-only operations (`screen.house.state`, `screen.house.act`,
  *   `screen.house.image`), strictly isolated from personal desk screens and owner/member sessions.
  */
 import {
@@ -42,7 +42,7 @@ export const HouseWatchOutput = z.strictObject({
 });
 export type HouseWatchOutput = z.infer<typeof HouseWatchOutput>;
 
-/* Owner room-screen management (minor 48, `app` channel) -------------------------------------------------------- */
+/* Owner room-screen management (minor 49, `app` channel) -------------------------------------------------------- */
 
 export const HouseRoomScreensListInput = z.strictObject({});
 export type HouseRoomScreensListInput = z.infer<typeof HouseRoomScreensListInput>;
@@ -81,7 +81,7 @@ export const HouseRoomScreensRemoveInput = z.strictObject({
 });
 export type HouseRoomScreensRemoveInput = z.infer<typeof HouseRoomScreensRemoveInput>;
 
-/* Room screen operations (minor 48, `screen` channel, room-screen endpoints only) ------------------------------- */
+/* Room screen operations (minor 49, `screen` channel, room-screen endpoints only) ------------------------------- */
 
 export const ROOM_SCREEN_OPS = ['screen.house.state', 'screen.house.act', 'screen.house.image'] as const;
 const ROOM_SCREEN_OP_SET: ReadonlySet<string> = new Set(ROOM_SCREEN_OPS);

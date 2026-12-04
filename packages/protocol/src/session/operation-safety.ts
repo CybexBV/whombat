@@ -1006,6 +1006,9 @@ const TABLE = {
   'finance.reportsVat': READ,
   'finance.reportsComparison': READ,
   'finance.reportsAccountant': READ,
+  // The year-end checklist (session minor 44): reading it is safe; saving is the owner's own words, never resent.
+  'finance.yearEnd': READ,
+  'finance.yearEndSave': NEVER,
   'finance.differencesExplain': NEVER,
   'finance.referenceSetVat': NEVER,
   'finance.exportsCsv': READ,
@@ -1018,7 +1021,7 @@ const TABLE = {
   'finance.mailSourcesTrialGet': READ,
   'finance.mailSourcesTrialStop': NEVER,
 
-  // Whombat House (session minor 42; scenes in minor 46): reads are safe; everyday actions, scene edits and scene runs
+  // Whombat House (session minor 42; scenes in minor 47): reads are safe; everyday actions, scene edits and scene runs
   // commit first under receipts; removing a scene is destructive; doors and removing the house are never resent
   // automatically by an app; `house.watch` is session-ephemeral.
   'house.status': READ,
@@ -1043,7 +1046,7 @@ const TABLE = {
   'house.people.set': RECEIPT,
   'house.permissions.set': RECEIPT,
 
-  // Whombat House inventory (minor 45): reads are safe; refresh uses a receipt; a decision is the owner's, so after a
+  // Whombat House inventory (minor 46): reads are safe; refresh uses a receipt; a decision is the owner's, so after a
   // lost answer the owner chooses whether to send it again; the admin token op carries a secret and is never resent.
   'house.inventory.read': READ,
   'house.inventory.refresh': RECEIPT,
@@ -1051,12 +1054,12 @@ const TABLE = {
   'house.inventory.decide': DESTRUCTIVE,
   'house.inventory.related': READ,
 
-  // Whombat House presence, alerts and stills (minor 47): Home/Away reports are never resent; stills are reads.
+  // Whombat House presence, alerts and stills (minor 48): Home/Away reports are never resent; stills are reads.
   'house.presence': READ,
   'house.presence.set': NEVER,
   'house.image': READ,
 
-  // Whombat House room screens (minor 48): adding consumes a one-time code; removing revokes the screen
+  // Whombat House room screens (minor 49): adding consumes a one-time code; removing revokes the screen
   // and its principal at once; room screen actions commit intent with a receipt before acting.
   'house.roomScreens.list': READ,
   'house.roomScreens.add': NEVER,
