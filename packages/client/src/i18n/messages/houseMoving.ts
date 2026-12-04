@@ -305,6 +305,10 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         not_in_project: 'Not in the project file you gave Whombat.',
         read_differently: 'Whombat reads their address as another kind of part.',
         ha_connection: 'Home Assistant’s own readings about its connection.',
+        with_its_device: 'Part of a device whose other parts stay, so the whole device stays.',
+        setpoint_shift: 'Uses a setpoint shift Whombat can’t find in the project file.',
+        setpoint_differs:
+          'Home Assistant reads or sets its temperature on other addresses than Whombat does.',
       },
     },
   },
@@ -616,6 +620,10 @@ export const HOUSE_MOVING_WORDS = treeCatalogs(
         not_in_project: 'Staan niet in het projectbestand dat je Whombat gaf.',
         read_differently: 'Whombat leest hun adres als een ander soort onderdeel.',
         ha_connection: 'De eigen metingen van Home Assistant over zijn verbinding.',
+        with_its_device:
+          'Hoort bij een apparaat waarvan andere onderdelen blijven, dus het hele apparaat blijft.',
+        setpoint_shift: 'Gebruikt een setpointverschuiving die Whombat niet in het projectbestand vindt.',
+        setpoint_differs: 'Home Assistant leest of zet de temperatuur op andere adressen dan Whombat.',
       },
     },
   },

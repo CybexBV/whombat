@@ -127,7 +127,8 @@ const lowerOrNull = (s: string | null | undefined): string | null => {
  *   it, and several House devices may go to parts of one native device.
  * - Two entities naming the same native capability, or one naming several, are `unclear`: neither moves.
  * - A House device whose entities pair with several native devices is `ambiguous`.
- * - A House device with nothing paired stays with Home Assistant, each entity with the reason.
+ * - A House device with nothing paired stays with Home Assistant, each entity with the reason; so does one with only
+ *   some paired: the whole device stays, its paired entities `with_its_device`.
  */
 export function matchHaEntitiesByUniqueId(
   haDevices: readonly EntityMatchHaDevice[],
@@ -231,6 +232,33 @@ export function matchHaEntitiesByUniqueId(
     }
     const candidateKeys = [...natives.values()].map((n) => n.deviceKey).sort();
     const [native] = natives.values();
+    // Half a Home Assistant device on Whombat and half on Home Assistant would split one thing the person knows as
+    // one: it stays whole, and every entity of it is named.
+    const unpaired = stayingByDevice.get(dev.deviceId) ?? [];
+    if (natives.size === 1 && (unpaired.length > 0 || unclear.some((u) => u.deviceId === dev.deviceId))) {
+      devices.push({
+        deviceId: dev.deviceId,
+        status: 'unmatched',
+        native: null,
+        pairs: [],
+        proofs: [],
+        candidateKeys,
+      });
+      staying.push(
+        ...unpaired,
+        ...mine.map(
+          (c): EntityStaying => ({
+            deviceId: dev.deviceId,
+            capabilityId: c.cap.id,
+            name: c.cap.name,
+            entityId: c.cap.entityId,
+            kind: c.cap.kind,
+            reason: 'with_its_device',
+          }),
+        ),
+      );
+      continue;
+    }
     if (natives.size > 1 || !native) {
       devices.push({
         deviceId: dev.deviceId,
@@ -285,8 +313,13 @@ function stayingReason(
   if (shape.kind === 'ha_connection') return 'ha_connection';
   if (shape.kind === 'own') return 'own_unique_id';
   // A native device uses one of its addresses, in another way than Home Assistant does.
-  const held = shape.addresses.some((ga) => heldTokens.has(`integration_uid:${integration ?? 'knx'}:${ga}`));
-  return held ? 'read_differently' : 'not_in_project';
+  const isHeld = (ga: string) => heldTokens.has(`integration_uid:${integration ?? 'knx'}:${ga}`);
+  if (!shape.addresses.some(isHeld)) return 'not_in_project';
+  if (cap.kind !== 'climate') return 'read_differently';
+  // Home Assistant's climate id ends in its setpoint shift address, or `None`.
+  const shift = cap.meta.haUniqueId?.trim().split('_')[3];
+  if (shift && isGroupAddress(shift) && !isHeld(shift)) return 'setpoint_shift';
+  return 'setpoint_differs';
 }
 
 /** A moved device's place on its native device: the one under the native device's own key, or one of its parts. */

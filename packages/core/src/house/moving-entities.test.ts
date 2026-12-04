@@ -153,6 +153,39 @@ describe('matchHaEntitiesByUniqueId', () => {
     ]);
   });
 
+  it('keeps a Home Assistant device whole when only some of its entities pair, naming each one', () => {
+    const halfPaired: EntityMatchHaDevice = {
+      deviceId: 'hdv_half',
+      deviceName: 'Example hall group',
+      capabilities: [
+        ...entity('hall', 'light', '1/2/3').capabilities,
+        ...entity('ui', 'light', 'knx_es_01JD3XAMPLE000000000000000').capabilities,
+      ],
+    };
+    const result = matchHaEntitiesByUniqueId([halfPaired], [hallLight]);
+    expect(result.devices).toEqual([
+      expect.objectContaining({ deviceId: 'hdv_half', status: 'unmatched', pairs: [] }),
+    ]);
+    expect(result.staying.map((s) => [s.capabilityId, s.reason])).toEqual([
+      ['hcp_ui', 'made_in_ha_ui'],
+      ['hcp_hall', 'with_its_device'],
+    ]);
+  });
+
+  it('says when a thermostat stays over its setpoint shift or its other addresses', () => {
+    const result = matchHaEntitiesByUniqueId(
+      [
+        entity('shift', 'climate', '3/1/1_3/1/3_None_3/1/6'),
+        entity('readonly', 'climate', '3/1/1_3/1/2_None_None'),
+      ],
+      [thermostat],
+    );
+    expect(result.staying.map((s) => [s.deviceId, s.reason])).toEqual([
+      ['hdv_shift', 'setpoint_shift'],
+      ['hdv_readonly', 'setpoint_differs'],
+    ]);
+  });
+
   it('moves neither of two entities that claim the same native capability', () => {
     const result = matchHaEntitiesByUniqueId(
       [
