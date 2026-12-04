@@ -10,15 +10,21 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { Link, useSearch } from '@tanstack/react-router';
 import { financeRefusal, newBookAllPressId } from '@whombat/client/finance';
-import { useApproveProposal, useFinanceChart, useFinancePages } from '@whombat/client/finance/react';
+import {
+  useApproveProposal,
+  useFinanceChart,
+  useFinancePages,
+  useFinanceTodo,
+} from '@whombat/client/finance/react';
 import { invalidateFinance, queryKeys } from '@whombat/client/query';
 import { useSessionProtocol, useTheAgent, useWhombat } from '@whombat/client/react';
-import type {
-  FinanceAdministration,
-  FinanceBankLine,
-  FinanceDossierSummary,
-  FinanceTodoItem,
-  TodoGroup,
+import {
+  FINANCE_LIST_MAX,
+  type FinanceAdministration,
+  type FinanceBankLine,
+  type FinanceDossierSummary,
+  type FinanceTodoItem,
+  type TodoGroup,
 } from '@whombat/core';
 import { api } from '@whombat/core/contracts';
 import {
@@ -63,7 +69,7 @@ import {
   type TodoTarget,
   todoRow,
 } from './todoModel';
-import { forgetTodoOrder, keepTodoOrder, todoOrderScope } from './todoOrder';
+import { forgetTodoOrder, keepTodoOrder, todoOrderOf, todoOrderScope } from './todoOrder';
 import { YearEndTodo } from './YearEndTodo';
 
 const f = api.finance;
@@ -107,7 +113,7 @@ export function TodoTab({
   const [stopped, setStopped] = useState<string | null>(null);
   const [skipped, setSkipped] = useState<Record<string, string>>({});
   const [stripNotices, setStripNotices] = useState<string[]>([]);
-  const allowedOnly =
+  const allowedOnly: 'bank' | 'overdue' | 'deadlines' | undefined =
     search.only === 'bank'
       ? answersOn
         ? 'bank'
@@ -132,6 +138,16 @@ export function TodoTab({
     choice: useFinancePages(f.todo, query('choice'), (p) => p.nextCursor),
     look: useFinancePages(f.todo, query('look'), (p) => p.nextCursor),
   };
+  // Each section's first 200, as the document page reads them: the order a document opened from here steps through.
+  const whole = (group: TodoGroup) => {
+    const q = query(group);
+    return { ...q, query: { ...q.query, limit: FINANCE_LIST_MAX } };
+  };
+  const wholeSections = [
+    useFinanceTodo(whole('ready')),
+    useFinanceTodo(whole('choice')),
+    useFinanceTodo(whole('look')),
+  ];
   const all = Object.values(sections);
   const loaded = all.every((s) => s.loaded);
   const counts = sections.ready.pages[0]?.counts ?? sections.choice.pages[0]?.counts ?? null;
@@ -169,13 +185,19 @@ export function TodoTab({
       (search.only === 'overdue' && i.kind === 'overdue_invoice') ||
       (search.only === 'deadlines' && i.kind === 'deadline'));
   const items = (group: TodoGroup) => sections[group].pages.flatMap((p) => p.items).filter(shows);
-  // A document opened from here steps through To do's documents in the order shown here, not as they were the last time.
-  const shown = loaded ? JSON.stringify(GROUPS.map(({ group }) => todoDocuments(items(group)))) : null;
+  // A document opened from here steps through To do's documents in To do's order now, not as they were the last time.
+  const order =
+    loaded && wholeSections.every((w) => w.data)
+      ? todoOrderOf(
+          GROUPS.map(({ group }) => todoDocuments(items(group))),
+          wholeSections.map((w) => todoDocuments((w.data?.items ?? []).filter(shows))),
+        ).join(' ')
+      : null;
   const scope = todoOrderScope(burrow, search.admin);
   useEffect(() => forgetTodoOrder(), []);
   useEffect(() => {
-    if (shown !== null) keepTodoOrder(scope, JSON.parse(shown) as string[][]);
-  }, [scope, shown]);
+    if (order !== null) keepTodoOrder(scope, order ? order.split(' ') : []);
+  }, [scope, order]);
 
   if (all.some((s) => s.error) && !loaded)
     return (

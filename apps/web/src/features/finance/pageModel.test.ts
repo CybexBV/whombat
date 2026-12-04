@@ -16,7 +16,7 @@ import {
   todoDocuments,
   vatHero,
 } from './pageModel';
-import { forgetTodoOrder, keepTodoOrder, keptTodoOrder } from './todoOrder';
+import { forgetTodoOrder, keepTodoOrder, keptTodoOrder, todoOrderOf } from './todoOrder';
 
 const line = (accountCode: string, amount: number, extra: Partial<ProposalLine> = {}): ProposalLine => ({
   accountCode,
@@ -198,7 +198,7 @@ describe('To do’s stepper', () => {
   it('takes the order To do showed, before the page has read To do itself', () => {
     forgetTodoOrder();
     expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
-    keepTodoOrder('s', [['fds_a', 'fds_b'], ['fds_c']]);
+    keepTodoOrder('s', ['fds_a', 'fds_b', 'fds_c']);
     expect(keptTodoOrder('s', null, 'fds_b', false)).toEqual(['fds_a', 'fds_b', 'fds_c']);
     // The page's own read, after a decision moved B to another section, doesn't move it.
     expect(keptTodoOrder('s', [['fds_a'], ['fds_b', 'fds_c']], 'fds_b', true)).toEqual([
@@ -207,33 +207,38 @@ describe('To do’s stepper', () => {
       'fds_c',
     ]);
     // To do showing another business's documents forgets this one's.
-    keepTodoOrder('t', [['fds_z']]);
+    keepTodoOrder('t', ['fds_z']);
     expect(keptTodoOrder('s', null, 'fds_b', false)).toBeNull();
   });
 
-  it('adds the documents past To do’s shown rows from the page’s first read, each in its own section, once', () => {
+  it('keeps To do’s order as To do had it: each section’s first 200 and any row shown past them, never added to', () => {
     forgetTodoOrder();
-    // To do showed the first rows of each section; the page reads more of each.
-    keepTodoOrder('s', [['fds_a', 'fds_b'], ['fds_c'], []]);
-    const first = [['fds_a', 'fds_b', 'fds_b2'], ['fds_c', 'fds_c2'], ['fds_d']];
-    expect(keptTodoOrder('s', first, 'fds_b', false)).toEqual(['fds_a', 'fds_b', 'fds_c']);
-    expect(keptTodoOrder('s', first, 'fds_b', true)).toEqual([
+    // To do shows 50 rows a section and reads each section's first 200 for the stepper.
+    expect(
+      todoOrderOf(
+        [['fds_a', 'fds_b'], ['fds_c'], []],
+        [['fds_a', 'fds_b', 'fds_b2'], ['fds_c', 'fds_c2'], ['fds_d']],
+      ),
+    ).toEqual(['fds_a', 'fds_b', 'fds_b2', 'fds_c', 'fds_c2', 'fds_d']);
+    // Rows shown past a section's first 200 (Show more) come after them.
+    expect(todoOrderOf([['fds_a', 'fds_b', 'fds_b3']], [['fds_a', 'fds_b']])).toEqual([
       'fds_a',
       'fds_b',
-      'fds_b2',
-      'fds_c',
-      'fds_c2',
-      'fds_d',
+      'fds_b3',
     ]);
-    // A later read adds nothing: what came into To do since waits for To do.
-    expect(keptTodoOrder('s', [['fds_new', 'fds_a'], ['fds_c'], ['fds_d']], 'fds_b2', true)).toEqual([
-      'fds_a',
-      'fds_b',
-      'fds_b2',
-      'fds_c',
-      'fds_c2',
-      'fds_d',
-    ]);
+    keepTodoOrder('s', ['fds_a', 'fds_b', 'fds_c']);
+    // The page's own reads, the first one too, add nothing: the count stays.
+    expect(
+      keptTodoOrder(
+        's',
+        [
+          ['fds_a', 'fds_b', 'fds_x'],
+          ['fds_c', 'fds_y'],
+        ],
+        'fds_c',
+        true,
+      ),
+    ).toEqual(['fds_a', 'fds_b', 'fds_c']);
   });
 
   it('moves on after the decisions that take a document out of To do', () => {

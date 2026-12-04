@@ -176,7 +176,10 @@ describe('a document', () => {
     const page = held();
     answer(services, { [f.todo.id]: (q) => byGroup(list, q, page) });
     const { location } = renderApp('/finance/todo', services);
-    await user.click(await waitForRow('fds_fxacme'));
+    const row = await waitForRow('fds_fxacme');
+    await settle(services);
+    page.on = true;
+    await user.click(row);
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
     await waitForStepAt(2, 3);
     // The page's own read of To do comes after a decision that put the document first.
@@ -195,7 +198,10 @@ describe('a document', () => {
     const page = held();
     answer(services, { [f.todo.id]: (q) => byGroup(list, q, page) });
     const { location } = renderApp('/finance/todo', services);
-    await user.click(await waitForRow('fds_fxacme'));
+    const row = await waitForRow('fds_fxacme');
+    await settle(services);
+    page.on = true;
+    await user.click(row);
     const notInvoice = await waitFor(() => {
       const el = document.querySelector<HTMLElement>('[data-not-invoice]');
       expect(el).not.toBeNull();
@@ -205,6 +211,30 @@ describe('a document', () => {
     await user.click(notInvoice);
     await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxdup'));
     page.release();
+  });
+
+  it('keeps the place and count it shows first while the page reads To do', async () => {
+    const user = userEvent.setup();
+    const services = fixtureServices({ finance: 'seeded' });
+    // To do's rows show three documents; each section's first 200 hold one more, past them.
+    const shown = await todoOf(services, ['fds_fxenergy', 'fds_fxacme', 'fds_fxdup']);
+    const more = await todoOf(services, ['fds_fxenergy', 'fds_fxcloud', 'fds_fxacme', 'fds_fxdup']);
+    const page = held();
+    answer(services, { [f.todo.id]: (q) => byGroup(Number(q.limit) === 50 ? shown : more, q, page) });
+    const { location } = renderApp('/finance/todo', services);
+    const row = await waitForRow('fds_fxacme');
+    await settle(services);
+    page.on = true;
+    await user.click(row);
+    await waitFor(() => expect(location()).toContain('/finance/documents/fds_fxacme'));
+    const first = await waitFor(() => {
+      const at = stepAt();
+      expect(at).not.toBeNull();
+      return at;
+    });
+    page.release();
+    await readAgain(services);
+    expect(stepAt()).toEqual(first);
   });
 
   it('steps on to a document To do shows in a later section, past To do’s first 200', async () => {
@@ -250,25 +280,30 @@ describe('a document', () => {
   });
 });
 
-/** A read held back until the test releases it. */
+/** Reads held back, once `on`, until the test releases them. */
 function held() {
   let release = () => {};
   const until = new Promise<void>((r) => {
     release = r;
   });
-  return { until, release: () => release() };
+  return { on: false, until, release: () => release() };
+}
+
+/** Every read the screen asked for has its answer. */
+async function settle(services: AppServices) {
+  await waitFor(() => expect(services.queryClient.isFetching()).toBe(0));
 }
 
 /**
- * To do's answer for each section (its group) with the list as it is when it answers; the document page's reads of To
- * do (up to 200, To do's own sections read 50 at a time) are held back by `page`.
+ * To do's answer for each section (its group) with the list as it is when it answers; once the test opens a document,
+ * the document page's reads of To do (up to 200; To do's rows are read 50 at a time) are held back by `page`.
  */
 async function byGroup(
   list: () => ReturnType<ReturnType<typeof todo>>,
   q: Record<string, unknown>,
   page: ReturnType<typeof held>,
 ) {
-  if (Number(q.limit) !== 50) await page.until;
+  if (page.on && Number(q.limit) !== 50) await page.until;
   const all = list();
   return { ...all, items: all.items.filter((i) => !q.group || i.group === q.group) };
 }
@@ -294,7 +329,11 @@ async function waitForStepAt(at: number, total: number) {
 
 /** What every save does: Finance's reads are read again, and the page draws what they say now. */
 async function readAgain(services: AppServices) {
-  await act(() => services.queryClient.refetchQueries({ type: 'active' }));
+  await act(async () => {
+    await services.queryClient.refetchQueries({ type: 'active' });
+    // The reads tell the screen on the next tick.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 }
 
 async function waitForStep(way: 'prev' | 'next') {

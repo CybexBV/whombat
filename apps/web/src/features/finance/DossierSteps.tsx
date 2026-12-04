@@ -23,10 +23,9 @@ import { todoFilter } from './TodoTab';
 import { keptTodoOrder, todoFlat, todoOrderScope } from './todoOrder';
 
 /**
- * Where this document is in To do's documents, for the business To do showed (the address keeps it). The page reads To
- * do section by section as To do does, the first 200 of each, so every document To do shows is in it. The order is the
- * one To do showed when stepping began (`todoOrder.ts`): a save reads To do again, and the document it changed may have
- * moved or left.
+ * Where this document is in To do's documents, for the business To do showed (the address keeps it). The order is the
+ * one To do had when stepping began (`todoOrder.ts`): a save reads To do again, and the document it changed may have
+ * moved or left. The page reads To do section by section, the first 200 of each, for which documents are still in it.
  */
 export function useTodoSteps(burrow: string, dossierId: string, search: FinanceSearch): Step | null {
   const protocol = useSessionProtocol();
