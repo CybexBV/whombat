@@ -14,11 +14,11 @@ import {
 import { prepareTurnFiles } from '../attachments';
 import { commandsContextOf } from '../commands/api';
 import { prepareConversationFiles } from '../files';
+import { TurnRefusal } from '../workspace';
 import { filesCacheOf } from './deps';
 import type { BuiltTurn } from './input';
 import type { TurnScope } from './scope';
 import type { TurnShape } from './shape';
-import { TurnRefusal } from '../workspace';
 
 /** Where the conversation's Files are laid out for the turn, if anywhere: `~/files` of the agent's home. */
 export type FilesPlace = 'home' | null;
