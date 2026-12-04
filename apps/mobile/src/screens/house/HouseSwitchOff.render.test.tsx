@@ -14,11 +14,12 @@ afterEach(async () => {
   unmount = null;
 });
 
-async function page() {
+async function page(reply?: (url: string, answer: Response) => Response | Promise<Response>) {
   const onToast = vi.fn();
   const onRemoved = vi.fn();
   const screen = await renderOnPhone(
     <HouseHaNeedsPage burrow={BURROW} sourceId={SOURCE} onToast={onToast} onRemoved={onRemoved} />,
+    reply ? { reply } : {},
   );
   unmount = screen.unmount;
   await screen.settle();
@@ -73,5 +74,40 @@ describe('what still needs Home Assistant on the phone', () => {
     await screen.settle();
     expect(screen.all('Switch')[0]?.props.value).toBe(true);
     expect(screen.texts()).toContain(w.paused);
+  });
+
+  it('reads Home Assistant again on Check again, but not while it is paused', async () => {
+    const asked: string[] = [];
+    const { screen } = await page((url, answer) => {
+      asked.push(new URL(url).pathname);
+      return answer;
+    });
+    const refreshes = () => asked.filter((p) => p.endsWith('/house/inventory/refresh')).length;
+    const check = () => screen.buttons().find((b) => b.label === w.check);
+    await check()?.press();
+    await screen.settle();
+    expect(refreshes()).toBe(1);
+
+    const [sw] = screen.all('Switch');
+    await act(async () => {
+      sw?.props.onValueChange(true);
+    });
+    await screen.settle();
+    await check()?.press();
+    await screen.settle();
+    expect(refreshes()).toBe(1);
+  });
+
+  it('says Home Assistant was never read, not that nothing needs it, before its first read', async () => {
+    const { screen } = await page(async (url, answer) => {
+      if (!new URL(url).pathname.endsWith('/house/home-assistant/needs') || !answer.ok) return answer;
+      const body = (await answer.json()) as Record<string, unknown>;
+      return new Response(JSON.stringify({ ...body, readAt: null, ready: false, items: [], total: 0 }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      });
+    });
+    expect(screen.texts().filter((t) => t === w.neverRead)).toHaveLength(2);
+    expect(screen.texts().some((t) => t.startsWith(w.still(0)))).toBe(false);
   });
 });

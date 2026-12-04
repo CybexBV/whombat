@@ -4,7 +4,7 @@
  * Home Assistant that was removed.
  */
 import { formatHouseError, formatHouseTime, houseRefusal } from '@whombat/client/house';
-import { useDecideHouseInventory } from '@whombat/client/house-inventory/react';
+import { useDecideHouseInventory, useRefreshHouseInventory } from '@whombat/client/house-inventory/react';
 import {
   formatHaBlockers,
   formatHaNeedLine,
@@ -179,6 +179,7 @@ export function HouseHaNeedsSubView({
   const pause = usePauseHouseHa(burrow);
   const remove = useRemoveHouseHa(burrow);
   const decide = useDecideHouseInventory(burrow);
+  const refresh = useRefreshHouseInventory(burrow);
   const refusal = useRefusalWords();
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
@@ -221,6 +222,18 @@ export function HouseHaNeedsSubView({
     }
   };
 
+  // Reads Home Assistant again first (a paused one isn't asked), then counts from that read.
+  const checkAgain = async () => {
+    setError(null);
+    try {
+      if (!head.paused) await refresh.mutateAsync({ sourceId });
+    } catch (err) {
+      setError(refusal(err));
+    }
+    await needs.refetch();
+  };
+  const checking = refresh.isPending || needs.isFetching;
+
   return (
     <>
       {error ? (
@@ -243,10 +256,10 @@ export function HouseHaNeedsSubView({
           <button
             type="button"
             className={cx(styles.btn, styles.btnSm)}
-            disabled={needs.isFetching}
-            onClick={() => void needs.refetch()}
+            disabled={checking}
+            onClick={() => void checkAgain()}
           >
-            {needs.isFetching ? w.checking : w.check}
+            {checking ? w.checking : w.check}
           </button>
         </div>
       </div>
@@ -328,7 +341,13 @@ export function HouseHaNeedsSubView({
       <div className={styles.ctl}>
         <div className={styles.ctlTx}>
           <b>{w.remove.title}</b>
-          <small>{head.ready ? w.remove.hint : `${w.still(head.totals.needed)}. ${w.remove.blocked}`}</small>
+          <small>
+            {head.ready
+              ? w.remove.hint
+              : head.readAt
+                ? `${w.still(head.totals.needed)}. ${w.remove.blocked}`
+                : w.neverRead}
+          </small>
         </div>
         <div className={styles.ctlEnd}>
           <button

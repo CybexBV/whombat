@@ -155,7 +155,7 @@ export function createHouseSwitchOffFixtureWorld(
     helpers: tally(0, 0, 0),
     appleHome: tally(2, 2, 0),
   };
-  const readAt = new Date(2026, 11, 4, 9, 12).toISOString();
+  let readAt = new Date(2026, 11, 4, 9, 12).toISOString();
   let pausedAt: string | null = null;
   let removed = false;
   let keptRemoved = false;
@@ -258,6 +258,13 @@ export function createHouseSwitchOffFixtureWorld(
       }
       removed = true;
       return json({ removedSourceId: HA_SOURCE_ID, retiredDevices: 2, keptSourceId: KEPT_SOURCE_ID });
+    }
+
+    // Check again reads Home Assistant first: the list counts from that read.
+    if (method === 'POST' && matchPath(api.house['inventory.refresh'].path, path)) {
+      const res = await inner(req);
+      if (res?.ok) readAt = ((await res.clone().json()) as { readAt: string }).readAt;
+      return res;
     }
 
     if (method === 'POST' && matchPath(api.house['inventory.decide'].path, path)) {

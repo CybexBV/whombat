@@ -4,7 +4,7 @@
  * the row of devices kept from a Home Assistant that was removed.
  */
 import { formatHouseError, formatHouseTime, houseRefusal } from '@whombat/client/house';
-import { useDecideHouseInventory } from '@whombat/client/house-inventory/react';
+import { useDecideHouseInventory, useRefreshHouseInventory } from '@whombat/client/house-inventory/react';
 import {
   formatHaBlockers,
   formatHaNeedLine,
@@ -190,6 +190,7 @@ export function HouseHaNeedsPage({
   const pause = usePauseHouseHa(burrow);
   const remove = useRemoveHouseHa(burrow);
   const decide = useDecideHouseInventory(burrow);
+  const refresh = useRefreshHouseInventory(burrow);
   const [error, setError] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
 
@@ -229,6 +230,18 @@ export function HouseHaNeedsPage({
     }
   };
 
+  // Reads Home Assistant again first (a paused one isn't asked), then counts from that read.
+  const checkAgain = async () => {
+    setError(null);
+    try {
+      if (!head.paused) await refresh.mutateAsync({ sourceId });
+    } catch (err) {
+      setError(refusalWords(err, locale));
+    }
+    await needs.refetch();
+  };
+  const checking = refresh.isPending || needs.isFetching;
+
   const removeNow = async () => {
     setError(null);
     try {
@@ -265,10 +278,10 @@ export function HouseHaNeedsPage({
           first
         >
           <Button
-            label={needs.isFetching ? w.checking : w.check}
+            label={checking ? w.checking : w.check}
             variant="secondary"
-            disabled={needs.isFetching}
-            onPress={() => void needs.refetch()}
+            disabled={checking}
+            onPress={() => void checkAgain()}
           />
         </HouseRow>
         {haNeedsTotalsRows(head.totals, locale).map((row) => (
@@ -343,7 +356,13 @@ export function HouseHaNeedsPage({
         <HouseSectionLabel>{w.remove.title}</HouseSectionLabel>
         <HouseRow
           title={w.remove.title}
-          sub={head.ready ? w.remove.hint : `${w.still(head.totals.needed)}. ${w.remove.blocked}`}
+          sub={
+            head.ready
+              ? w.remove.hint
+              : head.readAt
+                ? `${w.still(head.totals.needed)}. ${w.remove.blocked}`
+                : w.neverRead
+          }
           first
         >
           <Button
