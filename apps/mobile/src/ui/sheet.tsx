@@ -106,8 +106,12 @@ export function Sheet({
           accessibilityLabel={label}
           onSides={(e) => setSides(e.nativeEvent)}
           style={{
-            marginLeft: sides.left,
-            marginRight: sides.right,
+            // Out of the modal's flow: the modal is only as tall as the sheet is now, and a panel in its flow could
+            // never grow past that when what it holds grows (a device's readings arriving after “Loading”).
+            position: 'absolute',
+            top: 0,
+            left: sides.left,
+            right: sides.right,
             // Of the window, not of the sheet, which is as tall as the panel.
             maxHeight: (screen.height * Number.parseFloat(maxHeight)) / 100,
             // The grabber's room on top, where the drawn handle was; the system keeps the home indicator's under it.
