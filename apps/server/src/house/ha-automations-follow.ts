@@ -6,8 +6,9 @@
  * the moving flow's replacement listeners all hear the same thing. Kept apart from the adoption code so the house
  * automation commands can call it without importing the automations commands.
  */
-import { and, eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import type { ApplyContext } from '../commit/types';
+import type { Tx } from '../db/client';
 import { houseHaAutomationImports } from '../db/schema/index';
 import { notifyHouseHaAutomationRuntime, notifyHouseHaReplacement } from './ha-automations-hook';
 
@@ -122,4 +123,30 @@ export async function forgetBroughtOverItem(ctx: ApplyContext, whombatId: string
 /** Whether a brought-over item names another by its Whombat id (a helper, script or scene it uses). */
 export function usesBroughtOverId(row: typeof houseHaAutomationImports.$inferSelect, id: string): boolean {
   return JSON.stringify([row.program, row.sequence, row.scene]).includes(`"${id}"`);
+}
+
+/**
+ * The brought-over automation that replaces Home Assistant's `entityId` and is on now, read and locked in the caller's
+ * transaction, or null. A move asks this before Home Assistant's original is switched off, rather than trusting its own
+ * copy of the flag, which a restart between a commit and its notice can leave behind.
+ */
+export async function runningReplacementOf(
+  tx: Tx,
+  houseId: string,
+  haSourceId: string,
+  entityId: string,
+): Promise<string | null> {
+  const rows = await tx
+    .select({ id: houseHaAutomationImports.id, enabled: houseHaAutomationImports.enabled })
+    .from(houseHaAutomationImports)
+    .where(
+      and(
+        eq(houseHaAutomationImports.houseId, houseId),
+        eq(houseHaAutomationImports.sourceId, haSourceId),
+        eq(houseHaAutomationImports.itemKind, 'automation'),
+        eq(sql`lower(${houseHaAutomationImports.haEntityId})`, entityId.toLowerCase()),
+      ),
+    )
+    .for('update');
+  return rows.find((r) => r.enabled)?.id ?? null;
 }
