@@ -34,7 +34,12 @@ import {
   normalizeIeeeAddr,
   seedHerdsmanDatabase,
 } from './backup.js';
-import { installDoorSendGuard, runUnderDoorGate, runWithinDeadline } from './door-send-guard.js';
+import {
+  installDoorSendGuard,
+  runUnderDoorGate,
+  runWithinDeadline,
+  zigbeeSendRule,
+} from './door-send-guard.js';
 import {
   buildCapabilityState,
   buildCoordinatorDevice,
@@ -1333,11 +1338,14 @@ export async function startZigbeeInstance(
       };
     }
 
-    // Every action's request goes out now or not at all: herdsman would otherwise keep it for a sleeping device and
-    // send it when the device wakes, long after the person was answered.
-    const doorTimeoutMs = plan.isDoorCommand ? ZIGBEE_DOOR_COMMAND_TIMEOUT_MS : null;
-    const targetEndpoint = wrapDoorEndpoint(rawEndpoint, doorTimeoutMs);
-    const targetDevice = wrapDoorDevice(entry.zhDevice, doorTimeoutMs);
+    // A door, lock, gate, valve, siren or alarm command goes out now or not at all: herdsman would otherwise keep it for
+    // a sleeping device and send it when the device wakes, long after the person was answered. Everyday commands keep
+    // herdsman's own way.
+    const rule = zigbeeSendRule(binding, plan.isDoorCommand, entry.zhDevice);
+    const doorTimeoutMs = rule === 'door' ? ZIGBEE_DOOR_COMMAND_TIMEOUT_MS : null;
+    const immediate = rule === 'door' || rule === 'strict';
+    const targetEndpoint = immediate ? wrapDoorEndpoint(rawEndpoint, doorTimeoutMs) : rawEndpoint;
+    const targetDevice = immediate ? wrapDoorDevice(entry.zhDevice, doorTimeoutMs) : entry.zhDevice;
 
     const keys = Object.keys(plan.message);
     const invokedConverters = new Set<unknown>();
@@ -1413,8 +1421,8 @@ export async function startZigbeeInstance(
       if (!doorSendsGuarded) return await trackTraffic(deviceKey, runConverters());
       // At the action's deadline (a door command's 10 s at most) the gate closes: a frame still waiting in herdsman's
       // queue is dropped there, never sent late.
-      return await runWithinDeadline(ctx, req, plan.isDoorCommand, (gate) =>
-        trackTraffic(deviceKey, runUnderDoorGate(gate, runConverters)),
+      return await runWithinDeadline(ctx, req, rule, (gate) =>
+        trackTraffic(deviceKey, gate ? runUnderDoorGate(gate, runConverters) : runConverters()),
       );
     } catch (err) {
       return classifyActionError(err);

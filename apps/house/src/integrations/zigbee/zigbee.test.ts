@@ -591,6 +591,8 @@ class Endpoint implements ZigbeeEndpointLike {
   }> = [];
   /** Non-zero simulates a sleeping device with `pendingRequestTimeout > 0` in herdsman's `Endpoint.sendRequest`. */
   pendingRequestTimeout = 0;
+  /** What herdsman keeps for this sleeping device: it goes out, and its sender hears back, when the device wakes. */
+  private readonly untilWake: (() => void)[] = [];
   nextError: Error | null = null;
   hangNextCommand = false;
   private readonly owner: Device;
@@ -603,6 +605,21 @@ class Endpoint implements ZigbeeEndpointLike {
 
   getDevice(): Device {
     return this.owner;
+  }
+
+  /** The sleeping device checks in: herdsman sends what it kept. */
+  wake(): void {
+    for (const send of this.untilWake.splice(0)) send();
+  }
+
+  /** Like herdsman's `pendingRequests.queue`: settles once the device woke and got the request again. */
+  private keepUntilWake(resend: () => void): Promise<void> {
+    return new Promise<void>((resolve) => {
+      this.untilWake.push(() => {
+        resend();
+        resolve();
+      });
+    });
   }
 
   getClusterAttributeValue(): unknown {
@@ -656,6 +673,9 @@ class Endpoint implements ZigbeeEndpointLike {
       // Mirror zigbee-herdsman `Endpoint.sendRequest`: queue on failure unless `sendPolicy === 'immediate'`.
       if (this.pendingRequestTimeout > 0 && options?.sendPolicy !== 'immediate') {
         this.queuedRequests.push({ kind: 'command', cluster, target: command });
+        return await this.keepUntilWake(() =>
+          this.commands.push({ endpointId: this.ID, cluster, command, payload, options }),
+        );
       }
       throw err;
     }
@@ -680,6 +700,9 @@ class Endpoint implements ZigbeeEndpointLike {
       this.nextError = null;
       if (this.pendingRequestTimeout > 0 && options?.sendPolicy !== 'immediate') {
         this.queuedRequests.push({ kind: 'write', cluster, target: Object.keys(attributes).join(',') });
+        return await this.keepUntilWake(() =>
+          this.writes.push({ endpointId: this.ID, cluster, attributes, options }),
+        );
       }
       throw err;
     }
@@ -709,6 +732,8 @@ class Device implements ZigbeeDeviceLike {
   adapterQueue?: HerdsmanQueue;
   /** The stick-wide lock (herdsman's real `AsyncMutex`) every frame is written under. */
   stickLock?: AsyncMutex;
+  /** Non-zero for a sleeping device herdsman keeps requests for until it wakes. */
+  readonly pendingRequestTimeout: number;
 
   constructor(opts: {
     ieeeAddr: string;
@@ -728,6 +753,7 @@ class Device implements ZigbeeDeviceLike {
     this.modelID = opts.modelID;
     this.powerSource = opts.powerSource;
     this.interviewState = opts.interviewState ?? 'SUCCESSFUL';
+    this.pendingRequestTimeout = opts.pendingRequestTimeout ?? 0;
     this.endpoints = (opts.endpointIds ?? [1]).map((id) => {
       const ep = new Endpoint(id, this);
       ep.pendingRequestTimeout = opts.pendingRequestTimeout ?? 0;
@@ -1005,7 +1031,30 @@ function makeDefinitions(hooks?: {
     'EX-PLUG',
   );
 
+  const valveDef = attachHooks(
+    {
+      zigbeeModel: ['EX-VALVE'],
+      model: 'EX-VALVE',
+      vendor: 'Example',
+      description: 'Battery water valve',
+      fromZigbee: [],
+      toZigbee: [
+        {
+          key: ['valve_switch'],
+          convertSet: async (entity: ZigbeeEndpointLike, _key: string, value: unknown) => {
+            await entity.command?.('genOnOff', value === 'OPEN' ? 'on' : 'off', {});
+            return { state: { valve_switch: value } };
+          },
+        },
+      ],
+      exposes: [new Binary('valve_switch', access.STATE_SET, 'OPEN', 'CLOSE')],
+      version: '0.0.1',
+    },
+    'EX-VALVE',
+  );
+
   return new Map([
+    ['EX-VALVE', valveDef],
     ['EX-LIGHT', lightDef],
     ['EX-LOCK', lockDef],
     ['EX-GARAGE', garageDef],
@@ -3701,7 +3750,50 @@ describe('zigbee action deadlines', () => {
     }
   });
 
-  it('drops a light command that waited past its deadline, and never leaves one for a sleeping device', async () => {
+  it('sends a valve command at once or not at all, even to a sleeping valve', async () => {
+    const valveDev = new Device({
+      ieeeAddr: '0x00158d0001000004',
+      type: 'EndDevice',
+      networkAddress: 0x1004,
+      modelID: 'EX-VALVE',
+      pendingRequestTimeout: 60_000,
+    });
+    const valveEp = must(valveDev.endpoints[0], 'valve ep');
+    const { ctx, instance, hold } = await start([valveDev]);
+    const open = (notAfter?: number) =>
+      instance.act(
+        actionRequest({
+          deviceKey: valveDev.ieeeAddr,
+          capabilityKey: 'valve_switch',
+          kind: 'valve',
+          action: { kind: 'turn_on' },
+          ...(notAfter !== undefined ? { notAfter } : {}),
+        }),
+      );
+
+    try {
+      // The valve is asleep: the command fails now and herdsman keeps nothing for later.
+      valveEp.nextError = new Error('Timeout after 10000ms (MAC_NO_ACK)');
+      expect((await open()).outcome).toBe('not_confirmed');
+      expect(valveEp.commands[0]?.options).toMatchObject({ sendPolicy: 'immediate' });
+      expect(valveEp.queuedRequests).toHaveLength(0);
+      valveEp.wake();
+      expect(valveEp.commands).toHaveLength(1);
+
+      // Waiting in the queue past its deadline, it is dropped there.
+      const release = hold(valveDev);
+      const late = open(ctx.now() + 2_000);
+      await settle();
+      ctx.advance(2_000);
+      await release();
+      expect(await late).toEqual(notReached);
+      expect(valveEp.commands).toHaveLength(1);
+    } finally {
+      await instance.stop();
+    }
+  });
+
+  it('drops an everyday command that waited past its deadline, and keeps one for a sleeping device until it wakes', async () => {
     const lightDev = new Device({
       ieeeAddr: '0x00158d0001000001',
       type: 'Router',
@@ -3718,18 +3810,19 @@ describe('zigbee action deadlines', () => {
     const lightEp = must(lightDev.endpoints[0], 'light ep');
     const sleepyEp = must(sleepyLight.endpoints[0], 'sleepy ep');
     const { ctx, instance, hold } = await start([lightDev, sleepyLight]);
-    const turnOn = (dev: Device, notAfter?: number) =>
+    const turnOn = (dev: Device, notAfter: number) =>
       instance.act(
         actionRequest({
           deviceKey: dev.ieeeAddr,
           capabilityKey: 'state',
           kind: 'light',
           action: { kind: 'turn_on' },
-          ...(notAfter !== undefined ? { notAfter } : {}),
+          notAfter,
         }),
       );
 
     try {
+      // A device that always listens: the command waiting past its deadline is dropped, never sent.
       const release = hold(lightDev);
       const late = turnOn(lightDev, ctx.now() + 2_000);
       await settle();
@@ -3738,10 +3831,18 @@ describe('zigbee action deadlines', () => {
       expect(await late).toEqual(notReached);
       expect(lightEp.commands).toHaveLength(0);
 
+      // A sleeping one: herdsman keeps the command, the answer says so, and the device gets it when it wakes.
       sleepyEp.nextError = new Error('Timeout after 10000ms (MAC_NO_ACK)');
-      expect((await turnOn(sleepyLight)).outcome).toBe('not_confirmed');
-      expect(sleepyEp.commands[0]?.options).toMatchObject({ sendPolicy: 'immediate' });
-      expect(sleepyEp.queuedRequests).toHaveLength(0);
+      const kept = turnOn(sleepyLight, ctx.now() + 5_000);
+      await settle();
+      ctx.advance(5_000);
+      const answer = await kept;
+      expect(answer).toMatchObject({ outcome: 'not_confirmed', errorCode: 'not_confirmed' });
+      expect(answer.detail).toMatch(/wakes/);
+      expect(sleepyEp.queuedRequests).toHaveLength(1);
+      expect(sleepyEp.commands[0]?.options?.sendPolicy).not.toBe('immediate');
+      sleepyEp.wake();
+      expect(sleepyEp.commands).toHaveLength(2);
     } finally {
       await instance.stop();
     }
