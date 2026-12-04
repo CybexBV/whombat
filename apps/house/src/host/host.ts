@@ -70,6 +70,8 @@ function rejectWhenAborted(signal: AbortSignal): { promise: Promise<never>; disp
   const promise = new Promise<never>((_, reject) => {
     fail = () => reject(new DeadlinePassedError('the instance stopped'));
   });
+  // Nobody may be waiting on it (an action that never reached its integration): its rejection is no fault then.
+  promise.catch(() => undefined);
   if (signal.aborted) fail();
   else signal.addEventListener('abort', fail, { once: true });
   return { promise, dispose: () => signal.removeEventListener('abort', fail) };
@@ -96,6 +98,8 @@ const NOT_CONFIRMED: HouseServiceActResult = {
   errorCode: 'not_confirmed',
   detail: null,
 };
+/** The answer for an action that never reached the integration, so nothing was sent. */
+const NOT_REACHED: HouseServiceActResult = { outcome: 'failed', errorCode: 'not_reached', detail: null };
 
 /**
  * Integrations whose controller binds a single box-wide fixed port (Matter binds UDP 5541) and therefore allow at
@@ -1154,15 +1158,23 @@ export class HouseHost {
     const notAfter = Math.min(params.notAfter, now + HOUSE_SERVICE_ACT_MS);
     const leftMs = notAfter - now;
     if (leftMs <= 0) {
-      return { outcome: 'failed', errorCode: 'not_reached', detail: null };
+      return NOT_REACHED;
     }
     // The instance stopping (a pause, a restart, a removal) ends the action too: it can't be confirmed any more.
     const stopped = rt.controller?.signal ?? null;
+    if (stopped?.aborted) {
+      return NOT_REACHED;
+    }
     const stoppedWait = stopped ? rejectWhenAborted(stopped) : null;
     try {
       const res = await runWithAbortDeadline(
         (deadline) => {
           const signal = stopped ? AbortSignal.any([deadline, stopped]) : deadline;
+          // Checked again where the integration is called, a turn later: an action whose deadline passed or whose
+          // instance stopped by then never reaches it, so nothing can be sent.
+          if (signal.aborted || this.#now() >= notAfter) {
+            return Promise.resolve(NOT_REACHED);
+          }
           const work = instance.act({
             deviceKey: params.deviceKey,
             capabilityKey: params.capabilityKey,
