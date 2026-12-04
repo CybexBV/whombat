@@ -1014,20 +1014,52 @@ export function translateServiceAction(
         });
         continue;
       }
-      recordDep(c, 'scene', scid);
-      if (!tr.scene) {
-        c.reasons.push({ code: 'dependency_stays_in_ha', entityId: scid, targetName: tr.name });
+      const lockSteps = tr.automationLockSteps ?? [];
+      if (!tr.scene && lockSteps.length === 0) {
+        recordDep(c, 'scene', scid);
+        const unlockReasons = tr.reasons.filter(
+          (r) => r.code === 'allowlist_refused' && r.allowlistCode === 'unlock_not_allowed',
+        );
+        if (unlockReasons.length > 0) {
+          c.reasons.push(...unlockReasons);
+        } else {
+          c.reasons.push({ code: 'dependency_stays_in_ha', entityId: scid, targetName: tr.name });
+        }
         continue;
       }
-      if (data.transition !== undefined && data.transition !== null) {
+      if (tr.scene) {
+        recordDep(c, 'scene', scid);
+        if (data.transition !== undefined && data.transition !== null) {
+          c.changes.push({
+            code: 'light_transition_omitted',
+            entityId: scid,
+            targetName: tr.name,
+            from: String(data.transition),
+          });
+        }
+        out.push({ kind: 'scene', sceneId: tr.scene.id, onError: 'stop', skipUnavailable: true });
+      }
+      if (lockSteps.length > 0) {
+        const lockNames: string[] = [];
+        for (const lockStep of lockSteps) {
+          const cap = c.index.allowlistLookup.getCapability(lockStep.deviceId, lockStep.capabilityId);
+          if (cap?.deviceName && !lockNames.includes(cap.deviceName)) lockNames.push(cap.deviceName);
+          out.push({
+            kind: 'capability',
+            deviceId: lockStep.deviceId,
+            capabilityId: lockStep.capabilityId,
+            command: lockStep.command,
+            onError: 'stop',
+            skipUnavailable: true,
+          });
+        }
         c.changes.push({
-          code: 'light_transition_omitted',
+          code: 'scene_locks_to_steps',
           entityId: scid,
           targetName: tr.name,
-          from: String(data.transition),
+          ...(lockNames.length > 0 ? { names: lockNames.slice(0, 12) } : {}),
         });
       }
-      out.push({ kind: 'scene', sceneId: tr.scene.id, onError: 'stop', skipUnavailable: true });
     }
     return out;
   }

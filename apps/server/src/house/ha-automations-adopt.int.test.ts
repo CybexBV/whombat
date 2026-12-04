@@ -20,10 +20,12 @@ import {
   type HouseCapabilityMeta,
   type HouseCapabilityState,
   HouseHelperDefinition,
+  HouseSceneDefinition,
   HouseSequenceDefinition,
   matchDeviceCapabilities,
   newId,
 } from '@whombat/core';
+import { HOUSE_WIRING_MINOR } from '@whombat/protocol/session';
 import { and, eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
@@ -46,6 +48,7 @@ import {
   houseHaAutomationImports,
   houseHelpers,
   houseRooms,
+  houseScenes,
   houseSequences,
   houseSources,
   houses,
@@ -59,10 +62,15 @@ import { HouseAutomationsService } from './automations-service';
 import { houseRoomsSet } from './commands';
 import { houseHaAutomationsRemove, houseHaAutomationsSetEnabled } from './commands-ha-automations';
 import { houseMovePrepare, houseMoveRollback, houseMoveSwitch } from './commands-moving';
+import { houseSceneRun } from './commands-scenes';
 import type { EngineActionRequest } from './engine';
-import { adoptedActingOnSources } from './ha-automations-adopt';
+import { adoptedActingOnSources, broughtOverStillDependingOn } from './ha-automations-adopt';
 import { setHouseHaAutomationRuntime } from './ha-automations-hook';
-import { switchOffHouseHaAutomationInHa } from './ha-automations-reads';
+import {
+  downgradeHaProposalDetailForMinor,
+  downgradeHaProposalItemForMinor,
+  switchOffHouseHaAutomationInHa,
+} from './ha-automations-reads';
 import { followHaAutomationReplacements, readHouseMovePreview } from './moving';
 import { houseServiceFor } from './service';
 
@@ -1017,6 +1025,164 @@ describe('a whole integration moving off Home Assistant', () => {
       await svc.sweep();
       cached.mockRestore();
     }
+  });
+});
+
+describe('adopting brought-over scenes, scripts and helpers on their own', () => {
+  it('adopts a brought-over scene alone into house_scenes, runs it, runs it from an automation, and clears removal block', async () => {
+    const sceneId = 'hsc_porch_cozy';
+    const helperId = 'hhp_standalone_mode';
+    const scriptId = 'hsq_standalone_porch';
+    const autoId = newId('automation');
+
+    await broughtOver({
+      id: sceneId,
+      itemKind: 'scene',
+      name: 'Porch cozy',
+      scene: HouseSceneDefinition.parse({
+        id: sceneId,
+        name: 'Porch cozy',
+        actions: [
+          { deviceId: porchId, capabilityId: porchCapId, command: { kind: 'turn_on', brightness: 45 } },
+        ],
+      }),
+    });
+    await broughtOver({
+      id: helperId,
+      itemKind: 'helper',
+      name: 'Guest quiet',
+      helperDefinition: HouseHelperDefinition.parse({ id: helperId, name: 'Guest quiet', kind: 'mode' }),
+      helperState: { kind: 'mode', on: false, changedAt: w.now().getTime() },
+    });
+    await broughtOver({
+      id: scriptId,
+      itemKind: 'script',
+      name: 'Porch dim',
+      sequence: HouseSequenceDefinition.parse({
+        id: scriptId,
+        name: 'Porch dim',
+        revision: 1,
+        mode: 'ignore',
+        maxRunsPerHour: 60,
+        steps: [{ kind: 'scene', sceneId, onError: 'stop', skipUnavailable: false }],
+      }),
+    });
+
+    // Unadopted items still block removing the Home Assistant source.
+    expect(await broughtOverStillDependingOn(db() as never, [haSourceId])).not.toBeNull();
+
+    // 1. Adopt the scene alone -> becomes a real Whombat scene in house_scenes and runs on its own!
+    const adoptedScene = await turn(sceneId, true);
+    expect(adoptedScene.record.enabled).toBe(true);
+    const [storedScene] = await db().select().from(houseScenes).where(eq(houseScenes.id, sceneId));
+    expect(storedScene).toMatchObject({
+      id: sceneId,
+      name: 'Porch cozy',
+      roomId,
+      actions: [{ deviceId: porchId, capabilityId: porchCapId, action: { kind: 'turn_on', brightness: 45 } }],
+    });
+
+    bridge.acts = [];
+    const runRes = await w.ok(IDS.mara, houseSceneRun, { sceneId });
+    expect(runRes.outcome).toBe('done');
+    expect(bridge.acts.at(-1)).toMatchObject({
+      entityId: PORCH_ENTITY,
+      action: { kind: 'turn_on', brightness: 45 },
+    });
+
+    // 2. Adopt the helper and script alone -> become rows in house_helpers and house_sequences.
+    expect((await turn(helperId, true)).record.enabled).toBe(true);
+    expect((await turn(scriptId, true)).record.enabled).toBe(true);
+    expect(await db().select().from(houseHelpers).where(eq(houseHelpers.id, helperId))).toHaveLength(1);
+    expect(await db().select().from(houseSequences).where(eq(houseSequences.id, scriptId))).toHaveLength(1);
+
+    // Non-automations refuse `enabled: false` (they are removed instead).
+    const offRefused = await turn(sceneId, false).catch((err) => err);
+    expect(codeOf(offRefused)).toBe('invalid_target');
+
+    // Now every brought-over item for haSourceId is adopted, so nothing blocks removal for adoption.
+    expect(await broughtOverStillDependingOn(db() as never, [haSourceId])).toBeNull();
+
+    // 3. An automation using that adopted scene turns on and runs the scene without `uses_scene` refusal.
+    await broughtOver({
+      id: autoId,
+      itemKind: 'automation',
+      name: 'Porch cozy at door',
+      program: HouseAutomationProgram.parse({
+        revision: 1,
+        triggers: [doorTrigger()],
+        steps: [{ kind: 'scene', sceneId }],
+      }),
+    });
+    expect((await turn(autoId, true)).record.enabled).toBe(true);
+    await svc.idle();
+
+    bridge.acts = [];
+    await doorOpens();
+    await vi.waitFor(() =>
+      expect(bridge.acts).toContainEqual(
+        expect.objectContaining({ entityId: PORCH_ENTITY, action: { kind: 'turn_on', brightness: 45 } }),
+      ),
+    );
+
+    // An enabled automation using a scene touching an HA device still guards against removing that HA source.
+    expect(await adoptedActingOnSources(db() as never, [haSourceId])).toMatchObject({
+      automationId: autoId,
+      name: 'Porch cozy at door',
+    });
+
+    // Clean up in reverse dependency order; removing an adopted scene deletes its house_scenes row too.
+    await turn(autoId, false);
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: autoId });
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: scriptId });
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: sceneId });
+    await w.ok(IDS.mara, houseHaAutomationsRemove, { whombatId: helperId });
+    await svc.idle();
+    expect(await db().select().from(houseScenes).where(eq(houseScenes.id, sceneId))).toHaveLength(0);
+    expect(await db().select().from(houseSequences).where(eq(houseSequences.id, scriptId))).toHaveLength(0);
+    expect(await db().select().from(houseHelpers).where(eq(houseHelpers.id, helperId))).toHaveLength(0);
+  });
+
+  it('downgrades lock-in-scene reason and change codes for apps below HOUSE_WIRING_MINOR', () => {
+    const summary = {
+      kind: 'scene' as const,
+      haEntityId: 'scene.lock_up',
+      haSourceId: 'lock_up',
+      name: 'Lock up',
+      haEnabled: null,
+      status: 'stays_in_ha' as const,
+      changeCount: 1,
+      reasonCount: 1,
+      topReasonCode: 'scene_locks_not_allowed' as const,
+      topAllowlistCode: null,
+      summary: { triggers: [], conditions: [], steps: [] },
+      dependencies: [],
+      imported: null,
+    };
+    const detail = {
+      ...summary,
+      configReadable: true,
+      sourceMode: null,
+      changes: [{ code: 'scene_locks_to_steps' as const, names: ['Front door'] }],
+      reasons: [{ code: 'scene_locks_not_allowed' as const }],
+      program: null,
+      sequence: null,
+      helper: null,
+      scene: null,
+    };
+    expect(downgradeHaProposalItemForMinor(summary, HOUSE_WIRING_MINOR - 1).topReasonCode).toBe(
+      'scene_model_unsupported',
+    );
+    const oldDetail = downgradeHaProposalDetailForMinor(detail, HOUSE_WIRING_MINOR - 1);
+    expect(oldDetail.changes[0]?.code).toBe('scene_attribute_omitted');
+    expect(oldDetail.reasons[0]?.code).toBe('scene_model_unsupported');
+
+    expect(downgradeHaProposalItemForMinor(summary, HOUSE_WIRING_MINOR).topReasonCode).toBe(
+      'scene_locks_not_allowed',
+    );
+    const currentDetail = downgradeHaProposalDetailForMinor(detail, HOUSE_WIRING_MINOR);
+    expect(currentDetail.changes[0]?.code).toBe('scene_locks_to_steps');
+    expect(currentDetail.reasons[0]?.code).toBe('scene_locks_not_allowed');
   });
 });
 

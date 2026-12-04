@@ -110,6 +110,10 @@ describe('house Home Assistant automations in the apps', () => {
       expect(phone).toContain('“group”');
       expect(phone).not.toMatch(/\{\w+\}/);
       expect(t.changeText({ code: 'notify_detail_omitted' })).toBe(t.changes.notify_detail_omitted);
+      const lockChange = t.changeText({ code: 'scene_locks_to_steps', names: ['Front door'] });
+      expect(lockChange).toContain('“Front door”');
+      expect(lockChange).not.toMatch(/\{\w+\}/);
+      expect(t.changeText({ code: 'scene_locks_to_steps' })).toBe(t.changes.scene_locks_to_steps);
       expect(t.nothingRunsIt).toContain('Home Assistant');
     }
   });

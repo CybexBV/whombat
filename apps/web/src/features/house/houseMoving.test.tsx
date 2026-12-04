@@ -435,6 +435,24 @@ describe('bringing Home Assistant’s automations over', () => {
     await user.selectOptions(room, first.value);
     await within(sheet).findByText('It can come over now.');
   });
+
+  it('adds a brought-over scene to Whombat from the list and adopts a script on its page', async () => {
+    const user = userEvent.setup();
+    const sheet = await openAutomations(user);
+    await user.click(within(sheet).getByRole('button', { name: 'Scenes' }));
+    await within(sheet).findByText('Evening lights');
+    await user.click(within(sheet).getByRole('button', { name: 'Add to Whombat' }));
+    await within(sheet).findByText(/Scene · In Whombat/);
+
+    // Bring over a script and adopt it on its detail page (never shows an automation on/off switch).
+    await user.click(within(sheet).getByRole('button', { name: 'Scripts' }));
+    await user.click(await within(sheet).findByRole('button', { name: /Movie time/ }));
+    await user.click(within(sheet).getByRole('button', { name: 'Bring over' }));
+    expect(within(sheet).queryByRole('switch')).toBeNull();
+    await user.click(await within(sheet).findByRole('button', { name: 'Add to Whombat' }));
+    await within(sheet).findByText('Added to Whombat for your automations.');
+    expect(within(sheet).getByRole('button', { name: 'Remove' })).toBeTruthy();
+  });
 });
 
 describe('the House page asks about moves', () => {

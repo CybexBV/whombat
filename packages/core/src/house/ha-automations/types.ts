@@ -20,6 +20,7 @@ import type {
   HouseHelperId,
   HouseHelperState,
   HouseSceneDefinition,
+  HouseSceneTargetAction,
   HouseSequenceDefinition,
   HouseSequenceId,
 } from '../automations/model.js';
@@ -110,6 +111,8 @@ export interface TranslatedHaScene {
   changes: HouseHaChange[];
   reasons: HouseHaReason[];
   scene: HouseSceneDefinition | null;
+  /** Allowed lock actions split out of the HA scene: Whombat scenes omit locks, so calling automations lock them as steps. */
+  automationLockSteps?: HouseSceneTargetAction[];
   summary: HouseHaPlainSummary;
 }
 

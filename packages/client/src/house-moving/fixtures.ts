@@ -324,6 +324,14 @@ function seededHaItems(): FixtureHaItem[] {
     },
   );
   leeslamp.imported = { ...importRecord(leeslamp, 1, true), whombatId: 'aut_fx_leeslamp' };
+  const eveningScene = haItem('scene', 'scene.evening_lights', 'Evening lights', 'can_move', {
+    steps: [
+      { kind: 'capability', targetName: 'Bank', command: { kind: 'turn_on', brightness: 35 } },
+      { kind: 'capability', targetName: 'Eettafel', command: { kind: 'turn_off' } },
+    ],
+    sceneActionCount: 2,
+  });
+  eveningScene.imported = { ...importRecord(eveningScene, 2, false), whombatId: 'hsc_fx_evening' };
   return [
     haItem('automation', 'automation.lights_on_at_sunset', 'Lights on at sunset', 'can_move', {
       triggers: [{ kind: 'sun', event: 'sunset', offsetMinutes: -15 }],
@@ -334,6 +342,7 @@ function seededHaItems(): FixtureHaItem[] {
       ],
     }),
     leeslamp,
+    eveningScene,
     haItem('script', 'script.movie_time', 'Movie time', 'can_move', {
       steps: [
         { kind: 'capability', targetName: 'Bank', command: { kind: 'set_brightness', brightness: 20 } },
@@ -882,6 +891,9 @@ export function createHouseMovingFixtureWorld(
       const item = haItems.find((i) => i.imported?.whombatId === b.whombatId);
       if (!item?.imported) return errJson(404, 'not_found', 'Not found', { code: 'import_not_found' });
       const rec = item.imported;
+      if (item.kind !== 'automation' && b.enabled !== true) {
+        return errJson(400, 'bad_request', 'Invalid target', { code: 'invalid_target' });
+      }
       rec.enabled = b.enabled === true;
       rec.bothOn = rec.enabled && rec.haStillEnabled;
       rec.bothOnSince = rec.bothOn ? now() : null;
@@ -927,7 +939,8 @@ export function createHouseMovingFixtureWorld(
       const b = await body();
       const item = haItems.find((i) => i.imported?.whombatId === b.whombatId);
       if (!item?.imported) return errJson(404, 'not_found', 'Not found', { code: 'import_not_found' });
-      if (item.imported.enabled) return errJson(409, 'conflict', 'On', { code: 'still_on' });
+      if (item.kind === 'automation' && item.imported.enabled)
+        return errJson(409, 'conflict', 'On', { code: 'still_on' });
       const id = item.imported.whombatId;
       item.imported = null;
       return json({ removed: true, whombatId: id });

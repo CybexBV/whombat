@@ -24,8 +24,11 @@ import {
   houseDevices,
   houseGroups,
   houseHaAutomationImports,
+  houseHelpers,
   housePeopleMap,
   houseRooms,
+  houseScenes,
+  houseSequences,
   houseSources,
   houses,
   principals,
@@ -155,7 +158,7 @@ export async function loadHaTranslationContext(
       houseTempUnit: house.temperatureUnit,
       timeZone: burrowRow[0]?.timeZone ?? 'UTC',
       nowMs,
-      runtimeSupportsScenes: false,
+      runtimeSupportsScenes: true,
     },
   };
 }
@@ -190,6 +193,37 @@ export async function loadImportRows(db: Db | Tx, houseId: string, sourceId?: st
     .from(houseHaAutomationImports)
     .where(eq(houseHaAutomationImports.houseId, houseId));
   return sourceId ? rows.filter((r) => r.sourceId === sourceId) : rows;
+}
+
+/**
+ * Import records as the apps see them: a helper, script or scene that is already in Whombat's own tables reads as
+ * adopted (`enabled: true`) even if it was brought over before standalone adoption existed.
+ */
+export async function loadImportRecords(
+  db: Db | Tx,
+  houseId: string,
+  sourceId?: string,
+): Promise<HouseHaImportRecord[]> {
+  const rows = await loadImportRows(db, houseId, sourceId);
+  const nonAuto = rows.filter((r) => r.itemKind !== 'automation' && !r.enabled);
+  if (nonAuto.length === 0) return rows.map(importRecordOf);
+  const [helperIds, seqIds, sceneIds] = await Promise.all([
+    nonAuto.some((r) => r.itemKind === 'helper')
+      ? db.select({ id: houseHelpers.id }).from(houseHelpers).where(eq(houseHelpers.houseId, houseId))
+      : Promise.resolve([]),
+    nonAuto.some((r) => r.itemKind === 'script')
+      ? db.select({ id: houseSequences.id }).from(houseSequences).where(eq(houseSequences.houseId, houseId))
+      : Promise.resolve([]),
+    nonAuto.some((r) => r.itemKind === 'scene')
+      ? db.select({ id: houseScenes.id }).from(houseScenes).where(eq(houseScenes.houseId, houseId))
+      : Promise.resolve([]),
+  ]);
+  const adopted = new Set([...helperIds, ...seqIds, ...sceneIds].map((r) => r.id));
+  return rows.map((row) =>
+    row.itemKind !== 'automation' && !row.enabled && adopted.has(row.id)
+      ? importRecordOf({ ...row, enabled: true })
+      : importRecordOf(row),
+  );
 }
 
 /** The entity ids of Home Assistant's own copies of the automations brought over from one source: followed live. */

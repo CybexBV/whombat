@@ -2237,3 +2237,145 @@ describe('branches, waits and loops run as in Home Assistant', () => {
     expect(came.calls).toEqual(['living_lamp:turn_on', 'living_lamp:turn_off']);
   });
 });
+
+describe('lock actions inside Home Assistant scenes', () => {
+  it('keeps locks out of Whombat scenes and moves allowed locking into calling automations as steps', () => {
+    const goodnightScene = {
+      entityId: 'scene.goodnight',
+      haSceneId: 'goodnight',
+      name: 'Goodnight',
+      configReadable: true,
+      config: {
+        id: 'goodnight',
+        name: 'Goodnight',
+        entities: {
+          'light.living_lamp': { state: 'off' },
+          'lock.front_door': { state: 'locked' },
+        },
+      },
+    };
+    const lockOnlyScene = {
+      entityId: 'scene.lock_up',
+      haSceneId: 'lock_up',
+      name: 'Lock up',
+      configReadable: true,
+      config: {
+        id: 'lock_up',
+        name: 'Lock up',
+        entities: { 'lock.front_door': { state: 'locked' } },
+      },
+    };
+    const unlockScene = {
+      entityId: 'scene.welcome_unlock',
+      haSceneId: 'welcome_unlock',
+      name: 'Welcome unlock',
+      configReadable: true,
+      config: {
+        id: 'welcome_unlock',
+        name: 'Welcome unlock',
+        entities: {
+          'light.living_lamp': { state: 'on' },
+          'lock.front_door': { state: 'unlocked' },
+        },
+      },
+    };
+    const climateModeScene = {
+      entityId: 'scene.heating_off',
+      haSceneId: 'heating_off',
+      name: 'Heating off',
+      configReadable: true,
+      config: {
+        id: 'heating_off',
+        name: 'Heating off',
+        entities: { 'climate.bedroom': { state: 'off' } },
+      },
+    };
+
+    const snap = {
+      ...snapshot([
+        automation('bedtime', {
+          trigger: { trigger: 'time', at: '23:00:00' },
+          action: { action: 'scene.turn_on', target: { entity_id: 'scene.goodnight' } },
+        }),
+        automation('leave_lock', {
+          trigger: { trigger: 'time', at: '08:30:00' },
+          action: { action: 'scene.turn_on', target: { entity_id: 'scene.lock_up' } },
+        }),
+        automation('arrive_unlock', {
+          trigger: { trigger: 'time', at: '18:00:00' },
+          action: { action: 'scene.turn_on', target: { entity_id: 'scene.welcome_unlock' } },
+        }),
+      ]),
+      scenes: [goodnightScene, lockOnlyScene, unlockScene, climateModeScene],
+    };
+    const bundle = translateHaMigrationSnapshot(snap, ctx({ runtimeSupportsScenes: true }));
+
+    // 1. Everyday + lock scene: Whombat scene holds ONLY the lamp, never the lock.
+    const goodnight = bundle.sceneByEntityId.get('scene.goodnight');
+    expect(goodnight?.status).toBe('can_move_with_changes');
+    expect(goodnight?.scene?.actions).toEqual([
+      { deviceId: 'hdv_living_lamp', capabilityId: 'hcp_living_lamp', command: { kind: 'turn_off' } },
+    ]);
+    expect(goodnight?.changes.map((c) => c.code)).toContain('scene_locks_to_steps');
+
+    // Calling automation runs the Whombat scene AND locks the front door as its own step.
+    const bedtime = bundle.automationByEntityId.get('automation.bedtime');
+    expect(bedtime?.status).toBe('can_move_with_changes');
+    expect(bedtime?.program?.steps).toEqual([
+      { kind: 'scene', sceneId: goodnight?.scene?.id, onError: 'stop', skipUnavailable: true },
+      {
+        kind: 'capability',
+        deviceId: 'hdv_front_door',
+        capabilityId: 'hcp_front_door',
+        command: { kind: 'door', command: 'lock' },
+        onError: 'stop',
+        skipUnavailable: true,
+      },
+    ]);
+    expect(bedtime?.dependencies).toContainEqual({ kind: 'scene', haEntityId: 'scene.goodnight' });
+    expect(bedtime?.changes.map((c) => c.code)).toContain('scene_locks_to_steps');
+
+    // 2. Lock-only scene stays out of Whombat scenes, while a calling automation turns it into a lock step directly.
+    const lockOnly = bundle.sceneByEntityId.get('scene.lock_up');
+    expect(lockOnly?.status).toBe('stays_in_ha');
+    expect(lockOnly?.scene).toBeNull();
+    expect(lockOnly?.reasons.map((r) => r.code)).toContain('scene_locks_not_allowed');
+
+    const leaveLock = bundle.automationByEntityId.get('automation.leave_lock');
+    expect(leaveLock?.status).toBe('can_move_with_changes');
+    expect(leaveLock?.dependencies).toEqual([]);
+    expect(leaveLock?.program?.steps).toEqual([
+      {
+        kind: 'capability',
+        deviceId: 'hdv_front_door',
+        capabilityId: 'hcp_front_door',
+        command: { kind: 'door', command: 'lock' },
+        onError: 'stop',
+        skipUnavailable: true,
+      },
+    ]);
+    expect(leaveLock?.changes.map((c) => c.code)).toContain('scene_locks_to_steps');
+
+    // 3. Unlock in a scene is never automatic: both the scene and calling automation stay in HA with unlock_not_allowed.
+    const unlock = bundle.sceneByEntityId.get('scene.welcome_unlock');
+    expect(unlock?.status).toBe('stays_in_ha');
+    expect(unlock?.reasons[0]).toMatchObject({
+      code: 'allowlist_refused',
+      allowlistCode: 'unlock_not_allowed',
+    });
+    const arriveUnlock = bundle.automationByEntityId.get('automation.arrive_unlock');
+    expect(arriveUnlock?.status).toBe('stays_in_ha');
+    expect(arriveUnlock?.reasons[0]).toMatchObject({
+      code: 'allowlist_refused',
+      allowlistCode: 'unlock_not_allowed',
+    });
+
+    // 4. Climate mode in scenes stays out of scope.
+    const climateMode = bundle.sceneByEntityId.get('scene.heating_off');
+    expect(climateMode?.status).toBe('stays_in_ha');
+    expect(climateMode?.reasons[0]).toMatchObject({
+      code: 'allowlist_refused',
+      allowlistCode: 'climate_mode_not_allowed',
+    });
+  });
+});

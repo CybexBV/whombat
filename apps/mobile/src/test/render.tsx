@@ -35,12 +35,16 @@ function ownText(node: ReactTestInstance): string {
  */
 export async function renderOnPhone(
   element: ReactNode = null,
-  options: { reply?: (url: string, answer: Response) => Response | Promise<Response> } = {},
+  options: {
+    reply?: (url: string, answer: Response) => Response | Promise<Response>;
+    houseMoving?: 'seeded' | 'off';
+  } = {},
 ) {
   const server = createFixtureServer({
     inner: async () => new Response(null, { status: 404 }),
     now: () => new Date(),
     house: 'later',
+    ...(options.houseMoving ? { houseMoving: options.houseMoving } : {}),
     replyDelayMs: 0,
   });
   const fetch = async (url: string, init?: RequestInit) => {

@@ -20,6 +20,7 @@ import {
   type HouseHaAutomationsReadResponse,
   type HouseHaAutomationsRefreshBody,
   type HouseHaAutomationsRefreshResponse,
+  type HouseHaChangeCode,
   type HouseHaItemKind,
   type HouseHaKindFilter,
   type HouseHaPlainSummary,
@@ -36,7 +37,7 @@ import {
   usesExtendedHouseAutomationModel,
   utf8ByteLength,
 } from '@whombat/core';
-import { HOUSE_AUTOMATIONS_EXTENDED_MINOR } from '@whombat/protocol/session';
+import { HOUSE_AUTOMATIONS_EXTENDED_MINOR, HOUSE_WIRING_MINOR } from '@whombat/protocol/session';
 import { and, eq, inArray, notInArray } from 'drizzle-orm';
 import type { BurrowAccess } from '../auth/request';
 import { smartHomePrincipal } from '../automations/home-triggers';
@@ -66,7 +67,7 @@ import {
 import { houseInventoryPruneTokens } from './commands-inventory';
 import { houseMoveHaAutomationTurnOffRecord } from './commands-moving';
 import { adoptedAutomation } from './ha-automations-adopt';
-import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
+import { importRecordOf, loadHaTranslationContext, loadImportRecords } from './ha-automations-context';
 import {
   readHaAutomationConfigs,
   type SwitchOffHaInHaOutcome,
@@ -131,9 +132,25 @@ async function loadSnapshotRow(services: Services, houseId: string, sourceId: st
   return row;
 }
 
-function downgradeReasonCode(code: HouseHaReasonCode): HouseHaReasonCode {
-  if (code === 'media_play_media_not_brought_over') return 'unsupported_service';
-  if (code === 'unsupported_media_source') return 'unsupported_service_option';
+function downgradeReasonCode(code: HouseHaReasonCode, protocolMinor: number | undefined): HouseHaReasonCode {
+  if (
+    protocolMinor !== undefined &&
+    protocolMinor < HOUSE_WIRING_MINOR &&
+    code === 'scene_locks_not_allowed'
+  ) {
+    return 'scene_model_unsupported';
+  }
+  if (protocolMinor !== undefined && protocolMinor < HOUSE_AUTOMATIONS_EXTENDED_MINOR) {
+    if (code === 'media_play_media_not_brought_over') return 'unsupported_service';
+    if (code === 'unsupported_media_source') return 'unsupported_service_option';
+  }
+  return code;
+}
+
+function downgradeChangeCode(code: HouseHaChangeCode, protocolMinor: number | undefined): HouseHaChangeCode {
+  if (protocolMinor !== undefined && protocolMinor < HOUSE_WIRING_MINOR && code === 'scene_locks_to_steps') {
+    return 'scene_attribute_omitted';
+  }
   return code;
 }
 
@@ -199,25 +216,47 @@ function downgradeSummary(summary: HouseHaPlainSummary): HouseHaPlainSummary {
   };
 }
 
-/** Shapes one HA proposal list row so apps below `HOUSE_AUTOMATIONS_EXTENDED_MINOR` decode it cleanly. */
+/** Shapes one HA proposal list row so older apps decode it cleanly. */
 export function downgradeHaProposalItemForMinor(
   item: HouseHaProposalItemSummary,
   protocolMinor: number | undefined,
 ): HouseHaProposalItemSummary {
-  if (protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR) return item;
-  return {
+  if (protocolMinor === undefined || protocolMinor >= HOUSE_WIRING_MINOR) return item;
+  const base: HouseHaProposalItemSummary = {
     ...item,
-    topReasonCode: item.topReasonCode ? downgradeReasonCode(item.topReasonCode) : null,
-    summary: downgradeSummary(item.summary),
+    topReasonCode: item.topReasonCode ? downgradeReasonCode(item.topReasonCode, protocolMinor) : null,
+  };
+  if (protocolMinor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR) return base;
+  return {
+    ...base,
+    summary: downgradeSummary(base.summary),
   };
 }
 
-/** Shapes one HA proposal detail so apps below `HOUSE_AUTOMATIONS_EXTENDED_MINOR` decode it cleanly. */
+/** Shapes one HA proposal detail so older apps decode it cleanly. */
 export function downgradeHaProposalDetailForMinor(
   item: HouseHaProposalItemDetail,
   protocolMinor: number | undefined,
 ): HouseHaProposalItemDetail {
-  if (protocolMinor === undefined || protocolMinor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR) return item;
+  if (protocolMinor === undefined || protocolMinor >= HOUSE_WIRING_MINOR) return item;
+  const changes = item.changes.map((c) => ({ ...c, code: downgradeChangeCode(c.code, protocolMinor) }));
+  const reasons = item.reasons.map((r) => ({ ...r, code: downgradeReasonCode(r.code, protocolMinor) }));
+  if (protocolMinor >= HOUSE_AUTOMATIONS_EXTENDED_MINOR) {
+    return {
+      ...downgradeHaProposalItemForMinor(item, protocolMinor),
+      configReadable: item.configReadable,
+      sourceMode: item.sourceMode,
+      changes,
+      reasons,
+      program: item.program,
+      sequence: item.sequence,
+      helper: item.helper,
+      scene: item.scene,
+      ...(item.scenePendingRuntimeWiring !== undefined
+        ? { scenePendingRuntimeWiring: item.scenePendingRuntimeWiring }
+        : {}),
+    };
+  }
   const program = item.program && usesExtendedHouseAutomationModel(item.program) ? null : item.program;
   const sequence =
     item.sequence &&
@@ -248,8 +287,8 @@ export function downgradeHaProposalDetailForMinor(
     ...downgradeHaProposalItemForMinor(item, protocolMinor),
     configReadable: item.configReadable,
     sourceMode: item.sourceMode,
-    changes: item.changes,
-    reasons: item.reasons.map((r) => ({ ...r, code: downgradeReasonCode(r.code) })),
+    changes,
+    reasons,
     program,
     sequence,
     helper: item.helper,
@@ -345,11 +384,11 @@ export async function readHouseHaAutomations(
   };
   if (!snapshot) return { ...empty, ...head };
 
-  const [{ ctx }, rows] = await Promise.all([
+  const [{ ctx }, imports] = await Promise.all([
     loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
-    loadImportRows(services.db, houseId, selected.id),
+    loadImportRecords(services.db, houseId, selected.id),
   ]);
-  const projected = projectHouseHaProposal(snapshot, ctx, rows.map(importRecordOf), {
+  const projected = projectHouseHaProposal(snapshot, ctx, imports, {
     kind: query.kind ?? 'all',
     status: query.status ?? 'all',
     q: query.q ?? null,
@@ -383,19 +422,13 @@ export async function readHouseHaAutomationDetail(
       details: { code: 'not_read' },
     });
   }
-  const [{ ctx }, rows, tok, conn] = await Promise.all([
+  const [{ ctx }, imports, tok, conn] = await Promise.all([
     loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
-    loadImportRows(services.db, houseId, selected.id),
+    loadImportRecords(services.db, houseId, selected.id),
     heldToken(services, access.burrow.id, houseId, selected.id),
     connectionRow(services, selected.connectionId),
   ]);
-  const item = projectHouseHaProposalDetail(
-    snapshot,
-    ctx,
-    rows.map(importRecordOf),
-    query.kind,
-    query.haEntityId,
-  );
+  const item = projectHouseHaProposalDetail(snapshot, ctx, imports, query.kind, query.haEntityId);
   if (!item) throw notFound('Home Assistant item');
   return {
     houseId,
@@ -442,11 +475,11 @@ async function runRefresh(
     ),
   );
 
-  const [{ ctx }, rows] = await Promise.all([
+  const [{ ctx }, imports] = await Promise.all([
     loadHaTranslationContext(services.db, access.burrow.id, services.clock().getTime()),
-    loadImportRows(services.db, houseId, selected.id),
+    loadImportRecords(services.db, houseId, selected.id),
   ]);
-  const { counts } = projectHouseHaProposal(outcome.snapshot, ctx, rows.map(importRecordOf), { limit: 1 });
+  const { counts } = projectHouseHaProposal(outcome.snapshot, ctx, imports, { limit: 1 });
   if (!counts) throw new Error('proposal counts missing for a fresh read');
 
   return {
@@ -557,7 +590,8 @@ export async function setHouseHaAutomationEnabled(
     offerSwitchOffHa: result.record.enabled && result.record.haStillEnabled,
     haWritable,
     replacementEventEmitted: result.changed,
-    nothingRunsIt: !result.record.enabled && !result.record.haStillEnabled,
+    nothingRunsIt:
+      result.record.itemKind === 'automation' && !result.record.enabled && !result.record.haStillEnabled,
   };
 }
 

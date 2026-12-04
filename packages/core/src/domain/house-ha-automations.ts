@@ -110,6 +110,7 @@ export const HOUSE_HA_REASON_CODES = [
   'scene_empty',
   'scene_unsupported_state',
   'scene_model_unsupported',
+  'scene_locks_not_allowed',
   'validation_failed',
 ] as const;
 export const HouseHaReasonCode = z.enum(HOUSE_HA_REASON_CODES);
@@ -153,6 +154,7 @@ export const HOUSE_HA_CHANGE_CODES = [
   'helper_current_value_clamped',
   'timer_idle_mapped_to_finished',
   'scene_attribute_omitted',
+  'scene_locks_to_steps',
   'ha_turns_it_back_on',
   'ha_starts_it_off',
   'helper_copied',

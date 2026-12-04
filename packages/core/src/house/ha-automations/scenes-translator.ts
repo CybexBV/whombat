@@ -2,10 +2,13 @@
  * Translates Home Assistant scenes into Whombat `HouseSceneDefinition` objects and runs them
  * through the house automation safety allowlist (`checkSceneAllowed`).
  */
-import type { HouseActionCommand } from '../../domain/house.js';
+import {
+  type HouseActionCommand,
+  HouseSceneActionCommand as HouseSceneActionCommandSchema,
+} from '../../domain/house.js';
 import type { HouseHaChange, HouseHaReason, RawHaStoredScene } from '../../domain/house-ha-automations.js';
 import type { HouseSceneId } from '../../ids.js';
-import { checkSceneAllowed } from '../automations/allowlist.js';
+import { checkCapabilityActionAllowed, checkSceneAllowed } from '../automations/allowlist.js';
 import {
   type HouseAutomationCapabilityInfo,
   type HouseSceneDefinition,
@@ -13,6 +16,7 @@ import {
   type HouseSceneTargetAction,
   MAX_SCENE_ACTIONS,
 } from '../automations/model.js';
+import { isCapabilityAllowedInScene, sceneActionFitsCapability } from '../scenes.js';
 import { stablePreviewId } from './duration.js';
 import { readHaLightValues } from './light-values.js';
 import type { HouseHaLookupIndex, TranslatedHaScene } from './types.js';
@@ -75,13 +79,18 @@ function allocateSceneId(index: HouseHaLookupIndex, haEntityId: string): HouseSc
   return stablePreviewId('hsc', haEntityId) as HouseSceneId;
 }
 
+type TranslatedSceneEntity =
+  | { kind: 'scene_action'; action: HouseSceneTargetAction }
+  | { kind: 'lock_step'; action: HouseSceneTargetAction };
+
 function translateSceneEntity(
   cap: HouseAutomationCapabilityInfo,
   entityId: string,
   spec: unknown,
+  index: HouseHaLookupIndex,
   changes: HouseHaChange[],
   reasons: HouseHaReason[],
-): HouseSceneTargetAction | null {
+): TranslatedSceneEntity | null {
   const rec = asRecord(spec);
   const rawState =
     typeof spec === 'string'
@@ -92,7 +101,10 @@ function translateSceneEntity(
 
   if (cap.kind === 'light') {
     if (rawState === 'off') {
-      return { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_off' } };
+      return {
+        kind: 'scene_action',
+        action: { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_off' } },
+      };
     }
     if (rawState === 'on' || (rawState === null && rec !== null)) {
       const read = readHaLightValues(rec ?? {}, 'scene', { allowRgbww: cap.meta.supportsWhite === true });
@@ -135,7 +147,10 @@ function translateSceneEntity(
           from: 'transition',
         });
       }
-      return { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: cmd };
+      return {
+        kind: 'scene_action',
+        action: { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: cmd },
+      };
     }
     reasons.push({
       code: 'scene_unsupported_state',
@@ -148,10 +163,16 @@ function translateSceneEntity(
 
   if (cap.kind === 'switch' || cap.kind === 'fan' || cap.kind === 'media') {
     if (rawState === 'on') {
-      return { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_on' } };
+      return {
+        kind: 'scene_action',
+        action: { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_on' } },
+      };
     }
     if (rawState === 'off') {
-      return { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_off' } };
+      return {
+        kind: 'scene_action',
+        action: { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_off' } },
+      };
     }
     reasons.push({
       code: 'scene_unsupported_state',
@@ -168,27 +189,36 @@ function translateSceneEntity(
       finiteNum(rec?.tilt_position) ?? finiteNum(rec?.current_tilt_position) ?? finiteNum(rec?.tilt);
     if (pos !== null || tilt !== null) {
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: {
-          kind: 'set_cover',
-          ...(pos !== null ? { position: Math.max(0, Math.min(100, Math.round(pos))) } : {}),
-          ...(tilt !== null ? { tilt: Math.max(0, Math.min(100, Math.round(tilt))) } : {}),
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: {
+            kind: 'set_cover',
+            ...(pos !== null ? { position: Math.max(0, Math.min(100, Math.round(pos))) } : {}),
+            ...(tilt !== null ? { tilt: Math.max(0, Math.min(100, Math.round(tilt))) } : {}),
+          },
         },
       };
     }
     if (rawState === 'open' || rawState === 'opening') {
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'set_cover', command: 'open' },
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: { kind: 'set_cover', command: 'open' },
+        },
       };
     }
     if (rawState === 'closed' || rawState === 'closing') {
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'set_cover', command: 'close' },
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: { kind: 'set_cover', command: 'close' },
+        },
       };
     }
     reasons.push({
@@ -212,22 +242,31 @@ function translateSceneEntity(
       ) {
         // Mode change like `off` in a scene must be checked by allowlist as `set_climate_mode`.
         return {
-          deviceId: cap.deviceId,
-          capabilityId: cap.capabilityId,
-          command: { kind: 'set_climate_mode', mode: rawState.slice(0, 40) },
+          kind: 'scene_action',
+          action: {
+            deviceId: cap.deviceId,
+            capabilityId: cap.capabilityId,
+            command: { kind: 'set_climate_mode', mode: rawState.slice(0, 40) },
+          },
         };
       }
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'set_temperature', temperature: temp },
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: { kind: 'set_temperature', temperature: temp },
+        },
       };
     }
     if (rawState) {
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'set_climate_mode', mode: rawState.slice(0, 40) },
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: { kind: 'set_climate_mode', mode: rawState.slice(0, 40) },
+        },
       };
     }
     reasons.push({ code: 'scene_unsupported_state', entityId, targetName: cap.deviceName });
@@ -235,19 +274,40 @@ function translateSceneEntity(
   }
 
   if (cap.kind === 'lock') {
+    // Whombat scenes never hold locks: allowed locking becomes a step in automations that use the scene;
+    // unlocking is never automatic and stays for the owner.
     if (rawState === 'locked') {
-      return {
+      const action: HouseSceneTargetAction = {
         deviceId: cap.deviceId,
         capabilityId: cap.capabilityId,
         command: { kind: 'door', command: 'lock' },
       };
+      const allow = checkCapabilityActionAllowed(action, {
+        ...index.allowlistLookup,
+        phase: 'save',
+        triggeredByAlarm: false,
+      });
+      if (!allow.allowed) {
+        reasons.push({
+          code: 'allowlist_refused',
+          allowlistCode: allow.code,
+          entityId,
+          deviceId: cap.deviceId,
+          targetName: cap.deviceName,
+        });
+        return null;
+      }
+      return { kind: 'lock_step', action };
     }
     if (rawState === 'unlocked' || rawState === 'open') {
-      return {
+      reasons.push({
+        code: 'allowlist_refused',
+        allowlistCode: 'unlock_not_allowed',
+        entityId,
         deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'door', command: 'unlock' },
-      };
+        targetName: cap.deviceName,
+      });
+      return null;
     }
     reasons.push({
       code: 'scene_unsupported_state',
@@ -261,30 +321,42 @@ function translateSceneEntity(
   if (cap.kind === 'alarm') {
     if (rawState === 'armed_home') {
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'door', command: 'arm_home' },
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: { kind: 'door', command: 'arm_home' },
+        },
       };
     }
     if (rawState === 'armed_away') {
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'door', command: 'arm_away' },
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: { kind: 'door', command: 'arm_away' },
+        },
       };
     }
     if (rawState === 'armed_night') {
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'door', command: 'arm_night' },
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: { kind: 'door', command: 'arm_night' },
+        },
       };
     }
     if (rawState === 'disarmed') {
       return {
-        deviceId: cap.deviceId,
-        capabilityId: cap.capabilityId,
-        command: { kind: 'door', command: 'disarm' },
+        kind: 'scene_action',
+        action: {
+          deviceId: cap.deviceId,
+          capabilityId: cap.capabilityId,
+          command: { kind: 'door', command: 'disarm' },
+        },
       };
     }
     reasons.push({
@@ -298,10 +370,16 @@ function translateSceneEntity(
 
   if (cap.kind === 'valve') {
     if (rawState === 'closed' || rawState === 'off') {
-      return { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_off' } };
+      return {
+        kind: 'scene_action',
+        action: { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_off' } },
+      };
     }
     if (rawState === 'open' || rawState === 'on') {
-      return { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_on' } };
+      return {
+        kind: 'scene_action',
+        action: { deviceId: cap.deviceId, capabilityId: cap.capabilityId, command: { kind: 'turn_on' } },
+      };
     }
   }
 
@@ -363,16 +441,8 @@ export function translateHaScene(scene: RawHaStoredScene, index: HouseHaLookupIn
     };
   }
 
-  if (entries.length > MAX_SCENE_ACTIONS) {
-    reasons.push({
-      code: 'too_many_steps',
-      entityId: haEntityId,
-      targetName: name,
-      detail: String(entries.length),
-    });
-  }
-
   const actions: HouseSceneTargetAction[] = [];
+  const automationLockSteps: HouseSceneTargetAction[] = [];
   for (const [rawEid, spec] of entries) {
     const eid = rawEid.trim().toLowerCase();
     const cap = index.byEntityId.get(eid);
@@ -384,12 +454,68 @@ export function translateHaScene(scene: RawHaStoredScene, index: HouseHaLookupIn
       });
       continue;
     }
-    const action = translateSceneEntity(cap, eid, spec, changes, reasons);
-    if (action) actions.push(action);
+    const translated = translateSceneEntity(cap, eid, spec, index, changes, reasons);
+    if (!translated) continue;
+    if (translated.kind === 'lock_step') automationLockSteps.push(translated.action);
+    else actions.push(translated.action);
   }
 
-  if (reasons.length > 0 || actions.length === 0) {
-    if (reasons.length === 0) reasons.push({ code: 'scene_empty', entityId: haEntityId, targetName: name });
+  if (actions.length > MAX_SCENE_ACTIONS) {
+    reasons.push({
+      code: 'too_many_steps',
+      entityId: haEntityId,
+      targetName: name,
+      detail: String(actions.length),
+    });
+  }
+
+  if (reasons.length > 0) {
+    return {
+      kind: 'scene',
+      haEntityId,
+      haSourceId: scene.haSceneId,
+      name,
+      configReadable: true,
+      status: 'stays_in_ha',
+      changes,
+      reasons,
+      scene: null,
+      summary: { triggers: [], conditions: [], steps: [], sceneActionCount: 0 },
+    };
+  }
+
+  // A lock-only HA scene cannot be kept as a Whombat scene, but an automation calling it runs its locks as steps.
+  if (actions.length === 0 && automationLockSteps.length > 0) {
+    reasons.push({ code: 'scene_locks_not_allowed', entityId: haEntityId, targetName: name });
+    return {
+      kind: 'scene',
+      haEntityId,
+      haSourceId: scene.haSceneId,
+      name,
+      configReadable: true,
+      status: 'stays_in_ha',
+      changes,
+      reasons,
+      scene: null,
+      automationLockSteps,
+      summary: {
+        triggers: [],
+        conditions: [],
+        steps: automationLockSteps.map((a) => {
+          const cap = index.allowlistLookup.getCapability(a.deviceId, a.capabilityId);
+          return {
+            kind: 'capability' as const,
+            targetName: cap?.deviceName ?? a.deviceId,
+            command: a.command,
+          };
+        }),
+        sceneActionCount: 0,
+      },
+    };
+  }
+
+  if (actions.length === 0) {
+    reasons.push({ code: 'scene_empty', entityId: haEntityId, targetName: name });
     return {
       kind: 'scene',
       haEntityId,
@@ -454,6 +580,54 @@ export function translateHaScene(scene: RawHaStoredScene, index: HouseHaLookupIn
     };
   }
 
+  // Whombat scenes hold everyday controls only (never doors, alarms, or valves).
+  for (const target of sceneDef.actions) {
+    const cap = index.allowlistLookup.getCapability(target.deviceId, target.capabilityId);
+    const cmdParsed = HouseSceneActionCommandSchema.safeParse(target.command);
+    if (
+      !cap ||
+      (cap.ownerSetClass && cap.deviceClass === 'door') ||
+      !isCapabilityAllowedInScene(cap) ||
+      !cmdParsed.success ||
+      !sceneActionFitsCapability(cap.kind, cmdParsed.data)
+    ) {
+      reasons.push({
+        code: 'scene_model_unsupported',
+        entityId: cap?.entityId ?? undefined,
+        ...(cap ? { deviceId: cap.deviceId } : {}),
+        targetName: cap?.deviceName ?? name,
+      });
+      return {
+        kind: 'scene',
+        haEntityId,
+        haSourceId: scene.haSceneId,
+        name,
+        configReadable: true,
+        status: 'stays_in_ha',
+        changes,
+        reasons,
+        scene: null,
+        summary: { triggers: [], conditions: [], steps: [], sceneActionCount: 0 },
+      };
+    }
+  }
+
+  if (automationLockSteps.length > 0) {
+    const lockNames = [
+      ...new Set(
+        automationLockSteps.map(
+          (a) => index.allowlistLookup.getCapability(a.deviceId, a.capabilityId)?.deviceName ?? a.deviceId,
+        ),
+      ),
+    ];
+    changes.push({
+      code: 'scene_locks_to_steps',
+      entityId: haEntityId,
+      targetName: name,
+      names: lockNames.slice(0, 12),
+    });
+  }
+
   return {
     kind: 'scene',
     haEntityId,
@@ -464,6 +638,7 @@ export function translateHaScene(scene: RawHaStoredScene, index: HouseHaLookupIn
     changes,
     reasons,
     scene: sceneDef,
+    ...(automationLockSteps.length > 0 ? { automationLockSteps } : {}),
     summary: {
       triggers: [],
       conditions: [],

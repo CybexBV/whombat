@@ -50,8 +50,23 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     broughtOver: 'Brought over',
     broughtOverOff: 'Brought over · off',
     broughtOverOn: 'Brought over · on',
+    broughtOverNotAdded: 'Brought over · not added yet',
+    inWhombat: 'In Whombat',
     bringOver: 'Bring over',
     bringingOver: 'Bringing over…',
+    bringOverNote: 'Bring it over first, then add it to Whombat when you’re ready.',
+    adopt: 'Add to Whombat',
+    adopting: 'Adding…',
+    adoptLine: {
+      scene: 'Add this scene to Whombat so you and your automations can run it.',
+      script: 'Add this script to Whombat so your automations can run it.',
+      helper: 'Add this helper to Whombat so your automations can use it.',
+    },
+    adoptedLine: {
+      scene: 'Added to your Whombat scenes.',
+      script: 'Added to Whombat for your automations.',
+      helper: 'Added to Whombat for your automations.',
+    },
     alsoNeeds: 'Also brings over what it needs: {names}.',
     needs: 'Needs',
     whatChanges: 'What changes',
@@ -68,6 +83,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     helperCopiedUsedBy:
       'Whombat keeps its own copy of this helper. {names} and anything else in Home Assistant keep using Home Assistant’s.',
     notifyDetailOmittedNames: 'Its messages leave out these phone settings: {names}.',
+    sceneLocksToStepsNames: 'Locks stay out of scenes, so this locks {names} as a step instead.',
     switchOff: 'Switch it off',
     switching: 'Switching off…',
     switchedByHand: 'I switched it off there',
@@ -122,6 +138,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       device_not_writable: 'It needs a device Whombat can’t change.',
       uses_scene:
         'It uses a scene from Home Assistant, and those can’t run on your Whombat yet. Keep it in Home Assistant for now.',
+      scene_limit: 'This house already has the most scenes it can hold.',
       stale: 'It changed since you looked. Have another look.',
       import_not_found: 'That one is gone. Have another look.',
       invalid_target: 'That can’t be done with this one.',
@@ -206,6 +223,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       scene_empty: 'The scene sets nothing.',
       scene_unsupported_state: 'The scene sets something Whombat can’t.',
       scene_model_unsupported: 'Whombat can’t keep this scene.',
+      scene_locks_not_allowed:
+        'Whombat scenes don’t include locks. Automations that use this scene lock them as a step instead.',
       validation_failed: 'It didn’t pass Whombat’s checks.',
     },
     changes: {
@@ -227,6 +246,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       helper_current_value_clamped: 'Its current value was brought within its limits.',
       timer_idle_mapped_to_finished: 'A stopped timer counts as finished.',
       scene_attribute_omitted: 'A detail of the scene is left out.',
+      scene_locks_to_steps:
+        'Locks stay out of Whombat scenes. Automations that use this scene lock them as a step instead.',
       ha_turns_it_back_on:
         'Home Assistant turns its own one back on when it restarts. Remove “initial_state” from it there.',
       ha_starts_it_off:
@@ -390,6 +411,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
         activateScene: 'Start {target}',
         setValue: 'Set {target} to {value}',
         door: 'Use {target}',
+        doorLock: 'Lock {target}',
         scene: 'Start the scene {scene}',
         sequence: 'Run the script {sequence}',
         wait: 'Wait {duration}',
@@ -503,8 +525,23 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     broughtOver: 'Overgezet',
     broughtOverOff: 'Overgezet · uit',
     broughtOverOn: 'Overgezet · aan',
+    broughtOverNotAdded: 'Overgezet · nog niet toegevoegd',
+    inWhombat: 'In Whombat',
     bringOver: 'Overzetten',
     bringingOver: 'Overzetten…',
+    bringOverNote: 'Zet het eerst over en voeg het daarna toe aan Whombat als je zover bent.',
+    adopt: 'Toevoegen aan Whombat',
+    adopting: 'Toevoegen…',
+    adoptLine: {
+      scene: 'Voeg deze scène toe aan Whombat zodat jij en je automatiseringen hem kunnen starten.',
+      script: 'Voeg dit script toe aan Whombat zodat je automatiseringen het kunnen uitvoeren.',
+      helper: 'Voeg deze helper toe aan Whombat zodat je automatiseringen hem kunnen gebruiken.',
+    },
+    adoptedLine: {
+      scene: 'Toegevoegd aan je Whombat-scènes.',
+      script: 'Toegevoegd aan Whombat voor je automatiseringen.',
+      helper: 'Toegevoegd aan Whombat voor je automatiseringen.',
+    },
     alsoNeeds: 'Zet ook over wat het nodig heeft: {names}.',
     needs: 'Heeft nodig',
     whatChanges: 'Wat er verandert',
@@ -522,6 +559,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
     helperCopiedUsedBy:
       'Whombat houdt een eigen kopie van deze helper bij. {names} en de rest van Home Assistant blijven die van Home Assistant gebruiken.',
     notifyDetailOmittedNames: 'De berichten laten deze telefooninstellingen weg: {names}.',
+    sceneLocksToStepsNames: 'Sloten horen niet in scènes, dus dit doet {names} als eigen stap op slot.',
     switchOff: 'Uitzetten',
     switching: 'Uitzetten…',
     switchedByHand: 'Ik heb hem daar uitgezet',
@@ -576,6 +614,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       device_not_writable: 'Het heeft een apparaat nodig dat Whombat niet kan bedienen.',
       uses_scene:
         'Het gebruikt een scène uit Home Assistant, en die kunnen nog niet op je Whombat draaien. Laat het voorlopig in Home Assistant.',
+      scene_limit: 'Dit huis heeft al het maximale aantal scènes.',
       stale: 'Het is veranderd sinds je keek. Kijk nog eens.',
       import_not_found: 'Die is er niet meer. Kijk nog eens.',
       invalid_target: 'Dat kan bij deze niet.',
@@ -661,6 +700,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       scene_empty: 'De scène stelt niets in.',
       scene_unsupported_state: 'De scène stelt iets in wat Whombat niet kan.',
       scene_model_unsupported: 'Whombat kan deze scène niet bewaren.',
+      scene_locks_not_allowed:
+        'Whombat-scènes bevatten geen sloten. Automatiseringen die deze scène gebruiken doen ze als stap op slot.',
       validation_failed: 'Het kwam niet door de controles van Whombat.',
     },
     changes: {
@@ -683,6 +724,8 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
       helper_current_value_clamped: 'De huidige waarde is binnen de grenzen gebracht.',
       timer_idle_mapped_to_finished: 'Een gestopte timer telt als afgelopen.',
       scene_attribute_omitted: 'Een detail van de scène valt weg.',
+      scene_locks_to_steps:
+        'Sloten horen niet in Whombat-scènes. Automatiseringen die deze scène gebruiken doen ze als stap op slot.',
       ha_turns_it_back_on:
         'Home Assistant zet die van zichzelf weer aan als het opnieuw start. Haal daar “initial_state” weg.',
       ha_starts_it_off:
@@ -851,6 +894,7 @@ export const HOUSE_HA_AUTOMATIONS_WORDS = treeCatalogs(
         activateScene: 'Start {target}',
         setValue: 'Zet {target} op {value}',
         door: 'Bedien {target}',
+        doorLock: '{target} op slot doen',
         scene: 'Start de scène {scene}',
         sequence: 'Voer het script {sequence} uit',
         wait: 'Wacht {duration}',

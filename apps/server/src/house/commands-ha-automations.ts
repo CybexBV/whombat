@@ -19,6 +19,7 @@ import {
   HouseSceneDefinition,
   HouseSequenceDefinition,
   HouseSourceId,
+  type HouseTileRef,
   projectHouseHaProposal,
   randomIdBody,
   type TranslatedHaBundle,
@@ -29,9 +30,12 @@ import { z } from 'zod';
 import { type ApplyContext, defineCommand } from '../commit/types';
 import type { Tx } from '../db/client';
 import {
+  houseForYou,
   houseHaAutomationImports,
   houseHaAutomationSnapshots,
   houseHelpers,
+  housePermissions,
+  houseScenes,
   houseSequences,
   houseSources,
   houses,
@@ -41,12 +45,20 @@ import { thePerson } from '../domain/the-person';
 import { ApiError, notFound } from '../lib/errors';
 import { houseAutomationsAfterCommit } from './automations-notify';
 import {
+  adoptBroughtOverHelper,
+  adoptBroughtOverScene,
+  adoptBroughtOverScript,
   adoptedAutomation,
   adoptedItemUsedBy,
   turnOffBroughtOver,
   turnOnBroughtOver,
 } from './ha-automations-adopt';
-import { importRecordOf, loadHaTranslationContext, loadImportRows } from './ha-automations-context';
+import {
+  importRecordOf,
+  loadHaTranslationContext,
+  loadImportRecords,
+  loadImportRows,
+} from './ha-automations-context';
 import { usesBroughtOverId } from './ha-automations-follow';
 import {
   followHouseHaOriginalsAgain,
@@ -54,6 +66,7 @@ import {
   notifyHouseHaAutomationRuntime,
 } from './ha-automations-hook';
 import { recordAfterSeen } from './ha-automations-originals';
+import { houseServiceFor } from './service';
 
 const OWNER_ONLY_MSG = 'Bringing Home Assistant automations over is for the owner of this Whombat only.';
 
@@ -136,7 +149,7 @@ async function translateInTx(
       details: { code: 'not_read' },
     });
   }
-  const existing = (await loadImportRows(tx, houseId, sourceId)).map(importRecordOf);
+  const existing = await loadImportRecords(tx, houseId, sourceId);
   const fresh = new Map<string, string>();
   const bundle = translateHaMigrationSnapshot(snapshot, {
     ...translationCtx,
@@ -165,7 +178,7 @@ async function proposalCounts(
   snapshot: HouseHaMigrationSnapshotType,
   translationCtx: Awaited<ReturnType<typeof loadHaTranslationContext>>['ctx'],
 ): Promise<HouseHaProposalSummaryCounts> {
-  const imports = (await loadImportRows(tx, houseId, sourceId)).map(importRecordOf);
+  const imports = await loadImportRecords(tx, houseId, sourceId);
   const projected = projectHouseHaProposal(snapshot, translationCtx, imports, { limit: 1 });
   if (!projected.counts) throw new Error('proposal counts missing for a stored snapshot');
   return projected.counts;
@@ -370,10 +383,11 @@ export const houseHaAutomationsImport = defineCommand({
 });
 
 /**
- * Turns a brought-over automation on or off. On adopts it into the Automations list the first time (refused while
- * nothing on this box runs house automations, when it uses a scene, needs a device Whombat can't change, or no longer
- * passes the safety rules); after that it is switched there like any automation. Its record follows inside the same
- * commit and tells the moving flow "the replacement of X is on" (or off).
+ * Turns a brought-over automation on or off, or adopts a brought-over scene, script or helper into Whombat's own
+ * tables (`enabled: true`). On adopts an automation into the Automations list the first time (refused while nothing on
+ * this box runs house automations, when a device can't be changed or no longer passes the safety rules); after that it
+ * is switched there like any automation. Scenes become `house_scenes`, scripts `house_sequences` and helpers
+ * `house_helpers` under their brought-over ids.
  */
 export const houseHaAutomationsSetEnabled = defineCommand({
   name: 'house.haAutomations.set_enabled',
@@ -384,13 +398,47 @@ export const houseHaAutomationsSetEnabled = defineCommand({
   }),
   async apply(tx, ctx, input) {
     const { houseId, row } = await requireOwnerAndImport(tx, ctx, input.whombatId);
-    if (row.itemKind !== 'automation' || !row.program) {
+    if (input.revision !== undefined && input.revision !== row.revision) {
+      throw conflict('stale', 'It changed since you looked; have another look.', { revision: row.revision });
+    }
+    if (row.itemKind !== 'automation') {
+      if (!input.enabled) {
+        throw new ApiError('bad_request', 'Only automations are turned off; remove this instead.', {
+          details: { code: 'invalid_target' },
+        });
+      }
+      if (row.itemKind === 'script' || row.itemKind === 'helper') {
+        if (
+          !houseHaAutomationRuntimeAvailable(ctx.services) ||
+          !(await ctx.services.newerAutomations.houseAutomationsReady())
+        ) {
+          throw conflict('house_automations_unavailable', 'House automations can’t run on this Whombat yet.');
+        }
+      }
+      const changed =
+        row.itemKind === 'scene'
+          ? await adoptBroughtOverScene(ctx, houseId, row)
+          : row.itemKind === 'script'
+            ? await adoptBroughtOverScript(ctx, houseId, row)
+            : await adoptBroughtOverHelper(ctx, houseId, row);
+      const [updated] = await tx
+        .select()
+        .from(houseHaAutomationImports)
+        .where(eq(houseHaAutomationImports.id, row.id));
+      if (!updated) throw notFound('House automation');
+      if (changed) {
+        const services = ctx.services;
+        const burrowId = ctx.burrow.id;
+        ctx.after(async () => {
+          await notifyHouseHaAutomationRuntime(services, { burrowId, houseId, whombatIds: [row.id] });
+        });
+      }
+      return { record: importRecordOf(updated), changed };
+    }
+    if (!row.program) {
       throw new ApiError('bad_request', 'Only automations are turned on or off.', {
         details: { code: 'invalid_target' },
       });
-    }
-    if (input.revision !== undefined && input.revision !== row.revision) {
-      throw conflict('stale', 'It changed since you looked; have another look.', { revision: row.revision });
     }
     if (row.enabled === input.enabled) {
       return { record: importRecordOf(row), changed: false };
@@ -486,6 +534,62 @@ export const houseHaAutomationsRemove = defineCommand({
         .where(and(eq(table.id, row.id), eq(table.houseId, houseId)))
         .returning({ id: table.id });
       if (gone.length > 0) houseAutomationsAfterCommit(ctx, null);
+    } else if (row.itemKind === 'scene') {
+      const gone = await tx
+        .delete(houseScenes)
+        .where(and(eq(houseScenes.id, row.id), eq(houseScenes.houseId, houseId)))
+        .returning({ id: houseScenes.id });
+      if (gone.length > 0) {
+        const stripScene = (tiles: readonly HouseTileRef[]) =>
+          tiles.filter((t) => !(t.kind === 'scene' && t.sceneId === row.id));
+        const forYouRows = await tx.select().from(houseForYou).where(eq(houseForYou.houseId, houseId));
+        for (const fy of forYouRows) {
+          const next = stripScene(fy.tiles);
+          if (next.length !== fy.tiles.length) {
+            await tx
+              .update(houseForYou)
+              .set({ tiles: next, updatedAt: ctx.now })
+              .where(and(eq(houseForYou.houseId, houseId), eq(houseForYou.principalId, fy.principalId)));
+          }
+        }
+        const permRows = await tx
+          .select()
+          .from(housePermissions)
+          .where(eq(housePermissions.houseId, houseId));
+        for (const perm of permRows) {
+          const next = stripScene(perm.defaultForYou);
+          if (next.length !== perm.defaultForYou.length) {
+            await tx
+              .update(housePermissions)
+              .set({ defaultForYou: next, updatedAt: ctx.now })
+              .where(
+                and(
+                  eq(housePermissions.houseId, houseId),
+                  eq(housePermissions.principalId, perm.principalId),
+                ),
+              );
+          }
+        }
+        const [house] = await tx
+          .select({ revision: houses.revision })
+          .from(houses)
+          .where(eq(houses.id, houseId));
+        if (house) {
+          const nextRevision = house.revision + 1;
+          await tx
+            .update(houses)
+            .set({ revision: nextRevision, updatedAt: ctx.now })
+            .where(eq(houses.id, houseId));
+          const services = ctx.services;
+          const burrowId = ctx.burrow.id;
+          ctx.after(async () => {
+            const svc = houseServiceFor(services);
+            await svc.refreshBurrow(burrowId);
+            svc.emitReset(burrowId, nextRevision, houseId);
+          });
+        }
+        houseAutomationsAfterCommit(ctx, null);
+      }
     }
     await tx.delete(houseHaAutomationImports).where(eq(houseHaAutomationImports.id, row.id));
     await ctx.emit({

@@ -622,6 +622,23 @@
   background: var(--sel);
 }
 
+/* Text side of a row that opens detail while a sibling button acts directly on the right. */
+.ctlTxBtn {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ctlTxBtn:focus-visible {
+  outline: 2px solid var(--acc);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
 /* A reading that opens its history is a button among the readings' rows: it keeps its line under the row before. */
 .ctl + .ctlRowBtn[data-house-history-row] {
   border-top: 1px solid var(--line);

@@ -58,11 +58,14 @@ function refusalDetails(err: unknown): Record<string, unknown> {
   return direct ?? body ?? {};
 }
 
-/** Re-reads the proposal and item pages, and the inventory (which shows what moved). */
+/** Re-reads the proposal and item pages, the inventory (what moved), and House scenes. */
 export function invalidateHouseHaAutomations(qc: QueryClient): void {
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.haAutomations.read') });
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.haAutomations.detail') });
   void qc.invalidateQueries({ queryKey: queryKeys.scope('house.inventory.read') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.scenes') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.overview') });
+  void qc.invalidateQueries({ queryKey: queryKeys.scope('house.room') });
 }
 
 type Words = ReturnType<typeof readWords>;
@@ -416,6 +419,10 @@ function stepText(w: Words, lang: string, step: HouseHaSummaryStep, ctx: CheckCo
             value: typeof cmd.value === 'number' ? num(cmd.value) : cmd.value,
           });
           break;
+        case 'door':
+          text =
+            cmd.command === 'lock' ? interpolate(s.doorLock, { target }) : interpolate(s.door, { target });
+          break;
         default:
           text = interpolate(s.door, { target });
       }
@@ -522,6 +529,8 @@ export function houseHaAutomationsText(locale?: string | null) {
       if (names && change.code === 'helper_copied') return interpolate(w.helperCopiedUsedBy, { names });
       if (names && change.code === 'notify_detail_omitted')
         return interpolate(w.notifyDetailOmittedNames, { names });
+      if (names && change.code === 'scene_locks_to_steps')
+        return interpolate(w.sceneLocksToStepsNames, { names });
       return w.changes[change.code];
     },
     switchOutcomeText: (outcome: HouseHaSwitchOffOutcome) => w.switchOutcome[outcome],
