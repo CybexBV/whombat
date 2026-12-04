@@ -157,6 +157,11 @@ export interface CallOptions {
   /** Progress of a durable command (accepted → executing). */
   onProgress?: (state: 'accepted' | 'executing') => void;
   /**
+   * How long to wait for a command the box took (`accepted`, `executing`) while nothing changes, instead of the
+   * session's own wait: a native House setup turn waits on the person for its step's time.
+   */
+  acceptedWaitMs?: number;
+  /**
    * Keeps this call on the connection its tie names: see `ConnectionTie`. The secure transport only; another one sends
    * the call as it would any.
    */

@@ -80,6 +80,19 @@ export function houseServerSetupTurnWaitMs(
   return houseSetupTurnLimitMs(step) + 5_000;
 }
 
+/** An app's usual wait for a command the box took (the session client's default). */
+export const HOUSE_CLIENT_MIN_TURN_WAIT_MS = 10 * 60_000;
+
+/**
+ * How long an app waits for the answer to the setup turn that answers `step` once the box took it: the house service's
+ * own limit and a minute, so a long pairing window never outlasts the app's patience; never less than its usual wait.
+ */
+export function houseClientSetupTurnWaitMs(
+  step: { kind: string; seconds?: number } | null | undefined,
+): number {
+  return Math.max(HOUSE_CLIENT_MIN_TURN_WAIT_MS, houseSetupTurnLimitMs(step) + 60_000);
+}
+
 /** Safe identifier format for house service instance and setup ids (URL/path safe). */
 export const HouseServiceId = z
   .string()
