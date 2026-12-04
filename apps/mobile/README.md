@@ -227,7 +227,9 @@ until App Store Connect has processed the build: about 6 minutes, 25 when the Ma
 background. The internal TestFlight group “Whombat” gets every build, and an iPhone with TestFlight's Automatic Updates
 on installs it by itself. A production build also joins the external group “Public” (the public link), and waits
 there until someone submits it for Apple’s review in App Store Connect. A version uploads once (its build number is the
-APK's `versionCode`): bump `apps/web/package.json` first. Nobody needs to be at the Mac: an App Store Connect API key (Admin)
+APK's `versionCode`): bump `apps/web/package.json` first. `--upload-only` stops once Apple has the upload, and
+`--finish` (same `--rev`) does only the wait and the “Public” group, from a copy of the script outside the Mac's
+checkout, so the next publish can build there meanwhile. Nobody needs to be at the Mac: an App Store Connect API key (Admin)
 is in its `~/.config/whombat/ios/` (`asc.json` and `AuthKey_<keyId>.p8`), and the script signs from a keychain of its own with an
 Apple Development certificate it makes and renews through that key (`--setup` does only that, the group and its
 testers).

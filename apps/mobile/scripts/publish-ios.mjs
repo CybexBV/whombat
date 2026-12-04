@@ -6,6 +6,10 @@
 //   pnpm --filter @whombat/mobile publish:ios [--env prod] [--rev <commit>]   # production
 //   … --setup    only the signing keychain, the group and its testers (on the Mac)
 //   … --check    archives and signs, uploads nothing: Apple's side accepts new capabilities or extensions
+//   … --upload-only   stops once App Store Connect has the upload, without waiting for its processing
+//   … --finish        only that wait, then the “Public” group (after --upload-only; --rev names the version's commit)
+//
+// The two halves let a publisher hand the Mac to the next publish while Apple processes this one (5 to 20 minutes).
 //
 // On Linux it copies the commit (default HEAD) to the Mac that builds it and runs itself there: WHOMBAT_IOS_MAC, else the
 // first line of ~/.config/whombat/ios/mac, an ssh target (`user@host`). The checkout ~/Code/Whombat-publish on the
@@ -85,6 +89,10 @@ const ENVIRONMENTS = {
 };
 const setup = args.includes('--setup');
 const check = args.includes('--check');
+const uploadOnly = args.includes('--upload-only');
+const finish = args.includes('--finish');
+if ([setup, check, uploadOnly, finish].filter(Boolean).length > 1)
+  throw new Error('--setup, --check, --upload-only and --finish go one at a time');
 // Production is the only environment (Whombat one-environment.md).
 const envName = flag('env', 'prod');
 if (!setup && !ENVIRONMENTS[envName]) throw new Error('--env must be prod (the default)');
@@ -124,6 +132,7 @@ function buildMac() {
 function forward() {
   const mac = buildMac();
   const rev = output('git', ['-C', repo, 'rev-parse', '--verify', `${flag('rev', 'HEAD')}^{commit}`]).trim();
+  if (finish) return forwardFinish(mac, rev);
   // Two publishes would build in the same checkout.
   const busy = spawnSync('ssh', [mac, 'pgrep -f "[p]ublish-ios.mjs"'], { encoding: 'utf8' });
   if (busy.status === 0) throw new Error(`another publish is running on ${mac} (pid ${busy.stdout.trim()})`);
@@ -164,6 +173,21 @@ function forward() {
   ]);
 }
 
+// The wait for Apple's processing needs only this script and the App Store Connect key: it runs from a copy of its own
+// on the Mac, so the next publish can copy its commit into the Mac's checkout and build there meanwhile. The copy's
+// name doesn't match the busy check above.
+function forwardFinish(mac, rev) {
+  const version = JSON.parse(output('git', ['-C', repo, 'show', `${rev}:apps/web/package.json`])).version;
+  const remote = `whombat-ios-build/finish/${version}-${process.pid}.mjs`;
+  run('ssh', [mac, 'mkdir -p whombat-ios-build/finish']);
+  run('rsync', ['-a', fileURLToPath(import.meta.url), `${mac}:${remote}`]);
+  run('ssh', [
+    mac,
+    'export PATH=$HOME/.local/bin:/opt/homebrew/opt/node@24/bin:/opt/homebrew/bin:$PATH LANG=en_US.UTF-8; ' +
+      `node ${remote} --finish --env ${envName} --version ${version}; rc=$?; rm -f ${remote}; exit $rc`,
+  ]);
+}
+
 async function publish() {
   const config = join(homedir(), '.config/whombat/ios');
   if (!existsSync(join(config, 'asc.json')))
@@ -176,13 +200,17 @@ async function publish() {
 
   const app = (await api('GET', `/v1/apps?filter[bundleId]=${BUNDLE}`)).data[0];
   if (!app) throw new Error(`App Store Connect has no app ${BUNDLE}: create it there (Apps → +)`);
-  const version = JSON.parse(readFileSync(join(repo, 'apps/web/package.json'), 'utf8')).version;
+  // --finish runs from a copy outside the checkout: the publisher names the version.
+  const version = finish
+    ? flag('version', '')
+    : JSON.parse(readFileSync(join(repo, 'apps/web/package.json'), 'utf8')).version;
   const m = /^(\d{1,4})\.(\d{1,3})\.(\d{1,3})$/.exec(version);
   if (!setup && !m) throw new Error(`the app version ${version} (apps/web/package.json) isn't X.Y.Z`);
   // app.config.cjs's buildNumber, the Android versionCode (AP-259).
   const buildNumber = m ? String(Number(m[1]) * 1_000_000 + Number(m[2]) * 1_000 + Number(m[3])) : '';
   const uploaded = () =>
     api('GET', `/v1/builds?filter[app]=${app.id}&filter[version]=${buildNumber}&limit=1`);
+  if (finish) return processed(api, app, version, buildNumber, uploaded);
   if (!setup && !check && (await uploaded()).data.length)
     throw new Error(
       `${version} (${buildNumber}) is already on TestFlight: bump apps/web/package.json's version`,
@@ -278,9 +306,32 @@ async function publish() {
     join(out, 'export.plist'),
     ...auth,
   ]);
+  if (uploadOnly) {
+    console.log(
+      `Whombat ${version} (${buildNumber}) uploaded; --finish waits for App Store Connect to process it`,
+    );
+    return;
+  }
   console.log('Uploaded; waiting for App Store Connect to process it');
+  await processed(api, app, version, buildNumber, uploaded);
 
-  // Processing takes a few minutes, sometimes half an hour.
+  function xcodebuild(log, argv) {
+    const fd = openSync(log, 'w');
+    const result = spawnSync('xcodebuild', argv, {
+      cwd: join(mobile, 'ios'),
+      env,
+      stdio: ['ignore', fd, fd],
+    });
+    closeSync(fd);
+    if (result.status === 0) return;
+    const lines = readFileSync(log, 'utf8').split('\n');
+    console.error([...new Set(lines.filter((l) => /error:|\*\* .* FAILED/.test(l)))].slice(0, 30).join('\n'));
+    throw new Error(`xcodebuild failed (${result.status}); the whole log is ${log}`);
+  }
+}
+
+// Processing takes a few minutes, sometimes half an hour; then a production build joins the “Public” group.
+async function processed(api, app, version, buildNumber, uploaded) {
   const deadline = Date.now() + 60 * 60_000;
   for (;;) {
     const build = (await uploaded()).data[0];
@@ -299,20 +350,6 @@ async function publish() {
     if (Date.now() > deadline)
       throw new Error(`still ${state ?? 'not listed'} after an hour: look in App Store Connect`);
     await sleep(30_000);
-  }
-
-  function xcodebuild(log, argv) {
-    const fd = openSync(log, 'w');
-    const result = spawnSync('xcodebuild', argv, {
-      cwd: join(mobile, 'ios'),
-      env,
-      stdio: ['ignore', fd, fd],
-    });
-    closeSync(fd);
-    if (result.status === 0) return;
-    const lines = readFileSync(log, 'utf8').split('\n');
-    console.error([...new Set(lines.filter((l) => /error:|\*\* .* FAILED/.test(l)))].slice(0, 30).join('\n'));
-    throw new Error(`xcodebuild failed (${result.status}); the whole log is ${log}`);
   }
 }
 
