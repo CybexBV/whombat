@@ -38,6 +38,7 @@ CREATE TABLE "finance_bank_links" (
 );
 --> statement-breakpoint
 ALTER TABLE "finance_bank_lines" ADD COLUMN "provider_tx_id" text;--> statement-breakpoint
+ALTER TABLE "finance_bank_statements" ADD COLUMN "to_at_local" boolean;--> statement-breakpoint
 ALTER TABLE "finance_bank_lines" ADD COLUMN "provider_ref" text;--> statement-breakpoint
 ALTER TABLE "finance_module" ADD COLUMN "bank_link_pilot" boolean DEFAULT false NOT NULL;--> statement-breakpoint
 ALTER TABLE "finance_bank_link_accounts" ADD CONSTRAINT "finance_bank_link_accounts_link_id_finance_bank_links_id_fk" FOREIGN KEY ("link_id") REFERENCES "public"."finance_bank_links"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

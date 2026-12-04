@@ -668,6 +668,11 @@ export const financeBankStatements = pgTable(
      */
     fromAt: ts('from_at'),
     toAt: ts('to_at'),
+    /**
+     * Whether the file wrote `to_at` without a zone (kept as if UTC: a clock reading, Brussels' for the bank link). Null
+     * without a time, and for statements stored before it was kept.
+     */
+    toAtLocal: boolean('to_at_local'),
     openingBalance: amount('opening_balance').notNull(),
     closingBalance: amount('closing_balance').notNull(),
     currency: text('currency').notNull(),

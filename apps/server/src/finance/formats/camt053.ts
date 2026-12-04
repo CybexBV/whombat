@@ -12,7 +12,9 @@
  *
  * A statement's start and end times (`FrDtTm`, `ToDtTm`, else the date-times of its opening and closing balance when
  * those give its days) are kept beside its days: they order statements of one day and tell them apart. A time without
- * a zone is read as UTC; one bank writes its times one way, so their order holds. A zone is at most 14 hours from UTC.
+ * a zone is read as UTC; one bank writes its times one way, so their order holds. Whether the end was written without a
+ * zone is kept too (`toLocal`): such a time is a clock reading, and the bank link reads it as Brussels'. A zone is at
+ * most 14 hours from UTC.
  * A date element that is there but empty (`<Dt></Dt>`, `<ValDt/>`) is unreadable, never taken for one left out.
  *
  * Every line gets a hash from what it says (not from the statement it came in), so the same line in an overlapping
@@ -107,6 +109,8 @@ export interface CamtStatement {
    */
   fromAt: string | null;
   toAt: string | null;
+  /** Whether `toAt` was written without a zone (read as UTC here); null or absent without a `toAt`. */
+  toLocal?: boolean | null;
   /** From the opening (OPBD, else PRCD) and closing (CLBD) booked balances. */
   openingBalance: number | null;
   closingBalance: number | null;
@@ -156,10 +160,14 @@ function momentIn(element: XmlElement | null): Moment | null | 'unreadable' {
 const DATE_TEXT = /^(\d{4}-\d{2}-\d{2})(Z|[+-]\d{2}:\d{2})?$/;
 const TIME_TEXT = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))?$/;
 
-/** A date or date-time read whole: its calendar day as written, and its instant when it gives a time. */
+/**
+ * A date or date-time read whole: its calendar day as written, its instant when it gives a time, and `local` when that
+ * time was written without a zone (its instant is then read as UTC).
+ */
 export interface Moment {
   day: FinanceDate;
   at: string | null;
+  local?: true;
 }
 
 /**
@@ -185,7 +193,7 @@ export function momentOf(text: string, as: 'date' | 'time' | 'either'): Moment |
   const millis = Number(`${(fraction ?? '.0').slice(1)}00`.slice(0, 3));
   const offset = !zone || zone === 'Z' ? 0 : (zone.startsWith('-') ? -1 : 1) * (Number(zh) * 60 + Number(zm));
   const utc = Date.UTC(y, mo - 1, d, Number(hh), Number(mm), Number(ss), millis) - offset * 60_000;
-  return { day, at: new Date(utc).toISOString() };
+  return { day, at: new Date(utc).toISOString(), ...(zone ? {} : { local: true as const }) };
 }
 
 /** A zone's offset is at most 14 hours from UTC (`+14:00`, `-12:00`); `+14:59` is no zone a clock keeps. */
@@ -336,6 +344,7 @@ function statement(element: XmlElement, index: number): CamtStatement {
   const stamped = first?.at != null && first.at === last?.at;
   const fromAt = start?.at ?? (stamped ? null : first?.at) ?? null;
   const toAt = end?.at ?? (stamped ? null : last?.at) ?? null;
+  const toLocal = toAt === null ? null : (end?.at ? end : last)?.local === true;
   if (fromAt && toAt && fromAt > toAt) problem('unreadable', placeAt`statement ${name} dates`);
   if (fromDate && toDate && fromDate > toDate) problem('unreadable', placeAt`statement ${name} dates`);
   // A line booked outside the statement's days isn't part of what its balances say.
@@ -362,6 +371,7 @@ function statement(element: XmlElement, index: number): CamtStatement {
     toDate,
     fromAt,
     toAt,
+    toLocal,
     openingBalance,
     closingBalance,
     entries,

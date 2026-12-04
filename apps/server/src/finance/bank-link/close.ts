@@ -27,6 +27,7 @@ async function statementsReach(db: Db | Tx, bankAccountId: string): Promise<stri
       adminId: financeBankStatements.adminId,
       toDate: financeBankStatements.toDate,
       toAt: financeBankStatements.toAt,
+      toLocal: financeBankStatements.toAtLocal,
     })
     .from(financeBankStatements)
     .where(eq(financeBankStatements.bankAccountId, bankAccountId))
@@ -35,7 +36,9 @@ async function statementsReach(db: Db | Tx, bankAccountId: string): Promise<stri
   for (const row of rows) {
     if (!(await complete(db, row))) continue;
     const toDate = row.toDate as FinanceDate;
-    return wholeLastDay({ toDate, toAt: row.toAt?.getTime() ?? null }) ? toDate : addDays(toDate, -1);
+    return wholeLastDay({ toDate, toAt: row.toAt?.getTime() ?? null, toLocal: row.toLocal })
+      ? toDate
+      : addDays(toDate, -1);
   }
   return null;
 }

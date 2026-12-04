@@ -71,6 +71,7 @@ export async function openingOf(
     kind: 'statement',
     toDate: item.toDate,
     toAt: item.toAt,
+    toLocal: item.row.toAtLocal,
     closing: item.row.closingBalance,
     statementId: item.row.id,
   };

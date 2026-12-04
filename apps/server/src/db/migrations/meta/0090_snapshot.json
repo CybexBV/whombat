@@ -14784,6 +14784,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "to_at_local": {
+          "name": "to_at_local",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": false
+        },
         "opening_balance": {
           "name": "opening_balance",
           "type": "bigint",

@@ -70,6 +70,8 @@ export const StatementHead = z.object({
   /** The statement's own start and end times (ISO instants), when its file gives them. */
   fromAt: z.string().datetime().nullable().optional(),
   toAt: z.string().datetime().nullable().optional(),
+  /** Whether the end time was written without a zone (`CamtStatement.toLocal`); absent when not known. */
+  toLocal: z.boolean().nullable().optional(),
   openingBalance: MinorAmount,
   closingBalance: MinorAmount,
   /** The statement's own lines in the file, counted and added up (whatever an earlier statement brought already). */

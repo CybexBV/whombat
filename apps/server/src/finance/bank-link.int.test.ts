@@ -272,6 +272,35 @@ describe('the bank link', () => {
       status: 'behind',
       behind: 'partial',
     });
+
+    // An end written without a zone is the clock in Brussels: 23:30 leaves the last half hour out. One written with
+    // the zone at the day's last second covers it.
+    const ends = async (name: string, endsAt: string) => {
+      const e = await w.setup(name, {}, { statement: false });
+      await w.importCamt(
+        e.adminId,
+        camt(
+          e.iban,
+          `${name}-NOV`,
+          ['2026-11-21', '2026-11-24'],
+          ['990.00', '1000.00'],
+          entry('10.00', 'CRDT', '2026-11-24', `${name}-1`, 'Avond'),
+          endsAt,
+        ),
+      );
+      e.ponto.book(
+        e.account.id,
+        line('tx-debit', '2026-11-24T22:40:00.000Z', '-5.00'),
+        line('tx-refund', '2026-11-24T22:50:00.000Z', '5.00'),
+      );
+      await w.read(e, '2026-11-30T09:00:00.000Z');
+      return w.accountOf(e, '2026-11-30T09:00:00.000Z');
+    };
+    expect(await ends('Link local end', '23:30:00')).toMatchObject({ status: 'behind', behind: 'partial' });
+    expect(await ends('Link zoned end', '23:59:59+01:00')).toMatchObject({
+      status: 'current',
+      through: '2026-11-25',
+    });
   });
 
   it('weighs the balance only at its own time, and never lines whose pages Ponto fetched again while read', async () => {

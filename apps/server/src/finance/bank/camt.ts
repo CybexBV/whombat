@@ -359,6 +359,7 @@ function statementHead(s: CamtStatement): StatementHead | null {
     toDate: s.toDate ?? '',
     fromAt: s.fromAt,
     toAt: s.toAt,
+    ...(s.toAt ? { toLocal: s.toLocal ?? null } : {}),
     openingBalance: s.openingBalance ?? 0,
     closingBalance: s.closingBalance ?? 0,
     linesInFile: s.entries.length,
@@ -966,23 +967,35 @@ function fileCopies(sorted: readonly CamtStatement[]): {
   statements: CamtStatement[];
 } {
   const iso = (at: number | null) => (at === null ? null : new Date(at).toISOString());
-  const first = new Map<string, { fingerprint: string; fromAt: string | null; toAt: string | null }>();
+  const first = new Map<
+    string,
+    { fingerprint: string; fromAt: string | null; toAt: string | null; toLocal?: boolean | null }
+  >();
   const keyOf = (s: CamtStatement) => JSON.stringify([s.iban, s.statementRef]);
   const copies = sorted.map((s) => {
     const earlier = first.get(keyOf(s));
     if (!earlier) {
-      first.set(keyOf(s), { fingerprint: statementFingerprint(s), fromAt: s.fromAt, toAt: s.toAt });
+      first.set(keyOf(s), {
+        fingerprint: statementFingerprint(s),
+        fromAt: s.fromAt,
+        toAt: s.toAt,
+        toLocal: s.toLocal,
+      });
       return null;
     }
     const joined = earlier.fingerprint === statementFingerprint(s) ? joinTimes(earlier, s) : null;
     if (!joined) return 'other';
+    // The end this copy gives where the one before gave none comes with how it was written.
+    if (earlier.toAt === null && joined.toAt !== null) earlier.toLocal = s.toLocal;
     earlier.fromAt = iso(joined.fromAt);
     earlier.toAt = iso(joined.toAt);
     return 'repeat';
   });
   const statements = sorted.map((s, i) => {
     const known = first.get(keyOf(s));
-    return copies[i] === 'other' || !known ? s : { ...s, fromAt: known.fromAt, toAt: known.toAt };
+    return copies[i] === 'other' || !known
+      ? s
+      : { ...s, fromAt: known.fromAt, toAt: known.toAt, toLocal: known.toLocal };
   });
   return { copies, statements };
 }
@@ -1119,7 +1132,9 @@ async function statementTarget(
     // for gets the one its file gives, the start and the end each on their own.
     const times = {
       ...(known.fromAt === null && head.fromAt ? { fromAt: atOf(head.fromAt) } : {}),
-      ...(known.toAt === null && head.toAt ? { toAt: atOf(head.toAt) } : {}),
+      ...(known.toAt === null && head.toAt
+        ? { toAt: atOf(head.toAt), toAtLocal: head.toLocal ?? null }
+        : {}),
     };
     if (known.fingerprint === null || Object.keys(times).length > 0)
       await tx
@@ -1143,6 +1158,7 @@ async function statementTarget(
     toDate: head.toDate,
     fromAt: atOf(head.fromAt),
     toAt: atOf(head.toAt),
+    toAtLocal: head.toAt ? (head.toLocal ?? null) : null,
     openingBalance: head.openingBalance,
     closingBalance: head.closingBalance,
     currency: head.currency,
