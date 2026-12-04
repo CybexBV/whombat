@@ -9,12 +9,12 @@
  */
 
 import { z } from 'zod';
-import { FinanceSetAside } from './finance-set-aside.js';
 import {
   FinanceDeadlineReminder,
   FinanceDeadlineSummary,
   FinanceOverdueInvoice,
 } from './finance-deadlines.js';
+import { FinanceSetAside } from './finance-set-aside.js';
 import {
   CountryCode,
   CurrencyCode,
